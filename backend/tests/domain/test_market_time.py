@@ -264,7 +264,11 @@ _TESTS = _BACKEND / "tests"
 # option-(b) migration every production-date-contract test reads ``market_today()``, so test and code agree
 # by construction. Add an entry ONLY when a test genuinely does not care which calendar day it is, with a
 # one-line reason — never to silence a real cross-clock flake (that is the option-(b) swap's job).
-_TEST_ALLOWED: set[str] = set()
+_TEST_ALLOWED: set[str] = {
+    # drives the real cron shell script, whose `date` reads the HOST wall clock: the test needs that same
+    # clock's hour to pick a RUN_AT far from now, and no calendar day enters it
+    "tests/pipeline/test_daily_cron_boot.py",
+}
 
 
 def _test_files() -> list[Path]:

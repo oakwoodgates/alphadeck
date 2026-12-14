@@ -76,7 +76,8 @@ const dec = (o: Record<string, any> = {}) => ({
   id: DID(1),
   action: "correct",
   candidate_id: null,
-  fact_id: "f0000000-0000-4000-8000-000000000001",
+  // a fix writes a NEW version: not the one the flag saw (``version()``, ...0001)
+  fact_id: "f0000000-0000-4000-8000-000000000002",
   revokes: null,
   reason: null,
   decided_by: STEWARD,
@@ -91,6 +92,7 @@ const flag = (o: Record<string, any> = {}) => ({
   user_email: "pat@example.com",
   note: "This looks too low",
   opened_at: "2026-11-12T09:00:00+00:00",
+  first_opened_at: "2026-11-12T09:00:00+00:00",
   current_when_flagged: "value",
   seen_value: version(),
   seen_candidate: null,
@@ -244,7 +246,7 @@ describe("audit findings: their own block", () => {
     serve(withFindings({ open: [finding()] }));
     renderPage();
     expect(within(sharesBlock()).getByTestId("cf-flag-fixed-reason")).toHaveTextContent(
-      "Fix the value first, then close the finding as fixed.",
+      "No fix since this finding was raised: fix the value first, then close the finding as fixed, or close it as kept.",
     );
   });
 
@@ -390,15 +392,47 @@ describe("flags from users: Close as fixed", () => {
     });
   });
 
-  it("is disabled with a quiet reason when the value has no standing approve or correct", () => {
-    const onlyDismissOrUndone = [dec({ action: "dismiss" }), dec({ id: DID(5), undone: true })];
-    serve(company({ open: [flag()] }, { decisions: onlyDismissOrUndone }));
+  it.each([
+    ["no standing approve or correct", [dec({ action: "dismiss" }), dec({ id: DID(5), undone: true })]],
+    ["only a fix made before the flag was raised", [dec({ recorded_at: "2026-11-11T15:00:00+00:00" })]],
+    ["only the decision of the value the flag saw", [dec({ fact_id: "f0000000-0000-4000-8000-000000000001" })]],
+  ])("offers Close as kept only, with a quiet reason, when the value has %s", (_why, decisions) => {
+    serve(company({ open: [flag()] }, { decisions }));
     renderPage();
-    const btn = within(sharesBlock()).getByRole("button", { name: "Close as fixed…" });
-    expect(btn).toBeDisabled();
+    expect(within(sharesBlock()).queryByRole("button", { name: "Close as fixed…" })).not.toBeInTheDocument();
+    expect(within(sharesBlock()).getByRole("button", { name: "Close as kept…" })).toBeEnabled();
     expect(within(sharesBlock()).getByTestId("cf-flag-fixed-reason")).toHaveTextContent(
-      "Fix the value first, then close the flag as fixed.",
+      "No fix since this flag was raised: fix the value first, then close the flag as fixed, or close it as kept.",
     );
+  });
+
+  it("offers the fix a reopened flag was first closed with: it is judged from when the user first raised it", () => {
+    // flagged 11-12, fixed 11-14 (dec()), closed fixed, reopened 11-16: the reopen row is newer than the fix
+    const reopened = flag({
+      id: FID(6),
+      reopens: FID(1),
+      reopened_by: STEWARD,
+      opened_at: "2026-11-16T09:00:00+00:00",
+      first_opened_at: "2026-11-12T09:00:00+00:00",
+    });
+    serve(company({ open: [reopened] }, { decisions: [dec()] }));
+    renderPage();
+    expect(within(sharesBlock()).getByRole("button", { name: "Close as fixed…" })).toBeEnabled();
+  });
+
+  it("names the fix made for each flag: a flag raised after the fix offers Close as kept only", () => {
+    const early = flag({ id: FID(1), opened_at: "2026-11-12T09:00:00+00:00" });
+    const late = flag({
+      id: FID(2),
+      opened_at: "2026-11-15T09:00:00+00:00",
+      first_opened_at: "2026-11-15T09:00:00+00:00",
+    });
+    serve(company({ open: [early, late] }, { decisions: [dec()] }));
+    renderPage();
+    const [first, second] = within(sharesBlock()).getAllByTestId("cf-flag-open");
+    expect(within(first).getByRole("button", { name: "Close as fixed…" })).toBeEnabled();
+    expect(within(second).queryByRole("button", { name: "Close as fixed…" })).not.toBeInTheDocument();
+    expect(within(second).getByTestId("cf-flag-fixed-reason")).toBeInTheDocument();
   });
 
   it("has a way back: Cancel closes the form and sends nothing", async () => {

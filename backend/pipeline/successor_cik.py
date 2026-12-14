@@ -991,14 +991,17 @@ def carried_successors(payloads: Iterable[Mapping]) -> CarriedSuccessors | None:
     return CarriedSuccessors(newest=inv.newest, rows=carry("rows"), links=carry("links"))
 
 
-def previous_successor_keys(*, base_dir: Path | None = None) -> set[str] | None:
+def previous_successor_keys(
+    *, base_dir: Path | None = None, runs: Iterable[Mapping] | None = None
+) -> set[str] | None:
     """The row keys of the carried successor-CIK inventory (``carried_successors``) — what the next pass
     diffs against so a row pages ONCE, across a skipped-thesis catch-up too. ``None`` (distinct from an empty
     set) when no pass has scanned yet: the first pass after T7 deploys pages its whole inventory ONCE.
-    Fail-open per artifact. Pure file read."""
+    Fail-open per artifact. Pure file read. ``runs`` is the pass's shared ``cron_run_log.RunLogs`` view;
+    ``None`` reads the history fresh."""
     from pipeline.cron_run_log import list_run_logs  # lazy: cron_run_log imports this module
 
-    inv = carried_successors(list_run_logs(base_dir=base_dir))
+    inv = carried_successors(list_run_logs(base_dir=base_dir) if runs is None else runs)
     return None if inv is None else inv.keys()
 
 

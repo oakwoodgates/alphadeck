@@ -2346,6 +2346,32 @@ class AdminRunEnvOut(BaseModel):
     notifier: str | None = None
 
 
+class AdminFundamentalsRefreshOut(BaseModel):
+    """The nightly fundamentals refresh on one pass (the run artifact's ``fundamentals_failures`` and the theses'
+    ``fundamentals_error``), the name-error way: ``new`` = companies whose refresh failed on this pass and not on
+    the pass before that listed them, ``known`` = the rest of tonight's failures (deduped across theses; a 404, no
+    companyfacts, and a lock-busy "not refreshed" are not failures), ``thesis_errors`` = theses whose whole refresh
+    step raised. What paged is the run row's ``problems`` line.
+    """
+
+    new: int = 0
+    known: int = 0
+    thesis_errors: int = 0
+
+
+class AdminPassengerFailureOut(BaseModel):
+    """One passenger leg after the artifact (the shell sweep, the SPAC radar, the fund radar, platform extraction)
+    that failed on a pass (the artifact's ``passenger_failures`` block): ``raised`` = the whole leg raised (its
+    one-line ``error``), ``errors`` = its per-item error count, ``samples`` = the first few item error texts.
+    """
+
+    leg: str
+    raised: bool = False
+    error: str | None = None
+    errors: int = 0
+    samples: list[str] = []
+
+
 class AdminRunOut(BaseModel):
     """One daily pass, as the run-of-record artifact recorded it (``pipeline/cron_run_log.py`` — the
     field names are the ARTIFACT's, not inventions): counts + outcomes only, value-free. ``healthy`` /
@@ -2390,6 +2416,15 @@ class AdminRunOut(BaseModel):
     ``pass_total_s`` is the WHOLE pass's wall time, the legs after the per-thesis loop included (unlike
     ``duration_s``, which ends with the loop); ``top_leg`` / ``top_leg_s`` name the leg it spent the most
     time in (``other`` = time no named leg claimed). All ``null`` on an artifact written before X5.
+
+    ``fundamentals_refresh`` counts the nightly fundamentals refresh's failures on that pass (a passenger: the
+    call still recorded); ``null`` on a pass that did not evaluate the refresh (``--no-live``, or an artifact
+    written before the count existed). What it PAGED (companies failing two passes running, theses whose step
+    newly raised) is a ``problems`` line with the benign marker, re-derived from the artifact like the others.
+
+    ``passenger_failures`` lists the legs after the artifact that raised or reported item errors on that pass
+    (empty on a clean pass and on an artifact written before the block existed). Never ``problems``, never the
+    verdict: the call record is unaffected.
     """
 
     ran_at: str
@@ -2421,6 +2456,8 @@ class AdminRunOut(BaseModel):
     pass_total_s: float | None = None
     top_leg: str | None = None
     top_leg_s: float | None = None
+    fundamentals_refresh: AdminFundamentalsRefreshOut | None = None
+    passenger_failures: list[AdminPassengerFailureOut] = []
 
 
 class AdminPartialNightOut(BaseModel):
@@ -3523,6 +3560,104 @@ class AdminEditionsCutOut(BaseModel):
     attention: bool = False
 
 
+class AdminNightlyPassengerOut(BaseModel):
+    """One passenger leg that failed on the newest finished live pass: ``raised`` = the whole leg raised,
+    ``errors`` = its item error count, ``passes`` = how many finished live passes running it has failed (``since``
+    = the as-of of the oldest of them), ``sample`` = the leg's error, else its first item error. Lenient: built from
+    stored artifacts."""
+
+    leg: str
+    raised: bool = False
+    errors: int = 0
+    passes: int = 1
+    since: date | None = None
+    sample: str | None = None
+
+
+class AdminNightlyCompanyOut(BaseModel):
+    """One company a fundamentals data flag holds today: ``since`` = the as-of the flag dates from, ``error`` = the
+    refresh error on one line (refresh failed), ``last_clean`` = the as-of it last read clean (newly missing).
+    ``beyond_walk`` (newly missing) = no clean read is in the recent run artifacts Admin reads, but fundamentals rows
+    are stored for the company: ``since`` is then the oldest 404 those artifacts hold ("at least since"). ``ticker``
+    and ``cik`` come from the company list, else the artifact; null when neither has one. Texts are one bounded line.
+    """
+
+    security_id: str
+    ticker: str | None = None
+    cik: str | None = None
+    since: date | None = None
+    error: str | None = None
+    last_clean: date | None = None
+    beyond_walk: bool = False
+
+
+class AdminNightlyNonSessionOut(BaseModel):
+    """The newest catch-up or scheduled-shape run that met a non-session date (``pipeline.daily`` exit 4), shown for
+    seven days: ``shape`` = ``scheduled`` / ``catch-up`` / ``retry``; ``at`` = when it ran (UTC); ``run_kind`` =
+    ``cron`` for the sidecar, ``manual`` for a person, null on an entry written before it was recorded.
+    """
+
+    asof: date | None = None
+    at: datetime
+    shape: str | None = None
+    run_kind: str | None = None
+
+
+class AdminNoSecFactsCompanyOut(BaseModel):
+    """One company with no SEC fundamentals now: ``ticker`` and ``cik`` from the company list (null when it has none).
+    ``decided`` = the permanent reason of the steward's standing Stale companies decision (``deregistered``,
+    ``delisted``, ``wound_down``, ``succeeded``), which keeps a company whose companyfacts went missing off the loud
+    block; null when none stands. One bounded line."""
+
+    security_id: str
+    ticker: str | None = None
+    cik: str | None = None
+    decided: str | None = None
+
+
+class AdminNoSecFactsOut(BaseModel):
+    """The companies whose every listing in the newest run artifacts is a 404 from SEC's companyfacts: SEC has no
+    fundamentals for them (``fundamentals_failures.no_facts``). A fact, not a fault: a quiet count, never an alarm.
+    A company whose clean listing aged out of the walk is counted here too."""
+
+    count: int = 0
+    companies: list[AdminNoSecFactsCompanyOut] = []
+
+
+class AdminNightlyIssuesOut(BaseModel):
+    """What about the nightly pass is true NOW (``pipeline/nightly_issues.py``), derived on read from the newest run
+    artifacts, the Settings and the non-session record; every field empty or null when fine, and the whole block
+    null when nothing is. Never a cron verdict, never paged.
+
+    ``passenger_failures`` = the passenger legs that failed on the newest finished live pass whose late steps
+    finished (``asof``), each with how many such passes running. ``late_steps_unfinished_asof`` = the newest finished
+    live pass's late steps did not finish and its run timeout has passed.
+    ``thesis_fundamentals_errors`` = how many theses' whole fundamentals step raised, each judged on the newest pass
+    that evaluated the refresh and ran that thesis (a catch-up's skipped theses keep their earlier verdict); the
+    as-of is the newest deciding pass's. A count, never a card name.
+    ``fundamentals_not_evaluated_since`` = a thesis's newest passes did not evaluate the fundamentals refresh; the
+    as-of since which. ``refresh_failed`` and ``newly_missing`` = the companies the data flags
+    ``fundamentals_refresh_failed`` and ``fundamentals_newly_missing`` hold today. ``cron_at_fallback`` = the
+    configured ``ALPHADECK_CRON_AT`` (``cron_at_configured``, one line of at most 40 characters) is not a valid
+    ``HH:MM``, so the sidecar runs at 22:30. ``non_session`` = the newest catch-up or scheduled-shape run on a
+    non-session date, within the last seven days. ``read_error`` = some part of this block could not be read: that
+    part reads as empty, the rest is shown.
+    """
+
+    asof: date | None = None
+    passenger_failures: list[AdminNightlyPassengerOut] = []
+    thesis_fundamentals_errors: int = 0
+    thesis_fundamentals_errors_asof: date | None = None
+    fundamentals_not_evaluated_since: date | None = None
+    refresh_failed: list[AdminNightlyCompanyOut] = []
+    newly_missing: list[AdminNightlyCompanyOut] = []
+    cron_at_fallback: bool = False
+    cron_at_configured: str | None = None
+    non_session: AdminNightlyNonSessionOut | None = None
+    late_steps_unfinished_asof: date | None = None
+    read_error: bool = False
+
+
 class AdminStatusOut(BaseModel):
     """The admin page's one-GET summary: record freshness + the newest run + the cron verdict + the
     newest DB snapshot + the feed-freshness panel. READ-ONLY — the endpoint owns no tables and writes
@@ -3586,6 +3721,11 @@ class AdminStatusOut(BaseModel):
     ``oauth_clients`` (migration 0080) counts the registered OAuth clients, static and self-registered; ``null``
     when the count could not be read. Read-only, never a cron verdict.
 
+    ``nightly_issues`` is the standing "Nightly issues" block (``AdminNightlyIssuesOut``): what about the nightly
+    pass is true now, each item up while it is true; ``null`` when nothing is. Never a cron verdict.
+    ``fundamentals_no_sec_facts`` is the quiet count of companies SEC has no fundamentals for (a fact, outside that
+    block); ``null`` when there are none.
+
     A thesis NAME belongs to its workspace: wherever this status names a thesis outside the caller's own
     workspace (the feed-freshness panel, the late-only nights) it reads ``workspace <8 hex> · thesis <8 hex>``;
     tickers and security ids stay.
@@ -3612,6 +3752,8 @@ class AdminStatusOut(BaseModel):
     data_tenant_theses: int = 0
     platform_rows_in_workspaces: int = 0
     oauth_clients: AdminOAuthClientsOut | None = None
+    nightly_issues: AdminNightlyIssuesOut | None = None
+    fundamentals_no_sec_facts: AdminNoSecFactsOut | None = None
 
 
 class AdminRunsOut(BaseModel):
@@ -4198,10 +4340,19 @@ class ProfileUpdate(BaseModel):
 
 
 class SlackWebhookOut(BaseModel):
-    """Whether I have a Slack webhook set, and when it was last saved. The URL itself is never returned."""
+    """Whether I have a Slack webhook set, and when it was last saved. The URL itself is never returned. With a
+    webhook set, the newest delivery attempt to it: when (`last_attempt_at`), what (`last_kind`: an armed call,
+    the nightly digest or a test message), whether Slack accepted it (`last_delivered`) and a machine-safe
+    `last_detail` (`http_<status>`, `timeout`, `connection_failed` or `error`), plus when Slack last accepted one
+    (`last_success_at`). All null when nothing has been sent to this webhook yet."""
 
     set: bool
     updated_at: datetime | None = None
+    last_attempt_at: datetime | None = None
+    last_kind: Literal["armed_call", "digest", "test"] | None = None
+    last_delivered: bool | None = None
+    last_detail: str | None = None
+    last_success_at: datetime | None = None
 
 
 class SlackWebhookIn(BaseModel):

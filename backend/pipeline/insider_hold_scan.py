@@ -32,7 +32,7 @@ the pass goes on; a ``--no-live`` pass does not scan and is never a baseline.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -287,12 +287,15 @@ def keys_of(doc: Mapping) -> set[str]:
     return {str(k) for k in block.get("keys") or [] if isinstance(k, str) and k}
 
 
-def previous_hold_keys(*, base_dir: Path | None = None) -> set[str] | None:
+def previous_hold_keys(
+    *, base_dir: Path | None = None, runs: Iterable[Mapping] | None = None
+) -> set[str] | None:
     """The held-row keys of the newest LIVE, FINISHED pass whose scan was evaluated — the baseline (see the
-    module docstring). ``None`` when none exists yet. Fail-open per artifact. Pure file read."""
+    module docstring). ``None`` when none exists yet. Fail-open per artifact. Pure file read. ``runs`` is
+    the pass's shared ``cron_run_log.RunLogs`` view; ``None`` reads the history fresh."""
     from pipeline.cron_run_log import is_finished, list_run_logs  # lazy: cron_run_log imports this
 
-    for doc in list_run_logs(base_dir=base_dir):
+    for doc in (list_run_logs(base_dir=base_dir) if runs is None else runs):
         block = doc.get(BLOCK)
         if (
             doc.get("mode") != "live"

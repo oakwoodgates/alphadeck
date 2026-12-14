@@ -284,7 +284,7 @@ class Settings(BaseSettings):
     # suggestion does not AGREE: the steward reads it and sends the date; true = one click may ratify it. Display
     # and the steward's Accept only (the read and the placement rule never read it); the steward's queue reads it
     # (``repositories.insider_hold_repo``). ALPHADECK_INSIDER_HOLD_ONE_ROW_POR_AGREES; docker-compose.yml passes it to
-    # the backend with the same default (tests/domain/test_settings.py).
+    # the backend and the cron with the same default (tests/domain/test_settings.py).
     insider_hold_one_row_por_agrees: bool = False
     # T1 — the CLOSED-TAPE PROXIMITY window: a stopped price tape reads "closed — stopped trading" (quiet,
     # never pages) only when a SEC delisting form (25 / 25-NSE / 15-12B / 15-12G) was filed within this many

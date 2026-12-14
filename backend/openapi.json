@@ -168,7 +168,7 @@
           "account"
         ],
         "summary": "Get Slack Webhook",
-        "description": "Whether I have a Slack webhook set, and when I last saved it. The URL is never returned (it is a\ncredential).",
+        "description": "Whether I have a Slack webhook set, when I last saved it, and the newest delivery attempt to it (when,\nwhat, whether Slack accepted it, a status class) with when Slack last accepted one. The URL is never returned\n(it is a credential).",
         "operationId": "get_slack_webhook_account_notifications_slack_webhook_get",
         "responses": {
           "200": {
@@ -188,7 +188,7 @@
           "account"
         ],
         "summary": "Set Slack Webhook",
-        "description": "Save my Slack incoming-webhook URL: armed calls and the nightly digest for my cards are pushed there. It\nmust start with `https://hooks.slack.com/` (400 otherwise). Replaces any URL saved before.",
+        "description": "Save my Slack incoming-webhook URL: armed calls and the nightly digest for my cards are pushed there. It\nmust start with `https://hooks.slack.com/` (400 otherwise). Replaces any URL saved before; a different URL\nstarts with no delivery record.",
         "operationId": "set_slack_webhook_account_notifications_slack_webhook_put",
         "requestBody": {
           "content": {
@@ -221,7 +221,7 @@
           "account"
         ],
         "summary": "Clear Slack Webhook",
-        "description": "Remove my Slack webhook: my cards' pushes are logged only. A no-op when none is set.",
+        "description": "Remove my Slack webhook (and its delivery record): my cards' pushes are logged only. A no-op when none is\nset.",
         "operationId": "clear_slack_webhook_account_notifications_slack_webhook_delete",
         "responses": {
           "204": {
@@ -416,7 +416,7 @@
           "account"
         ],
         "summary": "Test Slack Webhook",
-        "description": "Send one plain test line to my saved Slack webhook and report whether Slack accepted it (`delivered`) with\na short `detail`. 404 when no webhook is saved. A delivery failure is an answer, never an error.",
+        "description": "Send one plain test line to my saved Slack webhook and report whether Slack accepted it (`delivered`) with\na short `detail`. 404 when no webhook is saved. A delivery failure is an answer, never an error. The attempt\nbecomes the webhook's newest delivery, labeled a test.",
         "operationId": "test_slack_webhook_account_notifications_slack_webhook_test_post",
         "responses": {
           "200": {
@@ -4295,7 +4295,7 @@
           "admin"
         ],
         "summary": "Start Run Daily",
-        "description": "KICK OFF the full daily pass as a background JOB and return immediately (**202** + ``job_id``);\npoll ``GET /admin/run-daily/jobs/{job_id}``. Fires ONLY on this explicit request \u2014 never on a page\nload, mount, or poll (cost is the operator's to spend; the pass does a LIVE EDGAR pull and can run\n~65 minutes cold). Runs the cron's EXACT unit (``run_daily_pass``): live ingest + call-of-record +\nthe run-log artifact + the health page \u2014 a manual run lands in the run history like the nightly\none. **409** when a run is already in progress ANYWHERE: another process (the cron sidecar, a hand\n``pipeline.daily``, a ``pipeline.backfill``) holding the cross-process call-of-record lock, or this\nprocess's own single slot (a double-click can never stack a second pass). The lock is probed here and\nthen taken for real by the pass itself, which holds it start to finish; a pass that loses the race to\nanother process in between fails VISIBLY on the poll (\"already running\"), never runs alongside it.\n**503** when the database cannot be reached to check. Safe to re-click once finished: the pass is\nidempotent (``record_if_changed`` appends nothing on unchanged facts). The job opens its OWN DB\nconnection (it outlives this request). **Bounded like the sidecar's pass:** it runs in a child process\nfor at most the run timeout (``ALPHADECK_CRON_RUN_TIMEOUT_S``, default 5400 s \u2014 the one value the\nsidecar's ``RUN_TIMEOUT_S`` uses); past it the process is stopped, the run lock is released with it,\nits run artifact is marked ``crashed`` and the poll fails with the timeout.",
+        "description": "KICK OFF the full daily pass as a background JOB and return immediately (**202** + ``job_id``);\npoll ``GET /admin/run-daily/jobs/{job_id}``. Fires ONLY on this explicit request \u2014 never on a page\nload, mount, or poll (cost is the operator's to spend; the pass does a LIVE EDGAR pull and can run\n~65 minutes cold). Runs the cron's EXACT unit (``run_daily_pass``): live ingest + call-of-record +\nthe run-log artifact + the health page \u2014 a manual run lands in the run history like the nightly\none. **409** when a run is already in progress ANYWHERE: another process (the cron sidecar, a hand\n``pipeline.daily``, a ``pipeline.backfill``) holding the cross-process call-of-record lock, or this\nprocess's own single slot (a double-click can never stack a second pass). The lock is probed here and\nthen taken for real by the pass itself, which holds it start to finish; a pass that loses the race to\nanother process in between fails VISIBLY on the poll (\"already running\"), never runs alongside it.\n**503** when the database cannot be reached to check. Safe to re-click once finished: the pass is\nidempotent (``record_if_changed`` appends nothing on unchanged facts). The job opens its OWN DB\nconnection (it outlives this request). **Bounded like the sidecar's pass:** it runs in a child process\nfor at most the run timeout (``ALPHADECK_CRON_RUN_TIMEOUT_S``, default 5400 s \u2014 the one value the\nsidecar's ``RUN_TIMEOUT_S`` uses); past it the process is stopped, the run lock is released with it,\nits run artifact is marked ``crashed`` and the poll fails with the timeout. **409** too on a day that is\nnot a market session (a weekend or an NYSE holiday): no pass is expected, and one would record a call for\na night with no new bars.",
         "operationId": "start_run_daily_admin_run_daily_post",
         "responses": {
           "202": {
@@ -6929,7 +6929,7 @@
           "admin"
         ],
         "summary": "List Awaiting",
-        "description": "The flagged candidates waiting for the steward, newest first: a company-and-type whose newest candidate is\nan undecided flag, with no value shown (``awaiting_steward``) or dated after the value shown (``value``).\nDecided candidates and flags older than the value shown are not listed, nor a value-less ``no-current-sec-count``\nshare-count candidate of a company decided on the Stale companies tab (while that decision applies). ``total``\ncounts all. Read-only.",
+        "description": "The flagged candidates waiting for the steward, newest first: a company-and-type whose newest FLAG candidate\nis undecided (a newer \"nothing\" from a failed read does not hide it; a settled one for a period at least as new\ndoes), with no value shown (``awaiting_steward``) or dated after the value shown (``value``).\nDecided candidates and flags older than the value shown are not listed, nor a value-less ``no-current-sec-count``\nshare-count candidate of a company decided on the Stale companies tab (while that decision applies). ``total``\ncounts all. Read-only.",
         "operationId": "list_awaiting_admin_platform_values_awaiting_get",
         "parameters": [
           {
@@ -7329,7 +7329,7 @@
           "admin"
         ],
         "summary": "Close Flag",
-        "description": "CLOSE an open flag from a user, or an open audit finding, stamped with your email. ``fixed``: name the\napprove or correct that fixed it (``decision_id``: this company's, this value's, not undone; checked under the\ncompany write lock, so an undo cannot slip in between); ``kept``: the value stands, and ``note`` (required) says\nwhy. On a user's flag the user reads the outcome and the note; on an audit finding the note is for the record,\nand the next audit lists it with the value it kept. No Slack message. Undo with ``POST .../flags/{id}/reopen``.\nAnswers the company's new state. **404** unknown flag; **409** already closed (or withdrawn), a decision that\nis not a standing approve or correct of this company's value, or the company is busy; **422** ``kept`` with a\nblank note or a decision, ``fixed`` with no decision, a note over 2,000 characters.",
+        "description": "CLOSE an open flag from a user, or an open audit finding, stamped with your email. ``fixed``: name the\napprove or correct that fixed it (``decision_id``: this company's, this value's, not undone, recorded at or after\nthe flag was opened, and not the decision of the value the flag saw; checked under the company write lock, so an\nundo cannot slip in between); ``kept``: the value stands, and ``note`` (required) says why. On a user's flag the\nuser reads the outcome and the note; on an audit finding the note is for the record, and the next audit lists it\nwith the value it kept. No Slack message. Undo with ``POST .../flags/{id}/reopen``. Answers the company's new\nstate. **404** unknown flag; **409** already closed (or withdrawn), a decision that is not a standing approve or\ncorrect of this company's value made for this flag, or the company is busy; **422** ``kept`` with a blank note\nor a decision, ``fixed`` with no decision, a note over 2,000 characters.",
         "operationId": "close_flag_admin_platform_values_flags__flag_id__close_post",
         "parameters": [
           {
@@ -13472,6 +13472,28 @@
         "title": "AdminFormerNameOut",
         "description": "One of EDGAR's ``formerNames`` for the filer (``since`` / ``until`` as ``YYYY-MM-DD``, ``\"\"`` when\nEDGAR omits them) \u2014 evidence that the company EDGAR lists under a new symbol is the same filer."
       },
+      "AdminFundamentalsRefreshOut": {
+        "properties": {
+          "new": {
+            "type": "integer",
+            "title": "New",
+            "default": 0
+          },
+          "known": {
+            "type": "integer",
+            "title": "Known",
+            "default": 0
+          },
+          "thesis_errors": {
+            "type": "integer",
+            "title": "Thesis Errors",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "AdminFundamentalsRefreshOut",
+        "description": "The nightly fundamentals refresh on one pass (the run artifact's ``fundamentals_failures`` and the theses'\n``fundamentals_error``), the name-error way: ``new`` = companies whose refresh failed on this pass and not on\nthe pass before that listed them, ``known`` = the rest of tonight's failures (deduped across theses; a 404, no\ncompanyfacts, and a lock-busy \"not refreshed\" are not failures), ``thesis_errors`` = theses whose whole refresh\nstep raised. What paged is the run row's ``problems`` line."
+      },
       "AdminHeldRowOut": {
         "properties": {
           "insider_name": {
@@ -15728,6 +15750,365 @@
         "title": "AdminNameChangeFilingOut",
         "description": "An 8-K carrying item 5.03 (an articles amendment \u2014 where a corporate name change is filed)."
       },
+      "AdminNightlyCompanyOut": {
+        "properties": {
+          "security_id": {
+            "type": "string",
+            "title": "Security Id"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          },
+          "cik": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cik"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "last_clean": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Clean"
+          },
+          "beyond_walk": {
+            "type": "boolean",
+            "title": "Beyond Walk",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "security_id"
+        ],
+        "title": "AdminNightlyCompanyOut",
+        "description": "One company a fundamentals data flag holds today: ``since`` = the as-of the flag dates from, ``error`` = the\nrefresh error on one line (refresh failed), ``last_clean`` = the as-of it last read clean (newly missing).\n``beyond_walk`` (newly missing) = no clean read is in the recent run artifacts Admin reads, but fundamentals rows\nare stored for the company: ``since`` is then the oldest 404 those artifacts hold (\"at least since\"). ``ticker``\nand ``cik`` come from the company list, else the artifact; null when neither has one. Texts are one bounded line."
+      },
+      "AdminNightlyIssuesOut": {
+        "properties": {
+          "asof": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asof"
+          },
+          "passenger_failures": {
+            "items": {
+              "$ref": "#/components/schemas/AdminNightlyPassengerOut"
+            },
+            "type": "array",
+            "title": "Passenger Failures",
+            "default": []
+          },
+          "thesis_fundamentals_errors": {
+            "type": "integer",
+            "title": "Thesis Fundamentals Errors",
+            "default": 0
+          },
+          "thesis_fundamentals_errors_asof": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thesis Fundamentals Errors Asof"
+          },
+          "fundamentals_not_evaluated_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fundamentals Not Evaluated Since"
+          },
+          "refresh_failed": {
+            "items": {
+              "$ref": "#/components/schemas/AdminNightlyCompanyOut"
+            },
+            "type": "array",
+            "title": "Refresh Failed",
+            "default": []
+          },
+          "newly_missing": {
+            "items": {
+              "$ref": "#/components/schemas/AdminNightlyCompanyOut"
+            },
+            "type": "array",
+            "title": "Newly Missing",
+            "default": []
+          },
+          "cron_at_fallback": {
+            "type": "boolean",
+            "title": "Cron At Fallback",
+            "default": false
+          },
+          "cron_at_configured": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cron At Configured"
+          },
+          "non_session": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminNightlyNonSessionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "late_steps_unfinished_asof": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Late Steps Unfinished Asof"
+          },
+          "read_error": {
+            "type": "boolean",
+            "title": "Read Error",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "AdminNightlyIssuesOut",
+        "description": "What about the nightly pass is true NOW (``pipeline/nightly_issues.py``), derived on read from the newest run\nartifacts, the Settings and the non-session record; every field empty or null when fine, and the whole block\nnull when nothing is. Never a cron verdict, never paged.\n\n``passenger_failures`` = the passenger legs that failed on the newest finished live pass whose late steps\nfinished (``asof``), each with how many such passes running. ``late_steps_unfinished_asof`` = the newest finished\nlive pass's late steps did not finish and its run timeout has passed.\n``thesis_fundamentals_errors`` = how many theses' whole fundamentals step raised, each judged on the newest pass\nthat evaluated the refresh and ran that thesis (a catch-up's skipped theses keep their earlier verdict); the\nas-of is the newest deciding pass's. A count, never a card name.\n``fundamentals_not_evaluated_since`` = a thesis's newest passes did not evaluate the fundamentals refresh; the\nas-of since which. ``refresh_failed`` and ``newly_missing`` = the companies the data flags\n``fundamentals_refresh_failed`` and ``fundamentals_newly_missing`` hold today. ``cron_at_fallback`` = the\nconfigured ``ALPHADECK_CRON_AT`` (``cron_at_configured``, one line of at most 40 characters) is not a valid\n``HH:MM``, so the sidecar runs at 22:30. ``non_session`` = the newest catch-up or scheduled-shape run on a\nnon-session date, within the last seven days. ``read_error`` = some part of this block could not be read: that\npart reads as empty, the rest is shown."
+      },
+      "AdminNightlyNonSessionOut": {
+        "properties": {
+          "asof": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asof"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "shape": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shape"
+          },
+          "run_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "at"
+        ],
+        "title": "AdminNightlyNonSessionOut",
+        "description": "The newest catch-up or scheduled-shape run that met a non-session date (``pipeline.daily`` exit 4), shown for\nseven days: ``shape`` = ``scheduled`` / ``catch-up`` / ``retry``; ``at`` = when it ran (UTC); ``run_kind`` =\n``cron`` for the sidecar, ``manual`` for a person, null on an entry written before it was recorded."
+      },
+      "AdminNightlyPassengerOut": {
+        "properties": {
+          "leg": {
+            "type": "string",
+            "title": "Leg"
+          },
+          "raised": {
+            "type": "boolean",
+            "title": "Raised",
+            "default": false
+          },
+          "errors": {
+            "type": "integer",
+            "title": "Errors",
+            "default": 0
+          },
+          "passes": {
+            "type": "integer",
+            "title": "Passes",
+            "default": 1
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "sample": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample"
+          }
+        },
+        "type": "object",
+        "required": [
+          "leg"
+        ],
+        "title": "AdminNightlyPassengerOut",
+        "description": "One passenger leg that failed on the newest finished live pass: ``raised`` = the whole leg raised,\n``errors`` = its item error count, ``passes`` = how many finished live passes running it has failed (``since``\n= the as-of of the oldest of them), ``sample`` = the leg's error, else its first item error. Lenient: built from\nstored artifacts."
+      },
+      "AdminNoSecFactsCompanyOut": {
+        "properties": {
+          "security_id": {
+            "type": "string",
+            "title": "Security Id"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          },
+          "cik": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cik"
+          },
+          "decided": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided"
+          }
+        },
+        "type": "object",
+        "required": [
+          "security_id"
+        ],
+        "title": "AdminNoSecFactsCompanyOut",
+        "description": "One company with no SEC fundamentals now: ``ticker`` and ``cik`` from the company list (null when it has none).\n``decided`` = the permanent reason of the steward's standing Stale companies decision (``deregistered``,\n``delisted``, ``wound_down``, ``succeeded``), which keeps a company whose companyfacts went missing off the loud\nblock; null when none stands. One bounded line."
+      },
+      "AdminNoSecFactsOut": {
+        "properties": {
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "default": 0
+          },
+          "companies": {
+            "items": {
+              "$ref": "#/components/schemas/AdminNoSecFactsCompanyOut"
+            },
+            "type": "array",
+            "title": "Companies",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "AdminNoSecFactsOut",
+        "description": "The companies whose every listing in the newest run artifacts is a 404 from SEC's companyfacts: SEC has no\nfundamentals for them (``fundamentals_failures.no_facts``). A fact, not a fault: a quiet count, never an alarm.\nA company whose clean listing aged out of the walk is counted here too."
+      },
       "AdminOAuthClientsOut": {
         "properties": {
           "static": {
@@ -15786,6 +16167,49 @@
         ],
         "title": "AdminPartialNightOut",
         "description": "One scheduled night the pass did not fully cover (M1): some thesis in that night's roster has no\ncall-of-record recorded at/after the night's ``RUN_AT`` and no ``pipeline.backfill`` reconstruction\neither (``pipeline/night_coverage.py``). ``covered`` of ``expected`` theses had a live post-``RUN_AT``\nrow; ``reconstructed_only`` of the rest were backfilled (resolved \u2014 they alone never make a night\npartial) and ``daytime_only`` have only a pre-``RUN_AT`` row; ``late`` of the ``covered`` ones were\nrecorded only after the night's on-time window closed (the next weekday's 06:00 ET EDGAR open \u2014 a\ncatch-up the next day). Counts only \u2014 never a thesis name."
+      },
+      "AdminPassengerFailureOut": {
+        "properties": {
+          "leg": {
+            "type": "string",
+            "title": "Leg"
+          },
+          "raised": {
+            "type": "boolean",
+            "title": "Raised",
+            "default": false
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "errors": {
+            "type": "integer",
+            "title": "Errors",
+            "default": 0
+          },
+          "samples": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Samples",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "leg"
+        ],
+        "title": "AdminPassengerFailureOut",
+        "description": "One passenger leg after the artifact (the shell sweep, the SPAC radar, the fund radar, platform extraction)\nthat failed on a pass (the artifact's ``passenger_failures`` block): ``raised`` = the whole leg raised (its\none-line ``error``), ``errors`` = its per-item error count, ``samples`` = the first few item error texts."
       },
       "AdminPlatformExtractionOut": {
         "properties": {
@@ -17394,6 +17818,24 @@
               }
             ],
             "title": "Top Leg S"
+          },
+          "fundamentals_refresh": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminFundamentalsRefreshOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "passenger_failures": {
+            "items": {
+              "$ref": "#/components/schemas/AdminPassengerFailureOut"
+            },
+            "type": "array",
+            "title": "Passenger Failures",
+            "default": []
           }
         },
         "type": "object",
@@ -17414,7 +17856,7 @@
           "catch_up"
         ],
         "title": "AdminRunOut",
-        "description": "One daily pass, as the run-of-record artifact recorded it (``pipeline/cron_run_log.py`` \u2014 the\nfield names are the ARTIFACT's, not inventions): counts + outcomes only, value-free. ``healthy`` /\n``problems`` are ``assess_health`` re-read from the same numbers, so the freeze detector\n(``edgar_fetches_completed == 0`` on a live run over the theses it processed \u2014 O5 \u2014 or, on an artifact\nthat recorded the ratio floor, fewer than that floor of its EDGAR-eligible companies with fresh SEC\ndata), withheld calls, thesis errors, and a failed BENCHMARK refresh (the shared SPY/IWM tape\n``benchmark_rs`` reads \u2014 a fail-open passenger leg whose faults used to reach stdout only) surface on\nevery row \u2014 a bad run can never hide behind a green history. The benchmark counts live on the artifact\nfor exactly that reason; a row written before they existed reads clean, never broken. ``mode`` is\n``\"live\" | \"no-live\"`` (the R2 recording-gate signal); ``ran_at`` is the artifact's ``started_at`` (UTC\nISO). ``catch_up`` = a ``--catch-up`` pass (the sidecar's boot / late-wake catch-up); an artifact\nwritten before the key existed reads ``False``.\n\nO5 \u2014 ``edgar_fetches`` is the EDGAR pulls the pass ATTEMPTED; ``edgar_fetches_completed`` the ones that\nreturned data, which is what the freeze verdict reads (an empty User-Agent once made 255 attempts and\n0 completions, and the attempt count read healthy). ``null`` on an artifact written before O5: that row\nkeeps the verdict it was paged under (attempts, with a catch-up exempt wholesale).\n\nPhase 1B (each ``null`` / empty on an artifact written before it existed \u2014 never an alarm by absence):\n``code_sha`` / ``config_hash`` / ``run_kind`` + ``env`` are the pass's RUN IDENTITY and non-secret env\nfingerprint (I1/I2); ``audit`` is its nightly SELF-AUDIT (V1) \u2014 a failed check is a ``problems`` line\nand makes ``healthy`` false; ``name_errors_new`` are the ``\"<ticker> (<leg>)\"`` labels of names whose\ningest leg started failing that night (O1 \u2014 a ``problems`` line with the benign marker: the thesis\nstill recorded) and ``name_errors_known`` the quiet count of names failing the same way as the pass\nbefore.\n\n``skipped`` (M2) = theses a ``--catch-up`` pass left alone because an ON-TIME call-of-record for the\nnight already stood (a catch-up never re-records one); ``0`` on every other pass and on an artifact\nwritten before M2.\n\n``split_defects_new`` (T4) are the labels of the split-basis defects that pass flagged as NEW\n(``\"<ticker> <kind> x<factor> (<date>)\"`` \u2014 a ``problems`` line with the benign marker: a vendor tape\ndefect, flag only).\n\n``split_called_off_new`` (F10) are the labels of the listed splits that a filing the pass read NEWLY called\noff (``\"<ticker> <ratio> (<status>, first session <date>): called off by <form> <accession> (filed <date>)\"``\n\u2014 a ``problems`` line with the benign marker: display only, the steward settles it on the Splits panel); empty\non a run written before it.\n\nX5 (measurement only, from the artifact's ``timings`` block \u2014 ``pipeline/pass_timings.py``):\n``pass_total_s`` is the WHOLE pass's wall time, the legs after the per-thesis loop included (unlike\n``duration_s``, which ends with the loop); ``top_leg`` / ``top_leg_s`` name the leg it spent the most\ntime in (``other`` = time no named leg claimed). All ``null`` on an artifact written before X5."
+        "description": "One daily pass, as the run-of-record artifact recorded it (``pipeline/cron_run_log.py`` \u2014 the\nfield names are the ARTIFACT's, not inventions): counts + outcomes only, value-free. ``healthy`` /\n``problems`` are ``assess_health`` re-read from the same numbers, so the freeze detector\n(``edgar_fetches_completed == 0`` on a live run over the theses it processed \u2014 O5 \u2014 or, on an artifact\nthat recorded the ratio floor, fewer than that floor of its EDGAR-eligible companies with fresh SEC\ndata), withheld calls, thesis errors, and a failed BENCHMARK refresh (the shared SPY/IWM tape\n``benchmark_rs`` reads \u2014 a fail-open passenger leg whose faults used to reach stdout only) surface on\nevery row \u2014 a bad run can never hide behind a green history. The benchmark counts live on the artifact\nfor exactly that reason; a row written before they existed reads clean, never broken. ``mode`` is\n``\"live\" | \"no-live\"`` (the R2 recording-gate signal); ``ran_at`` is the artifact's ``started_at`` (UTC\nISO). ``catch_up`` = a ``--catch-up`` pass (the sidecar's boot / late-wake catch-up); an artifact\nwritten before the key existed reads ``False``.\n\nO5 \u2014 ``edgar_fetches`` is the EDGAR pulls the pass ATTEMPTED; ``edgar_fetches_completed`` the ones that\nreturned data, which is what the freeze verdict reads (an empty User-Agent once made 255 attempts and\n0 completions, and the attempt count read healthy). ``null`` on an artifact written before O5: that row\nkeeps the verdict it was paged under (attempts, with a catch-up exempt wholesale).\n\nPhase 1B (each ``null`` / empty on an artifact written before it existed \u2014 never an alarm by absence):\n``code_sha`` / ``config_hash`` / ``run_kind`` + ``env`` are the pass's RUN IDENTITY and non-secret env\nfingerprint (I1/I2); ``audit`` is its nightly SELF-AUDIT (V1) \u2014 a failed check is a ``problems`` line\nand makes ``healthy`` false; ``name_errors_new`` are the ``\"<ticker> (<leg>)\"`` labels of names whose\ningest leg started failing that night (O1 \u2014 a ``problems`` line with the benign marker: the thesis\nstill recorded) and ``name_errors_known`` the quiet count of names failing the same way as the pass\nbefore.\n\n``skipped`` (M2) = theses a ``--catch-up`` pass left alone because an ON-TIME call-of-record for the\nnight already stood (a catch-up never re-records one); ``0`` on every other pass and on an artifact\nwritten before M2.\n\n``split_defects_new`` (T4) are the labels of the split-basis defects that pass flagged as NEW\n(``\"<ticker> <kind> x<factor> (<date>)\"`` \u2014 a ``problems`` line with the benign marker: a vendor tape\ndefect, flag only).\n\n``split_called_off_new`` (F10) are the labels of the listed splits that a filing the pass read NEWLY called\noff (``\"<ticker> <ratio> (<status>, first session <date>): called off by <form> <accession> (filed <date>)\"``\n\u2014 a ``problems`` line with the benign marker: display only, the steward settles it on the Splits panel); empty\non a run written before it.\n\nX5 (measurement only, from the artifact's ``timings`` block \u2014 ``pipeline/pass_timings.py``):\n``pass_total_s`` is the WHOLE pass's wall time, the legs after the per-thesis loop included (unlike\n``duration_s``, which ends with the loop); ``top_leg`` / ``top_leg_s`` name the leg it spent the most\ntime in (``other`` = time no named leg claimed). All ``null`` on an artifact written before X5.\n\n``fundamentals_refresh`` counts the nightly fundamentals refresh's failures on that pass (a passenger: the\ncall still recorded); ``null`` on a pass that did not evaluate the refresh (``--no-live``, or an artifact\nwritten before the count existed). What it PAGED (companies failing two passes running, theses whose step\nnewly raised) is a ``problems`` line with the benign marker, re-derived from the artifact like the others.\n\n``passenger_failures`` lists the legs after the artifact that raised or reported item errors on that pass\n(empty on a clean pass and on an artifact written before the block existed). Never ``problems``, never the\nverdict: the call record is unaffected."
       },
       "AdminRunsOut": {
         "properties": {
@@ -19620,6 +20062,26 @@
                 "type": "null"
               }
             ]
+          },
+          "nightly_issues": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminNightlyIssuesOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fundamentals_no_sec_facts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminNoSecFactsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -19628,7 +20090,7 @@
           "cron"
         ],
         "title": "AdminStatusOut",
-        "description": "The admin page's one-GET summary: record freshness + the newest run + the cron verdict + the\nnewest DB snapshot + the feed-freshness panel. READ-ONLY \u2014 the endpoint owns no tables and writes\nnothing (test-proved; the ``last_backup`` join is a pure directory read, and ``tape`` is read from\nthe run artifacts). ``last_backup`` is ``None`` = the quiet \"no snapshots yet\" state; ``tape`` is\n``None`` until a pass has evaluated feed recency (the quiet \"not looked yet\" state).\n\n``backend_sha`` is this backend's OWN ``Settings.image_sha`` (``null`` = built without ``GIT_SHA``) and\n``cron_sha`` the ``code_sha`` the newest CRON-kind run artifact recorded (``null`` = unknown, or no\ncron pass has recorded its identity yet) \u2014 the pair the identity alarm compares (I1). The latest\nself-audit rides ``last_run.audit``.\n\nM1: ``last_run`` is the newest FINISHED pass (a pre-M1 artifact counts as finished); when the newest\nartifact is a pass that has not finished, ``unfinished_run`` describes it (``null`` otherwise).\n\n``split_defects`` (T4) is the split-basis panel \u2014 ``null`` until a finished live pass has scanned (a\npartial catch-up counts: the scan reads the whole basket union); a defect is a FEED problem (flag\nonly), so it never changes ``cron.status``.\n\n``price_repairs`` (T2 + Q8 + T3 + T7) is the \"Price feed repairs\" panel \u2014 renamed names with their\nsplice-verified successors to Adopt, unpriceable names to Set / Acknowledge / Remove, members whose\ncompany now files under a successor CIK to Adopt, the quiet closed and acknowledged names, and every\nstanding operator repair with its Undo. A feed matter, never the cron verdict.\n\n``splits_needs_review`` (split plan S1) is how many splits on the split list one source could not settle\n(one source only, a disagreement, an extractor abstain) \u2014 the \"Splits\" panel (``GET /admin/splits``) holds\nthem. ``null`` when the count could not be read; never a cron verdict.\n\n``insider_holds_owed`` (bad dates step 3) is how many held insider rows are OWED a steward decision \u2014 the\n\"Held insider rows\" panel (``GET /admin/insider-holds``) holds them; quiet at 0. ``null`` when the count could\nnot be read; never a cron verdict.\n\n``fundamentals_set_aside`` (migration 0062) is how many stored fundamentals versions are set aside \u2014 the\nrevenue rows the data-quality screen would have refused, stored before it existed, which every read skips\n(``python -m pipeline.set_aside_fundamentals``). A quiet line; ``null`` when the count could not be read.\n\n``editions_nightly`` (editions S5) is the Scoreboard editions' nightly page job's one line, from its newest\napplied run artifact; ``null`` until that job has run (a directory read \u2014 no DB). Never a cron verdict.\n\n``missing_closes`` (2026-10-23) is the missing-closing-price flag: the night's quiet count line and, loud,\nany older session's close still missing after a later session's pass; ``null`` until a live pass has run\nthe check (a file read \u2014 no DB). Never paged, never a cron verdict.\n``editions_cut`` (editions S7) is the automatic cut's one line for seven days after it published the\nnewest edition (a DB read of that edition); ``null`` otherwise. Never a cron verdict.\n``master_refresh`` is the weekly company-list refresh's one line, from its newest applied run artifact\n(``data/master_runs``; a directory read), with the conflicts the newest finished run left unapplied, overlaid\nby SELECTs of the rows they name; ``null`` until it has run. Never a cron verdict.\n``platform_extraction`` (V2 W3c) is background extraction's one line: the newer of the nightly pass's block\nand the newest backfill / onboarding / by-hand run (directory reads \u2014 no DB); ``null`` until one has run.\nNever a cron verdict.\n\n``data_tenant_theses`` (auth PR 2) is how many ``thesis`` rows sit under the DATA tenant ``...0001``. It\nshould be 0: a card belongs to a workspace (migration 0078 moved the founding operator's cards out), and a\ncard left on the data tenant is read by no workspace. The Admin page shows one loud line when it is not 0.\n\n``platform_rows_in_workspaces`` (V2 W0b) is how many ``fact_shares_outstanding`` plus ``fact_cash_burn`` rows\nsit under any tenant but the data tenant. V2 reads both from the data tenant only, so it should be 0 once\n``python -m pipeline.v2_cutover move-platform-facts --apply`` has run; the Admin page shows one loud line\nnaming that command when it is not. Fail-open (0 when the count could not be read).\n\n``oauth_clients`` (migration 0080) counts the registered OAuth clients, static and self-registered; ``null``\nwhen the count could not be read. Read-only, never a cron verdict.\n\nA thesis NAME belongs to its workspace: wherever this status names a thesis outside the caller's own\nworkspace (the feed-freshness panel, the late-only nights) it reads ``workspace <8 hex> \u00b7 thesis <8 hex>``;\ntickers and security ids stay."
+        "description": "The admin page's one-GET summary: record freshness + the newest run + the cron verdict + the\nnewest DB snapshot + the feed-freshness panel. READ-ONLY \u2014 the endpoint owns no tables and writes\nnothing (test-proved; the ``last_backup`` join is a pure directory read, and ``tape`` is read from\nthe run artifacts). ``last_backup`` is ``None`` = the quiet \"no snapshots yet\" state; ``tape`` is\n``None`` until a pass has evaluated feed recency (the quiet \"not looked yet\" state).\n\n``backend_sha`` is this backend's OWN ``Settings.image_sha`` (``null`` = built without ``GIT_SHA``) and\n``cron_sha`` the ``code_sha`` the newest CRON-kind run artifact recorded (``null`` = unknown, or no\ncron pass has recorded its identity yet) \u2014 the pair the identity alarm compares (I1). The latest\nself-audit rides ``last_run.audit``.\n\nM1: ``last_run`` is the newest FINISHED pass (a pre-M1 artifact counts as finished); when the newest\nartifact is a pass that has not finished, ``unfinished_run`` describes it (``null`` otherwise).\n\n``split_defects`` (T4) is the split-basis panel \u2014 ``null`` until a finished live pass has scanned (a\npartial catch-up counts: the scan reads the whole basket union); a defect is a FEED problem (flag\nonly), so it never changes ``cron.status``.\n\n``price_repairs`` (T2 + Q8 + T3 + T7) is the \"Price feed repairs\" panel \u2014 renamed names with their\nsplice-verified successors to Adopt, unpriceable names to Set / Acknowledge / Remove, members whose\ncompany now files under a successor CIK to Adopt, the quiet closed and acknowledged names, and every\nstanding operator repair with its Undo. A feed matter, never the cron verdict.\n\n``splits_needs_review`` (split plan S1) is how many splits on the split list one source could not settle\n(one source only, a disagreement, an extractor abstain) \u2014 the \"Splits\" panel (``GET /admin/splits``) holds\nthem. ``null`` when the count could not be read; never a cron verdict.\n\n``insider_holds_owed`` (bad dates step 3) is how many held insider rows are OWED a steward decision \u2014 the\n\"Held insider rows\" panel (``GET /admin/insider-holds``) holds them; quiet at 0. ``null`` when the count could\nnot be read; never a cron verdict.\n\n``fundamentals_set_aside`` (migration 0062) is how many stored fundamentals versions are set aside \u2014 the\nrevenue rows the data-quality screen would have refused, stored before it existed, which every read skips\n(``python -m pipeline.set_aside_fundamentals``). A quiet line; ``null`` when the count could not be read.\n\n``editions_nightly`` (editions S5) is the Scoreboard editions' nightly page job's one line, from its newest\napplied run artifact; ``null`` until that job has run (a directory read \u2014 no DB). Never a cron verdict.\n\n``missing_closes`` (2026-10-23) is the missing-closing-price flag: the night's quiet count line and, loud,\nany older session's close still missing after a later session's pass; ``null`` until a live pass has run\nthe check (a file read \u2014 no DB). Never paged, never a cron verdict.\n``editions_cut`` (editions S7) is the automatic cut's one line for seven days after it published the\nnewest edition (a DB read of that edition); ``null`` otherwise. Never a cron verdict.\n``master_refresh`` is the weekly company-list refresh's one line, from its newest applied run artifact\n(``data/master_runs``; a directory read), with the conflicts the newest finished run left unapplied, overlaid\nby SELECTs of the rows they name; ``null`` until it has run. Never a cron verdict.\n``platform_extraction`` (V2 W3c) is background extraction's one line: the newer of the nightly pass's block\nand the newest backfill / onboarding / by-hand run (directory reads \u2014 no DB); ``null`` until one has run.\nNever a cron verdict.\n\n``data_tenant_theses`` (auth PR 2) is how many ``thesis`` rows sit under the DATA tenant ``...0001``. It\nshould be 0: a card belongs to a workspace (migration 0078 moved the founding operator's cards out), and a\ncard left on the data tenant is read by no workspace. The Admin page shows one loud line when it is not 0.\n\n``platform_rows_in_workspaces`` (V2 W0b) is how many ``fact_shares_outstanding`` plus ``fact_cash_burn`` rows\nsit under any tenant but the data tenant. V2 reads both from the data tenant only, so it should be 0 once\n``python -m pipeline.v2_cutover move-platform-facts --apply`` has run; the Admin page shows one loud line\nnaming that command when it is not. Fail-open (0 when the count could not be read).\n\n``oauth_clients`` (migration 0080) counts the registered OAuth clients, static and self-registered; ``null``\nwhen the count could not be read. Read-only, never a cron verdict.\n\n``nightly_issues`` is the standing \"Nightly issues\" block (``AdminNightlyIssuesOut``): what about the nightly\npass is true now, each item up while it is true; ``null`` when nothing is. Never a cron verdict.\n``fundamentals_no_sec_facts`` is the quiet count of companies SEC has no fundamentals for (a fact, outside that\nblock); ``null`` when there are none.\n\nA thesis NAME belongs to its workspace: wherever this status names a thesis outside the caller's own\nworkspace (the feed-freshness panel, the late-only nights) it reads ``workspace <8 hex> \u00b7 thesis <8 hex>``;\ntickers and security ids stay."
       },
       "AdminSuccessorCandidateOut": {
         "properties": {
@@ -50079,6 +50541,22 @@
               }
             ],
             "title": "Candidate Id"
+          },
+          "decided_action": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "approve",
+                  "correct",
+                  "dismiss"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided Action"
           }
         },
         "type": "object",
@@ -50086,7 +50564,7 @@
           "outcome"
         ],
         "title": "PlatformExtractValueOut",
-        "description": "What one \"Extract now\" did for ONE value type. ``outcome`` (above); ``reason`` the extractor's reason for a\n``nothing_found``, the attempt's one-line error for ``failed``, the detail for ``skipped``; ``written`` = a row\nwas appended for this type now; ``fact_id`` / ``candidate_id`` the fact or candidate that stands for it."
+        "description": "What one \"Extract now\" did for ONE value type. ``outcome`` (above); ``reason`` the extractor's reason for a\n``nothing_found``, the attempt's one-line error for ``failed``, the detail for ``skipped``; ``written`` = a row\nwas appended for this type now; ``fact_id`` / ``candidate_id`` the fact or candidate that stands for it;\n``decided_action`` = nothing was written because the same flagged reading was already decided (``approve`` /\n``correct`` / ``dismiss``, the standing decision on ``candidate_id``): this reading is not queued again (another\nflag may still wait), and undoing that decision lets it queue again. None when the reading was written or still awaits."
       },
       "PlatformExtractionAttemptOut": {
         "properties": {
@@ -50677,6 +51155,11 @@
             "format": "date-time",
             "title": "Opened At"
           },
+          "first_opened_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First Opened At"
+          },
           "current_when_flagged": {
             "type": "string",
             "enum": [
@@ -50824,10 +51307,11 @@
           "id",
           "value_type",
           "opened_at",
+          "first_opened_at",
           "current_when_flagged"
         ],
         "title": "PlatformUserFlagOut",
-        "description": "One flag on a value of this company, as the steward reads it (W5c): a user's flag or an audit finding\n(``origin``, 0228). Steward routes only: it names the raiser (``user_email``, decision B4 (a); on an audit\nfinding, the steward who ran the audit).\n\n- ``origin`` ``user`` (a plain user's flag) or ``audit`` (a finding of the share-count audit, which no user\n  reads).\n- ``value_type`` ``shares_outstanding`` / ``cash_burn``; ``note`` the user's words, or the audit's findings,\n  plain text as stored; ``opened_at`` when it was raised (for a reopen row: when the steward reopened it).\n- ``current_when_flagged``: what the server recorded as current when it was raised: ``value`` (``seen_value``,\n  the stored version, ``set_aside`` if an undo has since set it aside), ``withheld`` (a share count the steward\n  had withheld from users on the Stale companies tab: ``seen_value`` is that count, which the user did not see),\n  ``awaiting`` (``seen_candidate``, the candidate that was awaiting the steward) or ``none`` (no value yet). None\n  of the two when the row is gone.\n- ``reopens`` the closed flag this row reopens and ``reopened_by`` the steward who reopened it (0211);\n  ``reopened_as`` the row that later reopened THIS one.\n- Closed: ``closed_at``, ``closed_by`` (a steward's email, or ``user`` for the user's own withdrawal),\n  ``outcome`` ``fixed`` / ``kept`` / ``withdrawn``, ``outcome_note`` (the steward's note, plain text: to the\n  user on a user's flag, for the record on an audit finding). ``fixed_decision`` the approve or correct a ``fixed`` close names; ``fixed_decision_undone`` = that\n  decision has since been undone (the closed row is never rewritten: reopen the flag if the fix no longer\n  stands).\n- ``can_reopen``; ``reopen_refusal`` the fixed sentence the reopen route would answer (None when it can)."
+        "description": "One flag on a value of this company, as the steward reads it (W5c): a user's flag or an audit finding\n(``origin``, 0228). Steward routes only: it names the raiser (``user_email``, decision B4 (a); on an audit\nfinding, the steward who ran the audit).\n\n- ``origin`` ``user`` (a plain user's flag) or ``audit`` (a finding of the share-count audit, which no user\n  reads).\n- ``value_type`` ``shares_outstanding`` / ``cash_burn``; ``note`` the user's words, or the audit's findings,\n  plain text as stored; ``opened_at`` when it was raised (for a reopen row: when the steward reopened it);\n  ``first_opened_at`` when the ORIGINAL flag at the root of its reopen chain was raised (``opened_at`` on a\n  flag that reopens nothing): a ``fixed`` close names a decision recorded at or after it.\n- ``current_when_flagged``: what the server recorded as current when it was raised: ``value`` (``seen_value``,\n  the stored version, ``set_aside`` if an undo has since set it aside), ``withheld`` (a share count the steward\n  had withheld from users on the Stale companies tab: ``seen_value`` is that count, which the user did not see),\n  ``awaiting`` (``seen_candidate``, the candidate that was awaiting the steward) or ``none`` (no value yet). None\n  of the two when the row is gone.\n- ``reopens`` the closed flag this row reopens and ``reopened_by`` the steward who reopened it (0211);\n  ``reopened_as`` the row that later reopened THIS one.\n- Closed: ``closed_at``, ``closed_by`` (a steward's email, or ``user`` for the user's own withdrawal),\n  ``outcome`` ``fixed`` / ``kept`` / ``withdrawn``, ``outcome_note`` (the steward's note, plain text: to the\n  user on a user's flag, for the record on an audit finding). ``fixed_decision`` the approve or correct a ``fixed`` close names; ``fixed_decision_undone`` = that\n  decision has since been undone (the closed row is never rewritten: reopen the flag if the fix no longer\n  stands).\n- ``can_reopen``; ``reopen_refusal`` the fixed sentence the reopen route would answer (None when it can)."
       },
       "PlatformUserFlagsOut": {
         "properties": {
@@ -57925,6 +58409,68 @@
               }
             ],
             "title": "Updated At"
+          },
+          "last_attempt_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Attempt At"
+          },
+          "last_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "armed_call",
+                  "digest",
+                  "test"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Kind"
+          },
+          "last_delivered": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Delivered"
+          },
+          "last_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Detail"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
           }
         },
         "type": "object",
@@ -57932,7 +58478,7 @@
           "set"
         ],
         "title": "SlackWebhookOut",
-        "description": "Whether I have a Slack webhook set, and when it was last saved. The URL itself is never returned."
+        "description": "Whether I have a Slack webhook set, and when it was last saved. The URL itself is never returned. With a\nwebhook set, the newest delivery attempt to it: when (`last_attempt_at`), what (`last_kind`: an armed call,\nthe nightly digest or a test message), whether Slack accepted it (`last_delivered`) and a machine-safe\n`last_detail` (`http_<status>`, `timeout`, `connection_failed` or `error`), plus when Slack last accepted one\n(`last_success_at`). All null when nothing has been sent to this webhook yet."
       },
       "Slice": {
         "properties": {

@@ -5,15 +5,25 @@ One typed column per setting, NULL = unset, a missing row = every setting unset.
 
 The Slack webhook URL is a credential: no reader here returns it to a route; ``get`` hands the API only whether it
 is set (``SlackWebhookOut``), and the one reader that returns URLs is the nightly's ``webhooks_by_workspace``.
+
+The last Slack delivery (migration 0239): ``record_slack_delivery`` updates the newest attempt in place
+(operational state, not a fact: no history is kept); ``set_slack_webhook`` clears it when the URL changes, so the
+record never describes a webhook other than the one saved.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
 import psycopg
+
+# What ``user_meta.slack_last_kind`` / ``slack_last_detail`` may hold (the migration's CHECKs say the same).
+SLACK_KINDS = frozenset({"armed_call", "digest", "test"})
+_DETAIL_RE = re.compile(r"^(http_[0-9]{3}|timeout|connection_failed|error)$")
 
 
 @dataclass(frozen=True)
@@ -22,6 +32,12 @@ class UserMeta:
 
     slack_webhook_url: str | None
     updated_at: datetime
+    # the newest delivery attempt to this webhook and the last one Slack accepted (all None = nothing sent yet)
+    slack_last_attempt_at: datetime | None = None
+    slack_last_kind: str | None = None
+    slack_last_delivered: bool | None = None
+    slack_last_detail: str | None = None
+    slack_last_success_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -32,30 +48,88 @@ class WorkspaceDestinations:
 
     urls: tuple[str, ...]
     has_super_admin: bool
+    # url -> the enabled users who saved it (sorted): whose last-delivery record a post to that url updates
+    users_by_url: dict[str, tuple[UUID, ...]] = field(default_factory=dict)
 
 
 def get(conn: psycopg.Connection, user_id: UUID) -> UserMeta | None:
     """The user's settings row, or None when they have never saved one."""
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT slack_webhook_url, updated_at FROM user_meta WHERE user_id = %s", (user_id,)
+            "SELECT slack_webhook_url, updated_at, slack_last_attempt_at, slack_last_kind, "
+            "slack_last_delivered, slack_last_detail, slack_last_success_at "
+            "FROM user_meta WHERE user_id = %s",
+            (user_id,),
         )
         row = cur.fetchone()
     if row is None:
         return None
-    return UserMeta(slack_webhook_url=row["slack_webhook_url"], updated_at=row["updated_at"])
+    return UserMeta(
+        slack_webhook_url=row["slack_webhook_url"],
+        updated_at=row["updated_at"],
+        slack_last_attempt_at=row["slack_last_attempt_at"],
+        slack_last_kind=row["slack_last_kind"],
+        slack_last_delivered=row["slack_last_delivered"],
+        slack_last_detail=row["slack_last_detail"],
+        slack_last_success_at=row["slack_last_success_at"],
+    )
 
 
 def set_slack_webhook(conn: psycopg.Connection, user_id: UUID, url: str | None) -> None:
     """Set (or, with ``None``, clear) the user's Slack webhook: an upsert that stamps ``updated_at``. Clearing
-    keeps the row. The caller validates the URL and commits."""
+    keeps the row. A DIFFERENT url (or none) also clears the last-delivery record: it described the old webhook.
+    Saving the same url again keeps it. The caller validates the URL and commits."""
+    changed = "user_meta.slack_webhook_url IS DISTINCT FROM EXCLUDED.slack_webhook_url"
+    keep_or_clear = ", ".join(
+        f"{c} = CASE WHEN {changed} THEN NULL ELSE user_meta.{c} END"
+        for c in (
+            "slack_last_attempt_at",
+            "slack_last_kind",
+            "slack_last_delivered",
+            "slack_last_detail",
+            "slack_last_success_at",
+        )
+    )
     with conn.cursor() as cur:
         cur.execute(
             "INSERT INTO user_meta (user_id, slack_webhook_url) VALUES (%s, %s) "
-            "ON CONFLICT (user_id) DO UPDATE SET slack_webhook_url = EXCLUDED.slack_webhook_url, "
-            "updated_at = now()",
+            "ON CONFLICT (user_id) DO UPDATE SET "
+            + keep_or_clear
+            + ", slack_webhook_url = EXCLUDED.slack_webhook_url, updated_at = now()",
             (user_id, url),
         )
+
+
+def record_slack_delivery(
+    conn: psycopg.Connection,
+    user_ids: Sequence[UUID],
+    url: str,
+    *,
+    kind: str,
+    delivered: bool,
+    detail: str,
+) -> int:
+    """Record one delivery attempt to ``url`` as the newest for each of ``user_ids`` whose saved webhook is STILL
+    ``url`` (a user who replaced or removed it mid-flight is left alone: the attempt was not to their webhook).
+    An in-place UPDATE of the newest attempt (operational state, migration 0239); ``updated_at`` (when the
+    webhook was saved) is untouched. ``detail`` is a machine-safe class only (``http_<status>``, ``timeout``,
+    ``connection_failed``, ``error``): anything else raises ``ValueError`` before any write. Returns the rows
+    updated. The caller commits, in its own short transaction AFTER the POST returned."""
+    if kind not in SLACK_KINDS:
+        raise ValueError(f"not a Slack delivery kind: {kind!r}")
+    if not _DETAIL_RE.fullmatch(detail):  # fullmatch: ``$`` alone also accepts a trailing newline
+        raise ValueError("a Slack delivery detail is a status class only")
+    if not user_ids:
+        return 0
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE user_meta SET slack_last_attempt_at = now(), slack_last_kind = %s, "
+            "slack_last_delivered = %s, slack_last_detail = %s, "
+            "slack_last_success_at = CASE WHEN %s THEN now() ELSE slack_last_success_at END "
+            "WHERE user_id = ANY(%s) AND slack_webhook_url = %s",
+            (kind, delivered, detail, delivered, list(user_ids), url),
+        )
+        return cur.rowcount
 
 
 def webhooks_by_workspace(conn: psycopg.Connection) -> dict[UUID, WorkspaceDestinations]:
@@ -69,7 +143,9 @@ def webhooks_by_workspace(conn: psycopg.Connection) -> dict[UUID, WorkspaceDesti
             "array_remove(array_agg(DISTINCT m.slack_webhook_url) "
             "FILTER (WHERE u.disabled_at IS NULL), NULL) AS urls, "
             "coalesce(bool_or(u.role = 'super_admin' AND u.disabled_at IS NULL), false) "
-            "AS has_super_admin "
+            "AS has_super_admin, "
+            "array_remove(array_agg(m.slack_webhook_url || ' ' || u.id::text) "
+            "FILTER (WHERE u.disabled_at IS NULL), NULL) AS pairs "
             "FROM tenant t "
             "LEFT JOIN app_user u ON u.workspace_id = t.id "
             "LEFT JOIN user_meta m ON m.user_id = u.id "
@@ -77,9 +153,16 @@ def webhooks_by_workspace(conn: psycopg.Connection) -> dict[UUID, WorkspaceDesti
             "GROUP BY t.id"
         )
         rows = cur.fetchall()
-    return {
-        r["id"]: WorkspaceDestinations(
-            urls=tuple(sorted(r["urls"] or ())), has_super_admin=bool(r["has_super_admin"])
+    out: dict[UUID, WorkspaceDestinations] = {}
+    for r in rows:
+        users: dict[str, list[UUID]] = {}
+        for pair in r["pairs"] or ():
+            # the user id holds no space, so the LAST space splits the pair whatever the URL holds
+            url, _, uid = pair.rpartition(" ")
+            users.setdefault(url, []).append(UUID(uid))
+        out[r["id"]] = WorkspaceDestinations(
+            urls=tuple(sorted(r["urls"] or ())),
+            has_super_admin=bool(r["has_super_admin"]),
+            users_by_url={u: tuple(sorted(ids)) for u, ids in users.items()},
         )
-        for r in rows
-    }
+    return out

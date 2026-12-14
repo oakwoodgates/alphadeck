@@ -8,10 +8,14 @@ import {
 } from "../../api/hooks";
 import { errorDetail } from "../../auth/me";
 import { LIMITS } from "../../api/limits";
+import { FAILED_MARK_LABEL, deliveryLine, lastDeliveryFailed } from "./delivery";
 
 // /settings/notifications — my own Slack webhook (docs/AUTH.md §Settings page, docs/FEED_LOOP.md step 3). The URL
 // is write-only: the API never returns it, so the field is always empty on load and the status line says only
-// whether one is set. Remove and the test message show only when one is set. A quiet page: no badges, no banners.
+// whether one is set. Remove and the test message show only when one is set. Under the status line, the last
+// delivery to the webhook (delivery.ts): delivered, not delivered (the error text, then what to do) or nothing sent
+// yet. A quiet page: no banners, and one mark only, the error mark on the tab when the last delivery failed
+// (`SlackTabMark`, WB#3); nothing outside the Settings page.
 export function SlackTab() {
   const status = useSlackWebhook();
   const save = useSetSlackWebhook();
@@ -20,6 +24,7 @@ export function SlackTab() {
   const [url, setUrl] = useState("");
 
   const isSet = status.data?.set === true;
+  const delivery = deliveryLine(status.data);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     test.reset();
@@ -42,6 +47,23 @@ export function SlackTab() {
               ? "Slack webhook set."
               : "No Slack webhook. Armed calls and the nightly digest for your cards are logged only."}
         </p>
+      )}
+      {delivery && (
+        <div className="settings-delivery">
+          <p
+            className={
+              delivery.tone === "failed"
+                ? "settings-status login-error"
+                : delivery.tone === "none"
+                  ? "settings-status muted"
+                  : "settings-status"
+            }
+            data-testid="slack-delivery"
+          >
+            {delivery.text}
+          </p>
+          {delivery.advice && <p className="settings-status muted">{delivery.advice}</p>}
+        </div>
       )}
       <form className="login-form" onSubmit={submit} aria-label="Slack webhook">
         <label>
@@ -94,5 +116,19 @@ export function SlackTab() {
         <p className="login-error">{errorDetail(clear.error, "The webhook was not removed.")}</p>
       )}
     </div>
+  );
+}
+
+// The Notifications tab's error mark (SettingsPage's tablist renders it inside the tab): only when a webhook is set
+// and its last delivery failed, so it never sits on every user's tab (WB#3). An ERROR mark, never a count: a "!" in
+// the error color, named for a screen reader and titled for a pointer. It reads the tab's own status query (one
+// cached read, shared), and clears with it: a later delivered message, a test message, a replaced or removed webhook.
+export function SlackTabMark() {
+  const status = useSlackWebhook();
+  if (!lastDeliveryFailed(status.data)) return null;
+  return (
+    <span className="settings-tab-err" role="img" aria-label={FAILED_MARK_LABEL} title={FAILED_MARK_LABEL}>
+      !
+    </span>
   );
 }

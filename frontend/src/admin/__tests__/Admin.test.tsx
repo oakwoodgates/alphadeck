@@ -706,6 +706,62 @@ describe("Admin — honest loudness on the freshness widget", () => {
     expect(screen.getAllByTestId("adm-cron").at(-1)?.textContent).not.toContain("whole pass");
   });
 
+  it("the Nightly issues block sits on the Cron health card, and nothing shows when it is null", () => {
+    h.status = { ...h.status, data: STATUS_CURRENT };
+    renderAdmin();
+    expect(screen.queryByTestId("adm-nightly-issues")).toBeNull();
+    expect(screen.queryByTestId("adm-no-sec-facts")).toBeNull();
+    const issues = {
+      asof: "2026-07-17",
+      passenger_failures: [],
+      thesis_fundamentals_errors: 0,
+      refresh_failed: [],
+      newly_missing: [],
+      cron_at_fallback: true,
+      cron_at_configured: "7:30",
+    };
+    const facts = { count: 1, companies: [{ security_id: "s9", ticker: "NOFX" }] };
+    h.status = {
+      ...h.status,
+      data: { ...STATUS_CURRENT, nightly_issues: issues, fundamentals_no_sec_facts: facts },
+    };
+    renderAdmin();
+    const card = screen.getAllByTestId("adm-cron").at(-1)!;
+    expect(card.querySelector('[data-testid="adm-nightly-issues"]')).toHaveTextContent("22:30 fallback");
+    expect(card.querySelector('[data-testid="adm-no-sec-facts"]')).toHaveTextContent("1 company has");
+  });
+
+  it("the run line counts fundamentals refresh failures only when there are any", () => {
+    const FUND_RUN = { ...OK_RUN, fundamentals_refresh: { new: 2, known: 3, thesis_errors: 1 } };
+    h.status = { ...h.status, data: { ...STATUS_CURRENT, last_run: FUND_RUN } };
+    renderAdmin();
+    const line = screen.getByTestId("adm-cron").textContent;
+    expect(line).toContain("fundamentals refresh failures: 2 new · 3 known");
+    expect(line).toContain("1 thesis fundamentals step(s) failed");
+    const CLEAN_RUN = { ...OK_RUN, fundamentals_refresh: { new: 0, known: 0, thesis_errors: 0 } };
+    h.status = { ...h.status, data: { ...STATUS_CURRENT, last_run: CLEAN_RUN } };
+    renderAdmin();
+    expect(screen.getAllByTestId("adm-cron").at(-1)?.textContent).not.toContain("fundamentals");
+  });
+
+  it("the run line names failed passenger legs only when there are any", () => {
+    const PASS_RUN = {
+      ...OK_RUN,
+      passenger_failures: [
+        { leg: "spac_radar", raised: true, error: "E: x", errors: 0, samples: [] },
+        { leg: "fund_radar", raised: false, error: null, errors: 3, samples: ["a"] },
+      ],
+    };
+    h.status = { ...h.status, data: { ...STATUS_CURRENT, last_run: PASS_RUN } };
+    renderAdmin();
+    expect(screen.getByTestId("adm-cron").textContent).toContain(
+      "passenger leg(s) failed: spac_radar (raised), fund_radar (3 item errors)",
+    );
+    h.status = { ...h.status, data: { ...STATUS_CURRENT, last_run: OK_RUN } };
+    renderAdmin();
+    expect(screen.getAllByTestId("adm-cron").at(-1)?.textContent).not.toContain("passenger");
+  });
+
   it("a GAPPY record is loud: gappy styling + the missed nights listed, and the cron chip says so", () => {
     h.status = { ...h.status, data: STATUS_GAPPY };
     renderAdmin();

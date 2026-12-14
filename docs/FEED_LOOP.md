@@ -20,7 +20,7 @@ model runs on this path (invariant 3): every fact is a filing or a price bar.
 | Recording | `repositories/calls_repo.py` (`record_if_changed`, `_canonical`) |
 | Locks | `pipeline/run_lock.py`, `db/write_lock.py` |
 | Push policy, digest and destinations | `notify/policy.py`, `pipeline/push_policy.py`, `notify/__init__.py` |
-| Run artifact and the catch-up guard | `pipeline/cron_run_log.py` (`already_ran_live`) |
+| Run artifact and the catch-up guards | `pipeline/cron_run_log.py` (`already_ran_live`, `night_fully_recorded`) |
 | On-time window and lateness | `pipeline/night_coverage.py` |
 | Missed-night reconstruction | `pipeline/backfill.py` |
 
@@ -41,8 +41,8 @@ model runs on this path (invariant 3): every fact is a filing or a price bar.
 | g | The self-audit | `pipeline/self_audit.py` | A failed check pages; the pass goes on |
 | h | Artifact finalized as `finished` | `cron_run_log.write_cron_run_log` | Fail-open |
 | i | The health page | `assess_health` | Fail-open |
-| j | Passenger legs: shell sweep, SPAC radar, fund radar | `radar/shell_sweep.py`, `radar/spac.py`, `radar/funds.py` | Fail-open |
-| k | Platform-value extraction | `pipeline/nightly_extraction.py` | Fail-open; its block is added to the finished artifact |
+| j | Passenger legs: shell sweep, SPAC radar, fund radar | `radar/shell_sweep.py`, `radar/spac.py`, `radar/funds.py` | Fail-open; failures go on the artifact (`passenger_failures`) |
+| k | Platform-value extraction | `pipeline/nightly_extraction.py` | Fail-open; its block is added to the finished artifact, and an error block counts in `passenger_failures` |
 | l | Massive.com share counts for the steward's share-count queue, then the filing search, last | `pipeline/vendor_share_evidence.py` | Fail-open; one quiet report line each |
 
 Legs a, j, k and l run on a live pass only. Each fail-open leg uses its own connection, so its fault cannot
@@ -70,7 +70,7 @@ For each thesis in `thesis_repo.list_all` (every workspace; archived theses are 
 | Step | What | Rule |
 |---|---|---|
 | 1 | Refresh facts: `ingest_thesis` with a recurring EDGAR client and `force_refresh`, walking only the companies no earlier thesis walked cleanly this pass | [INGEST](INGEST.md); [Walk each company once](#walk-each-company-once). A thesis-level raise is captured on the thesis |
-| 1b | Refresh its members' fundamentals (filing-gated `companyfacts`), pulling the due documents on a pool first | Live passes only; [The fundamentals prefetch](#the-fundamentals-prefetch). A fault lands on `fundamentals_error`, never `error`, so it never withholds the call |
+| 1b | Refresh its members' fundamentals (filing-gated `companyfacts`), pulling the due documents on a pool first | Live passes only; [The fundamentals prefetch](#the-fundamentals-prefetch). A fault lands on `fundamentals_error`, never `error`, so it never withholds the call; failures: [FEED_MONITORS](FEED_MONITORS.md), "The run artifact" |
 | 2 | Assemble the call without writing: `call_for_thesis(record=False)` at the as-of, `known_at` now | The same assembler every read uses (invariant 13) |
 | 3 | Detect a transition | The state or verdict differs from the latest call of record at or before this as-of. The event is built here; its enrichment read sits in a savepoint |
 | 4 | Record with `record_if_changed` | Gated ([Recording the call](#recording-the-call)); committed per thesis |
@@ -191,7 +191,13 @@ such a change by keeping the field in the model, never by reverting it wholesale
 Step 5's destination is per user of the thesis's workspace (`notify.notifier_for_workspace`, fed once per pass
 by `user_meta_repo.webhooks_by_workspace`): every enabled user's own webhook from the Settings page,
 deduplicated; else the env `SLACK_WEBHOOK_URL` only when the workspace holds an enabled super admin; else the
-log. A plain user's workspace never reaches the env channel. Health and crash pages always use the env notifier
+log. A plain user's workspace never reaches the env channel. After each armed-call push (loud or quiet) and each
+digest POST to a user's own webhook returns, the pass records it as that user's last delivery (`user_meta`'s
+`slack_last_*`, migration 0239; shown on the Settings page, [AUTH](AUTH.md) "The Settings page"): every enabled user
+who saved that URL in that workspace, in its own short commit on the pass connection, and only when that connection is idle, so it
+never runs inside a thesis's record transaction or holds a lock during a POST. A failure to record is logged and
+never costs the push or the pass. Not recorded: the env channel (not the user's webhook), the SPAC radar's
+announced page, and the health, crash and editions pages. Health and crash pages always use the env notifier
 and carry counts and labels, never a card name; the labels name companies from every workspace's cards by ticker, or by id when there is none (failed names, stale tapes, split defects, successor CIKs).
 
 The push policy (`notify/policy.py`, pure; inverse loudness, invariant 7):
@@ -224,6 +230,12 @@ announced company per workspace. `pipeline.backfill` imports no notifier.
   or after the night's `RUN_AT` and recorded for at least one thesis (`already_ran_live`). A `running` or
   `crashed` artifact never counts, nor does a pass started before `RUN_AT`. `main` re-checks the guard under
   the lock.
+- `--catch-up --retry-partial` is the sidecar's one follow-up to an exit 3. Its guard is stricter
+  (`cron_run_log.night_fully_recorded`): a no-op only when, in the newest such pass, every thesis that was not
+  skipped has a record or a `no-live` withhold. It skips only theses with an on-time row, so it also
+  re-ingests and re-assembles a thesis whose existing row for the night is not on time (unchanged on the first
+  pass over a daytime row), and every thesis when the first pass recorded after 06:00. An unchanged card
+  writes no row and sends no push (`record_if_changed`); a card that changed since appends one, as any pass.
 - A catch-up skips every thesis that already holds an on-time, non-reconstructed row for the night (no
   ingest, no assemble, no write) and records only the missing ones. The on-time window runs from the night's
   `RUN_AT` to EDGAR's next open, 06:00 market time on the next weekday (`night_coverage.on_time_window`). The
@@ -238,17 +250,19 @@ announced company per workspace. `pipeline.backfill` imports no notifier.
 
 ### CLI and exit codes
 
-`python -m pipeline.daily` takes `--asof`, `--no-live`, `--catch-up`, `--late-ok` and `--run-kind`; see
-`--help`.
+`python -m pipeline.daily` takes `--asof`, `--no-live`, `--catch-up`, `--retry-partial` (only with `--catch-up`),
+`--late-ok`, `--allow-non-session` and `--run-kind`; see `--help`.
 
 | Exit | Meaning |
 |---|---|
-| 0 | The night has a call of record for at least one thesis: a quiet unchanged night, a partial night, an empty roster, a `--no-live` pass, or a `--catch-up` no-op |
+| 0 | The night has a call of record and no thesis is missing: a quiet unchanged night, an empty roster, a `--no-live` pass, or a `--catch-up` no-op |
 | 1 | The night has no record: the pass crashed, or every thesis was withheld or errored for a real reason. The sidecar retries on it |
-| 2 | Refused before anything ran: a past `--asof` without `--catch-up`, `--late-ok` or `--no-live`, or a malformed setting |
+| 2 | Refused before anything ran: an empty or malformed `--asof` (never read as today), a past `--asof` without `--catch-up`, `--late-ok` or `--no-live`, a non-session as-of (given or today's) without `--no-live` or `--allow-non-session` (the sidecar's runs exit 4 instead), or a malformed setting |
+| 3 | A NEW partial night: some thesis recorded (or was skipped on time), some thesis not skipped has no record for a reason other than `--no-live`, and one of those was not missing on the previous night's final pass (or that pass cannot say; `partial_exit_code`). The same theses missing again exit 0. The sidecar pings and runs one `--catch-up --retry-partial` |
+| 4 | Not a session: a `--catch-up` or a scheduled `--run-kind cron --late-ok` for an as-of Python's calendar says is not a session. One line, before the lock, the guard and the artifact; nothing written. The sidecar neither pings nor retries |
 | 75 | Did not run: another process holds the call-of-record lock. Nothing written, nothing paged |
 
-Per-thesis errors print and page but never change the exit code (`_failed_to_record`).
+Per-thesis errors print and page through the health page either way (`_failed_to_record`, `_partial_night`).
 
 ### Concurrency and locks
 
@@ -297,7 +311,9 @@ Tests count the table, never the read, because the bitemporal read hides a dupli
 | `PUT /account/notifications/slack-webhook` (the caller's own webhook) | Any signed-in user | `require_user` on the account router; `tests/app/test_auth_gate.py` |
 
 "Run daily now" runs the same `run_daily_pass` in a child process bounded by `Settings.cron_run_timeout_s`. It
-answers 409 while another process holds the call-of-record lock or another "Run daily now" job is running.
+answers 409 while another process holds the call-of-record lock or another "Run daily now" job is running,
+and on a day that is not a market session: no pass is expected, so the detail points to the boot catch-up and
+`pipeline.backfill`.
 
 ## Settings
 
@@ -325,7 +341,7 @@ answers 409 while another process holds the call-of-record lock or another "Run 
 - `python -m pipeline.run` appends a `calls` row unconditionally (`call_for_thesis(record=True)`), outside the
   call-of-record lock, with `run_kind` `manual` and no `reconstructed` mark. Whether it should write at all is
   open.
-- `latest_for_thesis` includes reconstructed rows, so a catch-up of a night that already holds a reconstructed
+- The prior read (`calls_repo.latest_at_or_before`) includes reconstructed rows, so a catch-up of a night that already holds a reconstructed
   row compares its transition against that row.
 
 ## Related

@@ -5,6 +5,7 @@ stopped 2026-08-07). Display-only: the endpoints write nothing, and the call car
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import uuid
@@ -191,9 +192,298 @@ def test_todays_view_says_secs_data_is_behind_and_marks_a_short_history_quietly(
     )
 
 
+def test_todays_view_says_the_fundamentals_refresh_failed_and_a_history_view_does_not(
+    client, db, cron_runs_dir, pinned_today
+):
+    """The ``fundamentals_refresh_failed`` flag, end to end: a run artifact whose live pass recorded the
+    company's refresh failing. Today's view carries it (in doubt, the error and that pass's as-of, no cell, so
+    the row is not marked); a history view never borrows tonight's record; the read writes nothing.
+    """
+    tid, sid = uuid.uuid4(), uuid.uuid4()
+    days = [pinned_today - timedelta(days=i) for i in range(30)]
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO thesis (id, tenant_id, name, narrative) VALUES (%s, %s, %s, %s)",
+            (tid, DEFAULT_TENANT_ID, "refresh test", "n"),
+        )
+        cur.execute(
+            "INSERT INTO security_master (id, tenant_id, ticker, valid_from) VALUES (%s, %s, %s, %s)",
+            (sid, DEFAULT_TENANT_ID, "RFSH", "2020-01-01"),
+        )
+        cur.execute(
+            "INSERT INTO basket_member (id, tenant_id, thesis_id, ordinal, ticker, role, security_id) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            (uuid.uuid4(), DEFAULT_TENANT_ID, tid, 0, "RFSH", "—", sid),
+        )
+        cur.executemany(
+            "INSERT INTO fact_price_eod (tenant_id, security_id, d, close, volume, valid_from) "
+            "VALUES (%s, %s, %s, %s, %s, %s)",
+            [(DEFAULT_TENANT_ID, sid, d, 10.0, 100_000, d) for d in days if is_scheduled_day(d)],
+        )
+    db.commit()
+    night = pinned_today - timedelta(days=1)
+    cron_runs_dir.mkdir(parents=True, exist_ok=True)
+    (cron_runs_dir / "20991231T033000Z.json").write_text(
+        json.dumps(
+            {
+                "status": "finished",
+                "mode": "live",
+                "asof": night.isoformat(),
+                "started_at": "2099-12-31T03:30:00+00:00",
+                "fundamentals_evaluated": True,
+                "fundamentals_failures": [
+                    {"security_id": str(sid), "ticker": "RFSH", "cik": None, "error": "HTTP 500"}
+                ],
+                "fundamentals_clean": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    before = _count(db)
+
+    r = client.get(f"/theses/{tid}/data-flags", params={"asof": str(pinned_today)})
+    assert r.status_code == 200, r.text
+    (mm,) = r.json()["members"]
+    flags = [f for f in mm["flags"] if f["kind"] == "fundamentals_refresh_failed"]
+    assert len(flags) == 1
+    (flag,) = flags
+    assert flag["level"] == "in_doubt" and flag["columns"] == []
+    assert flag["since"] == night.isoformat() and "HTTP 500" in flag["reason"]
+    assert flag["label"] == "fundamentals refresh failed"
+    union = client.get("/data-flags", params={"asof": str(pinned_today)}).json()
+    assert any(
+        f["kind"] == "fundamentals_refresh_failed" for u in union["members"] for f in u["flags"]
+    )
+
+    before_the_night = market_time.current_night() - timedelta(days=1)
+    past = client.get(f"/theses/{tid}/data-flags", params={"asof": str(before_the_night)}).json()
+    assert not any(
+        f["kind"] == "fundamentals_refresh_failed" for u in past["members"] for f in u["flags"]
+    )
+    assert _count(db) == before
+
+
 def test_a_view_before_the_split_and_the_stop_flags_nothing(client, db):
     tid, _ = _seed(db)
     r = client.get(f"/theses/{tid}/data-flags", params={"asof": date(2026, 8, 5).isoformat()})
     assert r.status_code == 200, r.text
     # MVNC's split is not public yet and SKYT still traded: neither name has a flag or a split row
     assert r.json()["members"] == []
+
+
+def test_todays_view_says_sec_fundamentals_newly_missing_and_a_history_view_does_not(
+    client, db, cron_runs_dir, pinned_today
+):
+    """The ``fundamentals_newly_missing`` flag, end to end: an earlier live pass read the company clean, the
+    newest one met a 404. Today's view carries it (in doubt, no cell, the stale-since sentence); a history view
+    never borrows tonight's record; the read writes nothing."""
+    tid, sid = uuid.uuid4(), uuid.uuid4()
+    days = [pinned_today - timedelta(days=i) for i in range(30)]
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO thesis (id, tenant_id, name, narrative) VALUES (%s, %s, %s, %s)",
+            (tid, DEFAULT_TENANT_ID, "missing test", "n"),
+        )
+        cur.execute(
+            "INSERT INTO security_master (id, tenant_id, ticker, valid_from) VALUES (%s, %s, %s, %s)",
+            (sid, DEFAULT_TENANT_ID, "GONE", "2020-01-01"),
+        )
+        cur.execute(
+            "INSERT INTO basket_member (id, tenant_id, thesis_id, ordinal, ticker, role, security_id) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            (uuid.uuid4(), DEFAULT_TENANT_ID, tid, 0, "GONE", "—", sid),
+        )
+        cur.executemany(
+            "INSERT INTO fact_price_eod (tenant_id, security_id, d, close, volume, valid_from) "
+            "VALUES (%s, %s, %s, %s, %s, %s)",
+            [(DEFAULT_TENANT_ID, sid, d, 10.0, 100_000, d) for d in days if is_scheduled_day(d)],
+        )
+    db.commit()
+    night = pinned_today - timedelta(days=1)
+    before_night = pinned_today - timedelta(days=2)
+    cron_runs_dir.mkdir(parents=True, exist_ok=True)
+    for name, started, on, key in (
+        ("20991230T033000Z", "2099-12-30T03:30:00+00:00", before_night, "fundamentals_clean"),
+        ("20991231T033000Z", "2099-12-31T03:30:00+00:00", night, "fundamentals_absent"),
+    ):
+        (cron_runs_dir / f"{name}.json").write_text(
+            json.dumps(
+                {
+                    "status": "finished",
+                    "mode": "live",
+                    "asof": on.isoformat(),
+                    "started_at": started,
+                    "fundamentals_evaluated": True,
+                    "fundamentals_failures": [],
+                    key: [str(sid)],
+                }
+            ),
+            encoding="utf-8",
+        )
+    before = _count(db)
+
+    r = client.get(f"/theses/{tid}/data-flags", params={"asof": str(pinned_today)})
+    assert r.status_code == 200, r.text
+    (mm,) = r.json()["members"]
+    (flag,) = [f for f in mm["flags"] if f["kind"] == "fundamentals_newly_missing"]
+    assert flag["level"] == "in_doubt" and flag["columns"] == []
+    assert flag["since"] == night.isoformat()
+    assert f"may be stale since {before_night.isoformat()}" in flag["reason"]
+    assert flag["label"] == "SEC fundamentals newly missing"
+
+    before_the_night = market_time.current_night() - timedelta(days=1)
+    past = client.get(f"/theses/{tid}/data-flags", params={"asof": str(before_the_night)}).json()
+    assert not any(
+        f["kind"] == "fundamentals_newly_missing" for u in past["members"] for f in u["flags"]
+    )
+    assert _count(db) == before
+
+
+def test_a_404_on_every_recent_pass_with_stored_fundamentals_is_flagged_and_without_is_not(
+    client, db, cron_runs_dir, pinned_today
+):
+    """Past the artifact walk, stored ``fact_fundamentals`` rows decide: the company had companyfacts, so a 404 on
+    every recent pass is newly missing; with no stored rows it is the quiet "no SEC fundamentals" fact, no flag.
+    """
+    tid = uuid.uuid4()
+    kept, never = uuid.uuid4(), uuid.uuid4()
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO thesis (id, tenant_id, name, narrative) VALUES (%s, %s, %s, %s)",
+            (tid, DEFAULT_TENANT_ID, "stored rows test", "n"),
+        )
+        for i, (sid, tk) in enumerate(((kept, "KEPT"), (never, "NEVR"))):
+            cur.execute(
+                "INSERT INTO security_master (id, tenant_id, ticker, valid_from) VALUES (%s, %s, %s, %s)",
+                (sid, DEFAULT_TENANT_ID, tk, "2020-01-01"),
+            )
+            cur.execute(
+                "INSERT INTO basket_member (id, tenant_id, thesis_id, ordinal, ticker, role, security_id) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (uuid.uuid4(), DEFAULT_TENANT_ID, tid, i, tk, "—", sid),
+            )
+        cur.execute(
+            "INSERT INTO fact_fundamentals (tenant_id, security_id, metric_key, period_end, value, basis, "
+            "accession, valid_from) VALUES (%s, %s, 'revenue', '2020-09-30', 1000000, 'native', "
+            "'0000000000-20-000001', '2020-11-01')",
+            (DEFAULT_TENANT_ID, kept),
+        )
+    db.commit()
+    night = pinned_today - timedelta(days=1)
+    cron_runs_dir.mkdir(parents=True, exist_ok=True)
+    (cron_runs_dir / "20991231T033000Z.json").write_text(
+        json.dumps(
+            {
+                "status": "finished",
+                "mode": "live",
+                "asof": night.isoformat(),
+                "started_at": "2099-12-31T03:30:00+00:00",
+                "fundamentals_evaluated": True,
+                "fundamentals_absent": [str(kept), str(never)],
+            }
+        ),
+        encoding="utf-8",
+    )
+    r = client.get(f"/theses/{tid}/data-flags", params={"asof": str(pinned_today)})
+    assert r.status_code == 200, r.text
+    kinds = {m["ticker"]: [f["kind"] for f in m["flags"]] for m in r.json()["members"]}
+    assert "fundamentals_newly_missing" in kinds.get("KEPT", [])
+    assert "fundamentals_newly_missing" not in kinds.get("NEVR", [])
+
+
+def _gone_card(db, cron_runs_dir, pinned_today, *, stored: bool) -> tuple[uuid.UUID, uuid.UUID]:
+    """A card with one company that read clean, then 404 on the newest pass (``stored`` = beyond the walk instead:
+    a 404 on every listing with a stored fundamentals row)."""
+    tid, sid = uuid.uuid4(), uuid.uuid4()
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO thesis (id, tenant_id, name, narrative) VALUES (%s, %s, %s, %s)",
+            (tid, DEFAULT_TENANT_ID, "decided test", "n"),
+        )
+        cur.execute(
+            "INSERT INTO security_master (id, tenant_id, ticker, valid_from) VALUES (%s, %s, %s, %s)",
+            (sid, DEFAULT_TENANT_ID, "GONE", "2020-01-01"),
+        )
+        cur.execute(
+            "INSERT INTO basket_member (id, tenant_id, thesis_id, ordinal, ticker, role, security_id) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            (uuid.uuid4(), DEFAULT_TENANT_ID, tid, 0, "GONE", "—", sid),
+        )
+        if stored:
+            cur.execute(
+                "INSERT INTO fact_fundamentals (tenant_id, security_id, metric_key, period_end, value, basis, "
+                "accession, valid_from) VALUES (%s, %s, 'revenue', '2020-09-30', 1000000, 'native', "
+                "'0000000000-20-000001', '2020-11-01')",
+                (DEFAULT_TENANT_ID, sid),
+            )
+    db.commit()
+    night = pinned_today - timedelta(days=1)
+    cron_runs_dir.mkdir(parents=True, exist_ok=True)
+    docs = [] if stored else [("20991230T033000Z", night - timedelta(days=1), "fundamentals_clean")]
+    docs.append(("20991231T033000Z", night, "fundamentals_absent"))
+    for name, on, key in docs:
+        (cron_runs_dir / f"{name}.json").write_text(
+            json.dumps(
+                {
+                    "status": "finished",
+                    "mode": "live",
+                    "asof": on.isoformat(),
+                    "started_at": f"{name[:4]}-{name[4:6]}-{name[6:8]}T03:30:00+00:00",
+                    "fundamentals_evaluated": True,
+                    key: [str(sid)],
+                }
+            ),
+            encoding="utf-8",
+        )
+    return tid, sid
+
+
+def _missing_kinds(client, tid, pinned_today) -> list[str]:
+    r = client.get(f"/theses/{tid}/data-flags", params={"asof": str(pinned_today)})
+    assert r.status_code == 200, r.text
+    return [f["kind"] for m in r.json()["members"] for f in m["flags"]]
+
+
+def test_a_steward_decision_hides_the_flag_and_a_reopen_brings_it_back(
+    client, db, cron_runs_dir, pinned_today
+):
+    from repositories import stale_company_repo
+
+    tid, sid = _gone_card(db, cron_runs_dir, pinned_today, stored=False)
+    assert "fundamentals_newly_missing" in _missing_kinds(client, tid, pinned_today)
+    row = stale_company_repo.append(
+        db, security_id=sid, action="reason", reason="wound_down", decided_by="steward@example.test"
+    )
+    db.commit()
+    assert "fundamentals_newly_missing" not in _missing_kinds(client, tid, pinned_today)
+    stale_company_repo.append(
+        db, security_id=sid, action="reopen", revokes=row["id"], decided_by="steward@example.test"
+    )
+    db.commit()
+    assert "fundamentals_newly_missing" in _missing_kinds(client, tid, pinned_today)
+
+
+def test_the_flag_reads_fail_open_never_a_500(client, db, cron_runs_dir, pinned_today, monkeypatch):
+    """A failed stored-rows read leaves the unproven company unflagged for the request; a failed decisions read
+    keeps the flag (loud beats hidden). Neither fails the route."""
+    from pipeline import data_flags as flags_reader
+    from repositories import fundamentals_repo, stale_company_repo
+
+    tid, sid = _gone_card(db, cron_runs_dir, pinned_today, stored=True)
+    assert "fundamentals_newly_missing" in _missing_kinds(client, tid, pinned_today)
+
+    def _boom(*a, **k):
+        raise RuntimeError("synthetic read failure")
+
+    real = fundamentals_repo.with_stored_rows
+    monkeypatch.setattr(fundamentals_repo, "with_stored_rows", _boom)
+    assert "fundamentals_newly_missing" not in _missing_kinds(client, tid, pinned_today)
+    monkeypatch.setattr(fundamentals_repo, "with_stored_rows", real)
+    stale_company_repo.append(
+        db, security_id=sid, action="reason", reason="delisted", decided_by="steward@example.test"
+    )
+    db.commit()
+    # the decisions read itself raising (the Stale companies card's ``standing`` is also read by the share-count
+    # withhold, which has its own rules, so the flag's own read is the one made to fail here)
+    monkeypatch.setattr(flags_reader, "permanent_decisions", _boom)
+    assert "fundamentals_newly_missing" in _missing_kinds(client, tid, pinned_today)

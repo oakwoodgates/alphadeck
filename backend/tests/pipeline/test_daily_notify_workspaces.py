@@ -254,3 +254,110 @@ def test_a_failing_first_url_still_posts_to_the_second(db, monkeypatch):
     posts = _capture(monkeypatch, failing={_URL_A1})
     notifiers.for_workspace(ws).notify_digest(_digest())  # never raises
     assert [u for u, _ in posts] == [_URL_A1, _URL_A2]
+
+
+# --- the last-delivery record (migration 0239, docs/AUTH.md §Settings page) -------------------------------------
+
+
+def _delivery(db, uid):
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT slack_last_kind, slack_last_delivered, slack_last_detail, slack_last_attempt_at, "
+            "slack_last_success_at FROM user_meta WHERE user_id = %s",
+            (uid,),
+        )
+        row = cur.fetchone()
+    db.commit()
+    return None if row is None else dict(row)
+
+
+def _meta_rows(db) -> int:
+    with db.cursor() as cur:
+        cur.execute("SELECT count(*) AS n FROM user_meta")
+        n = cur.fetchone()["n"]
+    db.commit()
+    return n
+
+
+def test_the_pass_records_each_users_armed_call_and_never_the_env_channel(
+    db, security_id, monkeypatch
+):
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", _ENV_URL)
+    get_settings.cache_clear()
+    _no_network(monkeypatch)
+    ws_a = new_workspace(db, "ws rec a")
+    ws_c = new_workspace(db, "ws rec c")
+    a1 = _user_in(db, ws_a, url=_URL_A1)
+    a2 = _user_in(db, ws_a, url=_URL_A2)
+    off = _user_in(db, ws_a, url=_URL_OFF, disabled=True)
+    admin = _user_in(db, ws_c, "super_admin")
+    user_meta_repo.set_slack_webhook(
+        db, admin, None
+    )  # a row with no webhook: the env channel answers
+    db.commit()
+    _thesis_in(db, ws_a, "Synthetic card A", security_id)
+    _thesis_in(db, ws_c, "Synthetic card C", security_id)
+    daily.run_daily(db, asof=date(2026, 6, 5), allow_live=True)  # day 1: the prior
+    monkeypatch.setattr(
+        daily, "call_for_thesis", lambda conn, thid, asof, **k: _armed_card(thid, security_id, asof)
+    )
+    posts = _capture(monkeypatch, failing={_URL_A2})
+    rows_before = _meta_rows(db)
+    daily.run_daily(db, asof=_ASOF, allow_live=True)  # day 2: both arm
+    assert {u for u, _ in posts} == {_URL_A1, _URL_A2, _ENV_URL}
+    got_a1 = _delivery(db, a1)
+    assert got_a1["slack_last_kind"] == "armed_call" and got_a1["slack_last_delivered"] is True
+    assert got_a1["slack_last_detail"] == "http_200" and got_a1["slack_last_success_at"] is not None
+    got_a2 = _delivery(db, a2)
+    assert got_a2["slack_last_delivered"] is False
+    assert got_a2["slack_last_detail"] == "connection_failed"
+    assert got_a2["slack_last_success_at"] is None
+    assert _delivery(db, off)["slack_last_kind"] is None  # a disabled user is never posted to
+    assert _delivery(db, admin)["slack_last_kind"] is None  # the env channel is not their webhook
+    assert _meta_rows(db) == rows_before  # updated in place: no row appended
+
+
+def test_the_digest_is_recorded_as_the_digest(db, monkeypatch):
+    ws = new_workspace(db, "ws rec digest")
+    uid = _user_in(db, ws, url=_URL_A1)
+    notifiers = daily._WorkspaceNotifiers(db)
+    _capture(monkeypatch)
+    notifiers.for_workspace(ws).notify_digest(_digest())
+    got = _delivery(db, uid)
+    assert got["slack_last_kind"] == "digest" and got["slack_last_delivered"] is True
+
+
+def test_a_record_write_that_raises_costs_no_delivery_and_no_pass(db, security_id, monkeypatch):
+    _no_network(monkeypatch)
+    ws = new_workspace(db, "ws rec boom")
+    uid = _user_in(db, ws, url=_URL_A1)
+    _user_in(db, ws, url=_URL_A2)
+    _thesis_in(db, ws, "Synthetic card R", security_id)
+    daily.run_daily(db, asof=date(2026, 6, 5), allow_live=True)
+    monkeypatch.setattr(
+        daily, "call_for_thesis", lambda conn, thid, asof, **k: _armed_card(thid, security_id, asof)
+    )
+
+    def boom(*a, **k):
+        raise RuntimeError("the record failed")
+
+    monkeypatch.setattr(user_meta_repo, "record_slack_delivery", boom)
+    posts = _capture(monkeypatch)
+    out = daily.run_daily(db, asof=_ASOF, allow_live=True)  # never raises
+    assert sorted(u for u, _ in posts) == [_URL_A1, _URL_A2]  # both still delivered
+    assert all(r.error is None for r in out) and any(r.recorded for r in out)
+    assert _delivery(db, uid)["slack_last_kind"] is None
+
+
+def test_a_send_inside_an_open_transaction_is_left_unrecorded(db, monkeypatch):
+    ws = new_workspace(db, "ws rec mid")
+    uid = _user_in(db, ws, url=_URL_A1)
+    notifiers = daily._WorkspaceNotifiers(db)
+    posts = _capture(monkeypatch)
+    with db.cursor() as cur:
+        cur.execute("SELECT 1")  # a transaction is open (a thesis's record, say)
+    notifiers.for_workspace(ws).notify_digest(_digest())
+    assert [u for u, _ in posts] == [_URL_A1]  # delivered regardless
+    assert db.info.transaction_status != 0  # nothing committed the caller's transaction
+    db.rollback()
+    assert _delivery(db, uid)["slack_last_kind"] is None

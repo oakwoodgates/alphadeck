@@ -260,13 +260,17 @@ than `backup_stale_hours` in schedule time; the newest pass did not finish withi
 recorded night has no run artifact. The backup and missing-artifact alarms apply only where the run history shows
 the cron. Each finished pass is re-judged by the rule it was assessed under, so an old row never changes color.
 
-A run history line (`GET /admin/runs`) ends with where the pass spent its
-time when the artifact recorded it.
+A run history line (`GET /admin/runs`) ends with where the pass spent its time when the artifact recorded it.
+
+Below the last run, the **Nightly issues** block (`pipeline/nightly_issues.py`) lists what about the nightly pass is
+true now, each line while it is true (a newly missing company can stay up to a week after a transient SEC 404, until
+the cached 404 is re-asked), beside one quiet line for the companies SEC has no fundamentals for; what it holds:
+[FEED_MONITORS](FEED_MONITORS.md), "Where the steward sees each issue".
 
 ### Run daily now
 
 `POST /admin/run-daily` starts the cron's exact unit of work (`run_daily_pass`: live ingest, the call of record, the
-artifact, the health page) as a background job (202 with a job id to poll). It answers 409 while any process runs a pass or the job slot is busy, and 503 with the database unreachable. The pass runs in a child process
+artifact, the health page) as a background job (202 with a job id to poll). It answers 409 while any process runs a pass or the job slot is busy, or on a day that is not a market session, and 503 with the database unreachable. The pass runs in a child process
 bounded by `cron_run_timeout_s`, the sidecar's limit: past it the child is stopped, its artifact reads crashed and one
 crash page goes out. A lost job never spins; the run history is the authority. A run that starts before that night's
 `RUN_AT` does not satisfy the sidecar's catch-up, so the night's own pass still runs ([FEED_LOOP](FEED_LOOP.md),
@@ -307,7 +311,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | `POST /admin/splits/{version_id}/confirm-values`, `POST /admin/splits` | Splits | confirm or add with cited values; revoke undoes |
 | `POST /admin/splits/jumps/{security_id}/{step_date}/dismiss`, `/unplaced/{security_id}/{accession}/dismiss`, `/jumps/dismissals/{dismissal_id}/undo`, `/unplaced/dismissals/{dismissal_id}/undo` | Splits | dismiss; undo |
 | `GET /admin/onboarding`, `POST /admin/onboarding/{security_id}/retry` | Onboarding | the queue; retry a failed name |
-| `/admin/platform-values/*` | Shared facts, Fact coverage, company page | eleven routes: [ADMIN_FACTS](ADMIN_FACTS.md), "Contracts" |
+| `/admin/platform-values/*` | Shared facts, Fact coverage, company page | fourteen routes: [ADMIN_FACTS](ADMIN_FACTS.md), "Contracts" |
 | `GET /admin/filings/...` | agent tools | cached filing text |
 | `GET /admin/queue-decisions` | Steward decisions per week | per queue, decisions made and undone per week, twelve weeks, from the decision rows (users' flags and audit findings on rows of their own, `value_flags` and `audit_findings`); an uncountable queue says why (`admin_queues.py`) |
 | `/admin/llm/routes`, `/{seam}`, `/{seam}/check` | Model routing | read; `PUT` route; `DELETE` clear; `POST` check |

@@ -764,6 +764,8 @@ def test_the_default_status_reply_is_the_verdict_and_the_counts():
     assert len(run["problems"]) == 3 and run["problems_total"] == 4
     assert run["audit"] == {"checks": 2, "failed": 1, "failed_checks": ["benchmark_tape"]}
     assert run["healthy"] is True and run["code_sha"] == "abc1234"
+    assert run["fundamentals_refresh"] == {"new": 1, "known": 1, "thesis_errors": 0}
+    assert [p["leg"] for p in run["passenger_failures"]] == ["fund_radar"]
     assert reply["unfinished_run"] is None
     assert reply["backend_sha"] == reply["cron_sha"] == "abc1234"
     assert reply["last_backup"]["name"].startswith("alphadeck_")
@@ -1018,7 +1020,7 @@ def test_a_panel_the_api_has_not_produced_yet_reads_as_not_present():
         (
             {"section": "bogus"},
             "Unknown section 'bogus'; `get_admin_status` has: tape, price_repairs, split_defects, "
-            "missing_closes, master_refresh, record, run.",
+            "missing_closes, master_refresh, nightly_issues, no_sec_facts, record, run.",
         ),
     ],
 )
@@ -1944,3 +1946,104 @@ def test_a_steward_decided_split_carries_needs_attention_as_the_api_states_it():
     rows = ok(FakeApi(splits=body), "get_splits", section="confirmed")["confirmed"]
     assert rows[0]["needs_attention"] == [said]
     assert all("needs_attention" not in r for r in rows[1:])
+
+
+def test_the_run_keys_are_fields_of_the_admin_run_row():
+    """Drift guard: every key the status view copies off a run row is a field of the API's run row."""
+    from agent_tools.views.admin import status as admin_status
+    from app.schemas_api import AdminRunOut
+
+    assert set(admin_status.RUN_KEYS) <= set(AdminRunOut.model_fields)
+
+
+def test_the_nightly_issues_block_rides_the_default_reply_with_its_first_companies():
+    issues = ok(FakeApi(), "get_admin_status")["nightly_issues"]
+    assert issues["asof"] == "2026-11-06"
+    (leg,) = issues["passenger_failures"]
+    assert (leg["leg"], leg["raised"], leg["passes"]) == ("fund_radar", True, 2)
+    assert issues["thesis_fundamentals_errors"] == 1
+    assert len(issues["refresh_failed"]) == 5 and issues["refresh_failed_total"] == 6
+    assert [c["ticker"] for c in issues["newly_missing"]] == ["TK09"]
+    assert issues["cron_at_fallback"] is False and issues["non_session"]["shape"] == "catch-up"
+    # a count of theses only: no thesis id or name rides the block
+    assert "thesis" not in json.dumps(issues["passenger_failures"]).lower()
+
+
+def test_the_nightly_issues_section_pages_every_company_and_a_null_block_reads_absent():
+    reply = ok(FakeApi(), "get_admin_status", section="nightly_issues")
+    assert reply["totals"] == {"refresh_failed": 6, "newly_missing": 1}
+    assert reply["thesis_fundamentals_errors"] == 1
+    body = afx.status()
+    body["nightly_issues"] = None
+    assert ok(FakeApi(status=body), "get_admin_status")["nightly_issues"] is None
+    quiet = ok(FakeApi(status=body), "get_admin_status", section="nightly_issues")
+    assert quiet["present"] is False
+
+
+def test_the_no_sec_facts_count_rides_the_default_reply_and_pages_in_its_section():
+    reply = ok(FakeApi(), "get_admin_status")
+    facts = reply["fundamentals_no_sec_facts"]
+    assert facts["count"] == 7 and facts["companies_total"] == 7 and len(facts["companies"]) == 5
+    assert (
+        "fundamentals_no_sec_facts" not in reply["nightly_issues"]
+    )  # a fact, outside the issues block
+    section = ok(FakeApi(), "get_admin_status", section="no_sec_facts")
+    assert section["count"] == 7 and section["totals"] == {"companies": 7}
+    body = afx.status()
+    body["fundamentals_no_sec_facts"] = None
+    assert ok(FakeApi(status=body), "get_admin_status")["fundamentals_no_sec_facts"] is None
+    assert ok(FakeApi(status=body), "get_admin_status", section="no_sec_facts")["present"] is False
+
+
+def _worst_night() -> dict:
+    """The bad night: every leg failing with long samples, long company lists with long texts, a 5,000-character
+    env value and a read error (texts past the API's own bounds, as an older backend might send)."""
+    body = afx.status()
+    long = "x" * 5_000
+    body["nightly_issues"] = {
+        **body["nightly_issues"],
+        "passenger_failures": [
+            {"leg": f"leg{n}-" + long, "raised": True, "errors": 99, "passes": 20, "sample": long}
+            for n in range(30)
+        ],
+        "refresh_failed": [
+            {"security_id": uid("worst-fail", n), "ticker": f"TK{n}", "cik": long, "error": long}
+            for n in range(400)
+        ],
+        "newly_missing": [
+            {"security_id": uid("worst-miss", n), "ticker": long, "since": "2026-11-01"}
+            for n in range(400)
+        ],
+        "cron_at_fallback": True,
+        "cron_at_configured": long + "\nsecond line",
+        "non_session": {"asof": "2026-11-07", "at": "2026-11-08T03:30:00Z", "shape": long},
+        "late_steps_unfinished_asof": "2026-11-06",
+        "read_error": True,
+    }
+    body["fundamentals_no_sec_facts"] = {
+        "count": 900,
+        "companies": [
+            {"security_id": uid("worst-none", n), "ticker": long, "cik": long} for n in range(900)
+        ],
+    }
+    return body
+
+
+def test_the_worst_night_default_reply_fits_with_honest_totals():
+    reply = ok(FakeApi(status=_worst_night()), "get_admin_status")
+    issues = reply["nightly_issues"]
+    assert issues["refresh_failed_total"] == 400 and issues["newly_missing_total"] == 400
+    assert issues["passenger_failures_total"] == 30 and len(issues["passenger_failures"]) <= 8
+    assert len(issues["cron_at_configured"]) <= 40 and "\n" not in issues["cron_at_configured"]
+    assert all(len(p["sample"]) <= 120 for p in issues["passenger_failures"])
+    assert issues["read_error"] == "part of this block could not be read"
+    assert reply["fundamentals_no_sec_facts"]["companies_total"] == 900
+
+
+@pytest.mark.parametrize("section", ["nightly_issues", "no_sec_facts"])
+def test_the_worst_night_sections_page_within_the_budget(section):
+    api = FakeApi(status=_worst_night())
+    first = ok(api, "get_admin_status", section=section)
+    assert first["next_cursor"] is not None
+    second = ok(api, "get_admin_status", section=section, cursor=first["next_cursor"])
+    assert second["totals"] == first["totals"]

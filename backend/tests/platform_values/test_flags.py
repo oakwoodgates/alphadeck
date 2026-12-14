@@ -335,6 +335,114 @@ def test_close_as_fixed_refuses_a_decision_that_does_not_fix_this_value(db):
     assert flags.mine(db, uid, limit=5, offset=0).items[0]["closed_at"] is None
 
 
+def test_close_as_fixed_refuses_a_fix_made_before_the_flag_and_kept_still_closes_it(db):
+    """A ``fixed`` close needs a decision made FOR this flag: one recorded before the flag was opened is refused
+    (``wrong_decision``), and the honest close, ``kept``, still works (nothing strands the steward).
+    """
+    sid, uid = _company(db), _user(db)
+    before = _decision(db, sid)
+    db.commit()  # a later transaction: the flag is opened after the decision
+    fid = _raise(db, uid, sid).flag["id"]
+    with pytest.raises(flags.FlagConflict) as exc:
+        flags.close(db, fid, outcome="fixed", note=None, decision_id=before, closed_by=STEWARD)
+    assert exc.value.kind == "wrong_decision"
+    row = flags.close(
+        db,
+        fid,
+        outcome="kept",
+        note="fixed before you flagged",
+        decision_id=None,
+        closed_by=STEWARD,
+    )
+    assert (row["outcome"], row["fixed_decision_id"]) == ("kept", None)
+
+
+def test_close_as_fixed_refuses_the_decision_of_the_value_the_flag_saw(db):
+    """The value the reporter saw cannot be its own fix, even when its decision is recorded after the flag."""
+    sid, uid = _company(db), _user(db)
+    seen = _shares(db, sid, OLD_REF, D1, 10_000_000)
+    db.commit()
+    raised = _raise(db, uid, sid).flag
+    assert raised["seen_fact_id"] == seen
+    db.commit()
+    own = pv_repo.append_decision(
+        db,
+        security_id=sid,
+        fact_type="shares_outstanding",
+        action="correct",
+        fact_id=seen,
+        decided_by=STEWARD,
+    )
+    with pytest.raises(flags.FlagConflict) as exc:
+        flags.close(
+            db, raised["id"], outcome="fixed", note=None, decision_id=own, closed_by=STEWARD
+        )
+    assert exc.value.kind == "wrong_decision"
+    after = _decision(db, sid)  # a fix that wrote a new version: accepted
+    row = flags.close(
+        db, raised["id"], outcome="fixed", note=None, decision_id=after, closed_by=STEWARD
+    )
+    assert row["fixed_decision_id"] == after
+
+
+def test_a_reopened_flag_can_be_closed_fixed_again_with_the_fix_it_was_closed_with(db):
+    """A reopen is a new row with a new ``opened_at``, but the same report: the fix is judged against when the
+    ORIGINAL flag was raised (the root of the reopens chain), so the fix made after the user flagged (and before the
+    reopen) still closes it as fixed. Each step is its own transaction, so each is recorded after the one before.
+    """
+    sid, uid = _company(db), _user(db)
+    original = _raise(db, uid, sid).flag
+    db.commit()
+    fix = _decision(db, sid)
+    db.commit()
+    flags.close(db, original["id"], outcome="fixed", note=None, decision_id=fix, closed_by=STEWARD)
+    db.commit()
+    again = flags.reopen(db, original["id"], reopened_by=STEWARD)
+    db.commit()
+    assert again["opened_at"] > fix_recorded_at(
+        db, fix
+    )  # the fix is older than the reopen row itself
+    assert value_flag_repo.first_opened_at(db, [again["id"], original["id"]]) == {
+        again["id"]: original["opened_at"],
+        original["id"]: original["opened_at"],
+    }
+    row = flags.close(
+        db, again["id"], outcome="fixed", note=None, decision_id=fix, closed_by=STEWARD
+    )
+    assert (row["outcome"], row["fixed_decision_id"]) == ("fixed", fix)
+    db.commit()
+    third = flags.reopen(
+        db, again["id"], reopened_by=STEWARD
+    )  # a second reopen: the root is still the original
+    db.commit()
+    assert value_flag_repo.first_opened_at(db, [third["id"]]) == {
+        third["id"]: original["opened_at"]
+    }
+
+
+def test_a_fix_older_than_the_original_flag_is_still_refused_after_a_reopen(db):
+    sid, uid = _company(db), _user(db)
+    before = _decision(db, sid)
+    db.commit()
+    original = _raise(db, uid, sid).flag
+    db.commit()
+    flags.close(
+        db, original["id"], outcome="kept", note="right", decision_id=None, closed_by=STEWARD
+    )
+    db.commit()
+    again = flags.reopen(db, original["id"], reopened_by=STEWARD)
+    db.commit()
+    with pytest.raises(flags.FlagConflict) as exc:
+        flags.close(
+            db, again["id"], outcome="fixed", note=None, decision_id=before, closed_by=STEWARD
+        )
+    assert exc.value.kind == "wrong_decision"
+
+
+def fix_recorded_at(db, decision_id: UUID):
+    return pv_repo.decision(db, decision_id)["recorded_at"]
+
+
 @pytest.mark.parametrize("note", [None, "", "   \n\t "])
 def test_close_as_kept_needs_a_note_that_is_not_blank(db, note):
     sid, uid = _company(db), _user(db)
@@ -575,13 +683,13 @@ def test_the_lock_key_is_per_user_and_value(db):
 # --- origin (0228): an audit finding is not a user's flag -------------------------------------------------------------
 
 
-def _steward(db, email: str = "audit-steward@example.test") -> UUID:
+def _steward(db, email: str | None = None) -> UUID:
     uid = uuid4()
     with db.cursor() as cur:
         cur.execute(
             "INSERT INTO app_user (id, email, display_name, password_hash, role, workspace_id) "
             "VALUES (%s, %s, 's', 'x', 'super_admin', %s)",
-            (uid, email, new_workspace(db, "steward")),
+            (uid, email or f"steward-{uid.hex}@example.test", new_workspace(db, "steward")),
         )
     return uid
 

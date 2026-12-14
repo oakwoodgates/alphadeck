@@ -25,6 +25,7 @@ import { errText } from "../workbench/format";
 import { InsiderAmendments } from "./InsiderAmendments";
 import { InsiderHistoryFlags } from "./InsiderHistoryFlags";
 import { InsiderHolds } from "./InsiderHolds";
+import { NightlyIssuesBlock, NoSecFactsLine } from "./NightlyIssues";
 import { ModelRouting } from "./ModelRouting";
 import { Onboarding } from "./Onboarding";
 import { CompanyListConflicts } from "./CompanyListConflicts";
@@ -93,6 +94,28 @@ function RunSummaryLine({ run }: { run: AdminRunOut }) {
       {/* O5 — the freeze verdict reads the COMPLETED pulls; shown only when some attempts failed */}
       {fetchesFailed(run) && <> ({run.edgar_fetches_completed} completed)</>} ·{" "}
       {fmtDur(run.duration_s)}
+      {/* the fundamentals refresh is a passenger: plain counts, only when nonzero (WB#3); what it paged is a
+       *  problems line, like the other benign items */}
+      {((run.fundamentals_refresh?.new ?? 0) > 0 || (run.fundamentals_refresh?.known ?? 0) > 0) && (
+        <>
+          {" "}
+          · fundamentals refresh failures: {run.fundamentals_refresh?.new ?? 0} new ·{" "}
+          {run.fundamentals_refresh?.known ?? 0} known
+        </>
+      )}
+      {(run.fundamentals_refresh?.thesis_errors ?? 0) > 0 && (
+        <> · {run.fundamentals_refresh?.thesis_errors} thesis fundamentals step(s) failed</>
+      )}
+      {/* the passenger legs after the artifact that raised or reported item errors: named only when any did */}
+      {(run.passenger_failures ?? []).length > 0 && (
+        <>
+          {" "}
+          · passenger leg(s) failed:{" "}
+          {(run.passenger_failures ?? [])
+            .map((p) => (p.raised ? `${p.leg} (raised)` : `${p.leg} (${p.errors} item errors)`))
+            .join(", ")}
+        </>
+      )}
       {/* X5 — the WHOLE pass (the legs after the per-thesis loop included) and the leg it spent the most
        *  time in; plain text, never styled (a measurement, not news), absent on a pre-X5 artifact */}
       {run.pass_total_s != null && (
@@ -1002,6 +1025,11 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                     {!status.last_run.healthy && <Problems problems={status.last_run.problems} />}
                   </div>
                 )}
+                {/* the standing Nightly issues: what about the nightly pass is true NOW, each line up while it is
+                    true; hidden entirely when nothing is (WB#3). An older backend omits the field. */}
+                <NightlyIssuesBlock issues={status.nightly_issues} />
+                {/* the companies SEC has no fundamentals for: a fact, quiet and collapsed, outside the block */}
+                <NoSecFactsLine facts={status.fundamentals_no_sec_facts} />
               </section>
             )}
 

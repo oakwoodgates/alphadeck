@@ -32,7 +32,7 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from db.set_aside import active_ids_sql
-from domain.platform_values import CLOSING_ACTIONS, TABLE_OF, FactType
+from domain.platform_values import CLOSING_ACTIONS, SETTLED_NOTHING_REASONS, TABLE_OF, FactType
 from domain.scopes import DATA_TENANT_ID, require_write_tenant
 
 # The candidate columns a writer may set (``extraction_candidate``, 0200). ``id`` / ``tenant_id`` /
@@ -97,7 +97,8 @@ def candidate(conn: psycopg.Connection, candidate_id: UUID) -> dict | None:
 def latest_candidate(
     conn: psycopg.Connection, security_id: UUID, fact_type: FactType
 ) -> dict | None:
-    """The NEWEST candidate for (company, type) by ``recorded_at``, then ``id`` — the one the state reads."""
+    """The NEWEST candidate for (company, type) by ``recorded_at``, then ``id``: the machine's repeat test and the
+    state's ``candidate`` (the flag that waits may be older: ``flag_and_settled_candidates``)."""
     return _one(
         conn,
         "SELECT * FROM extraction_candidate WHERE tenant_id = %s AND security_id = %s AND fact_type = %s "
@@ -121,6 +122,47 @@ def latest_candidates(
     return {r["security_id"]: r for r in rows}
 
 
+def flag_and_settled_candidates(
+    conn: psycopg.Connection, security_ids: Iterable[UUID], fact_type: FactType
+) -> dict[UUID, dict[str, dict]]:
+    """``{security_id: {"flag": its newest flag candidate, "settled": the newest "nothing" that may close it}}`` for
+    every id with a flag candidate, in ONE query: the inputs of ``domain.platform_values.open_flag``. ``settled`` (a
+    key present only when one exists) is the newest "nothing" with a settled reason (``SETTLED_NOTHING_REASONS``)
+    written after the flag and dated on or after the flag's ``event_date`` (``settles``), with only the columns the
+    rule reads (``id``, ``recorded_at``, ``event_date``, ``reason``). The flag keeps every column: it becomes the
+    state's ``awaiting`` / ``pending``, which the screens show (its filing, figures and passages).
+    """
+    rows = _all(
+        conn,
+        "SELECT f.*, s.id AS s_id, s.recorded_at AS s_recorded_at, s.event_date AS s_event_date, "
+        "s.reason AS s_reason FROM ("
+        "  SELECT DISTINCT ON (security_id) * FROM extraction_candidate"
+        "  WHERE tenant_id = %s AND fact_type = %s AND security_id = ANY(%s) AND outcome = 'flag'"
+        "  ORDER BY security_id, recorded_at DESC, id DESC"
+        ") f LEFT JOIN LATERAL ("
+        "  SELECT n.id, n.recorded_at, n.event_date, n.reason FROM extraction_candidate n"
+        "  WHERE n.tenant_id = f.tenant_id AND n.security_id = f.security_id AND n.fact_type = f.fact_type"
+        "  AND n.outcome = 'nothing' AND n.reason = ANY(%s) AND n.event_date >= f.event_date"
+        "  AND (n.recorded_at, n.id) > (f.recorded_at, f.id)"
+        "  ORDER BY n.recorded_at DESC, n.id DESC LIMIT 1"
+        ") s ON true",
+        (
+            DATA_TENANT_ID,
+            fact_type,
+            list(dict.fromkeys(security_ids)),
+            sorted(SETTLED_NOTHING_REASONS),
+        ),
+    )
+    out: dict[UUID, dict[str, dict]] = {}
+    for r in rows:
+        settled = {k: r.pop(f"s_{k}") for k in ("id", "recorded_at", "event_date", "reason")}
+        entry: dict[str, dict] = {"flag": r}
+        if settled["id"] is not None:
+            entry["settled"] = settled
+        out[r["security_id"]] = entry
+    return out
+
+
 def candidates_for(
     conn: psycopg.Connection, security_id: UUID, fact_type: FactType, *, limit: int = 20
 ) -> list[dict]:
@@ -130,6 +172,29 @@ def candidates_for(
         "SELECT * FROM extraction_candidate WHERE tenant_id = %s AND security_id = %s AND fact_type = %s "
         "ORDER BY recorded_at DESC, id DESC LIMIT %s",
         (DATA_TENANT_ID, security_id, fact_type, limit),
+    )
+
+
+def decided_candidates_for(
+    conn: psycopg.Connection, security_id: UUID, fact_type: FactType
+) -> list[dict]:
+    """Every FLAG candidate for (company, type) that a STANDING decision closes (approve / correct / dismiss that no
+    undo names), newest first, each with that decision's ``decided_action``. One query. The machine writer reads it so
+    a flagged reading a person already decided is never queued again (``platform_values.machine._record_candidate``).
+    Flags only: a "nothing" candidate a person dismissed decides no later read (a dismiss of one is allowed), so an
+    identical "nothing" read is recorded again whenever another reading came between.
+    """
+    return _all(
+        conn,
+        "SELECT * FROM ("
+        "  SELECT DISTINCT ON (c.id) c.*, d.action AS decided_action, d.recorded_at AS decided_at"
+        "  FROM extraction_candidate c JOIN platform_value_decision d ON d.candidate_id = c.id"
+        "  WHERE c.tenant_id = %s AND c.security_id = %s AND c.fact_type = %s AND c.outcome = 'flag'"
+        "  AND d.action = ANY(%s)"
+        "  AND NOT EXISTS (SELECT 1 FROM platform_value_decision u WHERE u.revokes = d.id)"
+        "  ORDER BY c.id, d.recorded_at DESC, d.id DESC"
+        ") x ORDER BY x.recorded_at DESC, x.id DESC",
+        (DATA_TENANT_ID, security_id, fact_type, sorted(CLOSING_ACTIONS)),
     )
 
 
@@ -174,21 +239,33 @@ def append_candidate(
 
 
 def awaiting(conn: psycopg.Connection, *, limit: int | None = 200) -> list[dict]:
-    """Every company-and-type whose NEWEST candidate is a ``flag`` no standing decision closes, newest first, with
-    the company's ``ticker`` and ``name`` (``limit`` None = all). Raw: whether it is still awaiting beside a shown value (a newer date)
-    is the state's call (``platform_values.state.awaiting``)."""
+    """Every company-and-type with an OPEN flag (``domain.platform_values.open_flag``'s rule, in SQL): its newest
+    ``flag`` candidate, when no standing decision closes it and no "nothing" with a settled reason
+    (``SETTLED_NOTHING_REASONS``) for a period at least as new as the flag's was written after it (``settles``); a
+    newer "nothing" from a failed read does not hide it. Newest first, with the company's ``ticker`` and ``name`` (``limit`` None = all). Raw: whether it is still awaiting beside
+    a shown value (a newer date) is the state's call (``platform_values.state.awaiting``)."""
     closing = sorted(CLOSING_ACTIONS)
     return _all(
         conn,
         "SELECT c.*, m.ticker, m.name FROM ("
-        "  SELECT DISTINCT ON (security_id, fact_type) * FROM extraction_candidate WHERE tenant_id = %(t)s"
+        "  SELECT DISTINCT ON (security_id, fact_type) * FROM extraction_candidate"
+        "  WHERE tenant_id = %(t)s AND outcome = 'flag'"
         "  ORDER BY security_id, fact_type, recorded_at DESC, id DESC"
         ") c JOIN security_master m ON m.id = c.security_id "
-        "WHERE c.outcome = 'flag' AND NOT EXISTS ("
+        "WHERE NOT EXISTS ("
         "  SELECT 1 FROM platform_value_decision d WHERE d.candidate_id = c.id AND d.action = ANY(%(closing)s)"
         "  AND NOT EXISTS (SELECT 1 FROM platform_value_decision u WHERE u.revokes = d.id)"
+        ") AND NOT EXISTS ("
+        "  SELECT 1 FROM extraction_candidate n WHERE n.tenant_id = %(t)s AND n.security_id = c.security_id"
+        "  AND n.fact_type = c.fact_type AND n.outcome = 'nothing' AND n.reason = ANY(%(settled)s)"
+        "  AND n.event_date >= c.event_date AND (n.recorded_at, n.id) > (c.recorded_at, c.id)"
         ") ORDER BY c.recorded_at DESC, c.id DESC LIMIT %(limit)s",
-        {"t": DATA_TENANT_ID, "closing": closing, "limit": limit},
+        {
+            "t": DATA_TENANT_ID,
+            "closing": closing,
+            "settled": sorted(SETTLED_NOTHING_REASONS),
+            "limit": limit,
+        },
     )
 
 
@@ -202,6 +279,17 @@ def decision(conn: psycopg.Connection, decision_id: UUID) -> dict | None:
         f"{_DECISION_SELECT} WHERE d.id = %s AND d.tenant_id = %s",  # noqa: S608 — a module constant
         (decision_id, DATA_TENANT_ID),
     )
+
+
+def decisions_by_id(conn: psycopg.Connection, decision_ids: Iterable[UUID]) -> dict[UUID, dict]:
+    """The BATCH twin of ``decision``: ``{decision id: the decision with its undone flag}`` (data tenant) for the ids
+    that exist, in ONE query (the same row shape)."""
+    rows = _all(
+        conn,
+        f"{_DECISION_SELECT} WHERE d.id = ANY(%s) AND d.tenant_id = %s",  # noqa: S608 — a module constant
+        (list(dict.fromkeys(decision_ids)), DATA_TENANT_ID),
+    )
+    return {r["id"]: r for r in rows}
 
 
 def decisions_for(
@@ -502,6 +590,7 @@ __all__ = [
     "candidate",
     "latest_candidate",
     "latest_candidates",
+    "flag_and_settled_candidates",
     "candidates_for",
     "append_candidate",
     "awaiting",

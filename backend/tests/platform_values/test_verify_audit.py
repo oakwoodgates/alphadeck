@@ -20,7 +20,7 @@ What is pinned:
 from __future__ import annotations
 
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from fractions import Fraction
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -32,6 +32,7 @@ from domain.platform_values import ratifier_kind
 from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
 from ingest.edgar import annual_shares as ann
+from ingest.edgar import class_economics as ce
 from ingest.edgar.converts import clean_filing_text
 from ingest.shares import ingest_shares_outstanding
 from pipeline import verify_values as cli
@@ -185,6 +186,42 @@ def test_the_statement_cross_check():
     assert "no-statement-crosscheck" not in _checks(
         _row(100), annual=True
     )  # not cached: UNAUDITED instead
+
+
+def test_class_sum_unweighted_is_a_check_on_rows_stored_before_class_weighting():
+    """``class-sum-unweighted`` keys on the old writers' notes, which no writer produces any more: an old-wording row
+    raises it; a row today's writer weighted (``class_economics.describe``, even with every weight 1) does not.
+    """
+    for old in (
+        "Multiple share classes observed (dual-class); their sum is offered.",
+        "The cover prints each class; their SUM is offered (D5).",
+    ):
+        assert "class-sum-unweighted" in _checks(_row(110), note=old), old
+    ev = ce.Evidence("Class A and Class B shares share equally in dividends.", 0, "equal")
+    weighted = ce.Weighting(
+        (
+            ce.ClassWeight(ce.ShareClass("Class A", 100, letter="A"), 1.0, "equal", (ev,)),
+            ce.ClassWeight(ce.ShareClass("Class B", 10, letter="B"), 1.0, "equal", (ev,)),
+        )
+    )
+    note = ce.describe(weighted)
+    assert note.startswith("Share classes, each weighted by the filing's own words:")
+    assert "class-sum-unweighted" not in _checks(_row(110), note=note)
+
+
+def test_stale_18m_is_the_extractors_one_age_limit():
+    """The audit has no age limit of its own: ``stale-18m`` is ``share_age.past_age_limit`` at
+    ``ExtractorConfig.shares_max_age_days`` (548, strictly greater), and follows the config it is given.
+    """
+    today = date(2026, 7, 23)
+    assert not hasattr(au, "STALE_DAYS")
+    limit = CFG.shares_max_age_days
+    at_limit = date.fromordinal(today.toordinal() - limit)
+    assert "stale-18m" not in _checks(_row(5, valid_from=at_limit), today=today)
+    past = date.fromordinal(at_limit.toordinal() - 1)
+    assert "stale-18m" in _checks(_row(5, valid_from=past), today=today)
+    tighter = CFG.model_copy(update={"shares_max_age_days": limit - 1})
+    assert "stale-18m" in _checks(_row(5, valid_from=at_limit), today=today, cfg=tighter)
 
 
 def test_class_sum_stale_carried_otc_shape_and_single_source():
@@ -483,6 +520,59 @@ def test_a_statement_figure_is_compared_at_its_rounding():
     assert au.statement_precision(2_293_277) == 1
 
 
+def test_a_round_statement_figure_agrees_no_more_loosely_than_the_extractor_applies():
+    """The trailing zeros of an EXACT round figure are not rounding at its last nonzero place: the audit reads a figure
+    with no ``decimals`` by the extractor's own rule (``cover_statements.companyfacts_precision`` and
+    ``CF_ROUNDED_MAX_GAP``, 0.1%), so 10,000,000 never "agrees" with 14,900,000. ARM's real rounding still agrees.
+    """
+    on = "2025-12-31"
+
+    def disagrees(value: float, figure: float) -> bool:
+        got = _checks(
+            _row(value), annual=True, companyfacts=_cf(on, figure), companyfacts_known=True
+        )
+        assert "no-statement-crosscheck" not in got
+        return "statement-disagrees" in got
+
+    assert not disagrees(1_064_300_000, 1_064_000_000)  # rounded at the million, 0.03% apart
+    for value, figure in (
+        (14_900_000, 10_000_000),  # inside half a ten million, 49% apart
+        (5_400_000, 5_000_000),  # inside half a million, 8% apart
+        (150_000_000, 100_000_000),  # exactly half a hundred million, 50% apart
+    ):
+        assert disagrees(value, figure), (value, figure)
+    got = _checks(
+        _row(14_900_000), annual=True, companyfacts=_cf(on, 10_000_000), companyfacts_known=True
+    )
+    # 14,900,000 rounds half up to 10,000,000 but is 49% away: the detail names the 0.1% bound as the cause
+    assert (
+        "rounded at 10,000,000 (read from its zeros; the value rounds to it but sits more than 0.1% away, "
+        "the extractor's bound)"
+    ) in got["statement-disagrees"].detail
+    # an EXACT half-unit tie (150,000,000 against 100,000,000) rounds half UP, away from the figure: the cause is the
+    # rounding, never "at most 0.1% apart"
+    tie = _checks(
+        _row(150_000_000),
+        annual=True,
+        companyfacts=_cf(on, 100_000_000),
+        companyfacts_known=True,
+    )["statement-disagrees"].detail
+    assert (
+        "rounded at 100,000,000 (read from its zeros; the value does not round half up to it)"
+        in tie
+    )
+    assert "0.1%" not in tie
+    # the pure rule, both ways
+    assert au.statement_agrees(1_064_300_000, 1_064_000_000, 1_000_000)
+    assert not au.statement_agrees(5_400_000, 5_000_000, 1_000_000)
+    # a row that STATES its decimals keeps its own rounding: -7 is the ten million, whatever the gap
+    assert au.statement_agrees(14_900_000, 10_000_000, 10_000_000, stated=True)
+    stated = _cf(on, 10_000_000)
+    stated["facts"]["ifrs-full"]["NumberOfSharesOutstanding"]["units"]["shares"][0]["decimals"] = -7
+    got = _checks(_row(14_900_000), annual=True, companyfacts=stated, companyfacts_known=True)
+    assert "statement-disagrees" not in got
+
+
 def test_a_first_count_that_is_the_total_of_the_rest_is_not_a_class_taken_alone():
     hsai = COVER.replace(
         "64,000,000 ordinary shares.",
@@ -599,3 +689,170 @@ def test_a_steward_value_with_only_structural_findings_is_quiet_only_when_the_ex
     assert "## LOUD (1)" in md and "## Confirmed by the extractor; structural findings (1)" in md
     reviewed_table = md.split("## Confirmed by the extractor; structural")[1].split("## Kept")[0]
     assert structural.ticker in reviewed_table and machine.ticker not in reviewed_table
+
+
+# --- a count stored with no basis while its split was already listed (``split-listed-at-acceptance``) ------------
+
+
+def _split(effective: date, first_listed_at: datetime | None):
+    from domain.splits import ListedSplit
+
+    return ListedSplit(effective, effective, 10, 1, "confirmed", first_listed_at=first_listed_at)
+
+
+def test_a_count_stored_with_no_basis_after_its_split_was_listed_is_HIGH():
+    """A row stored before the writers held such a count (``basis.split_listed_at_acceptance``): the audit raises it
+    HIGH and says what the steward does. Never on a stated basis, a split before the count's date, a split first
+    listed after the acceptance (in force since), or a count with no acceptance (``open_basis_split``'s).
+    """
+    from datetime import timezone
+
+    accepted = datetime(2026, 2, 10, 21, 0, tzinfo=timezone.utc)
+    listed_before = datetime(2026, 2, 1, 12, 0, tzinfo=timezone.utc)
+    listed_after = datetime(2026, 2, 20, 12, 0, tzinfo=timezone.utc)
+    in_force = date(2026, 3, 2)  # before the audit's today (2026-07-23): the split is in force
+
+    def check(row, splits):
+        return _checks(row, splits=splits).get("split-listed-at-acceptance")
+
+    hit = check(_row(30_000_000, filing_accepted=accepted), [_split(in_force, listed_before)])
+    assert hit is not None and hit.severity == au.HIGH
+    assert (
+        in_force.isoformat() in hit.detail and "Fix the value stating the count basis" in hit.detail
+    )
+    # the row is LOUD and HIGH (listed first)
+    row = _row(30_000_000, filing_accepted=accepted)
+    row.findings = au.audit_value(
+        row,
+        text=None,
+        companyfacts=None,
+        companyfacts_known=False,
+        annual=False,
+        has_f6=False,
+        exchange=None,
+        note=None,
+        decision=None,
+        has_candidate=False,
+        today=date(2026, 7, 23),
+        splits=[_split(in_force, listed_before)],
+    )
+    assert row.loud and row.high
+    # a split whose first listing is unknown counts as listed (a hold, never a pass)
+    assert check(_row(30_000_000, filing_accepted=accepted), [_split(in_force, None)]) is not None
+    # never on: a count that states its basis
+    assert (
+        check(
+            _row(30_000_000, filing_accepted=accepted, count_basis_date=in_force),
+            [_split(in_force, listed_before)],
+        )
+        is None
+    )
+    # an old split before the count's date
+    assert (
+        check(_row(30_000_000, filing_accepted=accepted), [_split(date(2025, 6, 2), listed_before)])
+        is None
+    )
+    # a split first listed after the acceptance and already in force
+    assert (
+        check(_row(30_000_000, filing_accepted=accepted), [_split(in_force, listed_after)]) is None
+    )
+    # no acceptance: not this rule's count
+    assert check(_row(30_000_000), [_split(in_force, listed_before)]) is None
+    # no split at all
+    assert check(_row(30_000_000, filing_accepted=accepted), []) is None
+    # the row's own stated ADS ratio change on the split's day is exempt
+    assert (
+        check(
+            _row(
+                30_000_000,
+                filing_accepted=accepted,
+                ads_ratio=2,
+                ads_ratio_status="known",
+                ads_ratio_changes_on=in_force,
+            ),
+            [_split(in_force, listed_before)],
+        )
+        is None
+    )
+
+
+def test_the_audit_reads_the_stored_basis_acceptance_and_split_list(db, tmp_path, pinned_today):
+    """On the database: a count stored with no basis, its filing accepted when its split was listed, is raised by
+    ``audit``; the same count with its basis stated is not. The acceptance is the split's own first listing (read
+    back from the split table), so the count is public on the audit's day."""
+    from repositories import split_repo
+
+    counted, in_force = pinned_today - timedelta(days=120), pinned_today - timedelta(days=30)
+    ids = {t: _company(db, t, cik) for t, cik in (("NOBASIS", 811), ("BASIS", 812))}
+    listed: dict[str, datetime] = {}
+    for t, sid in ids.items():
+        split_repo.append_version(
+            db,
+            tenant_id=DATA_TENANT_ID,
+            security_id=sid,
+            key_date=in_force,
+            values={
+                "effective_date": in_force,
+                "ratio_from": 10,
+                "ratio_to": 1,
+                "status": "confirmed",
+                "confirmed_via": "auto:sec+polygon",
+                "value_source": "sec",
+                "valid_from": in_force,
+            },
+            action=split_repo.ACTION_DETECT,
+            author=split_repo.AUTHOR_DETECT,
+        )
+        db.commit()
+        with db.cursor() as cur:
+            cur.execute(
+                "SELECT min(recorded_at) AS at FROM security_split WHERE security_id = %s", (sid,)
+            )
+            listed[t] = cur.fetchone()["at"]
+        ingest_shares_outstanding(
+            db,
+            sid,
+            shares=30_000_000,
+            source="10-q-cover",
+            source_ref=f"https://example.test/{t}",
+            event_date=counted,
+            ratified_by="auto",
+            tenant_id=DATA_TENANT_ID,
+            filing_accession=f"0000000{ids[t].int % 1000:03d}-26-000001",
+            filing_accepted=listed[t],
+            count_basis_date=counted if t == "BASIS" else None,
+        )
+        db.commit()
+    rep = au.audit(db, today=pinned_today, cache_dir=tmp_path / "cache", tickers=list(ids))
+    found = {r.ticker: {f.check: f for f in r.findings} for r in rep.rows}
+    assert set(found) == set(ids)
+    assert found["NOBASIS"]["split-listed-at-acceptance"].severity == au.HIGH
+    assert "split-listed-at-acceptance" not in found["BASIS"]
+
+
+def test_the_kits_accession_reader_is_the_writers_one():
+    """``verify.accession_of`` is ``domain.filing_refs.filing_accession`` (one reader of an EDGAR archive path), and
+    reads every URL form of the archive the same way: dashes or none, a document or the index, the inline viewer.
+    """
+    from domain.filing_refs import filing_accession
+    from platform_values import verify
+
+    assert verify.accession_of is filing_accession
+    for url, want in (
+        (
+            "https://www.sec.gov/Archives/edgar/data/7/000000000726000001/a.htm",
+            "0000000007-26-000001",
+        ),
+        (
+            "https://www.sec.gov/Archives/edgar/data/0000000007/0000000007-26-000001/",
+            "0000000007-26-000001",
+        ),
+        (
+            "https://www.sec.gov/ix?doc=/Archives/edgar/data/7/000000000726000001/a.htm",
+            "0000000007-26-000001",
+        ),
+        ("https://example.test/v1", None),
+        (None, None),
+        ("", None),
+    ):
+        assert verify.accession_of(url) == want, url

@@ -121,6 +121,35 @@ Every `/account` route acts on the caller's own rows (no user id in a path) and 
 OAuth consent page sits inside the signed-in shell; a signed-out visitor goes through `/login?next=...` and comes
 back (`frontend/src/auth/next.ts` honors that one path shape only). The webhook receives the pushes for the user's
 workspace and the nightly digest, never the ops pages ([FEED_LOOP](FEED_LOOP.md) step 3).
+
+With a webhook set, the Notifications tab says how the last message to it went, from `user_meta`'s
+`slack_last_*` columns (migration 0239) carried on `GET /account/notifications/slack-webhook`:
+
+| Last attempt | The line under "Slack webhook set on <date>." | Then |
+|---|---|---|
+| None yet | "No message has been sent to this webhook yet." (muted) | nothing |
+| Delivered | "Last message delivered on <date> (<kind>)." | nothing |
+| Not delivered | "Last message not delivered on <date>: <what Slack answered> (<kind>)." (error text) | one muted line of advice |
+
+The kind is "an armed call", "the nightly digest" or "a test message". The advice fits the failure: a 403, 404 or
+410 reads "Slack no longer accepts this webhook. Replace it, then send a test message."; another 4xx says Slack
+refused the message and to replace the webhook if it happens again; a timeout, a connection failure, a 429 or a
+5xx says Slack could not be reached or answered that status and that the next message will try again. Each ends
+"The last message that did arrive was on <date>." when one ever did. The words live in
+`frontend/src/settings/notifications/delivery.ts`.
+
+Only the newest attempt and the time of the last success are kept, updated in place: operational state, not a
+fact. The stored detail is a class only (`http_<status>`, `timeout`, `connection_failed`, `error`; a CHECK refuses
+anything else), never the URL, Slack's words or the message. Saving a different URL or removing it clears the
+record; saving the same URL keeps it. The test message, each armed-call push and each digest to the user's own
+webhook write it ([FEED_LOOP](FEED_LOOP.md), "Notifications").
+
+The page stays quiet: no banners. Its one mark is on the Notifications tab label: a "!" in the error color, named
+and titled "last Slack message was not delivered", shown on every Settings tab only while a webhook is set and its
+last delivery failed, the transient failures included (the next delivered message clears it). It is an error
+mark, never a count. It reads the tab's own status query, and it clears when a later message or a test is
+delivered, or the webhook is replaced or removed. Nothing outside the Settings page shows it: not the main
+navigation and not the steward's Admin page (one user's delivery is never shown to another).
 The Agents tab's Access column names each token's scopes: `read`, `read steward`, or `full access` (CLI `--write`).
 
 ## Who can do what
@@ -263,13 +292,16 @@ the backend container (`docker exec -it alphadeck-backend-1 python -m pipeline.u
 ## Housekeeping (the nightly prune)
 
 `python -m db.housekeeping --prune [--dry-run]` deletes, in one transaction, the sign-in rows nobody needs, each a
-number of days past its expiry or revocation (`ALPHADECK_PRUNE_*_DAYS`):
+number of days past its expiry or revocation (`ALPHADECK_PRUNE_*_DAYS`), and the old rows of the steward's issue
+log:
 
 - expired OAuth codes, access tokens and refresh tokens (a reused one after that is simply invalid);
 - undecided OAuth sign-in requests past expiry; a decided one is kept, since it records who allowed what;
 - self-registered OAuth clients past an age with no grant and no request; a static client is never deleted;
 - expired or signed-out browser sessions;
-- daily-allowance counts for old market days.
+- daily-allowance counts for old market days;
+- issue-log rows (`ops_issue`) last seen more than 30 days ago (the constant `DEFAULT_KEEP_DAYS` in
+  `backend/db/ops_issue.py`).
 
 It never deletes `oauth_grant`, `api_token`, a user or an `account_audit` row (Settings shows revoked ones
 grayed). `--dry-run` runs the

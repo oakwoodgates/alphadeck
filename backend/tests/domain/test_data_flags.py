@@ -192,3 +192,17 @@ def test_a_year_of_tape_or_none_at_all_carries_no_marker():
 def test_a_marker_never_marks_the_row():
     note = m.short_history_note([date(2026, 6, 1)], date(2026, 10, 24))
     assert not m.MemberFlags(security_id="s", ticker="NEW", notes=(note,)).marked
+
+
+def test_every_kind_has_a_label_and_the_refresh_kind_is_listed():
+    """Every wire kind has its human label (the FE and Admin print it), and the fundamentals refresh kind sorts
+    after the earlier kinds (it reaches no cell, so it never leads a row's flags)."""
+    assert set(m.KIND_LABEL) == set(m.KINDS)
+    assert len(set(m.KINDS)) == len(m.KINDS)
+    assert m.FUNDAMENTALS_REFRESH_FAILED == "fundamentals_refresh_failed"
+    assert (
+        m.KINDS[-2] == m.FUNDAMENTALS_REFRESH_FAILED and m.KINDS[-1] == m.FUNDAMENTALS_NEWLY_MISSING
+    )
+    assert m.KIND_LABEL[m.FUNDAMENTALS_REFRESH_FAILED] == "fundamentals refresh failed"
+    flag = m.DataFlag(kind=m.FUNDAMENTALS_REFRESH_FAILED, level=m.IN_DOUBT, reason="r", clears="c")
+    assert flag.label == "fundamentals refresh failed" and not flag.columns

@@ -172,6 +172,40 @@ def test_the_same_filing_again_writes_nothing(db):
     }
 
 
+FILING_URL = "https://www.sec.gov/Archives/edgar/data/7/000000000726000002/q2.htm"
+FIX_URL = "https://www.sec.gov/Archives/edgar/data/0000000007/0000000007-26-000002/"
+
+
+@pytest.mark.parametrize(
+    ("stored", "read"),
+    [(FIX_URL, FILING_URL), (FILING_URL, FIX_URL)],
+    ids=["fix-first", "machine-first"],
+)
+def test_a_filing_on_file_under_another_url_form_is_not_applied_again(db, stored, read):
+    """The steward's Fix cites the filing by its index URL; the machine reads the same filing's document URL (or the
+    reverse). The same accession is the same filing: nothing is written, and the steward's value stays shown.
+    """
+    sid = _company(db)
+    fid = ingest_shares_outstanding(
+        db,
+        sid,
+        shares=10_000_000,
+        source="ratified",
+        source_ref=stored,
+        event_date=D1,
+        ratified_by=STEWARD,
+        tenant_id=DATA_TENANT_ID,
+    )
+    db.commit()
+    before = _counts(db, sid)
+    result = ExtractionResult(facts=[_shares(ref=read)])
+    out = _record(db, sid, result, fact_types=("shares_outstanding",))["shares_outstanding"]
+    assert (out.applied, out.reason, out.written) == (False, "already_on_file", False)
+    assert _counts(db, sid) == before
+    assert state.read_state(db, sid, "shares_outstanding").value["id"] == fid
+    db.rollback()
+
+
 @pytest.mark.parametrize("d", [D1, D2], ids=["older", "equal"])
 def test_an_older_or_equal_filing_is_not_applied(db, d):
     sid = _company(db)
@@ -1358,6 +1392,31 @@ def test_a_count_on_file_with_no_basis_is_never_written_again_but_flagged_once(d
     assert _counts(db, sid)["fact_shares_outstanding"] == before["fact_shares_outstanding"]
 
 
+def test_a_no_basis_count_on_file_under_another_url_form_is_flagged_once(db):
+    """The same filing stored under its index URL with no basis, read again by its document URL naming the split's
+    basis: never written again, and the steward is asked for a Fix, as for the same URL."""
+    sid = _company(db, "BASU")
+    _list_split(db, sid, ANNOUNCED, status="announced")
+    ingest_shares_outstanding(
+        db,
+        sid,
+        shares=30_000_000.0,
+        source="annual-cover",
+        source_ref=FIX_URL,
+        event_date=D2,
+        ratified_by="auto",
+        tenant_id=DATA_TENANT_ID,
+    )
+    db.commit()
+    before = _counts(db, sid)
+    fact = _annual_post_split(NAMED).model_copy(update={"source_ref": FILING_URL})
+    out = _record(db, sid, ExtractionResult(facts=[fact]), today=AFTER)["shares_outstanding"]
+    assert (out.applied, out.reason, out.written) == (False, "flagged", True)
+    assert _counts(db, sid)["fact_shares_outstanding"] == before["fact_shares_outstanding"]
+    (cand,) = _candidates(db, sid, "shares_outstanding")
+    assert "count-basis-open" in cand["flags"]
+
+
 def test_a_stewards_value_of_the_same_date_from_another_filing_stays_shown(db):
     """The review's case: the machine's own no-basis count of this filing, and a steward's value of the same date
     from ANOTHER filing, shown. The machine runs after the split: nothing is written, so the steward's value is
@@ -1409,3 +1468,132 @@ def test_a_stored_basis_is_never_restated_by_the_machine(db):
     assert (out.applied, out.reason) == (False, "already_on_file")
     assert _counts(db, sid)["fact_shares_outstanding"] == before["fact_shares_outstanding"]
     assert _candidates(db, sid, "shares_outstanding") == []  # already on file, nothing to say
+
+
+# --- a decided reading never comes back ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("decide", ["dismiss", "correct", "approve"])
+def test_a_decided_reading_is_not_queued_again_until_its_decision_is_undone(db, decide):
+    """The steward closes the flagged reading (dismiss, or a Fix that closes it); a "nothing" read comes between; the
+    same reading again appends NOTHING (the table's rows, not the read). Undo the decision (WB#1): the same reading
+    queues again, once."""
+    from platform_values import steward
+
+    sid = _company(db, "DSMX")
+    only_shares = {"fact_types": ("shares_outstanding",)}
+    reading = ExtractionResult(facts=[_shares(tier=Tier.FLAG, flags=["dual-class"])])
+    first = _record(db, sid, reading, **only_shares)["shares_outstanding"]
+    assert (first.reason, first.written) == ("flagged", True)
+    db.rollback()
+    if decide == "dismiss":
+        did = steward.dismiss(db, first.candidate_id, by=STEWARD, reason="dual class", wait_s=0)
+    elif decide == "approve":
+        did = steward.approve(
+            db, first.candidate_id, by=STEWARD, wait_s=0, cache_dir=Path("does-not-exist")
+        )
+    else:
+        did = steward.correct(
+            db,
+            sid,
+            "shares_outstanding",
+            {"shares": 29_000_000},
+            source_ref=Q2_REF,
+            event_date=D2,
+            by=STEWARD,
+            candidate_id=first.candidate_id,
+            wait_s=0,
+            cache_dir=Path("does-not-exist"),
+        )
+    nothing = _record(
+        db, sid, ExtractionResult(facts=[], empty_reason="cover-not-located"), **only_shares
+    )["shares_outstanding"]
+    assert (nothing.reason, nothing.written) == ("nothing_found", True)
+    before = _counts(db, sid)
+    again = _record(db, sid, reading, **only_shares)["shares_outstanding"]
+    assert (again.written, again.candidate_id) == (False, first.candidate_id)
+    assert again.decided_action == decide  # the outcome names the decision, never "awaits you"
+    assert _counts(db, sid) == before
+    db.rollback()
+    steward.undo(db, did.decision_id, by=STEWARD, wait_s=0)
+    before = _counts(db, sid)
+    requeued = _record(db, sid, reading, **only_shares)["shares_outstanding"]
+    assert (requeued.reason, requeued.written, requeued.decided_action) == ("flagged", True, None)
+    assert requeued.candidate_id != first.candidate_id
+    assert _counts(db, sid)["extraction_candidate"] == before["extraction_candidate"] + 1
+
+
+def test_a_dismissed_nothing_does_not_suppress_a_later_identical_nothing(db):
+    """Only a FLAG reading a person decided stays closed (``decided_candidates_for`` reads flags only). A dismissal of
+    a "nothing" candidate (``steward.dismiss`` takes any candidate) decides no later read: after a flagged reading came
+    between, the same "nothing" read is recorded again (the table's rows, not the read)."""
+    from platform_values import steward
+
+    sid = _company(db, "DSNO")
+    only_shares = {"fact_types": ("shares_outstanding",)}
+    empty = ExtractionResult(facts=[], empty_reason="cover-not-located")
+    first = _record(db, sid, empty, **only_shares)["shares_outstanding"]
+    assert (first.reason, first.written) == ("nothing_found", True)
+    db.rollback()
+    steward.dismiss(db, first.candidate_id, by=STEWARD, reason="no cover yet", wait_s=0)
+    flagged = ExtractionResult(facts=[_shares(tier=Tier.FLAG, flags=["dual-class"])])
+    between = _record(db, sid, flagged, **only_shares)["shares_outstanding"]
+    assert (between.reason, between.written) == ("flagged", True)
+    before = _counts(db, sid)
+    again = _record(db, sid, empty, **only_shares)["shares_outstanding"]
+    assert (again.reason, again.written) == ("nothing_found", True)
+    assert again.candidate_id != first.candidate_id
+    assert _counts(db, sid)["extraction_candidate"] == before["extraction_candidate"] + 1
+
+
+def test_the_newest_candidate_decided_is_named_when_the_same_reading_comes_again(db):
+    """The same flagged reading right after the steward dismissed it (it is still the NEWEST candidate): nothing is
+    written, and the outcome names the dismissal rather than saying the reading awaits. Undecided, it names none.
+    """
+    from platform_values import steward
+
+    sid = _company(db, "DSNW")
+    only_shares = {"fact_types": ("shares_outstanding",)}
+    reading = ExtractionResult(facts=[_shares(tier=Tier.FLAG, flags=["dual-class"])])
+    first = _record(db, sid, reading, **only_shares)["shares_outstanding"]
+    waiting = _record(db, sid, reading, **only_shares)["shares_outstanding"]
+    assert (waiting.written, waiting.decided_action) == (False, None)
+    db.rollback()
+    steward.dismiss(db, first.candidate_id, by=STEWARD, reason="dual class", wait_s=0)
+    before = _counts(db, sid)
+    again = _record(db, sid, reading, **only_shares)["shares_outstanding"]
+    assert (again.written, again.candidate_id, again.decided_action) == (
+        False,
+        first.candidate_id,
+        "dismiss",
+    )
+    assert _counts(db, sid) == before
+
+
+def test_an_older_decided_reading_read_again_beside_a_waiting_flag_names_its_decision_only(db):
+    """X is dismissed; a different reading Y is flagged and waits; X is read again. Nothing is written, the outcome
+    names X's dismissal (THIS reading is not queued again), and Y still waits: the signal says nothing about the
+    queue as a whole."""
+    from platform_values import steward
+
+    sid = _company(db, "DSXY")
+    only_shares = {"fact_types": ("shares_outstanding",)}
+    x = ExtractionResult(facts=[_shares(tier=Tier.FLAG, flags=["dual-class"])])
+    y = ExtractionResult(facts=[_shares(tier=Tier.FLAG, flags=["dual-class"], value=31_000_000.0)])
+    first = _record(db, sid, x, **only_shares)["shares_outstanding"]
+    db.rollback()
+    steward.dismiss(db, first.candidate_id, by=STEWARD, reason="dual class", wait_s=0)
+    waiting = _record(db, sid, y, **only_shares)["shares_outstanding"]
+    assert (waiting.reason, waiting.written, waiting.decided_action) == ("flagged", True, None)
+    before = _counts(db, sid)
+    again = _record(db, sid, x, **only_shares)["shares_outstanding"]
+    assert (again.reason, again.written, again.candidate_id, again.decided_action) == (
+        "flagged",
+        False,
+        first.candidate_id,
+        "dismiss",
+    )
+    assert _counts(db, sid) == before
+    st = state.read_state(db, sid, "shares_outstanding")
+    db.rollback()
+    assert st.awaiting is not None and st.awaiting["id"] == waiting.candidate_id  # Y still waits

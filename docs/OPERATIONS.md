@@ -77,7 +77,9 @@ fork and sig scripts also copy prod's cache volume, mounted read-only, unless `-
 A restored database is all of prod's, including every user's Slack webhook (`user_meta.slack_webhook_url`). A hand
 `pipeline.daily`, Run daily now or the editions job on that stack would push to those webhooks
 ([FEED_LOOP](FEED_LOOP.md), "Notifications"), so each script sets every one to NULL right after `db.migrate` and
-prints `cleared N restored Slack webhook(s)`. There is no opt-out. The statement lives once, in
+prints `cleared N restored Slack webhook(s)`; behind the same guards it then deletes the copied issue log
+(`ops_issue`, so prod's issue history never shows on that stack's Admin page) and prints `emptied N restored
+issue-log row(s)`. There is no opt-out. The statement lives once, in
 `scripts/clear-webhooks.sh`, which refuses unless the database and project are `alphadeck_<name>` and the
 Postgres container's Compose project label is the target's, so it cannot run in prod's container. A dump restored by
 hand outside these scripts runs the statement written out in the `dev-stack` skill's step 3, against that stack's
@@ -254,8 +256,9 @@ local socket, never through `DATABASE_URL` or the app's login.
   newest run record started tonight and reads `finished`, and the sidecar has since printed its next-run line),
   or until 00:05 when that cannot be shown; the clock is read from Postgres. `--operator-override` reads inside
   the window anyway: an agent passes it only when the operator asked for that read. It also refuses any query that
-  names a sign-in table or column (accounts, tokens, sessions, OAuth rows, webhook addresses), which no flag
-  lifts. That one is a courtesy filter, not a boundary.
+  names a sign-in table or column (accounts, tokens, sessions, OAuth rows, webhook addresses) or the steward's
+  issue log (`ops_issue`, which names users beside failure kinds; the Admin page reads it), which no flag lifts.
+  That one is a courtesy filter, not a boundary.
 - **Results can hold a private workspace.** Never paste them into a PR, a commit or a tracked doc.
 
 ### Safety rules

@@ -44,7 +44,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from fractions import Fraction
 from typing import Any
@@ -191,7 +191,11 @@ def price_factor(ratio_from: Decimal | int, ratio_to: Decimal | int) -> Fraction
 @dataclass(frozen=True)
 class ListedSplit:
     """One split as a reader of the list sees it: the newest version of one logical split (as-of whatever
-    ``known_at`` the read used). ``factor`` = k = old / new (``price_factor``), exact."""
+    ``known_at`` the read used). ``factor`` = k = old / new (``price_factor``), exact.
+
+    ``first_listed_at``: when the list FIRST carried this logical split (its earliest version's ``recorded_at``), set
+    only by the share-basis writers' read (``platform_values.basis.live_splits_for``); None = not read, which those
+    writers treat as "listed" (a hold, never an apply)."""
 
     key_date: date
     effective_date: date
@@ -200,6 +204,7 @@ class ListedSplit:
     status: str
     sec_accession: str | None = None
     version_id: str | None = None
+    first_listed_at: datetime | None = None
 
     @property
     def factor(self) -> Fraction:

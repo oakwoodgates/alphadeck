@@ -130,20 +130,23 @@ export interface paths {
         };
         /**
          * Get Slack Webhook
-         * @description Whether I have a Slack webhook set, and when I last saved it. The URL is never returned (it is a
-         *     credential).
+         * @description Whether I have a Slack webhook set, when I last saved it, and the newest delivery attempt to it (when,
+         *     what, whether Slack accepted it, a status class) with when Slack last accepted one. The URL is never returned
+         *     (it is a credential).
          */
         get: operations["get_slack_webhook_account_notifications_slack_webhook_get"];
         /**
          * Set Slack Webhook
          * @description Save my Slack incoming-webhook URL: armed calls and the nightly digest for my cards are pushed there. It
-         *     must start with `https://hooks.slack.com/` (400 otherwise). Replaces any URL saved before.
+         *     must start with `https://hooks.slack.com/` (400 otherwise). Replaces any URL saved before; a different URL
+         *     starts with no delivery record.
          */
         put: operations["set_slack_webhook_account_notifications_slack_webhook_put"];
         post?: never;
         /**
          * Clear Slack Webhook
-         * @description Remove my Slack webhook: my cards' pushes are logged only. A no-op when none is set.
+         * @description Remove my Slack webhook (and its delivery record): my cards' pushes are logged only. A no-op when none is
+         *     set.
          */
         delete: operations["clear_slack_webhook_account_notifications_slack_webhook_delete"];
         options?: never;
@@ -275,7 +278,8 @@ export interface paths {
         /**
          * Test Slack Webhook
          * @description Send one plain test line to my saved Slack webhook and report whether Slack accepted it (`delivered`) with
-         *     a short `detail`. 404 when no webhook is saved. A delivery failure is an answer, never an error.
+         *     a short `detail`. 404 when no webhook is saved. A delivery failure is an answer, never an error. The attempt
+         *     becomes the webhook's newest delivery, labeled a test.
          */
         post: operations["test_slack_webhook_account_notifications_slack_webhook_test_post"];
         delete?: never;
@@ -2153,7 +2157,9 @@ export interface paths {
          *     connection (it outlives this request). **Bounded like the sidecar's pass:** it runs in a child process
          *     for at most the run timeout (``ALPHADECK_CRON_RUN_TIMEOUT_S``, default 5400 s — the one value the
          *     sidecar's ``RUN_TIMEOUT_S`` uses); past it the process is stopped, the run lock is released with it,
-         *     its run artifact is marked ``crashed`` and the poll fails with the timeout.
+         *     its run artifact is marked ``crashed`` and the poll fails with the timeout. **409** too on a day that is
+         *     not a market session (a weekend or an NYSE holiday): no pass is expected, and one would record a call for
+         *     a night with no new bars.
          */
         post: operations["start_run_daily_admin_run_daily_post"];
         delete?: never;
@@ -3368,8 +3374,9 @@ export interface paths {
         };
         /**
          * List Awaiting
-         * @description The flagged candidates waiting for the steward, newest first: a company-and-type whose newest candidate is
-         *     an undecided flag, with no value shown (``awaiting_steward``) or dated after the value shown (``value``).
+         * @description The flagged candidates waiting for the steward, newest first: a company-and-type whose newest FLAG candidate
+         *     is undecided (a newer "nothing" from a failed read does not hide it; a settled one for a period at least as new
+         *     does), with no value shown (``awaiting_steward``) or dated after the value shown (``value``).
          *     Decided candidates and flags older than the value shown are not listed, nor a value-less ``no-current-sec-count``
          *     share-count candidate of a company decided on the Stale companies tab (while that decision applies). ``total``
          *     counts all. Read-only.
@@ -3504,13 +3511,14 @@ export interface paths {
         /**
          * Close Flag
          * @description CLOSE an open flag from a user, or an open audit finding, stamped with your email. ``fixed``: name the
-         *     approve or correct that fixed it (``decision_id``: this company's, this value's, not undone; checked under the
-         *     company write lock, so an undo cannot slip in between); ``kept``: the value stands, and ``note`` (required) says
-         *     why. On a user's flag the user reads the outcome and the note; on an audit finding the note is for the record,
-         *     and the next audit lists it with the value it kept. No Slack message. Undo with ``POST .../flags/{id}/reopen``.
-         *     Answers the company's new state. **404** unknown flag; **409** already closed (or withdrawn), a decision that
-         *     is not a standing approve or correct of this company's value, or the company is busy; **422** ``kept`` with a
-         *     blank note or a decision, ``fixed`` with no decision, a note over 2,000 characters.
+         *     approve or correct that fixed it (``decision_id``: this company's, this value's, not undone, recorded at or after
+         *     the flag was opened, and not the decision of the value the flag saw; checked under the company write lock, so an
+         *     undo cannot slip in between); ``kept``: the value stands, and ``note`` (required) says why. On a user's flag the
+         *     user reads the outcome and the note; on an audit finding the note is for the record, and the next audit lists it
+         *     with the value it kept. No Slack message. Undo with ``POST .../flags/{id}/reopen``. Answers the company's new
+         *     state. **404** unknown flag; **409** already closed (or withdrawn), a decision that is not a standing approve or
+         *     correct of this company's value made for this flag, or the company is busy; **422** ``kept`` with a blank note
+         *     or a decision, ``fixed`` with no decision, a note over 2,000 characters.
          */
         post: operations["close_flag_admin_platform_values_flags__flag_id__close_post"];
         delete?: never;
@@ -6229,6 +6237,31 @@ export interface components {
             until: string;
         };
         /**
+         * AdminFundamentalsRefreshOut
+         * @description The nightly fundamentals refresh on one pass (the run artifact's ``fundamentals_failures`` and the theses'
+         *     ``fundamentals_error``), the name-error way: ``new`` = companies whose refresh failed on this pass and not on
+         *     the pass before that listed them, ``known`` = the rest of tonight's failures (deduped across theses; a 404, no
+         *     companyfacts, and a lock-busy "not refreshed" are not failures), ``thesis_errors`` = theses whose whole refresh
+         *     step raised. What paged is the run row's ``problems`` line.
+         */
+        AdminFundamentalsRefreshOut: {
+            /**
+             * New
+             * @default 0
+             */
+            new: number;
+            /**
+             * Known
+             * @default 0
+             */
+            known: number;
+            /**
+             * Thesis Errors
+             * @default 0
+             */
+            thesis_errors: number;
+        };
+        /**
          * AdminHeldRowOut
          * @description The held Table I row as the filing reported it (``txn_date`` is not here: see ``date_as_filed``).
          */
@@ -7235,6 +7268,180 @@ export interface components {
             accession: string;
         };
         /**
+         * AdminNightlyCompanyOut
+         * @description One company a fundamentals data flag holds today: ``since`` = the as-of the flag dates from, ``error`` = the
+         *     refresh error on one line (refresh failed), ``last_clean`` = the as-of it last read clean (newly missing).
+         *     ``beyond_walk`` (newly missing) = no clean read is in the recent run artifacts Admin reads, but fundamentals rows
+         *     are stored for the company: ``since`` is then the oldest 404 those artifacts hold ("at least since"). ``ticker``
+         *     and ``cik`` come from the company list, else the artifact; null when neither has one. Texts are one bounded line.
+         */
+        AdminNightlyCompanyOut: {
+            /** Security Id */
+            security_id: string;
+            /** Ticker */
+            ticker?: string | null;
+            /** Cik */
+            cik?: string | null;
+            /** Since */
+            since?: string | null;
+            /** Error */
+            error?: string | null;
+            /** Last Clean */
+            last_clean?: string | null;
+            /**
+             * Beyond Walk
+             * @default false
+             */
+            beyond_walk: boolean;
+        };
+        /**
+         * AdminNightlyIssuesOut
+         * @description What about the nightly pass is true NOW (``pipeline/nightly_issues.py``), derived on read from the newest run
+         *     artifacts, the Settings and the non-session record; every field empty or null when fine, and the whole block
+         *     null when nothing is. Never a cron verdict, never paged.
+         *
+         *     ``passenger_failures`` = the passenger legs that failed on the newest finished live pass whose late steps
+         *     finished (``asof``), each with how many such passes running. ``late_steps_unfinished_asof`` = the newest finished
+         *     live pass's late steps did not finish and its run timeout has passed.
+         *     ``thesis_fundamentals_errors`` = how many theses' whole fundamentals step raised, each judged on the newest pass
+         *     that evaluated the refresh and ran that thesis (a catch-up's skipped theses keep their earlier verdict); the
+         *     as-of is the newest deciding pass's. A count, never a card name.
+         *     ``fundamentals_not_evaluated_since`` = a thesis's newest passes did not evaluate the fundamentals refresh; the
+         *     as-of since which. ``refresh_failed`` and ``newly_missing`` = the companies the data flags
+         *     ``fundamentals_refresh_failed`` and ``fundamentals_newly_missing`` hold today. ``cron_at_fallback`` = the
+         *     configured ``ALPHADECK_CRON_AT`` (``cron_at_configured``, one line of at most 40 characters) is not a valid
+         *     ``HH:MM``, so the sidecar runs at 22:30. ``non_session`` = the newest catch-up or scheduled-shape run on a
+         *     non-session date, within the last seven days. ``read_error`` = some part of this block could not be read: that
+         *     part reads as empty, the rest is shown.
+         */
+        AdminNightlyIssuesOut: {
+            /** Asof */
+            asof?: string | null;
+            /**
+             * Passenger Failures
+             * @default []
+             */
+            passenger_failures: components["schemas"]["AdminNightlyPassengerOut"][];
+            /**
+             * Thesis Fundamentals Errors
+             * @default 0
+             */
+            thesis_fundamentals_errors: number;
+            /** Thesis Fundamentals Errors Asof */
+            thesis_fundamentals_errors_asof?: string | null;
+            /** Fundamentals Not Evaluated Since */
+            fundamentals_not_evaluated_since?: string | null;
+            /**
+             * Refresh Failed
+             * @default []
+             */
+            refresh_failed: components["schemas"]["AdminNightlyCompanyOut"][];
+            /**
+             * Newly Missing
+             * @default []
+             */
+            newly_missing: components["schemas"]["AdminNightlyCompanyOut"][];
+            /**
+             * Cron At Fallback
+             * @default false
+             */
+            cron_at_fallback: boolean;
+            /** Cron At Configured */
+            cron_at_configured?: string | null;
+            non_session?: components["schemas"]["AdminNightlyNonSessionOut"] | null;
+            /** Late Steps Unfinished Asof */
+            late_steps_unfinished_asof?: string | null;
+            /**
+             * Read Error
+             * @default false
+             */
+            read_error: boolean;
+        };
+        /**
+         * AdminNightlyNonSessionOut
+         * @description The newest catch-up or scheduled-shape run that met a non-session date (``pipeline.daily`` exit 4), shown for
+         *     seven days: ``shape`` = ``scheduled`` / ``catch-up`` / ``retry``; ``at`` = when it ran (UTC); ``run_kind`` =
+         *     ``cron`` for the sidecar, ``manual`` for a person, null on an entry written before it was recorded.
+         */
+        AdminNightlyNonSessionOut: {
+            /** Asof */
+            asof?: string | null;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Shape */
+            shape?: string | null;
+            /** Run Kind */
+            run_kind?: string | null;
+        };
+        /**
+         * AdminNightlyPassengerOut
+         * @description One passenger leg that failed on the newest finished live pass: ``raised`` = the whole leg raised,
+         *     ``errors`` = its item error count, ``passes`` = how many finished live passes running it has failed (``since``
+         *     = the as-of of the oldest of them), ``sample`` = the leg's error, else its first item error. Lenient: built from
+         *     stored artifacts.
+         */
+        AdminNightlyPassengerOut: {
+            /** Leg */
+            leg: string;
+            /**
+             * Raised
+             * @default false
+             */
+            raised: boolean;
+            /**
+             * Errors
+             * @default 0
+             */
+            errors: number;
+            /**
+             * Passes
+             * @default 1
+             */
+            passes: number;
+            /** Since */
+            since?: string | null;
+            /** Sample */
+            sample?: string | null;
+        };
+        /**
+         * AdminNoSecFactsCompanyOut
+         * @description One company with no SEC fundamentals now: ``ticker`` and ``cik`` from the company list (null when it has none).
+         *     ``decided`` = the permanent reason of the steward's standing Stale companies decision (``deregistered``,
+         *     ``delisted``, ``wound_down``, ``succeeded``), which keeps a company whose companyfacts went missing off the loud
+         *     block; null when none stands. One bounded line.
+         */
+        AdminNoSecFactsCompanyOut: {
+            /** Security Id */
+            security_id: string;
+            /** Ticker */
+            ticker?: string | null;
+            /** Cik */
+            cik?: string | null;
+            /** Decided */
+            decided?: string | null;
+        };
+        /**
+         * AdminNoSecFactsOut
+         * @description The companies whose every listing in the newest run artifacts is a 404 from SEC's companyfacts: SEC has no
+         *     fundamentals for them (``fundamentals_failures.no_facts``). A fact, not a fault: a quiet count, never an alarm.
+         *     A company whose clean listing aged out of the walk is counted here too.
+         */
+        AdminNoSecFactsOut: {
+            /**
+             * Count
+             * @default 0
+             */
+            count: number;
+            /**
+             * Companies
+             * @default []
+             */
+            companies: components["schemas"]["AdminNoSecFactsCompanyOut"][];
+        };
+        /**
          * AdminOAuthClientsOut
          * @description How many OAuth clients are registered: the `static` ones Alpha Deck ships with and the `dcr` ones that
          *     registered themselves.
@@ -7280,6 +7487,33 @@ export interface components {
              * @default 0
              */
             late: number;
+        };
+        /**
+         * AdminPassengerFailureOut
+         * @description One passenger leg after the artifact (the shell sweep, the SPAC radar, the fund radar, platform extraction)
+         *     that failed on a pass (the artifact's ``passenger_failures`` block): ``raised`` = the whole leg raised (its
+         *     one-line ``error``), ``errors`` = its per-item error count, ``samples`` = the first few item error texts.
+         */
+        AdminPassengerFailureOut: {
+            /** Leg */
+            leg: string;
+            /**
+             * Raised
+             * @default false
+             */
+            raised: boolean;
+            /** Error */
+            error?: string | null;
+            /**
+             * Errors
+             * @default 0
+             */
+            errors: number;
+            /**
+             * Samples
+             * @default []
+             */
+            samples: string[];
         };
         /**
          * AdminPlatformExtractionOut
@@ -8045,6 +8279,15 @@ export interface components {
          *     ``pass_total_s`` is the WHOLE pass's wall time, the legs after the per-thesis loop included (unlike
          *     ``duration_s``, which ends with the loop); ``top_leg`` / ``top_leg_s`` name the leg it spent the most
          *     time in (``other`` = time no named leg claimed). All ``null`` on an artifact written before X5.
+         *
+         *     ``fundamentals_refresh`` counts the nightly fundamentals refresh's failures on that pass (a passenger: the
+         *     call still recorded); ``null`` on a pass that did not evaluate the refresh (``--no-live``, or an artifact
+         *     written before the count existed). What it PAGED (companies failing two passes running, theses whose step
+         *     newly raised) is a ``problems`` line with the benign marker, re-derived from the artifact like the others.
+         *
+         *     ``passenger_failures`` lists the legs after the artifact that raised or reported item errors on that pass
+         *     (empty on a clean pass and on an artifact written before the block existed). Never ``problems``, never the
+         *     verdict: the call record is unaffected.
          */
         AdminRunOut: {
             /** Ran At */
@@ -8128,6 +8371,12 @@ export interface components {
             top_leg?: string | null;
             /** Top Leg S */
             top_leg_s?: number | null;
+            fundamentals_refresh?: components["schemas"]["AdminFundamentalsRefreshOut"] | null;
+            /**
+             * Passenger Failures
+             * @default []
+             */
+            passenger_failures: components["schemas"]["AdminPassengerFailureOut"][];
         };
         /**
          * AdminRunsOut
@@ -9075,6 +9324,11 @@ export interface components {
          *     ``oauth_clients`` (migration 0080) counts the registered OAuth clients, static and self-registered; ``null``
          *     when the count could not be read. Read-only, never a cron verdict.
          *
+         *     ``nightly_issues`` is the standing "Nightly issues" block (``AdminNightlyIssuesOut``): what about the nightly
+         *     pass is true now, each item up while it is true; ``null`` when nothing is. Never a cron verdict.
+         *     ``fundamentals_no_sec_facts`` is the quiet count of companies SEC has no fundamentals for (a fact, outside that
+         *     block); ``null`` when there are none.
+         *
          *     A thesis NAME belongs to its workspace: wherever this status names a thesis outside the caller's own
          *     workspace (the feed-freshness panel, the late-only nights) it reads ``workspace <8 hex> · thesis <8 hex>``;
          *     tickers and security ids stay.
@@ -9114,6 +9368,8 @@ export interface components {
              */
             platform_rows_in_workspaces: number;
             oauth_clients?: components["schemas"]["AdminOAuthClientsOut"] | null;
+            nightly_issues?: components["schemas"]["AdminNightlyIssuesOut"] | null;
+            fundamentals_no_sec_facts?: components["schemas"]["AdminNoSecFactsOut"] | null;
         };
         /**
          * AdminSuccessorCandidateOut
@@ -21551,7 +21807,10 @@ export interface components {
          * PlatformExtractValueOut
          * @description What one "Extract now" did for ONE value type. ``outcome`` (above); ``reason`` the extractor's reason for a
          *     ``nothing_found``, the attempt's one-line error for ``failed``, the detail for ``skipped``; ``written`` = a row
-         *     was appended for this type now; ``fact_id`` / ``candidate_id`` the fact or candidate that stands for it.
+         *     was appended for this type now; ``fact_id`` / ``candidate_id`` the fact or candidate that stands for it;
+         *     ``decided_action`` = nothing was written because the same flagged reading was already decided (``approve`` /
+         *     ``correct`` / ``dismiss``, the standing decision on ``candidate_id``): this reading is not queued again (another
+         *     flag may still wait), and undoing that decision lets it queue again. None when the reading was written or still awaits.
          */
         PlatformExtractValueOut: {
             /**
@@ -21570,6 +21829,8 @@ export interface components {
             fact_id?: string | null;
             /** Candidate Id */
             candidate_id?: string | null;
+            /** Decided Action */
+            decided_action?: ("approve" | "correct" | "dismiss") | null;
         };
         /**
          * PlatformExtractionAttemptOut
@@ -21869,7 +22130,9 @@ export interface components {
          *     - ``origin`` ``user`` (a plain user's flag) or ``audit`` (a finding of the share-count audit, which no user
          *       reads).
          *     - ``value_type`` ``shares_outstanding`` / ``cash_burn``; ``note`` the user's words, or the audit's findings,
-         *       plain text as stored; ``opened_at`` when it was raised (for a reopen row: when the steward reopened it).
+         *       plain text as stored; ``opened_at`` when it was raised (for a reopen row: when the steward reopened it);
+         *       ``first_opened_at`` when the ORIGINAL flag at the root of its reopen chain was raised (``opened_at`` on a
+         *       flag that reopens nothing): a ``fixed`` close names a decision recorded at or after it.
          *     - ``current_when_flagged``: what the server recorded as current when it was raised: ``value`` (``seen_value``,
          *       the stored version, ``set_aside`` if an undo has since set it aside), ``withheld`` (a share count the steward
          *       had withheld from users on the Stale companies tab: ``seen_value`` is that count, which the user did not see),
@@ -21907,6 +22170,11 @@ export interface components {
              * Format: date-time
              */
             opened_at: string;
+            /**
+             * First Opened At
+             * Format: date-time
+             */
+            first_opened_at: string;
             /**
              * Current When Flagged
              * @enum {string}
@@ -24826,13 +25094,27 @@ export interface components {
         };
         /**
          * SlackWebhookOut
-         * @description Whether I have a Slack webhook set, and when it was last saved. The URL itself is never returned.
+         * @description Whether I have a Slack webhook set, and when it was last saved. The URL itself is never returned. With a
+         *     webhook set, the newest delivery attempt to it: when (`last_attempt_at`), what (`last_kind`: an armed call,
+         *     the nightly digest or a test message), whether Slack accepted it (`last_delivered`) and a machine-safe
+         *     `last_detail` (`http_<status>`, `timeout`, `connection_failed` or `error`), plus when Slack last accepted one
+         *     (`last_success_at`). All null when nothing has been sent to this webhook yet.
          */
         SlackWebhookOut: {
             /** Set */
             set: boolean;
             /** Updated At */
             updated_at?: string | null;
+            /** Last Attempt At */
+            last_attempt_at?: string | null;
+            /** Last Kind */
+            last_kind?: ("armed_call" | "digest" | "test") | null;
+            /** Last Delivered */
+            last_delivered?: boolean | null;
+            /** Last Detail */
+            last_detail?: string | null;
+            /** Last Success At */
+            last_success_at?: string | null;
         };
         /**
          * Slice

@@ -827,7 +827,7 @@ def by_companyfacts(check: CrossCheck, row: CompanyfactsRow | None) -> CrossChec
     rounded = (
         unit
         if figure != row.value
-        and _rounds_to(figure, row.value, unit)
+        and rounds_to(figure, row.value, unit)
         and abs(figure - row.value) <= CF_ROUNDED_MAX_GAP * row.value
         else None
     )
@@ -880,7 +880,7 @@ def companyfacts_precision(value: float) -> float:
     return float(10**zeros) if zeros >= 3 else 1.0
 
 
-def _rounds_to(figure: float, value: float, unit: float) -> bool:
+def rounds_to(figure: float, value: float, unit: float) -> bool:
     """The printed-precision allowance ``same_at_precision`` gives a document figure: ``figure`` rounded half up to
     ``unit`` is ``value``."""
     if unit <= 1:
@@ -1165,5 +1165,6 @@ __all__ = [
     "describe",
     "read_cover_classes",
     "read_statement_counts",
+    "rounds_to",
     "same_at_precision",
 ]
