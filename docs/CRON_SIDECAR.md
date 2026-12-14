@@ -61,7 +61,8 @@ On a session, or a wake whose catch-up covered a session:
 4. One database snapshot (`pipeline.backup`), unconditional.
 5. The editions nightly (`editions.run nightly --apply`, bounded by `EDITIONS_TIMEOUT_S`; owner:
    [EDITIONS](EDITIONS.md)).
-6. The sign-in housekeeping prune (`db.housekeeping --prune`; [AUTH](AUTH.md), "Housekeeping").
+6. The housekeeping prune: expired sign-in rows and issue-log rows older than 30 days (`db.housekeeping
+   --prune`; [AUTH](AUTH.md), "Housekeeping").
 7. The dashboards' change-log prune (`db.change_stamp --prune`).
 8. The dashboard cache warm-up (`pipeline.warm_dashboards --night <last expected night>`; owner:
    [DASHBOARDS](DASHBOARDS.md) rule 7).

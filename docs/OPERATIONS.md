@@ -254,8 +254,9 @@ local socket, never through `DATABASE_URL` or the app's login.
   newest run record started tonight and reads `finished`, and the sidecar has since printed its next-run line),
   or until 00:05 when that cannot be shown; the clock is read from Postgres. `--operator-override` reads inside
   the window anyway: an agent passes it only when the operator asked for that read. It also refuses any query that
-  names a sign-in table or column (accounts, tokens, sessions, OAuth rows, webhook addresses), which no flag
-  lifts. That one is a courtesy filter, not a boundary.
+  names a sign-in table or column (accounts, tokens, sessions, OAuth rows, webhook addresses) or the steward's
+  issue log (`ops_issue`, which names users beside failure kinds; the Admin page reads it), which no flag lifts.
+  That one is a courtesy filter, not a boundary.
 - **Results can hold a private workspace.** Never paste them into a PR, a commit or a tracked doc.
 
 ### Safety rules

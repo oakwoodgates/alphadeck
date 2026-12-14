@@ -292,13 +292,15 @@ the backend container (`docker exec -it alphadeck-backend-1 python -m pipeline.u
 ## Housekeeping (the nightly prune)
 
 `python -m db.housekeeping --prune [--dry-run]` deletes, in one transaction, the sign-in rows nobody needs, each a
-number of days past its expiry or revocation (`ALPHADECK_PRUNE_*_DAYS`):
+number of days past its expiry or revocation (`ALPHADECK_PRUNE_*_DAYS`), and the old rows of the steward's issue
+log:
 
 - expired OAuth codes, access tokens and refresh tokens (a reused one after that is simply invalid);
 - undecided OAuth sign-in requests past expiry; a decided one is kept, since it records who allowed what;
 - self-registered OAuth clients past an age with no grant and no request; a static client is never deleted;
 - expired or signed-out browser sessions;
-- daily-allowance counts for old market days.
+- daily-allowance counts for old market days;
+- issue-log rows (`ops_issue`, `backend/db/ops_issue.py`) last seen more than 30 days ago.
 
 It never deletes `oauth_grant`, `api_token`, a user or an `account_audit` row (Settings shows revoked ones
 grayed). `--dry-run` runs the
