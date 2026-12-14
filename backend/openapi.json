@@ -8682,7 +8682,7 @@
           "admin"
         ],
         "summary": "Get Admin Issues",
-        "description": "The Issues tab: what is wrong now (``open``), what the issue log saw in the last ``days`` less what is open\n(``recent``), and quiet ``facts`` (the last good backup, steps off or refused). READ-ONLY: it writes nothing.\nA user shows as their email and a company as its ticker and CIK; never a card or thesis name. A part that\ncannot be read sets ``read_error`` and the rest is returned.",
+        "description": "The Issues tab: what is wrong now (``open``), what the issue log saw in the last ``days`` less what is open\n(``recent``), and quiet ``facts`` (the newest backup, steps off or refused). READ-ONLY: it writes nothing.\nA user shows as their email and a company as its ticker and CIK; never a card or thesis name. A part that\ncannot be read sets ``read_error`` and the rest is returned.",
         "operationId": "get_admin_issues_admin_issues_get",
         "parameters": [
           {
@@ -15252,7 +15252,7 @@
           "label"
         ],
         "title": "AdminIssueFactOut",
-        "description": "A quiet record, never an issue: the last good backup, a step that is off, a step that refused."
+        "description": "A quiet record, never an issue: the newest backup, a step that is off or refused, step files on a stack with\nno scheduler, the issue-log reports this process lost."
       },
       "AdminIssueLinkOut": {
         "properties": {

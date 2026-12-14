@@ -261,13 +261,14 @@ issue").
 
 ### Issues
 
-What the platform noticed went wrong (`GET /admin/issues`, `admin_issues.py`). Read-only: no button, nothing owed.
-**Open now**, each while true: a scheduled step that failed, is past its cadence, or left no good backup inside the
-nightly limit (`pipeline/cron_steps.py`); a change stamp that failed after the newest finished pass; one line
-linking to Nightly issues; a user whose last Slack delivery failed; reports this process's issue-log writer
-dropped. **Last 7 days** (`?days=` up to 30): the issue log ([OPERATIONS](OPERATIONS.md), "Issue log") less what
-is open, and an undelivered failure alert. **Facts**, folded: the last backup, steps off or refused. A user shows
-as an email, a company as ticker and CIK, never a card. Loud only for values and access.
+What the platform noticed went wrong (`GET /admin/issues`, `admin_issues.py`). Read-only, plain, nothing owed.
+**Open now**, each while true: a scheduled step that failed or is past its cadence (`pipeline/cron_steps.py`; only
+where the run history shows the cron); a change stamp that failed after the newest finished pass; one Cron health
+line while its verdict, alarms or Nightly issues are not quiet (`cron_health`, the status route's builder); a
+user whose last Slack delivery failed. **Last 7 days** (`?days=` up
+to 30): the issue log ([OPERATIONS](OPERATIONS.md), "Issue log") less what is open, and an undelivered failure
+alert. **Facts**, folded: the newest dump on disk, steps off or refused, reports this process's writer lost. A user
+shows as an email, a company as ticker and CIK, never a card.
 
 ### Run daily now
 
@@ -338,7 +339,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | `cron_run_at` (`ALPHADECK_CRON_AT`), `cron_run_timeout_s` (`ALPHADECK_CRON_RUN_TIMEOUT_S`) | `domain/settings.py` | yes, both services |
 | `backup_stale_hours` | `domain/settings.py` | no |
 | `onboard_stalled_after_h`, `onboard_daily_max_names`, `onboard_max_attempts` | `domain/settings.py` | no |
-| `onboard_every_s` (the cron's interval; Issues judges the onboarding step on it) | `domain/settings.py` | yes, both services |
+| `onboard_every_s` (the cron's interval, for Issues) | `domain/settings.py` | yes, both services |
 | `insider_amendment_review_horizon_days` (pins the review line) | `domain/settings.py` | no |
 | `insider_hold_one_row_por_agrees` | `domain/settings.py` | yes, backend |
 | `predecessor_link_relevance_days` (`ALPHADECK_PREDECESSOR_LINK_RELEVANCE_DAYS`; 0 keeps every row loud) | `domain/settings.py` | yes, both services |

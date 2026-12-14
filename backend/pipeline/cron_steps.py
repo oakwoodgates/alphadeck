@@ -24,7 +24,8 @@ this module reads no clock.
 
 What the Admin Issues tab (``app/routers/admin_issues.py``) shows as open, also pure: ``open_failures`` (a failed
 ``backup_boot`` is superseded by a later good ``backup``, and ``failure_page`` is never open: ``failed_alert``
-shows a failed one for ``FAILED_ALERT_DAYS``), ``newest_good_backup`` and ``backup_missing``.
+shows a failed one for ``FAILED_ALERT_DAYS``). Backup AGE is not judged here: the Overview's backup alarm reads
+the dump files themselves (``app.routers.admin._backup_alarm``).
 """
 
 from __future__ import annotations
@@ -237,20 +238,3 @@ def failed_alert(
     if page is None or page.rc == 0 or page.at is None:
         return None
     return page if now - page.at <= timedelta(days=days) else None
-
-
-def newest_good_backup(steps: list[StepStatus]) -> StepStatus | None:
-    """The newer of the last ``backup`` and the last ``backup_boot`` that ended 0, or ``None``."""
-    good = [s for s in steps if s.step in BACKUP_STEPS and _good(s)]
-    return max(good, key=lambda s: s.at) if good else None  # type: ignore[arg-type, return-value]
-
-
-def backup_missing(steps: list[StepStatus], now: datetime) -> bool:
-    """True when the cron has written a backup status and neither backup step ended 0 inside the nightly limit:
-    both failing or stale (the boot's backup has no cadence of its own, so its age is judged on the nightly limit
-    here). No backup file at all says nothing: a stack without the cron has none."""
-    if not any(s.step in BACKUP_STEPS for s in steps):
-        return False
-    good = newest_good_backup(steps)
-    limit = STALE_AFTER["nightly"]
-    return good is None or limit is None or now - good.at > limit  # type: ignore[operator]

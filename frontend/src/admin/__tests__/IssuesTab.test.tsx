@@ -7,7 +7,7 @@ import { IssuesTab, fmtWhen, openIssueCount, whenWords } from "../IssuesTab";
 
 // The Issues tab over a mocked read, typed against the generated wire shape (AdminIssuesOut, what GET /admin/issues
 // returns in backend/tests/app/test_admin_issues_api.py). The gates: quiet when empty; each area under its own plain
-// heading, loud only for values and access; links to the named tab; no card or thesis text even if a payload
+// heading, never loud; links to the named tab; no card or thesis text even if a payload
 // carried it; the read_error line; no button anywhere (read-only). Generic fixture names only.
 
 const h = vi.hoisted(() => ({ q: {} as Record<string, unknown> }));
@@ -58,7 +58,7 @@ describe("IssuesTab", () => {
     expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
 
-  it("groups each area under its plain heading, only areas with rows, loud only for values and access", () => {
+  it("groups each area under its plain heading, only areas with rows, never loud", () => {
     h.q = {
       data: readout({
         open: [
@@ -86,7 +86,7 @@ describe("IssuesTab", () => {
       const group = screen.getByTestId(`adm-issues-open-${area}`);
       const head = group.firstElementChild as HTMLElement;
       expect(head).toHaveTextContent(heading);
-      expect(head.className.includes("adm-loud")).toBe(area === "values" || area === "access");
+      expect(head.className).not.toContain("adm-loud");
     }
     expect(screen.getByTestId("adm-issues-open-values")).toHaveTextContent("ZZQA · CIK 0000000901");
     // recent is plain and quiet, even for values
@@ -129,7 +129,7 @@ describe("IssuesTab", () => {
     h.q = {
       data: readout({
         open: [
-          item({ kind: "nightly_issues", label: "Nightly issues: 3 items", link: { tab: "overview", anchor: "adm-cron" } }),
+          item({ kind: "cron_health", label: "Cron health: Nightly issues: 3 items", link: { tab: "overview", anchor: "adm-cron" } }),
           item({ area: "notify", kind: "user_slack_failed", label: "A user's Slack delivery failed", link: { tab: "users", anchor: null } }),
           item({ kind: "odd", label: "Odd", link: { tab: "nowhere", anchor: null } }),
         ],

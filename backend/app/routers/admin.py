@@ -21,7 +21,9 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
+from typing import Any
 from uuid import UUID
 
 import psycopg
@@ -937,6 +939,14 @@ def _identity_alarms(payloads: list[dict], backend_sha: str | None) -> tuple[lis
     return alarms, cron_sha
 
 
+def cron_present(payloads: list[dict]) -> bool:
+    """Does this stack's run history show the CRON sidecar (a ``run_kind == "cron"`` artifact)? The gate on every
+    check that assumes this stack's own scheduler ran: the backup alarm, the orphan-rows alarm, and the Issues tab's
+    step-file lines (a copied stack carries the source's step files and run history, never its sidecar's runs).
+    """
+    return any(isinstance(d, dict) and d.get("run_kind") == "cron" for d in payloads)
+
+
 def _backup_alarm(
     backups: list[BackupInfo],
     complete: list[BackupInfo],
@@ -965,7 +975,7 @@ def _backup_alarm(
     nightly dump is the sidecar's job, so a stack without one (dev — cron OFF) expects none, and its
     snapshots are the operator's to take. ``stale_hours <= 0`` disables the alarm. Pure over its inputs.
     """
-    if stale_hours <= 0 or not any(d.get("run_kind") == "cron" for d in payloads):
+    if stale_hours <= 0 or not cron_present(payloads):
         return None
     if now.tzinfo is None:  # the clock seam may be pinned naive in a test — read it as market time
         now = now.replace(tzinfo=tz)
@@ -1090,7 +1100,7 @@ def _orphan_rows_alarm(
     ``calls`` table a one-way copy of prod's, the artifacts only dev's own hand runs) every prod night would
     read "rows without an artifact" forever."""
     nights = [d for d, c in coverage.items() if c.any_post_cutoff]
-    if not nights or not any(d.get("run_kind") == "cron" for d in payloads):
+    if not nights or not cron_present(payloads):
         return None
     latest = max(nights)
     asofs = []
@@ -1130,63 +1140,45 @@ def _run_at() -> time:
     return parse_run_at(raw)
 
 
-@router.get("/status", response_model=AdminStatusOut)
-def get_admin_status(
-    conn: psycopg.Connection = Depends(get_conn),
-    user: CurrentUser = Depends(require_super_admin),
-) -> AdminStatusOut:
-    """The freshness + health summary the admin page opens on — READ-ONLY (writes nothing, owns no
-    tables). ``record`` measures the calls-log edge against the last EXPECTED Mon-Fri+RUN_AT run
-    (container-local clock; a Friday edge on a Monday morning is CURRENT — never a weekend false
-    alarm); ``edge: null`` is the quiet "record has never begun" state. ``last_run`` is the newest
-    readable run-of-record artifact. ``cron.status`` is the one-word verdict: ``never_ran`` (no
-    artifact), ``unhealthy`` (the last run froze / errored / totally failed / could not refresh the
-    shared benchmark tape — as loud as stale, so a bad run can't hide behind green), ``stale`` (the
-    record missed an expected run), ``gappy`` (the edge is current but a night inside the last
-    ``ALPHADECK_ADMIN_MISSED_WINDOW`` scheduled runs has no call-of-record recorded at/after that night's
-    ``RUN_AT`` — a run that fired on the wrong day, or failed after a daytime pass; the edge check alone
-    cannot see either), else ``healthy``. ``record.missed_asofs`` lists the holes (empty on a clean
-    window) and ``record.daytime_only_asofs`` names the subset whose only row is a pre-``RUN_AT`` one.
-    ``tape`` is the FEED freshness panel (G5a price tapes · F1 ETF fund shares): every basket
-    name whose stored EOD tape or fund-shares sampling has stopped, each row naming which feed, read from
-    the newest run artifact that evaluated recency — ``null`` until a pass has looked. A stale feed is a
-    FEED gap, not a cron fault, so it never changes ``cron.status``. A row whose ``closed_at`` is set (G5b)
-    is a name that CLOSED — delisted / acquired / deregistered per a SEC delisting form filed near its last
-    bar — so its tape correctly ended and needs no repair; it stays on the panel (never dropped, #9) but
-    renders quietly as "closed" and never pages. A row with ``renamed`` set (T1) is a repair row whose
-    company EDGAR lists under other symbols (``edgar_tickers``). ``cron.alarms`` are the status-level
-    alarms (Phase 1B) that make the verdict
-    ``unhealthy`` though no single run failed: the cron's ``code_sha`` unknown or different from this
-    backend's (``backend_sha`` / ``cron_sha``), the last live pass paging through the LOG notifier or
-    running without a User-Agent, and the newest COMPLETE DB dump (labeled or not, by the cron boot gate's
-    completeness rule) older than the schedule-aware backup window. ``last_run.audit`` is the latest pass's nightly self-audit; a failed check is a run problem.
-
-    M1 — a killed or partial pass never reads healthy. A pass writes its artifact ``running`` at its start
-    and finalizes it at the end: ``last_run`` is the newest FINISHED pass, and ``unfinished_run`` describes
-    a newer one that has not finished. Past the sidecar's run timeout (``ALPHADECK_CRON_RUN_TIMEOUT_S``) a
-    still-``running`` pass alarms "the last pass did not finish", a ``crashed`` one alarms at once, and a
-    recorded night with no run artifact at all alarms too; inside the timeout the verdict is ``running``.
-    ``record.partial_nights`` judges every window night PER THESIS (the self-audit's own rule): each thesis
-    in that night's roster needs a non-reconstructed call-of-record at/after ``RUN_AT``, else the night is
-    partial ("4 of 12 theses") and the verdict ``gappy`` — unless ``pipeline.backfill`` reconstructed that
-    thesis's night: the backfill resolves the hole, so the night stays QUIET and is listed in
-    ``record.reconstructed_nights`` (a count, never an alarm). The night a pass is still running for is not
-    judged until it finishes. A LATE row (recorded at/after the next weekday's 06:00 ET EDGAR open) still
-    covers its night here, but the Scoreboard sets late rows aside (L1), so ``record.late_only_nights`` names
-    every judged (thesis, night) with a late row and no row the Scoreboard scores — "covered" here, a gap
-    there.
-    Informational: it never changes ``reason``, the verdict, or ``cron.alarms``, and never pages.
-
-    ``split_defects`` (T4) is the split-basis panel — every basket name whose stored tape mixes two split
-    bases (island / cliff / flap) as some reader sees it, from the newest artifact that scanned; flag only,
-    never the verdict. Its ``settled`` rows are flaps no reader sees on two bases — quiet, never an alarm.
-
-    ``missing_closes`` is the missing-closing-price flag: a QUIET line every night ("21 of 679 companies had no
-    close for Oct 23 at the night's run"), and a LOUD line only for an older session's close still missing after
-    a later session's pass — from the newest artifact that ran the check; never paged, never the verdict.
+@dataclass
+class CronHealth:
+    """What ``cron_health`` derives: the record-freshness read and the one-word cron verdict with its alarms.
+    ``GET /admin/status`` renders all of it; the Issues tab reads ``cron`` (``app/routers/admin_issues.py``).
     """
+
+    run_at: Any
+    tz: Any
+    now: Any
+    edge: Any
+    expected: Any
+    days_behind: Any
+    stale: Any
+    window_days: Any
+    first: Any
+    missed: Any
+    daytime_only: Any
+    unfinished: Any
+    coverage: Any
+    judged: Any
+    partial: Any
+    reconstructed: Any
+    reason: Any
+    last_run: Any
+    backups: Any
+    last_backup: Any
+    status_alarms: Any
+    backend_sha: Any
+    cron_sha: Any
+    cron: Any
+    settings: Any
+
+
+def cron_health(conn: psycopg.Connection, payloads: list[dict], *, now: datetime) -> CronHealth:
+    """The record edge, its holes and partial nights, the newest finished run, the backups and the status alarms,
+    and the cron verdict built from them: ONE builder for ``GET /admin/status`` and the Issues tab, so the two never
+    disagree. Reads five small queries (edge, first as-of, stamps, night coverage) and files (``payloads`` is the
+    caller's newest-first run artifacts; the backups directory); writes nothing."""
     run_at = _run_at()
-    now = _now()
     edge = calls_repo.record_edge(conn)
     expected = last_expected_asof(now, run_at)
     days_behind = expected_runs_behind(edge, expected)
@@ -1225,7 +1217,6 @@ def get_admin_status(
 
     # The run artifacts, newest-first (a bounded file read): the M1 in-flight / did-not-finish read below
     # and the run row further down both come from this one list.
-    payloads = list_run_logs(limit=20)
     settings = get_settings()
 
     # M1 — THE PASS THAT HAS NOT FINISHED. The pass writes its artifact `running` at its start and
@@ -1266,7 +1257,6 @@ def get_admin_status(
     # the same judged nights by L1's own judge and its own gap marker (one definition of late, one of a gap)
     # — INFORMATIONAL: it touches neither `reason`, nor the verdict, nor `cron.alarms`, and never pages
     # (honest loudness). One read-only query.
-    late_only = late_only_nights(conn, asofs=judged, tz=tz)
     # the verdict's view of the edge/hole checks: the night an in-flight pass is recording is not missing yet
     # (`record.*` keeps the raw edge-check meaning; only the one-word verdict reads through the in-flight pass)
     missed_eff = [d for d in missed if d != in_flight_asof]
@@ -1416,6 +1406,114 @@ def get_admin_status(
                 f"{last_run.appended} appended · {last_run.unchanged} unchanged · record edge "
                 f"{edge.isoformat() if edge else 'not begun yet'}",
             )
+
+    return CronHealth(
+        run_at=run_at,
+        tz=tz,
+        now=now,
+        edge=edge,
+        expected=expected,
+        days_behind=days_behind,
+        stale=stale,
+        window_days=window_days,
+        first=first,
+        missed=missed,
+        daytime_only=daytime_only,
+        unfinished=unfinished,
+        coverage=coverage,
+        judged=judged,
+        partial=partial,
+        reconstructed=reconstructed,
+        reason=reason,
+        last_run=last_run,
+        backups=backups,
+        last_backup=last_backup,
+        status_alarms=status_alarms,
+        backend_sha=backend_sha,
+        cron_sha=cron_sha,
+        cron=cron,
+        settings=settings,
+    )
+
+
+@router.get("/status", response_model=AdminStatusOut)
+def get_admin_status(
+    conn: psycopg.Connection = Depends(get_conn),
+    user: CurrentUser = Depends(require_super_admin),
+) -> AdminStatusOut:
+    """The freshness + health summary the admin page opens on — READ-ONLY (writes nothing, owns no
+    tables). ``record`` measures the calls-log edge against the last EXPECTED Mon-Fri+RUN_AT run
+    (container-local clock; a Friday edge on a Monday morning is CURRENT — never a weekend false
+    alarm); ``edge: null`` is the quiet "record has never begun" state. ``last_run`` is the newest
+    readable run-of-record artifact. ``cron.status`` is the one-word verdict: ``never_ran`` (no
+    artifact), ``unhealthy`` (the last run froze / errored / totally failed / could not refresh the
+    shared benchmark tape — as loud as stale, so a bad run can't hide behind green), ``stale`` (the
+    record missed an expected run), ``gappy`` (the edge is current but a night inside the last
+    ``ALPHADECK_ADMIN_MISSED_WINDOW`` scheduled runs has no call-of-record recorded at/after that night's
+    ``RUN_AT`` — a run that fired on the wrong day, or failed after a daytime pass; the edge check alone
+    cannot see either), else ``healthy``. ``record.missed_asofs`` lists the holes (empty on a clean
+    window) and ``record.daytime_only_asofs`` names the subset whose only row is a pre-``RUN_AT`` one.
+    ``tape`` is the FEED freshness panel (G5a price tapes · F1 ETF fund shares): every basket
+    name whose stored EOD tape or fund-shares sampling has stopped, each row naming which feed, read from
+    the newest run artifact that evaluated recency — ``null`` until a pass has looked. A stale feed is a
+    FEED gap, not a cron fault, so it never changes ``cron.status``. A row whose ``closed_at`` is set (G5b)
+    is a name that CLOSED — delisted / acquired / deregistered per a SEC delisting form filed near its last
+    bar — so its tape correctly ended and needs no repair; it stays on the panel (never dropped, #9) but
+    renders quietly as "closed" and never pages. A row with ``renamed`` set (T1) is a repair row whose
+    company EDGAR lists under other symbols (``edgar_tickers``). ``cron.alarms`` are the status-level
+    alarms (Phase 1B) that make the verdict
+    ``unhealthy`` though no single run failed: the cron's ``code_sha`` unknown or different from this
+    backend's (``backend_sha`` / ``cron_sha``), the last live pass paging through the LOG notifier or
+    running without a User-Agent, and the newest COMPLETE DB dump (labeled or not, by the cron boot gate's
+    completeness rule) older than the schedule-aware backup window. ``last_run.audit`` is the latest pass's nightly self-audit; a failed check is a run problem.
+
+    M1 — a killed or partial pass never reads healthy. A pass writes its artifact ``running`` at its start
+    and finalizes it at the end: ``last_run`` is the newest FINISHED pass, and ``unfinished_run`` describes
+    a newer one that has not finished. Past the sidecar's run timeout (``ALPHADECK_CRON_RUN_TIMEOUT_S``) a
+    still-``running`` pass alarms "the last pass did not finish", a ``crashed`` one alarms at once, and a
+    recorded night with no run artifact at all alarms too; inside the timeout the verdict is ``running``.
+    ``record.partial_nights`` judges every window night PER THESIS (the self-audit's own rule): each thesis
+    in that night's roster needs a non-reconstructed call-of-record at/after ``RUN_AT``, else the night is
+    partial ("4 of 12 theses") and the verdict ``gappy`` — unless ``pipeline.backfill`` reconstructed that
+    thesis's night: the backfill resolves the hole, so the night stays QUIET and is listed in
+    ``record.reconstructed_nights`` (a count, never an alarm). The night a pass is still running for is not
+    judged until it finishes. A LATE row (recorded at/after the next weekday's 06:00 ET EDGAR open) still
+    covers its night here, but the Scoreboard sets late rows aside (L1), so ``record.late_only_nights`` names
+    every judged (thesis, night) with a late row and no row the Scoreboard scores — "covered" here, a gap
+    there.
+    Informational: it never changes ``reason``, the verdict, or ``cron.alarms``, and never pages.
+
+    ``split_defects`` (T4) is the split-basis panel — every basket name whose stored tape mixes two split
+    bases (island / cliff / flap) as some reader sees it, from the newest artifact that scanned; flag only,
+    never the verdict. Its ``settled`` rows are flaps no reader sees on two bases — quiet, never an alarm.
+
+    ``missing_closes`` is the missing-closing-price flag: a QUIET line every night ("21 of 679 companies had no
+    close for Oct 23 at the night's run"), and a LOUD line only for an older session's close still missing after
+    a later session's pass — from the newest artifact that ran the check; never paged, never the verdict.
+    """
+    now = _now()
+    # The run artifacts, newest-first (a bounded file read): the M1 in-flight / did-not-finish read and the run
+    # row both come from this one list.
+    payloads = list_run_logs(limit=20)
+    h = cron_health(conn, payloads, now=now)
+    tz, edge, expected, days_behind, stale = h.tz, h.edge, h.expected, h.days_behind, h.stale
+    window_days, missed, daytime_only, unfinished = (
+        h.window_days,
+        h.missed,
+        h.daytime_only,
+        h.unfinished,
+    )
+    judged, partial, reconstructed, reason = h.judged, h.partial, h.reconstructed, h.reason
+    last_run, last_backup, backend_sha, cron_sha, cron = (
+        h.last_run,
+        h.last_backup,
+        h.backend_sha,
+        h.cron_sha,
+        h.cron,
+    )
+    settings = h.settings
+    # LATE-ONLY thesis-nights (L1's judge over the judged nights): informational, never the verdict.
+    late_only = late_only_nights(conn, asofs=judged, tz=tz)
 
     # G5a — the price-tape panel, from the artifacts ALREADY read above (no second read, no DB query): the
     # "is it watched?" view for prices. None until a pass has evaluated recency.

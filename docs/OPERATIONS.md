@@ -273,7 +273,8 @@ every run (`note_step` in `scripts/daily_cron.sh`; read by `pipeline/cron_steps.
 writes `backup_boot`, so a skip never hides a failed nightly `backup`; a step its kill switch turned off writes
 state `off`. The reader flags a file older than its cadence allows (5 days nightly, 9 days weekly): display
 thresholds, not alarms. Admin's Issues tab shows both, read-only ([ADMIN](ADMIN.md), "Issues"); `python -m
-db.ops_issue list` prints the rows.
+db.ops_issue list` prints the rows. The tab counts only the backend process's own lost reports: the cron
+container's are not visible from the API (its step files cover a failed job).
 
 ### Safety rules
 

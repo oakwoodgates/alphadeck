@@ -8,8 +8,8 @@ import { adminTabLabel, isAdminTab } from "./tabs";
 
 // The Issues tab (GET /admin/issues; docs/ADMIN.md "Issues"): what the platform noticed went wrong. READ-ONLY: no
 // button, no fix. Nothing here is owed, so it adds nothing to the Owed card and its tab label carries at most a
-// quiet count of what is open (Admin.tsx). Quiet when empty (WB#3); loud only for the two areas that touch a user's
-// numbers or access (values, access). Only the fields named here render: a card or thesis name never shows, even if
+// quiet count of what is open (Admin.tsx). Quiet when empty (WB#3), and plain throughout: no
+// area here is loud yet. Only the fields named here render: a card or thesis name never shows, even if
 // a payload carried one.
 
 /** The areas in the order they are listed, each with its plain heading. */
@@ -21,9 +21,6 @@ export const AREA_HEADINGS: ReadonlyArray<readonly [string, string]> = [
   ["model", "Model calls"],
   ["discovery", "Discovery"],
 ];
-
-/** The areas whose open heading may be loud: a value a user reads may be wrong, or a user cannot get in. */
-const LOUD_AREAS = new Set(["values", "access"]);
 
 /** How many items are open now (the tab label's quiet count); 0 before the read lands or when it failed. */
 export function openIssueCount(data: AdminIssuesOut | null | undefined): number {
@@ -96,10 +93,9 @@ function ByArea({
       {groups.map(([area, heading]) => {
         const rows = items.filter((i) => i.area === area);
         if (rows.length === 0) return null;
-        const loud = section === "open" && LOUD_AREAS.has(area);
         return (
           <div key={area} data-testid={`adm-issues-${section}-${area}`}>
-            <div className={`adm-line${loud ? " adm-loud" : ""}`}>{heading}</div>
+            <div className="adm-line">{heading}</div>
             <ul className={section === "open" ? "adm-problems" : "adm-problems adm-quietrows"}>
               {rows.map((i, n) => (
                 <IssueRow key={`${i.kind}:${i.subject ?? ""}:${n}`} i={i} asof={asof} />

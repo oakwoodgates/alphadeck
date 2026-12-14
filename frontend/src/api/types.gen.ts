@@ -4108,7 +4108,7 @@ export interface paths {
         /**
          * Get Admin Issues
          * @description The Issues tab: what is wrong now (``open``), what the issue log saw in the last ``days`` less what is open
-         *     (``recent``), and quiet ``facts`` (the last good backup, steps off or refused). READ-ONLY: it writes nothing.
+         *     (``recent``), and quiet ``facts`` (the newest backup, steps off or refused). READ-ONLY: it writes nothing.
          *     A user shows as their email and a company as its ticker and CIK; never a card or thesis name. A part that
          *     cannot be read sets ``read_error`` and the rest is returned.
          */
@@ -6956,7 +6956,8 @@ export interface components {
         };
         /**
          * AdminIssueFactOut
-         * @description A quiet record, never an issue: the last good backup, a step that is off, a step that refused.
+         * @description A quiet record, never an issue: the newest backup, a step that is off or refused, step files on a stack with
+         *     no scheduler, the issue-log reports this process lost.
          */
         AdminIssueFactOut: {
             /** Kind */

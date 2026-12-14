@@ -239,34 +239,17 @@ def test_a_failed_failure_page_is_never_open_and_is_recent_for_seven_days():
     assert cron_steps.failed_alert([], _NOW) is None
 
 
-def test_the_newest_good_backup_is_the_newer_of_the_two_steps():
-    nightly = _at("backup", timedelta(days=2))
-    boot = _at("backup_boot", timedelta(hours=3))
-    assert cron_steps.newest_good_backup([nightly, boot]) == boot
-    assert (
-        cron_steps.newest_good_backup([nightly, _at("backup_boot", timedelta(hours=3), rc=1)])
-        == nightly
+def test_an_onboarding_timeout_stays_a_failure():
+    """The script logs onboarding's 124 as a run that was stopped, not as a refusal (its own batch budget,
+    ``onboard_batch_budget_s``, ends a run well inside ``ONBOARD_TIMEOUT_S``, so reaching the timeout is a hang):
+    ``124) echo "onboard-cron: run TIMED OUT after ... and was stopped (its names resume next run)"``.
+    """
+    script = (Path(__file__).resolve().parents[2] / "scripts" / "daily_cron.sh").read_text(
+        encoding="utf-8"
     )
-    assert cron_steps.newest_good_backup([_at("backup", timedelta(hours=1), rc=1)]) is None
-    assert cron_steps.newest_good_backup([_at("signin_prune", timedelta(hours=1))]) is None
-
-
-def test_a_backup_is_missing_only_when_both_steps_are_failing_or_stale():
-    fresh_boot = _at("backup_boot", timedelta(days=1))
-    stale_nightly = _at("backup", timedelta(days=6))
-    failed_nightly = _at("backup", timedelta(hours=2), rc=1)
-    assert cron_steps.backup_missing([stale_nightly, fresh_boot], _NOW) is False
-    assert cron_steps.backup_missing([failed_nightly, fresh_boot], _NOW) is False
-    assert cron_steps.backup_missing([failed_nightly], _NOW) is True
-    assert cron_steps.backup_missing([stale_nightly], _NOW) is True
-    # the boot's backup has no cadence of its own: an old good one does not cover a failing nightly
-    assert (
-        cron_steps.backup_missing([failed_nightly, _at("backup_boot", timedelta(days=40))], _NOW)
-        is True
-    )
-    # no backup status at all (a stack without the cron) says nothing
-    assert cron_steps.backup_missing([], _NOW) is False
-    assert cron_steps.backup_missing([_at("signin_prune", timedelta(days=40))], _NOW) is False
+    assert '124) echo "onboard-cron: run TIMED OUT after' in script
+    assert "onboarding" not in cron_steps.REFUSAL_CODES
+    assert cron_steps.failing([_st("onboarding", 124)]) == [_st("onboarding", 124)]
 
 
 def test_every_cadence_class_has_a_threshold_rule():
