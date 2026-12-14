@@ -257,7 +257,7 @@ announced company per workspace. `pipeline.backfill` imports no notifier.
 |---|---|
 | 0 | The night has a call of record and no thesis is missing: a quiet unchanged night, an empty roster, a `--no-live` pass, or a `--catch-up` no-op |
 | 1 | The night has no record: the pass crashed, or every thesis was withheld or errored for a real reason. The sidecar retries on it |
-| 2 | Refused before anything ran: an empty or malformed `--asof` (never read as today), a past `--asof` without `--catch-up`, `--late-ok` or `--no-live`, a non-session as-of (given or today's) without `--no-live` or `--allow-non-session`, or a malformed setting |
+| 2 | Refused before anything ran: an empty or malformed `--asof` (never read as today), a past `--asof` without `--catch-up`, `--late-ok` or `--no-live`, a non-session as-of (given or today's) without `--no-live` or `--allow-non-session` (the sidecar's runs exit 4 instead), or a malformed setting |
 | 3 | A NEW partial night: some thesis recorded (or was skipped on time), some thesis not skipped has no record for a reason other than `--no-live`, and one of those was not missing on the previous night's final pass (or that pass cannot say; `partial_exit_code`). The same theses missing again exit 0. The sidecar pings and runs one `--catch-up --retry-partial` |
 | 4 | Not a session: a `--catch-up` or a scheduled `--run-kind cron --late-ok` for an as-of Python's calendar says is not a session. One line, before the lock, the guard and the artifact; nothing written. The sidecar neither pings nor retries |
 | 75 | Did not run: another process holds the call-of-record lock. Nothing written, nothing paged |

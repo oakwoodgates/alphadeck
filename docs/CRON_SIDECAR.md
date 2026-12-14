@@ -56,7 +56,7 @@ On a session, or a wake whose catch-up covered a session:
    pings, nothing pages, and one `--catch-up --retry-partial` `RETRY_DELAY_S` later records the missing theses
    ([FEED_LOOP](FEED_LOOP.md), "Missed and late nights", says what it re-does). Steps 4 to 8 then start that
    much later: the delay plus the retry's run time. Exit 4 (not a session by Python's calendar) records
-   nothing: no ping, no retry, and steps 4 to 8 are skipped unless a catch-up covered a session.
+   nothing: no ping, no retry, and steps 4 to 8 are skipped unless the shell's calendar listed a catch-up day.
 3. Catch-ups for every session strictly after the target up to the last expected night when the run finished.
 4. One database snapshot (`pipeline.backup`), unconditional.
 5. The editions nightly (`editions.run nightly --apply`, bounded by `EDITIONS_TIMEOUT_S`; owner:
@@ -103,7 +103,7 @@ is the one the morning visit reads.
 | Database not up at boot or at `RUN_AT` | Polls a cheap connect for up to `DB_WAIT_S`, then fires anyway |
 | Pass exits non-zero (the night has no record) | One retry after `RETRY_DELAY_S`, as `--catch-up` |
 | Pass exits 4 (not a session by Python's calendar: the shell's check fell back to Mon to Fri) | One log line; no ping, no retry, no page |
-| Pass exits 3 (newly partial: some theses recorded, some did not) | The heartbeat pings and nothing pages. The scheduled run and the boot catch-up get one `--catch-up --retry-partial --late-ok` after `RETRY_DELAY_S`; its failure or another 3 is one log line, never a page (the pass's health page named the errors). A retry or a late-wake catch-up that exits 3 pings and is not retried |
+| Pass exits 3 (newly partial: some theses recorded, some did not) | The heartbeat pings and nothing pages. The scheduled run and the boot catch-up get one `--catch-up --retry-partial --late-ok` after `RETRY_DELAY_S`; its failure or another 3 is one log line and the shell does not page; the retry pass sends its own health page if theses are still missing. A retry or a late-wake catch-up that exits 3 pings and is not retried |
 | Pass hangs | `timeout` stops it at `RUN_TIMEOUT_S` (exit 124; 137 for a kill), which flows into the same retry |
 | Retry, boot catch-up retry, or a catch-up night fails; a backup fails | `python -m notify.page`: no database, never raises, sends through the env notifier, names a date and an exit code, never a thesis |
 | The whole box is down | Only the external heartbeat can tell |
