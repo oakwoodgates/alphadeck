@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from datetime import date, datetime, timezone
 
 import psycopg
@@ -395,3 +396,155 @@ def test_run_identity_honors_include_reconstructed_like_its_peer(db):
         calls_repo.ingest_health_for_thesis(db, thesis.id, include_reconstructed=False)[asof][0]
         is True
     )
+
+
+# --- B1: the one-row prior read and record_if_changed's handed-over prior --------------------------------
+
+
+def _old_prior(db, thesis_id, asof):
+    """The expression the nightly used before ``latest_at_or_before``: the whole deduped history, then the
+    newest at or before the as-of."""
+    return next((c for c in calls_repo.latest_for_thesis(db, thesis_id) if c.asof <= asof), None)
+
+
+def _persist_another_thesis(db):
+    """A second thesis beside ``_persist_minimal_thesis``'s (the factory's id is fixed)."""
+    thesis = make_thesis(basket=[], id=uuid.uuid4(), name="Another thesis")
+    thesis_repo.upsert(db, thesis)
+    db.commit()
+    return thesis
+
+
+def _count_for(db, thesis_id) -> int:
+    with db.cursor() as cur:
+        cur.execute("SELECT count(*) AS n FROM calls WHERE thesis_id = %s", (thesis_id,))
+        return cur.fetchone()["n"]
+
+
+def test_latest_at_or_before_equals_the_old_whole_history_expression(db):
+    """Several seq per as-of, a reconstructed row over a nightly one, a reconstruction-only night, a gap and
+    a row dated AFTER the probes: the one-row read equals the old expression at every as-of, and another
+    thesis's rows never leak in."""
+    thesis = _persist_minimal_thesis(db)
+    other = _persist_another_thesis(db)
+    d1, d2, d3, d5 = date(2026, 6, 1), date(2026, 6, 2), date(2026, 6, 3), date(2026, 6, 5)
+    base = assemble_call(thesis, [], d1, DEFAULT_CONFIG)
+
+    def at(d, verdict):
+        return base.model_copy(update={"asof": d, "verdict": verdict})
+
+    calls_repo.append(db, at(d1, Verdict.NOT_YET))
+    calls_repo.append(db, at(d1, Verdict.WATCHING))  # the later seq wins d1
+    calls_repo.append(db, at(d2, Verdict.WATCHING), ingest_fresh=True)  # the nightly row
+    calls_repo.append(db, at(d2, Verdict.NOT_YET), reconstructed=True)  # a later reconstruction
+    calls_repo.append(db, at(d3, Verdict.NOT_YET), reconstructed=True)  # reconstruction only
+    calls_repo.append(db, at(d5, Verdict.WATCHING))  # after most probes
+    calls_repo.append(db, at(d5, Verdict.NOT_YET))
+    other_card = assemble_call(other, [], date(2026, 6, 4), DEFAULT_CONFIG)
+    calls_repo.append(db, other_card)  # another thesis, on the gap night
+    db.commit()
+
+    probes = [date(2026, 5, 31), d1, d2, d3, date(2026, 6, 4), d5, date(2026, 6, 9)]
+    for d in probes:
+        old = _old_prior(db, thesis.id, d)
+        new = calls_repo.latest_at_or_before(db, thesis.id, d)
+        if old is None:
+            assert new is None, d
+        else:
+            assert new is not None and new.model_dump_json() == old.model_dump_json(), d
+    # the probes really exercise the cases they name
+    assert calls_repo.latest_at_or_before(db, thesis.id, date(2026, 5, 31)) is None
+    assert calls_repo.latest_at_or_before(db, thesis.id, d2).verdict is Verdict.NOT_YET
+    assert calls_repo.latest_at_or_before(db, thesis.id, date(2026, 6, 4)).asof == d3
+    assert calls_repo.latest_at_or_before(db, thesis.id, d5).verdict is Verdict.NOT_YET
+
+
+def _nightly_prior(db, card):
+    """What the nightly hands over: the one-row read, kept only when it sits on the card's as-of."""
+    p = calls_repo.latest_at_or_before(db, card.thesis_id, card.asof)
+    return p if p is not None and p.asof == card.asof else None
+
+
+def test_record_if_changed_with_a_handed_prior_appends_exactly_as_the_read(db):
+    """The same script of cards (a first night, an identical re-run, a reorder, a real change, a new night,
+    a reconstruction, a back-dated catch-up) recorded on two theses, one with the default read and one with
+    the prior handed over the nightly's way: the same answers and the same TABLE, row for row."""
+    read_t = _persist_minimal_thesis(db)
+    hand_t = _persist_another_thesis(db)
+    d1, d2, d3 = date(2026, 6, 1), date(2026, 6, 2), date(2026, 6, 3)
+
+    def script(thesis):
+        base = assemble_call(thesis, [], d1, DEFAULT_CONFIG)
+        return [
+            (base.model_copy(update={"missing": ["x", "y"]}), {}),
+            (base.model_copy(update={"missing": ["x", "y"]}), {}),  # identical
+            (base.model_copy(update={"missing": ["y", "x"]}), {}),  # a pure reorder
+            (base.model_copy(update={"verdict": Verdict.NOT_YET}), {}),  # a real change
+            (base.model_copy(update={"asof": d3}), {}),  # a new night
+            (base.model_copy(update={"asof": d3}), {"reconstructed": True}),  # identical, marked
+            (
+                base.model_copy(update={"asof": d2}),
+                {"reconstructed": True},
+            ),  # a back-dated catch-up
+            (base.model_copy(update={"asof": d2}), {}),  # identical to it
+        ]
+
+    read_answers = [calls_repo.record_if_changed(db, c, **kw) for c, kw in script(read_t)]
+    hand_answers = []
+    for c, kw in script(hand_t):
+        hand_answers.append(calls_repo.record_if_changed(db, c, prior=_nightly_prior(db, c), **kw))
+    db.commit()
+
+    assert read_answers == [True, False, False, True, True, False, True, False]
+    assert hand_answers == read_answers
+    assert _count_for(db, read_t.id) == _count_for(db, hand_t.id) == 4  # COUNT THE TABLE
+
+    def shape(tid):
+        with db.cursor() as cur:
+            cur.execute(
+                "SELECT asof, verdict, reconstructed FROM calls WHERE thesis_id = %s ORDER BY seq",
+                (tid,),
+            )
+            return [tuple(r.values()) for r in cur.fetchall()]
+
+    assert shape(read_t.id) == shape(hand_t.id)
+
+
+def test_record_if_changed_prior_none_says_no_row_on_the_night(db):
+    """``prior=None``: the caller read that the thesis holds no row on the card's night (an earlier night's
+    row does not count), so the card appends, as the default read would; a second identical record with the
+    row handed over appends nothing."""
+    thesis = _persist_minimal_thesis(db)
+    d1, d2 = date(2026, 6, 1), date(2026, 6, 2)
+    calls_repo.record_if_changed(db, assemble_call(thesis, [], d1, DEFAULT_CONFIG))
+    db.commit()
+    card = assemble_call(thesis, [], d2, DEFAULT_CONFIG)
+
+    assert _nightly_prior(db, card) is None  # the newest row at or before d2 is d1's
+    assert calls_repo.record_if_changed(db, card, prior=None) is True
+    db.commit()
+    assert _count_for(db, thesis.id) == 2
+
+    on_night = _nightly_prior(db, card)
+    assert on_night is not None and on_night.asof == d2
+    assert calls_repo.record_if_changed(db, card, prior=on_night) is False
+    assert calls_repo.record_if_changed(db, card) is False  # the default read agrees
+    db.commit()
+    assert _count_for(db, thesis.id) == 2
+
+
+def test_record_if_changed_refuses_a_prior_from_another_night(db):
+    """A handed prior dated another night is a caller bug: it raises and appends nothing, never comparing
+    against the wrong row."""
+    thesis = _persist_minimal_thesis(db)
+    d1, d2 = date(2026, 6, 1), date(2026, 6, 2)
+    earlier = assemble_call(thesis, [], d1, DEFAULT_CONFIG)
+    calls_repo.record_if_changed(db, earlier)
+    db.commit()
+
+    with pytest.raises(ValueError, match="supplied prior"):
+        calls_repo.record_if_changed(
+            db, assemble_call(thesis, [], d2, DEFAULT_CONFIG), prior=earlier
+        )
+    db.rollback()
+    assert _count_for(db, thesis.id) == 1

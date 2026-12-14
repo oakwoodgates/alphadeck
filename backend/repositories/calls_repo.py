@@ -103,6 +103,16 @@ def _canonical(card: CallCard) -> str:
     return json.dumps(norm(card.model_dump(mode="json")), sort_keys=True, default=str)
 
 
+class _ReadPrior:
+    """The sentinel type of ``record_if_changed``'s ``prior`` default: read the prior row here."""
+
+    def __repr__(self) -> str:
+        return "READ_PRIOR"
+
+
+READ_PRIOR: Any = _ReadPrior()
+
+
 def record_if_changed(
     conn: psycopg.Connection,
     card: CallCard,
@@ -114,6 +124,7 @@ def record_if_changed(
     config_hash: str | None = None,
     code_sha: str | None = None,
     run_kind: str | None = None,
+    prior: CallCard | None = READ_PRIOR,
 ) -> bool:
     """Append the call-of-record for ``(thesis, card.asof)`` ONLY if none exists for that as-of yet, or the
     latest logged one differs in substance (a canonical, order-independent compare). Returns ``True`` iff it
@@ -141,8 +152,22 @@ def record_if_changed(
     unchanged config never suppresses a genuinely changed card. The stamp therefore belongs to the run that
     FIRST recorded this card version, exactly like ``ingest_fresh``; a later run producing the identical card
     leaves the earlier row's identity in place because there is no new row to stamp.
+
+    ``prior`` lets a caller that has ALREADY read the row hand it over instead of a second read (the nightly
+    reads the newest row at or before the as-of for its transition compare). Three states: the default
+    ``READ_PRIOR`` reads it here (every other caller, unchanged); ``None`` says the thesis holds no row at
+    ``card.asof``; a ``CallCard`` is that row, the newest one at ``card.asof`` on the default read
+    (reconstructed included). A supplied card dated another night is a caller bug and raises ``ValueError``
+    rather than compare against the wrong row.
     """
-    prior = next((c for c in latest_for_thesis(conn, card.thesis_id) if c.asof == card.asof), None)
+    if prior is READ_PRIOR:
+        prior = latest_at_or_before(conn, card.thesis_id, card.asof)
+        if prior is not None and prior.asof != card.asof:
+            prior = None
+    elif prior is not None and prior.asof != card.asof:
+        raise ValueError(
+            f"record_if_changed: the supplied prior is dated {prior.asof}, the card {card.asof}"
+        )
     if prior is not None and _canonical(prior) == _canonical(card):
         return False
     append(
@@ -376,6 +401,23 @@ def latest_for_thesis(
             (*card_params, thesis_id, *ids_params),
         )
         return [row_to_call(r) for r in cur.fetchall()]
+
+
+def latest_at_or_before(conn: psycopg.Connection, thesis_id: UUID, asof: date) -> CallCard | None:
+    """The ONE newest call of record at or before ``asof`` for a thesis, or ``None`` when it holds none by
+    then: exactly ``next((c for c in latest_for_thesis(conn, thesis_id) if c.asof <= asof), None)`` on the
+    default read (reconstructed rows included, no ids excluded, the whole card), without fetching and parsing
+    the thesis's whole history. The same winning-row rule (``ORDER BY asof DESC, seq DESC``), cut to one row;
+    ``ix_calls_thesis_asof`` serves it. The nightly's transition baseline and ``record_if_changed``'s prior.
+    Read-only."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT card FROM calls WHERE thesis_id = %s AND asof <= %s "
+            "ORDER BY asof DESC, seq DESC LIMIT 1",
+            (thesis_id, asof),
+        )
+        row = cur.fetchone()
+    return None if row is None else row_to_call(row)
 
 
 def reconstructed_asofs(

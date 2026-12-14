@@ -340,6 +340,64 @@ def test_daily_a_record_that_raises_sends_no_push(db, security_id, monkeypatch):
     assert len(_calls(db, tid)) == 2
 
 
+def test_daily_the_call_step_never_reads_the_whole_history(db, security_id, monkeypatch):
+    """B1: the transition baseline and the record compare share ONE one-row read; the pass never parses the
+    thesis's whole call history. The idempotency and the transition still hold (count the table)."""
+    _no_network(monkeypatch)
+    tid = _thesis(db, "Nuclear", members=[("DEVCO", security_id)])
+
+    def _whole_history(*a, **k):
+        raise AssertionError("the call step read the whole call history")
+
+    monkeypatch.setattr(calls_repo, "latest_for_thesis", _whole_history)
+    first = {r.thesis_id: r for r in daily.run_daily(db, asof=date(2026, 6, 5), allow_live=True)}
+    assert first[tid].recorded is True and first[tid].error is None
+    again = {r.thesis_id: r for r in daily.run_daily(db, asof=date(2026, 6, 5), allow_live=True)}
+    assert again[tid].recorded is False and again[tid].error is None
+    assert len(_calls(db, tid)) == 1
+
+    monkeypatch.setattr(
+        daily, "call_for_thesis", lambda conn, thid, asof, **k: _armed_card(thid, security_id, asof)
+    )
+    cap = _Capture()
+    moved = {r.thesis_id: r for r in daily.run_daily(db, asof=_ASOF, allow_live=True, notifier=cap)}
+    assert moved[tid].recorded is True and moved[tid].error is None
+    assert len(cap.events) == 1 and cap.events[0].to_state == "armed"
+    assert len(_calls(db, tid)) == 2
+
+
+def test_daily_a_commit_that_raises_does_not_report_recorded(db, security_id, monkeypatch):
+    """``recorded`` is set from ``record_if_changed`` BEFORE the commit. When the commit itself raises (a
+    dropped connection), the row rolls back, so the result must read ``None`` (the call step failed), carry the
+    error, push nothing and leave the table as it was."""
+    _no_network(monkeypatch)
+    tid = _armed_tomorrow(db, security_id, monkeypatch)
+    real_record, real_commit = calls_repo.record_if_changed, db.commit
+    pending = {"raise": False}
+
+    def _record(*a, **k):
+        out = real_record(*a, **k)
+        pending["raise"] = out is True  # the next commit is the one that would land the row
+        return out
+
+    def _commit():
+        if pending["raise"]:
+            pending["raise"] = False
+            raise RuntimeError("server closed the connection unexpectedly")
+        return real_commit()
+
+    monkeypatch.setattr(calls_repo, "record_if_changed", _record)
+    monkeypatch.setattr(db, "commit", _commit)
+    cap = _Capture()
+    by = {r.thesis_id: r for r in daily.run_daily(db, asof=_ASOF, allow_live=True, notifier=cap)}
+
+    assert by[tid].recorded is None  # not True: the row it named rolled back
+    assert "server closed the connection" in (by[tid].error or "")
+    assert cap.events == [] and by[tid].transition is None
+    monkeypatch.setattr(db, "commit", real_commit)
+    assert len(_calls(db, tid)) == 1  # COUNT THE TABLE: only the prior night's row
+
+
 def test_daily_a_push_that_raises_leaves_the_record_committed(db, security_id, monkeypatch):
     """A notifier that breaks its never-raise contract costs nothing: the row is committed, the thesis carries no
     error, the move is still reported, and the loop goes on to the next thesis."""
@@ -2827,11 +2885,13 @@ def test_pass_checks_the_split_CALLOFFS_after_the_loop_and_threads_them_to_the_a
 
     result, kw = seen["check"]
     assert result is out.split_detect and seen["log"] is result
+    previous = kw.pop("previous")  # bound to the pass's one shared view of the run history (B2)
+    assert previous.func is daily.previous_called_off
+    assert isinstance(previous.keywords["runs"], cron_run_log.RunLogs)
     assert kw == {
         "allow_live": True,
         "tenant_id": DATA_TENANT_ID,
         "connect": daily._pass_connect,
-        "previous": daily.previous_called_off,
     }
     assert order.index("run_daily") < order.index("split_calloffs")
     assert seen["page"] == (c.label,)
@@ -3290,7 +3350,10 @@ def test_pass_threads_the_SUCCESSOR_scan_to_the_artifact_the_outcome_and_the_pag
 
     assert seen["scan"]["results"] is results and seen["scan"]["connect"] is daily._pass_connect
     assert seen["scan"]["allow_live"] is True
-    assert seen["scan"]["previous"] is daily.previous_successor_keys
+    # the baseline reader, bound to the pass's one shared view of the run history (B2)
+    previous = seen["scan"]["previous"]
+    assert previous.func is daily.previous_successor_keys
+    assert isinstance(previous.keywords["runs"], cron_run_log.RunLogs)
     assert out.successor is scan and seen["log"]["successor"] is scan
     assert seen["page"] == ("UROY -> CIK 0002143673",)
 
@@ -3655,9 +3718,8 @@ def test_pass_runs_the_massive_reference_after_the_loop_over_the_grouped_day_bef
 
     assert order.index("run_daily") < order.index("massive_reference") < order.index("artifact")
     assert seen["grouped"] is grouped and seen["asof"] == _ASOF and seen["allow_live"] is True
-    assert (
-        seen["payloads"] is daily.list_run_logs
-    )  # the earlier passes' reads are carried, not re-read
+    # the earlier passes' reads are carried, not re-read: off the pass's one shared view of the run history
+    assert isinstance(seen["payloads"](), cron_run_log.RunLogs)
     assert seen["results"] is out.results
     assert out.massive_reference is ran
 
