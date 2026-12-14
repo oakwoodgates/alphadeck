@@ -66,7 +66,7 @@ from db.write_lock import CompanyLockBusy, acquire_company_lock
 from domain.scopes import DATA_TENANT_ID, WORKSPACE_ANY
 from domain.security import Security
 from domain.settings import get_settings
-from ingest.edgar.client import RECURRING_CACHE_TTL_S, CachedNotFound, EdgarClient
+from ingest.edgar.client import RECURRING_CACHE_TTL_S, CachedNotFound, EdgarClient, _is_http_404
 from ingest.edgar.extract import companyfacts_url
 from ingest.edgar.lineage_facts import ShareBasis
 from ingest.fundamentals import ScreenedRow, ingest_fundamentals_for_security
@@ -89,6 +89,10 @@ class NameResult:
     skipped: int = 0
     error: str | None = None
     known_absent: bool = False
+    # the error IS a 404 (``ingest.edgar.client._is_http_404``: data.sec.gov's fresh 404 or the negative cache's
+    # ``CachedNotFound``), for this company or for a predecessor it is read with: the company has no companyfacts.
+    # Not a refresh failure (``pipeline/fundamentals_failures.py``); ``known_absent`` implies it.
+    absent: bool = False
     # the revenue rows the data-quality screen kept out of this name's series (never stored), carried so the
     # nightly prints and records WHY a filing's figure is absent (``pipeline.daily._print_fundamentals``,
     # the run artifact's per-thesis ``fundamentals_screened``) — a dropped data row is never silent (#9)
@@ -106,6 +110,9 @@ class PassMemo:
 
     securities: set[UUID] = field(default_factory=set)
     companies: dict[int, tuple[str, bool] | None] = field(default_factory=dict)
+    # the companies (CIK) whose failure this pass was a 404 (fresh or cached): a sibling or successor repeating
+    # that failure from the memo repeats it as ``absent`` too
+    absent_ciks: set[int] = field(default_factory=set)
 
 
 def ingest_fundamentals_for_securities(
@@ -143,13 +150,28 @@ def ingest_fundamentals_for_securities(
         if cik is not None and memo.companies.get(cik) is not None:
             failed = memo.companies[cik]
             # this company already failed this pass — never a second request
-            results.append(NameResult(sec.ticker, sec.id, error=failed[0], known_absent=failed[1]))
+            results.append(
+                NameResult(
+                    sec.ticker,
+                    sec.id,
+                    error=failed[0],
+                    known_absent=failed[1],
+                    absent=cik in memo.absent_ciks,
+                )
+            )
             continue
         # S31 PR 2 — a successor issuer's confirmed predecessors (``securities/cik_lineage.py``) are read with it; each
         # predecessor CIK is pulled at most once per pass too (a copy pulled this pass is read from the cache)
         preds = cik_lineage.predecessor_ciks(conn, [sec.id]).get(sec.id, ()) if cik else ()
+        # a predecessor that FAILED this pass fails its successor without a read; one that 404'd (no
+        # companyfacts) does not: the successor's own read runs and the predecessor adds nothing
+        # (``ingest.fundamentals._companyfacts_or_none``)
         pred_failed = next(
-            ((p, memo.companies[int(p)]) for p in preds if memo.companies.get(int(p)) is not None),
+            (
+                (p, memo.companies[int(p)])
+                for p in preds
+                if memo.companies.get(int(p)) is not None and int(p) not in memo.absent_ciks
+            ),
             None,
         )
         if pred_failed is not None:
@@ -199,10 +221,21 @@ def ingest_fundamentals_for_securities(
             )
         except Exception as e:  # noqa: BLE001 — fail-visible: capture, roll back, keep going
             conn.rollback()
-            absent = isinstance(e, CachedNotFound)
+            known = isinstance(e, CachedNotFound)
+            # a 404 on the exception itself; its cause only when the exception carries no response of its own
+            # (a 5xx or a parse error raised from a 404 is a failure, not "no companyfacts")
+            no_facts = _is_http_404(e) or (
+                getattr(e, "response", None) is None
+                and e.__cause__ is not None
+                and _is_http_404(e.__cause__)
+            )
             if cik is not None:
-                memo.companies.setdefault(cik, (str(e), absent))
-            results.append(NameResult(sec.ticker, sec.id, error=str(e), known_absent=absent))
+                memo.companies.setdefault(cik, (str(e), known))
+                if no_facts and memo.companies[cik] == (str(e), known):
+                    memo.absent_ciks.add(cik)
+            results.append(
+                NameResult(sec.ticker, sec.id, error=str(e), known_absent=known, absent=no_facts)
+            )
     # a pull no read consumed (its security's company lock was busy, or a predecessor failed earlier in this
     # call): a later thesis retrying it must see what the serial step would — so a success is remembered as
     # pulled (the cache holds tonight's copy, read instead of pulled again), and a failure leaves no trace: its
@@ -235,7 +268,13 @@ def _readers(
         reader = _settled(client, prefetched, cik)
         from_prefetch = True
     pred_readers: dict[str, Any] = {
-        p: EdgarClient(cache_dir=client.cache_dir, allow_live=False)
+        # a predecessor that 404'd this pass is read through the recurring client, whose negative cache answers
+        # it again with no request (a cache-only reader would miss instead of reading "no companyfacts")
+        p: (
+            client
+            if int(p) in memo.absent_ciks
+            else EdgarClient(cache_dir=client.cache_dir, allow_live=False)
+        )
         for p in preds
         if int(p) in memo.companies
     }

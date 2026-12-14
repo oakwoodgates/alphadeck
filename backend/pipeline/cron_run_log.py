@@ -10,7 +10,7 @@ itself, so the next freeze is noticed by the platform, not by eye.
 
 BOUNDS (a file is not a fact — the `draft_run_log.py` discipline):
 
-- **Write-only, no DB.** This module WRITES a file and opens no connection; it cannot touch a spine row. It is
+- **Writes a file, opens no connection.** Many modules READ its artifacts (the catch-up guard, the baselines, Admin), but this one never opens a database connection; it cannot touch a spine row. It is
   called by `pipeline.daily.run_daily_pass` from the already-collected results.
 - **Fail-open, logged.** A run-log write that fails (disk full, permissions) is a logged exception and `None`,
   NEVER a failed cron. The record is best-effort; the ingest + call-of-record it records are not.
@@ -44,7 +44,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, tzinfo
 from pathlib import Path
@@ -53,6 +53,7 @@ from typing import TYPE_CHECKING, Any
 from domain.feed_kinds import StaleFeedLabel, feed_kind
 from ingest.skips import dedup_skips
 from pipeline.edgar_coverage import EdgarCoverage, pass_fresh
+from pipeline.fundamentals_failures import FundamentalsPage, assess, flat_error
 from pipeline.ingest_skips import SkipDiff
 from pipeline.insider_amendment_scan import AmendmentScan
 from pipeline.insider_hold_scan import HoldScan
@@ -296,6 +297,13 @@ def latest_run_block(key: str, *, base_dir: Path | None = None, limit: int = 20)
     return None
 
 
+def _history(runs: Iterable[dict] | None, base_dir: Path | None) -> Iterable[dict]:
+    """The run history a baseline reader walks: the pass's shared ``RunLogs`` view when it hands one over
+    (``runs``), else a fresh ``list_run_logs`` read (every other caller: the Admin routes, tests).
+    """
+    return list_run_logs(base_dir=base_dir) if runs is None else runs
+
+
 def _split_reads(results) -> dict[str, dict]:
     """The pass's per-name split reads (S2) — ``ingest_thesis.split_reads_of`` over every thesis's names
     (imported lazily: this module is the artifact writer, kept free of the ingest leg's import graph).
@@ -313,14 +321,16 @@ def _price_fills(results) -> dict[str, dict]:
     return fills_of(x for r in results for x in getattr(r, "ingested", None) or ())
 
 
-def previous_split_reads(*, base_dir: Path | None = None) -> dict[str, dict[str, int]] | None:
+def previous_split_reads(
+    *, base_dir: Path | None = None, runs: Iterable[dict] | None = None
+) -> dict[str, dict[str, int]] | None:
     """``{security_id: {reason: n}}`` — the split list's per-name reads on the most recent LIVE, FINISHED pass
     that recorded them (``split_reads``): the baseline the pass summary compares against, so a divide-back
     that stands night after night is named once, not every night (``ingest_thesis.print_split_lines``, the
     re-review's N2). A ``--no-live`` pass, a killed pass's start artifact, and an artifact written before the
     key existed are skipped. ``None`` = no such artifact yet: every divide-back is news, so each prints once.
     Newest-first, first match wins; fail-open per artifact (``.get`` throughout). Pure file read."""
-    for doc in list_run_logs(base_dir=base_dir):
+    for doc in _history(runs, base_dir):
         if doc.get("mode") != "live" or not is_finished(doc) or "split_reads" not in doc:
             continue
         reads = doc.get("split_reads")
@@ -376,6 +386,7 @@ def build_run_payload(
     split_detect: Any = None,
     missing_closes: MissingCloses | None = None,
     tape_crosscheck: TapeCrossCheck | None = None,
+    fundamentals: FundamentalsPage | None = None,
 ) -> dict:
     """The run-of-record payload — PURE (no I/O), extracted from the artifact writer so the admin
     "run now" job can shape its poll result IDENTICALLY to a parsed artifact (one schema, two readers).
@@ -542,6 +553,10 @@ def build_run_payload(
     )
     # the ratio floor's per-thesis diagnostic: a thesis's company is fresh if ANY thesis fetched it this pass
     fresh_anywhere = pass_fresh(results)
+    # the fundamentals refresh's outcome per company, deduped across theses, and what it paged: the pass computes
+    # it against the earlier artifacts (`DailyPassOutcome.fundamentals`); a direct caller without it gets tonight's
+    # lists judged against no history (nothing paged). A --no-live pass evaluates nothing.
+    fund = fundamentals if fundamentals is not None else assess(results, (), allow_live=allow_live)
     return {
         "status": RUN_STATUS_FINISHED,
         # X1 — WHAT this run does (the `pass_kind` field: nightly or onboard), beside `run_kind` (how it was
@@ -643,6 +658,11 @@ def build_run_payload(
         # feed's monitor was disabled), so the reader checks presence, never truthiness.
         "tape_stale_days": tape_stale_days,
         "fund_shares_stale_days": fund_shares_stale_days,
+        # THE FUNDAMENTALS REFRESH (step 1b, ``pipeline/fundamentals_failures.py``, its docstring holds the rules):
+        # `fundamentals_evaluated`, the per-company `fundamentals_failures` / `fundamentals_clean` /
+        # `fundamentals_absent` (a 404: no companyfacts, never a failure), and what PAGED: `fundamentals_failed_new`
+        # (labels) and `fundamentals_thesis_errors_new` (a count). Readers use `.get`.
+        **fund.payload(),
         "summary": {
             "theses": len(results),
             "appended": recorded,
@@ -839,6 +859,13 @@ def build_run_payload(
                     for f in getattr(r, "fundamentals", ()) or ()
                     for x in getattr(f, "screened", ()) or ()
                 ],
+                # the thesis-level failure of the fundamentals step (the whole step raised), one line and
+                # bounded; null when it did not. A count and a text, never a per-company flag.
+                "fundamentals_error": (
+                    flat_error(r.fundamentals_error)
+                    if getattr(r, "fundamentals_error", None)
+                    else None
+                ),
             }
             for r in results
         ],
@@ -919,6 +946,7 @@ def write_cron_run_log(
     split_detect: Any = None,
     missing_closes: MissingCloses | None = None,
     tape_crosscheck: TapeCrossCheck | None = None,
+    fundamentals: FundamentalsPage | None = None,
 ) -> Path | None:
     """Dump one cron pass (``build_run_payload``, above — the payload's meaning lives there) to
     ``<base>/<utc-timestamp>.json``; return the path (or ``None`` fail-open). The whole write — payload
@@ -961,6 +989,7 @@ def write_cron_run_log(
             split_detect=split_detect,
             missing_closes=missing_closes,
             tape_crosscheck=tape_crosscheck,
+            fundamentals=fundamentals,
         )
         run_dir = base_dir or _DEFAULT_CRON_RUNS
         run_dir.mkdir(parents=True, exist_ok=True)
@@ -1106,6 +1135,113 @@ def already_ran_live(asof: date, *, run_at: time, tz: tzinfo, base_dir: Path | N
     return False
 
 
+def _newest_finished_live_run(
+    asof: date, *, run_at: time, tz: tzinfo, base_dir: Path | None = None
+) -> dict | None:
+    """The newest (by ``started_at``) finished live artifact for ``asof`` that started at/after its
+    ``run_at`` in market time, read with ``already_ran_live``'s filters and the same fail-open skips (an
+    unreadable file or a missing, unparseable or naive ``started_at`` is never evidence)."""
+    run_dir = base_dir or _DEFAULT_CRON_RUNS
+    if not run_dir.exists():
+        return None
+    target = asof.isoformat()
+    cutoff = datetime.combine(asof, run_at, tzinfo=tz)
+    newest: tuple[datetime, dict] | None = None
+    for p in run_dir.glob("*.json"):
+        try:
+            doc = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001 — a bad artifact is never evidence (err toward running)
+            continue
+        if not isinstance(doc, dict) or doc.get("asof") != target or doc.get("mode") != "live":
+            continue
+        if not is_finished(doc):
+            continue
+        try:
+            started = datetime.fromisoformat(doc["started_at"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if started.tzinfo is None or started.utcoffset() is None or started < cutoff:
+            continue
+        if newest is None or started > newest[0]:
+            newest = (started, doc)
+    return None if newest is None else newest[1]
+
+
+def missing_thesis_ids(doc: dict) -> set[str] | None:
+    """The ids of the theses this artifact's pass should have recorded and did not: an entry that was not
+    skipped (M2), whose ``recorded`` is not a bool (appended / unchanged) and that was not withheld for
+    ``no-live`` (an ingest or call step that raised, or every name errored). ``None`` when the artifact cannot
+    say: no ``theses`` list, or an entry that is not a dict or lacks ``id`` or ``recorded`` (an older or
+    damaged shape). One reading of "missing", shared by ``night_fully_recorded`` and the partial-night
+    exit (``pipeline.daily``)."""
+    theses = doc.get("theses")
+    if not isinstance(theses, list):
+        return None
+    out: set[str] = set()
+    for t in theses:
+        if not isinstance(t, dict) or "id" not in t or "recorded" not in t:
+            return None
+        if isinstance(t.get("skipped"), str) and t["skipped"]:
+            continue
+        if isinstance(t["recorded"], bool) or t.get("withheld_reason") == "no-live":
+            continue
+        out.add(str(t["id"]))
+    return out
+
+
+def night_fully_recorded(
+    asof: date, *, run_at: time, tz: tzinfo, base_dir: Path | None = None
+) -> bool:
+    """The STRICTER catch-up guard behind ``pipeline.daily --catch-up --retry-partial`` (audit 2026-12): the
+    sidecar's one follow-up to a partial night (exit 3). True only when ``already_ran_live`` holds AND the
+    newest finished live pass for ``asof`` (started at/after its ``run_at``) left no thesis missing
+    (``missing_thesis_ids`` is empty): every entry that was not skipped has a bool ``recorded`` (a row
+    appended, or the card unchanged) or a ``no-live`` withhold. A thesis whose ``recorded`` is ``None`` for any
+    other reason (an ingest that raised, a call step that raised, every name errored) makes it False, so the
+    retry runs.
+
+    ``already_ran_live`` (the plain guard, which also feeds ``nightly_probe.catch_up_owed`` and the MCP window)
+    is unchanged: it credits a night once ANY thesis recorded. Fail-open toward RUNNING like it: a missing,
+    empty, non-list or malformed ``theses`` reads as "not fully recorded". PURE over its arguments.
+    """
+    if not already_ran_live(asof, run_at=run_at, tz=tz, base_dir=base_dir):
+        return False
+    doc = _newest_finished_live_run(asof, run_at=run_at, tz=tz, base_dir=base_dir)
+    if doc is None or not doc.get("theses"):
+        return False
+    return missing_thesis_ids(doc) == set()
+
+
+def previous_night_final_run(asof: date, *, base_dir: Path | None = None) -> dict | None:
+    """The FINAL pass of the most recent earlier night that has one: among the finished live artifacts whose
+    as-of is before ``asof``, those of the latest such as-of, the newest by ``started_at``. ``None`` when there
+    is none. The partial-night exit compares tonight's missing theses with this pass's (``pipeline.daily``);
+    a skipped or unreadable file is never evidence."""
+    run_dir = base_dir or _DEFAULT_CRON_RUNS
+    if not run_dir.exists():
+        return None
+    best: tuple[str, datetime, dict] | None = None
+    for p in run_dir.glob("*.json"):
+        try:
+            doc = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001 — a bad artifact is never evidence
+            continue
+        if not isinstance(doc, dict) or doc.get("mode") != "live" or not is_finished(doc):
+            continue
+        night = doc.get("asof")
+        try:
+            if not isinstance(night, str) or date.fromisoformat(night) >= asof:
+                continue
+            started = datetime.fromisoformat(doc["started_at"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if started.tzinfo is None or started.utcoffset() is None:
+            continue
+        if best is None or (night, started) > (best[0], best[1]):
+            best = (night, started, doc)
+    return None if best is None else best[2]
+
+
 def thesis_covered(entry: dict) -> bool:
     """Did the pass that wrote this per-thesis ``entry`` COVER that thesis — ingest it, so its stale feeds and
     its failing names are an OBSERVATION? ``False`` only for a thesis a ``--catch-up`` SKIPPED (M2 — a
@@ -1153,7 +1289,7 @@ def _inventory_pass(doc: dict, evaluated_key: str) -> bool:
     return doc.get("mode") == "live" and bool(doc.get(evaluated_key, False)) and is_finished(doc)
 
 
-def carried_inventory(payloads: Sequence[dict], *, evaluated_key: str) -> CarriedInventory | None:
+def carried_inventory(payloads: Iterable[dict], *, evaluated_key: str) -> CarriedInventory | None:
     """THE PER-THESIS CARRY-FORWARD (2026-10-17) — the ONE rule the stale-tape and name-error baselines
     (``previous_stale_tapes`` / ``previous_name_errors``) AND the Admin panels that render those inventories
     (``app/routers/admin.py::_tape_out``, ``admin_price_feed.inventory_doc``) read, so a name the panel
@@ -1226,7 +1362,9 @@ def carried_inventory(payloads: Sequence[dict], *, evaluated_key: str) -> Carrie
     return CarriedInventory(passes=tuple(passes), theses=tuple(s for s in slots if s is not None))
 
 
-def previous_stale_tapes(*, base_dir: Path | None = None) -> set[str] | None:
+def previous_stale_tapes(
+    *, base_dir: Path | None = None, runs: Iterable[dict] | None = None
+) -> set[str] | None:
     """The set of ``"<kind>:<security_id>"`` keys whose feed was STALE — and NOT classified closed — in the
     last-known inventory of every thesis: the baseline the current pass diffs against so only NEWLY stale
     feeds page (G5a/F1). Closed rows are left out on purpose (T1): they never paged, so a name reclassified
@@ -1259,7 +1397,7 @@ def previous_stale_tapes(*, base_dir: Path | None = None) -> set[str] | None:
     exception) — and the whole read is best-effort: a thesis no readable pass covered contributes nothing,
     so the caller's worst case is a repeat page, never a missed one. Pure file read — no DB, no network,
     nothing written."""
-    inv = carried_inventory(list_run_logs(base_dir=base_dir), evaluated_key="tape_evaluated")
+    inv = carried_inventory(_history(runs, base_dir), evaluated_key="tape_evaluated")
     if inv is not None:
         out: set[str] = set()
         for t in inv.entries():
@@ -1284,7 +1422,9 @@ def previous_stale_tapes(*, base_dir: Path | None = None) -> set[str] | None:
     return None
 
 
-def previous_name_errors(*, base_dir: Path | None = None) -> set[str] | None:
+def previous_name_errors(
+    *, base_dir: Path | None = None, runs: Iterable[dict] | None = None
+) -> set[str] | None:
     """The ``"<security_id>:<leg>"`` keys of every name that ERRORED in the last-known inventory of every
     thesis — the baseline the current pass diffs against so only NEWLY failing names page (O1), the exact
     twin of ``previous_stale_tapes`` above and read through the SAME per-thesis carry-forward
@@ -1298,7 +1438,7 @@ def previous_name_errors(*, base_dir: Path | None = None) -> set[str] | None:
     carries no per-name rows — read as "nothing errored", it would re-page every known-dead name as new.
     Fail-open per artifact (a malformed row is skipped). Pure file read.
     """
-    inv = carried_inventory(list_run_logs(base_dir=base_dir), evaluated_key="name_errors_evaluated")
+    inv = carried_inventory(_history(runs, base_dir), evaluated_key="name_errors_evaluated")
     if inv is not None:
         out: set[str] = set()
         for t in inv.entries():
@@ -1309,7 +1449,9 @@ def previous_name_errors(*, base_dir: Path | None = None) -> set[str] | None:
     return None
 
 
-def previous_ingest_skips(*, base_dir: Path | None = None) -> dict[str, set[str]] | None:
+def previous_ingest_skips(
+    *, base_dir: Path | None = None, runs: Iterable[dict] | None = None
+) -> dict[str, set[str]] | None:
     """Q18 — ``kind -> {accession}`` for every filing a leg SKIPPED in the last-known inventory of every
     thesis: the baseline that makes a filing "known" (counted, not re-printed) tonight. The twin of
     ``previous_name_errors``, read through the SAME per-thesis carry-forward (``carried_inventory`` with
@@ -1324,9 +1466,7 @@ def previous_ingest_skips(*, base_dir: Path | None = None) -> dict[str, set[str]
     skip prints once. A carried entry WITHOUT the list (one thesis carried from such an artifact) contributes
     nothing, so ITS filings read as new and print once — a repeat line at worst, never a muted one. Fail-open
     per artifact and per row (a malformed row is skipped, never an exception). Pure file read."""
-    inv = carried_inventory(
-        list_run_logs(base_dir=base_dir), evaluated_key="ingest_skips_evaluated"
-    )
+    inv = carried_inventory(_history(runs, base_dir), evaluated_key="ingest_skips_evaluated")
     if inv is None:
         return None
     out: dict[str, set[str]] = {}
@@ -1342,7 +1482,9 @@ def previous_ingest_skips(*, base_dir: Path | None = None) -> dict[str, set[str]
     return out if attributed else None
 
 
-def previous_split_defects(*, base_dir: Path | None = None) -> set[str] | None:
+def previous_split_defects(
+    *, base_dir: Path | None = None, runs: Iterable[dict] | None = None
+) -> set[str] | None:
     """The ``"<kind>:<security_id>"`` keys of every split-basis defect (T4, ``pipeline/split_basis.py``) on
     the most recent pass that EVALUATED the scan — the baseline the current pass diffs against so only NEW
     defects page, the twin of ``previous_stale_tapes`` / ``previous_name_errors``: a LIVE pass
@@ -1363,7 +1505,7 @@ def previous_split_defects(*, base_dir: Path | None = None) -> set[str] | None:
     ``None`` (distinct from an empty set) = no qualifying artifact yet — the first pass after T4 deploys —
     which the caller treats as "everything flagged is news", so the inventory pages ONCE. Newest-first,
     first match wins; fail-open per artifact. Pure file read."""
-    for doc in list_run_logs(base_dir=base_dir):
+    for doc in _history(runs, base_dir):
         if (
             doc.get("mode") != "live"
             or not doc.get("split_evaluated", False)
@@ -1374,7 +1516,9 @@ def previous_split_defects(*, base_dir: Path | None = None) -> set[str] | None:
     return None
 
 
-def previous_called_off(*, base_dir: Path | None = None) -> set[str] | None:
+def previous_called_off(
+    *, base_dir: Path | None = None, runs: Iterable[dict] | None = None
+) -> set[str] | None:
     """F10 — the ``"<security_id>:<key_date>:<accession>"`` keys of every listed split a filing called off
     (``pipeline.detect_splits.check_called_off``) on the most recent pass that CHECKED — the baseline the current
     pass diffs against so a call-off pages ONCE, the twin of ``previous_split_defects``: a LIVE, FINISHED (M1) pass
@@ -1391,7 +1535,7 @@ def previous_called_off(*, base_dir: Path | None = None) -> set[str] | None:
     wins; fail-open per artifact. Pure file read."""
     from pipeline.detect_splits import called_off_keys_of  # lazy: keep the import graph one-way
 
-    for doc in list_run_logs(base_dir=base_dir):
+    for doc in _history(runs, base_dir):
         block = doc.get("split_detect")
         if (
             doc.get("mode") != "live"
@@ -1405,7 +1549,9 @@ def previous_called_off(*, base_dir: Path | None = None) -> set[str] | None:
     return None
 
 
-def previous_settle_audit_end(*, base_dir: Path | None = None) -> datetime | None:
+def previous_settle_audit_end(
+    *, base_dir: Path | None = None, runs: Iterable[dict] | None = None
+) -> datetime | None:
     """The ``finished_at`` of the newest FINISHED pass whose self-audit JUDGED the settle check
     (``self_audit.SETTLE_CHECK``, ``ok`` true or false) — where tonight's settle window starts
     (``self_audit.settle_window_since``), so each stored bar is judged by one pass and a violation pages once.
@@ -1423,7 +1569,7 @@ def previous_settle_audit_end(*, base_dir: Path | None = None) -> datetime | Non
         SETTLE_CHECK,
     )
 
-    for doc in list_run_logs(base_dir=base_dir):
+    for doc in _history(runs, base_dir):
         if not is_finished(doc):
             continue
         audit = doc.get("audit")
@@ -1444,6 +1590,69 @@ def previous_settle_audit_end(*, base_dir: Path | None = None) -> datetime | Non
             continue
         return end
     return None
+
+
+class RunLogs(Sequence[dict]):
+    """ONE PASS'S VIEW OF THE RUN HISTORY: the parsed artifacts ``list_run_logs`` would return, NEWEST-FIRST,
+    parsed LAZILY and kept. The file list is taken once, when it is built; each file is parsed the first
+    time a reader reaches it and never again, so a reader that stops at its first match parses only what it
+    walked, and the next reader re-walks the kept payloads before parsing further. Fail-open per artifact
+    exactly like ``list_run_logs`` (an unreadable or non-object file is skipped).
+
+    Built once per nightly pass (``pipeline.daily``) and handed to every baseline reader through its optional
+    ``runs`` argument, where the pass used to re-glob and re-parse the whole history about a dozen times.
+    Every such reader counts only FINISHED artifacts, and nothing writes a finished artifact while the pass
+    runs (the run lock holds out every other pass; the pass's own artifact reads ``running`` until it is
+    finalized after the last reader), so a view taken at the first reader answers exactly what a fresh read
+    at each reader would. The payloads are shared: a reader must not mutate them (none does).
+
+    ``parsed`` counts the files parsed, a measurement for tests. Pure file read — no DB, no network, nothing
+    written."""
+
+    def __init__(self, *, base_dir: Path | None = None) -> None:
+        run_dir = base_dir or _DEFAULT_CRON_RUNS
+        self._paths: list[Path] = (
+            sorted(run_dir.glob("*.json"), reverse=True) if run_dir.exists() else []
+        )
+        self._next = 0  # the next path to parse
+        self._docs: list[dict] = []
+        self.parsed = 0
+
+    def _advance(self) -> bool:
+        """Parse forward to the next readable object artifact and keep it; ``False`` when none is left."""
+        while self._next < len(self._paths):
+            path = self._paths[self._next]
+            self._next += 1
+            self.parsed += 1
+            try:
+                doc = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001 — skip-unreadable, never a failed read
+                continue
+            if isinstance(doc, dict):
+                self._docs.append(doc)
+                return True
+        return False
+
+    def __iter__(self):
+        i = 0
+        while i < len(self._docs) or self._advance():
+            yield self._docs[i]
+            i += 1
+
+    def _all(self) -> list[dict]:
+        while self._advance():
+            pass
+        return self._docs
+
+    def __len__(self) -> int:
+        return len(self._all())
+
+    def __getitem__(self, index):  # type: ignore[override]
+        if isinstance(index, int) and index >= 0:
+            while index >= len(self._docs) and self._advance():
+                pass
+            return self._docs[index]
+        return self._all()[index]
 
 
 def list_run_logs(*, base_dir: Path | None = None, limit: int | None = None) -> list[dict]:

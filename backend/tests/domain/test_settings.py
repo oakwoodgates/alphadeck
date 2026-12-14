@@ -385,6 +385,30 @@ def test_the_one_row_held_insider_suggestion_does_not_agree_by_default_and_compo
     assert m.group(1) == "false"
 
 
+def test_the_one_row_held_insider_suggestion_reaches_the_cron_with_the_same_default():
+    """The nightly's insider hold scan reads the hold items (``insider_hold_repo.items``), which read
+    ``insider_hold_one_row_por_agrees``: compose passes it to the cron service too, with the backend's fallback.
+    """
+    import re
+    from pathlib import Path
+
+    compose = (Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(
+        encoding="utf-8"
+    )
+    pattern = (
+        r"^\s+ALPHADECK_INSIDER_HOLD_ONE_ROW_POR_AGREES: "
+        r"\$\{ALPHADECK_INSIDER_HOLD_ONE_ROW_POR_AGREES:-(\w+)\}"
+    )
+    fallbacks = {}
+    for service in ("backend", "cron"):
+        m = re.search(pattern, _compose_service_block(compose, service), re.M)
+        assert (
+            m is not None
+        ), f"ALPHADECK_INSIDER_HOLD_ONE_ROW_POR_AGREES is not passed to {service}"
+        fallbacks[service] = m.group(1)
+    assert fallbacks["cron"] == fallbacks["backend"] == "false"
+
+
 def test_compose_passes_the_stewards_flag_webhook_to_the_backend_blank_by_default(monkeypatch):
     """V2 W5b (decision W-c): the backend raises users' flags, so it reads the steward's flag webhook; compose
     passes it with an EMPTY fallback, which the setting reads as unset (the flags then fall back to

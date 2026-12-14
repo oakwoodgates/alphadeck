@@ -4295,7 +4295,7 @@
           "admin"
         ],
         "summary": "Start Run Daily",
-        "description": "KICK OFF the full daily pass as a background JOB and return immediately (**202** + ``job_id``);\npoll ``GET /admin/run-daily/jobs/{job_id}``. Fires ONLY on this explicit request \u2014 never on a page\nload, mount, or poll (cost is the operator's to spend; the pass does a LIVE EDGAR pull and can run\n~65 minutes cold). Runs the cron's EXACT unit (``run_daily_pass``): live ingest + call-of-record +\nthe run-log artifact + the health page \u2014 a manual run lands in the run history like the nightly\none. **409** when a run is already in progress ANYWHERE: another process (the cron sidecar, a hand\n``pipeline.daily``, a ``pipeline.backfill``) holding the cross-process call-of-record lock, or this\nprocess's own single slot (a double-click can never stack a second pass). The lock is probed here and\nthen taken for real by the pass itself, which holds it start to finish; a pass that loses the race to\nanother process in between fails VISIBLY on the poll (\"already running\"), never runs alongside it.\n**503** when the database cannot be reached to check. Safe to re-click once finished: the pass is\nidempotent (``record_if_changed`` appends nothing on unchanged facts). The job opens its OWN DB\nconnection (it outlives this request). **Bounded like the sidecar's pass:** it runs in a child process\nfor at most the run timeout (``ALPHADECK_CRON_RUN_TIMEOUT_S``, default 5400 s \u2014 the one value the\nsidecar's ``RUN_TIMEOUT_S`` uses); past it the process is stopped, the run lock is released with it,\nits run artifact is marked ``crashed`` and the poll fails with the timeout.",
+        "description": "KICK OFF the full daily pass as a background JOB and return immediately (**202** + ``job_id``);\npoll ``GET /admin/run-daily/jobs/{job_id}``. Fires ONLY on this explicit request \u2014 never on a page\nload, mount, or poll (cost is the operator's to spend; the pass does a LIVE EDGAR pull and can run\n~65 minutes cold). Runs the cron's EXACT unit (``run_daily_pass``): live ingest + call-of-record +\nthe run-log artifact + the health page \u2014 a manual run lands in the run history like the nightly\none. **409** when a run is already in progress ANYWHERE: another process (the cron sidecar, a hand\n``pipeline.daily``, a ``pipeline.backfill``) holding the cross-process call-of-record lock, or this\nprocess's own single slot (a double-click can never stack a second pass). The lock is probed here and\nthen taken for real by the pass itself, which holds it start to finish; a pass that loses the race to\nanother process in between fails VISIBLY on the poll (\"already running\"), never runs alongside it.\n**503** when the database cannot be reached to check. Safe to re-click once finished: the pass is\nidempotent (``record_if_changed`` appends nothing on unchanged facts). The job opens its OWN DB\nconnection (it outlives this request). **Bounded like the sidecar's pass:** it runs in a child process\nfor at most the run timeout (``ALPHADECK_CRON_RUN_TIMEOUT_S``, default 5400 s \u2014 the one value the\nsidecar's ``RUN_TIMEOUT_S`` uses); past it the process is stopped, the run lock is released with it,\nits run artifact is marked ``crashed`` and the poll fails with the timeout. **409** too on a day that is\nnot a market session (a weekend or an NYSE holiday): no pass is expected, and one would record a call for\na night with no new bars.",
         "operationId": "start_run_daily_admin_run_daily_post",
         "responses": {
           "202": {
@@ -13472,6 +13472,28 @@
         "title": "AdminFormerNameOut",
         "description": "One of EDGAR's ``formerNames`` for the filer (``since`` / ``until`` as ``YYYY-MM-DD``, ``\"\"`` when\nEDGAR omits them) \u2014 evidence that the company EDGAR lists under a new symbol is the same filer."
       },
+      "AdminFundamentalsRefreshOut": {
+        "properties": {
+          "new": {
+            "type": "integer",
+            "title": "New",
+            "default": 0
+          },
+          "known": {
+            "type": "integer",
+            "title": "Known",
+            "default": 0
+          },
+          "thesis_errors": {
+            "type": "integer",
+            "title": "Thesis Errors",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "AdminFundamentalsRefreshOut",
+        "description": "The nightly fundamentals refresh on one pass (the run artifact's ``fundamentals_failures`` and the theses'\n``fundamentals_error``), the name-error way: ``new`` = companies whose refresh failed on this pass and not on\nthe pass before that listed them, ``known`` = the rest of tonight's failures (deduped across theses; a 404, no\ncompanyfacts, and a lock-busy \"not refreshed\" are not failures), ``thesis_errors`` = theses whose whole refresh\nstep raised. What paged is the run row's ``problems`` line."
+      },
       "AdminHeldRowOut": {
         "properties": {
           "insider_name": {
@@ -15787,6 +15809,49 @@
         "title": "AdminPartialNightOut",
         "description": "One scheduled night the pass did not fully cover (M1): some thesis in that night's roster has no\ncall-of-record recorded at/after the night's ``RUN_AT`` and no ``pipeline.backfill`` reconstruction\neither (``pipeline/night_coverage.py``). ``covered`` of ``expected`` theses had a live post-``RUN_AT``\nrow; ``reconstructed_only`` of the rest were backfilled (resolved \u2014 they alone never make a night\npartial) and ``daytime_only`` have only a pre-``RUN_AT`` row; ``late`` of the ``covered`` ones were\nrecorded only after the night's on-time window closed (the next weekday's 06:00 ET EDGAR open \u2014 a\ncatch-up the next day). Counts only \u2014 never a thesis name."
       },
+      "AdminPassengerFailureOut": {
+        "properties": {
+          "leg": {
+            "type": "string",
+            "title": "Leg"
+          },
+          "raised": {
+            "type": "boolean",
+            "title": "Raised",
+            "default": false
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "errors": {
+            "type": "integer",
+            "title": "Errors",
+            "default": 0
+          },
+          "samples": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Samples",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "leg"
+        ],
+        "title": "AdminPassengerFailureOut",
+        "description": "One passenger leg after the artifact (the shell sweep, the SPAC radar, the fund radar, platform extraction)\nthat failed on a pass (the artifact's ``passenger_failures`` block): ``raised`` = the whole leg raised (its\none-line ``error``), ``errors`` = its per-item error count, ``samples`` = the first few item error texts."
+      },
       "AdminPlatformExtractionOut": {
         "properties": {
           "line": {
@@ -17394,6 +17459,24 @@
               }
             ],
             "title": "Top Leg S"
+          },
+          "fundamentals_refresh": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminFundamentalsRefreshOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "passenger_failures": {
+            "items": {
+              "$ref": "#/components/schemas/AdminPassengerFailureOut"
+            },
+            "type": "array",
+            "title": "Passenger Failures",
+            "default": []
           }
         },
         "type": "object",
@@ -17414,7 +17497,7 @@
           "catch_up"
         ],
         "title": "AdminRunOut",
-        "description": "One daily pass, as the run-of-record artifact recorded it (``pipeline/cron_run_log.py`` \u2014 the\nfield names are the ARTIFACT's, not inventions): counts + outcomes only, value-free. ``healthy`` /\n``problems`` are ``assess_health`` re-read from the same numbers, so the freeze detector\n(``edgar_fetches_completed == 0`` on a live run over the theses it processed \u2014 O5 \u2014 or, on an artifact\nthat recorded the ratio floor, fewer than that floor of its EDGAR-eligible companies with fresh SEC\ndata), withheld calls, thesis errors, and a failed BENCHMARK refresh (the shared SPY/IWM tape\n``benchmark_rs`` reads \u2014 a fail-open passenger leg whose faults used to reach stdout only) surface on\nevery row \u2014 a bad run can never hide behind a green history. The benchmark counts live on the artifact\nfor exactly that reason; a row written before they existed reads clean, never broken. ``mode`` is\n``\"live\" | \"no-live\"`` (the R2 recording-gate signal); ``ran_at`` is the artifact's ``started_at`` (UTC\nISO). ``catch_up`` = a ``--catch-up`` pass (the sidecar's boot / late-wake catch-up); an artifact\nwritten before the key existed reads ``False``.\n\nO5 \u2014 ``edgar_fetches`` is the EDGAR pulls the pass ATTEMPTED; ``edgar_fetches_completed`` the ones that\nreturned data, which is what the freeze verdict reads (an empty User-Agent once made 255 attempts and\n0 completions, and the attempt count read healthy). ``null`` on an artifact written before O5: that row\nkeeps the verdict it was paged under (attempts, with a catch-up exempt wholesale).\n\nPhase 1B (each ``null`` / empty on an artifact written before it existed \u2014 never an alarm by absence):\n``code_sha`` / ``config_hash`` / ``run_kind`` + ``env`` are the pass's RUN IDENTITY and non-secret env\nfingerprint (I1/I2); ``audit`` is its nightly SELF-AUDIT (V1) \u2014 a failed check is a ``problems`` line\nand makes ``healthy`` false; ``name_errors_new`` are the ``\"<ticker> (<leg>)\"`` labels of names whose\ningest leg started failing that night (O1 \u2014 a ``problems`` line with the benign marker: the thesis\nstill recorded) and ``name_errors_known`` the quiet count of names failing the same way as the pass\nbefore.\n\n``skipped`` (M2) = theses a ``--catch-up`` pass left alone because an ON-TIME call-of-record for the\nnight already stood (a catch-up never re-records one); ``0`` on every other pass and on an artifact\nwritten before M2.\n\n``split_defects_new`` (T4) are the labels of the split-basis defects that pass flagged as NEW\n(``\"<ticker> <kind> x<factor> (<date>)\"`` \u2014 a ``problems`` line with the benign marker: a vendor tape\ndefect, flag only).\n\n``split_called_off_new`` (F10) are the labels of the listed splits that a filing the pass read NEWLY called\noff (``\"<ticker> <ratio> (<status>, first session <date>): called off by <form> <accession> (filed <date>)\"``\n\u2014 a ``problems`` line with the benign marker: display only, the steward settles it on the Splits panel); empty\non a run written before it.\n\nX5 (measurement only, from the artifact's ``timings`` block \u2014 ``pipeline/pass_timings.py``):\n``pass_total_s`` is the WHOLE pass's wall time, the legs after the per-thesis loop included (unlike\n``duration_s``, which ends with the loop); ``top_leg`` / ``top_leg_s`` name the leg it spent the most\ntime in (``other`` = time no named leg claimed). All ``null`` on an artifact written before X5."
+        "description": "One daily pass, as the run-of-record artifact recorded it (``pipeline/cron_run_log.py`` \u2014 the\nfield names are the ARTIFACT's, not inventions): counts + outcomes only, value-free. ``healthy`` /\n``problems`` are ``assess_health`` re-read from the same numbers, so the freeze detector\n(``edgar_fetches_completed == 0`` on a live run over the theses it processed \u2014 O5 \u2014 or, on an artifact\nthat recorded the ratio floor, fewer than that floor of its EDGAR-eligible companies with fresh SEC\ndata), withheld calls, thesis errors, and a failed BENCHMARK refresh (the shared SPY/IWM tape\n``benchmark_rs`` reads \u2014 a fail-open passenger leg whose faults used to reach stdout only) surface on\nevery row \u2014 a bad run can never hide behind a green history. The benchmark counts live on the artifact\nfor exactly that reason; a row written before they existed reads clean, never broken. ``mode`` is\n``\"live\" | \"no-live\"`` (the R2 recording-gate signal); ``ran_at`` is the artifact's ``started_at`` (UTC\nISO). ``catch_up`` = a ``--catch-up`` pass (the sidecar's boot / late-wake catch-up); an artifact\nwritten before the key existed reads ``False``.\n\nO5 \u2014 ``edgar_fetches`` is the EDGAR pulls the pass ATTEMPTED; ``edgar_fetches_completed`` the ones that\nreturned data, which is what the freeze verdict reads (an empty User-Agent once made 255 attempts and\n0 completions, and the attempt count read healthy). ``null`` on an artifact written before O5: that row\nkeeps the verdict it was paged under (attempts, with a catch-up exempt wholesale).\n\nPhase 1B (each ``null`` / empty on an artifact written before it existed \u2014 never an alarm by absence):\n``code_sha`` / ``config_hash`` / ``run_kind`` + ``env`` are the pass's RUN IDENTITY and non-secret env\nfingerprint (I1/I2); ``audit`` is its nightly SELF-AUDIT (V1) \u2014 a failed check is a ``problems`` line\nand makes ``healthy`` false; ``name_errors_new`` are the ``\"<ticker> (<leg>)\"`` labels of names whose\ningest leg started failing that night (O1 \u2014 a ``problems`` line with the benign marker: the thesis\nstill recorded) and ``name_errors_known`` the quiet count of names failing the same way as the pass\nbefore.\n\n``skipped`` (M2) = theses a ``--catch-up`` pass left alone because an ON-TIME call-of-record for the\nnight already stood (a catch-up never re-records one); ``0`` on every other pass and on an artifact\nwritten before M2.\n\n``split_defects_new`` (T4) are the labels of the split-basis defects that pass flagged as NEW\n(``\"<ticker> <kind> x<factor> (<date>)\"`` \u2014 a ``problems`` line with the benign marker: a vendor tape\ndefect, flag only).\n\n``split_called_off_new`` (F10) are the labels of the listed splits that a filing the pass read NEWLY called\noff (``\"<ticker> <ratio> (<status>, first session <date>): called off by <form> <accession> (filed <date>)\"``\n\u2014 a ``problems`` line with the benign marker: display only, the steward settles it on the Splits panel); empty\non a run written before it.\n\nX5 (measurement only, from the artifact's ``timings`` block \u2014 ``pipeline/pass_timings.py``):\n``pass_total_s`` is the WHOLE pass's wall time, the legs after the per-thesis loop included (unlike\n``duration_s``, which ends with the loop); ``top_leg`` / ``top_leg_s`` name the leg it spent the most\ntime in (``other`` = time no named leg claimed). All ``null`` on an artifact written before X5.\n\n``fundamentals_refresh`` counts the nightly fundamentals refresh's failures on that pass (a passenger: the\ncall still recorded); ``null`` on a pass that did not evaluate the refresh (``--no-live``, or an artifact\nwritten before the count existed). What it PAGED (companies failing two passes running, theses whose step\nnewly raised) is a ``problems`` line with the benign marker, re-derived from the artifact like the others.\n\n``passenger_failures`` lists the legs after the artifact that raised or reported item errors on that pass\n(empty on a clean pass and on an artifact written before the block existed). Never ``problems``, never the\nverdict: the call record is unaffected."
       },
       "AdminRunsOut": {
         "properties": {

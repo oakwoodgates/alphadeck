@@ -2346,6 +2346,32 @@ class AdminRunEnvOut(BaseModel):
     notifier: str | None = None
 
 
+class AdminFundamentalsRefreshOut(BaseModel):
+    """The nightly fundamentals refresh on one pass (the run artifact's ``fundamentals_failures`` and the theses'
+    ``fundamentals_error``), the name-error way: ``new`` = companies whose refresh failed on this pass and not on
+    the pass before that listed them, ``known`` = the rest of tonight's failures (deduped across theses; a 404, no
+    companyfacts, and a lock-busy "not refreshed" are not failures), ``thesis_errors`` = theses whose whole refresh
+    step raised. What paged is the run row's ``problems`` line.
+    """
+
+    new: int = 0
+    known: int = 0
+    thesis_errors: int = 0
+
+
+class AdminPassengerFailureOut(BaseModel):
+    """One passenger leg after the artifact (the shell sweep, the SPAC radar, the fund radar, platform extraction)
+    that failed on a pass (the artifact's ``passenger_failures`` block): ``raised`` = the whole leg raised (its
+    one-line ``error``), ``errors`` = its per-item error count, ``samples`` = the first few item error texts.
+    """
+
+    leg: str
+    raised: bool = False
+    error: str | None = None
+    errors: int = 0
+    samples: list[str] = []
+
+
 class AdminRunOut(BaseModel):
     """One daily pass, as the run-of-record artifact recorded it (``pipeline/cron_run_log.py`` — the
     field names are the ARTIFACT's, not inventions): counts + outcomes only, value-free. ``healthy`` /
@@ -2390,6 +2416,15 @@ class AdminRunOut(BaseModel):
     ``pass_total_s`` is the WHOLE pass's wall time, the legs after the per-thesis loop included (unlike
     ``duration_s``, which ends with the loop); ``top_leg`` / ``top_leg_s`` name the leg it spent the most
     time in (``other`` = time no named leg claimed). All ``null`` on an artifact written before X5.
+
+    ``fundamentals_refresh`` counts the nightly fundamentals refresh's failures on that pass (a passenger: the
+    call still recorded); ``null`` on a pass that did not evaluate the refresh (``--no-live``, or an artifact
+    written before the count existed). What it PAGED (companies failing two passes running, theses whose step
+    newly raised) is a ``problems`` line with the benign marker, re-derived from the artifact like the others.
+
+    ``passenger_failures`` lists the legs after the artifact that raised or reported item errors on that pass
+    (empty on a clean pass and on an artifact written before the block existed). Never ``problems``, never the
+    verdict: the call record is unaffected.
     """
 
     ran_at: str
@@ -2421,6 +2456,8 @@ class AdminRunOut(BaseModel):
     pass_total_s: float | None = None
     top_leg: str | None = None
     top_leg_s: float | None = None
+    fundamentals_refresh: AdminFundamentalsRefreshOut | None = None
+    passenger_failures: list[AdminPassengerFailureOut] = []
 
 
 class AdminPartialNightOut(BaseModel):

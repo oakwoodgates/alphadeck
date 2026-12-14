@@ -34,7 +34,7 @@ description: >-
    recent unapplied split fails; an older one is named and passes; "not verified" is never a pass).
 3. **Not healthy: read the run artifact**, the newest JSON in `/data/cron_runs/` in the cron container
    (`MSYS_NO_PATHCONV=1 docker exec alphadeck-cron-1 ls /data/cron_runs`). Look at `status` (`running` that
-   never finished means a killed pass; its catch-up still runs), the per-thesis tallies and `name_errors`,
+   never finished means a killed pass; it is re-run only if the sidecar's shell survived to retry or a boot lands while that night is still the last expected one, per `docs/CRON_SIDECAR.md`), the per-thesis tallies and `name_errors`,
    `edgar_companies`, `edgar_companies_fresh` and `freeze_completed_floor`, `code_sha`, `run_kind` and the
    audit.
 4. **No run at all: is the sidecar up?**

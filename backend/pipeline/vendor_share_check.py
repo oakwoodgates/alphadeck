@@ -1,6 +1,6 @@
 """``pipeline.vendor_share_check`` — THE VENDOR SHARE SWEEP: read Massive.com's share count for every company
-with a share count shown or in the steward's share-count queue, and put it beside the platform's. Run by hand.
-DRY RUN by default.
+with a share count shown or in the steward's share-count queue, and put it beside the platform's. Run by hand or by the cron sidecar's weekly
+``vendor_share_check_loop`` (``daily_cron.sh``). DRY RUN by default.
 
 Every platform share count is read from SEC filings by one reader. Massive.com's ticker overview states a count of
 its own (``ingest/massive_reference.py``, ``weighted_shares_outstanding``). This CLI reads it per company, stores

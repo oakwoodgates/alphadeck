@@ -93,6 +93,28 @@ function RunSummaryLine({ run }: { run: AdminRunOut }) {
       {/* O5 — the freeze verdict reads the COMPLETED pulls; shown only when some attempts failed */}
       {fetchesFailed(run) && <> ({run.edgar_fetches_completed} completed)</>} ·{" "}
       {fmtDur(run.duration_s)}
+      {/* the fundamentals refresh is a passenger: plain counts, only when nonzero (WB#3); what it paged is a
+       *  problems line, like the other benign items */}
+      {((run.fundamentals_refresh?.new ?? 0) > 0 || (run.fundamentals_refresh?.known ?? 0) > 0) && (
+        <>
+          {" "}
+          · fundamentals refresh failures: {run.fundamentals_refresh?.new ?? 0} new ·{" "}
+          {run.fundamentals_refresh?.known ?? 0} known
+        </>
+      )}
+      {(run.fundamentals_refresh?.thesis_errors ?? 0) > 0 && (
+        <> · {run.fundamentals_refresh?.thesis_errors} thesis fundamentals step(s) failed</>
+      )}
+      {/* the passenger legs after the artifact that raised or reported item errors: named only when any did */}
+      {(run.passenger_failures ?? []).length > 0 && (
+        <>
+          {" "}
+          · passenger leg(s) failed:{" "}
+          {(run.passenger_failures ?? [])
+            .map((p) => (p.raised ? `${p.leg} (raised)` : `${p.leg} (${p.errors} item errors)`))
+            .join(", ")}
+        </>
+      )}
       {/* X5 — the WHOLE pass (the legs after the per-thesis loop included) and the leg it spent the most
        *  time in; plain text, never styled (a measurement, not news), absent on a pre-X5 artifact */}
       {run.pass_total_s != null && (

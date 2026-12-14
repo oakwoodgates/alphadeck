@@ -558,6 +558,10 @@ def status() -> dict[str, Any]:
             "catch_up": False,
             "code_sha": "abc1234",
             "run_kind": "cron",
+            "fundamentals_refresh": {"new": 1, "known": 1, "thesis_errors": 0},
+            "passenger_failures": [
+                {"leg": "fund_radar", "raised": True, "error": "E: x", "errors": 0, "samples": []}
+            ],
             "audit": [
                 {"check": "on_time_row", "ok": True, "detail": "ok"},
                 {"check": "benchmark_tape", "ok": False, "detail": "stale by one session"},

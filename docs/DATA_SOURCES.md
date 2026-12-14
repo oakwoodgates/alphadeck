@@ -83,6 +83,11 @@ new key always fetches fresh.
 | A companyfacts 404 | A recurring client writes `<key>.404` and re-asks only when the same gate says due; an interactive client ignores it | Some filers have no companyfacts |
 | Everything else (`submissions/`, `efts/`, `files/`, feeds) | Refreshed after the client's TTL | Mutable by default |
 
+A nightly companyfacts refresh that fails is recorded per company on the run artifact and raises the
+`fundamentals_refresh_failed` data flag until a later pass refreshes it cleanly or meets a 404. A 404, fresh or
+cached, means the company has no companyfacts and is never a failure
+([FEED_MONITORS](FEED_MONITORS.md), "The run artifact").
+
 **Two TTLs.** The default TTL (`_DEFAULT_CACHE_TTL_S`, 12 hours) is the interactive dial for the Workbench,
 discovery and a standalone CLI. Its clock starts when that company's key was last fetched, so a daytime read would
 leave a company warm and the nightly pass blind to everything filed after it. So every recurring client (the

@@ -2157,7 +2157,9 @@ export interface paths {
          *     connection (it outlives this request). **Bounded like the sidecar's pass:** it runs in a child process
          *     for at most the run timeout (``ALPHADECK_CRON_RUN_TIMEOUT_S``, default 5400 s — the one value the
          *     sidecar's ``RUN_TIMEOUT_S`` uses); past it the process is stopped, the run lock is released with it,
-         *     its run artifact is marked ``crashed`` and the poll fails with the timeout.
+         *     its run artifact is marked ``crashed`` and the poll fails with the timeout. **409** too on a day that is
+         *     not a market session (a weekend or an NYSE holiday): no pass is expected, and one would record a call for
+         *     a night with no new bars.
          */
         post: operations["start_run_daily_admin_run_daily_post"];
         delete?: never;
@@ -6235,6 +6237,31 @@ export interface components {
             until: string;
         };
         /**
+         * AdminFundamentalsRefreshOut
+         * @description The nightly fundamentals refresh on one pass (the run artifact's ``fundamentals_failures`` and the theses'
+         *     ``fundamentals_error``), the name-error way: ``new`` = companies whose refresh failed on this pass and not on
+         *     the pass before that listed them, ``known`` = the rest of tonight's failures (deduped across theses; a 404, no
+         *     companyfacts, and a lock-busy "not refreshed" are not failures), ``thesis_errors`` = theses whose whole refresh
+         *     step raised. What paged is the run row's ``problems`` line.
+         */
+        AdminFundamentalsRefreshOut: {
+            /**
+             * New
+             * @default 0
+             */
+            new: number;
+            /**
+             * Known
+             * @default 0
+             */
+            known: number;
+            /**
+             * Thesis Errors
+             * @default 0
+             */
+            thesis_errors: number;
+        };
+        /**
          * AdminHeldRowOut
          * @description The held Table I row as the filing reported it (``txn_date`` is not here: see ``date_as_filed``).
          */
@@ -7288,6 +7315,33 @@ export interface components {
             late: number;
         };
         /**
+         * AdminPassengerFailureOut
+         * @description One passenger leg after the artifact (the shell sweep, the SPAC radar, the fund radar, platform extraction)
+         *     that failed on a pass (the artifact's ``passenger_failures`` block): ``raised`` = the whole leg raised (its
+         *     one-line ``error``), ``errors`` = its per-item error count, ``samples`` = the first few item error texts.
+         */
+        AdminPassengerFailureOut: {
+            /** Leg */
+            leg: string;
+            /**
+             * Raised
+             * @default false
+             */
+            raised: boolean;
+            /** Error */
+            error?: string | null;
+            /**
+             * Errors
+             * @default 0
+             */
+            errors: number;
+            /**
+             * Samples
+             * @default []
+             */
+            samples: string[];
+        };
+        /**
          * AdminPlatformExtractionOut
          * @description Background extraction of the shared share counts and cash/burn (V2 W3), as ONE plain-English line: the
          *     newer of the nightly pass's ``platform_extraction`` block (``data/cron_runs``) and the newest backfill,
@@ -8051,6 +8105,15 @@ export interface components {
          *     ``pass_total_s`` is the WHOLE pass's wall time, the legs after the per-thesis loop included (unlike
          *     ``duration_s``, which ends with the loop); ``top_leg`` / ``top_leg_s`` name the leg it spent the most
          *     time in (``other`` = time no named leg claimed). All ``null`` on an artifact written before X5.
+         *
+         *     ``fundamentals_refresh`` counts the nightly fundamentals refresh's failures on that pass (a passenger: the
+         *     call still recorded); ``null`` on a pass that did not evaluate the refresh (``--no-live``, or an artifact
+         *     written before the count existed). What it PAGED (companies failing two passes running, theses whose step
+         *     newly raised) is a ``problems`` line with the benign marker, re-derived from the artifact like the others.
+         *
+         *     ``passenger_failures`` lists the legs after the artifact that raised or reported item errors on that pass
+         *     (empty on a clean pass and on an artifact written before the block existed). Never ``problems``, never the
+         *     verdict: the call record is unaffected.
          */
         AdminRunOut: {
             /** Ran At */
@@ -8134,6 +8197,12 @@ export interface components {
             top_leg?: string | null;
             /** Top Leg S */
             top_leg_s?: number | null;
+            fundamentals_refresh?: components["schemas"]["AdminFundamentalsRefreshOut"] | null;
+            /**
+             * Passenger Failures
+             * @default []
+             */
+            passenger_failures: components["schemas"]["AdminPassengerFailureOut"][];
         };
         /**
          * AdminRunsOut

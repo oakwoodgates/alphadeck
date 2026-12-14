@@ -157,24 +157,53 @@ sends nothing. It goes to the env notifier, never a workspace's webhook. Two cla
 | Class | What | Admin verdict |
 |---|---|---|
 | Alarm | The pass crashed; SEC data froze (zero completed EDGAR fetches, or below the ratio floor); a total ingest failure withheld a call; a thesis errored; the benchmark refresh failed; a self-audit check failed | `unhealthy` |
-| Benign | A `--no-live` withhold; newly failing names; newly stale feeds; new split-basis defects; new split call-offs; new successor CIKs; new owed Form 4/As; new held insider rows | Unchanged: the run did its job and a feed needs a repair |
+| Benign | A `--no-live` withhold; newly failing names; newly stale feeds; new split-basis defects; new split call-offs; new successor CIKs; new owed Form 4/As; new held insider rows; companies failing the fundamentals refresh two nights running; theses whose refresh step newly failed; companyfacts newly missing | Unchanged: the run did its job and a feed needs a repair |
+
+The fundamentals refresh item is saved on the artifact like the others, so the Admin run row re-derives it as a
+benign `problems` line. A company pages on the pass where it has failed on two listed as-of dates running (the
+walk below), so a one-night timeout or a same-night retry never pages and a chronic failure pages once. A thesis
+whose whole step raised pages as a count, never a name, the first pass it happens. A company that refreshed
+clean on its previous listed as-of and 404s tonight pages once as "companyfacts newly missing" (an outage 404, a
+changed CIK); it raises no flag. The row also counts the night's failures as new and known
+(`fundamentals_refresh`).
 
 Alarms come first on the page. The freeze verdict reads completed fetches (a 2xx body,
 `EdgarClient.live_completed`) per company across the pass, because each thesis has its own client and a
 company fetched minutes earlier is a cache hit for the next thesis. A company another writer held, or with no
-CIK, is not eligible. A pass that dies outside the per-thesis isolation sends a crash page from `main` and
-leaves its start artifact. A missing pass is the sidecar heartbeat's to catch ([CRON_SIDECAR](CRON_SIDECAR.md)).
+CIK, is not eligible. A pass that dies outside the per-thesis isolation sends a crash page (`run_daily_pass`; `main` pages
+only when taking the lock fails for another reason than a running pass) and leaves its start artifact. A missing pass is the sidecar heartbeat's to catch ([CRON_SIDECAR](CRON_SIDECAR.md)).
 
 ## Contracts
 
 ### The run artifact
 
-Each pass writes `data/cron_runs/<asof>_<started>.json` (`pipeline/cron_run_log.py`): `running` at start,
+Each pass writes `data/cron_runs/<YYYYmmddTHHMMSSZ>.json` (the start instant) (`pipeline/cron_run_log.py`): `running` at start,
 `finished` at the end, with every leg's block, the per-thesis results, `audit` and `timings`. A pass killed
 before it finishes leaves `running`, or `crashed` when the pass caught its own exception; Admin and the
 catch-up guard never read either as a finished night. The artifact is the baseline every monitor diffs
 against and the record Admin re-derives its verdict from. It holds counts, ids, tickers and accessions,
 never a thesis name or card content.
+
+The fundamentals refresh (step 1b, `pipeline/fundamentals_failures.py`) writes, on a live pass,
+`fundamentals_evaluated: true`, `fundamentals_failures` (per company, deduped across theses: security id,
+ticker, CIK, the error on one bounded line, `first`, `paged`), `fundamentals_clean` and `fundamentals_absent` (a
+404, fresh or cached: no companyfacts, never a failure; a predecessor's 404 only means it adds nothing). A busy
+company lock (a later thesis retries it) is in no list. It saves what paged: `fundamentals_failed_new`,
+`fundamentals_thesis_errors_new` and `fundamentals_missing_new` (with `fundamentals_missing_new_ids`). Each thesis entry carries `fundamentals_error` when its whole step raised. The
+walk: per company, over the finished live evaluated artifacts newest first, the passes that list it are its
+history (failed, clean or absent); one that lists it in none says nothing. The data flag reads the newest listing
+(failed = flagged). The page reads the two newest distinct as-of dates, the newest pass deciding each; tonight's
+earlier passes are not history, and what one of them paged is not paged again. The flag is read from the newest 20 artifacts, so a
+company dropped from every basket keeps its flag on the per-company read until its failing pass leaves that
+window.
+
+The passenger legs after the artifact (the shell sweep, the SPAC radar, the fund radar, platform extraction) add a
+`passenger_failures` block to the finished artifact when one raised or reported item errors: per leg, whether it
+raised (with the one-line error), its item error count and the first few item errors. The Admin run row shows it
+on its own field, never as a `problems` line. A first failure never pages. A leg that raised on the previous
+finished live pass too sends one plain line to the env webhook, once: the entry records `repeat_paged`, and a leg
+that keeps raising sends nothing more until it recovers. A platform-extraction block with `status: error` counts
+as the leg failing.
 
 ## Who can do what
 

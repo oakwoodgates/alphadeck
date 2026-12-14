@@ -40,7 +40,7 @@ a baseline.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -364,13 +364,16 @@ def keys_of(doc: Mapping) -> set[str]:
     }
 
 
-def previous_amendment_keys(*, base_dir: Path | None = None) -> set[str] | None:
+def previous_amendment_keys(
+    *, base_dir: Path | None = None, runs: Iterable[Mapping] | None = None
+) -> set[str] | None:
     """The pending keys of the newest LIVE, FINISHED pass whose scan was evaluated — the baseline (see the
     module docstring for why the newest such pass is complete). ``None`` when none exists yet. Fail-open per
-    artifact. Pure file read."""
+    artifact. Pure file read. ``runs`` is the pass's shared ``cron_run_log.RunLogs`` view; ``None`` reads the
+    history fresh."""
     from pipeline.cron_run_log import is_finished, list_run_logs  # lazy: cron_run_log imports this
 
-    for doc in list_run_logs(base_dir=base_dir):
+    for doc in (list_run_logs(base_dir=base_dir) if runs is None else runs):
         block = doc.get(BLOCK)
         if (
             doc.get("mode") != "live"

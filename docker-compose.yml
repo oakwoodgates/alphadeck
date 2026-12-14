@@ -404,7 +404,7 @@ services:
       ALPHADECK_SPLIT_SEC_RESTATE_DAYS: ${ALPHADECK_SPLIT_SEC_RESTATE_DAYS:-0}
       # F3b — the SAME next-session switch as the backend's.
       ALPHADECK_SPLIT_LEGAL_DATE_NEXT_SESSION: ${ALPHADECK_SPLIT_LEGAL_DATE_NEXT_SESSION:-false}
-      # F10 — the SAME four call-off settings as the backend's (the nightly will read them here).
+      # F10 — the SAME four call-off settings as the backend's (the nightly reads them here).
       ALPHADECK_SPLIT_CALLOFF_WARN: ${ALPHADECK_SPLIT_CALLOFF_WARN:-true}
       ALPHADECK_SPLIT_CALLOFF_FORMS: ${ALPHADECK_SPLIT_CALLOFF_FORMS:-8-K,8-K/A,6-K,6-K/A}
       ALPHADECK_SPLIT_CALLOFF_AFTER_DAYS: ${ALPHADECK_SPLIT_CALLOFF_AFTER_DAYS:-30}
@@ -477,6 +477,9 @@ services:
       ALPHADECK_PRUNE_ALLOWANCE_DAYS: ${ALPHADECK_PRUNE_ALLOWANCE_DAYS:-7}
       # S31 relevance rule 1, read by the nightly's successor scan (the backend carries the same line for Run now).
       ALPHADECK_PREDECESSOR_LINK_RELEVANCE_DAYS: ${ALPHADECK_PREDECESSOR_LINK_RELEVANCE_DAYS:-1461}
+      # W3-1 — the SAME one-row suggestion switch as the backend's (the nightly's insider hold scan reads the
+      # hold items, which read it). Fallback `false` = the Settings default (pinned by test).
+      ALPHADECK_INSIDER_HOLD_ONE_ROW_POR_AGREES: ${ALPHADECK_INSIDER_HOLD_ONE_ROW_POR_AGREES:-false}
       # H2 — the EXTERNAL heartbeat (a push model: the box pings out, the service alerts when a ping does
       # not come). HEARTBEAT_URL is pinged by the SHELL once the last expected night is recorded (plus
       # `/start` just before the scheduled run); HEARTBEAT_BACKUP_URL once a fresh backup exists. Both
