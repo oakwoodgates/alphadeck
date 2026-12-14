@@ -7385,6 +7385,36 @@ export interface components {
             sample?: string | null;
         };
         /**
+         * AdminNoSecFactsCompanyOut
+         * @description One company with no SEC fundamentals: ``ticker`` and ``cik`` from the company list (null when it has none).
+         */
+        AdminNoSecFactsCompanyOut: {
+            /** Security Id */
+            security_id: string;
+            /** Ticker */
+            ticker?: string | null;
+            /** Cik */
+            cik?: string | null;
+        };
+        /**
+         * AdminNoSecFactsOut
+         * @description The companies whose every listing in the newest run artifacts is a 404 from SEC's companyfacts: SEC has no
+         *     fundamentals for them (``fundamentals_failures.no_facts``). A fact, not a fault: a quiet count, never an alarm.
+         *     A company whose clean listing aged out of the walk is counted here too.
+         */
+        AdminNoSecFactsOut: {
+            /**
+             * Count
+             * @default 0
+             */
+            count: number;
+            /**
+             * Companies
+             * @default []
+             */
+            companies: components["schemas"]["AdminNoSecFactsCompanyOut"][];
+        };
+        /**
          * AdminOAuthClientsOut
          * @description How many OAuth clients are registered: the `static` ones Alpha Deck ships with and the `dcr` ones that
          *     registered themselves.
@@ -9269,6 +9299,8 @@ export interface components {
          *
          *     ``nightly_issues`` is the standing "Nightly issues" block (``AdminNightlyIssuesOut``): what about the nightly
          *     pass is true now, each item up while it is true; ``null`` when nothing is. Never a cron verdict.
+         *     ``fundamentals_no_sec_facts`` is the quiet count of companies SEC has no fundamentals for (a fact, outside that
+         *     block); ``null`` when there are none.
          *
          *     A thesis NAME belongs to its workspace: wherever this status names a thesis outside the caller's own
          *     workspace (the feed-freshness panel, the late-only nights) it reads ``workspace <8 hex> · thesis <8 hex>``;
@@ -9310,6 +9342,7 @@ export interface components {
             platform_rows_in_workspaces: number;
             oauth_clients?: components["schemas"]["AdminOAuthClientsOut"] | null;
             nightly_issues?: components["schemas"]["AdminNightlyIssuesOut"] | null;
+            fundamentals_no_sec_facts?: components["schemas"]["AdminNoSecFactsOut"] | null;
         };
         /**
          * AdminSuccessorCandidateOut

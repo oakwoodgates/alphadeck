@@ -1020,7 +1020,7 @@ def test_a_panel_the_api_has_not_produced_yet_reads_as_not_present():
         (
             {"section": "bogus"},
             "Unknown section 'bogus'; `get_admin_status` has: tape, price_repairs, split_defects, "
-            "missing_closes, master_refresh, nightly_issues, record, run.",
+            "missing_closes, master_refresh, nightly_issues, no_sec_facts, record, run.",
         ),
     ],
 )
@@ -1978,3 +1978,18 @@ def test_the_nightly_issues_section_pages_every_company_and_a_null_block_reads_a
     assert ok(FakeApi(status=body), "get_admin_status")["nightly_issues"] is None
     quiet = ok(FakeApi(status=body), "get_admin_status", section="nightly_issues")
     assert quiet["present"] is False
+
+
+def test_the_no_sec_facts_count_rides_the_default_reply_and_pages_in_its_section():
+    reply = ok(FakeApi(), "get_admin_status")
+    facts = reply["fundamentals_no_sec_facts"]
+    assert facts["count"] == 7 and facts["companies_total"] == 7 and len(facts["companies"]) == 5
+    assert (
+        "fundamentals_no_sec_facts" not in reply["nightly_issues"]
+    )  # a fact, outside the issues block
+    section = ok(FakeApi(), "get_admin_status", section="no_sec_facts")
+    assert section["count"] == 7 and section["totals"] == {"companies": 7}
+    body = afx.status()
+    body["fundamentals_no_sec_facts"] = None
+    assert ok(FakeApi(status=body), "get_admin_status")["fundamentals_no_sec_facts"] is None
+    assert ok(FakeApi(status=body), "get_admin_status", section="no_sec_facts")["present"] is False

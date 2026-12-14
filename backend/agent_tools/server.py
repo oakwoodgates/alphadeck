@@ -1495,8 +1495,9 @@ def build_server(
         "price-repair counts, the one-line jobs (editions, missing closes, master refresh with its conflict "
         "counts and first rows) and the panel's counts (splits needing review, fundamentals set aside, "
         "data-tenant theses, OAuth clients) and the standing Nightly issues block (null when nothing is "
-        "true). section=tape, price_repairs, split_defects, missing_closes, master_refresh (the company-list "
-        "conflicts), nightly_issues, record or run reads one panel in full. A health "
+        "true) beside the quiet count of companies SEC has no fundamentals for. section=tape, price_repairs, "
+        "split_defects, missing_closes, master_refresh (the company-list conflicts), nightly_issues, "
+        "no_sec_facts, record or run reads one panel in full. A health "
         "readout, never a call input. Steward scope.",
         scope=STEWARD,
     )
@@ -1506,7 +1507,7 @@ def build_server(
             Field(
                 description=(
                     "tape, price_repairs, split_defects, missing_closes, master_refresh, nightly_issues, "
-                    "record or run."
+                    "no_sec_facts, record or run."
                 ),
                 max_length=40,
             ),

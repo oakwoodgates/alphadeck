@@ -50,6 +50,8 @@ from app.schemas_api import (
     AdminNightlyIssuesOut,
     AdminNightlyNonSessionOut,
     AdminNightlyPassengerOut,
+    AdminNoSecFactsCompanyOut,
+    AdminNoSecFactsOut,
     AdminOAuthClientsOut,
     AdminPartialNightOut,
     AdminPassengerFailureOut,
@@ -1553,6 +1555,12 @@ def get_admin_status(
         issues = _nightly_issues_out(conn, payloads, now=now)
     except Exception:  # noqa: BLE001 — the block is a passenger on the status read
         _log.exception("nightly issues block failed (fail-open — the status read is unaffected)")
+    # the companies SEC has no fundamentals for: a fact, counted quietly OUTSIDE the issues block. Fail-open.
+    no_sec_facts = None
+    try:
+        no_sec_facts = _no_sec_facts_out(conn, payloads)
+    except Exception:  # noqa: BLE001 — the count is a passenger on the status read
+        _log.exception("no-SEC-facts count failed (fail-open — the status read is unaffected)")
 
     return AdminStatusOut(
         record=AdminRecordOut(
@@ -1618,6 +1626,7 @@ def get_admin_status(
         platform_rows_in_workspaces=platform_rows_in_workspaces,
         oauth_clients=oauth_clients,
         nightly_issues=issues,
+        fundamentals_no_sec_facts=no_sec_facts,
     )
 
 
@@ -1636,6 +1645,23 @@ def _identities(
     except Exception:  # noqa: BLE001 — the names are a passenger on the block
         _log.exception("nightly issues: company list read failed (fail-open)")
         return {}, {}
+
+
+def _no_sec_facts_out(conn: psycopg.Connection, payloads: list[dict]) -> AdminNoSecFactsOut | None:
+    """The quiet count of companies whose every listing in the walk is a 404 (``fundamentals_failures.no_facts``),
+    with ticker and CIK off the company list; ``None`` when there are none."""
+    ids = fund_failures.no_facts(payloads)
+    if not ids:
+        return None
+    tickers, ciks = _identities(conn, ids)
+    rows = sorted(
+        (
+            AdminNoSecFactsCompanyOut(security_id=str(s), ticker=tickers.get(s), cik=ciks.get(s))
+            for s in ids
+        ),
+        key=lambda c: (c.ticker or "", c.security_id),
+    )
+    return AdminNoSecFactsOut(count=len(rows), companies=rows)
 
 
 def _nightly_issues_out(

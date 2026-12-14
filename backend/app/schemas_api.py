@@ -3597,6 +3597,23 @@ class AdminNightlyNonSessionOut(BaseModel):
     shape: str | None = None
 
 
+class AdminNoSecFactsCompanyOut(BaseModel):
+    """One company with no SEC fundamentals: ``ticker`` and ``cik`` from the company list (null when it has none)."""
+
+    security_id: str
+    ticker: str | None = None
+    cik: str | None = None
+
+
+class AdminNoSecFactsOut(BaseModel):
+    """The companies whose every listing in the newest run artifacts is a 404 from SEC's companyfacts: SEC has no
+    fundamentals for them (``fundamentals_failures.no_facts``). A fact, not a fault: a quiet count, never an alarm.
+    A company whose clean listing aged out of the walk is counted here too."""
+
+    count: int = 0
+    companies: list[AdminNoSecFactsCompanyOut] = []
+
+
 class AdminNightlyIssuesOut(BaseModel):
     """What about the nightly pass is true NOW (``pipeline/nightly_issues.py``), derived on read from the newest run
     artifacts, the Settings and the non-session record; every field empty or null when fine, and the whole block
@@ -3689,6 +3706,8 @@ class AdminStatusOut(BaseModel):
 
     ``nightly_issues`` is the standing "Nightly issues" block (``AdminNightlyIssuesOut``): what about the nightly
     pass is true now, each item up while it is true; ``null`` when nothing is. Never a cron verdict.
+    ``fundamentals_no_sec_facts`` is the quiet count of companies SEC has no fundamentals for (a fact, outside that
+    block); ``null`` when there are none.
 
     A thesis NAME belongs to its workspace: wherever this status names a thesis outside the caller's own
     workspace (the feed-freshness panel, the late-only nights) it reads ``workspace <8 hex> · thesis <8 hex>``;
@@ -3717,6 +3736,7 @@ class AdminStatusOut(BaseModel):
     platform_rows_in_workspaces: int = 0
     oauth_clients: AdminOAuthClientsOut | None = None
     nightly_issues: AdminNightlyIssuesOut | None = None
+    fundamentals_no_sec_facts: AdminNoSecFactsOut | None = None
 
 
 class AdminRunsOut(BaseModel):

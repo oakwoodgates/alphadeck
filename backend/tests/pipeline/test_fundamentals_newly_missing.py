@@ -118,3 +118,13 @@ def test_artifact_reads_carry_it_from_the_files_on_disk(tmp_path, monkeypatch):
     assert set(reads.newly_missing) == {a}
     assert reads.refresh_failures == {}
     assert reads.newly_missing[a].last_clean == ASOF
+
+
+def test_no_facts_lists_only_companies_absent_on_every_listing():
+    a, b, c = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    docs: list[dict] = []
+    _run(docs, _absent(a) + _clean(b, "BBB") + _fail(c, "CCC"), 0)
+    _run(docs, _absent(a) + _absent(b, "BBB") + _absent(c, "CCC"), 1)
+    assert ff.no_facts(docs) == [a]
+    # once the clean listing ages out of the walk, the company reads as having none (nothing older is read)
+    assert set(ff.no_facts(docs[:1])) == {a, b, c}

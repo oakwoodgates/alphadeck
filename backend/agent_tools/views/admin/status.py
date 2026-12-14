@@ -2,7 +2,8 @@
 
 The default reply is the verdict and the counts: the cron verdict and its alarms, the record's edge, the newest
 finished pass and any unfinished one, the newest backup, the identity pair, the one-line jobs, the panel counts and the
-standing "Nightly issues" block (null when nothing is true; its company lists page with ``section=nightly_issues``). A
+standing "Nightly issues" block (null when nothing is true; its company lists page with ``section=nightly_issues``)
+and the quiet count of companies SEC has no fundamentals for (``section=no_sec_facts`` pages them). A
 section pages one panel's rows whole, in the API's order (a never-priced row's Form 15 evidence without its EDGAR
 links, which the Admin panel carries). Every value is copied from the API's JSON; a thesis outside the caller's
 workspace already arrives as ``workspace <8 hex> . thesis <8 hex>`` and is never resolved here. A health readout: it
@@ -23,6 +24,7 @@ SECTIONS = (
     ("missing_closes", None),
     ("master_refresh", None),
     ("nightly_issues", None),
+    ("no_sec_facts", None),
     ("record", None),
     ("run", None),
 )
@@ -177,6 +179,14 @@ def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
     reply["cron_sha"] = payload.get("cron_sha")
     reply["last_backup"] = payload.get("last_backup")
     reply["nightly_issues"] = _nightly(payload.get("nightly_issues"))
+    # the companies SEC has no fundamentals for: a fact, outside the issues block (null when none)
+    no_facts = payload.get("fundamentals_no_sec_facts")
+    if isinstance(no_facts, dict):
+        out = {"count": no_facts.get("count")}
+        head(out, "companies", no_facts.get("companies"), NIGHTLY_COMPANIES_SHOWN)
+        reply["fundamentals_no_sec_facts"] = out
+    else:
+        reply["fundamentals_no_sec_facts"] = None
     tape = payload.get("tape")
     if tape is None:
         reply["tape"] = None
@@ -374,6 +384,13 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
             ("newly_missing", block.get("newly_missing") or []),
         ]
         return paged(reply, lists, req.cursor, section)
+    if section == "no_sec_facts":
+        panel = payload.get("fundamentals_no_sec_facts")
+        if not isinstance(panel, dict):
+            reply["present"] = False  # no company lacks SEC fundamentals (the quiet state)
+            return fit(reply, BUDGET, [])
+        reply["count"] = panel.get("count")
+        return paged(reply, [("companies", panel.get("companies") or [])], req.cursor, section)
     panel = payload.get(section)
     if section not in (
         "tape",

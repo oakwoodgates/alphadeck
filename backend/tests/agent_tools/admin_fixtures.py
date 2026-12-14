@@ -728,6 +728,14 @@ def status() -> dict[str, Any]:
                 "shape": "catch-up",
             },
         },
+        # the companies SEC has no fundamentals for: a fact, outside the issues block
+        "fundamentals_no_sec_facts": {
+            "count": 7,
+            "companies": [
+                {"security_id": uid("no-facts", n), "ticker": f"NF{n:02d}", "cik": None}
+                for n in range(1, 8)
+            ],
+        },
     }
     return _dump(AdminStatusOut, body)
 

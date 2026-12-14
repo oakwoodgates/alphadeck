@@ -211,3 +211,35 @@ def test_the_newest_non_session_no_op_shows_for_a_week(client, cron_runs_dir):
     assert _issues(client) is None
     path.write_text("not json", encoding="utf-8")
     assert _issues(client) is None
+
+
+def test_companies_with_no_sec_fundamentals_are_a_quiet_count_outside_the_block(
+    client, db, cron_runs_dir
+):
+    r = client.get("/admin/status").json()
+    assert r["fundamentals_no_sec_facts"] is None  # none: null, never a zero line
+    never = _security(db, "NONE", "0000000201")
+    gone = _security(db, "GONE", "0000000202")
+    _art(
+        cron_runs_dir,
+        1,
+        "2099-01-01",
+        fundamentals_evaluated=True,
+        fundamentals_absent=[str(never)],
+        fundamentals_clean=[str(gone)],
+    )
+    _art(
+        cron_runs_dir,
+        2,
+        "2099-01-02",
+        fundamentals_evaluated=True,
+        fundamentals_absent=[str(never), str(gone)],
+    )
+    r = client.get("/admin/status").json()
+    facts = r["fundamentals_no_sec_facts"]
+    assert facts["count"] == 1
+    assert facts["companies"] == [
+        {"security_id": str(never), "ticker": "NONE", "cik": "0000000201"}
+    ]
+    # the newly missing one is an issue, not this fact
+    assert [c["ticker"] for c in r["nightly_issues"]["newly_missing"]] == ["GONE"]

@@ -29,7 +29,7 @@ was clean and now 404s goes on a "companyfacts newly missing" item once (``missi
 refresh-failed flag. It raises its own flag instead, ``fundamentals_newly_missing`` (``newly_missing``): up while
 the newest listing is a 404 and the most recent other listing in the walk was clean, so it stays visible for as long
 as that is true and the clean listing is inside the walk. A company that is a 404 on every listing in the walk
-is a fact about the company, never a flag.
+(``no_facts``) is a fact about the company, never a flag: Admin counts it quietly.
 """
 
 from __future__ import annotations
@@ -219,6 +219,21 @@ def newly_missing(payloads: Iterable[Mapping[str, Any]]) -> dict[UUID, NewlyMiss
                 except ValueError:
                     pass
             break
+    return out
+
+
+def no_facts(payloads: Iterable[Mapping[str, Any]]) -> list[UUID]:
+    """Every security whose EVERY listing inside ``payloads`` (newest first) is ABSENT: SEC has no companyfacts for
+    it as far as the walk sees. A fact about the company, not a refresh fault (Admin counts it quietly). A company
+    whose clean listing aged out of the walk lands here too: nothing older is read."""
+    docs = list(payloads)
+    out: list[UUID] = []
+    for key, seen in histories(docs, depth=len(docs) + 1).items():
+        if seen and all(state == ABSENT for state, _row, _on in seen):
+            try:
+                out.append(UUID(key))
+            except ValueError:
+                continue
     return out
 
 
