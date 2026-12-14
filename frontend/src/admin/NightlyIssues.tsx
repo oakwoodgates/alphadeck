@@ -138,13 +138,14 @@ export function NoSecFactsLine({ facts }: { facts: AdminNoSecFactsOut | null | u
     <details className="adm-quietlist" data-testid="adm-no-sec-facts">
       <summary className="adm-line adm-quiet">
         {facts.count} {plural(facts.count ?? 0, "company has", "companies have")} no SEC fundamentals (SEC&apos;s
-        companyfacts has none on every recent pass)
+        companyfacts has none on the recent passes, or the steward decided the company is gone)
       </summary>
       <ul className="adm-problems adm-quietrows">
         {rows.map((c) => (
           <li key={c.security_id}>
             <b>{c.ticker ?? c.security_id}</b>
             {c.cik ? ` · CIK ${c.cik}` : ""}
+            {c.decided ? ` · decided: ${c.decided.replace("_", " ")}` : ""}
           </li>
         ))}
       </ul>

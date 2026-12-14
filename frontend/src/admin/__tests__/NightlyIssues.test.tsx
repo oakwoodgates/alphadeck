@@ -144,12 +144,19 @@ describe("NoSecFactsLine", () => {
     expect(container).toBeEmptyDOMElement();
     rerender(
       <NoSecFactsLine
-        facts={{ count: 2, companies: [{ security_id: "a", ticker: "NFA", cik: "0000000009" }, { security_id: "b" }] }}
+        facts={{
+          count: 2,
+          companies: [
+            { security_id: "a", ticker: "NFA", cik: "0000000009" },
+            { security_id: "b", ticker: "GONE", decided: "wound_down" },
+          ],
+        }}
       />,
     );
     const line = screen.getByTestId("adm-no-sec-facts");
     expect(line).toHaveTextContent("2 companies have no SEC fundamentals");
     expect(line).toHaveTextContent("NFA · CIK 0000000009");
+    expect(line).toHaveTextContent("GONE · decided: wound down");
     expect(line.querySelector(".adm-loud")).toBeNull();
     expect(line.querySelector("summary")).toHaveClass("adm-quiet");
   });

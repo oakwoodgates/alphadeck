@@ -185,7 +185,8 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health").
 | A thesis's whole fundamentals step failed | Nightly issues (a count and the as-of); the run row |
 | The fundamentals refresh check did not run | Nightly issues, since which as-of |
 | A company's fundamentals refresh failed | `fundamentals_refresh_failed` flag; Nightly issues lists it |
-| A company's companyfacts newly 404 after a clean read | `fundamentals_newly_missing` flag; Nightly issues lists it |
+| A company's companyfacts newly 404 after a clean read, or with stored fundamentals | `fundamentals_newly_missing` flag; Nightly issues lists it |
+| The same, for a company the steward decided gone (a standing permanent Stale companies reason) | No flag; the quiet line, with "decided: <reason>"; a reopen brings the flag back |
 | A company has no SEC companyfacts at all | One quiet line beside Nightly issues (a fact, not an alarm) |
 | `ALPHADECK_CRON_AT` is not a valid `HH:MM` (the sidecar runs at 22:30) | Nightly issues |
 | A catch-up or scheduled-shape run met a non-session date (exit 4) | Nightly issues, seven days, naming sidecar or person (`data/cron_non_session.json`) |

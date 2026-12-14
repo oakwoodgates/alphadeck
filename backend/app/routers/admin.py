@@ -88,6 +88,7 @@ from domain.settings import get_settings
 from domain.trading_days import why_not_a_session
 from notify import HealthEvent, fundamentals_bit, split_called_off_bit
 from notify.escape import one_line
+from pipeline import data_flags as flags_reader
 from pipeline import edition_run_log, extraction_run_log, nightly_issues
 from pipeline import fundamentals_failures as fund_failures
 from pipeline.backup import BackupInfo, complete_through, list_backups, run_backup
@@ -131,7 +132,6 @@ from pipeline.tape_crosscheck import stale_lines as crosscheck_stale_lines
 from repositories import (
     calls_repo,
     editions_repo,
-    fundamentals_repo,
     fundamentals_set_aside_repo,
     insider_hold_repo,
 )
@@ -1648,14 +1648,6 @@ def _identities(
         )
 
 
-def _stored(conn: psycopg.Connection, ids: list[UUID]) -> set[UUID]:
-    """The ids with stored ``fact_fundamentals`` rows (one SELECT in a SAVEPOINT)."""
-    if not ids:
-        return set()
-    with conn.transaction():
-        return fundamentals_repo.with_stored_rows(conn, ids, tenant_id=DATA_TENANT_ID)
-
-
 def _artifact_ciks(payloads: list[dict]) -> dict[str, str]:
     """The artifact's own CIK for a failing company (the failure row carries it), for a company the list lacks."""
     out: dict[str, str] = {}
@@ -1701,7 +1693,13 @@ def _nightly_reads(
     not_evaluated = safe("evaluation", lambda: nightly_issues.not_evaluated_since(live), None)
     failed = safe("refresh failures", lambda: fund_failures.last_failures(payloads), {})
     found, unproven = safe("newly missing", lambda: fund_failures.missing_walk(payloads), ({}, {}))
-    stored = safe("stored fundamentals", lambda: _stored(conn, list(unproven)), None)
+    # the SAME reads the data flag makes (``pipeline.data_flags``): stored rows decide past the walk, and a company
+    # the steward decided gone for good (a standing permanent Stale companies reason) moves to the quiet line
+    stored = safe(
+        "stored fundamentals",
+        lambda: flags_reader.stored_fundamentals(conn, list(unproven), tenant_id=DATA_TENANT_ID),
+        None,
+    )
     missing = dict(found)
     for sid in stored or ():
         missing.setdefault(
@@ -1712,6 +1710,16 @@ def _nightly_reads(
         if stored is not None
         else []
     )
+    # a failed decisions read keeps every flag (loud beats hidden) and sets read_error
+    decided = safe(
+        "steward decisions",
+        lambda: flags_reader.permanent_decisions(conn, [*missing, *no_facts]),
+        {},
+    )
+    moved = [s for s in missing if s in decided]
+    for sid in moved:
+        missing.pop(sid)
+    no_facts = [*no_facts, *moved]
     row_cik = safe("artifact CIKs", lambda: _artifact_ciks(payloads), {})
     tickers, ciks = safe(
         "company list", lambda: _identities(conn, [*failed, *missing, *no_facts]), ({}, {})
@@ -1802,6 +1810,7 @@ def _nightly_reads(
                         security_id=str(s),
                         ticker=_bounded(tickers.get(s), _ID_CHARS),
                         cik=_bounded(ciks.get(s), _ID_CHARS),
+                        decided=_bounded(decided.get(s), _ID_CHARS),
                     )
                     for s in no_facts
                 ),

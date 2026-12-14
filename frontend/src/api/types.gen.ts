@@ -7408,7 +7408,10 @@ export interface components {
         };
         /**
          * AdminNoSecFactsCompanyOut
-         * @description One company with no SEC fundamentals: ``ticker`` and ``cik`` from the company list (null when it has none).
+         * @description One company with no SEC fundamentals now: ``ticker`` and ``cik`` from the company list (null when it has none).
+         *     ``decided`` = the permanent reason of the steward's standing Stale companies decision (``deregistered``,
+         *     ``delisted``, ``wound_down``, ``succeeded``), which keeps a company whose companyfacts went missing off the loud
+         *     block; null when none stands. One bounded line.
          */
         AdminNoSecFactsCompanyOut: {
             /** Security Id */
@@ -7417,6 +7420,8 @@ export interface components {
             ticker?: string | null;
             /** Cik */
             cik?: string | null;
+            /** Decided */
+            decided?: string | null;
         };
         /**
          * AdminNoSecFactsOut

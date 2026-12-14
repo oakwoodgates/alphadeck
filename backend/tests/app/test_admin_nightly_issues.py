@@ -253,7 +253,7 @@ def test_companies_with_no_sec_fundamentals_are_a_quiet_count_outside_the_block(
     facts = r["fundamentals_no_sec_facts"]
     assert facts["count"] == 1
     assert facts["companies"] == [
-        {"security_id": str(never), "ticker": "NONE", "cik": "0000000201"}
+        {"security_id": str(never), "ticker": "NONE", "cik": "0000000201", "decided": None}
     ]
     # the newly missing one is an issue, not this fact
     assert [c["ticker"] for c in r["nightly_issues"]["newly_missing"]] == ["GONE"]
@@ -369,3 +369,85 @@ def test_a_404_on_every_listing_with_stored_rows_stays_newly_missing_not_the_qui
     assert m["since"] == "2099-01-01" and m["last_clean"] is None
     facts = r["fundamentals_no_sec_facts"]
     assert facts["count"] == 1 and facts["companies"][0]["ticker"] == "NEVR"
+
+
+def _decide(db, sid: uuid.UUID, reason: str) -> dict:
+    from repositories import stale_company_repo
+
+    row = stale_company_repo.append(
+        db, security_id=sid, action="reason", reason=reason, decided_by="steward@example.test"
+    )
+    db.commit()
+    return row
+
+
+def _reopen(db, sid: uuid.UUID, decision: dict) -> None:
+    from repositories import stale_company_repo
+
+    stale_company_repo.append(
+        db,
+        security_id=sid,
+        action="reopen",
+        revokes=decision["id"],
+        decided_by="steward@example.test",
+    )
+    db.commit()
+
+
+def _missing_now(cron_runs_dir, *sids: uuid.UUID) -> None:
+    _art(
+        cron_runs_dir,
+        1,
+        "2099-01-01",
+        fundamentals_evaluated=True,
+        fundamentals_clean=[str(s) for s in sids],
+    )
+    _art(
+        cron_runs_dir,
+        2,
+        "2099-01-02",
+        fundamentals_evaluated=True,
+        fundamentals_absent=[str(s) for s in sids],
+    )
+
+
+def test_a_company_the_steward_decided_gone_is_quiet_with_its_reason_and_reopen_brings_it_back(
+    client, db, cron_runs_dir
+):
+    gone = _security(db, "GONE", "0000000401")
+    open_ = _security(db, "OPEN", "0000000402")
+    temp = _security(db, "TEMP", "0000000403")
+    _missing_now(cron_runs_dir, gone, open_, temp)
+    decision = _decide(db, gone, "deregistered")
+    _decide(db, temp, "late_filer")  # a temporary reason keeps the flag
+    r = client.get("/admin/status").json()
+    assert sorted(c["ticker"] for c in r["nightly_issues"]["newly_missing"]) == ["OPEN", "TEMP"]
+    (quiet,) = r["fundamentals_no_sec_facts"]["companies"]
+    assert quiet["ticker"] == "GONE" and quiet["decided"] == "deregistered"
+    assert r["nightly_issues"]["read_error"] is False
+    _reopen(db, gone, decision)
+    r = client.get("/admin/status").json()
+    assert sorted(c["ticker"] for c in r["nightly_issues"]["newly_missing"]) == [
+        "GONE",
+        "OPEN",
+        "TEMP",
+    ]
+    assert r["fundamentals_no_sec_facts"] is None
+
+
+def test_a_failed_decisions_read_keeps_the_flag_and_says_read_error(
+    client, db, cron_runs_dir, monkeypatch
+):
+    from pipeline import data_flags as flags_reader
+
+    gone = _security(db, "GONE", "0000000501")
+    _missing_now(cron_runs_dir, gone)
+    _decide(db, gone, "delisted")
+
+    def _boom(*a, **k):
+        raise RuntimeError("synthetic decisions read failure")
+
+    monkeypatch.setattr(flags_reader, "permanent_decisions", _boom)
+    r = client.get("/admin/status").json()
+    assert [c["ticker"] for c in r["nightly_issues"]["newly_missing"]] == ["GONE"]
+    assert r["nightly_issues"]["read_error"] is True

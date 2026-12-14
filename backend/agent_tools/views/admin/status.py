@@ -113,6 +113,7 @@ NIGHTLY_TEXT_CHARS = {
     "security_id": 40,
     "shape": 20,
     "run_kind": 20,
+    "decided": 20,
 }
 READ_ERROR_LINE = "part of this block could not be read"
 NEWLY_STALE_SHOWN = 10

@@ -54,6 +54,7 @@ Nothing here writes, and nothing on the call path imports it (``tests/domain/tes
 from __future__ import annotations
 
 import json
+import logging
 import math
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -152,8 +153,8 @@ from pipeline.split_basis import (
     window_days,
 )
 from pipeline.tape_health import is_tape_stale
-from platform_values.stale import withhold_rows, withholds
-from repositories import fundamentals_repo, insider_history_data_flag_repo
+from platform_values.stale import is_permanent, withhold_rows, withholds
+from repositories import fundamentals_repo, insider_history_data_flag_repo, stale_company_repo
 from signals.split_hold import HOLD_LOOKBACK_DAYS  # the hold's own read window — one definition
 
 # How near a list row's first session must sit to a hold's step to be "the same split" (the hold's own
@@ -172,6 +173,8 @@ _CONFIRMED_BY = {
     VIA_POLYGON_TAPE: "Massive.com and the price tape agree",
     VIA_OPERATOR: "you confirmed it",
 }
+
+_log = logging.getLogger(__name__)
 
 
 def _num(v: Any) -> float | None:
@@ -1378,15 +1381,13 @@ def read_flags(
     failures = (refresh_failures or {}) if live and not price_only else {}
     missing: dict[UUID, NewlyMissing] = {}
     if live and not price_only:
-        missing = dict(newly_missing or {})
-        wanted = set(ids)
-        unproven = {s: d for s, d in (missing_unproven or {}).items() if s in wanted}
-        if unproven:
-            stored = fundamentals_repo.with_stored_rows(conn, unproven, tenant_id=tenant_id)
-            for s in stored:
-                missing.setdefault(
-                    s, NewlyMissing(since=unproven[s], last_clean=None, beyond_walk=True)
-                )
+        missing = fundamentals_missing(
+            conn,
+            ids,
+            newly_missing=newly_missing or {},
+            missing_unproven=missing_unproven or {},
+            tenant_id=tenant_id,
+        )
     out: dict[UUID, MemberFlags] = {}
     for sid in ids:
         shares = None
@@ -1422,6 +1423,62 @@ def read_flags(
     if on_pit is not None:
         on_pit(pit, ids)
     return out
+
+
+def stored_fundamentals(conn: Any, ids: Sequence[UUID], *, tenant_id: UUID) -> set[UUID]:
+    """The ids with stored ``fact_fundamentals`` rows (``fundamentals_repo.with_stored_rows``, one SELECT in a
+    SAVEPOINT). Raises on a read error: each caller picks its own fail-open."""
+    if not ids:
+        return set()
+    with conn.transaction():
+        return fundamentals_repo.with_stored_rows(conn, ids, tenant_id=tenant_id)
+
+
+def permanent_decisions(conn: Any, ids: Sequence[UUID]) -> dict[UUID, str]:
+    """``{security_id: reason}`` for the companies whose STANDING Stale companies decision
+    (``stale_company_repo.standing``, the card's own read: the newest row no ``reopen`` names) carries a PERMANENT
+    reason (``platform_values.stale.is_permanent``: deregistered, delisted, wound down, succeeded). One query in a
+    SAVEPOINT, DATA scope (``stale_company_decision``). Raises on a read error: each caller picks its own fail-open.
+    """
+    if not ids:
+        return {}
+    with conn.transaction():
+        rows = stale_company_repo.standing(conn, ids)
+    return {sid: str(r["reason"]) for sid, r in rows.items() if is_permanent(r.get("reason"))}
+
+
+def fundamentals_missing(
+    conn: Any,
+    ids: Sequence[UUID],
+    *,
+    newly_missing: Mapping[UUID, NewlyMissing],
+    missing_unproven: Mapping[UUID, date | None],
+    tenant_id: UUID,
+) -> dict[UUID, NewlyMissing]:
+    """The ``fundamentals_newly_missing`` flag's companies among ``ids`` for ``read_flags``: the walk's own, plus the
+    unproven ones with stored fundamentals rows, minus the ones the steward decided gone for good
+    (``permanent_decisions``: those sit on Admin's quiet no-SEC-fundamentals line instead). Fail-open both ways the
+    loud side allows: a failed stored-rows read leaves the unproven companies out for this request (a flag cannot be
+    proven without it); a failed decisions read keeps every flag (loud beats hidden). Each failure is logged once.
+    """
+    wanted = set(ids)
+    missing = {s: m for s, m in newly_missing.items() if s in wanted}
+    unproven = {s: d for s, d in missing_unproven.items() if s in wanted}
+    try:
+        stored = stored_fundamentals(conn, list(unproven), tenant_id=tenant_id)
+    except Exception:  # noqa: BLE001 — a flag read, never the route
+        _log.exception(
+            "data flags: stored fundamentals read failed (fail-open: unproven not flagged)"
+        )
+        stored = set()
+    for s in stored:
+        missing.setdefault(s, NewlyMissing(since=unproven[s], last_clean=None, beyond_walk=True))
+    try:
+        decided = permanent_decisions(conn, list(missing))
+    except Exception:  # noqa: BLE001 — a flag read, never the route
+        _log.exception("data flags: steward decisions read failed (fail-open: flags kept)")
+        decided = {}
+    return {s: m for s, m in missing.items() if s not in decided}
 
 
 def owed_holds(
