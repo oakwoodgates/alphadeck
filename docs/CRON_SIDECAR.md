@@ -93,6 +93,8 @@ is the one the morning visit reads.
 
 | Failure | What the shell does |
 |---|---|
+| `RUN_AT` is not a valid `HH:MM` (hours 00 to 23, minutes 00 to 59) or `date` cannot parse it | At boot: one loud line, one page, then 22:30, exported as `ALPHADECK_CRON_AT` too so every pass reads the same time; never an exit, which would crash-loop the container |
+| `date` cannot compute the next run in the loop | One log line, one slice of sleep, then it computes again; never a pass with an empty as-of |
 | Database not up at boot or at `RUN_AT` | Polls a cheap connect for up to `DB_WAIT_S`, then fires anyway |
 | Pass exits non-zero (the night has no record) | One retry after `RETRY_DELAY_S`, as `--catch-up` |
 | Pass hangs | `timeout` stops it at `RUN_TIMEOUT_S` (exit 124; 137 for a kill), which flows into the same retry |

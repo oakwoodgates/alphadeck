@@ -788,6 +788,27 @@ vendor_share_check_loop() {
 
 # --- the trigger ------------------------------------------------------------------------------------------
 
+# RUN_AT MUST BE A REAL HH:MM (audit 2026-12). Nothing checked it: a value `date` cannot parse left `next` and
+# `target` empty in the loop below, and a pass could fire with `--asof ""`. Hours 00-23, minutes 00-59, and
+# `date` must parse it. On failure: one loud line, ONE page per boot, and the 22:30 default — exported as
+# ALPHADECK_CRON_AT too, so every child Python (`parse_run_at`: the catch-up guard's cutoff, the on-time window)
+# reads the same wall time as this shell. Never an exit: the container restarts unless-stopped, so a non-zero
+# exit here would crash-loop and run no night at all.
+_run_at_ok=0
+case "${RUN_AT}" in
+  [01][0-9]:[0-5][0-9] | 2[0-3]:[0-5][0-9])
+    date -d "today ${RUN_AT}" +%s >/dev/null 2>&1 && _run_at_ok=1
+    ;;
+esac
+if [ "${_run_at_ok}" != 1 ]; then
+  _bad_run_at="${RUN_AT}"
+  RUN_AT=22:30
+  ALPHADECK_CRON_AT=22:30
+  export ALPHADECK_CRON_AT
+  echo "daily-cron: RUN_AT '${_bad_run_at}' is NOT a valid HH:MM (hours 00-23, minutes 00-59) — FALLING BACK to ${RUN_AT} for this boot (ALPHADECK_CRON_AT exported to match); fix ALPHADECK_CRON_AT and redeploy the cron"
+  page "$(date +%F)" "RUN_AT '${_bad_run_at}' is not a valid HH:MM; the cron sidecar fell back to ${RUN_AT} for this boot. Fix ALPHADECK_CRON_AT and redeploy the cron"
+fi
+
 echo "daily-cron: scheduled for ${RUN_AT} (${TZ:-UTC}), market sessions (Mon-Fri minus NYSE closures) — the daily CLI is idempotent + force-refreshes"
 # the failure signals' state, in one line the deploy check can read (on/off only: the URLs are credentials)
 _hb_run=off
@@ -883,12 +904,20 @@ fi
 while :; do
   now=$(date +%s)
   next=$(date -d "today ${RUN_AT}" +%s)
-  if [ "${next}" -le "${now}" ]; then
+  if [ -n "${next}" ] && [ "${next}" -le "${now}" ]; then
     next=$(date -d "tomorrow ${RUN_AT}" +%s) # today's time already passed -> wait for tomorrow's
   fi
   # THE TARGET AS-OF — the night this run is FOR, fixed NOW at schedule time. Never re-read after the sleep
   # (the sleep can overshoot by a whole suspend; see the header).
-  target=$(date -d "@${next}" +%F)
+  target=""
+  [ -n "${next}" ] && target=$(date -d "@${next}" +%F)
+  if [ -z "${next}" ] || [ -z "${target}" ]; then
+    # never a pass with an empty --asof: log, wait one slice, compute again (RUN_AT was validated at boot, so
+    # this is `date` itself failing)
+    echo "daily-cron: $(date) — could not compute the next run from RUN_AT '${RUN_AT}' (next '${next}', target '${target}'); no pass, trying again in ${SLICE_S}s"
+    sleep "${SLICE_S}"
+    continue
+  fi
   echo "daily-cron: next run $(date -d "@${next}") — asof ${target}"
   wait_until "${next}"
   woke=$(date +%s)
