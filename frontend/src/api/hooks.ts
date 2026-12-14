@@ -1764,6 +1764,10 @@ export function usePutKillCriteria(thesisId: string) {
 // --- Admin (ops surface, Slice 1): freshness/health READS + the explicit "Run daily now" trigger ---
 export type AdminStatusOut = components["schemas"]["AdminStatusOut"];
 export type AdminRunOut = components["schemas"]["AdminRunOut"];
+// the standing "Nightly issues" block (what about the nightly pass is true now) and the quiet count of companies
+// SEC has no fundamentals for, outside it
+export type AdminNightlyIssuesOut = components["schemas"]["AdminNightlyIssuesOut"];
+export type AdminNoSecFactsOut = components["schemas"]["AdminNoSecFactsOut"];
 // One stale FEED row on the freshness panel (a price tape, or an ETF sleeve's fund-shares samples —
 // `kind` says which, because the two are repaired differently).
 export type AdminStaleTapeOut = components["schemas"]["AdminStaleTapeOut"];

@@ -1,0 +1,121 @@
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import type { AdminNightlyIssuesOut } from "../../api/hooks";
+import { NightlyIssuesBlock, NoSecFactsLine } from "../NightlyIssues";
+
+// The standing "Nightly issues" block on the Overview's Cron health card: hidden when nothing is true, one line per
+// item that is, the company lists collapsed, theses a count only. Synthetic data.
+const EMPTY: AdminNightlyIssuesOut = {
+  asof: "2026-11-06",
+  passenger_failures: [],
+  thesis_fundamentals_errors: 0,
+  thesis_fundamentals_errors_asof: null,
+  fundamentals_not_evaluated_since: null,
+  refresh_failed: [],
+  newly_missing: [],
+  cron_at_fallback: false,
+  cron_at_configured: null,
+  non_session: null,
+};
+
+const FULL: AdminNightlyIssuesOut = {
+  ...EMPTY,
+  passenger_failures: [
+    { leg: "fund_radar", raised: true, errors: 0, passes: 3, since: "2026-11-04", sample: "RuntimeError: x" },
+    { leg: "shell_sweep", raised: false, errors: 2, passes: 1, since: "2026-11-06", sample: "first item" },
+  ],
+  thesis_fundamentals_errors: 2,
+  thesis_fundamentals_errors_asof: "2026-11-06",
+  fundamentals_not_evaluated_since: "2026-11-05",
+  refresh_failed: [
+    { security_id: "s1", ticker: "TKA", cik: "0000000001", since: "2026-11-06", error: "HTTP 503" },
+  ],
+  newly_missing: [
+    { security_id: "s2", ticker: null, cik: null, since: "2026-11-06", last_clean: "2026-11-05" },
+  ],
+  cron_at_fallback: true,
+  cron_at_configured: "25:99",
+  non_session: { asof: "2026-11-07", at: "2026-11-08T03:30:00Z", shape: "catch-up" },
+};
+
+describe("NightlyIssuesBlock", () => {
+  it("shows nothing when the block is null or every item is empty", () => {
+    const { container, rerender } = render(<NightlyIssuesBlock issues={null} />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<NightlyIssuesBlock issues={undefined} />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<NightlyIssuesBlock issues={EMPTY} />);
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByTestId("adm-nightly-issues")).toBeNull();
+  });
+
+  it("shows each item when it is set", () => {
+    render(<NightlyIssuesBlock issues={FULL} />);
+    const legs = screen.getAllByTestId("adm-ni-leg");
+    expect(legs[0]).toHaveTextContent(
+      "Passenger leg fund_radar failed on 3 passes running, since the 2026-11-04 pass: RuntimeError: x",
+    );
+    expect(legs[1]).toHaveTextContent(
+      "Passenger leg shell_sweep finished with 2 item errors on the 2026-11-06 pass: first item",
+    );
+    expect(screen.getByTestId("adm-ni-thesis-errors")).toHaveTextContent(
+      "The fundamentals refresh failed for 2 whole theses on the 2026-11-06 pass",
+    );
+    expect(screen.getByTestId("adm-ni-not-evaluated")).toHaveTextContent("since the 2026-11-05 pass");
+    expect(screen.getByTestId("adm-ni-cron-at")).toHaveTextContent(
+      'ALPHADECK_CRON_AT is "25:99", not a valid HH:MM, so the cron sidecar runs at its 22:30 fallback',
+    );
+    expect(screen.getByTestId("adm-ni-non-session")).toHaveTextContent(
+      "A catch-up run for 2026-11-07 did nothing: it is not a market session. A sidecar run on a non-session " +
+        "date means the shell's calendar check fell back to Mon-Fri.",
+    );
+    expect(screen.getByTestId("adm-ni-refresh-failed")).toHaveTextContent(
+      "Fundamentals refresh failed for 1 company",
+    );
+    expect(screen.getByTestId("adm-ni-refresh-failed")).toHaveTextContent(
+      "TKA · CIK 0000000001 · since the 2026-11-06 pass: HTTP 503",
+    );
+    // a company with no ticker is listed by its id, never dropped
+    expect(screen.getByTestId("adm-ni-newly-missing")).toHaveTextContent(
+      "s2 · 404 since the 2026-11-06 pass, last read clean 2026-11-05",
+    );
+  });
+
+  it("shows one item alone, and the others stay hidden", () => {
+    render(<NightlyIssuesBlock issues={{ ...EMPTY, fundamentals_not_evaluated_since: "2026-11-05" }} />);
+    expect(screen.getByTestId("adm-nightly-issues")).toBeInTheDocument();
+    expect(screen.getByTestId("adm-ni-not-evaluated")).toBeInTheDocument();
+    expect(screen.queryByTestId("adm-ni-leg")).toBeNull();
+    expect(screen.queryByTestId("adm-ni-cron-at")).toBeNull();
+    expect(screen.queryByTestId("adm-ni-non-session")).toBeNull();
+    expect(screen.queryByTestId("adm-ni-refresh-failed")).toBeNull();
+  });
+
+  it("names no thesis: the thesis count is a number only", () => {
+    // even a body carrying thesis rows (an older or wrong backend) renders no card name: only the count shows
+    const leaky = { ...FULL, theses: [{ id: "t1", name: "Private Card Alpha" }] } as AdminNightlyIssuesOut;
+    const { container } = render(<NightlyIssuesBlock issues={leaky} />);
+    expect(container.textContent).not.toContain("Private Card Alpha");
+    expect(screen.getByTestId("adm-ni-thesis-errors")).toHaveTextContent("2 whole theses");
+  });
+});
+
+describe("NoSecFactsLine", () => {
+  it("is a quiet collapsed line, and absent when there are none", () => {
+    const { container, rerender } = render(<NoSecFactsLine facts={null} />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<NoSecFactsLine facts={{ count: 0, companies: [] }} />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(
+      <NoSecFactsLine
+        facts={{ count: 2, companies: [{ security_id: "a", ticker: "NFA", cik: "0000000009" }, { security_id: "b" }] }}
+      />,
+    );
+    const line = screen.getByTestId("adm-no-sec-facts");
+    expect(line).toHaveTextContent("2 companies have no SEC fundamentals");
+    expect(line).toHaveTextContent("NFA · CIK 0000000009");
+    expect(line.querySelector(".adm-loud")).toBeNull();
+    expect(line.querySelector("summary")).toHaveClass("adm-quiet");
+  });
+});
