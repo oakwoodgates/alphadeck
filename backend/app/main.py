@@ -18,6 +18,7 @@ from app.routers import (
     admin_insider_amendments,
     admin_insider_history,
     admin_insider_holds,
+    admin_issues,
     admin_llm,
     admin_onboarding,
     admin_platform_values,
@@ -152,6 +153,8 @@ app.include_router(admin_users.router, dependencies=_STEWARD)
 app.include_router(admin_queues.router, dependencies=_STEWARD)
 # model routing: which provider and model each LLM seam runs on; append-only, each switch with its clear (0237)
 app.include_router(admin_llm.router, dependencies=_STEWARD)
+# the Issues tab: what the platform noticed went wrong, open now and the last days (read-only, never owed)
+app.include_router(admin_issues.router, dependencies=_STEWARD)
 # V2 W5a — the user's read of the platform values (state, words, the caller's own flag); any signed-in user
 app.include_router(platform_values.router, dependencies=_USER)
 # V2 W5b — a user's flag on a platform value (/value-flags: raise, list your own, withdraw); plain users

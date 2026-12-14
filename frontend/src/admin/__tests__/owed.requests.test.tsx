@@ -55,6 +55,33 @@ beforeEach(() => {
   );
 });
 
+describe("useAdminOwed: the queues", () => {
+  it("are the nine owed queues: the Issues tab owes nothing and adds none", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function Keys() {
+      const { queues, byTab } = useAdminOwed();
+      return (
+        <div data-testid="keys">
+          {queues.map((q) => q.key).join(",")}|{String(byTab.issues)}
+        </div>
+      );
+    }
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <Keys />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("keys")).toHaveTextContent(
+        "amendments,holds,price-repairs,company-list,splits,shared-facts,cash-burn,stale-companies,onboarding|null",
+      ),
+    );
+    expect(h.get.mock.calls.filter((c) => c[0] === "/admin/issues")).toHaveLength(0);
+  });
+});
+
 describe("useAdminOwed: the Stale companies count", () => {
   it("shares the card's one request, and counts To decide only", async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });

@@ -176,7 +176,8 @@ only when taking the lock fails for another reason than a running pass) and leav
 ### Where the steward sees each issue
 
 A page or a log line is a notice; the Admin page is where each issue stays visible while it is true. Nightly
-issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health").
+issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health"); Issues is its own tab
+([ADMIN](ADMIN.md), "Issues").
 
 | Issue | Where it stays visible |
 |---|---|
@@ -191,6 +192,12 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health").
 | `ALPHADECK_CRON_AT` is not a valid `HH:MM` (the sidecar runs at 22:30) | Nightly issues |
 | A catch-up or scheduled-shape run met a non-session date (exit 4) | Nightly issues, seven days, naming sidecar or person (`data/cron_non_session.json`) |
 | Part of the block could not be read | Nightly issues says so in one line |
+| A scheduled step failed or is past its cadence, or neither backup step succeeded inside the nightly limit | Issues, Open now (`data/cron_steps`) |
+| A company's change stamp failed after the newest finished pass | Issues, Open now, until a pass finishes |
+| A user's newest Slack delivery to their own webhook failed | Issues, Open now, by email |
+| A model call failed or was cut short; the operator's Slack post failed; a scheduled job reported a failure | Issues, Last 7 days (the issue log) |
+| The failure alert itself was not delivered | Issues, Last 7 days, for seven days |
+| A step is off or refused; the last good backup | Issues, Facts (records, not issues) |
 
 ## Contracts
 

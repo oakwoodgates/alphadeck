@@ -17,10 +17,14 @@ quiet line. ``state`` is ``ran``, or ``off`` when a kill switch skipped the step
 
 ``stale(steps, now)`` keeps the steps whose file is older than their cadence allows (``CADENCE``,
 ``STALE_AFTER``). These are DISPLAY thresholds for the Admin page, not alarms: a pure reader cannot know the
-market calendar, so a nightly step gets a plain 4 days (a long weekend passes), a weekly one 9 days, the
-onboarding interval three intervals (at least 2 hours); a failure page and the boot's gated backup are never
-stale (their age means nothing), and neither is a step that is ``off``. ``now`` is the caller's: this module
-reads no clock. Nothing here is wired into a route yet: the Admin page that shows them is not built.
+market calendar, so a nightly step gets a plain 5 days (a Thursday-night to Monday-night closure is exactly 4), a
+weekly one 9 days, the onboarding interval three intervals (at least 2 hours); a failure page and the boot's gated
+backup are never stale (their age means nothing), and neither is a step that is ``off``. ``now`` is the caller's:
+this module reads no clock.
+
+What the Admin Issues tab (``app/routers/admin_issues.py``) shows as open, also pure: ``open_failures`` (a failed
+``backup_boot`` is superseded by a later good ``backup``, and ``failure_page`` is never open: ``failed_alert``
+shows a failed one for ``FAILED_ALERT_DAYS``), ``newest_good_backup`` and ``backup_missing``.
 """
 
 from __future__ import annotations
@@ -74,7 +78,7 @@ CADENCE: dict[str, str] = {
 
 # The display thresholds per cadence class (None = never stale). ``interval`` is computed from the interval.
 STALE_AFTER: dict[str, timedelta | None] = {
-    "nightly": timedelta(days=4),
+    "nightly": timedelta(days=5),
     "weekly": timedelta(days=9),
     "on_failure": None,
     "boot": None,
@@ -190,3 +194,63 @@ def stale(
         if s.at is None or now - s.at > limit:
             out.append(s)
     return out
+
+
+# --- what the Admin Issues tab shows as open (pure) -------------------------------------------------------------
+
+BACKUP_STEPS = ("backup", "backup_boot")
+FAILED_ALERT_DAYS = 7  # how long a failure page that was not delivered stays on the recent list
+
+
+def _by_step(steps: list[StepStatus]) -> dict[str, StepStatus]:
+    return {s.step: s for s in steps}
+
+
+def _good(s: StepStatus | None) -> bool:
+    """A run that ended 0 (not a kill switch's ``off`` line) at a readable time."""
+    return s is not None and s.state == "ran" and s.rc == 0 and s.at is not None
+
+
+def superseded(steps: list[StepStatus]) -> set[str]:
+    """The steps whose failure a later run made moot: a failed ``backup_boot`` once a later nightly ``backup``
+    ended 0 (the boot's gated dump exists only to cover a missed nightly one)."""
+    by = _by_step(steps)
+    boot, nightly = by.get("backup_boot"), by.get("backup")
+    out: set[str] = set()
+    if boot is not None and _good(nightly) and (boot.at is None or nightly.at > boot.at):  # type: ignore[union-attr]
+        out.add("backup_boot")
+    return out
+
+
+def open_failures(steps: list[StepStatus]) -> list[StepStatus]:
+    """``failing`` less what is never open: a superseded failure and ``failure_page`` (a failed alert is a past
+    event, ``failed_alert``)."""
+    moot = superseded(steps) | {"failure_page"}
+    return [s for s in failing(steps) if s.step not in moot]
+
+
+def failed_alert(
+    steps: list[StepStatus], now: datetime, *, days: int = FAILED_ALERT_DAYS
+) -> StepStatus | None:
+    """The ``failure_page`` run when it did not exit 0 and ended within ``days`` of ``now``; else ``None``."""
+    page = _by_step(steps).get("failure_page")
+    if page is None or page.rc == 0 or page.at is None:
+        return None
+    return page if now - page.at <= timedelta(days=days) else None
+
+
+def newest_good_backup(steps: list[StepStatus]) -> StepStatus | None:
+    """The newer of the last ``backup`` and the last ``backup_boot`` that ended 0, or ``None``."""
+    good = [s for s in steps if s.step in BACKUP_STEPS and _good(s)]
+    return max(good, key=lambda s: s.at) if good else None  # type: ignore[arg-type, return-value]
+
+
+def backup_missing(steps: list[StepStatus], now: datetime) -> bool:
+    """True when the cron has written a backup status and neither backup step ended 0 inside the nightly limit:
+    both failing or stale (the boot's backup has no cadence of its own, so its age is judged on the nightly limit
+    here). No backup file at all says nothing: a stack without the cron has none."""
+    if not any(s.step in BACKUP_STEPS for s in steps):
+        return False
+    good = newest_good_backup(steps)
+    limit = STALE_AFTER["nightly"]
+    return good is None or limit is None or now - good.at > limit  # type: ignore[operator]

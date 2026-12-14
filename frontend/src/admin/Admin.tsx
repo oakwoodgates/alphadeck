@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 
 import type {
   AdminLateOnlyNightOut,
@@ -11,6 +11,7 @@ import type {
   AdminStaleTapeOut,
 } from "../api/hooks";
 import {
+  useAdminIssues,
   useAdminRuns,
   useAdminStatus,
   useBackupJob,
@@ -25,6 +26,7 @@ import { errText } from "../workbench/format";
 import { InsiderAmendments } from "./InsiderAmendments";
 import { InsiderHistoryFlags } from "./InsiderHistoryFlags";
 import { InsiderHolds } from "./InsiderHolds";
+import { IssuesTab, openIssueCount } from "./IssuesTab";
 import { NightlyIssuesBlock, NoSecFactsLine } from "./NightlyIssues";
 import { ModelRouting } from "./ModelRouting";
 import { Onboarding } from "./Onboarding";
@@ -536,6 +538,8 @@ export function Admin({ header, tab, onSelectTab }: Props) {
   const asof = validAsof(sp.get(ASOF));
   const factsPanelOpen = (active === "facts-flags" || active === "cash-burn") && Boolean(sp.get(COMPANY));
   const owed = useAdminOwed();
+  // the Issues tab's read: its label's quiet count of what is open (never owed, so never the loud badge)
+  const openIssues = openIssueCount(useAdminIssues().data);
   const statusQ = useAdminStatus();
   const runsQ = useAdminRuns(20);
   const start = useStartDailyRun();
@@ -582,11 +586,20 @@ export function Admin({ header, tab, onSelectTab }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [backupJobStatus]);
 
+  // a link from the Issues tab names a card (`#adm-cron`, `#adm-backups`): bring it into view once it is drawn
+  const { hash } = useLocation();
+  const drawn = Boolean(statusQ.data);
+  useEffect(() => {
+    if (!hash || !drawn) return;
+    document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView?.({ block: "start" });
+  }, [hash, active, drawn]);
+
   const status = statusQ.data;
   // the Users and Model routing tabs draw nothing from the status read (each has its own), so neither waits on it
   const usersTab = active === "users";
   const routingTab = active === "model-routing";
-  const ownReadTab = usersTab || routingTab;
+  const issuesTab = active === "issues";
+  const ownReadTab = usersTab || routingTab || issuesTab;
   const runs = runsQ.data?.runs ?? [];
   const backups = backupsQ.data?.backups ?? [];
   // the two long lists, capped to their newest few with "show all N" (the server's order is newest first)
@@ -652,6 +665,16 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                     </span>
                   </>
                 )}
+                {/* the Issues tab owes nothing: a QUIET muted count of what is open (the existing muted .adm-sub on
+                    the tab-count font), absent at zero (WB#3) */}
+                {t.slug === "issues" && openIssues > 0 && (
+                  <>
+                    {" "}
+                    <span className="adm-tab-n adm-sub" data-testid="adm-tab-quiet-issues" title={`${openIssues} open`}>
+                      {openIssues}
+                    </span>
+                  </>
+                )}
               </button>
             );
           })}
@@ -684,6 +707,14 @@ export function Admin({ header, tab, onSelectTab }: Props) {
         {routingTab && (
           <div className="adm-body" data-testid="adm-panel-model-routing">
             <ModelRouting />
+          </div>
+        )}
+
+        {/* ISSUES, its own tab: what the platform noticed went wrong, open now and the last days, and quiet facts.
+            Read-only, never owed. Its own read, outside the status gate, like Users. */}
+        {issuesTab && (
+          <div className="adm-body" data-testid="adm-panel-issues">
+            <IssuesTab asof={asof} />
           </div>
         )}
 
@@ -1010,7 +1041,7 @@ export function Admin({ header, tab, onSelectTab }: Props) {
 
             {/* 2 — cron health, on the Overview: the one-word verdict + the last run */}
             {active === "overview" && (
-              <section className="adm-card" data-testid="adm-cron">
+              <section className="adm-card" data-testid="adm-cron" id="adm-cron">
                 <div className="adm-h">Cron health</div>
                 <div className="adm-line">
                   <span className={`adm-chip s-${status.cron.status}`}>
@@ -1086,7 +1117,7 @@ export function Admin({ header, tab, onSelectTab }: Props) {
             {/* 3b — Backups, on Runs & backups: create a DB snapshot (operator-initiated) + the list + last-snapshot
                 age. CREATE + LIST only; RESTORE is a deliberate CLI act, never a button. */}
             {active === "runs-backups" && (
-              <section className="adm-card" data-testid="adm-backups">
+              <section className="adm-card" data-testid="adm-backups" id="adm-backups">
                 <div className="adm-h">Backups</div>
                 {status.last_backup == null ? (
                   <div className="adm-line adm-quiet">no snapshots yet — create one</div>

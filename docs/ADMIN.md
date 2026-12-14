@@ -1,12 +1,10 @@
 # Admin page
 
-`/admin` is the steward's operations page. It answers three questions from what the nightly
-wrote (is the record current, did last night's pass work, which platform-data decisions wait for the steward) and
-carries two triggers: Run daily now and a backup. The steward's company page, `/admin/facts/<security_id>`, holds the
-share-count and cash/burn decisions. Only a steward reaches either: the header hides the tab, `App.tsx` renders a
-"stewards only" page, and every `/admin/*` route answers 403 ("Who can do what").
-Read it before adding a panel, status field or admin route. What each nightly monitor flags, and why:
-[FEED_MONITORS](FEED_MONITORS.md).
+`/admin` is the steward's operations page: is the record current, did last night's pass work, what went wrong,
+which platform-data decisions wait; plus two triggers, Run daily now and a backup. The company page,
+`/admin/facts/<security_id>`, holds the share-count and cash/burn decisions. Only a steward reaches either (the
+header hides the tab, `App.tsx` shows "stewards only", every `/admin/*` route answers 403). Read it before adding a
+panel, status field or admin route; what each nightly monitor flags: [FEED_MONITORS](FEED_MONITORS.md).
 
 ## Code
 
@@ -43,7 +41,7 @@ Read it before adding a panel, status field or admin route. What each nightly mo
 
 ### Layout
 
-Ten tabs, one address each: `/admin/<tab>` (`tabs.ts`). `/admin` and an unknown tab go to the first
+Eleven tabs, one address each: `/admin/<tab>` (`tabs.ts`). `/admin` and an unknown tab go to the first
 canonically; choosing a tab pushes, so Back walks tabs.
 
 | Tab | Holds |
@@ -56,6 +54,7 @@ canonically; choosing a tab pushes, so Back walks tabs.
 | Stale companies | Stale companies |
 | Onboarding | Onboarding |
 | Runs & backups | Run daily now, Backups, Run history |
+| Issues | Open now, Last 7 days, Facts (read-only, never owed) |
 | Model routing | Model routing ([DATA_FLOW](DATA_FLOW.md)) |
 | Users | Users, Workspaces |
 
@@ -63,32 +62,28 @@ A tab's label carries what its cards owe, loud, and no badge when nothing is owe
 its card's own, through that card's query (`useAdminOwed`, `owed.ts`; shared cache): Form 4/As
 and held rows owed, the Price feed repairs lists, owed company-list conflicts, splits to review and
 unlisted jumps, each Shared facts card's companies, Stale companies' To decide, failed onboarding names. Data flags (read-only, clearing
-elsewhere) and Insider history flags add none. Inside a queue card only the title's owed count is loud; a card with
-several owed lists heads each in the plain color. The triggers' jobs live above the tabs: a run in flight
-survives a tab change.
+elsewhere) and Insider history flags add none; Issues owes nothing, so its label shows only a muted count of what
+is open. Inside a queue card only the title's owed count is loud; a card with several owed lists heads each in
+the plain color. The triggers' jobs live above the tabs: a run in flight survives a tab change.
 
-An owed item in Insider amendments, Held insider rows, Price feed repairs or Splits keeps its header, one-line
-summary and choices in view, each choice with what it does. The rest folds behind one summary naming its contents
-with counts (`fold.tsx`): a 4/A's filing and rows, a held row's reason and copies, a split's two sources, a
-repair's sources. Each
-card's header opens or closes every fold, and a row list in a fold past `EVIDENCE_ROWS_SHOWN` shows its first rows
-and a toggle. Folded is never removed (invariant 6).
+An owed item in Insider amendments, Held insider rows, Price feed repairs or Splits keeps its header, summary and
+choices (each saying what it does) in view; the evidence folds behind one summary with counts (`fold.tsx`). A
+card's header opens or closes every fold; a fold's row list past `EVIDENCE_ROWS_SHOWN` shows its first rows and a
+toggle. Folded is never removed (invariant 6).
 
-Backups and Run history show the newest `LIST_SHOWN` (`Admin.tsx`), and a history health note longer than a line
-opens on a click (local state). Both Shared facts tabs' lists keep their sort, filter, page and page size
-in the URL ([ADMIN_FACTS](ADMIN_FACTS.md), "Views in the URL").
+Backups and Run history show the newest `LIST_SHOWN`; a long health note opens on a click. Both Shared facts tabs
+keep their list view in the URL ([ADMIN_FACTS](ADMIN_FACTS.md), "Views in the URL").
 
 ### Record freshness
 
 The first card, from `GET /admin/status`.
 
-- **The edge** is the newest as-of in `calls` (`calls_repo.record_edge`), measured against the last expected run:
-  the last market session at `RUN_AT` on the market clock. A Friday edge read on Monday morning is current; `stale`
-  means an expected run is missing. No edge is the quiet "never begun" state.
-- **Holes.** `record.missed_asofs` lists the sessions in the last `admin_missed_window` scheduled runs, within the
-  record's own span, with no covering call of record. A night is covered by a row recorded at or after that night's
-  `RUN_AT` (`Settings.cron_run_at`, the variable the sidecar fires on). A night whose only row came from a
-  daytime run is listed and marked: a pre-open run reads the prior session's bars.
+- **The edge** is the newest as-of in `calls` (`calls_repo.record_edge`) against the last expected run (the last
+  session at `RUN_AT`, market clock): a Friday edge on Monday morning is current; `stale` means a run is missing;
+  no edge is the quiet "never begun".
+- **Holes.** `record.missed_asofs`: sessions in the last `admin_missed_window` scheduled runs, within the record's
+  span, with no covering call of record, one recorded at or after that night's `RUN_AT` (`Settings.cron_run_at`). A
+  night whose only row came from a daytime run is marked: a pre-open run reads the prior session's bars.
 - **Partial nights** (`record.partial_nights`): some card on the night's roster (created before `RUN_AT`, not archived
   before it) has no covering row. The definition is the self-audit's (`pipeline/night_coverage.py`).
 - **Two deliberate asymmetries with the Scoreboard.** A night `pipeline.backfill` reconstructed counts as recorded
@@ -96,18 +91,17 @@ The first card, from `GET /admin/status`.
   row covers its night here while the Scoreboard sets it aside; a card-night recorded only late is listed in
   `late_only_nights`, judged by `scoreboard/late.py` so the two pages agree ([SCOREBOARD](SCOREBOARD.md),
   "Late-recorded rows").
-- **One-line fields,** each shown only when it has something: splits needing review (loud, a link to the Prices &
-  splits tab); revenue rows set aside
-  by the data-quality screen (quiet); `data_tenant_theses`, cards no user can open (loud above 0);
-  `platform_rows_in_workspaces`, share counts or cash/burn under a workspace, which no read sees (loud above 0); the
-  editions job's line and, for a week after an automatic cut, the cut's ([EDITIONS](EDITIONS.md)); the weekly
-  company-list refresh ([DATA_SOURCES](DATA_SOURCES.md), "Company list and identity"); the newest
-  background-extraction run (`ExtractionRun.admin_line`; [PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md)).
-- **Stopped feeds** (`tape`): price tapes and ETF fund-shares samples past their staleness threshold, from the newest
-  finished live pass that covered each card, with the thresholds that pass used. Loud rows, one per security; closed
-  tapes in a quiet block. A plain gap is repaired by setting `security_master.price_symbol` ([DATA_SOURCES](DATA_SOURCES.md),
-  "Prices (Yahoo)"); renamed, never-priced and closed names move to Price feed repairs. Open rows carry Massive.com's
-  `massive_traded` and `massive_ref` ([FEED_MONITORS](FEED_MONITORS.md)).
+- **One-line fields,** each only when it has something: splits needing review (loud, linking to Prices & splits);
+  revenue rows the data-quality screen set aside (quiet); `data_tenant_theses`, cards no user can open, and
+  `platform_rows_in_workspaces`, share counts or cash/burn under a workspace (each loud above 0); the editions job's
+  line and, a week after an automatic cut, the cut's ([EDITIONS](EDITIONS.md)); the weekly company-list refresh
+  ([DATA_SOURCES](DATA_SOURCES.md), "Company list and identity"); the newest background-extraction run
+  ([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md)).
+- **Stopped feeds** (`tape`): price tapes and ETF fund-shares samples past their threshold, from the newest finished
+  live pass covering each card, with that pass's thresholds. Loud rows, one per security; closed tapes quiet. A plain
+  gap is repaired by setting `security_master.price_symbol` ([DATA_SOURCES](DATA_SOURCES.md), "Prices (Yahoo)");
+  renamed, never-priced and closed names move to Price feed repairs. Open rows carry `massive_traded` and
+  `massive_ref` ([FEED_MONITORS](FEED_MONITORS.md)).
 - **Missing closes:** one quiet line each night; loud only for a close still missing after the next session's pass;
   never a page and never the verdict. Beside it, `crosscheck` (the Massive.com cross-check).
 - **Split-basis defects:** loud rows per name and kind, marking those that paged; flaps no reader sees are one
@@ -185,12 +179,12 @@ date that cannot be true"). Each row sits in one bucket judged by the same ladde
 - **Owed your decision** (its count loud in the title, the only loud bucket), with why the placement rule did not place it.
 - Quiet: placed by rule, corrected by the filer, decided, dismissed, and held in a Form 4/A.
 
-Each row shows the filing's own words and a suggested date read from the filing, never a model
-(`domain.insider_holds.suggest`; withheld with the filing's date window when contradicted). Peer filings of the
-same trade (`peer_filings`) confirm only the filing's own date; contradicting peers remove agreement. A row held under two securities names its copy. Approve takes a date, by default only a suggestion that agrees; the date must pass the
-year rule and fall on or before the filing's market date (422 otherwise). Dismiss needs a reason; undo returns the
-row to the state before. A decision counts from when it was made, on the public clock. `GET /admin/status` carries
-`insider_holds_owed`.
+Each row shows the filing's own words and a date suggested from the filing, never a model
+(`domain.insider_holds.suggest`; withheld, with the filing's date window, when contradicted). Peer filings of the
+same trade (`peer_filings`) confirm only the filing's own date; contradicting peers remove agreement. A row held
+under two securities names its copy. Approve takes a date (by default only an agreeing suggestion) that passes the
+year rule and falls on or before the filing's market date (else 422). Dismiss needs a reason; undo restores the prior
+state. A decision counts from when it was made, on the public clock. `GET /admin/status` carries `insider_holds_owed`.
 
 ### Splits
 
@@ -214,9 +208,8 @@ steward's split newer evidence goes against (a call-off, a Massive.com withdrawa
 - **Unplaced split filings** (quiet): the nightly's or long-window check's, each beside its nearest listed split.
   Dismiss a jump (a real move) or filing (not a split): display only, undoable.
 
-Every action appends one version naming the steward and the version acted on (stale cards: 409).
-A confirm lifts the split-night hold next night; the price leg and repair tool keep stored tapes on the list's
-scale. Nothing here pushes.
+Every action appends a version naming the steward and the version acted on (stale cards: 409). A confirm lifts
+the split-night hold next night; the price leg and repair tool keep stored tapes on the list's scale. Nothing pushes.
 
 ### Data flags
 
@@ -254,33 +247,41 @@ The one-word verdict `cron.status`, its detail and alarms, and the last finished
 
 With a finished pass the order is `unhealthy`, `stale`, `gappy`, `running`, `healthy`; without one, `running` if the
 first pass is in flight, else `never_ran`. The status alarms (`cron.alarms`): the cron's last pass ran with an unknown
-`code_sha`; the cron's sha differs from the backend's (compared only for a cron pass that started after this backend
-did); the last live pass paged through the log notifier or had no SEC User-Agent; the newest complete dump is older
-than `backup_stale_hours` in schedule time; the newest pass did not finish within the run timeout or crashed; a
-recorded night has no run artifact. The backup and missing-artifact alarms apply only where the run history shows
-the cron. Each finished pass is re-judged by the rule it was assessed under, so an old row never changes color.
-
-A run history line (`GET /admin/runs`) ends with where the pass spent its time when the artifact recorded it.
+`code_sha`, or one unlike the backend's (only for a cron pass started after this backend); the last live pass paged
+through the log notifier or had no SEC User-Agent; the newest complete dump is older than `backup_stale_hours` in
+schedule time; the newest pass did not finish in the run timeout or crashed; a recorded night has no run artifact
+(this and the backup alarm only where the history shows the cron). A finished pass is re-judged by its own
+rule, so an old row never changes color. A run history line (`GET /admin/runs`) ends with where the pass spent its
+time.
 
 Below the last run, the **Nightly issues** block (`pipeline/nightly_issues.py`) lists what about the nightly pass is
-true now, each line while it is true (a newly missing company can stay up to a week after a transient SEC 404, until
-the cached 404 is re-asked), beside one quiet line for the companies SEC has no fundamentals for; what it holds:
-[FEED_MONITORS](FEED_MONITORS.md), "Where the steward sees each issue".
+true now, each line while true (a newly missing company can stay a week after a transient SEC 404), beside one quiet
+line for companies SEC has no fundamentals for ([FEED_MONITORS](FEED_MONITORS.md), "Where the steward sees each
+issue").
+
+### Issues
+
+What the platform noticed went wrong (`GET /admin/issues`, `admin_issues.py`). Read-only: no button, nothing owed.
+**Open now**, each while true: a scheduled step that failed, is past its cadence, or left no good backup inside the
+nightly limit (`pipeline/cron_steps.py`); a change stamp that failed after the newest finished pass; one line
+linking to Nightly issues; a user whose last Slack delivery failed; reports this process's issue-log writer
+dropped. **Last 7 days** (`?days=` up to 30): the issue log ([OPERATIONS](OPERATIONS.md), "Issue log") less what
+is open, and an undelivered failure alert. **Facts**, folded: the last backup, steps off or refused. A user shows
+as an email, a company as ticker and CIK, never a card. Loud only for values and access.
 
 ### Run daily now
 
-`POST /admin/run-daily` starts the cron's exact unit of work (`run_daily_pass`: live ingest, the call of record, the
-artifact, the health page) as a background job (202 with a job id to poll). It answers 409 while any process runs a pass or the job slot is busy, or on a day that is not a market session, and 503 with the database unreachable. The pass runs in a child process
-bounded by `cron_run_timeout_s`, the sidecar's limit: past it the child is stopped, its artifact reads crashed and one
-crash page goes out. A lost job never spins; the run history is the authority. A run that starts before that night's
-`RUN_AT` does not satisfy the sidecar's catch-up, so the night's own pass still runs ([FEED_LOOP](FEED_LOOP.md),
-"Missed and late nights").
+`POST /admin/run-daily` starts the cron's unit of work (`run_daily_pass`: live ingest, the call of record, the
+artifact, the health page) as a background job (202, a job id to poll); 409 while a pass runs, the slot is busy or
+the day is no session; 503 with the database down. A child process runs it, bounded by `cron_run_timeout_s`: past
+it the child stops, its artifact reads crashed and one crash page goes out. The run history is the authority over a
+lost job. A run before that night's `RUN_AT` does not satisfy the catch-up ([FEED_LOOP](FEED_LOOP.md), "Missed and
+late nights").
 
 ### Backups
 
-Back up now (`POST /admin/backup`) starts a read-only `pg_dump` as a background job (202; 409 while one runs); the
-list (`GET /admin/backups`) and the last snapshot's age are reads. Schedule, retention and format:
-[CRON_SIDECAR](CRON_SIDECAR.md), "Backups".
+`POST /admin/backup` starts a read-only `pg_dump` as a background job (202; 409 while one runs); the list
+(`GET /admin/backups`) and the last snapshot's age are reads ([CRON_SIDECAR](CRON_SIDECAR.md), "Backups").
 
 ## Contracts
 
@@ -290,6 +291,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 |---|---|---|
 | `GET /admin/status` | Record freshness, Cron health | the summary; writes nothing |
 | `GET /admin/runs` | Run history | finished passes, newest first |
+| `GET /admin/issues` | Issues | open now, the last days, facts; writes nothing |
 | `GET /admin/stale-companies`, `POST /admin/stale-companies/{security_id}/decide`, `POST /admin/stale-companies/decisions/{decision_id}/reopen` | Stale companies | the tab; record a reason or decide; reopen |
 | `POST /admin/run-daily`, `GET /admin/run-daily/jobs/{job_id}` | Run daily now | start and poll |
 | `POST /admin/backup`, `GET /admin/backup/jobs/{job_id}`, `GET /admin/backups` | Backups | start, poll, list |
@@ -336,6 +338,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | `cron_run_at` (`ALPHADECK_CRON_AT`), `cron_run_timeout_s` (`ALPHADECK_CRON_RUN_TIMEOUT_S`) | `domain/settings.py` | yes, both services |
 | `backup_stale_hours` | `domain/settings.py` | no |
 | `onboard_stalled_after_h`, `onboard_daily_max_names`, `onboard_max_attempts` | `domain/settings.py` | no |
+| `onboard_every_s` (the cron's interval; Issues judges the onboarding step on it) | `domain/settings.py` | yes, both services |
 | `insider_amendment_review_horizon_days` (pins the review line) | `domain/settings.py` | no |
 | `insider_hold_one_row_por_agrees` | `domain/settings.py` | yes, backend |
 | `predecessor_link_relevance_days` (`ALPHADECK_PREDECESSOR_LINK_RELEVANCE_DAYS`; 0 keeps every row loud) | `domain/settings.py` | yes, both services |

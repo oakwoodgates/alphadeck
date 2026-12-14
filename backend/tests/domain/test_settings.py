@@ -409,6 +409,40 @@ def test_the_one_row_held_insider_suggestion_reaches_the_cron_with_the_same_defa
     assert fallbacks["cron"] == fallbacks["backend"] == "false"
 
 
+def test_the_onboarding_interval_reaches_the_backend_with_the_crons_default(monkeypatch):
+    """The Admin Issues tab judges the onboarding step's age on the sidecar's interval: compose passes the ONE host
+    variable to the cron (as ``ONBOARD_EVERY_S``, the shell's name) and to the backend (as
+    ``ALPHADECK_ONBOARD_EVERY_S``, Settings' name), each with a fallback equal to the Settings default, which equals
+    the shell's own default."""
+    import re
+    from pathlib import Path
+
+    from pipeline import cron_steps
+
+    monkeypatch.delenv("ALPHADECK_ONBOARD_EVERY_S", raising=False)
+    assert Settings().onboard_every_s == 1800
+    monkeypatch.setenv("ALPHADECK_ONBOARD_EVERY_S", "3600")
+    assert Settings().onboard_every_s == 3600
+    compose = (Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(
+        encoding="utf-8"
+    )
+    backend = re.search(
+        r"^\s+ALPHADECK_ONBOARD_EVERY_S: \$\{ALPHADECK_ONBOARD_EVERY_S:-(\d+)\}",
+        _compose_service_block(compose, "backend"),
+        re.M,
+    )
+    cron = re.search(
+        r"^\s+ONBOARD_EVERY_S: \$\{ALPHADECK_ONBOARD_EVERY_S:-(\d+)\}",
+        _compose_service_block(compose, "cron"),
+        re.M,
+    )
+    assert backend is not None, "ALPHADECK_ONBOARD_EVERY_S is not passed to the backend"
+    assert cron is not None, "ONBOARD_EVERY_S is not passed to the cron"
+    default = Settings.model_fields["onboard_every_s"].default
+    assert int(backend.group(1)) == int(cron.group(1)) == default
+    assert default == cron_steps.ONBOARD_EVERY_S_DEFAULT
+
+
 def test_compose_passes_the_stewards_flag_webhook_to_the_backend_blank_by_default(monkeypatch):
     """V2 W5b (decision W-c): the backend raises users' flags, so it reads the steward's flag webhook; compose
     passes it with an EMPTY fallback, which the setting reads as unset (the flags then fall back to

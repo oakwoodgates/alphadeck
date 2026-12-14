@@ -427,6 +427,9 @@ def test_admin_reads_write_NOTHING(client, db, monkeypatch):
     before = _table_counts(db)
     assert client.get("/admin/status").status_code == 200
     assert client.get("/admin/runs").status_code == 200
+    # the Issues tab (admin_issues.py) is a read too: the issue log, the step files, the Slack records
+    assert client.get("/admin/issues").status_code == 200
+    assert client.get("/admin/issues?days=30").status_code == 200
     assert _table_counts(db) == before
 
 
