@@ -3,7 +3,7 @@
 The cron sidecar (``scripts/daily_cron.sh``, ``note_step``) rewrites one ``<step>.json`` per scheduled step after
 every run of it, success included::
 
-    {"step": "signin_prune", "rc": 0, "at": "2026-12-14T03:41:07Z", "seconds": 2}
+    {"step": "signin_prune", "rc": 0, "at": "2026-12-14T03:41:07Z", "seconds": 2, "state": "ran"}
 
 in ``data/cron_steps``, beside the nightly's run artifacts (``data/cron_runs``). They are files, not database rows,
 on purpose: a step that failed because Postgres was down could not report into Postgres, and a killed process
@@ -13,7 +13,14 @@ writes nothing itself (the shell that ran it does).
 half-written or unreadable file is skipped, never raised. A temp file in flight (``.<step>.XXXXXX``) is never
 read. ``failing`` keeps the steps whose last exit was not 0 and is not one of the step's ``REFUSAL_CODES``
 (124 / 137: the step's ``timeout`` stopped it); ``refused`` keeps the ones that ended on a refusal code, for a
-quiet line. Nothing here is wired into a route yet: the Admin page that shows them is not built.
+quiet line. ``state`` is ``ran``, or ``off`` when a kill switch skipped the step (written with rc 0).
+
+``stale(steps, now)`` keeps the steps whose file is older than their cadence allows (``CADENCE``,
+``STALE_AFTER``). These are DISPLAY thresholds for the Admin page, not alarms: a pure reader cannot know the
+market calendar, so a nightly step gets a plain 4 days (a long weekend passes), a weekly one 9 days, the
+onboarding interval three intervals (at least 2 hours); a failure page and the boot's gated backup are never
+stale (their age means nothing), and neither is a step that is ``off``. ``now`` is the caller's: this module
+reads no clock. Nothing here is wired into a route yet: the Admin page that shows them is not built.
 """
 
 from __future__ import annotations
@@ -21,7 +28,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 _DEFAULT_STEPS_DIR = Path(__file__).resolve().parents[2] / "data" / "cron_steps"
@@ -41,6 +48,40 @@ REFUSAL_CODES: dict[str, frozenset[int]] = {
     "vendor_share_check": frozenset({75}),
 }
 
+# Every step name the script writes, and its cadence class, read from ``scripts/daily_cron.sh`` (a test pins
+# this set equal to the names ``note_step`` is called with, so a new step cannot be added without a cadence):
+#   nightly: backup (``snapshot "${target}" "nightly"``), editions_nightly, signin_prune (``prune_expired``),
+#     change_log_prune (``prune_change_log``) and warm_dashboards, all in the nightly wake block after the pass;
+#     warm_dashboards also runs after a weekly job, which only makes it fresher
+#   interval: onboarding (``onboard_loop``: ``wait_until "$(( $(date +%s) + ONBOARD_EVERY_S ))"``, default
+#     ``ONBOARD_EVERY_S`` 1800)
+#   weekly: master_refresh, term_mentions, vendor_share_check (each loop waits on ``next_weekly_epoch``)
+#   on_failure: failure_page (``page`` runs only when something failed)
+#   boot: backup_boot (``snapshot "${_boot_target}" "boot" gated``, once per container start)
+CADENCE: dict[str, str] = {
+    "backup": "nightly",
+    "editions_nightly": "nightly",
+    "signin_prune": "nightly",
+    "change_log_prune": "nightly",
+    "warm_dashboards": "nightly",
+    "onboarding": "interval",
+    "master_refresh": "weekly",
+    "term_mentions": "weekly",
+    "vendor_share_check": "weekly",
+    "failure_page": "on_failure",
+    "backup_boot": "boot",
+}
+
+# The display thresholds per cadence class (None = never stale). ``interval`` is computed from the interval.
+STALE_AFTER: dict[str, timedelta | None] = {
+    "nightly": timedelta(days=4),
+    "weekly": timedelta(days=9),
+    "on_failure": None,
+    "boot": None,
+}
+ONBOARD_EVERY_S_DEFAULT = 1800  # the script's ``ONBOARD_EVERY_S`` default
+INTERVAL_FLOOR = timedelta(hours=2)
+
 _STEP_NAME = re.compile(r"[a-z][a-z0-9_]*")
 _MAX_BYTES = 4096  # one status line is under 120 bytes; anything larger is not ours
 
@@ -48,21 +89,27 @@ _MAX_BYTES = 4096  # one status line is under 120 bytes; anything larger is not 
 @dataclass(frozen=True)
 class StepStatus:
     """One step's last run as the cron sidecar saw it: its exit status, when it ended (UTC; ``None`` when the
-    file's time did not parse) and how long it took in whole seconds."""
+    file's time did not parse) and how long it took in whole seconds. ``state`` is ``ran`` or ``off`` (a kill
+    switch skipped it)."""
 
     step: str
     rc: int
     at: datetime | None
     seconds: int
+    state: str = "ran"
 
 
 def _parse_at(raw: object) -> datetime | None:
+    """An aware UTC datetime, or ``None``. A value with no zone is read as UTC (the script writes UTC)."""
     if not isinstance(raw, str) or not raw:
         return None
     try:
-        return datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        at = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except ValueError:
         return None
+    if at.tzinfo is None:
+        return at.replace(tzinfo=timezone.utc)
+    return at.astimezone(timezone.utc)
 
 
 def _read_one(path: Path) -> StepStatus | None:
@@ -71,7 +118,9 @@ def _read_one(path: Path) -> StepStatus | None:
         if path.stat().st_size > _MAX_BYTES:
             return None
         doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (
+        Exception
+    ):  # noqa: BLE001 — any unreadable file (a RecursionError from a nested one too) is skipped
         return None
     if not isinstance(doc, dict):
         return None
@@ -82,7 +131,10 @@ def _read_one(path: Path) -> StepStatus | None:
         return None
     if isinstance(seconds, bool) or not isinstance(seconds, int) or seconds < 0:
         seconds = 0
-    return StepStatus(step=step, rc=rc, at=_parse_at(doc.get("at")), seconds=seconds)
+    state = doc.get("state", "ran")
+    if state not in ("ran", "off"):
+        state = "ran"
+    return StepStatus(step=step, rc=rc, at=_parse_at(doc.get("at")), seconds=seconds, state=state)
 
 
 def read_steps(dir: Path | str | None = None) -> list[StepStatus]:  # noqa: A002 — the caller's word
@@ -112,3 +164,29 @@ def failing(steps: list[StepStatus]) -> list[StepStatus]:
 def refused(steps: list[StepStatus]) -> list[StepStatus]:
     """The steps whose last run ended on a refusal code (``REFUSAL_CODES``): shown quietly, never as a failure."""
     return [s for s in steps if _is_refusal(s)]
+
+
+def _limit(cadence: str | None, onboard_every_s: int) -> timedelta | None:
+    if cadence == "interval":
+        return max(3 * timedelta(seconds=max(0, onboard_every_s)), INTERVAL_FLOOR)
+    if cadence is None:
+        return None
+    return STALE_AFTER.get(cadence)
+
+
+def stale(
+    steps: list[StepStatus], now: datetime, *, onboard_every_s: int = ONBOARD_EVERY_S_DEFAULT
+) -> list[StepStatus]:
+    """The steps whose file is older than their cadence allows (DISPLAY thresholds, not alarms; see the module).
+    Never stale: an ``off`` step, a step with no cadence class (``on_failure``, ``boot``, an unknown name). A file
+    whose time did not parse counts as stale (its age cannot be shown). ``now`` must be aware."""
+    out: list[StepStatus] = []
+    for s in steps:
+        if s.state == "off":
+            continue
+        limit = _limit(CADENCE.get(s.step), onboard_every_s)
+        if limit is None:
+            continue
+        if s.at is None or now - s.at > limit:
+            out.append(s)
+    return out

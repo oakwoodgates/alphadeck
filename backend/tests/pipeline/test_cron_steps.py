@@ -6,8 +6,11 @@ The shell writer (``note_step`` in ``scripts/daily_cron.sh``) is exercised for r
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+import pytest
 
 from pipeline import cron_steps
 
@@ -131,3 +134,90 @@ def test_every_refusal_code_is_one_the_script_logs_as_refused():
     assert set(cron_steps.REFUSAL_CODES) == set(arm)
     for step, codes in cron_steps.REFUSAL_CODES.items():
         assert codes == frozenset({75}) and arm[step] in script, step
+
+
+# --- the state, the clock and the edges ----------------------------------------------------------------------
+
+_NOW = datetime(
+    2026, 12, 14, 12, 0, tzinfo=timezone.utc
+)  # a fixed instant: the reader reads no clock
+
+
+def _at(step: str, ago: timedelta, *, state: str = "ran", rc: int = 0) -> cron_steps.StepStatus:
+    return cron_steps.StepStatus(step=step, rc=rc, at=_NOW - ago, seconds=0, state=state)
+
+
+def test_the_state_field_is_read_and_defaults_to_ran(tmp_path):
+    _write(tmp_path, "onboarding.json", '{"step": "onboarding", "rc": 0, "state": "off"}')
+    _write(tmp_path, "backup.json", '{"step": "backup", "rc": 0}')
+    _write(tmp_path, "term_mentions.json", '{"step": "term_mentions", "rc": 0, "state": "weird"}')
+    by = {s.step: s.state for s in cron_steps.read_steps(tmp_path)}
+    assert by == {"onboarding": "off", "backup": "ran", "term_mentions": "ran"}
+
+
+def test_a_time_is_always_aware_utc(tmp_path):
+    _write(tmp_path, "backup.json", '{"step": "backup", "rc": 0, "at": "2026-12-11T03:30:00"}')
+    _write(
+        tmp_path,
+        "signin_prune.json",
+        '{"step": "signin_prune", "rc": 0, "at": "2026-12-10T22:30:00-05:00"}',
+    )
+    by = {s.step: s.at for s in cron_steps.read_steps(tmp_path)}
+    assert by["backup"] == datetime(2026, 12, 11, 3, 30, tzinfo=timezone.utc)
+    assert by["signin_prune"] == datetime(2026, 12, 11, 3, 30, tzinfo=timezone.utc)
+    assert all(at.tzinfo is timezone.utc for at in by.values())
+
+
+def test_a_deeply_nested_file_is_skipped_not_raised(tmp_path):
+    _write(
+        tmp_path, "nested.json", "[" * 2000 + "]" * 2000
+    )  # under 4 KB, past the parser's recursion
+    _write(tmp_path, "backup.json", '{"step": "backup", "rc": 0}')
+    assert [s.step for s in cron_steps.read_steps(tmp_path)] == ["backup"]
+
+
+@pytest.mark.parametrize(
+    "step, ago, is_stale",
+    [
+        ("backup", timedelta(days=3, hours=23), False),  # a long weekend passes
+        ("backup", timedelta(days=4, minutes=1), True),
+        ("signin_prune", timedelta(days=5), True),
+        ("master_refresh", timedelta(days=8, hours=23), False),
+        ("vendor_share_check", timedelta(days=9, minutes=1), True),
+        ("onboarding", timedelta(hours=1, minutes=59), False),  # 3 x 1800 s is under the 2 h floor
+        ("onboarding", timedelta(hours=2, minutes=1), True),
+        ("failure_page", timedelta(days=400), False),  # its age means nothing
+        ("backup_boot", timedelta(days=400), False),
+        ("not_a_known_step", timedelta(days=400), False),
+    ],
+)
+def test_stale_uses_the_display_thresholds(step, ago, is_stale):
+    assert (cron_steps.stale([_at(step, ago)], _NOW) != []) is is_stale
+
+
+def test_an_off_step_is_never_stale_and_a_longer_interval_widens_onboarding():
+    assert cron_steps.stale([_at("master_refresh", timedelta(days=60), state="off")], _NOW) == []
+    late = _at("onboarding", timedelta(hours=5))
+    assert cron_steps.stale([late], _NOW) == [late]
+    assert cron_steps.stale([late], _NOW, onboard_every_s=7200) == []  # 3 x 2 h = 6 h
+
+
+def test_a_step_with_no_readable_time_is_stale():
+    st = cron_steps.StepStatus(step="backup", rc=0, at=None, seconds=0)
+    assert cron_steps.stale([st], _NOW) == [st]
+
+
+def test_every_cadence_class_has_a_threshold_rule():
+    assert set(cron_steps.CADENCE.values()) == {
+        "nightly",
+        "interval",
+        "weekly",
+        "on_failure",
+        "boot",
+    }
+    assert set(cron_steps.STALE_AFTER) == {"nightly", "weekly", "on_failure", "boot"}
+    script = (Path(__file__).resolve().parents[2] / "scripts" / "daily_cron.sh").read_text(
+        encoding="utf-8"
+    )
+    m = re.search(r'^ONBOARD_EVERY_S="\$\{ONBOARD_EVERY_S:-(\d+)\}"$', script, re.M)
+    assert m and int(m.group(1)) == cron_steps.ONBOARD_EVERY_S_DEFAULT

@@ -86,9 +86,15 @@ def test_a_failed_env_post_calls_the_hook_once_with_the_phrase_only(monkeypatch,
     _answer(monkeypatch, answer)
     seen: list[tuple] = []
     get_notifier(on_failure=lambda *a, **k: seen.append((a, k))).notify(_armed())
-    assert seen == [((phrase,), {})]
-    # never the URL, the text, the thesis name or the event label
-    assert "example.test" not in phrase and "Synthetic" not in phrase
+    (call,) = seen
+    args, kwargs = call
+    assert kwargs == {} and len(args) == 1
+    (received,) = args
+    assert received == phrase
+    # what the hook RECEIVED: never the URL's host, the text, the thesis name or the event label
+    event = _armed()
+    for leaked in ("example.test", "hooks", "http", event.thesis_name, event.label):
+        assert leaked not in received, leaked
 
 
 def test_a_delivered_post_calls_no_hook(monkeypatch):

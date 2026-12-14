@@ -430,20 +430,25 @@ newest_run_artifact() {
   LC_ALL=C ls -1 "${CRON_RUNS_DIR}" 2>/dev/null | grep '\.json$' | tail -n 1
 }
 
-# note_step STEP RC [SECONDS] -> the step's status file, "$STEPS_DIR/STEP.json":
-# `{"step": "STEP", "rc": RC, "at": "<UTC ISO time>", "seconds": SECONDS}`, written on success too (rc 0), so a
-# reader tells "ran fine at 22:41" from "never ran". STEP is a fixed lowercase identifier; RC is the exit status as
-# this script saw it (124 / 137 for a timeout). Atomic (a temp file in the same directory, then `mv`), printf only.
-# NEVER changes the caller's flow: every command is guarded, nothing is printed, it always returns 0.
+# note_step STEP RC [SECONDS] [STATE] -> the step's status file, "$STEPS_DIR/STEP.json":
+# `{"step": "STEP", "rc": RC, "at": "<UTC ISO time>", "seconds": SECONDS, "state": "ran"}`, written on success too
+# (rc 0), so a reader tells "ran fine at 22:41" from "never ran". STEP is a fixed lowercase identifier; RC is the
+# exit status as this script saw it (124 / 137 for a timeout). STATE is `ran` (the default) or `off`: a kill switch
+# skipped the step (written with rc 0, so "off" never reads as "stopped running"). Atomic (a temp file in the same
+# directory, readable by any user, then `mv`), printf only. NEVER changes the caller's flow: every command is
+# guarded, nothing is printed, it always returns 0.
 note_step() {
   {
     case "${2:-}" in '' | *[!0-9]*) return 0 ;; esac
     _ns_s="${3:-0}"
     case "${_ns_s}" in '' | *[!0-9]*) _ns_s=0 ;; esac
+    _ns_state="${4:-ran}"
+    case "${_ns_state}" in ran | off) ;; *) _ns_state=ran ;; esac
     _ns_at=$(date -u +%Y-%m-%dT%H:%M:%SZ) || _ns_at=""
     mkdir -p "${STEPS_DIR}" || return 0
     _ns_tmp=$(mktemp "${STEPS_DIR}/.${1}.XXXXXX") || return 0
-    if printf '{"step": "%s", "rc": %s, "at": "%s", "seconds": %s}\n' "$1" "$2" "${_ns_at}" "${_ns_s}" > "${_ns_tmp}"; then
+    chmod 644 "${_ns_tmp}" || :
+    if printf '{"step": "%s", "rc": %s, "at": "%s", "seconds": %s, "state": "%s"}\n' "$1" "$2" "${_ns_at}" "${_ns_s}" "${_ns_state}" > "${_ns_tmp}"; then
       mv -f "${_ns_tmp}" "${STEPS_DIR}/${1}.json" || rm -f "${_ns_tmp}"
     else
       rm -f "${_ns_tmp}"
@@ -593,17 +598,20 @@ beat_start() {
 # naming ASOF (the night it ran after) and WHERE (boot / nightly). Fail-open: never kills the loop.
 snapshot() {
   _sn_gate=""
-  [ "${3:-}" = gated ] && _sn_gate="--if-older-than-h ${BACKUP_MAX_AGE_H}"
+  # the status file: a GATED call (the boot's age gate) exits 0 when it skips, so it writes its own `backup_boot`
+  # and never overwrites the `backup` of a real dump (a failed nightly dump must stay visible)
+  _sn_step=backup
+  [ "${3:-}" = gated ] && _sn_gate="--if-older-than-h ${BACKUP_MAX_AGE_H}" && _sn_step=backup_boot
   _sn_t0=$(date +%s)
   # _sn_gate is split on purpose: empty, or the flag plus its (guarded, numeric) value
   if python -m pipeline.backup ${_sn_gate}; then
-    note_step backup 0 "$(elapsed_since "${_sn_t0}")"
+    note_step "${_sn_step}" 0 "$(elapsed_since "${_sn_t0}")"
     if [ -n "${HEARTBEAT_BACKUP_URL}" ]; then
       ping_url "${HEARTBEAT_BACKUP_URL}" "backup fresh"
     fi
   else
     _sn_rc=$?
-    note_step backup "${_sn_rc}" "$(elapsed_since "${_sn_t0}")"
+    note_step "${_sn_step}" "${_sn_rc}" "$(elapsed_since "${_sn_t0}")"
     echo "daily-cron: ${2} backup FAILED (exit ${_sn_rc}) (continuing)"
     # W0/S6: name the newest COMPLETE snapshot (labeled or not) so the page says what the operator still has
     _sn_newest=$(timeout 60 python -m pipeline.backup --newest 2>/dev/null | tail -n 1)
@@ -624,6 +632,7 @@ snapshot() {
 editions_nightly() {
   if [ "${EDITIONS_NIGHTLY}" = 0 ]; then
     echo "daily-cron: EDITIONS_NIGHTLY=0 — the editions nightly page job is OFF"
+    note_step editions_nightly 0 0 off
     return 0
   fi
   _en_rc_t0=$(date +%s)
@@ -654,6 +663,7 @@ editions_nightly() {
 warm_dashboards() {
   if [ "${ALPHADECK_WARM_DASHBOARDS:-1}" = 0 ]; then
     echo "daily-cron: ALPHADECK_WARM_DASHBOARDS=0 — the dashboard cache warm-up is OFF"
+    note_step warm_dashboards 0 0 off
     return 0
   fi
   _wd_rc_t0=$(date +%s)
@@ -1015,24 +1025,28 @@ if [ "${ONBOARD_EVERY_S}" -gt 0 ]; then
   onboard_loop &
 else
   echo "onboard-cron: ONBOARD_EVERY_S=0 — the staged onboarding job is OFF in this sidecar"
+  note_step onboarding 0 0 off
 fi
 # THE THIRD SCHEDULE — the weekly company-list refresh, likewise after the boot block and in the background.
 if [ "${MASTER_REFRESH}" != 0 ]; then
   master_refresh_loop &
 else
   echo "master-refresh: MASTER_REFRESH=0 — the weekly company-list refresh is OFF in this sidecar"
+  note_step master_refresh 0 0 off
 fi
 # THE FOURTH SCHEDULE — the weekly term-mentions count, likewise after the boot block and in the background.
 if [ "${TERM_MENTIONS}" != 0 ]; then
   term_mentions_loop &
 else
   echo "term-mentions: TERM_MENTIONS=0 — the weekly term-mentions count is OFF in this sidecar"
+  note_step term_mentions 0 0 off
 fi
 # THE FIFTH SCHEDULE — the weekly vendor share sweep, likewise after the boot block and in the background.
 if [ "${VENDOR_SHARE_CHECK}" != 0 ]; then
   vendor_share_check_loop &
 else
   echo "vendor-share-check: VENDOR_SHARE_CHECK=0 — the weekly vendor share sweep is OFF in this sidecar"
+  note_step vendor_share_check 0 0 off
 fi
 
 while :; do
