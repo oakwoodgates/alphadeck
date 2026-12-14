@@ -379,6 +379,12 @@ class HealthEvent:
     # known row, and never makes the Admin verdict unhealthy.
     insider_holds_new: tuple[str, ...] = ()
     insider_holds_more: int = 0
+    # the companies NEWLY failing the nightly fundamentals refresh (``pipeline/fundamentals_failures.py``: not
+    # failing on the artifacts before this pass), each its ticker or security id. A passenger's fault (the call
+    # still recorded; the stored fundamentals stay as last refreshed): one quiet line, once. Set by the pass AFTER
+    # ``assess_health``, never part of its verdict, so the Admin history (which re-derives the verdict) never
+    # carries it; the Admin run row counts the failures on a field of its own.
+    fundamentals_failed_new: tuple[str, ...] = ()
 
     @property
     def withheld(self) -> int:
@@ -460,6 +466,13 @@ class HealthEvent:
             bits.append(
                 f"{len(self.name_errors_new)} name(s) NEWLY failing to ingest: "
                 f"{listed(self.name_errors_new, list_budget)} — the thesis still recorded, not a cron error"
+            )
+        # a passenger's fault: the company's stored fundamentals stay as last refreshed, the call recorded
+        if self.fundamentals_failed_new:
+            bits.append(
+                f"{len(self.fundamentals_failed_new)} company(ies) newly failing the fundamentals refresh: "
+                f"{listed(self.fundamentals_failed_new, list_budget)} — fundamentals stay as last refreshed, "
+                "the call still recorded, not a cron error"
             )
         if self.withheld_no_live:
             bits.append(

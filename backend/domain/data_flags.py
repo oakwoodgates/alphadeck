@@ -63,6 +63,12 @@ THE KINDS (``KINDS``):
   (``ingest.edgar.lineage_facts.share_basis``, read from the cache by ``pipeline/predecessor_basis.py``). In doubt,
   and it reaches no Cockpit cell (no column reads the fundamentals share series): the NamePanel and Admin's quiet
   list say it. Today's view only, like ``fundamentals_not_current``.
+- ``fundamentals_refresh_failed`` — the nightly fundamentals refresh (step 1b) FAILED for the company on the newest
+  live pass that walked it, so its stored fundamentals stay as last refreshed
+  (``pipeline/fundamentals_failures.last_failures`` over the run artifacts: the first pass that lists the company
+  decides, failing or clean; a pass that did not walk it says nothing). In doubt, carrying the error text and that
+  pass's as-of; it reaches no Cockpit cell, so the NamePanel and Admin's quiet list say it. Today's view only,
+  like ``fundamentals_not_current``: the artifacts are tonight's record, not a history view's.
 
 A QUIET MARKER (``DataNote``) sits one step below a flag: INFORMATION about a name, not a defect in its data. It
 never marks a row, never grays a cell, and is listed apart from the flags. One kind at launch:
@@ -97,6 +103,7 @@ FUNDAMENTALS_LAG = "fundamentals_not_current"
 INSIDER_HOLD_OWED = "insider_row_held"
 INSIDER_HISTORY_MIXED = _INSIDER_HISTORY_KIND  # "insider_history_mixed"
 PREDECESSOR_SHARE_BASIS = "predecessor_share_basis"
+FUNDAMENTALS_REFRESH_FAILED = "fundamentals_refresh_failed"
 KINDS = (
     SPLIT_HOLD,
     SPLIT_REVIEW,
@@ -107,6 +114,7 @@ KINDS = (
     INSIDER_HOLD_OWED,
     INSIDER_HISTORY_MIXED,
     PREDECESSOR_SHARE_BASIS,
+    FUNDAMENTALS_REFRESH_FAILED,
 )
 
 KIND_LABEL = {
@@ -119,6 +127,7 @@ KIND_LABEL = {
     INSIDER_HOLD_OWED: "insider row held for review",
     INSIDER_HISTORY_MIXED: _INSIDER_HISTORY_LABEL,
     PREDECESSOR_SHARE_BASIS: "predecessor share counts held out",
+    FUNDAMENTALS_REFRESH_FAILED: "fundamentals refresh failed",
 }
 
 # --- quiet markers (information, not a defect — never a row mark) -----------------------------------------

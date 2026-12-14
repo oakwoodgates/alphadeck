@@ -2346,6 +2346,16 @@ class AdminRunEnvOut(BaseModel):
     notifier: str | None = None
 
 
+class AdminFundamentalsRefreshOut(BaseModel):
+    """The nightly fundamentals refresh on one pass (the run artifact's ``fundamentals_failures`` and the theses'
+    ``fundamentals_error``): ``failed`` = companies whose refresh failed (deduped across theses; a cached 404 and
+    a lock-busy "not refreshed" are not counted), ``thesis_errors`` = theses whose whole refresh step raised.
+    """
+
+    failed: int = 0
+    thesis_errors: int = 0
+
+
 class AdminRunOut(BaseModel):
     """One daily pass, as the run-of-record artifact recorded it (``pipeline/cron_run_log.py`` — the
     field names are the ARTIFACT's, not inventions): counts + outcomes only, value-free. ``healthy`` /
@@ -2390,6 +2400,10 @@ class AdminRunOut(BaseModel):
     ``pass_total_s`` is the WHOLE pass's wall time, the legs after the per-thesis loop included (unlike
     ``duration_s``, which ends with the loop); ``top_leg`` / ``top_leg_s`` name the leg it spent the most
     time in (``other`` = time no named leg claimed). All ``null`` on an artifact written before X5.
+
+    ``fundamentals_refresh`` counts the nightly fundamentals refresh's failures on that pass (a passenger: the
+    call still recorded). Never a ``problems`` line and never part of ``healthy``; ``null`` on a pass that did
+    not evaluate the refresh (``--no-live``, or an artifact written before the count existed).
     """
 
     ran_at: str
@@ -2421,6 +2435,7 @@ class AdminRunOut(BaseModel):
     pass_total_s: float | None = None
     top_leg: str | None = None
     top_leg_s: float | None = None
+    fundamentals_refresh: AdminFundamentalsRefreshOut | None = None
 
 
 class AdminPartialNightOut(BaseModel):

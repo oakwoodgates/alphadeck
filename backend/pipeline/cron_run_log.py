@@ -53,6 +53,7 @@ from typing import TYPE_CHECKING, Any
 from domain.feed_kinds import StaleFeedLabel, feed_kind
 from ingest.skips import dedup_skips
 from pipeline.edgar_coverage import EdgarCoverage, pass_fresh
+from pipeline.fundamentals_failures import flat_error, pass_outcomes
 from pipeline.ingest_skips import SkipDiff
 from pipeline.insider_amendment_scan import AmendmentScan
 from pipeline.insider_hold_scan import HoldScan
@@ -542,6 +543,9 @@ def build_run_payload(
     )
     # the ratio floor's per-thesis diagnostic: a thesis's company is fresh if ANY thesis fetched it this pass
     fresh_anywhere = pass_fresh(results)
+    # the fundamentals refresh's outcome per company, deduped across theses (a live pass only: a --no-live pass
+    # runs no refresh and evaluates nothing)
+    fund_failures, fund_clean = pass_outcomes(results) if allow_live else ([], [])
     return {
         "status": RUN_STATUS_FINISHED,
         # X1 — WHAT this run does (the `pass_kind` field: nightly or onboard), beside `run_kind` (how it was
@@ -643,6 +647,14 @@ def build_run_payload(
         # feed's monitor was disabled), so the reader checks presence, never truthiness.
         "tape_stale_days": tape_stale_days,
         "fund_shares_stale_days": fund_shares_stale_days,
+        # THE FUNDAMENTALS REFRESH (step 1b, ``pipeline/fundamentals_failures.py``): `fundamentals_evaluated` =
+        # a live pass (the only kind that refreshes); `fundamentals_failures` = one row per company whose refresh
+        # failed tonight (`security_id`, `ticker`, `cik`, `error` one line and bounded); `fundamentals_clean` =
+        # the security ids whose refresh ran clean. A cached 404 (`known_absent`) and a lock-busy "not refreshed"
+        # result are in neither. The data flag `fundamentals_refresh_failed` walks these lists. Readers use `.get`.
+        "fundamentals_evaluated": allow_live,
+        "fundamentals_failures": fund_failures,
+        "fundamentals_clean": fund_clean,
         "summary": {
             "theses": len(results),
             "appended": recorded,
@@ -839,6 +851,13 @@ def build_run_payload(
                     for f in getattr(r, "fundamentals", ()) or ()
                     for x in getattr(f, "screened", ()) or ()
                 ],
+                # the thesis-level failure of the fundamentals step (the whole step raised), one line and
+                # bounded; null when it did not. A count and a text, never a per-company flag.
+                "fundamentals_error": (
+                    flat_error(r.fundamentals_error)
+                    if getattr(r, "fundamentals_error", None)
+                    else None
+                ),
             }
             for r in results
         ],

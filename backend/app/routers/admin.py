@@ -41,6 +41,7 @@ from app.schemas_api import (
     AdminCronOut,
     AdminEditionsCutOut,
     AdminEditionsNightlyOut,
+    AdminFundamentalsRefreshOut,
     AdminLateOnlyNightOut,
     AdminMasterRefreshOut,
     AdminMissingCloseOut,
@@ -390,6 +391,24 @@ def _admin_run_out(payload: dict) -> AdminRunOut:
         pass_total_s=pass_total_s,
         top_leg=top_leg,
         top_leg_s=top_leg_s,
+        fundamentals_refresh=_fundamentals_refresh_out(payload),
+    )
+
+
+def _fundamentals_refresh_out(payload: dict) -> AdminFundamentalsRefreshOut | None:
+    """The fundamentals refresh's counts off the artifact: never a ``problems`` line, never the verdict (the
+    refresh is a passenger). ``None`` when the pass did not evaluate it (``--no-live``, or written before the key).
+    """
+    if not payload.get("fundamentals_evaluated"):
+        return None
+    failures = payload.get("fundamentals_failures")
+    return AdminFundamentalsRefreshOut(
+        failed=sum(1 for f in failures if isinstance(f, dict)) if isinstance(failures, list) else 0,
+        thesis_errors=sum(
+            1
+            for t in (payload.get("theses") or ())
+            if isinstance(t, dict) and t.get("fundamentals_error")
+        ),
     )
 
 

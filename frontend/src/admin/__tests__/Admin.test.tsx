@@ -706,6 +706,19 @@ describe("Admin — honest loudness on the freshness widget", () => {
     expect(screen.getAllByTestId("adm-cron").at(-1)?.textContent).not.toContain("whole pass");
   });
 
+  it("the run line counts fundamentals refresh failures only when there are any", () => {
+    const FUND_RUN = { ...OK_RUN, fundamentals_refresh: { failed: 2, thesis_errors: 1 } };
+    h.status = { ...h.status, data: { ...STATUS_CURRENT, last_run: FUND_RUN } };
+    renderAdmin();
+    const line = screen.getByTestId("adm-cron").textContent;
+    expect(line).toContain("2 fundamentals refresh failure(s)");
+    expect(line).toContain("1 thesis fundamentals step(s) failed");
+    const CLEAN_RUN = { ...OK_RUN, fundamentals_refresh: { failed: 0, thesis_errors: 0 } };
+    h.status = { ...h.status, data: { ...STATUS_CURRENT, last_run: CLEAN_RUN } };
+    renderAdmin();
+    expect(screen.getAllByTestId("adm-cron").at(-1)?.textContent).not.toContain("fundamentals");
+  });
+
   it("a GAPPY record is loud: gappy styling + the missed nights listed, and the cron chip says so", () => {
     h.status = { ...h.status, data: STATUS_GAPPY };
     renderAdmin();

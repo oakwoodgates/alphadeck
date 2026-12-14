@@ -157,7 +157,12 @@ sends nothing. It goes to the env notifier, never a workspace's webhook. Two cla
 | Class | What | Admin verdict |
 |---|---|---|
 | Alarm | The pass crashed; SEC data froze (zero completed EDGAR fetches, or below the ratio floor); a total ingest failure withheld a call; a thesis errored; the benchmark refresh failed; a self-audit check failed | `unhealthy` |
-| Benign | A `--no-live` withhold; newly failing names; newly stale feeds; new split-basis defects; new split call-offs; new successor CIKs; new owed Form 4/As; new held insider rows | Unchanged: the run did its job and a feed needs a repair |
+| Benign | A `--no-live` withhold; newly failing names; newly stale feeds; new split-basis defects; new split call-offs; new successor CIKs; new owed Form 4/As; new held insider rows; companies newly failing the fundamentals refresh | Unchanged: the run did its job and a feed needs a repair |
+
+The fundamentals refresh line is added after `assess_health`, never through it, so Admin's re-derived verdict
+and `problems` never carry it; the Admin run row counts the refresh's failures on its own field
+(`fundamentals_refresh`). "Newly" uses the walk below: a company the earlier artifacts already show failing
+does not page again.
 
 Alarms come first on the page. The freeze verdict reads completed fetches (a 2xx body,
 `EdgarClient.live_completed`) per company across the pass, because each thesis has its own client and a
@@ -175,6 +180,15 @@ before it finishes leaves `running`, or `crashed` when the pass caught its own e
 catch-up guard never read either as a finished night. The artifact is the baseline every monitor diffs
 against and the record Admin re-derives its verdict from. It holds counts, ids, tickers and accessions,
 never a thesis name or card content.
+
+The fundamentals refresh (step 1b, `pipeline/fundamentals_failures.py`) writes, on a live pass,
+`fundamentals_evaluated: true`, `fundamentals_failures` (per company, deduped across theses: security id,
+ticker, CIK, the error on one bounded line) and `fundamentals_clean` (the security ids refreshed cleanly). A
+cached 404 (`known_absent`) and a busy company lock (a later thesis retries it) are in neither list. Each
+thesis entry carries `fundamentals_error` when its whole step raised: a count and a text, never a per-company
+flag. The walk the page and the data flag read: per company, over the finished live evaluated artifacts newest
+first, the first pass that lists it decides (failures = failing, clean = not); a pass that lists it in neither
+says nothing.
 
 ## Who can do what
 

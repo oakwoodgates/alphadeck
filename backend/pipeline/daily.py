@@ -328,6 +328,9 @@ class ThesisRunResult:
     # fault is a passenger and never withholds or fails the call.
     fundamentals: tuple[FundamentalsResult, ...] = ()
     fundamentals_error: str | None = None
+    # the CIK of each security the step read from the master (``_refresh_fundamentals`` already holds the rows,
+    # so no extra query): the run artifact names a failing company by it (``pipeline/fundamentals_failures.py``)
+    fundamentals_ciks: dict[UUID, str | None] = field(default_factory=dict)
 
 
 @timed("fundamentals")  # X5 — the step's wall time on a metered pass (`pipeline/pass_timings.py`)
@@ -337,6 +340,7 @@ def _refresh_fundamentals(
     names: list[NameResult],
     client: EdgarClient,
     memo: PassMemo,
+    ciks: dict[UUID, str | None] | None = None,
 ) -> list[FundamentalsResult]:
     """Q17 STEP 1b — the filing-gated companyfacts refresh for the members THIS thesis's ``ingest_thesis``
     just walked (``names``): their submissions indexes were re-pulled moments ago at the recurring TTL, so
@@ -352,7 +356,10 @@ def _refresh_fundamentals(
     ``fetch_workers(allow_live)`` workers through this same client, then parsed and stored one name at a time
     on this connection as before, reading the fresh copies from disk; a pull that failed hands its exception to
     the name's read (``pipeline/ingest_fundamentals.py``). Off, or with ``ALPHADECK_INGEST_FETCH_CONCURRENCY=1``,
-    the step runs exactly as before."""
+    the step runs exactly as before.
+
+    ``ciks``, when given, is filled with the CIK of every security read from the master here (the rows are
+    already in hand: no extra query), so the run artifact can name a failing company by its CIK."""
     from pipeline.fetch_ahead import fetch_workers
     from pipeline.ingest_fundamentals import ingest_fundamentals_for_securities
 
@@ -369,6 +376,8 @@ def _refresh_fundamentals(
         sec = master.get(conn, n.security_id, tenant_id=DATA_TENANT_ID)
         if sec is not None:
             secs.append(sec)
+    if ciks is not None:
+        ciks.update({s.id: s.cik for s in secs})
     workers = (
         fetch_workers(bool(getattr(client, "allow_live", False)))
         if get_settings().nightly_fundamentals_prefetch
@@ -437,6 +446,54 @@ def _print_fundamentals(results: list[ThesisRunResult], asof: date | None = None
     for r in results:
         if r.fundamentals_error:
             print(f"WARNING: {r.name}: fundamentals refresh failed: {r.fundamentals_error}")
+
+
+def _with_fundamentals_page(
+    health: HealthEvent | None,
+    results: list[ThesisRunResult],
+    *,
+    asof: date,
+    allow_live: bool,
+    started_at: datetime,
+) -> HealthEvent | None:
+    """The health page with ONE quiet line naming the companies NEWLY failing the fundamentals refresh tonight
+    (``pipeline/fundamentals_failures.newly_failing``: against the run artifacts already on disk, this pass's own
+    left out), so a company failing every night pages once. Added to the page AFTER ``assess_health``, never
+    through its verdict: the Admin history re-derives that verdict and must show what the pass paged, and a
+    refresh failure is a passenger's (the call still recorded). Nothing new = the page as it was (``None`` stays
+    ``None``); a page that carries only this line is a benign one, like a newly failing name's. A live pass only;
+    fail-open (a fault here leaves the page as it was)."""
+    if not allow_live:
+        return health
+    try:
+        from dataclasses import replace as dataclass_replace
+
+        from pipeline import fundamentals_failures as ff
+
+        failures, _clean = ff.pass_outcomes(results)
+        if not failures:
+            return health
+        new = ff.newly_failing(
+            failures, list_run_logs(limit=20), exclude_started_at=started_at.isoformat()
+        )
+        if not new:
+            return health
+        labels = tuple(ff.page_label(f) for f in new)
+        if health is not None:
+            return dataclass_replace(health, fundamentals_failed_new=labels)
+        return HealthEvent(
+            asof=asof,
+            theses=len(results),
+            withheld_no_live=0,
+            withheld_failure=0,
+            errored=0,
+            edgar_fetches=sum(r.edgar_fetches for r in results),
+            frozen=False,
+            fundamentals_failed_new=labels,
+        )
+    except Exception:  # noqa: BLE001 — the line is a passenger's; the page goes out as it was
+        _log.exception("fundamentals refresh page line failed (fail-open)")
+        return health
 
 
 def _print_filing_index(results: list[ThesisRunResult]) -> None:
@@ -929,7 +986,14 @@ def _run_daily_loop(
         if allow_live and res.ingested:
             try:
                 res.fundamentals = tuple(
-                    _refresh_fundamentals(conn, thesis, res.ingested, edgar_client, fund_memo)
+                    _refresh_fundamentals(
+                        conn,
+                        thesis,
+                        res.ingested,
+                        edgar_client,
+                        fund_memo,
+                        ciks=res.fundamentals_ciks,
+                    )
                 )
             except Exception as e:  # noqa: BLE001 — a fundamentals fault is a passenger
                 conn.rollback()
@@ -2118,6 +2182,10 @@ def _run_daily_pass_locked(
         insider_holds_more=holds.new_more,
         # the RATIO FLOOR: too few of the eligible companies got fresh SEC data pages FROZEN too
         edgar_coverage=edgar_coverage,
+    )
+    # the companies NEWLY failing the fundamentals refresh: one quiet line on this page, outside the verdict
+    health = _with_fundamentals_page(
+        health, results, asof=asof, allow_live=allow_live, started_at=started_at
     )
     if health is not None:
         timed("health_page")(notifier.notify_health)(health)

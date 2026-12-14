@@ -6235,6 +6235,24 @@ export interface components {
             until: string;
         };
         /**
+         * AdminFundamentalsRefreshOut
+         * @description The nightly fundamentals refresh on one pass (the run artifact's ``fundamentals_failures`` and the theses'
+         *     ``fundamentals_error``): ``failed`` = companies whose refresh failed (deduped across theses; a cached 404 and
+         *     a lock-busy "not refreshed" are not counted), ``thesis_errors`` = theses whose whole refresh step raised.
+         */
+        AdminFundamentalsRefreshOut: {
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Thesis Errors
+             * @default 0
+             */
+            thesis_errors: number;
+        };
+        /**
          * AdminHeldRowOut
          * @description The held Table I row as the filing reported it (``txn_date`` is not here: see ``date_as_filed``).
          */
@@ -8051,6 +8069,10 @@ export interface components {
          *     ``pass_total_s`` is the WHOLE pass's wall time, the legs after the per-thesis loop included (unlike
          *     ``duration_s``, which ends with the loop); ``top_leg`` / ``top_leg_s`` name the leg it spent the most
          *     time in (``other`` = time no named leg claimed). All ``null`` on an artifact written before X5.
+         *
+         *     ``fundamentals_refresh`` counts the nightly fundamentals refresh's failures on that pass (a passenger: the
+         *     call still recorded). Never a ``problems`` line and never part of ``healthy``; ``null`` on a pass that did
+         *     not evaluate the refresh (``--no-live``, or an artifact written before the count existed).
          */
         AdminRunOut: {
             /** Ran At */
@@ -8134,6 +8156,7 @@ export interface components {
             top_leg?: string | null;
             /** Top Leg S */
             top_leg_s?: number | null;
+            fundamentals_refresh?: components["schemas"]["AdminFundamentalsRefreshOut"] | null;
         };
         /**
          * AdminRunsOut
