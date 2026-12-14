@@ -173,11 +173,18 @@ def _problems(health: HealthEvent | None) -> list[str]:
         )
     # the fundamentals refresh (a passenger: the call recorded): companies failing two passes running and theses
     # whose whole step newly raised, benign-marked; the page's own words (`fundamentals_bit`)
-    if health.fundamentals_failed_new or health.fundamentals_thesis_errors_new:
-        out.append(
-            f"{fundamentals_bit(health.fundamentals_failed_new, None, health.fundamentals_thesis_errors_new)}, "
-            f"{_BENIGN_MARK} in this run"
+    if (
+        health.fundamentals_failed_new
+        or health.fundamentals_thesis_errors_new
+        or health.fundamentals_missing_new
+    ):
+        words = fundamentals_bit(
+            health.fundamentals_failed_new,
+            None,
+            health.fundamentals_thesis_errors_new,
+            health.fundamentals_missing_new,
         )
+        out.append(f"{words}, {_BENIGN_MARK} in this run")
     if health.withheld_no_live:
         out.append(
             f"{health.withheld_no_live} call(s) withheld — no-live "
@@ -369,6 +376,9 @@ def _admin_run_out(payload: dict) -> AdminRunOut:
         ),
         fundamentals_thesis_errors_new=_count_or_none(payload.get("fundamentals_thesis_errors_new"))
         or 0,
+        fundamentals_missing_new=tuple(
+            str(x) for x in (payload.get("fundamentals_missing_new") or ()) if x
+        ),
     )
     summary = payload["summary"]
     pass_total_s, top_leg, top_leg_s = _timings_headline(payload)

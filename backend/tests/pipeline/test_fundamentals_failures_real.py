@@ -21,6 +21,8 @@ from pipeline.ingest_fundamentals import PassMemo
 from tests.pipeline.test_daily_fundamentals_prefetch import (
     T,
     _client,
+    _fact_rows,
+    _facts,
     _link,
     _Net,
     _sec,
@@ -169,20 +171,28 @@ def test_a_5xx_then_a_404_clears_the_flag(db, tmp_path, monkeypatch):
     assert ff.last_failures(docs) == {}
 
 
-def test_a_successor_whose_predecessor_404d_is_absent_not_failed(db, tmp_path, monkeypatch):
-    """The predecessor (a security of its own, read first) 404s; the successor read with it repeats that failure
-    from the pass memo, and repeats it as absent."""
+def test_a_successor_whose_predecessor_404d_is_still_read_and_refreshed(db, tmp_path, monkeypatch):
+    """The predecessor (a security of its own, read first) 404s: it has no companyfacts. The successor read with it
+    is NOT short-cut by the pass memo: its own read runs, the predecessor adds nothing, and it is refreshed.
+    """
     _switch(monkeypatch, False)
     _index(tmp_path, PRED, SUCC)
     pred = _sec(db, "PRD", PRED)
     succ = _sec(db, "SUC", SUCC)
     _link(db, succ, PRED, SUCC)
-    res, _ = _night(db, tmp_path, {}, [("PRD", pred), ("SUC", succ)])
+    quarter = ("2026-01-01", "2026-03-31", 100.0, "2026-05-01", "0001990205-26-000001")
+    answers = {f"/companyfacts/CIK{SUCC}": _facts(SUCC, quarter)}  # PRED: anything else answers 404
+    before = _fact_rows(db)
+    res, net = _night(db, tmp_path, answers, [("PRD", pred), ("SUC", succ)])
     by = {f.security_id: f for f in res.fundamentals}
-    assert by[pred].absent and by[succ].absent
-    assert by[succ].error.startswith(f"predecessor CIK {PRED}")  # the memo path, not its own read
+    assert by[pred].absent and by[pred].error
+    assert by[succ].error is None and by[succ].appended == 1 and not by[succ].absent
+    assert _fact_rows(db) == before + 1
+    assert (
+        net.companyfacts(PRED) and len(net.companyfacts(PRED)) == 1
+    )  # the predecessor was asked once
     page = ff.assess([res], [], allow_live=True)
-    assert page.failures == () and set(page.absent) == {str(pred), str(succ)}
+    assert page.failures == () and page.absent == (str(pred),) and page.clean == (str(succ),)
 
 
 def test_the_admin_row_counts_new_and_known(db, tmp_path, monkeypatch):
@@ -207,3 +217,34 @@ def test_the_admin_row_counts_new_and_known(db, tmp_path, monkeypatch):
     # the night it paged is not a green row: the page item is a problems line with the benign marker
     assert out.healthy is False
     assert any("two passes running: FLK" in p and "not an error" in p for p in out.problems)
+
+
+def _chained(outer: Exception, cik: str) -> Exception:
+    """``outer`` raised from data.sec.gov's 404 (``raise outer from http_404``)."""
+    req = httpx.Request("GET", f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json")
+    outer.__cause__ = httpx.HTTPStatusError(
+        "404 Not Found", request=req, response=httpx.Response(404, request=req)
+    )
+    return outer
+
+
+def test_a_404_cause_counts_only_when_the_raised_error_has_no_response_of_its_own(
+    db, tmp_path, monkeypatch
+):
+    """Through the real step: a plain error raised from a 404 (no response of its own) is a 404, absent; a 5xx
+    raised from a 404 carries its own response and is a failure."""
+    _switch(monkeypatch, False)
+    _index(tmp_path, NOFACTS, FLAKY)
+    wrapped = _sec(db, "WRP", NOFACTS)
+    fivexx = _sec(db, "FVX", FLAKY)
+    answers = {
+        f"/companyfacts/CIK{NOFACTS}": _chained(RuntimeError("read failed"), NOFACTS),
+        f"/companyfacts/CIK{FLAKY}": _chained(_503("x"), FLAKY),
+    }
+    res, _ = _night(db, tmp_path, answers, [("WRP", wrapped), ("FVX", fivexx)])
+    by = {f.security_id: f for f in res.fundamentals}
+    assert by[wrapped].error and by[wrapped].absent
+    assert by[fivexx].error and not by[fivexx].absent
+    page = ff.assess([res], [], allow_live=True)
+    assert page.absent == (str(wrapped),)
+    assert [f["security_id"] for f in page.failures] == [str(fivexx)]

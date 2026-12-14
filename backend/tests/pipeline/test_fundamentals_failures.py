@@ -67,6 +67,7 @@ def test_the_artifact_lists_failures_with_cik_and_clean_ids_deduped_by_security(
             "cik": "0000000001",
             "error": "HTTP 500 from data.sec.gov",
             "first": True,
+            "paged": False,
         }
     ]
     # the 404 is absent, never a failure; the busy name counts by its clean retry
@@ -348,3 +349,119 @@ def test_the_artifact_reads_hand_the_flag_the_walk_and_reading_twice_is_the_same
     # run_reads keeps its two-value shape for the dashboards
     readings, corrections = df.run_reads()
     assert readings == first.readings and corrections == first.corrections
+
+
+# --- passes by distinct as-of; the "companyfacts newly missing" item; the fail-open assessment --------------
+
+
+def _run(docs: list[dict], results, night: int, retry: int = 0) -> ff.FundamentalsPage:
+    """One pass for the as-of ``ASOF + night`` (``retry`` minutes after that night's first pass): assessed against
+    ``docs`` (newest first) through the real ``assess``, its artifact built by the real payload and put in front.
+    """
+    asof = ASOF + timedelta(days=night)
+    started = STARTED + timedelta(days=night, minutes=retry)
+    page = ff.assess(
+        results, docs, allow_live=True, asof=asof, exclude_started_at=started.isoformat()
+    )
+    docs.insert(
+        0,
+        cron_run_log.build_run_payload(
+            results,
+            asof=asof,
+            allow_live=True,
+            started_at=started,
+            finished_at=started + timedelta(minutes=5),
+            fundamentals=page,
+        ),
+    )
+    return page
+
+
+def _absent(sid, ticker="AAA"):
+    return [_result("T", FundResult(ticker, sid, error="404 Not Found", absent=True))]
+
+
+def _clean(sid, ticker="AAA"):
+    return [_result("T", FundResult(ticker, sid, appended=1))]
+
+
+def test_a_same_as_of_retry_never_pages_and_the_next_night_pages_once():
+    a = uuid.uuid4()
+    docs: list[dict] = []
+    assert _run(docs, _fail(a), 0).paged == ()
+    assert (
+        _run(docs, _fail(a), 0, retry=20).paged == ()
+    )  # a retry of the same night is not night two
+    assert _run(docs, _fail(a), 1).paged == ("AAA",)  # the next night still failing: pages
+    assert _run(docs, _fail(a), 1, retry=20).paged == ()  # its retry: already paged for this as-of
+    assert _run(docs, _fail(a), 2).paged == ()  # chronic: once
+
+
+def test_the_newest_pass_of_an_as_of_decides_it():
+    a = uuid.uuid4()
+    docs: list[dict] = []
+    _run(docs, _fail(a), 0)
+    _run(docs, _clean(a), 0, retry=20)  # the night's retry refreshed it: that night reads clean
+    assert _run(docs, _fail(a), 1).paged == ()
+
+
+def test_clean_then_absent_is_newly_missing_once_and_never_flagged():
+    a = uuid.uuid4()
+    docs: list[dict] = []
+    _run(docs, _clean(a), 0)
+    page = _run(docs, _absent(a), 1)
+    assert page.missing == ("AAA",) and page.missing_ids == (str(a),) and page.paged == ()
+    assert docs[0]["fundamentals_missing_new"] == ["AAA"]
+    assert ff.last_failures(docs) == {}  # no data flag
+    assert _run(docs, _absent(a), 1, retry=20).missing == ()  # its retry: already told
+    assert _run(docs, _absent(a), 2).missing == ()  # absent after absent says nothing
+
+
+def test_failed_then_absent_and_a_first_ever_absent_say_nothing():
+    a, b = uuid.uuid4(), uuid.uuid4()
+    docs: list[dict] = []
+    _run(docs, _fail(a), 0)
+    assert _run(docs, _absent(a), 1).missing == ()
+    assert _run(docs, _absent(b), 2).missing == ()  # no earlier listing: not "newly" missing
+
+
+def test_the_newly_missing_item_pages_benign_and_shows_on_the_admin_row():
+    a = uuid.uuid4()
+    docs: list[dict] = []
+    _run(docs, _clean(a), 0)
+    results = _absent(a)
+    for r in results:
+        r.edgar_fetches = r.edgar_fetches_completed = 10
+    _run(docs, results, 1)
+    ev = daily.assess_health(results, asof=ASOF, allow_live=True, fundamentals_missing_new=("AAA",))
+    assert ev is not None and not (ev.frozen or ev.errored)
+    assert "companyfacts newly missing" in ev.label
+    row = _admin_run_out(docs[0])
+    assert row.healthy is False
+    (line,) = row.problems
+    assert "companyfacts newly missing (a 404 after a clean refresh): AAA" in line
+    assert "not an error" in line
+
+
+def test_a_failing_assessment_still_writes_the_artifact(monkeypatch, tmp_path):
+    """``_assess_fundamentals`` is fail-open: a fault in the assessment of tonight's results is logged and the
+    pass writes its artifact as not evaluated, exactly as before (never a crash page over recorded calls).
+    """
+    from tests.pipeline.test_daily import _ASOF, _prime_pass, _Silent
+
+    run_dir = tmp_path / "cron_runs"
+    monkeypatch.setattr(cron_run_log, "_DEFAULT_CRON_RUNS", run_dir)
+    _prime_pass(monkeypatch)
+    monkeypatch.setattr(daily, "write_cron_run_log", cron_run_log.write_cron_run_log)
+    res = _fail(uuid.uuid4())
+    monkeypatch.setattr(daily, "run_daily", lambda conn, **k: res)
+
+    def _boom(*a, **k):
+        raise RuntimeError("assessment boom")
+
+    monkeypatch.setattr(ff, "pass_outcomes", _boom)  # tonight's results cannot be assessed
+    out = daily.run_daily_pass(asof=_ASOF, allow_live=True, notifier=_Silent())
+    assert out.log_path is not None
+    doc = json.loads(out.log_path.read_text(encoding="utf-8"))
+    assert doc["status"] == "finished" and doc["fundamentals_evaluated"] is False
+    assert doc["summary"]["theses"] == 1

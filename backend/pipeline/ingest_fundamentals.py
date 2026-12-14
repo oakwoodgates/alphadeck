@@ -163,20 +163,20 @@ def ingest_fundamentals_for_securities(
         # S31 PR 2 — a successor issuer's confirmed predecessors (``securities/cik_lineage.py``) are read with it; each
         # predecessor CIK is pulled at most once per pass too (a copy pulled this pass is read from the cache)
         preds = cik_lineage.predecessor_ciks(conn, [sec.id]).get(sec.id, ()) if cik else ()
+        # a predecessor that FAILED this pass fails its successor without a read; one that 404'd (no
+        # companyfacts) does not: the successor's own read runs and the predecessor adds nothing
+        # (``ingest.fundamentals._companyfacts_or_none``)
         pred_failed = next(
-            ((p, memo.companies[int(p)]) for p in preds if memo.companies.get(int(p)) is not None),
+            (
+                (p, memo.companies[int(p)])
+                for p in preds
+                if memo.companies.get(int(p)) is not None and int(p) not in memo.absent_ciks
+            ),
             None,
         )
         if pred_failed is not None:
             p, (perr, _absent) = pred_failed
-            results.append(
-                NameResult(
-                    sec.ticker,
-                    sec.id,
-                    error=f"predecessor CIK {p}: {perr}",
-                    absent=int(p) in memo.absent_ciks,
-                )
-            )
+            results.append(NameResult(sec.ticker, sec.id, error=f"predecessor CIK {p}: {perr}"))
             continue
         # W1 — the per-company write lock (`db/write_lock.py`): the store is a read-compare-append on this
         # security's `fact_fundamentals` versions, so it runs only while this connection holds the company —
@@ -222,7 +222,13 @@ def ingest_fundamentals_for_securities(
         except Exception as e:  # noqa: BLE001 — fail-visible: capture, roll back, keep going
             conn.rollback()
             known = isinstance(e, CachedNotFound)
-            no_facts = _is_http_404(e) or _is_http_404(e.__cause__ or e)
+            # a 404 on the exception itself; its cause only when the exception carries no response of its own
+            # (a 5xx or a parse error raised from a 404 is a failure, not "no companyfacts")
+            no_facts = _is_http_404(e) or (
+                getattr(e, "response", None) is None
+                and e.__cause__ is not None
+                and _is_http_404(e.__cause__)
+            )
             if cik is not None:
                 memo.companies.setdefault(cik, (str(e), known))
                 if no_facts and memo.companies[cik] == (str(e), known):
@@ -262,7 +268,13 @@ def _readers(
         reader = _settled(client, prefetched, cik)
         from_prefetch = True
     pred_readers: dict[str, Any] = {
-        p: EdgarClient(cache_dir=client.cache_dir, allow_live=False)
+        # a predecessor that 404'd this pass is read through the recurring client, whose negative cache answers
+        # it again with no request (a cache-only reader would miss instead of reading "no companyfacts")
+        p: (
+            client
+            if int(p) in memo.absent_ciks
+            else EdgarClient(cache_dir=client.cache_dir, allow_live=False)
+        )
         for p in preds
         if int(p) in memo.companies
     }

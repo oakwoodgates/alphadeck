@@ -450,11 +450,12 @@ def _print_fundamentals(results: list[ThesisRunResult], asof: date | None = None
 
 
 def _assess_fundamentals(
-    results: list[ThesisRunResult], *, allow_live: bool, started_at: datetime
+    results: list[ThesisRunResult], *, allow_live: bool, asof: date, started_at: datetime
 ) -> FundamentalsPage:
     """The fundamentals refresh's outcome against the earlier run artifacts (``fundamentals_failures.assess``),
     BEFORE this pass's artifact is written, so the artifact saves what the page says and Admin re-derives it.
-    Fail-open: a fault reads as tonight's lists with no history (nothing pages)."""
+    Fail-open: a fault is logged and reads as not evaluated (an empty page), so the artifact is still written.
+    """
     from pipeline import fundamentals_failures as ff
 
     try:
@@ -462,11 +463,12 @@ def _assess_fundamentals(
             results,
             list_run_logs(limit=20),
             allow_live=allow_live,
+            asof=asof,
             exclude_started_at=started_at.isoformat(),
         )
     except Exception:  # noqa: BLE001 — the refresh's record is a passenger's
         _log.exception("fundamentals refresh assessment failed (fail-open)")
-        return ff.assess(results, (), allow_live=allow_live)
+        return FundamentalsPage()
 
 
 def _print_filing_index(results: list[ThesisRunResult]) -> None:
@@ -1175,6 +1177,7 @@ def assess_health(
     split_called_off_new: tuple[str, ...] = (),
     fundamentals_failed_new: tuple[str, ...] = (),
     fundamentals_thesis_errors_new: int = 0,
+    fundamentals_missing_new: tuple[str, ...] = (),
 ) -> HealthEvent | None:
     """R4 — the run's pageable health, or None when the run was clean (loudness marks the exception). Unhealthy
     = a FREEZE (a live run during which no EDGAR fetch COMPLETED across the theses it processed — the R1
@@ -1274,8 +1277,9 @@ def assess_health(
 
     ``fundamentals_failed_new`` are the labels of companies whose fundamentals refresh has now failed on two
     evaluated passes running, ``fundamentals_thesis_errors_new`` the count of theses whose whole refresh step
-    newly raised (``pipeline/fundamentals_failures.assess``, saved on the artifact). Benign-class: a passenger's
-    fault, the call recorded — it pages once.
+    newly raised, ``fundamentals_missing_new`` the labels of companies whose companyfacts newly 404 after a clean
+    refresh (``pipeline/fundamentals_failures.assess``, saved on the artifact). Benign-class: a passenger's fault,
+    the call recorded — each pages once.
     """
     theses = len(results)
     # split withheld by its ACTUAL reason — a --no-live dev run is benign, a total failure is an alarm; a page
@@ -1317,6 +1321,7 @@ def assess_health(
         or insider_holds_more
         or fundamentals_failed_new
         or fundamentals_thesis_errors_new
+        or fundamentals_missing_new
     ):
         return None  # healthy — no page
     return HealthEvent(
@@ -1346,6 +1351,7 @@ def assess_health(
         insider_holds_more=insider_holds_more,
         fundamentals_failed_new=tuple(fundamentals_failed_new),
         fundamentals_thesis_errors_new=fundamentals_thesis_errors_new,
+        fundamentals_missing_new=tuple(fundamentals_missing_new),
     )
 
 
@@ -2095,7 +2101,9 @@ def _run_daily_pass_locked(
     edgar_coverage = coverage_of(results, floor=settings.freeze_completed_floor)
     # the fundamentals refresh against the earlier artifacts (read before this pass's artifact is finished): the
     # per-company lists and what pages (two failing passes running; a thesis's whole step newly raising)
-    fundamentals = _assess_fundamentals(results, allow_live=allow_live, started_at=started_at)
+    fundamentals = _assess_fundamentals(
+        results, allow_live=allow_live, asof=asof, started_at=started_at
+    )
     outcome = DailyPassOutcome(
         results=results,
         asof=asof,
@@ -2167,6 +2175,7 @@ def _run_daily_pass_locked(
         # the fundamentals refresh: companies failing two passes running, theses whose step newly raised (benign)
         fundamentals_failed_new=fundamentals.paged,
         fundamentals_thesis_errors_new=fundamentals.thesis_errors_new,
+        fundamentals_missing_new=fundamentals.missing,
         # T7 — the NEW successor-CIK rows page once (benign-class: a data gap the operator's Adopt repairs)
         successor_cik_new=successor.new_labels,
         # R8-A — the NEW Form 4/A amendments owed a decision page once (benign-class)

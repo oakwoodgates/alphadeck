@@ -56,8 +56,8 @@ def _with_webhook(settings, url):
 
 def _live_pass(monkeypatch, runs: Path, *, real_extraction: bool = False):
     """One live pass whose artifact is really written (the primed seams stub it out). The extraction step returns
-    a clean (skipped) block unless ``real_extraction``: then the REAL step runs on the primed pass's fake
-    connection, which has no cursor, so its own error path answers (``error_block``)."""
+    a clean (skipped) block unless ``real_extraction``: then the REAL step runs (a test sets its fault).
+    """
     monkeypatch.setattr(daily, "write_cron_run_log", cron_run_log.write_cron_run_log)
     from pipeline import nightly_extraction
 
@@ -119,21 +119,25 @@ def test_per_item_errors_are_counted_with_a_few_bounded_one_line_samples(monkeyp
 
 
 def test_an_extraction_step_reporting_status_error_is_a_failed_leg(monkeypatch, runs, posted):
-    """``run_nightly_extraction`` never raises: its fault IS its ``error_block``. The real step over a connection
-    it cannot read (direct input: the primed pass's fake connection) reports ``status: error``, and the leg is
-    recorded as failed whole, with the block's own error text."""
+    """``run_nightly_extraction`` never raises: its fault IS its ``error_block``. The real step, its work-list
+    read made to fail (the explicit fault), reports ``status: error`` through its real ``error_block``, and the leg
+    is recorded as failed whole, with the block's own error text."""
     from domain.settings import get_settings
+    from pipeline import nightly_extraction
 
-    assert (
-        get_settings().platform_extraction_max_names != 0
-    )  # the step runs (the kill switch is off)
+    assert get_settings().platform_extraction_max_names != 0  # the step runs (kill switch off)
+
+    def _work_list(conn, **k):
+        raise RuntimeError("work list unreadable")
+
+    monkeypatch.setattr(nightly_extraction, "work_list", _work_list)
     _prime_pass(monkeypatch)
     _out, doc = _live_pass(monkeypatch, runs, real_extraction=True)
     assert doc["platform_extraction"]["status"] == "error"
+    assert doc["platform_extraction"]["error"] == "the step failed (RuntimeError)"
     legs = {x["leg"]: x for x in doc["passenger_failures"]["legs"]}
     assert legs["platform_extraction"]["raised"] is True
-    assert legs["platform_extraction"]["error"] == doc["platform_extraction"]["error"]
-    assert doc["platform_extraction"]["error"].startswith("the step failed (")
+    assert legs["platform_extraction"]["error"] == "the step failed (RuntimeError)"
 
 
 # --- the repeat line: _record_passengers over hand-written artifacts -----------------------------------------

@@ -6,23 +6,25 @@ artifacts on disk (pure: no database, no network):
 
 - **The run artifact** (``FundamentalsPage.payload``, through ``cron_run_log.build_run_payload``): a live pass
   writes ``fundamentals_evaluated: true`` and three per-company lists, deduped across theses:
-  ``fundamentals_failures`` (``security_id``, ``ticker``, ``cik``, the error on one bounded line, and ``first``: no
-  earlier pass shows it failing right before), ``fundamentals_clean`` and ``fundamentals_absent`` (a 404, fresh or
-  cached, for the company or a predecessor read with it: the company has no companyfacts, which is not a refresh
-  failure). A lock-busy "not refreshed" result (another writer held the company; a later thesis retries it) is in
+  ``fundamentals_failures`` (``security_id``, ``ticker``, ``cik``, the error on one bounded line, ``first`` and
+  ``paged``), ``fundamentals_clean`` and ``fundamentals_absent`` (a 404, fresh or cached: the company has no
+  companyfacts, which is not a refresh failure; a predecessor's 404 only means it adds nothing). A lock-busy "not refreshed" result (another writer held the company; a later thesis retries it) is in
   none of them. A thesis whose whole step raised carries its text on its own entry (``fundamentals_error``).
 - **The health page**, saved on the artifact so Admin re-derives exactly what paged: ``fundamentals_failed_new``
   (the companies whose failure became TWO evaluated passes running tonight, ``paged``) and
   ``fundamentals_thesis_errors_new`` (the theses whose whole step raised tonight and not on the previous evaluated
-  pass that covered them; a count, never a name).
+  pass that covered them; a count, never a name), and ``fundamentals_missing_new`` (companies clean on their
+  previous listed as-of that 404 tonight, once; ids in ``fundamentals_missing_new_ids``).
 - **The data flag** ``fundamentals_refresh_failed`` (``pipeline/data_flags.py``, through ``last_failures``).
 
 THE WALK: per security, over the artifacts newest first, finished live passes that evaluated the refresh only, the
 passes that LIST the security (in any of the three lists) are its history; a pass that lists it in none (it did not
 walk the company: a catch-up that skipped its theses, a lock-busy night) says nothing. The flag reads the newest
-listing pass: failures = flagged; clean or absent = not. The page reads the two newest: a company pages on the
-pass where it has failed on two listing passes running and had not on the one before those, so a one-night blip
-never pages, a chronic failure pages once, and a flapper pages again only after failing twice running again.
+listing pass: failures = flagged; clean or absent = not. The page reads the two newest DISTINCT as-of dates
+(for an as-of several passes listed, the newest decides): a company pages on the pass where it has failed on two
+listed as-ofs running and had not on the one before those, so a one-night blip or a same-night retry never pages,
+a chronic failure pages once, and a flapper pages again only after failing twice running again. A company that
+was clean and now 404s goes on a "companyfacts newly missing" item once (``missing``); it never raises the flag.
 """
 
 from __future__ import annotations
@@ -40,6 +42,8 @@ FAILURES_KEY = "fundamentals_failures"
 CLEAN_KEY = "fundamentals_clean"
 ABSENT_KEY = "fundamentals_absent"
 PAGED_KEY = "fundamentals_failed_new"
+MISSING_KEY = "fundamentals_missing_new"
+MISSING_IDS_KEY = "fundamentals_missing_new_ids"
 THESIS_ERRORS_NEW_KEY = "fundamentals_thesis_errors_new"
 # the most characters of one error text the artifact keeps (one line; the full text was printed by the pass)
 ERROR_CHARS = 300
@@ -48,7 +52,8 @@ ERROR_CHARS = 300
 LOCK_BUSY_PREFIX = "not refreshed: "
 
 FAILED = "failed"
-OK = "ok"
+CLEAN = "clean"
+ABSENT = "absent"
 
 
 def flat_error(text: object) -> str:
@@ -121,12 +126,13 @@ def _asof(doc: Mapping[str, Any]) -> date | None:
 
 
 def _listings(doc: Mapping[str, Any]) -> dict[str, tuple[str, Mapping[str, Any] | None]]:
-    """``security_id -> (FAILED | OK, the failure row or None)`` for every security one artifact lists."""
+    """``security_id -> (FAILED | CLEAN | ABSENT, the failure row or None)`` for every security one artifact
+    lists."""
     out: dict[str, tuple[str, Mapping[str, Any] | None]] = {}
-    for key in (CLEAN_KEY, ABSENT_KEY):
+    for key, state in ((CLEAN_KEY, CLEAN), (ABSENT_KEY, ABSENT)):
         for s in doc.get(key) or []:
             if s:
-                out[str(s)] = (OK, None)
+                out[str(s)] = (state, None)
     for row in doc.get(FAILURES_KEY) or []:
         if isinstance(row, Mapping) and row.get("security_id"):
             out[str(row["security_id"])] = (FAILED, row)
@@ -134,20 +140,25 @@ def _listings(doc: Mapping[str, Any]) -> dict[str, tuple[str, Mapping[str, Any] 
 
 
 def histories(
-    payloads: Iterable[Mapping[str, Any]], *, depth: int = 2
+    payloads: Iterable[Mapping[str, Any]], *, depth: int = 2, skip_asof: date | None = None
 ) -> dict[str, list[tuple[str, Mapping[str, Any] | None, date | None]]]:
-    """THE WALK (module docstring): per security id, its newest ``depth`` listings ``(state, row, pass as-of)``,
-    newest first, over the evaluated passes in ``payloads`` (NEWEST FIRST, ``cron_run_log.list_run_logs``).
+    """THE WALK (module docstring): per security id, its listings on its newest ``depth`` DISTINCT as-of dates
+    ``(state, row, as-of)``, newest first, over the evaluated passes in ``payloads`` (NEWEST FIRST,
+    ``cron_run_log.list_run_logs``). For an as-of several passes listed (a retry, a manual pass), the newest
+    decides. ``skip_asof`` leaves out every pass of that as-of (tonight's, whose newest pass is this one).
     Fail-open per artifact and per row."""
     out: dict[str, list[tuple[str, Mapping[str, Any] | None, date | None]]] = {}
     for doc in payloads:
         if not isinstance(doc, Mapping) or not evaluated_pass(doc):
             continue
         on = _asof(doc)
+        if skip_asof is not None and on == skip_asof:
+            continue
         for key, (state, row) in _listings(doc).items():
             seen = out.setdefault(key, [])
-            if len(seen) < depth:
-                seen.append((state, row, on))
+            if len(seen) >= depth or any(x[2] == on for x in seen):
+                continue  # a newer pass of this as-of already decided it
+            seen.append((state, row, on))
     return out
 
 
@@ -186,6 +197,9 @@ class FundamentalsPage:
     absent: tuple[str, ...] = ()
     paged: tuple[str, ...] = ()
     thesis_errors_new: int = 0
+    # companies that had companyfacts on their previous listing (clean) and 404 tonight: labels, and their ids
+    missing: tuple[str, ...] = ()
+    missing_ids: tuple[str, ...] = ()
 
     def payload(self) -> dict:
         return {
@@ -195,6 +209,8 @@ class FundamentalsPage:
             ABSENT_KEY: list(self.absent),
             PAGED_KEY: list(self.paged),
             THESIS_ERRORS_NEW_KEY: self.thesis_errors_new,
+            MISSING_KEY: list(self.missing),
+            MISSING_IDS_KEY: list(self.missing_ids),
         }
 
 
@@ -231,11 +247,19 @@ def assess(
     payloads: Iterable[Mapping[str, Any]],
     *,
     allow_live: bool,
+    asof: date | None = None,
     exclude_started_at: str | None = None,
 ) -> FundamentalsPage:
     """Tonight's outcome against the earlier artifacts (``payloads`` newest first; this pass's own left out by
-    ``exclude_started_at``). A ``--no-live`` pass evaluates nothing. No earlier evaluated artifact = every
-    failure is a first one, and nothing pages (a failure pages only on its second pass running)."""
+    ``exclude_started_at``). A ``--no-live`` pass evaluates nothing.
+
+    History is by DISTINCT as-of (``histories``): earlier passes of tonight's ``asof`` (a retry, a manual pass)
+    are not history, and what one of them already paged is not paged again. A failure row's ``first`` = the
+    previous as-of that listed the company did not show it failing; ``paged`` = it goes on tonight's page (it
+    failed on the previous listed as-of too, not on the one before, and no earlier pass of tonight's as-of paged
+    it). A company ABSENT tonight whose previous listed as-of was CLEAN goes on the "companyfacts newly missing"
+    item, once; absent after absent, or after a failure, says nothing. No earlier evaluated artifact = nothing
+    pages."""
     if not allow_live:
         return FundamentalsPage()
     earlier = [
@@ -244,17 +268,34 @@ def assess(
         if isinstance(d, Mapping)
         and (exclude_started_at is None or d.get("started_at") != exclude_started_at)
     ]
+    same = [d for d in earlier if asof is not None and evaluated_pass(d) and _asof(d) == asof]
+    already_paged = {
+        str(row.get("security_id"))
+        for d in same
+        for row in d.get(FAILURES_KEY) or []
+        if isinstance(row, Mapping) and row.get("paged")
+    }
+    already_missing = {str(x) for d in same for x in d.get(MISSING_IDS_KEY) or []}
     failures, clean, absent = pass_outcomes(results)
-    past = histories(earlier, depth=2)
+    tickers = {
+        str(f.security_id): f.ticker for r in results for f in getattr(r, "fundamentals", ()) or ()
+    }
+    past = histories(earlier, depth=2, skip_asof=asof)
     rows: list[dict] = []
     paged: list[str] = []
     for f in failures:
         seen = past.get(f["security_id"], [])
         prev_failed = bool(seen) and seen[0][0] == FAILED
         before_failed = len(seen) > 1 and seen[1][0] == FAILED
-        rows.append({**f, "first": not prev_failed})
-        if prev_failed and not before_failed:
+        pages = prev_failed and not before_failed and f["security_id"] not in already_paged
+        rows.append({**f, "first": not prev_failed, "paged": pages})
+        if pages:
             paged.append(page_label(f))
+    missing_ids = [
+        sid
+        for sid in absent
+        if (seen := past.get(sid)) and seen[0][0] == CLEAN and sid not in already_missing
+    ]
     return FundamentalsPage(
         evaluated=True,
         failures=tuple(rows),
@@ -262,4 +303,8 @@ def assess(
         absent=tuple(absent),
         paged=tuple(paged),
         thesis_errors_new=_thesis_errors_new(results, earlier),
+        missing=tuple(
+            page_label({"security_id": sid, "ticker": tickers.get(sid)}) for sid in missing_ids
+        ),
+        missing_ids=tuple(missing_ids),
     )
