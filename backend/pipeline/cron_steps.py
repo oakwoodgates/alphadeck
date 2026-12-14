@@ -11,9 +11,9 @@ writes nothing itself (the shell that ran it does).
 
 ``read_steps`` is pure file reads and FAIL-OPEN: a missing directory is an empty list, and a malformed,
 half-written or unreadable file is skipped, never raised. A temp file in flight (``.<step>.XXXXXX``) is never
-read. ``failing`` keeps the steps whose last exit was not 0 (124 / 137: the step's ``timeout`` stopped it; some
-steps have expected non-zero outcomes, such as 75 for a run refused by the nightly window, which the reader
-shows as they are). Nothing here is wired into a route yet: the Admin page that shows them is not built.
+read. ``failing`` keeps the steps whose last exit was not 0 and is not one of the step's ``REFUSAL_CODES``
+(124 / 137: the step's ``timeout`` stopped it); ``refused`` keeps the ones that ended on a refusal code, for a
+quiet line. Nothing here is wired into a route yet: the Admin page that shows them is not built.
 """
 
 from __future__ import annotations
@@ -25,6 +25,21 @@ from datetime import datetime
 from pathlib import Path
 
 _DEFAULT_STEPS_DIR = Path(__file__).resolve().parents[2] / "data" / "cron_steps"
+
+# The exit codes the cron script itself treats as a refusal, not a failure (its own ``case`` line logs them as
+# REFUSED and goes on, or its loop retries them). Only codes the script already handles that way:
+#   editions_nightly 75: ``75) echo "daily-cron: editions nightly REFUSED ..."`` in ``editions_nightly``
+#   master_refresh 75: ``75) echo "master-refresh: REFUSED ..."``; the loop retries only on 75
+#   term_mentions 75: ``75) echo "term-mentions: REFUSED or STOPPED ..."``; the loop retries only on 75
+#   vendor_share_check 75: ``75) echo "vendor-share-check: refused or stopped for the nightly window ..."``
+# vendor_share_check's exit 1 is NOT here: the script says it is "three vendor reads failed in a row, or the run
+# itself did", so a crash exits 1 too and must stay visible as a failure.
+REFUSAL_CODES: dict[str, frozenset[int]] = {
+    "editions_nightly": frozenset({75}),
+    "master_refresh": frozenset({75}),
+    "term_mentions": frozenset({75}),
+    "vendor_share_check": frozenset({75}),
+}
 
 _STEP_NAME = re.compile(r"[a-z][a-z0-9_]*")
 _MAX_BYTES = 4096  # one status line is under 120 bytes; anything larger is not ours
@@ -85,6 +100,15 @@ def read_steps(dir: Path | str | None = None) -> list[StepStatus]:  # noqa: A002
     return out
 
 
+def _is_refusal(s: StepStatus) -> bool:
+    return s.rc in REFUSAL_CODES.get(s.step, frozenset())
+
+
 def failing(steps: list[StepStatus]) -> list[StepStatus]:
-    """The steps whose last run did not exit 0."""
-    return [s for s in steps if s.rc != 0]
+    """The steps whose last run did not exit 0 and did not end on one of the step's refusal codes."""
+    return [s for s in steps if s.rc != 0 and not _is_refusal(s)]
+
+
+def refused(steps: list[StepStatus]) -> list[StepStatus]:
+    """The steps whose last run ended on a refusal code (``REFUSAL_CODES``): shown quietly, never as a failure."""
+    return [s for s in steps if _is_refusal(s)]

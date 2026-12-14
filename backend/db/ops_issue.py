@@ -18,9 +18,12 @@ HOW TO CALL IT::
 - The writer enforces what it can on top of that discipline: ``message``, ``subject`` and an explicit
   ``dedupe_key`` are flattened to one line, any URL (and a scheme-less ``hooks.slack.com`` path) becomes ``<url>``,
   an argon2 hash and any run of 24 or more characters of the hex or base64-url alphabet become ``<redacted>``
-  (unless the run is a CamelCase class name, a snake_case identifier or a UUID), then they are cut to ``MESSAGE_MAX`` / ``SUBJECT_MAX`` /
+  (unless the run is a plain CamelCase class name, a snake_case identifier or a UUID), then they are cut to ``MESSAGE_MAX`` / ``SUBJECT_MAX`` /
   ``DEDUPE_KEY_MAX``. A ``subject`` or ``dedupe_key`` containing ``@`` (an email, or typed text) is replaced by
-  None / the default key, and the report is kept.
+  None / the default key, and the report is kept. "Plain CamelCase" is letters only, every capital followed by at
+  least one lowercase letter (``IdleInTransactionSessionTimeout``): a url-safe token that merely starts with a
+  capital is never kept. The cost, accepted: a long class name with an acronym or a digit (``HTTPStatusError``
+  past 24 characters) is redacted too.
 - A kind marked ``workspace_sourced`` (it comes from a user's workspace) keeps no ``security_id`` (it is stripped,
   the report kept: a user beside a company would reveal a basket member), and its ``subject`` must be one of the
   fixed phrases the registry declares for it (the LLM seam names for the model kinds); anything else becomes None.
@@ -172,7 +175,9 @@ _ARGON2 = re.compile(r"\$argon2\S*")  # a password hash's PHC string
 _SECRETISH = re.compile(r"[A-Za-z0-9_-]{24,}")  # hex or base64-url: a token, a key, a hash
 # a long run that is one of these is a name, not a secret, and is kept
 _KEEP = (
-    re.compile(r"(?:[A-Z][a-z0-9]*)+"),  # CamelCase: an exception class name
+    # plain CamelCase, an exception class name: letters only, every capital followed by a lowercase letter (a
+    # url-safe token that starts with a capital is NOT one: digits and adjacent capitals are redacted)
+    re.compile(r"(?:[A-Z][a-z]+)+"),
     re.compile(r"[a-z]+(?:_[a-z0-9]+)+"),  # lowercase snake_case: an identifier
     re.compile(
         r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"

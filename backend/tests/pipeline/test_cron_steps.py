@@ -87,3 +87,47 @@ def test_the_default_sits_beside_the_nightlys_run_artifacts():
     assert '_DEFAULT_CRON_RUNS = Path(__file__).resolve().parents[2] / "data" / "cron_runs"' in src
     runs = Path(cron_run_log.__file__).resolve().parents[2] / "data" / "cron_runs"
     assert cron_steps._DEFAULT_STEPS_DIR == runs.parent / "cron_steps"
+
+
+def _st(step: str, rc: int) -> cron_steps.StepStatus:
+    return cron_steps.StepStatus(step=step, rc=rc, at=None, seconds=0)
+
+
+def test_a_refusal_code_is_not_a_failure_and_is_listed_as_refused():
+    steps = [
+        _st("master_refresh", 75),
+        _st("term_mentions", 75),
+        _st("editions_nightly", 75),
+        _st("vendor_share_check", 75),
+        _st("vendor_share_check", 1),  # a stop OR a crash: stays a failure
+        _st("signin_prune", 75),  # no refusal code for this step
+        _st("master_refresh", 124),
+        _st("backup", 0),
+    ]
+    assert [(s.step, s.rc) for s in cron_steps.failing(steps)] == [
+        ("vendor_share_check", 1),
+        ("signin_prune", 75),
+        ("master_refresh", 124),
+    ]
+    assert [(s.step, s.rc) for s in cron_steps.refused(steps)] == [
+        ("master_refresh", 75),
+        ("term_mentions", 75),
+        ("editions_nightly", 75),
+        ("vendor_share_check", 75),
+    ]
+
+
+def test_every_refusal_code_is_one_the_script_logs_as_refused():
+    """Each table entry is pinned to the script's own ``case`` arm that logs it as a refusal, not a failure."""
+    script = (Path(__file__).resolve().parents[2] / "scripts" / "daily_cron.sh").read_text(
+        encoding="utf-8"
+    )
+    arm = {
+        "editions_nightly": '75) echo "daily-cron: editions nightly REFUSED',
+        "master_refresh": '75) echo "master-refresh: REFUSED',
+        "term_mentions": '75) echo "term-mentions: REFUSED or STOPPED',
+        "vendor_share_check": '75) echo "vendor-share-check: refused or stopped',
+    }
+    assert set(cron_steps.REFUSAL_CODES) == set(arm)
+    for step, codes in cron_steps.REFUSAL_CODES.items():
+        assert codes == frozenset({75}) and arm[step] in script, step
