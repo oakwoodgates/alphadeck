@@ -157,12 +157,13 @@ sends nothing. It goes to the env notifier, never a workspace's webhook. Two cla
 | Class | What | Admin verdict |
 |---|---|---|
 | Alarm | The pass crashed; SEC data froze (zero completed EDGAR fetches, or below the ratio floor); a total ingest failure withheld a call; a thesis errored; the benchmark refresh failed; a self-audit check failed | `unhealthy` |
-| Benign | A `--no-live` withhold; newly failing names; newly stale feeds; new split-basis defects; new split call-offs; new successor CIKs; new owed Form 4/As; new held insider rows; companies newly failing the fundamentals refresh | Unchanged: the run did its job and a feed needs a repair |
+| Benign | A `--no-live` withhold; newly failing names; newly stale feeds; new split-basis defects; new split call-offs; new successor CIKs; new owed Form 4/As; new held insider rows; companies failing the fundamentals refresh two passes running; theses whose refresh step newly failed | Unchanged: the run did its job and a feed needs a repair |
 
-The fundamentals refresh line is added after `assess_health`, never through it, so Admin's re-derived verdict
-and `problems` never carry it; the Admin run row counts the refresh's failures on its own field
-(`fundamentals_refresh`). "Newly" uses the walk below: a company the earlier artifacts already show failing
-does not page again.
+The fundamentals refresh item is saved on the artifact like the others, so the Admin run row re-derives it as a
+benign `problems` line. A company pages on the pass where it has failed on two listing passes running (the walk
+below), so a one-night timeout never pages and a chronic failure pages once; a thesis whose whole step raised
+pages as a count, never a name, the first pass it happens. The row also counts the night's failures as new and
+known (`fundamentals_refresh`).
 
 Alarms come first on the page. The freeze verdict reads completed fetches (a 2xx body,
 `EdgarClient.live_completed`) per company across the pass, because each thesis has its own client and a
@@ -183,18 +184,23 @@ never a thesis name or card content.
 
 The fundamentals refresh (step 1b, `pipeline/fundamentals_failures.py`) writes, on a live pass,
 `fundamentals_evaluated: true`, `fundamentals_failures` (per company, deduped across theses: security id,
-ticker, CIK, the error on one bounded line) and `fundamentals_clean` (the security ids refreshed cleanly). A
-cached 404 (`known_absent`) and a busy company lock (a later thesis retries it) are in neither list. Each
-thesis entry carries `fundamentals_error` when its whole step raised: a count and a text, never a per-company
-flag. The walk the page and the data flag read: per company, over the finished live evaluated artifacts newest
-first, the first pass that lists it decides (failures = failing, clean = not); a pass that lists it in neither
-says nothing.
+ticker, CIK, the error on one bounded line, `first`), `fundamentals_clean` and `fundamentals_absent` (a 404,
+fresh or cached, for the company or a predecessor read with it: no companyfacts, never a failure). A busy
+company lock (a later thesis retries it) is in no list. It saves what paged: `fundamentals_failed_new` and
+`fundamentals_thesis_errors_new`. Each thesis entry carries `fundamentals_error` when its whole step raised. The
+walk: per company, over the finished live evaluated artifacts newest first, the passes that list it are its
+history; one that lists it in none says nothing. The data flag reads the newest listing (failures = flagged;
+clean or absent = not); the page reads the two newest. The flag is read from the newest 20 artifacts, so a
+company dropped from every basket keeps its flag on the per-company read until its failing pass leaves that
+window.
 
 The passenger legs after the artifact (the shell sweep, the SPAC radar, the fund radar, platform extraction) add a
 `passenger_failures` block to the finished artifact when one raised or reported item errors: per leg, whether it
 raised (with the one-line error), its item error count and the first few item errors. The Admin run row shows it
-on its own field, never as a `problems` line. A first failure never pages; a leg that raised on the previous
-finished live pass too sends one plain line to the env webhook.
+on its own field, never as a `problems` line. A first failure never pages. A leg that raised on the previous
+finished live pass too sends one plain line to the env webhook, once: the entry records `repeat_paged`, and a leg
+that keeps raising sends nothing more until it recovers. A platform-extraction block with `status: error` counts
+as the leg failing.
 
 ## Who can do what
 

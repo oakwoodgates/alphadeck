@@ -2272,9 +2272,9 @@ def _run_daily_pass_locked(
     # record was written and committed in `run_daily` above, the artifact is finished, the health page sent, the
     # passenger legs done.
     # Nothing it writes is read by the call path; it never raises; its block is added to the finished artifact.
-    extraction_raised = _platform_extraction_leg(outcome=outcome, allow_live=allow_live)
-    if extraction_raised is not None:
-        _note_passenger(passengers, "platform_extraction", raised=extraction_raised)
+    extraction_failed = _platform_extraction_leg(outcome=outcome, allow_live=allow_live)
+    if extraction_failed is not None:
+        _note_passenger(passengers, "platform_extraction", raised=extraction_failed)
     # the passengers' failures: on the finished artifact, and one plain line when a leg raised two passes running
     _record_passengers(outcome, passengers)
     # MASSIVE.COM'S SHARE COUNT FOR THE STEWARD'S QUEUE (`pipeline/vendor_share_evidence.py`), AFTER the extraction
@@ -2292,13 +2292,16 @@ def _run_daily_pass_locked(
     return outcome
 
 
-def _platform_extraction_leg(*, outcome: DailyPassOutcome, allow_live: bool) -> Exception | None:
+def _platform_extraction_leg(*, outcome: DailyPassOutcome, allow_live: bool) -> str | None:
     """V2 W3c — keep the shared share counts and cash/burn current (``pipeline/nightly_extraction.py``): its own
     connections (``_pass_connect``), its own recurring SEC client, a budget clipped to what is left of the pass's
     limit, FAIL-OPEN against every ``Exception`` (a fault is a ``status: error`` block, never a failed pass or a
     different exit status). A ``--no-live`` pass skips it (``skipped: no-live``). The block rides the outcome and
     is added to THIS pass's finished artifact (``amend_run_block``); one quiet line is printed (loud on attention).
-    Returns the exception when the step itself raised (the caller records it as a passenger failure), else None.
+
+    Returns the step's failure text, else None: the block's own ``error`` when it reports ``status: error``
+    (``run_nightly_extraction`` never raises: its fault IS that block, ``error_block``), or the exception text when
+    something around it raised. The caller records it as a passenger failure.
     """
     try:
         from pipeline import nightly_extraction as leg
@@ -2316,9 +2319,11 @@ def _platform_extraction_leg(*, outcome: DailyPassOutcome, allow_live: bool) -> 
             )
         line = str(block.get("admin_line", ""))
         print(f"WARNING: {line}" if block.get("attention") else line)
+        if block.get("status") == "error":
+            return str(block.get("error") or "the step reported status error")
     except Exception as e:  # noqa: BLE001 — the step is a passenger, never the driver
         print(f"WARNING: platform extraction step failed: {e}")
-        return e
+        return f"{type(e).__name__}: {e}"
     return None
 
 
@@ -2334,62 +2339,89 @@ def _note_passenger(
     leg: str,
     *,
     errors: Collection[object] = (),
-    raised: BaseException | None = None,
+    raised: BaseException | str | None = None,
 ) -> None:
-    """Add one passenger leg's failure to ``out``: the leg raised (``raised``), or it finished with per-item
-    errors (``errors``). A leg that finished with none adds nothing (loud only when there is something).
-    """
+    """Add one passenger leg's failure to ``out``: the leg failed whole (``raised``: the exception, or the failure
+    text a leg reports instead of raising), or it finished with per-item errors (``errors``). A leg that finished
+    with none adds nothing (loud only when there is something)."""
     texts = [one_line(e, PASSENGER_TEXT_CHARS) for e in (errors or ())]
     if raised is None and not texts:
         return
+    if isinstance(raised, BaseException):
+        raised = f"{type(raised).__name__}: {raised}"
     out.append(
         {
             "leg": leg,
             "raised": raised is not None,
-            "error": (
-                one_line(f"{type(raised).__name__}: {raised}", PASSENGER_TEXT_CHARS)
-                if raised is not None
-                else None
-            ),
+            "error": one_line(raised, PASSENGER_TEXT_CHARS) if raised is not None else None,
             "errors": len(texts),
             "samples": texts[:PASSENGER_SAMPLES],
         }
     )
 
 
-def _previous_live_run(started_at: datetime) -> dict | None:
-    """The newest FINISHED live artifact other than this pass's (any run kind), or None. A file read only."""
+def _previous_live_runs(started_at: datetime, n: int = 2) -> list[dict]:
+    """The newest ``n`` FINISHED live artifacts other than this pass's (any run kind), newest first. A file read
+    only."""
     from pipeline.cron_run_log import is_finished
 
     me = started_at.isoformat()
+    out: list[dict] = []
     for doc in list_run_logs(limit=20):
+        if len(out) >= n:
+            break
         if doc.get("started_at") == me:
             continue
         if is_finished(doc) and doc.get("mode") == "live":
-            return doc
-    return None
+            out.append(doc)
+    return out
 
 
-def _raised_legs(doc: Mapping | None) -> set[str]:
-    """The passenger legs that RAISED on one artifact (its ``passenger_failures`` block; none when absent)."""
+def _legs_of(doc: Mapping | None) -> dict[str, Mapping]:
+    """One artifact's ``passenger_failures`` entries by leg (none when the block is absent)."""
     block = (doc or {}).get(PASSENGER_BLOCK_KEY)
     legs = block.get("legs") if isinstance(block, Mapping) else None
     return {
-        str(x.get("leg"))
+        str(x.get("leg")): x
         for x in (legs if isinstance(legs, list) else [])
-        if isinstance(x, Mapping) and x.get("raised")
+        if isinstance(x, Mapping) and x.get("leg")
     }
+
+
+def _repeat_legs(raised: list[str], previous: list[dict]) -> list[str]:
+    """The legs that just became "raised on two passes running": raised tonight AND on the previous finished live
+    pass, where that pass neither sent the line already (``repeat_paged``) nor followed another raise of the same
+    leg (it then already qualified). So a leg that keeps raising sends one line, on its second night.
+    """
+    prev = _legs_of(previous[0]) if previous else {}
+    before = _legs_of(previous[1]) if len(previous) > 1 else {}
+    out = []
+    for leg in raised:
+        p = prev.get(leg)
+        if not (p and p.get("raised")) or p.get("repeat_paged"):
+            continue
+        b = before.get(leg)
+        if b and b.get("raised"):
+            continue
+        out.append(leg)
+    return out
 
 
 def _record_passengers(outcome: DailyPassOutcome, passengers: list[dict]) -> None:
     """The passenger legs' failures, made durable: a non-empty list goes on THIS pass's finished artifact as the
-    ``passenger_failures`` block (``amend_run_block``: leg, whether it raised, its item error count, the first few
-    texts). No page on a first failure (a passenger's fault is the steward's to read on Admin); a leg that RAISED
-    on the previous finished live pass too gets ONE plain line through the env (ops) webhook
-    (``notify.post_text``), logged either way. Fail-open: nothing here can fail the pass."""
+    ``passenger_failures`` block (``amend_run_block``: leg, whether it failed whole, its item error count, the first
+    few texts). No page on a first failure (a passenger's fault is the steward's to read on Admin). A leg that
+    failed whole on the previous finished live pass too gets ONE plain line through the env (ops) webhook
+    (``notify.post_text``), logged either way, only on the night that first becomes true (``_repeat_legs``); the
+    entry records it (``repeat_paged``). Fail-open: nothing here can fail the pass."""
     if not passengers:
         return
     try:
+        raised = [p["leg"] for p in passengers if p["raised"]]
+        repeat = _repeat_legs(raised, _previous_live_runs(outcome.started_at)) if raised else []
+        for p in passengers:
+            if p["leg"] in repeat:
+                p["repeat_paged"] = True
         if outcome.log_path is not None:
             amend_run_block(
                 outcome.log_path,
@@ -2397,11 +2429,6 @@ def _record_passengers(outcome: DailyPassOutcome, passengers: list[dict]) -> Non
                 key=PASSENGER_BLOCK_KEY,
                 block={"legs": passengers},
             )
-        raised = [p["leg"] for p in passengers if p["raised"]]
-        if not raised:
-            return
-        before = _raised_legs(_previous_live_run(outcome.started_at))
-        repeat = [leg for leg in raised if leg in before]
         if not repeat:
             return
         text = (

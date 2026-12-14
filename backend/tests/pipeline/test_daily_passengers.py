@@ -54,17 +54,19 @@ def _with_webhook(settings, url):
     return lambda: s
 
 
-def _live_pass(monkeypatch, runs: Path, *, extraction_raises: bool = False):
-    """One live pass whose artifact is really written (the primed seams stub it out)."""
+def _live_pass(monkeypatch, runs: Path, *, real_extraction: bool = False):
+    """One live pass whose artifact is really written (the primed seams stub it out). The extraction step returns
+    a clean (skipped) block unless ``real_extraction``: then the REAL step runs on the primed pass's fake
+    connection, which has no cursor, so its own error path answers (``error_block``)."""
     monkeypatch.setattr(daily, "write_cron_run_log", cron_run_log.write_cron_run_log)
     from pipeline import nightly_extraction
 
-    def _extract(**k):
-        if extraction_raises:
-            raise RuntimeError("extraction boom")
-        return nightly_extraction.skipped_no_live_block()
-
-    monkeypatch.setattr(nightly_extraction, "run_nightly_extraction", _extract)
+    if not real_extraction:
+        monkeypatch.setattr(
+            nightly_extraction,
+            "run_nightly_extraction",
+            lambda **k: nightly_extraction.skipped_no_live_block(),
+        )
     out = daily.run_daily_pass(asof=_ASOF, allow_live=True, notifier=_Silent())
     assert out.log_path is not None
     return out, json.loads(out.log_path.read_text(encoding="utf-8"))
@@ -116,12 +118,22 @@ def test_per_item_errors_are_counted_with_a_few_bounded_one_line_samples(monkeyp
     assert posted == []  # item errors never page
 
 
-def test_a_raising_platform_extraction_step_is_recorded(monkeypatch, runs, posted):
+def test_an_extraction_step_reporting_status_error_is_a_failed_leg(monkeypatch, runs, posted):
+    """``run_nightly_extraction`` never raises: its fault IS its ``error_block``. The real step over a connection
+    it cannot read (direct input: the primed pass's fake connection) reports ``status: error``, and the leg is
+    recorded as failed whole, with the block's own error text."""
+    from domain.settings import get_settings
+
+    assert (
+        get_settings().platform_extraction_max_names != 0
+    )  # the step runs (the kill switch is off)
     _prime_pass(monkeypatch)
-    _out, doc = _live_pass(monkeypatch, runs, extraction_raises=True)
+    _out, doc = _live_pass(monkeypatch, runs, real_extraction=True)
+    assert doc["platform_extraction"]["status"] == "error"
     legs = {x["leg"]: x for x in doc["passenger_failures"]["legs"]}
     assert legs["platform_extraction"]["raised"] is True
-    assert "extraction boom" in legs["platform_extraction"]["error"]
+    assert legs["platform_extraction"]["error"] == doc["platform_extraction"]["error"]
+    assert doc["platform_extraction"]["error"].startswith("the step failed (")
 
 
 # --- the repeat line: _record_passengers over hand-written artifacts -----------------------------------------
@@ -139,8 +151,8 @@ def _artifact(runs: Path, started: datetime, *, legs=None, mode="live", status="
     return path
 
 
-def _outcome(path: Path) -> SimpleNamespace:
-    return SimpleNamespace(log_path=path, started_at=STARTED, asof=_ASOF)
+def _outcome(path: Path, started: datetime = STARTED) -> SimpleNamespace:
+    return SimpleNamespace(log_path=path, started_at=started, asof=_ASOF)
 
 
 def _raised(leg: str) -> dict:
@@ -198,3 +210,34 @@ def test_no_webhook_logs_the_line_and_never_raises(runs, monkeypatch, caplog):
     with caplog.at_level("WARNING"):
         daily._record_passengers(_outcome(me), [_raised("fund_radar")])
     assert "two passes running: fund_radar" in caplog.text
+
+
+def _nights(runs: Path, n: int, legs=("spac_radar",)) -> list[dict]:
+    """``n`` consecutive passes in which ``legs`` raise, each recorded by the real ``_record_passengers`` on its
+    own finished artifact (so each night reads the blocks the earlier nights actually wrote)."""
+    docs = []
+    for i in range(n):
+        started = STARTED + timedelta(days=i)
+        path = _artifact(runs, started)
+        daily._record_passengers(_outcome(path, started), [_raised(x) for x in legs])
+        docs.append(json.loads(path.read_text(encoding="utf-8")))
+    return docs
+
+
+@pytest.mark.parametrize("nights", [3, 5])
+def test_a_leg_that_keeps_raising_sends_exactly_one_line(runs, posted, nights):
+    docs = _nights(runs, nights)
+    assert len(posted) == 1 and "spac_radar" in posted[0][1]
+    flags = [d["passenger_failures"]["legs"][0].get("repeat_paged", False) for d in docs]
+    assert flags == [False, True] + [False] * (nights - 2)  # sent on the second night only
+
+
+def test_a_leg_that_recovers_and_raises_twice_again_sends_again(runs, posted):
+    _nights(runs, 2)  # one line
+    clean = _artifact(runs, STARTED + timedelta(days=2))  # a clean night: no block
+    daily._record_passengers(_outcome(clean, STARTED + timedelta(days=2)), [])
+    for i in (3, 4):
+        started = STARTED + timedelta(days=i)
+        path = _artifact(runs, started)
+        daily._record_passengers(_outcome(path, started), [_raised("spac_radar")])
+    assert len(posted) == 2

@@ -173,7 +173,7 @@ list show it, today's view only.
 A company whose nightly fundamentals refresh failed on the newest live pass that walked it
 (`fundamentals_refresh_failed`, [FEED_MONITORS](FEED_MONITORS.md), "The run artifact") is in doubt the same way:
 no cell, the panel and Admin's quiet list, today's view only. It carries the error and that pass's as-of, and
-clears when a later pass refreshes the company cleanly.
+clears when a later pass refreshes the company cleanly or finds it has no companyfacts (a 404).
 
 ### The per-name panel
 
