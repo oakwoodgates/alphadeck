@@ -1,4 +1,5 @@
-"""The refresh scripts clear every restored Slack webhook on the target stack, and never on prod.
+"""The refresh scripts clear every restored Slack webhook on the target stack, and never on prod; behind the same
+guards they then empty the copied steward's issue log (``ops_issue``), so prod's issue history never shows there.
 
 A restored prod dump carries every user's ``user_meta.slack_webhook_url``; a hand ``pipeline.daily`` on dev, a fork
 or sig would post to those real webhooks. ``scripts/refresh-dev.sh``, ``refresh-fork.sh`` and ``refresh-sig.sh``
@@ -48,6 +49,9 @@ case "$1" in
       *"UPDATE user_meta"*)
         [ -z "${FAKE_CLEAR_FAIL-}" ] || { echo 'ERROR:  relation "user_meta" does not exist' >&2; exit 1; }
         echo "${FAKE_CLEARED:-3}" ;;
+      *"DELETE FROM ops_issue"*)
+        [ -z "${FAKE_EMPTY_FAIL-}" ] || { echo 'ERROR:  canceling statement' >&2; exit 1; }
+        if [ -n "${FAKE_NO_ISSUE_TABLE-}" ]; then echo "none"; else echo "${FAKE_EMPTIED:-4}"; fi ;;
       *"FROM thesis"*) echo "5" ;;
       *"FROM calls"*)  echo "7" ;;
       *) : ;;
@@ -84,6 +88,7 @@ STACKS = {
 }
 
 UPDATE = "UPDATE user_meta SET slack_webhook_url = NULL"
+DELETE = "DELETE FROM ops_issue"
 
 
 @dataclass
@@ -100,6 +105,9 @@ class Result:
 
     def updates(self) -> list[str]:
         return [ln for ln in self.log if UPDATE in ln]
+
+    def deletes(self) -> list[str]:
+        return [ln for ln in self.log if DELETE in ln]
 
 
 @pytest.fixture
@@ -152,6 +160,8 @@ def test_the_update_lives_in_one_helper_only():
     """Read as TEXT: the statement is written once; each refresh script sources the helper and calls it once."""
     holders = [p.name for p in _SCRIPTS.rglob("*.sh") if UPDATE in p.read_text(encoding="utf-8")]
     assert holders == ["clear-webhooks.sh"], holders
+    holders = [p.name for p in _SCRIPTS.rglob("*.sh") if DELETE in p.read_text(encoding="utf-8")]
+    assert holders == ["clear-webhooks.sh"], holders
     for script, _args, _target in STACKS.values():
         text = (_SCRIPTS / script).read_text(encoding="utf-8")
         assert 'source "$SCRIPT_DIR/clear-webhooks.sh"' in text, script
@@ -172,11 +182,15 @@ def test_a_refresh_clears_the_webhooks_on_its_own_database_after_the_migrate(sta
     restore = r.index(f"exec -i pg-ctr psql -U alphadeck -d {target}")
     migrate = r.index("exec be-ctr python -m db.migrate")
     inspect = r.index("docker inspect")
-    assert restore < migrate < inspect < r.index(UPDATE)
+    assert restore < migrate < inspect < r.index(UPDATE) < r.index(DELETE)
     assert (
         f"--> cleared 3 restored Slack webhook(s) (user_meta.slack_webhook_url) in {target}"
         in r.out
     )
+    deletes = r.deletes()
+    assert len(deletes) == 1, r.log
+    assert deletes[0].startswith(f"docker exec pg-ctr psql -U alphadeck -d {target} ")
+    assert f"--> emptied 4 restored issue-log row(s) (ops_issue) in {target}" in r.out
     assert r.out.rstrip().splitlines()[-1].startswith("OK: ")
 
 
@@ -188,7 +202,29 @@ def test_a_postgres_container_of_another_project_is_refused(stage, stack):
     r = stage(script, *args, FAKE_PG_PROJECT="alphadeck")
     assert r.code == 1, r.out
     assert f"container pg-ctr belongs to project 'alphadeck', not '{target}' - refusing" in r.out
-    assert r.updates() == []
+    assert r.updates() == [] and r.deletes() == []
+    assert "OK: " not in r.out
+
+
+@needs_bash
+def test_a_database_without_the_issue_log_table_still_refreshes(stage):
+    """A dump and branch older than migration 0240: the guarded statement checks ``to_regclass`` and reports
+    ``none``; the refresh goes on and says so."""
+    r = stage("refresh-dev.sh", FAKE_PG_PROJECT="alphadeck_dev", FAKE_NO_ISSUE_TABLE="1")
+    assert r.code == 0, r.out
+    assert "--> no issue-log table in alphadeck_dev" in r.out
+    assert "emptied" not in r.out
+    assert r.out.rstrip().splitlines()[-1].startswith("OK: ")
+    (stmt,) = r.deletes()
+    assert "to_regclass('public.ops_issue') IS NULL" in stmt
+    assert stmt.index("to_regclass") < stmt.index("DELETE FROM ops_issue")
+
+
+@needs_bash
+def test_a_failed_issue_log_clear_fails_the_refresh(stage):
+    r = stage("refresh-dev.sh", FAKE_PG_PROJECT="alphadeck_dev", FAKE_EMPTY_FAIL="1")
+    assert r.code == 1, r.out
+    assert "emptying the restored issue log (ops_issue) in alphadeck_dev failed" in r.out
     assert "OK: " not in r.out
 
 
@@ -207,6 +243,7 @@ def test_the_dry_run_names_the_clear(stage, stack):
     r = stage(script, *args, "--dry-run", FAKE_PG_PROJECT=target)
     assert r.code == 0, r.out
     assert f"step (webhooks): set every user_meta.slack_webhook_url to NULL in {target}" in r.out
+    assert f"step (issue log): delete every copied ops_issue row in {target}" in r.out
     assert [ln for ln in r.log if ln.startswith("docker")] == []
 
 
@@ -286,4 +323,4 @@ def test_an_unreadable_project_label_is_refused(stage, fake, says):
     r = stage("refresh-dev.sh", **env)
     assert r.code == 1, r.out
     assert says in r.out
-    assert r.updates() == [] and "OK: " not in r.out
+    assert r.updates() == [] and r.deletes() == [] and "OK: " not in r.out

@@ -39,7 +39,8 @@ With `D="docker compose -f docker-compose.yml -f docker-compose.dev.yml -p alpha
    alphadeck_dev` (a pipe; `-f - < file` is bash only), then `python -m db.migrate` in the dev backend, then the
    webhook clear (the statement `scripts/clear-webhooks.sh` runs; check that `$pg` is dev's container first):
    `psql -U alphadeck -d alphadeck_dev -v ON_ERROR_STOP=1 -c "UPDATE user_meta SET slack_webhook_url = NULL,
-   updated_at = now() WHERE slack_webhook_url IS NOT NULL"`.
+   updated_at = now() WHERE slack_webhook_url IS NOT NULL"`, then the issue-log clear the same script runs:
+   `psql -U alphadeck -d alphadeck_dev -v ON_ERROR_STOP=1 -c "DELETE FROM ops_issue"`.
 4. A first user on a new checkout: `$D exec backend python -m pipeline.users create --email <you> --display-name
    <name> --super-admin --founding`; the founding workspace holds the demo cards.
 5. Report: app `http://localhost:8081`; API `http://localhost:8001`.

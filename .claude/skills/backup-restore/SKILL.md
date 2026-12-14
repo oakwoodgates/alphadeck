@@ -23,9 +23,9 @@ description: >-
 - A dump taken before the running images' newest migrations needs the matching older images: retag them and
   start them with `up -d --no-build` before any newer backend boots against the restored database, because the
   boot migrates it (`docs/OPERATIONS.md`, "Migrations and restore").
-- A dump restored into dev, a fork or sig carries every user's Slack webhook. The refresh scripts clear them
-  (`scripts/clear-webhooks.sh`); a dump restored there by hand runs the statement in the `dev-stack` skill's
-  step 3, against that stack's database, before anything can notify.
+- A dump restored into dev, a fork or sig carries every user's Slack webhook and prod's issue log. The refresh
+  scripts clear both (`scripts/clear-webhooks.sh`); a dump restored there by hand runs the statements in the
+  `dev-stack` skill's step 3, against that stack's database, before anything can notify.
 
 ## Steps
 

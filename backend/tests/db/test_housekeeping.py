@@ -28,6 +28,7 @@ TABLES = (
     "oauth_client",
     "user_session",
     "user_action_count",
+    "ops_issue",
     "oauth_grant",
     "api_token",
 )
@@ -183,6 +184,19 @@ def _allowance(conn, user_id, *, days_ago: int) -> None:
     )
 
 
+def _issue(conn, key: str, *, last_seen: timedelta) -> None:
+    """One issue-log row last seen ``last_seen`` ago (written directly: the prune reads only ``last_at``)."""
+    _exec(
+        conn,
+        "INSERT INTO ops_issue (kind, area, dedupe_key, bucket, first_at, last_at) "
+        "VALUES ('scheduled_job_failed', 'jobs', %s, date_trunc('hour', now() - %s), now() - %s, now() - %s)",
+        key,
+        last_seen,
+        last_seen,
+        last_seen,
+    )
+
+
 def _world(conn) -> dict:
     """One row just past each cut and one just inside it, plus the rows that are never deleted."""
     uid = _user(conn)
@@ -213,6 +227,8 @@ def _world(conn) -> dict:
     _allowance(conn, uid, days_ago=8)  # gone
     _allowance(conn, uid, days_ago=7)  # kept
     _allowance(conn, uid, days_ago=0)  # kept
+    _issue(conn, "old", last_seen=30 * DAY + HOUR)  # gone
+    _issue(conn, "recent", last_seen=30 * DAY - HOUR)  # kept
     tid, _ = auth.create_api_token(conn, uid, "old")
     auth.revoke_api_token(conn, tid)  # a revoked token is never deleted
     _exec(conn, "UPDATE api_token SET revoked_at = now() - interval '400 days'")
@@ -234,6 +250,7 @@ EXPECTED = {
     "oauth_client": 2,
     "user_session": 2,
     "user_action_count": 1,
+    "ops_issue": 1,
 }
 
 

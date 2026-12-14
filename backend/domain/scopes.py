@@ -380,3 +380,13 @@ SCOPE_OF["split_vendor_pull"] = Scope.DATA
 # ``sec_request_budget``. Configuration, never a fact or a call input.
 UNSCOPED_TABLES["llm_seam_route"] = "platform"
 # --- end model routing block ---------------------------------------------------------------------------------
+
+
+# --- The steward's issue log (migration 0240) ----------------------------------------------------------------
+# Additive block. ``ops_issue`` (one counter row per issue the platform noticed, per hour: a failed model call, a
+# failed operator Slack post, a failed scheduled job; ``db/ops_issue.py``) carries no tenant: one row set for the
+# whole platform, read only by the steward. Its optional ``user_id`` names whom an issue touched; the user does not
+# own the row (unlike ``account_audit`` or ``user_action_count``). Operational bookkeeping, never a fact or a call
+# input.
+UNSCOPED_TABLES["ops_issue"] = "platform"
+# --- end issue log block -------------------------------------------------------------------------------------

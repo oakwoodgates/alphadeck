@@ -163,6 +163,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "  step (restore): docker exec -i <fork pg> psql -U $PGUSER -d $FORK_DB -f - < <dump>"
   echo "  step (migrate): docker exec <fork backend> python -m db.migrate   (the fork branch may be ahead of the dump)"
   echo "  step (webhooks): set every user_meta.slack_webhook_url to NULL in $FORK_DB (prod's real webhooks; no opt-out)"
+  echo "  step (issue log): delete every copied ops_issue row in $FORK_DB (prod's issue history)"
   if [ "$V1_STATE" -eq 1 ]; then
     echo "  step (v2 move): SKIPPED (--v1-state: a cutover rehearsal)"
   else

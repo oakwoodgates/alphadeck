@@ -23,7 +23,8 @@
 #     the operator asked for that read in the conversation, never on its own judgment. The read is still
 #     read-only; the cost is contention with a pass that owns the database.
 #   - a query that names a sign-in or secret table or column (below): accounts, tokens, sessions, OAuth rows and
-#     webhook addresses stay unread. No flag lifts this one.
+#     webhook addresses stay unread, and so does the steward's issue log (`ops_issue`: it names users beside
+#     failure kinds). No flag lifts this one.
 #     This is a courtesy filter, not a security boundary; the boundary is that the role cannot write.
 #
 # Results can hold a user's private workspace (thesis names, baskets, decisions): never paste them into a PR,
@@ -37,7 +38,8 @@ STACK="prod"
 CSV=0
 OVERRIDE=0
 SQL=""
-SECRET_TABLES='app_user|api_token|user_session|oauth_client|oauth_consent|oauth_grant|oauth_code|oauth_access_token|oauth_refresh_token|user_meta|password_hash|token_hash|slack_webhook_url|notify_webhook'
+# ops_issue: the steward's issue log names users beside failure kinds (migration 0240); the Admin page reads it.
+SECRET_TABLES='app_user|api_token|user_session|oauth_client|oauth_consent|oauth_grant|oauth_code|oauth_access_token|oauth_refresh_token|user_meta|ops_issue|password_hash|token_hash|slack_webhook_url|notify_webhook'
 
 while [ "$#" -gt 0 ]; do
   case "$1" in

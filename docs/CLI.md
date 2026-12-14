@@ -36,7 +36,8 @@ doc. Run from `backend/` with the checkout's own venv (`bash scripts/ensure-venv
 | `editions.run` | `trial`, `publish`, `nightly`, `cut` over the editions engine | `nightly`: machine; `cut`, `publish`: operator; `trial`: operator or developer | `trial`: a run directory; the others: DB on apply | [EDITIONS](EDITIONS.md#trial-and-publish) |
 | `pipeline.warm_dashboards` | reads each heavy dashboard's default view once per workspace | machine | a run artifact, no DB | [DASHBOARDS](DASHBOARDS.md#7-cache-warm-up-and-shared-readers) |
 | `db.change_stamp` | prunes the per-company change log | machine | DB (deletes) | [CRON_SIDECAR](CRON_SIDECAR.md) |
-| `db.housekeeping` | prunes expired sign-in rows | machine | DB (deletes) | [AUTH](AUTH.md#housekeeping-the-nightly-prune) |
+| `db.housekeeping` | prunes expired sign-in rows and old issue-log rows | machine | DB (deletes) | [AUTH](AUTH.md#housekeeping-the-nightly-prune) |
+| `db.ops_issue` | `list`: prints the steward's issue log; `prune`: deletes its rows older than the cut (the nightly prunes it through `db.housekeeping`) | operator | `prune`: DB (deletes) | [AUTH](AUTH.md#housekeeping-the-nightly-prune) |
 | `pipeline.onboarding` | loads a cold company's filing history outside the nightly window | machine; operator | DB | [INGEST](INGEST.md#cold-names-onboarding) |
 | `pipeline.populate_master` | refreshes the company list from SEC's ticker file | machine (weekly); operator | DB on apply | [DATA_SOURCES](DATA_SOURCES.md#company-list-and-identity) |
 | `pipeline.term_mentions` | counts EDGAR filings mentioning each card's SIGNAL terms | machine (weekly); operator | DB on apply | [CRON_SIDECAR](CRON_SIDECAR.md#schedules) |
