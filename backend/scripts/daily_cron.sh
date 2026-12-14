@@ -44,7 +44,10 @@
 #   retry the guard then no-opped. The retry now fires only on a genuine total miss, which is the only
 #   shape a re-run can fix. `--catch-up` stays as the guard anyway (belt-and-suspenders for the narrow
 #   case of a pass that wrote its artifact and then died). The retry sits BEFORE the in-loop catch-up
-#   window closes and before the nightly backup, so both still run after it.
+#   window closes and before the nightly backup, so both still run after it. EXCEPT EXIT 3 (audit
+#   2026-12): a PARTIAL night (some theses recorded, some that should have did not). It counts as
+#   recorded (the heartbeat pings, nothing pages), and `retry_partial` fires ONE
+#   `--catch-up --retry-partial` RETRY_DELAY_S later for the missing theses only.
 # - CATCHES UP the nights a long sleep ALSO skipped: after the scheduled run, every session strictly after
 #   the target up to the last EXPECTED as-of at the instant the scheduled run FINISHES gets a `--catch-up`
 #   pass. The window closes AFTER the run, not at the wake: a live run takes 7-15 min, so a wake shortly
@@ -365,14 +368,43 @@ catch_up_days() {
 catch_up_between() {
   for _cb in $(catch_up_days "$1" "$2"); do
     echo "daily-cron: ${3:-late wake} — catching up ${_cb}"
-    if run_pass --run-kind cron --catch-up --asof "${_cb}"; then
-      beat_if_current "${_cb}"
-    else
-      _cb_rc=$?
-      echo "daily-cron: catch-up ${_cb} FAILED (exit ${_cb_rc}) (continuing)"
-      page "${_cb}" "the ${3:-late wake} catch-up FAILED (exit ${_cb_rc}); the night may have no call-of-record"
-    fi
+    run_pass --run-kind cron --catch-up --asof "${_cb}"
+    _cb_rc=$?
+    case "${_cb_rc}" in
+      0) beat_if_current "${_cb}" ;;
+      3)
+        # partial (some theses recorded): the night has a record, so it pings and never pages. No retry here
+        # (each would hold the loop RETRY_DELAY_S per night); the pass's own health page names the errors.
+        beat_if_current "${_cb}"
+        echo "daily-cron: catch-up ${_cb} was PARTIAL (exit 3): some theses recorded, some did not (not retried here; continuing)"
+        ;;
+      *)
+        echo "daily-cron: catch-up ${_cb} FAILED (exit ${_cb_rc}) (continuing)"
+        page "${_cb}" "the ${3:-late wake} catch-up FAILED (exit ${_cb_rc}); the night may have no call-of-record"
+        ;;
+    esac
   done
+}
+
+# retry_partial ASOF WHAT -> the ONE follow-up to a PARTIAL night (audit 2026-12): `pipeline.daily` exit 3 means
+# the night has a call-of-record for some thesis while another thesis that should have recorded did not (an
+# ingest or call step that raised, or every name errored). The caller has already pinged the heartbeat (the
+# night IS recorded) and paged nothing. RETRY_DELAY_S later this fires ONE
+# `--catch-up --retry-partial --late-ok`: the stricter guard runs it unless the newest live pass left nothing
+# missing, and the catch-up's skip set keeps every thesis with an on-time row from re-recording or re-pushing.
+# A failure or another exit 3 is one log line and no page: the pass's own health page already named the
+# errored theses.
+retry_partial() {
+  echo "daily-cron: ${2} ${1} was PARTIAL (exit 3): some theses recorded, some did not — ONE retry of the missing ones in ${RETRY_DELAY_S}s"
+  wait_until "$(( $(date +%s) + RETRY_DELAY_S ))"
+  echo "daily-cron: $(date) — retrying the missing theses of ${1} (--catch-up --retry-partial)"
+  run_pass --run-kind cron --catch-up --retry-partial --late-ok --asof "$1"
+  _rpt_rc=$?
+  if [ "${_rpt_rc}" = 0 ]; then
+    echo "daily-cron: partial retry ${1} done (exit 0)"
+  else
+    echo "daily-cron: partial retry ${1} ended with exit ${_rpt_rc} (not paged: the pass's own health page named the errored theses) (continuing)"
+  fi
 }
 
 # --- the waits (the helpers that read the ambient clock) -------------------------------------------------
@@ -838,22 +870,32 @@ echo "daily-cron: booted $(date) — catch-up for the last expected night ${_boo
 # WAIT FOR THE DB FIRST (2026-10-01 — the cold-start race in the header): on a daemon restart this sidecar
 # boots in the same second as Postgres, and the old block fired straight into `Connection refused`.
 wait_for_db "boot catch-up ${_boot_target}"
-if run_pass --run-kind cron --catch-up --asof "${_boot_target}"; then
+run_pass --run-kind cron --catch-up --asof "${_boot_target}"
+_rc=$?
+if [ "${_rc}" = 0 ]; then
   beat_if_current "${_boot_target}" # recorded now, or already (a no-op): either way the night is in
+elif [ "${_rc}" = 3 ]; then
+  # PARTIAL (audit 2026-12): the night has a record, so it pings and never pages; ONE retry of the missing theses
+  beat_if_current "${_boot_target}"
+  retry_partial "${_boot_target}" "boot catch-up"
 else
   # The scheduled run's G2a retry, given to the boot too: a boot catch-up that failed used to be the end
   # of that night (the loop re-anchors to the next RUN_AT and nothing re-tries a past night). ONE retry,
   # RETRY_DELAY_S later through wait_until; still `--catch-up`, so a no-op if the night recorded meanwhile
   # (an operator's "Run daily now", or a pass that died after recording).
-  _rc=$?
   echo "daily-cron: boot catch-up ${_boot_target} FAILED (exit ${_rc}) — ONE retry in ${RETRY_DELAY_S}s (a no-op if the night recorded anyway)"
   wait_until "$(( $(date +%s) + RETRY_DELAY_S ))"
   echo "daily-cron: $(date) — retrying boot catch-up ${_boot_target} (--catch-up)"
-  if run_pass --run-kind cron --catch-up --asof "${_boot_target}"; then
+  run_pass --run-kind cron --catch-up --asof "${_boot_target}"
+  _rc=$?
+  if [ "${_rc}" = 0 ]; then
     beat_if_current "${_boot_target}"
+  elif [ "${_rc}" = 3 ]; then
+    # the night has a record now; this was its one retry, so the missing theses wait (no page)
+    beat_if_current "${_boot_target}"
+    echo "daily-cron: boot catch-up retry ${_boot_target} was PARTIAL (exit 3) (no further retry; continuing to the schedule)"
   else
     # H3 — the boot's night failed for good: page it from here, since no pass lived to (the 10-01 shape)
-    _rc=$?
     echo "daily-cron: boot catch-up retry ${_boot_target} FAILED (exit ${_rc}) (continuing to the schedule)"
     page "${_boot_target}" "the boot catch-up and its ONE retry both FAILED (last exit ${_rc}); the night may have no call-of-record"
   fi
@@ -938,21 +980,27 @@ while :; do
     # it matters only when a suspend overshoots past the NEXT weekday's RUN_AT (target Tue, wake Wed 22:40),
     # where the night is late by construction — the same pass this loop always ran, never a refusal + a
     # 20-minute retry. Catch-ups and retries pass --catch-up, which the refusal already exempts.
-    if run_pass --run-kind cron --late-ok --asof "${target}"; then
+    run_pass --run-kind cron --late-ok --asof "${target}"
+    _rc=$? # the run's exit status, read first (any later command resets $?)
+    if [ "${_rc}" = 0 ]; then
       beat_if_current "${target}"
+    elif [ "${_rc}" = 3 ]; then
+      # PARTIAL (audit 2026-12): some theses recorded, some did not. The night HAS a record, so the heartbeat
+      # pings and nothing pages "no call-of-record"; ONE `--catch-up --retry-partial` records the missing
+      # theses (the on-time ones are skipped). The pass's own health page already named the errors.
+      beat_if_current "${target}"
+      retry_partial "${target}" "scheduled run"
     else
-      _rc=$? # the failed run's exit status, read first (any later command resets $?)
       # G2a — RETRY ONCE. A scheduled run that fails used to be the end of the night: the loop caught the
       # non-zero exit, logged it, and waited for tomorrow, so a transient fault (a DB restart mid-run, a
       # vendor 5xx, a network blip) cost that night's call-of-record outright — and with a daytime row on
       # the same day the Admin page could still read healthy over it (see the hole check in
       # app/routers/admin.py). One retry, `RETRY_DELAY_S` later.
       #
-      # THE EXIT CODE NOW MEANS "THE NIGHT HAS NO RECORD" (F4). `pipeline.daily` exits 0 whenever the call
-      # step reached at least one thesis — a quiet unchanged night, a partial night where some theses
-      # errored, an empty roster, a deliberate `--no-live` — and non-zero ONLY when nothing recorded. So
-      # reaching this branch already means a re-run is the right move; per-thesis errors page through R4
-      # instead of pausing the loop for nothing. Two shapes land here, and both resolve correctly without
+      # THE EXIT CODE NOW MEANS "THE NIGHT HAS NO RECORD" (F4). `pipeline.daily` exits 0 when the night is
+      # whole (a quiet unchanged night, an empty roster, a deliberate `--no-live`), 3 for a partial night
+      # (handled above), and anything else ONLY when nothing recorded (or 75: another pass held the lock). So
+      # reaching this branch already means a re-run is the right move. Two shapes land here, and both resolve correctly without
       # the shell knowing which it hit:
       #   - the pass CRASHED before writing its artifact (DB unreachable at connect, killed mid-run,
       #     stopped by the C2 timeout) -> no artifact -> the guard finds nothing -> the retry runs the
@@ -967,11 +1015,16 @@ while :; do
       echo "daily-cron: run FAILED (exit ${_rc}) — ONE retry in ${RETRY_DELAY_S}s (a no-op if the night recorded anyway)"
       wait_until "$(( $(date +%s) + RETRY_DELAY_S ))"
       echo "daily-cron: $(date) — retrying ${target} (--catch-up)"
-      if run_pass --run-kind cron --catch-up --asof "${target}"; then
+      run_pass --run-kind cron --catch-up --asof "${target}"
+      _rc=$?
+      if [ "${_rc}" = 0 ]; then
         beat_if_current "${target}"
+      elif [ "${_rc}" = 3 ]; then
+        # the night has a record now; this was its one retry, so the missing theses wait (no page)
+        beat_if_current "${target}"
+        echo "daily-cron: retry ${target} was PARTIAL (exit 3) (no further retry; continuing to the next day)"
       else
         # H3 — the night failed for good: page it from here, since no pass lived to say so
-        _rc=$?
         echo "daily-cron: retry ${target} FAILED (exit ${_rc}) (continuing to the next day)"
         page "${target}" "the scheduled run and its ONE retry both FAILED (last exit ${_rc}); the night may have no call-of-record"
       fi

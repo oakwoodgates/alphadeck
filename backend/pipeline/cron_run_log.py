@@ -1106,6 +1106,71 @@ def already_ran_live(asof: date, *, run_at: time, tz: tzinfo, base_dir: Path | N
     return False
 
 
+def _newest_finished_live_run(
+    asof: date, *, run_at: time, tz: tzinfo, base_dir: Path | None = None
+) -> dict | None:
+    """The newest (by ``started_at``) finished live artifact for ``asof`` that started at/after its
+    ``run_at`` in market time, read with ``already_ran_live``'s filters and the same fail-open skips (an
+    unreadable file or a missing, unparseable or naive ``started_at`` is never evidence)."""
+    run_dir = base_dir or _DEFAULT_CRON_RUNS
+    if not run_dir.exists():
+        return None
+    target = asof.isoformat()
+    cutoff = datetime.combine(asof, run_at, tzinfo=tz)
+    newest: tuple[datetime, dict] | None = None
+    for p in run_dir.glob("*.json"):
+        try:
+            doc = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001 — a bad artifact is never evidence (err toward running)
+            continue
+        if not isinstance(doc, dict) or doc.get("asof") != target or doc.get("mode") != "live":
+            continue
+        if not is_finished(doc):
+            continue
+        try:
+            started = datetime.fromisoformat(doc["started_at"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if started.tzinfo is None or started.utcoffset() is None or started < cutoff:
+            continue
+        if newest is None or started > newest[0]:
+            newest = (started, doc)
+    return None if newest is None else newest[1]
+
+
+def night_fully_recorded(
+    asof: date, *, run_at: time, tz: tzinfo, base_dir: Path | None = None
+) -> bool:
+    """The STRICTER catch-up guard behind ``pipeline.daily --catch-up --retry-partial`` (audit 2026-12): the
+    sidecar's one follow-up to a partial night (exit 3). True only when ``already_ran_live`` holds AND the
+    newest finished live pass for ``asof`` (started at/after its ``run_at``) left no thesis missing: every
+    entry that was not skipped has a bool ``recorded`` (a row appended, or the card unchanged) or a
+    ``no-live`` withhold. A thesis whose ``recorded`` is ``None`` for any other reason (an ingest that raised,
+    a call step that raised, every name errored) makes it False, so the retry runs.
+
+    ``already_ran_live`` (the plain guard, which also feeds ``nightly_probe.catch_up_owed`` and the MCP window)
+    is unchanged: it credits a night once ANY thesis recorded. Fail-open toward RUNNING like it: a missing,
+    empty, non-list or malformed ``theses`` reads as "not fully recorded". PURE over its arguments.
+    """
+    if not already_ran_live(asof, run_at=run_at, tz=tz, base_dir=base_dir):
+        return False
+    doc = _newest_finished_live_run(asof, run_at=run_at, tz=tz, base_dir=base_dir)
+    if doc is None:
+        return False
+    theses = doc.get("theses")
+    if not isinstance(theses, list) or not theses:
+        return False
+    for t in theses:
+        if not isinstance(t, dict):
+            return False
+        if isinstance(t.get("skipped"), str) and t["skipped"]:
+            continue
+        if isinstance(t.get("recorded"), bool) or t.get("withheld_reason") == "no-live":
+            continue
+        return False
+    return True
+
+
 def thesis_covered(entry: dict) -> bool:
     """Did the pass that wrote this per-thesis ``entry`` COVER that thesis — ingest it, so its stale feeds and
     its failing names are an OBSERVATION? ``False`` only for a thesis a ``--catch-up`` SKIPPED (M2 — a

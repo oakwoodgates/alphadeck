@@ -51,7 +51,9 @@ On a session, or a wake whose catch-up covered a session:
 
 1. Wait for the database, then the scheduled pass (`run_pass`, bounded by `RUN_TIMEOUT_S`), with the heartbeat
    start ping before it. It always fires, even when someone ran that night by hand, and re-versions.
-2. On a non-zero exit, one retry `RETRY_DELAY_S` later as `--catch-up`; if it fails too, the shell pages.
+2. On a non-zero exit, one retry `RETRY_DELAY_S` later as `--catch-up`; if it fails too, the shell pages. Exit 3
+   (a partial night) is recorded: the heartbeat pings, nothing pages, and one `--catch-up --retry-partial`
+   `RETRY_DELAY_S` later records the missing theses.
 3. Catch-ups for every session strictly after the target up to the last expected night when the run finished.
 4. One database snapshot (`pipeline.backup`), unconditional.
 5. The editions nightly (`editions.run nightly --apply`, bounded by `EDITIONS_TIMEOUT_S`; owner:
@@ -97,6 +99,7 @@ is the one the morning visit reads.
 | `date` cannot compute the next run in the loop | One log line, one slice of sleep, then it computes again; never a pass with an empty as-of |
 | Database not up at boot or at `RUN_AT` | Polls a cheap connect for up to `DB_WAIT_S`, then fires anyway |
 | Pass exits non-zero (the night has no record) | One retry after `RETRY_DELAY_S`, as `--catch-up` |
+| Pass exits 3 (partial: some theses recorded, some did not) | The heartbeat pings and nothing pages. The scheduled run and the boot catch-up get one `--catch-up --retry-partial --late-ok` after `RETRY_DELAY_S`; its failure or another 3 is one log line, never a page (the pass's health page named the errors). A retry or a late-wake catch-up that exits 3 pings and is not retried |
 | Pass hangs | `timeout` stops it at `RUN_TIMEOUT_S` (exit 124; 137 for a kill), which flows into the same retry |
 | Retry, boot catch-up retry, or a catch-up night fails; a backup fails | `python -m notify.page`: no database, never raises, sends through the env notifier, names a date and an exit code, never a thesis |
 | The whole box is down | Only the external heartbeat can tell |
@@ -151,9 +154,9 @@ that an earlier log already holds is rotated by the operator.
   none), and only this script may: the CLI defaults to `manual`, and a
   flag is the one thing that tells the nightly record from a hand run of the same command. Never turn it into
   an env var, or a `docker exec` into this container would stamp `cron` falsely.
-- The shell reads only the exit code of `pipeline.daily`: 0 means the night has a record, anything else is a
-  miss worth one retry ([FEED_LOOP](FEED_LOOP.md), "CLI and exit codes"). `timeout` adds 124 for a stopped
-  pass and 137 for a killed one.
+- The shell reads only the exit code of `pipeline.daily`: 0 means the night has a record, 3 a partial record
+  worth one retry of the missing theses, anything else a miss worth one retry ([FEED_LOOP](FEED_LOOP.md), "CLI
+  and exit codes"). `timeout` adds 124 for a stopped pass and 137 for a killed one.
 - A heartbeat ping means "the last expected night is recorded", never "a pass ran".
 - The background jobs own their rules (the window, the yield, their locks); the loop only fires them.
 
@@ -188,7 +191,8 @@ The editions nightly is on in prod.
 
 ## Known limits
 
-- One retry per night. A night whose retry also fails pages and stays a hole until someone acts.
+- One retry per night. A night whose retry also fails pages and stays a hole until someone acts; a partial
+  night whose retry is partial again keeps its missing theses until the next pass.
 - A multi-night outage catches up only the last expected night at boot; older holes need `pipeline.backfill`.
 - An exit 75 (another pass held the lock) on the scheduled run logs "run FAILED" and takes the retry, which then
   no-ops or runs as a catch-up.

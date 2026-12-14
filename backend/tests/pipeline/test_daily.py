@@ -1847,13 +1847,14 @@ def _res(**kw):
     return daily.ThesisRunResult(thesis_id=uuid.uuid4(), name="T", **kw)
 
 
-def test_exit_0_when_the_pass_recorded_for_SOME_thesis(monkeypatch):
-    """The headline: a night that recorded is a night with a record, whatever else went wrong. One
-    appended row beside an errored thesis exits 0 — before F4 that cost the sidecar a 20-minute pause
-    and a retry the guard immediately no-opped, while the log read "run FAILED" over a recorded night.
-    An UNCHANGED-only night (recorded False, no row — the common healthy-quiet outcome) counts too.
+def test_a_night_that_recorded_for_SOME_thesis_is_never_exit_1(monkeypatch):
+    """The headline: a night that recorded is a night with a record, whatever else went wrong, so it is
+    never exit 1 (the total miss) — before F4 that cost the sidecar a 20-minute pause and a retry the guard
+    immediately no-opped. Since the 2026-12 audit one appended row beside an errored thesis is exit 3
+    (partial: the sidecar retries only the missing thesis), and an UNCHANGED-only night (recorded False —
+    the common healthy-quiet outcome) is 0.
     """
-    assert _exit_code(monkeypatch, [_res(recorded=True), _res(recorded=None, error="boom")]) == 0
+    assert _exit_code(monkeypatch, [_res(recorded=True), _res(recorded=None, error="boom")]) == 3
     assert _exit_code(monkeypatch, [_res(recorded=False), _res(recorded=False)]) == 0
 
 

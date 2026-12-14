@@ -214,3 +214,103 @@ def test_the_loop_never_fires_a_pass_when_date_cannot_compute_the_next_run(tmp_p
     log = (stub / "log").read_text(encoding="utf-8").splitlines()
     assert len(_daily(log)) == 1, log  # the boot catch-up only; the loop fired nothing
     assert all(re.search(r"--asof \d{4}-\d{2}-\d{2}$", d) for d in _daily(log)), log
+
+
+# --- a partial night (exit 3) is recorded, pings, never pages, and gets ONE retry of the missing theses ----
+
+
+def _boot_target(log: list[str]) -> str:
+    first = _daily(log)[0]
+    return first.rsplit(" ", 1)[1]
+
+
+@needs_sh
+def test_a_PARTIAL_boot_pass_pings_then_runs_ONE_retry_partial_and_never_pages(tmp_path):
+    r, log = _boot(tmp_path, ["3 write", "0"])
+    assert r.returncode == 0, r.stdout + r.stderr
+    d = _boot_target(log)
+    assert _daily(log) == [
+        f"--run-kind cron --catch-up --asof {d}",
+        f"--run-kind cron --catch-up --retry-partial --late-ok --asof {d}",
+    ]
+    # the heartbeat pinged BEFORE the retry (the night is recorded), once
+    order = [ln.split(" ")[0] for ln in log if ln.startswith(("daily ", "curl"))]
+    assert order == ["daily", "curl", "daily"], log
+    assert not [ln for ln in log if ln.startswith("page ")], log
+    assert f"boot catch-up {d} was PARTIAL (exit 3)" in r.stdout
+    assert "may have no call-of-record" not in r.stdout
+
+
+@needs_sh
+@pytest.mark.parametrize("retry_rc", ["1", "3", "124"])
+def test_a_failed_or_again_partial_retry_is_one_line_and_no_page(tmp_path, retry_rc):
+    r, log = _boot(tmp_path, ["3 write", retry_rc])
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert len(_daily(log)) == 2  # exactly one retry
+    assert not [ln for ln in log if ln.startswith("page ")], log
+    assert f"ended with exit {retry_rc} (not paged" in r.stdout
+
+
+@needs_sh
+def test_the_G2a_retry_that_lands_PARTIAL_pings_and_does_not_page(tmp_path):
+    """A failed boot catch-up (exit 1) whose one retry records some theses (exit 3): the night has a record,
+    so the heartbeat pings and nothing pages; it was the night's one retry, so no third pass."""
+    r, log = _boot(tmp_path, ["1", "3 write"])
+    assert r.returncode == 0, r.stdout + r.stderr
+    d = _boot_target(log)
+    assert _daily(log) == [f"--run-kind cron --catch-up --asof {d}"] * 2
+    assert len([ln for ln in log if ln == "curl"]) == 1
+    assert not [ln for ln in log if ln.startswith("page ")], log
+    assert "was PARTIAL (exit 3) (no further retry" in r.stdout
+
+
+@needs_sh
+def test_a_boot_night_that_fails_twice_still_pages(tmp_path):
+    r, log = _boot(tmp_path, ["1", "1"])
+    assert r.returncode == 0, r.stdout + r.stderr
+    pages = [ln for ln in log if ln.startswith("page ")]
+    assert len(pages) == 1 and "both FAILED (last exit 1)" in pages[0], log
+    assert not [ln for ln in log if ln == "curl"]
+
+
+@needs_sh
+@pytest.mark.parametrize("rc, pings, pages", [(0, 1, 0), (3, 1, 0), (1, 0, 1)])
+def test_catch_up_between_reads_3_as_recorded(tmp_path, rc, pings, pages):
+    """The late-wake / crossed-RUN_AT catch-up: exit 3 pings and never pages (no retry there: one per night
+    would hold the loop); any other failure still pages."""
+    body = (
+        "set -u\n"
+        "catch_up_days() { echo 2026-12-10; }\n"
+        f'run_pass() {{ echo "run_pass $*"; return {rc}; }}\n'
+        'beat_if_current() { echo "beat $1"; }\n'
+        'page() { echo "PAGE $1: $2"; }\n'
+        + _function("catch_up_between")
+        + 'catch_up_between 2026-12-09 2026-12-10 "late wake"\n'
+    )
+    script = tmp_path / "cub.sh"
+    script.write_text(body, encoding="utf-8", newline="\n")
+    r = subprocess.run(
+        [sh_path(), str(script)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={**os.environ, "PATH": path_with(None)},
+    )
+    assert "run_pass --run-kind cron --catch-up --asof 2026-12-10" in r.stdout, r.stdout + r.stderr
+    assert r.stdout.count("beat 2026-12-10") == pings
+    assert r.stdout.count("PAGE ") == pages
+
+
+def test_the_SCHEDULED_run_handles_3_like_the_boot():
+    """The loop never ends, so its branch is checked statically: the scheduled run's exit 3 pings and calls
+    the same `retry_partial` the boot test above runs for real."""
+    code = [ln.strip() for ln in SCRIPT.splitlines() if not ln.strip().startswith("#")]
+    loop = code.index("while :; do", code.index('if [ "${CRON_EXIT_AFTER_BOOT:-}" = 1 ]; then'))
+    at = code.index('run_pass --run-kind cron --late-ok --asof "${target}"', loop)
+    branch = code[at : at + 10]
+    assert branch[1].startswith("_rc=$?")
+    i = branch.index('elif [ "${_rc}" = 3 ]; then')
+    assert branch[i + 1 : i + 3] == [
+        'beat_if_current "${target}"',
+        'retry_partial "${target}" "scheduled run"',
+    ]

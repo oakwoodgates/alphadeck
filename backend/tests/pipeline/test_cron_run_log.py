@@ -11,6 +11,7 @@ from pipeline.cron_run_log import (
     is_finished,
     list_run_logs,
     mark_run_crashed,
+    night_fully_recorded,
     previous_stale_tapes,
     run_status,
     write_cron_run_log,
@@ -918,6 +919,105 @@ def test_the_recorded_test_is_ANDed_with_the_RUN_AT_cutoff_not_a_replacement(tmp
         tmp_path, [_thesis_result(recorded=True)], asof=sep9, at=_utc(2026, 9, 9, 9, 15)
     )
     assert already_ran_live(sep9, run_at=_RUN_AT, tz=_NY, base_dir=tmp_path) is False
+
+
+# --- the stricter guard behind --retry-partial (audit 2026-12) ------------------------------------------
+
+
+def _full(tmp_path, asof: date = _JUL17) -> bool:
+    return night_fully_recorded(asof, run_at=_RUN_AT, tz=_NY, base_dir=tmp_path)
+
+
+def test_a_PARTIAL_night_is_ran_but_NOT_fully_recorded(tmp_path):
+    """The shape the plain guard credits (one thesis recorded) and the stricter one does not: 11 errored of
+    12 must be retried."""
+    results = [_thesis_result(recorded=True)] + [
+        _thesis_result(recorded=None, error="call: boom") for _ in range(11)
+    ]
+    _log_for_results(tmp_path, results, asof=_JUL17, at=_NIGHT_JUL17)
+    assert _ran(tmp_path, _JUL17) is True  # the plain guard is unchanged
+    assert _full(tmp_path) is False
+
+
+def test_each_MISSING_shape_keeps_the_night_not_fully_recorded(tmp_path):
+    for i, missing in enumerate(
+        [
+            _thesis_result(
+                withheld_reason="total ingest failure"
+            ),  # ingest raised / every name errored
+            _thesis_result(recorded=None, error="call: boom"),  # the call step raised
+        ]
+    ):
+        d = tmp_path / str(i)
+        d.mkdir()
+        _log_for_results(d, [_thesis_result(recorded=True), missing], asof=_JUL17, at=_NIGHT_JUL17)
+        assert _full(d) is False
+
+
+def test_recorded_UNCHANGED_and_SKIPPED_theses_make_the_night_fully_recorded(tmp_path):
+    results = [
+        _thesis_result(recorded=True),
+        _thesis_result(recorded=False),
+        _thesis_result(skipped="on-time call-of-record already recorded 2026-07-17 22:41 EDT"),
+    ]
+    _log_for_results(tmp_path, results, asof=_JUL17, at=_NIGHT_JUL17)
+    assert _full(tmp_path) is True
+
+
+def test_the_NEWEST_pass_decides_a_retry_that_landed_the_rest(tmp_path):
+    """The partial night, then the retry that skipped the on-time theses and recorded the missing one: the
+    newest pass is complete, so a second retry would no-op. And the reverse order (an older complete pass, a
+    newer partial one) is not fully recorded."""
+    _log_for_results(
+        tmp_path,
+        [_thesis_result(recorded=True), _thesis_result(recorded=None, error="call: boom")],
+        asof=_JUL17,
+        at=_NIGHT_JUL17,
+    )
+    assert _full(tmp_path) is False
+    _log_for_results(
+        tmp_path,
+        [
+            _thesis_result(skipped="on-time call-of-record already recorded"),
+            _thesis_result(recorded=True),
+        ],
+        asof=_JUL17,
+        at=_utc(2026, 7, 17, 22, 55),
+    )
+    assert _full(tmp_path) is True
+    _log_for_results(
+        tmp_path,
+        [_thesis_result(recorded=True), _thesis_result(withheld_reason="total ingest failure")],
+        asof=_JUL17,
+        at=_utc(2026, 7, 17, 23, 30),
+    )
+    assert _full(tmp_path) is False
+
+
+def test_the_stricter_guard_keeps_every_plain_guard_rule(tmp_path):
+    """No artifact, a no-live pass, a pass before RUN_AT, a running one, an empty roster, a damaged theses
+    list: none is evidence (fail-open toward running)."""
+    assert _full(tmp_path) is False
+    _log_for(tmp_path, asof=_JUL17, allow_live=False, at=_NIGHT_JUL17)
+    assert _full(tmp_path) is False
+    sep9 = date(2026, 9, 9)
+    _log_for_results(
+        tmp_path, [_thesis_result(recorded=True)], asof=sep9, at=_utc(2026, 9, 9, 9, 15)
+    )
+    assert _full(tmp_path, sep9) is False
+    write_run_start(asof=_JUL17, allow_live=True, started_at=_NIGHT_JUL17, base_dir=tmp_path)
+    assert _full(tmp_path) is False
+    other = tmp_path / "empty"
+    other.mkdir()
+    _log_for_results(other, [], asof=_JUL17, at=_NIGHT_JUL17)
+    assert _full(other) is False
+    damaged = tmp_path / "damaged"
+    damaged.mkdir()
+    path = _log_for_results(damaged, [_thesis_result(recorded=True)], asof=_JUL17, at=_NIGHT_JUL17)
+    doc = _read(path)
+    doc["theses"].append("not a dict")
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    assert _ran(damaged, _JUL17) is True and _full(damaged) is False
 
 
 # --- O1: the per-name errors on the artifact + the newly-failing baseline -----------------------------
