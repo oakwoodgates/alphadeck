@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from datetime import datetime, timezone
 
 import psycopg
 import pytest
@@ -207,6 +208,8 @@ def test_run_daily_unreachable_database_is_a_fixed_sentence(client, monkeypatch)
         raise psycopg.OperationalError('connection to server at "10.0.0.5", port 5432 failed')
 
     monkeypatch.setattr(admin, "probe_pass_lock", boom)
+    # a session day: "Run daily now" refuses (409) on a weekend before it probes the lock
+    monkeypatch.setattr(admin, "_now", lambda: datetime(2026, 7, 17, 18, 0, tzinfo=timezone.utc))
     as_user(TEST_STEWARD)
     r = client.post("/admin/run-daily")
     assert r.status_code == 503, r.text

@@ -266,7 +266,7 @@ time when the artifact recorded it.
 ### Run daily now
 
 `POST /admin/run-daily` starts the cron's exact unit of work (`run_daily_pass`: live ingest, the call of record, the
-artifact, the health page) as a background job (202 with a job id to poll). It answers 409 while any process runs a pass or the job slot is busy, and 503 with the database unreachable. The pass runs in a child process
+artifact, the health page) as a background job (202 with a job id to poll). It answers 409 while any process runs a pass or the job slot is busy, or on a day that is not a market session, and 503 with the database unreachable. The pass runs in a child process
 bounded by `cron_run_timeout_s`, the sidecar's limit: past it the child is stopped, its artifact reads crashed and one
 crash page goes out. A lost job never spins; the run history is the authority. A run that starts before that night's
 `RUN_AT` does not satisfy the sidecar's catch-up, so the night's own pass still runs ([FEED_LOOP](FEED_LOOP.md),

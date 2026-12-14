@@ -1106,6 +1106,113 @@ def already_ran_live(asof: date, *, run_at: time, tz: tzinfo, base_dir: Path | N
     return False
 
 
+def _newest_finished_live_run(
+    asof: date, *, run_at: time, tz: tzinfo, base_dir: Path | None = None
+) -> dict | None:
+    """The newest (by ``started_at``) finished live artifact for ``asof`` that started at/after its
+    ``run_at`` in market time, read with ``already_ran_live``'s filters and the same fail-open skips (an
+    unreadable file or a missing, unparseable or naive ``started_at`` is never evidence)."""
+    run_dir = base_dir or _DEFAULT_CRON_RUNS
+    if not run_dir.exists():
+        return None
+    target = asof.isoformat()
+    cutoff = datetime.combine(asof, run_at, tzinfo=tz)
+    newest: tuple[datetime, dict] | None = None
+    for p in run_dir.glob("*.json"):
+        try:
+            doc = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001 — a bad artifact is never evidence (err toward running)
+            continue
+        if not isinstance(doc, dict) or doc.get("asof") != target or doc.get("mode") != "live":
+            continue
+        if not is_finished(doc):
+            continue
+        try:
+            started = datetime.fromisoformat(doc["started_at"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if started.tzinfo is None or started.utcoffset() is None or started < cutoff:
+            continue
+        if newest is None or started > newest[0]:
+            newest = (started, doc)
+    return None if newest is None else newest[1]
+
+
+def missing_thesis_ids(doc: dict) -> set[str] | None:
+    """The ids of the theses this artifact's pass should have recorded and did not: an entry that was not
+    skipped (M2), whose ``recorded`` is not a bool (appended / unchanged) and that was not withheld for
+    ``no-live`` (an ingest or call step that raised, or every name errored). ``None`` when the artifact cannot
+    say: no ``theses`` list, or an entry that is not a dict or lacks ``id`` or ``recorded`` (an older or
+    damaged shape). One reading of "missing", shared by ``night_fully_recorded`` and the partial-night
+    exit (``pipeline.daily``)."""
+    theses = doc.get("theses")
+    if not isinstance(theses, list):
+        return None
+    out: set[str] = set()
+    for t in theses:
+        if not isinstance(t, dict) or "id" not in t or "recorded" not in t:
+            return None
+        if isinstance(t.get("skipped"), str) and t["skipped"]:
+            continue
+        if isinstance(t["recorded"], bool) or t.get("withheld_reason") == "no-live":
+            continue
+        out.add(str(t["id"]))
+    return out
+
+
+def night_fully_recorded(
+    asof: date, *, run_at: time, tz: tzinfo, base_dir: Path | None = None
+) -> bool:
+    """The STRICTER catch-up guard behind ``pipeline.daily --catch-up --retry-partial`` (audit 2026-12): the
+    sidecar's one follow-up to a partial night (exit 3). True only when ``already_ran_live`` holds AND the
+    newest finished live pass for ``asof`` (started at/after its ``run_at``) left no thesis missing
+    (``missing_thesis_ids`` is empty): every entry that was not skipped has a bool ``recorded`` (a row
+    appended, or the card unchanged) or a ``no-live`` withhold. A thesis whose ``recorded`` is ``None`` for any
+    other reason (an ingest that raised, a call step that raised, every name errored) makes it False, so the
+    retry runs.
+
+    ``already_ran_live`` (the plain guard, which also feeds ``nightly_probe.catch_up_owed`` and the MCP window)
+    is unchanged: it credits a night once ANY thesis recorded. Fail-open toward RUNNING like it: a missing,
+    empty, non-list or malformed ``theses`` reads as "not fully recorded". PURE over its arguments.
+    """
+    if not already_ran_live(asof, run_at=run_at, tz=tz, base_dir=base_dir):
+        return False
+    doc = _newest_finished_live_run(asof, run_at=run_at, tz=tz, base_dir=base_dir)
+    if doc is None or not doc.get("theses"):
+        return False
+    return missing_thesis_ids(doc) == set()
+
+
+def previous_night_final_run(asof: date, *, base_dir: Path | None = None) -> dict | None:
+    """The FINAL pass of the most recent earlier night that has one: among the finished live artifacts whose
+    as-of is before ``asof``, those of the latest such as-of, the newest by ``started_at``. ``None`` when there
+    is none. The partial-night exit compares tonight's missing theses with this pass's (``pipeline.daily``);
+    a skipped or unreadable file is never evidence."""
+    run_dir = base_dir or _DEFAULT_CRON_RUNS
+    if not run_dir.exists():
+        return None
+    best: tuple[str, datetime, dict] | None = None
+    for p in run_dir.glob("*.json"):
+        try:
+            doc = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001 — a bad artifact is never evidence
+            continue
+        if not isinstance(doc, dict) or doc.get("mode") != "live" or not is_finished(doc):
+            continue
+        night = doc.get("asof")
+        try:
+            if not isinstance(night, str) or date.fromisoformat(night) >= asof:
+                continue
+            started = datetime.fromisoformat(doc["started_at"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if started.tzinfo is None or started.utcoffset() is None:
+            continue
+        if best is None or (night, started) > (best[0], best[1]):
+            best = (night, started, doc)
+    return None if best is None else best[2]
+
+
 def thesis_covered(entry: dict) -> bool:
     """Did the pass that wrote this per-thesis ``entry`` COVER that thesis — ingest it, so its stale feeds and
     its failing names are an OBSERVATION? ``False`` only for a thesis a ``--catch-up`` SKIPPED (M2 — a

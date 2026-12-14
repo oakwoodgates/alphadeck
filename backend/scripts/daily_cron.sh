@@ -44,7 +44,10 @@
 #   retry the guard then no-opped. The retry now fires only on a genuine total miss, which is the only
 #   shape a re-run can fix. `--catch-up` stays as the guard anyway (belt-and-suspenders for the narrow
 #   case of a pass that wrote its artifact and then died). The retry sits BEFORE the in-loop catch-up
-#   window closes and before the nightly backup, so both still run after it.
+#   window closes and before the nightly backup, so both still run after it. EXCEPT EXIT 3 (audit
+#   2026-12): a PARTIAL night (some theses recorded, some that should have did not). It counts as
+#   recorded (the heartbeat pings, nothing pages), and `retry_partial` fires ONE
+#   `--catch-up --retry-partial` RETRY_DELAY_S later for the missing theses only.
 # - CATCHES UP the nights a long sleep ALSO skipped: after the scheduled run, every session strictly after
 #   the target up to the last EXPECTED as-of at the instant the scheduled run FINISHES gets a `--catch-up`
 #   pass. The window closes AFTER the run, not at the wake: a live run takes 7-15 min, so a wake shortly
@@ -74,7 +77,8 @@
 #   Now the boot polls a cheap connect (`wait_for_db`, below: `db.session.database_url()`, the CLI's own
 #   DATABASE_URL path) every DB_POLL_S (5 s) through `wait_until` for at most DB_WAIT_S (default 300 s),
 #   then fires the catch-up EITHER WAY (fail-open: a DB that never comes up costs the wait, never the loop);
-#   a boot catch-up that still exits non-zero gets the scheduled run's ONE retry (G2a), RETRY_DELAY_S later.
+#   a boot catch-up that still exits non-zero gets the scheduled run's ONE retry (G2a), RETRY_DELAY_S later
+#   (except exit 3, a partial night: it gets `retry_partial` instead, and exit 4, not a session: nothing).
 #   The scheduled run polls the same way first (quiet when the DB is up: one probe, no log line). And since
 #   the boot block can now run for many minutes, every night that became expected WHILE it ran (a boot at
 #   22:20 whose block ends past 22:30) gets a `--catch-up` pass before the loop anchors — the loop would
@@ -102,11 +106,13 @@
 #   the box can report the box's own absence (a host that stays off, a sidecar that never boots). MEASURED:
 #   no heartbeat code existed, and every outage so far lasted until a human launched Docker. So the SHELL,
 #   not the app, sends a bare `curl -fsS -m 10 --retry 3` GET to HEARTBEAT_URL (`beat_if_current`) after a
-#   cron pass exits 0 for the night that is the LAST EXPECTED as-of at that instant: the scheduled run or
+#   cron pass exits 0 or 3 (a partial night has a record too) for the night that is the LAST EXPECTED as-of
+#   at that instant: the scheduled run or
 #   its retry, the boot catch-up or its retry, or a catch-up night. The ping means "the last expected night
 #   is recorded", so a pass that lands an OLDER night (target Tue finishing after Wed's RUN_AT) holds the
 #   ping until the catch-up of the newest night lands. A `--catch-up` that no-ops exits 0 because its night
-#   already recorded, so it pings too. The external service (healthchecks.io, a Mon-Fri ET schedule with a
+#   already recorded, so it pings too. Exit 4 (the as-of is not a session by Python's calendar: a loud
+#   no-op that recorded nothing) never pings. The external service (healthchecks.io, a Mon-Fri ET schedule with a
 #   ~2 h grace) alerts when the ping does not come. Just before the scheduled run the shell also pings
 #   HEARTBEAT_URL/start (healthchecks.io's convention), so a hang reads "started, never finished".
 #   HEARTBEAT_BACKUP_URL gets a ping when `pipeline.backup` exits 0 (a fresh snapshot exists, dumped now
@@ -120,7 +126,8 @@
 #   20; `snapshot ... gated`): it dumps only when the newest COMPLETE snapshot, labeled or not (W0/S6), is
 #   at least that old, else
 #   it prints a no-op line, so the normal boot (last night's dump is hours old) adds nothing and a
-#   crash-looping container dumps about once a day instead of on every restart. The in-loop dump stays
+#   crash-looping container dumps about once a day instead of on every restart (a boot whose catch-up
+#   RECORDED a night dumps ungated: audit 2026-12, at the boot snapshot below). The in-loop dump stays
 #   UNCONDITIONAL, deliberately: its job is to capture the run that just finished, and no earlier dump can
 #   stand in for that. Gating it too would let any boot that dumped in the ~4 h before RUN_AT (the prior
 #   night's dump is 20 h old by ~18:45) skip that night's post-run dump, leaving the night out of every
@@ -221,6 +228,11 @@ RUN_TIMEOUT_S="${RUN_TIMEOUT_S:-5400}"
 # A script default like DB_POLL_S (not in compose), tunable only to exercise the gate by hand. Same guard.
 BACKUP_MAX_AGE_H="${BACKUP_MAX_AGE_H:-20}"
 [ "${BACKUP_MAX_AGE_H}" -ge 1 ] 2>/dev/null || BACKUP_MAX_AGE_H=20
+# Where the nightly pass writes its run artifacts (`pipeline/cron_run_log._DEFAULT_CRON_RUNS`: <repo-root>/data/
+# cron_runs, two levels above this script; /data/cron_runs in the container). The boot reads only the newest
+# file NAME there, to tell a boot that recorded a night from a no-op one (the boot snapshot below). A script
+# default like DB_POLL_S (not in compose); the shell tests point it at a temporary directory.
+CRON_RUNS_DIR="${CRON_RUNS_DIR:-$(dirname "$0")/../../data/cron_runs}"
 # H2 — the external heartbeat's ping URLs. Both optional: unset or empty is a silent no-op (no ping, no log
 # line), which is the state until the operator creates the heartbeat account.
 HEARTBEAT_URL="${HEARTBEAT_URL:-}"
@@ -365,14 +377,52 @@ catch_up_days() {
 catch_up_between() {
   for _cb in $(catch_up_days "$1" "$2"); do
     echo "daily-cron: ${3:-late wake} — catching up ${_cb}"
-    if run_pass --run-kind cron --catch-up --asof "${_cb}"; then
-      beat_if_current "${_cb}"
-    else
-      _cb_rc=$?
-      echo "daily-cron: catch-up ${_cb} FAILED (exit ${_cb_rc}) (continuing)"
-      page "${_cb}" "the ${3:-late wake} catch-up FAILED (exit ${_cb_rc}); the night may have no call-of-record"
-    fi
+    run_pass --run-kind cron --catch-up --asof "${_cb}"
+    _cb_rc=$?
+    case "${_cb_rc}" in
+      0) beat_if_current "${_cb}" ;;
+      3)
+        # partial (some theses recorded): the night has a record, so it pings and never pages. No retry here
+        # (each would hold the loop RETRY_DELAY_S per night); the pass's own health page names the errors.
+        beat_if_current "${_cb}"
+        echo "daily-cron: catch-up ${_cb} was PARTIAL (exit 3): some theses recorded, some did not (not retried here; continuing)"
+        ;;
+      4) echo "daily-cron: catch-up ${_cb} is not a market session by Python's calendar (exit 4): nothing recorded, no ping, no page (continuing)" ;;
+      *)
+        echo "daily-cron: catch-up ${_cb} FAILED (exit ${_cb_rc}) (continuing)"
+        page "${_cb}" "the ${3:-late wake} catch-up FAILED (exit ${_cb_rc}); the night may have no call-of-record"
+        ;;
+    esac
   done
+}
+
+# retry_partial ASOF WHAT -> the ONE follow-up to a PARTIAL night (audit 2026-12): `pipeline.daily` exit 3 means
+# the night has a call-of-record for some thesis while another thesis that should have recorded did not (an
+# ingest or call step that raised, or every name errored). The caller has already pinged the heartbeat (the
+# night IS recorded) and paged nothing. RETRY_DELAY_S later this fires ONE
+# `--catch-up --retry-partial --late-ok`: the stricter guard runs it unless the newest live pass left nothing
+# missing, and the catch-up's skip set keeps every thesis with an on-time row from re-recording or re-pushing.
+# A failure or another exit 3 is one log line and no page: the pass's own health page already named the
+# errored theses.
+retry_partial() {
+  echo "daily-cron: ${2} ${1} was PARTIAL (exit 3): some theses recorded, some did not — ONE retry of the missing ones in ${RETRY_DELAY_S}s"
+  wait_until "$(( $(date +%s) + RETRY_DELAY_S ))"
+  echo "daily-cron: $(date) — retrying the missing theses of ${1} (--catch-up --retry-partial)"
+  run_pass --run-kind cron --catch-up --retry-partial --late-ok --asof "$1"
+  _rpt_rc=$?
+  if [ "${_rpt_rc}" = 0 ]; then
+    echo "daily-cron: partial retry ${1} done (exit 0)"
+  else
+    echo "daily-cron: partial retry ${1} ended with exit ${_rpt_rc} (not paged: the pass's own health page named the errored theses) (continuing)"
+  fi
+}
+
+# newest_run_artifact -> the newest run artifact's file NAME in CRON_RUNS_DIR, or nothing. A name is the pass's
+# started-at UTC instant (`%Y%m%dT%H%M%SZ.json`), so the last in C sort order is the newest; a write in flight is a
+# dot-file ending in `.tmp`, never listed. A real pass writes one (its start artifact, finalized in place); a
+# `--catch-up` no-op exits before the lock and writes none.
+newest_run_artifact() {
+  LC_ALL=C ls -1 "${CRON_RUNS_DIR}" 2>/dev/null | grep '\.json$' | tail -n 1
 }
 
 # --- the waits (the helpers that read the ambient clock) -------------------------------------------------
@@ -788,6 +838,27 @@ vendor_share_check_loop() {
 
 # --- the trigger ------------------------------------------------------------------------------------------
 
+# RUN_AT MUST BE A REAL HH:MM (audit 2026-12). Nothing checked it: a value `date` cannot parse left `next` and
+# `target` empty in the loop below, and a pass could fire with `--asof ""`. Hours 00-23, minutes 00-59, and
+# `date` must parse it. On failure: one loud line, ONE page per boot, and the 22:30 default — exported as
+# ALPHADECK_CRON_AT too, so every child Python (`parse_run_at`: the catch-up guard's cutoff, the on-time window)
+# reads the same wall time as this shell. Never an exit: the container restarts unless-stopped, so a non-zero
+# exit here would crash-loop and run no night at all.
+_run_at_ok=0
+case "${RUN_AT}" in
+  [01][0-9]:[0-5][0-9] | 2[0-3]:[0-5][0-9])
+    date -d "today ${RUN_AT}" +%s >/dev/null 2>&1 && _run_at_ok=1
+    ;;
+esac
+if [ "${_run_at_ok}" != 1 ]; then
+  _bad_run_at="${RUN_AT}"
+  RUN_AT=22:30
+  ALPHADECK_CRON_AT=22:30
+  export ALPHADECK_CRON_AT
+  echo "daily-cron: RUN_AT '${_bad_run_at}' is NOT a valid HH:MM (hours 00-23, minutes 00-59) — FALLING BACK to ${RUN_AT} for this boot (ALPHADECK_CRON_AT exported to match); fix ALPHADECK_CRON_AT and redeploy the cron"
+  page "$(date +%F)" "RUN_AT '${_bad_run_at}' is not a valid HH:MM; the cron sidecar fell back to ${RUN_AT} for this boot. Fix ALPHADECK_CRON_AT and redeploy the cron"
+fi
+
 echo "daily-cron: scheduled for ${RUN_AT} (${TZ:-UTC}), market sessions (Mon-Fri minus NYSE closures) — the daily CLI is idempotent + force-refreshes"
 # the failure signals' state, in one line the deploy check can read (on/off only: the URLs are credentials)
 _hb_run=off
@@ -817,26 +888,44 @@ echo "daily-cron: booted $(date) — catch-up for the last expected night ${_boo
 # WAIT FOR THE DB FIRST (2026-10-01 — the cold-start race in the header): on a daemon restart this sidecar
 # boots in the same second as Postgres, and the old block fired straight into `Connection refused`.
 wait_for_db "boot catch-up ${_boot_target}"
-if run_pass --run-kind cron --catch-up --asof "${_boot_target}"; then
+_boot_newest_before=$(newest_run_artifact) # the boot snapshot's test, below
+run_pass --run-kind cron --catch-up --asof "${_boot_target}"
+_rc=$?
+if [ "${_rc}" = 0 ]; then
   beat_if_current "${_boot_target}" # recorded now, or already (a no-op): either way the night is in
+elif [ "${_rc}" = 3 ]; then
+  # PARTIAL (audit 2026-12): the night has a record, so it pings and never pages; ONE retry of the missing theses
+  beat_if_current "${_boot_target}"
+  retry_partial "${_boot_target}" "boot catch-up"
+elif [ "${_rc}" = 4 ]; then
+  # NOT A SESSION by Python's calendar (the shell's check fell back to Mon-Fri): nothing recorded, so no ping,
+  # no retry, no page
+  echo "daily-cron: boot catch-up ${_boot_target} is not a market session by Python's calendar (exit 4): nothing recorded (continuing to the schedule)"
 else
   # The scheduled run's G2a retry, given to the boot too: a boot catch-up that failed used to be the end
   # of that night (the loop re-anchors to the next RUN_AT and nothing re-tries a past night). ONE retry,
   # RETRY_DELAY_S later through wait_until; still `--catch-up`, so a no-op if the night recorded meanwhile
   # (an operator's "Run daily now", or a pass that died after recording).
-  _rc=$?
   echo "daily-cron: boot catch-up ${_boot_target} FAILED (exit ${_rc}) — ONE retry in ${RETRY_DELAY_S}s (a no-op if the night recorded anyway)"
   wait_until "$(( $(date +%s) + RETRY_DELAY_S ))"
   echo "daily-cron: $(date) — retrying boot catch-up ${_boot_target} (--catch-up)"
-  if run_pass --run-kind cron --catch-up --asof "${_boot_target}"; then
+  run_pass --run-kind cron --catch-up --asof "${_boot_target}"
+  _rc=$?
+  if [ "${_rc}" = 0 ]; then
     beat_if_current "${_boot_target}"
+  elif [ "${_rc}" = 3 ]; then
+    # the night has a record now; this was its one retry, so the missing theses wait (no page)
+    beat_if_current "${_boot_target}"
+    echo "daily-cron: boot catch-up retry ${_boot_target} was PARTIAL (exit 3) (no further retry; continuing to the schedule)"
+  elif [ "${_rc}" = 4 ]; then
+    echo "daily-cron: boot catch-up retry ${_boot_target} is not a market session (exit 4): nothing recorded (continuing to the schedule)"
   else
     # H3 — the boot's night failed for good: page it from here, since no pass lived to (the 10-01 shape)
-    _rc=$?
     echo "daily-cron: boot catch-up retry ${_boot_target} FAILED (exit ${_rc}) (continuing to the schedule)"
     page "${_boot_target}" "the boot catch-up and its ONE retry both FAILED (last exit ${_rc}); the night may have no call-of-record"
   fi
 fi
+_boot_rc="${_rc}" # 0 or 3: the boot's night has a record (recorded now, or a no-op over one already there)
 # THE NIGHTS THE BOOT BLOCK ITSELF CROSSED. The wait + the catch-up + its retry can run for many minutes,
 # and the loop below anchors on the clock it finds: a block that ends past today's RUN_AT on a session gets
 # `next` = tomorrow, and tonight would never fire (a boot at 22:20 whose block ends at 22:35). Catch up
@@ -846,8 +935,16 @@ catch_up_between "${_boot_target}" "$(last_expected_asof "$(date +%s)")" "boot b
 # M3 — THE BOOT'S SNAPSHOT, after the catch-up so it holds the night just landed. The nightly dump used to
 # ride only the in-loop wake, so a night caught up here got none (MEASURED: ~4 days without a dump around
 # 10-12). Age-gated, so the normal boot (last night's dump is hours old) is a no-op line, and a
-# crash-looping container cannot dump on every restart.
-snapshot "${_boot_target}" "boot" gated
+# crash-looping container cannot dump on every restart. BUT NOT WHEN THE BOOT RECORDED A NIGHT (audit
+# 2026-12): a gate that last night's 23:00 dump satisfies would leave the night this boot just caught up out
+# of every snapshot until the next wake. So: the boot pass exited 0 or 3 AND the newest run artifact changed
+# across the block (a real pass wrote one; a no-op writes none) -> dump now, ungated. Otherwise the gate.
+if { [ "${_boot_rc}" = 0 ] || [ "${_boot_rc}" = 3 ]; } && [ "$(newest_run_artifact)" != "${_boot_newest_before}" ]; then
+  echo "daily-cron: the boot recorded a night (new run artifact $(newest_run_artifact)) — boot snapshot NOT age-gated"
+  snapshot "${_boot_target}" "boot"
+else
+  snapshot "${_boot_target}" "boot" gated
+fi
 if [ "${CRON_EXIT_AFTER_BOOT:-}" = 1 ]; then
   # the test seam (header): stop before the infinite loop so the boot block can be exercised on its own
   echo "daily-cron: CRON_EXIT_AFTER_BOOT=1 — exiting before the schedule loop"
@@ -882,13 +979,22 @@ fi
 
 while :; do
   now=$(date +%s)
+  _night_rc="" # the scheduled run's exit; 4 = not a session by Python's calendar (the wake then runs nothing after)
   next=$(date -d "today ${RUN_AT}" +%s)
-  if [ "${next}" -le "${now}" ]; then
+  if [ -n "${next}" ] && [ "${next}" -le "${now}" ]; then
     next=$(date -d "tomorrow ${RUN_AT}" +%s) # today's time already passed -> wait for tomorrow's
   fi
   # THE TARGET AS-OF — the night this run is FOR, fixed NOW at schedule time. Never re-read after the sleep
   # (the sleep can overshoot by a whole suspend; see the header).
-  target=$(date -d "@${next}" +%F)
+  target=""
+  [ -n "${next}" ] && target=$(date -d "@${next}" +%F)
+  if [ -z "${next}" ] || [ -z "${target}" ]; then
+    # never a pass with an empty --asof: log, wait one slice, compute again (RUN_AT was validated at boot, so
+    # this is `date` itself failing)
+    echo "daily-cron: $(date) — could not compute the next run from RUN_AT '${RUN_AT}' (next '${next}', target '${target}'); no pass, trying again in ${SLICE_S}s"
+    sleep "${SLICE_S}"
+    continue
+  fi
   echo "daily-cron: next run $(date -d "@${next}") — asof ${target}"
   wait_until "${next}"
   woke=$(date +%s)
@@ -909,21 +1015,32 @@ while :; do
     # it matters only when a suspend overshoots past the NEXT weekday's RUN_AT (target Tue, wake Wed 22:40),
     # where the night is late by construction — the same pass this loop always ran, never a refusal + a
     # 20-minute retry. Catch-ups and retries pass --catch-up, which the refusal already exempts.
-    if run_pass --run-kind cron --late-ok --asof "${target}"; then
+    run_pass --run-kind cron --late-ok --asof "${target}"
+    _rc=$? # the run's exit status, read first (any later command resets $?)
+    if [ "${_rc}" = 0 ]; then
       beat_if_current "${target}"
+    elif [ "${_rc}" = 3 ]; then
+      # PARTIAL (audit 2026-12): some theses recorded, some did not. The night HAS a record, so the heartbeat
+      # pings and nothing pages "no call-of-record"; ONE `--catch-up --retry-partial` records the missing
+      # theses (the on-time ones are skipped). The pass's own health page already named the errors.
+      beat_if_current "${target}"
+      retry_partial "${target}" "scheduled run"
+    elif [ "${_rc}" = 4 ]; then
+      # NOT A SESSION by Python's calendar: the shell's check fell back to Mon-Fri (a holiday). Nothing was
+      # recorded, so no ping, no retry, no page, and no backup / editions / warm-up for this night below.
+      _night_rc=4
+      echo "daily-cron: ${target} is not a market session by Python's calendar (exit 4): nothing recorded, no retry"
     else
-      _rc=$? # the failed run's exit status, read first (any later command resets $?)
       # G2a — RETRY ONCE. A scheduled run that fails used to be the end of the night: the loop caught the
       # non-zero exit, logged it, and waited for tomorrow, so a transient fault (a DB restart mid-run, a
       # vendor 5xx, a network blip) cost that night's call-of-record outright — and with a daytime row on
       # the same day the Admin page could still read healthy over it (see the hole check in
       # app/routers/admin.py). One retry, `RETRY_DELAY_S` later.
       #
-      # THE EXIT CODE NOW MEANS "THE NIGHT HAS NO RECORD" (F4). `pipeline.daily` exits 0 whenever the call
-      # step reached at least one thesis — a quiet unchanged night, a partial night where some theses
-      # errored, an empty roster, a deliberate `--no-live` — and non-zero ONLY when nothing recorded. So
-      # reaching this branch already means a re-run is the right move; per-thesis errors page through R4
-      # instead of pausing the loop for nothing. Two shapes land here, and both resolve correctly without
+      # THE EXIT CODE NOW MEANS "THE NIGHT HAS NO RECORD" (F4). `pipeline.daily` exits 0 when the night is
+      # whole (a quiet unchanged night, an empty roster, a deliberate `--no-live`), 3 for a partial night
+      # (handled above), and anything else ONLY when nothing recorded (or 75: another pass held the lock). So
+      # reaching this branch already means a re-run is the right move. Two shapes land here, and both resolve correctly without
       # the shell knowing which it hit:
       #   - the pass CRASHED before writing its artifact (DB unreachable at connect, killed mid-run,
       #     stopped by the C2 timeout) -> no artifact -> the guard finds nothing -> the retry runs the
@@ -938,11 +1055,18 @@ while :; do
       echo "daily-cron: run FAILED (exit ${_rc}) — ONE retry in ${RETRY_DELAY_S}s (a no-op if the night recorded anyway)"
       wait_until "$(( $(date +%s) + RETRY_DELAY_S ))"
       echo "daily-cron: $(date) — retrying ${target} (--catch-up)"
-      if run_pass --run-kind cron --catch-up --asof "${target}"; then
+      run_pass --run-kind cron --catch-up --asof "${target}"
+      _rc=$?
+      if [ "${_rc}" = 0 ]; then
         beat_if_current "${target}"
+      elif [ "${_rc}" = 3 ]; then
+        # the night has a record now; this was its one retry, so the missing theses wait (no page)
+        beat_if_current "${target}"
+        echo "daily-cron: retry ${target} was PARTIAL (exit 3) (no further retry; continuing to the next day)"
+      elif [ "${_rc}" = 4 ]; then
+        echo "daily-cron: retry ${target} is not a market session (exit 4): nothing recorded (continuing to the next day)"
       else
         # H3 — the night failed for good: page it from here, since no pass lived to say so
-        _rc=$?
         echo "daily-cron: retry ${target} FAILED (exit ${_rc}) (continuing to the next day)"
         page "${target}" "the scheduled run and its ONE retry both FAILED (last exit ${_rc}); the night may have no call-of-record"
       fi
@@ -958,7 +1082,7 @@ while :; do
   after=$(date +%s)
   _last=$(last_expected_asof "${after}")
   catch_up_between "${target}" "${_last}"
-  if is_session "${target}" || [ -n "$(catch_up_days "${target}" "${_last}")" ]; then
+  if { is_session "${target}" && [ "${_night_rc}" != 4 ]; } || [ -n "$(catch_up_days "${target}" "${_last}")" ]; then
     # Slice 4 — a nightly DB snapshot right after the daily pass, ONCE PER WAKE (not per catch-up day),
     # fail-open (a failed backup never kills the loop). Deliberately in the SCHEDULING layer, NOT folded
     # into run_daily_pass (so the manual "Run daily now" button does not also dump). Retention

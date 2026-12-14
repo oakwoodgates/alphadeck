@@ -20,7 +20,7 @@ model runs on this path (invariant 3): every fact is a filing or a price bar.
 | Recording | `repositories/calls_repo.py` (`record_if_changed`, `_canonical`) |
 | Locks | `pipeline/run_lock.py`, `db/write_lock.py` |
 | Push policy, digest and destinations | `notify/policy.py`, `pipeline/push_policy.py`, `notify/__init__.py` |
-| Run artifact and the catch-up guard | `pipeline/cron_run_log.py` (`already_ran_live`) |
+| Run artifact and the catch-up guards | `pipeline/cron_run_log.py` (`already_ran_live`, `night_fully_recorded`) |
 | On-time window and lateness | `pipeline/night_coverage.py` |
 | Missed-night reconstruction | `pipeline/backfill.py` |
 
@@ -230,6 +230,12 @@ announced company per workspace. `pipeline.backfill` imports no notifier.
   or after the night's `RUN_AT` and recorded for at least one thesis (`already_ran_live`). A `running` or
   `crashed` artifact never counts, nor does a pass started before `RUN_AT`. `main` re-checks the guard under
   the lock.
+- `--catch-up --retry-partial` is the sidecar's one follow-up to an exit 3. Its guard is stricter
+  (`cron_run_log.night_fully_recorded`): a no-op only when, in the newest such pass, every thesis that was not
+  skipped has a record or a `no-live` withhold. It skips only theses with an on-time row, so it also
+  re-ingests and re-assembles a thesis whose existing row for the night is not on time (unchanged on the first
+  pass over a daytime row), and every thesis when the first pass recorded after 06:00. An unchanged card
+  writes no row and sends no push (`record_if_changed`); a card that changed since appends one, as any pass.
 - A catch-up skips every thesis that already holds an on-time, non-reconstructed row for the night (no
   ingest, no assemble, no write) and records only the missing ones. The on-time window runs from the night's
   `RUN_AT` to EDGAR's next open, 06:00 market time on the next weekday (`night_coverage.on_time_window`). The
@@ -244,17 +250,19 @@ announced company per workspace. `pipeline.backfill` imports no notifier.
 
 ### CLI and exit codes
 
-`python -m pipeline.daily` takes `--asof`, `--no-live`, `--catch-up`, `--late-ok` and `--run-kind`; see
-`--help`.
+`python -m pipeline.daily` takes `--asof`, `--no-live`, `--catch-up`, `--retry-partial` (only with `--catch-up`),
+`--late-ok`, `--allow-non-session` and `--run-kind`; see `--help`.
 
 | Exit | Meaning |
 |---|---|
-| 0 | The night has a call of record for at least one thesis: a quiet unchanged night, a partial night, an empty roster, a `--no-live` pass, or a `--catch-up` no-op |
+| 0 | The night has a call of record and no thesis is missing: a quiet unchanged night, an empty roster, a `--no-live` pass, or a `--catch-up` no-op |
 | 1 | The night has no record: the pass crashed, or every thesis was withheld or errored for a real reason. The sidecar retries on it |
-| 2 | Refused before anything ran: a past `--asof` without `--catch-up`, `--late-ok` or `--no-live`, or a malformed setting |
+| 2 | Refused before anything ran: an empty or malformed `--asof` (never read as today), a past `--asof` without `--catch-up`, `--late-ok` or `--no-live`, a non-session as-of (given or today's) without `--no-live` or `--allow-non-session`, or a malformed setting |
+| 3 | A NEW partial night: some thesis recorded (or was skipped on time), some thesis not skipped has no record for a reason other than `--no-live`, and one of those was not missing on the previous night's final pass (or that pass cannot say; `partial_exit_code`). The same theses missing again exit 0. The sidecar pings and runs one `--catch-up --retry-partial` |
+| 4 | Not a session: a `--catch-up` or a scheduled `--run-kind cron --late-ok` for an as-of Python's calendar says is not a session. One line, before the lock, the guard and the artifact; nothing written. The sidecar neither pings nor retries |
 | 75 | Did not run: another process holds the call-of-record lock. Nothing written, nothing paged |
 
-Per-thesis errors print and page but never change the exit code (`_failed_to_record`).
+Per-thesis errors print and page through the health page either way (`_failed_to_record`, `_partial_night`).
 
 ### Concurrency and locks
 
@@ -303,7 +311,9 @@ Tests count the table, never the read, because the bitemporal read hides a dupli
 | `PUT /account/notifications/slack-webhook` (the caller's own webhook) | Any signed-in user | `require_user` on the account router; `tests/app/test_auth_gate.py` |
 
 "Run daily now" runs the same `run_daily_pass` in a child process bounded by `Settings.cron_run_timeout_s`. It
-answers 409 while another process holds the call-of-record lock or another "Run daily now" job is running.
+answers 409 while another process holds the call-of-record lock or another "Run daily now" job is running,
+and on a day that is not a market session: no pass is expected, so the detail points to the boot catch-up and
+`pipeline.backfill`.
 
 ## Settings
 
