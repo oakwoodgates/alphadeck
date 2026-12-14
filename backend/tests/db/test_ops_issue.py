@@ -223,26 +223,56 @@ def test_names_survive_the_redaction():
     cls = "IdleInTransactionSessionTimeout"  # psycopg.errors, 31 characters
     assert len(cls) == 31
     assert _built(message=cls).message == cls
+    for name in ("QueryCanceledByTheStatementTimeout", "ForeignKeyViolationOnTheWriter"):
+        assert len(name) >= 24 and _built(message=name).message == name
     snake = "platform_extraction_attempt_failed"
     assert _built(message=f"in {snake}").message == f"in {snake}"
     uid = str(uuid.uuid4())
     assert _built(message=f"company {uid} skipped").message == f"company {uid} skipped"
 
 
-def test_secrets_are_redacted():
-    import secrets
+def _shape(text: str) -> str:
+    """A token's character-class shape (A upper, a lower, 9 digit, the symbol itself): never the token."""
+    return "".join(
+        "A" if c.isupper() else "a" if c.islower() else "9" if c.isdigit() else c for c in text
+    )
 
-    token = secrets.token_urlsafe(32)  # 43 characters, the session and API token shape
+
+def test_secrets_are_redacted():
+    # fixed literals, so the shapes that once slipped through are pinned (no randomness in this test)
+    token = (
+        "Fu1iCIVjcrnmWaQ1wLbPOW0A5nkPxC0yDzdREQ05Jbs"  # 43 alphanumerics starting with a capital
+    )
     assert len(token) == 43
+    caps = "QwertyUIopasdfGHjklzxcvbNMqwerty"  # no digits, but adjacent capitals
     digest = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
     phc = "$argon2id$v=19$m=65536,t=3,p=4$c2FsdHNhbHQ$aGFzaGhhc2hoYXNoaGFzaA"
     hook = "hooks.slack.com/services/T000/B000/abcdefabcdef"
-    for secret in (token, digest, phc, hook):
+    for secret in (token, caps, digest, phc, hook):
         msg = _built(message=f"before {secret} after").message
         assert secret not in msg, secret
         assert msg.startswith("before <") and msg.endswith("> after"), msg
     assert _built(message=f"x {hook}").message == "x <url>"
     assert _built(message=f"x {phc}").message == "x <redacted>"
+
+
+def test_no_url_safe_token_survives_the_redaction():
+    """Property-style: 2,000 session / API token shapes (``secrets.token_urlsafe(32)``), every one redacted. A
+    survivor fails the test naming only its character-class shape, never the token."""
+    import secrets
+
+    survivors: list[str] = []
+    for _ in range(2000):
+        token = secrets.token_urlsafe(32)
+        msg = _built(message=f"before {token} after").message
+        if token in msg:
+            survivors.append(_shape(token))
+    assert survivors == [], f"{len(survivors)} of 2000 survived; shapes: {survivors[:5]}"
+
+
+def test_a_class_name_with_an_acronym_or_a_digit_is_redacted_the_accepted_cost():
+    assert _built(message="HTTPStatusErrorFromTheVendorApi").message == "<redacted>"
+    assert _built(message="Retry3TimesThenGiveUpOnTheVendor").message == "<redacted>"
 
 
 def test_an_at_sign_in_subject_or_dedupe_key_is_replaced_and_the_report_kept():

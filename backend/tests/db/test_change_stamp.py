@@ -182,7 +182,7 @@ def test_a_release_inside_the_callers_OPEN_transaction_leaves_it_open(db, sessio
 
 
 def test_a_FAILED_stamp_never_raises_never_blocks_the_unlock_and_keeps_the_callers_transaction(
-    db, session, monkeypatch, caplog
+    db, session, monkeypatch, caplog, ops_issue_sink
 ):
     sid = _company(db, "AAA")
 
@@ -198,6 +198,13 @@ def test_a_FAILED_stamp_never_raises_never_blocks_the_unlock_and_keeps_the_calle
         lock.release()  # does not raise
     assert any(str(sid) in r.getMessage() and "stale" in r.getMessage() for r in caplog.records)
     assert w.info.transaction_status == TransactionStatus.INTRANS  # not poisoned, not ended
+    # the steward's issue log counts it: one report for the company, the class name only
+    (rep,) = ops_issue_sink.reports
+    assert (rep.kind, rep.security_id, rep.message) == (
+        "change_stamp_failed",
+        sid,
+        "DivisionByZero",
+    )
     acquire_company_lock(session(), sid, wait_s=0).release()  # the unlock still happened
     w.commit()  # the caller's own write still commits
     with db.cursor() as cur:
@@ -207,7 +214,9 @@ def test_a_FAILED_stamp_never_raises_never_blocks_the_unlock_and_keeps_the_calle
     assert _rows(db) == 0  # and no stamp landed
 
 
-def test_a_failed_stamp_on_an_idle_connection_leaves_it_idle(db, session, monkeypatch):
+def test_a_failed_stamp_on_an_idle_connection_leaves_it_idle(
+    db, session, monkeypatch, ops_issue_sink
+):
     sid = _company(db, "AAA")
 
     def broken(conn, ids):
@@ -218,7 +227,39 @@ def test_a_failed_stamp_on_an_idle_connection_leaves_it_idle(db, session, monkey
     lock = acquire_company_lock(w, sid, wait_s=0)
     lock.release()
     assert w.info.transaction_status == TransactionStatus.IDLE
+    assert [(r.kind, r.security_id, r.message) for r in ops_issue_sink.reports] == [
+        ("change_stamp_failed", sid, "RuntimeError")
+    ]
     acquire_company_lock(session(), sid, wait_s=0).release()
+
+
+def test_an_issue_log_that_raises_still_never_blocks_the_unlock(db, session, monkeypatch):
+    from db import ops_issue
+
+    sid = _company(db, "AAA")
+
+    def broken(conn, ids):
+        raise RuntimeError("no stamp today")
+
+    class _Boom:
+        def submit(self, rep):
+            raise RuntimeError("sink down")
+
+        def submit_now(self, rep):
+            raise RuntimeError("sink down")
+
+        def flush(self, timeout_s):
+            return False
+
+    monkeypatch.setattr(write_lock, "mark_changed", broken)
+    previous = ops_issue.set_sink(_Boom())
+    try:
+        w = session()
+        acquire_company_lock(w, sid, wait_s=0).release()  # does not raise
+        assert w.info.transaction_status == TransactionStatus.IDLE
+    finally:
+        ops_issue.set_sink(previous)
+    acquire_company_lock(session(), sid, wait_s=0).release()  # the unlock happened
 
 
 def test_a_SECOND_release_does_not_stamp_again(db, session):

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from llm.issues import note_failure
 from llm.prompt_loader import load_prompt
 from llm.providers.base import LLMTruncated, ToolSpec
 
@@ -82,11 +83,15 @@ def generate_keywords(client: Any, narrative: str) -> tuple[list[str], list[str]
         out = client.draft_structured(
             system=system, user=f"Narrative:\n{narrative.strip()}", tool=KEYWORD_TOOL
         )
-    except LLMTruncated:
+    except LLMTruncated as exc:
+        note_failure("keyword", exc)
         # a cut-off keyword list is not the model's list: treat it as a failure, so a re-roll KEEPS the stored
         # drafted terms (``workbench.term_set``) instead of storing a partial set (#9)
         return None
-    except Exception:  # noqa: BLE001 — no key / live disabled / timeout / SDK error -> fail-open
+    except (
+        Exception
+    ) as exc:  # noqa: BLE001 — no key / live disabled / timeout / SDK error -> fail-open
+        note_failure("keyword", exc)
         return None
     if not isinstance(out, dict):
         return None

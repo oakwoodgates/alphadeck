@@ -24,6 +24,7 @@ from typing import Any
 
 from domain.base import DomainModel
 from domain.extraction import ExtractedFact
+from llm.issues import note_failure
 from llm.prompt_loader import load_prompt
 from llm.providers.base import LLMTruncated, ToolSpec
 
@@ -100,9 +101,15 @@ def propose_purity(client: Any, narrative: str, candidate: ExtractedFact) -> Pur
         out = client.draft_structured(
             system=system, user=_build_user(narrative, candidate), tool=PURITY_TOOL
         )
-    except LLMTruncated:  # a cut-off proposal is no proposal: stay HUMAN (never a partial number)
+    except (
+        LLMTruncated
+    ) as exc:  # a cut-off proposal is no proposal: stay HUMAN (never a partial number)
+        note_failure("purity", exc)
         return None
-    except Exception:  # noqa: BLE001 — no key / live disabled / timeout / SDK error -> fail-open
+    except (
+        Exception
+    ) as exc:  # noqa: BLE001 — no key / live disabled / timeout / SDK error -> fail-open
+        note_failure("purity", exc)
         return None
     if not out or not bool(out.get("grounded", False)):
         return None  # declined (or empty) -> stay HUMAN; no fabricated number

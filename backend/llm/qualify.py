@@ -500,6 +500,14 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)  # a usage error exits 2 here
+    # a trial of a model is no platform issue, and this CLI opens no database connection (llm/issues.py)
+    from llm.issues import suppressed
+
+    with suppressed():
+        return _main(args)
+
+
+def _main(args: argparse.Namespace) -> int:
     try:
         if args.repeat < 1:
             raise UsageError("--repeat must be at least 1")

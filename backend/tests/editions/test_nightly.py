@@ -496,6 +496,37 @@ def test_a_real_mismatch_pages_without_naming_the_thesis(db, security_id, tmp_pa
     assert "self-check: 1 thesis differs from the recorded call" in art["admin_line"]
 
 
+def test_a_failed_mismatch_page_on_the_operator_channel_reaches_the_issue_log(
+    db, security_id, tmp_path, monkeypatch, ops_issue_sink
+):
+    """``notifier=None``: the job builds the env notifier with the issue-log hook; Slack answers 404, so one
+    ``operator_slack_failed`` report, with the status only (no host, no thesis)."""
+    import httpx
+
+    from domain.settings import get_settings
+
+    thesis, _, _, _ = _published(db, security_id, monkeypatch, tmp_path)
+    card = _recorded_tonight(db, thesis)
+    tampered = card.model_copy(update={"counter_case": "a different counter-case"})
+    calls_repo.append(db, tampered, thesis.tenant_id, config_hash=config_hash(DEFAULT_CONFIG))
+    db.commit()
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://hooks.example.test/env-channel")
+    get_settings.cache_clear()
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda url, **kw: httpx.Response(404, request=httpx.Request("POST", url)),
+    )
+    try:
+        r = run_nightly(db, apply=True, end=END)
+    finally:
+        get_settings.cache_clear()
+    assert r.self_check["status"] == "mismatch" and r.self_check["paged"] is True
+    (rep,) = ops_issue_sink.reports
+    assert (rep.kind, rep.subject, rep.message) == ("operator_slack_failed", None, "HTTP 404")
+    assert thesis.name not in rep.message and "example.test" not in rep.message
+
+
 def test_a_row_another_build_recorded_is_skipped_not_paged(db, security_id, tmp_path, monkeypatch):
     thesis, _, _, _ = _published(db, security_id, monkeypatch, tmp_path)
     card = _recorded_tonight(db, thesis)

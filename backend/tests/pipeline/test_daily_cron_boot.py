@@ -13,6 +13,7 @@ crossed-RUN_AT catch-up stays empty and the heartbeat's "last expected night" is
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -22,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from pipeline import cron_run_log
+from pipeline import cron_run_log, cron_steps
 from tests.shell_support import needs_sh, path_with, sh_path
 
 BACKEND = Path(__file__).resolve().parents[2]
@@ -55,6 +56,7 @@ case "$1 $2" in
   "-m pipeline.backup")
     shift 2
     echo "backup $*" >> "$STUB_DIR/log"
+    exit "$(cat "$STUB_DIR/backup_rc" 2>/dev/null || echo 0)"
     ;;
   "-c "*) ;;
   *)
@@ -396,3 +398,286 @@ def test_the_SCHEDULED_run_on_exit_4_skips_the_ping_the_retry_and_the_wake():
         'if { is_session "${target}" && [ "${_night_rc}" != 4 ]; } || '
         '[ -n "$(catch_up_days "${target}" "${_last}")" ]; then'
     ) in code
+
+
+# --- the scheduled steps' status files (the steward's issue log; `note_step`) ----------------------------------
+
+_AT = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+# every step function and the fixed name(s) its status file carries
+_STEPS = {
+    "page": {"failure_page"},
+    "snapshot": {"backup", "backup_boot"},
+    "editions_nightly": {"editions_nightly"},
+    "warm_dashboards": {"warm_dashboards"},
+    "prune_change_log": {"change_log_prune"},
+    "prune_expired": {"signin_prune"},
+    "onboard_loop": {"onboarding"},
+    "master_refresh_run": {"master_refresh"},
+    "term_mentions_run": {"term_mentions"},
+    "vendor_share_check_run": {"vendor_share_check"},
+}
+
+
+def _status(steps_dir: Path, step: str) -> dict:
+    doc = json.loads((steps_dir / f"{step}.json").read_text(encoding="utf-8"))
+    assert set(doc) == {"step", "rc", "at", "seconds", "state"}
+    assert doc["step"] == step and _AT.match(doc["at"]) and doc["seconds"] >= 0
+    assert doc["state"] in ("ran", "off")
+    return doc
+
+
+def _names_in(text: str) -> set[str]:
+    """The step names ``note_step`` is called with: literal names, plus the ``_sn_step`` choices of ``snapshot``."""
+    return set(re.findall(r"^\s*note_step ([a-z_]+) ", text, re.M)) | set(
+        re.findall(r"_sn_step=([a-z_]+)", text)
+    )
+
+
+def test_every_step_function_notes_its_status_under_fixed_names():
+    for fn, steps in _STEPS.items():
+        assert _names_in(_function(fn)) == steps, fn
+    assert _names_in(SCRIPT) == set().union(*_STEPS.values())
+
+
+def test_the_readers_cadence_table_names_exactly_the_steps_the_script_writes():
+    """A new ``note_step`` name cannot ship without a cadence class in ``pipeline/cron_steps.py``."""
+    assert set(cron_steps.CADENCE) == _names_in(SCRIPT)
+
+
+def _hook(
+    tmp_path: Path, fn: str, call: str, rc: int, steps_dir: Path, pre: str = ""
+) -> subprocess.CompletedProcess:
+    """ONE step function, run alone with the real ``note_step`` and a stub ``python`` exiting ``rc``."""
+    stub = tmp_path / "bin"
+    stub.mkdir(exist_ok=True)
+    (stub / "python").write_text(
+        f'#!/bin/sh\necho "stub $*"\nexit {rc}\n', encoding="utf-8", newline="\n"
+    )
+    (stub / "python").chmod(0o755)
+    body = (
+        "set -u\n"
+        f'STEPS_DIR="{steps_dir.as_posix()}"\n'
+        "EDITIONS_NIGHTLY=1\nEDITIONS_TIMEOUT_S=30\nWARM_DASHBOARDS_TIMEOUT_S=30\n"
+        "MASTER_REFRESH_TIMEOUT_S=30\nVENDOR_SHARE_CHECK_TIMEOUT_S=30\n"
+        + pre
+        + _function("note_step")
+        + _function("elapsed_since")
+        + _function(fn)
+        + f'{call}\necho "hook-rc=$?"\n'
+    )
+    script = tmp_path / f"{fn}.sh"
+    script.write_text(body, encoding="utf-8", newline="\n")
+    return subprocess.run(
+        [sh_path(), str(script)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={**os.environ, "PATH": path_with(stub)},
+    )
+
+
+_HOOKS = [
+    ("prune_expired", "prune_expired", "signin_prune", "sign-in housekeeping FAILED (exit 1)"),
+    (
+        "prune_change_log",
+        "prune_change_log",
+        "change_log_prune",
+        "change log prune FAILED (exit 1)",
+    ),
+    (
+        "editions_nightly",
+        "editions_nightly 2026-07-10",
+        "editions_nightly",
+        "editions nightly FAILED",
+    ),
+    (
+        "warm_dashboards",
+        "warm_dashboards 2026-07-10",
+        "warm_dashboards",
+        "dashboard warm-up FAILED",
+    ),
+    ("vendor_share_check_run", "vendor_share_check_run", "vendor_share_check", "stopped early"),
+]
+
+
+@needs_sh
+@pytest.mark.parametrize("fn, call, step, says", _HOOKS, ids=[h[0] for h in _HOOKS])
+def test_a_failing_step_writes_its_rc_and_the_hook_goes_on_exactly_as_before(
+    tmp_path, fn, call, step, says
+):
+    steps = tmp_path / "cron_steps"
+    r = _hook(tmp_path, fn, call, 1, steps)
+    assert "hook-rc=0" in r.stdout and says in r.stdout, r.stdout + r.stderr
+    assert r.stderr == ""
+    doc = _status(steps, step)
+    assert doc["rc"] == 1 and doc["state"] == "ran"
+    assert [p.name for p in steps.iterdir()] == [f"{step}.json"]  # no temp file left behind
+
+
+@needs_sh
+@pytest.mark.parametrize("fn, call, step, says", _HOOKS, ids=[h[0] for h in _HOOKS])
+def test_a_passing_step_writes_rc_0(tmp_path, fn, call, step, says):
+    steps = tmp_path / "cron_steps"
+    r = _hook(tmp_path, fn, call, 0, steps)
+    assert "hook-rc=0" in r.stdout and says not in r.stdout, r.stdout + r.stderr
+    assert _status(steps, step)["rc"] == 0
+
+
+@needs_sh
+@pytest.mark.parametrize(
+    "fn, call, switch, step",
+    [
+        (
+            "editions_nightly",
+            "editions_nightly 2026-07-10",
+            "EDITIONS_NIGHTLY=0\n",
+            "editions_nightly",
+        ),
+        (
+            "warm_dashboards",
+            "warm_dashboards 2026-07-10",
+            "ALPHADECK_WARM_DASHBOARDS=0\n",
+            "warm_dashboards",
+        ),
+    ],
+    ids=["editions", "warm-up"],
+)
+def test_a_kill_switch_notes_the_step_off_and_runs_nothing(tmp_path, fn, call, switch, step):
+    steps = tmp_path / "cron_steps"
+    r = _hook(tmp_path, fn, call, 1, steps, pre=switch)
+    assert "hook-rc=0" in r.stdout and "OFF" in r.stdout, r.stdout + r.stderr
+    assert "stub " not in r.stdout  # the job never started
+    doc = _status(steps, step)
+    assert (doc["rc"], doc["state"], doc["seconds"]) == (0, "off", 0)
+    (st,) = cron_steps.read_steps(steps)
+    assert st.state == "off" and cron_steps.failing([st]) == []
+
+
+def test_the_schedules_kill_switches_note_their_step_off():
+    code = [ln.strip() for ln in SCRIPT.splitlines() if not ln.strip().startswith("#")]
+    for off_line, step in (
+        ('echo "onboard-cron: ONBOARD_EVERY_S=0', "onboarding"),
+        ('echo "master-refresh: MASTER_REFRESH=0', "master_refresh"),
+        ('echo "term-mentions: TERM_MENTIONS=0', "term_mentions"),
+        ('echo "vendor-share-check: VENDOR_SHARE_CHECK=0', "vendor_share_check"),
+    ):
+        (i,) = [k for k, ln in enumerate(code) if ln.startswith(off_line)]
+        assert code[i + 1] == f"note_step {step} 0 0 off", step
+
+
+@needs_sh
+def test_the_status_file_is_readable_by_any_user(tmp_path):
+    steps = tmp_path / "cron_steps"
+    _hook(tmp_path, "prune_expired", "prune_expired", 0, steps)
+    if os.name == "nt":
+        assert (steps / "signin_prune.json").is_file()  # no POSIX mode bits to read on Windows
+    else:
+        assert (steps / "signin_prune.json").stat().st_mode & 0o777 == 0o644
+
+
+@needs_sh
+def test_a_timed_out_step_writes_124(tmp_path):
+    steps = tmp_path / "cron_steps"
+    r = _hook(tmp_path, "prune_expired", "prune_expired", 124, steps)
+    assert "TIMED OUT after 300s" in r.stdout and "hook-rc=0" in r.stdout
+    assert _status(steps, "signin_prune")["rc"] == 124
+
+
+@needs_sh
+def test_the_master_refresh_keeps_its_return_status(tmp_path):
+    steps = tmp_path / "cron_steps"
+    r = _hook(tmp_path, "master_refresh_run", "master_refresh_run", 75, steps)
+    assert "hook-rc=75" in r.stdout and "REFUSED" in r.stdout, r.stdout + r.stderr
+    assert _status(steps, "master_refresh")["rc"] == 75
+
+
+@needs_sh
+@pytest.mark.parametrize("rc", [0, 1])
+def test_an_unwritable_steps_dir_changes_nothing(tmp_path, rc):
+    blocker = tmp_path / "a_file"
+    blocker.write_text("not a directory", encoding="utf-8")
+    (tmp_path / "ok").mkdir()
+    ok = _hook(tmp_path / "ok", "prune_expired", "prune_expired", rc, tmp_path / "ok" / "steps")
+    bad = _hook(tmp_path, "prune_expired", "prune_expired", rc, blocker / "steps")
+    assert (bad.stdout, bad.stderr) == (ok.stdout, ok.stderr)
+    assert (tmp_path / "ok" / "steps" / "signin_prune.json").is_file()
+    assert "hook-rc=0" in bad.stdout
+    assert blocker.read_text(encoding="utf-8") == "not a directory"
+
+
+@needs_sh
+def test_a_gated_boot_backup_writes_backup_boot_and_its_json_parses(tmp_path):
+    r, log = _boot(tmp_path, ["0"])  # a no-op catch-up: the age-gated snapshot
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert _backups(log) == ["--if-older-than-h 20"]
+    steps = tmp_path / "cron_steps"  # beside the run artifacts (tmp_path / "cron_runs")
+    assert _status(steps, "backup_boot")["rc"] == 0
+    assert not (steps / "backup.json").exists()
+    (st,) = cron_steps.read_steps(steps)
+    assert (st.step, st.rc, st.state) == ("backup_boot", 0, "ran") and st.at is not None
+    assert cron_steps.failing([st]) == []
+
+
+@needs_sh
+def test_an_ungated_boot_backup_is_a_real_dump_and_writes_backup(tmp_path):
+    r, log = _boot(tmp_path, ["0 write"])  # the boot recorded a night: dump now, ungated
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert _backups(log) == [""]
+    steps = tmp_path / "cron_steps"
+    assert _status(steps, "backup")["rc"] == 0
+    assert not (steps / "backup_boot.json").exists()
+
+
+@needs_sh
+def test_a_gated_boot_never_hides_a_failed_nightly_backup(tmp_path):
+    """The must-fix: a failed nightly dump (rc 2 in backup.json), then a container restart whose gated boot
+    snapshot skips (exit 0): backup.json still reads rc 2; the boot wrote its own backup_boot.json.
+    """
+    steps = tmp_path / "cron_steps"
+    steps.mkdir()
+    failed = (
+        '{"step": "backup", "rc": 2, "at": "2026-12-10T03:31:00Z", "seconds": 40, "state": "ran"}\n'
+    )
+    (steps / "backup.json").write_text(failed, encoding="utf-8")
+    r, log = _boot(tmp_path, ["0"])
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert _backups(log) == ["--if-older-than-h 20"]
+    assert (steps / "backup.json").read_text(encoding="utf-8") == failed
+    assert _status(steps, "backup_boot")["rc"] == 0
+    assert [s.step for s in cron_steps.failing(cron_steps.read_steps(steps))] == ["backup"]
+
+
+@needs_sh
+def test_a_failed_boot_backup_writes_its_rc_and_still_pages(tmp_path):
+    stub = _stub_dir(tmp_path, ["0"])
+    (stub / "backup_rc").write_text("2\n", encoding="utf-8", newline="\n")
+    env, _ = _env(tmp_path, stub)
+    r = subprocess.run(
+        [sh_path(), SCRIPT_PATH.as_posix()],
+        capture_output=True,
+        text=True,
+        timeout=240,
+        env=env,
+        cwd=BACKEND,
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    log = (stub / "log").read_text(encoding="utf-8").splitlines()
+    pages = [ln for ln in log if ln.startswith("page ")]
+    assert len(pages) == 1 and "backup FAILED (exit 2)" in pages[0], log
+    steps = tmp_path / "cron_steps"
+    assert _status(steps, "backup_boot")["rc"] == 2
+    assert _status(steps, "failure_page")["rc"] == 0
+    assert [s.step for s in cron_steps.failing(cron_steps.read_steps(steps))] == ["backup_boot"]
+
+
+@needs_sh
+def test_an_unwritable_steps_dir_leaves_the_boot_unchanged(tmp_path):
+    blocker = tmp_path / "a_file"
+    blocker.write_text("x", encoding="utf-8")
+    r, log = _boot(tmp_path, ["1", "1"], STEPS_DIR=(blocker / "steps").as_posix())
+    assert r.returncode == 0, r.stdout + r.stderr
+    pages = [ln for ln in log if ln.startswith("page ")]
+    assert len(pages) == 1 and "both FAILED (last exit 1)" in pages[0], log
+    assert _backups(log) == ["--if-older-than-h 20"]
+    assert not (tmp_path / "cron_steps").exists()

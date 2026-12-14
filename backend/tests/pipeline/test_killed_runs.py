@@ -150,7 +150,7 @@ def _offline(monkeypatch, *, ingested: list | None = None):
         "radar.funds.run_fund_radar", lambda conn, **k: SimpleNamespace(summary="stub", errors=[])
     )
     rec = _Recorder()
-    monkeypatch.setattr(daily, "get_notifier", lambda: rec)
+    monkeypatch.setattr(daily, "get_notifier", lambda **_kw: rec)
     return rec
 
 
@@ -626,7 +626,7 @@ def _cli(monkeypatch, now: datetime):
         daily, "get_settings", lambda: get_settings().model_copy(update={"cron_run_at": "22:30"})
     )
     monkeypatch.setattr(daily, "market_tz", lambda: _NY)
-    monkeypatch.setattr(daily, "get_notifier", lambda: _Recorder())
+    monkeypatch.setattr(daily, "get_notifier", lambda **_kw: _Recorder())
     monkeypatch.setattr(daily, "already_ran_live", lambda asof, **kw: False)
     seen: dict = {"locked": 0}
 
