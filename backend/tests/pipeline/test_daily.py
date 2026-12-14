@@ -366,6 +366,38 @@ def test_daily_the_call_step_never_reads_the_whole_history(db, security_id, monk
     assert len(_calls(db, tid)) == 2
 
 
+def test_daily_a_commit_that_raises_does_not_report_recorded(db, security_id, monkeypatch):
+    """``recorded`` is set from ``record_if_changed`` BEFORE the commit. When the commit itself raises (a
+    dropped connection), the row rolls back, so the result must read ``None`` (the call step failed), carry the
+    error, push nothing and leave the table as it was."""
+    _no_network(monkeypatch)
+    tid = _armed_tomorrow(db, security_id, monkeypatch)
+    real_record, real_commit = calls_repo.record_if_changed, db.commit
+    pending = {"raise": False}
+
+    def _record(*a, **k):
+        out = real_record(*a, **k)
+        pending["raise"] = out is True  # the next commit is the one that would land the row
+        return out
+
+    def _commit():
+        if pending["raise"]:
+            pending["raise"] = False
+            raise RuntimeError("server closed the connection unexpectedly")
+        return real_commit()
+
+    monkeypatch.setattr(calls_repo, "record_if_changed", _record)
+    monkeypatch.setattr(db, "commit", _commit)
+    cap = _Capture()
+    by = {r.thesis_id: r for r in daily.run_daily(db, asof=_ASOF, allow_live=True, notifier=cap)}
+
+    assert by[tid].recorded is None  # not True: the row it named rolled back
+    assert "server closed the connection" in (by[tid].error or "")
+    assert cap.events == [] and by[tid].transition is None
+    monkeypatch.setattr(db, "commit", real_commit)
+    assert len(_calls(db, tid)) == 1  # COUNT THE TABLE: only the prior night's row
+
+
 def test_daily_a_push_that_raises_leaves_the_record_committed(db, security_id, monkeypatch):
     """A notifier that breaks its never-raise contract costs nothing: the row is committed, the thesis carries no
     error, the move is still reported, and the loop goes on to the next thesis."""

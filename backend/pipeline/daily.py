@@ -1022,6 +1022,7 @@ def _run_daily_loop(
             continue
         # (2)+(3) assemble today's call WITHOUT writing, then append only if it changed.
         committed_evt: TransitionEvent | None = None  # set only once the record is committed
+        committed = False  # the record's commit returned
         try:
             card = timed("call")(call_for_thesis)(
                 conn, thesis.id, asof, known_at=known_at, cfg=cfg, record=False
@@ -1084,6 +1085,7 @@ def _run_daily_loop(
                 prior=prior if prior is not None and prior.asof == asof else None,
             )
             conn.commit()
+            committed = True
             # the record is committed: only now may its move be pushed (sent below, outside this try)
             committed_evt = evt
             # O4 (Q13) — names newly armed inside an already-armed thesis, for the pass-end digest. AFTER
@@ -1096,6 +1098,11 @@ def _run_daily_loop(
                 digest.setdefault(thesis.tenant_id, []).append(entry)
         except Exception as e:  # noqa: BLE001 — one thesis's call never aborts the cron
             conn.rollback()
+            # `recorded` is set before the commit: a commit that raised rolled the row back, so the result
+            # must not say it was recorded (None = the call step failed, the field's documented meaning). A
+            # raise AFTER the commit (the digest read) leaves the committed row's answer standing.
+            if not committed:
+                res.recorded = None
             res.error = (f"{res.error}; " if res.error else "") + f"call: {e}"
         # THE PUSH FOLLOWS THE RECORD. A move is pushed only once its call-of-record is committed: a record that
         # raised (a statement timeout, a constraint, a dropped connection) rolled back above and sends nothing,
