@@ -126,7 +126,10 @@ that an earlier log already holds is rotated by the operator.
   Unconditional because its job is to capture the run that just finished, which no earlier dump holds.
 - **At boot:** `pipeline.backup --if-older-than-h BACKUP_MAX_AGE_H`, after the boot catch-up. It dumps only when
   the newest COMPLETE snapshot, labeled or not, is that old, so a crash-looping container dumps about once a day
-  and a deploy's own labeled dump spares the boot a second one. Complete means non-empty, carrying `pg_dump`'s
+  and a deploy's own labeled dump spares the boot a second one. When the boot recorded a night it dumps
+  ungated: the boot pass exited 0 or 3 and the newest file name in the run artifacts directory (`CRON_RUNS_DIR`,
+  `data/cron_runs`) changed across the boot block. A real pass writes an artifact there; a no-op catch-up
+  writes none. Complete means non-empty, carrying `pg_dump`'s
   completion trailer in its tail, and at least half the median size of the three complete dumps before it; a file
   that fails any test leaves the gate due, and a `.tmp` never counts. `pipeline.backup --newest` prints the newest
   complete snapshot, and a failed backup's page appends that line (or says "NO complete snapshot"). The nightly
@@ -184,7 +187,7 @@ Script defaults are in `daily_cron.sh`; the compose names are in `docker-compose
 | `ALPHADECK_WARM_DASHBOARDS`, `WARM_DASHBOARDS_TIMEOUT_S` | `ALPHADECK_WARM_DASHBOARDS`, `ALPHADECK_WARM_DASHBOARDS_TIMEOUT_S` | Yes |
 | `MASTER_REFRESH`, `_DOW`, `_AT`, `_TIMEOUT_S`; the same four for `TERM_MENTIONS` | The `ALPHADECK_`-prefixed names | Yes |
 | `VENDOR_SHARE_CHECK`, `_DOW`, `_AT`, `_TIMEOUT_S` | The `ALPHADECK_`-prefixed names | Yes |
-| `SLICE_S`, `DB_POLL_S`, `BACKUP_MAX_AGE_H`; `_RETRY_S` and `_RETRIES` of the company-list and term-mentions jobs | None | No (script defaults) |
+| `SLICE_S`, `DB_POLL_S`, `BACKUP_MAX_AGE_H`, `CRON_RUNS_DIR`; `_RETRY_S` and `_RETRIES` of the company-list and term-mentions jobs | None | No (script defaults) |
 | `backup_keep`, `backup_labeled_keep`, `backup_labeled_max_age_days` | `ALPHADECK_BACKUP_KEEP`, `ALPHADECK_BACKUP_LABELED_*` | No (`domain/settings.py`) |
 
 The editions nightly is on in prod.

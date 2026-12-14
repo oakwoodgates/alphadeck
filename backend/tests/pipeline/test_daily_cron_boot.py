@@ -22,6 +22,7 @@ from pathlib import Path
 
 import pytest
 
+from pipeline import cron_run_log
 from tests.shell_support import needs_sh, path_with, sh_path
 
 BACKEND = Path(__file__).resolve().parents[2]
@@ -314,3 +315,55 @@ def test_the_SCHEDULED_run_handles_3_like_the_boot():
         'beat_if_current "${target}"',
         'retry_partial "${target}" "scheduled run"',
     ]
+
+
+# --- the boot snapshot is ungated when the boot recorded a night (audit 2026-12) ------------------------------
+
+
+def _backups(log: list[str]) -> list[str]:
+    return [ln.removeprefix("backup").strip() for ln in log if ln.startswith("backup")]
+
+
+@needs_sh
+@pytest.mark.parametrize(
+    "plan, gated",
+    [
+        (["0 write"], False),  # the boot recorded the night: dump now
+        (["3 write", "0"], False),  # a partial night is recorded too
+        (["1", "0 write"], False),  # the G2a retry recorded it
+        (["0"], True),  # a no-op catch-up: no new artifact, the gate as before
+        (
+            ["1 write", "1"],
+            True,
+        ),  # a crashed pass's start artifact is new, but the night has no record
+    ],
+)
+def test_the_boot_snapshot_is_ungated_only_when_the_boot_recorded_a_night(tmp_path, plan, gated):
+    r, log = _boot(tmp_path, plan)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert _backups(log) == (["--if-older-than-h 20"] if gated else [""]), log
+    assert ("boot snapshot NOT age-gated" in r.stdout) is (not gated)
+
+
+@needs_sh
+def test_an_OLDER_artifact_alone_keeps_the_gate(tmp_path):
+    """Last night's artifact is already in the directory; a no-op boot leaves it the newest: gated."""
+    runs = tmp_path / "cron_runs"
+    runs.mkdir()
+    (runs / "20261201T033000Z.json").write_text("{}", encoding="utf-8")
+    r, log = _boot(tmp_path, ["0"])
+    assert _backups(log) == ["--if-older-than-h 20"], r.stdout + r.stderr
+
+
+def test_the_shells_runs_directory_is_the_one_the_pass_writes():
+    """The script's default (two levels above it, then data/cron_runs) and ``cron_run_log``'s must agree, or
+    the boot would never see a new artifact and always gate."""
+    m = re.search(
+        r'^CRON_RUNS_DIR="\$\{CRON_RUNS_DIR:-\$\(dirname "\$0"\)/(.+)\}"$', SCRIPT, flags=re.M
+    )
+    assert m is not None
+    shell_default = (SCRIPT_PATH.parent / m.group(1)).resolve()
+    # the module's own default (the suite's conftest redirects the attribute, so read its definition)
+    src = Path(cron_run_log.__file__).read_text(encoding="utf-8")
+    assert '_DEFAULT_CRON_RUNS = Path(__file__).resolve().parents[2] / "data" / "cron_runs"' in src
+    assert shell_default == Path(cron_run_log.__file__).resolve().parents[2] / "data" / "cron_runs"

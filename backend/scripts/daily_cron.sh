@@ -123,7 +123,8 @@
 #   20; `snapshot ... gated`): it dumps only when the newest COMPLETE snapshot, labeled or not (W0/S6), is
 #   at least that old, else
 #   it prints a no-op line, so the normal boot (last night's dump is hours old) adds nothing and a
-#   crash-looping container dumps about once a day instead of on every restart. The in-loop dump stays
+#   crash-looping container dumps about once a day instead of on every restart (a boot whose catch-up
+#   RECORDED a night dumps ungated: audit 2026-12, at the boot snapshot below). The in-loop dump stays
 #   UNCONDITIONAL, deliberately: its job is to capture the run that just finished, and no earlier dump can
 #   stand in for that. Gating it too would let any boot that dumped in the ~4 h before RUN_AT (the prior
 #   night's dump is 20 h old by ~18:45) skip that night's post-run dump, leaving the night out of every
@@ -224,6 +225,11 @@ RUN_TIMEOUT_S="${RUN_TIMEOUT_S:-5400}"
 # A script default like DB_POLL_S (not in compose), tunable only to exercise the gate by hand. Same guard.
 BACKUP_MAX_AGE_H="${BACKUP_MAX_AGE_H:-20}"
 [ "${BACKUP_MAX_AGE_H}" -ge 1 ] 2>/dev/null || BACKUP_MAX_AGE_H=20
+# Where the nightly pass writes its run artifacts (`pipeline/cron_run_log._DEFAULT_CRON_RUNS`: <repo-root>/data/
+# cron_runs, two levels above this script; /data/cron_runs in the container). The boot reads only the newest
+# file NAME there, to tell a boot that recorded a night from a no-op one (the boot snapshot below). A script
+# default like DB_POLL_S (not in compose); the shell tests point it at a temporary directory.
+CRON_RUNS_DIR="${CRON_RUNS_DIR:-$(dirname "$0")/../../data/cron_runs}"
 # H2 — the external heartbeat's ping URLs. Both optional: unset or empty is a silent no-op (no ping, no log
 # line), which is the state until the operator creates the heartbeat account.
 HEARTBEAT_URL="${HEARTBEAT_URL:-}"
@@ -405,6 +411,14 @@ retry_partial() {
   else
     echo "daily-cron: partial retry ${1} ended with exit ${_rpt_rc} (not paged: the pass's own health page named the errored theses) (continuing)"
   fi
+}
+
+# newest_run_artifact -> the newest run artifact's file NAME in CRON_RUNS_DIR, or nothing. A name is the pass's
+# started-at UTC instant (`%Y%m%dT%H%M%SZ.json`), so the last in C sort order is the newest; a write in flight is a
+# dot-file ending in `.tmp`, never listed. A real pass writes one (its start artifact, finalized in place); a
+# `--catch-up` no-op exits before the lock and writes none.
+newest_run_artifact() {
+  LC_ALL=C ls -1 "${CRON_RUNS_DIR}" 2>/dev/null | grep '\.json$' | tail -n 1
 }
 
 # --- the waits (the helpers that read the ambient clock) -------------------------------------------------
@@ -870,6 +884,7 @@ echo "daily-cron: booted $(date) — catch-up for the last expected night ${_boo
 # WAIT FOR THE DB FIRST (2026-10-01 — the cold-start race in the header): on a daemon restart this sidecar
 # boots in the same second as Postgres, and the old block fired straight into `Connection refused`.
 wait_for_db "boot catch-up ${_boot_target}"
+_boot_newest_before=$(newest_run_artifact) # the boot snapshot's test, below
 run_pass --run-kind cron --catch-up --asof "${_boot_target}"
 _rc=$?
 if [ "${_rc}" = 0 ]; then
@@ -900,6 +915,7 @@ else
     page "${_boot_target}" "the boot catch-up and its ONE retry both FAILED (last exit ${_rc}); the night may have no call-of-record"
   fi
 fi
+_boot_rc="${_rc}" # 0 or 3: the boot's night has a record (recorded now, or a no-op over one already there)
 # THE NIGHTS THE BOOT BLOCK ITSELF CROSSED. The wait + the catch-up + its retry can run for many minutes,
 # and the loop below anchors on the clock it finds: a block that ends past today's RUN_AT on a session gets
 # `next` = tomorrow, and tonight would never fire (a boot at 22:20 whose block ends at 22:35). Catch up
@@ -909,8 +925,16 @@ catch_up_between "${_boot_target}" "$(last_expected_asof "$(date +%s)")" "boot b
 # M3 — THE BOOT'S SNAPSHOT, after the catch-up so it holds the night just landed. The nightly dump used to
 # ride only the in-loop wake, so a night caught up here got none (MEASURED: ~4 days without a dump around
 # 10-12). Age-gated, so the normal boot (last night's dump is hours old) is a no-op line, and a
-# crash-looping container cannot dump on every restart.
-snapshot "${_boot_target}" "boot" gated
+# crash-looping container cannot dump on every restart. BUT NOT WHEN THE BOOT RECORDED A NIGHT (audit
+# 2026-12): a gate that last night's 23:00 dump satisfies would leave the night this boot just caught up out
+# of every snapshot until the next wake. So: the boot pass exited 0 or 3 AND the newest run artifact changed
+# across the block (a real pass wrote one; a no-op writes none) -> dump now, ungated. Otherwise the gate.
+if { [ "${_boot_rc}" = 0 ] || [ "${_boot_rc}" = 3 ]; } && [ "$(newest_run_artifact)" != "${_boot_newest_before}" ]; then
+  echo "daily-cron: the boot recorded a night (new run artifact $(newest_run_artifact)) — boot snapshot NOT age-gated"
+  snapshot "${_boot_target}" "boot"
+else
+  snapshot "${_boot_target}" "boot" gated
+fi
 if [ "${CRON_EXIT_AFTER_BOOT:-}" = 1 ]; then
   # the test seam (header): stop before the infinite loop so the boot block can be exercised on its own
   echo "daily-cron: CRON_EXIT_AFTER_BOOT=1 — exiting before the schedule loop"
