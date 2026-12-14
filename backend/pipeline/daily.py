@@ -1048,9 +1048,9 @@ def _run_daily_loop(
             # catch-up of a past night that already holds a reconstructed row compares against it.
             # A page about a stale night is noise either way, and narrowing the include flag here
             # would be a behavior change beyond this fix (#337 scoped that ruling to the Scoreboard).
-            prior = next(
-                (c for c in calls_repo.latest_for_thesis(conn, thesis.id) if c.asof <= asof), None
-            )
+            # ONE row, not the thesis's whole history: `latest_at_or_before` is exactly the newest of
+            # `latest_for_thesis`'s default read at or before the as-of.
+            prior = calls_repo.latest_at_or_before(conn, thesis.id, asof)
             evt: TransitionEvent | None = None
             if prior is not None and (
                 prior.state is not card.state or prior.verdict is not card.verdict
@@ -1078,6 +1078,10 @@ def _run_daily_loop(
                 config_hash=cfg_hash,
                 code_sha=code_sha,
                 run_kind=run_kind,
+                # the row read above, handed over so the compare does not read the history again: it is
+                # `record_if_changed`'s own prior only when it sits ON this as-of (the card is assembled
+                # for `asof`); an earlier night's row means the thesis holds none here yet
+                prior=prior if prior is not None and prior.asof == asof else None,
             )
             conn.commit()
             # the record is committed: only now may its move be pushed (sent below, outside this try)

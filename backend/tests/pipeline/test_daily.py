@@ -340,6 +340,32 @@ def test_daily_a_record_that_raises_sends_no_push(db, security_id, monkeypatch):
     assert len(_calls(db, tid)) == 2
 
 
+def test_daily_the_call_step_never_reads_the_whole_history(db, security_id, monkeypatch):
+    """B1: the transition baseline and the record compare share ONE one-row read; the pass never parses the
+    thesis's whole call history. The idempotency and the transition still hold (count the table)."""
+    _no_network(monkeypatch)
+    tid = _thesis(db, "Nuclear", members=[("DEVCO", security_id)])
+
+    def _whole_history(*a, **k):
+        raise AssertionError("the call step read the whole call history")
+
+    monkeypatch.setattr(calls_repo, "latest_for_thesis", _whole_history)
+    first = {r.thesis_id: r for r in daily.run_daily(db, asof=date(2026, 6, 5), allow_live=True)}
+    assert first[tid].recorded is True and first[tid].error is None
+    again = {r.thesis_id: r for r in daily.run_daily(db, asof=date(2026, 6, 5), allow_live=True)}
+    assert again[tid].recorded is False and again[tid].error is None
+    assert len(_calls(db, tid)) == 1
+
+    monkeypatch.setattr(
+        daily, "call_for_thesis", lambda conn, thid, asof, **k: _armed_card(thid, security_id, asof)
+    )
+    cap = _Capture()
+    moved = {r.thesis_id: r for r in daily.run_daily(db, asof=_ASOF, allow_live=True, notifier=cap)}
+    assert moved[tid].recorded is True and moved[tid].error is None
+    assert len(cap.events) == 1 and cap.events[0].to_state == "armed"
+    assert len(_calls(db, tid)) == 2
+
+
 def test_daily_a_push_that_raises_leaves_the_record_committed(db, security_id, monkeypatch):
     """A notifier that breaks its never-raise contract costs nothing: the row is committed, the thesis carries no
     error, the move is still reported, and the loop goes on to the next thesis."""
