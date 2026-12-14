@@ -93,7 +93,8 @@ def _line(counts: dict[str, int]) -> str:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         description="Delete expired sign-in rows (sessions, OAuth codes, tokens, stale requests, unused "
-        "self-registered clients, old allowance counts) and issue-log rows older than 30 days."
+        "self-registered clients, old allowance counts) and issue-log rows older than "
+        f"{ops_issue.DEFAULT_KEEP_DAYS} days (the issue log's own constant)."
     )
     p.add_argument("--prune", action="store_true", help="delete the rows past each cut")
     p.add_argument(

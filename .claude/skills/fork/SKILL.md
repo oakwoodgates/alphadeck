@@ -20,8 +20,9 @@ sig hold slots 0 to 2, so forks use 3 to 9.
 - The fork has no SEC User-Agent by design: `/health` reads degraded and live pulls are skipped. Setting one is the
   operator's decision.
 - A restored fork would hold every prod user's Slack webhook; `refresh-fork.sh` (run by `init` and
-  `refresh --reset`) sets them all to NULL after the migrate and prints the count. A dump restored by hand runs the
-  statement in the `dev-stack` skill's step 3 against the fork's database. Keep `SLACK_WEBHOOK_URL` and
+  `refresh --reset`) sets them all to NULL after the migrate and prints the count, then empties the copied issue
+  log (`ops_issue`). A dump restored by hand runs the statements in the `dev-stack` skill's step 3 against the
+  fork's database. Keep `SLACK_WEBHOOK_URL` and
   `ALPHADECK_STEWARD_SLACK_WEBHOOK_URL` out of `.env.fork` and unset in the shell (Compose takes the shell's value
   ahead of `--env-file`).
 - `refresh --reset` drops the fork's database: its own cards, decisions and calls are gone.
@@ -32,7 +33,8 @@ With `F="-f docker-compose.yml -f docker-compose.fork.yml -p alphadeck_<name> --
 
 1. Create, from the main checkout: `scripts/fork.sh init <name> --slot <N>` (pick a free slot; `--branch` or
    `--from` to start elsewhere). It makes the worktree, scaffolds `.env.fork`, starts the stack and seeds it.
-2. Read the seed's `cleared N restored Slack webhook(s)` line; the copied webhooks are gone.
+2. Read the seed's `cleared N restored Slack webhook(s)` and `emptied N restored issue-log row(s)` lines; the
+   copied webhooks and issue log are gone.
 3. Start and stop: `scripts/fork.sh up`, `scripts/fork.sh down` (keeps the volumes).
 4. Re-seed from prod: `scripts/fork.sh refresh --reset`; it clears the webhooks again.
 5. Destroy: `scripts/fork.sh destroy --yes` (`down -v`); it prints the worktree and branch removal to run from the

@@ -6,7 +6,8 @@
 --
 --   kind          — the issue kind; the registry in db/ops_issue.py is the list (no CHECK, so a new kind needs
 --                   no migration). An unknown kind is dropped by the writer, never stored.
---   area          — the Admin grouping: values, jobs, notify, access, model, discovery.
+--   area          — the Admin grouping: values, jobs, notify, access, model, discovery. A CHECK: a new area needs a
+--                   migration (a new kind does not).
 --   dedupe_key    — which issue of that kind (the writer builds it from the kind, subject, user and company).
 --   bucket        — the hour (UTC) the reports fell in.
 --   user_id       — the user the issue touched, if any.
@@ -18,7 +19,7 @@
 -- PRIVACY: a row never carries a password, a hash, a token, a webhook URL, typed sign-in text, a card or thesis
 -- name, or a discovery term. Callers pass an exception CLASS NAME or a fixed phrase, never `str(exc)` and never
 -- free user text. A row never carries both user_id and security_id for a kind that comes from a user's
--- workspace (the writer refuses a security_id for those kinds): a user beside a company would reveal a basket.
+-- workspace (the writer strips a security_id for those kinds): a user beside a company would reveal a basket.
 -- The read-only login refuses any query naming this table (`scripts/prod-sql.sh`): it names users beside failures.
 --
 -- Operational bookkeeping, not a fact with temporal meaning (like user_action_count and 0239's delivery
@@ -26,11 +27,11 @@
 -- (`INSERT ... ON CONFLICT ... DO UPDATE SET n = n + 1`), so the table is bounded at one row per issue per hour.
 -- Not bitemporal and not append-only, by design. No tenant_id: one row set for the whole platform, read only by
 -- the steward (domain/scopes.py names it `platform`). The nightly prune (db/housekeeping.py) deletes rows whose
--- last_at is more than 30 days old.
+-- last_at is older than the module's constant `ops_issue.DEFAULT_KEEP_DAYS` (30 days).
 --
--- Foreign keys: user_id ON DELETE CASCADE, like user_action_count (0084), the other operational counter the
--- nightly prunes: an issue row never keeps an account from being removed. security_id references the security
--- master the way the fact tables do (no action).
+-- Foreign keys: user_id and security_id are ON DELETE SET NULL. This is a log: removing an account or a company
+-- must not erase what happened, and an issue row never blocks the removal. A report naming an id the database
+-- does not know is retried by the writer with both ids NULL, so it is kept.
 --
 -- Depends on 0001 (security_master) and 0077 (app_user). Additive + idempotent.
 --
@@ -45,8 +46,8 @@ CREATE TABLE IF NOT EXISTS ops_issue (
         CHECK (area IN ('values', 'jobs', 'notify', 'access', 'model', 'discovery')),
     dedupe_key    text        NOT NULL,
     bucket        timestamptz NOT NULL,
-    user_id       uuid        NULL REFERENCES app_user (id) ON DELETE CASCADE,
-    security_id   uuid        NULL REFERENCES security_master (id),
+    user_id       uuid        NULL REFERENCES app_user (id) ON DELETE SET NULL,
+    security_id   uuid        NULL REFERENCES security_master (id) ON DELETE SET NULL,
     subject       text        NULL,
     n             integer     NOT NULL DEFAULT 1 CHECK (n >= 1),
     first_at      timestamptz NOT NULL DEFAULT now(),

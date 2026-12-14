@@ -9,30 +9,37 @@ HOW TO CALL IT::
 
     from db import ops_issue
 
-    ops_issue.report("model_call_failed", subject="discovery draft", message=type(exc).__name__)
+    ops_issue.report("model_call_failed", subject="decompose", message=type(exc).__name__)
 
 - ``kind`` must be in ``KINDS`` (an unknown kind is logged and dropped).
 - ``message`` and ``subject`` are an exception CLASS NAME or a fixed phrase. NEVER ``str(exc)`` (it can carry a URL,
-  a key or a filing's text) and NEVER free user text. Never a password, a hash, a token, a webhook URL, typed
-  sign-in text, a card or thesis name or a discovery term. ``message`` is flattened to one line of at most 200
-  characters, ``subject`` to at most 80.
-- A kind marked ``workspace_sourced`` (it comes from a user's workspace) refuses a ``security_id``: a user beside a
-  company would reveal a basket member.
-- ``conn``: pass the caller's connection when it has one. It is used only when IDLE (no open transaction) and the
-  write is committed on it at once; a connection inside a transaction is never used, so a report never joins,
-  commits or disturbs a caller's work. Otherwise the report goes on a bounded in-process queue that one daemon
-  thread drains on its own connection.
+  a key or a filing's text) and NEVER free user text: never an email, a password, a hash, a token, a webhook URL,
+  typed sign-in text, a card or thesis name or a discovery term.
+- The writer enforces what it can on top of that discipline: ``message``, ``subject`` and an explicit
+  ``dedupe_key`` are flattened to one line, any URL becomes ``<url>`` and any run of 24 or more characters of the
+  hex or base64-url alphabet becomes ``<redacted>``, then they are cut to ``MESSAGE_MAX`` / ``SUBJECT_MAX`` /
+  ``DEDUPE_KEY_MAX``. A ``subject`` or ``dedupe_key`` containing ``@`` (an email, or typed text) is replaced by
+  None / the default key, and the report is kept.
+- A kind marked ``workspace_sourced`` (it comes from a user's workspace) keeps no ``security_id`` (it is stripped,
+  the report kept: a user beside a company would reveal a basket member), and its ``subject`` must be one of the
+  fixed phrases the registry declares for it (the LLM seam names for the model kinds); anything else becomes None.
+- A ``user_id`` or ``security_id`` the database does not know (a foreign-key violation) is retried once with both
+  ids NULL: a report is never lost to an id.
 
-``report`` NEVER raises and only enqueues (microseconds), so it is safe from any thread and from async code.
-``report_now`` writes synchronously on a short connection (one-shot CLIs). ``flush`` drains the queue (tests and
-process exit; an ``atexit`` hook flushes for at most ``ATEXIT_FLUSH_S``).
+``report`` NEVER raises and ONLY enqueues (microseconds), so it is safe from any thread and from async code. The
+bounded in-process queue is drained by one lazily started daemon thread on its own connection, so a report never
+joins, commits or disturbs a caller's transaction. ``report_now`` writes synchronously on a short connection of its
+own (one-shot CLIs). ``flush`` drains the queue (tests and process exit; one ``atexit`` hook flushes for at most
+``ATEXIT_FLUSH_S``). A forked child starts with an empty queue, zeroed counters and no thread.
 
 THE PROD GUARD: ``db/session.py`` defaults ``DATABASE_URL`` to the PROD database, so with no ``DATABASE_URL`` in the
-environment nothing is written (one log line instead): a host CLI or script can never write to prod by accident.
+environment nothing is written (a warning at most once a minute instead): a host CLI or script can never write to
+prod by accident. The drain thread checks it again before every connection.
 
 The write is ONE statement, ``INSERT ... ON CONFLICT (kind, dedupe_key, bucket) DO UPDATE SET n = n + 1``: exact
 across processes, bounded at one row per issue per hour. Operational bookkeeping, never a fact (invariant #1 is
-not involved): the counter is updated in place. The nightly prune (``db/housekeeping.py``) calls ``prune``.
+not involved): the counter is updated in place. The nightly prune (``db/housekeeping.py``) calls ``prune``, which
+keeps ``DEFAULT_KEEP_DAYS`` days.
 
 THE SINK: every report passes through the module's sink (``DatabaseSink`` in production). The test suite swaps in a
 ``MemorySink`` for every test (``tests/conftest.py``); a test that needs the real table opts back in with the
@@ -66,21 +73,27 @@ _log = logging.getLogger("alphadeck.ops_issue")
 
 AREAS = ("values", "jobs", "notify", "access", "model", "discovery")  # the migration's CHECK
 
+# The LLM seams (``llm/seams.py`` ``SEAMS``), copied here because this module imports nothing from ``llm/``; a test
+# pins the two equal.
+MODEL_SEAMS = frozenset({"flag", "decompose", "research", "keyword", "tier_rec", "purity"})
+
 
 @dataclass(frozen=True)
 class IssueKind:
-    """One registered issue kind: its Admin ``area``, whether it comes from a user's workspace (then a
-    ``security_id`` is refused) and a short steward-facing ``label``."""
+    """One registered issue kind: its Admin ``area``, whether it comes from a user's workspace, a short
+    steward-facing ``label``, and for a workspace-sourced kind the only ``subjects`` it may carry.
+    """
 
     area: str
     workspace_sourced: bool
     label: str
+    subjects: frozenset[str] = frozenset()
 
 
 # The registry: the one list of kinds (the table has no CHECK on kind, so a new kind needs no migration).
 KINDS: dict[str, IssueKind] = {
-    "model_call_failed": IssueKind("model", True, "A model call failed"),
-    "model_call_truncated": IssueKind("model", True, "A model reply was cut short"),
+    "model_call_failed": IssueKind("model", True, "A model call failed", MODEL_SEAMS),
+    "model_call_truncated": IssueKind("model", True, "A model reply was cut short", MODEL_SEAMS),
     "operator_slack_failed": IssueKind("notify", False, "The operator's Slack post failed"),
     "scheduled_job_failed": IssueKind("jobs", False, "A scheduled job failed"),
     "change_stamp_failed": IssueKind("values", False, "A company's change stamp failed"),
@@ -93,10 +106,10 @@ QUEUE_MAX = 1000
 CONNECT_TIMEOUT_S = 2
 STATEMENT_TIMEOUT_MS = 2000
 LOCK_TIMEOUT_MS = 500
-ATTEMPTS = 3  # per queued report, on a connection error; a data error drops it at once
+ATTEMPTS = 3  # per queued report, on a connection error; any other error drops it at once
 BACKOFF_START_S = 0.5
 BACKOFF_MAX_S = 30.0
-DROP_LOG_EVERY_S = 60.0
+WARN_EVERY_S = 60.0
 ATEXIT_FLUSH_S = 2.0
 DEFAULT_KEEP_DAYS = 30
 
@@ -106,6 +119,29 @@ VALUES (%s, %s, %s, date_trunc('hour', now() AT TIME ZONE 'UTC') AT TIME ZONE 'U
 ON CONFLICT (kind, dedupe_key, bucket) DO UPDATE
    SET n = ops_issue.n + 1, last_at = now(), last_message = EXCLUDED.last_message
 """
+
+
+class _RateLimit:
+    """True at most once per ``every_s`` seconds (thread-safe): one warning a minute, not one per report."""
+
+    def __init__(self, every_s: float = WARN_EVERY_S) -> None:
+        self.every_s = every_s
+        self._lock = threading.Lock()
+        self._last = float("-inf")
+
+    def ready(self) -> bool:
+        now = time.monotonic()
+        with self._lock:
+            if now - self._last >= self.every_s:
+                self._last = now
+                return True
+            return False
+
+
+_NO_URL_WARNING = _RateLimit()
+_STRIPPED_ONCE = _RateLimit(
+    float("inf")
+)  # the debug line for a stripped security_id: once per process
 
 
 @dataclass(frozen=True)
@@ -122,15 +158,23 @@ class Report:
 
 
 class Sink(Protocol):
-    def submit(self, rep: Report, conn: psycopg.Connection | None) -> None: ...
+    def submit(self, rep: Report) -> None: ...
 
     def submit_now(self, rep: Report) -> None: ...
 
     def flush(self, timeout_s: float) -> bool: ...
 
 
+_URL = re.compile(r"https?://\S+", re.I)
+_SECRETISH = re.compile(r"[A-Za-z0-9_-]{24,}")  # hex or base64-url: a token, a key, a hash
+
+
 def _one_line(value: object, limit: int) -> str:
-    return re.sub(r"\s+", " ", str(value)).strip()[:limit]
+    """One line, URLs and long token-like runs redacted, then cut to ``limit``."""
+    text = re.sub(r"\s+", " ", str(value)).strip()
+    text = _URL.sub("<url>", text)
+    text = _SECRETISH.sub("<redacted>", text)
+    return text[:limit]
 
 
 def _uuid(value: object) -> UUID | None:
@@ -148,31 +192,37 @@ def _build(
     message: object,
     dedupe_key: object,
 ) -> Report | None:
-    """Validate and bound one report; ``None`` (logged) when it must be dropped."""
+    """Validate and bound one report; ``None`` (logged) only for an unknown kind."""
     spec = KINDS.get(kind)
     if spec is None:
         _log.warning("ops issue dropped: unknown kind %r", _one_line(kind, 60))
         return None
     uid, sid = _uuid(user_id), _uuid(security_id)
     if spec.workspace_sourced and sid is not None:
-        _log.warning("ops issue dropped: %s comes from a workspace and refuses a security_id", kind)
-        return None
-    subj = _one_line(subject, SUBJECT_MAX) if subject is not None else None
+        if _STRIPPED_ONCE.ready():
+            _log.debug("ops issue: %s comes from a workspace; its security_id was stripped", kind)
+        sid = None
+    subj: str | None = None
+    if subject is not None and "@" not in str(subject):  # never an email, never typed text
+        subj = _one_line(subject, SUBJECT_MAX) or None
+    if spec.workspace_sourced and subj not in spec.subjects:
+        subj = None
     msg = _one_line(message, MESSAGE_MAX) if message is not None else ""
-    if dedupe_key is None:
+    key = None
+    if dedupe_key is not None and "@" not in str(dedupe_key):
+        key = _one_line(dedupe_key, DEDUPE_KEY_MAX) or None
+    if key is None:
         key = f"{kind}|{subj or ''}|{uid or ''}|{sid or ''}"
-    else:
-        key = _one_line(dedupe_key, DEDUPE_KEY_MAX)
-    return Report(kind, spec.area, key, uid, sid, subj or None, msg)
+    return Report(kind, spec.area, key, uid, sid, subj, msg)
 
 
-def _params(rep: Report) -> tuple:
+def _params(rep: Report, *, drop_ids: bool = False) -> tuple:
     return (
         rep.kind,
         rep.area,
         rep.dedupe_key,
-        rep.user_id,
-        rep.security_id,
+        None if drop_ids else rep.user_id,
+        None if drop_ids else rep.security_id,
         rep.subject,
         rep.message,
     )
@@ -182,7 +232,8 @@ def _has_database_url() -> bool:
     """False when ``DATABASE_URL`` is unset: ``db.session`` would fall back to PROD, so nothing is written."""
     if "DATABASE_URL" in os.environ:
         return True
-    _log.warning("ops issue not recorded: DATABASE_URL is not set (refusing the prod default)")
+    if _NO_URL_WARNING.ready():
+        _log.warning("ops issue not recorded: DATABASE_URL is not set (refusing the prod default)")
     return False
 
 
@@ -199,71 +250,48 @@ def _connect() -> psycopg.Connection:
     )
 
 
-def _write(conn: psycopg.Connection, rep: Report, *, local_timeouts: bool) -> None:
-    """The one upsert, committed. ``local_timeouts`` bounds it on a caller's connection (``SET LOCAL`` ends with
-    the commit, so the caller's session settings are untouched)."""
-    with conn.cursor() as cur:
-        if local_timeouts and not conn.autocommit:
-            cur.execute(f"SET LOCAL statement_timeout = {STATEMENT_TIMEOUT_MS}")
-            cur.execute(f"SET LOCAL lock_timeout = {LOCK_TIMEOUT_MS}")
-        cur.execute(_UPSERT_SQL, _params(rep))
-    conn.commit()
-
-
-def _is_idle(conn: psycopg.Connection) -> bool:
-    return (not conn.closed) and conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+def _write(conn: psycopg.Connection, rep: Report) -> None:
+    """The one upsert, committed, on the issue log's own connection. An id the database does not know (a
+    foreign-key violation) is retried once with both ids NULL, so the report is kept."""
+    try:
+        with conn.cursor() as cur:
+            cur.execute(_UPSERT_SQL, _params(rep))
+        conn.commit()
+    except psycopg.errors.ForeignKeyViolation:
+        conn.rollback()
+        with conn.cursor() as cur:
+            cur.execute(_UPSERT_SQL, _params(rep, drop_ids=True))
+        conn.commit()
 
 
 class DatabaseSink:
-    """The production sink: the caller's idle connection, else a bounded queue drained by ONE lazily started
-    daemon thread on its own connection (reconnecting with backoff, never busy-looping). ``autostart=False``
-    leaves the thread unstarted until ``start`` (tests)."""
+    """The production sink: a bounded queue drained by ONE lazily started daemon thread on its own connection
+    (reconnecting with backoff, never busy-looping). ``autostart=False`` leaves the thread unstarted until
+    ``start`` (tests)."""
 
     def __init__(self, *, maxsize: int = QUEUE_MAX, autostart: bool = True) -> None:
         self.maxsize = maxsize
         self.autostart = autostart
+        self._reset()
+
+    def _reset(self) -> None:
+        """Fresh state: an empty queue, zeroed counters, no thread (construction, and a forked child)."""
         self.written = 0
         self.queued = 0
         self.dropped = 0  # the queue was full
         self.failed = 0  # a queued report could not be written
-        self._q: queue.Queue[Report] = queue.Queue(maxsize=maxsize)
+        self._q: queue.Queue[Report | None] = queue.Queue(maxsize=self.maxsize)
         self._lock = threading.Lock()
         self._done = threading.Condition()  # guards the counters and _pending
         self._pending = 0
         self._thread: threading.Thread | None = None
-        self._last_drop_log = float("-inf")
+        self._full_warning = _RateLimit()
 
     # --- the caller's side -----------------------------------------------------------------------------------
 
-    def submit(self, rep: Report, conn: psycopg.Connection | None) -> None:
+    def submit(self, rep: Report) -> None:
         if not _has_database_url():
             return
-        if conn is not None and _is_idle(conn):
-            try:
-                _write(conn, rep, local_timeouts=True)
-                with self._done:
-                    self.written += 1
-                return
-            except Exception:  # noqa: BLE001 — fall through to the queue
-                try:
-                    conn.rollback()
-                except Exception:  # noqa: BLE001
-                    pass
-                _log.warning("ops issue write on the caller's connection failed; queued instead")
-        self._enqueue(rep)
-
-    def submit_now(self, rep: Report) -> None:
-        if not _has_database_url():
-            return
-        conn = _connect()
-        try:
-            _write(conn, rep, local_timeouts=False)
-            with self._done:
-                self.written += 1
-        finally:
-            conn.close()
-
-    def _enqueue(self, rep: Report) -> None:
         with self._done:
             self._pending += 1
         try:
@@ -272,13 +300,9 @@ class DatabaseSink:
             with self._done:
                 self._pending -= 1
                 self.dropped += 1
-                self._done.notify_all()
-                now = time.monotonic()
-                log_it = now - self._last_drop_log >= DROP_LOG_EVERY_S
-                if log_it:
-                    self._last_drop_log = now
                 dropped = self.dropped
-            if log_it:
+                self._done.notify_all()
+            if self._full_warning.ready():
                 _log.warning("ops issue queue full: %d report(s) dropped so far", dropped)
             return
         with self._done:
@@ -286,8 +310,19 @@ class DatabaseSink:
         if self.autostart:
             self.start()
 
+    def submit_now(self, rep: Report) -> None:
+        if not _has_database_url():
+            return
+        conn = _connect()
+        try:
+            _write(conn, rep)
+            with self._done:
+                self.written += 1
+        finally:
+            conn.close()
+
     def start(self) -> None:
-        """Start the drain thread once (idempotent); registers the bounded ``atexit`` flush."""
+        """Start the drain thread once (idempotent)."""
         t = self._thread
         if t is not None and t.is_alive():
             return
@@ -298,7 +333,7 @@ class DatabaseSink:
                 target=self._drain, name="ops-issue-writer", daemon=True
             )
             self._thread.start()
-            atexit.register(self.flush, ATEXIT_FLUSH_S)
+        _register_atexit()
 
     def flush(self, timeout_s: float) -> bool:
         """Wait up to ``timeout_s`` for every queued report to be written or given up; True when drained."""
@@ -320,10 +355,20 @@ class DatabaseSink:
             self.flush(timeout_s)
             t = self._thread
             if t is not None and t.is_alive():
-                self._q.put(None, timeout=max(0.1, timeout_s))  # type: ignore[arg-type]
+                self._q.put(None, timeout=max(0.1, timeout_s))
                 t.join(timeout_s)
         except Exception:  # noqa: BLE001
             pass
+
+    def stats(self) -> dict[str, int]:
+        with self._done:
+            return {
+                "written": self.written,
+                "queued": self.queued,
+                "dropped": self.dropped,
+                "failed": self.failed,
+                "pending": self._pending,
+            }
 
     # --- the drain thread ------------------------------------------------------------------------------------
 
@@ -344,7 +389,7 @@ class DatabaseSink:
                     try:
                         if conn is None or conn.closed:
                             conn = _connect()
-                        _write(conn, rep, local_timeouts=False)
+                        _write(conn, rep)
                         ok = True
                         backoff = BACKOFF_START_S
                         break
@@ -355,7 +400,7 @@ class DatabaseSink:
                         conn = _close(conn)
                         time.sleep(backoff)
                         backoff = min(backoff * 2, BACKOFF_MAX_S)
-                    except Exception as exc:  # noqa: BLE001 — a data error: drop this report
+                    except Exception as exc:  # noqa: BLE001 — any other error: drop this report
                         _log.warning("ops issue writer: write failed (%s)", type(exc).__name__)
                         try:
                             conn.rollback()  # type: ignore[union-attr]
@@ -373,16 +418,6 @@ class DatabaseSink:
                     self._pending -= 1
                     self._done.notify_all()
 
-    def stats(self) -> dict[str, int]:
-        with self._done:
-            return {
-                "written": self.written,
-                "queued": self.queued,
-                "dropped": self.dropped,
-                "failed": self.failed,
-                "pending": self._pending,
-            }
-
 
 def _close(conn: psycopg.Connection | None) -> None:
     if conn is not None:
@@ -399,7 +434,7 @@ class MemorySink:
 
     reports: list[Report] = field(default_factory=list)
 
-    def submit(self, rep: Report, conn: psycopg.Connection | None) -> None:
+    def submit(self, rep: Report) -> None:
         self.reports.append(rep)
 
     def submit_now(self, rep: Report) -> None:
@@ -423,17 +458,50 @@ def set_sink(sink: Sink) -> Sink:
     return previous
 
 
+_atexit_lock = threading.Lock()
+_atexit_registered = False
+
+
+def _atexit_flush() -> None:
+    flush(ATEXIT_FLUSH_S)
+
+
+def _register_atexit() -> None:
+    """Register the bounded exit flush ONCE per process (not on every thread start)."""
+    global _atexit_registered
+    with _atexit_lock:
+        if not _atexit_registered:
+            atexit.register(_atexit_flush)
+            _atexit_registered = True
+
+
+def _after_fork_in_child() -> None:
+    """A forked child inherits the parent's queue and counters but not its thread: give it fresh, empty state
+    and new locks (a lock held by another parent thread at the fork would stay held forever)."""
+    global _NO_URL_WARNING, _atexit_lock
+    _NO_URL_WARNING = _RateLimit()
+    _atexit_lock = (
+        threading.Lock()
+    )  # the atexit hook itself is inherited, so the flag stays as it was
+    reset = getattr(_sink, "_reset", None)
+    if callable(reset):
+        reset()
+
+
+if hasattr(os, "register_at_fork"):  # POSIX only; Windows has no fork
+    os.register_at_fork(after_in_child=_after_fork_in_child)
+
+
 def report(
     kind: str,
     *,
-    conn: psycopg.Connection | None = None,
     user_id: UUID | str | None = None,
     security_id: UUID | str | None = None,
     subject: str | None = None,
     message: str = "",
     dedupe_key: str | None = None,
 ) -> None:
-    """Count one issue. NEVER raises. Writes on ``conn`` only when it is idle, else enqueues (see the module)."""
+    """Count one issue: validate, bound and ENQUEUE it (see the module). NEVER raises."""
     try:
         rep = _build(
             kind,
@@ -444,11 +512,11 @@ def report(
             dedupe_key=dedupe_key,
         )
         if rep is not None:
-            _sink.submit(rep, conn)
-    except BaseException:  # noqa: BLE001 — an issue report never costs its caller
+            _sink.submit(rep)
+    except Exception:  # noqa: BLE001 — an issue report never costs its caller
         try:
             _log.warning("ops issue report failed (fail-open)", exc_info=True)
-        except BaseException:  # noqa: BLE001
+        except Exception:  # noqa: BLE001
             pass
 
 
@@ -473,10 +541,10 @@ def report_now(
         )
         if rep is not None:
             _sink.submit_now(rep)
-    except BaseException:  # noqa: BLE001
+    except Exception:  # noqa: BLE001
         try:
             _log.warning("ops issue report failed (fail-open)", exc_info=True)
-        except BaseException:  # noqa: BLE001
+        except Exception:  # noqa: BLE001
             pass
 
 

@@ -114,6 +114,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "  step (restore): docker exec -i <sig pg> psql -U $PGUSER -d $SIG_DB -f - < <dump>"
   echo "  step (migrate): docker exec <sig backend> python -m db.migrate   (sig branch may be ahead of the dump)"
   echo "  step (webhooks): set every user_meta.slack_webhook_url to NULL in $SIG_DB (prod's real webhooks; no opt-out)"
+  echo "  step (issue log): delete every copied ops_issue row in $SIG_DB (prod's issue history)"
   if [ "$WITH_CACHE" -eq 1 ]; then
     echo "  step (cache)  : copy volume $PROD_APPDATA_VOL -> $SIG_APPDATA_VOL (read-only from prod) [DEFAULT ON]"
   else

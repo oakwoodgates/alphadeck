@@ -77,7 +77,9 @@ fork and sig scripts also copy prod's cache volume, mounted read-only, unless `-
 A restored database is all of prod's, including every user's Slack webhook (`user_meta.slack_webhook_url`). A hand
 `pipeline.daily`, Run daily now or the editions job on that stack would push to those webhooks
 ([FEED_LOOP](FEED_LOOP.md), "Notifications"), so each script sets every one to NULL right after `db.migrate` and
-prints `cleared N restored Slack webhook(s)`. There is no opt-out. The statement lives once, in
+prints `cleared N restored Slack webhook(s)`; behind the same guards it then deletes the copied issue log
+(`ops_issue`, so prod's issue history never shows on that stack's Admin page) and prints `emptied N restored
+issue-log row(s)`. There is no opt-out. The statement lives once, in
 `scripts/clear-webhooks.sh`, which refuses unless the database and project are `alphadeck_<name>` and the
 Postgres container's Compose project label is the target's, so it cannot run in prod's container. A dump restored by
 hand outside these scripts runs the statement written out in the `dev-stack` skill's step 3, against that stack's

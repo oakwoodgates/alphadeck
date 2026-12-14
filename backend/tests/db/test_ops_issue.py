@@ -1,8 +1,9 @@
 """The steward's issue log (``db/ops_issue.py``, migration 0240).
 
 The writer tests run through the REAL database sink (``@pytest.mark.ops_issue_db``) on this worktree's test
-database, and assert on ``count(*)`` of the table, never on the read alone. The last tests pin the suite's own
-isolation: every other test gets the in-memory sink, and importing the module opens nothing.
+database, and assert on ``count(*)`` of the table, never on the read alone. The privacy rules are pinned on the
+built report (``_build``), so they hold whichever sink writes it. The last tests pin the suite's own isolation:
+every other test gets the in-memory sink, and importing the module opens nothing.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ import psycopg
 import pytest
 
 from db import ops_issue
-from db.session import DEFAULT_TENANT_ID, connect
+from db.session import DEFAULT_TENANT_ID
 
 _BACKEND = Path(__file__).resolve().parents[2]
 
@@ -62,6 +63,20 @@ def _security(conn) -> uuid.UUID:
         )
     conn.commit()
     return sid
+
+
+def _built(kind: str = "scheduled_job_failed", **kw) -> ops_issue.Report:
+    base = {
+        "user_id": None,
+        "security_id": None,
+        "subject": None,
+        "message": "",
+        "dedupe_key": None,
+    }
+    base.update(kw)
+    rep = ops_issue._build(kind, **base)
+    assert rep is not None
+    return rep
 
 
 # --- the upsert --------------------------------------------------------------------------------------------
@@ -112,7 +127,13 @@ def test_different_subjects_are_different_issues(db):
     assert _count(db) == 3
 
 
-# --- what is refused --------------------------------------------------------------------------------------
+@real_sink
+def test_report_now_writes_synchronously(db):
+    ops_issue.report_now("scheduled_job_failed", subject="backup", message="TimeoutError")
+    assert _count(db) == 1
+
+
+# --- never lose a report to a refusal or a foreign key ------------------------------------------------------
 
 
 @real_sink
@@ -125,12 +146,14 @@ def test_an_unknown_kind_is_dropped_never_raised(db, ops_issue_sink):
 
 
 @real_sink
-def test_a_workspace_sourced_kind_refuses_a_security_id(db):
+def test_a_workspace_sourced_kind_keeps_the_report_and_strips_the_security_id(db):
     sid = _security(db)
+    uid = uuid.uuid4()  # unknown to the database: the FK retry nulls it
     assert ops_issue.KINDS["model_call_failed"].workspace_sourced
-    ops_issue.report("model_call_failed", security_id=sid, user_id=None, message="APIError")
+    ops_issue.report("model_call_failed", security_id=sid, user_id=uid, message="APIError")
     assert ops_issue.flush(10)
-    assert _count(db) == 0
+    assert _count(db) == 1
+    assert _count(db, "WHERE security_id IS NOT NULL") == 0
     # a platform kind may name the company
     ops_issue.report("change_stamp_failed", security_id=sid, message="LockNotAvailable")
     assert ops_issue.flush(10)
@@ -138,62 +161,115 @@ def test_a_workspace_sourced_kind_refuses_a_security_id(db):
 
 
 @real_sink
-def test_message_and_subject_are_one_bounded_line(db):
-    ops_issue.report(
-        "scheduled_job_failed",
-        subject="s" * 500,
-        message="line one\nline   two\t" + "m" * 1000,
-    )
+def test_an_unknown_security_id_is_retried_with_both_ids_null(db):
+    ops_issue.report("change_stamp_failed", security_id=uuid.uuid4(), message="LockNotAvailable")
     assert ops_issue.flush(10)
     (row,) = _rows(db)
-    assert len(row["subject"]) == ops_issue.SUBJECT_MAX == 80
-    assert len(row["last_message"]) == ops_issue.MESSAGE_MAX == 200
-    assert row["last_message"].startswith("line one line two m")
-    assert "\n" not in row["last_message"] and "\t" not in row["last_message"]
-
-
-# --- the caller's connection ---------------------------------------------------------------------------------
+    assert row["security_id"] is None and row["user_id"] is None
+    assert row["last_message"] == "LockNotAvailable"  # nothing appended
 
 
 @real_sink
-def test_a_connection_inside_a_transaction_is_never_used(db, ops_issue_sink):
-    """The caller's own work is untouched: its uncommitted row is not committed by the report, and its rollback
-    still removes it. The report goes through the queue instead."""
+def test_an_unknown_user_id_is_retried_with_both_ids_null(db):
+    sid = _security(db)
+    ops_issue.report_now(
+        "change_stamp_failed", user_id=uuid.uuid4(), security_id=sid, message="TimeoutError"
+    )
+    (row,) = _rows(db)
+    assert row["user_id"] is None and row["security_id"] is None
+    assert row["last_message"] == "TimeoutError"
+
+
+def test_both_foreign_keys_are_on_delete_set_null(db):
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT a.attname AS col, c.confdeltype AS action FROM pg_constraint c "
+            "JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey) "
+            "WHERE c.conrelid = 'ops_issue'::regclass AND c.contype = 'f' ORDER BY a.attname"
+        )
+        got = {r["col"]: r["action"] for r in cur.fetchall()}
+    db.rollback()
+    assert got == {"security_id": "n", "user_id": "n"}  # 'n' = SET NULL
+
+
+# --- privacy in the writer ---------------------------------------------------------------------------------
+
+
+def test_message_and_subject_are_one_bounded_line():
+    rep = _built(subject="s " * 300, message="line one\nline   two\t" + "m " * 1000)
+    assert len(rep.subject) == ops_issue.SUBJECT_MAX == 80
+    assert len(rep.message) == ops_issue.MESSAGE_MAX == 200
+    assert rep.message.startswith("line one line two m")
+    assert "\n" not in rep.message and "\t" not in rep.message
+
+
+def test_urls_and_token_like_runs_are_redacted():
+    rep = _built(
+        subject="hook https://hooks.slack.com/services/T0/B0/xyz",
+        message="POST http://example.test/a?b=c failed; key sk-ant-0123456789abcdef0123456789 "
+        "hash 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 ok",
+    )
+    assert rep.subject == "hook <url>"
+    assert "<url>" in rep.message and "example.test" not in rep.message
+    assert "0123456789abcdef" not in rep.message and "9f86d081" not in rep.message
+    assert rep.message.count("<redacted>") == 2
+    assert rep.message.endswith(" ok")
+    short = _built(message="TimeoutError a1b2c3d4")  # a short run stays
+    assert short.message == "TimeoutError a1b2c3d4"
+
+
+def test_an_at_sign_in_subject_or_dedupe_key_is_replaced_and_the_report_kept():
+    rep = _built(subject="someone@example.test", dedupe_key="typed@text", message="x")
+    assert rep.subject is None
+    assert rep.dedupe_key == "scheduled_job_failed|||"  # the default key
+    assert rep.message == "x"
+
+
+def test_a_workspace_sourced_subject_must_be_a_declared_phrase():
+    assert _built("model_call_failed", subject="decompose").subject == "decompose"
+    assert _built("model_call_truncated", subject="research").subject == "research"
+    assert _built("model_call_failed", subject="My secret thesis").subject is None
+    # a platform kind takes any (redacted, bounded) fixed phrase
+    assert _built("scheduled_job_failed", subject="editions nightly").subject == "editions nightly"
+
+
+def test_the_model_kinds_subjects_are_the_real_llm_seams():
+    from llm.seams import SEAMS
+
+    assert ops_issue.MODEL_SEAMS == frozenset(SEAMS)
+    for kind in ("model_call_failed", "model_call_truncated"):
+        assert ops_issue.KINDS[kind].subjects == frozenset(SEAMS)
+
+
+def test_the_registry_areas_are_the_migrations_check():
+    assert {k.area for k in ops_issue.KINDS.values()} <= set(ops_issue.AREAS)
+    sql = (_BACKEND / "db" / "migrations" / "0240_ops_issue.sql").read_text(encoding="utf-8")
+    for area in ops_issue.AREAS:
+        assert f"'{area}'" in sql
+
+
+# --- the queue and the caller's transaction ------------------------------------------------------------------
+
+
+@real_sink
+def test_a_callers_open_transaction_is_unaffected_by_a_report(db, ops_issue_sink):
     db.execute(
         "INSERT INTO security_change (tenant_id, security_id) VALUES (%s, %s)",
         (DEFAULT_TENANT_ID, uuid.uuid4()),
     )
     assert db.info.transaction_status == psycopg.pq.TransactionStatus.INTRANS
-    ops_issue.report("scheduled_job_failed", conn=db, subject="backup")
+    ops_issue.report("scheduled_job_failed", subject="backup")
+    assert ops_issue.flush(10)
     assert (
         db.info.transaction_status == psycopg.pq.TransactionStatus.INTRANS
     )  # not committed, not ended
-    assert ops_issue_sink.stats()["queued"] == 1
+    assert ops_issue_sink.stats()["written"] == 1
     db.rollback()
     with db.cursor() as cur:
         cur.execute("SELECT count(*) AS n FROM security_change")
         assert cur.fetchone()["n"] == 0  # the rollback still removed the caller's row
     db.rollback()
-    assert ops_issue.flush(10)
-    assert _count(db) == 1  # written by the queue's own connection
-
-
-@real_sink
-def test_an_idle_connection_is_used_and_committed(db, ops_issue_sink):
-    db.rollback()
-    assert db.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
-    ops_issue.report("scheduled_job_failed", conn=db, subject="backup")
-    assert db.info.transaction_status == psycopg.pq.TransactionStatus.IDLE  # committed
-    stats = ops_issue_sink.stats()
-    assert stats["queued"] == 0 and stats["written"] == 1
-    other = connect()  # visible to another connection at once: committed, no flush
-    try:
-        assert _count(other) == 1
-    finally:
-        other.close()
-
-
-# --- the queue -------------------------------------------------------------------------------------------
+    assert _count(db) == 1  # written on the issue log's own connection
 
 
 @real_sink
@@ -230,10 +306,6 @@ def test_no_database_url_means_no_write(db, monkeypatch, ops_issue_sink):
     monkeypatch.delenv("DATABASE_URL")
     ops_issue.report("scheduled_job_failed", subject="backup")
     ops_issue.report_now("scheduled_job_failed", subject="backup")
-    db.rollback()
-    ops_issue.report(
-        "scheduled_job_failed", conn=db, subject="backup"
-    )  # even an idle caller connection
     assert ops_issue.flush(10)
     assert ops_issue_sink.stats() == {
         "written": 0,
@@ -247,13 +319,48 @@ def test_no_database_url_means_no_write(db, monkeypatch, ops_issue_sink):
 
 
 @real_sink
-def test_report_now_writes_synchronously(db):
-    ops_issue.report_now("scheduled_job_failed", subject="backup", message="TimeoutError")
-    assert _count(db) == 1
+def test_the_drain_thread_checks_the_guard_before_it_connects(db, monkeypatch):
+    """A report queued while DATABASE_URL was set, drained after it was removed: never written (the thread
+    would otherwise fall back to db.session's prod default)."""
+    sink = ops_issue.DatabaseSink(autostart=False)
+    ops_issue.set_sink(sink)
+    try:
+        ops_issue.report("scheduled_job_failed", subject="backup")
+        assert sink.stats()["queued"] == 1
+        connects = []
+        monkeypatch.setattr(ops_issue, "_connect", lambda: connects.append(1))
+        monkeypatch.delenv("DATABASE_URL")
+        sink.start()
+        assert sink.flush(10)
+        assert connects == []
+        assert sink.stats()["failed"] == 1 and sink.stats()["written"] == 0
+    finally:
+        sink.stop(5)
+        monkeypatch.undo()
+    assert _count(db) == 0
+
+
+def test_the_no_database_url_warning_is_rate_limited(monkeypatch, caplog):
+    monkeypatch.delenv("DATABASE_URL")
+    monkeypatch.setattr(ops_issue, "_NO_URL_WARNING", ops_issue._RateLimit())
+    with caplog.at_level("WARNING", logger="alphadeck.ops_issue"):
+        for _ in range(20):
+            assert ops_issue._has_database_url() is False
+    assert sum("DATABASE_URL is not set" in r.getMessage() for r in caplog.records) == 1
+
+
+def test_the_cli_refuses_without_a_database_url(monkeypatch, capsys):
+    import db.session
+
+    monkeypatch.delenv("DATABASE_URL")
+    monkeypatch.setattr(db.session, "connect", lambda: pytest.fail("the CLI connected"))
+    assert ops_issue.main(["list"]) == 2
+    assert ops_issue.main(["prune"]) == 2
+    assert "DATABASE_URL is not set" in capsys.readouterr().out
 
 
 class _Boom:
-    def submit(self, rep, conn):
+    def submit(self, rep):
         raise RuntimeError("sink broke")
 
     def submit_now(self, rep):
@@ -297,6 +404,26 @@ def test_twenty_threads_at_once_yield_the_exact_total(db):
 
 
 @real_sink
+def test_concurrent_connections_count_exactly(db):
+    """Across CONNECTIONS (``report_now``: each its own), the one upsert is exact: one row, n == N."""
+    _away_from_the_hour_edge()
+    n = 10
+    start = threading.Barrier(n)
+
+    def one():
+        start.wait()
+        ops_issue.report_now("scheduled_job_failed", subject="backup", message="TimeoutError")
+
+    threads = [threading.Thread(target=one) for _ in range(n)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert _count(db) == 1
+    assert _rows(db)[0]["n"] == n
+
+
+@real_sink
 def test_report_returns_at_once(db):
     """``report`` only enqueues: even with the writer busy it returns in well under a millisecond on average."""
     t0 = time.perf_counter()
@@ -305,6 +432,42 @@ def test_report_returns_at_once(db):
     per_call = (time.perf_counter() - t0) / 200
     assert per_call < 0.005  # generous bound for a loaded CI box; typical is microseconds
     assert ops_issue.flush(30)
+
+
+# --- fork safety and the exit hook ---------------------------------------------------------------------------
+
+
+def test_the_fork_reset_gives_an_empty_queue_zeroed_counters_and_no_thread():
+    sink = ops_issue.DatabaseSink(maxsize=3, autostart=False)  # never started: nothing is written
+    previous = ops_issue.set_sink(sink)
+    try:
+        for _ in range(5):
+            ops_issue.report("scheduled_job_failed", subject="backup")
+        sink._thread = threading.Thread(target=lambda: None)  # stands in for the parent's writer
+        assert sink.stats()["queued"] == 3 and sink.stats()["dropped"] == 2
+        old_queue = sink._q
+        ops_issue._after_fork_in_child()
+        assert sink.stats() == {"written": 0, "queued": 0, "dropped": 0, "failed": 0, "pending": 0}
+        assert sink._q is not old_queue and sink._q.empty()
+        assert sink._thread is None
+        assert sink._q.maxsize == 3
+    finally:
+        ops_issue.set_sink(previous)
+
+
+def test_the_fork_hook_is_registered_where_the_platform_has_one():
+    # Windows has no fork: the module guards on hasattr. Where it exists, the hook is installed at import; the
+    # reset itself is tested directly above (never by forking in the suite).
+    assert callable(ops_issue._after_fork_in_child)
+
+
+def test_the_atexit_hook_is_registered_once(monkeypatch):
+    registered = []
+    monkeypatch.setattr(ops_issue.atexit, "register", lambda fn, *a: registered.append(fn))
+    monkeypatch.setattr(ops_issue, "_atexit_registered", False)
+    for _ in range(3):
+        ops_issue._register_atexit()
+    assert registered == [ops_issue._atexit_flush]
 
 
 # --- the reads and the prune -------------------------------------------------------------------------------

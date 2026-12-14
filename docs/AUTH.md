@@ -300,7 +300,8 @@ log:
 - self-registered OAuth clients past an age with no grant and no request; a static client is never deleted;
 - expired or signed-out browser sessions;
 - daily-allowance counts for old market days;
-- issue-log rows (`ops_issue`, `backend/db/ops_issue.py`) last seen more than 30 days ago.
+- issue-log rows (`ops_issue`) last seen more than 30 days ago (the constant `DEFAULT_KEEP_DAYS` in
+  `backend/db/ops_issue.py`).
 
 It never deletes `oauth_grant`, `api_token`, a user or an `account_audit` row (Settings shows revoked ones
 grayed). `--dry-run` runs the
