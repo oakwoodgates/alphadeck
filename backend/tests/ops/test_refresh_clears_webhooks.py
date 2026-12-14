@@ -50,8 +50,8 @@ case "$1" in
         [ -z "${FAKE_CLEAR_FAIL-}" ] || { echo 'ERROR:  relation "user_meta" does not exist' >&2; exit 1; }
         echo "${FAKE_CLEARED:-3}" ;;
       *"DELETE FROM ops_issue"*)
-        [ -z "${FAKE_EMPTY_FAIL-}" ] || { echo 'ERROR:  relation "ops_issue" does not exist' >&2; exit 1; }
-        echo "${FAKE_EMPTIED:-4}" ;;
+        [ -z "${FAKE_EMPTY_FAIL-}" ] || { echo 'ERROR:  canceling statement' >&2; exit 1; }
+        if [ -n "${FAKE_NO_ISSUE_TABLE-}" ]; then echo "none"; else echo "${FAKE_EMPTIED:-4}"; fi ;;
       *"FROM thesis"*) echo "5" ;;
       *"FROM calls"*)  echo "7" ;;
       *) : ;;
@@ -204,6 +204,20 @@ def test_a_postgres_container_of_another_project_is_refused(stage, stack):
     assert f"container pg-ctr belongs to project 'alphadeck', not '{target}' - refusing" in r.out
     assert r.updates() == [] and r.deletes() == []
     assert "OK: " not in r.out
+
+
+@needs_bash
+def test_a_database_without_the_issue_log_table_still_refreshes(stage):
+    """A dump and branch older than migration 0240: the guarded statement checks ``to_regclass`` and reports
+    ``none``; the refresh goes on and says so."""
+    r = stage("refresh-dev.sh", FAKE_PG_PROJECT="alphadeck_dev", FAKE_NO_ISSUE_TABLE="1")
+    assert r.code == 0, r.out
+    assert "--> no issue-log table in alphadeck_dev" in r.out
+    assert "emptied" not in r.out
+    assert r.out.rstrip().splitlines()[-1].startswith("OK: ")
+    (stmt,) = r.deletes()
+    assert "to_regclass('public.ops_issue') IS NULL" in stmt
+    assert stmt.index("to_regclass") < stmt.index("DELETE FROM ops_issue")
 
 
 @needs_bash

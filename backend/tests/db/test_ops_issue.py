@@ -218,6 +218,33 @@ def test_urls_and_token_like_runs_are_redacted():
     assert short.message == "TimeoutError a1b2c3d4"
 
 
+def test_names_survive_the_redaction():
+    """A long run that is a CamelCase class name, a snake_case identifier or a UUID is a name, not a secret."""
+    cls = "IdleInTransactionSessionTimeout"  # psycopg.errors, 31 characters
+    assert len(cls) == 31
+    assert _built(message=cls).message == cls
+    snake = "platform_extraction_attempt_failed"
+    assert _built(message=f"in {snake}").message == f"in {snake}"
+    uid = str(uuid.uuid4())
+    assert _built(message=f"company {uid} skipped").message == f"company {uid} skipped"
+
+
+def test_secrets_are_redacted():
+    import secrets
+
+    token = secrets.token_urlsafe(32)  # 43 characters, the session and API token shape
+    assert len(token) == 43
+    digest = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+    phc = "$argon2id$v=19$m=65536,t=3,p=4$c2FsdHNhbHQ$aGFzaGhhc2hoYXNoaGFzaA"
+    hook = "hooks.slack.com/services/T000/B000/abcdefabcdef"
+    for secret in (token, digest, phc, hook):
+        msg = _built(message=f"before {secret} after").message
+        assert secret not in msg, secret
+        assert msg.startswith("before <") and msg.endswith("> after"), msg
+    assert _built(message=f"x {hook}").message == "x <url>"
+    assert _built(message=f"x {phc}").message == "x <redacted>"
+
+
 def test_an_at_sign_in_subject_or_dedupe_key_is_replaced_and_the_report_kept():
     rep = _built(subject="someone@example.test", dedupe_key="typed@text", message="x")
     assert rep.subject is None
@@ -370,6 +397,12 @@ class _Boom:
         raise RuntimeError("sink broke")
 
 
+def test_an_unknown_keyword_is_ignored_and_the_report_recorded(ops_issue_sink):
+    assert ops_issue.report("scheduled_job_failed", conn=object(), subject="backup") is None
+    assert ops_issue.report_now("scheduled_job_failed", conn=object(), subject="backup") is None
+    assert [r.subject for r in ops_issue_sink.reports] == ["backup", "backup"]
+
+
 def test_a_sink_that_raises_never_propagates():
     previous = ops_issue.set_sink(_Boom())
     try:
@@ -446,7 +479,12 @@ def test_the_fork_reset_gives_an_empty_queue_zeroed_counters_and_no_thread():
         sink._thread = threading.Thread(target=lambda: None)  # stands in for the parent's writer
         assert sink.stats()["queued"] == 3 and sink.stats()["dropped"] == 2
         old_queue = sink._q
+        old_stripped = ops_issue._STRIPPED_ONCE
+        old_stripped._lock.acquire()  # held by a "parent thread" at the fork
         ops_issue._after_fork_in_child()
+        assert ops_issue._STRIPPED_ONCE is not old_stripped
+        assert ops_issue._STRIPPED_ONCE.ready() is True  # its lock is free in the child
+        _built("model_call_failed", security_id=uuid.uuid4())  # a stripped report does not deadlock
         assert sink.stats() == {"written": 0, "queued": 0, "dropped": 0, "failed": 0, "pending": 0}
         assert sink._q is not old_queue and sink._q.empty()
         assert sink._thread is None
@@ -558,3 +596,44 @@ def test_importing_the_module_opens_nothing_and_starts_no_thread():
         timeout=60,
     )
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+# --- the refresh scripts' issue-log statement, run for real on the test database --------------------------
+
+
+def _refresh_statement() -> str:
+    text = (_BACKEND.parent / "scripts" / "clear-webhooks.sh").read_text(encoding="utf-8")
+    start = text.index('"DO \\$q\\$')
+    end = text.index('"', start + 1)
+    return text[start + 1 : end].replace("\\$", "$")
+
+
+def _last_value(cur) -> str:
+    """The value the script's ``psql -tAc`` prints: the last statement's one cell (DO yields no rows)."""
+    value = None
+    while True:
+        if cur.description is not None:
+            value = list(cur.fetchone().values())[0]
+        if not cur.nextset():
+            return value
+
+
+def test_the_refresh_statement_empties_the_table_and_prints_the_count(db):
+    _seed(db, "scheduled_job_failed", "a", hours_ago=1)
+    _seed(db, "scheduled_job_failed", "b", hours_ago=2)
+    db.commit()
+    with db.cursor() as cur:
+        cur.execute(_refresh_statement())
+        assert _last_value(cur) == "2"
+    db.commit()
+    assert _count(db) == 0
+
+
+def test_the_refresh_statement_reports_none_without_the_table(db):
+    """A database older than 0240 (the table dropped inside a transaction that is rolled back)."""
+    with db.cursor() as cur:
+        cur.execute("DROP TABLE ops_issue")
+        cur.execute(_refresh_statement())
+        assert _last_value(cur) == "none"
+    db.rollback()
+    assert _count(db) == 0  # the table is back

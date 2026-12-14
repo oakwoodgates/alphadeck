@@ -41,11 +41,17 @@ clear_restored_webhooks() {
     || fail "clearing the restored Slack webhooks in $db printed '$cleared', not a count"
   say "cleared $cleared restored Slack webhook(s) (user_meta.slack_webhook_url) in $db"
 
-  # the copied issue log: same container, same database, same guards (all checked above)
+  # the copied issue log: same container, same database, same guards (all checked above). A database older than
+  # migration 0240 has no such table: the DO block skips the DELETE (PL/pgSQL plans it only when it runs) and the
+  # one psql call prints `none` instead of a count.
   local emptied
   emptied="$(docker exec "$pg" psql -U "$pguser" -d "$db" -v ON_ERROR_STOP=1 -tAc \
-    "WITH d AS (DELETE FROM ops_issue RETURNING 1) SELECT count(*) FROM d" \
+    "DO \$q\$ DECLARE n bigint; BEGIN IF to_regclass('public.ops_issue') IS NULL THEN PERFORM set_config('alphadeck.emptied', 'none', false); ELSE WITH d AS (DELETE FROM ops_issue RETURNING 1) SELECT count(*) INTO n FROM d; PERFORM set_config('alphadeck.emptied', n::text, false); END IF; END \$q\$; SELECT current_setting('alphadeck.emptied')" \
     | tr -d '\r[:space:]')" || fail "emptying the restored issue log (ops_issue) in $db failed"
+  if [ "$emptied" = "none" ]; then
+    say "no issue-log table in $db"
+    return 0
+  fi
   [[ $emptied =~ ^[0-9]+$ ]] \
     || fail "emptying the restored issue log in $db printed '$emptied', not a count"
   say "emptied $emptied restored issue-log row(s) (ops_issue) in $db"

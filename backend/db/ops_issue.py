@@ -16,8 +16,9 @@ HOW TO CALL IT::
   a key or a filing's text) and NEVER free user text: never an email, a password, a hash, a token, a webhook URL,
   typed sign-in text, a card or thesis name or a discovery term.
 - The writer enforces what it can on top of that discipline: ``message``, ``subject`` and an explicit
-  ``dedupe_key`` are flattened to one line, any URL becomes ``<url>`` and any run of 24 or more characters of the
-  hex or base64-url alphabet becomes ``<redacted>``, then they are cut to ``MESSAGE_MAX`` / ``SUBJECT_MAX`` /
+  ``dedupe_key`` are flattened to one line, any URL (and a scheme-less ``hooks.slack.com`` path) becomes ``<url>``,
+  an argon2 hash and any run of 24 or more characters of the hex or base64-url alphabet become ``<redacted>``
+  (unless the run is a CamelCase class name, a snake_case identifier or a UUID), then they are cut to ``MESSAGE_MAX`` / ``SUBJECT_MAX`` /
   ``DEDUPE_KEY_MAX``. A ``subject`` or ``dedupe_key`` containing ``@`` (an email, or typed text) is replaced by
   None / the default key, and the report is kept.
 - A kind marked ``workspace_sourced`` (it comes from a user's workspace) keeps no ``security_id`` (it is stripped,
@@ -166,14 +167,31 @@ class Sink(Protocol):
 
 
 _URL = re.compile(r"https?://\S+", re.I)
+_SLACK_HOOK = re.compile(r"hooks\.slack\.com\S*", re.I)  # a webhook written without a scheme
+_ARGON2 = re.compile(r"\$argon2\S*")  # a password hash's PHC string
 _SECRETISH = re.compile(r"[A-Za-z0-9_-]{24,}")  # hex or base64-url: a token, a key, a hash
+# a long run that is one of these is a name, not a secret, and is kept
+_KEEP = (
+    re.compile(r"(?:[A-Z][a-z0-9]*)+"),  # CamelCase: an exception class name
+    re.compile(r"[a-z]+(?:_[a-z0-9]+)+"),  # lowercase snake_case: an identifier
+    re.compile(
+        r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+    ),  # a UUID
+)
+
+
+def _redact_run(m: re.Match[str]) -> str:
+    run = m.group(0)
+    return run if any(k.fullmatch(run) for k in _KEEP) else "<redacted>"
 
 
 def _one_line(value: object, limit: int) -> str:
     """One line, URLs and long token-like runs redacted, then cut to ``limit``."""
     text = re.sub(r"\s+", " ", str(value)).strip()
     text = _URL.sub("<url>", text)
-    text = _SECRETISH.sub("<redacted>", text)
+    text = _SLACK_HOOK.sub("<url>", text)
+    text = _ARGON2.sub("<redacted>", text)
+    text = _SECRETISH.sub(_redact_run, text)
     return text[:limit]
 
 
@@ -478,8 +496,11 @@ def _register_atexit() -> None:
 def _after_fork_in_child() -> None:
     """A forked child inherits the parent's queue and counters but not its thread: give it fresh, empty state
     and new locks (a lock held by another parent thread at the fork would stay held forever)."""
-    global _NO_URL_WARNING, _atexit_lock
+    global _NO_URL_WARNING, _STRIPPED_ONCE, _atexit_lock
     _NO_URL_WARNING = _RateLimit()
+    _STRIPPED_ONCE = _RateLimit(
+        float("inf")
+    )  # its lock could be held by a parent thread at the fork
     _atexit_lock = (
         threading.Lock()
     )  # the atexit hook itself is inherited, so the flag stays as it was
@@ -500,8 +521,10 @@ def report(
     subject: str | None = None,
     message: str = "",
     dedupe_key: str | None = None,
+    **_ignored: object,
 ) -> None:
-    """Count one issue: validate, bound and ENQUEUE it (see the module). NEVER raises."""
+    """Count one issue: validate, bound and ENQUEUE it (see the module). NEVER raises: an unknown keyword (a stale
+    ``conn=``) is ignored rather than raising a TypeError outside the guard."""
     try:
         rep = _build(
             kind,
@@ -528,8 +551,10 @@ def report_now(
     subject: str | None = None,
     message: str = "",
     dedupe_key: str | None = None,
+    **_ignored: object,
 ) -> None:
-    """Count one issue synchronously on a short connection of its own (one-shot CLIs). NEVER raises."""
+    """Count one issue synchronously on a short connection of its own (one-shot CLIs). NEVER raises; an unknown
+    keyword is ignored."""
     try:
         rep = _build(
             kind,
