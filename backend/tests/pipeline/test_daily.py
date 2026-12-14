@@ -2884,11 +2884,13 @@ def test_pass_checks_the_split_CALLOFFS_after_the_loop_and_threads_them_to_the_a
 
     result, kw = seen["check"]
     assert result is out.split_detect and seen["log"] is result
+    previous = kw.pop("previous")  # bound to the pass's one shared view of the run history (B2)
+    assert previous.func is daily.previous_called_off
+    assert isinstance(previous.keywords["runs"], cron_run_log.RunLogs)
     assert kw == {
         "allow_live": True,
         "tenant_id": DATA_TENANT_ID,
         "connect": daily._pass_connect,
-        "previous": daily.previous_called_off,
     }
     assert order.index("run_daily") < order.index("split_calloffs")
     assert seen["page"] == (c.label,)
@@ -3347,7 +3349,10 @@ def test_pass_threads_the_SUCCESSOR_scan_to_the_artifact_the_outcome_and_the_pag
 
     assert seen["scan"]["results"] is results and seen["scan"]["connect"] is daily._pass_connect
     assert seen["scan"]["allow_live"] is True
-    assert seen["scan"]["previous"] is daily.previous_successor_keys
+    # the baseline reader, bound to the pass's one shared view of the run history (B2)
+    previous = seen["scan"]["previous"]
+    assert previous.func is daily.previous_successor_keys
+    assert isinstance(previous.keywords["runs"], cron_run_log.RunLogs)
     assert out.successor is scan and seen["log"]["successor"] is scan
     assert seen["page"] == ("UROY -> CIK 0002143673",)
 
@@ -3712,9 +3717,8 @@ def test_pass_runs_the_massive_reference_after_the_loop_over_the_grouped_day_bef
 
     assert order.index("run_daily") < order.index("massive_reference") < order.index("artifact")
     assert seen["grouped"] is grouped and seen["asof"] == _ASOF and seen["allow_live"] is True
-    assert (
-        seen["payloads"] is daily.list_run_logs
-    )  # the earlier passes' reads are carried, not re-read
+    # the earlier passes' reads are carried, not re-read: off the pass's one shared view of the run history
+    assert isinstance(seen["payloads"](), cron_run_log.RunLogs)
     assert seen["results"] is out.results
     assert out.massive_reference is ran
 

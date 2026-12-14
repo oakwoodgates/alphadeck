@@ -96,10 +96,10 @@ from pipeline import fund_shares_ahead, onboarding, pass_timings, push_policy
 from pipeline.call_for_thesis import call_for_thesis
 from pipeline.cron_run_log import (
     RUN_STATUS_RUNNING,
+    RunLogs,
     already_ran_live,
     amend_run_block,
     amend_run_timings,
-    list_run_logs,
     mark_run_crashed,
     previous_called_off,
     previous_ingest_skips,
@@ -1742,10 +1742,18 @@ def _run_daily_pass_locked(
     # record it without re-printing, and the diff below counts it. `None` (no baseline yet) mutes nothing.
     # The read is fail-open by construction (`previous_ingest_skips` skips a bad artifact) and changes
     # only what is PRINTED — what is stored, skipped or raised is identical.
-    prior_skips = timed("baselines")(previous_ingest_skips)()
+    #
+    # THE RUN HISTORY, ONE VIEW FOR THE PASS (`cron_run_log.RunLogs`): every baseline below reads the earlier
+    # passes' artifacts, and each used to re-glob and re-parse the whole directory (about a dozen times a
+    # pass). One lazy, memoized, newest-first view is handed to all of them: a file is parsed once, when a
+    # reader first reaches it. Same answers: every one of these readers counts only FINISHED artifacts, and
+    # nothing finishes one while this pass runs (the run lock; this pass's own artifact reads `running` until
+    # it is finalized after the last reader).
+    runs = RunLogs()
+    prior_skips = timed("baselines")(previous_ingest_skips)(runs=runs)
     # S2 — the split reads' baseline, read for the same reason (before this pass's artifact exists): fail-open
     # by construction, and it changes only what is PRINTED
-    prior_split_reads = previous_split_reads()
+    prior_split_reads = previous_split_reads(runs=runs)
     # R8-B — THE FORM 4/A SWEEP (`pipeline/insider_amendment_scan.run_amendment_sweep`): apply every Form 4/A
     # resolved to a definite original that a pre-R8-B ingest left without a decision (one SYSTEM `apply` each,
     # `recorded_at = now` — a replay pinned before tonight still reads the pending state it held). BEFORE the
@@ -1832,7 +1840,7 @@ def _run_daily_pass_locked(
         # The baseline is PER THESIS (`cron_run_log.carried_inventory`): each thesis as the newest pass that
         # COVERED it saw it — so a --catch-up that skipped theses (M2) counts for the ones it covered, a name
         # it first flagged pages once, and a name it saw clear pages again when it comes back.
-        prior = timed("baselines")(previous_stale_tapes)()
+        prior = timed("baselines")(previous_stale_tapes)(runs=runs)
         new_keys = sorted(current) if prior is None else sorted(set(current) - prior)
         tape_stale_new = tuple(
             StaleFeedLabel(kind=current[k].kind, label=current[k].label) for k in new_keys
@@ -1850,7 +1858,7 @@ def _run_daily_pass_locked(
     name_errors_known = 0
     if name_errors_evaluated:
         current_errors = dedup_name_errors(name_errors_of(x for r in results for x in r.ingested))
-        prior_errors = timed("baselines")(previous_name_errors)()
+        prior_errors = timed("baselines")(previous_name_errors)(runs=runs)
         new_error_keys = (
             sorted(current_errors)
             if prior_errors is None
@@ -1879,7 +1887,7 @@ def _run_daily_pass_locked(
         asof=asof,
         allow_live=allow_live,
         connect=_pass_connect,
-        previous=previous_split_defects,
+        previous=partial(previous_split_defects, runs=runs),
         clock=perf_counter,
     )
     # F10 — THE SPLIT CALL-OFFS (`pipeline/detect_splits.check_called_off`): the filings tonight's split detection
@@ -1893,7 +1901,7 @@ def _run_daily_pass_locked(
         allow_live=allow_live,
         tenant_id=DATA_TENANT_ID,  # the split list is DATA (domain.scopes)
         connect=_pass_connect,
-        previous=previous_called_off,
+        previous=partial(previous_called_off, runs=runs),
     )
     # MISSING CLOSES (`pipeline/missing_closes.py`, operator decision 2026-10-23): every live basket company
     # with no close for tonight's session after its price leg (judged only when SPY or IWM has one — else a
@@ -1910,7 +1918,7 @@ def _run_daily_pass_locked(
         started_at=started_at,
         tenant_id=DATA_TENANT_ID,  # the price tape is DATA (domain.scopes)
         connect=_pass_connect,
-        payloads=list_run_logs,
+        payloads=lambda: runs,
         clock=perf_counter,
     )
     # W6-3a — THE TAPE CROSS-CHECK (`pipeline/tape_crosscheck.py`): the companies the missing-close check judged,
@@ -1939,7 +1947,7 @@ def _run_daily_pass_locked(
         asof=asof,
         allow_live=allow_live,
         grouped=grouped,
-        payloads=list_run_logs,
+        payloads=lambda: runs,
     )
     # S5 — THE SPLIT-NIGHT HOLD's ESCALATION (`pipeline/split_jumps.py`): a split-shaped jump the hold has
     # released (three sessions on) that no source ever listed goes to the operator — one quiet report line,
@@ -1986,7 +1994,7 @@ def _run_daily_pass_locked(
         results=results,
         allow_live=allow_live,
         connect=_pass_connect,
-        previous=previous_successor_keys,
+        previous=partial(previous_successor_keys, runs=runs),
         clock=perf_counter,
         asof=asof,
     )
@@ -2000,7 +2008,7 @@ def _run_daily_pass_locked(
         asof=asof,
         allow_live=allow_live,
         connect=_pass_connect,
-        previous=previous_amendment_keys,
+        previous=partial(previous_amendment_keys, runs=runs),
         clock=perf_counter,
         since=started_at,
         sweep=amendment_sweep,
@@ -2013,7 +2021,7 @@ def _run_daily_pass_locked(
     holds = timed("hold_scan")(run_hold_scan)(
         allow_live=allow_live,
         connect=_pass_connect,
-        previous=previous_hold_keys,
+        previous=partial(previous_hold_keys, runs=runs),
         clock=perf_counter,
     )
     # I1/I2 — THE RUN IDENTITY on the artifact: the same sha / cfg hash / run kind `run_daily` stamped on
@@ -2030,7 +2038,7 @@ def _run_daily_pass_locked(
     # the artifacts BEFORE this pass's own is finalized — its start artifact is `running`, never a baseline),
     # floored at the guard's deploy (`self_audit.settle_window_since`).
     try:
-        settle_prev = timed("baselines")(previous_settle_audit_end)()
+        settle_prev = timed("baselines")(previous_settle_audit_end)(runs=runs)
         audit_ctx = AuditContext(
             asof=asof,
             started_at=started_at,
