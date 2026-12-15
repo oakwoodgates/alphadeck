@@ -830,6 +830,13 @@ def test_a_finding_on_a_replaced_value_waits_in_its_own_quiet_section_never_owed
     db.rollback()
     r = world["s"].get(QUEUE, params={"section": "superseded_findings", "flag": "annual-cover"})
     assert r.status_code == 422, r.text
+    # the same steward's finding on the value shown now opens beside the old one (one per fact, 0241): owed
+    _audit_finding(db, sup)
+    got = _body(world)
+    sc = got["section_counts"]
+    assert (sc["audit_findings"], sc["superseded_findings"], sc["facts"]) == (2, 1, 2)
+    row = next(i for i in got["items"] if i["ticker"] == "SUPERSEDED")
+    assert row["open_findings"] == 1 and len(row["superseded_findings"]) == 1
 
 
 def test_flag_with_the_audit_findings_section_is_a_clean_422(world, db):

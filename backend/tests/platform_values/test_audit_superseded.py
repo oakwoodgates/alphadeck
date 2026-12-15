@@ -8,9 +8,9 @@ What these tests pin:
 - a superseded finding stays open (nothing closes or deletes it) and carries the value it was about and the value
   shown now;
 - ``apply_flags``: an open USER flag still blocks, even on a replaced value; an open audit finding blocks only when it
-  is on the value shown today; a superseded finding of ANOTHER steward does not block, and a second run raises
-  nothing (the table's rows counted, not the read); the running steward's own superseded finding still refuses the
-  raise (one open row per raiser and value, 0202) and says why;
+  is on the value shown today; a superseded finding does not block, the running steward's own included (one open
+  finding per fact, 0241), and a second run raises nothing (the table's rows counted, not the read); a user still
+  holds one open flag per value;
 - the split costs a fixed number of statements whatever the number of findings.
 
 DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
@@ -261,19 +261,124 @@ def test_apply_raises_over_another_stewards_superseded_finding_once(db):
     assert _count(db) == before + 1
 
 
-def test_apply_says_why_when_the_stewards_own_finding_is_on_a_replaced_value(db):
-    sid = _company(db, "OWN")
-    me = _user(db)
+def _row(db, flag_id: UUID) -> dict:
+    db.rollback()
+    with db.cursor() as cur:
+        cur.execute("SELECT * FROM value_flag WHERE id = %s", (flag_id,))
+        row = dict(cur.fetchone())
+    db.rollback()
+    return row
+
+
+def test_the_same_steward_raises_on_the_new_value_beside_the_old_finding(db, no_wait):
+    """The real case: steward S's finding on F1; F2 replaces F1; S's apply raises on F2 and both stay open (one per
+    fact, 0241). A second apply raises nothing. An undo that brings F1 back makes the F1 finding current and the F2
+    one superseded. Closing the F2 finding leaves the F1 row untouched, and its reopen works beside it (WB#1).
+    """
+    sid = _company(db, "REAL")
+    s_id = _user(db)
+    f1 = _shares(db, sid, OLD_REF, D1, 10_000_000)
+    db.commit()
+    first = _finding(db, s_id, sid)
+    fixed = steward.correct(
+        db,
+        sid,
+        "shares_outstanding",
+        {"shares": 30_000_000},
+        source_ref=NEW_REF,
+        event_date=D2,
+        by=STEWARD,
+    )
+    f2 = fixed.fact_id
+    assert f2 is not None and f2 != f1
+
+    before = _count(db)
+    res, stopped = au.apply_flags(connect, _report(sid, f2, "REAL"), steward_user_id=s_id)
+    assert stopped is None and res.raised == [f"REAL ({sid})"] and res.skipped_open == []
+    assert _count(db) == before + 1  # two open rows of the same steward on one value
+    got = _split(db, sid)
+    assert [x.id for x in got.superseded] == [first["id"]]  # F1's: the quiet fold, not owed
+    assert got.current is not None and got.current.shares == 1  # F2's: owed
+    db.rollback()
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT id, seen_fact_id FROM value_flag WHERE security_id = %s AND closed_at IS NULL "
+            "ORDER BY opened_at",
+            (sid,),
+        )
+        open_rows = [dict(r) for r in cur.fetchall()]
+    db.rollback()
+    assert [r["seen_fact_id"] for r in open_rows] == [f1, f2]
+    second = open_rows[1]["id"]
+
+    res, _ = au.apply_flags(connect, _report(sid, f2, "REAL"), steward_user_id=s_id)
+    assert res.raised == [] and res.skipped_open == [(f"REAL ({sid})", au.SKIP_FINDING)]
+    assert _count(db) == before + 1
+
+    # an undo brings F1 back: the F1 finding is current (owed) again, the F2 one superseded
+    assert fixed.decision_id is not None
+    steward.undo(db, fixed.decision_id, by=STEWARD, reason="wrong filing")
+    got = _split(db, sid)
+    assert [x.id for x in got.superseded] == [second]
+    assert got.current is not None and got.current.shares == 1
+    res, _ = au.apply_flags(connect, _report(sid, f1, "REAL"), steward_user_id=s_id)
+    assert res.raised == [] and res.skipped_open == [(f"REAL ({sid})", au.SKIP_FINDING)]
+
+    # closing the F2 finding closes that row by id; the F1 row is untouched
+    f1_row = _row(db, first["id"])
+    flags.close(
+        db, second, outcome="kept", note="value set aside", decision_id=None, closed_by=STEWARD
+    )
+    db.commit()
+    assert _row(db, first["id"]) == f1_row
+    assert _row(db, second)["outcome"] == "kept"
+    # its inverse: the reopen is refused only by an open finding on the SAME fact
+    reopened = flags.reopen(db, second, reopened_by=STEWARD)
+    db.commit()
+    assert reopened["seen_fact_id"] == f2 and _count(db) == before + 2
+    with pytest.raises(flags.FlagConflict):
+        flags.raise_audit_finding(
+            db,
+            steward_user_id=s_id,
+            security_id=sid,
+            value_type="shares_outstanding",
+            note="Audit: [key ab] again",
+        )  # F1 is shown and S's finding on F1 is open
+    db.rollback()
+
+
+def test_a_user_still_cannot_hold_two_open_flags_on_one_value(db):
+    sid = _company(db, "ONEUSER")
+    plain = _user(db, role="user")
     _shares(db, sid, OLD_REF, D1, 10_000_000)
     db.commit()
-    _finding(db, me, sid)
-    new = _shares(db, sid, NEW_REF, D2, 30_000_000)
+
+    def raise_one():
+        return flags.raise_flag(
+            db,
+            user_id=plain,
+            security_id=sid,
+            value_type="shares_outstanding",
+            note=None,
+            charge=lambda: True,
+        )
+
+    raise_one()
     db.commit()
-    before = _count(db)
-    res, stopped = au.apply_flags(connect, _report(sid, new, "OWN"), steward_user_id=me)
-    assert stopped is None and res.raised == []
-    assert res.skipped_open == [(f"OWN ({sid})", au.SKIP_SUPERSEDED)]
-    assert _count(db) == before
+    _shares(db, sid, NEW_REF, D2, 30_000_000)  # a new value: a user's flag is still one per value
+    db.commit()
+    with pytest.raises(flags.FlagConflict):
+        raise_one()
+    db.rollback()
+    with pytest.raises(psycopg.errors.UniqueViolation):  # the index itself (0241's user index)
+        with db.cursor() as cur:
+            cur.execute(
+                "INSERT INTO value_flag (user_id, security_id, value_type, origin) "
+                "VALUES (%s, %s, 'shares_outstanding', 'user')",
+                (plain, sid),
+            )
+    db.rollback()
+    assert _count(db) == 1
 
 
 def test_apply_still_skips_a_users_open_flag_on_a_replaced_value(db):

@@ -15,8 +15,9 @@ is not a user's flag, and no user reads it. Every row is written here, through `
   value yet"; an applied value with a newer candidate pending is the applied value); the insert. Nothing commits
   here: the route commits the unit and the row together, so they cannot diverge, and a refusal rolls both back.
   The partial unique index still guards the row (a ``UniqueViolation`` becomes the same ``FlagConflict``).
-- ``raise_audit_finding``: the audit's raise, under the steward's id: the same lock, duplicate check, state read and
-  insert as ``raise_flag``, with ``origin='audit'`` and no allowance.
+- ``raise_audit_finding``: the audit's raise, under the steward's id: the same lock, state read and insert as
+  ``raise_flag``, with ``origin='audit'`` and no allowance. Its duplicate check is per fact (0241: one open finding
+  per steward, value and ``seen_fact_id``), so a finding on a fact since replaced never blocks one on the fact shown.
 - ``withdraw``: the user's own OPEN flag only; another user's id is ``FlagNotFound`` exactly like an unknown id.
   Never refunds the allowance.
 - ``mine``: the user's own flags (the user id in SQL), open first then the newest closed, one page.
@@ -32,9 +33,7 @@ is not a user's flag, and no user reads it. Every row is written here, through `
   ``reopen_refusal`` (why a listed flag cannot be reopened), ``for_company`` and ``open_by_company``.
 - ``audit_findings_by_company``: the open audit findings split into those on the share count shown today and those
   SUPERSEDED (on a value since replaced, read through the as-of read). Read-side only: a superseded finding stays
-  open, the steward's queue lists it in its own quiet group outside the owed count, and nothing closes it. The one
-  open row per (raiser, company, value) index (0202) still holds: the audit's steward cannot raise a second finding
-  on the same share count while their superseded one is open (``platform_values.audit.apply_flags`` says so).
+  open, the steward's queue lists it in its own quiet group outside the owed count, and nothing closes it.
 
 A ``fixed`` close whose decision is undone LATER is never rewritten (0202's closed-once trigger refuses it): the
 link stays, the company read marks the decision undone, and the flag can be reopened.
@@ -266,9 +265,11 @@ def raise_audit_finding(
     value_type: FactType,
     note: str | None,
 ) -> RaisedFlag:
-    """Raise one AUDIT FINDING (``origin='audit'``) under the steward who runs the audit: the same lock, duplicate
-    check (``FlagConflict('already_open')``), state read and insert as a user's flag, no allowance and no Slack
-    message. No commit (``platform_values.audit.apply_flags`` commits each one)."""
+    """Raise one AUDIT FINDING (``origin='audit'``) under the steward who runs the audit: the same lock, state read
+    and insert as a user's flag, no allowance and no Slack message. Its duplicate check is per FACT (0241):
+    ``FlagConflict('already_open')`` only when this steward already has an open finding on the fact shown now; an
+    open finding of theirs on a fact since replaced stays open beside the new one. No commit
+    (``platform_values.audit.apply_flags`` commits each one)."""
     return _raise(
         conn,
         user_id=steward_user_id,
@@ -291,12 +292,23 @@ def _raise(
     charge: Callable[[], bool],
 ) -> RaisedFlag:
     lock_value(conn, user_id, security_id, value_type)
-    if repo.open_flag(conn, user_id, security_id, value_type, origin=origin) is not None:
-        raise FlagConflict("already_open")
-    if not charge():
-        raise FlagAllowanceSpent()
-    st = state.read_state(conn, security_id, value_type)
-    seen_fact_id, seen_candidate_id = seen_of(st)
+    if origin == "audit":
+        # one open finding per fact (0241): refused only when one of this steward's open findings is on the fact
+        # shown now (or, with no fact shown, on none); one on a fact since replaced does not stand in the way
+        st = state.read_state(conn, security_id, value_type)
+        seen_fact_id, seen_candidate_id = seen_of(st)
+        if any(
+            r.get("seen_fact_id") == seen_fact_id
+            for r in repo.open_findings_of(conn, user_id, security_id, value_type)
+        ):
+            raise FlagConflict("already_open")
+    else:
+        if repo.open_flag(conn, user_id, security_id, value_type, origin=origin) is not None:
+            raise FlagConflict("already_open")
+        if not charge():
+            raise FlagAllowanceSpent()
+        st = state.read_state(conn, security_id, value_type)
+        seen_fact_id, seen_candidate_id = seen_of(st)
     try:
         with conn.transaction():  # a savepoint: the index's refusal leaves the transaction usable
             row = repo.insert(
@@ -446,7 +458,8 @@ def reopen(conn: psycopg.Connection, flag_id: UUID, *, reopened_by: str) -> dict
     """The inverse of the steward's close (decision B3 (a)): a NEW open flag naming the closed one. Its user,
     company, value, origin, what it saw and its note are COPIED from the original; nothing comes from the caller but
     ``reopened_by``, the steward's email (0211). Refuses an open flag, one already reopened, one its USER withdrew,
-    and a value the user has since flagged again. No Slack message, no allowance. No commit."""
+    and a value the user has since flagged again (for an audit finding: an open finding of the same steward on the
+    same fact, 0241). No Slack message, no allowance. No commit."""
     if not is_steward_email(reopened_by):
         raise ValueError("a reopen records the steward's email")
     original = repo.lock_row(conn, flag_id)
@@ -459,13 +472,24 @@ def reopen(conn: psycopg.Connection, flag_id: UUID, *, reopened_by: str) -> dict
     if repo.is_reopened(conn, flag_id):
         raise FlagConflict("already_reopened")
     lock_value(conn, original["user_id"], original["security_id"], original["value_type"])
-    if repo.any_open(
-        conn,
-        original["user_id"],
-        original["security_id"],
-        original["value_type"],
-        original["value_ref"],
-    ):
+    if original["origin"] == "audit":
+        # a finding is about one fact (0241): refused only by an open finding of the same steward on the SAME fact,
+        # so closing a finding on a value since replaced keeps its inverse while a finding on the new value is open
+        blocked = any(
+            r.get("seen_fact_id") == original["seen_fact_id"]
+            for r in repo.open_findings_of(
+                conn, original["user_id"], original["security_id"], original["value_type"]
+            )
+        )
+    else:
+        blocked = repo.any_open(
+            conn,
+            original["user_id"],
+            original["security_id"],
+            original["value_type"],
+            original["value_ref"],
+        )
+    if blocked:
         raise FlagConflict(_newer_open_kind(original))
     try:
         with conn.transaction():
@@ -525,8 +549,13 @@ def reopen_refusal(row: dict, company: CompanyFlags) -> str | None:
         return "withdrawn_by_user"
     if row["id"] in company.reopened_as:
         return "already_reopened"
-    key = (row["user_id"], row["value_type"], row["value_ref"])
-    if any((o["user_id"], o["value_type"], o["value_ref"]) == key for o in company.all_open):
+
+    def key(r: dict) -> tuple:
+        # a user's flag: one open per value; an audit finding: one open per value AND fact (0241)
+        base = (r["user_id"], r["value_type"], r["value_ref"], r["origin"] == "audit")
+        return (*base, r.get("seen_fact_id")) if r["origin"] == "audit" else base
+
+    if any(key(o) == key(row) for o in company.all_open):
         return _newer_open_kind(row)
     return None
 

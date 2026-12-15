@@ -65,13 +65,28 @@ def open_flag(
     origin: str = "user",
 ) -> dict | None:
     """The user's open flag on (company, value) of ``origin``, or None. Shares and cash carry ``value_ref`` ''.
-    ``origin='audit'`` is the audit's own check before it raises a finding under the steward's id.
-    """
+    A user holds at most one (0241's ``ux_value_flag_one_open_user``). A steward may hold several open audit findings
+    on one value, one per fact they saw (0241), so ``origin='audit'`` answers ANY one of them: the audit's own raise
+    checks them all (``open_findings_of``)."""
     return _one(
         conn,
         f"SELECT {_COLS} FROM value_flag f WHERE f.user_id = %s AND f.security_id = %s AND f.value_type = %s "
         "AND f.value_ref = '' AND f.closed_at IS NULL AND f.origin = %s",
         (user_id, security_id, value_type, origin),
+    )
+
+
+def open_findings_of(
+    conn: psycopg.Connection, user_id: UUID, security_id: UUID, value_type: str
+) -> list[dict]:
+    """Steward side: the open AUDIT FINDINGS this steward raised on (company, value), oldest first: one per fact
+    they saw (0241's ``ux_value_flag_one_open_audit``). The audit's raise refuses when one is on the fact shown.
+    """
+    return _all(
+        conn,
+        f"SELECT {_COLS} FROM value_flag f WHERE f.user_id = %s AND f.security_id = %s AND f.value_type = %s "
+        "AND f.value_ref = '' AND f.closed_at IS NULL AND f.origin = 'audit' ORDER BY f.opened_at, f.id",
+        (user_id, security_id, value_type),
     )
 
 
@@ -378,6 +393,7 @@ __all__ = [
     "mine",
     "open_audit_rows",
     "open_counts",
+    "open_findings_of",
     "open_flag",
     "reopened_as",
     "steward_weeks",

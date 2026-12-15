@@ -1349,16 +1349,13 @@ def to_json(rep: AuditReport) -> dict[str, Any]:
 # Why ``apply_flags`` skipped a company (the CLI prints each one).
 SKIP_USER_FLAG = "an open flag from a user"
 SKIP_FINDING = "an open audit finding"
-# the steward's own open finding on a value since replaced: it no longer blocks a finding on the value shown now,
-# but one raiser holds one open row per value (0202's index), so it must be closed first
-SKIP_SUPERSEDED = "your open audit finding on a value since replaced: close it to raise one on the value shown now"
 
 
 @dataclass
 class ApplyResult:
     raised: list[str] = field(default_factory=list)
-    # (the company, why): an open flag from a user, an open audit finding on the value shown, or the steward's own
-    # open finding on a value since replaced, already on its share count
+    # (the company, why): an open flag from a user, or an open audit finding on the value shown, already on its
+    # share count
     skipped_open: list[tuple[str, str]] = field(default_factory=list)
     skipped_changed: list[str] = field(default_factory=list)
 
@@ -1390,8 +1387,8 @@ def apply_flags(
 
     What blocks a new finding on a company's share count: an open flag from a USER (a user's report is never
     buried or duplicated), or an open audit finding on the value shown TODAY. An open audit finding on a value since
-    replaced (``flags.audit_findings_by_company``) does not; but the steward running the audit holds one open row
-    per value, so their own superseded finding still refuses the raise (``SKIP_SUPERSEDED``: close it first).
+    replaced (``flags.audit_findings_by_company``) does not, even the running steward's own: one open finding per
+    fact (0241), so the new one opens beside it and the old one stays open.
     """
     from platform_values import flags
 
@@ -1417,12 +1414,9 @@ def apply_flags(
                     value_type="shares_outstanding",
                     note=r.note(),
                 )
-            except flags.FlagConflict:
+            except flags.FlagConflict:  # a finding on the value shown, raised since the check above
                 conn.rollback()
-                superseded = flags.audit_findings_by_company(conn, [r.security_id])
-                conn.rollback()
-                mine = r.security_id in superseded and superseded[r.security_id].superseded
-                res.skipped_open.append((label, SKIP_SUPERSEDED if mine else SKIP_FINDING))
+                res.skipped_open.append((label, SKIP_FINDING))
                 continue
             if raised.flag.get("seen_fact_id") != r.fact_id:
                 conn.rollback()  # the value changed since the audit read it: nothing written
@@ -1449,7 +1443,6 @@ __all__ = [
     "NORMAL",
     "NOTE_PREFIX",
     "SKIP_FINDING",
-    "SKIP_SUPERSEDED",
     "SKIP_USER_FLAG",
     "STEWARD_CHECK",
     "STEWARD_CLASSES",
