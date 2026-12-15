@@ -491,6 +491,8 @@ def reopen(conn: psycopg.Connection, flag_id: UUID, *, reopened_by: str) -> dict
         raise FlagConflict("already_reopened")
     lock_value(conn, original["user_id"], original["security_id"], original["value_type"])
     if original["origin"] == "audit":
+        # the raise's own lock too, so a reopen and a raise on one value run one after the other
+        lock_audit_value(conn, original["security_id"], original["value_type"])
         # a finding is about one fact (0241): refused only by an open finding of the same steward on the SAME fact,
         # so closing a finding on a value since replaced keeps its inverse while a finding on the new value is open
         blocked = any(
