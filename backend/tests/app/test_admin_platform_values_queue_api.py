@@ -472,6 +472,7 @@ def test_a_closed_or_withdrawn_flag_waits_for_nothing(world, db):
             "facts": 0,
             "user_flags": 0,
             "audit_findings": 0,
+            "superseded_findings": 0,
             "cash_burn": 0,
             "shares_outstanding": 0,
         },
@@ -535,6 +536,7 @@ def test_the_scene_counts_sections_and_flags_without_the_pen(world, db):
         "facts": 5,  # each company once: BOTH's cash and burn is not counted again
         "user_flags": 0,
         "audit_findings": 0,
+        "superseded_findings": 0,
         "cash_burn": 1,
         "shares_outstanding": 5,
     }
@@ -657,6 +659,7 @@ def test_flag_counts_count_each_flag_and_newer_filing(world, db):
         "facts": 3,
         "user_flags": 1,
         "audit_findings": 0,
+        "superseded_findings": 0,
         "cash_burn": 3,
         "shares_outstanding": 3,
     }
@@ -716,6 +719,7 @@ def test_a_flag_narrows_items_total_and_pen_total(world, db, params, want, total
         "facts": 3,
         "user_flags": 1,
         "audit_findings": 0,
+        "superseded_findings": 0,
         "cash_burn": 3,
         "shares_outstanding": 3,
     }
@@ -779,6 +783,98 @@ def test_an_audit_finding_waits_in_its_own_section_never_in_user_flags(world, db
     text = world["s"].get(QUEUE).text
     for word in ("Audit:", "s@q.test", str(finding["id"])):
         assert word not in text, word  # a number only, never whose or what note
+
+
+def test_a_finding_on_a_replaced_value_waits_in_its_own_quiet_section_never_owed(world, db):
+    """A finding whose share count has since been replaced (the as-of read picks a newer fact) is listed under
+    ``superseded_findings`` with the value it was about and the value shown now; it is not an audit finding owed,
+    not in ``facts``, and the row stays open (``open_by_company`` still counts it)."""
+    asof = world["asof"]
+    sup = _company(db, "SUPERSEDED")
+    cur = _company(db, "CURRENT")
+    _card(world, db, "a", [(sup, "Fuel"), (cur, "Fuel")])
+    _value(db, sup, asof - timedelta(days=40))
+    _value(db, cur, asof - timedelta(days=40))
+    finding = _audit_finding(db, sup)
+    _audit_finding(db, cur)
+    ingest_shares_outstanding(
+        db,
+        sup,
+        shares=12_000_000,
+        source="cover",
+        source_ref=NEW_REF,
+        event_date=asof - timedelta(days=5),
+        ratified_by="auto",
+        tenant_id=DATA_TENANT_ID,
+    )  # a newer filing replaces the value the finding was about
+    db.commit()
+    got = _body(world)
+    sc = got["section_counts"]
+    assert (sc["audit_findings"], sc["superseded_findings"], sc["facts"]) == (1, 1, 1)
+    by = {i["ticker"]: i for i in got["items"]}
+    assert by["SUPERSEDED"]["open_findings"] == 0 and by["CURRENT"]["open_findings"] == 1
+    assert by["CURRENT"]["superseded_findings"] == []
+    (s,) = by["SUPERSEDED"]["superseded_findings"]
+    assert datetime.fromisoformat(s["opened_at"]) == finding["opened_at"]
+    assert (
+        s["seen_value"]["id"] == str(finding["seen_fact_id"])
+        and s["seen_value"]["shares"] == 10_000_000
+    )
+    assert s["shown_value"]["shares"] == 12_000_000
+    assert _tickers(world, section="audit_findings") == ["CURRENT"]
+    quiet = _body(world, section="superseded_findings")
+    assert [i["ticker"] for i in quiet["items"]] == ["SUPERSEDED"] and quiet["total"] == 1
+    assert datetime.fromisoformat(quiet["items"][0]["waiting_since"]) == finding["opened_at"]
+    db.rollback()
+    assert user_flags.open_by_company(db, [sup])[sup].audit.shares == 1  # still open
+    db.rollback()
+    r = world["s"].get(QUEUE, params={"section": "superseded_findings", "flag": "annual-cover"})
+    assert r.status_code == 422, r.text
+    # the same steward's finding on the value shown now opens beside the old one (one per fact, 0241): owed
+    _audit_finding(db, sup)
+    got = _body(world)
+    sc = got["section_counts"]
+    assert (sc["audit_findings"], sc["superseded_findings"], sc["facts"]) == (2, 1, 2)
+    row = next(i for i in got["items"] if i["ticker"] == "SUPERSEDED")
+    assert row["open_findings"] == 1 and len(row["superseded_findings"]) == 1
+
+
+def test_a_superseded_finding_never_sets_a_companys_wait_beside_anything_owed(world, db):
+    """In the whole queue (``all``), a company's wait is that of what it owes: an older finding on a value since
+    replaced does not set it. A company listed for nothing else waits since that finding."""
+    asof = world["asof"]
+    both = _company(db, "BOTHWAIT")
+    only = _company(db, "ONLYSUP")
+    _card(world, db, "a", [(both, "Fuel"), (only, "Fuel")])
+    for sid in (both, only):
+        _value(db, sid, asof - timedelta(days=40))
+    old_both = _audit_finding(db, both)
+    old_only = _audit_finding(db, only)
+    for i, sid in enumerate((both, only)):
+        ingest_shares_outstanding(
+            db,
+            sid,
+            shares=12_000_000,
+            source="cover",
+            source_ref=f"{NEW_REF}?{i}",
+            event_date=asof - timedelta(days=5),
+            ratified_by="auto",
+            tenant_id=DATA_TENANT_ID,
+        )
+    db.commit()
+    cid = _flag(
+        db, both, asof - timedelta(days=1)
+    )  # a newer filing waits beside the value shown: owed
+    db.rollback()
+    with db.cursor() as cur:
+        cur.execute("SELECT recorded_at FROM extraction_candidate WHERE id = %s", (cid,))
+        cand_at = cur.fetchone()["recorded_at"]
+    db.rollback()
+    by = {i["ticker"]: i for i in _body(world)["items"]}
+    assert len(by["BOTHWAIT"]["superseded_findings"]) == 1 and by["BOTHWAIT"]["shares"] is not None
+    assert datetime.fromisoformat(by["BOTHWAIT"]["waiting_since"]) == cand_at
+    assert cand_at > old_both["opened_at"]
+    assert datetime.fromisoformat(by["ONLYSUP"]["waiting_since"]) == old_only["opened_at"]
 
 
 def test_flag_with_the_audit_findings_section_is_a_clean_422(world, db):

@@ -1011,6 +1011,8 @@ def queue_page(
         ),
         "user_flags": sum(1 for i in non_pen if (i.get("open_flags") or 0) > 0),
         "audit_findings": sum(1 for i in non_pen if (i.get("open_findings") or 0) > 0),
+        # pen-only companies included, as the API counts this one
+        "superseded_findings": sum(1 for i in items if i.get("superseded_findings")),
         "cash_burn": sum(1 for i in non_pen if i.get("cash_burn") is not None),
         "shares_outstanding": sum(1 for i in non_pen if i.get("shares") is not None),
     }
@@ -1023,6 +1025,8 @@ def queue_page(
         if section == "audit_findings" and not (item.get("open_findings") or 0) > 0:
             return False
         if section == "user_flags" and not (item.get("open_flags") or 0) > 0:
+            return False
+        if section == "superseded_findings" and not item.get("superseded_findings"):
             return False
         if section == "cash_burn" and item.get("cash_burn") is None:
             return False

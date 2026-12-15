@@ -94,7 +94,12 @@ Every SEC request draws from the one global SEC budget and every Yahoo request f
 
 A recurring pass must never serve itself a stale cache. The nightly builds its EDGAR client with the recurring
 TTL (`ingest.edgar.client.RECURRING_CACHE_TTL_S`) and passes `force_refresh` to the price leg; on that client
-`companyfacts` is filing-gated, and immutable `forms/` documents cache forever. A standalone
+`companyfacts` is filing-gated, and immutable `forms/` documents cache forever. A filing document sits under
+`forms/<accession>/<document>` when it was fetched on its own; the split and 13D readers fetch the complete
+submission and cache it whole as `forms/<accession>/<accession>.txt`, every document inside it
+(`ingest/edgar/submission.py` splits it; the radar's filing-term matcher, `radar/matcher.py`, keeps its copy as `full.txt`). A cache-only
+reader may look for a document in either (the share-count
+audit does: [PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md), "Verifying an extractor change"). A standalone
 `pipeline.ingest_thesis` and the Workbench keep the interactive TTL. The key classes, the interactive versus
 recurring rule and the filing gate: [DATA_SOURCES](DATA_SOURCES.md), section "Cache freshness".
 

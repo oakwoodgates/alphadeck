@@ -3401,7 +3401,8 @@ export interface paths {
          * List Queue
          * @description THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open
          *     flagged candidates as ``/awaiting``), with an open flag from a user (``open_flags``, a number only; W5c), with
-         *     an open share-count audit finding (``open_findings``, a number only; 0228), or with a
+         *     an open share-count audit finding (``open_findings``, a number only; 0228; one on a count since replaced is listed
+         *     in ``superseded_findings`` instead, with the value it was about and the value shown now, never owed), or with a
          *     share count shown past the age limit (``aged_shares``, flag ``past-age-limit``, steward W3: the value stays
          *     shown; it waits for a newer count), with how
          *     many live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen always
@@ -3411,13 +3412,14 @@ export interface paths {
          *     unknown cap last either way). ``pen``: ``after`` (default) lists the pen-only companies after the rest, ``only``
          *     lists only them, ``exclude`` leaves them out. ``section``: ``all`` (default) every company, ``facts`` every
          *     company waiting on anything but cash and burn (each once), or only those waiting on ``user_flags``,
-         *     ``audit_findings``, ``cash_burn`` or ``shares_outstanding``; a company waiting on two sections is in both, and
+         *     ``audit_findings``, ``cash_burn`` or ``shares_outstanding``; ``superseded_findings`` the companies whose open
+         *     share-count audit finding is on a value since replaced (not owed, never in ``facts``); a company waiting on two sections is in both, and
          *     its ``waiting_since`` (and the wait that orders it) is that section's own. A flag from a user or an audit
          *     finding lists in the section of the value it is about: on cash and burn under ``cash_burn``, on anything else
          *     (the share count, or any other value type) under ``user_flags`` / ``audit_findings`` (and ``facts``). ``flag``: only the companies whose
          *     waiting value in the section carries that flag slug (``newer-filing`` = a newer filing waits beside the value
-         *     shown; ``past-age-limit`` = the share count shown is past the age limit); not with ``user_flags`` or
-         *     ``audit_findings``. ``size_group``: ``all`` (default), ``small_caps`` (nano, micro and small caps and every
+         *     shown; ``past-age-limit`` = the share count shown is past the age limit); not with ``user_flags``,
+         *     ``audit_findings`` or ``superseded_findings``. ``size_group``: ``all`` (default), ``small_caps`` (nano, micro and small caps and every
          *     UNKNOWN cap, so nothing unknown is folded away) or ``rest`` (mid and large caps); on ``section=cash_burn`` and
          *     ``section=all`` each item carries ``cap_usd`` and ``cap_tier``, computed in one batched read: for the whole
          *     section when ``sort=size`` or a ``size_group`` needs them, else for the page alone. On every other section both
@@ -3427,7 +3429,8 @@ export interface paths {
          *     the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a pen across the
          *     whole queue (with a ``size_group``, ``flag_counts`` count that group of the section: a pill's number is the rows
          *     it lists); ``size_counts`` those of the section and flag per size group, on a size request only (else null).
-         *     **422** a parameter out of bounds, or ``flag`` with ``section=user_flags`` or ``section=audit_findings``.
+         *     **422** a parameter out of bounds, or ``flag`` with ``section=user_flags``, ``audit_findings`` or
+         *     ``superseded_findings``.
          *     Read-only.
          */
         get: operations["list_queue_admin_platform_values_queue_get"];
@@ -22055,7 +22058,9 @@ export interface components {
          *     the oldest of its waiting candidates, its open flags from users, its open audit findings and its aged share
          *     count; ``shares`` / ``cash_burn`` the candidate that waits (None = none for that value); ``open_flags`` how many
          *     open flags from users it has (W5c; a number only, never whose or what note); ``open_findings`` how many open
-         *     share-count audit findings (0228; a number only); ``aged_shares`` its share count shown past the age limit
+         *     audit findings (0228; a number only) on the share count shown today (or another value): a finding on a share
+         *     count since replaced is not counted there but listed in ``superseded_findings`` (the value it was about and the
+         *     value shown now; never owed); ``aged_shares`` its share count shown past the age limit
          *     (steward W3, flag ``past-age-limit``), None otherwise. A company with only open flags or findings, or only an aged
          *     share count, has both values None. ``vendor_check``: a second source's latest stored reading of its share count
          *     and how it compares with the count shown and with the waiting candidate (None = no reading is stored).
@@ -22113,6 +22118,8 @@ export interface components {
              * @default 0
              */
             open_findings_cash_burn: number;
+            /** Superseded Findings */
+            superseded_findings?: components["schemas"]["PlatformSupersededFindingOut"][];
             aged_shares?: components["schemas"]["PlatformAgedValueOut"] | null;
             vendor_check?: components["schemas"]["VendorShareCheckOut"] | null;
             /** Cap Usd */
@@ -22151,9 +22158,12 @@ export interface components {
          * PlatformQueueSectionCountsOut
          * @description Companies waiting per section (a company waiting on two sections counts in both): ``user_flags`` with an
          *     open flag from a user on anything but cash and burn, ``audit_findings`` with an open audit finding on anything
-         *     but cash and burn,
+         *     but cash and burn (on a share count, only one about the count shown today),
          *     ``cash_burn`` with a cash and burn waiting or an open flag or finding on it, ``shares_outstanding`` with a share
          *     count waiting; ``facts`` each company of the first two and the last ONCE (everything but cash and burn).
+         *     ``superseded_findings``: companies with an open share-count audit finding on a value since replaced, companies
+         *     only in a Discovered pen INCLUDED (the one count that keeps them: nothing in it is owed); never counted in
+         *     ``facts``.
          */
         PlatformQueueSectionCountsOut: {
             /**
@@ -22171,6 +22181,11 @@ export interface components {
              * @default 0
              */
             audit_findings: number;
+            /**
+             * Superseded Findings
+             * @default 0
+             */
+            superseded_findings: number;
             /**
              * Cash Burn
              * @default 0
@@ -22212,6 +22227,22 @@ export interface components {
             value?: components["schemas"]["PlatformAppliedValueOut"] | null;
         };
         /**
+         * PlatformSupersededFindingOut
+         * @description An open share-count audit finding on a value since replaced (``platform_values.flags``): ``opened_at`` when it
+         *     was raised, ``seen_value`` the stored version it was about (``set_aside`` when an undo has since set it aside;
+         *     None if it cannot be read) and ``shown_value`` the share count the as-of read shows today (None = no value
+         *     shown). It stays open; it is not owed.
+         */
+        PlatformSupersededFindingOut: {
+            /**
+             * Opened At
+             * Format: date-time
+             */
+            opened_at: string;
+            seen_value?: components["schemas"]["PlatformVersionOut"] | null;
+            shown_value?: components["schemas"]["PlatformAppliedValueOut"] | null;
+        };
+        /**
          * PlatformUndoIn
          * @description Why (optional).
          */
@@ -22244,6 +22275,8 @@ export interface components {
          *       decision has since been undone (the closed row is never rewritten: reopen the flag if the fix no longer
          *       stands).
          *     - ``can_reopen``; ``reopen_refusal`` the fixed sentence the reopen route would answer (None when it can).
+         *     - ``superseded``: an OPEN share-count audit finding on a value since replaced (another fact is shown now:
+         *       ``platform_values.flags.is_replaced``). It stays open and listed; it is not owed.
          */
         PlatformUserFlagOut: {
             /**
@@ -22307,6 +22340,11 @@ export interface components {
             can_reopen: boolean;
             /** Reopen Refusal */
             reopen_refusal?: string | null;
+            /**
+             * Superseded
+             * @default false
+             */
+            superseded: boolean;
         };
         /**
          * PlatformUserFlagsOut
@@ -32460,7 +32498,7 @@ export interface operations {
                 limit?: number;
                 offset?: number;
                 pen?: "after" | "only" | "exclude";
-                section?: "all" | "facts" | "user_flags" | "audit_findings" | "cash_burn" | "shares_outstanding";
+                section?: "all" | "facts" | "user_flags" | "audit_findings" | "superseded_findings" | "cash_burn" | "shares_outstanding";
                 flag?: string | null;
                 sort?: "cards" | "ticker" | "name" | "waiting" | "size";
                 order?: ("asc" | "desc") | null;
