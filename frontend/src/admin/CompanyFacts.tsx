@@ -16,6 +16,7 @@ import {
   useReopenFlag,
   useUndoDecision,
   useUnpinValue,
+  type CompanyValuesOut,
   type ExtractedFact,
   type PlatformCandidateOut,
   type PlatformDecisionOut,
@@ -29,6 +30,7 @@ import { ExternalLink, safeHttpUrl } from "../components/ExternalLink";
 import { labelCurrency, storedCurrency } from "../components/currency";
 import { LocatedPassages, MISSING_FLAGS } from "../components/LocatedPassages";
 import { adminTabPath, safeAdminBack } from "../nav";
+import { formatMarketCap } from "../workbench/format";
 import { CorrectForm, blankInit, initFromCandidate, initFromValue, type CorrectInit } from "./CorrectForm";
 import { FactSearch } from "./FactSearch";
 import { ClosedFlags, OpenFlags } from "./FlagsFromUsers";
@@ -42,6 +44,7 @@ import {
   UNDO_OF_UNDO_WORDS,
   annualWords,
   attemptWords,
+  capUnknownWords,
   countsFromWords,
   day,
   decisionHead,
@@ -292,6 +295,26 @@ function ExtractNow({
           {refusal}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The company's approximate market cap today, quiet (display only, never a call input); a withheld cap says the
+ *  specific reason the cap rule gave, in words. Nothing when no cap was computed and none is known. */
+function CapLine({ d }: { d: CompanyValuesOut }) {
+  if (d.cap_usd != null && d.cap_tier != null) {
+    return (
+      <div className="cf-quiet" data-testid="cf-cap">
+        Market cap ~{formatMarketCap(d.cap_usd)} ({d.cap_tier}), approximate: the latest close times the share count
+        shown
+      </div>
+    );
+  }
+  const why = capUnknownWords(d.cap_gap, d.cap_note);
+  if (!why) return null;
+  return (
+    <div className="cf-quiet" data-testid="cf-cap">
+      Market cap withheld: {why.full}
     </div>
   );
 }
@@ -846,6 +869,7 @@ export function CompanyFacts({
       {d && (
         <>
           <ExtractNow securityId={securityId} extract={extract} busy={busy} />
+          <CapLine d={d} />
           {(leadWith === "cash_burn" ? [d.cash_burn, d.shares] : [d.shares, d.cash_burn]).map((v) => (
             <ValueBlock
               key={v.fact_type}

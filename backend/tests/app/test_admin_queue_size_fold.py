@@ -154,6 +154,33 @@ def test_each_row_carries_its_approximate_cap_and_tier(world, db):
     }
 
 
+def test_an_unknown_cap_says_why_on_the_row_and_on_the_company_page(world, db):
+    """A withheld cap carries its specific reason (``cap_gap``, and ``cap_note`` in words where the rule gives one)
+    on the queue row and on the steward's company page; a known cap carries none."""
+    ids = _size_scene(world, db)
+    by = {i["ticker"]: i for i in _body(world, section="cash_burn")["items"]}
+    got = {t: i["cap_gap"] for t, i in by.items()}
+    assert got == {
+        "NANO": None,
+        "MICRO": None,
+        "ADR": None,
+        "MIDCO": None,
+        "BIGCO": None,
+        "HELD": "withheld",
+        "REVIEW": "flagged",
+        "NOPX": "no_price",
+    }
+    assert "awaits review" in by["REVIEW"]["cap_note"]
+    assert by["NANO"]["cap_note"] is None
+    page = world["s"].get(f"/admin/platform-values/{ids['REVIEW']}")
+    assert page.status_code == 200, page.text
+    body = page.json()
+    assert (body["cap_usd"], body["cap_gap"]) == (None, "flagged")
+    assert body["cap_note"] == by["REVIEW"]["cap_note"]
+    known = world["s"].get(f"/admin/platform-values/{ids['MICRO']}").json()
+    assert (known["cap_usd"], known["cap_tier"], known["cap_gap"]) == (100_000_000.0, "micro", None)
+
+
 def test_size_sort_puts_the_smallest_first_and_the_unknown_last(world, db):
     _size_scene(world, db)
     known = ["NANO", "MICRO", "ADR", "MIDCO", "BIGCO"]

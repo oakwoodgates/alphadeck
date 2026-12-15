@@ -491,7 +491,10 @@ class CompanyValuesOut(BaseModel):
     """A company's two platform values (the steward's company page). ``attempts``: the company's newest
     background-extraction attempts (at most 10, newest first; W4d), whoever ran them. ``flags``: its users' flags
     (W5c). ``findings``: its share-count audit findings (0228), each paged on its own. ``splits``: every split on
-    its split list, oldest first (evidence for a share count's basis)."""
+    its split list, oldest first (evidence for a share count's basis). ``cap_usd`` / ``cap_tier`` its approximate
+    market cap today and its band, as the queue computes them (``live_caps``); when unknown, ``cap_gap`` says why
+    (the ``Gap`` key) and ``cap_note`` the specific reason in words, when there is one. Steward evidence, display
+    only."""
 
     security_id: UUID
     ticker: str | None = None
@@ -502,6 +505,10 @@ class CompanyValuesOut(BaseModel):
     flags: PlatformUserFlagsOut = Field(default_factory=PlatformUserFlagsOut)
     findings: PlatformUserFlagsOut = Field(default_factory=PlatformUserFlagsOut)
     splits: list[CompanySplitOut] = Field(default_factory=list)
+    cap_usd: float | None = None
+    cap_tier: Literal["nano", "micro", "small", "mid", "large"] | None = None
+    cap_gap: str | None = None
+    cap_note: str | None = None
 
 
 class PlatformAwaitingItemOut(BaseModel):
@@ -575,7 +582,9 @@ class PlatformQueueItemOut(BaseModel):
     share count shown, divided by the ADS ratio for an ADR, on the close's split basis: the dashboards' own rule,
     ``platform_values.market_cap.live_caps``) and ``cap_tier`` its band (``domain.market_cap``); both None = unknown (no
     count or no recent close, a count the steward withheld, an unread ADS ratio, an unsettled share basis, or a split
-    awaiting review). Display only: it orders and folds the queue, it decides nothing.
+    awaiting review). ``cap_gap`` / ``cap_note``: why a cap that was computed is unknown (``platform_values.market_cap``'s
+    ``Gap`` key and its reason in words, None when it gives none); both None when the cap is known or not computed.
+    Display only: it orders and folds the queue, it decides nothing.
     """
 
     security_id: UUID
@@ -595,6 +604,8 @@ class PlatformQueueItemOut(BaseModel):
     vendor_check: VendorShareCheckOut | None = None
     cap_usd: float | None = None
     cap_tier: Literal["nano", "micro", "small", "mid", "large"] | None = None
+    cap_gap: str | None = None
+    cap_note: str | None = None
 
 
 class PlatformQueueFlagCountOut(BaseModel):
@@ -1317,6 +1328,7 @@ def _company_out(
                 conn, tenant_id=DATA_TENANT_ID, security_ids=[security_id]
             )
         ],
+        **_cap_fields(live_caps(conn, [security_id], asof=day).get(security_id)),
     )
 
 
@@ -1776,10 +1788,13 @@ def _superseded_out(f: flags.SupersededFinding) -> PlatformSupersededFindingOut:
 
 
 def _cap_fields(cell: CapCell | None) -> dict[str, Any]:
-    """A queue item's ``cap_usd`` / ``cap_tier``: both None when the cap is unknown."""
-    if cell is None or cell.value is None or cell.tier is None:
-        return {"cap_usd": None, "cap_tier": None}
-    return {"cap_usd": cell.value, "cap_tier": cell.tier.value}
+    """An item's ``cap_usd`` / ``cap_tier``, both None when the cap is unknown, and then ``cap_gap`` / ``cap_note``
+    why (both None when no cap was computed: ``cell`` None)."""
+    if cell is None:
+        return {"cap_usd": None, "cap_tier": None, "cap_gap": None, "cap_note": None}
+    if cell.value is None or cell.tier is None:
+        return {"cap_usd": None, "cap_tier": None, "cap_gap": cell.gap, "cap_note": cell.note}
+    return {"cap_usd": cell.value, "cap_tier": cell.tier.value, "cap_gap": None, "cap_note": None}
 
 
 @router.get("/queue", response_model=PlatformQueueOut)

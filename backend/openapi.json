@@ -28017,6 +28017,57 @@
             },
             "type": "array",
             "title": "Splits"
+          },
+          "cap_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Usd"
+          },
+          "cap_tier": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "nano",
+                  "micro",
+                  "small",
+                  "mid",
+                  "large"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Tier"
+          },
+          "cap_gap": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Gap"
+          },
+          "cap_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Note"
           }
         },
         "type": "object",
@@ -28026,7 +28077,7 @@
           "cash_burn"
         ],
         "title": "CompanyValuesOut",
-        "description": "A company's two platform values (the steward's company page). ``attempts``: the company's newest\nbackground-extraction attempts (at most 10, newest first; W4d), whoever ran them. ``flags``: its users' flags\n(W5c). ``findings``: its share-count audit findings (0228), each paged on its own. ``splits``: every split on\nits split list, oldest first (evidence for a share count's basis)."
+        "description": "A company's two platform values (the steward's company page). ``attempts``: the company's newest\nbackground-extraction attempts (at most 10, newest first; W4d), whoever ran them. ``flags``: its users' flags\n(W5c). ``findings``: its share-count audit findings (0228), each paged on its own. ``splits``: every split on\nits split list, oldest first (evidence for a share count's basis). ``cap_usd`` / ``cap_tier`` its approximate\nmarket cap today and its band, as the queue computes them (``live_caps``); when unknown, ``cap_gap`` says why\n(the ``Gap`` key) and ``cap_note`` the specific reason in words, when there is one. Steward evidence, display\nonly."
       },
       "ConnectionListOut": {
         "properties": {
@@ -51313,6 +51364,28 @@
               }
             ],
             "title": "Cap Tier"
+          },
+          "cap_gap": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Gap"
+          },
+          "cap_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Note"
           }
         },
         "type": "object",
@@ -51321,7 +51394,7 @@
           "waiting_since"
         ],
         "title": "PlatformQueueItemOut",
-        "description": "One company with anything waiting (one row per company): ``cards`` how many live cards hold it, across every\nworkspace (a number only, never whose); ``pen_only`` every row it sits in is a Discovered pen; ``waiting_since``\nthe oldest of its waiting candidates, its open flags from users, its open audit findings and its aged share\ncount; ``shares`` / ``cash_burn`` the candidate that waits (None = none for that value); ``open_flags`` how many\nopen flags from users it has (W5c; a number only, never whose or what note); ``open_findings`` how many open\naudit findings (0228; a number only) on the share count shown today (or another value): a finding on a share\ncount since replaced is not counted there but listed in ``superseded_findings`` (the value it was about and the\nvalue shown now; never owed); ``aged_shares`` its share count shown past the age limit\n(steward W3, flag ``past-age-limit``), None otherwise. A company with only open flags or findings, or only an aged\nshare count, has both values None. ``vendor_check``: a second source's latest stored reading of its share count\nand how it compares with the count shown and with the waiting candidate (None = no reading is stored).\n``open_flags_cash_burn`` / ``open_findings_cash_burn``: how many of those open flags and findings are on its cash\nand burn (the rest are on its share count). ``cap_usd`` its APPROXIMATE market cap (the latest close times the\nshare count shown, divided by the ADS ratio for an ADR, on the close's split basis: the dashboards' own rule,\n``platform_values.market_cap.live_caps``) and ``cap_tier`` its band (``domain.market_cap``); both None = unknown (no\ncount or no recent close, a count the steward withheld, an unread ADS ratio, an unsettled share basis, or a split\nawaiting review). Display only: it orders and folds the queue, it decides nothing."
+        "description": "One company with anything waiting (one row per company): ``cards`` how many live cards hold it, across every\nworkspace (a number only, never whose); ``pen_only`` every row it sits in is a Discovered pen; ``waiting_since``\nthe oldest of its waiting candidates, its open flags from users, its open audit findings and its aged share\ncount; ``shares`` / ``cash_burn`` the candidate that waits (None = none for that value); ``open_flags`` how many\nopen flags from users it has (W5c; a number only, never whose or what note); ``open_findings`` how many open\naudit findings (0228; a number only) on the share count shown today (or another value): a finding on a share\ncount since replaced is not counted there but listed in ``superseded_findings`` (the value it was about and the\nvalue shown now; never owed); ``aged_shares`` its share count shown past the age limit\n(steward W3, flag ``past-age-limit``), None otherwise. A company with only open flags or findings, or only an aged\nshare count, has both values None. ``vendor_check``: a second source's latest stored reading of its share count\nand how it compares with the count shown and with the waiting candidate (None = no reading is stored).\n``open_flags_cash_burn`` / ``open_findings_cash_burn``: how many of those open flags and findings are on its cash\nand burn (the rest are on its share count). ``cap_usd`` its APPROXIMATE market cap (the latest close times the\nshare count shown, divided by the ADS ratio for an ADR, on the close's split basis: the dashboards' own rule,\n``platform_values.market_cap.live_caps``) and ``cap_tier`` its band (``domain.market_cap``); both None = unknown (no\ncount or no recent close, a count the steward withheld, an unread ADS ratio, an unsettled share basis, or a split\nawaiting review). ``cap_gap`` / ``cap_note``: why a cap that was computed is unknown (``platform_values.market_cap``'s\n``Gap`` key and its reason in words, None when it gives none); both None when the cap is known or not computed.\nDisplay only: it orders and folds the queue, it decides nothing."
       },
       "PlatformQueueOut": {
         "properties": {

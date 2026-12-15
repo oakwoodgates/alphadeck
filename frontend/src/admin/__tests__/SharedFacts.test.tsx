@@ -1021,6 +1021,25 @@ describe("SharedFacts: Cash & burn, small first and the mid and large folded", (
     expect(within(card).getByRole("columnheader", { name: /^Size/ })).toHaveAttribute("aria-sort", "ascending");
   });
 
+  it("says why a withheld cap is unknown: the short reason shown, the specific one on hover", () => {
+    h.pages = (_o, pen, section) => {
+      if (section !== "cash_burn" || pen === "only") return section === "cash_burn" ? EMPTY_PEN : page([], 0, 0, {});
+      return page(
+        [cashRow(1, { cap_gap: "basis_unsettled", cap_note: "a 1-for-10 split falls after the count" })],
+        1,
+        0,
+        { cash_burn: 1 },
+      );
+    };
+    renderCash();
+    const cap = within(screen.getByTestId("sf-section-cash-burn")).getByTestId("sf-cap");
+    expect(cap).toHaveTextContent("size unknown (share basis not settled)");
+    expect(cap).toHaveAttribute(
+      "title",
+      "market cap withheld: share basis not settled: a 1-for-10 split falls after the count",
+    );
+  });
+
   it("folds the mid and large companies in one quiet card, asked for only when opened, and closes in one click", async () => {
     renderCash();
     const toggle = screen.getByTestId("sf-rest-toggle");

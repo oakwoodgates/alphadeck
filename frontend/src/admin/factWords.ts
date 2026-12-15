@@ -528,3 +528,26 @@ export function closedWords(f: PlatformUserFlagOut): string {
   const what = f.outcome === "fixed" || f.outcome === "kept" ? `Closed as ${f.outcome}` : "Closed";
   return `${what} by ${f.closed_by ?? "the steward"} on ${when}`;
 }
+
+/** Why a company's market cap is unknown, as the steward reads it (the server's `Gap` key): a short phrase for the
+ *  queue's size cell. `market_cap.py` names every key; an unexpected one prints as itself, never hidden. */
+const CAP_GAP_WORDS: Record<string, string> = {
+  flagged: "prices or a split held",
+  no_price: "no close in the last 14 days",
+  no_shares: "no share count",
+  withheld: "share count withheld (Stale companies tab)",
+  ads_unread: "ADS ratio not read",
+  basis_unsettled: "share basis not settled",
+  no_cap: "count or close not positive",
+};
+
+/** A withheld market cap in words: `short` the phrase, `full` the phrase and the specific reason the cap rule gave
+ *  (`cap_note`), when there is one. Null when nothing says the cap was withheld (known, or not computed). */
+export function capUnknownWords(
+  gap: string | null | undefined,
+  note: string | null | undefined,
+): { short: string; full: string } | null {
+  if (!gap) return null;
+  const short = CAP_GAP_WORDS[gap] ?? gap;
+  return { short, full: note ? `${short}: ${note}` : short };
+}
