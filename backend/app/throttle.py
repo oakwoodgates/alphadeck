@@ -257,9 +257,11 @@ class FailureLockout:
         window_s: float,
         lockout_s: float,
         now: float | None = None,
-    ) -> None:
+    ) -> bool:
         """Count one failed attempt for ``key`` (the one ``attempt`` holds, else a new event); at
         ``max_failures`` inside the window the key is paused for ``lockout_s`` and its count starts over.
+        Returns True only for the failure that started the pause (the issue log reports a pause once, when it
+        trips, never on every refused attempt).
         """
         now = self.clock() if now is None else now
         with self._lock:
@@ -273,6 +275,8 @@ class FailureLockout:
             if n >= max_failures:
                 self._until[key] = now + lockout_s
                 self._failures.forget(key)
+                return True
+            return False
 
     def reset(self) -> None:
         """Forget every failure, attempt and pause (tests)."""

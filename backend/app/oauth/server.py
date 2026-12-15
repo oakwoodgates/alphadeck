@@ -9,6 +9,9 @@
   page's, and ``/authorize``'s own error redirects through ``_Authorize``). Its
   ``issuer`` is ``AnyHttpUrl(public_origin)``: the same value the protected-resource document names in
   ``authorization_servers``, so the two agree byte for byte;
+* ``/token`` also runs behind ``_TokenFailures``, which counts each 4xx answer in the steward's issue log by its
+  standard error code only; ``/authorize`` and ``/register`` report a limit to it when a request fills one
+  (``app/access_issues.py``);
 * ``/token`` and ``/revoke`` run behind ``_PresentedSecret``: it reads the client secret the request presents
   (form field or Basic header) into ``provider.PRESENTED_SECRET``, because only its sha256 is stored and the SDK's
   authenticator compares plaintexts (``provider.py`` says how). On ``/revoke`` it also adds an empty
@@ -36,6 +39,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -50,6 +54,7 @@ from pydantic import AnyHttpUrl
 from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app import access_issues
 from app.client_address import client_address
 from app.throttle import Reservation, SlidingWindow
 from domain.settings import get_settings
@@ -252,6 +257,49 @@ class _PresentedSecret:
             PRESENTED_SECRET.reset(reset)
 
 
+_ERROR_BODY_MAX = 4096
+
+
+def _error_code(body: bytes) -> str | None:
+    """The ``error`` field of an RFC 6749 error body, or None when the body is not one."""
+    try:
+        doc = json.loads(body.decode("utf-8", "replace"))
+    except ValueError:
+        return None
+    error = doc.get("error") if isinstance(doc, dict) else None
+    return error if isinstance(error, str) else None
+
+
+class _TokenFailures:
+    """``/token``: every error answer (4xx) is counted in the steward's issue log by its standard error code only
+    (``access_issues.app_token_failed``): never the client id, a code, a token or a secret. The answer itself is
+    passed on unchanged."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["method"] != "POST":
+            await self.app(scope, receive, send)
+            return
+        seen: dict[str, Any] = {"status": 0, "body": b""}
+
+        async def watch(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                seen["status"] = message["status"]
+            elif (
+                message["type"] == "http.response.body"
+                and 400 <= seen["status"] < 500
+                and len(seen["body"]) < _ERROR_BODY_MAX
+            ):
+                seen["body"] += message.get("body", b"")
+            await send(message)
+
+        await self.app(scope, receive, watch)
+        if 400 <= seen["status"] < 500:
+            access_issues.app_token_failed(_error_code(seen["body"]))
+
+
 def _is_form(scope: Scope) -> bool:
     headers = dict(scope.get("headers") or [])
     content_type = headers.get(b"content-type", b"").decode("latin-1").lower()
@@ -336,8 +384,12 @@ class _RegistrationThrottle:
         try:
             await self.app(scope, receive, watch)
             if status.get("code") == 201:
-                for place in places:
-                    place.commit()
+                by_address, overall = places
+                # a limit is reported when this registration fills it, never on each 429 after (the issue log)
+                if by_address.commit() >= self.throttle.per_address_hour > 0:
+                    access_issues.app_signin_limit(access_issues.REGISTER_PER_ADDRESS)
+                if overall.commit() >= self.throttle.per_day > 0:
+                    access_issues.app_signin_limit(access_issues.REGISTER_PER_DAY)
         finally:
             for (
                 place
@@ -379,7 +431,7 @@ def build_oauth_routes(
                 methods=["GET", "OPTIONS"],
             )
         elif route.path == "/token":
-            route.app = _PresentedSecret(route.app)
+            route.app = _TokenFailures(_PresentedSecret(route.app))
         elif route.path == "/revoke":
             route.app = _PresentedSecret(route.app, add_empty_secret=True)
         elif route.path == "/authorize":

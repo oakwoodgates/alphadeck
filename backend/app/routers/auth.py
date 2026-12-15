@@ -59,7 +59,7 @@ def current_password_checked(
         row = auth.find_user_by_id(conn, user.id)
         try:
             if row is None or not auth.verify_password(row["password_hash"], current):
-                auth.record_password_change_failure(key, attempt)
+                auth.record_password_change_failure(key, attempt, user_id=user.id)
                 raise HTTPException(status_code=400, detail=_WRONG_CURRENT)
             yield
         except auth.PasswordCheckBusy:
@@ -117,7 +117,9 @@ def login(
         except auth.PasswordCheckBusy:
             raise _busy() from None
         if row is None or not ok or row["disabled_at"] is not None:
-            auth.record_failure(key, attempt)
+            # one call for a known and an unknown address alike: a pause it starts is reported by the account's
+            # id, or as "unknown address" (never the typed text); the report only enqueues
+            auth.record_failure(key, attempt, user_id=row["id"] if row is not None else None)
             raise HTTPException(status_code=401, detail=_BAD_PAIR)
         token = auth.create_session(conn, row["id"])
         conn.commit()

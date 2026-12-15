@@ -662,6 +662,28 @@ def revoke_access(conn: psycopg.Connection, token: str) -> None:
         )
 
 
+def refusal_lookup(conn: psycopg.Connection, token_sha256: str) -> dict[str, Any] | None:
+    """Why a bearer the login door refused is not live, for the steward's issue log (``app.access_issues``): the
+    token's user and whether it is revoked (its grant or its app included), expired or its account disabled, as an
+    OAuth access token first, then as a personal token; None when it is neither. Read-only; user-keyed tables
+    (``domain/scopes.py``: no tenant). Takes the bearer's sha256 (``hash_secret``), never the bearer; returns
+    neither."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT g.user_id, (t.revoked_at IS NOT NULL OR g.revoked_at IS NOT NULL OR c.disabled_at IS NOT NULL) "
+            "AS revoked, t.expires_at <= now() AS expired, u.disabled_at IS NOT NULL AS disabled "
+            "FROM oauth_access_token t JOIN oauth_grant g ON g.id = t.grant_id "
+            "JOIN app_user u ON u.id = g.user_id JOIN oauth_client c ON c.client_id = g.client_id "
+            "WHERE t.token_hash = %(h)s "
+            "UNION ALL "
+            "SELECT t.user_id, t.revoked_at IS NOT NULL, false, u.disabled_at IS NOT NULL "
+            "FROM api_token t JOIN app_user u ON u.id = t.user_id WHERE t.token_hash = %(h)s "
+            "LIMIT 1",
+            {"h": token_sha256},
+        )
+        return cur.fetchone()
+
+
 def gate_lookup(conn: psycopg.Connection, token: str) -> dict[str, Any] | None:
     """The login door's fourth branch: the bearer as a live OAuth access token, joined with its user's row
     (``u.*`` plus the token's ``scopes`` and ``resource``, the grant's ``scopes`` and ``client_id``); touches ``last_used_at`` on

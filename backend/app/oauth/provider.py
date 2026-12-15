@@ -50,6 +50,7 @@ from mcp.server.auth.provider import (
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from pydantic import AnyUrl
 
+from app import access_issues
 from app.throttle import SlidingWindow
 from domain.settings import get_settings
 from domain.text_types import (
@@ -268,12 +269,16 @@ class AlphaDeckAuthProvider:
         if place is None:
             raise AuthorizeError(_BUSY, "too many sign-in requests from your network; try later")
         per_hour = s.oauth_authorize_per_hour
+        per_address = s.oauth_authorize_per_address_hour
+        filled: list[bool] = [False]  # this request took the hourly total's last place
 
         def run(c: psycopg.Connection) -> UUID | None:
             if per_hour > 0:
                 store.lock_consent_cap(c)
-                if store.count_recent_consents(c) >= per_hour:
+                recent = store.count_recent_consents(c)
+                if recent >= per_hour:
                     return None
+                filled[0] = recent + 1 >= per_hour
             return store.create_consent(
                 c,
                 client_id=client.client_id,
@@ -294,7 +299,12 @@ class AlphaDeckAuthProvider:
                     "oauth: the hourly cap on new sign-in requests is reached (%s)", per_hour
                 )
                 raise AuthorizeError(_BUSY, "too many sign-in requests right now; try later")
-            place.commit()
+            n = place.commit()
+        # a limit is reported when this request fills it, never on each refusal after (the issue log)
+        if per_address > 0 and n >= per_address:
+            access_issues.app_signin_limit(access_issues.AUTHORIZE_PER_ADDRESS)
+        if filled[0]:
+            access_issues.app_signin_limit(access_issues.AUTHORIZE_PER_HOUR)
         return f"{self.public_origin}/oauth/consent/{consent_id}"
 
     # --- codes ----------------------------------------------------------------------------------------------

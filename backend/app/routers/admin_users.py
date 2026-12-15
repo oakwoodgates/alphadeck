@@ -34,7 +34,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
-from app import allowance, auth, workspace_caps
+from app import access_issues, allowance, auth, workspace_caps
 from app.auth import CurrentUser, require_steward_session
 from app.deps import get_conn
 from app.oauth import store as oauth_store
@@ -53,6 +53,8 @@ Cap = Annotated[int, Field(ge=0, le=CAP_MAX)]
 ACTIONS: tuple[str, ...] = get_args(allowance.Action)
 
 _NO_USER = "no such user"
+# the account changes the steward's Issues tab lists as events (``access_issues.account_event``)
+_ISSUE_EVENTS = {"disable": "account_disabled", "enable": "account_enabled"}
 
 
 # --- wire models -------------------------------------------------------------------------------------------------
@@ -523,7 +525,12 @@ def _change_account(
         after = _account_state(_lock_user(conn, user_id))
         if after != before:
             _audit(conn, actor, action, target_user_id=user_id, before=before, after=after)
-        return _one_user(conn, user_id)
+        out = _one_user(conn, user_id)
+    # committed: a disable or an enable is an event on the steward's Issues tab (a role change is not)
+    event = _ISSUE_EVENTS.get(action)
+    if event is not None and after != before:
+        access_issues.account_event(event, user_id, access_issues.BY_STEWARD)
+    return out
 
 
 @router.post("/users/{user_id}/disable", response_model=AdminUserOut)

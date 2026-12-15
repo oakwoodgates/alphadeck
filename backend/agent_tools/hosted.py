@@ -20,6 +20,11 @@ calls ``mount_hosted``; unset = nothing here is imported (docs/AGENT_TOOLS.md §
   redirect strips the client's Authorization header. So ``/mcp`` is one ``Route`` (GET, POST, DELETE) wrapped
   exactly as the SDK's own ``streamable_http_app`` wraps it, plus the RFC 9728 protected-resource document at
   ``/.well-known/oauth-protected-resource/mcp``.
+* **A refused bearer is reported.** ``_ReportingBearerBackend`` is the SDK's ``BearerAuthBackend`` that hands
+  every refusal (not accepted at ``/auth/me``, or issued for another resource) to ``on_refused`` as the bearer's
+  sha256 (``app.main`` passes ``app.access_issues.RefusalReporter``, which only enqueues: ``agent_tools`` may not
+  import the database layer). A request
+  with no bearer at all is a client discovering the sign-in, never a refusal.
 * **The principal per request.** ``_PrincipalMiddleware`` (inside ``AuthContextMiddleware``) sets
   ``CURRENT_PRINCIPAL`` from the verified token for the request's own task context; the SDK carries that context
   to the tool handler, so interleaved callers never see each other's.
@@ -27,7 +32,9 @@ calls ``mount_hosted``; unset = nothing here is imported (docs/AGENT_TOOLS.md §
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -37,15 +44,21 @@ from urllib.parse import urlsplit
 
 import httpx
 from mcp.server.auth.middleware.auth_context import AuthContextMiddleware, get_access_token
-from mcp.server.auth.middleware.bearer_auth import BearerAuthBackend, RequireAuthMiddleware
+from mcp.server.auth.middleware.bearer_auth import (
+    AuthenticatedUser,
+    BearerAuthBackend,
+    RequireAuthMiddleware,
+)
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.routes import build_resource_metadata_url, create_protected_resource_routes
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.streamable_http_manager import StreamableHTTPASGIApp, StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import AnyHttpUrl
+from starlette.authentication import AuthCredentials
 from starlette.datastructures import Headers
 from starlette.middleware.authentication import AuthenticationMiddleware
+from starlette.requests import HTTPConnection
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -191,6 +204,56 @@ class MeVerifier:
         return None
 
 
+# What ``on_refused`` hears: the bearer's sha256 (never the bearer), why it was refused, and the token's user when
+# the verifier knew it. It is called ON the request and must only enqueue: no I/O, no thread hop.
+RefusalHook = Callable[[str, str, "str | None"], None]
+REFUSED_NOT_VERIFIED = "not_verified"
+REFUSED_WRONG_AUDIENCE = "wrong_audience"
+
+
+class _ReportingBearerBackend(BearerAuthBackend):
+    """The SDK's ``BearerAuthBackend`` with the same checks in the same order, plus one call to ``on_refused`` for
+    each bearer it refuses, made with the bearer's sha256 only. The hook only enqueues (``app.access_issues
+    .RefusalReporter``): the 401 goes back with no I/O and no thread hop, and a hook fault never fails it.
+    """
+
+    def __init__(
+        self,
+        verifier: MeVerifier,
+        *,
+        resource_server_url: AnyHttpUrl,
+        on_refused: RefusalHook | None,
+    ) -> None:
+        super().__init__(verifier, resource_server_url=resource_server_url)
+        self.on_refused = on_refused
+
+    def _refused(self, token: str, reason: str, subject: str | None) -> None:
+        if self.on_refused is None:
+            return
+        try:
+            self.on_refused(hashlib.sha256(token.encode("utf-8")).hexdigest(), reason, subject)
+        except Exception as exc:  # noqa: BLE001 - a report never costs the request
+            log.warning("refusal report failed (%s)", type(exc).__name__)
+
+    async def authenticate(self, conn: HTTPConnection):  # type: ignore[no-untyped-def]
+        auth_header = next(
+            (conn.headers.get(key) for key in conn.headers if key.lower() == "authorization"),
+            None,
+        )
+        if not auth_header or not auth_header.lower().startswith("bearer "):
+            return None
+        token = auth_header[7:]
+        auth_info = await self.token_verifier.verify_token(token)
+        if not auth_info or (auth_info.expires_at and auth_info.expires_at < int(time.time())):
+            self._refused(token, REFUSED_NOT_VERIFIED, None)
+            return None
+        if self.resource_server_url and not self._issued_for_this_resource(auth_info.resource):
+            log.warning("verify: a bearer issued for another resource was refused")
+            self._refused(token, REFUSED_WRONG_AUDIENCE, auth_info.subject)
+            return None
+        return AuthCredentials(auth_info.scopes), AuthenticatedUser(auth_info)
+
+
 class _PrincipalMiddleware:
     """Sets ``CURRENT_PRINCIPAL`` from the verified token for this request (and resets it after)."""
 
@@ -264,11 +327,13 @@ def build_hosted(
     clock: Callable[[], datetime] = _now,
     probes: NightlyProbes | None = None,
     run_at: str = "22:30",
+    on_refused: RefusalHook | None = None,
 ) -> Hosted:
     """Compose the endpoint over ``api_app`` (the API itself: the verifier and every tool read go through it
     in-process). ``clock`` is injectable for the nightly-window note's tests. ``probes`` (W0/M12) tell the note
     whether a pass is running or owed; without them every reply inside the hours reads ``true`` ("unknown"), the
-    loud side. ``run_at`` is the cron's ``HH:MM`` (``Settings.cron_run_at``)."""
+    loud side. ``run_at`` is the cron's ``HH:MM`` (``Settings.cron_run_at``). ``on_refused`` hears each refused bearer
+    (``_ReportingBearerBackend``)."""
     run_time = parse_run_at(run_at)
     resource_url = connector_url(public_origin)
     metadata_url = str(build_resource_metadata_url(AnyHttpUrl(resource_url)))
@@ -346,7 +411,9 @@ def build_hosted(
                 resource_metadata_url=AnyHttpUrl(metadata_url),
             )
         ),
-        backend=BearerAuthBackend(verifier, resource_server_url=AnyHttpUrl(resource_url)),
+        backend=_ReportingBearerBackend(
+            verifier, resource_server_url=AnyHttpUrl(resource_url), on_refused=on_refused
+        ),
     )
     endpoint = _HostGuard(endpoint, origin=public_origin, connector=resource_url)
     routes = [
@@ -366,7 +433,12 @@ def build_hosted(
     )
 
 
-def mount_hosted(app: Any, settings: Any, probes: NightlyProbes | None = None) -> Hosted:
+def mount_hosted(
+    app: Any,
+    settings: Any,
+    probes: NightlyProbes | None = None,
+    on_refused: RefusalHook | None = None,
+) -> Hosted:
     """Append the endpoint's routes to the API (after every router) and keep it on ``app.state.hosted``; the API's
     lifespan enters ``hosted.lifespan()``. ``probes`` come from ``app.main`` (``pipeline.nightly_probe``):
     ``agent_tools`` may not import the database layer."""
@@ -376,6 +448,7 @@ def mount_hosted(app: Any, settings: Any, probes: NightlyProbes | None = None) -
         market_tz=settings.market_tz,
         probes=probes,
         run_at=settings.cron_run_at,
+        on_refused=on_refused,
     )
     app.router.routes.extend(hosted.routes)
     app.state.hosted = hosted

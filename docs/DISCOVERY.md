@@ -186,6 +186,12 @@ layout is kept and every name it missed is in Discovered). A cut-off narration b
 and a loud block on any gap, which also tells a done-but-empty draft from a failed one. It is run state, never
 stored on the card or in the term set.
 
+A run with any gap is also one event in the steward's issue log when its final state is stored
+(`workbench/discovery_issues.py`, area `discovery`): failed search pages, capped terms, a tail-sweep cut off, failed
+or busy, unread sweep lines, a failed or cut-off model batch. A Build Studio run counts the same gaps from its own
+report, and a run that failed on too many pages (`DiscoveryDegraded`) is its own kind. The event names the user's
+id, the run kind and the counts; never the card, a term, a seed or a company. A clean run reports nothing.
+
 ### The run log and the run loader
 
 - Each completed job writes `data/draft_runs/<thesis_id>/<timestamp>-<job_id>.json` (`write_draft_run_log`): the

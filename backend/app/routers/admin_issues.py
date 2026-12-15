@@ -23,8 +23,8 @@ Two lists and the facts beside them:
   failure alert that was not delivered (seven days).
 - ``facts``: quiet records, never issues: the newest backup on disk (the Backups card's own read), a step its kill
   switch turned off ("off as of"), a step that ended on a refusal, step files on a stack with no scheduler, and the
-  reports this process's issue-log writer lost since it started (a count since process start never clears, so it
-  is never open).
+  reports this process's issue-log writer and ``/mcp`` refusal reporter lost since it started (a count since
+  process start never clears, so it is never open).
 
 PRIVACY: a user shows as their email, a company as its ticker and CIK, a model failure as its seam only (a model
 report carries no user by design); never a card or thesis name, a thesis id, a term or typed text. The writer
@@ -343,26 +343,44 @@ def cron_line(
     )
 
 
+def _reporter_losses() -> tuple[int, int]:
+    """The mounted ``/mcp`` refusal reporter's dropped refusals and failed lookups (``access_issues``), read
+    fail-open: a fault reads as none lost here, and is logged."""
+    try:
+        from app import access_issues
+
+        return access_issues.reporter_losses()
+    except Exception:  # noqa: BLE001
+        _log.exception("admin issues: the refusal reporter's counts could not be read")
+        return (0, 0)
+
+
 def _writer_fact() -> AdminIssueFactOut | None:
-    """The reports this process's issue-log writer lost (queue full, or not written) since it started. A fact, not
-    an issue: the counters only grow, and the sink records no age for a pending report."""
+    """The reports this process lost since it started: the issue-log writer's (queue full, or not written) and the
+    ``/mcp`` refusal reporter's (refusals dropped, lookups failed). A fact, not an issue: the counters only grow,
+    and neither records an age."""
     sink = ops_issue.get_sink()
-    if not isinstance(
-        sink, ops_issue.DatabaseSink
-    ):  # the test suite's MemorySink keeps no counters
-        return None
-    stats = sink.stats()
-    n = int(stats.get("dropped", 0)) + int(stats.get("failed", 0))
-    if n <= 0:
+    n = 0
+    if isinstance(sink, ops_issue.DatabaseSink):  # the test suite's MemorySink keeps no counters
+        stats = sink.stats()
+        n = int(stats.get("dropped", 0)) + int(stats.get("failed", 0))
+    dropped, failed = _reporter_losses()
+    if n <= 0 and dropped <= 0 and failed <= 0:
         return None
     started = admin_status._backend_started_at()
+    parts = []
+    if n > 0:
+        parts.append(f"the issue log dropped {_plural(n, 'report', 'reports')}")
+    if dropped > 0:
+        parts.append(f"the /mcp refusal reporter dropped {_plural(dropped, 'refusal', 'refusals')}")
+    if failed > 0:
+        parts.append(f"{_plural(failed, 'refusal lookup', 'refusal lookups')} failed")
     return AdminIssueFactOut(
         kind="issue_log_dropped",
         label="Issue log reports lost",
         at=started,
-        detail=(
-            f"the issue log dropped {_plural(n, 'report', 'reports')} since this process started "
-            f"({_stamp(started)})"
+        detail=one_line(
+            f"{'; '.join(parts)} since this process started ({_stamp(started)})", _DETAIL_CHARS
         ),
     )
 
