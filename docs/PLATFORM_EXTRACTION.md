@@ -273,20 +273,23 @@ audit's `--apply`. Flags and exit codes: `--help`.
   other figures). Listed: `CONFIRMED-FLAGGED`, `NEWER-IN-QUEUE` (the waiting candidate carries the reading's figures). Quiet: `CONFIRMED`. `UNCHECKED` is unaudited. Structural findings are quiet only when confirmed.
   A `DIFFERS` with the same count names what differs (the ADS status or ratio, the share basis or the day the ratio
   was read) instead of printing the count twice.
-- **Must see** sits on top of the loudness and changes no severity, no loudness and no key (`must_see`,
-  `attention`). A loud value is MUST SEE when the number shown may be wrong: a `DIFFERS`; a
-  `split-listed-at-acceptance` the continuity test does not settle; any other HIGH finding; a statements gap
-  (`statement-disagrees`, `statements-recheck-disagrees`) over 5% of the statement's figure, or not measured; a
-  `vendor-gap` ([VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md#where-it-shows)). The
-  continuity test settles a split finding as pre-split when the company's newest other stored count accepted before
-  the split's first listing is within x0.5 to x2 of the count and the split moves a count at least 5 times either
-  way; the finding stays, listed as settled with both counts and the split. It is audit loudness only: the writers'
-  hold and the steward's refusals are unchanged. Every other loud value is quiet, except the one-time review list
-  "Class sums the extractor cannot weigh" (an `UNCONFIRMED` with no value reached on a row with
-  `class-sum-unweighted`). The 5% and the continuity bounds are proposals awaiting the operator's sign-off
-  (`STATEMENT_GAP_MUST_SEE_PCT`, `SPLIT_CONTINUITY_RATIO`, `SPLIT_CONTINUITY_MIN_FACTOR`). The report lists MUST SEE
-  first, then the settled and quiet values, then the review list; its header counts each, and the three add up to
-  the loud count. The CSV and JSON carry `attention` and the must-see reason on each row.
+- **Must see** sits on top of the loudness and changes no severity and no loudness (`must_see`, `attention`); the
+  key changes only on a row carrying `vendor-gap`, whose key includes the two compared numbers. A loud value is MUST
+  SEE when the number shown may be wrong: a `DIFFERS`; an unsettled `split-listed-at-acceptance`; any other HIGH
+  finding; a statements gap (`statement-disagrees`, `statements-recheck-disagrees`) over 5% of the statement's
+  figure, or not measured; a `vendor-gap` ([VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md#where-it-shows)). A split
+  finding is settled as pre-split only by two numbers: the current version of the company's newest other stored
+  period accepted before the split's first listing is within x0.5 to x2 of the count, the split moves a count at
+  least 5 times either way, AND the Massive.com comparison of the count agrees (no reading, not comparable or
+  differs: it stays must-see). The finding stays, listed as settled with both. It is audit loudness only: the
+  writers' hold and the steward's refusals are unchanged. "Needs a reader" lists values no machine evidence can
+  confirm or contradict, when nothing is must-see: a class sum the extractor cannot weigh (an `UNCONFIRMED` with no
+  value on a row with `class-sum-unweighted`), `first-of-multi-class`, and a cover that prints counts of which
+  neither one nor their sum is the value; each row says which. Every other loud value is quiet. The 5% and the
+  continuity bounds are proposals awaiting the operator's sign-off (`STATEMENT_GAP_MUST_SEE_PCT`,
+  `SPLIT_CONTINUITY_RATIO`, `SPLIT_CONTINUITY_MIN_FACTOR`). The Markdown lists each loud value once: MUST SEE, then
+  Needs a reader, then settled and quiet; its header counts each, and they add up to the loud count. The CSV and
+  JSON carry every row with `attention` and its reason.
 - **`--apply --as <steward>`** (the operator's, after a backup) raises one audit finding per loud value as that
   steward, note opening `Audit: [key <hex>]`; no allowance, no Slack message, no value changed (invariant 10). It
   refuses in the nightly window and during a pass, and skips, printing why, a value with an open flag or finding,

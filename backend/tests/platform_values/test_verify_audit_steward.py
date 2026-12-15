@@ -413,7 +413,7 @@ def test_the_audit_judges_every_steward_value_and_writes_nothing(db, tmp_path):
     csv_head = au.render_csv(rep).splitlines()[0]
     assert csv_head.endswith(
         "steward_check,extractor_kind,extractor_value,extractor_filing,extractor_flags,kept_after_audit,"
-        "attention,must_see_reason,split_settled"
+        "attention,must_see_reason,needs_reader_reason,split_settled"
     )
     doc = au.to_json(rep)
     laes = next(r for r in doc["rows"] if r["ticker"] == "LAES")

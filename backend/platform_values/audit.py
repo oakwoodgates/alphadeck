@@ -36,9 +36,9 @@ Each check is a ``Finding`` with a severity (``high``, ``normal``, ``info``). Th
   post-split and have the split applied again; the steward Fixes the value, stating the count basis.
 - ``vendor-gap`` (MUST SEE): the count shown and the latest STORED Massive.com reading (read beside the split list;
   never a request), compared by ``vendor_check.compare_row`` (its units, ADS division, split scaling and
-  not-comparable rules), ``differ`` by ``VENDOR_GAP_FACTOR`` or more either way. Massive.com is evidence: the detail
-  says the count "differs from" its number. The key carries the vendor's count, so a keep re-raises only when that
-  number changes.
+  not-comparable rules), ``differ`` by ``VENDOR_GAP_FACTOR`` or more either way. Never on a value the Stale companies
+  tab withholds (no count is shown). Massive.com is evidence: the detail says the count "differs from" its number.
+  The key carries the count as compared and the vendor's count, so a keep re-raises when either changes.
 - ``carried-v1``: a V1 value (``operator``) with no steward decision and no candidate of its filing behind it.
 - ``single-source-auto`` (``info``): a periodic AUTO value read from the companyfacts cover tag alone. Counted in
   the header and listed in the CSV, never in the LOUD table.
@@ -85,17 +85,18 @@ count, or its no-value reason); a different key re-raises. A note written before
 check names alone, and one without a ``steward-check`` never matches a row that has one.
 
 MUST SEE (``must_see``, ``attention``): a layer ON TOP of the loudness above, which it never changes (no severity,
-no ``loud``, no ``material_key``). A LOUD value is MUST SEE when the number shown may be wrong: a ``steward-check``
-``DIFFERS``; a ``split-listed-at-acceptance`` the continuity test does not settle; any other HIGH finding; a
-statements gap (``statement-disagrees``, ``statements-recheck-disagrees``) over ``STATEMENT_GAP_MUST_SEE_PCT``
-(unmeasured counts as over); or a ``vendor-gap``. The CONTINUITY TEST (``split_continuity``, audit loudness only:
-the writers' hold and the steward's refusals keep ``basis.split_listed_at_acceptance`` as it is) settles a split
-finding as pre-split when
-the company's newest other stored count accepted before the split's first listing puts the count within
-``SPLIT_CONTINUITY_RATIO`` of it and the split moves a count at least ``SPLIT_CONTINUITY_MIN_FACTOR`` times either
-way; the finding stays, listed "settled" with both counts and the factor. Every other loud value is quiet, except a
-one-time review list: a ``steward-check`` ``UNCONFIRMED`` with no value reached on a row carrying
-``class-sum-unweighted`` ("Class sums the extractor cannot weigh"). The report lists MUST SEE first.
+no ``loud``; ``material_key`` changes only for a row carrying ``vendor-gap``, whose key part is the two compared
+numbers). A LOUD value is MUST SEE when the number shown may be wrong: a ``steward-check`` ``DIFFERS``; a
+``split-listed-at-acceptance`` not settled; any other HIGH finding; a statements gap (``statement-disagrees``,
+``statements-recheck-disagrees``) over ``STATEMENT_GAP_MUST_SEE_PCT`` (unmeasured counts as over); or a
+``vendor-gap``. A split finding is SETTLED as pre-split (audit loudness only: the writers' hold and the steward's
+refusals keep ``basis.split_listed_at_acceptance`` as it is) by TWO numbers: the continuity test
+(``split_continuity``: the current version of the company's newest other stored period accepted before the split's
+first listing puts the count within ``SPLIT_CONTINUITY_RATIO`` of it, and the split moves a count at least
+``SPLIT_CONTINUITY_MIN_FACTOR`` times either way) AND the Massive.com comparison of the count ``agrees``. The
+finding stays, listed "settled" with both. A value no machine evidence can confirm or contradict, with nothing
+must-see, NEEDS A READER (``needs_reader``: a class sum the extractor cannot weigh, one class of several, a cover
+that prints counts other than the value). Every other loud value is quiet. The report lists MUST SEE first.
 
 ``apply_flags`` (``--apply --as <steward>``): one AUDIT FINDING (a ``value_flag`` row with ``origin='audit'``,
 0228) per LOUD value, as the steward's account, through ``platform_values.flags.raise_audit_finding`` (its lock, its
@@ -114,7 +115,7 @@ import re
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from fractions import Fraction
@@ -126,7 +127,12 @@ import psycopg
 
 from domain import ads
 from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
-from domain.platform_values import ANNUAL_COVER_SOURCE, QUARTERLY_COVER_SOURCE, ratifier_kind
+from domain.platform_values import (
+    ANNUAL_COVER_SOURCE,
+    QUARTERLY_COVER_SOURCE,
+    DerivedState,
+    ratifier_kind,
+)
 from domain.settings import get_settings
 from domain.splits import ListedSplit
 from ingest import CacheMiss
@@ -140,8 +146,9 @@ from platform_values import machine
 from platform_values.basis import live_splits_for, split_listed_at_acceptance
 from platform_values.extraction import error_reason, extractable
 from platform_values.state import read_states
+from platform_values.vendor_check import AGREES as VENDOR_AGREES
 from platform_values.vendor_check import DIFFERS as VENDOR_DIFFERS
-from platform_values.vendor_check import VendorCheck, compare_row
+from platform_values.vendor_check import VendorCheck, compare
 from platform_values.verify import (
     RecordingClient,
     _day_text,
@@ -233,6 +240,9 @@ _CF_CHOSEN_NOTE = "CHOSEN over the"  # the annual path's companyfacts winner ("c
 SOURCE_REF_OTHER_FILING = "source-ref-other-filing"
 SPLIT_LISTED = "split-listed-at-acceptance"
 CLASS_SUM_UNWEIGHTED = "class-sum-unweighted"
+FIRST_OF_MULTI_CLASS = "first-of-multi-class"
+VALUE_NOT_IN_PASSAGE = "value-not-in-passage"
+_COVER_PRINTS_PREFIX = "the cover prints "  # the printed-counts variant of ``value-not-in-passage``
 _GAP_CHECKS = frozenset({"statement-disagrees", "statements-recheck-disagrees"})
 
 # --- must see (the module docstring, "MUST SEE"): a layer ON TOP of the loudness above, never a change to it --------
@@ -248,13 +258,13 @@ SPLIT_CONTINUITY_MIN_FACTOR = Fraction(5)
 MUST_SEE = "must-see"
 QUIET = "quiet"
 SETTLED = "settled"  # quiet: a ``split-listed-at-acceptance`` the continuity test settles, nothing else must-see
-CLASS_SUM_REVIEW = "class-sum-review"
+NEEDS_READER = "needs-reader"  # no machine evidence can confirm or contradict it (``needs_reader``)
 # ``vendor-gap`` (``vendor_gap``): the count shown and the latest stored Massive.com reading, compared by
 # ``vendor_check.compare_row`` (its units, ADS division, split scaling and not-comparable rules), differ by at least this
 # factor either way. PROPOSED, awaiting the operator's sign-off (2026-12-14). Massive.com is evidence, never the decider.
 VENDOR_GAP = "vendor-gap"
 VENDOR_GAP_FACTOR = Fraction(2)
-ATTENTIONS: tuple[str, ...] = (MUST_SEE, SETTLED, QUIET, CLASS_SUM_REVIEW)
+ATTENTIONS: tuple[str, ...] = (MUST_SEE, NEEDS_READER, SETTLED, QUIET)
 
 
 @dataclass(frozen=True)
@@ -281,15 +291,27 @@ class SplitSettlement:
     split_effective: date
     split_label: str
     split_factor: Fraction
+    # the second number (``settle_split_listed``): Massive.com's count, the count as compared (scaled to today and in
+    # the vendor's units), the signed gap and the day read; None until the comparison agrees
+    vendor_value: float | None = None
+    vendor_stored: float | None = None
+    vendor_gap_pct: float | None = None
+    vendor_read_on: str | None = None
 
     def text(self) -> str:
-        return (
+        out = (
             f"settled as pre-split: {self.value:,.0f} against the earlier stored count {self.prior_value:,.0f} "
             f"(as of {self.prior_as_of.isoformat()}, accepted {_iso(self.prior_accepted)}, before the split was "
             f"listed) is x{float(Fraction(self.value) / Fraction(self.prior_value)):.3f}, while the "
             f"{self.split_label} split of {self.split_effective.isoformat()} moves a count by x"
             f"{float(1 / self.split_factor):g}"
         )
+        if self.vendor_value is not None and self.vendor_stored is not None:
+            out += (
+                f"; and Massive.com's {self.vendor_value:,.0f} (read {self.vendor_read_on or 'on an unknown day'}) "
+                f"agrees with the count as compared, {self.vendor_stored:,.0f} (gap {self.vendor_gap_pct or 0:+.2f}%)"
+            )
+        return out
 
 
 @dataclass
@@ -758,7 +780,7 @@ def audit_value(
             Finding(
                 "value-not-in-passage",
                 NORMAL,
-                "the cover prints "
+                _COVER_PRINTS_PREFIX
                 + (", ".join(f"{p:,.0f}" for p in printed) or "no count")
                 + f", not {value:,.0f}",
             )
@@ -1037,6 +1059,37 @@ def _exact(v: Any) -> Fraction:
     return Fraction(Decimal(repr(v))) if isinstance(v, float) else Fraction(Decimal(str(v)))
 
 
+def _recorded(p: Mapping[str, Any]) -> tuple:
+    at = p.get("recorded_at")
+    return (
+        _instant(at) if at is not None else datetime.min.replace(tzinfo=timezone.utc),
+        str(p.get("id") or ""),
+    )
+
+
+def _prior_order(p: Mapping[str, Any]) -> tuple:
+    """The newest earlier count: its acceptance, its date, then the newest stored version (a tie goes to the later
+    write, as the read path picks)."""
+    return (_instant(p["filing_accepted"]), p.get("valid_from") or date.min, *_recorded(p))
+
+
+def current_priors(
+    versions: Iterable[Mapping[str, Any]], exclude_id: Any
+) -> list[Mapping[str, Any]]:
+    """The CURRENT version of each stored period (``valid_from``) of a company's share count, as the read path picks
+    it: set-aside versions dropped, then the newest write of each date (``recorded_at``, then the id). The period
+    whose current version is ``exclude_id`` (the value audited) is dropped, so a superseded version of the value
+    itself is never an "earlier count". PURE."""
+    newest: dict[Any, Mapping[str, Any]] = {}
+    for v in versions:
+        if v.get("set_aside"):
+            continue
+        day = v.get("valid_from")
+        if day not in newest or _recorded(v) > _recorded(newest[day]):
+            newest[day] = v
+    return [v for v in newest.values() if v.get("id") != exclude_id]
+
+
 def split_continuity(
     value: float, split: ListedSplit, priors: Sequence[Mapping[str, Any]]
 ) -> SplitSettlement | None:
@@ -1063,9 +1116,7 @@ def split_continuity(
     ]
     if not before:
         return None
-    prior = max(
-        before, key=lambda p: (_instant(p["filing_accepted"]), p.get("valid_from") or date.min)
-    )
+    prior = max(before, key=_prior_order)
     ratio = _exact(value) / _exact(prior["shares"])
     lo, hi = SPLIT_CONTINUITY_RATIO
     if not lo <= ratio <= hi:
@@ -1082,11 +1133,22 @@ def split_continuity(
 
 
 def settle_split_listed(
-    row: AuditRow, splits: Sequence[ListedSplit], priors: Sequence[Mapping[str, Any]]
+    row: AuditRow,
+    splits: Sequence[ListedSplit],
+    priors: Sequence[Mapping[str, Any]],
+    *,
+    vendor: VendorCheck | None,
+    reading: Mapping[str, Any] | None = None,
 ) -> list[SplitSettlement] | None:
     """The continuity test over EVERY split that raises ``split-listed-at-acceptance`` on ``row`` (each judged alone
-    by the writers' own predicate): the evidence when each one is settled (``split_continuity``), else None. PURE.
-    """
+    by the writers' own predicate), with a SECOND NUMBER: the evidence when each split is settled
+    (``split_continuity``) AND the Massive.com comparison of the row (``vendor``, ``vendor_check.compare_row``'s
+    answer, which scales the count by the listed splits as the cap does) ``agrees``. Else None. Continuity alone can
+    be fooled (an offering of 4x and a 1-for-5 reverse split leave a post-split count at x0.8 of the earlier one), so
+    no reading, a row not comparable (an unsettled basis, a reading taken before the split) or one that differs
+    leaves the finding must-see. PURE."""
+    if vendor is None or vendor.outcome != VENDOR_AGREES:
+        return None
     values = {
         "count_basis_date": row.count_basis_date,
         "ads_ratio_status": row.ads_ratio_status,
@@ -1100,7 +1162,15 @@ def settle_split_listed(
     if not listed:
         return None
     out = [split_continuity(row.value, s, priors) for s in listed]
-    return [s for s in out if s is not None] if all(out) else None
+    if not all(out):
+        return None
+    second = dict(
+        vendor_value=None if vendor.vendor is None else float(vendor.vendor),
+        vendor_stored=None if vendor.stored is None else float(vendor.stored),
+        vendor_gap_pct=vendor.gap_pct,
+        vendor_read_on=_day_text((reading or {}).get("read_on")),
+    )
+    return [replace(s, **second) for s in out if s is not None]
 
 
 # plain words for a HIGH finding (``must_see``); a HIGH check not named here is named by its check
@@ -1114,7 +1184,7 @@ def must_see(row: AuditRow) -> tuple[bool, str]:
     in plain words)``. Must see on any of:
 
     1. ``steward-check`` ``DIFFERS``: today's extractor reads other figures from the same filing;
-    2. ``split-listed-at-acceptance`` the continuity test does not settle (``row.split_settled`` is None);
+    2. ``split-listed-at-acceptance`` not settled by an earlier count and Massive.com (``row.split_settled`` is None);
     3. any other HIGH finding;
     4. ``statement-disagrees`` / ``statements-recheck-disagrees`` with a gap over ``STATEMENT_GAP_MUST_SEE_PCT``
        (an unmeasured gap counts as over);
@@ -1135,8 +1205,8 @@ def must_see(row: AuditRow) -> tuple[bool, str]:
         elif f.check == SPLIT_LISTED:
             if row.split_settled is None:
                 reasons.append(
-                    "a split was already listed when the filing was accepted, and no earlier count settles "
-                    "which side of it the count is on"
+                    "a split was already listed when the filing was accepted, and an earlier count and "
+                    "Massive.com do not both settle which side of it the count is on"
                 )
         elif f.severity == HIGH:
             reasons.append(_HIGH_WORDS.get(f.check, f"a HIGH {f.check} finding"))
@@ -1149,27 +1219,44 @@ def must_see(row: AuditRow) -> tuple[bool, str]:
     return bool(reasons), "; ".join(reasons)
 
 
-def _class_sum_review(row: AuditRow) -> bool:
-    """A sum of share classes nobody checked against the filing's words: the steward check is ``UNCONFIRMED`` with no
-    value reached, and the row carries ``class-sum-unweighted``."""
+def needs_reader(row: AuditRow) -> list[str]:
+    """Why a value needs a person to read the filing: no machine evidence can confirm or contradict it. PURE; the
+    reasons, in plain words (empty: none applies). ``attention`` lists it only when nothing is must-see.
+
+    - a sum of share classes nobody checked against the filing's words: the steward check is ``UNCONFIRMED`` with no
+      value reached and the row carries ``class-sum-unweighted``;
+    - ``first-of-multi-class``: the value is one class of a cover that prints several;
+    - ``value-not-in-passage`` in its printed-counts variant: the cover prints counts and neither one of them nor
+      their sum is the value."""
+    out: list[str] = []
     fact = (row.extractor or {}).get("fact")
-    return (
+    checks = {f.check: f for f in row._flagged}
+    if (
         row.steward_check == UNCONFIRMED
         and fact_values("shares_outstanding", fact) is None
-        and any(f.check == CLASS_SUM_UNWEIGHTED for f in row._flagged)
-    )
+        and CLASS_SUM_UNWEIGHTED in checks
+    ):
+        out.append(
+            "a class sum the extractor cannot weigh, never checked against the filing's words"
+        )
+    if FIRST_OF_MULTI_CLASS in checks:
+        out.append("the value is one class of a cover that prints several")
+    vnp = checks.get(VALUE_NOT_IN_PASSAGE)
+    if vnp is not None and vnp.detail.startswith(_COVER_PRINTS_PREFIX):
+        out.append("the cover prints counts, and neither one of them nor their sum is the value")
+    return out
 
 
 def attention(row: AuditRow) -> str | None:
-    """What a LOUD value is, on top of its loudness: ``MUST_SEE`` (``must_see``), ``CLASS_SUM_REVIEW`` (the one-time
-    review list, ``_class_sum_review``), ``SETTLED`` (its split finding settled, nothing else must-see) or
-    ``QUIET``. None when the value is not loud (quiet, reviewed or kept)."""
+    """What a LOUD value is, on top of its loudness: ``MUST_SEE`` (``must_see``), ``NEEDS_READER`` (no machine
+    evidence can confirm or contradict it, ``needs_reader``), ``SETTLED`` (its split finding settled, nothing else
+    must-see) or ``QUIET``. None when the value is not loud (quiet, reviewed or kept)."""
     if not row.loud:
         return None
     if must_see(row)[0]:
         return MUST_SEE
-    if _class_sum_review(row):
-        return CLASS_SUM_REVIEW
+    if needs_reader(row):
+        return NEEDS_READER
     if row.split_settled is not None and any(f.check == SPLIT_LISTED for f in row._flagged):
         return SETTLED
     return QUIET
@@ -1187,12 +1274,30 @@ def _n(x: Fraction | None) -> str:
     return "-" if x is None else f"{float(x):,.0f}"
 
 
+def audit_vendor_check(
+    state: DerivedState,
+    splits: Sequence[ListedSplit],
+    reading: Mapping[str, Any] | None,
+    *,
+    today: date,
+    threshold_pct: float,
+) -> VendorCheck | None:
+    """The Massive.com comparison of the count the audit reads: ``vendor_check.compare`` over the state (the count the
+    meters show, as the card and the steward's fold compare it). None when the Stale companies tab withholds the
+    value: no count is shown, so no ``vendor-gap`` is raised on it and it is no second number. PURE.
+    """
+    if state.withheld:
+        return None
+    return compare(state, splits, reading, today=today, threshold_pct=threshold_pct)
+
+
 def vendor_gap(check: VendorCheck, reading: Mapping[str, Any] | None) -> tuple[Finding, str] | None:
     """``vendor-gap`` from ``vendor_check.compare_row``'s answer (``check``) over the count shown and the latest stored
     reading: ``(finding, key part)`` when the outcome is ``differs`` and the two counts, in the vendor's units, are
     ``VENDOR_GAP_FACTOR`` or more apart either way; else None (agreement, a smaller gap, not comparable, no reading).
     PURE. The finding is NORMAL (must-see by its own rule) and carries ``compare_row``'s signed gap; the key part is
-    the vendor's count, so a keep re-raises only when Massive.com's number changes. The detail states both counts in
+    the count as compared and the vendor's count (``stored|vendor``), so a keep re-raises when Massive.com's number
+    changes or a split rescales the stored side. The detail states both counts in
     the same units and the factor, and says "differs from": the vendor can be the stale side."""
     if check.outcome != VENDOR_DIFFERS or not check.stored or not check.vendor:
         return None
@@ -1214,13 +1319,21 @@ def vendor_gap(check: VendorCheck, reading: Mapping[str, Any] | None) -> tuple[F
         f"(read {read_on}) by a factor of {float(factor):,.1f}, {side} it; Massive.com is evidence, not the "
         "decider: read the filing"
     )
-    return Finding(VENDOR_GAP, NORMAL, detail, gap_pct=check.gap_pct), str(check.vendor)
+    return (
+        Finding(VENDOR_GAP, NORMAL, detail, gap_pct=check.gap_pct),
+        f"{check.stored}|{check.vendor}",
+    )
 
 
-def vendor_summary(check: VendorCheck, reading: Mapping[str, Any] | None) -> dict[str, Any] | None:
+def vendor_summary(
+    check: VendorCheck | None, reading: Mapping[str, Any] | None, *, withheld: bool = False
+) -> dict[str, Any] | None:
     """The comparison as the report's JSON carries it; None with no stored reading."""
     if reading is None:
         return None
+    if check is None:
+        why = "the Stale companies tab withholds this count" if withheld else "not compared"
+        return {"outcome": None, "read_on": _day_text(reading.get("read_on")), "reason": why}
     return {
         "outcome": check.outcome,
         "read_on": _day_text(reading.get("read_on")),
@@ -1233,14 +1346,15 @@ def vendor_summary(check: VendorCheck, reading: Mapping[str, Any] | None) -> dic
 
 
 def attention_counts(rows: Iterable[AuditRow]) -> dict[str, int]:
-    """The loud values split by ``attention``: ``must_see_values + quiet_values + review_values`` is the loud count;
+    """The loud values split by ``attention``: ``must_see_values + quiet_values + needs_reader_values`` is the loud
+    count;
     ``settled_values`` (a settled split finding) are counted inside ``quiet_values``."""
     by = Counter(attention(r) for r in rows)
     return {
         "must_see_values": by[MUST_SEE],
         "quiet_values": by[QUIET] + by[SETTLED],
         "settled_values": by[SETTLED],
-        "review_values": by[CLASS_SUM_REVIEW],
+        "needs_reader_values": by[NEEDS_READER],
     }
 
 
@@ -1388,23 +1502,22 @@ def audit(
             raw=raw,
             splits=splits.get(sid, []),
         )
-        if any(f.check == SPLIT_LISTED for f in row.findings):
-            # the continuity test (must-see only): the company's other stored counts, set-aside ones excluded
-            priors = [
-                p
-                for p in repo.versions(conn, sid, "shares_outstanding")
-                if not p.get("set_aside") and p.get("id") != row.fact_id
-            ]
-            row.split_settled = settle_split_listed(row, splits.get(sid, []), priors)
         reading = readings.get(sid)
-        vcheck = compare_row(
-            v, splits.get(sid, []), reading, today=today, threshold_pct=vendor_threshold
+        vcheck = audit_vendor_check(
+            states[sid], splits.get(sid, []), reading, today=today, threshold_pct=vendor_threshold
         )
-        row.vendor = vendor_summary(vcheck, reading)
-        gap = vendor_gap(vcheck, reading)
+        row.vendor = vendor_summary(vcheck, reading, withheld=states[sid].withheld)
+        gap = vendor_gap(vcheck, reading) if vcheck is not None else None
         if gap is not None:
             row.findings.append(gap[0])
             row.vendor_key = gap[1]
+        if any(f.check == SPLIT_LISTED for f in row.findings):
+            # the continuity test (must-see only): the CURRENT version of each other stored period, set-aside ones
+            # excluded, and the Massive.com comparison as the second number
+            priors = current_priors(repo.versions(conn, sid, "shares_outstanding"), row.fact_id)
+            row.split_settled = settle_split_listed(
+                row, splits.get(sid, []), priors, vendor=vcheck, reading=reading
+            )
         rows.append(row)
     conn.rollback()
 
@@ -1556,7 +1669,7 @@ _TOTALS = frozenset(
         "must_see_values",
         "quiet_values",
         "settled_values",
-        "review_values",
+        "needs_reader_values",
     }
 )
 
@@ -1582,7 +1695,7 @@ def render_markdown(rep: AuditReport) -> str:
         f"{c.get('kept_values', 0):,}; UNAUDITED (not cached): {c.get('unaudited_values', 0):,}",
         f"- of the LOUD: MUST SEE (may show a wrong number): {c.get('must_see_values', 0):,}; quiet: "
         f"{c.get('quiet_values', 0):,} (of which a split settled as pre-split: {c.get('settled_values', 0):,}); "
-        f"class sums the extractor cannot weigh (one-time review): {c.get('review_values', 0):,}",
+        f"needs a reader (no machine evidence either way): {c.get('needs_reader_values', 0):,}",
         f"- steward check: {c.get('steward_values', 0):,} steward-set values re-read by today's extractor in "
         f"{c.get('extract_ms', 0) / 1000:,.1f} s: "
         + ", ".join(f"{cls} {c.get(f'steward:{cls}', 0):,}" for cls in STEWARD_CLASSES),
@@ -1603,7 +1716,17 @@ def render_markdown(rep: AuditReport) -> str:
     )  # fmt: skip
     _table(
         lines,
-        "Quiet: a split settled as pre-split by an earlier count",
+        "Needs a reader: values no machine evidence can confirm or contradict",
+        ["ticker", "value", "as of", "set by", "why", "extractor reads", "findings"],
+        [
+            [r.ticker, _value_text(r), r.valid_from.isoformat(), r.ratified_by, "; ".join(needs_reader(r)),
+             _reading_text(r), _found(r)]
+            for r in _by_attention(rep, NEEDS_READER)
+        ],
+    )  # fmt: skip
+    _table(
+        lines,
+        "Quiet: a split settled as pre-split by an earlier count and Massive.com",
         ["ticker", "value", "as of", "set by", "evidence", "findings"],
         [
             [r.ticker, _value_text(r), r.valid_from.isoformat(), r.ratified_by, _settled_text(r), _found(r)]
@@ -1617,26 +1740,6 @@ def render_markdown(rep: AuditReport) -> str:
         [
             [r.ticker, _value_text(r), r.valid_from.isoformat(), r.ratified_by, _found(r)]
             for r in _by_attention(rep, QUIET)
-        ],
-    )  # fmt: skip
-    _table(
-        lines,
-        "Class sums the extractor cannot weigh (one-time review: nobody has checked the sum against the filing's "
-        "words)",
-        ["ticker", "value", "as of", "set by", "extractor reads", "findings"],
-        [
-            [r.ticker, _value_text(r), r.valid_from.isoformat(), r.ratified_by, _reading_text(r), _found(r)]
-            for r in _by_attention(rep, CLASS_SUM_REVIEW)
-        ],
-    )  # fmt: skip
-    _table(
-        lines,
-        "LOUD",
-        ["severity", "ticker", "value", "as of", "set by", "findings"],
-        [
-            ["HIGH" if r.high else "normal", r.ticker, _value_text(r), r.valid_from.isoformat(), r.ratified_by,
-             _found(r)]
-            for r in rep.loud
         ],
     )  # fmt: skip
     not_confirmed = sorted(
@@ -1733,6 +1836,7 @@ def render_csv(rep: AuditReport) -> str:
             "kept_after_audit",
             "attention",
             "must_see_reason",
+            "needs_reader_reason",
             "split_settled",
         ]
     )
@@ -1779,6 +1883,7 @@ def render_csv(rep: AuditReport) -> str:
                 (r.kept or {}).get("closed_at") or "",
                 r.attention or "",
                 r.must_see[1],
+                "; ".join(needs_reader(r)),
                 _settled_text(r),
             ]
         )
@@ -1817,6 +1922,7 @@ def to_json(rep: AuditReport) -> dict[str, Any]:
                 "vendor": r.vendor,
                 "must_see": r.must_see[0],
                 "must_see_reason": r.must_see[1] or None,
+                "needs_reader": needs_reader(r),
                 "split_settled": (
                     [
                         _json_safe(
@@ -1904,13 +2010,13 @@ def apply_flags(
 
 __all__ = [
     "ATTENTIONS",
-    "CLASS_SUM_REVIEW",
     "CONFIRMED",
     "CONFIRMED_FLAGGED",
     "DIFFERS",
     "HIGH",
     "INFO",
     "MUST_SEE",
+    "NEEDS_READER",
     "NEWER",
     "NEWER_IN_QUEUE",
     "NORMAL",
@@ -1938,10 +2044,13 @@ __all__ = [
     "attention",
     "attention_counts",
     "audit",
+    "audit_vendor_check",
+    "current_priors",
     "audit_value",
     "cover_counts",
     "kept_match",
     "must_see",
+    "needs_reader",
     "reading_summary",
     "render_csv",
     "render_markdown",

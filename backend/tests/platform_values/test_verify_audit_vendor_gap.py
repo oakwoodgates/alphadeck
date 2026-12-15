@@ -7,8 +7,11 @@ What is pinned, from direct inputs (the comparison is ``vendor_check.compare_row
 - a 1.5% gap (``differs`` at the 1% threshold) raises nothing; a row ``compare_row`` cannot compare raises nothing;
 - an ADS row is compared in ADS units (the count divided by the ordinary shares per ADS): 200,000,000 ordinary at
   10 per ADS agrees with 20,000,000, and 2,000,000 is a factor of 10;
-- the key: a kept ``vendor-gap`` re-raises only when Massive.com's number changes (not on a re-read of the same
-  number), and a row with no ``vendor-gap`` keeps its key (``test_verify_audit_must_see``);
+- the key: a kept ``vendor-gap`` re-raises when Massive.com's number changes or a split rescales the count as
+  compared (not on a re-read of the same numbers), and a row with no ``vendor-gap`` keeps its key
+  (``test_verify_audit_must_see``);
+- a reading taken before a split took effect (``reading_predates_change``) raises nothing; a value the Stale
+  companies tab withholds is never compared (no count is shown);
 - on the database: ``audit`` reads the latest stored reading beside the split list and raises the finding.
 """
 
@@ -50,7 +53,7 @@ def test_a_count_96_times_below_massive_com_raises_vendor_gap():
     assert "1,000,000 shares" in f.detail and "96,000,000 shares" in f.detail
     assert "differs from Massive.com's" in f.detail and "factor of 96" in f.detail
     assert "should be" not in f.detail
-    assert key == "96000000"
+    assert key == "1000000|96000000"  # the count as compared and the vendor's count
     # above it too: either way
     assert _gap(_fact(96_000_000), _reading(1_000_000))[1] is not None
     assert au.VENDOR_GAP_FACTOR == 2
@@ -121,6 +124,50 @@ def test_a_kept_vendor_gap_is_raised_again_only_when_massive_coms_number_changes
     assert kept.attention == au.MUST_SEE and "Massive.com" in kept.must_see[1]
 
 
+def test_a_split_that_rescales_the_stored_side_re_raises_a_keep():
+    from domain.splits import ListedSplit
+
+    reverse = ListedSplit(date(2026, 11, 2), date(2026, 11, 2), 10, 1, "confirmed")
+    reading = _reading(96_000_000)
+    plain = vc.compare_row(_fact(1_000_000), [], reading, today=TODAY, threshold_pct=1.0)
+    scaled = vc.compare_row(_fact(1_000_000), [reverse], reading, today=TODAY, threshold_pct=1.0)
+    assert scaled.split_factor == 10 and scaled.stored == 100_000
+    (f1, k1), (f2, k2) = au.vendor_gap(plain, reading), au.vendor_gap(scaled, reading)
+    assert k1 != k2 and k2 == "100000|96000000"
+    kept = _row([f1], k1)
+    assert not au.kept_match(_row([f2], k2), kept.note())
+    assert "divided by the split factor 10" in f2.detail
+
+
+def test_a_reading_taken_before_a_split_raises_nothing():
+    from domain.splits import ListedSplit
+
+    reverse = ListedSplit(date(2026, 11, 2), date(2026, 11, 2), 10, 1, "confirmed")
+    reading = _reading(
+        96_000_000, read_on=date(2026, 10, 1)
+    )  # read before the split's first session
+    check = vc.compare_row(_fact(1_000_000), [reverse], reading, today=TODAY, threshold_pct=1.0)
+    assert (check.outcome, check.kind) == (vc.NOT_COMPARABLE, vc.KIND_READING_PREDATES_CHANGE)
+    assert au.vendor_gap(check, reading) is None
+
+
+def test_a_value_the_stale_tab_withholds_is_never_compared():
+    from dataclasses import replace
+
+    from domain.platform_values import derive_state
+
+    state = derive_state(
+        picked=_fact(1_000_000), candidate=None, candidate_decision=None, pinned=False
+    )
+    reading = _reading(96_000_000)
+    shown = au.audit_vendor_check(state, [], reading, today=TODAY, threshold_pct=1.0)
+    assert shown is not None and au.vendor_gap(shown, reading) is not None
+    withheld = replace(state, withheld=True)
+    assert au.audit_vendor_check(withheld, [], reading, today=TODAY, threshold_pct=1.0) is None
+    summary = au.vendor_summary(None, reading, withheld=True)
+    assert summary["outcome"] is None and "withholds" in summary["reason"]
+
+
 def _check_and_reading(weighted, read_on):
     reading = _reading(weighted, read_on)
     return (
@@ -154,7 +201,7 @@ def test_the_audit_reads_the_stored_reading_and_raises_the_gap(db, tmp_path, pin
     found = {r.ticker: r for r in rep.rows}
     gap = next(f for f in found["LOWGAP"].findings if f.check == au.VENDOR_GAP)
     assert "factor of 96" in gap.detail and found["LOWGAP"].attention == au.MUST_SEE
-    assert found["LOWGAP"].vendor_key == "96000000"
+    assert found["LOWGAP"].vendor_key == "1000000|96000000"
     assert not any(f.check == au.VENDOR_GAP for f in found["NEAR"].findings)
     assert found["NEAR"].vendor["outcome"] == vc.AGREES
     doc = json.loads(json.dumps(au.to_json(rep)))
