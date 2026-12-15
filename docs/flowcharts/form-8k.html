@@ -1,0 +1,666 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Form 8-K Family — Alpha Deck Flowchart</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./_assets/flowchart.css">
+</head>
+<body>
+<script>
+window.FLOWCHART_DATA = {
+  meta: {
+    badge: "SEC · 8-K FAMILY",
+    title: "Form 8-K Family Processing Flowchart",
+    subtitle: "fact_corporate_event · corporate_risk & corporate_catalyst · successor_cik · detect_splits · converts",
+    mdHref: "./form-8k.md",
+    worldWidth: 1600,
+    worldHeight: 2600
+  },
+  overview: {
+    description: "Current reports (`8-K`, `8-K/A`) and successor-issuer reports (`8-K12B`, `8-K12G3`, `8-K15D5` and amendments) serve four distinct pipelines in Alpha Deck: the zero-fetch item-code tape (`fact_corporate_event`) powering corporate risk and catalyst signals, nightly succession and predecessor-link recommendations (`security_predecessor`), full-submission stock-split extraction and call-off guards (`security_split`), and convertible-note term parsing (`fact_dilution` -> `dilution_clock`).",
+    invariants: [
+      "#1 No lookahead",
+      "#3 Deterministic triggers",
+      "#6 Explainability",
+      "#8 Single dilution overhang",
+      "#9 Recall is sacred",
+      "#10 Model recommends, person decides",
+      "#11 Exact membership",
+      "#12 DATA tenant",
+      "WB#1 Reversibility",
+      "WB#2 Keep it visible"
+    ],
+    outputs: [
+      "Tables: `fact_corporate_event`, `security_predecessor`, `security_split` (+ `split_vendor_pull`), and `fact_dilution` (all `DATA_TENANT_ID`, append-only `no_update`).",
+      "Signals: `CORPORATE_RISK` (`Role.RISK_SIGNAL`, default ON), `CATALYST` (`Role.ENTRY_TRIGGER`, 5.02-only, parked OFF), and `DILUTION_RISK` (`Role.RISK_SIGNAL`, shared with Workbench meter).",
+      "Admin & Display: Filings dashboards, Scoreboard episode drawers, Admin Splits ratification, Admin Successor CIK links, and replay mirror export."
+    ]
+  },
+  stats: [
+    { label: "Forms Stored (8 strings)", value: "`8-K`, `8-K/A`, `8-K12B`, `8-K12B/A`, `8-K12G3`, `8-K12G3/A`, `8-K15D5`, `8-K15D5/A`" },
+    { label: "Item Tape & Public Clock", value: "`fact_corporate_event` · `valid_from = public_date(accepted, filed)` · 0 extra fetches" },
+    { label: "Event Detectors", value: "`corporate_risk` (3.01, 3.02, 4.01, 4.02, 1.03) · `corporate_catalyst` (5.02, parked)" },
+    { label: "Full-Text Readers", value: "Splits (`3.03`, `5.03`, `7.01`, `8.01`) + Call-offs · Convertible notes (`converts.py`)" }
+  ],
+  stages: [
+    { id: "S1", shortLabel: "1. Ingest & Tape", label: "1. Ingest & 8-K Tape", sub: "pipeline/ingest_thesis.py::_form8k_leg · fact_corporate_event", x: 56, y: 20, w: 1488, h: 424 },
+    { id: "S2", shortLabel: "2. Event Detectors", label: "2. Event Detectors & Calls", sub: "signals/corporate_events.py · corporate_risk.py · corporate_catalyst.py · calls/assembler.py", x: 56, y: 516, w: 1488, h: 692 },
+    { id: "S3", shortLabel: "3. Succession", label: "3. Succession & Predecessors", sub: "ingest/edgar/succession.py · pipeline/successor_cik.py · _stop_facts", x: 56, y: 1278, w: 1488, h: 334 },
+    { id: "S4", shortLabel: "4. Split Filings", label: "4. Split Filings & Call-Offs", sub: "ingest/edgar/split_filing.py · split_calloff.py · pipeline/detect_splits.py · domain/splits.py", x: 56, y: 1684, w: 1488, h: 488 },
+    { id: "S5", shortLabel: "5. Converts & UI", label: "5. Converts & Display", sub: "ingest/edgar/converts.py · signals/dilution_clock.py · dashboards/filings.py · overlays.py", x: 56, y: 2244, w: 1488, h: 320 }
+  ],
+  nodes: [
+    // STAGE 1
+    {
+      id: "T1", stage: "S1", kind: "trigger", x: 92, y: 76, w: 280, h: 74,
+      kicker: "RUN TRIGGERS", title: "Ingest Entry Points", sub: "Nightly | Onboard | Promote | Backfill",
+      summary: "Invokes `_form8k_leg` per resolved basket member inside the shared `DATA_TENANT_ID`, immediately after `_form4_leg` and before `_schedule13_leg` and split detection.",
+      details: [
+        "Nightly pass (`pipeline/daily.py` -> `ingest_thesis.py::_ingest_one`) runs `_form8k_leg` in its own isolated transaction under the company advisory lock (`db/write_lock.py`). Unlike Form 4 and 13D/G, `_form8k_leg` takes NO `filed_since` window because the item tape costs zero extra fetches; only cold names deferred past `onboard_nightly_max_names` skip tonight.",
+        "Cold-name onboarding (`pipeline/onboarding.py`) treats `form8k` as one of the three `HISTORY_LEGS` (`form4`, `form8k`, `schedule13`) that gate `done`.",
+        "Fast-lane Workbench promote (`start_ingest_job`) and predecessor backfill CLI (`pipeline/backfill_predecessor_filings.py`, dry-run default, `--apply` holds `repair_lock_or_exit`) run the exact same `_form8k_leg`."
+      ],
+      invariants: ["#11 Exact membership", "#12 DATA tenant"],
+      code: ["backend/pipeline/ingest_thesis.py::_form8k_leg", "backend/pipeline/onboarding.py::HISTORY_LEGS", "backend/pipeline/backfill_predecessor_filings.py"]
+    },
+    {
+      id: "E1", stage: "S1", kind: "process", x: 452, y: 76, w: 280, h: 74,
+      kicker: "LINEAGE", title: "Resolve CIK Lineage", sub: "_filers(conn, sec)",
+      summary: "Enumerates every CIK in the security's lineage (current CIK first) so reorganizations and redomiciles do not sever historical 8-Ks. Empty `sec.cik` returns `()` with zero fetches.",
+      details: [
+        "Includes current `security_master.cik`, prior CIKs from standing steward successor-CIK adopts (`security_cik_change`), and standing steward predecessor links (`security_predecessor`).",
+        "Each filing's `source_ref` EDGAR index URL is built from its own filer CIK; the surface comparison deduplicates any accession listed by two CIKs."
+      ],
+      invariants: ["#9 Recall is sacred", "#11 Exact membership"],
+      code: ["backend/securities/cik_lineage.py", "backend/pipeline/ingest_thesis.py::_filers"]
+    },
+    {
+      id: "E2", stage: "S1", kind: "external", x: 812, y: 76, w: 316, h: 74,
+      kicker: "SEC SUBMISSIONS", title: "Submissions JSON", sub: "submissions/CIK{10}.json (shared cache)",
+      summary: "Reads the company's EDGAR submissions index already cached moments earlier by `_form4_leg` (and prefetched by `pipeline/fetch_ahead.py` across the CIK lineage). Zero extra SEC requests for the item tape.",
+      details: [
+        "Walks `filings.recent` (~1,000 newest filings of all forms); older `filings.files[]` archive pages are not walked by `_form8k_leg`.",
+        "Reads parallel arrays: `form`, `accessionNumber`, `filingDate`, `items`, `acceptanceDateTime`, and `primaryDocument`.",
+        "The same cached submissions document also feeds `_stop_facts` (Stage 3), split candidate enumeration (Stage 4), and convertible-note scans (Stage 5)."
+      ],
+      invariants: ["#1 No lookahead", "#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/client.py::EdgarClient", "backend/ingest/edgar/submissions.py::fetch_submissions", "backend/pipeline/fetch_ahead.py"]
+    },
+    {
+      id: "E3", stage: "S1", kind: "process", x: 1208, y: 76, w: 304, h: 74,
+      kicker: "ENUMERATE & PARSE", title: "Match 8 Forms & Parse Items", sub: "CORPORATE_EVENT_FORMS · NULL if blank",
+      summary: "Filters `filings.recent` to `domain.edgar_forms.CORPORATE_EVENT_FORMS` and splits each row's comma-joined `items` string via `parse_item_codes`.",
+      details: [
+        "Ordinary 8-K forms (`ORDINARY_8K_FORMS`): `8-K`, `8-K/A`.",
+        "Succession reports (`SUCCESSION_8K_FORMS`): `8-K12B`, `8-K12B/A`, `8-K12G3`, `8-K12G3/A`, `8-K15D5`, `8-K15D5/A`.",
+        "`parse_item_codes` trims comma-separated codes (`'1.01,9.01'` -> `['1.01', '9.01']`). Absent or blank strings parse to `None` (never `[]`) so 'not yet resolved by EDGAR' never conflates with 'no items'."
+      ],
+      invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
+      code: ["backend/domain/edgar_forms.py::CORPORATE_EVENT_FORMS", "backend/ingest/edgar/submissions.py::form8k_filings", "backend/ingest/edgar/submissions.py::parse_item_codes"]
+    },
+    {
+      id: "P0", stage: "S1", kind: "process", x: 92, y: 208, w: 340, h: 72,
+      kicker: "LOOKUP EXISTING", title: "Load Latest per Accession", sub: "existing_8k_events(security_id)",
+      summary: "Queries `DISTINCT ON (accession) ... ORDER BY accession, recorded_at DESC, id DESC` on `fact_corporate_event` for `(tenant_id, security_id)` to build the append-if-changed compare surface.",
+      details: [
+        "Reads `accession`, `form`, `items`, `filed`, and `accepted`.",
+        "The latest stored version per accession represents what the current as-of tape says."
+      ],
+      invariants: ["#12 DATA tenant"],
+      code: ["backend/ingest/edgar/form8k.py::existing_8k_events"]
+    },
+    {
+      id: "D_CHG", stage: "S1", kind: "decision", x: 540, y: 208, w: 368, h: 72,
+      kicker: "DECISION · APPEND-IF-CHANGED", title: "Matches Stored Surface?", sub: "(form, items, filed) — accepted excluded",
+      summary: "Compares `(form, items, filed)` against the latest stored row for this accession. `accepted` is deliberately excluded so ingest never re-dates old rows on its own.",
+      details: [
+        "If `prior` exists and `(form, items, filed)` matches -> skip write (count-the-table idempotent).",
+        "If new accession, OR surface changed — notably `items` resolving from `NULL` to real codes once EDGAR classifies the filing — proceed to public clock and append a new version (`reversioned++`)."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/ingest/edgar/form8k.py::ingest_form8k"]
+    },
+    {
+      id: "SKIP_IDEM", stage: "S1", kind: "skip", x: 1144, y: 208, w: 368, h: 72,
+      kicker: "NO-OP", title: "Skip Duplicate Append", sub: "0 rows written (idempotent)",
+      summary: "The tape already records this exact `(form, items, filed)` surface; nothing is written.",
+      details: [
+        "Idempotency tests assert `count(*)` on `fact_corporate_event` before and after a re-run."
+      ],
+      invariants: [],
+      code: ["backend/ingest/edgar/form8k.py::ingest_form8k"]
+    },
+    {
+      id: "CLK", stage: "S1", kind: "process", x: 92, y: 340, w: 380, h: 86,
+      kicker: "PUBLIC CLOCK (2026-11-filings-dated-by-acceptance)", title: "Resolve Acceptance & valid_from", sub: "filing_acceptance() -> public_date(accepted, filed)",
+      summary: "Dates the filing by when EDGAR made it public so evening 8-Ks submitted after 17:30 ET count that night instead of waiting for the next business day's `filingDate`.",
+      details: [
+        "1. Trust listed `acceptanceDateTime` if ET date == `filed` (06:00-22:00 ET), OR if ET date is the prior SEC business day and 17:30-22:00 ET (Regulation S-T Rule 13(a)(2) evening roll).",
+        "2. Else check disk-cached `<accession>-index-headers.html` ONLY (`cached_header_acceptance`, 0 network requests) under the same trust test.",
+        "3. Else carry forward `prior.accepted` if `prior.filed == filed` (re-version never loses a known time).",
+        "4. Else `accepted = None` (`dated_by_filing++`); `valid_from = edgar_night(accepted)` if trusted, else `filed` (late, never early)."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/ingest/edgar/form8k.py::filing_acceptance", "backend/ingest/edgar/acceptance.py::resolve_public_acceptance", "backend/ingest/edgar/acceptance.py::public_date"]
+    },
+    {
+      id: "DB", stage: "S1", kind: "store", x: 560, y: 340, w: 376, h: 86,
+      kicker: "BITEMPORAL FACT TABLE", title: "Append to fact_corporate_event", sub: "DATA_TENANT_ID · recorded_at = now() · no_update",
+      summary: "Appends an immutable versioned row to `fact_corporate_event` with `source_ref` pointing to the EDGAR filing-index URL, then commits the leg's own transaction.",
+      details: [
+        "Columns: `id`, `tenant_id`, `security_id`, `form`, `items` (`text[]`, nullable), `accession`, `filed`, `accepted` (timestamptz, nullable), `source_ref`, `valid_from`, `valid_to`, `recorded_at`.",
+        "Natural identity: `(tenant_id, security_id, accession)`; version unique adds `recorded_at`. Protected by Postgres `BEFORE UPDATE` trigger `no_update`.",
+        "Stores EVERY 8-K and succession form regardless of item cut (#9 recall); policy is applied only on read."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability", "#9 Recall is sacred", "#12 DATA tenant"],
+      code: ["backend/db/migrations/0038_fact_corporate_event.sql", "backend/db/migrations/0072_filing_acceptance_dates.sql", "backend/db/bitemporal.py::append_fact"]
+    },
+    {
+      id: "REPAIR", stage: "S1", kind: "trigger", x: 1144, y: 340, w: 368, h: 86,
+      kicker: "OPERATOR CLIs (DRY-RUN DEFAULT)", title: "Repair & Backfill CLIs", sub: "repair_filing_dates · backfill_predecessor",
+      summary: "Operator maintenance CLIs. Both are dry-run by default; `--apply` acquires `repair_lock_or_exit` (exit 75 if busy) and logs a `data_repair` journal row (`repair_filing_dates` also checks before/after table counts).",
+      details: [
+        "`pipeline.repair_filing_dates` (`--tables 8k`): cache-only (0 SEC requests); appends re-dated versions when trusted acceptance falls on an earlier market day (`--same-day` opts into same-day) and calls `mark_changed`.",
+        "`pipeline.backfill_predecessor_filings`: runs `_form8k_leg` (with Form 4, 13D/G, and filing index) for newly linked predecessor CIKs immediately instead of waiting for the next nightly pass."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/pipeline/repair_filing_dates.py", "backend/pipeline/backfill_predecessor_filings.py"]
+    },
+
+    // STAGE 2
+    {
+      id: "D_SW", stage: "S2", kind: "decision", x: 560, y: 572, w: 376, h: 68,
+      kicker: "DECISION · MASTER SWITCHES", title: "Detector Master Switch ON?", sub: "corporate_risk (ON) | corporate_catalyst (OFF)",
+      summary: "Each detector checks its own master switch FIRST in `detect()` before performing any point-in-time table read (`score()` stays ungated for pure tests).",
+      details: [
+        "`CallConfig.corporate_risk_enabled` defaults ON; `CallConfig.corporate_catalyst_enabled` stays parked OFF by default.",
+        "Replay CLI overrides independently via `--corporate-risk` / `--no-corporate-risk` (`ALPHADECK_CORPORATE_RISK`) and `--corporate-catalyst` / `--no-corporate-catalyst` (`ALPHADECK_CORPORATE_CATALYST`)."
+      ],
+      invariants: [],
+      code: ["backend/signals/corporate_risk.py::detect", "backend/signals/corporate_catalyst.py::detect", "backend/domain/config.py::CallConfig"]
+    },
+    {
+      id: "NOOP_SW", stage: "S2", kind: "skip", x: 1144, y: 572, w: 368, h: 68,
+      kicker: "DISABLED", title: "No Fire (0 PIT Reads)", sub: "detect() returns None immediately",
+      summary: "When a detector's switch is OFF, `detect()` returns `None` without touching `pit.corporate_event_facts`. Stored rows remain intact on the tape and visible in UI drawers.",
+      details: [
+        "`corporate_catalyst` currently takes this branch in production while `corporate_risk` proceeds."
+      ],
+      invariants: [],
+      code: ["backend/signals/corporate_catalyst.py::detect", "backend/signals/corporate_risk.py::detect"]
+    },
+    {
+      id: "D_SUCC", stage: "S2", kind: "decision", x: 560, y: 700, w: 376, h: 68,
+      kicker: "DECISION · PIT READ + FORM CUT", title: "PIT Read: Succession Form?", sub: "event_facts() cuts SUCCESSION_8K_FORMS",
+      summary: "Reads `pit.corporate_event_facts(security_id)` with unbounded horizon (`fact_corporate_event: None`) under `db/public_clock.py`, then filters out succession reports by FORM in `event_facts()`.",
+      details: [
+        "Both `corporate_risk` and `corporate_catalyst` share `signals/corporate_events.py::event_facts` on live Postgres and replay DuckDB.",
+        "Cut is strictly by FORM (`is_succession_8k`: `8-K12B`, `8-K12G3`, `8-K15D5` and `/A`), never by item code. Ordinary `8-K` / `8-K/A` rows carrying the same items still evaluate normally."
+      ],
+      invariants: ["#1 No lookahead", "#3 Deterministic triggers", "#9 Recall is sacred"],
+      code: ["backend/signals/corporate_events.py::event_facts", "backend/domain/edgar_forms.py::is_succession_8k", "backend/db/public_clock.py"]
+    },
+    {
+      id: "SKIP_SUCC", stage: "S2", kind: "skip", x: 1144, y: 700, w: 368, h: 68,
+      kicker: "EXCLUDED BY FORM", title: "Skip Succession Report", sub: "8-K12B/12G3/15D5 stay on tape & UI (#9)",
+      summary: "A successor issuer's reorganization report carries ordinary item codes (such as `3.01` listing transfer, `3.02` share exchange, `5.02` carried-over officers) that describe the reorganization rather than a risk or catalyst.",
+      details: [
+        "Never fires, arms, vetoes, or rides a signal's provenance.",
+        "Remains stored on `fact_corporate_event` and visible on filings dashboards and episode drawers; also feeds the nightly predecessor scan (Stage 3)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
+      code: ["backend/signals/corporate_events.py::event_facts", "backend/domain/edgar_forms.py::SUCCESSION_8K_FORMS"]
+    },
+    {
+      id: "D_ITEM", stage: "S2", kind: "decision", x: 560, y: 828, w: 376, h: 72,
+      kicker: "DECISION · POLICY MAP + LIVENESS", title: "Live Policy-Mapped Item?", sub: "live_policy_items() · CallConfig.corporate_event_items",
+      summary: "Matches each ordinary 8-K's `items` against `CallConfig.corporate_event_items` for the detector's role (`RISK_SIGNAL` or `ENTRY_TRIGGER`) and tests `entry_signal_is_live(valid_from, policy.liveness_days, asof)`.",
+      details: [
+        "Evidence/policy seam: item policy lives in `CallConfig` and is applied on read, so retuning re-derives every call with zero re-ingest.",
+        "Rows with `valid_from > asof`, `items = None` (unresolved), unmapped items (such as `1.01`, `2.02`, `7.01`, `8.01`, `9.01`), or expired liveness windows yield no triples.",
+        "Freshness for risk signals is detector-enforced here because the assembler does not age risk signals."
+      ],
+      invariants: ["#1 No lookahead", "#3 Deterministic triggers"],
+      code: ["backend/signals/corporate_events.py::live_policy_items", "backend/domain/config.py::CorporateEventItemPolicy", "backend/signals/common.py::entry_signal_is_live"]
+    },
+    {
+      id: "NOOP_EV", stage: "S2", kind: "skip", x: 1144, y: 828, w: 368, h: 72,
+      kicker: "QUIET", title: "No Fire (Stored Only)", sub: "NULL items, unmapped (1.01, 2.02...), or expired",
+      summary: "Returns `None` from `score()`. Item `1.01` (material definitive agreement) stays stored on the tape for recall and display but is absent from the policy map so financing agreements do not fire bullish catalysts.",
+      details: [
+        "If `items` was `NULL` and EDGAR later populates a mapped item, the next nightly pass re-versions `fact_corporate_event` and the detector evaluates it on read."
+      ],
+      invariants: ["#7 Inverse loudness", "#9 Recall is sacred"],
+      code: ["backend/signals/corporate_risk.py::score", "backend/signals/corporate_catalyst.py::score"]
+    },
+    {
+      id: "SIG_RISK", stage: "S2", kind: "event", x: 100, y: 966, w: 380, h: 86,
+      kicker: "RISK SIGNAL (DEFAULT ON)", title: "Emit CORPORATE_RISK", sub: "3.01/3.02/4.01 moderate · 4.02/1.03 severe",
+      summary: "Emits ONE `SignalEvent(role=RISK_SIGNAL, kind=CORPORATE_RISK, grade=None)` per security, headlined by the max-severity live item with every other live risk item enumerated in label and provenance.",
+      details: [
+        "Deterministic sort key: `(policy.score, valid_from, accession, item)` descending for live/replay byte parity.",
+        "Moderate items (`3.01` listing deficiency, `3.02` unregistered equity sales, `4.01` auditor change) score below `risk_block_severity` (counter-case + single confidence haircut).",
+        "Severe items (`4.02` non-reliance/restatement, `1.03` bankruptcy) score `>= risk_block_severity` and withhold the Armed call on timing. Label displays SEC `filed` date while `asof` uses public `valid_from`."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability", "#13 Pure & deterministic"],
+      code: ["backend/signals/corporate_risk.py::score", "backend/domain/enums.py::Kind.CORPORATE_RISK"]
+    },
+    {
+      id: "SIG_CAT", stage: "S2", kind: "event", x: 560, y: 966, w: 376, h: 86,
+      kicker: "ENTRY TRIGGER (PARKED OFF)", title: "Emit CATALYST (FLIP)", sub: "5.02 personnel · Key-1 conviction",
+      summary: "When `corporate_catalyst_enabled` is ON, emits ONE `SignalEvent(role=ENTRY_TRIGGER, kind=CATALYST)` from the strongest live trigger item (currently Item `5.02` officer/director departure or appointment, `CatalystType.PERSONNEL`, `Grade.FLIP`).",
+      details: [
+        "Selection key: `(policy.grade is Grade.CORE, valid_from, accession, item)` max; all live trigger items ride `provenance` chronologically with `source='8-k'`.",
+        "Reuses `Kind.CATALYST` so `conviction_kinds`, co-location arming, and `call_grade=max` compose with zero assembler changes."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability", "#14 Property-keyed behavior"],
+      code: ["backend/signals/corporate_catalyst.py::score", "backend/domain/enums.py::Kind.CATALYST"]
+    },
+    {
+      id: "ASM", stage: "S2", kind: "process", x: 180, y: 1112, w: 460, h: 80,
+      kicker: "CALL COMPOSITION", title: "Call Assembler", sub: "Severe risk vetoes timing · Moderate cuts confidence · 5.02 WARMS",
+      summary: "Composes `CORPORATE_RISK` and `CATALYST` purely by role, score, and kind membership with zero 8-K special-casing.",
+      details: [
+        "Severe `CORPORATE_RISK` (`score >= risk_block_severity`) withholds an Armed call on timing (never vetoes the thesis; advisory gate logs overrides).",
+        "Moderate `CORPORATE_RISK` contributes counter-case context and one confidence penalty per active risk kind (`calls/confidence.py::_max_score_by_kind`).",
+        "When enabled, `CATALYST` (`5.02`) is a Key-1 conviction: WARMS alone and ARMS only with a co-located Key-2 confirmation."
+      ],
+      invariants: ["#4 Opinionated on timing", "#5 Advisory only", "#7 Inverse loudness", "#13 Pure & deterministic", "#14 Property-keyed behavior"],
+      code: ["backend/calls/assembler.py", "backend/calls/confidence.py"]
+    },
+    {
+      id: "CALL_OUT", stage: "S2", kind: "ui", x: 820, y: 1112, w: 600, h: 80,
+      kicker: "DOWNSTREAM SURFACES", title: "CallCard, Editions, Scoreboard & Replay", sub: "Board · Cockpit · Editions · key1='corporate_catalyst'",
+      summary: "Surfaces live and historical CallCards across the Board, Cockpit, nightly Editions, Scoreboard, and backtest Replay.",
+      details: [
+        "Replay Key-1 attribution (`replay/key1.py::trigger_source`) distinguishes `Kind.CATALYST` detectors by `Provenance.source`: `'8-k'` classifies as `'corporate_catalyst'` (precedence behind `'insider'`, `'activist'`, and `'ratified_catalyst'`, ahead of `'revenue_accel'` and `'theme'`)."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/replay/key1.py::trigger_source", "backend/replay/run.py"]
+    },
+
+    // STAGE 3
+    {
+      id: "SUCC_RD", stage: "S3", kind: "process", x: 92, y: 1334, w: 380, h: 80,
+      kicker: "STOP-FACTS READ (0 EXTRA FETCHES)", title: "Read Succession & Stop-Facts", sub: "_stop_facts: 8-K12B/12G3/15D5, 5.03, Form 15+8-K",
+      summary: "At the end of `_ingest_one`, `_stop_facts` walks the current CIK's cached submissions JSON to extract succession reports, succession context, item-5.03 name-change 8-Ks, and Form 15 deregistration 8-Ks.",
+      details: [
+        "`succession_filings` extracts `SUCCESSION_8K_FORMS`; `succession_context` anchors on the newest original succession report to check prior `PERIODIC_FORMS` (`own_history`), post-anchor `EXIT_FORMS` (`15*`/`25*`), and `CARRY_ON_FORMS` + active ticker stand-down (`reporting_after_exit`).",
+        "`name_change_filings` reads ordinary `8-K`/`8-K/A` with Item `5.03` (explicitly excluding succession forms).",
+        "`deregistration` pairs the newest Form 15 with `CORPORATE_EVENT_FORMS` carrying `1.03`, `2.01`, `3.03`, `5.01` or `8-K15D5`/`/A` filed within `DEREGISTRATION_EVENT_DAYS` up to it."
+      ],
+      invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
+      code: ["backend/pipeline/ingest_thesis.py::_stop_facts", "backend/ingest/edgar/succession.py::succession_context", "backend/ingest/edgar/submissions.py::name_change_filings", "backend/ingest/edgar/submissions.py::deregistration"]
+    },
+    {
+      id: "D_REL", stage: "S3", kind: "decision", x: 560, y: 1334, w: 396, h: 80,
+      kicker: "DECISION · PREDECESSOR SCAN", title: "Unlinked Successor & Relevance?", sub: "No lineage link · age · own_history · wrong_direction",
+      summary: "Nightly `run_successor_scan` (live passes only, read-only DB connection, fail-open) checks members with succession filings whose CIK lineage has no predecessor link, finds qualifying sibling master rows, and classifies relevance on pass `asof`.",
+      details: [
+        "Qualifying sibling (`PredecessorCandidate`): another `security_master` row holding the member's ticker or `price_symbol` whose CIK SEC's ticker map no longer lists (exact identifiers only, #11; never parses 8-K12B prose). One match -> `recommended`; zero or multiple -> `predecessor unknown` (steward types CIK).",
+        "Rule 1 (time limit): newest succession report older than `asof - predecessor_link_relevance_days` -> `quiet_reason = 'stale_report'`.",
+        "Rule 2 (own history): periodic report strictly before original succession report -> `quiet_reason = 'own_history'` (short window stays loud).",
+        "Rule 3 (`wrong_direction`): exit form (`15*`/`25*`) on/after anchor without `reporting_after_exit` stays LOUD regardless of rules 1-2 with `recommended = None` (move to successor instead). Also checks `predecessor_link_ack`."
+      ],
+      invariants: ["#1 No lookahead", "#10 Model recommends, person decides", "#11 Exact membership"],
+      code: ["backend/pipeline/successor_cik.py::run_successor_scan", "backend/pipeline/successor_cik.py::PredecessorRow"]
+    },
+    {
+      id: "SUCC_QUIET", stage: "S3", kind: "skip", x: 1144, y: 1334, w: 368, h: 80,
+      kicker: "QUIET FOLD (WB#2)", title: "Quiet Fold on Admin", sub: "stale_report | own_history | steward ack · no page",
+      summary: "Non-owed predecessor rows move to the Admin panel's quiet fold with their exact reason, remain linkable by the steward, and never page.",
+      details: [
+        "A steward's 'No link needed' (`predecessor_link_ack`, migration 0234) is keyed by `(security_id, member_cik, succession_accession)` (storing the newest succession accession) so a brand-new succession report reopens it automatically."
+      ],
+      invariants: ["#7 Inverse loudness", "WB#2 Keep it visible"],
+      code: ["backend/pipeline/successor_cik.py::PredecessorRow.owed", "backend/db/migrations/0234_predecessor_link_ack.sql"]
+    },
+    {
+      id: "AUX_MON", stage: "S3", kind: "ui", x: 92, y: 1502, w: 380, h: 86,
+      kicker: "AUXILIARY 8-K MONITORS", title: "Rename & Deregistration Evidence", sub: "Item 5.03 -> rename_probe · Form 15+8-K -> tape_health",
+      summary: "Display-only evidence read from the same cached submissions walk: Item `5.03` ordinary 8-Ks accompany ticker rename recommendations, and Form 15 + 45-day 8-K events explain never-priced deregistered names.",
+      details: [
+        "Rename probe (`pipeline/rename_probe.py`) cites `name_change_filings` beside EDGAR `formerNames` on Admin Price feed repairs.",
+        "Tape health (`pipeline/tape_health.py`) displays `deregistration` SEC item titles only (never reading filing prose). Thesis Gardener (`gardener/detectors.py::detect_lifecycle_events`) reads `submissions.deregistration` AND calls `submissions.form8k_filings` directly to emit quiet Inbox `LifecycleSignal` items (`bankruptcy_8k` on Item `1.03`, `merger_close_8k` on Item `5.01` or `2.01` with empty `edgar_tickers`)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability"],
+      code: ["backend/pipeline/rename_probe.py", "backend/pipeline/tape_health.py", "backend/gardener/detectors.py"]
+    },
+    {
+      id: "SUCC_ADM", stage: "S3", kind: "ui", x: 560, y: 1502, w: 396, h: 86,
+      kicker: "ADMIN · STEWARD RATIFICATION", title: "Admin Successor CIK Panel", sub: "Pages once · Link predecessor or No link needed",
+      summary: "Owed new rows page once via `notify` (`carried_successors` diff key). The steward ratifies every link or successor-CIK adopt on Admin (`/admin/price-feed/...`, `require_super_admin`).",
+      details: [
+        "Also surfaces successor-CIK recommendations when a stored CIK lists `edgar_tickers == ()` while SEC's ticker map assigns our symbol to a new CIK (displaying the successor's `8-K12B`/`8-K12G3` as evidence).",
+        "Linking a predecessor makes zero network requests and changes no `security_master` column."
+      ],
+      invariants: ["#10 Model recommends, person decides", "WB#1 Reversibility"],
+      code: ["backend/app/routers/admin_price_feed.py", "backend/notify/__init__.py"]
+    },
+    {
+      id: "DB_PRED", stage: "S3", kind: "store", x: 1144, y: 1502, w: 368, h: 86,
+      kicker: "APPEND-ONLY LINEAGE TABLE", title: "Append security_predecessor", sub: "0225 no_update · Undo inverse · feeds E1 lineage",
+      summary: "Appends a `link` row to `security_predecessor` (migration 0225, `DATA_TENANT_ID`, `no_update`). Reversing appends an `undo` row naming the link (WB#1).",
+      details: [
+        "Once standing, `securities/cik_lineage.py` includes the predecessor CIK in `_filers(conn, sec)` (Node `E1`) on the next nightly pass, or immediately via `pipeline.backfill_predecessor_filings --apply`."
+      ],
+      invariants: ["#11 Exact membership", "#12 DATA tenant", "WB#1 Reversibility"],
+      code: ["backend/db/migrations/0225_security_predecessor.sql", "backend/repositories/predecessor_link_repo.py", "backend/securities/cik_lineage.py"]
+    },
+
+    // STAGE 4
+    {
+      id: "SP_CLI", stage: "S4", kind: "trigger", x: 92, y: 1740, w: 324, h: 80,
+      kicker: "SPLIT ENTRY POINTS", title: "Split Run Entry Points", sub: "Nightly detect_splits · split_history · backfill",
+      summary: "Runs per company in `_ingest_one` right after `_form8k_leg`/`_schedule13_leg` and BEFORE the price leg so confirmed splits rescale tonight's bars on night one. Also runs in onboarding (`split_history`) and operator CLI (`backfill_splits`).",
+      details: [
+        "Nightly (`pipeline/detect_splits.py`): one whole-market Massive.com pull (`POLYGON_LOOKBACK_DAYS`), then per-company check inside its own fail-open transaction.",
+        "Newcomer fill (`pipeline/split_history.py`): runs in the 30-min onboarding job outside the nightly window for any live basket joiner lacking a `security_split_history` row.",
+        "Operator CLIs (`pipeline.detect_splits`, `pipeline.backfill_splits`): dry-run by default; `--apply` holds the call-of-record lock (`run_lock`, exit 75 if busy)."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/pipeline/detect_splits.py", "backend/pipeline/split_history.py", "backend/pipeline/backfill_splits.py"]
+    },
+    {
+      id: "SP_SEL", stage: "S4", kind: "process", x: 500, y: 1740, w: 380, h: 80,
+      kicker: "CANDIDATE SELECTION", title: "Select Split-Item 8-Ks (6-K/Reg A)", sub: "3.03/5.03 charter · 7.01/8.01 catch-all · NULL",
+      summary: "Reads `fact_corporate_event` and `filings.recent` (`SecReader.refs`) for ordinary `8-K`/`8-K/A` filings carrying `SPLIT_8K_ITEMS` (`3.03`, `5.03`, `7.01`, `8.01`) or unresolved `items = None`, plus `6-K` and Reg A (`1-A`, `1-U`) forms.",
+      details: [
+        "Massive.com window: `[execution_date - 120d, + 10d]`; SEC-only nightly lookback: `SEC_LOOKBACK_DAYS` (60d).",
+        "Classifies each 8-K via `screen_of`: charter (`3.03`/`5.03`) or unresolved items -> `SCREEN_RESTATED`; catch-all (`7.01`/`8.01` without `3.03`/`5.03`) -> `SCREEN_CATCH_ALL`.",
+        "`_submission_filings` filters to `SEC_FORMS` (`_8K_FORMS = {'8-K', '8-K/A'}`, excluding succession forms and admitting `items=None`), while `_corporate_events` reads stored `fact_corporate_event` rows with non-empty `items` intersecting `SPLIT_8K_ITEMS` (without filtering `SUCCESSION_8K_FORMS`)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
+      code: ["backend/pipeline/backfill_splits.py::SPLIT_8K_ITEMS", "backend/pipeline/backfill_splits.py::screen_of", "backend/pipeline/backfill_splits.py::_corporate_events"]
+    },
+    {
+      id: "SP_EXT", stage: "S4", kind: "external", x: 964, y: 1740, w: 548, h: 80,
+      kicker: "FULL-SUBMISSION FETCH + DETERMINISTIC EXTRACT", title: "Fetch Full .txt & Deterministic Extract", sub: "forms/{acc}/{acc}.txt + SHA-1 memo · EX-99.x · restatement & known_for",
+      summary: "Fetches `{accession}.txt` once ever into the immutable `forms/` cache (under shared SEC budget), caches readings in a SHA-1 module-versioned extraction memo, and extracts ratio, first session (`trading` or `legal`), call-offs, and verbatim passage.",
+      details: [
+        "`relevant_documents` reads the 8-K body + `EX-99.x` press releases; skips `EX-3.x` charter exhibits, XBRL/graphics, and subsidiary releases of another listed issuer.",
+        "Matches five deterministic ratio phrasings (`N-for-M`, `N:M`, `N for every M`, `A additional for every B`, `every M into N`) inside share-split sentences only; never uses an LLM (#3).",
+        "Screens out authorized ranges, `> HISTORICAL_GAP_DAYS` past splits, already-confirmed `known_for` splits, IPO `PRE_LISTING` splits, `ADS_TERMINATION`, and `ADS_RATIO_CHANGE`; runs `extract_split_screened` on charter/unresolved 8-Ks and `extract_split(filed=...)` on catch-alls."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability"],
+      code: ["backend/ingest/edgar/split_filing.py::extract_split_screened", "backend/ingest/edgar/split_filing.py::relevant_documents", "backend/pipeline/backfill_splits.py::known_for"]
+    },
+    {
+      id: "MASSIVE", stage: "S4", kind: "external", x: 92, y: 1900, w: 324, h: 78,
+      kicker: "INDEPENDENT CONFIRMING SOURCES", title: "Massive.com Splits & Tape", sub: "1 nightly pull · WIDE_FORMS · first-served bars",
+      summary: "Supplies the second independent source required for auto-confirmation: Massive.com's whole-market split reference, targeted `WIDE_FORMS` (periodic/ADR/prospectus) on unmatched Massive.com rows, and first-served EOD bars (`with_tape`, confirming only).",
+      details: [
+        "Matches Massive.com rows by current ticker, `price_symbol`, or `security_ticker_history` former tickers.",
+        "`tape_at` reads first-served `fact_price_eod` bars (skipping `price_bar_fill` vendor gap fills); tape confirms only alongside one documentary source, never alone, never on forward splits, and never against a call-off stating the ratio."
+      ],
+      invariants: ["#1 No lookahead", "#3 Deterministic triggers"],
+      code: ["backend/ingest/polygon_splits.py", "backend/pipeline/detect_splits.py::tape_at", "backend/pipeline/backfill_splits.py::WIDE_FORMS"]
+    },
+    {
+      id: "SP_CO", stage: "S4", kind: "decision", x: 580, y: 1900, w: 384, h: 78,
+      kicker: "DECISION · CALL-OFF & ABSTAIN", title: "Call-Off Wording or Abstain?", sub: "split_calloff.read_sentence() · ranges · past · ADS",
+      summary: "Runs `ingest/edgar/split_calloff.py::read_sentence` FIRST on every sentence (kinds `decision` and `failed_vote`, guarded against modals, conditions, covenants, completed splits, and status lines) and abstains whenever zero or >1 operative ratios remain.",
+      details: [
+        "Call-off sentences contribute kind `called_off` ratios and date nothing; with no other operative ratio, the filing abstains as `CALLED_OFF` while carrying `SplitExtraction.calloff`.",
+        "Also abstains on range-only filings, past-only ratios, conflicting ratios, missing direction, `PRE_LISTING`, `ADS_TERMINATION`, or `CONSOLIDATED_AND_SUBDIVIDED`."
+      ],
+      invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/split_calloff.py::read_sentence", "backend/ingest/edgar/split_filing.py"]
+    },
+    {
+      id: "SP_UNP", stage: "S4", kind: "skip", x: 1144, y: 1900, w: 368, h: 78,
+      kicker: "ABSTAINED / CALL-OFF RECORDED", title: "Abstain (CALLED_OFF / Unplaced)", sub: "Run artifact · blocks tape confirm · demote trigger",
+      summary: "Never silently dropped (#9): unplaced split filings and call-offs are written to the run artifact (`unplaced`, `calloffs`) and served to Admin Splits (`pipeline/split_unplaced.py`).",
+      details: [
+        "Blocks `with_tape` auto-confirmation for any Massive.com row whose window has a call-off stating that ratio.",
+        "Under `split_calloff_warn`, matching listed splits show a call-off warning and page once (`check_called_off`). Under `split_calloff_demote`, a same-ratio call-off filed `<= first_session` demotes live system-listed splits (`refuse_called_off`, `action='demote'`)."
+      ],
+      invariants: ["#6 Explainability", "#9 Recall is sacred"],
+      code: ["backend/domain/split_calloffs.py::refuse_called_off", "backend/pipeline/split_unplaced.py", "backend/pipeline/detect_splits.py::check_called_off"]
+    },
+    {
+      id: "SP_DEC", stage: "S4", kind: "decision", x: 600, y: 2066, w: 344, h: 80,
+      kicker: "DECISION · TWO-SOURCE RULE", title: "Two-Source Exact Agreement?", sub: "decide() · with_tape() · refuse_called_off()",
+      summary: "Auto-confirms ONLY when two independent sources agree on the exact ratio (as fractions) and first session (exact for `trading` dates; within `SESSION_TOLERANCE` for `legal` dates), and no call-off demotes it.",
+      details: [
+        "Newer filings supersede earlier ones (`domain.splits.current` / `supersedes`). Late 8-Ks arriving after Massive.com's 30-day pull still match the stored Massive.com row (`plan_against`).",
+        "Auto-set-aside distributions (forward splits below `split_distribution_max_factor` listed only by Massive.com, or `stock_dividend` over an abstain) and ADR terminations (`with_adr_termination` when an `ADS_TERMINATION` filing sits in the window) land as restorable `rejected`.",
+        "Demoted live rows (call-off by first session, or absent from `VENDOR_WITHDRAWN_PULLS` consecutive `split_vendor_pull` fetches) route to `needs_review` (`action='demote'`)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#10 Model recommends, person decides"],
+      code: ["backend/domain/splits.py::decide", "backend/domain/splits.py::with_tape", "backend/pipeline/detect_splits.py::plan_against"]
+    },
+    {
+      id: "SP_CONF", stage: "S4", kind: "store", x: 92, y: 2066, w: 324, h: 80,
+      kicker: "APPEND-ONLY SPLIT LIST", title: "Confirmed / Announced", sub: "security_split · applied by price leg tonight",
+      summary: "Appends `status='confirmed'` (`effective_date <= asof`) or `'announced'` (future session) with `confirmed_via` (`auto:sec+polygon`, `auto:sec+tape`, or `auto:polygon+tape`) to `security_split` (`no_update` + `no_delete`).",
+      details: [
+        "Runs BEFORE the price leg in `_ingest_one` so confirmed splits rescale pre-split bars on night one, inform insider price screens (`tape_scale`), adjust market cap, and lift the split-night hold."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability", "#12 DATA tenant"],
+      code: ["backend/db/migrations/0052_security_split.sql", "backend/db/migrations/0061_security_split_detect.sql", "backend/repositories/split_repo.py"]
+    },
+    {
+      id: "SP_REV", stage: "S4", kind: "ui", x: 1144, y: 2066, w: 368, h: 80,
+      kicker: "ADMIN SPLITS · STEWARD QUEUE", title: "Needs Review / Demoted -> Admin", sub: "/admin/splits (require_super_admin) · WB#1 inverse",
+      summary: "Single-source candidates, source disagreements, and demoted splits append `status='needs_review'` on `security_split` for steward review on Admin Splits (never overwritten once the steward decides or once demoted).",
+      details: [
+        "Steward actions: Confirm SEC / Massive.com / cited values (with tape-step guard), Reject, Revoke, Restore, or Add from an unplaced filing or unlisted jump (WB#1 reversible, WB#2 grayed not deleted).",
+        "Protected by optimistic version check (409 on stale card) and `require_super_admin` (`app/main.py`)."
+      ],
+      invariants: ["#6 Explainability", "#10 Model recommends, person decides", "WB#1 Reversibility", "WB#2 Keep it visible"],
+      code: ["backend/app/routers/admin_splits.py", "backend/db/migrations/0236_split_demote_and_vendor_pull.sql"]
+    },
+
+    // STAGE 5
+    {
+      id: "CONV_SCAN", stage: "S5", kind: "external", x: 92, y: 2300, w: 380, h: 86,
+      kicker: "CONVERTIBLE-NOTE 8-Ks (NOT NIGHTLY)", title: "Convertible-Note 8-K Parser", sub: "converts.py · seed.py / library scanner",
+      summary: "Deterministically parses boilerplate convertible senior notes issuance 8-Ks (and pricing press releases) into `ConvertTerms` via plain regex (`clean_filing_text` + `parse_convert_terms`).",
+      details: [
+        "Not wired into `_ingest_one` tonight: currently invoked by `pipeline/seed.py` on seed fixtures; `discover_convert_issuance` is an autonomous library scanner over up to `max_scan` recent `8-K` primary documents.",
+        "Fail-visible (#9): skips and logs individual HTTP errors (`_tolerable_fetch_error`), re-raises systemic faults (`CacheMiss`, missing UA), and raises `ConvertScanDegraded` if every attempted 8-K fetch fails."
+      ],
+      invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/converts.py::parse_convert_terms", "backend/ingest/edgar/converts.py::discover_convert_issuance", "backend/pipeline/seed.py"]
+    },
+    {
+      id: "DB_DIL", stage: "S5", kind: "store", x: 552, y: 2300, w: 340, h: 86,
+      kicker: "BITEMPORAL FACT TABLE", title: "Append to fact_dilution", sub: "DATA_TENANT_ID · valid_from = issued_date · no_update",
+      summary: "Appends parsed `ConvertTerms` JSON (`instrument_kind='convertible_notes'`) plus `shares_outstanding` basis to `fact_dilution` (migration 0004, `no_update`) and stamps `mark_changed`.",
+      details: [
+        "Columns: `instrument_kind`, `accession`, `principal_total_usd`, `shares_outstanding`, `shares_outstanding_ref`, `terms` (jsonb), `valid_from` (`terms.issued_date`), `recorded_at`."
+      ],
+      invariants: ["#1 No lookahead", "#12 DATA tenant"],
+      code: ["backend/ingest/edgar/converts.py::ingest_convert_terms", "backend/db/migrations/0004_dilution.sql"]
+    },
+    {
+      id: "DIL_SIG", stage: "S5", kind: "event", x: 972, y: 2300, w: 540, h: 86,
+      kicker: "SINGLE DILUTION OVERHANG (#8)", title: "dilution_clock & Workbench Meter", sub: "overhang_pct() ONCE -> DILUTION_RISK (veto if severe) + meter",
+      summary: "Computes gross convertible overhang % ONCE (`overhang_pct`, invariant #8) over non-matured `fact_dilution` rows (`maturity_date >= asof`), feeding both the Workbench dilution meter and `SignalEvent(Role.RISK_SIGNAL, Kind.DILUTION_RISK)` into the Call Assembler.",
+      details: [
+        "Uses the latest shares basis ordered by `(valid_from, accession)` for live/replay byte parity.",
+        "Scales overhang against `dilution_overhang_severe_pct` and `dilution_severe_score` (capped at 0.95); score `>= risk_block_severity` withholds the Armed call on timing; provenance cites `'8-k'` accession."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability", "#8 Single dilution overhang"],
+      code: ["backend/signals/dilution_clock.py::overhang_pct", "backend/signals/dilution_clock.py::score"]
+    },
+    {
+      id: "DIRECT", stage: "S5", kind: "ui", x: 92, y: 2456, w: 1420, h: 84,
+      kicker: "DIRECT TAPE & DISPLAY READERS (ALL 8 FORMS, ALL ITEMS)", title: "Filings Dashboards · Episode Drawers · Replay Mirror · SPAC Radar", sub: "dashboards/filings.py (Evidence Ledger, Chain Map, Read-Throughs, Ticker Lookup) · overlays.py · replay/export.py · radar/spac.py",
+      summary: "Display and export readers query `fact_corporate_event` and `fact_dilution` directly without fire-policy filtering so every 8-K, succession report, unmapped item, and `NULL`-item row remains visible.",
+      details: [
+        "Filings dashboards (`dashboards/filings.py::rows_from_corporate_events`, dated by `filed` fallback `valid_from`): maps every standard SEC item code via `item_label` + `STANDARD_8K_ITEMS`, tags `items=None` as `'items not yet resolved'`, and deduplicates against `fact_filing_index` so the richer 8-K row wins.",
+        "Ticker Lookup & Scoreboard Episode Drawer (`scoreboard/overlays.py::episode_corporate_events`, dated by `valid_from`): returns every stored 8-K in-window with zero server-side item cut (#9); `items=None` ships honestly as null.",
+        "Replay Mirror (`replay/export.py::FACT_TABLES`): exports `fact_corporate_event` and `fact_dilution` to Parquet for `replay/pit.py`. Separately, SPAC Radar (`radar/spac.py`) watches `8-K`/`8-K/A` for known blank-check shells in the EDGAR daily index (Item `1.01` joins DA-class term matching)."
+      ],
+      invariants: ["#6 Explainability", "#9 Recall is sacred", "WB#2 Keep it visible"],
+      code: ["backend/dashboards/filings.py::rows_from_corporate_events", "backend/scoreboard/overlays.py::episode_corporate_events", "backend/replay/export.py", "backend/radar/spac.py"]
+    }
+  ],
+  edges: [
+    // Stage 1
+    { id: "e_T1_E1", from: "T1", to: "E1", pts: [[372,113],[452,113]] },
+    { id: "e_E1_E2", from: "E1", to: "E2", pts: [[732,113],[812,113]] },
+    { id: "e_E2_E3", from: "E2", to: "E3", pts: [[1128,113],[1208,113]] },
+    { id: "e_E3_P0", from: "E3", to: "P0", pts: [[1360,150],[1360,178],[262,178],[262,208]] },
+    { id: "e_P0_CHG", from: "P0", to: "D_CHG", pts: [[432,244],[540,244]] },
+    { id: "e_CHG_SKIP", from: "D_CHG", to: "SKIP_IDEM", label: "Yes (unchanged)", labelPos: [1026,244], pts: [[908,244],[1144,244]] },
+    { id: "e_CHG_CLK", from: "D_CHG", to: "CLK", label: "No (new / items resolved)", labelPos: [503,310], pts: [[724,280],[724,310],[282,310],[282,340]] },
+    { id: "e_CLK_DB", from: "CLK", to: "DB", pts: [[472,383],[560,383]] },
+    { id: "e_REP_DB", from: "REPAIR", to: "DB", dashed: true, label: "repair / backfill", labelPos: [1040,383], pts: [[1144,383],[936,383]] },
+
+    // Stage 1 -> Stage 2, 4, 5 (from DB, routed cleanly in gutter y=444..516 and outer-left rails)
+    { id: "e_DB_SW", from: "DB", to: "D_SW", pts: [[748,426],[748,572]] },
+    { id: "e_DB_SP", from: "DB", to: "SP_SEL", dashed: true, label: "8-K split items", labelPos: [420,468], pts: [[660,426],[660,468],[40,468],[40,1648],[630,1648],[630,1740]] },
+    { id: "e_DB_DIRECT", from: "DB", to: "DIRECT", dashed: true, label: "direct tape read", labelPos: [160,494], pts: [[620,426],[620,494],[22,494],[22,2498],[92,2498]] },
+
+    // Stage 1 -> Stage 3, 4, 5 (from E2 cached submissions via outer-right rails)
+    { id: "e_E2_SUCC", from: "E2", to: "SUCC_RD", dashed: true, label: "cached submissions", labelPos: [1060,1244], pts: [[970,76],[970,64],[1572,64],[1572,1244],[360,1244],[360,1334]] },
+    { id: "e_E2_SP", from: "E2", to: "SP_SEL", dashed: true, label: "submissions (6-K/8-K)", labelPos: [1120,1648], pts: [[1010,76],[1010,61],[1584,61],[1584,1648],[760,1648],[760,1740]] },
+    { id: "e_E2_CONV", from: "E2", to: "CONV_SCAN", dashed: true, label: "8-K primary docs (seed / library)", labelPos: [960,2208], pts: [[1050,76],[1050,59],[1592,59],[1592,2208],[340,2208],[340,2300]] },
+
+    // Stage 2
+    { id: "e_SW_NO", from: "D_SW", to: "NOOP_SW", label: "Disabled", labelPos: [1040,606], pts: [[936,606],[1144,606]] },
+    { id: "e_SW_SUCC", from: "D_SW", to: "D_SUCC", label: "Enabled (PIT read)", labelPos: [828,670], pts: [[748,640],[748,700]] },
+    { id: "e_SUCC_YES", from: "D_SUCC", to: "SKIP_SUCC", label: "Yes (8-K12B/12G3/15D5)", labelPos: [1040,734], pts: [[936,734],[1144,734]] },
+    { id: "e_SUCC_NO", from: "D_SUCC", to: "D_ITEM", label: "No (8-K / 8-K/A)", labelPos: [824,798], pts: [[748,768],[748,828]] },
+    { id: "e_ITEM_NO", from: "D_ITEM", to: "NOOP_EV", label: "None / unmapped", labelPos: [1040,864], pts: [[936,864],[1144,864]] },
+    { id: "e_ITEM_RISK", from: "D_ITEM", to: "SIG_RISK", label: "Risk item (ON)", labelPos: [470,933], pts: [[660,900],[660,933],[290,933],[290,966]] },
+    { id: "e_ITEM_CAT", from: "D_ITEM", to: "SIG_CAT", label: "5.02 trigger (parked)", labelPos: [834,933], pts: [[748,900],[748,966]] },
+    { id: "e_RISK_ASM", from: "SIG_RISK", to: "ASM", pts: [[290,1052],[290,1112]] },
+    { id: "e_CAT_ASM", from: "SIG_CAT", to: "ASM", pts: [[748,1052],[748,1082],[520,1082],[520,1112]] },
+    { id: "e_ASM_OUT", from: "ASM", to: "CALL_OUT", pts: [[640,1152],[820,1152]] },
+
+    // Stage 3
+    { id: "e_SUCC_REL", from: "SUCC_RD", to: "D_REL", pts: [[472,1374],[560,1374]] },
+    { id: "e_SUCC_AUX", from: "SUCC_RD", to: "AUX_MON", dashed: true, label: "5.03 / Form 15+8-K", labelPos: [368,1458], pts: [[282,1414],[282,1502]] },
+    { id: "e_REL_QUIET", from: "D_REL", to: "SUCC_QUIET", label: "Quiet / acked", labelPos: [1050,1374], pts: [[956,1374],[1144,1374]] },
+    { id: "e_REL_ADM", from: "D_REL", to: "SUCC_ADM", label: "Owed (loud)", labelPos: [824,1458], pts: [[758,1414],[758,1502]] },
+    { id: "e_ADM_PRED", from: "SUCC_ADM", to: "DB_PRED", label: "Steward links", labelPos: [1050,1545], pts: [[956,1545],[1144,1545]] },
+
+    // Stage 4
+    { id: "e_SPCLI_SEL", from: "SP_CLI", to: "SP_SEL", pts: [[416,1780],[500,1780]] },
+    { id: "e_SPSEL_EXT", from: "SP_SEL", to: "SP_EXT", pts: [[880,1780],[964,1780]] },
+    { id: "e_SPEXT_CO", from: "SP_EXT", to: "SP_CO", pts: [[1238,1820],[1238,1860],[772,1860],[772,1900]] },
+    { id: "e_SPCO_UNP", from: "SP_CO", to: "SP_UNP", label: "Yes (abstain)", labelPos: [1054,1939], pts: [[964,1939],[1144,1939]] },
+    { id: "e_SPCO_DEC", from: "SP_CO", to: "SP_DEC", label: "No (ratio+date)", labelPos: [844,2022], pts: [[772,1978],[772,2066]] },
+    { id: "e_MASS_DEC", from: "MASSIVE", to: "SP_DEC", dashed: true, label: "Massive.com + tape", labelPos: [452,2022], pts: [[254,1978],[254,2022],[650,2022],[650,2066]] },
+    { id: "e_SPDEC_CONF", from: "SP_DEC", to: "SP_CONF", label: "Yes (2 sources)", labelPos: [508,2106], pts: [[600,2106],[416,2106]] },
+    { id: "e_SPDEC_REV", from: "SP_DEC", to: "SP_REV", label: "No / demoted", labelPos: [1044,2106], pts: [[944,2106],[1144,2106]] },
+    { id: "e_SPUNP_REV", from: "SP_UNP", to: "SP_REV", dashed: true, label: "demote / warn", labelPos: [1402,2022], pts: [[1328,1978],[1328,2066]] },
+
+    // Stage 5
+    { id: "e_CONV_DIL", from: "CONV_SCAN", to: "DB_DIL", pts: [[472,2343],[552,2343]] },
+    { id: "e_DIL_SIG", from: "DB_DIL", to: "DIL_SIG", pts: [[892,2343],[972,2343]] },
+    { id: "e_DIL_DIR", from: "DB_DIL", to: "DIRECT", dashed: true, label: "dilution & export", labelPos: [806,2421], pts: [[722,2386],[722,2456]] }
+  ],
+  scenarios: [
+    {
+      id: "risk_fires",
+      name: "Corporate Risk Item Fires",
+      tone: "drop",
+      dot: "red",
+      summary: "An ordinary 8-K carrying Item 4.02 (non-reliance) or 3.01 (listing deficiency) is stored from the cached submissions JSON with its public acceptance date, passes `corporate_risk` (default ON), and enters the Call Assembler (severe withholds timing; moderate trims confidence).",
+      steps: ["T1","E1","E2","E3","P0","D_CHG","CLK","DB","D_SW","D_SUCC","D_ITEM","SIG_RISK","ASM","CALL_OUT"],
+      edges: ["e_T1_E1","e_E1_E2","e_E2_E3","e_E3_P0","e_P0_CHG","e_CHG_CLK","e_CLK_DB","e_DB_SW","e_SW_SUCC","e_SUCC_NO","e_ITEM_RISK","e_RISK_ASM","e_ASM_OUT"]
+    },
+    {
+      id: "catalyst_502",
+      name: "Corporate Catalyst 5.02 (If ON)",
+      tone: "good",
+      dot: "green",
+      summary: "When `corporate_catalyst_enabled` is enabled (e.g. replay `--corporate-catalyst`), an ordinary 8-K with Item 5.02 emits `Kind.CATALYST` (`Grade.FLIP`, `personnel`), acting as a Key-1 conviction that WARMS alone and classifies as `key1='corporate_catalyst'`.",
+      steps: ["DB","D_SW","D_SUCC","D_ITEM","SIG_CAT","ASM","CALL_OUT"],
+      edges: ["e_DB_SW","e_SW_SUCC","e_SUCC_NO","e_ITEM_CAT","e_CAT_ASM","e_ASM_OUT"]
+    },
+    {
+      id: "items_null_reversion",
+      name: "Items NULL -> Re-Versioned",
+      tone: "warn",
+      dot: "amber",
+      summary: "A freshly filed 8-K arrives with blank `items` (`None`). It is stored immediately (`#9`), shown in UI as 'items not yet resolved' (`DIRECT`), and ignored by detectors (`NOOP_EV`). Once EDGAR populates `items`, `D_CHG` sees the changed surface and appends a new version (`reversioned++`).",
+      steps: ["T1","E1","E2","E3","P0","D_CHG","CLK","DB","D_SW","D_SUCC","D_ITEM","NOOP_EV","DIRECT"],
+      edges: ["e_T1_E1","e_E1_E2","e_E2_E3","e_E3_P0","e_P0_CHG","e_CHG_CLK","e_CLK_DB","e_DB_SW","e_DB_DIRECT","e_SW_SUCC","e_SUCC_NO","e_ITEM_NO"]
+    },
+    {
+      id: "succession_8k12b",
+      name: "Succession 8-K12B -> Predecessor Scan",
+      tone: "good",
+      dot: "blue",
+      summary: "A successor issuer's `8-K12B` carrying `3.01`/`5.02` is stored on `fact_corporate_event` (`#9`) and displayed in UI, but skipped by event detectors (`SKIP_SUCC`). Meanwhile `_stop_facts` hands it to `run_successor_scan`, which flags an owed link on Admin until the steward appends `security_predecessor`.",
+      steps: ["T1","E1","E2","E3","P0","D_CHG","CLK","DB","D_SW","D_SUCC","SKIP_SUCC","SUCC_RD","D_REL","SUCC_ADM","DB_PRED","DIRECT"],
+      edges: ["e_T1_E1","e_E1_E2","e_E2_E3","e_E3_P0","e_P0_CHG","e_CHG_CLK","e_CLK_DB","e_DB_SW","e_DB_DIRECT","e_SW_SUCC","e_SUCC_YES","e_E2_SUCC","e_SUCC_REL","e_REL_ADM","e_ADM_PRED"]
+    },
+    {
+      id: "split_confirmed",
+      name: "Charter 8-K Split Confirmed",
+      tone: "good",
+      dot: "green",
+      summary: "An 8-K carrying Item 5.03 (charter amendment) is selected by `detect_splits`, read once from its cached `.txt` submission under the restatement screen, matched exactly against Massive.com's split row (`decide`), and appended `confirmed` before the price leg runs.",
+      steps: ["T1","E1","E2","E3","P0","D_CHG","CLK","DB","SP_CLI","SP_SEL","SP_EXT","MASSIVE","SP_CO","SP_DEC","SP_CONF"],
+      edges: ["e_T1_E1","e_E1_E2","e_E2_E3","e_E3_P0","e_P0_CHG","e_CHG_CLK","e_CLK_DB","e_DB_SP","e_E2_SP","e_SPCLI_SEL","e_SPSEL_EXT","e_SPEXT_CO","e_SPCO_DEC","e_MASS_DEC","e_SPDEC_CONF"]
+    },
+    {
+      id: "split_calloff",
+      name: "Split Call-Off Abstains & Demotes",
+      tone: "drop",
+      dot: "purple",
+      summary: "An 8-K stating the company will not effect its previously announced reverse split is caught by `split_calloff.read_sentence`, abstains (`CALLED_OFF`), blocks tape confirmation, and demotes a live system-listed split back to `needs_review` on Admin Splits.",
+      steps: ["DB","SP_CLI","SP_SEL","SP_EXT","SP_CO","SP_UNP","SP_REV"],
+      edges: ["e_DB_SP","e_SPCLI_SEL","e_SPSEL_EXT","e_SPEXT_CO","e_SPCO_UNP","e_SPUNP_REV"]
+    },
+    {
+      id: "convert_dilution",
+      name: "Convertible-Note 8-K -> Dilution",
+      tone: "warn",
+      dot: "amber",
+      summary: "A convertible senior notes issuance 8-K parsed by `converts.py` (seed fixtures or library scanner; not wired into nightly) appends `ConvertTerms` to `fact_dilution`. `dilution_clock.overhang_pct` computes the overhang once for both the risk signal and the Workbench meter (`#8`).",
+      steps: ["E2","CONV_SCAN","DB_DIL","DIL_SIG","DIRECT"],
+      edges: ["e_E2_CONV","e_CONV_DIL","e_DIL_SIG","e_DIL_DIR"]
+    }
+  ],
+  dataRows: [
+    { src: "submissions/CIK<10>.json", raw: "form", col: "fact_corporate_event.form", note: "Matched verbatim across all 8 strings in `CORPORATE_EVENT_FORMS` (`8-K`, `8-K/A`, `8-K12B`, `8-K12G3`, `8-K15D5` + `/A`).", node: "E3" },
+    { src: "submissions/CIK<10>.json", raw: "items", col: "fact_corporate_event.items", note: "Comma-joined string split by `parse_item_codes` into `text[]`; absent/blank stores as `NULL` (unresolved, re-versioned when populated).", node: "E3" },
+    { src: "submissions/CIK<10>.json", raw: "accessionNumber", col: "fact_corporate_event.accession", note: "Natural identity key with `(tenant_id, security_id)`; version unique adds `recorded_at`. Builds `source_ref` EDGAR index URL.", node: "DB" },
+    { src: "submissions/CIK<10>.json", raw: "filingDate", col: "fact_corporate_event.filed", note: "Verbatim SEC filing date; shown in signal labels (`filed_date`) and used as `valid_from` fallback when no trusted acceptance exists.", node: "CLK" },
+    { src: "submissions JSON / cached header", raw: "acceptanceDateTime / ACCEPTANCE-DATETIME", col: "accepted & valid_from", note: "Stored only when passing `resolve_public_acceptance` (06:00-22:00 ET on `filed`, or 17:30-22:00 ET prior SEC business day roll). `valid_from = public_date(accepted, filed)`.", node: "CLK" },
+    { src: "submissions/CIK<10>.json", raw: "8-K12B / 12G3 / 15D5 + periodic/exit forms", col: "security_predecessor (on steward confirm)", note: "Read in `_stop_facts` (`succession_filings` + `succession_context`) to recommend steward predecessor links; never parses 8-K12B prose.", node: "SUCC_RD" },
+    { src: "submissions/CIK<10>.json", raw: "Ordinary 8-K Item 5.03; Form 15 + 45d 8-K items", col: "(run artifact / display only)", note: "`name_change_filings` feeds `rename_probe` (excludes succession forms); `deregistration` pairs Form 15 with items `1.03`/`2.01`/`3.03`/`5.01` or `8-K15D5`.", node: "AUX_MON" },
+    { src: "{accession}.txt (8-K body + EX-99.x)", raw: "Split ratio, trading/legal date, call-off, passage", col: "security_split (sec_* columns)", note: "Deterministic extraction (`split_filing.py` + `split_calloff.py`) on items `3.03`/`5.03`/`7.01`/`8.01` or `NULL`; skips `EX-3.x` charter and subsidiary releases.", node: "SP_EXT" },
+    { src: "8-K primary HTML (+ pricing exhibit)", raw: "Principal, coupon, maturity, conversion rate/price, cap call", col: "fact_dilution.terms (jsonb)", note: "Parsed via deterministic regex (`converts.py::parse_convert_terms`); `valid_from = terms.issued_date`. Seed/library path only (not nightly).", node: "CONV_SCAN" }
+  ],
+  decisionRows: [
+    { stage: "Ingest", name: "Onboarding defer (no window)", cond: "Cold name past nightly onboarding cap", out: "Company deferred before `_form8k_leg` runs; otherwise `_form8k_leg` walks full `filings.recent` at 0 extra fetches", dial: "Settings.onboard_nightly_max_names", node: "T1" },
+    { stage: "Ingest", name: "Append-if-changed surface", cond: "`(form, items, filed)` matches latest stored version", out: "Append 0 rows; else resolve public acceptance and append new version (`reversioned++` when `items` resolves)", dial: "—", node: "D_CHG" },
+    { stage: "Detect", name: "Detector master switches", cond: "`corporate_risk_enabled` or `corporate_catalyst_enabled` is false", out: "Detector returns `None` immediately with 0 PIT reads; tape and UI untouched", dial: "CallConfig.corporate_risk_enabled, corporate_catalyst_enabled", node: "D_SW" },
+    { stage: "Detect", name: "Succession-form exclusion", cond: "`form` in `SUCCESSION_8K_FORMS` (`is_succession_8k`)", out: "Dropped by `event_facts()` before item matching; stays stored and visible (`#9`)", dial: "Fixed by form (#3)", node: "D_SUCC" },
+    { stage: "Detect", name: "Policy map & liveness", cond: "Item in `corporate_event_items` for role AND `entry_signal_is_live`", out: "Emits 1 `CORPORATE_RISK` (max-severity headline; severe `>= risk_block_severity` vetoes timing) or 1 `CATALYST` (5.02 FLIP); unmapped (`1.01`) & `NULL` items stay quiet", dial: "CallConfig.corporate_event_items, risk_block_severity", node: "D_ITEM" },
+    { stage: "Succession", name: "Predecessor-link relevance", cond: "Unlinked successor: age, prior `PERIODIC_FORMS`, `EXIT_FORMS` / `CARRY_ON_FORMS`, or steward ack", out: "`wrong_direction` stays loud (`recommended=None`); `stale_report`, `own_history`, or acked rows move to Admin quiet fold; owed new rows page once", dial: "Settings.predecessor_link_relevance_days", node: "D_REL" },
+    { stage: "Splits", name: "Split extraction screen", cond: "8-K items `3.03`/`5.03` or `NULL` vs. `7.01`/`8.01` catch-all", out: "Charter/unresolved -> `extract_split_screened` (restatement screen); catch-all -> `extract_split(filed=...)`; both know `known_for` confirmed splits", dial: "Fixed (HISTORICAL_GAP_DAYS)", node: "SP_SEL" },
+    { stage: "Splits", name: "Call-off & abstain screen", cond: "`split_calloff.read_sentence` matches, or 0 / >1 operative ratios", out: "Abstains (`CALLED_OFF` / unplaced on artifact); blocks tape confirm for stated ratio; warns/demotes listed splits under call-off rule", dial: "Settings.split_calloff_*", node: "SP_CO" },
+    { stage: "Splits", name: "Two-source split match & demote", cond: "Exact ratio + session match across 2 independent sources, not called off or withdrawn", out: "`confirmed` (`<= asof`) or `announced` (future); single source, disagreement, or demote -> `needs_review` on Admin Splits; small vendor-only forward splits auto-set-aside", dial: "Settings.split_distribution_*, split_sec_restate_days, split_legal_date_next_session, split_calloff_demote", node: "SP_DEC" }
+  ],
+  codeRows: [
+    { resp: "8-K family form constants", mod: "backend/domain/edgar_forms.py", sym: "ORDINARY_8K_FORMS, SUCCESSION_8K_FORMS, CORPORATE_EVENT_FORMS, is_succession_8k", node: "E3" },
+    { resp: "Submissions enumeration & item/dereg/rename parsers", mod: "backend/ingest/edgar/submissions.py", sym: "form8k_filings, parse_item_codes, name_change_filings, deregistration", node: "E3" },
+    { resp: "8-K append-if-changed ingest & public acceptance helper", mod: "backend/ingest/edgar/form8k.py, acceptance.py", sym: "ingest_form8k, existing_8k_events, filing_acceptance, filing_index_url, public_date", node: "CLK" },
+    { resp: "Nightly leg, CIK lineage, stop-facts & split hook", mod: "backend/pipeline/ingest_thesis.py, onboarding.py", sym: "_form8k_leg, _filers, _stop_facts, _ingest_one, HISTORY_LEGS", node: "T1" },
+    { resp: "Item tape schema & acceptance column", mod: "backend/db/migrations/", sym: "0038_fact_corporate_event.sql, 0072_filing_acceptance_dates.sql", node: "DB" },
+    { resp: "Corporate risk & catalyst detectors + policy map", mod: "backend/signals/corporate_events.py, corporate_risk.py, corporate_catalyst.py", sym: "event_facts, live_policy_items, detect, score, horizons; CallConfig.corporate_event_items", node: "D_ITEM" },
+    { resp: "Succession reader, predecessor scan & Admin routes", mod: "backend/ingest/edgar/succession.py, pipeline/successor_cik.py, app/routers/admin_price_feed.py", sym: "succession_filings, succession_context, run_successor_scan, security_predecessor (0225)", node: "D_REL" },
+    { resp: "Split extractor, call-off reader & matcher", mod: "backend/ingest/edgar/split_filing.py, split_calloff.py, domain/splits.py, domain/split_calloffs.py", sym: "extract_split_screened, read_sentence, decide, with_tape, refuse_called_off", node: "SP_EXT" },
+    { resp: "Nightly split detector, backfill & Admin Splits", mod: "backend/pipeline/detect_splits.py, backfill_splits.py, split_history.py, app/routers/admin_splits.py", sym: "detect_security, plan_against, SPLIT_8K_ITEMS, security_split (0052/0061/0236)", node: "SP_DEC" },
+    { resp: "Convertible-note parser & dilution detector", mod: "backend/ingest/edgar/converts.py, signals/dilution_clock.py", sym: "parse_convert_terms, discover_convert_issuance, ingest_convert_terms, overhang_pct, score", node: "CONV_SCAN" },
+    { resp: "Display readers, replay Key-1, mirror export & SPAC radar", mod: "backend/dashboards/filings.py, scoreboard/overlays.py, replay/key1.py, replay/export.py, radar/spac.py", sym: "rows_from_corporate_events, episode_corporate_events, trigger_source, FACT_TABLES", node: "DIRECT" },
+    { resp: "Operator repair & predecessor backfill CLIs", mod: "backend/pipeline/", sym: "repair_filing_dates, backfill_predecessor_filings, backfill_splits, detect_splits", node: "REPAIR" }
+  ]
+};
+</script>
+<script src="./_assets/flowchart.js"></script>
+</body>
+</html>

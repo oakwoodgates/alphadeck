@@ -1,0 +1,543 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Form N-PORT (ETF Holdings) — Alpha Deck Flowchart</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./_assets/flowchart.css">
+</head>
+<body>
+<script>
+window.FLOWCHART_DATA = {
+  meta: {
+    badge: "SEC · NPORT-P / NPORT-P/A",
+    title: "Form N-PORT (ETF Holdings) Processing Flowchart",
+    subtitle: "On-the-fly fund series resolution · browse-edgar Atom + immutable primary_doc.xml · OpenFIGI CUSIP crosswalk · response-only overlap & Discovery Net 3",
+    mdHref: "./form-nport.md",
+    worldWidth: 1540,
+    worldHeight: 2170
+  },
+  overview: {
+    description: "Quarterly portfolio holdings filed by registered investment companies per fund series (`NPORT-P` and `NPORT-P/A`, ~60 days lagged). Alpha Deck resolves an ETF ticker on the fly via `company_tickers_mf.json` (never writing the parent trust CIK into `security_master`), locates the series' latest filing via SEC `browse-edgar`, parses every holding and fund-level AUM figure from `primary_doc.xml`, and maps positions via exact identifiers (filing ticker or OpenFIGI CUSIP crosswalk) for Workbench sleeve overlap and Build Studio Discovery Net 3.",
+    invariants: [
+      "#1 No lookahead",
+      "#2 Attaches to a thesis",
+      "#3 Deterministic triggers",
+      "#4 Deferential on thesis",
+      "#6 Explainability",
+      "#9 Recall is sacred",
+      "#11 Exact membership",
+      "#12 DATA & WORKSPACE scopes",
+      "WB#1 Reversibility"
+    ],
+    outputs: [
+      "Workbench Sleeve Rail (`GET /workbench/securities/{id}/etf-holdings`): response-only `EtfHoldingsOut` (0 DB writes) with `report_date`, `source_ref`, AUM (`net_assets`, `total_assets`, `total_liabs`), and weight-sorted `held` / `available` / `unresolved` buckets.",
+      "Build Studio Discovery Net 3 (`POST /build/theses/{id}/discover`): merges `etf_holdings` + `etf_weights` into `thesis_candidate` (`stratify_tier` Tier 1 for enrichment/LLM grounding priority; persists `2a` Tier 2 when ETF-only or `1a`/`1b` Tier 1 when corroborated; `state='unresolved'`, Tier 2 for unmatched positions).",
+      "Call-path isolation: N-PORT holdings and fund AUM never enter `calls/`, `signals/`, or `dashboards/etfs.py`."
+    ]
+  },
+  stats: [
+    { label: "Forms Matched (Prefix)", value: "`NPORT-P` and `NPORT-P/A` via `browse-edgar` (`type=NPORT-P`, `count=40`)" },
+    { label: "Storage Model", value: "No `fact_*` table: Workbench is response-only; Discovery Net 3 stages into `thesis_candidate`" },
+    { label: "Disk Cache Classes", value: "`company_tickers_mf.json` (weekly atomic refresh) · `browse-nport/{seriesId}.atom` (mutable) · `forms/{acc}/primary_doc.xml` (immutable) · `cusip-{CUSIP}.json` (permanent)" },
+    { label: "Public Clock", value: "`filed <= asof` (filing knowability date); `repPdDate` shown as holdings vintage label" }
+  ],
+  stages: [
+    { id: "S1", shortLabel: "1. Series Resolve", label: "1. Triggers & Fund Series Resolution", sub: "routers/workbench.py · build_studio.py · securities/fund_tickers.py", x: 56, y: 20, w: 1428, h: 416 },
+    { id: "S2", shortLabel: "2. Series Feed", label: "2. Series Feed & Filing Discovery", sub: "ingest/edgar/nport.py::browse_nport_url / latest_nport_accession", x: 56, y: 508, w: 1428, h: 304 },
+    { id: "S3", shortLabel: "3. XML Parse", label: "3. N-PORT XML Fetch & Parsing", sub: "ingest/edgar/nport.py::fetch_nport / parse_nport_holdings", x: 56, y: 884, w: 1428, h: 312 },
+    { id: "S4", shortLabel: "4. Resolve & Split", label: "4. Security Resolution & Overlap", sub: "securities/figi.py · master.py · workbench/etf_overlap.py", x: 56, y: 1268, w: 1428, h: 472 },
+    { id: "S5", shortLabel: "5. Consumers", label: "5. Output, Staging & Consumers", sub: "SleeveRail · thesis_candidate · Build Studio & MCP · isolation boundaries", x: 56, y: 1812, w: 1428, h: 326 }
+  ],
+  nodes: [
+    // STAGE 1
+    {
+      id: "T_WB", stage: "S1", kind: "trigger", x: 84, y: 78, w: 280, h: 76,
+      kicker: "ON-DEMAND CLICK", title: "Workbench Sleeve Pull", sub: "GET /workbench/securities/{id}/etf-holdings",
+      summary: "Explicit user click in `SleeveRail.tsx` (`useEtfHoldings` with `enabled: false`, `refetch()` on button click). Optional `thesis_id` overlaps against that basket; optional `asof` enforces no-lookahead.",
+      details: [
+        "ETFs enter `security_master` (`DATA_TENANT_ID`, `instrument_kind='etf'`) via steward-only `POST /workbench/securities/resolve-etf` (marks existing row in place, or creates with `cik=None` for fund-trust series absent from `company_tickers_exchange.json`) or via steward calls to `POST /radar/funds/attach` (plain users require an already-listed `instrument_kind='etf'` row; Add-a-name `GET /workbench/securities` is read-only).",
+        "When `thesis_id` is omitted, every matched holding lands in `available` (holdings-only mode)."
+      ],
+      invariants: ["#1 No lookahead", "#2 Attaches to a thesis", "#12 DATA & WORKSPACE scopes"],
+      code: ["backend/app/routers/workbench.py::etf_holdings", "backend/app/routers/workbench.py::resolve_etf", "frontend/src/workbench/SleeveRail.tsx"]
+    },
+    {
+      id: "T_BS", stage: "S1", kind: "trigger", x: 560, y: 78, w: 280, h: 76,
+      kicker: "MULTI-NET DISCOVERY (NET 3)", title: "Build Studio Discovery Net 3", sub: "POST /build/theses/{id}/discover -> _run_etf_net",
+      summary: "Durable Postgres-backed discovery job (`draft_job_repo`, 202) passes every resolved member in the thesis's `ETFs` segment (`ETFS_LABEL`) to `discovery_v2._run_etf_net`.",
+      details: [
+        "Gated by `get_thesis_or_404`, `_require_discovery_slot` (409 if thesis job active; 429 at `draft_jobs_max_running`), and `allowance.charge('chain_draft')` (steward exempt).",
+        "Runs fail-open per ETF with `asof=None` (latest N-PORT on file): fetch/parse exceptions log a warning and continue; missing MF identity, empty Atom ref, or series mismatch skips silently (`continue`)."
+      ],
+      invariants: ["#2 Attaches to a thesis", "#9 Recall is sacred"],
+      code: ["backend/app/routers/build_studio.py::start_discovery", "backend/workbench/discovery_v2.py::_run_etf_net"]
+    },
+    {
+      id: "T_REF", stage: "S1", kind: "trigger", x: 1120, y: 78, w: 332, h: 76,
+      kicker: "WEEKLY CRON / OPERATOR CLI", title: "Weekly Fund-File Refresh", sub: "pipeline.populate_master --live --apply",
+      summary: "Saturday cron (`master_refresh_loop`, plus boot catch-up `--if-stale-days 7`) calls `fund_tickers.refresh()` fail-open after applying `company_tickers_exchange.json`.",
+      details: [
+        "Validates `{fields, data}` JSON shape and atomically swaps `company_tickers_mf.json.tmp` via `os.replace` so concurrent readers never see a half-written file (on fault, keeps the previous copy).",
+        "The `fund_tickers.refresh()` tail step writes nothing into `security_master` (operating companies enter via `company_tickers_exchange.json`, while ETFs enter via steward `resolve-etf` or steward `POST /radar/funds/attach`)."
+      ],
+      invariants: ["#11 Exact membership"],
+      code: ["backend/pipeline/populate_master.py::_refresh", "backend/securities/fund_tickers.py::refresh"]
+    },
+    {
+      id: "G_REQ", stage: "S1", kind: "decision", x: 84, y: 216, w: 280, h: 74,
+      kicker: "DECISION · AUTH & BOUNDS", title: "Card, Ticker & Allowance OK?", sub: "require_own_security · holdings allowance · rollback",
+      summary: "Enforces workspace card ownership, daily plain-user allowance, security/ticker presence, and optional thesis visibility BEFORE opening any external HTTP request.",
+      details: [
+        "1. `require_own_security`: plain user must have `security_id` in `basket_member` on one of their own saved cards (else 404 `NOT_ON_YOUR_CARDS`, spending 0 allowance); steward exempt.",
+        "2. `allowance.charge('holdings')`: atomic upsert on `user_action_count` against `Settings.allowance_holdings_per_day` (else 429 naming midnight `market_time.market_tz()` reset; steward exempt; spent on admission even if SEC or 422/404 thesis checks later reject).",
+        "3. Checks `security_master` row exists (404), `sec.ticker` non-empty (422), and reads optional `thesis_id` basket (`basket_sids`, 404 if absent) upfront before calling `conn.rollback()` so no DB transaction idles across the network."
+      ],
+      invariants: ["#12 DATA & WORKSPACE scopes"],
+      code: ["backend/app/routers/workbench.py::require_own_security", "backend/app/allowance.py::charge", "backend/app/routers/workbench.py::etf_holdings"]
+    },
+    {
+      id: "ERR_REQ", stage: "S1", kind: "skip", x: 544, y: 216, w: 236, h: 74,
+      kicker: "REJECTED EARLY", title: "Reject (404 / 422 / 429)", sub: "0 SEC or OpenFIGI requests",
+      summary: "Stops invalid, unauthorized, or over-allowance Workbench requests before touching SEC or OpenFIGI.",
+      details: [
+        "404: security not on user's cards, unknown security, or unknown `thesis_id`.",
+        "422: security has no ticker.",
+        "429: plain user reached daily `holdings` allowance."
+      ],
+      invariants: [],
+      code: ["backend/app/routers/workbench.py::etf_holdings", "backend/app/allowance.py::over_message"]
+    },
+    {
+      id: "MF_CACHE", stage: "S1", kind: "external", x: 1120, y: 216, w: 332, h: 74,
+      kicker: "SEC FUND TABLE (DISK CACHE)", title: "SEC company_tickers_mf.json", sub: "data/sec_cache/company_tickers_mf.json",
+      summary: "Raw SEC mutual-fund and ETF roster (`{cik, seriesId, classId, symbol}` rows). Cache-first on disk; fetched once via `sec_budget(LANE_INTERACTIVE)` if missing and `allow_live=True`.",
+      details: [
+        "Endpoint: `Settings.sec_company_tickers_mf_url` (`https://www.sec.gov/files/company_tickers_mf.json`), requiring `ALPHADECK_USER_AGENT`.",
+        "Raises `CacheMiss` when uncached with `allow_live=False` (tests never hit the network).",
+        "A newly launched fund resolves once the weekly refresh replaces this file (or after deleting the cached file)."
+      ],
+      invariants: ["#3 Deterministic triggers"],
+      code: ["backend/securities/fund_tickers.py::resolve", "backend/securities/fund_tickers.py::_fetch_live", "backend/ingest/sec_budget.py"]
+    },
+    {
+      id: "D_MF", stage: "S1", kind: "decision", x: 560, y: 344, w: 320, h: 74,
+      kicker: "DECISION · ON-THE-FLY IDENTITY", title: "Exact Symbol in MF Table?", sub: "symbol.upper() == ticker -> FundIdentity",
+      summary: "Maps ticker to `FundIdentity(trust_cik, series_id, class_id)` on the fly by exact case-insensitive symbol match, skipping any row missing `cik`, `seriesId`, or `symbol`.",
+      details: [
+        "CRITICAL: `trust_cik` is NEVER written into `security_master.cik`. Operating-company extraction and `companyfacts` key on `cik`, and multiple ETFs share one parent trust CIK (e.g., LIT and URA share Global X Funds trust CIK `0001432353`); only `series_id` separates them.",
+        "Exact allowlist only (#11): never guesses a fund identity from name similarity."
+      ],
+      invariants: ["#3 Deterministic triggers", "#11 Exact membership"],
+      code: ["backend/securities/fund_tickers.py::resolve", "backend/securities/fund_tickers.py::FundIdentity"]
+    },
+    {
+      id: "SKIP_MF", stage: "S1", kind: "skip", x: 1120, y: 344, w: 332, h: 74,
+      kicker: "NO SEC FUND SERIES", title: "Unresolved Fund (404 / Skip)", sub: "Not in MF table (or 502 on fetch fault)",
+      summary: "Non-1940-Act vehicles (such as 1933 Act spot commodity/crypto grantor trusts) and brand-new unrefreshed funds have no row in `company_tickers_mf.json`.",
+      details: [
+        "Workbench: returns 404 (`<ticker> is not in the SEC fund file`) when absent, or 502 `FUND_FILE_UNREADABLE` on network/User-Agent failure.",
+        "Build Studio Net 3: skips this ETF fail-open and proceeds to remaining attached ETFs."
+      ],
+      invariants: ["#11 Exact membership"],
+      code: ["backend/app/routers/workbench.py::etf_holdings", "backend/workbench/discovery_v2.py::_run_etf_net"]
+    },
+
+    // STAGE 2
+    {
+      id: "B_URL", stage: "S2", kind: "external", x: 84, y: 566, w: 360, h: 76,
+      kicker: "SEC BROWSE-EDGAR · MUTABLE CACHE", title: "Fetch Series Atom Feed", sub: "browse-nport/{seriesId}.atom · count=40 · 12h TTL",
+      summary: "Calls `browse-edgar?action=getcompany&CIK={seriesId}&type=NPORT-P&dateb=&owner=include&count=40&output=atom` through `EdgarClient`.",
+      details: [
+        "Why `browse-edgar`: trust-level `submissions/CIK<10>.json` mixes all ~100/yr N-PORT filings across every series of a trust; `browse-edgar` is the only EDGAR surface that filters by `seriesId`.",
+        "`dateb` stays blank so one cached 40-entry window (~10 years) serves every `asof` via client-side filtering.",
+        "Mutable cache class (non-`forms/` prefix, interactive TTL), atomic disk write, per-client `RateLimiter` + shared Postgres `sec_budget(LANE_INTERACTIVE)`, and 2xx-error-reply guard."
+      ],
+      invariants: ["#1 No lookahead", "#3 Deterministic triggers"],
+      code: ["backend/ingest/edgar/nport.py::browse_nport_url", "backend/ingest/edgar/client.py::EdgarClient", "backend/ingest/sec_budget.py"]
+    },
+    {
+      id: "B_PARSE", stage: "S2", kind: "process", x: 540, y: 566, w: 360, h: 76,
+      kicker: "ATOM PARSE + TRUST CIK", title: "Parse Entries & Extract Trust CIK", sub: "NPORT-P* prefix · _HREF_CIK from filing-href",
+      summary: "Walks `{*}entry/{*}content` defensively, keeping entries with `filing-type` starting with `NPORT-P` (matching both `NPORT-P` and `NPORT-P/A`) and valid ISO `filing-date`.",
+      details: [
+        "Extracts `trust_cik` (zero-padded 10 digits) from `filing-href` via `/Archives/edgar/data/(\\d+)/` (`_HREF_CIK`).",
+        "NEVER uses the accession prefix as the Archives CIK: N-PORT accessions carry the filing agent's CIK, which 404s on EDGAR Archives.",
+        "Malformed entries or entries missing an Archives CIK in `filing-href` are skipped defensively rather than guessed."
+      ],
+      invariants: ["#6 Explainability", "#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/nport.py::latest_nport_accession", "backend/ingest/edgar/nport.py::_HREF_CIK"]
+    },
+    {
+      id: "B_ASOF", stage: "S2", kind: "process", x: 1000, y: 566, w: 452, h: 76,
+      kicker: "NO-LOOKAHEAD + WINNER SORT", title: "Filter filed <= asof & Pick Latest", sub: "Sort (filed, is_amendment, accession) DESC",
+      summary: "Applies point-in-time knowability (`filed <= asof`) and picks the winning filing deterministically so same-day amendments beat their originals.",
+      details: [
+        "No-lookahead (#1): when `asof` is set, discards entries with `filed > asof`. Filtering on `filed` is stronger than report-period date (`repPdDate`) because a period ends ~60 days before filing.",
+        "Tie-breaking: newest `filed` first; on a same-day tie, `NPORT-P/A` (`is_amendment=True`) wins over `NPORT-P` (it amends the same period); `accession` breaks any remaining tie.",
+        "Returns `NportFilingRef(accession, filed, trust_cik, is_amendment, index_url)`."
+      ],
+      invariants: ["#1 No lookahead", "#3 Deterministic triggers"],
+      code: ["backend/ingest/edgar/nport.py::latest_nport_accession", "backend/ingest/edgar/nport.py::NportFilingRef"]
+    },
+    {
+      id: "D_REF", stage: "S2", kind: "decision", x: 560, y: 708, w: 320, h: 76,
+      kicker: "DECISION", title: "Knowable N-PORT Found?", sub: "ref is not None & Atom fetch succeeded",
+      summary: "Checks whether at least one valid, knowable `NPORT-P` or `NPORT-P/A` entry survived filtering within the 40-entry Atom window.",
+      details: [
+        "An `asof` predating the fund's first filing (or older than the 40-entry window) honestly yields `None`."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/ingest/edgar/nport.py::latest_nport_accession"]
+    },
+    {
+      id: "SKIP_REF", stage: "S2", kind: "skip", x: 1120, y: 708, w: 332, h: 76,
+      kicker: "NO KNOWABLE FILING", title: "No Filing / Feed Fault", sub: "Workbench 404/502 · Net 3 fail-open skip",
+      summary: "Stops cleanly when no N-PORT is knowable at `asof` or when SEC `browse-edgar` returns an error.",
+      details: [
+        "Workbench: 404 (`no N-PORT on file for series <seriesId> [as of <asof>]`) on `None`; 502 `NPORT_UNREADABLE` on HTTP/XML exception.",
+        "Build Studio Net 3: logs warning (if exception) and skips this ETF fail-open."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/app/routers/workbench.py::etf_holdings", "backend/workbench/discovery_v2.py::_run_etf_net"]
+    },
+
+    // STAGE 3
+    {
+      id: "F_XML", stage: "S3", kind: "external", x: 84, y: 942, w: 390, h: 80,
+      kicker: "EDGAR ARCHIVES · IMMUTABLE CACHE", title: "Fetch primary_doc.xml", sub: "forms/{accession}/primary_doc.xml (cached forever)",
+      summary: "Builds `{sec_archives_base}/{int(trust_cik)}/{accession_no_dashes}/primary_doc.xml` and fetches through `EdgarClient` under the immutable `forms/` cache prefix.",
+      details: [
+        "Every electronic N-PORT names its primary XML document `primary_doc.xml`.",
+        "Under `_IMMUTABLE_PREFIXES = ('forms/',)`, once fetched and written atomically to disk, the file never expires and costs 0 repeat SEC requests.",
+        "Live miss draws from `EdgarClient`'s per-client `RateLimiter` and shared Postgres `sec_budget(LANE_INTERACTIVE)`."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/ingest/edgar/nport.py::nport_doc_url", "backend/ingest/edgar/nport.py::fetch_nport", "backend/ingest/edgar/client.py::_IMMUTABLE_PREFIXES"]
+    },
+    {
+      id: "P_XML", stage: "S3", kind: "process", x: 564, y: 942, w: 420, h: 80,
+      kicker: "PURE NAMESPACE-TOLERANT XML PARSE", title: "Parse Header, Financials & Holdings", sub: "genInfo · fundInfo (AUM) · ALL invstOrSec rows",
+      summary: "Pure function (`parse_nport_holdings`, no I/O) using `{*}` local-name matching over `http://www.sec.gov/edgar/nport`. Parses every `invstOrSec` position with zero asset-category, cash, derivative, or top-N filtering (#9).",
+      details: [
+        "Header (`genInfo`): `seriesId` (fallback `seriesClassInfo/seriesId`), `seriesName`, `repPdDate` -> `report_date` (quarter-end vintage label).",
+        "Fund internals (`fundInfo`): `netAssets` (AUM), `totAssets`, `totLiabs` (coerced via `to_float`; missing/malformed -> `None`).",
+        "Each `invstOrSec`: `name`, `cusip`, `identifiers/isin/@value`, `identifiers/ticker/@value`, `valUSD`, `pctVal`. `_clean()` maps empty strings and `'N/A'` -> `None` so placeholder values never cross-join.",
+        "Not parsed: share `balance`, `lei`, `assetCat`, or derivative sub-blocks; non-equity/cash/foreign rows stay visible as `unresolved`."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability", "#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/nport.py::parse_nport_holdings", "backend/ingest/edgar/nport.py::_clean", "backend/ingest/edgar/nport.py::NportReport"]
+    },
+    {
+      id: "D_SER", stage: "S3", kind: "decision", x: 1084, y: 942, w: 368, h: 80,
+      kicker: "DECISION · SERIES GUARD", title: "Series ID Matches Request?", sub: "report.series_id == ident.series_id",
+      summary: "Verifies that the parsed XML's embedded `seriesId` matches the exact series requested from `company_tickers_mf.json` before surfacing any holdings.",
+      details: [
+        "Prevents a wrong-series or unverifiable document from ever rendering under a sleeve's ticker (#6).",
+        "Enforced in both `workbench.py::etf_holdings` and `discovery_v2.py::_run_etf_net`."
+      ],
+      invariants: ["#6 Explainability", "#11 Exact membership"],
+      code: ["backend/app/routers/workbench.py::etf_holdings", "backend/workbench/discovery_v2.py::_run_etf_net"]
+    },
+    {
+      id: "ERR_SER", stage: "S3", kind: "skip", x: 1084, y: 1096, w: 368, h: 76,
+      kicker: "FAIL VISIBLE", title: "Reject Mismatch / Parse Fault", sub: "Workbench 502 · Net 3 fail-open skip",
+      summary: "Aborts processing of this filing if `primary_doc.xml` fails to fetch/parse or carries a mismatched or missing `seriesId`.",
+      details: [
+        "Workbench: raises HTTP 502 (`N-PORT series mismatch: wanted ..., document carries ...` or `NPORT_UNREADABLE`).",
+        "Build Studio Net 3: skips the ETF fail-open without tainting other discovery nets."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/app/routers/workbench.py::etf_holdings", "backend/workbench/discovery_v2.py::_run_etf_net"]
+    },
+
+    // STAGE 4
+    {
+      id: "D_TK", stage: "S4", kind: "decision", x: 520, y: 1326, w: 380, h: 76,
+      kicker: "DECISION · IDENTIFIER COVERAGE", title: "Ticker-Less Holdings w/ CUSIP?", sub: "[h.cusip for h in holdings if not h.ticker and h.cusip]",
+      summary: "Checks whether any parsed position lacks a filing-stamped ticker but carries a CUSIP. The filer's own `h.ticker` always wins when present.",
+      details: [
+        "Real identifier coverage varies sharply by filing agent: some funds (e.g., ARK) stamp tickers on almost every equity line, while many others (e.g., Global X, VanEck) stamp zero tickers and rely on CUSIPs.",
+        "When empty, skips OpenFIGI completely (0 HTTP calls)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#11 Exact membership"],
+      code: ["backend/app/routers/workbench.py::etf_holdings", "backend/workbench/discovery_v2.py::_run_etf_net"]
+    },
+    {
+      id: "F_FIGI", stage: "S4", kind: "external", x: 1092, y: 1326, w: 360, h: 76,
+      kicker: "OPENFIGI · PER-CUSIP CACHE", title: "Batch OpenFIGI CUSIP Crosswalk", sub: "figi.map_cusip() · cusip-{CUSIP}.json (incl. null)",
+      summary: "Batch-maps ticker-less CUSIPs to US tickers (`idType: ID_CUSIP`, `exchCode: US`) via OpenFIGI `/v3/mapping`, cache-first per CUSIP.",
+      details: [
+        "Strict alphanumeric allowlist `_CUSIP_RE = ^[A-Z0-9]{1,20}$` rejects malformed/path-traversal inputs.",
+        "Caches BOTH positive matches AND negative no-match answers (`ticker: null`) in `data/figi_cache/cusip-{CUSIP}.json` so repeat clicks resolve offline.",
+        "Live misses batch-POST with adaptive rate/chunking: 100 jobs @ 4.0 req/s with `OPENFIGI_API_KEY`, or 10 jobs @ 0.4 req/s keyless.",
+        "Unmapped CUSIPs (foreign locals, cash/repo lines) are simply omitted -> land in `unresolved` (#9)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#9 Recall is sacred", "#11 Exact membership"],
+      code: ["backend/securities/figi.py::map_cusip", "backend/securities/figi.py::_fetch_cusips_live"]
+    },
+    {
+      id: "D_FIGI", stage: "S4", kind: "decision", x: 1092, y: 1480, w: 360, h: 76,
+      kicker: "DECISION · FAULT POLICY", title: "OpenFIGI Request Failed?", sub: "Workbench fails loud · Net 3 degrades",
+      summary: "Applies caller-appropriate fault handling when OpenFIGI cannot be reached for uncached CUSIPs.",
+      details: [
+        "On success: passes `{cusip: ticker}` crosswalk to `master.ids_for_tickers` and `etf_overlap.classify`.",
+        "On exception: routes to `ERR_FIGI`."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/app/routers/workbench.py::etf_holdings", "backend/workbench/discovery_v2.py::_run_etf_net"]
+    },
+    {
+      id: "ERR_FIGI", stage: "S4", kind: "skip", x: 1092, y: 1636, w: 360, h: 80,
+      kicker: "CALLER-SPECIFIC FAULT", title: "WB 502 / Net 3 Degrade", sub: "WB: CUSIP_UNRESOLVED · Net 3: ticker-only",
+      summary: "Prevents a silently empty Workbench overlap while allowing multi-net discovery to preserve filing-stamped tickers.",
+      details: [
+        "Workbench: raises HTTP 502 `CUSIP_UNRESOLVED` so a ticker-less ETF never renders as 100% unresolved due to a transient OpenFIGI outage.",
+        "Build Studio Net 3: logs a warning and continues into `M_LOOKUP` with `cusip_tickers = {}` (keeping any holdings that carried `h.ticker`)."
+      ],
+      invariants: ["#6 Explainability", "#9 Recall is sacred"],
+      code: ["backend/app/routers/workbench.py::etf_holdings", "backend/workbench/discovery_v2.py::_run_etf_net"]
+    },
+    {
+      id: "M_LOOKUP", stage: "S4", kind: "store", x: 520, y: 1480, w: 380, h: 76,
+      kicker: "DATA TENANT · EXACT ALLOWLIST", title: "Exact security_master Lookup", sub: "master.ids_for_tickers(DATA_TENANT_ID)",
+      summary: "Resolves collected effective tickers (`h.ticker` + OpenFIGI-mapped tickers) against `security_master` under `DATA_TENANT_ID` using exact uppercase ticker equality.",
+      details: [
+        "Query: `SELECT DISTINCT ON (ticker) ticker, id FROM security_master WHERE tenant_id = DATA_TENANT_ID AND ticker = ANY(...) ORDER BY ticker, recorded_at DESC, id`.",
+        "NEVER joins `security_master.cusip` (effectively always NULL — would silently drop every match) and NEVER performs fuzzy name matching (#11).",
+        "Discovery Net 3 wraps the query in a savepoint (`_savepoint(conn)`)."
+      ],
+      invariants: ["#11 Exact membership", "#12 DATA & WORKSPACE scopes"],
+      code: ["backend/securities/master.py::ids_for_tickers"]
+    },
+    {
+      id: "BASKET_IN", stage: "S4", kind: "store", x: 84, y: 1636, w: 260, h: 80,
+      kicker: "WORKSPACE CONTEXT", title: "Thesis Basket IDs", sub: "basket_member (optional)",
+      summary: "Supplies the thesis's bound `security_id` set (`basket_sids`) to split matched holdings into `held` vs. `available`.",
+      details: [
+        "Workbench with `thesis_id`: reads `thesis.basket` in caller's workspace upfront in Stage 1 (before `conn.rollback()` and external I/O).",
+        "Workbench without `thesis_id` OR Build Studio Net 3: passes empty `set()` so every master match lands in `available`."
+      ],
+      invariants: ["#12 DATA & WORKSPACE scopes"],
+      code: ["backend/app/routers/workbench.py::etf_holdings", "backend/workbench/discovery_v2.py::_run_etf_net"]
+    },
+    {
+      id: "P_PART", stage: "S4", kind: "process", x: 520, y: 1636, w: 380, h: 80,
+      kicker: "PURE PARTITION (ZERO DROPS)", title: "Three-Way Overlap Partition", sub: "etf_overlap.classify(): held · available · unresolved",
+      summary: "Pure function partitioning every holding into exactly one bucket using `effective_ticker(h, cusip_tickers)` and structurally asserting `len(held) + len(available) + len(unresolved) == len(holdings)` (#9).",
+      details: [
+        "`held`: exact `security_id` match AND present in `basket_sids`.",
+        "`available`: exact `security_id` match NOT in `basket_sids` (missing discovery candidate).",
+        "`unresolved`: no effective ticker OR ticker absent from `security_master` (foreign locals, cash/repo, derivatives) — always kept visible, never dropped.",
+        "Each bucket sorted by `pct_val` descending (`None` weights sort last, never hidden)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#9 Recall is sacred", "#11 Exact membership"],
+      code: ["backend/workbench/etf_overlap.py::classify", "backend/workbench/etf_overlap.py::effective_ticker"]
+    },
+
+    // STAGE 5
+    {
+      id: "OUT_WB", stage: "S5", kind: "ui", x: 84, y: 1872, w: 420, h: 84,
+      kicker: "RESPONSE-ONLY · 0 DB WRITES", title: "Workbench Sleeve Rail (EtfHoldingsOut)", sub: "AUM vitals · overlap buckets · reversible + include",
+      summary: "Returns `EtfHoldingsOut` directly without persisting any fact or basket row. `SleeveRail.tsx` renders AUM/assets/liabilities, bucket counts, EDGAR provenance link, and one-click reversible `+ include` / `included` controls (WB#1).",
+      details: [
+        "Surfaces `h.ticker or resolved_ticker` on matched rows (with `cusip`/`isin` on the wire in `EtfHoldingOut`; `SleeveRail.tsx` renders `CUSIP`/`ISIN` provenance on unresolved rows where `!h.ticker`).",
+        "Clicking `+ include` adds the `available` security to the live thesis basket through the normal promote/member path without re-fetching N-PORT; clicking `included` removes it (WB#1)."
+      ],
+      invariants: ["#6 Explainability", "#9 Recall is sacred", "WB#1 Reversibility"],
+      code: ["backend/app/schemas_api.py::EtfHoldingsOut", "backend/app/routers/workbench.py::_holding_out", "frontend/src/workbench/SleeveRail.tsx"]
+    },
+    {
+      id: "OUT_BS", stage: "S5", kind: "store", x: 576, y: 1872, w: 420, h: 84,
+      kicker: "WORKSPACE STAGING TABLE", title: "Build Studio Inbox (thesis_candidate)", sub: "etf_holdings · etf_weights[:5] · 2a ETF-only / 1a-1b corroborated",
+      summary: "Merges matched ETF holdings into discovery accumulators and stages unmatched positions as visible unresolved candidates, upserted into workspace-scoped `thesis_candidate`.",
+      details: [
+        "Matched (`held` + `available`): adds `'etf_holdings'` to `discovery_sources` and appends `{etf_ticker, pct_val, report_date, source_ref}` to `etf_weights` (up to 5 stored in `evidence_json`). `stratify_tier` puts non-ETF hits in pre-grounding Tier 1 for enrichment and bounded LLM grounding priority; `classify_inbox_sub_tier` persists ETF-only hits in `2a` (coarse Tier 2) and promotes them to `1a`/`1b` (Tier 1) when corroborated by a second independent net or corpus core / `>= 2` SIGNAL operating hits (`off_thesis=True` -> `2b`/`3c`; held ETFs/ETPs -> `3a`).",
+        "Unmatched (`unresolved`, skipping blank `name` and deduped case-insensitively by `name`): staged as `CandidatePayload(security_id=None, state='unresolved', triage_tier=2, discovery_sources=['etf_holdings'])` with `cusip`/`isin`/`source_ref` in `evidence_json['etf_weights'][0]` (#9, #11).",
+        "Human-decided states (`voting`, `silent`, `excluded`, `retired`) are never overwritten."
+      ],
+      invariants: ["#6 Explainability", "#9 Recall is sacred", "#11 Exact membership", "#12 DATA & WORKSPACE scopes"],
+      code: ["backend/workbench/discovery_v2.py::_run_etf_net", "backend/workbench/discovery_v2.py::stratify_tier", "backend/workbench/discovery_v2.py::classify_inbox_sub_tier", "backend/app/routers/build_studio.py::start_discovery"]
+    },
+    {
+      id: "OUT_MCP", stage: "S5", kind: "ui", x: 1084, y: 1872, w: 368, h: 84,
+      kicker: "INBOX UI & AGENT TOOLS", title: "Build Studio UI & MCP Research", sub: "BuildStudio · CandidateInspectorRail · agent_tools",
+      summary: "Surfaces ETF discovery provenance across Build Studio Inbox rows, the candidate inspector rail, and read-only MCP candidate research views.",
+      details: [
+        "`BuildStudio.tsx`: displays an `ETF-only` badge on Inbox rows whose sole discovery source is `etf_holdings`.",
+        "`CandidateInspectorRail.tsx`: renders `etf_weights` chips (`etf_ticker`, `pct_val`, `source_ref` link; `report_date` rides on `EtfWeightOut`) and comma-joined `discovery_sources`.",
+        "`agent_tools/views/research/build_studio.py`: projects full `etf_weights` (`ETF_WEIGHT_KEYS`, including `report_date`) on `section='candidate'` (`_candidate_full`)."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["frontend/src/build/BuildStudio.tsx", "frontend/src/build/CandidateInspectorRail.tsx", "backend/agent_tools/views/research/build_studio.py"]
+    },
+    {
+      id: "NO_CALL", stage: "S5", kind: "skip", x: 84, y: 2028, w: 1368, h: 84,
+      kicker: "ARCHITECTURAL ISOLATION BOUNDARIES", title: "Non-Consumers of Form N-PORT", sub: "calls/ & signals/ (never a signal) · dashboards/etfs.py (pure DB/PIT: pit.fund_shares * close) · radar/funds.py (MF table only)",
+      summary: "Form N-PORT is strictly discovery and dossier context. Neither the call path, the ETFs cross-card dashboard, nor the Fund Launch Radar reads N-PORT XML filings.",
+      details: [
+        "Call path (`calls/`, `signals/`): N-PORT holdings and fund AUM never fire, warm, arm, grade, or veto any call (#4, #6); ETF sleeves sit in the silent `ETFs` link (`voting_thesis` excludes them).",
+        "ETFs Dashboard (`dashboards/etfs.py`): pure DB/PIT with zero EDGAR/OpenFIGI imports; computes approximate fund size from `pit.fund_shares * close` (not N-PORT `net_assets`) and flows from `etf_flow`.",
+        "Fund Launch Radar (`radar/funds.py`): scans daily index `485APOS`/`485BPOS`/`N-1A`/`S-1`/`F-1` headers and reads `company_tickers_mf.json` under its own recurring `EdgarClient` key (`fund-tickers/company_tickers_mf.json`), never N-PORT."
+      ],
+      invariants: ["#4 Deferential on thesis", "#6 Explainability"],
+      code: ["backend/dashboards/etfs.py", "backend/radar/funds.py", "backend/domain/thesis.py"]
+    }
+  ],
+  edges: [
+    // Stage 1
+    { id: "e_WB_GREQ", from: "T_WB", to: "G_REQ", pts: [[224,154],[224,216]] },
+    { id: "e_GREQ_ERR", from: "G_REQ", to: "ERR_REQ", label: "Blocked", labelPos: [454,253], pts: [[364,253],[544,253]] },
+    { id: "e_GREQ_DMF", from: "G_REQ", to: "D_MF", label: "Pass + rollback()", labelPos: [392,381], pts: [[224,290],[224,381],[560,381]] },
+    { id: "e_BS_DMF", from: "T_BS", to: "D_MF", pts: [[816,154],[816,344]] },
+    { id: "e_REF_MF", from: "T_REF", to: "MF_CACHE", dashed: true, label: "atomic refresh", labelPos: [1286,185], pts: [[1286,154],[1286,216]] },
+    { id: "e_MF_DMF", from: "MF_CACHE", to: "D_MF", dashed: true, label: "cache-first lookup", labelPos: [990,253], pts: [[1120,253],[860,253],[860,344]] },
+    { id: "e_DMF_SKIP", from: "D_MF", to: "SKIP_MF", label: "No / fault", labelPos: [1000,381], pts: [[880,381],[1120,381]] },
+
+    // Stage 1 -> Stage 2 (gutter y=436..508)
+    { id: "e_DMF_BURL", from: "D_MF", to: "B_URL", label: "Found (trust_cik, series_id)", labelPos: [550,472], pts: [[720,418],[720,472],[380,472],[380,566]] },
+
+    // Stage 2
+    { id: "e_BURL_BPARSE", from: "B_URL", to: "B_PARSE", pts: [[444,604],[540,604]] },
+    { id: "e_BPARSE_BASOF", from: "B_PARSE", to: "B_ASOF", pts: [[900,604],[1000,604]] },
+    { id: "e_BASOF_DREF", from: "B_ASOF", to: "D_REF", pts: [[1226,642],[1226,675],[720,675],[720,708]] },
+    { id: "e_DREF_SKIP", from: "D_REF", to: "SKIP_REF", label: "None / error", labelPos: [1000,746], pts: [[880,746],[1120,746]] },
+
+    // Stage 2 -> Stage 3 (gutter y=812..884)
+    { id: "e_DREF_FXML", from: "D_REF", to: "F_XML", label: "Yes (NportFilingRef)", labelPos: [550,848], pts: [[720,784],[720,848],[380,848],[380,942]] },
+
+    // Stage 3
+    { id: "e_FXML_PXML", from: "F_XML", to: "P_XML", pts: [[474,982],[564,982]] },
+    { id: "e_PXML_DSER", from: "P_XML", to: "D_SER", pts: [[984,982],[1084,982]] },
+    { id: "e_DSER_ERR", from: "D_SER", to: "ERR_SER", label: "No / fault", labelPos: [1268,1059], pts: [[1268,1022],[1268,1096]] },
+
+    // Stage 3 -> Stage 4 (gutter y=1196..1268)
+    { id: "e_DSER_DTK", from: "D_SER", to: "D_TK", label: "Verified (seriesId)", labelPos: [872,1232], pts: [[1084,1006],[1034,1006],[1034,1232],[710,1232],[710,1326]] },
+
+    // Stage 4
+    { id: "e_DTK_FIGI", from: "D_TK", to: "F_FIGI", label: "Yes (CUSIPs)", labelPos: [996,1364], pts: [[900,1364],[1092,1364]] },
+    { id: "e_DTK_MLOOK", from: "D_TK", to: "M_LOOKUP", label: "No (0 FIGI)", labelPos: [710,1441], pts: [[710,1402],[710,1480]] },
+    { id: "e_FIGI_DFIGI", from: "F_FIGI", to: "D_FIGI", pts: [[1272,1402],[1272,1480]] },
+    { id: "e_DFIGI_MLOOK", from: "D_FIGI", to: "M_LOOKUP", label: "No (mapped)", labelPos: [996,1518], pts: [[1092,1518],[900,1518]] },
+    { id: "e_DFIGI_ERR", from: "D_FIGI", to: "ERR_FIGI", label: "Yes (fault)", labelPos: [1272,1596], pts: [[1272,1556],[1272,1636]] },
+    { id: "e_ERRFIGI_MLOOK", from: "ERR_FIGI", to: "M_LOOKUP", dashed: true, label: "Net 3 fallback", labelPos: [1014,1676], pts: [[1092,1676],[946,1676],[946,1596],[850,1596],[850,1556]] },
+    { id: "e_MLOOK_PART", from: "M_LOOKUP", to: "P_PART", pts: [[710,1556],[710,1636]] },
+    { id: "e_BASKET_PART", from: "BASKET_IN", to: "P_PART", dashed: true, label: "basket_sids", labelPos: [432,1676], pts: [[344,1676],[520,1676]] },
+
+    // Stage 4 -> Stage 5 (gutter y=1740..1812)
+    { id: "e_PART_WB", from: "P_PART", to: "OUT_WB", label: "Workbench click", labelPos: [547,1776], pts: [[650,1716],[650,1776],[444,1776],[444,1872]] },
+    { id: "e_PART_BS", from: "P_PART", to: "OUT_BS", label: "Discovery Net 3", labelPos: [786,1776], pts: [[786,1716],[786,1872]] },
+
+    // Stage 5
+    { id: "e_BS_MCP", from: "OUT_BS", to: "OUT_MCP", pts: [[996,1914],[1084,1914]] },
+    { id: "e_WB_NOCALL", from: "OUT_WB", to: "NO_CALL", dashed: true, label: "never enters calls/", labelPos: [294,1992], pts: [[294,1956],[294,2028]] },
+    { id: "e_BS_NOCALL", from: "OUT_BS", to: "NO_CALL", dashed: true, label: "discovery context only", labelPos: [786,1992], pts: [[786,1956],[786,2028]] }
+  ],
+  scenarios: [
+    {
+      id: "wb_cusip_overlap",
+      name: "Workbench Pull (CUSIP ETF)",
+      tone: "good",
+      dot: "green",
+      summary: "User clicks Pull Holdings on a ticker-less ETF sleeve (e.g., LIT or SMH). Passes card/allowance checks, resolves `FundIdentity` on the fly, pulls series Atom + immutable `primary_doc.xml`, batch-maps CUSIPs via OpenFIGI, matches `security_master`, and returns response-only `EtfHoldingsOut`.",
+      steps: ["T_WB","G_REQ","MF_CACHE","D_MF","B_URL","B_PARSE","B_ASOF","D_REF","F_XML","P_XML","D_SER","D_TK","F_FIGI","D_FIGI","M_LOOKUP","BASKET_IN","P_PART","OUT_WB","NO_CALL"],
+      edges: ["e_WB_GREQ","e_GREQ_DMF","e_MF_DMF","e_DMF_BURL","e_BURL_BPARSE","e_BPARSE_BASOF","e_BASOF_DREF","e_DREF_FXML","e_FXML_PXML","e_PXML_DSER","e_DSER_DTK","e_DTK_FIGI","e_FIGI_DFIGI","e_DFIGI_MLOOK","e_MLOOK_PART","e_BASKET_PART","e_PART_WB","e_WB_NOCALL"]
+    },
+    {
+      id: "wb_tickered_fast",
+      name: "Workbench Pull (Tickered ETF)",
+      tone: "good",
+      dot: "blue",
+      summary: "An ETF whose filing agent already stamps tickers on equity holdings (or has no ticker-less CUSIPs) skips OpenFIGI completely (0 FIGI calls) and resolves directly against `security_master`.",
+      steps: ["T_WB","G_REQ","MF_CACHE","D_MF","B_URL","B_PARSE","B_ASOF","D_REF","F_XML","P_XML","D_SER","D_TK","M_LOOKUP","BASKET_IN","P_PART","OUT_WB"],
+      edges: ["e_WB_GREQ","e_GREQ_DMF","e_MF_DMF","e_DMF_BURL","e_BURL_BPARSE","e_BPARSE_BASOF","e_BASOF_DREF","e_DREF_FXML","e_FXML_PXML","e_PXML_DSER","e_DSER_DTK","e_DTK_MLOOK","e_MLOOK_PART","e_BASKET_PART","e_PART_WB"]
+    },
+    {
+      id: "build_studio_net3",
+      name: "Build Studio Discovery Net 3",
+      tone: "good",
+      dot: "purple",
+      summary: "`POST /build/theses/{id}/discover` walks attached `ETFs`-link members fail-open, merges resolved holdings (`etf_holdings`, `etf_weights`, pre-grounding Tier 1 -> persisted `2a` Tier 2 if ETF-only or `1a`/`1b` Tier 1 if corroborated) and unmatched names (`state='unresolved'`, Tier 2) into `thesis_candidate`, and surfaces them in Build Studio UI and MCP research views.",
+      steps: ["T_BS","MF_CACHE","D_MF","B_URL","B_PARSE","B_ASOF","D_REF","F_XML","P_XML","D_SER","D_TK","F_FIGI","D_FIGI","M_LOOKUP","P_PART","OUT_BS","OUT_MCP","NO_CALL"],
+      edges: ["e_BS_DMF","e_MF_DMF","e_DMF_BURL","e_BURL_BPARSE","e_BPARSE_BASOF","e_BASOF_DREF","e_DREF_FXML","e_FXML_PXML","e_PXML_DSER","e_DSER_DTK","e_DTK_FIGI","e_FIGI_DFIGI","e_DFIGI_MLOOK","e_MLOOK_PART","e_PART_BS","e_BS_MCP","e_BS_NOCALL"]
+    },
+    {
+      id: "figi_outage_degrade",
+      name: "OpenFIGI Fault (Net 3 Fallback)",
+      tone: "warn",
+      dot: "amber",
+      summary: "When OpenFIGI fails on uncached CUSIPs, Workbench returns HTTP 502 `CUSIP_UNRESOLVED` (never a silently empty overlap), whereas Discovery Net 3 logs a warning and continues with filing-stamped tickers only.",
+      steps: ["D_TK","F_FIGI","D_FIGI","ERR_FIGI","M_LOOKUP","P_PART","OUT_BS"],
+      edges: ["e_DTK_FIGI","e_FIGI_DFIGI","e_DFIGI_ERR","e_ERRFIGI_MLOOK","e_MLOOK_PART","e_PART_BS"]
+    },
+    {
+      id: "asof_no_filing",
+      name: "No Knowable N-PORT at asof",
+      tone: "warn",
+      dot: "gray",
+      summary: "An `asof` predating every filing in the Atom window (`_ATOM_COUNT`) filters `filed <= asof` to empty (#1), returning HTTP 404 on Workbench (Discovery Net 3 always calls with `asof=None`).",
+      steps: ["T_WB","G_REQ","MF_CACHE","D_MF","B_URL","B_PARSE","B_ASOF","D_REF","SKIP_REF"],
+      edges: ["e_WB_GREQ","e_GREQ_DMF","e_MF_DMF","e_DMF_BURL","e_BURL_BPARSE","e_BPARSE_BASOF","e_BASOF_DREF","e_DREF_SKIP"]
+    },
+    {
+      id: "series_mismatch_guard",
+      name: "Series ID Mismatch Rejected",
+      tone: "drop",
+      dot: "red",
+      summary: "If `primary_doc.xml` carries a different or missing `seriesId` than `ident.series_id`, `D_SER` fails visibly (Workbench 502; Net 3 skip) so wrong-series holdings never render under the sleeve (#6).",
+      steps: ["B_URL","B_PARSE","B_ASOF","D_REF","F_XML","P_XML","D_SER","ERR_SER"],
+      edges: ["e_BURL_BPARSE","e_BPARSE_BASOF","e_BASOF_DREF","e_DREF_FXML","e_FXML_PXML","e_PXML_DSER","e_DSER_ERR"]
+    },
+    {
+      id: "not_sec_fund_refresh",
+      name: "Missing MF Row / Weekly Refresh",
+      tone: "drop",
+      dot: "red",
+      summary: "A non-1940-Act grantor trust (or a brand-new ETF not yet in the cached `company_tickers_mf.json`) misses `D_MF` -> `SKIP_MF` (404 / skip). Saturday's `populate_master --live --apply` atomically refreshes `MF_CACHE` for newly launched funds.",
+      steps: ["T_REF","MF_CACHE","T_WB","G_REQ","D_MF","SKIP_MF"],
+      edges: ["e_REF_MF","e_MF_DMF","e_WB_GREQ","e_GREQ_DMF","e_DMF_SKIP"]
+    }
+  ],
+  dataRows: [
+    { src: "company_tickers_mf.json", raw: "cik, seriesId, classId, symbol", col: "FundIdentity (in-memory only)", note: "Exact uppercase symbol match; zero-padded 10-digit `trust_cik` is NEVER written to `security_master.cik`.", node: "D_MF" },
+    { src: "browse-edgar Atom ({*}content)", raw: "accession-number, filing-date, filing-type", col: "NportFilingRef (in-memory)", note: "Prefix-matches `NPORT-P` and `NPORT-P/A`; `filed <= asof` enforces no-lookahead (#1); same-day `/A` wins tie.", node: "B_ASOF" },
+    { src: "browse-edgar Atom ({*}content)", raw: "filing-href", col: "trust_cik, source_ref (index_url)", note: "`_HREF_CIK` extracts parent trust CIK from `/Archives/edgar/data/<cik>/` (never uses filing-agent accession prefix).", node: "B_PARSE" },
+    { src: "primary_doc.xml (genInfo)", raw: "seriesId (fallback: seriesClassInfo/seriesId)", col: "NportReport.series_id", note: "Verified equal to `ident.series_id` before any holdings are surfaced (else 502 / skip).", node: "D_SER" },
+    { src: "primary_doc.xml (genInfo)", raw: "seriesName, repPdDate", col: "series_name, report_date", note: "`repPdDate` parsed as ISO date -> quarter-end vintage label (~60 days lagged).", node: "P_XML" },
+    { src: "primary_doc.xml (fundInfo)", raw: "netAssets, totAssets, totLiabs", col: "net_assets, total_assets, total_liabs", note: "Fund AUM and gross/liability composition; coerced via `to_float` (malformed -> `None`). Display-only sleeve vitals.", node: "OUT_WB" },
+    { src: "primary_doc.xml (invstOrSec)", raw: "name, cusip", col: "Holding.name, Holding.cusip", note: "`_clean()` coerces empty or `'N/A'` -> `None`. `cusip` drives OpenFIGI crosswalk when `ticker` is absent.", node: "P_XML" },
+    { src: "primary_doc.xml (invstOrSec)", raw: "identifiers/isin/@value, identifiers/ticker/@value", col: "Holding.isin, Holding.ticker", note: "Filing's own `ticker` wins over OpenFIGI when present; `isin` rides as provenance on responses and unresolved candidates.", node: "P_XML" },
+    { src: "primary_doc.xml (invstOrSec)", raw: "valUSD, pctVal", col: "Holding.val_usd, Holding.pct_val", note: "Coerced via `to_float` (`None` on malformed). Sorts overlap buckets descending (`None` sorted last, never dropped).", node: "P_PART" },
+    { src: "OpenFIGI /v3/mapping (ID_CUSIP)", raw: "data[0].ticker (exchCode: US)", col: "cusip_tickers[cusip]", note: "Cached permanently per CUSIP in `cusip-{CUSIP}.json` (including negative `null`). Surfaced as effective ticker on matched rows.", node: "F_FIGI" },
+    { src: "Deliberately not parsed", raw: "balance, lei, assetCat, derivative sub-blocks, top-N cutoffs", col: "(not read / not filtered)", note: "Every `invstOrSec` row is retained without asset-category or weight cutoffs; non-equity/cash/foreign lines stay visible as `unresolved` (#9).", node: "P_XML", ignored: true }
+  ],
+  decisionRows: [
+    { stage: "Access", name: "Own-card & daily allowance checks", cond: "Plain user calling Workbench `/etf-holdings`", out: "404 if security not on user's cards (0 spend); 429 if daily holdings allowance spent; steward exempt; `conn.rollback()` before I/O", dial: "Settings.allowance_holdings_per_day", node: "G_REQ" },
+    { stage: "Resolve", name: "Exact MF table symbol match", cond: "Symbol absent from cached `company_tickers_mf.json` or missing keys", out: "Workbench 404 (or 502 on fetch fault); Net 3 fail-open skip; `trust_cik` never written to `security_master`", dial: "Settings.sec_company_tickers_mf_url", node: "D_MF" },
+    { stage: "Discover", name: "No-lookahead & amendment winner", cond: "`asof` set (`filed > asof` dropped); same-day `NPORT-P` vs `NPORT-P/A`", out: "Only `filed <= asof` eligible; newest `(filed, is_amendment, accession)` wins; empty -> 404 (WB) or skip (Net 3)", dial: "Settings.sec_browse_edgar_url", node: "D_REF" },
+    { stage: "Verify", name: "Series ID verification", cond: "`report.series_id != ident.series_id` or fetch/XML parse error", out: "Workbench raises 502 (`N-PORT series mismatch` / `NPORT_UNREADABLE`); Net 3 silently skips on mismatch (logs warning on fetch/parse exception)", dial: "Fixed (#6, #11)", node: "D_SER" },
+    { stage: "Crosswalk", name: "CUSIP-to-ticker OpenFIGI leg", cond: "Holdings exist with `not h.ticker and h.cusip`", out: "Batch `figi.map_cusip()` cache-first (incl. negative cache); skipped (0 calls) when all holdings carry tickers", dial: "OPENFIGI_API_KEY, Settings.openfigi_url", node: "D_TK" },
+    { stage: "Crosswalk", name: "OpenFIGI fault policy", cond: "Exception during live OpenFIGI POST", out: "Workbench raises 502 `CUSIP_UNRESOLVED`; Net 3 logs warning and degrades to filing-stamped tickers only", dial: "Fixed (#6, #9)", node: "D_FIGI" },
+    { stage: "Match", name: "Exact master allowlist & partition", cond: "`effective_ticker` in `master.ids_for_tickers(DATA_TENANT_ID)`", out: "Exact partition into `held`, `available`, and `unresolved` (never joins `master.cusip`, zero fuzzy name guesses, zero drops)", dial: "Fixed (#9, #11)", node: "P_PART" },
+    { stage: "Stage", name: "Build Studio stratification", cond: "Discovery Net 3 hit (`etf_holdings`)", out: "`stratify_tier` Tier 1 for enrichment/LLM grounding; persists `2a` (Tier 2) if ETF-only or `1a`/`1b` (Tier 1) if corroborated (`2b`/`3c` off-thesis, `3a` ETFs); unmatched -> `state='unresolved'`, Tier 2", dial: "Fixed (#9, #11)", node: "OUT_BS" }
+  ],
+  codeRows: [
+    { resp: "Fund ticker resolution & weekly atomic refresh", mod: "backend/securities/fund_tickers.py", sym: "resolve, refresh, FundIdentity, _fetch_live", node: "D_MF" },
+    { resp: "Weekly company-list CLI (refreshes MF table fail-open)", mod: "backend/pipeline/populate_master.py", sym: "run, _refresh", node: "T_REF" },
+    { resp: "browse-edgar Atom locator, immutable fetch, pure XML parser", mod: "backend/ingest/edgar/nport.py", sym: "browse_nport_url, latest_nport_accession, nport_doc_url, fetch_nport, parse_nport_holdings, NportFilingRef, Holding, NportReport", node: "P_XML" },
+    { resp: "Key-classed EDGAR disk cache & global Postgres SEC budget", mod: "backend/ingest/edgar/client.py, ingest/sec_budget.py", sym: "EdgarClient, _IMMUTABLE_PREFIXES, sec_budget, LANE_INTERACTIVE", node: "B_URL" },
+    { resp: "OpenFIGI CUSIP-to-US-ticker batch crosswalk & cache", mod: "backend/securities/figi.py", sym: "map_cusip, _fetch_cusips_live, _CUSIP_RE", node: "F_FIGI" },
+    { resp: "Exact ticker-to-security_id lookup & ETF kind marking", mod: "backend/securities/master.py", sym: "ids_for_tickers, mark_instrument_kind, resolve", node: "M_LOOKUP" },
+    { resp: "Pure three-way overlap partition", mod: "backend/workbench/etf_overlap.py", sym: "classify, effective_ticker, OverlapResult", node: "P_PART" },
+    { resp: "Workbench ETF holdings route, resolve-ETF, own-card & allowance checks", mod: "backend/app/routers/workbench.py, app/allowance.py", sym: "etf_holdings, resolve_etf, require_own_security, _holding_out, charge", node: "T_WB" },
+    { resp: "Build Studio Discovery Net 3, stratification & candidate staging", mod: "backend/workbench/discovery_v2.py, app/routers/build_studio.py", sym: "_run_etf_net, stratify_tier, classify_inbox_sub_tier, start_discovery", node: "OUT_BS" },
+    { resp: "UI sleeve rail, Build Studio Inspector & MCP research view", mod: "frontend/src/workbench/SleeveRail.tsx, frontend/src/build/, backend/agent_tools/views/research/build_studio.py", sym: "SleeveRail, useEtfHoldings, ETF_WEIGHT_KEYS", node: "OUT_MCP" },
+    { resp: "Isolated non-consumers (ETFs dashboard & Fund Launch Radar)", mod: "backend/dashboards/etfs.py, backend/radar/funds.py", sym: "etf_inputs, etfs, run_symbol_legs, SEC_TICKER_CACHE_KEY", node: "NO_CALL" }
+  ]
+};
+</script>
+<script src="./_assets/flowchart.js"></script>
+</body>
+</html>

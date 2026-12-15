@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEC Document Flowcharts — Alpha Deck</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./_assets/flowchart.css">
+</head>
+<body>
+<div class="hub-wrap">
+  <header class="hub-hero">
+    <div>
+      <span class="doc-badge">ALPHA DECK · SEC DOCUMENT FLOWCHARTS</span>
+      <h1>SEC Document Processing Flowcharts</h1>
+      <p>Interactive human-friendly flowcharts paired with agent-friendly Markdown companions for every SEC document family Alpha Deck fetches, parses, stores, and turns into signals or operational evidence. Self-contained and portable over <code>file://</code> or HTTP.</p>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <a class="md-link" href="./README.md">Agent README.md</a>
+      <div class="search-box">
+        <input id="hubSearch" type="text" placeholder="Filter SEC documents..." autocomplete="off">
+        <button id="hubClear" class="search-clear" title="Clear">&times;</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="hub-filters" id="hubFilters">
+    <button class="filter-pill active" data-filter="all">All (11)</button>
+    <button class="filter-pill" data-filter="ready">Ready</button>
+    <button class="filter-pill" data-filter="planned">Planned</button>
+    <button class="filter-pill" data-filter="Ingest Leg">Ingest Legs</button>
+    <button class="filter-pill" data-filter="Fundamentals & Extractor">Fundamentals &amp; Extractor</button>
+    <button class="filter-pill" data-filter="Radar & Master">Radar, Master &amp; Discovery</button>
+  </div>
+
+  <div class="hub-grid" id="hubGrid"></div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const DOCS = [
+    {
+      slug: "schedule-13d-13g",
+      title: "Schedule 13D & 13G",
+      category: "Ingest Leg",
+      status: "ready",
+      forms: "SC/SCHEDULE 13D, 13D/A, 13G, 13G/A",
+      tables: "fact_activist_stake",
+      summary: "Beneficial ownership schedules from submissions enumeration through XML/SGML identity parsing, outbound screening, public-clock dating, holder/exit screening, and Key-1 activist_stake conviction."
+    },
+    {
+      slug: "submissions-json",
+      title: "Submissions JSON",
+      category: "Ingest Leg",
+      status: "ready",
+      forms: "submissions/CIK<10>.json",
+      tables: "fact_filing_index (+ feeds all legs)",
+      summary: "Company-level filing index cached once per pass and shared across Form 4, 8-K, 13D/G, the display filing index, delisting checks, and the companyfacts XBRL gate."
+    },
+    {
+      slug: "form-4-and-4a",
+      title: "Form 4 & Form 4/A",
+      category: "Ingest Leg",
+      status: "ready",
+      forms: "4, 4/A (XML)",
+      tables: "fact_insider_txn, insider_txn_hold, insider_amendment*",
+      summary: "Insider transactions, other-issuer screen, impossible-date holds, 4/A linking and deterministic word/row matching, joint-report collapsing, internal transfer screening, and insider detectors."
+    },
+    {
+      slug: "form-8k",
+      title: "Form 8-K Family",
+      category: "Ingest Leg",
+      status: "ready",
+      forms: "8-K, 8-K/A, 8-K12B, 8-K12G3, 8-K15D5",
+      tables: "fact_corporate_event, security_split",
+      summary: "Item-code corporate events from submissions JSON (corporate_risk and corporate_catalyst detectors), succession reports for predecessor-CIK discovery, and full-submission split extraction."
+    },
+    {
+      slug: "companyfacts-xbrl",
+      title: "Companyfacts JSON (XBRL)",
+      category: "Fundamentals & Extractor",
+      status: "ready",
+      forms: "api/xbrl/companyfacts/CIK<10>.json",
+      tables: "fact_fundamentals, platform share counts",
+      summary: "Filing-gated XBRL companyfacts across CIK lineage: quarterly/annual financials, revenue acceleration detector, cover share counts, and share-count publication timestamps."
+    },
+    {
+      slug: "periodic-filings",
+      title: "10-Q, 10-K, 20-F, 40-F & 6-K",
+      category: "Fundamentals & Extractor",
+      status: "ready",
+      forms: "10-Q, 10-K, 20-F, 40-F, tagged 6-K (isXBRL)",
+      tables: "fact_shares_outstanding, fact_cash_burn, extraction_candidate, security_business_profile, security_split",
+      summary: "Deterministic extraction of share counts, cash/burn/runway, ADS ratios, class economics, split-basis holds, steward curation, business corpus embeddings, and wide-form split fallback."
+    },
+    {
+      slug: "form-25-and-15",
+      title: "Form 25 / 25-NSE & Form 15",
+      category: "Radar & Master",
+      status: "ready",
+      forms: "25-NSE, 25, 15-12B, 15-12G",
+      tables: "tape-health monitor evidence",
+      summary: "Delisting and deregistration notices paired with security-class parsing (common stock vs. warrants/preferred) to classify stopped price tapes."
+    },
+    {
+      slug: "form-nport",
+      title: "Form N-PORT (ETF Holdings)",
+      category: "Radar & Master",
+      status: "ready",
+      forms: "NPORT-P, NPORT-P/A (browse-edgar Atom + primary_doc.xml)",
+      tables: "Response-only (Workbench) & thesis_candidate (Discovery Net 3)",
+      summary: "On-the-fly fund series resolution, browse-edgar Atom discovery, immutable N-PORT XML parsing, OpenFIGI CUSIP crosswalk, three-way sleeve overlap, and Build Studio Net 3 staging."
+    },
+    {
+      slug: "daily-index",
+      title: "SEC Daily Index",
+      category: "Radar & Master",
+      status: "ready",
+      forms: "daily-index/YYYY/QTR#/master.YYYYMMDD.idx",
+      tables: "fact_spac_event, fact_spac_match, fact_fund_*, security_business_profile",
+      summary: "Finished-day immutable master filing index feeding the SPAC Radar, Fund Launch Radar, and Business Corpus daily delta, with zero call-path imports."
+    },
+    {
+      slug: "sec-ticker-files",
+      title: "SEC Ticker Files",
+      category: "Radar & Master",
+      status: "ready",
+      forms: "company_tickers_exchange.json, company_tickers_mf.json",
+      tables: "security_master, security_ticker_history, company_list_conflict_ack, security_cik_change, fact_fund_symbol",
+      summary: "Weekly company-list refresh, composite primary ranking, in-place renames with price pins and auto-adopt, steward conflict curation, nightly successor-CIK scan, and on-the-fly fund resolution."
+    },
+    {
+      slug: "sec-efts",
+      title: "SEC Full-Text Search (EFTS)",
+      category: "Radar & Master",
+      status: "ready",
+      forms: "efts.sec.gov/LATEST/search-index",
+      tables: "thesis_candidate, thesis_term, fact_term_mentions, vendor_share_filing_search",
+      summary: "Full-text search across SEC filings powering Build Studio Blueprint probes, Net 1 discovery, weekly monthly term mentions, and steward vendor share filing searches."
+    }
+  ];
+
+  const grid = document.getElementById("hubGrid");
+  const searchInput = document.getElementById("hubSearch");
+  const clearBtn = document.getElementById("hubClear");
+  let activeFilter = "all";
+  let query = "";
+
+  function esc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function render() {
+    const q = query.trim().toLowerCase();
+    const list = DOCS.filter((d) => {
+      if (activeFilter === "ready" && d.status !== "ready") return false;
+      if (activeFilter === "planned" && d.status !== "planned") return false;
+      if (
+        activeFilter !== "all" &&
+        activeFilter !== "ready" &&
+        activeFilter !== "planned" &&
+        d.category !== activeFilter
+      ) {
+        return false;
+      }
+      if (q) {
+        const hay = `${d.slug} ${d.title} ${d.category} ${d.forms} ${d.tables} ${d.summary}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    grid.innerHTML = list
+      .map((d) => {
+        const isReady = d.status === "ready";
+        return `
+          <article class="doc-card ${isReady ? "ready" : "planned"}">
+            <div class="doc-card-head">
+              <span class="doc-cat">${esc(d.category)}</span>
+              <span class="status-pill ${isReady ? "ready" : "planned"}">${isReady ? "Ready" : "Planned"}</span>
+            </div>
+            <h3>${esc(d.title)}</h3>
+            <p>${esc(d.summary)}</p>
+            <div class="doc-meta">Forms: ${esc(d.forms)}<br>Targets: ${esc(d.tables)}</div>
+            <div class="doc-actions">
+              ${
+                isReady
+                  ? `<a class="card-btn primary" href="./${esc(d.slug)}.html">Open Flowchart &rarr;</a>
+                     <a class="card-btn" href="./${esc(d.slug)}.md">Agent .md</a>`
+                  : `<span class="doc-meta">Not written yet</span>`
+              }
+            </div>
+          </article>
+        `;
+      })
+      .join("");
+  }
+
+  document.querySelectorAll(".filter-pill").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeFilter = btn.dataset.filter;
+      document.querySelectorAll(".filter-pill").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      render();
+    });
+  });
+
+  searchInput.addEventListener("input", () => {
+    query = searchInput.value;
+    clearBtn.classList.toggle("show", query.length > 0);
+    render();
+  });
+  clearBtn.addEventListener("click", () => {
+    searchInput.value = "";
+    query = "";
+    clearBtn.classList.remove("show");
+    render();
+  });
+
+  // Update counts in filter labels
+  const readyN = DOCS.filter((d) => d.status === "ready").length;
+  const plannedN = DOCS.length - readyN;
+  document.querySelector('[data-filter="all"]').textContent = `All (${DOCS.length})`;
+  document.querySelector('[data-filter="ready"]').textContent = `Ready (${readyN})`;
+  document.querySelector('[data-filter="planned"]').textContent = `Planned (${plannedN})`;
+
+  render();
+})();
+</script>
+</body>
+</html>

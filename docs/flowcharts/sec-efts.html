@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEC Full-Text Search (EFTS) — Alpha Deck Flowchart</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./_assets/flowchart.css">
+</head>
+<body>
+<script>
+window.FLOWCHART_DATA = {
+  meta: {
+    badge: "SEC · EFTS Full-Text Search",
+    title: "SEC Full-Text Search (EFTS) Flowchart",
+    subtitle: "efts.sec.gov/LATEST/search-index · Term Probe · Discovery Net 1 · Monthly Term Mentions · Vendor Share Filing Search",
+    mdHref: "./sec-efts.md",
+    worldWidth: 1620,
+    worldHeight: 1700
+  },
+  overview: {
+    description: "End-to-end processing of SEC EDGAR Full-Text Search (`https://efts.sec.gov/LATEST/search-index`) across all four consumers in Alpha Deck: Build Studio Blueprint / pre-flight term probing, Build Studio & Workbench discovery enumeration, weekly monthly term-mention counts for Narrative Adoption dashboards, and single-company vendor share-count filing searches for steward evidence. Every live call flows through one cache-first `EdgarClient`, one Postgres global `sec_request_budget`, and strict `_check_efts_page` response validation. EFTS is display, discovery, and steward evidence only: it never feeds a call detector, Replay mirror, Editions cut, or whole-market radar (invariants #3, #4, #9, #10, #11).",
+    invariants: [
+      "#1 No lookahead",
+      "#3 Deterministic triggers",
+      "#4 Opinionated on timing",
+      "#6 Explainability",
+      "#9 Recall is sacred",
+      "#10 Person decides",
+      "#11 Exact membership",
+      "#12 Two tenant scopes"
+    ],
+    outputs: [
+      "Discovery & probe tables (`WORKSPACE` scope): `thesis_candidate` (`state='inbox'` / `'unresolved'`, Build Studio), `thesis_term` probe telemetry (`last_probe_*`), and write-only run artifacts under `data/draft_runs/` (legacy Workbench `draft-chain` is response-only in memory plus run log).",
+      "Monthly mentions (`WORKSPACE` scope): `fact_term_mentions` (append-only `no_update`, display-only, excluded from Replay mirrors) and run artifacts under `data/term_mentions/`.",
+      "Steward filing evidence (`DATA` scope): `vendor_share_filing_search` (append-only `no_update`, one row per `(company, vendor, searched_count)`, steward-only)."
+    ]
+  },
+  stats: [
+    { label: "SEC Endpoint", value: "`https://efts.sec.gov/LATEST/search-index` — 3 query shapes (`from=N`, `dateRange=custom`, `ciks=<10>`)" },
+    { label: "Disk Cache Namespaces", value: "Mutable default-refresh: `efts/` (`_DEFAULT_CACHE_TTL_S`), `efts_month/` (`RECURRING_CACHE_TTL_S`), `efts_phrase/` (interactive / recurring)" },
+    { label: "Global SEC Budget", value: "`sec_request_budget` Postgres upsert (`LANE_INTERACTIVE` vs `LANE_RECURRING`, `LANE_DEPTH`, local half-rate DB fallback)" },
+    { label: "Non-Consumer Boundary", value: "0 call detectors (`SignalPointInTimeData`), 0 Replay/Editions tables (`DISPLAY_ONLY_FACT_TABLES`), 0 SPAC/Fund radar reads" }
+  ],
+  stages: [
+    { id: "S1", shortLabel: "1. Triggers", label: "1. Entry Points & Query Shapes", sub: "term_probe.py · discovery_v2.py · discovery.py · term_mentions.py · vendor_share_filing_search.py", x: 56, y: 20, w: 1508, h: 160 },
+    { id: "S2", shortLabel: "2. SEC Client", label: "2. SEC Client, Cache & Budget", sub: "EdgarClient · sec_request_budget · polite_get · _check_efts_page (EftsErrorBody)", x: 56, y: 256, w: 1508, h: 356 },
+    { id: "S3", shortLabel: "3. Parsers", label: "3. Mode Parsers & Pagination", sub: "Page-0 probe · 2-phase per-tier discover() · monthly form/entity aggs · search_company_phrase()", x: 56, y: 696, w: 1508, h: 168 },
+    { id: "S4", shortLabel: "4. Store", label: "4. Resolution & Persistence", sub: "Exact CIK allowlist (#11) · 1a..3c + unresolved (#9) · thesis_candidate · fact_term_mentions · vendor_share_filing_search", x: 56, y: 948, w: 1508, h: 320 },
+    { id: "S5", shortLabel: "5. Surfaces", label: "5. Surfaces & Boundaries", sub: "Build Studio · Narrative Adoption & Dashboards · Steward Admin / MCP · Strict Non-Consumers (#3, #4, #9, #10)", x: 56, y: 1348, w: 1508, h: 316 }
+  ],
+  nodes: [
+    // STAGE 1
+    {
+      id: "T_PROBE", stage: "S1", kind: "trigger", x: 84, y: 78, w: 332, h: 84,
+      kicker: "BUILD STUDIO · PRE-FLIGHT", title: "Blueprint & Term Probe", sub: "POST /blueprint | POST /terms/probe",
+      summary: "Two interactive Build Studio routes probe candidate search terms against EFTS page 0 before launching full discovery.",
+      details: [
+        "`POST /build/blueprint` (`allowance.charge('term_run')`): drafts value-chain links + terms, reverse-seeds anchor Item 1 phrases, and probes up to `MAX_PROBED_TERMS_PER_LINK` per link in one batch (extra terms stay unprobed and are named in `cut_notes`, invariant #9). `POST /build/commit-blueprint` persists those probe stats onto `thesis_term`.",
+        "`POST /build/theses/{id}/terms/probe` (`get_thesis_or_404`, uncounted): cache-first page-0 probe bounded by the per-call cap in `ProbeTermsRequest`; releases the read transaction (`conn.rollback()`) before outbound EFTS reads.",
+        "Builds `?q=\"<term>\"&from=0` under the EXACT `efts/<slug>_0.json` key that `fulltext.discover` reads, so a following discovery run reuses every probed page-0 for free."
+      ],
+      invariants: ["#6 Explainability", "#9 Recall is sacred"],
+      code: ["backend/app/routers/build_studio.py::generate_blueprint", "backend/app/routers/build_studio.py::commit_blueprint", "backend/app/routers/build_studio.py::probe_thesis_terms", "backend/workbench/blueprint.py::build_thesis_blueprint", "backend/workbench/term_probe.py::probe_terms"]
+    },
+    {
+      id: "T_DISC", stage: "S1", kind: "trigger", x: 456, y: 78, w: 332, h: 84,
+      kicker: "BUILD STUDIO & WORKBENCH · NET 1", title: "Multi-Net & Draft Discovery", sub: "POST /discover (202) | POST /draft-chain",
+      summary: "Interactive async discovery jobs enumerate US filers from a card's persisted SIGNAL and BROAD term set under concurrency caps and daily user allowances.",
+      details: [
+        "Build Studio `POST /build/theses/{id}/discover` (202 durable Postgres `draft_job`): runs `get_thesis_or_404` and `_require_discovery_slot` (per-thesis 409 + `draft_jobs_max_running` 429) BEFORE `allowance.charge('chain_draft')`, then executes `discovery_v2.run_multinet_discovery` Net 1 (link-scoped or umbrella fallback).",
+        "Legacy Workbench `POST /workbench/theses/{id}/draft-chain` (202 response-only in-memory job): checks `require_draft_room` (global 429) before `allowance.charge('chain_draft')` (per-thesis 409 `DraftInFlight` and `get_thesis_or_404` run after); supports `scope='full'` or `scope='seeds_only'` (`DiscoveryNoSeeds` when SIGNAL is empty) via `workbench/discovery.py::run_discovery`.",
+        "Uses `get_edgar_client()` (`allow_live=True`, `_DEFAULT_CACHE_TTL_S`, `LANE_INTERACTIVE`); builds `?q=\"<term>\"&from=<N>` under `efts/<slug>_<from>.json`."
+      ],
+      invariants: ["#9 Recall is sacred", "#10 Person decides"],
+      code: ["backend/app/routers/build_studio.py::start_discovery", "backend/workbench/discovery_v2.py::run_multinet_discovery", "backend/app/routers/workbench.py::start_draft_chain", "backend/workbench/discovery.py::run_discovery"]
+    },
+    {
+      id: "T_TM", stage: "S1", kind: "trigger", x: 828, y: 78, w: 332, h: 84,
+      kicker: "CRON SCHEDULE & OPERATOR CLI", title: "Weekly & Backfill Term Mentions", sub: "pipeline.term_mentions · lock 6 · weekly cron",
+      summary: "Counts monthly SEC filings mentioning each live card's SIGNAL terms (BROAD never counted) across a rolling calendar window.",
+      details: [
+        "CLI `python -m pipeline.term_mentions` (`--backfill` / `--weekly`, dry-run by default; `--apply` writes under each card's own `WORKSPACE` tenant). Cron sidecar (`term_mentions_loop`) fires `--weekly --apply --run-kind cron` on `TERM_MENTIONS_DOW` at `TERM_MENTIONS_AT` plus boot `--if-stale-days` catch-up (and runs `warm_dashboards` on success).",
+        "`--weekly` no-ops when `fact_term_mentions` is empty for the tenant (first backfill is always the operator's call). `--apply` takes session advisory lock 6 (`LOCK_ID_TERM_MENTIONS`), probes call-of-record lock 1, and refuses or stops cleanly between terms inside the nightly window (exit 75).",
+        "Deduplicates SIGNAL terms case-insensitively across cards; recurring-lane `EdgarClient(cache_ttl_s=RECURRING_CACHE_TTL_S)` builds `?q=\"<term>\"&dateRange=custom&startdt=...&enddt=...` under `efts_month/<slug>_<sha1>_<YYYY-MM>.json`."
+      ],
+      invariants: ["#1 No lookahead", "#12 Two tenant scopes"],
+      code: ["backend/pipeline/term_mentions.py::run", "backend/pipeline/term_mentions.py::build_plan", "backend/pipeline/term_mentions.py::month_url", "backend/scripts/daily_cron.sh"]
+    },
+    {
+      id: "T_VS", stage: "S1", kind: "trigger", x: 1200, y: 78, w: 332, h: 84,
+      kicker: "NIGHTLY LAST STEP & WEEKLY SWEEP", title: "Vendor Share Filing Search", sub: "vendor_share_evidence | vendor_share_check",
+      summary: "When Massive.com's stored share count differs from the platform count or waiting candidate, prepares one exact-phrase EFTS query inside that company's own CIK.",
+      details: [
+        "Runs last in the nightly pass (`pipeline/vendor_share_evidence.py`, after `nightly_extraction`, `RECURRING_CACHE_TTL_S` client, stops within `RESERVE_S` of `cron_run_timeout_s`) and at the end of the weekly `pipeline/vendor_share_check.py --apply` or `--filings-only` (`_DEFAULT_CACHE_TTL_S` client, stops inside nightly window).",
+        "Orders owed unsearched differing companies: steward queue first, then largest absolute `gap_pct`. Bounded by `vendor_share_filing_search_max_names` (0 = off).",
+        "Pre-request bypass: counts `< MIN_SEARCHED_COUNT`, non-whole numbers, or companies with no master CIK skip EFTS (`0` requests) and store `status='not_searched'` with reason. Valid whole counts build `?q=\"<comma-count>\"&ciks=<cik10>` under `efts_phrase/<cik10>_<slug>.json`."
+      ],
+      invariants: ["#6 Explainability", "#11 Exact membership", "#12 Two tenant scopes"],
+      code: ["backend/pipeline/vendor_share_filing_search.py::run_filing_search", "backend/pipeline/vendor_share_evidence.py::run_vendor_share_evidence", "backend/pipeline/vendor_share_check.py::main", "backend/ingest/edgar/fulltext.py::phrase_cache_key"]
+    },
+
+    // STAGE 2
+    {
+      id: "CACHE_CHK", stage: "S2", kind: "decision", x: 110, y: 312, w: 360, h: 86,
+      kicker: "DECISION · EDGAR DISK CACHE", title: "Disk Cache Freshness Check", sub: "data/edgar_cache/{efts,efts_month,efts_phrase}/",
+      summary: "All three EFTS prefixes fall in `EdgarClient`'s default mutable class (never `_IMMUTABLE_PREFIXES` `forms/` or `_FILING_GATED_PREFIXES` `companyfacts/`).",
+      details: [
+        "Interactive clients (`get_edgar_client`, `vendor_share_check` CLI) use `_DEFAULT_CACHE_TTL_S`; recurring clients (`term_mentions`, nightly `vendor_share_evidence`) use `RECURRING_CACHE_TTL_S`.",
+        "Cache hit (fresh when live, OR even stale when `allow_live=False`) reads disk with zero network calls (`note('sec_cached')`), STILL running `_check_body` + `_check_efts_page`. On a poisoned cached copy (`InvalidBody`), `allow_live=True` falls through to refetch live via `BUDGET`, while `allow_live=False` raises `InvalidBody`.",
+        "Missing file when `allow_live=False` (`--no-live` / test transport) raises `CacheMiss` immediately without touching the network."
+      ],
+      invariants: ["#1 No lookahead", "#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/client.py::EdgarClient._is_stale", "backend/ingest/edgar/client.py::EdgarClient.get_text", "backend/ingest/edgar/client.py::EdgarClient.get_json"]
+    },
+    {
+      id: "BUDGET", stage: "S2", kind: "external", x: 700, y: 312, w: 420, h: 86,
+      kicker: "LIVE SEC REQUEST · GLOBAL BUDGET", title: "Global SEC Budget & Polite HTTP GET", sub: "RateLimiter -> sec_request_budget -> polite_get(efts.sec.gov)",
+      summary: "Coordinates every process talking to SEC under one Postgres slot table so concurrent API discovery, cron jobs, and CLIs stay under SEC's per-host fair-access limit.",
+      details: [
+        "Per-attempt pre-hook (`_acquire`): process-local `RateLimiter` (`edgar_rate_per_sec`) followed by Postgres `sec_request_budget` atomic upsert (`sec_global_rate_per_sec`, bounded `statement_timeout`).",
+        "Fair share: `LANE_INTERACTIVE` vs `LANE_RECURRING` each hold at most `LANE_DEPTH` pending reservations so high-fan-out discovery cannot starve nightly jobs. On DB outage, falls back to local half-rate limiter for `FALLBACK_RETRY_S` without failing fetches.",
+        "`polite_get` sends declared `ALPHADECK_USER_AGENT`, retries 429/500/502/503/504 with jittered exponential backoff + numeric `Retry-After`, and calls `_throttled` on 429/503 to pause EVERY process globally."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/ingest/edgar/client.py::EdgarClient._fetch", "backend/ingest/sec_budget.py::SecBudget.acquire", "backend/ingest/sec_budget.py::SecBudget.penalize", "backend/ingest/http.py::polite_get"]
+    },
+    {
+      id: "VAL_BODY", stage: "S2", kind: "decision", x: 420, y: 472, w: 480, h: 86,
+      kicker: "DECISION · BODY VALIDATION", title: "Validate EFTS Search-Results Page", sub: "_check_body() + _check_efts_page() -> EftsErrorBody",
+      summary: "Rejects SEC 2xx-wrapped error replies (such as `ConnectionError: getaddrinfo EBUSY`) before counting completion or writing cache; poisoned cached copies on `allow_live=True` fall back to live refetch.",
+      details: [
+        "Generic `_check_body` inspects bodies starting with `{` containing `\"errorType\"` and raises `InvalidBody`.",
+        "Caller validator `_check_efts_page` requires a JSON dict with `hits.hits` as a `list` (empty list is a valid zero-hit page) AND `hits.total.value` as a non-bool `int` (preventing silent pagination truncation when `total` is missing).",
+        "If a cached copy fails validation while `allow_live=True`, `EdgarClient.get_text` catches `InvalidBody` and refetches live through `BUDGET`. Only validated live 2xx bodies increment `live_completed` / `thread_completed()` and persist via `write_atomic(path, text)`."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/client.py::_error_reply", "backend/ingest/edgar/client.py::_check_body", "backend/ingest/edgar/fulltext.py::_check_efts_page", "backend/ingest/edgar/fulltext.py::EftsErrorBody"]
+    },
+    {
+      id: "FAIL_PATH", stage: "S2", kind: "skip", x: 1180, y: 472, w: 350, h: 86,
+      kicker: "FAIL-VISIBLE · NEVER ZERO", title: "Loud Failure, Retry or Defer", sub: "error | DiscoveryDegraded | deferred | unstored",
+      summary: "A failed EFTS fetch or error body NEVER masquerades as zero hits across any of the four consumers.",
+      details: [
+        "Term Probe (`term_probe.py`): fail-open per term; records `error` string on `TermProbeResult` without failing sibling terms.",
+        "Discovery (`fulltext.discover`): skips failed page during Phases A/B, gives failed pages ONE retry pass (plus owed deep pages of recovered page-0s), raises `DiscoveryDegraded` if `still_failed / attempted > discovery_degraded_ratio`, and surfaces within-tolerance gaps in `coverage.failed_terms`.",
+        "Term Mentions (`term_mentions.py`): leaves failed month unstored (or keeps older version) and defers all later planned months across an unstored gap so `new_filers` is never computed over a hole.",
+        "Vendor Search (`vendor_share_filing_search.py`): stores NO row on failure (retried next run; never `not_found`) and stops the unit after `MAX_FAILURES_IN_A_ROW` consecutive failures."
+      ],
+      invariants: ["#6 Explainability", "#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/fulltext.py::DiscoveryDegraded", "backend/workbench/term_probe.py::_probe_one_term", "backend/pipeline/term_mentions.py::target_rows", "backend/pipeline/vendor_share_filing_search.py::run_filing_search"]
+    },
+
+    // STAGE 3
+    {
+      id: "P_PROBE", stage: "S3", kind: "process", x: 84, y: 754, w: 332, h: 88,
+      kicker: "PARSER · PRE-FLIGHT PROBE", title: "Page-0 Telemetry & Term Filter", sub: "form_filter · OPERATING_FORMS · BLUEPRINT_SIGNAL_MAX_HITS",
+      summary: "Scores each candidate term's filing volume, operating-form share, cap risk, and sample master tickers from a single page-0 reply.",
+      details: [
+        "Runs across `_PROBE_MAX_WORKERS` threads; uses `aggregations.form_filter` buckets (rolling `sum_other_doc_count` into non-operating) when present, falling back to page-0 hits; raises `total_hits` to agg sum when `relation == 'gte'`.",
+        "Unions page-0 `_pair_hit` CIKs + `entity_filter` embedded CIKs, then resolves `master.ids_for_ciks` ONCE on the caller thread for `in_master_count` and sample tickers, plus `will_cap_signal` / `will_cap_broad`.",
+        "Blueprint `_gate_blueprint_term` drops `_DROP_TERMS` boilerplate and demotes bare short acronyms (`_SHORT_ABBREV_RE`) or terms exceeding `BLUEPRINT_SIGNAL_MAX_HITS` / cap markers (`will_cap_signal` / `will_cap_broad`) from SIGNAL to BROAD."
+      ],
+      invariants: ["#3 Deterministic triggers", "#9 Recall is sacred", "#11 Exact membership"],
+      code: ["backend/workbench/term_probe.py::_probe_one_term", "backend/workbench/term_probe.py::_parse_form_aggregation", "backend/workbench/blueprint.py::_gate_blueprint_term"]
+    },
+    {
+      id: "P_DISC", stage: "S3", kind: "process", x: 456, y: 754, w: 332, h: 88,
+      kicker: "PARSER · TWO-PHASE ENUMERATOR", title: "Per-Tier Pagination & Pair Hit", sub: "discover() · _pair_hit() · capped_terms · empty_terms",
+      summary: "Enumerates distinct filer CIKs across all card terms concurrently with deterministic input-order merging and per-tier hit caps.",
+      details: [
+        "Phase A fetches page 0 for every keyword on `ThreadPoolExecutor(discovery_max_workers)`; Phase B fans out remaining offsets up to `discovery_hit_cap` (SIGNAL or terms in both tiers) vs `discovery_broad_hit_cap` (BROAD-only). Records `capped_terms`, `empty_terms`, and `coverage`.",
+        "`_pair_hit` pairs `_source.ciks` to `_source.display_names` by embedded `(CIK 000...)` (order-proof against joint-filing counterparty misbinds like merger 425/S-4 or 13D/G; index fallback only when a display embeds no CIK).",
+        "Tracks `hit_count`, `operating_hits`, `non_operating_hits` (`OPERATING_FORMS`), `forms`, `latest_filing_date`, `latest_form`, and up to `_SAMPLE_FILING_CAP` archive links per CIK at zero extra HTTP cost."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability", "#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/fulltext.py::discover", "backend/ingest/edgar/fulltext.py::_pair_hit", "backend/ingest/edgar/fulltext.py::_merge_rows", "backend/ingest/edgar/fulltext.py::OPERATING_FORMS"]
+    },
+    {
+      id: "P_TM", stage: "S3", kind: "process", x: 828, y: 754, w: 332, h: 88,
+      kicker: "PARSER · MONTHLY AGGREGATIONS", title: "Monthly Counts & New-Filer Walk", sub: "parse_month() · form_group() · target_rows()",
+      summary: "Parses one EFTS monthly reply into four additive form groups plus distinct filer CIKs, then walks months ascending to derive `new_filers`.",
+      details: [
+        "`fetch_group` runs up to `FETCH_WORKERS` threads per distinct term, then fans parsed `MonthCount`s out to every card sharing that term.",
+        "`documents`: exact `hits.total.value` (`relation='eq'`), or uncapped `form_filter` sum when `relation='gte'` (EFTS hit-count ceiling); `MonthParseError` fails the month loudly if counts cannot be stated honestly.",
+        "Buckets `form_filter` into `reports`, `events`, `issuance`, and `other = documents - named`; unions page-0 (`PAGE_SIZE`) + `entity_filter` CIKs (`filers_sampled=True` if neither is complete). `target_rows` sets `new_filers=NULL` on a term's first stored month and re-derives later stored months when an earlier month fills in."
+      ],
+      invariants: ["#1 No lookahead", "#3 Deterministic triggers", "#6 Explainability"],
+      code: ["backend/pipeline/term_mentions.py::parse_month", "backend/pipeline/term_mentions.py::form_group", "backend/pipeline/term_mentions.py::fetch_group", "backend/pipeline/term_mentions.py::target_rows"]
+    },
+    {
+      id: "P_VS", stage: "S3", kind: "process", x: 1200, y: 754, w: 332, h: 88,
+      kicker: "PARSER · SINGLE-CIK PHRASE", title: "Single-Company Phrase Parse", sub: "search_company_phrase() · _phrase_hit() · _PHRASE_HITS_KEPT",
+      summary: "Executes one page-0 EFTS query scoped to one 10-digit CIK and parses linkable filing hits without any date filter.",
+      details: [
+        "Quotes comma-formatted integer (`\"45,278,499\"`, preserving commas via `safe=','`) and restricts via `&ciks=<cik10>`.",
+        "Validates `total >= 0` and `(total > 0) == bool(found)`: if EFTS claims hits exist but none yield a valid dashed accession (`\\d{10}-\\d{2}-\\d{6}`), raises `EftsErrorBody` so the search fails rather than storing an empty hit list.",
+        "Reads document filename from `_id` tail guarded by `_DOCUMENT_RE` (no path traversal; `None` falls back to filing index URL), deduplicates on `(accession, document)`, sorts newest `filed` descending, and keeps `_PHRASE_HITS_KEPT`."
+      ],
+      invariants: ["#6 Explainability", "#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/fulltext.py::search_company_phrase", "backend/ingest/edgar/fulltext.py::_phrase_hit", "backend/ingest/edgar/fulltext.py::padded_cik"]
+    },
+
+    // STAGE 4
+    {
+      id: "RES_DISC", stage: "S4", kind: "process", x: 340, y: 1006, w: 448, h: 88,
+      kicker: "EXACT ENTITY BIND & FUNNEL · INVARIANT #11", title: "CIK Master Bind & Stratification", sub: "master.ids_for_ciks · Nets 2-5 merge · 1a..3c + unresolved",
+      summary: "Binds EFTS CIKs strictly against the `security_master` allowlist (never fuzzy guessing), merges sibling Build Studio nets, and stratifies every candidate with zero silent drops.",
+      details: [
+        "Exact CIK allowlist (`master.ids_for_ciks`, `DATA_TENANT_ID`): unbound foreign/private CIKs are never guessed. Legacy `workbench/discovery.py` classifies `placed` (>=1 SIGNAL) vs `verify` (BROAD-only), relabels from master (`_relabel_placeable`), and raises `DiscoveryEmpty` if nothing resolves.",
+        "Build Studio `discovery_v2` merges Net 1 EFTS with Net 2 (SEC business corpus hybrid search), Net 3 (ETF N-PORT holdings), Net 4 (SPAC/Fund Radar DB rows), and Net 5 (parallel submissions enrichment capped at `_MAX_ENRICH_CIKS` + cached Opus tail-sweep; plain users overlay identities in memory without writing `security_master`).",
+        "Deterministic `stratify_tier` / `classify_inbox_sub_tier` sorts every bound candidate into the 7 Inbox sub-tiers `1a`/`1b`/`2a`/`2b`/`3a`/`3b`/`3c` (plus `unresolved` drawer; zero drops, invariant #9); bounded filing-grounded LLM synthesis (`_MAX_GROUND_CANDIDATES`) adds `fit_summary` and `off_thesis` annotations only."
+      ],
+      invariants: ["#3 Deterministic triggers", "#9 Recall is sacred", "#11 Exact membership"],
+      code: ["backend/workbench/discovery_v2.py::_merge_efts_into_accum", "backend/workbench/discovery_v2.py::stratify_tier", "backend/workbench/discovery_v2.py::classify_inbox_sub_tier", "backend/workbench/discovery.py::_relabel_placeable", "backend/ingest/edgar/fulltext.py::classify"]
+    },
+    {
+      id: "DB_CAND", stage: "S4", kind: "store", x: 110, y: 1160, w: 678, h: 88,
+      kicker: "WORKSPACE TABLES & RUN LOGS", title: "Thesis Candidate Inbox & Term Probe Stats", sub: "thesis_candidate (Build Studio) · thesis_term · data/draft_runs/",
+      summary: "Build Studio stages every discovered candidate into `thesis_candidate` + durable `draft_job` and persists `thesis_term` probe stats; legacy Workbench `draft-chain` is response-only in memory plus run log.",
+      details: [
+        "Build Studio `thesis_candidate` (`Scope.WORKSPACE`): upserts `state='inbox'` (master-bound) or `state='unresolved'` (unbound ETF/tail-sweep names), carrying `triage_tier`, `discovery_sources`, `matched_terms`, `filing_hit_count`, `operating_hits`, `non_operating_hits`, `latest_filing_date`, `latest_form`, and `evidence_json`, and completes Postgres `draft_job` with `MultiNetRunReport` + `write_build_discovery_run_log`. Never auto-places into live voting or `fact_revenue_mix` (invariant #10).",
+        "`thesis_term` (`Scope.WORKSPACE`): `POST /build/theses/{id}/terms/probe` (`persist=true`) AND `POST /build/commit-blueprint` call `term_repo.update_probe_stats` to persist `last_probe_hits`, `last_probe_op_ratio`, `last_probe_sample_tickers`, and `last_probe_at`.",
+        "Legacy Workbench `POST /workbench/theses/{id}/draft-chain`: tracks job state only in memory (`workbench/draft_jobs.py`, returning `ChainDraftOut` on poll) and writes `data/draft_runs/` via `write_draft_run_log` (zero `thesis_candidate` or Postgres `draft_job` writes)."
+      ],
+      invariants: ["#6 Explainability", "#10 Person decides", "#12 Two tenant scopes"],
+      code: ["backend/app/routers/build_studio.py::start_discovery", "backend/app/routers/build_studio.py::commit_blueprint", "backend/app/routers/build_studio.py::probe_thesis_terms", "backend/repositories/candidate_repo.py", "backend/repositories/term_repo.py"]
+    },
+    {
+      id: "DB_TM", stage: "S4", kind: "store", x: 828, y: 1160, w: 332, h: 88,
+      kicker: "BITEMPORAL DISPLAY TABLE · WORKSPACE", title: "Append Monthly Term Mentions", sub: "fact_term_mentions (no_update) · data/term_mentions/",
+      summary: "Appends versioned monthly counts under each card's workspace using store-on-diff per term transaction.",
+      details: [
+        "`fact_term_mentions` (`Scope.WORKSPACE`, append-only `no_update` trigger, `UNIQUE (tenant_id, thesis_id, term, month, recorded_at)`): stores `documents`, `reports`, `events`, `issuance`, `other`, `filers`, `filers_sampled`, `filer_ciks`, `new_filers`, `source_ref` (EFTS URL), `fetched_at`, and `valid_from = month_last_day`.",
+        "Store-on-diff (`_same`): identical re-fetches append zero rows; one Postgres commit per distinct term so all cards sharing that term commit atomically.",
+        "Public clock: `PublicTime('date', 'valid_from')` (06:00 ET of month's last day). Writes one JSON run artifact per workspace under `data/term_mentions/`."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability", "#12 Two tenant scopes"],
+      code: ["backend/db/migrations/0071_fact_term_mentions.sql", "backend/pipeline/term_mentions.py::_execute", "backend/db/public_clock.py::PUBLIC_TIME"]
+    },
+    {
+      id: "DB_VS", stage: "S4", kind: "store", x: 1200, y: 1160, w: 332, h: 88,
+      kicker: "STEWARD EVIDENCE TABLE · DATA TENANT", title: "Append Vendor Filing Search", sub: "vendor_share_filing_search (no_update) · per-company commit",
+      summary: "Appends one immutable evidence row per `(company, vendor, searched_count)` under `DATA_TENANT_ID`, committing after each company.",
+      details: [
+        "`vendor_share_filing_search` (`Scope.DATA`, enforced by `require_write_tenant`, append-only `no_update`, `ON CONFLICT DO NOTHING` on `vendor_share_filing_search_one_per_count`).",
+        "Strict DB shape constraint (`vendor_share_filing_search_shape`): `found` (`cik`, `total_hits > 0`, non-empty `hits` JSONB), `not_found` (`cik`, `total_hits = 0`, `hits = []`), or `not_searched` (non-empty `reason`, `total_hits IS NULL`, `hits = []`).",
+        "Per-company commit preserves completed searches if the run stops for the nightly window, time reserve, or `MAX_FAILURES_IN_A_ROW` consecutive failures."
+      ],
+      invariants: ["#6 Explainability", "#12 Two tenant scopes"],
+      code: ["backend/db/migrations/0231_vendor_share_filing_search.sql", "backend/repositories/vendor_share_repo.py::append_filing_search", "backend/pipeline/vendor_share_filing_search.py::run_filing_search"]
+    },
+
+    // STAGE 5
+    {
+      id: "UI_BS", stage: "S5", kind: "ui", x: 110, y: 1406, w: 678, h: 92,
+      kicker: "USER SURFACES · DISCOVER & TRIAGE", title: "Build Studio & Workbench Surfaces", sub: "BlueprintWizard term chips · 1a..3c Inbox · EFTS honesty strip",
+      summary: "Presents pre-flight probe metrics, stratified Inbox candidates, and EFTS honesty telemetry so the user decides every roster promotion.",
+      details: [
+        "`BlueprintWizard.tsx` (step-2 Blueprint term chips) & `BuildStudio.tsx` (Terms & Spine `Test SEC Filings` button): display per-term EFTS hit count, operating-filing ratio, sample tickers, and cap warnings before discovery runs.",
+        "Honesty strip (`BuildStudio.tsx`, `DraftStatusStrip.tsx`): renders `efts_pages_ok / efts_pages_attempted`, names `efts_failed_terms`, `capped_terms`, and `empty_terms` loudly so no gap is hidden (invariant #9).",
+        "Human promotion only (`invariant #10`): candidates stay staged in `thesis_candidate` (`1a`..`3c` plus `unresolved`) until the user explicitly promotes them onto the card's basket."
+      ],
+      invariants: ["#6 Explainability", "#9 Recall is sacred", "#10 Person decides"],
+      code: ["frontend/src/build/BlueprintWizard.tsx", "frontend/src/build/BuildStudio.tsx", "frontend/src/workbench/DraftStatusStrip.tsx", "backend/app/routers/build_studio.py::get_build_studio"]
+    },
+    {
+      id: "UI_DASH", stage: "S5", kind: "ui", x: 828, y: 1406, w: 332, h: 92,
+      kicker: "USER SURFACES · DISPLAY DASHBOARDS", title: "Narrative Adoption & Dashboards", sub: "narrative_adoption · forming_quietly · theme_leaderboard",
+      summary: "Three read-only cross-card and single-card dashboards read `PointInTimeData.term_mentions` on the selected as-of date.",
+      details: [
+        "`dashboards/narrative_adoption.py` (`GET /dashboards/narrative-adoption/{id}` & `/cards`): multi-year stacked filing counts (`reports`, `events`, `issuance`, `other`), filer & `new_filers` curves summed across SIGNAL terms on read, `filers_sampled` / `read_early` markers, per-term table, and basket vs SPY overlay.",
+        "`dashboards/forming_quietly.py` and `dashboards/theme_leaderboard.py`: read stored monthly adoption slope from `PointInTimeData.term_mentions` (all three warmed by `pipeline/warm_dashboards.py`).",
+        "Respects both `record` (live) and `public` (past as-of) clocks: unclosed months stay absent (never fake zero), and retired stored terms stay on disk without cluttering current curves."
+      ],
+      invariants: ["#1 No lookahead", "#4 Opinionated on timing", "#6 Explainability"],
+      code: ["backend/dashboards/narrative_adoption.py", "backend/dashboards/forming_quietly.py", "backend/dashboards/theme_leaderboard.py", "backend/signals/base.py::PointInTimeData.term_mentions"]
+    },
+    {
+      id: "UI_STEW", stage: "S5", kind: "ui", x: 1200, y: 1406, w: 332, h: 92,
+      kicker: "STEWARD-ONLY SURFACES · SUPER ADMIN", title: "Steward Admin & Agent Tools", sub: "admin_platform_values · vendor_evidence · get_shared_facts",
+      summary: "Surfaces stored vendor filing search matches with direct SEC archive document links strictly to stewards on Admin screens and the steward MCP tool.",
+      details: [
+        "`platform_values/vendor_evidence.py`: batches `load()` (splits, latest readings, stored filing searches) in 3 fixed queries; `filing_hits()` formats exact EDGAR archive URLs (`<sec_archives_base>/<int(cik)>/<acc_nodash>/<doc>`, or `<accession>-index.htm` when `document` is `None`).",
+        "Mounted on `app/routers/admin_platform_values.py` (`require_super_admin`: queue, company detail, and disagreements tab) and steward `get_shared_facts` MCP tool (`agent_tools/views/admin/shared_facts.py`).",
+        "Never exposed to plain users; copy explicitly states 'appears in' (proves the digits appear in a filing, never that they are a share count) so the steward reads the filing before clicking Fix."
+      ],
+      invariants: ["#6 Explainability", "#10 Person decides", "#12 Two tenant scopes"],
+      code: ["backend/platform_values/vendor_evidence.py::filing_hits", "backend/app/routers/admin_platform_values.py", "backend/agent_tools/views/admin/shared_facts.py"]
+    },
+    {
+      id: "BOUNDARY", stage: "S5", kind: "skip", x: 110, y: 1564, w: 1422, h: 80,
+      kicker: "STRICT NON-CONSUMERS · ARCHITECTURAL BOUNDARY", title: "Never Feeds Calls, Replay, Editions, Platform Values, or Whole-Market Radars", sub: "SignalPointInTimeData excludes term_mentions · DISPLAY_ONLY_FACT_TABLES · SPAC/Fund radars use daily-index/master.idx",
+      summary: "Hard code and test boundaries isolate EFTS from every trading call, historical replay mirror, platform value writer, and whole-market radar.",
+      details: [
+        "Call detectors (`signals/`, `calls/`): `SignalPointInTimeData` deliberately omits `term_mentions`; neither `thesis_candidate` nor `vendor_share_filing_search` is readable by any detector or call assembler (invariants #3, #4).",
+        "Replay & Editions (`replay/export.py`, `editions/`): `fact_term_mentions` is listed in `db.bitemporal.DISPLAY_ONLY_FACT_TABLES` (pinned by `tests/replay/test_display_only_tables.py`); `vendor_share_filing_search` is pinned off call/replay/editions imports by `tests/pipeline/test_vendor_share_schedule.py`.",
+        "Whole-market radars (`radar/spac.py`, `radar/funds.py`): deliberately read `ingest/edgar/dailyindex.py` (`master.YYYYMMDD.idx`), NEVER `fulltext.py`, so radar sweeps cannot drift the recall-tested discovery universe (invariant #9)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#4 Opinionated on timing", "#9 Recall is sacred"],
+      code: ["backend/db/bitemporal.py::DISPLAY_ONLY_FACT_TABLES", "backend/tests/replay/test_display_only_tables.py", "backend/tests/pipeline/test_vendor_share_schedule.py", "backend/ingest/edgar/dailyindex.py"]
+    }
+  ],
+  edges: [
+    // Stage 1 -> Stage 2 (gutter y = 180..256; bus at y = 218; drops at x = 350, 385, 418, 450 > S2 title end 307)
+    { id: "e_TPROBE_CACHE", from: "T_PROBE", to: "CACHE_CHK", label: "efts/*_0", labelPos: [188, 218], pts: [[250, 162], [250, 218], [350, 218], [350, 312]] },
+    { id: "e_TDISC_CACHE", from: "T_DISC", to: "CACHE_CHK", label: "efts/*_<from>", labelPos: [530, 218], pts: [[622, 162], [622, 218], [385, 218], [385, 312]] },
+    { id: "e_TTM_CACHE", from: "T_TM", to: "CACHE_CHK", label: "efts_month/*", labelPos: [900, 218], pts: [[994, 162], [994, 218], [418, 218], [418, 312]] },
+    { id: "e_TVS_CACHE", from: "T_VS", to: "CACHE_CHK", label: "efts_phrase/*", labelPos: [1255, 218], pts: [[1366, 162], [1366, 218], [450, 218], [450, 312]] },
+    { id: "e_TVS_DBVS", from: "T_VS", to: "DB_VS", dashed: true, label: "not_searched (0 EFTS)", labelPos: [1512, 1050], pts: [[1532, 120], [1590, 120], [1590, 1204], [1532, 1204]] },
+
+    // Stage 2 internal
+    { id: "e_CACHE_BUDG", from: "CACHE_CHK", to: "BUDGET", label: "miss / stale (live)", labelPos: [585, 355], pts: [[470, 355], [700, 355]] },
+    { id: "e_CACHE_VAL", from: "CACHE_CHK", to: "VAL_BODY", label: "cached hit", labelPos: [290, 444], pts: [[290, 398], [290, 515], [420, 515]] },
+    { id: "e_CACHE_FAIL", from: "CACHE_CHK", to: "FAIL_PATH", label: "no-live CacheMiss", labelPos: [270, 588], pts: [[150, 398], [150, 588], [1355, 588], [1355, 558]] },
+    { id: "e_BUDG_VAL", from: "BUDGET", to: "VAL_BODY", label: "2xx body", labelPos: [820, 435], pts: [[820, 398], [820, 472]] },
+    { id: "e_VAL_BUDG", from: "VAL_BODY", to: "BUDGET", dashed: true, label: "bad cache (live)", labelPos: [655, 435], pts: [[725, 472], [725, 398]] },
+    { id: "e_BUDG_FAIL", from: "BUDGET", to: "FAIL_PATH", label: "HTTP / net error", labelPos: [1295, 355], pts: [[1120, 355], [1355, 355], [1355, 472]] },
+    { id: "e_VAL_FAIL", from: "VAL_BODY", to: "FAIL_PATH", label: "EftsErrorBody", labelPos: [1040, 515], pts: [[900, 515], [1180, 515]] },
+
+    // Stage 2 -> Stage 3 (gutter y = 612..696; bus at y = 654; drop into P_PROBE at x = 356 > S3 title end 299)
+    { id: "e_VAL_PROBE", from: "VAL_BODY", to: "P_PROBE", label: "page-0 + aggs", labelPos: [356, 654], pts: [[540, 558], [540, 654], [356, 654], [356, 754]] },
+    { id: "e_VAL_DISC", from: "VAL_BODY", to: "P_DISC", label: "paginated hits", labelPos: [622, 654], pts: [[622, 558], [622, 754]] },
+    { id: "e_VAL_TM", from: "VAL_BODY", to: "P_TM", label: "month aggs", labelPos: [994, 654], pts: [[720, 558], [720, 654], [994, 654], [994, 754]] },
+    { id: "e_VAL_VS", from: "VAL_BODY", to: "P_VS", label: "CIK phrase hits", labelPos: [1366, 654], pts: [[810, 558], [810, 654], [1366, 654], [1366, 754]] },
+
+    // Stage 3 -> Stage 4 (gutter y = 864..948; drop into DB_CAND at x = 310 > S4 title end 291 and < RES_DISC 340)
+    { id: "e_PROBE_CAND", from: "P_PROBE", to: "DB_CAND", label: "persist probe stats", labelPos: [216, 1050], pts: [[310, 842], [310, 1160]] },
+    { id: "e_PROBE_UI", from: "P_PROBE", to: "UI_BS", dashed: true, label: "blueprint / live probe", labelPos: [112, 906], pts: [[84, 798], [26, 798], [26, 1452], [110, 1452]] },
+    { id: "e_DISC_RES", from: "P_DISC", to: "RES_DISC", label: "CIKs + hit metadata", labelPos: [622, 906], pts: [[622, 842], [622, 1006]] },
+    { id: "e_RES_CAND", from: "RES_DISC", to: "DB_CAND", label: "Inbox / unresolved", labelPos: [564, 1127], pts: [[564, 1094], [564, 1160]] },
+    { id: "e_TM_DB", from: "P_TM", to: "DB_TM", label: "store-on-diff", labelPos: [994, 906], pts: [[994, 842], [994, 1160]] },
+    { id: "e_VS_DB", from: "P_VS", to: "DB_VS", label: "found / not_found", labelPos: [1366, 906], pts: [[1366, 842], [1366, 1160]] },
+
+    // Stage 4 -> Stage 5 (gutter y = 1268..1348; drop into UI_BS at x = 449 > S5 title end 268)
+    { id: "e_CAND_BS", from: "DB_CAND", to: "UI_BS", label: "Inbox, terms & honesty strip", labelPos: [449, 1308], pts: [[449, 1248], [449, 1406]] },
+    { id: "e_TM_DASH", from: "DB_TM", to: "UI_DASH", label: "PIT.term_mentions", labelPos: [994, 1308], pts: [[994, 1248], [994, 1406]] },
+    { id: "e_VS_STEW", from: "DB_VS", to: "UI_STEW", label: "vendor_evidence.filing_hits", labelPos: [1366, 1308], pts: [[1366, 1248], [1366, 1406]] },
+
+    // Stage 5 -> Boundary
+    { id: "e_BS_BND", from: "UI_BS", to: "BOUNDARY", dashed: true, label: "never auto-votes (#10)", labelPos: [449, 1531], pts: [[449, 1498], [449, 1564]] },
+    { id: "e_DASH_BND", from: "UI_DASH", to: "BOUNDARY", dashed: true, label: "off SignalPIT / Replay (#4)", labelPos: [994, 1531], pts: [[994, 1498], [994, 1564]] },
+    { id: "e_STEW_BND", from: "UI_STEW", to: "BOUNDARY", dashed: true, label: "evidence only; 0 fact writes", labelPos: [1366, 1531], pts: [[1366, 1498], [1366, 1564]] }
+  ],
+  scenarios: [
+    {
+      id: "blueprint_probe",
+      name: "Blueprint & Pre-Flight Term Probe",
+      tone: "good",
+      dot: "blue",
+      summary: "A user drafts a Build Studio Blueprint or clicks Test SEC Filings. Each phrase runs one page-0 EFTS fetch (`efts/<slug>_0.json`) under the interactive budget lane, parses `form_filter` operating ratios and master sample tickers, demotes terms over `BLUEPRINT_SIGNAL_MAX_HITS`, and returns telemetry (persisting `last_probe_*` onto `thesis_term` on `persist=true` or `POST /build/commit-blueprint`).",
+      steps: ["T_PROBE", "CACHE_CHK", "BUDGET", "VAL_BODY", "P_PROBE", "DB_CAND", "UI_BS"],
+      edges: ["e_TPROBE_CACHE", "e_CACHE_BUDG", "e_BUDG_VAL", "e_VAL_PROBE", "e_PROBE_CAND", "e_PROBE_UI", "e_CAND_BS"]
+    },
+    {
+      id: "multinet_discovery",
+      name: "Build Studio Net 1 Discovery",
+      tone: "good",
+      dot: "green",
+      summary: "A user starts `POST /build/theses/{id}/discover` (202). Net 1 fans out per-tier capped EFTS pages (`SIGNAL` deep / `BROAD` shallow), pairs joint-filing CIKs by embedded CIK, binds strictly against `security_master` (invariant #11), merges Nets 2-5, stratifies into `1a`..`3c` plus `unresolved`, stages `thesis_candidate` Inbox rows, and renders coverage on screen without auto-voting.",
+      steps: ["T_DISC", "CACHE_CHK", "BUDGET", "VAL_BODY", "P_DISC", "RES_DISC", "DB_CAND", "UI_BS", "BOUNDARY"],
+      edges: ["e_TDISC_CACHE", "e_CACHE_BUDG", "e_BUDG_VAL", "e_VAL_DISC", "e_DISC_RES", "e_RES_CAND", "e_CAND_BS", "e_BS_BND"]
+    },
+    {
+      id: "cache_hit_reuse",
+      name: "Shared Page-0 Cache Hit (0 SEC Calls)",
+      tone: "good",
+      dot: "green",
+      summary: "Discovery runs right after a pre-flight term probe. Because `term_probe` and `fulltext.discover` share the exact `efts/<slug>_0.json` cache key under `_DEFAULT_CACHE_TTL_S`, page 0 hits disk, passes `_check_efts_page`, and enters `P_DISC` with zero SEC requests.",
+      steps: ["T_DISC", "CACHE_CHK", "VAL_BODY", "P_DISC", "RES_DISC", "DB_CAND"],
+      edges: ["e_TDISC_CACHE", "e_CACHE_VAL", "e_VAL_DISC", "e_DISC_RES", "e_RES_CAND"]
+    },
+    {
+      id: "term_mentions_weekly",
+      name: "Weekly Monthly Term Mentions -> Dashboards",
+      tone: "good",
+      dot: "blue",
+      summary: "Weekly cron runs `pipeline.term_mentions --weekly --apply` under job lock 6 and the recurring budget lane. Each distinct SIGNAL term queries `dateRange=custom` for the current and prior months, derives `new_filers`, appends store-on-diff rows to `fact_term_mentions`, and feeds Narrative Adoption while staying off `SignalPointInTimeData` and Replay.",
+      steps: ["T_TM", "CACHE_CHK", "BUDGET", "VAL_BODY", "P_TM", "DB_TM", "UI_DASH", "BOUNDARY"],
+      edges: ["e_TTM_CACHE", "e_CACHE_BUDG", "e_BUDG_VAL", "e_VAL_TM", "e_TM_DB", "e_TM_DASH", "e_DASH_BND"]
+    },
+    {
+      id: "vendor_share_found",
+      name: "Vendor Share Count Found in SEC Filings",
+      tone: "good",
+      dot: "purple",
+      summary: "After nightly platform extraction and Massive.com queue reads, a differing whole share count >= `MIN_SEARCHED_COUNT` queries EFTS with `&ciks=<cik10>`. `search_company_phrase` parses up to `_PHRASE_HITS_KEPT` linkable filing hits, appends `status='found'` to `vendor_share_filing_search`, and surfaces SEC archive links to stewards only.",
+      steps: ["T_VS", "CACHE_CHK", "BUDGET", "VAL_BODY", "P_VS", "DB_VS", "UI_STEW", "BOUNDARY"],
+      edges: ["e_TVS_CACHE", "e_CACHE_BUDG", "e_BUDG_VAL", "e_VAL_VS", "e_VS_DB", "e_VS_STEW", "e_STEW_BND"]
+    },
+    {
+      id: "vendor_not_searched",
+      name: "Vendor Share Count Bypass (not_searched)",
+      tone: "drop",
+      dot: "gray",
+      summary: "A differing Massive.com count under `MIN_SEARCHED_COUNT`, a non-whole count, or a company lacking a master CIK skips EFTS completely (`0` requests), records `status='not_searched'` with its reason in `vendor_share_filing_search`, and displays that reason to the steward.",
+      steps: ["T_VS", "DB_VS", "UI_STEW"],
+      edges: ["e_TVS_DBVS", "e_VS_STEW"]
+    },
+    {
+      id: "efts_error_body",
+      name: "2xx Error Reply or Exhausted Retries (Loud)",
+      tone: "warn",
+      dot: "amber",
+      summary: "SEC returns HTTP 200 with `{\"errorType\": \"ConnectionError\", ...}` or exhausts `polite_get` retries on 429/5xx. `_check_efts_page` raises `EftsErrorBody` before completion or cache write, routing to `FAIL_PATH` so the gap is loud (`DiscoveryDegraded`, deferred months, or unstored vendor search) and never recorded as zero hits.",
+      steps: ["T_DISC", "CACHE_CHK", "BUDGET", "VAL_BODY", "FAIL_PATH"],
+      edges: ["e_TDISC_CACHE", "e_CACHE_BUDG", "e_BUDG_VAL", "e_VAL_FAIL", "e_BUDG_FAIL"]
+    }
+  ],
+  dataRows: [
+    { src: "EFTS page-0 JSON (?q=\"<term>\"&from=0)", raw: "hits.total, aggregations.form_filter, aggregations.entity_filter, hits.hits[]._source", col: "TermProbeResult; thesis_term (last_probe_hits, last_probe_op_ratio, last_probe_sample_tickers, last_probe_at)", note: "Shares `efts/<slug>_0.json` cache key with Discovery; persisted via `POST /terms/probe` (`persist=true`) and `POST /build/commit-blueprint`.", node: "P_PROBE" },
+    { src: "EFTS paginated JSON (?q=\"<term>\"&from=<N>)", raw: "_source.ciks, _source.display_names, form/root_forms, file_date, adsh", col: "Filer -> thesis_candidate (Build Studio) / ChainDraftOut (legacy Workbench)", note: "Pairs each CIK to its own display string via embedded `(CIK 000...)`; binds strictly via `master.ids_for_ciks` (#11).", node: "P_DISC" },
+    { src: "EFTS monthly JSON (dateRange=custom&startdt=...&enddt=...)", raw: "hits.total (eq/gte), aggregations.form_filter, aggregations.entity_filter, page-0 _source.ciks", col: "fact_term_mentions (documents, reports, events, issuance, other, filers, filers_sampled, filer_ciks, new_filers, source_ref, fetched_at, valid_from)", note: "SIGNAL terms only (`WORKSPACE` scope, append-only `no_update`, `valid_from = month_last_day`, store-on-diff).", node: "P_TM" },
+    { src: "EFTS single-CIK JSON (?q=\"<comma-count>\"&ciks=<cik10>)", raw: "hits.total.value, _id (<accession>:<document>), _source.adsh / form / file_type / file_date", col: "vendor_share_filing_search (searched_count, searched_text, cik, status, reason, total_hits, hits)", note: "Keeps up to `_PHRASE_HITS_KEPT` newest hits (`DATA` scope, append-only `no_update`, steward-only evidence, never a share count).", node: "P_VS" },
+    { src: "SEC 2xx error replies (errorType / missing hits.total.value)", raw: "{\"errorType\": \"ConnectionError\", ...} or truncated JSON", col: "(rejected; never cached, never stored as zero)", note: "Raises `EftsErrorBody(InvalidBody)` before `live_completed` and `write_atomic` (#9).", node: "VAL_BODY", ignored: true },
+    { src: "Deliberately excluded from EFTS", raw: "Call detectors, Replay Parquet mirrors, Scoreboard Editions, SPAC/Fund whole-market radars", col: "(0 EFTS reads)", note: "Radars read `daily-index/master.idx`; `fact_term_mentions` is in `DISPLAY_ONLY_FACT_TABLES`; `SignalPointInTimeData` omits it (#3, #4, #9).", node: "BOUNDARY", ignored: true }
+  ],
+  decisionRows: [
+    { stage: "Triggers", name: "Discovery slot & allowance order", cond: "Build Studio `_require_discovery_slot`: active thesis job (409) or global cap (429); legacy `draft-chain`: `require_draft_room` (global 429)", out: "Build Studio rejects both 409 & 429 BEFORE `allowance.charge('chain_draft')`; legacy `draft-chain` rejects only global 429 before charging", dial: "Settings.draft_jobs_max_running, allowance_chain_draft_per_day", node: "T_DISC" },
+    { stage: "Triggers", name: "Term mentions lock & window yield", cond: "`--apply` inside nightly window, lock 6 held, or call-of-record lock 1 held (probed between terms); or `--weekly` on empty table", out: "Refuse or stop cleanly keeping finished terms (exit 75); `--weekly` no-ops on empty table (exit 0)", dial: "LOCK_ID_TERM_MENTIONS (6), cron_run_at / onboard_window_*", node: "T_TM" },
+    { stage: "Triggers", name: "Vendor count searchability", cond: "Differing vendor count < `MIN_SEARCHED_COUNT`, non-whole number, or company has no master CIK", out: "Skip EFTS (`0` requests) and append `status='not_searched'` with reason", dial: "MIN_SEARCHED_COUNT (fixed)", node: "T_VS" },
+    { stage: "SEC Client", name: "Cache freshness & TTL class", cond: "Key under `efts/`, `efts_month/`, or `efts_phrase/` past TTL (`_DEFAULT_CACHE_TTL_S` / `RECURRING_CACHE_TTL_S`), missing, or poisoned", out: "Live client refetches on miss/stale/poisoned copy; `--no-live` serves stale copies and raises `CacheMiss` (missing) or `InvalidBody` (poisoned)", dial: "_DEFAULT_CACHE_TTL_S / RECURRING_CACHE_TTL_S (fixed)", node: "CACHE_CHK" },
+    { stage: "SEC Client", name: "Global SEC budget & throttle", cond: "Any live SEC attempt (including retries) or HTTP 429/503 throttle response", out: "Reserve slot in `sec_request_budget` (`LANE_DEPTH` per lane; local half-rate fallback on DB outage); 429/503 penalizes every process globally", dial: "Settings.sec_global_rate_per_sec, edgar_rate_per_sec", node: "BUDGET" },
+    { stage: "SEC Client", name: "EFTS body validation", cond: "Response has top-level `errorType`, lacks `hits.hits` list, or lacks non-bool int `hits.total.value`", out: "Live reply raises `EftsErrorBody(InvalidBody)` before completion/cache write; poisoned cached copy triggers live refetch when `allow_live=True`", dial: "Fixed (_check_efts_page)", node: "VAL_BODY" },
+    { stage: "Parsers", name: "Blueprint SIGNAL precision filter", cond: "LLM-proposed term in `_DROP_TERMS`, bare short acronym (`_SHORT_ABBREV_RE`), or live probe exceeds `BLUEPRINT_SIGNAL_MAX_HITS` / cap markers", out: "Drop generic boilerplate or demote SIGNAL to BROAD (user can still override)", dial: "BLUEPRINT_SIGNAL_MAX_HITS, _SHORT_ABBREV_RE (fixed)", node: "P_PROBE" },
+    { stage: "Parsers", name: "Per-tier pagination cap & degraded threshold", cond: "Keyword `total` exceeds tier cap (`SIGNAL` deep / `BROAD` shallow); or post-retry failed page ratio > `degraded_ratio`", out: "Record `capped_terms`; raise `DiscoveryDegraded` past threshold (else report `coverage.failed_terms`)", dial: "Settings.discovery_hit_cap, discovery_broad_hit_cap, discovery_degraded_ratio", node: "P_DISC" },
+    { stage: "Parsers", name: "Monthly gap deferral & exact filer check", cond: "Unstored month fails (no earlier version); or `documents > len(page)` and `entity_filter` incomplete", out: "Defer all later planned months for that card-term (no `new_filers` across a gap); mark `filers_sampled=True`", dial: "PAGE_SIZE (fixed)", node: "P_TM" },
+    { stage: "Parsers", name: "Vendor phrase linkability & consecutive fault stop", cond: "`total > 0` with zero linkable accessions; or `MAX_FAILURES_IN_A_ROW` consecutive search failures", out: "Raise `EftsErrorBody` (store nothing); stop search unit keeping already committed companies", dial: "MAX_FAILURES_IN_A_ROW (fixed), Settings.vendor_share_filing_search_max_names", node: "P_VS" },
+    { stage: "Store", name: "Exact CIK allowlist & stratification", cond: "Enumerated CIK present vs absent in `security_master`; operating vs boilerplate / stale (`_STALE_DAYS`) / ETF / shell", out: "Bind strictly by exact CIK (#11); stratify every bound candidate into `1a`..`3c` (+ `unresolved`, zero drops #9); Build Studio stages `thesis_candidate` only (#10)", dial: "_STALE_DAYS, LARGE_CAP_CONTEXT_USD (fixed)", node: "RES_DISC" }
+  ],
+  codeRows: [
+    { resp: "EFTS URL builder, validation, 2-phase discover & phrase search", mod: "backend/ingest/edgar/fulltext.py", sym: "discover, _fetch_page, _check_efts_page, EftsErrorBody, _pair_hit, classify, OPERATING_FORMS, search_company_phrase, phrase_cache_key, padded_cik", node: "P_DISC" },
+    { resp: "Cache-first SEC client, TTL classes & InvalidBody guard", mod: "backend/ingest/edgar/client.py", sym: "EdgarClient, _is_stale, _check_body, _error_reply, RECURRING_CACHE_TTL_S, InvalidBody", node: "CACHE_CHK" },
+    { resp: "Global Postgres SEC budget, fair-share lanes & polite HTTP", mod: "backend/ingest/sec_budget.py, backend/ingest/http.py", sym: "SecBudget, BudgetStore, LANE_INTERACTIVE, LANE_RECURRING, LANE_DEPTH, polite_get, RateLimiter", node: "BUDGET" },
+    { resp: "Pre-flight EFTS term probe & Blueprint term filter", mod: "backend/workbench/term_probe.py, backend/workbench/blueprint.py", sym: "probe_terms, _probe_one_term, _parse_form_aggregation, build_thesis_blueprint, _gate_blueprint_term, BLUEPRINT_SIGNAL_MAX_HITS, MAX_PROBED_TERMS_PER_LINK", node: "P_PROBE" },
+    { resp: "Build Studio multi-net discovery, stratification & API routes", mod: "backend/workbench/discovery_v2.py, backend/app/routers/build_studio.py", sym: "run_multinet_discovery, _merge_efts_into_accum, stratify_tier, classify_inbox_sub_tier, generate_blueprint, commit_blueprint, probe_thesis_terms, _require_discovery_slot, start_discovery", node: "RES_DISC" },
+    { resp: "Legacy Workbench discovery & draft-chain async job", mod: "backend/workbench/discovery.py, backend/app/routers/workbench.py", sym: "run_discovery, _relabel_placeable, DiscoveryNoTerms, DiscoveryNoSeeds, DiscoveryEmpty, execute_draft, start_draft_chain, require_draft_room", node: "T_DISC" },
+    { resp: "Monthly term-mentions pipeline, job lock 6 & cron schedule", mod: "backend/pipeline/term_mentions.py, backend/pipeline/run_lock.py, backend/scripts/daily_cron.sh", sym: "run, build_plan, month_url, month_cache_key, fetch_group, parse_month, form_group, target_rows, LOCK_ID_TERM_MENTIONS, term_mentions_loop", node: "P_TM" },
+    { resp: "Monthly mentions dashboards & PIT display accessor", mod: "backend/dashboards/narrative_adoption.py, forming_quietly.py, theme_leaderboard.py, backend/signals/base.py", sym: "narrative_adoption, PointInTimeData.term_mentions", node: "UI_DASH" },
+    { resp: "Vendor share filing search, nightly runner & weekly sweep", mod: "backend/pipeline/vendor_share_filing_search.py, vendor_share_evidence.py, vendor_share_check.py, backend/scripts/daily_cron.sh", sym: "run_filing_search, differing, unsearched, not_searched_reason, run_vendor_share_evidence, main, vendor_share_check_loop", node: "T_VS" },
+    { resp: "Vendor filing search store, steward views & Admin/MCP routes", mod: "backend/repositories/vendor_share_repo.py, backend/platform_values/vendor_evidence.py, backend/app/routers/admin_platform_values.py, backend/agent_tools/views/admin/shared_facts.py", sym: "append_filing_search, filing_searches, search_of, load, evidence, filing_hits, disagreements", node: "UI_STEW" },
+    { resp: "Display-only & non-consumer architectural guards", mod: "backend/db/bitemporal.py, backend/ingest/edgar/dailyindex.py, backend/tests/replay/test_display_only_tables.py, test_vendor_share_schedule.py", sym: "DISPLAY_ONLY_FACT_TABLES, fetch_daily_index", node: "BOUNDARY" }
+  ]
+};
+</script>
+<script src="./_assets/flowchart.js"></script>
+</body>
+</html>

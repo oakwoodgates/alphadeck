@@ -1,0 +1,759 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Form 4 &amp; Form 4/A — Alpha Deck Flowchart</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./_assets/flowchart.css">
+</head>
+<body>
+<script>
+window.FLOWCHART_DATA = {
+  meta: {
+    badge: "SEC · Form 4 / 4/A",
+    title: "Form 4 & Form 4/A Processing Flowchart",
+    subtitle: "fact_insider_txn + insider_txn_hold + insider_amendment* (DATA tenant) · ResolutionInputs.resolve -> Key-1 buy, Risk sell, 13D screen & displays",
+    mdHref: "./form-4-and-4a.md",
+    worldWidth: 1620,
+    worldHeight: 2438
+  },
+  overview: {
+    description: "Section 16 insider ownership filings (`Form 4` originals and `Form 4/A` amendments) for every resolved basket member's CIK lineage. Originals append into `fact_insider_txn` (with impossible dates held in `insider_txn_hold`), amendments store separately in `insider_amendment` + `insider_amendment_link` + `insider_amendment_decision`, and every Postgres and replay read passes through ONE pure seam (`ResolutionInputs.resolve`) before reaching detectors, calls, and displays.",
+    invariants: [
+      "#1 No lookahead",
+      "#3 Deterministic triggers",
+      "#6 Explainability",
+      "#7 Inverse loudness",
+      "#9 Recall is sacred",
+      "#10 Person decides",
+      "#11 Exact membership",
+      "#12 DATA tenant",
+      "WB#1 Reversibility",
+      "WB#2 Keep it visible"
+    ],
+    outputs: [
+      "Tables (DATA tenant, `no_update`): `fact_insider_txn`, `insider_txn_hold`, `insider_txn_hold_decision`, `insider_amendment`, `insider_amendment_link`, `insider_amendment_decision`.",
+      "Entry trigger: `SignalEvent(role=ENTRY_TRIGGER, kind=INSIDER, grade=CORE|FLIP)` (`signals/insider_conviction.py`).",
+      "Risk signal: `SignalEvent(role=RISK_SIGNAL, kind=INSIDER_SELL, grade=None)` (`signals/insider_sell.py`, capped below arm-withhold).",
+      "Cross-signal & displays: 13D `holder_screen` (`reads_insider_roles`), Cockpit 30d/90d flow (`insider_flow_90d`), Insider Buying, Filings Ledger, Scoreboard overlays, Replay mirror."
+    ]
+  },
+  stats: [
+    { label: "Forms Matched", value: "`4` (originals -> `fact_insider_txn` / `insider_txn_hold`) · `4/A` (amendments -> `insider_amendment*`)" },
+    { label: "Primary Fact Natural Key", value: "`(tenant_id, security_id, accession, insider_name, valid_from, txn_seq, recorded_at)`" },
+    { label: "Shared Read-Time Seam", value: "`ResolutionInputs.resolve()`: 4/A compose -> holds (6-step) -> joint collapse -> internal-transfer tag" },
+    { label: "Public & Signal Clocks", value: "History read: `accepted` (`db/public_clock.py`) · Buy cluster clock: latest filing night (`_public_night`)" }
+  ],
+  stages: [
+    { id: "S1", shortLabel: "1. Fetch & Parse", label: "1. Triggers, Lineage & Form 4 Parse", sub: "pipeline/ingest_thesis.py::_form4_leg · fetch_ahead.py · ingest/edgar/form4.py", x: 56, y: 20, w: 1500, h: 438 },
+    { id: "S2", shortLabel: "2. Clock & Holds", label: "2. Acceptance Clock, Holds & Storage", sub: "ingest/edgar/acceptance.py · insider_txn_hold · fact_insider_txn", x: 56, y: 526, w: 1500, h: 440 },
+    { id: "S3", shortLabel: "3. Form 4/A", label: "3. Form 4/A Ingest & Linking", sub: "ingest/edgar/form4a.py · domain/insider_amendments.py · daily.py sweep", x: 56, y: 1034, w: 1500, h: 444 },
+    { id: "S4", shortLabel: "4. Resolve Seam", label: "4. Read-Time Resolution Seam", sub: "ResolutionInputs.resolve (Postgres & Replay parity) · instrument & private notes", x: 56, y: 1546, w: 1500, h: 312 },
+    { id: "S5", shortLabel: "5. Calls & Repairs", label: "5. Detectors, Calls & Consumers", sub: "insider_conviction · insider_sell · activist_stake · display · repair CLIs", x: 56, y: 1926, w: 1500, h: 472 }
+  ],
+  nodes: [
+    // STAGE 1
+    {
+      id: "T1", stage: "S1", kind: "trigger", x: 84, y: 78, w: 290, h: 74,
+      kicker: "RUN TRIGGERS", title: "Ingest Entry Points", sub: "Nightly | Onboarding | Promote | Backfill",
+      summary: "Invokes `_form4_leg` per resolved basket member under the per-company advisory lock (`db/write_lock.py`), writing to shared `DATA_TENANT_ID` so multi-workspace companies ingest once.",
+      details: [
+        "Nightly pass (`pipeline/daily.py` -> `ingest_thesis.py`) runs Form 4 (originals + 4/A) first in its own isolated transaction; under `nightly_walk_once`, `WalkMemo` reuses a clean company walk across theses.",
+        "Cold-name onboarding (`pipeline/onboarding.py`) runs `form4` as one of the three `HISTORY_LEGS` (`form4`, `form8k`, `schedule13`) that gate `done`.",
+        "Fast-lane Workbench promote (`onboarding.plan_promote` + `routers/workbench.py`) launches `workbench/ingest_jobs.py::start_ingest_job` outside the nightly window when cold names `<= onboard_fast_lane_max`, `ingest_jobs.has_room`, and within user allowance (stewards exempt).",
+        "Predecessor backfill CLI (`pipeline/backfill_predecessor_filings.py`) runs `_form4_leg` under `repair_lock_or_exit` when `--apply` is passed."
+      ],
+      invariants: ["#11 Exact membership", "#12 DATA tenant"],
+      code: ["backend/pipeline/ingest_thesis.py::_form4_leg", "backend/pipeline/onboarding.py::HISTORY_LEGS", "backend/db/write_lock.py::acquire_company_lock", "backend/workbench/ingest_jobs.py::start_ingest_job"]
+    },
+    {
+      id: "E1", stage: "S1", kind: "process", x: 446, y: 78, w: 274, h: 74,
+      kicker: "CIK LINEAGE", title: "Resolve CIK Lineage", sub: "_filers(conn, sec) -> current + pred.",
+      summary: "Enumerates every CIK in the security's lineage (current `security_master.cik` first, then standing successor-CIK adopts and confirmed predecessor links). Empty CIK returns `()` with zero fetches.",
+      details: [
+        "Builds `own = frozenset(cik10(x) for x in filers)` so a Form 4 filed about any CIK in the lineage is treated as this security's own history rather than an other-issuer filing.",
+        "Shares one `seen` accession set across all lineage CIKs so a filing listed under two CIKs stores once."
+      ],
+      invariants: ["#9 Recall is sacred", "#11 Exact membership"],
+      code: ["backend/pipeline/ingest_thesis.py::_filers", "backend/securities/cik_lineage.py::predecessor_ciks"]
+    },
+    {
+      id: "E2", stage: "S1", kind: "external", x: 792, y: 78, w: 314, h: 74,
+      kicker: "SEC SUBMISSIONS + PREFETCH", title: "Submissions & FetchAhead", sub: "CIK{10}.json + FetchAhead XML pool",
+      summary: "Fetches `submissions/CIK{10}.json` (reused by 8-K, 13D/G, and filing-index legs). On live walks (`ingest_fetch_concurrency > 1`), `FetchAhead` prefetches submissions and unseen Form 4 / 4/A XML concurrently ahead of the serial writer.",
+      details: [
+        "`FetchAhead` plans up to `2 * workers` companies ahead on the writer connection, fans out each unseen XML document into its own thread-pool task, and hands outcomes via `ReplayingEdgar` (bytes up to 8 MiB in memory, overflow served from immutable `forms/` disk cache).",
+        "Every SEC HTTP call draws from the shared Postgres SEC budget (`ingest/sec_budget.py`). `ingest_fetch_concurrency = 1` or `--no-live` disables fetch-ahead (pure serial walk).",
+        "Reads `filings.recent` (~1,000 newest filings of all forms); older `filings.files[]` archive pages are only walked by `backfill_accepted --deep`."
+      ],
+      invariants: ["#1 No lookahead", "#9 Recall is sacred"],
+      code: ["backend/pipeline/fetch_ahead.py::FetchAhead", "backend/ingest/edgar/submissions.py::fetch_submissions", "backend/ingest/sec_budget.py"]
+    },
+    {
+      id: "E3", stage: "S1", kind: "process", x: 1178, y: 78, w: 334, h: 74,
+      kicker: "SHARED ENUMERATION", title: "Enumerate Form 4 & 4/A", sub: "form4_leg_filings(subs, filed_since)",
+      summary: "Single enumeration helper shared verbatim by `_form4_filer` and `FetchAhead` so prefetch and serial ingest always read the exact same filing set.",
+      details: [
+        "Originals: exact form string `'4'` (`submissions.form4_filings`).",
+        "Amendments: exact form string `'4/A'` (`filings_of(subs, '4/A')`).",
+        "Extracts parallel arrays `{accession, primary_doc, filed, report_date, accepted}` from `filings.recent`."
+      ],
+      invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/form4a.py::form4_leg_filings", "backend/ingest/edgar/submissions.py::form4_filings"]
+    },
+    {
+      id: "D_ONB", stage: "S1", kind: "decision", x: 1170, y: 222, w: 342, h: 72,
+      kicker: "DECISION · ONBOARDING GATE", title: "Onboarding Window Active?", sub: "filed_since set? (defer past cap; no 4/A)",
+      summary: "During a nightly pass, a cold name still queued, in progress, or failed in `security_onboarding` is either windowed (`filed_since` set, up to `onboard_nightly_max_names`) or deferred completely (`OnboardingWindow.defer=True` before the leg runs).",
+      details: [
+        "Deferred names past the nightly cap skip the lock, fetch-ahead, and every leg tonight; `pipeline/onboarding.py` loads full history outside the nightly window.",
+        "Windowed names read only recent Form 4s and skip Form 4/A completely until the full onboarding walk runs."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/domain/onboarding.py::OnboardingWindow", "backend/pipeline/daily.py::_OnboardingPlan", "backend/ingest/edgar/form4a.py::form4_leg_filings"]
+    },
+    {
+      id: "P_ONB", stage: "S1", kind: "process", x: 684, y: 222, w: 300, h: 72,
+      kicker: "WINDOWED WALK", title: "Filter Form 4s; Skip 4/A", sub: "filed_on_or_after() · amendments = []",
+      summary: "Keeps Form 4s filed on or after `filed_since` (unparseable `filed` strings kept for recall #9) and returns `amendments = []` because a 4/A's original may predate the window and not be stored yet.",
+      details: [
+        "Once `pipeline/onboarding.py` completes the full walk, all historical originals land first, followed by all 4/As linked against them in order.",
+        "The thesis records `ingest_fresh = false` until onboarding finishes."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/submissions.py::filed_on_or_after", "backend/ingest/edgar/form4a.py::form4_leg_filings"]
+    },
+    {
+      id: "D_SEEN", stage: "S1", kind: "decision", x: 160, y: 222, w: 320, h: 72,
+      kicker: "DECISION · INCREMENTAL SKIP", title: "Form 4 Accession Already Seen?", sub: "existing_accessions (facts UNION form '4' holds)",
+      summary: "Checks `(tenant_id, security_id)` against `existing_accessions`, which unions stored `fact_insider_txn` accessions with `insider_txn_hold` (`form='4'`) accessions so a filing whose every row is held is read once, not every night.",
+      details: [
+        "Unseen accessions proceed to XML fetch and parse; seen accessions skip with 0 fetches and 0 appends.",
+        "Form 4/A holds (`form='4/A'`) are excluded here because 4/A uses its own `existing_amendment_accessions` set."
+      ],
+      invariants: ["#12 DATA tenant"],
+      code: ["backend/ingest/edgar/form4.py::existing_accessions"]
+    },
+    {
+      id: "SKIP_SEEN", stage: "S1", kind: "skip", x: 84, y: 358, w: 236, h: 76,
+      kicker: "NO-OP (IDEMPOTENT)", title: "Skip Already Handled", sub: "0 SEC fetches · 0 rows written",
+      summary: "Accession is already present in `fact_insider_txn` or `insider_txn_hold` (`form='4'`) for this `(tenant_id, security_id)`. Append-only tables never grow on re-runs.",
+      details: [],
+      invariants: [],
+      code: ["backend/pipeline/ingest_thesis.py::_form4_filer"]
+    },
+    {
+      id: "F_XML", stage: "S1", kind: "external", x: 490, y: 358, w: 300, h: 76,
+      kicker: "SEC FETCH + PARSE · IMMUTABLE CACHE", title: "Fetch & Parse Form 4 XML", sub: "forms/{acc}/{doc} · parse_form4() (Table I)",
+      summary: "Strips the `xsl.../` stylesheet prefix (`form4_doc_url`) to fetch raw XML into the immutable `forms/` cache and parses every `nonDerivativeTable/nonDerivativeTransaction` row under the first `<reportingOwner>` only.",
+      details: [
+        "Table I non-derivative transactions only (Table II derivatives ignored here); first `<reportingOwner>` only so joint filings never double-count inside one document.",
+        "Date prefix regex (`_ISO_DATE_PREFIX`) strips spurious trailing timezone/time suffixes (for example `2026-05-13-05:00`) while raising `ValueError` on genuinely malformed dates.",
+        "Tri-state `aff_10b5_1` (`True`/`False`/`None`, document-level; absence never coerces to `False`), issuer + owner CIK/name, per-txn `security_title`, `issuer_foreign_symbol`, and verbatim `issuer_trading_symbol`.",
+        "Ownership evidence (`direct_indirect`, `shares_owned_after`) for joint-report collapse, plus filer text (`ownership_nature`, `txn_footnotes`, `filing_natures` across Table I txns and holdings) for internal transfers and private-purchase notes."
+      ],
+      invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/form4.py::parse_form4", "backend/ingest/edgar/submissions.py::form4_doc_url"]
+    },
+    {
+      id: "D_OTHER", stage: "S1", kind: "decision", x: 866, y: 358, w: 274, h: 76,
+      kicker: "DECISION · SCREEN & FAULT", title: "Other Issuer or Parse Error?", sub: "other_issuer_cik != own | tolerable err",
+      summary: "Screens out filings where the basket member is the reporting owner of another company's stock (`other_issuer_cik` outside the lineage `own` set) and isolates per-filing fetch/parse faults (`ET.ParseError`, `ValueError`, `httpx.HTTPError`).",
+      details: [
+        "If `other_issuer_cik(xml, filer)` is in `own` (a predecessor/successor CIK in this security's lineage), it is kept as this security's own history.",
+        "Keep-when-unknown (#9): missing member CIK or missing `issuerCik` keeps the filing.",
+        "Systemic faults (`CacheMiss` with live off, DB errors, missing User-Agent) are NOT tolerable and abort the leg cleanly."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/form4.py::other_issuer_cik", "backend/pipeline/ingest_thesis.py::_tolerable_filing_error"]
+    },
+    {
+      id: "SKIP_F4", stage: "S1", kind: "skip", x: 1318, y: 358, w: 204, h: 76,
+      kicker: "SKIPPED (DEDUPED LOG)", title: "Skip Filing (Logged)", sub: "other_issuer / unparseable",
+      summary: "Records an `IngestSkip` (`FORM4_OTHER_ISSUER` or `FORM4_UNPARSEABLE`) and stores nothing. `known_skips` prints each `(kind, accession)` once while keeping counts.",
+      details: [
+        "An unparseable filing (for example pre-2004-06-30 SGML Form 4 or 404) is never marked seen, so future passes retry rather than silently dropping it.",
+        "Because `parse_form4` parses the entire XML before any insert, a failed filing leaves zero partial rows."
+      ],
+      invariants: ["#6 Explainability", "#9 Recall is sacred"],
+      code: ["backend/ingest/skips.py", "backend/pipeline/ingest_thesis.py::_form4_filer"]
+    },
+
+    // STAGE 2
+    {
+      id: "D_ACC", stage: "S2", kind: "decision", x: 640, y: 584, w: 360, h: 74,
+      kicker: "DECISION · ACCEPTANCE CLOCK", title: "Listed Acceptance Trusted?", sub: "listed_is_trusted: ET date == filed & 06:00-22:00",
+      summary: "Validates EDGAR's listed `acceptanceDateTime` via `resolve_acceptance`. Form 3/4/5 filings have a 22:00 ET cutoff (Regulation S-T Rule 13(a)(4)), so a true Form 4 acceptance falls on `filed` within 06:00-22:00 ET.",
+      details: [
+        "No listed time -> stores `accepted = None` (`SOURCE_MISSING`, recall-safe #9; repaired by `backfill_accepted`).",
+        "Listed time with no `filed` date -> `SOURCE_UNCHECKED` (kept as given).",
+        "Listed time passing `listed_is_trusted` -> `SOURCE_LISTED`, 0 extra SEC fetches."
+      ],
+      invariants: ["#1 No lookahead", "#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/acceptance.py::resolve_acceptance", "backend/ingest/edgar/acceptance.py::listed_is_trusted"]
+    },
+    {
+      id: "F_HDR", stage: "S2", kind: "external", x: 1180, y: 584, w: 336, h: 74,
+      kicker: "HEADER FALLBACK + BOUND", title: "Header Fetch -> Date Bound", sub: "read_header_acceptance() -> 23:59:59 ET",
+      summary: "When SEC's listed time drifts outside EDGAR hours or onto another day, fetches `<accession>-index-headers.html` into immutable `forms/` cache (`ACCEPTANCE-DATETIME` ET -> UTC), falling back to `filing_date_bound` (23:59:59 ET) if unreadable.",
+      details: [
+        "`SOURCE_HEADER`: parsed `ACCEPTANCE-DATETIME` from the filing's own header page via `EdgarClient` (global SEC budget, cached forever).",
+        "`SOURCE_BOUND`: `23:59:59 ET` on `filed` as UTC — never early, always on the filing's own night, and counted on `AcceptanceTally` (`acceptance_header` / `acceptance_bounded`)."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/ingest/edgar/acceptance.py::read_header_acceptance", "backend/ingest/edgar/acceptance.py::filing_date_bound"]
+    },
+    {
+      id: "D_DATE", stage: "S2", kind: "decision", x: 640, y: 722, w: 360, h: 78,
+      kicker: "DECISION · PER-ROW SANITY BOUND", title: "Implausible Transaction Date?", sub: "implausible_txn_date_code (<1934 | >yr | >acc&sig)",
+      summary: "Evaluates each parsed non-derivative row (skipping rows with `txn_date is None`) via `filing_held_rows` -> `implausible_txn_date_code`. Rejection is per-row so one filer typo never blanks the filing's valid rows (#9).",
+      details: [
+        "1. `year_before_1934`: year < 1934 (Securities Exchange Act epoch; catches `0023`/`0024` typos while keeping valid 1993-2002 dates).",
+        "2. `year_after_filing_year`: year > filing year encoded in accession `NNNNNNNNNN-YY-NNNNNN`.",
+        "3. `after_filing`: `accepted` known AND `txn_date > market_date_of(accepted)` AND (`signature_date` absent OR `txn_date > last <signatureDate>` — honors filers in time zones ahead of New York)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/form4.py::implausible_txn_date_code", "backend/ingest/edgar/form4.py::filing_held_rows"]
+    },
+    {
+      id: "DB_F4", stage: "S2", kind: "store", x: 84, y: 722, w: 356, h: 78,
+      kicker: "BITEMPORAL FACT TABLE", title: "Append to fact_insider_txn", sub: "DATA tenant · no_update · txn_seq · 0054/0055/0224",
+      summary: "Appends each plausible non-derivative transaction to `fact_insider_txn` (`valid_from = txn_date`, `recorded_at = now()`, filing-level `accepted`), protected by Postgres `BEFORE UPDATE` trigger `no_update`.",
+      details: [
+        "Natural key constraint: `(tenant_id, security_id, accession, insider_name, valid_from, txn_seq, recorded_at)` so dual-listed securities of one CIK store independently.",
+        "Columns include `aff_10b5_1`, `issuer_cik`, `issuer_name`, `rpt_owner_cik`, `security_title`, `issuer_foreign_symbol`, `issuer_trading_symbol`, `direct_indirect`, `shares_owned_after`, `ownership_nature`, `txn_footnotes`, `filing_natures`.",
+        "Public clock (`db/public_clock.py`): on history views, every version of a fact shares the newest non-null `accepted` across its versions (fallback `min(recorded_at)` on serve; excluded and counted on public backtest export)."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability", "#12 DATA tenant"],
+      code: ["backend/ingest/edgar/form4.py::ingest_form4", "backend/db/migrations/0037_insider_natural_key_security_id.sql", "backend/db/public_clock.py"]
+    },
+    {
+      id: "DB_HOLD", stage: "S2", kind: "store", x: 1180, y: 722, w: 336, h: 78,
+      kicker: "HELD ROW STORE (NEVER A FACT)", title: "Write to insider_txn_hold", sub: "form='4' · ON CONFLICT DO NOTHING · verbatim evidence",
+      summary: "Writes each refused transaction once into `insider_txn_hold` (`no_update`, unique on `(tenant_id, security_id, accession, txn_seq, form)`) in the same transaction as the filing's good rows. No corrected date is invented (#3).",
+      details: [
+        "Stores full parsed `row` JSON plus `txn_date_as_filed`, `period_of_report_as_filed`, last `signature_date_as_filed`, `filed`, `accepted`, and `reason` code.",
+        "Prints one full diagnostic line and increments `form4_txn_rejected` only when the insert is new (`RETURNING id`).",
+        "Wait-free idempotency: `existing_accessions` includes `form='4'` holds so an all-held filing is read once."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability", "#12 DATA tenant"],
+      code: ["backend/ingest/edgar/form4.py::write_hold", "backend/db/migrations/0082_insider_txn_hold.sql"]
+    },
+    {
+      id: "HOLD_SCAN", stage: "S2", kind: "process", x: 640, y: 866, w: 360, h: 76,
+      kicker: "NIGHTLY MONITOR", title: "Nightly Hold Scan & Page-Once", sub: "insider_hold_scan.py · PAGED_BUCKETS -> notify",
+      summary: "Reads `insider_txn_hold` whole on a read-only connection after the thesis loop, classifies every row with the read's own `hold_state` ladder, and pages ONCE per new uncounted row (`owed` or `amendment_row`).",
+      details: [
+        "Diffs full inventory keys against the newest live, finished pass's `insider_holds.keys` baseline.",
+        "New rows placed by rule (`placed_by_rule`) or corrected by a Form 4/A (`filer_corrected`) stay quiet counts (#7).",
+        "Data flag `INSIDER_HOLD_OWED` (wire kind `'insider_row_held'`) is derived on read by `pipeline/data_flags.py::held_rows_flag` from `domain.insider_holds.hold_states` — `run_hold_scan` is strictly read-only and never writes flags."
+      ],
+      invariants: ["#6 Explainability", "#7 Inverse loudness"],
+      code: ["backend/pipeline/insider_hold_scan.py::run_hold_scan", "backend/domain/insider_holds.py::PAGED_BUCKETS", "backend/pipeline/data_flags.py::held_rows_flag"]
+    },
+    {
+      id: "HOLD_ADM", stage: "S2", kind: "ui", x: 1180, y: 866, w: 336, h: 76,
+      kicker: "STEWARD QUEUE (require_super_admin)", title: "Steward Holds (/admin/insider-holds)", sub: "suggest() · approve / dismiss / revoke -> 0083",
+      summary: "Steward-only queue (`require_super_admin`, DATA tenant) showing all 6 hold buckets, deterministic date suggestions (`suggest`: footnote, sibling row, `periodOfReport`, balance chain, arithmetic, peer filings), and append-only decisions in `insider_txn_hold_decision`.",
+      details: [
+        "Routes: `GET /admin/insider-holds`, `POST /{hold_id}/approve` (ratifies a valid date <= filing market date), `POST /{hold_id}/dismiss`, `POST /decisions/{decision_id}/revoke` (exact Undo, WB#1).",
+        "Suggestions never apply automatically (#10); omitting `ratified_date` on approve works only when `suggestion.agrees` is true (`ALPHADECK_INSIDER_HOLD_ONE_ROW_POR_AGREES` controls whether a single-row `period_of_report_one_row` fallback counts as `agrees=True`).",
+        "Every decision is append-only (`no_update`, single-revoke trigger) and counts from `recorded_at` on the public clock (never rewrites past nights)."
+      ],
+      invariants: ["#1 No lookahead", "#10 Person decides", "WB#1 Reversibility"],
+      code: ["backend/app/routers/admin_insider_holds.py", "backend/domain/insider_holds.py::suggest", "backend/db/migrations/0083_insider_txn_hold_decision.sql"]
+    },
+
+    // STAGE 3
+    {
+      id: "A1", stage: "S3", kind: "external", x: 84, y: 1092, w: 300, h: 76,
+      kicker: "4/A LEG (AFTER ORIGINALS)", title: "Fetch & Parse Unseen 4/A", sub: "reversed(todo) · parse_form4a() · forms/ cache",
+      summary: "Runs in `_form4_filer` right after the Form 4 originals loop (skipped while `filed_since` onboarding window is active) so same-night originals and amendments link immediately.",
+      details: [
+        "Skips accessions already in `insider_amendment` (`existing_amendment_accessions`), walks oldest-first (`reversed(todo)`) so amendments of amendments link in filing order.",
+        "`parse_form4a` reuses `parse_form4` for Table I rows and adds EVERY `<reportingOwner>`, `dateOfOriginalSubmission`, `periodOfReport`, `remarks`, `footnotes`, and `derivative_count` (Table II count, display only).",
+        "Resolves 4/A acceptance through the same `resolve_filing_acceptance` clock (listed -> header -> bound)."
+      ],
+      invariants: ["#1 No lookahead", "#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/form4a.py::ingest_amendments", "backend/ingest/edgar/form4a.py::parse_form4a"]
+    },
+    {
+      id: "A2", stage: "S3", kind: "process", x: 456, y: 1092, w: 316, h: 76,
+      kicker: "SCREEN + STORE AS FILED", title: "Screen, Hold 4/A & Store", sub: "other-issuer · 4/A holds -> insider_amendment",
+      summary: "Applies the other-issuer screen (against the current loop's single `filer` CIK rather than the full `own` lineage set) and per-row sanity bound (`filing_held_rows`) before storing good rows as filed in `insider_amendment` — never in `fact_insider_txn`.",
+      details: [
+        "Never writes to `fact_insider_txn` because `accession` is in its natural key: storing there would double-count clerical 4/As and leave zero-row voids powerless.",
+        "Refused 4/A rows stay out of `insider_amendment.rows` and write once to `insider_txn_hold` with `form='4/A'` (bucket `amendment_row`; applying held 4/A rows is not built, paged once)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#12 DATA tenant"],
+      code: ["backend/ingest/edgar/form4a.py::ingest_form4a", "backend/db/migrations/0050_insider_amendments.sql"]
+    },
+    {
+      id: "A3", stage: "S3", kind: "process", x: 844, y: 1092, w: 320, h: 76,
+      kicker: "2-STEP LINKER (+ HELD ROWS)", title: "Link 4/A to Original Form 4", sub: "orig_date -> txn_date · made_public_after · tie_break",
+      summary: "Deterministic 2-step cascade (`_cascade`) over full stored Form 4 rows PLUS held Form 4 rows (`stored_rows_by_accession` -> `with_held_rows`), refusing any candidate made public after the amendment.",
+      details: [
+        "Step 1 (`orig_date_owner`): owner's Form 4 filed on `dateOfOriginalSubmission` (1 -> link; >1 identical Table I -> `DUPLICATES`, earliest kept, rest voided; >1 differing -> tie-break).",
+        "Step 2 (`owner_txn_date`): fallback to same owner's Form 4 sharing the most transaction dates.",
+        "Guards: `made_public_after` (using `trusted_listed` from the same submissions index, fallback filing dates) rejects future candidates; `row_tie_break` settles ambiguous sets when exactly one candidate holds an exact-shape match; else `AMBIGUOUS` or `NO_ROWS` / `UNLINKED`."
+      ],
+      invariants: ["#1 No lookahead", "#3 Deterministic triggers", "#9 Recall is sacred"],
+      code: ["backend/domain/insider_amendments.py::_cascade", "backend/domain/insider_amendments.py::made_public_after", "backend/domain/insider_amendments.py::row_tie_break", "backend/ingest/edgar/form4a.py::stored_rows_by_accession"]
+    },
+    {
+      id: "A4", stage: "S3", kind: "process", x: 1236, y: 1092, w: 280, h: 76,
+      kicker: "CLASSIFY + MATCH + WORDS", title: "Classify, Match & Void Read", sub: "classify() · match_rows() · void_reading()",
+      summary: "Classifies Table I diffs into 12 dispositions (`no_rows`, `clerical`, `field_change`, `unlinked`, `correction`, `void`, `duplicates`, `partial`, `consolidation`, `addition`, `restatement`, `ambiguous`) and computes row-level replacement keys.",
+      details: [
+        "`match_rows` (for `partial`, `consolidation`, `addition`, `restatement`, `field_change`): pairs held original rows first (no date), then exact shapes (identical, price fix, recode, date fix), subset sums (consolidation/split), then share fix. Leftovers of same owner+code use `FIX_PHRASES` vs `ADD_PHRASES` (else unresolved).",
+        "`void_reading` (zero-row 4/A): `RETRACTION_PHRASES` + single signal-code original -> `retract` (apply); no retraction words -> `no_retraction` (`keep`, original stands); retraction + multiple rows (or a single non-signal row such as code `A`) -> `held` (`system:held` `keep`, routed to `owed` or `historical`).",
+        "Rule 2b (`sole_match` / `system_pick`): for an `AMBIGUOUS` link, if every 4/A row matches 1:1 by shares+price (same owner) on exactly one candidate, produces a `SystemPick`."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability"],
+      code: ["backend/domain/insider_amendments.py::classify", "backend/domain/insider_amendments.py::match_rows", "backend/domain/insider_amendments.py::void_reading", "backend/domain/insider_amendments.py::system_pick"]
+    },
+    {
+      id: "D_RES", stage: "S3", kind: "decision", x: 616, y: 1234, w: 368, h: 76,
+      kicker: "DECISION · REVIEW ROUTING", title: "Needs Steward Review?", sub: "ambiguous | unresolved | void system:held",
+      summary: "After `DB_AM` stores `insider_amendment_link` (and any `system:*` decision, including `system:held`), checks whether the amendment is settled/inert or requires steward review (`review_bucket`).",
+      details: [
+        "Settled or inert (`auto / inert`): definite original with settled `match_rows` or `void_reading` (`retract` / `no_retraction`), ambiguous link settled by `system_pick` (`system:sole-match`), or inert disposition (`no_rows`, `clerical`, `unlinked`).",
+        "Needs review (`Yes`): unsettled `AMBIGUOUS` link, `match_rows` with signal-code conflicts (`unresolved`), or `void_reading == held` (which already wrote a `system:held` `keep` decision in `DB_AM`)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#10 Person decides"],
+      code: ["backend/domain/insider_amendments.py::system_resolution", "backend/domain/insider_amendments.py::review_bucket", "backend/ingest/edgar/form4a.py::write_link"]
+    },
+    {
+      id: "DB_AM", stage: "S3", kind: "store", x: 84, y: 1234, w: 356, h: 76,
+      kicker: "AMENDMENT TABLES (APPEND-ONLY)", title: "Write Link & System Decision", sub: "insider_amendment_link + _decision (no_update)",
+      summary: "Every linked 4/A (auto-resolved, inert, ambiguous, unresolved, or held void) appends `insider_amendment_link` at ingest; resolvable 4/As and `system:held` voids also append `insider_amendment_decision` at the same `recorded_at` with `replaced_rows`.",
+      details: [
+        "System bases: `system:filer-correction`, `system:no-signal-effect`, `system:no-retraction`, `system:held`, and `system:sole-match` (`write_pick` writes both `link` and resolution decisions).",
+        "Every system decision is undoable: a steward verdict stands over it without deleting it, and revoking the steward verdict restores the system decision (WB#1).",
+        "Public clock (`db/public_clock.py`): amendment, link, and `system:*` decisions count from the 4/A's SEC `accepted`; steward decisions count from `recorded_at`."
+      ],
+      invariants: ["#1 No lookahead", "#12 DATA tenant", "WB#1 Reversibility"],
+      code: ["backend/ingest/edgar/form4a.py::write_link", "backend/db/migrations/0050_insider_amendments.sql", "backend/db/migrations/0053_insider_amendment_replaced_rows.sql"]
+    },
+    {
+      id: "A_REV", stage: "S3", kind: "decision", x: 1160, y: 1234, w: 356, h: 76,
+      kicker: "DECISION · REVIEW HORIZON", title: "Inside Review Line (Owed)?", sub: "changed signal rows vs review_line() / pinned dial",
+      summary: "Checks whether an unresolvable amendment (`ambiguous`, `unresolved`, or `held` void) touches a buy/sell row that a live call or published edition page can still read (`review_line`).",
+      details: [
+        "Derived per signal code from `min(asof, first_edition_night) - horizons[code]` (using `signals.horizons.insider_signal_codes`, or flat `asof - insider_amendment_review_horizon_days` when pinned).",
+        "Inside the line (or already steward-linked / steward-undone, stored under `operator:*` basis strings) -> `owed` (loud, urgency-sorted with in-window items first).",
+        "Outside the line -> `historical` (quiet, never paged, originals stand)."
+      ],
+      invariants: ["#7 Inverse loudness", "#9 Recall is sacred"],
+      code: ["backend/domain/insider_amendments.py::review_line", "backend/domain/insider_amendments.py::review_bucket"]
+    },
+    {
+      id: "A_SWEEP", stage: "S3", kind: "trigger", x: 84, y: 1378, w: 356, h: 76,
+      kicker: "NIGHTLY PRE-LOOP SWEEP", title: "Nightly Pre-Loop Sweep", sub: "daily.py -> run_amendment_sweep() (idempotent)",
+      summary: "Runs in `pipeline/daily.py` BEFORE the per-thesis loop on live passes (`insider_amendment_repo.sweep`) to resolve any legacy undecided pending links or sole-match picks before tonight's calls compute.",
+      details: [
+        "Acts ONLY on amendments with zero decision history (`ever_decided` is false): never overwrites a steward verdict, link, or Undo.",
+        "Stamps `recorded_at = now()`; fails open on error (logged loud, pass continues); skipped on `--no-live`."
+      ],
+      invariants: ["#1 No lookahead", "#10 Person decides"],
+      code: ["backend/pipeline/insider_amendment_scan.py::run_amendment_sweep", "backend/repositories/insider_amendment_repo.py::sweep"]
+    },
+    {
+      id: "A_ADM", stage: "S3", kind: "ui", x: 616, y: 1378, w: 368, h: 76,
+      kicker: "STEWARD PANEL + NIGHTLY SCAN", title: "Steward Panel (/admin/insider-amendments)", sub: "apply / keep / add / link / undo-pick / revoke",
+      summary: "Mounted with `require_super_admin`. Nightly `run_amendment_scan` pages ONCE per newly owed item (always naming every in-window item). Steward actions append decisions in `insider_amendment_decision` with exact Undo.",
+      details: [
+        "Routes: `GET /admin/insider-amendments`, `POST /{sid}/{acc}/apply` (whole replace), `/keep` (original stands; Undo of system apply), `/add` (`replaced_rows=[]`, `operator:add`), `/link` (pick candidate), `/undo-pick` (revoke rule 2b pick + verdict), `POST /decisions/{id}/revoke`.",
+        "Pending `void` / `duplicates` suppress their targets while awaiting decision; pending `partial` / `addition` / `consolidation` / `restatement` / `field_change` carry no provisional suppression."
+      ],
+      invariants: ["#7 Inverse loudness", "#10 Person decides", "WB#1 Reversibility"],
+      code: ["backend/app/routers/admin_insider_amendments.py", "backend/pipeline/insider_amendment_scan.py::run_amendment_scan"]
+    },
+    {
+      id: "A_HIST", stage: "S3", kind: "skip", x: 1160, y: 1378, w: 356, h: 76,
+      kicker: "OUTSIDE REVIEW LINE (WB#2)", title: "Unresolved — Historical (Quiet)", sub: "no live call / edition reads · originals stand",
+      summary: "Kept visible and grayed in the Admin panel's `historical` list (still linkable/decidable by a steward) without paging the nightly report.",
+      details: [
+        "Originals remain untouched on the tape; a historical backtest still sees the honest unresolved state."
+      ],
+      invariants: ["#7 Inverse loudness", "WB#2 Keep it visible"],
+      code: ["backend/domain/insider_amendments.py::review_bucket"]
+    },
+
+    // STAGE 4
+    {
+      id: "R_LOAD", stage: "S4", kind: "process", x: 84, y: 1604, w: 264, h: 80,
+      kicker: "DUAL-ENGINE PIT LOADER", title: "PIT Load (Postgres / Mirror)", sub: "load_inputs() / _resolution_inputs()",
+      summary: "Both Postgres (`db/insider_resolution.py::load_inputs`) and the DuckDB replay mirror (`replay/pit.py::_resolution_inputs`) load the exact same 6 DATA-tenant inputs gated by `known_at` (`record` clock live; `public` clock on history/replay).",
+      details: [
+        "Loads: `insider_amendment`, `insider_amendment_link`, `insider_amendment_decision`, CIK lineage (`security_master.cik` UNION `STANDING_PREDECESSOR_SQL`), `insider_txn_hold` (`form='4'`, with resolved filing acceptance via `hold_accepted_sql`), and `insider_txn_hold_decision` (`form='4'`).",
+        "Hands them with raw as-of `fact_insider_txn` rows into ONE pure seam: `ResolutionInputs.resolve(sid, rows, asof=..., lower=...)`."
+      ],
+      invariants: ["#1 No lookahead", "#12 DATA tenant", "#13 Pure & deterministic"],
+      code: ["backend/db/insider_resolution.py::load_inputs", "backend/replay/pit.py::_resolution_inputs", "backend/domain/insider_amendments.py::ResolutionInputs.resolve"]
+    },
+    {
+      id: "R_AMEND", stage: "S4", kind: "process", x: 384, y: 1604, w: 264, h: 80,
+      kicker: "SEAM STEP 1 · 4/A COMPOSE", title: "1. Compose Form 4/As", sub: "resolve_insider_rows() · compose_statements()",
+      summary: "Computes `effective_states` from newest links and standing decisions, suppresses withdrawn accessions and matched `replaced_rows`, composes emitting 4/As per original in SEC-acceptance order (`statement_order`), and screens legacy other-issuer rows.",
+      details: [
+        "`compose_statements`: a whole replacement supersedes the original and all earlier 4/As; a row-level 4/A drops earlier 4/As named by `SUPERSEDE_PHRASES` and replaces earlier 4/A rows sharing replaced originals via `match_rows`.",
+        "Emitted 4/A rows carry `amends_accession` provenance and obey the caller's `[lower, asof]` bounds.",
+        "Read-time other-issuer screen drops legacy rows whose `issuer_cik` is outside `own_ciks` (undone CIK adopts leave the read automatically)."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability", "#13 Pure & deterministic"],
+      code: ["backend/domain/insider_amendments.py::resolve_insider_rows", "backend/domain/insider_amendments.py::compose_statements"]
+    },
+    {
+      id: "R_HOLD", stage: "S4", kind: "process", x: 684, y: 1604, w: 264, h: 80,
+      kicker: "SEAM STEP 2 · 6-STEP HOLDS", title: "2. Resolve Held Rows", sub: "resolve_holds() (6-step · filing_night)",
+      summary: "Resolves every visible Form 4 hold (`form='4'`) through the 6-step priority ladder (`hold_state`) so on-time held rows count from their filing night, steward decisions take precedence, and filer amendments never double-count.",
+      details: [
+        "1. Drop any legacy stored `fact_insider_txn` row that now has a Form 4 hold (same security, accession, `txn_seq`).",
+        "2. Filing withdrawn/duplicate or row key in `suppression_of(states)` -> suppressed (`filer_corrected`).",
+        "3. Visible applied 4/A emitting for that filing carries the same `(owner, txn_code, shares, price)` -> suppressed (`filer_corrected`).",
+        "4. Newest standing steward decision: `approve` emits at `ratified_date` (`date_basis='ratified'`); `dismiss` omits.",
+        "5. Placement rule: known resolved `accepted` + readable possible `periodOfReport` with `0 <= lag <= insider_hold_on_time_days` -> emits at `edgar_night(accepted)` (`date_basis='filing_night'`; trade-day price screens skip it).",
+        "6. Otherwise late/unplaceable -> omitted (`owed`, waits for steward)."
+      ],
+      invariants: ["#1 No lookahead", "#3 Deterministic triggers", "#6 Explainability"],
+      code: ["backend/domain/insider_holds.py::resolve_holds", "backend/domain/insider_holds.py::hold_state", "backend/domain/insider_holds.py::placement_night"]
+    },
+    {
+      id: "R_JOINT", stage: "S4", kind: "process", x: 984, y: 1604, w: 256, h: 80,
+      kicker: "SEAM STEP 3 · JOINT REPORTS", title: "3. Collapse Joint Reports", sub: "collapse_joint_reports() (0054 evidence)",
+      summary: "Counts a single trade reported across separate Form 4s (fund/partner, spouse, family trust) once, using `direct_indirect` and `shares_owned_after` ownership evidence.",
+      details: [
+        "Groups identical `(valid_from, txn_code, shares, price, shares_owned_after)` across `>= 2` owners and `>= 2` filings; NEVER merges two `D` (direct) owners.",
+        "Union-find links filings via non-trivial post-trade balance fingerprints (`after != 0` and `after != shares`); zero/exact-share balances collapse only if already linked.",
+        "Survivor: the `D` row if present, else earliest `accepted` indirect owner per owner-set. Attaches `joint_reporters`, `joint_accessions`, and `joint_roles` (so seniority is preserved). Missing evidence -> never collapses (#9)."
+      ],
+      invariants: ["#6 Explainability", "#9 Recall is sacred", "#13 Pure & deterministic"],
+      code: ["backend/domain/insider_joint_reports.py::collapse_joint_reports", "backend/domain/insider_joint_reports.py::filing_links"]
+    },
+    {
+      id: "R_XFER", stage: "S4", kind: "process", x: 1276, y: 1604, w: 248, h: 80,
+      kicker: "SEAM STEP 4 · TRANSFERS", title: "4. Tag Internal Transfers", sub: "screen_internal_transfers() (0055 text)",
+      summary: "Detects code-`P` and code-`S` pairs sharing `(valid_from, shares, price)` between linked filers using pre-collapse evidence and TAGS them (`INTERNAL_TRANSFER`) without dropping them (WB#2).",
+      details: [
+        "3 deterministic link proofs (pair-local filings only): `same_filer` (shared owner CIK/name), `shared_holding` (joint-report union-find fingerprint), `named_holding` (`filing_natures` names the counterparty owner).",
+        "Maximum bipartite matching pairs each linked buy with one sale (direct legs first); indirect leftovers holding-linked to a paired leg tag as `co_report=True`.",
+        "Unrelated private purchases (for example director buying from founder) are NOT linked and stay real conviction."
+      ],
+      invariants: ["#6 Explainability", "#9 Recall is sacred", "WB#2 Keep it visible"],
+      code: ["backend/domain/insider_internal_transfers.py::screen_internal_transfers", "backend/domain/insider_internal_transfers.py::names_owner"]
+    },
+    {
+      id: "R_INST", stage: "S4", kind: "process", x: 240, y: 1756, w: 460, h: 78,
+      kicker: "SHARED PREDICATE · INSTRUMENT SCREEN", title: "Non-Common Instrument Screen", sub: "domain/insider_instrument.py::is_other_security() · keep-when-ambiguous",
+      summary: "Pure domain predicate shared by `insider_conviction`, `insider_sell`, `insider_flow_90d`, and Scoreboard overlays to exclude preferred stock, notes, debentures, bonds, warrants, rights, and SPAC units from common-stock totals while keeping rows visible (WB#2).",
+      details: [
+        "Parses `security_title` head (lowercased, parentheses removed, cut at connectives like `'convertible into'`, `'representing'`, `'with'`).",
+        "Screens only on positive non-common match with no common word; depositary heads check full title; SPAC units require warrant/right in full title.",
+        "NULL or ambiguous titles (`Common Stock Warrants`, `Class A Common Stock`, `Ordinary Shares`) stay kept (#9)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#9 Recall is sacred", "WB#2 Keep it visible"],
+      code: ["backend/domain/insider_instrument.py::is_other_security", "backend/domain/insider_instrument.py::is_non_common_title"]
+    },
+    {
+      id: "R_PRIV", stage: "S4", kind: "process", x: 880, y: 1756, w: 460, h: 78,
+      kicker: "DISPLAY-ONLY ANNOTATION", title: "Private-Purchase Display Note", sub: "domain/insider_private_purchases.py::private_purchase_note() · txn_footnotes",
+      summary: "Reads `txn_footnotes` on non-transfer code-`P` buys for Scoreboard Event Ledger display ONLY (never screens calls or changes scores).",
+      details: [
+        "Matches `PRIVATE_PHRASES` (`private purchase`, `privately negotiated`, `stock purchase agreement`, `purchased ... from <party>`) while excluding `NOT_PRIVATE` (`open market`, `public offering`, `IPO`, `ESPP`, `dividend reinvestment`, `401(k)`).",
+        "Grounds counterparty only when named AND matching a same-day seller on the tape or `'the issuer'`; ships verbatim located passage (#6)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability"],
+      code: ["backend/domain/insider_private_purchases.py::private_purchase_note"]
+    },
+
+    // STAGE 5
+    {
+      id: "DET_BUY", stage: "S5", kind: "event", x: 84, y: 1984, w: 320, h: 86,
+      kicker: "KEY-1 CONVICTION DETECTOR", title: "Insider Conviction (Buy, Code P)", sub: "signals/insider_conviction.py · CORE / FLIP",
+      summary: "Detects open-market code-`P` purchase clusters (`ENTRY_TRIGGER`, `Kind.INSIDER`). Walks distinct buy anchors newest-to-oldest, picking CORE over FLIP then newest anchor, and stamps the event clock at the latest filing's public night (`_public_night`).",
+      details: [
+        "Screens out: `is_internal_transfer`, `is_other_security`, `_is_issuer_self`, `_is_foreign_ordinary`, `usd > insider_max_plausible_txn_usd`, split-scaled price below day low (`insider_offmarket_below_low_frac`) or above day high (`insider_offmarket_above_high_frac`), and planned buys if `insider_10b5_1_buy_weight == 0` (scales $ otherwise).",
+        "Trade-day low/high screens skip `is_filing_night` held rows so filing-night rows are not judged against the wrong day's bar.",
+        "CORE requires senior role (`roles_of` incl. joint co-reporters) plus either `>= insider_core_min_distinct` & `>= insider_core_min_usd` or single buy `>= insider_strong_single_usd`. Names every set-aside, joint report, and filing-night row in label & provenance (#6)."
+      ],
+      invariants: ["#1 No lookahead", "#3 Deterministic triggers", "#6 Explainability"],
+      code: ["backend/signals/insider_conviction.py::detect", "backend/signals/insider_conviction.py::score", "backend/signals/insider_conviction.py::_public_night"]
+    },
+    {
+      id: "DET_SELL", stage: "S5", kind: "event", x: 460, y: 1984, w: 320, h: 86,
+      kicker: "RISK DETECTOR (CAPPED)", title: "Insider Sell Risk (Code S)", sub: "signals/insider_sell.py · RISK_SIGNAL (grade=None)",
+      summary: "Detects clustered discretionary code-`S` sales (`RISK_SIGNAL`, `Kind.INSIDER_SELL`, gated by `insider_sell_enabled`). Score is capped at `insider_sell_max_score` (below `risk_block_severity`), so it haircuts setup strength and feeds the counter-case without ever withholding an arm.",
+      details: [
+        "Ordered deterministic screens (`_screen`): `implausible` -> `foreign` -> `other_security` -> `self` -> `internal_transfer` -> split-scaled `below_low` (skipped for `is_filing_night` rows) -> `planned` (`aff_10b5_1 is True`; `None` unknown is kept).",
+        "Walks distinct kept-sale anchors newest-to-oldest within `insider_sell_liveness_days`, requiring `insider_sell_min_usd`, `insider_sell_min_distinct`, and `insider_sell_require_senior` (`roles_of`).",
+        "Names every screened bucket and joint report in label and provenance detail (#6)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#5 Advisory only", "#6 Explainability"],
+      code: ["backend/signals/insider_sell.py::detect", "backend/signals/insider_sell.py::score", "backend/signals/insider_sell.py::_screen"]
+    },
+    {
+      id: "DET_ACT", stage: "S5", kind: "process", x: 836, y: 1984, w: 312, h: 86,
+      kicker: "CROSS-DETECTOR INPUT", title: "13D Holder Screen (Roles)", sub: "signals/activist_stake.py · reads_insider_roles",
+      summary: "When `activist_affiliate_screen` is on, `signals/activist_stake.py` reads resolved Form 4 rows across ALL transaction codes (`reads_insider_roles=True`) to label officer/director 13D filers as `'insider'` instead of outside activists.",
+      details: [
+        "Matches 13D `filer_cik` against Form 4 `rpt_owner_cik` whose `insider_role` matches `activist_insider_role_keywords` within `activist_insider_lookback_days` prior (or after, once public).",
+        "Bare `'10% owner'` roles do not trigger the screen; screened 13Ds stay visible and grayed (WB#2)."
+      ],
+      invariants: ["#1 No lookahead", "#9 Recall is sacred", "WB#2 Keep it visible"],
+      code: ["backend/signals/activist_stake.py::holder_screen", "backend/signals/activist_stake.py::DETECTOR"]
+    },
+    {
+      id: "DISP_FLOW", stage: "S5", kind: "ui", x: 1204, y: 1984, w: 320, h: 86,
+      kicker: "DISPLAY SIGNAL (NON-CALL)", title: "Display Insider Flow (30d/90d)", sub: "signals/display/insider_flow.py · Cockpit Ins",
+      summary: "Computes trailing 90-day open-market buy/sell flow and 30-day buy sub-window (`insider_flow_90d`) for Cockpit `Ins 30d / Ins 90d` columns, plus per-buy `character` attribution (`BUY_SCREEN_CHARACTERS`) for Scoreboard overlays.",
+      details: [
+        "Sets aside `internal_transfer`, `other_security` (both sides), and off-market buys (`implausible`, split-scaled `below_low`, `above_high`); deliberately leaves `self_filing` and `foreign_ordinary` counted in flow totals while labeling their character.",
+        "Declares unbounded `fact_insider_txn: None` horizon so zero-ingested renders absent rather than zero."
+      ],
+      invariants: ["#6 Explainability", "#9 Recall is sacred"],
+      code: ["backend/signals/display/insider_flow.py::compute", "backend/signals/display/insider_flow.py::_screen"]
+    },
+    {
+      id: "ASM", stage: "S5", kind: "process", x: 84, y: 2140, w: 380, h: 86,
+      kicker: "CALL COMPOSITION", title: "Call Assembler (Key 1 + Risk)", sub: "WARMS alone · ARMS w/ Key-2 · risk haircut",
+      summary: "Pure, deterministic call assembly (#13). `Kind.INSIDER` is in `conviction_kinds` and `own_conviction_kinds` (WARMS alone, ARMS with Key-2 breakout); `Kind.INSIDER_SELL` feeds the counter-case and setup-strength haircut.",
+      details: [
+        "Advisory only (#5): `INSIDER_SELL` score ceiling sits below `risk_block_severity`, so discretionary selling never withholds an arm.",
+        "`exit_by` and liveness anchor on `event_date` (the buy cluster's latest filing night)."
+      ],
+      invariants: ["#4 Opinionated on timing", "#5 Advisory only", "#7 Inverse loudness", "#13 Pure & deterministic"],
+      code: ["backend/calls/assembler.py", "backend/domain/config.py::CallConfig.conviction_kinds"]
+    },
+    {
+      id: "UI_CALLS", stage: "S5", kind: "ui", x: 540, y: 2140, w: 460, h: 86,
+      kicker: "CALL & NOTIFICATION SURFACES", title: "Board, Cockpit, Editions, Notify & Replay", sub: "CallCard · key1='insider' (#1 precedence) · health pages",
+      summary: "Surfaces live and edition CallCards, armed-name notifications (`'insider buy'`), benign health pages for newly owed 4/As and newly held uncounted rows, and backtest Key-1 attribution (`replay/key1.py`, `'insider'` has #1 precedence).",
+      details: [
+        "Notifications (`notify/__init__.py`) formats armed labels plus page-once lines for `insider_amendments_new` and `insider_holds_new`.",
+        "Replay export (`replay/export.py`) exports `fact_insider_txn` (ordered by `(recorded_at, id)` on `clock='record'` and by partition + public clock on `clock='public'`) plus all 6 aux tables (`insider_amendment*`, `insider_txn_hold*` in `(recorded_at, id)` order, and `security_cik` in `ORDER BY 1, 2`)."
+      ],
+      invariants: ["#6 Explainability", "#7 Inverse loudness"],
+      code: ["backend/replay/key1.py::trigger_source", "backend/notify/__init__.py", "backend/replay/export.py"]
+    },
+    {
+      id: "UI_TAPE", stage: "S5", kind: "ui", x: 1076, y: 2140, w: 448, h: 86,
+      kicker: "DIRECT TAPE & LEDGER READERS", title: "Scoreboard, Insider Buying, Filings & Ticker", sub: "overlays.py · insider_tracker · filings.py · insider_history_flag",
+      summary: "Reads the resolved Form 4/4A tape directly for charts, ledgers, and research pages — showing screened rows grayed and labeled (WB#2) alongside private-purchase notes and steward history flags.",
+      details: [
+        "Scoreboard overlays (`scoreboard/overlays.py::episode_insider_overlays` -> `episode_insider_buys`/`sells`): tags buy/sell characters (`BUY_SCREEN_CHARACTERS`, `SELL_SCREEN_BUCKETS`), `transfer_with`, `disclosed`, `ingested`, and buy-side `private_passage`/`private_counterparty` (does not emit `date_basis`).",
+        "Filings reader (`dashboards/filings.py`) & Insider Buying (`dashboards/insider_tracker.py`): groups Form 4s by accession, folds 4/As, applies steward tracking-stock cutoff flag (`domain/insider_history_flag.py`, `/admin/insider-history-flags`)."
+      ],
+      invariants: ["#6 Explainability", "#9 Recall is sacred", "WB#2 Keep it visible"],
+      code: ["backend/scoreboard/overlays.py::episode_insider_overlays", "backend/dashboards/filings.py", "backend/dashboards/insider_tracker.py", "backend/domain/insider_history_flag.py"]
+    },
+    {
+      id: "REPAIR", stage: "S5", kind: "trigger", x: 84, y: 2294, w: 1440, h: 80,
+      kicker: "OPERATOR CLIs (DRY-RUN DEFAULT · GLOBAL REPAIR LOCK · data_repair JOURNAL)", title: "Repair & Backfill CLIs", sub: "backfill_accepted (--deep/--drift) · relink/rederive_amendments · repair_insider_{ownership,filer_text,trading_symbol,adr} · backfill_{aff10b5_1,insider_holds} · repair_impossible_txn_dates",
+      summary: "Operator-run maintenance CLIs. Every CLI is dry-run by default; `--apply` (or `--execute` on `backfill_accepted` and `backfill_aff10b5_1`) takes the repair lock (`pipeline/run_lock.py`, exit 75 if busy), writes a `data_repair` journal row, and stamps `security_change` where reads shift.",
+      details: [
+        "Append-only re-version CLIs (re-parse cached `forms/` XML or submissions JSON, never `UPDATE`): `backfill_accepted` (`--execute`, `--deep`, `--drift`), `backfill_aff10b5_1` (`--execute`), `repair_adr_insider_misattribution`, `repair_insider_ownership` (0054), `repair_insider_filer_text` (0055), `repair_insider_trading_symbol` (narrow backfill of missing `security_title` 0041 where a title screen fires, carrying `issuer_trading_symbol` 0224 along).",
+        "Amendment & hold maintenance: `relink_amendments` (3 rules: `made-public-after`, `row-tie-break`, `sees-held-rows`), `rederive_amendment_matches` (row-level `replaced_rows`), `backfill_insider_holds` (cache-only hold backfill into `insider_txn_hold`), `backfill_predecessor_filings`.",
+        "Hard-delete exception: `repair_impossible_txn_dates` (requires explicit `DATABASE_URL`) deletes legacy pre-0082 `<1934` / `>filing_year` rows from `fact_insider_txn` (never deletes after-filing rows)."
+      ],
+      invariants: ["#1 No lookahead", "#3 Deterministic triggers"],
+      code: ["backend/pipeline/backfill_accepted.py", "backend/pipeline/relink_amendments.py", "backend/pipeline/rederive_amendment_matches.py", "backend/pipeline/repair_insider_ownership.py", "backend/pipeline/repair_insider_filer_text.py", "backend/pipeline/repair_insider_trading_symbol.py", "backend/pipeline/backfill_aff10b5_1.py", "backend/pipeline/backfill_insider_holds.py", "backend/pipeline/repair_impossible_txn_dates.py", "backend/pipeline/repair_adr_insider_misattribution.py"]
+    }
+  ],
+  edges: [
+    // Stage 1
+    { id: "e_T1_E1", from: "T1", to: "E1", pts: [[374,115],[446,115]] },
+    { id: "e_E1_E2", from: "E1", to: "E2", pts: [[720,115],[792,115]] },
+    { id: "e_E2_E3", from: "E2", to: "E3", pts: [[1106,115],[1178,115]] },
+    { id: "e_E3_ONB", from: "E3", to: "D_ONB", pts: [[1345,152],[1345,222]] },
+    { id: "e_ONB_YES", from: "D_ONB", to: "P_ONB", label: "Yes (windowed)", labelPos: [1077,258], pts: [[1170,258],[984,258]] },
+    { id: "e_ONB_NO", from: "D_ONB", to: "D_SEEN", label: "No (full recent)", labelPos: [760,186], pts: [[1240,222],[1240,186],[320,186],[320,222]] },
+    { id: "e_PONB_SEEN", from: "P_ONB", to: "D_SEEN", pts: [[684,258],[480,258]] },
+    { id: "e_SEEN_YES", from: "D_SEEN", to: "SKIP_SEEN", label: "Yes", labelPos: [202,326], pts: [[202,294],[202,358]] },
+    { id: "e_SEEN_NO", from: "D_SEEN", to: "F_XML", label: "No (new)", labelPos: [525,326], pts: [[410,294],[410,326],[640,326],[640,358]] },
+    { id: "e_XML_OTH", from: "F_XML", to: "D_OTHER", pts: [[790,396],[866,396]] },
+    { id: "e_OTH_SKIP", from: "D_OTHER", to: "SKIP_F4", label: "Yes (skip)", labelPos: [1229,396], pts: [[1140,396],[1318,396]] },
+
+    // Stage 1 -> Stage 2 (gutter y=458..526)
+    { id: "e_OTH_ACC", from: "D_OTHER", to: "D_ACC", label: "No (keep)", labelPos: [912,492], pts: [[1003,434],[1003,492],[820,492],[820,584]] },
+
+    // Stage 2
+    { id: "e_ACC_HDR", from: "D_ACC", to: "F_HDR", label: "No (drifted)", labelPos: [1090,621], pts: [[1000,621],[1180,621]] },
+    { id: "e_ACC_DATE", from: "D_ACC", to: "D_DATE", label: "Yes (trusted)", labelPos: [754,690], pts: [[820,658],[820,722]] },
+    { id: "e_HDR_DATE", from: "F_HDR", to: "D_DATE", pts: [[1348,658],[1348,690],[920,690],[920,722]] },
+    { id: "e_DATE_OK", from: "D_DATE", to: "DB_F4", label: "No (plausible)", labelPos: [540,761], pts: [[640,761],[440,761]] },
+    { id: "e_DATE_HOLD", from: "D_DATE", to: "DB_HOLD", label: "Yes (held #3)", labelPos: [1090,761], pts: [[1000,761],[1180,761]] },
+    { id: "e_HOLD_SCAN", from: "DB_HOLD", to: "HOLD_SCAN", pts: [[1260,800],[1260,833],[820,833],[820,866]] },
+    { id: "e_HOLD_ADM", from: "DB_HOLD", to: "HOLD_ADM", pts: [[1348,800],[1348,866]] },
+
+    // Stage 2 -> Stage 3 (gutter y=966..1034)
+    { id: "e_F4_A1", from: "DB_F4", to: "A1", label: "after originals (full walk)", labelPos: [444,1000], pts: [[344,800],[344,1092]] },
+    { id: "e_HOLD_A3", from: "DB_HOLD", to: "A3", dashed: true, label: "held Form 4 rows", labelPos: [1056,1000], pts: [[1200,800],[1200,818],[1088,818],[1088,1000],[1004,1000],[1004,1092]] },
+
+    // Stage 3
+    { id: "e_A1_A2", from: "A1", to: "A2", pts: [[384,1130],[456,1130]] },
+    { id: "e_A2_A3", from: "A2", to: "A3", pts: [[772,1130],[844,1130]] },
+    { id: "e_A3_A4", from: "A3", to: "A4", pts: [[1164,1130],[1236,1130]] },
+    { id: "e_A4_AM", from: "A4", to: "DB_AM", pts: [[1376,1168],[1376,1201],[262,1201],[262,1234]] },
+    { id: "e_AM_RES", from: "DB_AM", to: "D_RES", label: "link + sys", labelPos: [528,1256], pts: [[440,1256],[616,1256]] },
+    { id: "e_RES_REV", from: "D_RES", to: "A_REV", label: "Yes (review)", labelPos: [1072,1272], pts: [[984,1272],[1160,1272]] },
+    { id: "e_RES_RAMEND", from: "D_RES", to: "R_AMEND", dashed: true, label: "No (auto/inert)", labelPos: [532,1416], pts: [[616,1294],[532,1294],[532,1604]] },
+    { id: "e_REV_OWED", from: "A_REV", to: "A_ADM", label: "Yes (owed)", labelPos: [1030,1344], pts: [[1210,1310],[1210,1344],[800,1344],[800,1378]] },
+    { id: "e_REV_HIST", from: "A_REV", to: "A_HIST", label: "No (outside)", labelPos: [1338,1344], pts: [[1338,1310],[1338,1378]] },
+    { id: "e_SWEEP_AM", from: "A_SWEEP", to: "DB_AM", dashed: true, label: "sweep", labelPos: [262,1344], pts: [[262,1378],[262,1310]] },
+    { id: "e_ADM_AM", from: "A_ADM", to: "DB_AM", dashed: true, label: "verdict / undo", labelPos: [528,1344], pts: [[660,1378],[660,1344],[396,1344],[396,1310]] },
+
+    // Stage 2/3 -> Stage 4 (outer rails + gutter y=1478..1546)
+    { id: "e_F4_LOAD", from: "DB_F4", to: "R_LOAD", pts: [[84,776],[36,776],[36,1644],[84,1644]] },
+    { id: "e_AM_RAMEND", from: "DB_AM", to: "R_AMEND", pts: [[440,1294],[464,1294],[464,1604]] },
+    { id: "e_HADM_RHOLD", from: "HOLD_ADM", to: "R_HOLD", dashed: true, label: "holds + steward decisions", labelPos: [1200,1512], pts: [[1516,904],[1584,904],[1584,1512],[816,1512],[816,1604]] },
+
+    // Stage 4
+    { id: "e_LOAD_AM", from: "R_LOAD", to: "R_AMEND", pts: [[348,1644],[384,1644]] },
+    { id: "e_AM_HOLD", from: "R_AMEND", to: "R_HOLD", pts: [[648,1644],[684,1644]] },
+    { id: "e_HOLD_JOINT", from: "R_HOLD", to: "R_JOINT", pts: [[948,1644],[984,1644]] },
+    { id: "e_JOINT_XFER", from: "R_JOINT", to: "R_XFER", pts: [[1240,1644],[1276,1644]] },
+    { id: "e_XFER_INST", from: "R_XFER", to: "R_INST", pts: [[1360,1684],[1360,1720],[470,1720],[470,1756]] },
+    { id: "e_XFER_PRIV", from: "R_XFER", to: "R_PRIV", dashed: true, pts: [[1400,1684],[1400,1720],[1110,1720],[1110,1756]] },
+
+    // Stage 4 -> Stage 5 (gutter y=1858..1926)
+    { id: "e_INST_BUY", from: "R_INST", to: "DET_BUY", pts: [[360,1834],[360,1984]] },
+    { id: "e_INST_SELL", from: "R_INST", to: "DET_SELL", pts: [[620,1834],[620,1984]] },
+    { id: "e_INST_DISP", from: "R_INST", to: "DISP_FLOW", pts: [[670,1834],[670,1882],[1364,1882],[1364,1984]] },
+    { id: "e_XFER_ACT", from: "R_XFER", to: "DET_ACT", dashed: true, label: "all-code roles", labelPos: [1440,1800], pts: [[1440,1684],[1440,1904],[992,1904],[992,1984]] },
+    { id: "e_PRIV_TAPE", from: "R_PRIV", to: "UI_TAPE", dashed: true, pts: [[1176,1834],[1176,2140]] },
+
+    // Stage 5
+    { id: "e_BUY_ASM", from: "DET_BUY", to: "ASM", pts: [[244,2070],[244,2140]] },
+    { id: "e_SELL_ASM", from: "DET_SELL", to: "ASM", pts: [[620,2070],[620,2098],[360,2098],[360,2140]] },
+    { id: "e_ACT_ASM", from: "DET_ACT", to: "ASM", dashed: true, pts: [[992,2070],[992,2118],[420,2118],[420,2140]] },
+    { id: "e_ASM_CALLS", from: "ASM", to: "UI_CALLS", pts: [[464,2183],[540,2183]] },
+    { id: "e_DISP_TAPE", from: "DISP_FLOW", to: "UI_TAPE", pts: [[1364,2070],[1364,2140]] },
+    { id: "e_REP_F4", from: "REPAIR", to: "DB_F4", dashed: true, pts: [[84,2334],[16,2334],[16,742],[84,742]] }
+  ],
+  scenarios: [
+    {
+      id: "happy_buy",
+      name: "Open-Market Buy -> Key-1 Call",
+      tone: "good",
+      dot: "green",
+      summary: "An executive files a Form 4 reporting an open-market code-P buy. Prefetched, parsed, acceptance-trusted, appended to `fact_insider_txn`, resolved through the shared seam, and fired as a Key-1 conviction signal dated at its filing night.",
+      steps: ["T1","E1","E2","E3","D_ONB","D_SEEN","F_XML","D_OTHER","D_ACC","D_DATE","DB_F4","R_LOAD","R_AMEND","R_HOLD","R_JOINT","R_XFER","R_INST","DET_BUY","ASM","UI_CALLS"],
+      edges: ["e_T1_E1","e_E1_E2","e_E2_E3","e_E3_ONB","e_ONB_NO","e_SEEN_NO","e_XML_OTH","e_OTH_ACC","e_ACC_DATE","e_DATE_OK","e_F4_LOAD","e_LOAD_AM","e_AM_HOLD","e_HOLD_JOINT","e_JOINT_XFER","e_XFER_INST","e_INST_BUY","e_BUY_ASM","e_ASM_CALLS"]
+    },
+    {
+      id: "discretionary_sell",
+      name: "Discretionary Sell Risk (Code S)",
+      tone: "warn",
+      dot: "amber",
+      summary: "Multiple insiders report discretionary code-S sales (`aff_10b5_1` is `False` or `None`; `True` planned sales are screened out and named). Emits a capped `RISK_SIGNAL` that feeds the counter-case without withholding an arm.",
+      steps: ["DB_F4","R_LOAD","R_AMEND","R_HOLD","R_JOINT","R_XFER","R_INST","DET_SELL","ASM","UI_CALLS"],
+      edges: ["e_F4_LOAD","e_LOAD_AM","e_AM_HOLD","e_HOLD_JOINT","e_JOINT_XFER","e_XFER_INST","e_INST_SELL","e_SELL_ASM","e_ASM_CALLS"]
+    },
+    {
+      id: "held_bad_date",
+      name: "Impossible Date -> Hold -> Filing Night",
+      tone: "warn",
+      dot: "amber",
+      summary: "A filer keys an impossible transaction date (`<1934`, `>filing_year`, or after acceptance+signature). Held in `insider_txn_hold` (never `fact_insider_txn`), scanned nightly, and resolved at read time via the 6-step ladder (`filing_night` if on-time, or steward ratification).",
+      steps: ["F_XML","D_OTHER","D_ACC","D_DATE","DB_HOLD","HOLD_SCAN","HOLD_ADM","R_HOLD","R_JOINT","R_XFER","R_INST","DET_BUY"],
+      edges: ["e_XML_OTH","e_OTH_ACC","e_ACC_DATE","e_DATE_HOLD","e_HOLD_SCAN","e_HOLD_ADM","e_HADM_RHOLD","e_HOLD_JOINT","e_JOINT_XFER","e_XFER_INST","e_INST_BUY"]
+    },
+    {
+      id: "form4a_auto",
+      name: "Form 4/A Auto-Applied Correction",
+      tone: "good",
+      dot: "blue",
+      summary: "After tonight's originals land, a Form 4/A links to its original (seeing held rows too), computes its row-level `replaced_rows`, writes link + append-only system decision into `DB_AM` in one transaction, needs no steward review, and composes at read time in SEC-acceptance order.",
+      steps: ["DB_F4","A1","A2","A3","A4","DB_AM","D_RES","R_AMEND","R_HOLD","R_JOINT","R_XFER","R_INST","DET_BUY"],
+      edges: ["e_F4_A1","e_A1_A2","e_A2_A3","e_A3_A4","e_A4_AM","e_AM_RES","e_RES_RAMEND","e_AM_RAMEND","e_AM_HOLD","e_HOLD_JOINT","e_JOINT_XFER","e_XFER_INST","e_INST_BUY"]
+    },
+    {
+      id: "form4a_owed",
+      name: "Ambiguous 4/A -> Steward Review",
+      tone: "warn",
+      dot: "purple",
+      summary: "An ambiguous link (unsettled by `row_tie_break` and `sole_match`), unresolved row match, or held retraction void writes its link (and `system:held` keep if held) in `DB_AM`, then routes through `review_line` to the steward panel and pages once until decided.",
+      steps: ["A1","A2","A3","A4","DB_AM","D_RES","A_REV","A_ADM","R_AMEND"],
+      edges: ["e_A1_A2","e_A2_A3","e_A3_A4","e_A4_AM","e_AM_RES","e_RES_REV","e_REV_OWED","e_ADM_AM","e_AM_RAMEND"]
+    },
+    {
+      id: "joint_transfer",
+      name: "Joint Collapse & Internal Transfer",
+      tone: "warn",
+      dot: "amber",
+      summary: "Separate filings of one indirect trade collapse once via `direct_indirect` + `shares_owned_after`, then paired buy/sell legs between linked filers are tagged `INTERNAL_TRANSFER` (kept on tape, excluded from signal totals, grayed in UI).",
+      steps: ["DB_F4","R_LOAD","R_AMEND","R_HOLD","R_JOINT","R_XFER","R_INST","R_PRIV","DISP_FLOW","UI_TAPE"],
+      edges: ["e_F4_LOAD","e_LOAD_AM","e_AM_HOLD","e_HOLD_JOINT","e_JOINT_XFER","e_XFER_INST","e_XFER_PRIV","e_INST_DISP","e_DISP_TAPE","e_PRIV_TAPE"]
+    },
+    {
+      id: "other_issuer_drop",
+      name: "Other-Issuer Filing Skipped",
+      tone: "drop",
+      dot: "red",
+      summary: "A basket member filed a Form 4 as the reporting owner of another company's stock (`issuerCik` outside the member's CIK lineage). Dropped at ingest (`FORM4_OTHER_ISSUER`) with zero rows stored.",
+      steps: ["T1","E1","E2","E3","D_ONB","D_SEEN","F_XML","D_OTHER","SKIP_F4"],
+      edges: ["e_T1_E1","e_E1_E2","e_E2_E3","e_E3_ONB","e_ONB_NO","e_SEEN_NO","e_XML_OTH","e_OTH_SKIP"]
+    },
+    {
+      id: "onboarding_window",
+      name: "Onboarding Window + Header Fallback",
+      tone: "warn",
+      dot: "gray",
+      summary: "A cold name inside the nightly onboarding cap reads only Form 4s filed on or after `filed_since` and skips Form 4/A completely. A drifted SEC listed acceptance triggers a cached header read (`ACCEPTANCE-DATETIME`) or 23:59:59 ET bound.",
+      steps: ["T1","E1","E2","E3","D_ONB","P_ONB","D_SEEN","F_XML","D_OTHER","D_ACC","F_HDR","D_DATE","DB_F4"],
+      edges: ["e_T1_E1","e_E1_E2","e_E2_E3","e_E3_ONB","e_ONB_YES","e_PONB_SEEN","e_SEEN_NO","e_XML_OTH","e_OTH_ACC","e_ACC_HDR","e_HDR_DATE","e_DATE_OK"]
+    }
+  ],
+  dataRows: [
+    { src: "submissions/CIK<10>.json", raw: "form, accessionNumber, primaryDocument, filingDate", col: "accession (key); filed (holds/4/A)", note: "Exact matches `'4'` and `'4/A'`. `filed` is hold/4/A evidence and acceptance-clock check (not a column on `fact_insider_txn`).", node: "E3" },
+    { src: "submissions JSON / *-index-headers.html", raw: "acceptanceDateTime / ACCEPTANCE-DATETIME", col: "accepted (timestamptz)", note: "Validated via `resolve_acceptance` (06:00-22:00 ET on `filed`, else cached header, else 23:59:59 ET bound). Public clock for history views and buy-cluster `_public_night`.", node: "D_ACC" },
+    { src: "Form 4 XML (first reportingOwner)", raw: "rptOwnerName, rptOwnerCik, reportingOwnerRelationship", col: "insider_name, rpt_owner_cik, insider_role", note: "First `<reportingOwner>` only on Form 4 (all owners stored on `insider_amendment.owners`). Role prefers `officerTitle`, else flags (`Director`, `Officer`, `10% owner`).", node: "F_XML" },
+    { src: "Form 4 XML (issuer)", raw: "issuerCik, issuerName, issuerForeignTradingSymbol, issuerTradingSymbol", col: "issuer_cik, issuer_name, issuer_foreign_symbol, issuer_trading_symbol", note: "Powers other-issuer screen, issuer-self screen, ADR foreign-ordinary screen; `issuer_trading_symbol` recorded verbatim (not screened).", node: "F_XML" },
+    { src: "Form 4 XML (document root)", raw: "aff10b5One", col: "aff_10b5_1 (tri-state bool)", note: "`True` = planned, `False` = clear, `None` = absent/unknown (never coerced to `False`). Screened on sell side; optional weight on buy side.", node: "F_XML" },
+    { src: "Form 4 XML (Table I nonDerivativeTransaction)", raw: "transactionCode, transactionDate, transactionShares, transactionPricePerShare, securityTitle", col: "txn_code, valid_from, shares, price, usd, txn_seq, security_title", note: "Table I only; `txn_seq` = 0-based position in filing. `_ISO_DATE_PREFIX` strips trailing tz offsets; `security_title` powers non-common and ADR screens.", node: "F_XML" },
+    { src: "Form 4 XML (ownership evidence)", raw: "directOrIndirectOwnership, sharesOwnedFollowingTransaction", col: "direct_indirect ('D'/'I'), shares_owned_after", note: "Required evidence for `collapse_joint_reports`; malformed or missing values stay `None` (never merge).", node: "R_JOINT" },
+    { src: "Form 4 XML (filer text)", raw: "natureOfOwnership, cited footnoteId texts, all Table I indirect natures", col: "ownership_nature, txn_footnotes, filing_natures", note: "`filing_natures` spans Table I transactions AND holdings for internal-transfer linking; `txn_footnotes` feeds `private_purchase_note`.", node: "R_XFER" },
+    { src: "Form 4 / 4/A XML (held rows)", raw: "transactionDate text, periodOfReport, last signatureDate", col: "insider_txn_hold (row JSON, *_as_filed, reason)", note: "Written verbatim when `implausible_txn_date_code` fires; no date is invented (#3).", node: "DB_HOLD" },
+    { src: "Form 4/A XML", raw: "dateOfOriginalSubmission, periodOfReport, remarks, footnotes, all owners, derivativeTable count", col: "insider_amendment.*", note: "Stored separately as filed; drives 2-step linker, `FIX`/`ADD`/`RETRACTION`/`SUPERSEDE` phrase readings, and steward evidence.", node: "A1" },
+    { src: "Deliberately excluded from facts", raw: "derivativeTable (Table II) on Form 4; co-owners on Form 4", col: "(not stored in fact_insider_txn)", note: "Options/RSUs/derivatives are excluded from Table I conviction totals; co-owners are omitted on Form 4 to avoid intra-filing double-counting.", node: "F_XML", ignored: true }
+  ],
+  decisionRows: [
+    { stage: "Ingest", name: "Onboarding window / defer", cond: "Cold name onboarding during nightly pass", out: "Windowed to `filed_since` with 4/A skipped, or deferred completely past cap", dial: "Settings.onboard_nightly_window_days, onboard_nightly_max_names", node: "D_ONB" },
+    { stage: "Ingest", name: "Incremental accession skip", cond: "Accession in `fact_insider_txn` or `insider_txn_hold` (`form='4'`)", out: "Skip with 0 fetches and 0 writes (`existing_amendment_accessions` for 4/A)", dial: "—", node: "D_SEEN" },
+    { stage: "Ingest", name: "Other-issuer & fault isolation", cond: "`issuerCik` outside lineage `own`, or tolerable fetch/parse error", out: "Skip filing (`FORM4_OTHER_ISSUER` / `FORM4_UNPARSEABLE`, deduped log); systemic errors abort leg", dial: "—", node: "D_OTHER" },
+    { stage: "Clock", name: "Acceptance trust & fallback", cond: "ET date == `filed` and 06:00-22:00 ET", out: "Trust listed time; else fetch cached header; else bound to 23:59:59 ET", dial: "Fixed (Reg S-T 13(a)(4))", node: "D_ACC" },
+    { stage: "Holds", name: "Implausible transaction date", cond: "Year `< 1934`, `> accession filing year`, or `> accepted market date` (and `> last signatureDate`)", out: "Hold row in `insider_txn_hold` (never `fact_insider_txn`); keep valid sibling rows (#9)", dial: "Fixed (#3)", node: "D_DATE" },
+    { stage: "4/A", name: "2-step linker & tie-breaks", cond: "`orig_date_owner` -> `owner_txn_date`, excluding `made_public_after`", out: "Link definite original, `DUPLICATES`, `row_tie_break`, rule 2b `sole_match`, or `AMBIGUOUS`", dial: "—", node: "A3" },
+    { stage: "4/A", name: "Row match & void reading", cond: "Matched disposition (`match_rows`) or zero-row `void` (`void_reading`)", out: "Compute `replaced_rows` (exact shapes -> sums -> `FIX`/`ADD` words) or `retract`/`no_retraction`/`held`", dial: "—", node: "A4" },
+    { stage: "4/A", name: "Review line (owed vs historical)", cond: "Unresolvable 4/A changes a signal row vs `review_line`", out: "Inside line -> `owed` (pages once); outside -> `historical` (quiet, originals stand)", dial: "Settings.insider_amendment_review_horizon_days", node: "A_REV" },
+    { stage: "Resolve", name: "6-step held-row ladder", cond: "Visible Form 4 hold at read time", out: "Drop legacy fact -> 4/A withdrawn/replaced -> 4/A same trade -> steward decision -> on-time `filing_night` -> omitted", dial: "CallConfig.insider_hold_on_time_days", node: "R_HOLD" },
+    { stage: "Resolve", name: "Joint-report collapse", cond: "`>= 2` owners/filings match `(date, code, shares, price, after)`, not 2 direct, fingerprint linked", out: "Keep direct (else earliest indirect) survivor with `joint_reporters`/`joint_roles`/`joint_accessions`", dial: "—", node: "R_JOINT" },
+    { stage: "Resolve", name: "Internal-transfer tag", cond: "Same `(date, shares, price)` P+S linked by `same_filer` / `shared_holding` / `named_holding`", out: "Tag `INTERNAL_TRANSFER` (never drop); detectors exclude and name it (WB#2)", dial: "—", node: "R_XFER" },
+    { stage: "Detect", name: "Buy conviction screens & grade", cond: "Code-`P` cluster clears floors, screens (`non-common`, `self`, `foreign`, price bounds), and filing-night liveness", out: "Emit Key-1 `INSIDER` (`CORE` or `FLIP`), prefer CORE then newest anchor", dial: "CallConfig.insider_* (cluster, min_usd, liveness, offmarket, 10b5_1_buy_weight)", node: "DET_BUY" },
+    { stage: "Detect", name: "Sell risk screens & cap", cond: "`insider_sell_enabled` and code-`S` discretionary cluster clears floors (10b5-1 `True` screened)", out: "Emit `INSIDER_SELL` `RISK_SIGNAL` capped at `insider_sell_max_score` (never withholds arm)", dial: "CallConfig.insider_sell_*", node: "DET_SELL" }
+  ],
+  codeRows: [
+    { resp: "Ingest leg, CIK lineage, per-filing tolerance", mod: "backend/pipeline/ingest_thesis.py", sym: "_form4_leg, _form4_filer, _filers, _tolerable_filing_error", node: "T1" },
+    { resp: "Concurrent prefetch pool & replay handoff", mod: "backend/pipeline/fetch_ahead.py", sym: "FetchAhead, ReplayingEdgar, Handoff, fetch_workers", node: "E2" },
+    { resp: "Submissions enumeration & Form 4/4A filter", mod: "backend/ingest/edgar/submissions.py, form4a.py", sym: "form4_filings, form4_leg_filings, form4_doc_url, filed_on_or_after", node: "E3" },
+    { resp: "Onboarding window, nightly plan & fast-lane job", mod: "backend/domain/onboarding.py, pipeline/onboarding.py, pipeline/daily.py, workbench/ingest_jobs.py", sym: "OnboardingWindow, HISTORY_LEGS, plan_promote, _OnboardingPlan, start_ingest_job", node: "D_ONB" },
+    { resp: "Form 4 XML parser, sanity bound, fact & hold writers", mod: "backend/ingest/edgar/form4.py", sym: "parse_form4, ingest_form4, implausible_txn_date_code, filing_held_rows, write_hold, other_issuer_cik, existing_accessions", node: "F_XML" },
+    { resp: "Acceptance clock trust test, header fetch & bound", mod: "backend/ingest/edgar/acceptance.py", sym: "resolve_acceptance, listed_is_trusted, read_header_acceptance, filing_date_bound, trusted_listed", node: "D_ACC" },
+    { resp: "Form 4/A ingest, linking persistence & system decisions", mod: "backend/ingest/edgar/form4a.py", sym: "ingest_amendments, ingest_form4a, parse_form4a, stored_rows_by_accession, write_link, write_pick", node: "A1" },
+    { resp: "Pure 4/A rules, linker, row match, composition & seam", mod: "backend/domain/insider_amendments.py", sym: "link_amendment, _cascade, classify, match_rows, void_reading, sole_match, compose_statements, ResolutionInputs.resolve, review_line", node: "R_AMEND" },
+    { resp: "Pure held-row 6-step ladder & deterministic suggestions", mod: "backend/domain/insider_holds.py", sym: "resolve_holds, hold_state, placement_night, suggest, peer_matches", node: "R_HOLD" },
+    { resp: "Joint-report collapse & internal-transfer screen", mod: "backend/domain/insider_joint_reports.py, insider_internal_transfers.py", sym: "collapse_joint_reports, filing_links, screen_internal_transfers, names_owner", node: "R_JOINT" },
+    { resp: "Non-common instrument screen & private-purchase note", mod: "backend/domain/insider_instrument.py, insider_private_purchases.py", sym: "is_other_security, is_non_common_title, private_purchase_note", node: "R_INST" },
+    { resp: "Dual-engine PIT loaders & public clock", mod: "backend/db/insider_resolution.py, db/public_clock.py, replay/pit.py", sym: "load_inputs, aux_public_sql, hold_accepted_sql, _resolution_inputs", node: "R_LOAD" },
+    { resp: "Nightly scans, pre-loop sweep & steward Admin APIs", mod: "backend/pipeline/insider_*_scan.py, app/routers/admin_insider_*.py", sym: "run_amendment_sweep, run_amendment_scan, run_hold_scan, /admin/insider-amendments, /admin/insider-holds, /admin/insider-history-flags", node: "A_ADM" },
+    { resp: "Detectors, display flow, overlays, dashboards & export", mod: "backend/signals/, dashboards/, scoreboard/, replay/", sym: "insider_conviction, insider_sell, activist_stake, insider_flow, episode_insider_overlays, insider_tracker, export", node: "DET_BUY" },
+    { resp: "Operator repair & backfill CLIs", mod: "backend/pipeline/", sym: "backfill_accepted, backfill_predecessor_filings, relink_amendments, rederive_amendment_matches, repair_insider_*, backfill_aff10b5_1, backfill_insider_holds, repair_impossible_txn_dates", node: "REPAIR" }
+  ]
+};
+</script>
+<script src="./_assets/flowchart.js"></script>
+</body>
+</html>

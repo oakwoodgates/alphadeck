@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10-Q, 10-K, 20-F, 40-F &amp; 6-K Periodic Filings — Alpha Deck Flowchart</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./_assets/flowchart.css">
+</head>
+<body>
+<script>
+window.FLOWCHART_DATA = {
+  meta: {
+    badge: "SEC · 10-Q / 10-K / 20-F / 40-F / 6-K",
+    title: "10-Q, 10-K, 20-F, 40-F & 6-K Periodic Filings Flowchart",
+    subtitle: "fact_shares_outstanding & fact_cash_burn (DATA tenant, append-only) · extraction_candidate · corpus & split fallback",
+    mdHref: "./periodic-filings.md",
+    worldWidth: 1580,
+    worldHeight: 2360
+  },
+  overview: {
+    description: "End-to-end processing of SEC periodic and annual reports (`10-Q`, `10-K`, `20-F`, `40-F`) and inline-XBRL foreign interim reports (tagged `6-K`). Feeds shared platform values (shares outstanding and cash/burn), the business-description corpus for Discovery, and the targeted wide-form split fallback. Platform values are display-only and never feed a call detector (invariant #4).",
+    invariants: [
+      "#1 No lookahead",
+      "#3 Deterministic triggers",
+      "#4 Opinionated on timing",
+      "#6 Explainability",
+      "#9 Recall is sacred",
+      "#10 Person decides",
+      "#11 Exact membership",
+      "#12 DATA tenant",
+      "WB#1 Reversibility"
+    ],
+    outputs: [
+      "Fact tables: `fact_shares_outstanding` and `fact_cash_burn` (`DATA_TENANT_ID`, append-only `no_update`; never call inputs).",
+      "Review tables: `extraction_candidate`, `platform_value_decision`, `steward_pin`, `stale_company_decision`, `platform_extraction_attempt`, `value_flag`.",
+      "Secondary outputs: `security_business_profile` / `security_business_chunk` embeddings (Discovery) and `security_split` / `security_split_history` (`WIDE_FORMS` split confirmation)."
+    ]
+  },
+  stats: [
+    { label: "Key Forms Matched", value: "`10-Q`, `10-K`, `20-F`, `40-F` (exact) + `6-K` (`isXBRL=true` only); amendments never drive selection" },
+    { label: "Platform Fact Tables", value: "`fact_shares_outstanding` & `fact_cash_burn` (`DATA_TENANT_ID`, `no_update`, display-only)" },
+    { label: "Natural Identity Key", value: "`(tenant_id, security_id, source_ref)` · Live pick: `pick_current` (latest `valid_from`, tie -> newest write)" },
+    { label: "Public Clock", value: "Shares: `PublicTime('published', 'filing_accepted')` · Cash/Burn: `PublicTime('recorded', 'recorded_at')`" }
+  ],
+  stages: [
+    { id: "S1", shortLabel: "1. Select", label: "1. Triggers & Filing Selection", sub: "platform_values/extraction.py · cik_lineage · _takes_annual_path", x: 56, y: 20, w: 1468, h: 320 },
+    { id: "S2", shortLabel: "2. Shares", label: "2. Fetch & Share-Count Extraction", sub: "forms/ cache · extract.py · annual_shares.py · interim_6k.py · shares_publication", x: 56, y: 420, w: 1468, h: 492 },
+    { id: "S3", shortLabel: "3. Cash/Burn", label: "3. Cash, Burn & Runway Extraction", sub: "extract.py (_cash_burn) · annual_runway.py · statement_sources.py", x: 56, y: 992, w: 1468, h: 312 },
+    { id: "S4", shortLabel: "4. Store", label: "4. Confidence Tiers & Platform Storage", sub: "platform_values/machine.py · steward.py · stale.py · DATA tenant", x: 56, y: 1384, w: 1468, h: 536 },
+    { id: "S5", shortLabel: "5. Consumers", label: "5. Secondary Uses & Downstream Consumers", sub: "Workbench meters · Ticker Lookup · Value Flags · Scoreboard · Corpus · Splits", x: 56, y: 2000, w: 1468, h: 324 }
+  ],
+  nodes: [
+    // STAGE 1
+    {
+      id: "T1", stage: "S1", kind: "trigger", x: 96, y: 76, w: 290, h: 82,
+      kicker: "RUN TRIGGERS", title: "Extraction Entry Points", sub: "Nightly | Onboard | Steward | WB | CLI",
+      summary: "Five entry points drive periodic-filing extraction under the global SEC request budget (`sec_request_budget`): four run the platform writer (`extract_one`), and Workbench interactive runs read-only.",
+      details: [
+        "Nightly leg (`pipeline/nightly_extraction.py`): runs second-to-last in the nightly pass after every call of record commits and before `pipeline.vendor_share_evidence`, under `min(platform_extraction_budget_s, cron_run_timeout_s - elapsed - MARGIN_S)` and `platform_extraction_max_names` (0 = kill switch).",
+        "Onboarding step (`pipeline/onboarding.py::_extraction_step`): runs after the queue batch with all company locks released, taking never-extracted live-card names up to `platform_extraction_onboard_max_names`.",
+        "Steward 'Extract now' (`POST /admin/platform-values/{id}/extract`, `require_super_admin`): runs `extract_one(..., run_kind='steward')` immediately on any extractable security with a CIK in `security_master` (not only live-card companies), bypassing `due()`.",
+        "Operator CLIs: `python -m pipeline.extract_values` (dry-run cost plan by default; `--apply` takes job lock 7 `LOCK_ID_EXTRACTION`, yields to nightly window or active pass, unlocks `backfill_applied`, supports `--rescan awaiting` and `--rescan annual` shares-only) and `python -m pipeline.nightly_extraction --apply` (checks nightly window / active pass without taking lock 7).",
+        "Workbench interactive (`GET /workbench/securities/{id}/extract`): read-only — never calls `extract_one`, `due()`, or `machine.record_extraction` and writes nothing to Postgres. Plain users pass `require_own_security` + `allowance.charge('extract')` and receive purity-only (`extract_purity_for_security`); stewards bypass ownership/allowance checks and receive read-only `extract_with_annual_fallback` plus optional LLM `propose_purity`."
+      ],
+      invariants: ["#4 Opinionated on timing", "#12 DATA tenant"],
+      code: ["backend/pipeline/nightly_extraction.py", "backend/pipeline/onboarding.py::_extraction_step", "backend/pipeline/extract_values.py", "backend/app/routers/admin_platform_values.py::extract_now", "backend/app/routers/workbench.py::extract_scoring_facts"]
+    },
+    {
+      id: "G1", stage: "S1", kind: "decision", x: 570, y: 76, w: 310, h: 82,
+      kicker: "DECISION · DUE GATE", title: "Due & Extractable Gate?", sub: "due() · hold_h · retry_max · non-ETF",
+      summary: "Pure gate (`platform_values.extraction.due` + `work_list`) decides which live-card companies need extraction from stored `fact_filing_index` rows and prior `platform_extraction_attempt` rows.",
+      details: [
+        "Excludes ETFs (`extractable`: fund shares live in `fact_fund_shares`). Ranks due items: `new_filing`, then `retry`, then `never`; pen-only last, most live cards first.",
+        "Computes `inputs_key = <cik>|10-Q:<acc>|10-K:<acc>|20-F:<acc>|40-F:<acc>[|6-K:<acc>]` (tagged `6-K` with `isXBRL=true` only; untagged press-release `6-K`s ignored).",
+        "New filing must be public at `now` (`accepted`, else ET end of `filed`, invariant #1) and aged at least `platform_extraction_hold_h` hours so SEC companyfacts catches up.",
+        "Retries up to `platform_extraction_retry_max` consecutive failures on the same key; `busy` attempts and failed steward clicks (`run_kind='steward'`) never count toward the cap.",
+        "Nightly and onboarding withhold `never` companies until `backfill_applied` (at least one `done` `backfill` attempt exists). Steward Extract Now and `--rescan` bypass `due()`."
+      ],
+      invariants: ["#1 No lookahead", "#11 Exact membership"],
+      code: ["backend/platform_values/extraction.py::due", "backend/platform_values/extraction.py::inputs_key", "backend/platform_values/extraction.py::work_list", "backend/platform_values/extraction.py::backfill_applied"]
+    },
+    {
+      id: "SKIP_DUE", stage: "S1", kind: "skip", x: 1130, y: 76, w: 350, h: 82,
+      kicker: "NOT EXTRACTED", title: "Not Due / Held / Skipped", sub: "up to date | held | waiting | ETF | no CIK",
+      summary: "Company is left out of this run with zero SEC fetches. `held` and `waiting` counts surface on the nightly Admin block; missing CIK logs a `skipped` attempt.",
+      details: [
+        "`held`: newest periodic or tagged 6-K filing is public for less than `platform_extraction_hold_h` hours.",
+        "`waiting`: hit `platform_extraction_retry_max` consecutive unattended errors on the same `inputs_key`; waits for a new filing or steward click.",
+        "`withheld_never`: never-extracted company held back until a backfill completes at least one `done` attempt."
+      ],
+      invariants: [],
+      code: ["backend/platform_values/extraction.py::WorkList", "backend/platform_values/extraction.py::extract_one"]
+    },
+    {
+      id: "WB_PUR", stage: "S1", kind: "process", x: 96, y: 226, w: 290, h: 82,
+      kicker: "WORKBENCH · PLAIN USER", title: "Plain-User Purity Extract", sub: "extract_purity_for_security -> Tier.HUMAN",
+      summary: "Plain users never receive unverified extracted share counts or cash/burn. Workbench `GET /extract` fetches only segment/business passages for purity (`Tier.HUMAN`, `value=None`).",
+      details: [
+        "Reads `10-K` (fallback `10-Q`) + `companyfacts` for domestic filers to locate segment revenue tables or Item 1 business description; never reads the values filing or exhibits.",
+        "For `20-F`/`40-F` filers, returns `empty_reason='purity-not-covered'` on the plain-user route (`extract_annual_purity_for_security` with `include_annual=True` serves Build Studio Item 4 / segment passages)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#10 Person decides"],
+      code: ["backend/ingest/edgar/extract.py::extract_purity_for_security", "backend/ingest/edgar/extract.py::extract_annual_purity_for_security", "backend/app/routers/workbench.py::extract_scoring_facts"]
+    },
+    {
+      id: "LIN", stage: "S1", kind: "process", x: 570, y: 226, w: 310, h: 82,
+      kicker: "CIK LINEAGE & INDEX", title: "CIK Lineage & Submissions", sub: "submissions/CIK{10}.json · lineage_filer()",
+      summary: "Fetches `submissions/CIK{10}.json` (with the company write lock FREE) across the security's confirmed CIK lineage, recomputes `inputs_key`, and selects which CIK's filings to read.",
+      details: [
+        "`cik_lineage.lineage(cik, preds)` puts the current CIK first, followed by confirmed predecessor CIKs (`security_predecessor`).",
+        "`lineage_filer` always selects the current CIK whenever its submissions list any `10-Q`, `10-K`, `20-F`, or `40-F` (exact form match).",
+        "If the current CIK has filed no periodic report yet (successor issuer reorganization), selects the predecessor whose newest periodic report is newest by `_public_at`.",
+        "Every fact extracted from a predecessor CIK is passed through `from_predecessor`, forcing `Tier.AUTO` down to `Tier.FLAG` with `predecessor-filing` so a steward verifies the share exchange ratio."
+      ],
+      invariants: ["#1 No lookahead", "#9 Recall is sacred", "#10 Person decides"],
+      code: ["backend/securities/cik_lineage.py", "backend/ingest/edgar/extract.py::lineage_filer", "backend/ingest/edgar/extract.py::from_predecessor", "backend/platform_values/extraction.py::extract_one"]
+    },
+    {
+      id: "D_PATH", stage: "S1", kind: "decision", x: 1130, y: 226, w: 350, h: 82,
+      kicker: "DECISION · FORM ROUTER", title: "Domestic Periodic or Annual Path?", sub: "_takes_annual_path(subs) by public time",
+      summary: "Compares the newest `10-Q`, `10-K`, `20-F`, and `40-F` strictly by when each became public (`_public_at`, never by period of report) to route domestic vs foreign-annual extraction.",
+      details: [
+        "If the newest periodic filing is `10-Q` or `10-K` (ties keep domestic), routes to the domestic periodic path (`extract_for_security`).",
+        "If the newest periodic filing is `20-F` or `40-F` (including form switchers that once filed `10-Q`s), or none exist, routes to the annual foreign path (`annual_facts_for_security`).",
+        "Checked from submissions BEFORE requesting companyfacts because some foreign filers return HTTP 404 on companyfacts and must still run cover-only."
+      ],
+      invariants: ["#1 No lookahead", "#3 Deterministic triggers"],
+      code: ["backend/ingest/edgar/extract.py::_takes_annual_path", "backend/ingest/edgar/extract.py::_public_at", "backend/ingest/edgar/extract.py::extract_with_annual_fallback"]
+    },
+
+    // STAGE 2
+    {
+      id: "F_DOM", stage: "S2", kind: "external", x: 120, y: 478, w: 560, h: 84,
+      kicker: "SEC FETCH · DOMESTIC", title: "Fetch 10-Q / 10-K & companyfacts", sub: "forms/{acc}/{doc} (immutable) · companyfacts_gate",
+      summary: "Fetches `companyfacts/CIK{10}.json` (filing-gated on recurring passes via `companyfacts_gate.py`) and the newer of the latest `10-Q` and `10-K` (`_newer` by `_public_at`) into the immutable `forms/` cache.",
+      details: [
+        "Platform runs pass `values_only=True` so a separate `10-K` is NOT fetched for purity.",
+        "Fetches one extra cached document only when needed: the newest `10-K` if multi-class `class_economics` is unread on a `10-Q`, or the previous `10-Q` (`_previous_quarter`) when companyfacts lags by two quarters.",
+        "Cached documents under `forms/{acc}/{doc}` are immutable forever; `ingest/edgar/cached_filing.py` exposes disk-only bounded reads (`MAX_DOCUMENT_BYTES`, `READ_SLOTS`, path guard) to steward/MCP tools (`get_filing_text`)."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability"],
+      code: ["backend/ingest/edgar/extract.py::extract_for_security", "backend/ingest/edgar/extract.py::_newer", "backend/ingest/edgar/companyfacts_gate.py", "backend/ingest/edgar/cached_filing.py"]
+    },
+    {
+      id: "F_ANN", stage: "S2", kind: "external", x: 880, y: 478, w: 560, h: 84,
+      kicker: "SEC FETCH · FOREIGN ANNUAL & 6-K", title: "Fetch 20-F / 40-F, EX-99 & Tagged 6-K", sub: "fetch-once forms/ · 404 cover-only · statement_sources",
+      summary: "Selects the newest `20-F` or `40-F` by period of report (fetched ONCE into `forms/`), reads `companyfacts` tolerating HTTP 404 (`_companyfacts_or_none`), resolves statement exhibits, and checks for a newer tagged `6-K`.",
+      details: [
+        "No `20-F` or `40-F` -> returns `empty_reason='no-annual-filing'` immediately.",
+        "`statement_sources.resolve_statements`: checks primary document first (0 extra fetches) for both cash + OCF row signatures; for `40-F`/MJDS wrappers, scans `EX-99` `.htm` exhibits (unknown-size then largest first, capped at `exhibit_scan_max`).",
+        "Tagged `6-K` (`interim_6k.newest_tagged_6k`): only `6-K` rows with `isXBRL=true` and `reportDate > annual_asof` (<= `filed`); fetches index headers + up to `interim_scan_max` docs (`EX-99` first, then `6-K` primary)."
+      ],
+      invariants: ["#6 Explainability", "#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/annual_shares.py::_latest_annual_filing", "backend/ingest/edgar/annual_shares.py::_companyfacts_or_none", "backend/ingest/edgar/statement_sources.py::resolve_statements", "backend/ingest/edgar/interim_6k.py::fetch_interim"]
+    },
+    {
+      id: "SH_DOM", stage: "S2", kind: "process", x: 120, y: 632, w: 560, h: 86,
+      kicker: "SHARES · DOMESTIC", title: "Domestic Shares: Cover, Inline XBRL & Classes", sub: "_shares · inline_xbrl · class_economics · EPS check",
+      summary: "Reads `dei:EntityCommonStockSharesOutstanding` cross-checked against the raw filing's inline XBRL cover, share-class economics, basic EPS share base, and printed cover date.",
+      details: [
+        "`screen_cover_rows` refuses any cover row dated after its filing date (`cover-after-filing`). A single current row from the cited filing (`end >= period_end`) -> `Tier.AUTO`.",
+        "On `FLAG` (`dual-class`, `stale-cover`, `no-companyfacts`, `cover-row-other-filing`), re-reads raw inline XBRL (`inline_xbrl.read_cover`, skipping `LegalEntityAxis` subsidiaries, ADRs, preferreds, warrants).",
+        "Multi-class covers are weighted by the filing's own words (`class_economics.weigh`: 0, 1, fraction, or as-converted; unread/conflict -> `value=None`).",
+        "Promotes clean inline/multi-class counts to `AUTO` when weighted count agrees with same-filing basic EPS base within `cover_eps_tolerance` (`_cover_applies`) and all classes are 0 or 1.",
+        "`_printed_date` checks the printed cover sentence (`cover_dates.date_of_count`); if printed date differs from inline XBRL tag date, uses printed date and flags `cover-date-disagrees`."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability"],
+      code: ["backend/ingest/edgar/extract.py::_shares", "backend/ingest/edgar/extract.py::_inline_shares", "backend/ingest/edgar/inline_xbrl.py::read_cover", "backend/ingest/edgar/class_economics.py::weigh", "backend/ingest/edgar/cover_dates.py::date_of_count"]
+    },
+    {
+      id: "SH_ANN", stage: "S2", kind: "process", x: 880, y: 632, w: 560, h: 86,
+      kicker: "SHARES · ANNUAL & INTERIM 6-K", title: "Annual & 6-K Shares (FLAG-Only)", sub: "annual_shares · cover_statements · ads_ratio · interim_6k",
+      summary: "Structurally `Tier.FLAG`-only reader (no `AUTO` token in module): parses strict SEC cover instructions, pairs per-sentence dates, cross-checks statements, extracts exact ADS ratios, and checks newer tagged `6-K`s.",
+      details: [
+        "Fail-closed: requires primary class-enumeration or secondary direct-count SEC cover instruction + parseable count (`cover-not-located` if absent; never companyfacts alone).",
+        "Pairs counts with per-sentence dates (`cover_dates.date_cover`), weighs printed/inline classes (`class_economics.weigh`, using 40-F exhibit notes if fetched), and applies later-as-of-wins against companyfacts.",
+        "`cover_statements`: cross-checks cover against same-filing inline statement outstanding/issued counts (`statements-agree`, `statement-net-offered`, `own-shares-held`, `cover-includes-nonoutstanding`).",
+        "`ads_ratio`: parses exact `Fraction` ratios (incl. fractional ratios, ratio changes, and ADR terminations); ADR evidence without a defensible ratio sets `ads_ratio_status='unread'` (withholds market cap). `count_basis` reads explicit post-split dates.",
+        "`with_interim`: if a newer tagged `6-K` (`isXBRL`) has readable outstanding counts (excluding `ix:hidden`), replaces the annual candidate (`source='interim-6k'`, always FLAG, checking 6-K ADS wording); read failures keep the 20-F flagged `interim-unread`."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability", "#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/annual_shares.py::extract_annual_shares", "backend/ingest/edgar/annual_shares.py::with_interim", "backend/ingest/edgar/cover_statements.py::decide", "backend/ingest/edgar/ads_ratio.py::read_changes", "backend/ingest/edgar/interim_6k.py::interim_fact"]
+    },
+    {
+      id: "SH_GUARD", stage: "S2", kind: "process", x: 460, y: 790, w: 640, h: 86,
+      kicker: "SHARES · AGE LIMIT & PUBLICATION CLOCK", title: "Share Age Limit & Publication Clock", sub: "share_age.apply_age_limit · shares_publication (3 cache bases)",
+      summary: "Applies the universal share-count age limit on every path and resolves when a share count became public using cache-only filing proofs (never early, invariant #1).",
+      details: [
+        "`share_age.apply_age_limit`: any share count older than `shares_max_age_days` keeps its note and located passage but clears `value=None`, sets `Tier.FLAG`, and adds `no-current-sec-count` (cannot be approved blindly).",
+        "`ingest/shares.py::shares_publication`: resolves the earliest `(accession, acceptance)` from disk cache only (0 SEC requests) across 3 exact-match bases: (A) `count_publication` (earliest companyfacts cover row), (B) `cited_publication` (cited filing's inline cover), (C) `cited_text_publication` (cited annual printed cover).",
+        "If no base matches exactly (e.g. weighted multi-class sum or uncached), stores `filing_accepted=None` so the public clock falls back to `recorded_at` (late, never early)."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability"],
+      code: ["backend/ingest/edgar/share_age.py::apply_age_limit", "backend/ingest/shares.py::shares_publication", "backend/ingest/shares.py::count_publication", "backend/ingest/shares.py::cited_publication", "backend/ingest/shares.py::cited_text_publication"]
+    },
+
+    // STAGE 3
+    {
+      id: "CB_DOM", stage: "S3", kind: "process", x: 120, y: 1050, w: 540, h: 86,
+      kicker: "CASH & BURN · DOMESTIC", title: "Domestic Cash & Quarterly Burn", sub: "_cash_burn · _compose · YTD-prior · inline XBRL",
+      summary: "Composes single-date balance-sheet cash + marketable securities and derives quarterly operating cash burn from `companyfacts`, falling back to raw inline XBRL when companyfacts lags.",
+      details: [
+        "Cash (`_compose`): newest balance-sheet cash tag + same-dated short-term investments + long-term marketable securities (largest per role, never summed across overlapping tags; equity-securities and deferred-tax statement guards; reconciled against `CashCashEquivalentsAndShortTermInvestments` within `investments_reconcile_tolerance`).",
+        "Burn (`_quarter`): native quarter or clean `YTD - prior YTD` (reproducible arithmetic -> stays AUTO); cross-filing (`ytd-derived-across-filings`), cross-tag (`ytd-derived-across-tags`), or raw YTD (`ytd-raw`) always FLAG.",
+        "When companyfacts lags the cited period, reads raw inline XBRL (`_cash_candidate`; AUTO if every check and one-time reconciliation pass and `cash_auto_companyfacts_behind` is enabled).",
+        "Checks non-routine reconciliation lines (`_detect_one_time` >= `one_time_line_fraction` -> `possible-one-time`); attaches YTD pace (`ytd_quarterly_burn_usd`, `ytd_burn_days`) as a display caveat only."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability"],
+      code: ["backend/ingest/edgar/extract.py::_cash_candidate", "backend/ingest/edgar/extract.py::_cash_burn", "backend/ingest/edgar/extract.py::_compose", "backend/ingest/edgar/extract.py::_detect_one_time"]
+    },
+    {
+      id: "CB_ANN", stage: "S3", kind: "process", x: 900, y: 1050, w: 540, h: 86,
+      kicker: "CASH & RUNWAY · FOREIGN ANNUAL", title: "Annual Cash & Runway (FLAG-Only)", sub: "annual_runway · scale/currency · span-norm · 6-K cf",
+      summary: "Structurally `Tier.FLAG`-only parser over the winning statement text (primary `20-F`/`40-F` or single `EX-99` exhibit): normalizes OCF burn by span days, settles currency/scale, and cross-checks companyfacts.",
+      details: [
+        "Strips zero-width characters, locates consolidated balance-sheet cash + same-block current deposits/STI/marketable securities (quotes unconfirmed other investments without adding), and paired OCF total row.",
+        "Settles unit scale (`in thousands`/`in millions`, else `unit-scale-unread`), report-year column (`column-ambiguous` if duplicated), span days (exact companyfacts match -> period phrase -> annual header), and ISO currency (reproducing companyfacts unit -> explicit header markers -> `currency-unread`; bare `$` is never assumed USD).",
+        "Later-as-of-wins vs companyfacts (e.g. a fresher `6-K` interim in companyfacts wins and re-cites that `6-K`); exact printed-precision cross-check flags `figures-disagree` only on same-date contradictions.",
+        "Computes `quarterly_burn_usd = -(ocf / span_days) * (365.25 / 4)` and flags `stale-runway` past `annual_stale_runway_days`."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability", "#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/annual_runway.py::extract_annual_runway", "backend/ingest/edgar/annual_runway.py::annual_facts_for_security", "backend/ingest/edgar/statement_sources.py::has_statement_rows"]
+    },
+    {
+      id: "CB_GUARD", stage: "S3", kind: "decision", x: 450, y: 1198, w: 520, h: 84,
+      kicker: "DECISION · AGREEMENT GUARDS", title: "Numbers Settle & Composition Guards?", sub: "Words raise a flag; numbers settle a value",
+      summary: "Enforces Alpha Deck's filing-reader discipline: clean AUTO requires settled, reconciled numbers on the cited period; missing inputs stay `None` (never fake `$0`), and unlocated/generative annuals emit explicit empty reasons.",
+      details: [
+        "Domestic `AUTO` requires: cash dated on cited `period_end`, reconciled investments, quarterly burn within `quarterly_span_min_days..quarterly_span_max_days` ending on `period_end`, no `possible-one-time`, and not `from_predecessor`.",
+        "Annual cash/burn is structurally `Tier.FLAG` (never auto-applied); positive annual OCF emits `cash-generative` state (or FLAG fact with positive OCF -> top-pip runway on ratify)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability"],
+      code: ["backend/ingest/edgar/extract.py::_cash_burn", "backend/ingest/edgar/annual_runway.py::extract_annual_runway"]
+    },
+    {
+      id: "CB_EMPTY", stage: "S3", kind: "skip", x: 1180, y: 1198, w: 300, h: 84,
+      kicker: "ABSTAIN / EMPTY REASON", title: "Empty or Generative State", sub: "cash-generative | financials-in-exhibit | ambiguous",
+      summary: "Fail-closed non-value outcomes recorded honestly with a distinct `runway_empty_reason` or `empty_reason` so nothing is fabricated.",
+      details: [
+        "`cash-generative`: positive operating cash flow (runway does not apply).",
+        "`financials-in-exhibit`: burning annual filer whose statements were not found in primary doc or scanned `EX-99` exhibits.",
+        "`exhibit-ambiguous`: multiple `EX-99` exhibits matched the statement signature (chain-stopping deferral, never guessed).",
+        "`statements-not-located` / `no-annual-filing` / `cover-not-located` / `no-candidate`: explicit unread states."
+      ],
+      invariants: ["#6 Explainability", "#9 Recall is sacred"],
+      code: ["backend/platform_values/machine.py::_nothing_reason", "backend/ingest/edgar/statement_sources.py::StatementsDeferred"]
+    },
+
+    // STAGE 4
+    {
+      id: "D_TIER", stage: "S4", kind: "decision", x: 540, y: 1442, w: 440, h: 84,
+      kicker: "DECISION · PLAN TIER", title: "Plan Tier & Annual Auto Rule", sub: "machine.plan() · annual_shares_auto_eligible (pre-lock)",
+      summary: "Maps each value type (shares, cash/burn) to `auto`, `flag`, or `nothing` before taking the company write lock. `flag` and `nothing` route straight to the candidate queue; `auto` enters the locked action gate where split-basis `settle()` runs.",
+      details: [
+        "Ignores any LLM `estimate_source` (invariant #3; `machine.py` imports nothing from `llm`).",
+        "Annual share-count rule (`annual_shares_auto_eligible`): promotes an `annual-cover` FLAG share count to `auto` ONLY when `statements-agree` is present, all other flags are in `{annual-cover, stale-cover}`, ADS status is `None` or (`known` with `ads_ratio >= 1`; fractional ADS ratios carry `ads_ratio=None` and `ads-ratio-fraction`), and `0 <= age_days <= annual_shares_auto_max_age_days` (`event_date <= today`).",
+        "Split-basis `settle()` runs next under `acquire_company_lock` inside `_decide_and_write`: a `flag` plan held for split basis (`p.held == 'flag'`) routes to `CAND_Q`, while an `auto` plan held for split basis (`p.held == 'auto'`) still passes through `machine_action` so `after_today`, `already_on_file`, and `older_than_on_file` skip cleanly before any basis hold queues."
+      ],
+      invariants: ["#1 No lookahead", "#3 Deterministic triggers", "#10 Person decides"],
+      code: ["backend/platform_values/machine.py::plan", "backend/platform_values/machine.py::settle", "backend/domain/platform_values.py::annual_shares_auto_eligible", "backend/platform_values/basis.py"]
+    },
+    {
+      id: "SKIP_WR", stage: "S4", kind: "skip", x: 96, y: 1612, w: 270, h: 84,
+      kicker: "NO-OP / GUARDED", title: "Skip Fact Write (No-Op)", sub: "already_on_file | older | after_today | dup",
+      summary: "Writes zero fact rows when the filing is already recorded (including set-aside undone versions), older than the shown value, dated after today, or repeats an identical/decided candidate.",
+      details: [
+        "`already_on_file` matches by accession across URL forms (`filing_on_file`) and includes undone versions so a steward's undo is never silently re-applied (WB#1).",
+        "One exception: if an active stored count on file lacks a share basis while the settled reading names one (`_on_file_without_basis`), raises a single `count-basis-open` candidate asking the steward for a Fix."
+      ],
+      invariants: ["#10 Person decides", "WB#1 Reversibility"],
+      code: ["backend/domain/platform_values.py::machine_action", "backend/platform_values/machine.py::_decide_and_write", "backend/platform_values/machine.py::_record_candidate"]
+    },
+    {
+      id: "D_ACT", stage: "S4", kind: "decision", x: 570, y: 1612, w: 380, h: 84,
+      kicker: "DECISION · UNDER COMPANY LOCK", title: "Split-Basis Settle & Action Gate", sub: "acquire_company_lock · settle() · machine_action()",
+      summary: "Fetches and `plan()` finish BEFORE taking `acquire_company_lock`; under the lock, `_decide_and_write` runs split-basis `settle()`, re-reads current state, per-fact-type pin status, and stored filings in one transaction to decide apply vs queue vs skip.",
+      details: [
+        "Split-basis settle (`settle` + `platform_values/basis.py`): normalizes legal split dates to first trading session; holds (`count-basis-open` / `count-basis-unread`) whenever an unsettled split sits after the count date or ahead of today.",
+        "1. `event_date > today` -> skip (`after_today`).",
+        "2. `(security_id, fact_type)` is `pinned` (`steward_pin`, scoped per fact type — shares and cash/burn pin independently) -> queue as `flag` candidate (`pinned`).",
+        "3. Filing has any stored version -> skip (`already_on_file`), unless active stored count lacks a share basis (`_on_file_without_basis` -> queues one `count-basis-open` candidate).",
+        "4. `event_date <= shown.valid_from` -> skip (`older_than_on_file`), except same-day `annual-cover` replacing machine-written `10-q-cover` (`annual_cover_replaces`).",
+        "5. `decision.action == 'apply'` with `p.held == 'auto'` -> redirect to `CAND_Q` as `flag`; otherwise -> `apply` (strictly newer clean filing replaces even a verified older value unless that fact type is pinned)."
+      ],
+      invariants: ["#1 No lookahead", "#10 Person decides", "#12 DATA tenant"],
+      code: ["backend/platform_values/machine.py::record_extraction", "backend/domain/platform_values.py::machine_action", "backend/db/write_lock.py::acquire_company_lock"]
+    },
+    {
+      id: "CAND_Q", stage: "S4", kind: "store", x: 1150, y: 1612, w: 330, h: 84,
+      kicker: "REVIEW QUEUE TABLE", title: "Extraction Candidate Queue", sub: "extraction_candidate · flag / nothing · never meters",
+      summary: "Stores `flag` and `nothing` outcomes in `extraction_candidate` outside every fact table. Deduplicates against the newest candidate and against any previously decided `flag` (approve/correct/dismiss).",
+      details: [
+        "`DerivedState.meter_value` returns ONLY picked facts, never candidates: an awaiting or pending candidate can never reach a meter or call.",
+        "A newer failed `nothing` read never hides an older open `flag` (`open_flag`).",
+        "An undone decision (`undo`) stops closing its candidate so it re-queues cleanly (WB#1)."
+      ],
+      invariants: ["#6 Explainability", "#10 Person decides", "WB#1 Reversibility"],
+      code: ["backend/db/migrations/0200_v2_extraction_candidate.sql", "backend/platform_values/machine.py::_record_candidate", "backend/domain/platform_values.py::open_flag", "backend/domain/platform_values.py::derive_state"]
+    },
+    {
+      id: "ATTEMPT", stage: "S4", kind: "store", x: 96, y: 1790, w: 270, h: 92,
+      kicker: "RUN LEDGER", title: "Log Extraction Attempt", sub: "platform_extraction_attempt · done/error/busy/skipped",
+      summary: "Every `extract_one` call appends exactly one row to `platform_extraction_attempt` recording `run_kind`, `inputs_key`, `status`, per-type reasons, bounded one-line `error`, and `live_fetches`.",
+      details: [
+        "Fail-open per company: `CompanyLockBusy` records `busy` (retried next pass, not a failure); any SEC or parse exception records `error` via bounded `error_reason(exc)` (<= 200 chars, never raw URLs/secrets).",
+        "Powers `due()`, `retry_max` streaks, `backfill_applied`, and the Admin run-history readout."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/db/migrations/0207_v2_platform_extraction_attempt.sql", "backend/platform_values/extraction.py::_append", "backend/platform_values/extraction.py::error_reason"]
+    },
+    {
+      id: "DB_PV", stage: "S4", kind: "store", x: 540, y: 1790, w: 420, h: 92,
+      kicker: "BITEMPORAL FACT TABLES · DATA TENANT", title: "Append Platform Fact Tables", sub: "fact_shares_outstanding & fact_cash_burn · no_update",
+      summary: "Appends immutable versioned rows in `DATA_TENANT_ID` (protected by `no_update` triggers and `ratified_by` check constraint) and stamps `mark_changed` in the same transaction.",
+      details: [
+        "`fact_shares_outstanding`: `shares`, `ads_ratio`, `ads_shares_per_ads`, `ads_ratio_status`, `ads_ratio_changes_on`, `ads_ratio_read_on`, `count_basis_date`, `filing_accession`, `filing_accepted`, `source`, `source_ref`, `valid_from`, `ratified_by` (`'auto'` or steward email).",
+        "`fact_cash_burn`: `cash_usd`, `quarterly_burn_usd`, `currency`, `investments_usd`, `ytd_quarterly_burn_usd`, `ytd_burn_days`, `source`, `source_ref`, `valid_from`, `ratified_by`.",
+        "Live value pick (`pick_current`): latest `valid_from <= today`, tie-broken by newest write (`recorded_at`, `id`), skipping set-aside versions."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability", "#12 DATA tenant"],
+      code: ["backend/ingest/shares.py::ingest_shares_outstanding", "backend/ingest/cash_burn.py::ingest_cash_burn", "backend/db/migrations/0206_v2_ratified_by_vocabulary.sql", "backend/domain/platform_values.py::pick_current"]
+    },
+    {
+      id: "STEW", stage: "S4", kind: "process", x: 1150, y: 1790, w: 330, h: 92,
+      kicker: "STEWARD CURATION · INVARIANT #10", title: "Admin Steward Queue & Stale Tab", sub: "approve · correct (Fix) · dismiss · undo · pin · stale",
+      summary: "Super-admin routes (`require_super_admin`) review flagged candidates, user Value Flags, audit findings, vendor share checks, and stale companies under the company write lock.",
+      details: [
+        "`platform_values/steward.py`: `approve` (refused if held for basis -> requires Fix), `correct` (Fix; checks `correction_wins` and re-verifies `_verify_shown` before commit), `dismiss`, `undo` (sets aside version, WB#1), `pin` / `unpin`.",
+        "Steward writes stamp `ratified_by=<steward email>`, never overwrite history, and enforce ADS pairing, currency/investment bounds, and split-basis guards.",
+        "`platform_values/stale.py`: proposes `deregistered` (Form 15/15F) or `delisted` (Form 25/25-NSE) from `fact_filing_index` for counts past `shares_max_age_days`; steward decides `keep`, `withhold` (hides from live meters only, never past views), `successor`, or `reopen`."
+      ],
+      invariants: ["#1 No lookahead", "#10 Person decides", "WB#1 Reversibility"],
+      code: ["backend/platform_values/steward.py", "backend/platform_values/stale.py", "backend/app/routers/admin_platform_values.py", "backend/app/routers/admin_stale_companies.py"]
+    },
+
+    // STAGE 5
+    {
+      id: "UI_WB", stage: "S5", kind: "ui", x: 96, y: 2060, w: 620, h: 92,
+      kicker: "USER SURFACES & FEEDBACK LOOP", title: "Workbench Meters, Ticker Lookup & Value Flags", sub: "user_view · market-cap / runway / dilution · flags -> Steward Queue",
+      summary: "Serves shared platform values to plain users via `platform_values/user_view.py`: powers market-cap and runway meters, Ticker Lookup, Peer Table, Market Map, and user Value Flags.",
+      details: [
+        "`user_view.values_for`: shows `from_filing` / `verified` figures, ratifier kind (`machine`/`steward`/`carried`, never email), and pending filing ref only (never unverified awaiting/pending numbers).",
+        "Suppresses runway/pace on financials (`securities.business_type.runway_applies`: banks, insurers, brokers, exchanges, lenders, fund trusts). Dilution meter reads `signals/dilution_clock.py` separately (invariant #8).",
+        "Value Flags (`platform_values/flags.py`, `app/routers/value_flags.py`): plain user (`_plain_user_only`, 403 for stewards) flags a wrong/missing value under `_require_own_security` + transactional `allowance.take(conn, user.id, 'flag')`; steward closes `fixed` (linked to a decision) or `kept` (with note), or reopens."
+      ],
+      invariants: ["#6 Explainability", "#8 Single dilution clock", "#10 Person decides", "#12 DATA tenant"],
+      code: ["backend/platform_values/user_view.py", "backend/workbench/scoring.py", "backend/dashboards/ticker_lookup.py", "backend/platform_values/flags.py", "backend/app/routers/value_flags.py"]
+    },
+    {
+      id: "REPLAY", stage: "S5", kind: "ui", x: 880, y: 2060, w: 600, h: 92,
+      kicker: "HISTORICAL READS & SLICING (DISPLAY ONLY)", title: "Scoreboard Tiers, Dashboards & Replay Mirrors", sub: "replay/export · shares_at_event · Peer Table · 0 call inputs (#4)",
+      summary: "Exports `fact_shares_outstanding` and `fact_cash_burn` into Replay Parquet mirrors on their public clocks and computes event-time market-cap tiers on Scoreboard outcome reports.",
+      details: [
+        "`db/public_clock.py` + `replay/export.py`: `fact_shares_outstanding` uses `PublicTime('published', 'filing_accepted')` (with same-statement guard); `fact_cash_burn` uses `PublicTime('recorded', 'recorded_at')`.",
+        "`dashboards/track_record.py` + `dashboards/market_cap.py::shares_at_event`: computes approximate event-time market-cap tiers (nano/micro/small/mid/large via `domain/market_cap.py`, applying ADS ratio and split scale).",
+        "Zero call detectors read either table (`signals/base.py::SignalPointInTimeData` exposes neither; concrete `PointInTimeData` exposes them only for `workbench/scoring.py`); display and slicing only, never a call input (invariant #4)."
+      ],
+      invariants: ["#1 No lookahead", "#4 Opinionated on timing"],
+      code: ["backend/replay/export.py::FACT_TABLES", "backend/db/public_clock.py", "backend/dashboards/market_cap.py::shares_at_event", "backend/dashboards/track_record.py"]
+    },
+    {
+      id: "CORPUS", stage: "S5", kind: "process", x: 96, y: 2210, w: 620, h: 84,
+      kicker: "SECONDARY USE · DISCOVERY CORPUS", title: "Business Corpus & Discovery Embeddings", sub: "corpus/extract_sections (10-K/20-F/40-F/S-1/F-1) -> embedder -> Discovery",
+      summary: "Reuses the same immutable `forms/` periodic documents to extract business descriptions and segment footnotes deterministically (zero LLM), chunk, and embed for thematic Discovery.",
+      details: [
+        "`corpus/extract_sections.py`: prefers newest annual report (`10-K` Item 1, `20-F` Item 4, `40-F` Business Overview) over `S-1`/`F-1` unless the annual report is >365 days older; skips TOC blocks and inline cross-references; caps at `MAX_SECTION_CHARS`.",
+        "Extracts top numeric segment windows via `extract._segment_passages`, splits into sentence-aware chunks (`chunk_section`), and embeds via `corpus/embedder.py`.",
+        "Populated by `python -m pipeline.business_corpus` (dry-run by default; `--backfill`, `--daily`, `--embed-only`) under `DATA_TENANT_ID`."
+      ],
+      invariants: ["#3 Deterministic triggers", "#9 Recall is sacred", "#12 DATA tenant"],
+      code: ["backend/corpus/extract_sections.py::extract_profile_for_cik", "backend/pipeline/business_corpus.py", "backend/corpus/embedder.py", "backend/workbench/discovery_v2.py"]
+    },
+    {
+      id: "SPLITS", stage: "S5", kind: "process", x: 880, y: 2210, w: 600, h: 84,
+      kicker: "SECONDARY USE · SPLIT CONFIRMATION", title: "Wide-Form Split Fallback (WIDE_FORMS)", sub: "backfill_splits · PRIMARY_ONLY_FORMS [-60,+120d] · restatement screen",
+      summary: "When a Massive.com split has no agreeing `8-K`/`6-K`/Reg A in its primary window, `pipeline/backfill_splits.py` performs a targeted confirmation look across `WIDE_FORMS`.",
+      details: [
+        "Periodic reports (`10-Q`, `10-Q/A`, `10-K`, `10-K/A`, `20-F`, `20-F/A`, `40-F`, `40-F/A` in `PRIMARY_ONLY_FORMS`) filed within `[first_session - 60, +120]` days are read from their primary document ONLY (avoiding multi-hundred-MB full submissions).",
+        "Other wide forms (`F-6`/`F-6/A`/`F-6 POS`/`F-6EF`, `424B3`, `424B4`, `DEF 14C`, `PRE 14C`) are read whole. All pass through `split_filing.extract_split_screened` (restatement screen).",
+        "Exact ratio + first-session agreement confirms the split (`auto:sec+polygon`); otherwise the prior verdict stands and wide-form evidence is noted."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability"],
+      code: ["backend/pipeline/backfill_splits.py::WIDE_FORMS", "backend/pipeline/backfill_splits.py::PRIMARY_ONLY_FORMS", "backend/ingest/edgar/split_filing.py::extract_split_screened"]
+    }
+  ],
+  edges: [
+    // Stage 1
+    { id: "e_T1_G1", from: "T1", to: "G1", label: "platform / steward", labelPos: [478, 117], pts: [[386, 117], [570, 117]] },
+    { id: "e_T1_PUR", from: "T1", to: "WB_PUR", label: "plain user WB", labelPos: [241, 192], pts: [[241, 158], [241, 226]] },
+    { id: "e_G1_SKIP", from: "G1", to: "SKIP_DUE", label: "No (held / waiting)", labelPos: [1005, 117], pts: [[880, 117], [1130, 117]] },
+    { id: "e_G1_LIN", from: "G1", to: "LIN", label: "Yes / forced", labelPos: [795, 192], pts: [[725, 158], [725, 226]] },
+    { id: "e_LIN_PATH", from: "LIN", to: "D_PATH", label: "filer CIK picked", labelPos: [1005, 267], pts: [[880, 267], [1130, 267]] },
+
+    // Stage 1 -> Stage 2 (gutter y = 340..420)
+    { id: "e_PATH_DOM", from: "D_PATH", to: "F_DOM", label: "10-Q / 10-K newest", labelPos: [890, 376], pts: [[1240, 308], [1240, 376], [540, 376], [540, 478]] },
+    { id: "e_PATH_ANN", from: "D_PATH", to: "F_ANN", label: "20-F / 40-F (or none)", labelPos: [1360, 376], pts: [[1360, 308], [1360, 478]] },
+    { id: "e_PUR_UI", from: "WB_PUR", to: "UI_WB", dashed: true, label: "purity (HUMAN)", labelPos: [74, 376], pts: [[96, 267], [16, 267], [16, 2106], [96, 2106]] },
+
+    // Stage 2
+    { id: "e_FDOM_SHD", from: "F_DOM", to: "SH_DOM", label: "shares leg", labelPos: [462, 597], pts: [[400, 562], [400, 632]] },
+    { id: "e_FANN_SHA", from: "F_ANN", to: "SH_ANN", label: "shares leg", labelPos: [1222, 597], pts: [[1160, 562], [1160, 632]] },
+    { id: "e_SHD_SHG", from: "SH_DOM", to: "SH_GUARD", pts: [[400, 718], [400, 754], [620, 754], [620, 790]] },
+    { id: "e_SHA_SHG", from: "SH_ANN", to: "SH_GUARD", pts: [[1160, 718], [1160, 754], [940, 754], [940, 790]] },
+
+    // Stage 2 -> Stage 3 & outer rails (gutter y = 912..992)
+    { id: "e_FDOM_CBD", from: "F_DOM", to: "CB_DOM", label: "cash / OCF leg", labelPos: [260, 944], pts: [[120, 514], [44, 514], [44, 944], [440, 944], [440, 1050]] },
+    { id: "e_FANN_CBA", from: "F_ANN", to: "CB_ANN", label: "statements leg", labelPos: [1340, 944], pts: [[1440, 514], [1488, 514], [1488, 944], [1170, 944], [1170, 1050]] },
+    { id: "e_SHG_TIER", from: "SH_GUARD", to: "D_TIER", label: "shares candidate", labelPos: [1260, 1332], pts: [[780, 876], [780, 970], [1544, 970], [1544, 1332], [900, 1332], [900, 1442]] },
+
+    // Stage 3
+    { id: "e_CBD_CBG", from: "CB_DOM", to: "CB_GUARD", pts: [[390, 1136], [390, 1168], [620, 1168], [620, 1198]] },
+    { id: "e_CBA_CBG", from: "CB_ANN", to: "CB_GUARD", pts: [[1170, 1136], [1170, 1168], [860, 1168], [860, 1198]] },
+    { id: "e_CBG_EMPTY", from: "CB_GUARD", to: "CB_EMPTY", label: "cash-gen / empty", labelPos: [1075, 1240], pts: [[970, 1240], [1180, 1240]] },
+
+    // Stage 3 -> Stage 4 (gutter y = 1304..1384)
+    { id: "e_CBG_TIER", from: "CB_GUARD", to: "D_TIER", label: "cash AUTO / FLAG", labelPos: [626, 1348], pts: [[710, 1282], [710, 1442]] },
+    { id: "e_CBE_TIER", from: "CB_EMPTY", to: "D_TIER", label: "nothing reason", labelPos: [1075, 1358], pts: [[1330, 1282], [1330, 1358], [820, 1358], [820, 1442]] },
+
+    // Stage 4
+    { id: "e_TIER_ACT", from: "D_TIER", to: "D_ACT", label: "AUTO / annual-agree", labelPos: [848, 1569], pts: [[760, 1526], [760, 1612]] },
+    { id: "e_TIER_CAND", from: "D_TIER", to: "CAND_Q", label: "FLAG / nothing", labelPos: [1160, 1484], pts: [[980, 1484], [1315, 1484], [1315, 1612]] },
+    { id: "e_ACT_SKIP", from: "D_ACT", to: "SKIP_WR", label: "skip (on file / older)", labelPos: [468, 1654], pts: [[570, 1654], [366, 1654]] },
+    { id: "e_ACT_CAND", from: "D_ACT", to: "CAND_Q", label: "pinned / held / no-basis", labelPos: [1050, 1654], pts: [[950, 1654], [1150, 1654]] },
+    { id: "e_ACT_DB", from: "D_ACT", to: "DB_PV", label: "apply (auto)", labelPos: [824, 1756], pts: [[760, 1696], [760, 1790]] },
+    { id: "e_CAND_STEW", from: "CAND_Q", to: "STEW", label: "steward review", labelPos: [1390, 1756], pts: [[1315, 1696], [1315, 1790]] },
+    { id: "e_STEW_DB", from: "STEW", to: "DB_PV", label: "approve / Fix (#10)", labelPos: [1055, 1836], pts: [[1150, 1836], [960, 1836]] },
+    { id: "e_SKIP_ATT", from: "SKIP_WR", to: "ATTEMPT", dashed: true, pts: [[231, 1696], [231, 1790]] },
+    { id: "e_CAND_ATT", from: "CAND_Q", to: "ATTEMPT", dashed: true, pts: [[1210, 1696], [1210, 1720], [310, 1720], [310, 1790]] },
+    { id: "e_DB_ATT", from: "DB_PV", to: "ATTEMPT", dashed: true, label: "attempt row", labelPos: [453, 1836], pts: [[540, 1836], [366, 1836]] },
+
+    // Stage 4 -> Stage 5 & Secondary Uses (gutter y = 1920..2000)
+    { id: "e_DB_UI", from: "DB_PV", to: "UI_WB", label: "live user_view", labelPos: [560, 1958], pts: [[660, 1882], [660, 1958], [460, 1958], [460, 2060]] },
+    { id: "e_DB_REPLAY", from: "DB_PV", to: "REPLAY", label: "public clock / export", labelPos: [960, 1958], pts: [[840, 1882], [840, 1958], [1080, 1958], [1080, 2060]] },
+    { id: "e_UI_STEW", from: "UI_WB", to: "STEW", dashed: true, label: "value flag", labelPos: [1315, 1940], pts: [[716, 2096], [798, 2096], [798, 1982], [1315, 1982], [1315, 1882]] },
+    { id: "e_FDOM_CORP", from: "F_DOM", to: "CORPUS", dashed: true, label: "forms/ primary doc", labelPos: [110, 1348], pts: [[120, 540], [30, 540], [30, 2252], [96, 2252]] },
+    { id: "e_FANN_SPLT", from: "F_ANN", to: "SPLITS", dashed: true, label: "WIDE_FORMS primary", labelPos: [1460, 1966], pts: [[1440, 540], [1562, 540], [1562, 2252], [1480, 2252]] }
+  ],
+  scenarios: [
+    {
+      id: "clean_domestic_auto",
+      name: "Clean 10-Q / 10-K Auto-Apply",
+      tone: "good",
+      dot: "green",
+      summary: "A domestic filer's new 10-Q clears the `hold_h` gate. Single-class cover shares and reconciled quarterly cash/OCF both pass deterministic guards, clear `machine_action` under the company lock, append `ratified_by='auto'` facts, and refresh Workbench meters and Scoreboard mirrors.",
+      steps: ["T1", "G1", "LIN", "D_PATH", "F_DOM", "SH_DOM", "SH_GUARD", "CB_DOM", "CB_GUARD", "D_TIER", "D_ACT", "DB_PV", "ATTEMPT", "UI_WB", "REPLAY"],
+      edges: ["e_T1_G1", "e_G1_LIN", "e_LIN_PATH", "e_PATH_DOM", "e_FDOM_SHD", "e_SHD_SHG", "e_FDOM_CBD", "e_CBD_CBG", "e_SHG_TIER", "e_CBG_TIER", "e_TIER_ACT", "e_ACT_DB", "e_DB_ATT", "e_DB_UI", "e_DB_REPLAY"]
+    },
+    {
+      id: "annual_statements_agree",
+      name: "20-F Shares Auto + Runway Flag",
+      tone: "good",
+      dot: "blue",
+      summary: "A foreign private issuer's 20-F (with 404 or lagging companyfacts) matches the cover instruction and `cover_statements` confirms `statements-agree` within `annual_shares_auto_max_age_days`. Shares promote to AUTO via `annual_shares_auto_eligible`; annual cash/runway queues as FLAG for steward review.",
+      steps: ["T1", "G1", "LIN", "D_PATH", "F_ANN", "SH_ANN", "SH_GUARD", "CB_ANN", "CB_GUARD", "D_TIER", "D_ACT", "DB_PV", "CAND_Q", "STEW"],
+      edges: ["e_T1_G1", "e_G1_LIN", "e_LIN_PATH", "e_PATH_ANN", "e_FANN_SHA", "e_SHA_SHG", "e_FANN_CBA", "e_CBA_CBG", "e_SHG_TIER", "e_CBG_TIER", "e_TIER_ACT", "e_ACT_DB", "e_TIER_CAND", "e_CAND_STEW"]
+    },
+    {
+      id: "tagged_6k_interim",
+      name: "Tagged Foreign 6-K Interim Shares",
+      tone: "warn",
+      dot: "amber",
+      summary: "A 20-F filer publishes a half-year `isXBRL` 6-K (EX-99.1) newer than its annual cover. `interim_6k` reads tagged outstanding shares and carries the 20-F's ADS ratio, queuing a `FLAG` candidate (`source='interim-6k'`) until the steward approves it onto `fact_shares_outstanding`.",
+      steps: ["T1", "G1", "LIN", "D_PATH", "F_ANN", "SH_ANN", "SH_GUARD", "D_TIER", "CAND_Q", "STEW", "DB_PV", "UI_WB"],
+      edges: ["e_T1_G1", "e_G1_LIN", "e_LIN_PATH", "e_PATH_ANN", "e_FANN_SHA", "e_SHA_SHG", "e_SHG_TIER", "e_TIER_CAND", "e_CAND_STEW", "e_STEW_DB", "e_DB_UI"]
+    },
+    {
+      id: "predecessor_flag",
+      name: "Predecessor CIK Fallback (FLAG)",
+      tone: "warn",
+      dot: "purple",
+      summary: "A reorganized successor issuer has filed no periodic report under its new CIK yet. `lineage_filer` reads the confirmed predecessor CIK and `from_predecessor` demotes every AUTO reading to FLAG (`predecessor-filing`) so a steward verifies the share exchange ratio before approving.",
+      steps: ["T1", "G1", "LIN", "D_PATH", "F_DOM", "SH_DOM", "SH_GUARD", "D_TIER", "CAND_Q", "STEW", "DB_PV"],
+      edges: ["e_T1_G1", "e_G1_LIN", "e_LIN_PATH", "e_PATH_DOM", "e_FDOM_SHD", "e_SHD_SHG", "e_SHG_TIER", "e_TIER_CAND", "e_CAND_STEW", "e_STEW_DB"]
+    },
+    {
+      id: "split_hold_or_flag_fix",
+      name: "Split-Basis Hold / User Flag -> Fix",
+      tone: "warn",
+      dot: "amber",
+      summary: "An unresolved split basis (`settle()` -> `count-basis-open`), a pinned `(security_id, fact_type)`, or a user Value Flag from the Workbench routes the value into the Steward Queue; Approve is refused on basis holds until the steward submits a Fix setting `count_basis_date`.",
+      steps: ["SH_GUARD", "D_TIER", "D_ACT", "CAND_Q", "STEW", "DB_PV", "UI_WB"],
+      edges: ["e_SHG_TIER", "e_TIER_ACT", "e_ACT_CAND", "e_CAND_STEW", "e_STEW_DB", "e_DB_UI", "e_UI_STEW"]
+    },
+    {
+      id: "due_hold_or_skip",
+      name: "Held or Not-Due Short-Circuit",
+      tone: "drop",
+      dot: "gray",
+      summary: "A filing accepted less than `hold_h` hours ago, an ETF, a waiting retry-capped company, or an up-to-date `inputs_key` stops at `G1 -> SKIP_DUE` with 0 SEC fetches. (When forced via Extract Now on an already-stored filing, it instead skips writes later at `D_ACT -> SKIP_WR`.)",
+      steps: ["T1", "G1", "SKIP_DUE"],
+      edges: ["e_T1_G1", "e_G1_SKIP"]
+    },
+    {
+      id: "secondary_corpus_splits",
+      name: "Secondary: Corpus & Wide Splits",
+      tone: "good",
+      dot: "blue",
+      summary: "Independent of `G1`/`LIN`/`D_PATH`, the same immutable `forms/` primary documents (domestic and foreign) power two secondary pipelines: `corpus/extract_sections.py` extracts 10-K Item 1 / 20-F Item 4 / segment chunks for Discovery embeddings, and `backfill_splits.py` checks `WIDE_FORMS` primary docs to confirm unmatched Massive.com splits.",
+      steps: ["F_DOM", "F_ANN", "CORPUS", "SPLITS"],
+      edges: ["e_FDOM_CORP", "e_FANN_SPLT"]
+    }
+  ],
+  dataRows: [
+    { src: "submissions/CIK<10>.json", raw: "form, accessionNumber, filingDate, reportDate, primaryDocument, acceptanceDateTime, isXBRL", col: "inputs_key, source_ref, valid_from", note: "Exact match on `10-Q`, `10-K`, `20-F`, `40-F`, plus `6-K` only when `isXBRL=true`.", node: "LIN" },
+    { src: "companyfacts / inline XBRL", raw: "dei:EntityCommonStockSharesOutstanding (+ class members)", col: "fact_shares_outstanding.shares", note: "Refuses `asof > filed` (`cover-after-filing`); multi-class covers weighted by filing text (`class_economics.weigh`).", node: "SH_DOM" },
+    { src: "20-F / 40-F cover + inline statements", raw: "Cover instruction count, per-sentence date, CommonStockSharesOutstanding / NumberOfSharesOutstanding", col: "shares, valid_from, count_basis_date", note: "Cross-checked via `cover_statements` (`statements-agree` required for annual auto-apply); `count_basis` reads explicit post-split date.", node: "SH_ANN" },
+    { src: "20-F / 40-F / 6-K text + F-6 history", raw: "ADS ratio statements, ratio changes, ADR termination sentences", col: "ads_ratio, ads_shares_per_ads, ads_ratio_status, ads_ratio_changes_on, ads_ratio_read_on", note: "Exact `Fraction` stored as exact decimal; ADR evidence without a defensible ratio sets `unread` and withholds market cap.", node: "SH_ANN" },
+    { src: "EDGAR disk cache (3 bases)", raw: "companyfacts cover row, cited inline cover, or cited annual printed cover", col: "filing_accession, filing_accepted", note: "Earliest cache-only exact match (`shares_publication`); NULL falls back to `recorded_at` on the public clock (late, never early).", node: "SH_GUARD" },
+    { src: "10-Q / 10-K companyfacts & inline XBRL", raw: "Cash tags, same-dated STI + LT marketable, OperatingCashFlow (native or YTD - prior YTD)", col: "fact_cash_burn.cash_usd, quarterly_burn_usd, investments_usd, ytd_quarterly_burn_usd, ytd_burn_days", note: "Single balance-sheet date composition with equity & deferred-tax guards; YTD pace is display-only caveat.", node: "CB_DOM" },
+    { src: "20-F / 40-F primary or EX-99 exhibit", raw: "Balance-sheet cash + current-block deposits/STI, OCF total, scale header, currency markers", col: "cash_usd, quarterly_burn_usd, currency, investments_usd", note: "Span-normalized burn `-(ocf/span)*91.3125`; native currency stored verbatim (bare `$` never assumed USD); always FLAG.", node: "CB_ANN" },
+    { src: "10-K / 20-F / 40-F / S-1 / F-1 primary", raw: "Item 1 (10-K), Item 4 (20-F), Business Overview (40-F), segment revenue footnote", col: "security_business_profile, security_business_chunk (embeddings)", note: "Deterministic regex extraction skipping TOC & cross-references (`corpus/extract_sections.py`) -> Discovery search.", node: "CORPUS" },
+    { src: "Periodic report primary doc (WIDE_FORMS)", raw: "Reverse/forward split ratio & first trading session disclosures", col: "security_split, security_split_history (split confirmation)", note: "Read from primary document alone (`PRIMARY_ONLY_FORMS`) through the restatement screen only when primary 8-K/6-K window lacked agreement.", node: "SPLITS" },
+    { src: "Deliberately excluded / never auto-sourced", raw: "LLM purity/value guesses (`estimate_source`), untagged press-release 6-Ks, generic long-term investments", col: "(ignored by machine writer)", note: "Invariant #3: `machine.py` imports nothing from `llm` and ignores any fact carrying `estimate_source`.", node: "D_TIER", ignored: true }
+  ],
+  decisionRows: [
+    { stage: "Select", name: "Due gate & companyfacts hold", cond: "New periodic or tagged 6-K public < `hold_h` hours, ETF, or `retry_max` unattended errors", out: "Skip this run (`held`, `waiting`, `up to date`); steward clicks exempt from `retry_max`", dial: "Settings.platform_extraction_hold_h, platform_extraction_retry_max", node: "G1" },
+    { stage: "Select", name: "Backfill unlock gate", cond: "Company has never been extracted and no `done` backfill attempt exists", out: "Withhold `never` companies from nightly and onboarding until backfill runs once", dial: "platform_values.extraction.backfill_applied", node: "G1" },
+    { stage: "Select", name: "Predecessor CIK fallback", cond: "Current CIK has no 10-Q/10-K/20-F/40-F; confirmed predecessor does", out: "Read newest predecessor CIK; force every AUTO candidate to FLAG (`predecessor-filing`)", dial: "Fixed (invariant #10)", node: "LIN" },
+    { stage: "Select", name: "Domestic vs annual path", cond: "Newest periodic filing by public time (`_public_at`) is 20-F or 40-F (or none)", out: "Route to annual path (`annual_facts_for_security`), tolerating companyfacts 404", dial: "Fixed (invariant #1)", node: "D_PATH" },
+    { stage: "Shares", name: "Cover date after filing", cond: "Cover count `asof > filed` (companyfacts or inline XBRL)", out: "Refuse bad row and flag `cover-after-filing`", dial: "Fixed (invariant #1)", node: "SH_DOM" },
+    { stage: "Shares", name: "Inline multi-class EPS agreement", cond: "Weighted inline cover (all classes 0 or 1) within `cover_eps_tolerance` of basic EPS base", out: "Promote domestic inline/multi-class count to `AUTO`; else queue `FLAG`", dial: "ExtractorConfig.cover_eps_tolerance", node: "SH_DOM" },
+    { stage: "Shares", name: "Share-count age limit", cond: "Count `event_date` older than `shares_max_age_days`", out: "Clear `value=None`, set `Tier.FLAG` + `no-current-sec-count` (keeps passage)", dial: "ExtractorConfig.shares_max_age_days", node: "SH_GUARD" },
+    { stage: "Cash", name: "Domestic cash & burn AUTO guards", cond: "Reconciled cash on `period_end`, burn span within quarter window ending on `period_end`, no `possible-one-time`", out: "Emit `Tier.AUTO`; any breach or missing input (`None`) emits `Tier.FLAG`", dial: "ExtractorConfig.quarterly_span_*, one_time_line_fraction, investments_reconcile_tolerance", node: "CB_GUARD" },
+    { stage: "Cash", name: "Annual exhibit resolution", cond: "Primary 20-F/40-F lacks cash + OCF row signature", out: "Scan up to `exhibit_scan_max` EX-99 docs; >1 match stops chain (`exhibit-ambiguous`)", dial: "ExtractorConfig.exhibit_scan_max", node: "CB_ANN" },
+    { stage: "Store", name: "Annual share-count auto rule", cond: "`annual-cover` share count has `statements-agree`, only annual flags, ADS `None` or `known` with `ads_ratio >= 1`, `0 <= age <= cap`", out: "Promote to `auto` plan; annual cash/burn never auto-applies", dial: "ExtractorConfig.annual_shares_auto_max_age_days", node: "D_TIER" },
+    { stage: "Store", name: "Split-basis settle hold", cond: "Live split sits after count date with no settled basis, or split not yet in force (`settle()` under company lock)", out: "Hold as `FLAG` (`count-basis-open` / `count-basis-unread`); `p.held == 'auto'` skips `already_on_file`/`older` before queuing; Approve refused until steward Fix", dial: "Fixed (platform_values.basis)", node: "D_ACT" },
+    { stage: "Store", name: "Machine action & pin protection", cond: "`(security_id, fact_type)` is `pinned`, filing `already_on_file` (incl. set-aside), `older_than_on_file`, or `after_today`", out: "Queue `pinned` candidate or skip write; shares and cash/burn pin independently and never overwrite a standing steward decision", dial: "Fixed (invariant #10)", node: "D_ACT" }
+  ],
+  codeRows: [
+    { resp: "Due gate, work list, rescans & per-company runner", mod: "backend/platform_values/extraction.py", sym: "due, inputs_key, work_list, rescan_list, annual_rescan_list, extract_one, run_extraction", node: "G1" },
+    { resp: "Nightly leg, onboarding step & backfill CLI", mod: "backend/pipeline/nightly_extraction.py, onboarding.py, extract_values.py", sym: "run_nightly_extraction, _extraction_step, run, plan_company", node: "T1" },
+    { resp: "Domestic 10-Q/10-K extractor, lineage & purity", mod: "backend/ingest/edgar/extract.py", sym: "extract_with_annual_fallback, extract_for_security, _shares, _cash_burn, lineage_filer, from_predecessor, extract_purity_for_security", node: "SH_DOM" },
+    { resp: "Inline XBRL, class economics, cover dates & statements", mod: "backend/ingest/edgar/inline_xbrl.py, class_economics.py, cover_dates.py, cover_statements.py", sym: "read_cover, eps_share_base, weigh, date_cover, cross_check, decide", node: "SH_DOM" },
+    { resp: "Annual 20-F/40-F shares, ADS ratio & tagged 6-K", mod: "backend/ingest/edgar/annual_shares.py, ads_ratio.py, interim_6k.py, share_age.py", sym: "extract_annual_shares, with_interim, read_changes, fetch_interim, apply_age_limit", node: "SH_ANN" },
+    { resp: "Annual runway & EX-99 statement-source seam", mod: "backend/ingest/edgar/annual_runway.py, statement_sources.py", sym: "annual_facts_for_security, extract_annual_runway, resolve_statements, has_statement_rows", node: "CB_ANN" },
+    { resp: "Cached filing reader & companyfacts filing gate", mod: "backend/ingest/edgar/cached_filing.py, companyfacts_gate.py", sym: "read, find, window, companyfacts_due", node: "F_DOM" },
+    { resp: "Machine writer, split-basis settle & domain rules", mod: "backend/platform_values/machine.py, basis.py, backend/domain/platform_values.py", sym: "plan, settle, record_extraction, machine_action, annual_shares_auto_eligible, pick_current", node: "D_TIER" },
+    { resp: "Steward curation, stale companies & Value Flags", mod: "backend/platform_values/steward.py, stale.py, flags.py", sym: "approve, correct, dismiss, undo, pin, stale_decide, raise_flag", node: "STEW" },
+    { resp: "Fact writers & share publication clock (3 bases)", mod: "backend/ingest/shares.py, cash_burn.py", sym: "ingest_shares_outstanding, shares_publication, count_publication, ingest_cash_burn", node: "DB_PV" },
+    { resp: "User read, Workbench meters, Ticker Lookup & Replay", mod: "backend/platform_values/user_view.py, market_cap.py, backend/app/routers/platform_values.py, backend/replay/export.py", sym: "values_for, live_caps, shares_at_event, FACT_TABLES", node: "UI_WB" },
+    { resp: "Corpus section extractor & wide-form split fallback", mod: "backend/corpus/extract_sections.py, backend/pipeline/business_corpus.py, backfill_splits.py", sym: "extract_profile_for_cik, WIDE_FORMS, PRIMARY_ONLY_FORMS", node: "CORPUS" }
+  ]
+};
+</script>
+<script src="./_assets/flowchart.js"></script>
+</body>
+</html>
