@@ -9,7 +9,9 @@ user's flag or an audit finding lists under the value it is about (a share count
 ``audit_findings``, a cash and burn's under ``cash_burn``). ``flag`` narrows the default queue, ``cash_burn`` or
 ``shares_outstanding`` to one extractor flag slug or ``newer-filing``. ``section_counts`` (``facts`` = each company
 waiting on anything but cash and burn, once) and ``flag_counts`` ride the
-queue reply when the API states them (non-pen-only companies across the whole queue). A row carries each waiting value's
+queue reply when the API states them (non-pen-only companies across the whole queue). An open share-count audit
+finding on a value since replaced is not in ``open_findings`` and not owed: a row lists it in
+``superseded_findings`` (the value it was about and the value shown now) when it has one. A row carries each waiting value's
 evidence in brief: the candidate's flags, reason, figures, filing, filing date and a passage COUNT, and the value shown.
 ``section=company`` with a ticker is the COMPANY PAGE (``GET /admin/platform-values/{security_id}``): both values' state,
 the value shown, the waiting candidate with its located filing passages (each excerpt cut, its length beside it), the
@@ -290,6 +292,9 @@ def _queue_row(item: dict[str, Any]) -> dict[str, Any]:
         if aged.get("stale_reason"):
             # the reason the steward recorded on the Stale companies tab (a decided company is not listed)
             out["aged_shares"]["stale_reason"] = aged["stale_reason"]
+    if item.get("superseded_findings"):
+        # open findings on a share count since replaced (not owed): the value each was about and the value shown now
+        out["superseded_findings"] = item["superseded_findings"]
     _put_vendor_check(out, item)
     return out
 

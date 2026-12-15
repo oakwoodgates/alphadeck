@@ -137,13 +137,27 @@ An audit finding is what the share-count audit's apply raised (`python -m pipeli
 audit found. It is never a user's flag, and nothing user-side reads it.
 
 - **Raising** (`flags.raise_audit_finding`) takes the same lock, duplicate check and state read as a user's raise,
-  spends no allowance and sends no Slack message. The audit skips a value with an open flag from a user or an open
-  finding, and the CLI prints each skipped company and why before its summary.
+  spends no allowance and sends no Slack message. The audit skips a share count with an open flag from a user (on
+  any value: a user's report is never buried or duplicated) or an open finding on the value shown today, and the
+  CLI prints each skipped company and why before its summary. A finding on a value since replaced does not block a
+  new one, with one exception: the steward running the audit holds one open row per value (the partial unique
+  index), so their own superseded finding still refuses the raise, and the CLI says to close it first
+  (`SKIP_SUPERSEDED`).
+- **A finding on a value since replaced** (superseded; `flags.audit_findings_by_company`). A share-count finding
+  is superseded when the fact it saw (`seen_fact_id`) is not the fact the as-of read (`state.read_states`) picks
+  today: a newer filing or a steward's correction replaced it. An undo that sets the newer version aside brings the
+  old fact back as the one shown, and the finding is current again. It is read-side only: no outcome, no
+  migration, the row stays open, and nothing closes or deletes it. The steward closes it with the same buttons as
+  any finding; `fixed` still needs a decision made for it, so a value the machine replaced is closed `kept` with a
+  note.
 - **The user's reads** (`GET /value-flags`, `my_flag`, a withdraw) name `origin = 'user'`, so a finding never shows
   as anyone's own flag.
 - **The steward's side.** The queue counts findings apart (`open_findings`, section `audit_findings`); a company
-  with only a finding counts in the owed number. Shared facts shows an Audit findings card after User flags (URL
-  prefix `af`); the company page has its own block per value, in its own words: "Raised by the share-count audit,
+  with only a finding counts in the owed number. A superseded finding is not counted there and is never owed: the
+  queue lists it under section `superseded_findings` and each row's `superseded_findings` (the value it was about
+  and the value shown now). Shared facts shows an Audit findings card after User flags (URL prefix `af`), with the
+  superseded ones in a quiet fold at its foot, "On a value since replaced (N)", collapsed by default and never a
+  badge (URL `afs.open=1`; WB#2, WB#3); the company page has its own block per value, in its own words: "Raised by the share-count audit,
   run by <steward>", "Note for the record", "Steward's note" ([ADMIN_FACTS](ADMIN_FACTS.md)). The company read
   carries `findings` beside `flags`, each paged on its own (`findings_offset`, `findings_limit`). The weekly
   decisions count closed findings on their own row ([ADMIN](ADMIN.md)).
@@ -191,6 +205,8 @@ two workspaces and the steward) in `tests/app/test_admin_platform_values_flags_a
 - Flags cover the share count and cash/burn only; the table's `value_type` also admits `catalyst`, which no route
   accepts.
 - A `fixed` flag whose decision is undone later still reads `fixed` to its user until the steward reopens it.
+- The company page does not mark a superseded finding as such; it shows what the finding saw and the value shown,
+  and the queue's fold says it is superseded.
 
 ## Related
 

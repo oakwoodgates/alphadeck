@@ -30,6 +30,11 @@ is not a user's flag, and no user reads it. Every row is written here, through `
   (a NEW open row copying the original's user, company, value and what it saw, stamped with the steward who
   reopened it; never an open, already reopened or user-withdrawn flag, nor over the user's newer open flag),
   ``reopen_refusal`` (why a listed flag cannot be reopened), ``for_company`` and ``open_by_company``.
+- ``audit_findings_by_company``: the open audit findings split into those on the share count shown today and those
+  SUPERSEDED (on a value since replaced, read through the as-of read). Read-side only: a superseded finding stays
+  open, the steward's queue lists it in its own quiet group outside the owed count, and nothing closes it. The one
+  open row per (raiser, company, value) index (0202) still holds: the audit's steward cannot raise a second finding
+  on the same share count while their superseded one is open (``platform_values.audit.apply_flags`` says so).
 
 A ``fixed`` close whose decision is undone LATER is never rewritten (0202's closed-once trigger refuses it): the
 link stays, the company read marks the decision undone, and the flag can be reopened.
@@ -40,10 +45,10 @@ Not on the call path: nothing under ``calls/`` or ``signals/`` imports this modu
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 import psycopg
@@ -159,6 +164,33 @@ class OpenByOrigin:
     def shares(self) -> int:
         """Open share-count rows of either origin."""
         return sum(o.shares for o in (self.user, self.audit) if o is not None)
+
+
+@dataclass(frozen=True)
+class SupersededFinding:
+    """An open share-count AUDIT FINDING on a value since replaced: the fact it was about (``seen_fact_id``) is not
+    the fact the as-of read shows today (``shown``: the value ``state.read_states`` picks, exactly the fact a finding
+    raised now would record; None when no value is shown). Read-side only: the row stays open in the table, the
+    steward can still close it, and nothing closes or deletes it. ``seen``: the stored version it was about (with
+    ``set_aside``), None if the row cannot be read."""
+
+    id: UUID
+    security_id: UUID
+    opened_at: datetime
+    seen_fact_id: UUID
+    seen: Mapping[str, Any] | None = None
+    shown: Mapping[str, Any] | None = None
+
+
+@dataclass(frozen=True)
+class AuditFindings:
+    """A company's open audit findings split by the value they are about: ``current`` (None = none) counts every one
+    still about the value shown today (and every finding on another value type, or one that saw no fact: nothing
+    replaces those), ``superseded`` the share-count findings on a value since replaced, oldest first.
+    """
+
+    current: OpenFlags | None = None
+    superseded: tuple[SupersededFinding, ...] = ()
 
 
 def lock_key(user_id: UUID, security_id: UUID, value_type: str) -> int:
@@ -523,7 +555,87 @@ def open_by_company(
     return {sid: OpenByOrigin(**by) for sid, by in parts.items()}
 
 
+def _open_flags_of(rows: list[dict]) -> OpenFlags | None:
+    """The ``OpenFlags`` counts of some open rows (``value_type``, ``opened_at``), None for none."""
+    if not rows:
+        return None
+
+    def oldest(keep: Callable[[dict], bool]) -> datetime | None:
+        return min((r["opened_at"] for r in rows if keep(r)), default=None)
+
+    return OpenFlags(
+        count=len(rows),
+        shares=sum(1 for r in rows if r["value_type"] == "shares_outstanding"),
+        cash_burn=sum(1 for r in rows if r["value_type"] == "cash_burn"),
+        oldest_opened_at=min(r["opened_at"] for r in rows),
+        oldest_shares=oldest(lambda r: r["value_type"] == "shares_outstanding"),
+        oldest_cash_burn=oldest(lambda r: r["value_type"] == "cash_burn"),
+        oldest_not_cash=oldest(lambda r: r["value_type"] != "cash_burn"),
+    )
+
+
+def audit_findings_by_company(
+    conn: psycopg.Connection, security_ids: Iterable[UUID] | None = None
+) -> dict[UUID, AuditFindings]:
+    """``{security_id: AuditFindings}`` for every company with an open audit finding (or only the given ones): each
+    split into the findings on the value shown today and those on a value since replaced (``SupersededFinding``).
+
+    "Replaced" is read through the as-of read, never by comparing raw rows: a share-count finding is superseded when
+    its ``seen_fact_id`` is not the fact ``state.read_states`` picks today (what ``seen_of`` records for a finding
+    raised now). An undo that sets the newer version aside brings the old fact back as the one shown, and the finding
+    is current again. A company with none is absent. A fixed number of statements whatever the number of findings:
+    the open rows, then (only when a share-count finding saw a fact) the states of those companies and the versions
+    the superseded ones saw. Read-only."""
+    if security_ids is not None:
+        security_ids = list(security_ids)
+        if not security_ids:
+            return {}
+    rows = repo.open_audit_rows(conn, security_ids)
+    if not rows:
+        return {}
+    on_shares = [
+        r
+        for r in rows
+        if r["value_type"] == "shares_outstanding" and r.get("seen_fact_id") is not None
+    ]
+    states = state.read_states(conn, [r["security_id"] for r in on_shares], "shares_outstanding")
+    shown_id = {sid: seen_of(st)[0] for sid, st in states.items()}
+    replaced = {r["id"] for r in on_shares if r["seen_fact_id"] != shown_id.get(r["security_id"])}
+    seen = (
+        pv_repo.facts_by_id(
+            conn,
+            "shares_outstanding",
+            [r["seen_fact_id"] for r in on_shares if r["id"] in replaced],
+        )
+        if replaced
+        else {}
+    )
+    by_company: dict[UUID, list[dict]] = {}
+    for r in rows:
+        by_company.setdefault(r["security_id"], []).append(r)
+    out: dict[UUID, AuditFindings] = {}
+    for sid, mine in by_company.items():
+        st = states.get(sid)
+        out[sid] = AuditFindings(
+            current=_open_flags_of([r for r in mine if r["id"] not in replaced]),
+            superseded=tuple(
+                SupersededFinding(
+                    id=r["id"],
+                    security_id=sid,
+                    opened_at=r["opened_at"],
+                    seen_fact_id=r["seen_fact_id"],
+                    seen=seen.get(r["seen_fact_id"]),
+                    shown=st.value if st is not None else None,
+                )
+                for r in mine
+                if r["id"] in replaced
+            ),
+        )
+    return out
+
+
 __all__ = [
+    "AuditFindings",
     "CLOSED_SHOWN",
     "FLAG_LOCK_NAMESPACE",
     "CompanyFlags",
@@ -537,6 +649,8 @@ __all__ = [
     "OpenFlags",
     "Origin",
     "RaisedFlag",
+    "SupersededFinding",
+    "audit_findings_by_company",
     "close",
     "for_company",
     "lock_key",

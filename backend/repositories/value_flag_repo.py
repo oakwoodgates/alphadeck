@@ -6,7 +6,7 @@ A flag is private to the user who raised it and the steward. Every user-side rea
 SQL (``user_id = %s``), never after the fetch, and reads only ``origin = 'user'`` rows (an audit finding is never a
 user's own flag); ``tests/app/test_value_flag_guard.py`` fails when another product
 file queries the table, or when a user-side read here loses its filter. The steward-side reads (``company_open``,
-``company_closed``, ``reopened_as``, ``open_counts``, ``flag``) are for steward routes only: they name users
+``company_closed``, ``reopened_as``, ``open_counts``, ``open_audit_rows``, ``flag``) are for steward routes only: they name users
 (``steward_weeks`` is steward-side too, and counts only). The
 user-side reads select ``_COLS``, which never carries ``closed_by`` or ``reopened_by`` (who the steward is).
 
@@ -297,6 +297,26 @@ def open_counts(conn: psycopg.Connection, security_ids: Iterable[UUID] | None = 
     )
 
 
+def open_audit_rows(
+    conn: psycopg.Connection, security_ids: Iterable[UUID] | None = None
+) -> list[dict]:
+    """Steward side: every OPEN audit finding (``origin='audit'``), for every company (None) or the given ones, as
+    ``id``, ``security_id``, ``value_type``, ``seen_fact_id`` and ``opened_at``, oldest first; one statement. Names
+    no user and no note (``platform_values.flags.audit_findings_by_company`` splits them into the findings on the
+    value shown today and those on a value since replaced)."""
+    where = "closed_at IS NULL AND origin = 'audit'"
+    params: tuple = ()
+    if security_ids is not None:
+        where += " AND security_id = ANY(%s)"
+        params = (list(dict.fromkeys(security_ids)),)
+    return _all(
+        conn,
+        "SELECT id, security_id, value_type, seen_fact_id, opened_at FROM value_flag "  # noqa: S608
+        f"WHERE {where} ORDER BY opened_at, id",
+        params,
+    )
+
+
 def kept_with_note_prefix(
     conn: psycopg.Connection, fact_ids: Iterable[UUID], note_prefix: str
 ) -> list[dict]:
@@ -356,6 +376,7 @@ __all__ = [
     "kept_with_note_prefix",
     "lock_row",
     "mine",
+    "open_audit_rows",
     "open_counts",
     "open_flag",
     "reopened_as",

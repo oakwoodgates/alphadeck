@@ -1349,14 +1349,33 @@ def to_json(rep: AuditReport) -> dict[str, Any]:
 # Why ``apply_flags`` skipped a company (the CLI prints each one).
 SKIP_USER_FLAG = "an open flag from a user"
 SKIP_FINDING = "an open audit finding"
+# the steward's own open finding on a value since replaced: it no longer blocks a finding on the value shown now,
+# but one raiser holds one open row per value (0202's index), so it must be closed first
+SKIP_SUPERSEDED = "your open audit finding on a value since replaced: close it to raise one on the value shown now"
 
 
 @dataclass
 class ApplyResult:
     raised: list[str] = field(default_factory=list)
-    # (the company, why): an open flag from a user, or an open audit finding, already on its share count
+    # (the company, why): an open flag from a user, an open audit finding on the value shown, or the steward's own
+    # open finding on a value since replaced, already on its share count
     skipped_open: list[tuple[str, str]] = field(default_factory=list)
     skipped_changed: list[str] = field(default_factory=list)
+
+
+def _apply_blocked(conn: psycopg.Connection, security_id: UUID) -> str | None:
+    """Why the audit raises no finding on the company's share count (``SKIP_USER_FLAG`` / ``SKIP_FINDING``), or
+    None when nothing blocks it: an open user's flag on the share count blocks, as before; an open audit finding
+    blocks only when it is on the value shown today."""
+    from platform_values import flags
+
+    users = flags.open_by_company(conn, [security_id]).get(security_id)
+    if users is not None and users.user is not None and users.user.shares > 0:
+        return SKIP_USER_FLAG
+    found = flags.audit_findings_by_company(conn, [security_id]).get(security_id)
+    if found is not None and found.current is not None and found.current.shares > 0:
+        return SKIP_FINDING
+    return None
 
 
 def apply_flags(
@@ -1368,6 +1387,11 @@ def apply_flags(
 ) -> tuple[ApplyResult, str | None]:
     """One audit finding per LOUD value, as ``steward_user_id`` (see the module docstring), one commit each.
     ``should_stop`` (the nightly window, a pass) is checked before each flag; ``(result, the stop reason)``.
+
+    What blocks a new finding on a company's share count: an open flag from a USER (a user's report is never
+    buried or duplicated), or an open audit finding on the value shown TODAY. An open audit finding on a value since
+    replaced (``flags.audit_findings_by_company``) does not; but the steward running the audit holds one open row
+    per value, so their own superseded finding still refuses the raise (``SKIP_SUPERSEDED``: close it first).
     """
     from platform_values import flags
 
@@ -1380,10 +1404,9 @@ def apply_flags(
                 return res, why
             label = f"{r.ticker} ({r.security_id})" if r.ticker else str(r.security_id)
             conn.rollback()
-            open_now = flags.open_by_company(conn, [r.security_id]).get(r.security_id)
-            if open_now is not None and open_now.shares > 0:
-                user_open = open_now.user is not None and open_now.user.shares > 0
-                res.skipped_open.append((label, SKIP_USER_FLAG if user_open else SKIP_FINDING))
+            skip = _apply_blocked(conn, r.security_id)
+            if skip is not None:
+                res.skipped_open.append((label, skip))
                 conn.rollback()
                 continue
             try:
@@ -1396,7 +1419,10 @@ def apply_flags(
                 )
             except flags.FlagConflict:
                 conn.rollback()
-                res.skipped_open.append((label, SKIP_FINDING))
+                superseded = flags.audit_findings_by_company(conn, [r.security_id])
+                conn.rollback()
+                mine = r.security_id in superseded and superseded[r.security_id].superseded
+                res.skipped_open.append((label, SKIP_SUPERSEDED if mine else SKIP_FINDING))
                 continue
             if raised.flag.get("seen_fact_id") != r.fact_id:
                 conn.rollback()  # the value changed since the audit read it: nothing written
@@ -1423,6 +1449,7 @@ __all__ = [
     "NORMAL",
     "NOTE_PREFIX",
     "SKIP_FINDING",
+    "SKIP_SUPERSEDED",
     "SKIP_USER_FLAG",
     "STEWARD_CHECK",
     "STEWARD_CLASSES",

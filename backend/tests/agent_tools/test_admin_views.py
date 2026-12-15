@@ -1129,6 +1129,7 @@ def test_the_default_shared_facts_reply_is_the_queue_in_the_apis_order():
         "facts": 4,
         "user_flags": 1,
         "audit_findings": 0,
+        "superseded_findings": 0,
         "cash_burn": 2,
         "shares_outstanding": 3,
     }
@@ -1484,6 +1485,7 @@ def test_queue_sections_narrow_the_queue_and_keep_whole_section_and_flag_counts(
         "facts": 4,
         "user_flags": 1,
         "audit_findings": 1,
+        "superseded_findings": 0,
         "cash_burn": 2,
         "shares_outstanding": 2,
     }
@@ -1547,6 +1549,7 @@ def test_flag_filtering_and_newer_filing_pass_through_and_filter(args, tickers, 
         "facts": 4,
         "user_flags": 1,
         "audit_findings": 1,
+        "superseded_findings": 0,
         "cash_burn": 2,
         "shares_outstanding": 2,
     }
