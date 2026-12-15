@@ -862,7 +862,7 @@ def _read_json(client: RecordingClient, key: str) -> tuple[dict | None, str | No
 
 
 # ``cited-folder`` (``info``): the value's ``source_ref`` names the filing's folder and no document, so the audit read
-# the filing's primary document (the first ``<DOCUMENT>`` of its complete submission). Never loud.
+# the filing's primary document (the first ``<DOCUMENT>`` of its complete submission, when it is one). Never loud.
 CITED_FOLDER = "cited-folder"
 # the largest complete submission (``forms/<accession>/<accession>.txt``) read to find a cited document in it, as a
 # multiple of the steward's filing reader's bound on one document (``cached_filing.MAX_DOCUMENT_BYTES``, which the
@@ -878,11 +878,14 @@ def _read_cited_document(
 
     First ``forms/<accession>/<document>``, the key the document is cached under when it was fetched on its own. On a
     miss, the filing's complete submission ``forms/<accession>/<accession>.txt`` through the same cache-only client:
-    split into its documents (``ingest.edgar.submission``), the one whose ``<FILENAME>`` is the cited name (compared
-    case-insensitively) is returned as if cached under its own name, so every check downstream runs unchanged. A
-    ``source_ref`` that names the folder (its last segment is the accession, dashed or not) reads the submission's
-    primary document, its first ``<DOCUMENT>``, and says so in ``note``. Never another document: a submission that
-    does not hold the cited name leaves the value UNAUDITED. The steward's filing reader's bounds hold
+    split into its documents (``ingest.edgar.submission``), the one whose ``<FILENAME>`` is the cited name (exactly,
+    else case-insensitively when only one document matches) is returned as if cached under its own name, so every
+    check downstream runs unchanged. A ``source_ref`` that names the folder (its last segment is the accession, dashed
+    or not) reads the submission's primary document, its first ``<DOCUMENT>``, and says so in ``note``; a first
+    document with no file name, or typed ``EX-`` or ``GRAPHIC``, is not a primary document. When unsure, UNAUDITED,
+    never a guess: a submission that does not hold the cited name, holds it more than once, or is incomplete (it does
+    not end ``</SEC-DOCUMENT>``, its ``<DOCUMENT>`` blocks do not all close, or the chosen document's ``<TEXT>`` is
+    not closed). The steward's filing reader's bounds hold
     (``cached_filing``): a document that is not text (``is_text``) or is over ``MAX_DOCUMENT_BYTES`` is not read, nor
     is a submission over ``SUBMISSION_BOUND_MULTIPLE`` times that."""
     from ingest.edgar import cached_filing
@@ -920,7 +923,15 @@ def _read_cited_document(
         return None, f"{key}: filing not in the cache (nor its complete submission {sub_key})", None
     except (InvalidBody, ValueError):
         return None, f"{sub_key} unreadable", None
-    docs = [d for d in submission_documents(sub) if d.filename] if "<DOCUMENT>" in sub else []
+    # a cut-off or malformed submission is never used: it ends ``</SEC-DOCUMENT>`` and opens and closes as many
+    # ``<DOCUMENT>`` blocks (the splitter itself stays lenient for the split reader)
+    incomplete = f"{sub_key} unreadable (incomplete submission)"
+    if not sub.rstrip().endswith("</SEC-DOCUMENT>") or sub.count("<DOCUMENT>") != sub.count(
+        "</DOCUMENT>"
+    ):
+        return None, incomplete, None
+    parts = sub.split("<DOCUMENT>")[1:]  # one per document, in the splitter's order
+    docs = submission_documents(sub) if parts else []
     if folder:
         if not docs:
             return (
@@ -928,16 +939,33 @@ def _read_cited_document(
                 f"{key}: the value cites the filing's folder and {sub_key} holds no document",
                 None,
             )
-        found = docs[0]
+        at, found = 0, docs[0]  # the first DOCUMENT, unfiltered: never an exhibit read in its place
+        kind = found.type.strip().upper()
+        if not found.filename or kind.startswith("EX-") or kind == "GRAPHIC":
+            why = (
+                f"{key}: the value cites the filing's folder and the filing's primary document cannot be "
+                f"identified (the first document of {sub_key} is {found.type or 'untyped'}, "
+                f"{found.filename or 'with no file name'})"
+            )
+            return None, why, None
         note = (
             f"read the filing's primary document; the value cites the folder ({found.filename}, the first "
             f"document of {sub_key})"
         )
     else:
-        found = next((d for d in docs if d.filename.lower() == doc.lower()), None)
-        if found is None:
+        # the exact name first; a case-insensitive match only when it is the one document of that name
+        hits = [i for i, d in enumerate(docs) if d.filename == doc]
+        if not hits:
+            hits = [i for i, d in enumerate(docs) if d.filename.lower() == doc.lower()]
+        if not hits:
             return None, f"{key}: the filing is cached but does not contain {doc}", None
+        if len(hits) > 1:
+            return None, f"{key}: the filing holds more than one document named {doc}", None
+        at, found = hits[0], docs[hits[0]]
         note = None
+    part = parts[at]
+    if "<TEXT>" not in part or "</TEXT>" not in part.split("<TEXT>", 1)[1]:
+        return None, incomplete, None
     if not cached_filing.is_text(found.filename):
         return None, f"{key}: {found.filename} in {sub_key} is not a text document, not read", None
     body = found.raw

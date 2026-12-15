@@ -186,6 +186,64 @@ def test_a_document_that_is_not_text_is_not_read(tmp_path):
     assert raw is None and why is not None and "is not a text document" in why
 
 
+def test_a_folder_reference_never_reads_an_exhibit_as_the_primary_document(tmp_path):
+    """The first DOCUMENT is the primary one, unfiltered: one with no file name, or an exhibit or a graphic first,
+    leaves the value UNAUDITED rather than reading the next document in its place."""
+    for first in (
+        ("20-F", "", PRIMARY),
+        ("EX-99.1", "test-ex99.htm", EXHIBIT),
+        ("GRAPHIC", "logo.jpg", "x"),
+    ):
+        _put(tmp_path, SUB_KEY, _submission(first, ("EX-99.1", "test-ex991.htm", EXHIBIT)))
+        raw, why, note = au._read_cited_document(_client(tmp_path), f"{BASE}/901/{NODASH}/")
+        assert raw is None and note is None
+        assert why is not None and "the filing's primary document cannot be identified" in why
+
+
+def test_a_name_matched_only_by_case_must_be_the_one_document_of_that_name(tmp_path):
+    two = _submission(
+        ("20-F", "test-20f.htm", PRIMARY),
+        ("EX-99.1", "Test-Ex99.htm", EXHIBIT),
+        ("EX-99.2", "TEST-EX99.HTM", "<html>another</html>"),
+    )
+    _put(tmp_path, SUB_KEY, two)
+    # an exact name wins over the case-insensitive matches
+    raw, why, _ = au._read_cited_document(_client(tmp_path), _ref("Test-Ex99.htm"))
+    assert why is None and raw is not None and raw.strip() == EXHIBIT
+    # no exact name and two by case: UNAUDITED, never a pick
+    raw, why, _ = au._read_cited_document(_client(tmp_path), _ref("test-ex99.htm"))
+    assert raw is None
+    assert (
+        why
+        == f"forms/{ACC}/test-ex99.htm: the filing holds more than one document named test-ex99.htm"
+    )
+
+
+def test_a_cut_off_submission_is_not_used(tmp_path):
+    cut = TWO_DOCS[
+        : TWO_DOCS.index("</DOCUMENT>", TWO_DOCS.index("test-ex99.htm"))
+    ]  # stops inside the exhibit
+    _put(tmp_path, SUB_KEY, cut)
+    for ref in (_ref("test-20f.htm"), f"{BASE}/901/{NODASH}/"):
+        raw, why, _ = au._read_cited_document(_client(tmp_path), ref)
+        assert raw is None and why == f"{SUB_KEY} unreadable (incomplete submission)"
+    # balanced blocks but no closing SEC-DOCUMENT line
+    _put(tmp_path, SUB_KEY, TWO_DOCS.replace("</SEC-DOCUMENT>", ""))
+    raw, why, _ = au._read_cited_document(_client(tmp_path), _ref("test-20f.htm"))
+    assert raw is None and why == f"{SUB_KEY} unreadable (incomplete submission)"
+
+
+def test_a_document_whose_text_is_not_closed_is_not_read(tmp_path):
+    broken = TWO_DOCS.replace(EXHIBIT + "\n</TEXT>", EXHIBIT)
+    assert broken.count("</TEXT>") == 1
+    _put(tmp_path, SUB_KEY, broken)
+    raw, why, _ = au._read_cited_document(_client(tmp_path), _ref("test-ex99.htm"))
+    assert raw is None and why == f"{SUB_KEY} unreadable (incomplete submission)"
+    # the other document of the same submission, closed, still reads
+    raw, why, _ = au._read_cited_document(_client(tmp_path), _ref("test-20f.htm"))
+    assert why is None and raw is not None and raw.strip() == PRIMARY
+
+
 def test_a_reference_with_no_filing_cites_no_document(tmp_path):
     raw, why, note = au._read_cited_document(_client(tmp_path), "https://example.test/v1")
     assert (raw, why, note) == (None, "the value cites no EDGAR filing document", None)
