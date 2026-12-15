@@ -46,6 +46,7 @@ ARGS = {
     "cash-burn-research": {"t": "TK01"},
     "insider-review": {"t": "TK01"},
     "price-feed-review": {},
+    "predecessor-research": {"t": "TK01"},
 }
 
 

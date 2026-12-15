@@ -168,6 +168,7 @@ def test_prompts_list_advertises_exactly_the_table():
         "cash-burn-research",
         "insider-review",
         "price-feed-review",
+        "predecessor-research",
     ]
     assert list(PROMPT_NAMES) == [s.name for s in PROMPTS]
     for spec, prompt in zip(offered, listed, strict=True):

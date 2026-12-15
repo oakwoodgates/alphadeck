@@ -1,6 +1,6 @@
 # Agent steward tools
 
-The steward's side of the MCP server ([AGENT_TOOLS](AGENT_TOOLS.md)): the six steward read tools, the seven review
+The steward's side of the MCP server ([AGENT_TOOLS](AGENT_TOOLS.md)): the six steward read tools, the eight review
 recipes and how a steward connects. Everything here is read-only; every action is the steward's click on the Admin page.
 
 **Admin reads.** Five steward tools read one Admin panel each, live and undated, over the panel's own GET
@@ -66,7 +66,7 @@ refuses to open the sign-in page, and it ignores an `Authorization` header becau
 `--client-id` the app tries dynamic registration, which is off ([CONNECTORS](CONNECTORS.md)). Builder
 agents deny `mcp__alphadeck-steward__*`, as they deny `alphadeck-prod`. Nothing under `agent_tools/` names a tenant: the API scopes every read to the token's workspace.
 
-**The steward's reviews.** The seven steward prompts read the Admin panels through the steward tools. Each item they
+**The steward's reviews.** The eight steward prompts read the Admin panels through the steward tools. Each item they
 report says what waits, the evidence read, an "Agent suggestion:" naming one of the panel's own buttons and a
 "Where:" naming the Admin location. A suggestion is the model's and nothing applies it (invariant 10); a figure,
 date, symbol or CIK is never the model's. No tool reads the Insider amendments panel, so `admin-triage` and
@@ -86,7 +86,10 @@ thin evidence flagged with its numbers. `cash-burn-research` is its twin for cas
 questions (running out of cash; cash above market cap): per company the company page (`fact=cash_burn`), the
 filing list, the cash tied to both statements, the quarter from year-to-date columns, and leave flagged for a foreign
 currency, a non-runway company or an event after the period. The skills `share-count-research` and
-`cash-burn-research` brief a research agent and a separate fact-check agent to the same standards. `insider-review` follows
+`cash-burn-research` brief a research agent and a separate fact-check agent to the same standards.
+`predecessor-research` classifies each owed predecessor-link row by its scenario number in
+[SUCCESSION](SUCCESSION.md) from filed facts and returns Link, Revoke then Link or No link needed; its skill of
+the same name adds the fact-check agent. `insider-review` follows
 `next_cursor` to the end (the owed row carries `accepted`, the time the rule judges against). `admin-triage` maps
 each `attention` line of the status reply: the tape cross-check and missing closes go to `price-feed-review`; the
 company-list refresh's conflicts are read off the status line (no extra call) and go to Admin > Prices & splits >
