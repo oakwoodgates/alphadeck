@@ -8,6 +8,8 @@ an OAuth token, the system token) can never approve a consent, so no app can app
 A consent is not bound to a user until it is decided: whoever is signed in decides for THEIR account, and the row
 records who. Allow grants exactly the requested scopes this user's role may grant (never ``steward`` to a plain
 user). Expired (ten minutes), already decided, or a disabled client: 410 on read; a second decision is 409.
+Each of those refusals (and an unknown id) is counted in the steward's issue log by the signed-in user's id and a
+fixed phrase (``access_issues.app_consent_failed``).
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from uuid import UUID
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException
 
+from app import access_issues
 from app.auth import CurrentUser, require_session, require_user
 from app.db_conn import get_conn
 from app.oauth import store
@@ -47,8 +50,10 @@ def get_consent(
     row = store.get_consent(conn, consent_id)
     conn.commit()  # end the read transaction
     if row is None:
+        access_issues.app_consent_failed(access_issues.CONSENT_UNKNOWN, user.id)
         raise HTTPException(status_code=404, detail="no such sign-in request")
     if row["decided_at"] is not None or store.consent_is_gone(row):
+        access_issues.app_consent_failed(access_issues.CONSENT_GONE, user.id)
         raise HTTPException(status_code=410, detail=_GONE)
     may = store.grantable(user.role)
     return ConsentOut(
@@ -89,14 +94,17 @@ def decide_consent(
         )
     except LookupError:
         conn.rollback()
+        access_issues.app_consent_failed(access_issues.CONSENT_UNKNOWN, user.id)
         raise HTTPException(status_code=404, detail="no such sign-in request") from None
     except store.ConsentDecided:
         conn.rollback()
+        access_issues.app_consent_failed(access_issues.CONSENT_ANSWERED, user.id)
         raise HTTPException(
             status_code=409, detail="this sign-in request was already answered"
         ) from None
     except store.ConsentGone:
         conn.rollback()
+        access_issues.app_consent_failed(access_issues.CONSENT_GONE, user.id)
         raise HTTPException(status_code=410, detail=_GONE) from None
     conn.commit()
     return ConsentDecisionOut(redirect_to=redirect_to)

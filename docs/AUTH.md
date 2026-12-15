@@ -78,6 +78,11 @@ authenticates its own way; none reads workspace data without a user's token ([CO
   that finds no slot in time answers 503 with `Retry-After`, and a 503 never counts as a failure. The throttles
   and the slots are in-process (one API worker).
 - A new password has at least `auth.MIN_PASSWORD_LEN` characters. Changing it signs out every other session.
+- The steward's issue log counts access events (`app/access_issues.py`): a pause or an OAuth limit when it trips, a
+  bearer refused at `/mcp` and why, a failed `/token` request by its standard error code, a consent that could not
+  be answered, and a password reset or an account disabled or enabled. A report names the account's id, or
+  "unknown address"; never typed text, a token or the client address. It only enqueues, on one path for known and
+  unknown addresses, and one row per issue an hour bounds the table.
 
 ### The cookie and CSRF
 

@@ -101,6 +101,23 @@ KINDS: dict[str, IssueKind] = {
     "operator_slack_failed": IssueKind("notify", False, "The operator's Slack post failed"),
     "scheduled_job_failed": IssueKind("jobs", False, "A scheduled job failed"),
     "change_stamp_failed": IssueKind("values", False, "A company's change stamp failed"),
+    # sign-in and access (``app/access_issues.py``): events, never standing conditions; never typed text, never
+    # an address, a token or a URL. A subject is a fixed phrase; the user is the account the attempt named.
+    "signin_paused": IssueKind("access", False, "Sign-in paused after repeated failures"),
+    "password_change_paused": IssueKind(
+        "access", False, "Password changes paused after repeated wrong passwords"
+    ),
+    "app_signin_limit": IssueKind("access", False, "An app sign-in limit was reached"),
+    "mcp_token_refused": IssueKind(
+        "access", False, "A token was refused at the agent tools endpoint"
+    ),
+    "app_token_failed": IssueKind("access", False, "An app's token request failed"),
+    "app_consent_failed": IssueKind(
+        "access", False, "An app sign-in request could not be answered"
+    ),
+    "password_reset": IssueKind("access", False, "A password was reset"),
+    "account_disabled": IssueKind("access", False, "An account was disabled"),
+    "account_enabled": IssueKind("access", False, "An account was enabled"),
 }
 
 MESSAGE_MAX = 200

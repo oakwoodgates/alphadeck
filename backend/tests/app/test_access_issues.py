@@ -1,0 +1,473 @@
+"""Sign-in and access events in the steward's issue log (``app/access_issues.py``, area ``access``).
+
+What each writer reports and when (a pause once, when it trips; a limit when it fills; an account change once it
+is committed), what it never stores (typed text, a token, an address), that a report only enqueues and takes one
+path for a known and an unknown address, and the flooding bound: thousands of failed sign-ins, across two writers
+standing in for two backend processes, stay a bounded number of rows in the table (``count(*)``, never the read).
+
+Most tests read the suite's in-memory sink (``ops_issue_sink``); the bound and the Admin read run through the REAL
+writer (``@pytest.mark.ops_issue_db``) on this worktree's test database. DB-backed: they SKIP without Postgres.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import datetime, timezone
+
+import pytest
+
+pytest.importorskip("mcp")
+
+from fastapi.testclient import TestClient  # noqa: E402
+from starlette.applications import Starlette  # noqa: E402
+from starlette.responses import JSONResponse  # noqa: E402
+
+from agent_tools.hosted import build_hosted  # noqa: E402
+from app import access_issues, auth  # noqa: E402
+from app.main import app  # noqa: E402
+from app.oauth import store  # noqa: E402
+from app.oauth.server import (  # noqa: E402
+    RegistrationThrottle,
+    _RegistrationThrottle,
+    _TokenFailures,
+)
+from db import ops_issue  # noqa: E402
+from db.session import connect  # noqa: E402
+from domain.settings import get_settings  # noqa: E402
+from pipeline import users as users_cli  # noqa: E402
+from tests.app import test_auth_gate as _gate  # noqa: E402
+from tests.app import test_oauth as _oauth  # noqa: E402
+from tests.app.test_auth_gate import (  # noqa: E402
+    _login,
+    _signed_in,
+    _user,
+)
+from tests.app.test_oauth import (  # noqa: E402
+    INIT,
+    MCP_HEADERS,
+    ORIGIN,
+    _authorize_query,
+    _pkce,
+)
+
+# the two suites' fixtures, used by name
+anon = _gate.anon
+ow = _oauth.ow
+
+MARKER = (
+    "ZqMarker7Typed"  # stands for typed text: it must never reach a report, a row or the Admin read
+)
+
+
+def _of(sink, kind: str) -> list[ops_issue.Report]:
+    return [r for r in sink.reports if r.kind == kind]
+
+
+def _stored_text(sink) -> str:
+    return json.dumps([r.__dict__ for r in sink.reports], default=str)
+
+
+# --- sign-in pauses ----------------------------------------------------------------------------------------------
+
+
+def test_a_pause_on_an_unknown_address_is_reported_once_as_unknown_address(anon, ops_issue_sink):
+    typed = f"{MARKER}-password-typed-here@nowhere.test"
+    limit = get_settings().login_max_failures
+    for _ in range(limit):
+        assert _login(anon, typed, "wrong-password-1").status_code == 401
+    for _ in range(25):  # hammering a paused address reports nothing more
+        assert _login(anon, typed, "wrong-password-1").status_code == 429
+    [rep] = _of(ops_issue_sink, "signin_paused")
+    assert rep.area == "access" and rep.user_id is None
+    assert rep.subject == access_issues.UNKNOWN_ADDRESS
+    assert MARKER not in _stored_text(ops_issue_sink)
+    assert "testclient" not in _stored_text(ops_issue_sink)  # never the client address
+
+
+def test_a_pause_on_a_known_address_names_the_account_by_id(anon, db, ops_issue_sink):
+    email = f"known-{uuid.uuid4().hex[:6]}@access.test"
+    uid = _user(db, email)
+    for _ in range(get_settings().login_max_failures):
+        assert _login(anon, email, f"{MARKER}-wrong").status_code == 401
+    [rep] = _of(ops_issue_sink, "signin_paused")
+    assert rep.user_id == uid and rep.subject is None
+    assert email not in _stored_text(ops_issue_sink)
+    assert MARKER not in _stored_text(ops_issue_sink)
+
+
+class _SpySink:
+    """Which sink method a report used: ``submit`` only enqueues; ``submit_now`` would write in the request."""
+
+    def __init__(self) -> None:
+        self.submitted: list[ops_issue.Report] = []
+        self.written_now = 0
+
+    def submit(self, rep: ops_issue.Report) -> None:
+        self.submitted.append(rep)
+
+    def submit_now(self, rep: ops_issue.Report) -> None:
+        self.written_now += 1
+
+    def flush(self, timeout_s: float) -> bool:
+        return True
+
+
+def test_known_and_unknown_addresses_take_one_path_and_only_enqueue(anon, db, monkeypatch):
+    email = f"path-{uuid.uuid4().hex[:6]}@access.test"
+    uid = _user(db, email)
+    calls: list[dict] = []
+    real = auth.record_failure
+
+    def spy(key, attempt=None, **kw):
+        calls.append(kw)
+        return real(key, attempt, **kw)
+
+    monkeypatch.setattr(auth, "record_failure", spy)
+    sink = _SpySink()
+    previous = ops_issue.set_sink(sink)
+    try:
+        limit = get_settings().login_max_failures
+        for _ in range(limit):
+            assert _login(anon, "nobody@nowhere.test", "x" * 12).status_code == 401
+        auth.reset_throttle()
+        for _ in range(limit):
+            assert _login(anon, email, "x" * 12).status_code == 401
+    finally:
+        ops_issue.set_sink(previous)
+    # every failure, known or unknown, made the same one call; only the user id differs
+    assert calls == [{"user_id": None}] * limit + [{"user_id": uid}] * limit
+    assert [r.user_id for r in sink.submitted] == [None, uid]
+    assert sink.written_now == 0  # never a write inside the request
+
+
+def test_a_change_password_pause_is_reported_once_for_the_user(anon, db, ops_issue_sink):
+    email = f"chg-{uuid.uuid4().hex[:6]}@access.test"
+    c = _signed_in(db, email)
+    uid = auth.find_user_by_email(db, email)["id"]
+    db.rollback()
+    body = {"current": f"{MARKER}-wrong-current", "new": "a-new-long-password-2"}
+    for _ in range(get_settings().login_max_failures):
+        assert c.post("/auth/change-password", json=body).status_code == 400
+    assert c.post("/auth/change-password", json=body).status_code == 429
+    [rep] = _of(ops_issue_sink, "password_change_paused")
+    assert rep.user_id == uid
+    assert MARKER not in _stored_text(ops_issue_sink)
+
+
+def test_the_throttle_says_true_only_for_the_failure_that_starts_the_pause():
+    from app.throttle import FailureLockout
+
+    lock = FailureLockout(clock=lambda: 0.0)
+    got = [lock.fail("k", max_failures=3, window_s=60, lockout_s=60, now=0.0) for _ in range(3)]
+    assert got == [False, False, True]
+
+
+# --- the flooding bound (the real writer, two processes' worth) -------------------------------------------------
+
+
+def _count(db) -> int:
+    db.rollback()
+    with db.cursor() as cur:
+        cur.execute("SELECT count(*) AS n, coalesce(sum(n), 0) AS total FROM ops_issue")
+        row = cur.fetchone()
+    db.rollback()
+    return row["n"], row["total"]
+
+
+def _away_from_the_hour_edge() -> None:
+    import time
+
+    now = datetime.now(timezone.utc)
+    if now.minute == 59 and now.second >= 50:
+        time.sleep(61 - now.second)
+
+
+@pytest.mark.ops_issue_db
+def test_thousands_of_failed_signins_stay_a_bounded_number_of_rows(db):
+    """5,000 failed sign-ins from 1,000 addresses, each address paused once (1,000 pauses), half naming one known
+    account and half an unknown one, reported through TWO writers (two backend processes, each with its own
+    memory): the table holds TWO rows, counting all 1,000 pauses between them. A memory-only limiter could not
+    give this: the bound is the writer's (kind, dedupe key, hour) upsert, held by the database."""
+    _away_from_the_hour_edge()
+    auth.reset_throttle()
+    uid = _user(db, f"flood-{uuid.uuid4().hex[:6]}@access.test")
+    first = ops_issue.get_sink()
+    second = ops_issue.DatabaseSink()
+    limit = get_settings().login_max_failures
+    failures = 5000
+    try:
+        for i in range(failures):
+            address = i // limit
+            ops_issue.set_sink(first if address % 2 else second)
+            auth.record_failure(
+                f"198.51.{address // 256}.{address % 256}",
+                user_id=uid if address % 4 < 2 else None,
+                now=1000.0,
+            )
+            if i % 500 == 499:  # keep each bounded queue below its cap: nothing is dropped
+                assert first.flush(30) and second.flush(30)
+        assert first.flush(30) and second.flush(30)
+    finally:
+        ops_issue.set_sink(first)
+        second.stop()
+        auth.reset_throttle()
+    rows, total = _count(db)
+    assert rows == 2  # "unknown address", and the one account
+    assert total == failures // limit  # every pause counted, exactly, across both writers
+    assert first.stats()["dropped"] == 0 and second.stats()["dropped"] == 0
+
+
+@pytest.mark.ops_issue_db
+def test_the_admin_read_shows_a_pause_without_the_typed_text(anon, db):
+    for _ in range(get_settings().login_max_failures):
+        assert _login(anon, f"{MARKER}@nowhere.test", "x" * 12).status_code == 401
+    assert ops_issue.flush(10)
+    auth.reset_throttle()  # the steward signs in from the same test address
+    steward = _signed_in(db, f"st-{uuid.uuid4().hex[:6]}@access.test", role="super_admin")
+    got = steward.get("/admin/issues")
+    assert got.status_code == 200, got.text
+    [item] = [i for i in got.json()["recent"] if i["kind"] == "signin_paused"]
+    assert item["area"] == "access" and item["subject"] == access_issues.UNKNOWN_ADDRESS
+    assert item["label"] == ops_issue.KINDS["signin_paused"].label
+    assert got.json()["open"] == [] or all(i["area"] != "access" for i in got.json()["open"])
+    assert MARKER not in got.text
+
+
+# --- account events: a steward and the CLI ----------------------------------------------------------------------
+
+
+def test_a_stewards_disable_and_enable_are_events_once_committed(anon, db, ops_issue_sink):
+    steward = _signed_in(db, f"st-{uuid.uuid4().hex[:6]}@access.test", role="super_admin")
+    uid = _user(db, f"tgt-{uuid.uuid4().hex[:6]}@access.test")
+    assert steward.post(f"/admin/users/{uid}/disable").status_code == 200
+    assert steward.post(f"/admin/users/{uid}/disable").status_code == 200  # a no-op: no event
+    assert steward.post(f"/admin/users/{uid}/enable").status_code == 200
+    got = [(r.kind, r.user_id, r.subject) for r in ops_issue_sink.reports if r.area == "access"]
+    assert got == [
+        ("account_disabled", uid, access_issues.BY_STEWARD),
+        ("account_enabled", uid, access_issues.BY_STEWARD),
+    ]
+
+
+def test_the_cli_reports_a_reset_and_a_disable_by_id_never_the_email(anon, db, ops_issue_sink):
+    email = f"cli-{uuid.uuid4().hex[:6]}@access.test"
+    uid = _user(db, email)
+    out: list[str] = []
+    assert users_cli.run(["disable", "--email", email], db, emit=out.append) == 0
+    assert users_cli.run(["enable", "--email", email], db, emit=out.append) == 0
+    assert users_cli.run(["enable", "--email", email], db, emit=out.append) == 0  # no change
+    assert users_cli.run(["reset-password", "--email", email], db, emit=out.append) == 0
+    got = [(r.kind, r.user_id, r.subject) for r in ops_issue_sink.reports]
+    assert got == [
+        ("account_disabled", uid, access_issues.BY_CLI),
+        ("account_enabled", uid, access_issues.BY_CLI),
+        ("password_reset", uid, access_issues.BY_CLI),
+    ]
+    assert email not in _stored_text(ops_issue_sink)
+
+
+# --- OAuth: limits, the token route, the consent page -----------------------------------------------------------
+
+
+def test_the_authorize_address_limit_is_reported_when_it_fills_not_on_each_refusal(
+    ow, monkeypatch, ops_issue_sink
+):
+    monkeypatch.setenv("ALPHADECK_OAUTH_AUTHORIZE_PER_ADDRESS_HOUR", "3")
+    get_settings.cache_clear()
+    ow.rebuild()
+    for _ in range(3):
+        assert "/oauth/consent/" in _authorize_query(ow).headers["location"]
+    assert [r.subject for r in _of(ops_issue_sink, "app_signin_limit")] == [
+        access_issues.AUTHORIZE_PER_ADDRESS
+    ]
+    for _ in range(5):
+        assert "temporarily_unavailable" in _authorize_query(ow).headers["location"]
+    assert len(_of(ops_issue_sink, "app_signin_limit")) == 1
+
+
+def test_the_hourly_total_is_reported_when_it_fills(ow, monkeypatch, ops_issue_sink):
+    monkeypatch.setenv("ALPHADECK_OAUTH_AUTHORIZE_PER_HOUR", "2")
+    get_settings.cache_clear()
+    ow.rebuild()
+    for _ in range(2):
+        assert "/oauth/consent/" in _authorize_query(ow).headers["location"]
+    assert "temporarily_unavailable" in _authorize_query(ow).headers["location"]
+    assert [r.subject for r in _of(ops_issue_sink, "app_signin_limit")] == [
+        access_issues.AUTHORIZE_PER_HOUR
+    ]
+
+
+def test_the_registration_limits_are_reported_when_they_fill(ops_issue_sink):
+    async def created(scope, receive, send):
+        await JSONResponse({"client_id": "x"}, status_code=201)(scope, receive, send)
+
+    throttle = RegistrationThrottle(per_address_hour=2, per_day=3)
+    c = TestClient(_RegistrationThrottle(created, throttle), base_url=ORIGIN)
+    codes = [c.post("/register", json={}).status_code for _ in range(3)]
+    assert codes == [201, 201, 429]
+    assert [r.subject for r in _of(ops_issue_sink, "app_signin_limit")] == [
+        access_issues.REGISTER_PER_ADDRESS
+    ]
+    throttle._by_address.reset()  # a new hour for this address: the day's total fills next
+    assert c.post("/register", json={}).status_code == 201
+    assert [r.subject for r in _of(ops_issue_sink, "app_signin_limit")] == [
+        access_issues.REGISTER_PER_ADDRESS,
+        access_issues.REGISTER_PER_DAY,
+    ]
+
+
+@pytest.mark.parametrize(
+    "body,expected",
+    [
+        ({"error": "invalid_grant", "error_description": MARKER}, "invalid_grant"),
+        ({"error": f"made_up_{MARKER}"}, "other"),
+        ("not json", "other"),
+    ],
+)
+def test_a_token_error_is_reported_by_its_standard_code_only(ops_issue_sink, body, expected):
+    async def failing(scope, receive, send):
+        if isinstance(body, dict):
+            await JSONResponse(body, status_code=400)(scope, receive, send)
+            return
+        await send({"type": "http.response.start", "status": 400, "headers": []})
+        await send({"type": "http.response.body", "body": body.encode()})
+
+    c = TestClient(_TokenFailures(failing), base_url=ORIGIN)
+    assert c.post("/token", data={"code": MARKER}).status_code == 400
+    [rep] = _of(ops_issue_sink, "app_token_failed")
+    assert rep.subject == expected
+    assert MARKER not in _stored_text(ops_issue_sink)
+
+
+def test_a_failed_code_exchange_through_the_real_route_is_reported(ow, ops_issue_sink):
+    verifier, _ = _pkce()
+    r = ow.token(
+        grant_type="authorization_code",
+        code=f"{MARKER}-no-such-code",
+        code_verifier=verifier,
+        client_id="https://claude.ai/oauth/claude-code-client-metadata",
+        redirect_uri="http://localhost:54321/callback",
+    )
+    assert r.status_code == 400
+    [rep] = _of(ops_issue_sink, "app_token_failed")
+    assert rep.subject == "invalid_grant"
+    assert MARKER not in _stored_text(ops_issue_sink)
+
+
+def test_consent_failures_name_the_user_and_a_fixed_phrase(ow, ops_issue_sink):
+    _, challenge = _pkce()
+    cid = ow.consent_id(
+        "https://claude.ai/oauth/claude-code-client-metadata",
+        "http://localhost:54321/callback",
+        challenge,
+    )
+    assert ow.decide("a", cid).status_code == 200
+    assert ow.decide("a", cid).status_code == 409
+    assert ow.decide("a", str(uuid.uuid4())).status_code == 404
+    got = [(r.subject, r.user_id) for r in _of(ops_issue_sink, "app_consent_failed")]
+    assert got == [
+        (access_issues.CONSENT_ANSWERED, ow.users["a"]),
+        (access_issues.CONSENT_UNKNOWN, ow.users["a"]),
+    ]
+
+
+# --- /mcp: a refused bearer and why ------------------------------------------------------------------------------
+
+
+def _mcp_status(token: str) -> int:
+    hosted = build_hosted(
+        app, public_origin=ORIGIN, on_refused=access_issues.mcp_refusal_hook(connect)
+    )
+    c = TestClient(
+        Starlette(routes=hosted.routes, lifespan=lambda _: hosted.lifespan()), base_url=ORIGIN
+    )
+    with c:
+        return c.post(
+            "/mcp", json=INIT, headers={**MCP_HEADERS, "authorization": f"Bearer {token}"}
+        ).status_code
+
+
+def test_a_refused_bearer_at_mcp_names_why_and_whose(ow, ops_issue_sink):
+    db = ow.db
+    a = ow.users["a"]
+    assert _mcp_status(ow.pats["a"]) == 200
+    assert _of(ops_issue_sink, "mcp_token_refused") == []  # an accepted bearer reports nothing
+
+    unknown = f"{MARKER}{uuid.uuid4().hex}"
+    assert _mcp_status(unknown) == 401
+
+    oauth_token = ow.connect("a")["access_token"]
+    with db.cursor() as cur:
+        cur.execute(
+            "UPDATE oauth_access_token SET resource = %s WHERE token_hash = %s",
+            ("https://elsewhere.example/mcp", store.hash_secret(oauth_token)),
+        )
+    db.commit()
+    assert _mcp_status(oauth_token) == 401
+
+    expired = ow.connect("b")["access_token"]
+    with db.cursor() as cur:
+        cur.execute(
+            "UPDATE oauth_access_token SET expires_at = now() - interval '1 minute' "
+            "WHERE token_hash = %s",
+            (store.hash_secret(expired),),
+        )
+        cur.execute("UPDATE api_token SET revoked_at = now() WHERE user_id = %s", (a,))
+    db.commit()
+    assert _mcp_status(expired) == 401
+    assert _mcp_status(ow.pats["a"]) == 401
+
+    with db.cursor() as cur:
+        cur.execute("UPDATE app_user SET disabled_at = now() WHERE id = %s", (ow.users["s"],))
+    db.commit()
+    assert _mcp_status(ow.pats["s"]) == 401
+
+    got = [(r.subject, r.user_id) for r in _of(ops_issue_sink, "mcp_token_refused")]
+    assert got == [
+        (access_issues.UNKNOWN_TOKEN, None),
+        (access_issues.WRONG_AUDIENCE, a),
+        (access_issues.EXPIRED, ow.users["b"]),
+        (access_issues.REVOKED, a),
+        (access_issues.ACCOUNT_DISABLED, ow.users["s"]),
+    ]
+    text = _stored_text(ops_issue_sink)
+    for secret in (MARKER, oauth_token, expired, ow.pats["a"], ow.pats["s"]):
+        assert secret not in text
+
+
+def test_no_bearer_at_all_is_a_client_discovering_sign_in_not_a_refusal(ow, ops_issue_sink):
+    hosted = build_hosted(
+        app, public_origin=ORIGIN, on_refused=access_issues.mcp_refusal_hook(connect)
+    )
+    c = TestClient(
+        Starlette(routes=hosted.routes, lifespan=lambda _: hosted.lifespan()), base_url=ORIGIN
+    )
+    with c:
+        assert c.post("/mcp", json=INIT, headers=MCP_HEADERS).status_code == 401
+    assert _of(ops_issue_sink, "mcp_token_refused") == []
+
+
+def test_a_failed_refusal_lookup_still_counts_the_refusal(ops_issue_sink):
+    def broken():
+        raise RuntimeError("no database")
+
+    access_issues.mcp_refusal_hook(broken)("some-token", "not_verified", None)
+    [rep] = _of(ops_issue_sink, "mcp_token_refused")
+    assert rep.subject == access_issues.NOT_VERIFIED and rep.user_id is None
+
+
+def test_every_access_kind_is_registered_in_the_access_area():
+    kinds = {
+        "signin_paused",
+        "password_change_paused",
+        "app_signin_limit",
+        "mcp_token_refused",
+        "app_token_failed",
+        "app_consent_failed",
+        "password_reset",
+        "account_disabled",
+        "account_enabled",
+    }
+    assert {k for k, spec in ops_issue.KINDS.items() if spec.area == "access"} == kinds
+    assert all(not ops_issue.KINDS[k].workspace_sourced for k in kinds)
