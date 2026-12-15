@@ -20,7 +20,15 @@ import { errText, formatMarketCap } from "../workbench/format";
 import { AuditFolds, AuditSummary, MustSeeList, auditHasNews, useAuditRun } from "./AuditRun";
 import { FactSearch } from "./FactSearch";
 import { leftWords, useHeldRows, type LeftReason } from "./heldRows";
-import { FACT_TITLE, PINNED_FLAG, day, findingCountWords, flagCountWords, valueWords } from "./factWords";
+import {
+  FACT_TITLE,
+  PINNED_FLAG,
+  capUnknownWords,
+  day,
+  findingCountWords,
+  flagCountWords,
+  valueWords,
+} from "./factWords";
 import { Pager } from "./Pager";
 import { panelLinkClick, usePanel, useRowNav, type RowNavProps } from "./panelRows";
 import { reasonWords } from "./staleWords";
@@ -191,13 +199,17 @@ function CapCell({ item }: { item: PlatformQueueItemOut }) {
   const tier = item.cap_tier ?? null;
   const cap = item.cap_usd ?? null;
   if (tier == null || cap == null) {
+    // the specific reason the cap rule gave, in words: the short phrase shown, the full reason on hover
+    const why = capUnknownWords(item.cap_gap, item.cap_note);
     return (
-      <td
-        className="sf-col-cap"
-        data-testid="sf-cap"
-        title="market cap unknown: no share count or recent close, a count withheld, or its share basis or a split awaits review"
-      >
+      <td className="sf-col-cap" data-testid="sf-cap" title={why ? `${why.lead}: ${why.full}` : "market cap unknown"}>
         size unknown
+        {why && (
+          <span className="cf-quiet" data-testid="sf-cap-why">
+            {" "}
+            ({why.short})
+          </span>
+        )}
       </td>
     );
   }

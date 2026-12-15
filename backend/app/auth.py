@@ -48,6 +48,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 from fastapi import Depends, HTTPException, Request, Response
 
+from app import access_issues
 from app.db_conn import get_conn
 from app.throttle import FailureLockout, Reservation
 from domain.settings import get_settings
@@ -595,9 +596,9 @@ def _begin(throttle: FailureLockout, key: str, now: float | None) -> Reservation
 
 def _fail(
     throttle: FailureLockout, key: str, attempt: Reservation | None, now: float | None
-) -> None:
+) -> bool:
     s = get_settings()
-    throttle.fail(
+    return throttle.fail(
         key,
         attempt,
         max_failures=s.login_max_failures,
@@ -616,11 +617,19 @@ def begin_attempt(key: str, *, now: float | None = None) -> Reservation | None:
 
 
 def record_failure(
-    key: str, attempt: Reservation | None = None, *, now: float | None = None
+    key: str,
+    attempt: Reservation | None = None,
+    *,
+    user_id: UUID | None = None,
+    now: float | None = None,
 ) -> None:
     """Count one failed sign-in from ``key`` (the reserved ``attempt``, else a new event);
-    ``login_max_failures`` inside ``login_window_s`` pauses the address for ``login_lockout_s``."""
-    _fail(_logins, key, attempt, now)
+    ``login_max_failures`` inside ``login_window_s`` pauses the address for ``login_lockout_s``. The failure that
+    starts a pause is reported to the issue log (``access_issues.signin_paused``: ``user_id`` is the account the
+    typed address matched, None for an unknown one; never the typed text). Known and unknown addresses take this
+    same path, and the report only enqueues."""
+    if _fail(_logins, key, attempt, now):
+        access_issues.signin_paused(user_id)
 
 
 def begin_password_change(key: str, *, now: float | None = None) -> Reservation | None:
@@ -629,10 +638,16 @@ def begin_password_change(key: str, *, now: float | None = None) -> Reservation 
 
 
 def record_password_change_failure(
-    key: str, attempt: Reservation | None = None, *, now: float | None = None
+    key: str,
+    attempt: Reservation | None = None,
+    *,
+    user_id: UUID | None = None,
+    now: float | None = None,
 ) -> None:
-    """Count one wrong current password for ``key``; the same limits and pause as a failed sign-in."""
-    _fail(_password_changes, key, attempt, now)
+    """Count one wrong current password for ``key``; the same limits and pause as a failed sign-in. The failure
+    that starts a pause is reported for ``user_id`` (``access_issues.password_change_paused``)."""
+    if _fail(_password_changes, key, attempt, now) and user_id is not None:
+        access_issues.password_change_paused(user_id)
 
 
 def throttle_size() -> int:

@@ -41,6 +41,9 @@ commits once per command. ``create`` of an email that exists (case-insensitively
 admin; promote another user first"). To swap the super admin: ``set-role --email new --role super_admin``, then
 ``set-role --email old --role user``.
 
+``disable``, ``enable`` (when it changes the account) and ``reset-password`` are each counted, once committed, as an
+event in the steward's issue log by the account's id (``app/access_issues.py``; written at once, never the email).
+
 ``oauth-client add`` registers an app the steward vetted (OAuth self-registration is off by default, docs/CONNECTORS.md):
 stored as a known client (``registration='static'``), scope ``read steward`` (the consent page caps a grant by the
 user's role), public (PKCE, no secret) unless ``--confidential``, which prints a generated client secret ONCE and
@@ -66,7 +69,7 @@ from uuid import UUID, uuid4
 
 import psycopg
 
-from app import auth, workspace_caps
+from app import access_issues, auth, workspace_caps
 from app.oauth import store as oauth_store
 from db.session import connect
 from domain.scopes import FOUNDING_WORKSPACE_ID
@@ -400,6 +403,26 @@ def _build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _report_reset(conn: psycopg.Connection, email: str) -> None:
+    """Count a committed password reset in the steward's issue log by the account's id. FAIL-OPEN: the reset has
+    already succeeded, so a fault reading the account back is logged and swallowed, never the command's exit.
+    """
+    try:
+        row = auth.find_user_by_email(conn, email)
+        conn.rollback()  # end the read
+        if row is not None:
+            access_issues.account_event("password_reset", row["id"], access_issues.BY_CLI, now=True)
+    except Exception as exc:  # noqa: BLE001
+        try:
+            conn.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        print(
+            f"note: the reset is done; its issue-log report failed ({type(exc).__name__})",
+            file=sys.stderr,
+        )
+
+
 def _read_password(stdin: TextIO) -> str:
     return stdin.readline().rstrip("\r\n")
 
@@ -430,9 +453,19 @@ def run(
             if generated is not None:
                 emit(f"password (shown once): {generated}")
         elif args.cmd in ("disable", "enable"):
-            uid = set_disabled(conn, args.email, args.cmd == "disable")
+            disable = args.cmd == "disable"
+            before = auth.find_user_by_email(conn, args.email)
+            uid = set_disabled(conn, args.email, disable)
             conn.commit()
             emit(f"{args.cmd}d user {uid}")
+            if before is not None and (before["disabled_at"] is None) == disable:
+                # a real change is an event on the steward's Issues tab (a no-op is not)
+                access_issues.account_event(
+                    "account_disabled" if disable else "account_enabled",
+                    uid,
+                    access_issues.BY_CLI,
+                    now=True,
+                )
         elif args.cmd == "set-role":
             uid = set_role(conn, args.email, args.role)
             conn.commit()
@@ -442,6 +475,7 @@ def run(
             generated = reset_password(conn, args.email, pw)
             conn.commit()
             emit("password reset; every session of the user is signed out")
+            _report_reset(conn, args.email)
             if generated is not None:
                 emit(f"password (shown once): {generated}")
         elif args.cmd == "list":

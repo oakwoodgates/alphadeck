@@ -96,7 +96,7 @@ from ingest.edgar.extract import (
     from_predecessor,
     lineage_filer,
 )
-from ingest.edgar.fulltext import DiscoveryUnavailable
+from ingest.edgar.fulltext import DiscoveryDegraded, DiscoveryUnavailable
 from ingest.prices import ingest_security as price_leg
 from ingest.prices.eod_loader import latest_bar_date, recent_distinct_bar_counts
 from ingest.prices.ingest_security import ingest_bars_for_security
@@ -123,7 +123,14 @@ from securities import cik_lineage, coherence, figi, fund_tickers, master
 from securities.business_type import resolve_business_type
 from securities.price_history_health import is_thin_history
 from signals.base import PointInTimeData
-from workbench import draft_jobs, etf_overlap, ingest_jobs, run_loader, triage_store
+from workbench import (
+    discovery_issues,
+    draft_jobs,
+    etf_overlap,
+    ingest_jobs,
+    run_loader,
+    triage_store,
+)
 from workbench.chain_draft import (
     PlacementStatus,
     proposed_from_decomposition,
@@ -1931,11 +1938,18 @@ def start_draft_chain(
             # The exception's own message carries the COUNTS (DiscoveryDegraded: "N/M EFTS pages failed
             # (X%) after retries") — the operator-facing error names the numbers, never just
             # "unavailable" (#9 rule 3: degradation is loud AND specific).
+            if isinstance(
+                exc, DiscoveryDegraded
+            ):  # the steward's issue log: the user and the counts only
+                discovery_issues.report_failed(discovery_issues.CHAIN_DRAFT, user.id, exc)
             raise DraftError(f"discovery unavailable — {exc}; please retry") from exc
         finally:
             own.close()
 
     def _record_run(job: DraftJob, result: ChainDraftOut) -> None:
+        # The run's final state is stored (the job reads done): a run with any gap on its report is one event in
+        # the steward's issue log, by the user's id and the gaps' counts; never the card, a term or a name.
+        discovery_issues.report_degraded(discovery_issues.CHAIN_DRAFT, user.id, result.report)
         # The DISCOVER run-of-record: dump the completed draft + its inputs (write-only, fail-open — see
         # workbench/draft_run_log.py). The thesis captured here is the SAME object execute_draft read, so
         # the artifact's term set is the thesis's full stored set (scope + tiers make the used subset

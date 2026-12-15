@@ -1,4 +1,5 @@
-"""The passenger legs after the artifact (the shell sweep, the SPAC radar, the fund radar, platform extraction):
+"""The passenger legs after the artifact (the shell sweep, the SPAC radar, the fund radar, the audit's missing
+filings, platform extraction):
 a leg that raises or reports per-item errors lands on the finished artifact as ``passenger_failures``, the Admin
 run row carries it on its own field, and a leg that raised on the previous finished live pass too sends one plain
 line. Stubbed legs, the pass's DB-free seams (``test_daily._prime_pass``), artifacts in a tmp dir.
@@ -245,3 +246,93 @@ def test_a_leg_that_recovers_and_raises_twice_again_sends_again(runs, posted):
         path = _artifact(runs, started)
         daily._record_passengers(_outcome(path, started), [_raised("spac_radar")])
     assert len(posted) == 2
+
+
+def test_the_audit_filings_step_is_on_the_artifact_and_a_failed_fetch_is_a_failed_leg(
+    monkeypatch, runs, posted
+):
+    """The audit's missing filings (``pipeline/audit_submissions.py``): its block goes on the finished artifact, and a
+    fetch that failed is a passenger failure (Admin's Nightly issues), counted with its text; the extraction step
+    still runs after it."""
+    from pipeline import audit_submissions
+
+    _prime_pass(monkeypatch)
+    block = {
+        "status": "ok",
+        "max_per_night": audit_submissions.MAX_FETCHES_PER_NIGHT,
+        "wanted": 2,
+        "fetched": 1,
+        "failed": 1,
+        "left": 0,
+        "unparsed": 0,
+        "errors": ["0000000007-26-000001: RuntimeError: SEC is down"],
+        "admin_line": "audit filings: 1 fetched, 1 failed, 0 left for tomorrow",
+    }
+    monkeypatch.setattr(audit_submissions, "run", lambda **k: dict(block))
+    _out, doc = _live_pass(monkeypatch, runs)
+    assert doc["audit_submissions"]["fetched"] == 1 and doc["audit_submissions"]["failed"] == 1
+    assert "platform_extraction" in doc  # the extraction step still ran, last
+    (leg,) = doc["passenger_failures"]["legs"]
+    assert (leg["leg"], leg["raised"], leg["errors"]) == ("audit_submissions", False, 1)
+    assert leg["samples"] == ["0000000007-26-000001: RuntimeError: SEC is down"]
+    assert posted == []  # a failed fetch never pages
+
+
+def test_the_audit_filings_step_reporting_status_error_is_a_failed_leg(monkeypatch, runs, posted):
+    from pipeline import audit_submissions
+
+    _prime_pass(monkeypatch)
+    monkeypatch.setattr(
+        audit_submissions,
+        "run",
+        lambda **k: {"status": "error", "error": "RuntimeError: database down", "errors": []},
+    )
+    _out, doc = _live_pass(monkeypatch, runs)
+    legs = {x["leg"]: x for x in doc["passenger_failures"]["legs"]}
+    assert legs["audit_submissions"]["raised"] is True
+    assert legs["audit_submissions"]["error"] == "RuntimeError: database down"
+
+
+def test_an_early_stop_of_the_audit_filings_step_is_on_the_record_and_never_moves_the_exit(
+    monkeypatch, runs, posted
+):
+    """A stop (the pass's time bound near, or failed fetches in a row) is on the artifact's block and is a
+    passenger entry with what was left, so Nightly issues shows it; the pass's exit code is unchanged (0 here: a
+    pass over no theses)."""
+    from pipeline import audit_submissions
+    from tests.pipeline.test_daily import _tonight
+
+    _prime_pass(monkeypatch)
+    block = {
+        "status": "ok",
+        "wanted": 25,
+        "fetched": 0,
+        "failed": 0,
+        "too_large": 0,
+        "left": 25,
+        "unparsed": 0,
+        "stopped": "the pass's time bound is near",
+        "errors": [],
+        "admin_line": "audit filings: stopped",
+    }
+    seen: dict = {}
+
+    def _stopped(**k):
+        seen.update(k)
+        return dict(block)
+
+    monkeypatch.setattr(audit_submissions, "run", _stopped)
+    out, doc = _live_pass(monkeypatch, runs)
+    assert seen["pass_started_at"] == out.started_at  # the step is handed the pass's start
+    assert doc["audit_submissions"]["stopped"] == "the pass's time bound is near"
+    (leg,) = doc["passenger_failures"]["legs"]
+    assert leg["leg"] == "audit_submissions" and leg["raised"] is False
+    assert leg["samples"] == ["stopped early (the pass's time bound is near); 25 left for tomorrow"]
+    monkeypatch.setattr(daily, "run_daily_pass", lambda **kw: out)
+    _tonight(monkeypatch, _ASOF)
+    try:
+        daily.main(["--asof", _ASOF.isoformat()])
+        code = 0
+    except SystemExit as exc:
+        code = int(exc.code or 0)
+    assert code == 0

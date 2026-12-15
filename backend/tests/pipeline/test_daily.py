@@ -29,7 +29,7 @@ from ingest.edgar.client import RECURRING_CACHE_TTL_S, EdgarClient
 from ingest.edgar.form4 import ingest_form4
 from ingest.edgar.submissions import DelistingFiling
 from notify import ArmedName, LogNotifier
-from pipeline import cron_run_log, daily
+from pipeline import audit_submissions, cron_run_log, daily
 from pipeline.cron_run_log import write_cron_run_log
 from pipeline.ingest_thesis import NameResult
 from pipeline.insider_amendment_scan import AmendmentScan, SweepOutcome
@@ -864,6 +864,9 @@ class _Silent:
         pass
 
 
+_real_audit_submissions = audit_submissions.run
+
+
 def _prime_pass(monkeypatch, *, bench_raises=False, sweep_raises=False):
     """Stub run_daily_pass's seams so the refresh + universe legs run DB-free. Returns (order, calls,
     seen): ``order`` is the recorded call sequence (the load-bearing ordering properties), ``calls``
@@ -945,6 +948,15 @@ def _prime_pass(monkeypatch, *, bench_raises=False, sweep_raises=False):
 
     # the shell-sweep leg (allow_live-gated too, lazily imported from radar.shell_sweep)
     monkeypatch.setattr("radar.shell_sweep.run_shell_sweep", _sweep)
+
+    # the audit's missing filings reads the platform-value TABLES and fetches SEC — DB- and network-free here (a
+    # clean block); proved on a real DB with a fake client in tests/pipeline/test_audit_submissions.py
+    def _submissions(**k):
+        inspect.signature(_real_audit_submissions).bind(**k)
+        order.append("audit_submissions")
+        return _real_audit_submissions(live=False, connect=lambda: None)
+
+    monkeypatch.setattr(audit_submissions, "run", _submissions)
 
     def _run_daily(conn, **k):
         order.append("run_daily")

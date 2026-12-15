@@ -224,13 +224,17 @@ def _mount_hosted() -> None:
             ) from exc
         raise
     from agent_tools.window import NightlyProbes
+    from app.access_issues import mcp_refusal_hook
+    from db.session import connect_request
     from pipeline import nightly_probe
 
-    # the nightly-window note's two read-only probes (W0/M12); agent_tools may not import the database layer
+    # the nightly-window note's two read-only probes (W0/M12) and the refused-bearer report (the issue log);
+    # agent_tools may not import the database layer
     mount_hosted(
         app,
         settings,
         NightlyProbes(lock_held=nightly_probe.lock_held, catch_up_owed=nightly_probe.catch_up_owed),
+        on_refused=mcp_refusal_hook(connect_request),
     )
     mount_oauth(app, settings)
 

@@ -94,6 +94,7 @@ from domain.thesis import (
 )
 from ingest.edgar.client import EdgarClient
 from ingest.edgar.extract import extract_purity_for_security, from_predecessor, lineage_filer
+from ingest.edgar.fulltext import DiscoveryDegraded
 from llm.blueprint import DraftCatalyst, LinkRole, SuggestedEtf, WebResearchStatus
 from llm.client import LLMClient
 from llm.purity_estimate import propose_purity
@@ -116,7 +117,7 @@ from repositories.candidate_repo import (
 )
 from securities import cik_lineage, master
 from signals.base import PointInTimeData
-from workbench import discovery_v2, draft_run_log, run_loader
+from workbench import discovery_issues, discovery_v2, draft_run_log, run_loader
 from workbench.blueprint import (
     BlueprintLinkOut,
     ProbedTermOut,
@@ -2028,6 +2029,7 @@ def start_discovery(
     conn.commit()
 
     steward = user.is_super_admin
+    user_id = user.id
     job_id = job.job_id
 
     def _run() -> None:
@@ -2104,8 +2106,19 @@ def start_discovery(
                 workspace=workspace,
             )
             own.commit()
+            # the run's final state is stored: a run with any gap is one event in the steward's issue log, by the
+            # user's id and the gaps' counts; never the card, a term or a name (workbench/discovery_issues.py)
+            discovery_issues.report_degraded(
+                discovery_issues.BUILD_STUDIO,
+                user_id,
+                res.report,
+            )
         except Exception as exc:  # noqa: BLE001 — capture visible job failure
             own.rollback()
+            if isinstance(
+                exc, DiscoveryDegraded
+            ):  # failed on too many search pages: the counts only
+                discovery_issues.report_failed(discovery_issues.BUILD_STUDIO, user_id, exc)
             ref = uuid4().hex[:10]
             _log.exception("build_studio discovery job %s failed (ref %s)", job_id, ref)
             try:

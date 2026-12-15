@@ -268,7 +268,9 @@ where the run history shows the cron); a change stamp that failed after the newe
 line while its verdict, alarms or Nightly issues are not quiet (`cron_health`, the status route's builder); a
 user whose last Slack delivery failed. **Last 7 days** (`?days=` up
 to 30): the issue log ([OPERATIONS](OPERATIONS.md), "Issue log") less what is open, and an undelivered failure
-alert. **Facts**, folded: the newest dump on disk, steps off or refused, reports this process's writer lost. A user
+alert. Sign-in and access events (pauses, refused tokens, account changes; [AUTH](AUTH.md), "Sign-in protections")
+and degraded discovery runs (by user and counts; [DISCOVERY](DISCOVERY.md), "The run report") are listed here
+only, never as open. **Facts**, folded: the newest dump on disk, steps off or refused, reports this process's writer lost. A user
 shows as an email, a company as ticker and CIK, never a card.
 
 ### Run daily now
