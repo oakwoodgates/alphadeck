@@ -10,7 +10,7 @@ one ``ops_issue.report`` call. The rules (docs/AUTH.md, "Sign-in protections"):
 - **Only enqueue.** ``ops_issue.report`` validates, bounds and queues in microseconds and never raises, so a report
   costs a request nothing measurable, and a known and an unknown address take the same call. A bearer refused at
   ``/mcp`` costs the request one sha256 and one bounded-queue put (``RefusalReporter``); the database lookup that
-  says why runs later on the reporter's own thread, at most ``LOOKUPS_PER_HOUR`` an hour.
+  says why runs later on the reporter's own thread, paced by a token bucket (``LOOKUP_BURST``, ``LOOKUP_REFILL_S``).
 - **Bounded in the table.** Each report's dedupe key is the kind, a fixed phrase and at most one account id, and
   the writer keeps ONE row per key per hour (``n`` counts the repeats, in the database, across processes). So rows
   per hour are at most the kinds times their fixed phrases times (accounts + 1), whatever the request rate.
@@ -18,7 +18,7 @@ one ``ops_issue.report`` call. The rules (docs/AUTH.md, "Sign-in protections"):
   that fills a limit), never on every refused attempt after it. A ``/token`` error and a consent refusal are
   counted each time: their rows stay bounded as above, and the writes are one upsert at a time on the writer's
   single thread behind its bounded queue (``ops_issue.QUEUE_MAX``). A bearer refused at ``/mcp`` is coalesced per
-  reason and user per hour and reported at the 1st, 10th, 100th, ... (``RefusalReporter``).
+  reason and user per hour, reported at the 1st, 10th, 100th, ... and with the hour's total when it ends.
 
 ``db.ops_issue`` imports only psycopg and ``db.session``; importing this module opens nothing.
 """
@@ -53,8 +53,10 @@ WRONG_AUDIENCE = "issued for another resource"
 REVOKED = "revoked"
 EXPIRED = "expired"
 ACCOUNT_DISABLED = "account disabled"
-UNKNOWN_TOKEN = "unknown token"
-NOT_VERIFIED = "not accepted"
+UNKNOWN_TOKEN = "unknown token"  # looked up: not a token this server issued
+NOT_VERIFIED = "not accepted"  # looked up: a known token with none of the reasons above
+LOOKUP_SKIPPED = "not looked up (lookup budget spent)"
+LOOKUP_FAILED = "lookup failed"
 
 # why a consent could not be answered (``app_consent_failed``)
 CONSENT_UNKNOWN = "unknown request"
@@ -104,11 +106,16 @@ def app_signin_limit(which: str) -> None:
     ops_issue.report("app_signin_limit", subject=which, message=f"limit reached: {which}")
 
 
-def mcp_token_refused(reason: str, user_id: UUID | None = None, *, seen: int = 1) -> None:
+def mcp_token_refused(
+    reason: str, user_id: UUID | None = None, *, seen: int = 1, final: bool = False
+) -> None:
     """A bearer was refused at hosted ``/mcp``: ``reason`` is one of the fixed phrases above; ``user_id`` the
-    token's owner when the token is a known one, else None; ``seen`` how many such refusals this process counted
-    this hour (``RefusalReporter`` reports at 1, 10, 100, ...)."""
-    message = f"refused: {reason}" if seen <= 1 else f"refused: {reason} ({seen} this hour)"
+    token's owner when the token is a known one, else None. ``seen`` is how many such refusals this process counted
+    this hour (``RefusalReporter`` reports at 1, 10, 100, ... and once more with the hour's final count).
+    """
+    noun = "refusal" if seen == 1 else "refusals"
+    when = "in the hour" if final else "this hour so far"
+    message = f"refused: {reason} ({seen} {noun} {when})"
     ops_issue.report("mcp_token_refused", user_id=user_id, subject=reason, message=message)
 
 
@@ -132,47 +139,56 @@ def mcp_refusal_reason(row: dict[str, Any] | None) -> tuple[str, UUID | None]:
 REFUSAL_QUEUE_MAX = (
     1000  # refusals waiting for the worker; a full queue drops (counted in ``dropped``)
 )
-LOOKUPS_PER_HOUR = (
-    20  # database lookups per process per UTC hour; past it a refusal is "not accepted"
+LOOKUP_BURST = 5  # lookups the token bucket holds when full
+LOOKUP_REFILL_S = 15.0  # then one lookup every 15 s: at most 5 + 240 an hour, one indexed read each
+IDLE_WAKE_S = (
+    30.0  # the worker wakes this often with no refusal, so an hour rolls (and is reported) on time
 )
-_REPORT_AT = (
-    1,
-    10,
-    100,
-    1000,
-    10000,
-    100000,
-)  # the in-hour counts that make a report (a log scale)
+_REPORT_AT = frozenset({1, 10, 100, 1000, 10000, 100000})  # the in-hour counts that make a report
+
+# the reporter ``app.main`` mounted (``mcp_refusal_hook``): the Issues tab reads its losses (``reporter_losses``)
+_active: RefusalReporter | None = None
 
 
 class RefusalReporter:
     """The fire-and-forget report of a bearer refused at hosted ``/mcp`` (``agent_tools.hosted`` calls it; that
     package may not import the database layer).
 
-    ON THE REQUEST PATH (``__call__``): no I/O, no thread hop, no lock wait past a dict update. The caller hands
-    in the bearer's sha256 (never the bearer), the refusal reason and the user when the verifier knew it; this
-    puts the three on a bounded queue (``REFUSAL_QUEUE_MAX``) and returns. A full queue drops and counts.
+    ON THE REQUEST PATH (``__call__``): no I/O, no thread hop. The caller hands in the bearer's sha256 (never the
+    bearer), the reason and the user when the verifier knew it; this puts the three on a bounded queue
+    (``REFUSAL_QUEUE_MAX``) and returns. A full queue drops and counts (``dropped``).
 
     ON ONE DAEMON WORKER (started lazily): a refusal not yet explained is looked up BY HASH
-    (``store.refusal_lookup``) on a short connection of its own, at most ``LOOKUPS_PER_HOUR`` per UTC hour (a hash
-    seen this hour reuses its answer); past the budget it is "not accepted", unexplained. Then refusals are
-    COALESCED per (reason, user) per hour in memory: a report goes to the issue log only when that pair's count
-    this hour reaches 1, 10, 100, ... (``_REPORT_AT``), its message naming the count. So a flood of junk bearers
-    costs at most the lookup budget and a handful of reports, and never fills the issue log's shared queue.
-    Never raises."""
+    (``store.refusal_lookup``) on a short connection of its own, paced by a token bucket (``LOOKUP_BURST``, then
+    one per ``LOOKUP_REFILL_S``), so a junk flood costs a few lookups and a real token arriving later is still
+    explained. Each case has its own phrase: a known reason, ``unknown token``, ``not accepted`` (known, no
+    reason), ``lookup failed`` (counted in ``lookup_failures``) and ``not looked up (lookup budget spent)``. Only a
+    looked-up answer is cached by hash, and the cache is emptied every UTC hour: it holds at most one entry per
+    lookup, so at most ``LOOKUP_BURST + 3600 / LOOKUP_REFILL_S`` entries.
+
+    Refusals are COALESCED per (reason, user) per hour: a report goes to the issue log when that pair's count
+    reaches 1, 10, 100, ...; when the hour rolls (the worker wakes every ``IDLE_WAKE_S`` even with no refusal),
+    each pair whose last report is not its final count is reported once more with the hour's total. Never raises.
+    """
 
     def __init__(
         self,
         connect: Callable[[], psycopg.Connection],
         *,
         autostart: bool = True,
-        lookups_per_hour: int = LOOKUPS_PER_HOUR,
         clock: Callable[[], datetime] | None = None,
+        monotonic: Callable[[], float] = time.monotonic,
+        burst: int = LOOKUP_BURST,
+        refill_s: float = LOOKUP_REFILL_S,
+        idle_s: float = IDLE_WAKE_S,
     ) -> None:
         self.connect = connect
         self.autostart = autostart
-        self.lookups_per_hour = lookups_per_hour
         self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self.monotonic = monotonic
+        self.burst = burst
+        self.refill_s = refill_s
+        self.idle_s = idle_s
         self._q: queue.Queue[tuple[str, str, str | None] | None] = queue.Queue(
             maxsize=REFUSAL_QUEUE_MAX
         )
@@ -182,10 +198,13 @@ class RefusalReporter:
         self._done = threading.Condition()
         self.dropped = 0
         self.lookups = 0
+        self.lookup_failures = 0
+        self._tokens = float(burst)
+        self._filled_at = monotonic()
         self._hour: str | None = None
-        self._hour_lookups = 0
         self._answers: dict[str, tuple[str, UUID | None]] = {}
         self._counts: dict[tuple[str, UUID | None], int] = {}
+        self._reported: dict[tuple[str, UUID | None], int] = {}
 
     # --- the request path ---------------------------------------------------------------------------------------
 
@@ -231,9 +250,27 @@ class RefusalReporter:
                 self._done.wait(left)
         return True
 
+    def stop(self, timeout_s: float = 5.0) -> None:
+        """Drain, then end the worker thread (tests). Never raises."""
+        try:
+            self.flush(timeout_s)
+            t = self._thread
+            if t is not None and t.is_alive():
+                self._q.put(None, timeout=timeout_s)
+                t.join(timeout_s)
+        except Exception:  # noqa: BLE001
+            pass
+
     def _drain(self) -> None:
         while True:
-            item = self._q.get()
+            try:
+                item = self._q.get(timeout=self.idle_s)
+            except queue.Empty:
+                try:
+                    self._roll()  # no refusal for a while: an ended hour is still reported on time
+                except Exception as exc:  # noqa: BLE001
+                    _log.warning("mcp refusal roll failed (%s)", type(exc).__name__)
+                continue
             if item is None:
                 return
             try:
@@ -247,18 +284,33 @@ class RefusalReporter:
 
     def _roll(self) -> None:
         hour = self.clock().strftime("%Y-%m-%dT%H")
-        if hour != self._hour:
-            self._hour, self._hour_lookups = hour, 0
-            self._answers.clear()
-            self._counts.clear()
+        if hour == self._hour:
+            return
+        for (phrase, uid), n in self._counts.items():
+            if self._reported.get((phrase, uid)) != n:  # the hour's real total, once
+                mcp_token_refused(phrase, uid, seen=n, final=True)
+        self._hour = hour
+        self._answers.clear()
+        self._counts.clear()
+        self._reported.clear()
+
+    def _take_lookup(self) -> bool:
+        now = self.monotonic()
+        self._tokens = min(
+            float(self.burst), self._tokens + (now - self._filled_at) / self.refill_s
+        )
+        self._filled_at = now
+        if self._tokens >= 1.0:
+            self._tokens -= 1.0
+            return True
+        return False
 
     def _explain(self, token_sha256: str) -> tuple[str, UUID | None]:
         known = self._answers.get(token_sha256)
         if known is not None:
             return known
-        if self._hour_lookups >= self.lookups_per_hour:
-            return NOT_VERIFIED, None
-        self._hour_lookups += 1
+        if not self._take_lookup():
+            return LOOKUP_SKIPPED, None
         self.lookups += 1
         try:
             from app.oauth import store  # the SQL store; no MCP SDK import
@@ -269,12 +321,11 @@ class RefusalReporter:
                 conn.rollback()
             finally:
                 conn.close()
-            answer = mcp_refusal_reason(row)
-        except (
-            Exception
-        ) as exc:  # noqa: BLE001 - the lookup failed: still count the refusal, unexplained
+        except Exception as exc:  # noqa: BLE001 - counted, and said as its own phrase; never cached
+            self.lookup_failures += 1
             _log.warning("mcp refusal lookup failed (%s)", type(exc).__name__)
-            answer = (NOT_VERIFIED, None)
+            return LOOKUP_FAILED, None
+        answer = mcp_refusal_reason(row)
         self._answers[token_sha256] = answer
         return answer
 
@@ -288,12 +339,23 @@ class RefusalReporter:
         n = self._counts.get(key, 0) + 1
         self._counts[key] = n
         if n in _REPORT_AT:
+            self._reported[key] = n
             mcp_token_refused(phrase, uid, seen=n)
 
 
 def mcp_refusal_hook(connect: Callable[[], psycopg.Connection]) -> RefusalReporter:
-    """The reporter ``app.main`` hands ``agent_tools.hosted`` (see ``RefusalReporter``)."""
-    return RefusalReporter(connect)
+    """The reporter ``app.main`` hands ``agent_tools.hosted`` (see ``RefusalReporter``); it is the one whose
+    losses the Issues tab shows (``reporter_losses``)."""
+    global _active
+    _active = RefusalReporter(connect)
+    return _active
+
+
+def reporter_losses() -> tuple[int, int]:
+    """``(dropped refusals, failed lookups)`` of the mounted ``/mcp`` refusal reporter since this process
+    started; ``(0, 0)`` when none is mounted."""
+    r = _active
+    return (0, 0) if r is None else (int(r.dropped), int(r.lookup_failures))
 
 
 def _uuid_or_none(value: str | None) -> UUID | None:
@@ -336,6 +398,8 @@ __all__ = [
     "NOT_VERIFIED",
     "REGISTER_PER_ADDRESS",
     "REGISTER_PER_DAY",
+    "LOOKUP_FAILED",
+    "LOOKUP_SKIPPED",
     "REVOKED",
     "RefusalReporter",
     "TOKEN_ERRORS",
@@ -350,5 +414,6 @@ __all__ = [
     "mcp_refusal_reason",
     "mcp_token_refused",
     "password_change_paused",
+    "reporter_losses",
     "signin_paused",
 ]

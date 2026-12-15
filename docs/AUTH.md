@@ -78,12 +78,13 @@ authenticates its own way; none reads workspace data without a user's token ([CO
   that finds no slot in time answers 503 with `Retry-After`, and a 503 never counts as a failure. The throttles
   and the slots are in-process (one API worker).
 - A new password has at least `auth.MIN_PASSWORD_LEN` characters. Changing it signs out every other session.
-- The steward's issue log counts access events (`app/access_issues.py`): a pause or an OAuth limit when it trips, a
-  bearer refused at `/mcp` and why, a failed `/token` request by its standard error code, a consent that could not
-  be answered, and a password reset or an account disabled or enabled. A report names the account's id, or
-  "unknown address"; never typed text, a token or the client address. It only enqueues, on one path for known and
-  unknown addresses; one row per issue an hour bounds the table. A refused `/mcp` bearer queues only its sha256:
-  a worker looks it up later (at most 20 an hour) and reports per reason and user at the 1st, 10th, 100th.
+- The steward's issue log counts access events (`app/access_issues.py`): a pause or OAuth limit when it trips, a
+  bearer refused at `/mcp` and why, a failed `/token` request by error code, an unanswerable consent, and a
+  password reset or account disable or enable. A report names the account's id or "unknown address"; never typed
+  text, a token or the client address. It only enqueues, on one path for known and unknown addresses; one row per
+  issue an hour bounds the table. A refused `/mcp` bearer queues only its sha256; a worker looks it up (a token
+  bucket: 5, then one per 15 s) and reports per reason and user at the 1st, 10th, 100th and the hour's total.
+  Lost reports show as a fact.
 
 ### The cookie and CSRF
 

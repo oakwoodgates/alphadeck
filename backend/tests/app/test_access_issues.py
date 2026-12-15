@@ -474,6 +474,23 @@ def test_a_refused_mcp_request_opens_no_connection_and_makes_no_thread_call(ow, 
     assert opened == [1]
 
 
+@pytest.fixture(autouse=True)
+def _stop_reporters(monkeypatch):
+    """Every ``RefusalReporter`` a test makes is stopped at its end: no worker thread outlives its test."""
+    made: list[access_issues.RefusalReporter] = []
+    real = access_issues.RefusalReporter.__init__
+
+    def init(self, *args, **kwargs):
+        real(self, *args, **kwargs)
+        made.append(self)
+
+    monkeypatch.setattr(access_issues.RefusalReporter, "__init__", init)
+    yield
+    for r in made:
+        r.stop()
+        assert r._thread is None or not r._thread.is_alive()
+
+
 @pytest.mark.ops_issue_db
 def test_five_thousand_junk_bearers_make_bounded_lookups_and_rows(db):
     opened: list[int] = []
@@ -482,18 +499,55 @@ def test_five_thousand_junk_bearers_make_bounded_lookups_and_rows(db):
         opened.append(1)
         return connect()
 
-    reporter = access_issues.RefusalReporter(counting_connect)
+    # the bucket's clock stands still: only the burst is ever available
+    reporter = access_issues.RefusalReporter(counting_connect, monotonic=lambda: 0.0)
     for i in range(5000):
         reporter(store.hash_secret(f"junk-{i}"), "not_verified", None)
         if i % 500 == 499:
             assert reporter.flush(30)
     assert reporter.flush(30) and ops_issue.flush(30)
     assert reporter.dropped == 0
-    assert len(opened) == reporter.lookups <= access_issues.LOOKUPS_PER_HOUR
+    assert len(opened) == reporter.lookups == access_issues.LOOKUP_BURST
     rows, total = _count(db)
-    # "unknown token" (looked up) and "not accepted" (past the hour's lookup budget), each reported at 1, 10,
-    # 100, 1000 within the hour: at most two rows
-    assert rows <= 2 and total <= 8
+    # "unknown token" (the burst's lookups) and "not looked up (lookup budget spent)" (the rest, reported at 1,
+    # 10, 100, 1000 within the hour): two rows
+    assert rows == 2 and total == 5
+
+
+def test_a_real_token_after_a_junk_burst_is_still_explained_a_refill_later(ow, ops_issue_sink):
+    now = [0.0]
+    reporter = access_issues.RefusalReporter(connect, monotonic=lambda: now[0])
+    for i in range(access_issues.LOOKUP_BURST):  # junk empties the bucket
+        reporter(store.hash_secret(f"junk-{i}"), "not_verified", None)
+    reporter(store.hash_secret("junk-while-empty"), "not_verified", None)
+    assert reporter.flush(10)
+    with ow.db.cursor() as cur:
+        cur.execute("UPDATE api_token SET revoked_at = now() WHERE user_id = %s", (ow.users["a"],))
+    ow.db.commit()
+    now[0] += access_issues.LOOKUP_REFILL_S  # one refill later
+    reporter(store.hash_secret(ow.pats["a"]), "not_verified", None)
+    assert reporter.flush(10)
+    got = [(r.subject, r.user_id) for r in _of(ops_issue_sink, "mcp_token_refused")]
+    assert got == [
+        (access_issues.UNKNOWN_TOKEN, None),
+        (access_issues.LOOKUP_SKIPPED, None),  # the budget phrase, never "not accepted"
+        (access_issues.REVOKED, ow.users["a"]),
+    ]
+    assert reporter.lookups == access_issues.LOOKUP_BURST + 1
+
+
+def test_each_case_has_its_own_phrase():
+    phrases = [
+        access_issues.WRONG_AUDIENCE,
+        access_issues.REVOKED,
+        access_issues.EXPIRED,
+        access_issues.ACCOUNT_DISABLED,
+        access_issues.UNKNOWN_TOKEN,
+        access_issues.NOT_VERIFIED,
+        access_issues.LOOKUP_SKIPPED,
+        access_issues.LOOKUP_FAILED,
+    ]
+    assert len(set(phrases)) == len(phrases)
 
 
 def test_no_bearer_at_all_is_a_client_discovering_sign_in_not_a_refusal(ow, ops_issue_sink):
@@ -504,7 +558,7 @@ def test_no_bearer_at_all_is_a_client_discovering_sign_in_not_a_refusal(ow, ops_
     assert _of(ops_issue_sink, "mcp_token_refused") == []
 
 
-def test_a_failed_refusal_lookup_still_counts_the_refusal(ops_issue_sink):
+def test_a_failed_lookup_says_so_and_is_counted(ops_issue_sink):
     def broken():
         raise RuntimeError("no database")
 
@@ -512,27 +566,75 @@ def test_a_failed_refusal_lookup_still_counts_the_refusal(ops_issue_sink):
     reporter(store.hash_secret("some-token"), "not_verified", None)
     assert reporter.flush(10)
     [rep] = _of(ops_issue_sink, "mcp_token_refused")
-    assert rep.subject == access_issues.NOT_VERIFIED and rep.user_id is None
+    assert rep.subject == access_issues.LOOKUP_FAILED and rep.user_id is None
+    assert reporter.lookup_failures == 1
 
 
-def test_refusals_are_coalesced_per_reason_and_user_per_hour(ops_issue_sink):
+def _wait_for(pred, timeout_s: float = 10.0) -> bool:
+    import time
+
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if pred():
+            return True
+        time.sleep(0.02)
+    return pred()
+
+
+def test_refusals_are_coalesced_and_the_hours_total_is_reported_when_it_ends(ops_issue_sink):
     hour = [datetime(2026, 12, 15, 10, 5, tzinfo=timezone.utc)]
-    reporter = access_issues.RefusalReporter(lambda: None, clock=lambda: hour[0])
+    reporter = access_issues.RefusalReporter(lambda: None, clock=lambda: hour[0], idle_s=0.05)
     uid = str(uuid.uuid4())
-    for _ in range(150):
+    for _ in range(99):
         reporter("h", "wrong_audience", uid)
     assert reporter.flush(10)
+    phrase = access_issues.WRONG_AUDIENCE
     assert [r.message for r in _of(ops_issue_sink, "mcp_token_refused")] == [
-        f"refused: {access_issues.WRONG_AUDIENCE}",
-        f"refused: {access_issues.WRONG_AUDIENCE} (10 this hour)",
-        f"refused: {access_issues.WRONG_AUDIENCE} (100 this hour)",
+        f"refused: {phrase} (1 refusal this hour so far)",
+        f"refused: {phrase} (10 refusals this hour so far)",
     ]
-    hour[0] = datetime(
-        2026, 12, 15, 11, 0, tzinfo=timezone.utc
-    )  # a new hour starts the counts over
-    reporter("h", "wrong_audience", uid)
+    # the hour ends and NO refusal arrives: the idle worker still reports the real total, once
+    hour[0] = datetime(2026, 12, 15, 11, 0, tzinfo=timezone.utc)
+    assert _wait_for(lambda: len(_of(ops_issue_sink, "mcp_token_refused")) == 3)
+    assert _of(ops_issue_sink, "mcp_token_refused")[-1].message == (
+        f"refused: {phrase} (99 refusals in the hour)"
+    )
+    reporter("h", "wrong_audience", uid)  # the new hour starts its counts over
     assert reporter.flush(10)
     assert len(_of(ops_issue_sink, "mcp_token_refused")) == 4
+
+
+def test_an_hour_whose_last_report_was_its_total_is_not_reported_again(ops_issue_sink):
+    hour = [datetime(2026, 12, 15, 10, 5, tzinfo=timezone.utc)]
+    reporter = access_issues.RefusalReporter(lambda: None, clock=lambda: hour[0], idle_s=0.05)
+    for _ in range(10):
+        reporter("h", "wrong_audience", None)
+    assert reporter.flush(10)
+    hour[0] = datetime(2026, 12, 15, 11, 0, tzinfo=timezone.utc)
+    reporter("h2", "wrong_audience", None)  # a refusal in the new hour makes the roll happen now
+    assert reporter.flush(10)
+    msgs = [r.message for r in _of(ops_issue_sink, "mcp_token_refused")]
+    assert len(msgs) == 3 and not any("in the hour" in m for m in msgs)
+
+
+def test_the_reporters_losses_show_on_the_issues_tab(client, db, monkeypatch):
+    reporter = access_issues.RefusalReporter(lambda: None, autostart=False)
+    reporter.dropped, reporter.lookup_failures = 4, 1
+    monkeypatch.setattr(access_issues, "_active", reporter)
+    got = client.get("/admin/issues").json()
+    [fact] = [f for f in got["facts"] if f["kind"] == "issue_log_dropped"]
+    assert fact["detail"].startswith(
+        "the /mcp refusal reporter dropped 4 refusals; 1 refusal lookup failed since this process started ("
+    )
+    assert got["read_error"] is False
+
+    def boom():
+        raise RuntimeError("unreadable")
+
+    monkeypatch.setattr(access_issues, "reporter_losses", boom)  # fail-open: no fact, no 500
+    got = client.get("/admin/issues")
+    assert got.status_code == 200
+    assert [f for f in got.json()["facts"] if f["kind"] == "issue_log_dropped"] == []
 
 
 def test_every_access_kind_is_registered_in_the_access_area():
