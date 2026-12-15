@@ -50691,7 +50691,7 @@
           "state"
         ],
         "title": "PlatformCoverageValueOut",
-        "description": "One value of a Fact Coverage row. ``state`` is the ``ValueState`` (``no_value`` with its ``reason``,\n``from_filing``, ``awaiting_steward``, ``verified``); ``pending`` a newer candidate waits beside the value\nshown; ``pinned`` the steward reviews every future filing value by hand. With a value shown: ``ratifier``\n(``machine`` / ``carried`` / ``steward``), ``ratified_by`` who set it (``auto``, ``operator`` or the steward's\nemail), ``valid_from`` its date and ``age_days`` its age on the read's market date. ``open_flags`` counts the\nopen flags from users on this value and ``open_findings`` its open audit findings (numbers only, never whose or\nwhat note)."
+        "description": "One value of a Fact Coverage row. ``state`` is the ``ValueState`` (``no_value`` with its ``reason``,\n``from_filing``, ``awaiting_steward``, ``verified``); ``pending`` a newer candidate waits beside the value\nshown; ``pinned`` the steward reviews every future filing value by hand. With a value shown: ``ratifier``\n(``machine`` / ``carried`` / ``steward``), ``ratified_by`` who set it (``auto``, ``operator`` or the steward's\nemail), ``valid_from`` its date and ``age_days`` its age on the read's market date. ``open_flags`` counts the\nopen flags from users on this value and ``open_findings`` its open audit findings, none on a value since replaced\n(numbers only, never whose or what note)."
       },
       "PlatformDecisionOut": {
         "properties": {

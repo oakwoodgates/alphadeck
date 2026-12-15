@@ -21892,8 +21892,8 @@ export interface components {
          *     shown; ``pinned`` the steward reviews every future filing value by hand. With a value shown: ``ratifier``
          *     (``machine`` / ``carried`` / ``steward``), ``ratified_by`` who set it (``auto``, ``operator`` or the steward's
          *     email), ``valid_from`` its date and ``age_days`` its age on the read's market date. ``open_flags`` counts the
-         *     open flags from users on this value and ``open_findings`` its open audit findings (numbers only, never whose or
-         *     what note).
+         *     open flags from users on this value and ``open_findings`` its open audit findings, none on a value since replaced
+         *     (numbers only, never whose or what note).
          */
         PlatformCoverageValueOut: {
             /** State */

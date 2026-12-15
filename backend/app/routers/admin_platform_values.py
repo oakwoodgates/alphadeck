@@ -683,8 +683,8 @@ class PlatformCoverageValueOut(BaseModel):
     shown; ``pinned`` the steward reviews every future filing value by hand. With a value shown: ``ratifier``
     (``machine`` / ``carried`` / ``steward``), ``ratified_by`` who set it (``auto``, ``operator`` or the steward's
     email), ``valid_from`` its date and ``age_days`` its age on the read's market date. ``open_flags`` counts the
-    open flags from users on this value and ``open_findings`` its open audit findings (numbers only, never whose or
-    what note)."""
+    open flags from users on this value and ``open_findings`` its open audit findings, none on a value since replaced
+    (numbers only, never whose or what note)."""
 
     state: str
     reason: str | None = None
@@ -2014,17 +2014,22 @@ class _CoverageRow:
 def _coverage_rows(conn: psycopg.Connection, day: date) -> list[_CoverageRow]:
     """Every company on at least one live card with both states, in a FIXED number of statements whatever the
     set's size: the card counts (one, counts only), the master's ticker and name (one), ``read_states`` once per
-    value type for all ids (never a loop over companies) and the open flags and findings (one grouped statement).
+    value type for all ids (never a loop over companies), the open flags (one grouped statement) and the open audit
+    findings (``flags.audit_findings_by_company``, the queue's own split: one read, then a fixed number when there is
+    any). ``open_findings`` counts only the findings NOT on a value since replaced (``flags.is_replaced``), as the
+    Audit findings card does.
     """
     counts = live_card_counts(conn)
     ids = list(counts)
     names = repo.companies(conn, ids)
     by_type = {ft: state.read_states(conn, ids, ft, asof=day) for ft in FACT_TYPES}
     open_flags = flags.open_by_company(conn, ids)
+    findings = flags.audit_findings_by_company(conn, ids)
     rows = []
     for sid in ids:
         master = names.get(sid) or {}
         by_origin = open_flags.get(sid) or flags.OpenByOrigin()
+        found = findings.get(sid) or flags.AuditFindings()
         rows.append(
             _CoverageRow(
                 security_id=sid,
@@ -2033,7 +2038,7 @@ def _coverage_rows(conn: psycopg.Connection, day: date) -> list[_CoverageRow]:
                 cards=counts[sid],
                 states={ft: by_type[ft][sid] for ft in FACT_TYPES},
                 open_flags=by_origin.user,
-                open_findings=by_origin.audit,
+                open_findings=found.current,
             )
         )
     return rows

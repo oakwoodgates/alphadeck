@@ -187,9 +187,8 @@ audit found. It is never a user's flag, and nothing user-side reads it.
 - **The steward's side.** The queue counts findings apart (`open_findings`, section `audit_findings`); a company
   with only a finding counts in the owed number. A superseded finding is not counted there and is never owed: the
   queue lists it under section `superseded_findings` and each row's `superseded_findings` (the value it was about
-  and the value shown now); in the whole queue its wait counts only when nothing else of the company waits. Two
-  reads still count every open finding, including those on a replaced value: Fact Coverage's `open_findings`, and
-  the vendor check's queue reason (`pipeline/vendor_share_check.py`). The company page marks such a finding "on a
+  and the value shown now); in the whole queue its wait counts only when nothing else of the company waits. Fact
+  Coverage's `open_findings` and the vendor check's queue reason use the same rule. The company page marks such a finding "on a
   value since replaced" (`superseded`), in quiet words. Shared facts shows an Audit findings card after User flags (URL prefix `af`), with the
   superseded ones in a quiet fold at its foot, "On a value since replaced (N)", collapsed by default and never a
   badge (URL `afs.open=1`; WB#2, WB#3); the company page has its own block per value, in its own words: "Raised by

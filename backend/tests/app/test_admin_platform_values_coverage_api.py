@@ -310,6 +310,52 @@ def test_an_audit_finding_counts_apart_from_the_users_flags(world, db):
     assert "Audit:" not in _body_text(world)
 
 
+def test_a_finding_on_a_replaced_value_is_not_counted(world, db):
+    """A finding whose share count has since been replaced (the as-of read picks a newer fact,
+    ``flags.is_replaced``) is not counted in ``open_findings``, as on the queue's Audit findings card; it stays
+    open. A finding on the value shown today counts."""
+    ids = _scene(world, db)
+    fil = ids["FIL"]
+    user_flags.raise_audit_finding(
+        db,
+        steward_user_id=world["users"]["s"],
+        security_id=fil,
+        value_type="shares_outstanding",
+        note="Audit: [key ab] stale-18m: old",
+    )
+    db.commit()
+    ingest_shares_outstanding(
+        db,
+        fil,
+        shares=12_000_000,
+        source="cover",
+        source_ref=NEW_REF,
+        event_date=world["asof"] - timedelta(days=5),
+        ratified_by="auto",
+        tenant_id=DATA_TENANT_ID,
+    )  # a newer filing replaces the value the finding was about
+    db.commit()
+    got = _body(world)
+    by = {i["ticker"]: i for i in got["items"]}
+    assert by["FIL"]["shares"]["open_findings"] == 0
+    assert got["totals"]["shares_outstanding"]["open_findings"] == 0
+    db.rollback()
+    assert user_flags.open_by_company(db, [fil])[fil].audit.shares == 1  # still open
+    db.rollback()
+    # a finding on the value shown now counts
+    user_flags.raise_audit_finding(
+        db,
+        steward_user_id=world["users"]["s"],
+        security_id=fil,
+        value_type="shares_outstanding",
+        note="Audit: [key cd] stale-18m: new",
+    )
+    db.commit()
+    got = _body(world)
+    assert {i["ticker"]: i for i in got["items"]}["FIL"]["shares"]["open_findings"] == 1
+    assert got["totals"]["shares_outstanding"]["open_findings"] == 1
+
+
 def _body_text(world) -> str:
     r = world["s"].get(COVERAGE)
     assert r.status_code == 200, r.text
