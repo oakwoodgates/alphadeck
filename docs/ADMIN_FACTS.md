@@ -11,6 +11,7 @@ counts, the other queues): [ADMIN](ADMIN.md). The values themselves and the deci
 | Piece | Module |
 |---|---|
 | The queue cards and the Discovered-pen list | `frontend/src/admin/SharedFacts.tsx` |
+| The share-count audit on the Audit findings card | `frontend/src/admin/AuditRun.tsx`; `useShareAudit`, `useRaiseAuditFindings`; `app/routers/admin_share_audit.py` |
 | Fact coverage | `frontend/src/admin/FactCoverage.tsx` |
 | Each card's view in the URL; the shared pager | `frontend/src/admin/queueView.ts`, `Pager.tsx` |
 | The company page | `CompanyFacts.tsx`, `CorrectForm.tsx`, `FlagsFromUsers.tsx`, `FactSearch.tsx` |
@@ -65,6 +66,20 @@ The steward's way into shared share counts and cash/burn, from `GET /admin/platf
   and never a badge (WB#3); opened, each row says the value the finding was about and the value shown now
   (`section=superseded_findings`, Discovered-pen-only companies included). The card shows while the fold has a
   row, even with nothing owed. The finding stays open and is closed on the company page as any finding is (WB#2).
+- The share-count audit on the Audit findings card (`GET /admin/share-audit`, the nightly run's stored result;
+  [VALUE_FLAGS](VALUE_FLAGS.md#audit-findings)). Under the title, one line in the server's words: when it last ran
+  and its counts, or plainly "The share-count audit has not run since ..." (no run, or none in 4 days), and "Found
+  by an earlier version of the audit" when the run's code is not the server's; no badge. Then "May show a wrong
+  number (N)": each value whose shown number may be wrong with no open finding on it, with the company (a link that
+  opens the side panel), the value and date the audit read, the reason and a closed "evidence" fold. N counts the
+  owed ones and joins the card's count and the tab's badge (`section_counts.audit_must_see`; `facts` counts each
+  company once). A value listed but not owed stays, grayed, saying why: changed since the audit, kept since, a
+  user's flag open, on no card, only in a Discovered pen (WB#2). Over 200 rows, "and N more". **Raise as findings**
+  shows only while something can be raised, disabled with the reason beside it on a stale run or one by an earlier
+  version; after a click it says "N raised: they are in the findings below" and what it skipped, and the raised rows
+  list in the card's table. Under the superseded fold, two quiet folds, collapsed, never owed, each read when
+  opened and paged: "Needs a reader (N)" and "Could not be checked (N)". The card shows while the audit has any row
+  or has not run; a fresh run with nothing listed is one quiet line in the calm card.
   Discovered-pen-only companies stay uncounted in a quiet folded card below (`pen=only`), each tab's of its own
   section (`facts` or `cash_burn`).
 - "Massive.com disagrees", after Audit findings, is its own read (`GET /admin/platform-values/vendor-disagrees`):
@@ -77,9 +92,10 @@ The steward's way into shared share counts and cash/burn, from `GET /admin/platf
 ### Views in the URL
 
 Each list (the four queue cards, the Discovered-pen list, Fact coverage) keeps its view in the URL, one prefix per
-card: `sc` Share count, `uf` User flags, `af` Audit findings, `afs` its fold of findings on a value since replaced (sorted by wait), `vd` Massive.com disagrees (page and size only), `cb` Cash and burn, `cbr` its mid and large fold, `pen`, `fc`. A card's sort, order, flag filter, page and
+card: `sc` Share count, `uf` User flags, `af` Audit findings, `afs` its fold of findings on a value since replaced (sorted by wait), `anr` and `aun` its
+audit folds (open, page and size), `vd` Massive.com disagrees (page and size only), `cb` Cash and burn, `cbr` its mid and large fold, `pen`, `fc`. A card's sort, order, flag filter, page and
 page size are `<card>.sort`, `.order`, `.flag`, `.page`, `.size` (`cb` and `cbr` sort by size by default);
-`pen.open`, `afs.open`, `cbr.open`, `fc.open`, `fc.value` and `fc.state` hold the rest. Back, a reload and a shared link restore the exact view.
+`pen.open`, `afs.open`, `anr.open`, `aun.open`, `cbr.open`, `fc.open`, `fc.value` and `fc.state` hold the rest. Back, a reload and a shared link restore the exact view.
 
 - A default is written by deleting its param, and a malformed value reads as the default (the `?asof=` rule).
 - Every change replaces the history entry, like the Cockpit's `?name=`: each has its inverse on screen (WB#1), and
@@ -97,9 +113,12 @@ page size are `<card>.sort`, `.order`, `.flag`, `.page`, `.size` (`cb` and `cbr`
 
 It shows each value's state, versions, decisions and candidates with the located filing passage. A flag candidate
 offers a plain-English explanation that never supplies a value (`POST /workbench/facts/explain`). The decisions
-(Approve, Fix as `correct`, Dismiss, Undo, Pin, Unpin) follow [PLATFORM_VALUES](PLATFORM_VALUES.md), "The steward";
-value flags close or reopen here ([VALUE_FLAGS](VALUE_FLAGS.md), "The steward's side"). Extract now runs
-extraction's per-company step on a click, a steward attempt with no undo
+(Approve, Fix as `correct`, Dismiss, Undo, Pin, Unpin) follow [PLATFORM_VALUES](PLATFORM_VALUES.md), "The steward".
+Approve and Fix each take a required note (at least 20 characters: the filing, the sentence that decides it, the
+second source; the button stays disabled until it is filled); the decision list shows it as plain text, and "no note
+recorded" on an older decision. It is stored only on the decision, so no user sees it. Value flags close or reopen
+here ([VALUE_FLAGS](VALUE_FLAGS.md), "The steward's side"). Extract now runs extraction's per-company step on a
+click, a steward attempt with no undo
 ([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md)); each value's history lists recent attempts. Every write refreshes
 the queue and Fact coverage.
 

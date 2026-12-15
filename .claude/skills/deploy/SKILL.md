@@ -35,7 +35,10 @@ description: >-
 4. A frontend change: open the changed control on `http://localhost:8080`.
 
 **By hand,** only when the wrapper cannot run. Apply its guards yourself: not 22:20 to 22:50 New York time, not
-while `/admin/status` reads `cron.status: running`, not during a hand editions cut. With `P="docker compose -f
+while `/admin/status` reads `cron.status: running`, not during a hand editions cut.
+
+The nightly work ends with the wake's last step, `share_audit`, which the wrapper does not check: wait for the
+sidecar's `daily-cron: next run` line ([OPERATIONS], "Windows"). With `P="docker compose -f
 docker-compose.yml -f docker-compose.prod.yml"`:
 
 1. `$P exec -T backend python -m pipeline.backup --label pre-deploy-<topic>`.

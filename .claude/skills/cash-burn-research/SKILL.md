@@ -62,7 +62,8 @@ than its market cap. A flag beats a wrong value marked correct; "leave flagged" 
 5. Report, in this order:
    - "Decide first": every row with any doubt, the doubt and the recommendation in their own columns.
    - The click table, only rows to click exactly as written: ticker, Approve or Fix, cash, quarterly burn, period
-     end, form, accession.
+     end, form, accession, the note to paste (Approve and Fix require one, 20 characters or more: the filing, the
+     deciding sentence quoted, the second source).
    - Leave flagged: ticker and a one-line reason.
    - The two questions: runway in quarters (cash over quarterly burn), and cash against the approximate market cap.
    - "Noticed, not acted on": reader patterns, impossible caps.
@@ -75,6 +76,7 @@ than its market cap. A flag beats a wrong value marked correct; "leave flagged" 
 ## Checks
 
 - Every click row names its accession and period end, and the checker confirmed it.
+- Every Approve or Fix row carries its note to paste.
 - Every quarter names both year-to-date figures and their filings, or says it is a printed first quarter.
 - The checker read every company's filing list itself.
 

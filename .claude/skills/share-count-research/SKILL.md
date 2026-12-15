@@ -57,19 +57,19 @@ Agents research flagged share counts; the steward clicks in Admin, Facts & flags
    - Leave flagged, with the value: a planned ("after this offering"), "approximately" or undated count;
      a dated count followed by an offering or consolidation no filing has counted.
    - One filing, no vendor count: "one source", the steward's call.
-   - Audit finding: Close as kept with a note, or Fix then Close as fixed. A count since replaced by a
-     correct one (a standing Approve or Fix): Close as fixed with a note. "Statements disagree" often
-     compares another date's number. Deregistered or delisted, stale-only: Close as kept, the note naming
+   - Audit finding: Close as kept, or Fix then Close as fixed. A count since replaced by a standing
+     Approve or Fix: Close as fixed. "Statements disagree" often compares another date's number. Deregistered or delisted, stale-only: Close as kept, the note naming
      the Form 15, 15F or 25 (the Stale companies tab owns this, [STALE_COMPANIES]).
 6. Report, clicks first, one table per action:
    - Fix: ticker, count in digits, as of, share basis, ADS status and ratio, full filing URL or "same as
-     prefilled", reason.
-   - Approve: ticker, the candidate's count.
-   - Close as kept, Close as fixed: ticker, the note to paste (filing, deciding sentence, second source).
+     prefilled", note.
+   - Approve: ticker, the candidate's count, note. Close as kept, Close as fixed: ticker, note.
+   - Each row's note to paste (required, 20 characters minimum): the filing, the deciding sentence
+     quoted, the second source.
    - A click table holds only rows to click as written. A row with any doubt goes in a "decide first"
-     table above it, never a footnote. Anything to do differently on a row is a column in that row.
-   - Then "Vendor differs, count is right" (filings verify it, Massive.com will not match; no click) and
-     "Noticed, not acted on" (missing splits, reader bugs, wrong price symbols).
+     table above it, never a footnote. Any difference on a row is a column in that row.
+   - Then "Vendor differs, count is right" (filings verify it; no click) and "Noticed, not acted on"
+     (missing splits, reader bugs, wrong price symbols).
    - Then per ticker: the quote, its document, the second source. Then what was not read or decided.
 7. Merge the reports; name any pattern two agents treated differently.
 8. After the clicks, first name the table and tickers checked; if "check the N" fits two lists, check the
@@ -80,6 +80,7 @@ Agents research flagged share counts; the steward clicks in Admin, Facts & flags
 ## Checks
 
 - Every Approve or Fix names two sources or says "one source".
+- Every Approve or Fix row carries its note to paste.
 - Every multi-class verdict quotes a sentence and names its document.
 - Counts and dates are exact as the filing prints them; no ticker is in two reports.
 - Each report lists the filings read outside the cache.

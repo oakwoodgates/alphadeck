@@ -17,6 +17,7 @@ import {
 import { labelCurrency } from "../components/currency";
 import { ASOF, adminTabPath, companyFactsPath, validAsof } from "../nav";
 import { errText, formatMarketCap } from "../workbench/format";
+import { AuditFolds, AuditSummary, MustSeeList, auditHasNews, useAuditRun } from "./AuditRun";
 import { FactSearch } from "./FactSearch";
 import { leftWords, useHeldRows, type LeftReason } from "./heldRows";
 import { FACT_TITLE, PINNED_FLAG, day, findingCountWords, flagCountWords, valueWords } from "./factWords";
@@ -53,7 +54,9 @@ import {
 // below, reversible in one click (WB#1), and are not asked for until opened. Rows keep the server's order (no client
 // re-sort). The Cash & burn tab lists the small companies (nano, micro, small and every unknown cap) with a quiet
 // approximate cap and tier, smallest first, and folds the mid and large ones into one quiet card below (WB#2: an
-// explicit, reversible fold, never a removal).
+// explicit, reversible fold, never a removal). The Audit findings card also carries the share-count audit's stored run
+// (AuditRun.tsx): when it last ran, the values that may show a wrong number (owed, with "Raise as findings") and two
+// quiet folds; its header counts its open findings plus those values.
 
 const DAY_MS = 86_400_000;
 
@@ -488,6 +491,8 @@ function QueueSectionCard({
   flagCounts,
   asof,
   sizeGroup = "all",
+  owedTotal,
+  lead,
   children,
 }: {
   card: CardKey;
@@ -498,6 +503,11 @@ function QueueSectionCard({
   flagCounts?: PlatformQueueFlagCountOut[];
   asof: string | null;
   sizeGroup?: PlatformQueueSizeGroup;
+  /** the header's owed count when the card owes more than its table lists (Audit findings: its open findings plus
+   *  the share-count audit's must-see values); the table's own total otherwise */
+  owedTotal?: number;
+  /** content between the header and the table (the Audit findings card's audit run: its line and must-see list) */
+  lead?: ReactNode;
   /** quiet content under the table (the Audit findings card's fold of findings on a value since replaced) */
   children?: ReactNode;
 }) {
@@ -530,6 +540,7 @@ function QueueSectionCard({
         : page.data?.flag_counts?.shares_outstanding;
   const visibleFlags = (pillCounts ?? []).filter((f) => f.count > 0);
   const selectFlag = (f: string | null) => onView({ ...view, flag: f, page: 1 });
+  const owed = owedTotal ?? sectionTotal;
 
   return (
     <section className="adm-card" data-testid={testId}>
@@ -537,13 +548,13 @@ function QueueSectionCard({
           this visit stays for its grayed rows, its count quiet */}
       <div className="adm-h">
         {title}
-        {sectionTotal > 0 ? (
+        {owed > 0 ? (
           <span
             className="adm-loud"
             data-testid={`${testId}-count`}
-            title={`${sectionTotal} ${plural(sectionTotal, "company awaits", "companies await")} you`}
+            title={`${owed} ${plural(owed, "company awaits", "companies await")} you`}
           >
-            {sectionTotal} owed
+            {owed} owed
           </span>
         ) : (
           <span className="adm-sub" data-testid={`${testId}-count`}>
@@ -551,6 +562,7 @@ function QueueSectionCard({
           </span>
         )}
       </div>
+      {lead}
       {visibleFlags.length > 0 && (
         <div
           className="sf-pills"
@@ -797,6 +809,12 @@ function FactsQueue({ asof }: { asof: string | null }) {
   // audit findings on a share count since replaced: listed quietly on the Audit findings card, never owed
   const supersededCount = sc?.superseded_findings ?? 0;
   const cashBurnCount = sc?.cash_burn ?? 0;
+  // the share-count audit's must-see values with no open finding (owed; `facts` counts each company once)
+  const mustSeeCount = sc?.audit_must_see ?? 0;
+  const audit = useAuditRun();
+  // the audit's part of the card shows whenever it has anything to say: listed rows, a run that is missing, unreadable
+  // or older than 4 days, or a read that failed. A fresh run that found nothing is the calm card's quiet line.
+  const auditSays = auditHasNews(audit.data) || audit.isError || mustSeeCount > 0;
   const owed = sc?.facts ?? 0;
   // A card shown this visit stays until the page is left, even when its count reaches 0, so the rows the steward
   // just decided stay on screen, grayed (heldRows.ts); its count turns quiet. A fresh visit shows only non-empty ones.
@@ -808,7 +826,9 @@ function FactsQueue({ asof }: { asof: string | null }) {
   ].filter((s): s is string => Boolean(s));
   if (nonEmpty.some((s) => !seen.has(s))) setSeen(new Set([...seen, ...nonEmpty]));
   const shows = (section: string, count: number) => count > 0 || seen.has(section);
-  const showSectionCards = Boolean(head.data && (owed > 0 || seen.size > 0 || supersededCount > 0));
+  const showSectionCards = Boolean(
+    head.data && (owed > 0 || seen.size > 0 || supersededCount > 0 || auditSays),
+  );
   // cash and burn waits on its own tab: said quietly here, as a link, so nothing seems to vanish (WB#2)
   const elsewhere =
     cashBurnCount > 0 ? (
@@ -850,16 +870,24 @@ function FactsQueue({ asof }: { asof: string | null }) {
               asof={asof}
             />
           )}
-          {(shows("audit_findings", findingsCount) || supersededCount > 0) && (
+          {(shows("audit_findings", findingsCount) || supersededCount > 0 || auditSays) && (
             <QueueSectionCard
               card="af"
               section="audit_findings"
               title="Audit findings"
               testId="sf-section-audit-findings"
               sectionTotal={findingsCount}
+              owedTotal={findingsCount + mustSeeCount}
               asof={asof}
+              lead={
+                <>
+                  <AuditSummary />
+                  <MustSeeList />
+                </>
+              }
             >
               <SupersededFold total={supersededCount} asof={asof} />
+              <AuditFolds />
             </QueueSectionCard>
           )}
           {elsewhere}
@@ -877,6 +905,7 @@ function FactsQueue({ asof }: { asof: string | null }) {
           ) : (
             <div className="adm-line adm-quiet">Nothing awaits you here</div>
           )}
+          {head.data && <AuditSummary className="adm-sub adm-quiet" />}
           {elsewhere}
           {search}
         </section>

@@ -1490,7 +1490,12 @@ def test_a_decided_reading_is_not_queued_again_until_its_decision_is_undone(db, 
         did = steward.dismiss(db, first.candidate_id, by=STEWARD, reason="dual class", wait_s=0)
     elif decide == "approve":
         did = steward.approve(
-            db, first.candidate_id, by=STEWARD, wait_s=0, cache_dir=Path("does-not-exist")
+            db,
+            first.candidate_id,
+            by=STEWARD,
+            wait_s=0,
+            cache_dir=Path("does-not-exist"),
+            note="test: the filing cover states this count; vendor agrees",
         )
     else:
         did = steward.correct(
@@ -1504,6 +1509,7 @@ def test_a_decided_reading_is_not_queued_again_until_its_decision_is_undone(db, 
             candidate_id=first.candidate_id,
             wait_s=0,
             cache_dir=Path("does-not-exist"),
+            note="test: the filing cover states this count; vendor agrees",
         )
     nothing = _record(
         db, sid, ExtractionResult(facts=[], empty_reason="cover-not-located"), **only_shares

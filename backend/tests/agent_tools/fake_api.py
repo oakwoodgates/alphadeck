@@ -235,6 +235,13 @@ def _admin_status(api: FakeApi, query: dict[str, str]):
 _FLAG_SLUG = re.compile(r"^[a-z0-9-]{1,64}$")
 
 
+def _admin_share_audit(api: FakeApi, query: dict[str, str]):
+    """``GET /admin/share-audit``: ``api.share_audit`` (default: ``afx.share_audit()``)."""
+    return _admin(
+        api, query, lambda: api.share_audit if api.share_audit is not None else afx.share_audit()
+    )
+
+
 def _admin_queue(api: FakeApi, query: dict[str, str]):
     """``GET /admin/platform-values/queue``: the API's ``pen``, ``section``, ``flag`` filters and paging over ``api.queue``."""
     try:
@@ -336,6 +343,7 @@ ROUTES: tuple[tuple[str, str | re.Pattern[str], Callable[..., tuple[int, object]
     ("GET", re.compile(r"^/admin/splits/(?P<version_id>[^/]+)/tape$"), _admin_split_tape),
     ("GET", "/admin/status", _admin_status),
     ("GET", "/admin/platform-values/queue", _admin_queue),
+    ("GET", "/admin/share-audit", _admin_share_audit),
     ("GET", re.compile(r"^/admin/platform-values/(?P<security_id>[^/]+)$"), _admin_company),
     ("GET", "/admin/insider-holds", _admin_holds),
     (
@@ -392,6 +400,7 @@ class FakeApi:
         playbooks: list[dict] | None = None,
         playbook_details: dict[str, dict] | None = None,
         filing_cache: object = None,
+        share_audit: dict | None = None,
     ) -> None:
         # GET /auth/me answers this role (None = 404): what a stdio server learns its scopes from
         self.me_role = me_role
@@ -424,6 +433,8 @@ class FakeApi:
         self.playbook_details = playbook_details or {}
         # a cache-shaped folder the filing reader's real route functions read (``tests/filing_cache_fixtures.py``)
         self.filing_cache = filing_cache
+        # the GET /admin/share-audit payload (default: afx.share_audit())
+        self.share_audit = share_audit
         self.requests: list[tuple[str, str, dict]] = []
 
     def route(self, method: str, path: str, query: dict[str, str]) -> tuple[int, object]:

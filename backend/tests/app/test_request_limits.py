@@ -411,6 +411,7 @@ def _fact(card, **over) -> dict:
         "source_ref": "https://www.sec.gov/Archives/edgar/data/1/x.htm",
         "event_date": "2026-06-30",
         "shares": 1_000_000,
+        "note": "10-Q cover states the count; vendor agrees",  # required on a steward's confirm
         **over,
     }
 

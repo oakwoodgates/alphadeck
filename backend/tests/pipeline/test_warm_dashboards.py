@@ -15,7 +15,8 @@ What is pinned here, and where it is real:
   pre-F1 rule) misses the next morning's default read;
 - the WORKSPACES (docs/DASHBOARDS.md rule 7): the job walks every workspace and sends ``X-Alphadeck-Workspace`` per request
   beside the system token, under the one budget, and ``--workspace`` scopes a hand run;
-- the WIRING: ``warm_dashboards`` is the last thing in the nightly wake, fail-open and always 0 (so it can never
+- the WIRING: ``warm_dashboards`` is the last step of the nightly wake that moves a dashboard's cache (only the
+  share-count audit, which writes no row, follows it), fail-open and always 0 (so it can never
   change the pass's status or exit code), and the compose service carries the env it reads.
 
 ``FRONTEND_DEFAULT_QUERY`` below is a hand-copied mirror of what each page's hook sends on its default view (the
@@ -1172,7 +1173,7 @@ def _code_lines() -> list[str]:
     return [ln.strip() for ln in SCRIPT.splitlines() if not ln.strip().startswith("#")]
 
 
-def test_the_warm_up_is_the_last_step_of_the_nightly_wake_after_the_editions_page():
+def test_the_warm_up_is_the_last_cache_step_of_the_nightly_wake_after_the_editions_page():
     code = _code_lines()
     calls = [i for i, ln in enumerate(code) if ln == 'warm_dashboards "${_last}"']
     assert len(calls) == 1  # once, in the nightly loop
@@ -1186,7 +1187,9 @@ def test_the_warm_up_is_the_last_step_of_the_nightly_wake_after_the_editions_pag
         "prune_expired",
         "prune_change_log",
     ]
-    assert code[at + 1 : at + 3] == ["fi", "done"]  # and nothing follows it in the wake
+    # nothing follows it in the wake but the share-count audit (2026-12-14), which moves no dashboard's cache: it
+    # writes no database row, only its own stored run
+    assert code[at + 1 : at + 4] == ['share_audit "${_last}"', "fi", "done"]
     assert [ln for ln in code if "pipeline.warm_dashboards" in ln] == [
         'timeout -k 30 "${WARM_DASHBOARDS_TIMEOUT_S}" python -m pipeline.warm_dashboards --night "$1"'
     ]

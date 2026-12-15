@@ -2,12 +2,15 @@ import { useState } from "react";
 
 import type { PlatformCandidateOut, PlatformCorrectIn, PlatformFactType } from "../api/hooks";
 import { cashSymbol, labelCurrency, storedCurrency } from "../components/currency";
-import { FILING_NOT_ON_FILE_WORDS, filingWords } from "./factWords";
+import { LIMITS } from "../api/limits";
+import { DECISION_NOTE_HELP, FILING_NOT_ON_FILE_WORDS, filingWords, noteReady } from "./factWords";
 
 // The steward's "Fix" form (S15: the button reads "Fix…", never "Correct…", which read as "mark as correct"; the
 // route and the decision's action key stay `correct`): the value they type, the filing it comes from, and the date
 // the filing states the value as of. It starts from the candidate (when one waits), the value shown, or an undone
-// fix's set-aside version ("Fix again"), and refuses to send a blank value, a blank filing URL or a blank date. The
+// fix's set-aside version ("Fix again"), and refuses to send a blank value, a blank filing URL, a blank date or a note
+// under LIMITS.decisionNoteMin characters (the note is required: the filing, the sentence that decides it, the second
+// source; it is stored on the decision and shown wherever the decision is). The
 // server judges the rest (a date older than the value shown is refused with its own sentence, shown beside the form
 // by the block). A cash/burn value also takes its statement currency (an ISO code, e.g. CNY; blank = not recorded,
 // never assumed USD) and the part of the cash that is short-term investments (blank = no split recorded; never
@@ -145,11 +148,11 @@ const isNum = (s: string) => PLAIN_NUMBER.test(s.trim());
 /** The request body for the value type, or null while the form is not ready to send. */
 export function correctBody(factType: PlatformFactType, f: CorrectInit): PlatformCorrectIn | null {
   const sourceRef = f.sourceRef.trim();
-  if (!sourceRef || !f.eventDate) return null;
+  if (!sourceRef || !f.eventDate || !noteReady(f.note)) return null;
   const common = {
     source_ref: sourceRef,
     event_date: f.eventDate,
-    ...(f.note.trim() ? { note: f.note.trim() } : {}),
+    note: f.note.trim(),
     ...(f.candidateId ? { candidate_id: f.candidateId } : {}),
   };
   if (factType === "shares_outstanding") {
@@ -318,9 +321,10 @@ export function CorrectForm({
         </div>
       )}
       <label className="cf-field wide">
-        Note (optional)
-        <input type="text" value={f.note} onChange={(e) => set("note", e.target.value)} />
+        Fix note (required)
+        <textarea rows={2} maxLength={LIMITS.prose} value={f.note} onChange={(e) => set("note", e.target.value)} />
       </label>
+      <div className="cf-field wide cf-quiet">{DECISION_NOTE_HELP}</div>
       <div className="cf-row">
         <button type="submit" className="adm-minibtn primary" disabled={!body || busy}>
           Save fix

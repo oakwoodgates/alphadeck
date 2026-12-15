@@ -54,9 +54,9 @@ On a session, or a wake whose catch-up covered a session:
 2. On a non-zero exit, one retry `RETRY_DELAY_S` later as `--catch-up`; if it fails too, the shell pages. Exit 3
    (a newly partial night; a thesis missing again from the night before exits 0) is recorded: the heartbeat
    pings, nothing pages, and one `--catch-up --retry-partial` `RETRY_DELAY_S` later records the missing theses
-   ([FEED_LOOP](FEED_LOOP.md), "Missed and late nights", says what it re-does). Steps 4 to 8 then start that
+   ([FEED_LOOP](FEED_LOOP.md), "Missed and late nights", says what it re-does). Steps 4 to 9 then start that
    much later: the delay plus the retry's run time. Exit 4 (not a session by Python's calendar) records
-   nothing: no ping, no retry, and steps 4 to 8 are skipped unless the shell's calendar listed a catch-up day.
+   nothing: no ping, no retry, and steps 4 to 9 are skipped unless the shell's calendar listed a catch-up day.
 3. Catch-ups for every session strictly after the target up to the last expected night when the run finished.
 4. One database snapshot (`pipeline.backup`), unconditional.
 5. The editions nightly (`editions.run nightly --apply`, bounded by `EDITIONS_TIMEOUT_S`; owner:
@@ -66,11 +66,16 @@ On a session, or a wake whose catch-up covered a session:
 7. The dashboards' change-log prune (`db.change_stamp --prune`).
 8. The dashboard cache warm-up (`pipeline.warm_dashboards --night <last expected night>`; owner:
    [DASHBOARDS](DASHBOARDS.md) rule 7).
+9. The share-count audit (`pipeline.share_audit`, bounded by `SHARE_AUDIT_TIMEOUT_S`; owner:
+   [VALUE_FLAGS](VALUE_FLAGS.md#audit-findings)): every share count shown, checked from the EDGAR cache alone,
+   report only, stored for Admin (`data/share_audit/latest.json`). Exit 75 (a pass holds the call-of-record lock)
+   is a refusal; exit 1 (a crash, or the live-fetch backstop: its client cannot
+   fetch, so a cache miss is listed as could not be checked) a failure; neither stores anything.
 
-Steps 4 to 8 are fail-open: a failure is logged (a failed backup also pages) and the loop goes on. They sit in
-this scheduling layer and never inside `run_daily_pass`, so "Run daily now" from Admin never dumps, cuts pages
-or warms caches, and nothing about them can cost the call of record. The warm-up is last so the cache it fills
-is the one the morning visit reads.
+Steps 4 to 9 are fail-open: a failure is logged (a failed backup also pages) and the loop goes on. They sit in
+this scheduling layer and never inside `run_daily_pass`, so "Run daily now" from Admin never dumps, cuts pages,
+warms caches or audits, and nothing about them can cost the call of record. The warm-up is the last step that moves
+a dashboard's cache, so the cache it fills is the one the morning visit reads; the audit after it writes no row.
 
 ### Getting the right night
 
@@ -193,6 +198,7 @@ Script defaults are in `daily_cron.sh`; the compose names are in `docker-compose
 | `ALPHADECK_WARM_DASHBOARDS`, `WARM_DASHBOARDS_TIMEOUT_S` | `ALPHADECK_WARM_DASHBOARDS`, `ALPHADECK_WARM_DASHBOARDS_TIMEOUT_S` | Yes |
 | `MASTER_REFRESH`, `_DOW`, `_AT`, `_TIMEOUT_S`; the same four for `TERM_MENTIONS` | The `ALPHADECK_`-prefixed names | Yes |
 | `VENDOR_SHARE_CHECK`, `_DOW`, `_AT`, `_TIMEOUT_S` | The `ALPHADECK_`-prefixed names | Yes |
+| `SHARE_AUDIT` (0 = off), `SHARE_AUDIT_TIMEOUT_S` (3600) | `ALPHADECK_SHARE_AUDIT`, `ALPHADECK_SHARE_AUDIT_TIMEOUT_S` | Yes |
 | `SLICE_S`, `DB_POLL_S`, `BACKUP_MAX_AGE_H`, `CRON_RUNS_DIR`; `_RETRY_S` and `_RETRIES` of the company-list and term-mentions jobs | None | No (script defaults) |
 | `backup_keep`, `backup_labeled_keep`, `backup_labeled_max_age_days` | `ALPHADECK_BACKUP_KEEP`, `ALPHADECK_BACKUP_LABELED_*` | No (`domain/settings.py`) |
 

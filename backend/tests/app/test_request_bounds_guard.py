@@ -248,4 +248,5 @@ def test_the_frontend_form_limits_mirror_the_backend():
         "email": tt.EMAIL_MAX,
         "passwordMax": tt.PASSWORD_MAX,
         "search": tt.SEARCH_Q_MAX,
+        "decisionNoteMin": tt.DECISION_NOTE_MIN,
     }

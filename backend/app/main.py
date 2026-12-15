@@ -24,6 +24,7 @@ from app.routers import (
     admin_platform_values,
     admin_price_feed,
     admin_queues,
+    admin_share_audit,
     admin_splits,
     admin_stale_companies,
     admin_users,
@@ -155,6 +156,8 @@ app.include_router(admin_queues.router, dependencies=_STEWARD)
 app.include_router(admin_llm.router, dependencies=_STEWARD)
 # the Issues tab: what the platform noticed went wrong, open now and the last days (read-only, never owed)
 app.include_router(admin_issues.router, dependencies=_STEWARD)
+# the share-count audit's stored run (what the nightly audit found) and "Raise as findings" from its rows
+app.include_router(admin_share_audit.router, dependencies=_STEWARD)
 # V2 W5a — the user's read of the platform values (state, words, the caller's own flag); any signed-in user
 app.include_router(platform_values.router, dependencies=_USER)
 # V2 W5b — a user's flag on a platform value (/value-flags: raise, list your own, withdraw); plain users

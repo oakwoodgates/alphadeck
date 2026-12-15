@@ -476,7 +476,9 @@ def test_an_ended_decision_stays_ended_when_the_newer_count_is_undone(db, gone):
         shares=14_000_000,
     )
     db.commit()
-    approved = steward.approve(db, cid, by=STEWARD)
+    approved = steward.approve(
+        db, cid, by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+    )
     st = _read(db, state.read_state, sid, "shares_outstanding")
     assert st.meter_value["id"] == approved.fact_id and not st.withheld
     steward.undo(db, approved.decision_id, by=STEWARD)  # the newer count is set aside

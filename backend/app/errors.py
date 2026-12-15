@@ -40,6 +40,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.auth import CurrentUser, require_user
+from domain.text_types import DECISION_NOTE_MIN
 
 _log = logging.getLogger("alphadeck.errors")
 
@@ -96,6 +97,10 @@ PLATFORM_VALUE_SENTENCES: dict[str, str] = {
     ),
     "bad_values": "The value is incomplete, so nothing was saved. Check it and try again.",
     "blank_reason": "A dismissal needs a reason. Nothing was saved.",
+    "decision_note": (
+        f"Approve and Fix need a note of at least {DECISION_NOTE_MIN} characters: the filing, the sentence that "
+        "decides it, and the second source. Nothing was saved."
+    ),
     # 409: the value's state refuses it
     "older_than_shown": (
         "A value with a later date is shown, so this one would not be. Nothing was saved."
@@ -132,6 +137,22 @@ PLATFORM_VALUE_NO_CIK = "This company has no CIK, so its SEC filings cannot be r
 PLATFORM_VALUE_FUND = "This is a fund: its share count comes from the fund's own filings, not this extraction. Nothing was fetched."
 
 
+# The share-count audit's "Raise as findings" (``app/routers/admin_share_audit.py``): refused before anything is
+# raised (409). The detail a steward sees names the window or the pass.
+SHARE_AUDIT_REFUSED = "Findings are not raised during the nightly window or while a pass runs. Nothing was raised; try again later."
+SHARE_AUDIT_NO_RUN = (
+    "The share-count audit has no stored run to raise findings from. Nothing was raised."
+)
+SHARE_AUDIT_STALE = (
+    "The share-count audit's last run is too old to raise findings from; the next nightly run replaces it. "
+    "Nothing was raised."
+)
+SHARE_AUDIT_OLD_CODE = (
+    "The share-count audit's last run was made by an earlier version of the audit; the next nightly run replaces "
+    "it. Nothing was raised."
+)
+
+
 # A malformed ALPHADECK_CRON_AT, wherever a route reads the schedule (the value itself: a steward only, and the log).
 SCHEDULE_SETTING_MALFORMED = "The server's nightly schedule setting is malformed, so the schedule cannot be read. A steward needs to fix it."
 
@@ -159,7 +180,10 @@ VALUE_FLAG_SENTENCES: dict[str, str] = {
     "fixed_needs_decision": "Closing a flag as fixed needs the decision that fixed it. Nothing was saved.",
     "decision_on_kept": "A flag closed as kept names no decision. Nothing was saved.",
     "blank_note": "Closing a flag as kept needs a note for the user. Nothing was saved.",
-    "finding_blank_note": "Closing a finding as kept needs a note for the record. Nothing was saved.",
+    "finding_blank_note": (
+        f"Closing a finding needs a note for the record of at least {DECISION_NOTE_MIN} characters: the filing, the "
+        "sentence that decides it, and the second source. Nothing was saved."
+    ),
 }
 
 

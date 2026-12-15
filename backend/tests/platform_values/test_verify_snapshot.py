@@ -317,15 +317,29 @@ def test_the_answer_key_is_the_standing_decisions_through_the_real_writers(db, t
     d = date(2026, 6, 30)
     acc = "0000007001-26-000001"
     cx = _candidate(db, x, 7001, acc, 100, d)
-    steward.approve(db, cx, by=STEWARD, wait_s=0, cache_dir=tmp_path)
+    steward.approve(
+        db,
+        cx,
+        by=STEWARD,
+        wait_s=0,
+        cache_dir=tmp_path,
+        note="test: the filing cover states this count; vendor agrees",
+    )
     steward.correct(
         db, x, "shares_outstanding", {"shares": 110}, source_ref=_ref(7001, acc), event_date=d,
-        by=STEWARD, wait_s=0, cache_dir=tmp_path,
+        by=STEWARD, wait_s=0, cache_dir=tmp_path, note="test: the filing cover states this count; vendor agrees",
     )  # fmt: skip
     cy = _candidate(db, y, 7002, "0000007002-26-000001", 50, d)
     steward.dismiss(db, cy, by=STEWARD, reason="not the cover", wait_s=0)
     cz = _candidate(db, z, 7003, "0000007003-26-000001", 70, d)
-    approved = steward.approve(db, cz, by=STEWARD, wait_s=0, cache_dir=tmp_path)
+    approved = steward.approve(
+        db,
+        cz,
+        by=STEWARD,
+        wait_s=0,
+        cache_dir=tmp_path,
+        note="test: the filing cover states this count; vendor agrees",
+    )
     steward.undo(db, approved.decision_id, by=STEWARD, wait_s=0)
 
     db.rollback()
@@ -368,7 +382,7 @@ def test_compare_end_to_end_flags_a_branch_that_applies_a_wrong_number(db, tmp_p
         db, ids["TSM"], "shares_outstanding",
         {"shares": fact["value"], "ads_ratio": fact["ads_ratio"], "ads_ratio_status": fact["ads_ratio_status"]},
         source_ref=fact["source_ref"], event_date=date.fromisoformat(fact["event_date"]), by=STEWARD,
-        wait_s=0, cache_dir=cache,
+        wait_s=0, cache_dir=cache, note="test: the filing cover states this count; vendor agrees",
     )  # fmt: skip
 
     def branch(client, cik, *, values_only, today=None):

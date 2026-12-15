@@ -178,6 +178,7 @@ def _correct(world, sid, fact_type: str = "shares_outstanding", *, days: int = 3
         "fact_type": fact_type,
         "source_ref": REF,
         "event_date": (world["asof"] - timedelta(days=days)).isoformat(),
+        "note": "10-Q cover states the count; Massive.com agrees",
     }
     if fact_type == "shares_outstanding":
         body["shares"] = 41_000_000
@@ -699,21 +700,21 @@ def test_the_company_read_splits_findings_from_users_flags(world, db):
 
 def test_a_finding_closes_with_a_note_for_the_record_and_reopens_as_a_finding(world, db, slack):
     ff = _finding(world, db)
-    _refused(_close(world, ff, "kept", note="   "), 422, "finding_blank_note")
+    for short in ("   ", "checked the filing"):  # blank, or under DECISION_NOTE_MIN characters
+        _refused(_close(world, ff, "kept", note=short), 422, "finding_blank_note")
     assert _row(db, ff)["closed_at"] is None
-    r = _close(world, ff, "kept", note="checked the filing")
+    kept = "checked the 10-K cover; Massive.com agrees"
+    r = _close(world, ff, "kept", note=kept)
     assert r.status_code == 200, r.text
     closed = r.json()["findings"]["closed"]
-    assert [(f["id"], f["outcome"], f["outcome_note"]) for f in closed] == [
-        (ff, "kept", "checked the filing")
-    ]
+    assert [(f["id"], f["outcome"], f["outcome_note"]) for f in closed] == [(ff, "kept", kept)]
     assert r.json()["flags"]["closed"] == []  # never listed as a user's flag
     newer = _finding(world, db, note="Audit: [key cd] stale-18m: older")
     listed = _company(world)["findings"]["closed"][0]
     assert listed["can_reopen"] is False
     assert listed["reopen_refusal"] == VALUE_FLAG_SENTENCES["newer_finding_open"]
     _refused(world["s"].post(f"{BASE}/flags/{ff}/reopen"), 409, "newer_finding_open")
-    assert _close(world, newer, "kept", note="also right").status_code == 200
+    assert _close(world, newer, "kept", note="also right: the 10-K cover").status_code == 200
     r = world["s"].post(f"{BASE}/flags/{ff}/reopen")
     assert r.status_code == 200, r.text
     reopened = [f for f in r.json()["findings"]["open"] if f["reopens"] == ff]
@@ -726,7 +727,9 @@ def test_closed_findings_page_on_their_own(world, db):
     ids = []
     for i in range(3):
         fid = _finding(world, db, note=f"Audit: [key {i:02x}] stale-18m: x")
-        assert _close(world, fid, "kept", note=f"kept {i}").status_code == 200
+        assert (
+            _close(world, fid, "kept", note=f"kept {i}: the 10-K cover agrees").status_code == 200
+        )
         ids.append(fid)
     fu = _raise(world["a"], world["x"])
     assert _close(world, fu, "kept", note="the user's").status_code == 200

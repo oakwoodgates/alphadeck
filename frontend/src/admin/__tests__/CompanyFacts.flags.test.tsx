@@ -240,17 +240,38 @@ describe("audit findings: their own block", () => {
     );
     expect(form).not.toHaveTextContent("The user reads this note.");
     expect(within(form).queryByLabelText("Note to the user (required)")).not.toBeInTheDocument();
-    await user.click(within(form).getByRole("button", { name: "Close as kept" }));
-    expect(within(form).getByRole("alert")).toHaveTextContent("Closing a finding as kept needs a note for the record.");
-    expect(mutate(h.close)).not.toHaveBeenCalled();
-    await user.type(within(form).getByLabelText("Note for the record (required)"), "Checked the filing.");
-    await user.click(within(form).getByRole("button", { name: "Close as kept" }));
+    expect(within(form).getByTestId("cf-finding-note-help")).toHaveTextContent(
+      "The filing and the sentence that decides it, and the second source.",
+    );
+    const keep = within(form).getByRole("button", { name: "Close as kept" });
+    expect(keep).toBeDisabled(); // the note is required, long enough to check
+    const box = within(form).getByLabelText("Note for the record (required)");
+    await user.type(box, "Checked the filing.");
+    expect(keep).toBeDisabled(); // 19 characters: under the server's floor
+    await user.clear(box);
+    await user.type(box, "Checked the 10-K cover; Massive.com agrees.");
+    await user.click(keep);
     expect(mutate(h.close)).toHaveBeenCalledWith({
       securityId: SEC,
       flagId: FID(50),
       outcome: "kept",
-      note: "Checked the filing.",
+      note: "Checked the 10-K cover; Massive.com agrees.",
     });
+  });
+
+  it("closes a finding as fixed only with a note for the record too", async () => {
+    serve(withFindings({ open: [finding()] }, { decisions: [dec()] }));
+    renderPage();
+    const user = userEvent.setup();
+    await user.click(within(sharesBlock()).getByRole("button", { name: "Close as fixed…" }));
+    const form = within(sharesBlock()).getByTestId("cf-flag-close-form");
+    const fixed = within(form).getByRole("button", { name: "Close as fixed" });
+    expect(fixed).toBeDisabled();
+    await user.type(within(form).getByLabelText("Note for the record (required)"), "Fixed from the 10-Q cover; vendor agrees.");
+    await user.click(fixed);
+    expect(mutate(h.close)).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "fixed", note: "Fixed from the 10-Q cover; vendor agrees." }),
+    );
   });
 
   it("says to fix the value first in a finding's words when no fix stands", () => {

@@ -28,7 +28,7 @@ from app.main import app
 from dashboards.cache import CACHE
 from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
-from domain.text_types import PROSE_MAX, URL_MAX
+from domain.text_types import DECISION_NOTE_MIN, PROSE_MAX, URL_MAX
 from ingest.shares import ingest_shares_outstanding
 from repositories import platform_value_repo as repo
 from tests.auth_fixtures import sign_out
@@ -172,6 +172,10 @@ def _shares_on_file(db, sid, ref: str, d: date, count: float):
     return fid
 
 
+# the steward's note on an Approve or a Fix: required, at least DECISION_NOTE_MIN characters
+APPROVE_NOTE = {"note": "10-Q cover states 30,000,000 Class A shares; Massive.com agrees"}
+
+
 def _correct_body(asof: date, **over) -> dict:
     return {
         "fact_type": "cash_burn",
@@ -205,7 +209,7 @@ def test_a_plain_user_gets_403_on_every_route_and_writes_nothing(world, db):
         ("get", f"{BASE}/coverage", None),
         ("get", f"{BASE}/vendor-disagrees", None),
         ("get", f"{BASE}/{sid}", None),
-        ("post", f"{BASE}/candidates/{cid}/approve", {}),
+        ("post", f"{BASE}/candidates/{cid}/approve", APPROVE_NOTE),
         ("post", f"{BASE}/{sid}/correct", _correct_body(asof)),
         ("post", f"{BASE}/candidates/{cid}/dismiss", {"reason": "no"}),
         ("post", f"{BASE}/decisions/{did}/undo", {}),
@@ -240,7 +244,7 @@ def test_the_steward_approves_a_flag_and_it_lands_in_the_data_tenant(world, db):
     cid = _flag(db, sid, asof - timedelta(days=10))
     listed = s.get(f"{BASE}/awaiting").json()
     assert (listed["total"], [i["candidate"]["id"] for i in listed["items"]]) == (1, [str(cid)])
-    r = s.post(f"{BASE}/candidates/{cid}/approve", json={"note": "read the cover"})
+    r = s.post(f"{BASE}/candidates/{cid}/approve", json=APPROVE_NOTE)
     assert r.status_code == 200, r.text
     shares = r.json()["shares"]
     assert (shares["state"], shares["ratifier"], shares["awaiting"]) == (
@@ -256,6 +260,7 @@ def test_the_steward_approves_a_flag_and_it_lands_in_the_data_tenant(world, db):
         str(cid),
         "s@pv.test",
     )
+    assert decision["reason"] == APPROVE_NOTE["note"]  # the steward's note, on the decision
     assert shares["candidates"][0]["decision"]["id"] == decision["id"]
     assert shares["candidates"][0]["located_passages"][0]["anchor"] == "Class A"
     db.rollback()
@@ -298,6 +303,7 @@ def test_the_correction_rule_refuses_with_its_sentence_and_the_blocking_date(wor
         "shares": 12_000_000,
         "source_ref": NEW_REF,
         "event_date": (shown - timedelta(days=1)).isoformat(),
+        **APPROVE_NOTE,
     }
     r = s.post(f"{BASE}/{sid}/correct", json=older)
     assert r.status_code == 409, r.text
@@ -344,7 +350,7 @@ def test_undo_an_approve_reads_the_earlier_value(world, db):
     s, sid, asof = world["s"], world["sid"], world["asof"]
     old = _shares_on_file(db, sid, OLD_REF, asof - timedelta(days=40), 10_000_000)
     cid = _flag(db, sid, asof - timedelta(days=10))
-    approved = s.post(f"{BASE}/candidates/{cid}/approve", json={}).json()["shares"]
+    approved = s.post(f"{BASE}/candidates/{cid}/approve", json=APPROVE_NOTE).json()["shares"]
     assert approved["value"]["shares"] == 30_000_000
     r = s.post(f"{BASE}/decisions/{approved['decisions'][0]['id']}/undo", json={})
     assert r.status_code == 200, r.text
@@ -405,7 +411,7 @@ def test_the_company_read_and_unknown_ids(world, db):
     for method, url, body in (
         ("get", f"{BASE}/{nobody}", None),
         ("post", f"{BASE}/{nobody}/correct", _correct_body(world["asof"])),
-        ("post", f"{BASE}/candidates/{nobody}/approve", {}),
+        ("post", f"{BASE}/candidates/{nobody}/approve", APPROVE_NOTE),
         ("post", f"{BASE}/candidates/{nobody}/dismiss", {"reason": "x"}),
         ("post", f"{BASE}/decisions/{nobody}/undo", {}),
         ("post", f"{BASE}/{nobody}/pin", {"fact_type": "cash_burn"}),
@@ -432,6 +438,33 @@ def test_request_limits(world, db):
         PLATFORM_VALUE_SENTENCES["blank_reason"]
     )
     assert _counts(db) == before
+
+
+def test_approve_and_fix_refuse_a_missing_or_short_note_and_write_nothing(world, db):
+    """The steward's note is required on Approve and Fix: a missing one is a 422 naming the field; a blank one or
+    one under DECISION_NOTE_MIN characters (after the trim) is the plain ``decision_note`` sentence. Nothing is
+    written either way, and the candidate stays open."""
+    s, sid, asof = world["s"], world["sid"], world["asof"]
+    cid = _flag(db, sid, asof - timedelta(days=10))
+    before = _counts(db)
+    r = s.post(f"{BASE}/candidates/{cid}/approve", json={})
+    assert r.status_code == 422 and "note" in r.text, r.text
+    for short in ("", "   ", "ok", " " + "x" * (DECISION_NOTE_MIN - 1) + " "):
+        r = s.post(f"{BASE}/candidates/{cid}/approve", json={"note": short})
+        assert r.status_code == 422 and r.json()["detail"].startswith(
+            PLATFORM_VALUE_SENTENCES["decision_note"]
+        ), r.text
+        r = s.post(f"{BASE}/{sid}/correct", json=_correct_body(asof, note=short))
+        assert r.status_code == 422 and r.json()["detail"].startswith(
+            PLATFORM_VALUE_SENTENCES["decision_note"]
+        ), r.text
+    body = _correct_body(asof)
+    del body["note"]
+    r = s.post(f"{BASE}/{sid}/correct", json=body)
+    assert r.status_code == 422 and "note" in r.text, r.text
+    assert _counts(db) == before
+    r = s.post(f"{BASE}/candidates/{cid}/approve", json={"note": "x" * DECISION_NOTE_MIN})
+    assert r.status_code == 200, r.text
 
 
 def test_a_correction_states_the_currency_and_investment_part(world, db):
@@ -522,7 +555,7 @@ def test_approving_a_foreign_candidate_keeps_its_currency_on_the_wire(world, db)
     db.commit()
     company = s.get(f"{BASE}/{sid}").json()
     assert company["cash_burn"]["awaiting"]["investments_usd"] == 2_000_000
-    r = s.post(f"{BASE}/candidates/{cid}/approve", json={})
+    r = s.post(f"{BASE}/candidates/{cid}/approve", json=APPROVE_NOTE)
     assert r.status_code == 200, r.text
     value = r.json()["cash_burn"]["value"]
     assert (value["currency"], value["investments_usd"]) == ("JPY", 2_000_000)
@@ -572,7 +605,7 @@ def test_a_share_count_candidate_with_no_value_offered_cannot_be_approved(world,
     assert waiting["shares"] is None and "class-economics-unread" in waiting["flags"]
     assert "No value offered" in waiting["note"]
     before = _counts(db)
-    r = s.post(f"{BASE}/candidates/{waiting['id']}/approve", json={})
+    r = s.post(f"{BASE}/candidates/{waiting['id']}/approve", json=APPROVE_NOTE)
     assert r.status_code == 422, r.text
     assert r.json()["detail"].startswith(PLATFORM_VALUE_SENTENCES["no_value"])
     assert _counts(db) == before

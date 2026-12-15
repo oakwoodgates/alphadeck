@@ -2542,6 +2542,65 @@ export function useVendorDisagrees(offset: number, limit: number) {
   });
 }
 
+export type ShareAuditOut = components["schemas"]["ShareAuditOut"];
+export type ShareAuditRowOut = components["schemas"]["ShareAuditRowOut"];
+export type ShareAuditRaiseOut = components["schemas"]["ShareAuditRaiseOut"];
+export type ShareAuditRowsOut = components["schemas"]["ShareAuditRowsOut"];
+export type ShareAuditList = "needs_reader" | "unaudited";
+
+// The share-count audit's stored run (GET /admin/share-audit; the cron step `share_audit` writes it nightly): when it
+// last ran, its counts, and the must-see / needs-a-reader / could-not-be-checked lists. A READ only. Its key sits UNDER
+// "admin-platform-queue" on purpose: every steward write that refreshes the queue (a decision, a finding closed or
+// reopened, Raise as findings) refreshes this read too, so a row leaves the must-see list the moment a finding lands.
+export const SHARE_AUDIT_KEY = ["admin-platform-queue", "share-audit"] as const;
+
+export function useShareAudit() {
+  return useQuery({
+    queryKey: SHARE_AUDIT_KEY,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/admin/share-audit");
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+// One quiet list of the stored run (Needs a reader, Could not be checked), asked for only when its fold opens
+// (`enabled`), paged by the server. Under the share-audit key, so it refreshes with it.
+export function useShareAuditRows(list: ShareAuditList, offset: number, limit: number, enabled: boolean) {
+  return useQuery({
+    queryKey: [...SHARE_AUDIT_KEY, "rows", list, offset, limit] as const,
+    enabled,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/admin/share-audit/rows", {
+        params: { query: { list, offset, limit } },
+      });
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+// "Raise as findings": one audit finding per listed must-see value, under the signed-in steward, from the stored run
+// (the server never re-runs the audit). It refreshes the queue (and so the share-audit read under its key) and the
+// status read either way: a refusal (409, the nightly window) changes nothing, a partial run raised some.
+export function useRaiseAuditFindings() {
+  const qc = useQueryClient();
+  return useMutation({
+    retry: false,
+    mutationFn: async () => {
+      const { data, error } = await api.POST("/admin/share-audit/raise");
+      if (error) throw error;
+      return data;
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["admin-platform-queue"] });
+      qc.invalidateQueries({ queryKey: ["admin-status"] });
+    },
+  });
+}
+
 export type PlatformCoverageOut = components["schemas"]["PlatformCoverageOut"];
 export type PlatformCoverageItemOut = components["schemas"]["PlatformCoverageItemOut"];
 export type PlatformCoverageValueOut = components["schemas"]["PlatformCoverageValueOut"];
@@ -2640,12 +2699,13 @@ function usePlatformAction<TVars extends { securityId: string }, TOut = CompanyV
 type ActionVars = { securityId: string; factType: PlatformFactType };
 const noteBody = (note?: string) => (note?.trim() ? { note: note.trim() } : {});
 
-// APPROVE a flagged candidate: its own stored value becomes the company's value (the optional note rides along).
+// APPROVE a flagged candidate: its own stored value becomes the company's value.
+// APPROVE: the steward's note is required (the server refuses one under its floor with its own sentence).
 export function useApproveCandidate() {
-  return usePlatformAction(async (vars: ActionVars & { candidateId: string; note?: string }) => {
+  return usePlatformAction(async (vars: ActionVars & { candidateId: string; note: string }) => {
     const { data, error } = await api.POST("/admin/platform-values/candidates/{candidate_id}/approve", {
       params: { path: { candidate_id: vars.candidateId } },
-      body: noteBody(vars.note),
+      body: { note: vars.note.trim() },
     });
     if (error) throw error;
     return data;

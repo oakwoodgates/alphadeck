@@ -137,7 +137,9 @@ def test_an_approved_cny_candidate_reads_in_yuan_on_the_filing_stream(db):
         investments_usd=300_000_000,
     )
     db.commit()
-    steward.approve(db, cid, by=STEWARD)
+    steward.approve(
+        db, cid, by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+    )
     db.rollback()
     shown = state.read_state(db, sid, "cash_burn").value
     db.rollback()

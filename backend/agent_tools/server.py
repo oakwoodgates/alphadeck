@@ -89,7 +89,7 @@ from .views.ticker import view_ticker
 from .window import NightlyState
 
 NAME = "alphadeck"
-VERSION = "2.32.0"
+VERSION = "2.33.0"
 DEFAULT_BACKEND = "http://127.0.0.1:8001"
 path_seg = segment  # a tool parameter named ``segment`` shadows the path-segment encoder inside its handler
 log = logging.getLogger("agent_tools")
@@ -1564,6 +1564,16 @@ def build_server(
         "the reason), total_hits, and hits, the newest filings it appears in (form, filed, accession, url). A "
         "hit says the number APPEARS in that filing, never that it is a share count: read the filing before "
         "saying what it counts. null means that count was never searched. "
+        "The default queue's first page carries share_audit, the scheduled share-count audit's header from its "
+        "stored run: summary (when it last ran and its counts in plain words, or plainly that it has not run in 4 "
+        "days or ever, or that an earlier version of the audit made it), stale and must_see_total (values whose "
+        "shown number may be wrong with no open audit finding on it, owed; section_counts.audit_must_see counts "
+        "them and facts counts each company once; audit_must_see_listed counts every value listed). "
+        "section=audit_must_see gives the whole header (counts, can_raise, raise_blocked, the quiet lists' "
+        "totals) and lists those values, the owed first (the company, value_text and as_of the audit read, reason, "
+        "evidence, owed, and why one is not owed: changed since the audit, kept since, user_flag = a user's flag is "
+        "open, card = no_card or pen_only), paged by cursor; the audit runs nightly in the cron, never in this "
+        "read, and this tool raises nothing. "
         + QUARTERLY_BURN_SIGN
         + ". A figure here is the extractor's, the filing's or the "
         "steward's, never the model's. Reads only: a value changes only on the company page (Approve, "
@@ -1574,7 +1584,7 @@ def build_server(
         section: Annotated[
             str | None,
             Field(
-                description="user_flags, audit_findings, superseded_findings, cash_burn, shares_outstanding, or company (needs t). Omit for the full queue.",
+                description="user_flags, audit_findings, superseded_findings, cash_burn, shares_outstanding, audit_must_see (the share-count audit's must-see list), or company (needs t). Omit for the full queue.",
                 max_length=40,
             ),
         ] = None,
@@ -1628,12 +1638,19 @@ def build_server(
             raise ToolFailure("invalid_arguments", shared_facts_view.FLAG_AUDIT_FINDINGS_RULE)
         if flag is not None and section == "superseded_findings":
             raise ToolFailure("invalid_arguments", shared_facts_view.FLAG_SUPERSEDED_RULE)
+        if flag is not None and section == shared_facts_view.AUDIT_SECTION:
+            raise ToolFailure("invalid_arguments", shared_facts_view.FLAG_AUDIT_MUST_SEE_RULE)
+        if pen is not None and section == shared_facts_view.AUDIT_SECTION:
+            raise ToolFailure("invalid_arguments", shared_facts_view.PEN_AUDIT_MUST_SEE_RULE)
+        audit: dict[str, Any] | None = None
         if section == "company":
             resolved = await resolve_ticker(client, t or "")
             payload, _ = await client.get(
                 f"/admin/platform-values/{path_seg(resolved['security_id'])}",
                 not_found=ToolFailure("unknown_ticker", "No company has this ticker."),
             )
+        elif section == shared_facts_view.AUDIT_SECTION:
+            payload, _ = await client.get("/admin/share-audit")
         else:
             params: dict[str, Any] = {
                 "limit": shared_facts_view.QUEUE_PAGE,
@@ -1645,9 +1662,18 @@ def build_server(
             if flag is not None:
                 params["flag"] = flag
             payload, _ = await client.get("/admin/platform-values/queue", params)
+            if section is None and cursor == 0:
+                # the share-count audit's header rides the default queue's first page; an API without the route leaves
+                # it out
+                no_route = ToolFailure("api_error", "no share-count audit route")
+                try:
+                    audit, _ = await client.get("/admin/share-audit", not_found=no_route)
+                except ToolFailure as failure:
+                    if failure is not no_route:
+                        raise
         req = ResearchRequest(section=section, cursor=cursor, t=t, fact=fact, pen=pen, flag=flag)
         try:
-            return _result(shared_facts_view.view(payload, req))
+            return _result(shared_facts_view.view(payload, req, audit))
         except ViewError as error:
             raise ToolFailure("invalid_arguments", str(error)) from None
 
