@@ -2545,6 +2545,8 @@ export function useVendorDisagrees(offset: number, limit: number) {
 export type ShareAuditOut = components["schemas"]["ShareAuditOut"];
 export type ShareAuditRowOut = components["schemas"]["ShareAuditRowOut"];
 export type ShareAuditRaiseOut = components["schemas"]["ShareAuditRaiseOut"];
+export type ShareAuditRowsOut = components["schemas"]["ShareAuditRowsOut"];
+export type ShareAuditList = "needs_reader" | "unaudited";
 
 // The share-count audit's stored run (GET /admin/share-audit; the cron step `share_audit` writes it nightly): when it
 // last ran, its counts, and the must-see / needs-a-reader / could-not-be-checked lists. A READ only. Its key sits UNDER
@@ -2557,6 +2559,23 @@ export function useShareAudit() {
     queryKey: SHARE_AUDIT_KEY,
     queryFn: async () => {
       const { data, error } = await api.GET("/admin/share-audit");
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+// One quiet list of the stored run (Needs a reader, Could not be checked), asked for only when its fold opens
+// (`enabled`), paged by the server. Under the share-audit key, so it refreshes with it.
+export function useShareAuditRows(list: ShareAuditList, offset: number, limit: number, enabled: boolean) {
+  return useQuery({
+    queryKey: [...SHARE_AUDIT_KEY, "rows", list, offset, limit] as const,
+    enabled,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/admin/share-audit/rows", {
+        params: { query: { list, offset, limit } },
+      });
       if (error) throw error;
       return data;
     },

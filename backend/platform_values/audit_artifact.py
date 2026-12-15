@@ -16,10 +16,12 @@ after the pass and its late steps, and this module turns its report into ``data/
   the file's modification time and size, so the queue route parses it again only after a new run wrote it.
 - ``open_must_see``: the must-see rows as they stand NOW, from the database: a row with an open audit finding on the
   value shown today has left the list (it is in the Audit findings queue), a row whose value changed since the audit
-  read it is marked ``changed`` (the next run judges the new value), and a row with an open flag from a user is
-  marked (a finding is never raised over a user's flag).
+  read it is marked ``changed`` (the next run judges the new value), one whose finding was closed KEPT since (same
+  fact, same key) is marked ``kept``, one with an open flag from a user ``user_flag``, and one on no card or only in
+  a Discovered pen by its ``card``. Each such row stays LISTED and is not owed (``OpenRow.owed``).
 - ``targets``: the rows the Admin button raises as findings (``platform_values.audit.raise_targets``), from the
-  stored rows: the multi-minute audit never runs in a request.
+  stored rows: the multi-minute audit never runs in a request. A stale run (``STALE_AFTER``) or one made by other
+  code than the server runs (``code_differs``) raises nothing: the route refuses.
 
 The audit's rules (``must_see``, ``attention``, ``needs_reader``, ``material_key``) are not this module's: it only
 stores what they decided. Writes no database row.
@@ -45,9 +47,11 @@ KIND = "share-audit"
 VERSION = 1
 DEFAULT_DIR = Path(__file__).resolve().parents[2] / "data" / "share_audit"
 FILE_NAME = "latest.json"
-# the run is OLD after this long, and the card says plainly when it last ran (a nightly step, so a normal weekend
-# stays under it; a holiday weekend can pass it, and then the card says so, which is true)
-STALE_AFTER = timedelta(days=3)
+# the run is OLD after this long: the card says plainly when it last ran and no finding is raised from it. A nightly
+# step: a Friday run read on Monday night is 3 days and some hours old and must not read old; a holiday weekend can
+# pass 4 days, and then the card says so, which is true
+STALE_AFTER = timedelta(days=4)
+STALE_DAYS = STALE_AFTER.days  # the same bound in words ("in 4 days")
 # a stored file past this size is not ours (a full run of every shown count is well under 10 MB)
 MAX_BYTES = 32 * 1024 * 1024
 EVIDENCE_MAX = au.NOTE_MAX
@@ -218,18 +222,36 @@ def _parse(path: Path, size: int) -> Stored:
 
 # --- the must-see rows as they stand now (the database) -------------------------------------------------------------
 
+# where a company sits on the cards, as the queue reads it (``platform_values.cards.card_counts``): on at least one
+# card outside a Discovered pen (owed), only in a Discovered pen, or on no live card (both listed, never owed)
+ON_CARD, PEN_ONLY, NO_CARD = "on_card", "pen_only", "no_card"
+
 
 @dataclass(frozen=True)
 class OpenRow:
-    """A stored must-see row that has no open audit finding on the value shown today: ``changed`` the value shown
-    is no longer the one the audit read (not raised, not owed: the next run judges the new value); ``user_flag`` a
-    user's flag is open on the company's share count (a finding is never raised over it)."""
+    """A stored must-see row that has no open audit finding on the value shown today, with why it may not be owed:
+    ``changed`` the value shown is no longer the one the audit read (the next run judges the new value); ``kept``
+    a finding the audit raised on that fact was closed KEPT since, with the row's own key (the steward decided it;
+    the next run lists it as kept); ``user_flag`` a user's flag is open on the share count (the company is owed
+    under User flags already, and no finding is raised over a user's flag); ``card`` where the company sits
+    (``ON_CARD`` / ``PEN_ONLY`` / ``NO_CARD``: the tab's rule, a company held only in a Discovered pen or on no card
+    is never owed). ``owed`` is none of those; ``raisable`` is what "Raise as findings" raises."""
 
     row: Mapping[str, Any]
     security_id: UUID
     fact_id: UUID
     changed: bool
     user_flag: bool
+    kept: bool = False
+    card: str = ON_CARD
+
+    @property
+    def raisable(self) -> bool:
+        return not self.changed and not self.kept and self.card == ON_CARD
+
+    @property
+    def owed(self) -> bool:
+        return self.raisable and not self.user_flag
 
 
 def _uuid(raw: Any) -> UUID | None:
@@ -239,12 +261,40 @@ def _uuid(raw: Any) -> UUID | None:
         return None
 
 
+def kept_since(
+    conn: psycopg.Connection, rows: Iterable[tuple[UUID, str | None]]
+) -> set[tuple[UUID, str]]:
+    """The ``(fact_id, audit_key)`` pairs of ``rows`` that an audit finding closed KEPT covers: one on that fact
+    (``seen_fact_id``) whose note's key (``audit.note_key``, the audit's own reader) equals the stored key, not
+    reopened since (``value_flag_repo.kept_with_note_prefix``, one statement). A note with no key (before the key)
+    never matches here."""
+    from repositories import value_flag_repo
+
+    wanted = {(fid, key) for fid, key in rows if key}
+    if not wanted:
+        return set()
+    found = value_flag_repo.kept_with_note_prefix(
+        conn, [fid for fid, _key in wanted], au.NOTE_PREFIX
+    )
+    have = {(k["seen_fact_id"], au.note_key(k.get("note"))) for k in found}
+    return wanted & have
+
+
+def _card(counts: Mapping[UUID, Any], sid: UUID) -> str:
+    c = counts.get(sid)
+    if c is None:
+        return NO_CARD
+    return PEN_ONLY if c.pen_only else ON_CARD
+
+
 def open_must_see(conn: psycopg.Connection, rows: Iterable[Mapping[str, Any]]) -> list[OpenRow]:
     """The stored must-see ``rows`` less those with an open audit finding on the value shown today, each marked
-    ``changed`` and ``user_flag``. A fixed number of statements whatever the rows (none with no rows): the open
-    findings, the users' open flags and the share-count states of those companies, each one batched read.
-    Read-only; the caller ends the transaction."""
+    ``changed``, ``kept``, ``user_flag`` and ``card``, the owed ones first, then the rest of the companies on a card,
+    then those on none (each group in the stored order). A fixed number of statements whatever the rows (none with
+    no rows): the open findings, the users' open flags, the share-count states, the kept findings and the card
+    counts of those companies, each one batched read. Read-only; the caller ends the transaction."""
     from platform_values import flags
+    from platform_values.cards import card_counts
     from platform_values.state import read_states
 
     parsed = [(r, _uuid(r.get("security_id")), _uuid(r.get("fact_id"))) for r in rows]
@@ -255,6 +305,8 @@ def open_must_see(conn: psycopg.Connection, rows: Iterable[Mapping[str, Any]]) -
     found = flags.audit_findings_by_company(conn, ids)
     users = flags.open_by_company(conn, ids)
     states = read_states(conn, ids, "shares_outstanding")
+    kept = kept_since(conn, [(f, r.get("audit_key")) for r, _s, f in parsed])
+    cards = card_counts(conn, ids)
     out: list[OpenRow] = []
     for r, sid, fid in parsed:
         cur = (found.get(sid) or flags.AuditFindings()).current
@@ -270,19 +322,22 @@ def open_must_see(conn: psycopg.Connection, rows: Iterable[Mapping[str, Any]]) -
                 fact_id=fid,
                 changed=shown != fid,
                 user_flag=u is not None and u.shares > 0,
+                kept=(fid, r.get("audit_key")) in kept,
+                card=_card(cards, sid),
             )
         )
-    return out
+    return sorted(out, key=lambda o: (not o.owed, o.card != ON_CARD))
 
 
 def targets(open_rows: Iterable[OpenRow]) -> list[au.RaiseTarget]:
-    """The rows the button raises: every open must-see row whose value the audit read is still the one shown, with
-    its stored note (``Audit: [key ...]`` and its findings). A row with a user's flag stays a target: the raise
-    skips it and says why (``SKIP_USER_FLAG``)."""
+    """The rows the button raises (``OpenRow.raisable``: unchanged since the audit, not kept since, on a card),
+    each with its stored note (``Audit: [key ...]`` and its findings). A row with a user's flag stays a target: the
+    raise skips it under the lock and says why (``SKIP_USER_FLAG``), so a flag opened after the read is honored.
+    """
     out: list[au.RaiseTarget] = []
     for o in open_rows:
         note = o.row.get("note")
-        if o.changed or not isinstance(note, str) or not note.startswith(au.NOTE_PREFIX):
+        if not o.raisable or not isinstance(note, str) or not note.startswith(au.NOTE_PREFIX):
             continue
         ticker = o.row.get("ticker")
         label = f"{ticker} ({o.security_id})" if ticker else str(o.security_id)
@@ -290,6 +345,13 @@ def targets(open_rows: Iterable[OpenRow]) -> list[au.RaiseTarget]:
             au.RaiseTarget(label=label, security_id=o.security_id, fact_id=o.fact_id, note=note)
         )
     return out
+
+
+def code_differs(stored: Stored, running: str | None) -> bool:
+    """Was the stored run made by other code than this server runs? Only when both shas are known and differ (a
+    build without ``GIT_SHA`` cannot tell, and says nothing)."""
+    sha = (stored.doc or {}).get("code_sha")
+    return isinstance(sha, str) and bool(sha) and bool(running) and sha != running
 
 
 def as_of_day(stored: Stored) -> date | None:
@@ -306,13 +368,19 @@ __all__ = [
     "KIND",
     "MISSING",
     "OK",
+    "NO_CARD",
+    "ON_CARD",
+    "PEN_ONLY",
     "STALE_AFTER",
+    "STALE_DAYS",
     "UNREADABLE",
     "VERSION",
     "OpenRow",
     "Stored",
     "as_of_day",
     "build",
+    "code_differs",
+    "kept_since",
     "open_must_see",
     "read",
     "targets",

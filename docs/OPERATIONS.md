@@ -225,6 +225,12 @@ Every API request opens one database connection for its run; there is no pool. P
   defined once by the onboarding job (`pipeline.onboarding.window_bounds`, the `onboard_window_*` settings). The
   repair CLIs refuse while a pass or another repair holds a lock ([FEED_LOOP](FEED_LOOP.md), "Concurrency and
   locks").
+- **The nightly work ends with the share-count audit**, the last step of the wake (`share_audit`,
+  [CRON_SIDECAR](CRON_SIDECAR.md)): it reads a read-only snapshot for part of its run, so "after the pass finishes"
+  for a deploy or an operator write means after this step too. `prod-sql.sh`'s window already includes it (it waits
+  for the sidecar's next-run line, printed after the step). `deploy.sh` does not: it holds no lock and is not a
+  pass, so a cron recreate during it kills it (the last stored run stays; that night's is lost). Its state: Admin's
+  Issues tab (the step file `data/cron_steps/share_audit.json`) and the Audit findings card's "last ran" line.
 
 ### Restart and recovery
 

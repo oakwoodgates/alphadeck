@@ -81,6 +81,7 @@ def test_the_facts_review_call_plan_costs_at_most_five_calls_and_40000_character
         "audit_findings": 0,
         "superseded_findings": 0,
         "audit_must_see": 0,
+        "audit_must_see_listed": 0,
         "cash_burn": 33,
         "shares_outstanding": 34,
     }

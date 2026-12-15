@@ -813,7 +813,7 @@ function FactsQueue({ asof }: { asof: string | null }) {
   const mustSeeCount = sc?.audit_must_see ?? 0;
   const audit = useAuditRun();
   // the audit's part of the card shows whenever it has anything to say: listed rows, a run that is missing, unreadable
-  // or older than 3 days, or a read that failed. A fresh run that found nothing is the calm card's quiet line.
+  // or older than 4 days, or a read that failed. A fresh run that found nothing is the calm card's quiet line.
   const auditSays = auditHasNews(audit.data) || audit.isError || mustSeeCount > 0;
   const owed = sc?.facts ?? 0;
   // A card shown this visit stays until the page is left, even when its count reaches 0, so the rows the steward

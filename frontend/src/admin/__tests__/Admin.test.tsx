@@ -337,6 +337,7 @@ vi.mock("../../api/hooks", () => ({
   // the "Massive.com disagrees" card is its own read (VendorCheck.test.tsx); here it never answers
   useVendorDisagrees: () => ({ data: undefined, isLoading: true, isError: false, error: null }),
   useShareAudit: () => ({ data: undefined, isLoading: true, isError: false, error: null }),
+  useShareAuditRows: () => ({ data: undefined, isLoading: true, isError: false, error: null }),
   useRaiseAuditFindings: () => ({ mutate: () => {}, isPending: false, isError: false, data: undefined, error: null }),
   useAdminStatus: () => h.status,
   useAdminRuns: () => h.runs,

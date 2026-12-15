@@ -474,6 +474,7 @@ def test_a_closed_or_withdrawn_flag_waits_for_nothing(world, db):
             "audit_findings": 0,
             "superseded_findings": 0,
             "audit_must_see": 0,
+            "audit_must_see_listed": 0,
             "cash_burn": 0,
             "shares_outstanding": 0,
         },
@@ -539,6 +540,7 @@ def test_the_scene_counts_sections_and_flags_without_the_pen(world, db):
         "audit_findings": 0,
         "superseded_findings": 0,
         "audit_must_see": 0,
+        "audit_must_see_listed": 0,
         "cash_burn": 1,
         "shares_outstanding": 5,
     }
@@ -663,6 +665,7 @@ def test_flag_counts_count_each_flag_and_newer_filing(world, db):
         "audit_findings": 0,
         "superseded_findings": 0,
         "audit_must_see": 0,
+        "audit_must_see_listed": 0,
         "cash_burn": 3,
         "shares_outstanding": 3,
     }
@@ -724,6 +727,7 @@ def test_a_flag_narrows_items_total_and_pen_total(world, db, params, want, total
         "audit_findings": 0,
         "superseded_findings": 0,
         "audit_must_see": 0,
+        "audit_must_see_listed": 0,
         "cash_burn": 3,
         "shares_outstanding": 3,
     }

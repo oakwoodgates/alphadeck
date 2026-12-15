@@ -418,14 +418,22 @@ class AuditRow:
         return text if len(text) <= NOTE_MAX else text[: NOTE_MAX - 1] + "…"
 
 
+def note_key(note: str | None) -> str | None:
+    """The ``[key <hex>]`` an audit note opens with (``Audit: [key <hex>] ...``), None for a note with no key (a note
+    from before the key, or not an audit note). The one reader of the key: ``kept_match`` and the stored run's
+    kept check (``audit_artifact.open_must_see``) both go through it."""
+    m = _KEY_RE.match(note or "")
+    return m.group(1) if m is not None else None
+
+
 def kept_match(row: AuditRow, note: str | None) -> bool:
     """Does a closed ``kept`` flag's note still cover ``row`` (same fact checked by the caller)? A keyed note: its key
     equals ``row.material_key()``. A note from before the key: its check names equal the row's loud check names (a
     row with a ``steward-check`` never matches one, since such notes had none)."""
     text = note or ""
-    m = _KEY_RE.match(text)
-    if m is not None:
-        return m.group(1) == row.material_key()
+    key = note_key(text)
+    if key is not None:
+        return key == row.material_key()
     if not text.startswith(NOTE_PREFIX) or any(f.check == STEWARD_CHECK for f in row._flagged):
         return False  # not an audit note; or a steward check, which every such note carries with its key
     checks = set()
@@ -2168,6 +2176,10 @@ def raise_targets(
                 conn.rollback()
                 return res, why
             conn.rollback()
+            # the audit's raise lock on the company's share count, whoever raises (two stewards at once open one
+            # finding, never two), then what blocks a finding is read again UNDER it: a finding the other steward
+            # committed while this one waited is seen now
+            flags.lock_audit_value(conn, t.security_id, "shares_outstanding")
             skip = _apply_blocked(conn, t.security_id)
             if skip is not None:
                 res.skipped_open.append((t.label, skip))
@@ -2241,6 +2253,7 @@ __all__ = [
     "kept_match",
     "must_see",
     "needs_reader",
+    "note_key",
     "raise_targets",
     "reading_summary",
     "render_csv",

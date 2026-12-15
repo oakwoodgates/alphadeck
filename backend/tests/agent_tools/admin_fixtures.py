@@ -1767,7 +1767,10 @@ def share_audit_row(n: int, **over: Any) -> dict[str, Any]:
         "reason": "the stored ADS ratio of 1 has evidence against it in the filing",
         "evidence": "ads-one-unproven: " + text(600, n),
         "changed": False,
+        "kept": False,
         "user_flag": False,
+        "card": "on_card",
+        "owed": True,
         **over,
     }
 
@@ -1792,8 +1795,11 @@ def share_audit(must_see: int = 2, **over: Any) -> dict[str, Any]:
                        "unaudited": 3, "kept": 0},
             "must_see": rows,
             "must_see_total": must_see,
-            "needs_reader": [],
-            "unaudited": [],
+            "must_see_listed": must_see,
+            "raisable": must_see,
+            "can_raise": must_see > 0,
+            "needs_reader_total": 1,
+            "unaudited_total": 3,
             **over,
         },
     )  # fmt: skip

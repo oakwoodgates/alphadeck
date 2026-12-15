@@ -614,9 +614,10 @@ class PlatformQueueSectionCountsOut(BaseModel):
     ``superseded_findings``: companies with an open share-count audit finding on a value since replaced, companies
     only in a Discovered pen INCLUDED (the one count that keeps them: nothing in it is owed); never counted in
     ``facts``. ``audit_must_see``: companies the scheduled share-count audit's stored run says may show a wrong
-    number, with no open audit finding on the value shown now and the value unchanged since the audit read it (the
-    Audit findings card's "May show a wrong number" list, ``GET /admin/share-audit``); every such company counts,
-    whatever its cards, and ``facts`` counts each one not already in it ONCE.
+    number and that are OWED there (``GET /admin/share-audit``, the Audit findings card's "May show a wrong number"
+    list): no open audit finding on the value shown now, the value unchanged since the audit read it, not kept since,
+    no user's flag open on it, and on a card outside a Discovered pen; ``facts`` counts each one not already in it
+    ONCE. ``audit_must_see_listed``: every value that list shows, owed or not (never counted in ``facts``).
     """
 
     facts: int = 0
@@ -624,6 +625,7 @@ class PlatformQueueSectionCountsOut(BaseModel):
     audit_findings: int = 0
     superseded_findings: int = 0
     audit_must_see: int = 0
+    audit_must_see_listed: int = 0
     cash_burn: int = 0
     shares_outstanding: int = 0
 
@@ -1742,18 +1744,15 @@ def _queue_counts(
     )
 
 
-def _audit_must_see_owed(conn: psycopg.Connection) -> set[UUID]:
-    """The companies the share-count audit's stored run says may show a wrong number, with no open audit finding on
-    the value shown now and the value unchanged since the audit read it (``audit_artifact.open_must_see``). Empty
-    with no readable stored run (no statement then); otherwise a fixed number of batched reads."""
+def _audit_must_see_owed(conn: psycopg.Connection) -> tuple[set[UUID], int]:
+    """The companies the share-count audit's stored run says may show a wrong number and that are owed there
+    (``audit_artifact.OpenRow.owed``), and how many values that list shows (``open_must_see``). Empty with no
+    readable stored run (no statement then); otherwise a fixed number of batched reads."""
     stored = audit_artifact.read()
     if stored.state != audit_artifact.OK:
-        return set()
-    return {
-        o.security_id
-        for o in audit_artifact.open_must_see(conn, stored.rows("must_see"))
-        if not o.changed
-    }
+        return set(), 0
+    rows = audit_artifact.open_must_see(conn, stored.rows("must_see"))
+    return {o.security_id for o in rows if o.owed}, len(rows)
 
 
 def _superseded_out(f: flags.SupersededFinding) -> PlatformSupersededFindingOut:
@@ -1821,7 +1820,8 @@ def list_queue(
     whole queue (with a ``size_group``, ``flag_counts`` count that group of the section: a pill's number is the rows
     it lists); ``size_counts`` those of the section and flag per size group, on a size request only (else null).
     ``section_counts.audit_must_see`` counts the share-count audit's owed must-see values (``GET
-    /admin/share-audit``), and ``facts`` counts each of those companies once.
+    /admin/share-audit``), and ``facts`` counts each of those companies once; ``audit_must_see_listed`` every value
+    that list shows.
     **422** a parameter out of bounds, or ``flag`` with ``section=user_flags``, ``audit_findings`` or
     ``superseded_findings``.
     Read-only."""
@@ -1854,8 +1854,9 @@ def list_queue(
         section_counts.superseded_findings = sum(1 for r, _n in pairs if r.superseded)
         # the share-count audit's owed must-see values (its stored run, read through the database: no open finding on
         # the value shown, the value unchanged), each company owed ONCE: ``facts`` adds the ones not already in it
-        must_see = _audit_must_see_owed(conn)
+        must_see, listed = _audit_must_see_owed(conn)
         section_counts.audit_must_see = len(must_see)
+        section_counts.audit_must_see_listed = listed
         in_facts = {
             r.security_id for r, n in pairs if not n.pen_only and _in_section(r, "facts", None)
         }

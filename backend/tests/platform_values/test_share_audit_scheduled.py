@@ -171,7 +171,11 @@ def test_the_read_is_fail_open_and_sees_a_new_run_at_once(tmp_path):
     got = artifact.read(out)
     assert got.state == artifact.OK and got.rows("must_see") == [{"ticker": "A"}]
     assert got.rows("unaudited") == [] and not got.stale(now)
-    assert got.stale(now + timedelta(days=3, hours=9))  # older than 3 days
+    # a Friday 23:00 run read on Monday 22:00 is 3 days and some hours old: not old; past 4 days it is
+    ran = datetime(2026, 12, 14, 4, tzinfo=timezone.utc)  # the stored ran_at
+    assert not got.stale(ran + timedelta(days=3, hours=23))
+    assert got.stale(ran + timedelta(days=4, minutes=1))
+    assert artifact.STALE_AFTER == timedelta(days=artifact.STALE_DAYS) == timedelta(days=4)
     artifact.write({**doc, "ran_at": "2026-12-15T04:00:00Z", "must_see": []}, out)
     assert artifact.read(out).rows("must_see") == []  # a new run is read at once (mtime and size)
 
@@ -200,7 +204,13 @@ def test_must_see_only_raises_the_buttons_set_by_hand_as_the_steward(db, tmp_pat
         cli.main(["audit", "--must-see-only"])  # it goes with --apply
 
 
-def test_targets_skip_a_changed_row_and_one_without_an_audit_note():
+def test_note_key_is_the_one_reader_of_the_key():
+    assert au.note_key(f"{au.NOTE_PREFIX} [key 0a1b2c3d4e5f] stale-18m: x") == "0a1b2c3d4e5f"
+    assert au.note_key(f"{au.NOTE_PREFIX} stale-18m: as of 2024-01-31") is None  # before the key
+    assert au.note_key(None) is None and au.note_key("a user's words") is None
+
+
+def test_targets_skip_a_changed_kept_or_off_card_row_and_one_without_an_audit_note():
     sid, fid = UUID(int=1), UUID(int=2)
     note = f"{au.NOTE_PREFIX} [key abc] x: y"
     rows = [
@@ -209,6 +219,113 @@ def test_targets_skip_a_changed_row_and_one_without_an_audit_note():
         artifact.OpenRow(
             {"ticker": "C", "note": "not ours"}, sid, fid, changed=False, user_flag=False
         ),
+        artifact.OpenRow(
+            {"ticker": "D", "note": note}, sid, fid, changed=False, user_flag=False, kept=True
+        ),
+        artifact.OpenRow(
+            {"ticker": "E", "note": note},
+            sid,
+            fid,
+            changed=False,
+            user_flag=False,
+            card=artifact.NO_CARD,
+        ),
+        artifact.OpenRow(
+            {"ticker": "F", "note": note},
+            sid,
+            fid,
+            changed=False,
+            user_flag=False,
+            card=artifact.PEN_ONLY,
+        ),
     ]
+    assert [r.owed for r in rows] == [
+        False,
+        False,
+        True,
+        False,
+        False,
+        False,
+    ]  # A has a user's flag
     (t,) = artifact.targets(rows)
     assert (t.label, t.security_id, t.fact_id, t.note) == (f"A ({sid})", sid, fid, note)
+
+
+def test_two_stewards_raising_at_once_open_one_finding_on_a_fact(db, tmp_path):
+    """The audit's raise lock is per company and value, not per steward: steward A raises and holds the transaction
+    open; steward B's raise waits on the lock, then reads what blocks a finding again under it, sees A's committed
+    finding and skips it. Without the shared lock, B would open a second finding on the same fact (the unique index
+    is per steward)."""
+    import threading
+    import time
+
+    from db.session import connect
+    from platform_values import flags as value_flags
+    from tests.thread_support import join_all
+
+    cache = tmp_path / "edgar_cache"
+    ids = _world(db, cache)
+    a_email, b_email = _user(db, "super_admin"), _user(db, "super_admin")
+    db.commit()
+    with db.cursor() as cur:
+        cur.execute("SELECT email, id FROM app_user WHERE email = ANY(%s)", ([a_email, b_email],))
+        uid = {r["email"]: r["id"] for r in cur.fetchall()}
+        cur.execute(
+            "SELECT id FROM fact_shares_outstanding WHERE security_id = %s", (ids["GENMAB"],)
+        )
+        fact = cur.fetchone()["id"]
+    db.rollback()
+    target = au.RaiseTarget(
+        label="GENMAB",
+        security_id=ids["GENMAB"],
+        fact_id=fact,
+        note=f"{au.NOTE_PREFIX} [key abc] x: y",
+    )
+    one, two = connect(), connect()
+    out: dict = {}
+
+    def later() -> None:
+        try:
+            out["res"] = au.raise_targets(two, [target], steward_user_id=uid[b_email])
+        except Exception as exc:  # noqa: BLE001 - the test reports whatever B's raise raised
+            out["error"] = exc
+
+    try:
+        value_flags.lock_audit_value(one, ids["GENMAB"], "shares_outstanding")
+        value_flags.raise_audit_finding(
+            one, steward_user_id=uid[a_email], security_id=ids["GENMAB"],
+            value_type="shares_outstanding", note=target.note,
+        )  # fmt: skip
+        thread = threading.Thread(target=later, name="steward-b")
+        thread.start()
+        deadline = time.monotonic() + 30
+        waiting = False
+        while thread.is_alive() and not waiting and time.monotonic() < deadline:
+            with db.cursor() as cur:
+                cur.execute(
+                    "SELECT wait_event_type FROM pg_stat_activity WHERE pid = %s",
+                    (two.info.backend_pid,),
+                )
+                waiting = (cur.fetchone() or {}).get("wait_event_type") == "Lock"
+            db.commit()
+            if not waiting:
+                time.sleep(0.01)
+        assert waiting, out  # B waits on A's lock
+        one.commit()
+        join_all([thread], 60, "the second steward's raise")
+    finally:
+        one.close()
+        two.close()
+    assert "error" not in out, out
+    res, stopped = out["res"]
+    assert (
+        stopped is None and res.raised == [] and res.skipped_open == [("GENMAB", au.SKIP_FINDING)]
+    )
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT user_id FROM value_flag WHERE origin = 'audit' AND seen_fact_id = %s AND closed_at IS NULL",
+            (fact,),
+        )
+        owners = [r["user_id"] for r in cur.fetchall()]
+    db.rollback()
+    assert owners == [uid[a_email]]

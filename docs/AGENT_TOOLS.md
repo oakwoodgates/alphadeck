@@ -306,7 +306,8 @@ field, a new tool), reconnect the server in the client (in Claude Code, `/mcp` t
 The advertised version (`server.VERSION`, pinned in `test_server.py`) changes with the contract: a tool or prompt
 added or removed, or a description whose meaning changes, bumps the MINOR. 2.33.0: `get_shared_facts`'s default
 queue read carries `share_audit` (the scheduled share-count audit's header: when it ran and its counts), with
-`section=audit_must_see` listing the values that may show a wrong number, and `section_counts.audit_must_see`
+`section=audit_must_see` listing the values that may show a wrong number (the owed first, each with why one is not
+owed), and `section_counts.audit_must_see` (owed) and `audit_must_see_listed`
 ([VALUE_FLAGS](VALUE_FLAGS.md)). 2.32.0: `get_shared_facts` lists audit findings on a value since replaced
 (`superseded_findings` on a row and in `section_counts`, `section=superseded_findings`), and `open_findings` counts
 only findings on the value shown now ([VALUE_FLAGS](VALUE_FLAGS.md)). 2.31.0: `get_admin_status` carries the

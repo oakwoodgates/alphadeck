@@ -26,7 +26,8 @@ carries ``share_audit``, its header in brief (``summary``: when it last ran and 
 that it has not run; ``stale``; ``must_see_total`` the values that may show a wrong number with no open finding on the
 value shown, owed and counted in ``section_counts.audit_must_see``). ``section=audit_must_see`` carries the whole
 header (the counts, the code sha, the totals) and lists those values (each with the
-company, the value and date the audit read, the reason, the evidence cut, ``changed`` and ``user_flag``), paged by
+company, the value and date the audit read, the reason, the evidence cut, ``owed``, and why one is listed but not
+owed: ``changed``, ``kept`` since, ``user_flag``, ``card`` ``no_card`` / ``pen_only``), the owed first, paged by
 ``cursor`` within the reply budget; the values that need a reader or could not be checked are counted in the header,
 never listed here (they are not owed). A view of the stored run: it never runs the audit and raises nothing.
 
@@ -373,10 +374,18 @@ AUDIT_HEADER_KEYS = (
     "market_day",
     "code_sha",
     "stale",
+    "code_differs",
     "counts",
     "must_see_total",
+    "must_see_listed",
+    "must_see_more",
     "must_see_changed",
     "must_see_with_finding",
+    "raisable",
+    "can_raise",
+    "raise_blocked",
+    "needs_reader_total",
+    "unaudited_total",
 )
 AUDIT_ROW_KEYS = (
     "security_id",
@@ -386,8 +395,11 @@ AUDIT_ROW_KEYS = (
     "as_of",
     "set_by",
     "reason",
+    "owed",
     "changed",
+    "kept",
     "user_flag",
+    "card",
 )
 AUDIT_EVIDENCE = 400  # the audit's findings on a row, cut (its full length beside it)
 

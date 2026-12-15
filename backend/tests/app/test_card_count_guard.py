@@ -25,6 +25,10 @@ ALLOWED: dict[str, str] = {
     # the nightly, the onboarding job and the backfill CLI, never behind a user's request, and keeps only the two
     # numbers per company for sorting (nothing of another workspace is served or logged).
     "platform_values/extraction.py": "the background extraction's order (pipeline-side, never served)",
+    # the share-count audit's must-see rows (``open_must_see``): whether each company is on a card outside a
+    # Discovered pen, the queue's own owed rule; called only by the steward routes (the queue and
+    # ``app/routers/admin_share_audit.py``), a number per company only
+    "platform_values/audit_artifact.py": "the share-count audit's owed rule (steward routes only)",
 }
 # both names: the id-list read and ``live_card_counts`` (every company on a live card)
 _NAMES = ("card_counts", "live_card_counts")

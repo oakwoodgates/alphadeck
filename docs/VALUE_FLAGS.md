@@ -143,23 +143,30 @@ An audit finding is what the share-count audit raised, on the Admin's "Raise as 
 audit found. It is never a user's flag, and nothing user-side reads it.
 
 - **The scheduled run.** The cron step `share_audit` ([CRON_SIDECAR](CRON_SIDECAR.md)) runs the audit each session
-  night after the pass and its late steps (`python -m pipeline.share_audit`): cache only (a live SEC fetch fails the
-  step), report only (no flag, no value changed), refused while a pass holds the call-of-record lock. It stores what
+  night after the pass and its late steps (`python -m pipeline.share_audit`): cache only (its client cannot fetch: a
+  cache miss is listed as could not be checked), report only (no flag, no value changed), refused while a pass holds the call-of-record lock. It stores what
   it found in `data/share_audit/latest.json` (`audit_artifact`, written atomically; a failed run keeps the last): when
   it ran, the code sha, the counts, and three lists (must see, needs a reader, could not be checked), each row with the
   company, the value and date shown, the reason, the evidence, and the fact id and note a finding needs. Platform data
   only: who set a value is a kind (`machine`, `steward`, `carried`), never an email.
 - **On Admin** (`GET /admin/share-audit`, the Audit findings card; [ADMIN_FACTS](ADMIN_FACTS.md)): the line saying
-  when it last ran (or plainly that it has not, past 3 days), "May show a wrong number (N)" and two quiet folds. A
-  must-see value with an open finding on the value shown has left that list; one whose value changed since the audit
-  stays listed, marked, and is not owed. The queue's `section_counts.audit_must_see` counts the owed ones, and
-  `facts` counts each such company once. **Raise as findings** (`POST /admin/share-audit/raise`) raises one finding
-  per listed value under the signed-in steward from the stored rows (`audit.raise_targets`; the audit never runs in a
-  request), skipping a user's flag, an open finding and a changed value and counting each; it refuses in the nightly
-  window and during a pass (409). A second click raises nothing. `--apply --must-see-only` is its hand twin.
+  when it last ran (or plainly that it has not, past 4 days, `audit_artifact.STALE_AFTER`; or that an earlier version
+  of the audit made it), "May show a wrong number (N)" and two quiet folds read only when opened
+  (`GET /admin/share-audit/rows?list=`, paged). A must-see value with an open finding on the value shown has left the
+  list. A value stays listed but is NOT owed when it changed since the audit, when a finding on that fact with the
+  same key (`audit.note_key`) was closed kept since, when a user's flag is open on it (owed under User flags), or
+  when its company is on no card or only in a Discovered pen (the queue's own rule). The queue's
+  `section_counts.audit_must_see` counts the owed ones (`audit_must_see_listed` all listed), and `facts` counts each
+  such company once. **Raise as findings** (`POST /admin/share-audit/raise`) raises one finding per raisable value
+  (unchanged, not kept since, on a card) under the signed-in steward from the stored rows (`audit.raise_targets`; the
+  audit never runs in a request). It skips a user's flag, an open finding and a changed value and counts each; it
+  refuses (409) in the nightly window, during a pass, and on a run that is stale or made by other code than the
+  server runs. A second click raises nothing. `--apply --must-see-only` is its hand twin.
 
-- **Raising** (`flags.raise_audit_finding`) takes the same lock, duplicate check and state read as a user's raise,
-  spends no allowance and sends no Slack message. The audit skips a share count with an open flag from a user (on
+- **Raising** (`flags.raise_audit_finding`) takes a lock on the company and value with no user
+  (`flags.lock_audit_value`, so two stewards raise one after the other; `audit.raise_targets` reads what blocks a
+  finding again under it), then the duplicate check and state read of a user's raise; it spends no allowance and
+  sends no Slack message. The audit skips a share count with an open flag from a user (on
   any value: a user's report is never buried or duplicated) or an open finding on the value shown today, and the
   CLI prints each skipped company and why before its summary. A finding on a value since replaced does not block a
   new one, the running steward's own included: the raise's duplicate check is per fact (0241), so the new finding

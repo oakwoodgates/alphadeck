@@ -1,11 +1,15 @@
 """The steward's SHARE-COUNT AUDIT routes (``docs/VALUE_FLAGS.md``, "Audit findings"; Admin > Facts & flags > Audit
 findings): what the scheduled audit found, read from its stored run, and the one button that raises it as findings.
 
-- ``GET  /admin/share-audit`` — when the audit last ran and its counts in plain words, and three lists from the
-  stored run (``platform_values.audit_artifact``): the values that MAY SHOW A WRONG NUMBER and have no open audit
-  finding on the value shown now (owed: the queue's ``section_counts.audit_must_see`` counts them), the values that
-  NEED A READER and the values that COULD NOT BE CHECKED (listed, never owed);
-- ``POST /admin/share-audit/raise`` — "Raise as findings": one audit finding per listed must-see value, under the
+- ``GET  /admin/share-audit`` — when the audit last ran and its counts in plain words, and the values that MAY SHOW A
+  WRONG NUMBER with no open audit finding on the value shown now (``platform_values.audit_artifact.open_must_see``):
+  the owed ones first (the queue's ``section_counts.audit_must_see`` counts them), then those listed but not owed
+  (changed since the audit, kept since, a user's flag open, on no card or only in a Discovered pen). Capped at
+  ``MUST_SEE_MAX`` rows (``must_see_more`` counts the rest). The values that NEED A READER and those that COULD NOT
+  BE CHECKED are counted here, never owed;
+- ``GET  /admin/share-audit/rows?list=needs_reader|unaudited`` — one of those two lists, paged (``offset`` /
+  ``limit``), asked for when its fold opens;
+- ``POST /admin/share-audit/raise`` — "Raise as findings": one audit finding per raisable must-see value, under the
   SIGNED-IN steward, from the stored rows (the multi-minute audit never runs in a request).
 
 The audit runs in the cron sidecar (``python -m pipeline.share_audit``, the step ``share_audit``), never here. The
@@ -22,17 +26,31 @@ from typing import Any, Literal
 from uuid import UUID
 
 import psycopg
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
 from app.auth import CurrentUser, require_super_admin
 from app.deps import get_conn
-from app.errors import SHARE_AUDIT_NO_RUN, SHARE_AUDIT_REFUSED, fail
+from app.errors import (
+    SHARE_AUDIT_NO_RUN,
+    SHARE_AUDIT_OLD_CODE,
+    SHARE_AUDIT_REFUSED,
+    SHARE_AUDIT_STALE,
+    fail,
+)
 from domain.market_time import market_tz
+from domain.settings import get_settings
 from platform_values import audit as au
 from platform_values import audit_artifact as artifact
 
 router = APIRouter(prefix="/admin/share-audit", tags=["admin"])
+
+MUST_SEE_MAX = 200  # the most must-see rows one answer carries (``must_see_more`` counts the rest)
+ROWS_LIMIT_DEFAULT = 50
+ROWS_LIMIT_MAX = 200
+ROWS_OFFSET_MAX = 100_000
+
+CardState = Literal["on_card", "pen_only", "no_card"]
 
 
 class ShareAuditCountsOut(BaseModel):
@@ -56,9 +74,12 @@ class ShareAuditRowOut(BaseModel):
     with its ADS ratio when it has one) and its date (``as_of``), who set it as a kind (``set_by``: ``machine``,
     ``steward`` or ``carried``). ``reason`` why the number may be wrong, in plain words (must-see rows);
     ``evidence`` the audit's findings (check: detail); ``needs_reader`` which of the reasons a person must read the
-    filing applies; ``unaudited`` why it could not be checked. On a must-see row: ``changed`` the value shown is no
-    longer the one the audit read (not owed, not raised: the next run judges the new value) and ``user_flag`` a
-    user's flag is open on its share count (a finding is never raised over it)."""
+    filing applies; ``unaudited`` why it could not be checked. On a must-see row, why it is listed but not owed:
+    ``changed`` the value shown is no longer the one the audit read (the next run judges the new value); ``kept`` a
+    finding on that value was closed kept since, with the same key; ``user_flag`` a user's flag is open on its share
+    count (owed under User flags; no finding is raised over it); ``card`` where the company sits (``on_card``,
+    ``pen_only`` only in a Discovered pen, ``no_card``; only ``on_card`` is owed). ``owed`` none of those.
+    """
 
     security_id: UUID
     ticker: str | None = None
@@ -71,45 +92,70 @@ class ShareAuditRowOut(BaseModel):
     needs_reader: list[str] = Field(default_factory=list)
     unaudited: list[str] = Field(default_factory=list)
     changed: bool = False
+    kept: bool = False
     user_flag: bool = False
+    card: CardState = "on_card"
+    owed: bool = False
 
 
 class ShareAuditOut(BaseModel):
     """What the scheduled share-count audit found (``state``: ``ok``, ``missing`` no stored run, ``unreadable`` a
     stored run that cannot be read). ``ran_at`` when it last ran, ``market_day`` the market date it audited,
-    ``code_sha`` the code it ran (None = unknown); ``stale`` it has not run in 3 days (or never); ``summary`` the
-    header line in plain words. ``must_see``: the stored must-see values with no open audit finding on the value
-    shown now, the owed ones first (``must_see_total`` counts them: a value whose number changed since the audit is
-    listed, marked ``changed``, and not owed; ``must_see_changed`` counts those); ``must_see_with_finding`` the stored
-    must-see values that already have an open finding (they wait in the Audit findings queue). ``needs_reader`` and
-    ``unaudited``: listed, never owed."""
+    ``code_sha`` the code it ran (None = unknown); ``stale`` it has not run in 4 days (or never); ``code_differs``
+    this server runs other code than the run's; ``summary`` the header line in plain words. ``must_see``: the stored
+    must-see values with no open audit finding on the value shown now, the owed ones first, then the other
+    on-card ones, then those on no card (at most ``MUST_SEE_MAX``; ``must_see_more`` counts the rest).
+    ``must_see_total`` the owed ones, ``must_see_listed`` every one listed, ``must_see_changed`` those changed since,
+    ``must_see_with_finding`` the stored must-see values that already have an open finding (in the findings queue).
+    ``raisable`` how many "Raise as findings" would raise; ``can_raise`` whether it may run now and, when not,
+    ``raise_blocked`` why in plain words (a stale run, other code, nothing to raise). ``needs_reader_total`` and
+    ``unaudited_total``: the two quiet lists' sizes (their rows: ``GET /admin/share-audit/rows``), never owed.
+    """
 
     state: Literal["ok", "missing", "unreadable"]
     ran_at: datetime | None = None
     market_day: date | None = None
     code_sha: str | None = None
     stale: bool = True
+    code_differs: bool = False
     summary: str
     counts: ShareAuditCountsOut | None = None
     must_see: list[ShareAuditRowOut] = Field(default_factory=list)
     must_see_total: int = 0
+    must_see_listed: int = 0
+    must_see_more: int = 0
     must_see_changed: int = 0
     must_see_with_finding: int = 0
-    needs_reader: list[ShareAuditRowOut] = Field(default_factory=list)
-    unaudited: list[ShareAuditRowOut] = Field(default_factory=list)
+    raisable: int = 0
+    can_raise: bool = False
+    raise_blocked: str | None = None
+    needs_reader_total: int = 0
+    unaudited_total: int = 0
+
+
+class ShareAuditRowsOut(BaseModel):
+    """One quiet list of the stored run, paged: ``list`` (``needs_reader`` or ``unaudited``), ``total`` its rows,
+    ``rows`` those from ``offset``."""
+
+    list: Literal["needs_reader", "unaudited"]
+    total: int = 0
+    offset: int = 0
+    rows: list[ShareAuditRowOut] = Field(default_factory=list)
 
 
 class ShareAuditRaiseOut(BaseModel):
-    """What "Raise as findings" did: ``raised`` findings opened under your account; skipped, each with why:
-    ``skipped_user_flag`` a user's flag is open on the share count, ``skipped_finding`` an audit finding is already
-    open on the value shown, ``skipped_changed`` the value changed since the audit read it; ``stopped`` the nightly
-    window opened or a pass started part way (the findings already raised stand), else None. ``summary`` says it in
-    plain words."""
+    """What "Raise as findings" did: ``raised`` findings opened under your account (they are in the findings
+    list); skipped, each with why: ``skipped_user_flag`` a user's flag is open on the share count,
+    ``skipped_finding`` an audit finding is already open on the value shown, ``skipped_changed`` the value changed
+    since the audit read it; ``not_on_card`` listed values never raised (on no card or only in a Discovered pen);
+    ``stopped`` the nightly window opened or a pass started part way (the findings already raised stand), else
+    None. ``summary`` says it in plain words."""
 
     raised: int = 0
     skipped_user_flag: int = 0
     skipped_finding: int = 0
     skipped_changed: int = 0
+    not_on_card: int = 0
     stopped: str | None = None
     summary: str
 
@@ -131,8 +177,20 @@ def _counts_words(c: ShareAuditCountsOut) -> str:
     )
 
 
-def summary(stored: artifact.Stored, counts: ShareAuditCountsOut | None, now: datetime) -> str:
-    """The card's header line: when the audit last ran and its counts, or plainly that it has not run."""
+def _short(sha: str | None) -> str:
+    return (sha or "unknown")[:12]
+
+
+def summary(
+    stored: artifact.Stored,
+    counts: ShareAuditCountsOut | None,
+    now: datetime,
+    *,
+    running_sha: str | None = None,
+) -> str:
+    """The card's header line: when the audit last ran and its counts, or plainly that it has not run; and when
+    the run was made by other code than this server runs, that it was found by an earlier version.
+    """
     if stored.state == artifact.MISSING:
         return "The share-count audit has not run yet: no stored run was found."
     at = stored.ran_at
@@ -141,8 +199,15 @@ def summary(stored: artifact.Stored, counts: ShareAuditCountsOut | None, now: da
             "The share-count audit's stored run cannot be read, so when it last ran is not known."
         )
     if stored.stale(now):
-        return f"The share-count audit has not run since {_when(at)}. That run: {_counts_words(counts)}."
-    return f"The share-count audit last ran {_when(at)}: {_counts_words(counts)}."
+        out = f"The share-count audit has not run since {_when(at)}. That run: {_counts_words(counts)}."
+    else:
+        out = f"The share-count audit last ran {_when(at)}: {_counts_words(counts)}."
+    if artifact.code_differs(stored, running_sha):
+        out += (
+            f" Found by an earlier version of the audit (code {_short((stored.doc or {}).get('code_sha'))}; this "
+            f"server runs {_short(running_sha)}): the next nightly run replaces it."
+        )
+    return out
 
 
 def _int(v: Any) -> int:
@@ -160,9 +225,7 @@ def _day(v: Any) -> date | None:
         return None
 
 
-def _row(
-    r: Mapping[str, Any], *, changed: bool = False, user_flag: bool = False
-) -> ShareAuditRowOut | None:
+def _row(r: Mapping[str, Any], o: artifact.OpenRow | None = None) -> ShareAuditRowOut | None:
     try:
         sid = UUID(str(r.get("security_id")))
     except ValueError:
@@ -172,6 +235,17 @@ def _row(
         v = r.get(k)
         return v if isinstance(v, str) else None
 
+    marks: dict[str, Any] = (
+        {
+            "changed": o.changed,
+            "kept": o.kept,
+            "user_flag": o.user_flag,
+            "card": o.card,
+            "owed": o.owed,
+        }
+        if o is not None
+        else {}
+    )
     return ShareAuditRowOut(
         security_id=sid,
         ticker=text("ticker"),
@@ -183,46 +257,64 @@ def _row(
         evidence=text("evidence"),
         needs_reader=_strs(r.get("needs_reader")),
         unaudited=_strs(r.get("unaudited")),
-        changed=changed,
-        user_flag=user_flag,
+        **marks,
     )
 
 
-def _rows(raw: list[dict[str, Any]]) -> list[ShareAuditRowOut]:
-    return [x for x in (_row(r) for r in raw) if x is not None]
+def _blocked(stored: artifact.Stored, now: datetime, running: str | None) -> tuple[str, str] | None:
+    """Why no finding may be raised from the stored run: ``(the error sentence, plain words for the card)``."""
+    if stored.state != artifact.OK:
+        return SHARE_AUDIT_NO_RUN, "There is no stored run to raise findings from."
+    if stored.stale(now):
+        return (
+            SHARE_AUDIT_STALE,
+            f"The last run is more than {artifact.STALE_DAYS} days old, so nothing is raised from it: the next "
+            "nightly run replaces it.",
+        )
+    if artifact.code_differs(stored, running):
+        return (
+            SHARE_AUDIT_OLD_CODE,
+            "The last run was found by an earlier version of the audit, so nothing is raised from it: the next "
+            "nightly run replaces it.",
+        )
+    return None
 
 
 @router.get("", response_model=ShareAuditOut)
 def get_share_audit(conn: psycopg.Connection = Depends(get_conn)) -> ShareAuditOut:
     """WHAT THE SHARE-COUNT AUDIT FOUND, from its stored run (the cron step ``share_audit`` writes it each night
     after the pass; nothing here runs the audit). ``summary``: when it last ran and its counts in plain words, or
-    plainly that it has not run (none stored, unreadable, or older than 3 days: ``stale``). ``must_see``: the values
-    whose shown number may be wrong and that have no open audit finding on the value shown now, the owed ones first
-    (``must_see_total``), each with its company, the value and date the audit read, the reason and the evidence; a
-    value whose number changed since the audit read it is listed with ``changed`` and is not owed. A must-see value
-    leaves the list at once when a finding is raised on it, and by itself on the next run when its evidence no
-    longer holds. ``needs_reader`` and ``unaudited``: the values a person must read and those the audit could not
-    check, each with its reasons; listed, never owed. Platform data only. Read-only."""
+    plainly that it has not run (none stored, unreadable, or older than 4 days: ``stale``), and when an earlier
+    version of the audit made it (``code_differs``). ``must_see``: the values whose shown number may be wrong and
+    that have no open audit finding on the value shown now, the owed ones first (``must_see_total``), then those
+    listed but not owed, each marked why (changed since the audit, kept since, a user's flag open, on no card or only
+    in a Discovered pen), at most 200 (``must_see_more`` counts the rest). A value leaves the list at once when a
+    finding is raised on it, and by itself on the next run when its evidence no longer holds. ``can_raise`` and
+    ``raise_blocked`` say whether "Raise as findings" may run. The values that need a reader and those the audit could
+    not check are counted (``needs_reader_total``, ``unaudited_total``); their rows are ``GET
+    /admin/share-audit/rows``. Platform data only. Read-only."""
     try:
         stored = artifact.read()
         now = datetime.now(timezone.utc)
+        running = get_settings().image_sha
         if stored.state != artifact.OK:
-            return ShareAuditOut(state=stored.state, summary=summary(stored, None, now))
+            return ShareAuditOut(
+                state=stored.state,
+                summary=summary(stored, None, now),
+                raise_blocked=(_blocked(stored, now, running) or ("", None))[1],
+            )
         c = stored.doc.get("counts") or {}
         counts = ShareAuditCountsOut(
             **{k: _int(c.get(k)) for k in ShareAuditCountsOut.model_fields}
         )
         stored_must = stored.rows("must_see")
         open_rows = artifact.open_must_see(conn, stored_must)
-        must = [
-            x
-            for x in (
-                _row(o.row, changed=o.changed, user_flag=o.user_flag)
-                for o in sorted(open_rows, key=lambda o: o.changed)
-            )
-            if x is not None
-        ]
-        changed = sum(1 for o in open_rows if o.changed)
+        listed = [x for x in (_row(o.row, o) for o in open_rows) if x is not None]
+        raisable = sum(1 for o in open_rows if o.raisable)
+        blocked = _blocked(stored, now, running)
+        why = blocked[1] if blocked is not None else None
+        if why is None and raisable == 0:
+            why = "Nothing listed can be raised now."
         return ShareAuditOut(
             state=artifact.OK,
             ran_at=stored.ran_at,
@@ -231,23 +323,59 @@ def get_share_audit(conn: psycopg.Connection = Depends(get_conn)) -> ShareAuditO
                 stored.doc.get("code_sha") if isinstance(stored.doc.get("code_sha"), str) else None
             ),
             stale=stored.stale(now),
-            summary=summary(stored, counts, now),
+            code_differs=artifact.code_differs(stored, running),
+            summary=summary(stored, counts, now, running_sha=running),
             counts=counts,
-            must_see=must,
-            must_see_total=len(open_rows) - changed,
-            must_see_changed=changed,
+            must_see=listed[:MUST_SEE_MAX],
+            must_see_total=sum(1 for o in open_rows if o.owed),
+            must_see_listed=len(listed),
+            must_see_more=max(0, len(listed) - MUST_SEE_MAX),
+            must_see_changed=sum(1 for o in open_rows if o.changed),
             must_see_with_finding=len(stored_must) - len(open_rows),
-            needs_reader=_rows(stored.rows("needs_reader")),
-            unaudited=_rows(stored.rows("unaudited")),
+            raisable=raisable,
+            can_raise=why is None,
+            raise_blocked=why,
+            needs_reader_total=len(stored.rows("needs_reader")),
+            unaudited_total=len(stored.rows("unaudited")),
         )
     finally:
         conn.rollback()
 
 
-def _raise_words(res: au.ApplyResult, stopped: str | None) -> tuple[int, int, str]:
+@router.get("/rows", response_model=ShareAuditRowsOut)
+def get_share_audit_rows(
+    list_: Literal["needs_reader", "unaudited"] = Query(..., alias="list"),
+    offset: int = Query(0, ge=0, le=ROWS_OFFSET_MAX),
+    limit: int = Query(ROWS_LIMIT_DEFAULT, ge=1, le=ROWS_LIMIT_MAX),
+) -> ShareAuditRowsOut:
+    """ONE QUIET LIST of the share-count audit's stored run, asked for when its fold opens: ``list=needs_reader``
+    (values no machine evidence can confirm or contradict, each with the reason that applies) or ``list=unaudited``
+    (values the audit could not check, each with why). ``offset`` / ``limit`` page it (``limit`` 1-200); ``total``
+    counts the list. Never owed. An absent or unreadable stored run is an empty list. **422** a parameter out of
+    bounds. Read-only; reads no database."""
+    stored = artifact.read()
+    rows = stored.rows(list_) if stored.state == artifact.OK else []
+    return ShareAuditRowsOut(
+        list=list_,
+        total=len(rows),
+        offset=offset,
+        rows=[x for x in (_row(r) for r in rows[offset : offset + limit]) if x is not None],
+    )
+
+
+def _raise_words(
+    res: au.ApplyResult, stopped: str | None, not_on_card: int = 0
+) -> tuple[int, int, str]:
     users = sum(1 for _label, why in res.skipped_open if why == au.SKIP_USER_FLAG)
     found = len(res.skipped_open) - users
-    parts = [f"Raised {_n(len(res.raised), 'audit finding', 'audit findings')} under your account."]
+    n = len(res.raised)
+    parts = [
+        (
+            f"{n:,} raised under your account: they are in the findings below."
+            if n
+            else "Nothing raised."
+        )
+    ]
     skipped = []
     if users:
         skipped.append(f"{users:,} with a user's flag open on the share count")
@@ -257,6 +385,12 @@ def _raise_words(res: au.ApplyResult, stopped: str | None) -> tuple[int, int, st
         skipped.append(f"{len(res.skipped_changed):,} whose value changed since the audit read it")
     if skipped:
         parts.append("Skipped " + "; ".join(skipped) + ".")
+    if not_on_card:
+        parts.append(
+            f"{_n(not_on_card, 'value', 'values')} on no card or only in a Discovered pen "
+            f"{'stays' if not_on_card == 1 else 'stay'} listed and {'is' if not_on_card == 1 else 'are'} "
+            "not raised."
+        )
     if stopped is not None:
         parts.append(f"Stopped part way: {stopped}. The findings already raised stand.")
     return users, found, " ".join(parts)
@@ -267,15 +401,17 @@ def raise_findings(
     conn: psycopg.Connection = Depends(get_conn),
     user: CurrentUser = Depends(require_super_admin),
 ) -> ShareAuditRaiseOut:
-    """RAISE AS FINDINGS: one share-count audit finding (``origin='audit'``) per value of the ``must_see`` list,
-    under YOUR account (never another's, never a system account), from the stored run's rows: the audit is not run
-    again. Each finding's note is the stored one (``Audit: [key ...]`` and the findings), and each is recorded
-    against the value shown now. A value is skipped, and counted with why, when a user's flag is open on its share
-    count, when an audit finding is already open on the value shown, or when the value changed since the audit read
-    it. One commit per finding, no allowance charged and no Slack message; it changes no value (a finding is a
+    """RAISE AS FINDINGS: one share-count audit finding (``origin='audit'``) per raisable value of the ``must_see``
+    list (unchanged since the audit, not kept since, on a card), under YOUR account (never another's, never a system
+    account), from the stored run's rows: the audit is not run again. Each finding's note is the stored one
+    (``Audit: [key ...]`` and the findings), and each is recorded against the value shown now. A value is skipped,
+    and counted with why, when a user's flag is open on its share count, when an audit finding is already open on
+    the value shown (another steward's raise included: the raise takes one lock per company and value), or when the
+    value changed since the audit read it. Values on no card or only in a Discovered pen are listed, never raised.
+    One commit per finding, no allowance charged and no Slack message; it changes no value (a finding is a
     recommendation: you decide on the company page). A second click raises nothing. **409** inside the nightly
-    window or while a pass holds the call-of-record lock (nothing raised), or with no stored run to raise from.
-    """
+    window or while a pass holds the call-of-record lock, with no stored run, with a run older than 4 days, or with a
+    run made by another version of the audit (nothing raised)."""
     from pipeline.verify_values import _stop_reason
 
     conn.rollback()
@@ -284,23 +420,30 @@ def raise_findings(
     if stop is not None:
         raise fail(409, SHARE_AUDIT_REFUSED, RuntimeError(stop), user=user)
     stored = artifact.read()
-    if stored.state != artifact.OK:
-        raise fail(409, SHARE_AUDIT_NO_RUN, RuntimeError(f"stored run: {stored.state}"), user=user)
+    blocked = _blocked(stored, datetime.now(timezone.utc), get_settings().image_sha)
+    if blocked is not None:
+        raise fail(409, blocked[0], RuntimeError(blocked[1]), user=user)
     try:
-        targets = artifact.targets(artifact.open_must_see(conn, stored.rows("must_see")))
+        open_rows = artifact.open_must_see(conn, stored.rows("must_see"))
     finally:
         conn.rollback()
+    not_on_card = sum(
+        1 for o in open_rows if o.card != artifact.ON_CARD and not o.changed and not o.kept
+    )
 
     def should_stop() -> str | None:
         return _stop_reason(conn)
 
-    res, stopped = au.raise_targets(conn, targets, steward_user_id=user.id, should_stop=should_stop)
-    users, found, words = _raise_words(res, stopped)
+    res, stopped = au.raise_targets(
+        conn, artifact.targets(open_rows), steward_user_id=user.id, should_stop=should_stop
+    )
+    users, found, words = _raise_words(res, stopped, not_on_card)
     return ShareAuditRaiseOut(
         raised=len(res.raised),
         skipped_user_flag=users,
         skipped_finding=found,
         skipped_changed=len(res.skipped_changed),
+        not_on_card=not_on_card,
         stopped=stopped,
         summary=words,
     )

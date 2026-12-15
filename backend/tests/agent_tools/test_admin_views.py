@@ -1132,6 +1132,7 @@ def test_the_default_shared_facts_reply_is_the_queue_in_the_apis_order():
         "audit_findings": 0,
         "superseded_findings": 0,
         "audit_must_see": 0,
+        "audit_must_see_listed": 0,
         "cash_burn": 2,
         "shares_outstanding": 3,
     }
@@ -1491,6 +1492,7 @@ def test_queue_sections_narrow_the_queue_and_keep_whole_section_and_flag_counts(
         "audit_findings": 1,
         "superseded_findings": 0,
         "audit_must_see": 0,
+        "audit_must_see_listed": 0,
         "cash_burn": 2,
         "shares_outstanding": 2,
     }
@@ -1556,6 +1558,7 @@ def test_flag_filtering_and_newer_filing_pass_through_and_filter(args, tickers, 
         "audit_findings": 1,
         "superseded_findings": 0,
         "audit_must_see": 0,
+        "audit_must_see_listed": 0,
         "cash_burn": 2,
         "shares_outstanding": 2,
     }
@@ -2128,7 +2131,14 @@ def test_the_audit_must_see_section_pages_its_rows_within_the_budget():
     assert first["ticker"] == "TK01" and first["reason"].startswith("the stored ADS ratio of 1")
     assert len(first["evidence"]) == shared_facts_view.AUDIT_EVIDENCE
     assert first["evidence_total_chars"] > shared_facts_view.AUDIT_EVIDENCE  # a cut is never silent
-    assert (first["changed"], first["user_flag"]) == (False, False)
+    assert (first["owed"], first["changed"], first["kept"], first["user_flag"]) == (
+        True,
+        False,
+        False,
+        False,
+    )
+    assert first["card"] == "on_card"
+    assert (reply["share_audit"]["can_raise"], reply["share_audit"]["unaudited_total"]) == (True, 3)
     shown = len(reply["must_see"])
     assert 1 <= shown < 60 and reply["next_cursor"] == shown
     nxt = ok(api, "get_shared_facts", section="audit_must_see", cursor=shown)

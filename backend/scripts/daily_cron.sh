@@ -185,7 +185,7 @@
 #   and no run at boot: the readings it stored are kept, and the vendor is read less). docs/CRON_SIDECAR.md §Schedules.
 # - AUDITS THE STANDING SHARE COUNTS LAST IN THE NIGHTLY WAKE (2026-12-14). After the warm-up, `share_audit` fires
 #   `python -m pipeline.share_audit`: the verify kit's audit of every share count shown, from the EDGAR cache alone
-#   (zero SEC requests: a live fetch fails the step and stores nothing), REPORT ONLY (it writes no flag and changes no
+#   (zero SEC requests: its client cannot fetch; a cache miss is listed as could not be checked), REPORT ONLY (it writes no flag and changes no
 #   value), stored for the Admin page (data/share_audit/latest.json, written atomically: a failed run keeps the last).
 #   After the pass, the backup, the editions page and the warm-up, never inside them: it refuses (exit 75) while a
 #   pass holds the call-of-record lock. Bounded by SHARE_AUDIT_TIMEOUT_S, fail-open (one log line), off with
@@ -697,8 +697,8 @@ warm_dashboards() {
 # Audit findings). REPORT ONLY: it writes no flag and changes no value (the steward raises findings from the stored
 # rows). It sits LAST in the nightly wake, after the warm-up, in this SCHEDULING layer: never inside run_daily_pass,
 # so the Admin "Run daily now" never fires it, and it writes nothing the dashboards read (the warm-up's cache stays
-# the morning's). The job refuses (exit 75) while a pass holds the call-of-record lock and fails (exit 1, nothing
-# stored) on any live SEC fetch. Bounded by `timeout` (SHARE_AUDIT_TIMEOUT_S), FAIL-OPEN and ALWAYS returns 0: a
+# the morning's). The job refuses (exit 75) while a pass holds the call-of-record lock; its client cannot fetch (a
+# cache miss is listed as could not be checked), and a crash exits 1 with nothing stored. Bounded by `timeout` (SHARE_AUDIT_TIMEOUT_S), FAIL-OPEN and ALWAYS returns 0: a
 # failure is one log line and the step's status file (the Admin Issues tab), never a page and never the pass's status
 # or exit code; the last stored run stays. SHARE_AUDIT=0 turns it OFF. NIGHT is for the log line only.
 share_audit() {

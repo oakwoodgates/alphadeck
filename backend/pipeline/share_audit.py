@@ -11,13 +11,16 @@ It writes NO flag and changes no value: the steward raises findings from the sto
 - It REFUSES (exit 75, nothing written) while a pass holds the call-of-record lock: the cron runs it after the
   nightly pass and its late steps, so a lock held then is an Admin "Run daily now" or a repair, and the next night
   runs it again. It reads ``pg_locks`` and never takes the lock.
-- CACHE ONLY: the audit reads through one cache-only client and counts its live fetches. Any live fetch fails the
-  step (exit 1) and stores nothing, so a stored run never rests on a request.
+- CACHE ONLY: the audit reads through one cache-only client (``verify.RecordingClient``, ``allow_live=False``), which
+  cannot fetch: a document not in the cache raises a cache miss, and the value is listed as could not be checked
+  (unaudited, with the key that was missing). ``live_fetches`` therefore stays 0; the check below is a backstop
+  should that client ever change (any count fails the step, exit 1, and stores nothing).
 - A run that fails stores nothing: the last stored run stays, and the Admin card says when it ran.
 
 THE DATABASE is ``DATABASE_URL`` (``db/session.py`` defaults to PROD when it is unset): the cron container sets it.
 
-Exit codes: 0 stored; 1 could not run (a live fetch, no database, an error); 75 refused (a pass holds the lock).
+Exit codes: 0 stored; 1 could not run (no database, an error, or the live-fetch backstop); 75 refused (a pass holds
+the lock).
 """
 
 from __future__ import annotations

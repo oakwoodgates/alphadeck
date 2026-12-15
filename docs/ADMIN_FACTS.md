@@ -68,16 +68,18 @@ The steward's way into shared share counts and cash/burn, from `GET /admin/platf
   row, even with nothing owed. The finding stays open and is closed on the company page as any finding is (WB#2).
 - The share-count audit on the Audit findings card (`GET /admin/share-audit`, the nightly run's stored result;
   [VALUE_FLAGS](VALUE_FLAGS.md#audit-findings)). Under the title, one line in the server's words: when it last ran
-  and its counts, or plainly "The share-count audit has not run since ..." (no run, or none in 3 days); no badge.
-  Then "May show a wrong number (N)": each value whose shown number may be wrong with no open finding on it, with the
-  company (a link that opens the side panel), the value and date the audit read, the reason and a closed "evidence"
-  fold. N is owed and joins the card's count and the tab's badge (`section_counts.audit_must_see`; `facts` counts
-  each company once). A value changed since the audit stays listed, grayed, "the next run checks the new one", and
-  is not owed (WB#2). One button, **Raise as findings**, raises them as findings under your account and says what it
-  raised and skipped (a user's flag, an open finding, a changed value); a raised row leaves the list and lists in the
-  card's table. Under the superseded fold, two quiet folds, collapsed, never owed: "Needs a reader (N)" (each with
-  the reason that applies) and "Could not be checked (N)" (each with why). The card shows while the audit has any
-  row or has not run; a fresh run with nothing listed is one quiet line in the calm card.
+  and its counts, or plainly "The share-count audit has not run since ..." (no run, or none in 4 days), and "Found
+  by an earlier version of the audit" when the run's code is not the server's; no badge. Then "May show a wrong
+  number (N)": each value whose shown number may be wrong with no open finding on it, with the company (a link that
+  opens the side panel), the value and date the audit read, the reason and a closed "evidence" fold. N counts the
+  owed ones and joins the card's count and the tab's badge (`section_counts.audit_must_see`; `facts` counts each
+  company once). A value listed but not owed stays, grayed, saying why: changed since the audit, kept since, a
+  user's flag open, on no card, only in a Discovered pen (WB#2). Over 200 rows, "and N more". **Raise as findings**
+  shows only while something can be raised, disabled with the reason beside it on a stale run or one by an earlier
+  version; after a click it says "N raised: they are in the findings below" and what it skipped, and the raised rows
+  list in the card's table. Under the superseded fold, two quiet folds, collapsed, never owed, each read when
+  opened and paged: "Needs a reader (N)" and "Could not be checked (N)". The card shows while the audit has any row
+  or has not run; a fresh run with nothing listed is one quiet line in the calm card.
   Discovered-pen-only companies stay uncounted in a quiet folded card below (`pen=only`), each tab's of its own
   section (`facts` or `cash_burn`).
 - "Massive.com disagrees", after Audit findings, is its own read (`GET /admin/platform-values/vendor-disagrees`):
@@ -91,7 +93,7 @@ The steward's way into shared share counts and cash/burn, from `GET /admin/platf
 
 Each list (the four queue cards, the Discovered-pen list, Fact coverage) keeps its view in the URL, one prefix per
 card: `sc` Share count, `uf` User flags, `af` Audit findings, `afs` its fold of findings on a value since replaced (sorted by wait), `anr` and `aun` its
-audit folds (open or closed only), `vd` Massive.com disagrees (page and size only), `cb` Cash and burn, `cbr` its mid and large fold, `pen`, `fc`. A card's sort, order, flag filter, page and
+audit folds (open, page and size), `vd` Massive.com disagrees (page and size only), `cb` Cash and burn, `cbr` its mid and large fold, `pen`, `fc`. A card's sort, order, flag filter, page and
 page size are `<card>.sort`, `.order`, `.flag`, `.page`, `.size` (`cb` and `cbr` sort by size by default);
 `pen.open`, `afs.open`, `anr.open`, `aun.open`, `cbr.open`, `fc.open`, `fc.value` and `fc.state` hold the rest. Back, a reload and a shared link restore the exact view.
 

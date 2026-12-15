@@ -25,6 +25,7 @@ import psycopg
 import pytest
 
 from db.session import connect
+from domain.market_time import market_today
 from domain.scopes import DATA_TENANT_ID
 from ingest.shares import ingest_shares_outstanding
 from platform_values import audit as au
@@ -122,7 +123,7 @@ def _report(sid: UUID, fact_id: UUID, ticker: str) -> au.AuditReport:
         findings=[au.Finding("stale-18m", au.HIGH, "old")],
     )
     assert row.loud
-    return au.AuditReport(today=date.today(), rows=[row], database="test", cache_dir="")
+    return au.AuditReport(today=market_today(), rows=[row], database="test", cache_dir="")
 
 
 def _split(db, sid: UUID) -> flags.AuditFindings:
