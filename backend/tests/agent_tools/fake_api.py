@@ -249,11 +249,19 @@ def _admin_queue(api: FakeApi, query: dict[str, str]):
         or offset < 0
         or pen not in (None, "after", "only", "exclude")
         or section
-        not in (None, "all", "user_flags", "audit_findings", "cash_burn", "shares_outstanding")
+        not in (
+            None,
+            "all",
+            "user_flags",
+            "audit_findings",
+            "superseded_findings",
+            "cash_burn",
+            "shares_outstanding",
+        )
         or (flag is not None and not _FLAG_SLUG.match(flag))
     ):
         return 422, {"detail": "queue: parameter out of bounds"}
-    if section in ("user_flags", "audit_findings") and flag is not None:
+    if section in ("user_flags", "audit_findings", "superseded_findings") and flag is not None:
         return 422, {"detail": f"flag cannot be used with section={section}"}
     items = api.queue if api.queue is not None else afx.queue_items()
     return _admin(

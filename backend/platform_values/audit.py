@@ -2069,9 +2069,25 @@ SKIP_FINDING = "an open audit finding"
 @dataclass
 class ApplyResult:
     raised: list[str] = field(default_factory=list)
-    # (the company, why): an open flag from a user, or an open audit finding, already on its share count
+    # (the company, why): an open flag from a user, or an open audit finding on the value shown, already on its
+    # share count
     skipped_open: list[tuple[str, str]] = field(default_factory=list)
     skipped_changed: list[str] = field(default_factory=list)
+
+
+def _apply_blocked(conn: psycopg.Connection, security_id: UUID) -> str | None:
+    """Why the audit raises no finding on the company's share count (``SKIP_USER_FLAG`` / ``SKIP_FINDING``), or
+    None when nothing blocks it: an open user's flag on the share count blocks, as before; an open audit finding
+    blocks only when it is on the value shown today."""
+    from platform_values import flags
+
+    users = flags.open_by_company(conn, [security_id]).get(security_id)
+    if users is not None and users.user is not None and users.user.shares > 0:
+        return SKIP_USER_FLAG
+    found = flags.audit_findings_by_company(conn, [security_id]).get(security_id)
+    if found is not None and found.current is not None and found.current.shares > 0:
+        return SKIP_FINDING
+    return None
 
 
 def apply_flags(
@@ -2083,6 +2099,11 @@ def apply_flags(
 ) -> tuple[ApplyResult, str | None]:
     """One audit finding per LOUD value, as ``steward_user_id`` (see the module docstring), one commit each.
     ``should_stop`` (the nightly window, a pass) is checked before each flag; ``(result, the stop reason)``.
+
+    What blocks a new finding on a company's share count: an open flag from a USER (a user's report is never
+    buried or duplicated), or an open audit finding on the value shown TODAY. An open audit finding on a value since
+    replaced (``flags.audit_findings_by_company``) does not, even the running steward's own: one open finding per
+    fact (0241), so the new one opens beside it and the old one stays open.
     """
     from platform_values import flags
 
@@ -2095,10 +2116,9 @@ def apply_flags(
                 return res, why
             label = f"{r.ticker} ({r.security_id})" if r.ticker else str(r.security_id)
             conn.rollback()
-            open_now = flags.open_by_company(conn, [r.security_id]).get(r.security_id)
-            if open_now is not None and open_now.shares > 0:
-                user_open = open_now.user is not None and open_now.user.shares > 0
-                res.skipped_open.append((label, SKIP_USER_FLAG if user_open else SKIP_FINDING))
+            skip = _apply_blocked(conn, r.security_id)
+            if skip is not None:
+                res.skipped_open.append((label, skip))
                 conn.rollback()
                 continue
             try:
@@ -2109,7 +2129,7 @@ def apply_flags(
                     value_type="shares_outstanding",
                     note=r.note(),
                 )
-            except flags.FlagConflict:
+            except flags.FlagConflict:  # a finding on the value shown, raised since the check above
                 conn.rollback()
                 res.skipped_open.append((label, SKIP_FINDING))
                 continue

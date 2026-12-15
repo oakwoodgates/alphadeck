@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 
 import {
@@ -12,6 +12,7 @@ import {
   type PlatformQueueSizeGroup,
   type PlatformQueueSort,
   type PlatformQueueValueOut,
+  type PlatformSupersededFindingOut,
 } from "../api/hooks";
 import { labelCurrency } from "../components/currency";
 import { ASOF, adminTabPath, companyFactsPath, validAsof } from "../nav";
@@ -99,6 +100,18 @@ export function openFindingCountWords(n: number): string {
   return n === 1 ? "1 open finding" : `${n} open findings`;
 }
 
+/** An audit finding on a share count since replaced, in words: the value it was about and the value shown now. It
+ *  stays open (never closed or dropped by the system); it is listed quietly, never owed (WB#2, WB#3). */
+export function supersededWords(f: PlatformSupersededFindingOut): string {
+  const was = f.seen_value
+    ? `${valueWords("shares_outstanding", f.seen_value)}, dated ${day(f.seen_value.valid_from)}`
+    : "a value no longer on file";
+  const now = f.shown_value
+    ? `${valueWords("shares_outstanding", f.shown_value)}, dated ${day(f.shown_value.valid_from)}`
+    : "no share count";
+  return `a finding raised ${day(f.opened_at)} about ${was}; shown now: ${now}`;
+}
+
 /** One waiting value in words. A flagged candidate with nothing shown: its raw value, date and flags. A newer filing
  *  beside a value that is shown: said so, with the filing's date and any flags present. `withPrefix` is false inside
  *  the dedicated Share count / Cash and burn cards (the card header already names the kind) and true in the mixed
@@ -139,6 +152,9 @@ function rowWaits(item: PlatformQueueItemOut, section: PlatformQueueSection): st
   }
   if (section === "audit_findings") {
     return on.findingsShares > 0 ? [openFindingCountWords(on.findingsShares)] : [];
+  }
+  if (section === "superseded_findings") {
+    return (item.superseded_findings ?? []).map(supersededWords);
   }
   if (section === "cash_burn") {
     // a flag or a finding about the cash and burn lists here, never on Facts & flags
@@ -218,7 +234,9 @@ function Row({
   // row (it left the page: decided just now, or moved) carries the item it last had, and so a comparison about a
   // value that may no longer be shown: it shows no badge and no fold, never a stale "21.7% above"
   const vendor =
-    left || section === "cash_burn" || section === "user_flags" ? null : (item.vendor_check ?? null);
+    left || section === "cash_burn" || section === "user_flags" || section === "superseded_findings"
+      ? null
+      : (item.vendor_check ?? null);
   // a plain click opens the side panel (the row's click); a modified click opens the full page in a new tab
   const href = companyFactsPath(item.security_id, asof, back);
   return (
@@ -345,7 +363,9 @@ function QueuePageTable({
     ? fallbackTotal
     : pen === "only"
       ? (q.data.pen_only_total ?? fallbackTotal)
-      : Math.max(0, (q.data.total ?? 0) - (q.data.pen_only_total ?? 0));
+      : pen === "after"
+        ? (q.data.total ?? fallbackTotal)
+        : Math.max(0, (q.data.total ?? 0) - (q.data.pen_only_total ?? 0));
   const viewKey = JSON.stringify([pen, section, sizeGroup, view]);
   const { rows, seeded } = useHeldRows(viewKey, q.data?.items, Boolean(q.data && !q.isPlaceholderData));
   const ids = rows.map((r) => r.item.security_id);
@@ -468,15 +488,18 @@ function QueueSectionCard({
   flagCounts,
   asof,
   sizeGroup = "all",
+  children,
 }: {
   card: CardKey;
-  section: Exclude<PlatformQueueSection, "all" | "facts">;
+  section: Exclude<PlatformQueueSection, "all" | "facts" | "superseded_findings">;
   title: string;
   testId: string;
   sectionTotal: number;
   flagCounts?: PlatformQueueFlagCountOut[];
   asof: string | null;
   sizeGroup?: PlatformQueueSizeGroup;
+  /** quiet content under the table (the Audit findings card's fold of findings on a value since replaced) */
+  children?: ReactNode;
 }) {
   const [view, onView] = useQueueView(
     card,
@@ -572,7 +595,43 @@ function QueueSectionCard({
         asof={asof}
         sizeGroup={sizeGroup}
       />
+      {children}
     </section>
+  );
+}
+
+/** The Audit findings card's quiet fold: the companies whose open audit finding is about a share count since
+ *  replaced (the value it was about and the value shown now). Collapsed by default with its count, muted, never a
+ *  badge and never owed (WB#3); the findings stay open and listed, and each one is closed on the company page by
+ *  the same buttons as any finding (WB#2). Asked for only when opened. */
+function SupersededFold({ total, asof }: { total: number; asof: string | null }) {
+  const [sp, write] = useAdminParams();
+  const open = readOpen(sp, "afs");
+  const [view, onView] = useQueueView("afs", false, "waiting");
+  if (total <= 0) return null;
+  return (
+    <div className="sf-pen-block adm-quiet" data-testid="sf-superseded">
+      <button
+        type="button"
+        className="adm-linkbtn"
+        data-testid="sf-superseded-toggle"
+        aria-expanded={open}
+        onClick={() => write(openEntries("afs", !open))}
+      >
+        On a value since replaced ({total}): {open ? "hide" : "show"}
+      </button>
+      {open && (
+        <QueuePageTable
+          card="afs"
+          pen="after"
+          section="superseded_findings"
+          view={view}
+          onView={onView}
+          fallbackTotal={total}
+          asof={asof}
+        />
+      )}
+    </div>
   );
 }
 
@@ -735,6 +794,8 @@ function FactsQueue({ asof }: { asof: string | null }) {
   const sharesCount = sc?.shares_outstanding ?? 0;
   const userFlagsCount = sc?.user_flags ?? 0;
   const findingsCount = sc?.audit_findings ?? 0;
+  // audit findings on a share count since replaced: listed quietly on the Audit findings card, never owed
+  const supersededCount = sc?.superseded_findings ?? 0;
   const cashBurnCount = sc?.cash_burn ?? 0;
   const owed = sc?.facts ?? 0;
   // A card shown this visit stays until the page is left, even when its count reaches 0, so the rows the steward
@@ -747,7 +808,7 @@ function FactsQueue({ asof }: { asof: string | null }) {
   ].filter((s): s is string => Boolean(s));
   if (nonEmpty.some((s) => !seen.has(s))) setSeen(new Set([...seen, ...nonEmpty]));
   const shows = (section: string, count: number) => count > 0 || seen.has(section);
-  const showSectionCards = Boolean(head.data && (owed > 0 || seen.size > 0));
+  const showSectionCards = Boolean(head.data && (owed > 0 || seen.size > 0 || supersededCount > 0));
   // cash and burn waits on its own tab: said quietly here, as a link, so nothing seems to vanish (WB#2)
   const elsewhere =
     cashBurnCount > 0 ? (
@@ -789,7 +850,7 @@ function FactsQueue({ asof }: { asof: string | null }) {
               asof={asof}
             />
           )}
-          {shows("audit_findings", findingsCount) && (
+          {(shows("audit_findings", findingsCount) || supersededCount > 0) && (
             <QueueSectionCard
               card="af"
               section="audit_findings"
@@ -797,7 +858,9 @@ function FactsQueue({ asof }: { asof: string | null }) {
               testId="sf-section-audit-findings"
               sectionTotal={findingsCount}
               asof={asof}
-            />
+            >
+              <SupersededFold total={supersededCount} asof={asof} />
+            </QueueSectionCard>
           )}
           {elsewhere}
           <VendorDisagrees />

@@ -60,6 +60,11 @@ The steward's way into shared share counts and cash/burn, from `GET /admin/platf
   waits (open-flag count, open-finding count, flagged candidate, or newer filing beside the shown value with flags)
   and wait age. User flags holds users' flags only; Audit findings holds what the share-count audit raised
   ([VALUE_FLAGS](VALUE_FLAGS.md#audit-findings)), and a company with only a finding counts in the owed number.
+  A finding on a share count since replaced (the as-of read now shows another fact) is never owed: it sits in a
+  quiet fold at the foot of the Audit findings card, "On a value since replaced (N)", collapsed by default, muted
+  and never a badge (WB#3); opened, each row says the value the finding was about and the value shown now
+  (`section=superseded_findings`, Discovered-pen-only companies included). The card shows while the fold has a
+  row, even with nothing owed. The finding stays open and is closed on the company page as any finding is (WB#2).
   Discovered-pen-only companies stay uncounted in a quiet folded card below (`pen=only`), each tab's of its own
   section (`facts` or `cash_burn`).
 - "Massive.com disagrees", after Audit findings, is its own read (`GET /admin/platform-values/vendor-disagrees`):
@@ -72,9 +77,9 @@ The steward's way into shared share counts and cash/burn, from `GET /admin/platf
 ### Views in the URL
 
 Each list (the four queue cards, the Discovered-pen list, Fact coverage) keeps its view in the URL, one prefix per
-card: `sc` Share count, `uf` User flags, `af` Audit findings, `vd` Massive.com disagrees (page and size only), `cb` Cash and burn, `cbr` its mid and large fold, `pen`, `fc`. A card's sort, order, flag filter, page and
+card: `sc` Share count, `uf` User flags, `af` Audit findings, `afs` its fold of findings on a value since replaced (sorted by wait), `vd` Massive.com disagrees (page and size only), `cb` Cash and burn, `cbr` its mid and large fold, `pen`, `fc`. A card's sort, order, flag filter, page and
 page size are `<card>.sort`, `.order`, `.flag`, `.page`, `.size` (`cb` and `cbr` sort by size by default);
-`pen.open`, `cbr.open`, `fc.open`, `fc.value` and `fc.state` hold the rest. Back, a reload and a shared link restore the exact view.
+`pen.open`, `afs.open`, `cbr.open`, `fc.open`, `fc.value` and `fc.state` hold the rest. Back, a reload and a shared link restore the exact view.
 
 - A default is written by deleting its param, and a malformed value reads as the default (the `?asof=` rule).
 - Every change replaces the history entry, like the Cockpit's `?name=`: each has its inverse on screen (WB#1), and
