@@ -1937,3 +1937,84 @@ def test_a_failed_grounding_batch_leaves_its_rows_marked_unscreened(monkeypatch)
     assert good.evidence_json["grounded"] is True
     assert good.triage_tier == cand.triage_tier  # same tier either way
     assert ok.report.grounding_attempted == 1 and ok.report.grounded_count == 1
+
+
+def test_run_radar_nets_matches_fund_launches_and_skips_private_to_public(monkeypatch):
+    """Net 4 Fund Radar passes TermSetEntry list to matcher.match_term_set (regression for 3-arg TypeError)
+    and leaves private-to-public filings out of matching (docs/FUND_RADAR.md)."""
+    from radar.fund_repo import SOURCE_SEC, SeriesView, SymbolRow
+
+    sid_pub = uuid4()
+    sid_priv = uuid4()
+    thesis = Thesis(
+        id=uuid4(), name="Psy", narrative="Psychedelics thesis", tenant_id=DATA_TENANT_ID
+    )
+    active_terms = [
+        discovery_v2._NormalizedTerm(term="psilocybin", tier=TermTier.SIGNAL),
+        discovery_v2._NormalizedTerm(term="neuroscience", tier=TermTier.BROAD),
+    ]
+    views = [
+        SeriesView(
+            accession="0001234567-26-000101",
+            form="485APOS",
+            filer_name="Example ETF Trust",
+            filer_ciks=["0001234567"],
+            public_date=date(2026, 10, 1),
+            private_to_public=False,
+            effectiveness_date=None,
+            series_key="S000011111",
+            series_id="S000011111",
+            series_name="Example Psilocybin Neuroscience ETF",
+            kind="new",
+        ),
+        SeriesView(
+            accession="0001234567-26-000102",
+            form="485APOS",
+            filer_name="Example ETF Trust",
+            filer_ciks=["0001234567"],
+            public_date=date(2026, 10, 2),
+            private_to_public=True,
+            effectiveness_date=None,
+            series_key="S000022222",
+            series_id="S000022222",
+            series_name="Private Psilocybin ETF",
+            kind="new",
+        ),
+    ]
+    symbols = [
+        SymbolRow("S000011111", "C000011111", "psil", SOURCE_SEC, date(2026, 10, 10)),
+        SymbolRow("S000022222", "C000022222", "priv", SOURCE_SEC, date(2026, 10, 10)),
+    ]
+    conn = _FakeTxConn()
+    monkeypatch.setattr(
+        discovery_v2.fund_repo, "series_views", lambda c, *, tenant_id, launches_only=True: views
+    )
+    monkeypatch.setattr(discovery_v2.fund_repo, "symbol_rows", lambda c, *, tenant_id: symbols)
+    monkeypatch.setattr(
+        discovery_v2.master,
+        "ids_for_tickers",
+        lambda c, tkrs, *, tenant_id: {
+            t: (sid_pub if t == "PSIL" else sid_priv) for t in tkrs if t in {"PSIL", "PRIV"}
+        },
+    )
+
+    accums: dict[Any, discovery_v2._CandidateAccum] = {}
+    spac_hits, fund_hits = discovery_v2._run_radar_nets(
+        conn,  # type: ignore[arg-type]
+        thesis,
+        active_terms,
+        data_tenant_id=DATA_TENANT_ID,
+        workspace_tenant_id=DATA_TENANT_ID,
+        accums=accums,
+    )
+
+    assert spac_hits == 0
+    assert fund_hits == 1
+    assert set(accums) == {sid_pub}
+    acc = accums[sid_pub]
+    assert acc.ticker == "PSIL"
+    assert acc.discovery_sources == {"fund_radar"}
+    assert acc.matched_signal_terms == {"psilocybin"}
+    assert acc.matched_broad_terms == {"neuroscience"}
+    assert acc.fund_source_ref == views[0].source_ref
+    assert sid_priv not in accums

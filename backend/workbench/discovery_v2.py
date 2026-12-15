@@ -41,7 +41,7 @@ from domain.market_time import market_today
 from domain.scopes import DATA_TENANT_ID
 from domain.security import Security, SecurityIdentity
 from domain.settings import get_settings
-from domain.thesis import Thesis, reserved_label
+from domain.thesis import TermSetEntry, Thesis, reserved_label
 from ingest.edgar import fulltext, nport
 from ingest.edgar.fulltext import DiscoveryCoverage, DiscoveryRun
 from llm.blueprint import GroundingInput, GroundingOutput, ground_candidates
@@ -907,9 +907,8 @@ def _run_radar_nets(
 
     # --- Fund Radar launches matching the card's active terms ---
     try:
-        sig_list = [t.term for t in active_terms if t.tier is TermTier.SIGNAL]
-        brd_list = [t.term for t in active_terms if t.tier is TermTier.BROAD]
-        if sig_list or brd_list:
+        term_entries = [TermSetEntry(term=t.term, tier=t.tier) for t in active_terms]
+        if term_entries:
             with _savepoint(conn):
                 views = fund_repo.series_views(conn, tenant_id=data_tenant_id, launches_only=True)
                 symbols = fund_repo.symbol_rows(conn, tenant_id=data_tenant_id)
@@ -920,7 +919,9 @@ def _run_radar_nets(
 
                 matched_tickers: dict[str, tuple[list[str], list[str], str]] = {}
                 for v in views:
-                    sig_hit, brd_hit = matcher.match_term_set(v.series_name, sig_list, brd_list)
+                    if v.private_to_public:
+                        continue
+                    sig_hit, brd_hit = matcher.match_term_set(v.series_name, term_entries)
                     if not sig_hit and not brd_hit:
                         continue
                     tkrs = sym_by_series.get(v.series_id or "", [])
