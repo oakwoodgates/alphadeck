@@ -15,6 +15,10 @@ import { CompanyFacts } from "../CompanyFacts";
 const SEC = "00000000-0000-4000-8000-0000000000aa";
 const FILING = "https://www.sec.gov/Archives/edgar/data/1/acme-10q.htm";
 const STEWARD = "steward@example.com";
+// Approve and Fix need the steward's note (at least LIMITS.decisionNoteMin characters)
+const NOTE = "10-Q cover: 12,345,678 shares; Massive.com agrees";
+const fillFixNote = (b: HTMLElement) =>
+  fireEvent.change(within(b).getByLabelText("Fix note (required)"), { target: { value: NOTE } });
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const h = vi.hoisted(() => ({
@@ -609,23 +613,27 @@ describe("CompanyFacts: the actions and their way back", () => {
     return c;
   };
 
-  it("Approve sends the candidate id, and the note only when one is typed", async () => {
+  it("Approve waits for the required note, says what belongs in it, and sends it with the candidate id", async () => {
     const c = awaiting();
     renderPage();
     const user = userEvent.setup();
-    await user.click(within(sharesBlock()).getByRole("button", { name: "Approve" }));
+    const approve = within(sharesBlock()).getByRole("button", { name: "Approve" });
+    expect(approve).toBeDisabled();
+    expect(within(sharesBlock()).getByTestId("cf-approve-note")).toHaveTextContent(
+      "The filing and the sentence that decides it, and the second source.",
+    );
+    const box = within(sharesBlock()).getByLabelText("Approve note (required)");
+    await user.type(box, "ok");
+    expect(approve).toBeDisabled(); // under the server's floor
+    await user.clear(box);
+    await user.type(box, `  ${NOTE}  `);
+    expect(approve).toBeEnabled();
+    await user.click(approve);
     expect(mutate(h.approve)).toHaveBeenLastCalledWith({
       securityId: SEC,
       factType: "shares_outstanding",
       candidateId: c.id,
-    });
-    await user.type(within(sharesBlock()).getByLabelText("Approve note (optional)"), "checked the cover");
-    await user.click(within(sharesBlock()).getByRole("button", { name: "Approve" }));
-    expect(mutate(h.approve)).toHaveBeenLastCalledWith({
-      securityId: SEC,
-      factType: "shares_outstanding",
-      candidateId: c.id,
-      note: "checked the cover",
+      note: NOTE,
     });
   });
 
@@ -640,7 +648,7 @@ describe("CompanyFacts: the actions and their way back", () => {
     renderPage();
     const block = sharesBlock();
     expect(within(block).queryByRole("button", { name: "Approve" })).toBeNull();
-    expect(within(block).queryByLabelText("Approve note (optional)")).toBeNull();
+    expect(within(block).queryByLabelText("Approve note (required)")).toBeNull();
     expect(within(block).getByTestId("cf-no-value-offered")).toHaveTextContent(
       "No value offered: enter one with Fix…",
     );
@@ -706,7 +714,7 @@ describe("CompanyFacts: the actions and their way back", () => {
     expect(within(b).getByLabelText("ADS ratio status")).toHaveValue("known");
     expect(within(b).getByLabelText("ADS ratio")).toHaveValue("2");
     fireEvent.change(within(b).getByLabelText("Share count"), { target: { value: "12400000" } });
-    await user.type(within(b).getByLabelText("Note (optional)"), "from the cover");
+    await user.type(within(b).getByLabelText("Fix note (required)"), "from the cover, page 1 of the 10-Q");
     await user.click(within(b).getByRole("button", { name: "Save fix" }));
     expect(mutate(h.correct)).toHaveBeenCalledWith({
       securityId: SEC,
@@ -717,7 +725,7 @@ describe("CompanyFacts: the actions and their way back", () => {
         ads_ratio_status: "known",
         source_ref: FILING,
         event_date: "2026-09-30",
-        note: "from the cover",
+        note: "from the cover, page 1 of the 10-Q",
         candidate_id: c.id,
       },
     });
@@ -731,6 +739,7 @@ describe("CompanyFacts: the actions and their way back", () => {
     await user.click(within(b).getByRole("button", { name: "Fix…" }));
     const save = within(b).getByRole("button", { name: "Save fix" });
     expect(save).toBeDisabled();
+    fillFixNote(b);
     fireEvent.change(within(b).getByLabelText("As of (the date the filing states)"), { target: { value: "2026-09-30" } });
     fireEvent.change(within(b).getByLabelText("Share count"), { target: { value: "5000000" } });
     expect(save).toBeDisabled(); // no filing URL yet
@@ -752,6 +761,7 @@ describe("CompanyFacts: the actions and their way back", () => {
     await user.click(within(b).getByRole("button", { name: "Fix…" }));
     expect(within(b).getByLabelText("Share count")).toHaveValue("52113000");
     expect(within(b).getByLabelText("As of (the date the filing states)")).toHaveValue("2026-06-30");
+    fillFixNote(b);
     await user.click(within(b).getByRole("button", { name: "Save fix" }));
     const body = mutate(h.correct).mock.calls[0][0].body;
     expect(body).toEqual({
@@ -759,6 +769,7 @@ describe("CompanyFacts: the actions and their way back", () => {
       shares: 52113000,
       source_ref: FILING,
       event_date: "2026-06-30",
+      note: NOTE,
     });
   });
 
@@ -776,6 +787,7 @@ describe("CompanyFacts: the actions and their way back", () => {
     expect(within(b).getByTestId("cf-form-filing")).toHaveTextContent(
       "Filing: not on file: the value counts from when you save it, unless a filing on file states this count on this date",
     );
+    fillFixNote(b);
     await user.click(within(b).getByRole("button", { name: "Save fix" }));
     const body = mutate(h.correct).mock.calls[0][0].body;
     expect(body).not.toHaveProperty("filing_accession"); // display only: the server finds the filing itself
@@ -810,6 +822,7 @@ describe("CompanyFacts: the actions and their way back", () => {
     const b = cashBlock();
     await user.click(within(b).getByRole("button", { name: "Fix…" }));
     fireEvent.change(within(b).getByLabelText(/^Quarterly burn/), { target: { value: "0" } }); // zero is a real answer
+    fillFixNote(b);
     await user.click(within(b).getByRole("button", { name: "Save fix" }));
     expect(mutate(h.correct).mock.calls[0][0].body).toEqual({
       fact_type: "cash_burn",
@@ -817,6 +830,7 @@ describe("CompanyFacts: the actions and their way back", () => {
       quarterly_burn_usd: 0,
       source_ref: FILING,
       event_date: "2026-06-30",
+      note: NOTE,
     });
   });
 
@@ -840,6 +854,7 @@ describe("CompanyFacts: the actions and their way back", () => {
     expect(within(b).getByLabelText(/^Of which short-term investments/)).toHaveValue("2000000");
     expect(within(b).getByLabelText(/^Cash/)).toBeInTheDocument();
     expect(b).toHaveTextContent("Cash (¥)");
+    fillFixNote(b);
     await user.click(within(b).getByRole("button", { name: "Save fix" }));
     expect(mutate(h.correct).mock.calls[0][0].body).toEqual({
       fact_type: "cash_burn",
@@ -849,6 +864,7 @@ describe("CompanyFacts: the actions and their way back", () => {
       investments_usd: 2000000,
       source_ref: FILING,
       event_date: "2026-09-30",
+      note: NOTE,
       candidate_id: c.id,
     });
   });
@@ -860,6 +876,7 @@ describe("CompanyFacts: the actions and their way back", () => {
     const b = cashBlock();
     await user.click(within(b).getByRole("button", { name: "Fix…" }));
     expect(within(b).getByLabelText("Currency (ISO code)")).toHaveValue("");
+    fillFixNote(b);
     await user.type(within(b).getByLabelText("Currency (ISO code)"), "cad");
     expect(within(b).getByLabelText("Currency (ISO code)")).toHaveValue("CAD");
     fireEvent.change(within(b).getByLabelText(/^Of which short-term investments/), { target: { value: "1001" } });
@@ -916,7 +933,8 @@ describe("CompanyFacts: the actions and their way back", () => {
     const user = userEvent.setup();
     // the way back is on the page without opening the history
     const note = within(sharesBlock()).getByTestId("cf-undone-note");
-    expect(note).toHaveTextContent(`Fixed by ${STEWARD} on 2026-11-14 was undone`);
+    expect(note).toHaveTextContent(`Fixed by ${STEWARD} on 2026-11-14 was undone.`); // no note: no clause
+    expect(note).not.toHaveTextContent("its note");
     await user.click(within(note).getByRole("button", { name: "Fix again" }));
     expect(within(sharesBlock()).getByLabelText("Share count")).toHaveValue("7777777");
     expect(within(sharesBlock()).getByLabelText("As of (the date the filing states)")).toHaveValue("2026-09-01");
@@ -977,6 +995,7 @@ describe("CompanyFacts: the actions and their way back", () => {
     expect(within(b).getByLabelText("Filing URL")).toHaveValue(otherFiling);
 
     // Submitting sends the undone version's values without candidate_id
+    fillFixNote(b);
     await user.click(within(b).getByRole("button", { name: "Save fix" }));
     expect(mutate(h.correct)).toHaveBeenLastCalledWith({
       securityId: SEC,
@@ -985,6 +1004,7 @@ describe("CompanyFacts: the actions and their way back", () => {
         shares: 7777777,
         source_ref: otherFiling,
         event_date: "2026-09-01",
+        note: NOTE,
       },
     });
 
@@ -992,6 +1012,8 @@ describe("CompanyFacts: the actions and their way back", () => {
     await user.click(within(b).getByRole("button", { name: "Fix…" }));
     expect(within(b).getByLabelText("Share count")).toHaveValue("12345678");
     expect(within(b).getByLabelText("As of (the date the filing states)")).toHaveValue("2026-09-30");
+    expect(within(b).getByLabelText("Fix note (required)")).toHaveValue(""); // a new form starts with no note
+    fillFixNote(b);
     await user.click(within(b).getByRole("button", { name: "Save fix" }));
     expect(mutate(h.correct)).toHaveBeenLastCalledWith({
       securityId: SEC,
@@ -1000,6 +1022,7 @@ describe("CompanyFacts: the actions and their way back", () => {
         shares: 12345678,
         source_ref: FILING,
         event_date: "2026-09-30",
+        note: NOTE,
         candidate_id: waiting.id,
       },
     });
@@ -1031,6 +1054,50 @@ describe("CompanyFacts: the actions and their way back", () => {
   });
 });
 
+describe("CompanyFacts: the decision's note", () => {
+  it("shows each decision's note as plain text, and says so when an older approve or fix has none", async () => {
+    const noted = dec({ id: "d0000000-0000-4000-8000-000000000021", reason: "<b>10-K</b> cover; vendor agrees" });
+    const bare = dec({
+      id: "d0000000-0000-4000-8000-000000000022",
+      action: "correct",
+      reason: null,
+      recorded_at: "2026-11-13T10:00:00+00:00",
+    });
+    const undo = dec({
+      id: "d0000000-0000-4000-8000-000000000023",
+      action: "undo",
+      candidate_id: null,
+      fact_id: null,
+      revokes: "d0000000-0000-4000-8000-000000000099",
+      reason: null,
+      recorded_at: "2026-11-12T10:00:00+00:00",
+    });
+    serve(company({ state: "verified", reason: null, ratifier: "steward", value: val({ ratified_by: STEWARD }), decisions: [noted, bare, undo] }));
+    renderPage();
+    expect(within(sharesBlock()).getByTestId("cf-last-decision")).toHaveTextContent(
+      `Approved by ${STEWARD} on 2026-11-14: <b>10-K</b> cover; vendor agrees`,
+    );
+    await userEvent.setup().click(within(sharesBlock()).getByRole("button", { name: /History/ }));
+    const rows = within(within(sharesBlock()).getByTestId("cf-decisions")).getAllByTestId("cf-decision-row");
+    expect(rows[0]).toHaveTextContent("<b>10-K</b> cover; vendor agrees"); // a text node, never markup
+    expect(rows[0].querySelector("b")).toBeNull();
+    expect(rows[1]).toHaveTextContent(`Fixed by ${STEWARD} on 2026-11-13: no note recorded`);
+    expect(rows[2]).not.toHaveTextContent("no note recorded"); // an undo's note is optional
+  });
+
+  it("keeps the typed note when the server refuses it, and shows the server's sentence in the block", async () => {
+    const sentence = "Approve and Fix need a note of at least 20 characters. Nothing was saved.";
+    const c = cand();
+    h.approve = { ...m(), isError: true, error: { detail: sentence }, variables: { securityId: SEC, factType: "shares_outstanding", candidateId: c.id } };
+    serve(company({ state: "awaiting_steward", reason: null, awaiting: c, candidates: [c] }));
+    renderPage();
+    const box = within(sharesBlock()).getByLabelText("Approve note (required)");
+    await userEvent.setup().type(box, NOTE);
+    expect(within(sharesBlock()).getByRole("alert").textContent).toBe(sentence);
+    expect(box).toHaveValue(NOTE);
+  });
+});
+
 describe("CompanyFacts: nothing vanishes", () => {
   it("lists a dismissed candidate, grayed, and an older reopened one as open and superseded, with Approve", async () => {
     const newest = cand({ id: "c0000000-0000-4000-8000-000000000003", event_date: "2026-09-30" });
@@ -1050,8 +1117,47 @@ describe("CompanyFacts: nothing vanishes", () => {
     expect(rows[1]).toHaveTextContent("open, superseded by a newer candidate");
     expect(rows[2].className).toContain("cf-undone");
     expect(rows[2]).toHaveTextContent("dismissed by steward@example.com on 2026-11-14: stale cover");
-    await user.click(within(rows[1]).getByRole("button", { name: "Approve" }));
-    expect(mutate(h.approve)).toHaveBeenCalledWith({ securityId: SEC, factType: "shares_outstanding", candidateId: older.id });
+    await user.click(within(rows[1]).getByRole("button", { name: "Approve…" }));
+    const approve = within(rows[1]).getByRole("button", { name: "Approve" });
+    expect(approve).toBeDisabled(); // its own note box, required
+    await user.type(within(rows[1]).getByLabelText("Approve note (required)"), NOTE);
+    await user.click(approve);
+    expect(mutate(h.approve)).toHaveBeenCalledWith({
+      securityId: SEC,
+      factType: "shares_outstanding",
+      candidateId: older.id,
+      note: NOTE,
+    });
+  });
+
+  it("keeps an older candidate's open note box and its text across a refetch, and closes it once it is decided", async () => {
+    const newest = cand({ id: "c0000000-0000-4000-8000-000000000003", event_date: "2026-09-30" });
+    const older = cand({ id: "c0000000-0000-4000-8000-000000000002", event_date: "2026-06-30" });
+    const page = (o: Record<string, any>) =>
+      company({ state: "awaiting_steward", reason: null, awaiting: newest, candidates: [newest, o] });
+    serve(page(older));
+    const view = renderPage();
+    const user = userEvent.setup();
+    await user.click(within(sharesBlock()).getByRole("button", { name: /History/ }));
+    const row = () => within(within(sharesBlock()).getByTestId("cf-candidates")).getAllByTestId("cf-candidate-row")[1];
+    await user.click(within(row()).getByRole("button", { name: "Approve…" }));
+    await user.type(within(row()).getByLabelText("Approve note (required)"), "half typed");
+    // a background refetch: a new object, the same candidates
+    serve(page({ ...older }));
+    view.rerender(
+      <MemoryRouter>
+        <CompanyFacts securityId={SEC} asof={null} back={null} />
+      </MemoryRouter>,
+    );
+    expect(within(row()).getByLabelText("Approve note (required)")).toHaveValue("half typed");
+    // the candidate is decided: its box closes
+    serve(page({ ...older, decision: dec({ candidate_id: older.id }) }));
+    view.rerender(
+      <MemoryRouter>
+        <CompanyFacts securityId={SEC} asof={null} back={null} />
+      </MemoryRouter>,
+    );
+    expect(within(row()).queryByLabelText("Approve note (required)")).toBeNull();
   });
 
   it("the history is closed until asked for", () => {

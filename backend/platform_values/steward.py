@@ -34,7 +34,8 @@ THE ERRORS (``app.routers.admin_platform_values`` maps them to statuses):
   share count held for its basis, ``platform_values.basis.BASIS_HOLDS``: only a Fix that sets the basis closes it),
   ``bad_ads``,
   ``bad_values`` (also a currency that is not an ISO code, an investment part below zero or above the cash),
-  ``blank_reason``;
+  ``blank_reason``, ``decision_note`` (an approve or correct
+  whose note is missing or under ``DECISION_NOTE_MIN`` characters);
 - ``db.write_lock.CompanyLockBusy`` — busy (409).
 
 Display only: neither table is a call input, so no action here can move a call, a verdict or a grade. Company
@@ -70,7 +71,7 @@ from domain.platform_values import (
 )
 from domain.scopes import DATA_TENANT_ID
 from domain.splits import session_distance
-from domain.text_types import CURRENCY_CODE_PATTERN
+from domain.text_types import CURRENCY_CODE_PATTERN, DECISION_NOTE_MIN, PROSE_MAX
 from ingest.cash_burn import ingest_cash_burn
 from ingest.shares import cik_of_source_ref, ingest_shares_outstanding, shares_publication
 from platform_values import basis, state
@@ -678,6 +679,21 @@ def _check_values(fact_type: FactType, values: Mapping[str, Any]) -> None:
         _check_ads_parts(values)
 
 
+def decision_note(note: str | None) -> str:
+    """The steward's note on an approve or correct (the decision's ``reason``), trimmed: required, at least
+    ``DECISION_NOTE_MIN`` and at most ``PROSE_MAX`` characters, so a later reader can check why the value was chosen
+    (the filing, the sentence that decides it, the second source). ``decision_note`` (422) otherwise. No caller is
+    exempt: no machine writes these decisions."""
+    text = (note or "").strip()
+    if len(text) < DECISION_NOTE_MIN or len(text) > PROSE_MAX:
+        raise PlatformValueInvalid(
+            "decision_note",
+            f"an approve or fix needs a note of {DECISION_NOTE_MIN} to {PROSE_MAX} characters "
+            f"(got {len(text)})",
+        )
+    return text
+
+
 # --- the six actions ---------------------------------------------------------------------------------------------
 
 
@@ -686,15 +702,15 @@ def approve(
     candidate_id: UUID,
     *,
     by: str,
-    note: str | None = None,
+    note: str | None,
     wait_s: float | None = None,
     cache_dir: Path | None = None,
 ) -> StewardOutcome:
     """APPROVE a flagged candidate: write its OWN values as the company's value (its ``source``, filing, date,
-    ADS fields, filing acceptance, and a cash/burn candidate's statement currency, investment part and year-to-date
-    pace), stamped
-    with the steward's email, plus an ``approve`` decision that closes the candidate. ``note`` is the fact's note
-    (else the candidate's).
+    ADS fields, filing acceptance, a cash/burn candidate's statement currency, investment part and year-to-date
+    pace, and the candidate's own note), stamped
+    with the steward's email, plus an ``approve`` decision that closes the candidate. ``note`` (required,
+    ``decision_note``) is the steward's reason, stored on the decision.
 
     Refused: a "nothing" candidate or a flag missing its value (422); a share count held for its basis
     (``no_basis``, 422, whatever its acceptance: ``platform_values.basis.BASIS_HOLDS``); a candidate already decided,
@@ -702,6 +718,7 @@ def approve(
     value on file would still outrank (409, naming that value's date and filing); a date after today (422).
     """
     _require_email(by)
+    reason = decision_note(note)
     _require_idle(conn)
     cand = _candidate(conn, candidate_id)
     conn.rollback()  # end the read before the lock
@@ -763,7 +780,7 @@ def approve(
             source=current.get("source") or CANDIDATE_SOURCE_FALLBACK,
             source_ref=current["source_ref"],
             event_date=current["event_date"],
-            note=note if note is not None else current.get("note"),
+            note=current.get("note"),
             by=by,
             vouched="confirmed",  # the candidate's own value, as shown
             filing_accession=current.get("filing_accession"),
@@ -778,7 +795,7 @@ def approve(
             action="approve",
             candidate_id=candidate_id,
             fact_id=fid,
-            reason=note,
+            reason=reason,
             decided_by=by,
         )
         return StewardOutcome(sid, fact_type, decision_id=did, fact_id=fid)
@@ -795,7 +812,7 @@ def correct(
     source_ref: str,
     event_date: date,
     by: str,
-    note: str | None = None,
+    note: str | None,
     candidate_id: UUID | None = None,
     source: str = CORRECTED_SOURCE,
     vouched: str | None = None,
@@ -804,6 +821,9 @@ def correct(
 ) -> StewardOutcome:
     """CORRECT the company's value: the steward's own values, citing the filing (``source_ref``, required) and
     its date (``event_date`` -> ``valid_from``), stamped with the steward's email, plus a ``correct`` decision.
+    ``note`` (required, ``decision_note``) is the steward's reason, stored ONLY on the decision (steward routes
+    read it): the fact's own note, which every workspace's meter provenance shows, is the closed candidate's note
+    (``candidate_id``), else None, without its pace when the correction states none.
     With ``candidate_id`` the decision also closes that candidate (it must be this company's and type's, and
     open).
 
@@ -828,6 +848,7 @@ def correct(
     (``_refuse_a_split_listed_at_acceptance``). The Admin page calls this action Fix.
     """
     _require_email(by)
+    reason = decision_note(note)
     if not source_ref or not source_ref.strip():
         raise PlatformValueInvalid("bad_values", "a correction cites its filing (source_ref)")
     _check_values(fact_type, values)
@@ -839,14 +860,13 @@ def correct(
     # a cash/burn correction that does not state the year-to-date pace stores none, and keeps no old pace in its
     # note either: that pace would no longer describe the corrected burn (a reader falls back to the note only for
     # a row written before 0209, whose pace columns are NULL)
-    kept_note = (
-        drop_pace(note)
-        if fact_type == "cash_burn" and values.get("ytd_quarterly_burn_usd") is None
-        else note
-    )
+    drop = fact_type == "cash_burn" and values.get("ytd_quarterly_burn_usd") is None
 
     def body() -> StewardOutcome:
         publication: dict[str, Any] = {}
+        # the fact's note is the closed candidate's own (machine) note, never the steward's words: a fact note
+        # reaches every workspace through the meter provenance (``workbench.scoring._prov``)
+        kept_note: str | None = None
         if candidate_id is not None:
             cand = _candidate(conn, candidate_id)
             if cand["security_id"] != security_id or cand["fact_type"] != fact_type:
@@ -856,6 +876,9 @@ def correct(
                 )
             _open(conn, cand)
             publication = _candidate_publication(cand, values, event_date)
+            kept_note = cand.get("note")
+        if drop:
+            kept_note = drop_pace(kept_note)
         today = _today()
         _check_shown(
             conn, security_id, fact_type, source_ref=source_ref, event_date=event_date, today=today
@@ -882,7 +905,7 @@ def correct(
             action="correct",
             candidate_id=candidate_id,
             fact_id=fid,
-            reason=note,
+            reason=reason,
             decided_by=by,
         )
         return StewardOutcome(security_id, fact_type, decision_id=did, fact_id=fid)

@@ -526,6 +526,7 @@ def test_a_company_leaves_the_list_the_moment_its_value_is_fixed(world, db, scen
             "shares": PCG_VENDOR,
             "source_ref": "https://www.sec.gov/Archives/edgar/data/7/fixed.htm",
             "event_date": (world["asof"] - timedelta(days=5)).isoformat(),
+            "note": "10-Q cover states the count; Massive.com agrees",
         },
     )
     assert fixed.status_code == 200, fixed.text

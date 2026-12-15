@@ -107,7 +107,9 @@ def test_approve_keeps_the_candidates_currency(db):
     """The reported bug: a CNY candidate approved was stored with no currency, so every screen printed "$"."""
     sid = _company(db)
     cid = _cash_flag(db, sid, statement_currency="CNY")
-    out = steward.approve(db, cid, by=STEWARD)
+    out = steward.approve(
+        db, cid, by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+    )
     shown = _shown(db, sid)
     assert shown["id"] == out.fact_id
     assert shown.get("currency") == "CNY"
@@ -116,7 +118,9 @@ def test_approve_keeps_the_candidates_currency(db):
 def test_approve_keeps_the_candidates_currency_and_investment_part(db):
     sid = _company(db)
     cid = _cash_flag(db, sid, statement_currency="CNY", investments_usd=2_500_000_000)
-    out = steward.approve(db, cid, by=STEWARD)
+    out = steward.approve(
+        db, cid, by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+    )
     shown = _shown(db, sid)
     assert shown["id"] == out.fact_id
     assert shown["currency"] == "CNY"
@@ -128,7 +132,9 @@ def test_approve_keeps_an_absent_currency_absent(db):
     currency: NULL means not recorded, never 'USD'."""
     sid = _company(db)
     cid = _cash_flag(db, sid)
-    steward.approve(db, cid, by=STEWARD)
+    steward.approve(
+        db, cid, by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+    )
     shown = _shown(db, sid)
     assert (shown["currency"], shown["investments_usd"]) == (None, None)
 
@@ -138,7 +144,9 @@ def test_approve_refuses_a_candidate_part_larger_than_its_cash(db):
     cid = _cash_flag(db, sid, statement_currency="CNY", investments_usd=8_000_000_000)
     before = _count(db, "fact_cash_burn", sid)
     with pytest.raises(PlatformValueInvalid) as exc:
-        steward.approve(db, cid, by=STEWARD)
+        steward.approve(
+            db, cid, by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+        )
     assert exc.value.kind == "bad_values"
     assert _count(db, "fact_cash_burn", sid) == before
 
@@ -214,7 +222,9 @@ def test_machine_flag_then_approve_stores_both_end_to_end(db):
         Tier.FLAG, flags=["annual-statements"], statement_currency="CNY", investments_usd=4e6
     )
     cid = _record(db, sid, fact)["cash_burn"].candidate_id
-    steward.approve(db, cid, by=STEWARD)
+    steward.approve(
+        db, cid, by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+    )
     shown = _shown(db, sid)
     assert (shown["currency"], float(shown["investments_usd"])) == ("CNY", 4e6)
     assert _count(db, "fact_cash_burn", sid) == 1
@@ -232,6 +242,7 @@ def _correct(db, sid: UUID, *, ref: str = NEW_REF, d: date = D2, **parts):
         source_ref=ref,
         event_date=d,
         by=STEWARD,
+        note="test: the filing cover states this count; vendor agrees",
     )
 
 

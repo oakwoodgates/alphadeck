@@ -2122,8 +2122,8 @@ def ratify_fact(
     steward's ``correct`` write (``platform_values.steward``): the company write lock, the correction rule, and a
     ``correct`` decision beside the fact (so ``/admin/platform-values`` can undo it). A value that would not be
     shown is refused with the date that blocks it: **409** dated before the value shown (or the company is busy),
-    **422** dated after today or an ADS ratio without the status ``known``. The candidate's basis (``source``) is
-    kept.
+    **422** dated after today, an ADS ratio without the status ``known``, or a ``note`` missing or under 20
+    characters (the steward's reason, stored on the decision). The candidate's basis (``source``) is kept.
     """
     if req.fact_type == "catalyst":  # V2: retired on this branch, before any read or write
         raise HTTPException(status_code=409, detail=CATALYST_FORM_RETIRED)
