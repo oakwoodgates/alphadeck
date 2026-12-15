@@ -1949,9 +1949,7 @@ def start_draft_chain(
     def _record_run(job: DraftJob, result: ChainDraftOut) -> None:
         # The run's final state is stored (the job reads done): a run with any gap on its report is one event in
         # the steward's issue log, by the user's id and the gaps' counts; never the card, a term or a name.
-        discovery_issues.report_degraded(
-            discovery_issues.CHAIN_DRAFT, user.id, discovery_issues.chain_draft_gaps(result.report)
-        )
+        discovery_issues.report_degraded(discovery_issues.CHAIN_DRAFT, user.id, result.report)
         # The DISCOVER run-of-record: dump the completed draft + its inputs (write-only, fail-open — see
         # workbench/draft_run_log.py). The thesis captured here is the SAME object execute_draft read, so
         # the artifact's term set is the thesis's full stored set (scope + tiers make the used subset

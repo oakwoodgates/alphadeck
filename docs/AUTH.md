@@ -82,7 +82,8 @@ authenticates its own way; none reads workspace data without a user's token ([CO
   bearer refused at `/mcp` and why, a failed `/token` request by its standard error code, a consent that could not
   be answered, and a password reset or an account disabled or enabled. A report names the account's id, or
   "unknown address"; never typed text, a token or the client address. It only enqueues, on one path for known and
-  unknown addresses, and one row per issue an hour bounds the table.
+  unknown addresses; one row per issue an hour bounds the table. A refused `/mcp` bearer queues only its sha256:
+  a worker looks it up later (at most 20 an hour) and reports per reason and user at the 1st, 10th, 100th.
 
 ### The cookie and CSRF
 

@@ -21,8 +21,9 @@ calls ``mount_hosted``; unset = nothing here is imported (docs/AGENT_TOOLS.md §
   exactly as the SDK's own ``streamable_http_app`` wraps it, plus the RFC 9728 protected-resource document at
   ``/.well-known/oauth-protected-resource/mcp``.
 * **A refused bearer is reported.** ``_ReportingBearerBackend`` is the SDK's ``BearerAuthBackend`` that hands
-  every refusal (not accepted at ``/auth/me``, or issued for another resource) to ``on_refused`` (``app.main``
-  passes ``app.access_issues.classify_mcp_refusal``: ``agent_tools`` may not import the database layer). A request
+  every refusal (not accepted at ``/auth/me``, or issued for another resource) to ``on_refused`` as the bearer's
+  sha256 (``app.main`` passes ``app.access_issues.RefusalReporter``, which only enqueues: ``agent_tools`` may not
+  import the database layer). A request
   with no bearer at all is a client discovering the sign-in, never a refusal.
 * **The principal per request.** ``_PrincipalMiddleware`` (inside ``AuthContextMiddleware``) sets
   ``CURRENT_PRINCIPAL`` from the verified token for the request's own task context; the SDK carries that context
@@ -31,6 +32,7 @@ calls ``mount_hosted``; unset = nothing here is imported (docs/AGENT_TOOLS.md §
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import time
 from collections.abc import AsyncIterator, Callable
@@ -40,7 +42,6 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlsplit
 
-import anyio
 import httpx
 from mcp.server.auth.middleware.auth_context import AuthContextMiddleware, get_access_token
 from mcp.server.auth.middleware.bearer_auth import (
@@ -203,8 +204,8 @@ class MeVerifier:
         return None
 
 
-# What ``on_refused`` hears: the bearer itself (to look it up, never to keep), why it was refused, and the token's
-# user when the verifier knew it. Blocking: it runs on a worker thread.
+# What ``on_refused`` hears: the bearer's sha256 (never the bearer), why it was refused, and the token's user when
+# the verifier knew it. It is called ON the request and must only enqueue: no I/O, no thread hop.
 RefusalHook = Callable[[str, str, "str | None"], None]
 REFUSED_NOT_VERIFIED = "not_verified"
 REFUSED_WRONG_AUDIENCE = "wrong_audience"
@@ -212,7 +213,9 @@ REFUSED_WRONG_AUDIENCE = "wrong_audience"
 
 class _ReportingBearerBackend(BearerAuthBackend):
     """The SDK's ``BearerAuthBackend`` with the same checks in the same order, plus one call to ``on_refused`` for
-    each bearer it refuses. The hook runs on a worker thread and never fails the request."""
+    each bearer it refuses, made with the bearer's sha256 only. The hook only enqueues (``app.access_issues
+    .RefusalReporter``): the 401 goes back with no I/O and no thread hop, and a hook fault never fails it.
+    """
 
     def __init__(
         self,
@@ -224,11 +227,11 @@ class _ReportingBearerBackend(BearerAuthBackend):
         super().__init__(verifier, resource_server_url=resource_server_url)
         self.on_refused = on_refused
 
-    async def _refused(self, token: str, reason: str, subject: str | None) -> None:
+    def _refused(self, token: str, reason: str, subject: str | None) -> None:
         if self.on_refused is None:
             return
         try:
-            await anyio.to_thread.run_sync(self.on_refused, token, reason, subject)
+            self.on_refused(hashlib.sha256(token.encode("utf-8")).hexdigest(), reason, subject)
         except Exception as exc:  # noqa: BLE001 - a report never costs the request
             log.warning("refusal report failed (%s)", type(exc).__name__)
 
@@ -242,11 +245,11 @@ class _ReportingBearerBackend(BearerAuthBackend):
         token = auth_header[7:]
         auth_info = await self.token_verifier.verify_token(token)
         if not auth_info or (auth_info.expires_at and auth_info.expires_at < int(time.time())):
-            await self._refused(token, REFUSED_NOT_VERIFIED, None)
+            self._refused(token, REFUSED_NOT_VERIFIED, None)
             return None
         if self.resource_server_url and not self._issued_for_this_resource(auth_info.resource):
             log.warning("verify: a bearer issued for another resource was refused")
-            await self._refused(token, REFUSED_WRONG_AUDIENCE, auth_info.subject)
+            self._refused(token, REFUSED_WRONG_AUDIENCE, auth_info.subject)
             return None
         return AuthCredentials(auth_info.scopes), AuthenticatedUser(auth_info)
 

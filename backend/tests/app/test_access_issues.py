@@ -55,9 +55,11 @@ from tests.app.test_oauth import (  # noqa: E402
 anon = _gate.anon
 ow = _oauth.ow
 
-MARKER = (
-    "ZqMarker7Typed"  # stands for typed text: it must never reach a report, a row or the Admin read
-)
+# Stands for typed text and a bearer: it must never reach a report, a row or the Admin read. SHORTER than the
+# writer's 24-character redaction and with no "@", so the writer would keep it: a regression that put it in a
+# subject or a message fails these tests instead of being hidden by the redaction.
+MARKER = "ZqMk7Typed"
+assert len(MARKER) < 24 and "@" not in MARKER
 
 
 def _of(sink, kind: str) -> list[ops_issue.Report]:
@@ -72,7 +74,7 @@ def _stored_text(sink) -> str:
 
 
 def test_a_pause_on_an_unknown_address_is_reported_once_as_unknown_address(anon, ops_issue_sink):
-    typed = f"{MARKER}-password-typed-here@nowhere.test"
+    typed = MARKER  # an address field holding a password: no "@", short
     limit = get_settings().login_max_failures
     for _ in range(limit):
         assert _login(anon, typed, "wrong-password-1").status_code == 401
@@ -375,14 +377,15 @@ def test_consent_failures_name_the_user_and_a_fixed_phrase(ow, ops_issue_sink):
 # --- /mcp: a refused bearer and why ------------------------------------------------------------------------------
 
 
-def _mcp_status(token: str) -> int:
-    hosted = build_hosted(
-        app, public_origin=ORIGIN, on_refused=access_issues.mcp_refusal_hook(connect)
-    )
-    c = TestClient(
+def _hosted_client(reporter) -> TestClient:
+    hosted = build_hosted(app, public_origin=ORIGIN, on_refused=reporter)
+    return TestClient(
         Starlette(routes=hosted.routes, lifespan=lambda _: hosted.lifespan()), base_url=ORIGIN
     )
-    with c:
+
+
+def _mcp_status(token: str, reporter) -> int:
+    with _hosted_client(reporter) as c:
         return c.post(
             "/mcp", json=INIT, headers={**MCP_HEADERS, "authorization": f"Bearer {token}"}
         ).status_code
@@ -391,11 +394,13 @@ def _mcp_status(token: str) -> int:
 def test_a_refused_bearer_at_mcp_names_why_and_whose(ow, ops_issue_sink):
     db = ow.db
     a = ow.users["a"]
-    assert _mcp_status(ow.pats["a"]) == 200
+    reporter = access_issues.RefusalReporter(connect)
+    assert _mcp_status(ow.pats["a"], reporter) == 200
+    assert reporter.flush(10)
     assert _of(ops_issue_sink, "mcp_token_refused") == []  # an accepted bearer reports nothing
 
-    unknown = f"{MARKER}{uuid.uuid4().hex}"
-    assert _mcp_status(unknown) == 401
+    unknown = MARKER  # a junk bearer short enough that the writer would keep it
+    assert _mcp_status(unknown, reporter) == 401
 
     oauth_token = ow.connect("a")["access_token"]
     with db.cursor() as cur:
@@ -404,7 +409,7 @@ def test_a_refused_bearer_at_mcp_names_why_and_whose(ow, ops_issue_sink):
             ("https://elsewhere.example/mcp", store.hash_secret(oauth_token)),
         )
     db.commit()
-    assert _mcp_status(oauth_token) == 401
+    assert _mcp_status(oauth_token, reporter) == 401
 
     expired = ow.connect("b")["access_token"]
     with db.cursor() as cur:
@@ -415,13 +420,14 @@ def test_a_refused_bearer_at_mcp_names_why_and_whose(ow, ops_issue_sink):
         )
         cur.execute("UPDATE api_token SET revoked_at = now() WHERE user_id = %s", (a,))
     db.commit()
-    assert _mcp_status(expired) == 401
-    assert _mcp_status(ow.pats["a"]) == 401
+    assert _mcp_status(expired, reporter) == 401
+    assert _mcp_status(ow.pats["a"], reporter) == 401
 
     with db.cursor() as cur:
         cur.execute("UPDATE app_user SET disabled_at = now() WHERE id = %s", (ow.users["s"],))
     db.commit()
-    assert _mcp_status(ow.pats["s"]) == 401
+    assert _mcp_status(ow.pats["s"], reporter) == 401
+    assert reporter.flush(10)
 
     got = [(r.subject, r.user_id) for r in _of(ops_issue_sink, "mcp_token_refused")]
     assert got == [
@@ -432,19 +438,69 @@ def test_a_refused_bearer_at_mcp_names_why_and_whose(ow, ops_issue_sink):
         (access_issues.ACCOUNT_DISABLED, ow.users["s"]),
     ]
     text = _stored_text(ops_issue_sink)
-    for secret in (MARKER, oauth_token, expired, ow.pats["a"], ow.pats["s"]):
+    for secret in (MARKER, store.hash_secret(MARKER), oauth_token, expired, ow.pats["a"]):
         assert secret not in text
 
 
+def test_a_refused_mcp_request_opens_no_connection_and_makes_no_thread_call(ow, monkeypatch):
+    """The 401 goes back before any lookup: the reporter's worker is not started, so the request path itself is
+    all that ran. No connection is opened for the report and the reporter is never sent to the thread pool.
+    """
+    import anyio.to_thread
+
+    opened: list[int] = []
+
+    def counting_connect():
+        opened.append(1)
+        return connect()
+
+    reporter = access_issues.RefusalReporter(counting_connect, autostart=False)
+    real_run_sync = anyio.to_thread.run_sync
+    sent: list[object] = []
+
+    async def spy_run_sync(func, *args, **kwargs):
+        sent.append(func)
+        return await real_run_sync(func, *args, **kwargs)
+
+    monkeypatch.setattr(anyio.to_thread, "run_sync", spy_run_sync)
+    assert _mcp_status(MARKER, reporter) == 401
+    assert opened == []  # nothing looked up on the request path
+    assert all(f is not reporter and getattr(f, "__self__", None) is not reporter for f in sent)
+    assert reporter._q.qsize() == 1  # the refusal waits for the worker: a hash, a reason, no bearer
+    [(queued_hash, reason, subject)] = list(reporter._q.queue)
+    assert queued_hash == store.hash_secret(MARKER) and MARKER not in queued_hash
+    assert reason == "not_verified" and subject is None
+    assert reporter.flush(10)  # the worker now does the one lookup
+    assert opened == [1]
+
+
+@pytest.mark.ops_issue_db
+def test_five_thousand_junk_bearers_make_bounded_lookups_and_rows(db):
+    opened: list[int] = []
+
+    def counting_connect():
+        opened.append(1)
+        return connect()
+
+    reporter = access_issues.RefusalReporter(counting_connect)
+    for i in range(5000):
+        reporter(store.hash_secret(f"junk-{i}"), "not_verified", None)
+        if i % 500 == 499:
+            assert reporter.flush(30)
+    assert reporter.flush(30) and ops_issue.flush(30)
+    assert reporter.dropped == 0
+    assert len(opened) == reporter.lookups <= access_issues.LOOKUPS_PER_HOUR
+    rows, total = _count(db)
+    # "unknown token" (looked up) and "not accepted" (past the hour's lookup budget), each reported at 1, 10,
+    # 100, 1000 within the hour: at most two rows
+    assert rows <= 2 and total <= 8
+
+
 def test_no_bearer_at_all_is_a_client_discovering_sign_in_not_a_refusal(ow, ops_issue_sink):
-    hosted = build_hosted(
-        app, public_origin=ORIGIN, on_refused=access_issues.mcp_refusal_hook(connect)
-    )
-    c = TestClient(
-        Starlette(routes=hosted.routes, lifespan=lambda _: hosted.lifespan()), base_url=ORIGIN
-    )
-    with c:
+    reporter = access_issues.RefusalReporter(connect)
+    with _hosted_client(reporter) as c:
         assert c.post("/mcp", json=INIT, headers=MCP_HEADERS).status_code == 401
+    assert reporter.flush(10)
     assert _of(ops_issue_sink, "mcp_token_refused") == []
 
 
@@ -452,9 +508,31 @@ def test_a_failed_refusal_lookup_still_counts_the_refusal(ops_issue_sink):
     def broken():
         raise RuntimeError("no database")
 
-    access_issues.mcp_refusal_hook(broken)("some-token", "not_verified", None)
+    reporter = access_issues.RefusalReporter(broken)
+    reporter(store.hash_secret("some-token"), "not_verified", None)
+    assert reporter.flush(10)
     [rep] = _of(ops_issue_sink, "mcp_token_refused")
     assert rep.subject == access_issues.NOT_VERIFIED and rep.user_id is None
+
+
+def test_refusals_are_coalesced_per_reason_and_user_per_hour(ops_issue_sink):
+    hour = [datetime(2026, 12, 15, 10, 5, tzinfo=timezone.utc)]
+    reporter = access_issues.RefusalReporter(lambda: None, clock=lambda: hour[0])
+    uid = str(uuid.uuid4())
+    for _ in range(150):
+        reporter("h", "wrong_audience", uid)
+    assert reporter.flush(10)
+    assert [r.message for r in _of(ops_issue_sink, "mcp_token_refused")] == [
+        f"refused: {access_issues.WRONG_AUDIENCE}",
+        f"refused: {access_issues.WRONG_AUDIENCE} (10 this hour)",
+        f"refused: {access_issues.WRONG_AUDIENCE} (100 this hour)",
+    ]
+    hour[0] = datetime(
+        2026, 12, 15, 11, 0, tzinfo=timezone.utc
+    )  # a new hour starts the counts over
+    reporter("h", "wrong_audience", uid)
+    assert reporter.flush(10)
+    assert len(_of(ops_issue_sink, "mcp_token_refused")) == 4
 
 
 def test_every_access_kind_is_registered_in_the_access_area():
@@ -471,3 +549,85 @@ def test_every_access_kind_is_registered_in_the_access_area():
     }
     assert {k for k, spec in ops_issue.KINDS.items() if spec.area == "access"} == kinds
     assert all(not ops_issue.KINDS[k].workspace_sourced for k in kinds)
+
+
+# --- every new kind: the dedupe key holds nothing the caller supplies --------------------------------------------
+
+
+def _drive_discovery_degraded(uid, i):
+    from app.schemas_api import DraftCoverageOut, DraftReportOut
+    from workbench import discovery_issues
+
+    report = DraftReportOut(
+        coverage=DraftCoverageOut(pages_ok=i, pages_attempted=i + 3, failed_terms=[f"{MARKER}{i}"]),
+        capped_terms=[f"{MARKER}c{i}"] * (i % 3),
+        tail_sweep="failed",
+        narration_needed=0,
+        narration_filled=0,
+    )
+    discovery_issues.report_degraded(discovery_issues.CHAIN_DRAFT, uid, report)
+
+
+def _drive_discovery_failed(uid, i):
+    from ingest.edgar.fulltext import DiscoveryDegraded
+    from workbench import discovery_issues
+
+    discovery_issues.report_failed(discovery_issues.BUILD_STUDIO, uid, DiscoveryDegraded(i, i + 9))
+
+
+# each driver gets the account and a varying index, and feeds the index into whatever caller input the kind takes
+_DRIVERS = {
+    "signin_paused": lambda uid, i: access_issues.signin_paused(uid),
+    "password_change_paused": lambda uid, i: access_issues.password_change_paused(uid),
+    "app_signin_limit": lambda uid, i: access_issues.app_signin_limit(
+        access_issues.AUTHORIZE_PER_ADDRESS
+    ),
+    "mcp_token_refused": lambda uid, i: access_issues.mcp_token_refused(
+        access_issues.REVOKED, uid, seen=10**i
+    ),
+    "app_token_failed": lambda uid, i: access_issues.app_token_failed(f"{MARKER}_{i}"),
+    "app_consent_failed": lambda uid, i: access_issues.app_consent_failed(
+        access_issues.CONSENT_GONE, uid
+    ),
+    "password_reset": lambda uid, i: access_issues.account_event(
+        "password_reset", uid, access_issues.BY_CLI
+    ),
+    "account_disabled": lambda uid, i: access_issues.account_event(
+        "account_disabled", uid, access_issues.BY_STEWARD
+    ),
+    "account_enabled": lambda uid, i: access_issues.account_event(
+        "account_enabled", uid, access_issues.BY_STEWARD
+    ),
+    "discovery_degraded": _drive_discovery_degraded,
+    "discovery_failed": _drive_discovery_failed,
+}
+
+
+def test_the_drivers_cover_every_new_kind():
+    new = {k for k, spec in ops_issue.KINDS.items() if spec.area in ("access", "discovery")}
+    assert set(_DRIVERS) == new
+
+
+@pytest.mark.ops_issue_db
+@pytest.mark.parametrize("kind", sorted(_DRIVERS))
+def test_varied_caller_input_is_one_row_per_kind_and_account(db, kind):
+    _away_from_the_hour_edge()
+    uids = [_user(db, f"dk-{uuid.uuid4().hex[:6]}@access.test") for _ in range(2)]
+    for uid in uids:
+        for i in range(1, 6):
+            _DRIVERS[kind](uid, i)
+    assert ops_issue.flush(30)
+    db.rollback()
+    with db.cursor() as cur:
+        cur.execute("SELECT dedupe_key, user_id, n FROM ops_issue WHERE kind = %s", (kind,))
+        rows = cur.fetchall()
+    db.rollback()
+    by_user = {r["user_id"] for r in rows}
+    # one row per account (a kind that names no account: one row in all)
+    assert len(rows) == len(by_user) and len(rows) in (1, 2)
+    assert sum(r["n"] for r in rows) == 10
+    for r in rows:
+        assert MARKER not in r["dedupe_key"]
+        # the key is the kind, a fixed phrase and at most the account id: no digit of the caller's index
+        tail = r["dedupe_key"].replace(str(r["user_id"]), "") if r["user_id"] else r["dedupe_key"]
+        assert not any(ch.isdigit() for ch in tail), r["dedupe_key"]

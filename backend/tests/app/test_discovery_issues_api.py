@@ -227,3 +227,51 @@ def test_a_clean_chain_draft_reports_nothing_and_a_failed_one_its_counts(world, 
     assert row["kind"] == "discovery_failed" and row["subject"] == "chain draft"
     assert row["last_message"] == "9 of 12 search pages failed after the retry"
     _assert_private(world, _rows(world["db"]), _steward_read(world)[1])
+
+
+@pytest.mark.ops_issue_db
+def test_a_fault_reading_the_gaps_leaves_the_build_studio_job_done(world, monkeypatch):
+    from workbench import discovery_issues
+
+    def boom(report):
+        raise RuntimeError("unreadable report")
+
+    monkeypatch.setattr(discovery_issues, "build_studio_gaps", boom)
+    monkeypatch.setattr(
+        bs_router.discovery_v2, "run_multinet_discovery", _multinet(_degraded_multinet())
+    )
+    r = world["user"].post(f"/build/theses/{world['tid']}/discover", json={})
+    assert r.status_code == 202, r.text
+    db = world["db"]
+    db.rollback()
+    with db.cursor() as cur:
+        cur.execute("SELECT status, error FROM draft_job WHERE job_id = %s", (r.json()["job_id"],))
+        job = cur.fetchone()
+    db.rollback()
+    assert job["status"] == "done" and job["error"] is None
+    assert ops_issue.flush(10)
+    assert _rows(db) == []
+
+
+@pytest.mark.ops_issue_db
+def test_a_fault_reading_the_gaps_leaves_the_chain_draft_done(world, monkeypatch):
+    from workbench import discovery_issues
+
+    def boom(report):
+        raise RuntimeError("unreadable report")
+
+    report = DraftReportOut(
+        coverage=DraftCoverageOut(pages_ok=1, pages_attempted=2),
+        tail_sweep="failed",
+        narration_needed=0,
+        narration_filled=0,
+    )
+    monkeypatch.setattr(discovery_issues, "chain_draft_gaps", boom)
+    monkeypatch.setattr(wb_router, "execute_draft", _draft(report))
+    r = world["user"].post(f"/workbench/theses/{world['tid']}/draft-chain")
+    job = world["user"].get(
+        f"/workbench/theses/{world['tid']}/draft-chain/jobs/{r.json()['job_id']}"
+    )
+    assert job.json()["status"] == "done", job.text
+    assert ops_issue.flush(10)
+    assert _rows(world["db"]) == []

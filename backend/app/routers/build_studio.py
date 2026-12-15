@@ -2111,7 +2111,7 @@ def start_discovery(
             discovery_issues.report_degraded(
                 discovery_issues.BUILD_STUDIO,
                 user_id,
-                discovery_issues.build_studio_gaps(res.report),
+                res.report,
             )
         except Exception as exc:  # noqa: BLE001 — capture visible job failure
             own.rollback()

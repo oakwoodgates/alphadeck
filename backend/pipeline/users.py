@@ -403,6 +403,26 @@ def _build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _report_reset(conn: psycopg.Connection, email: str) -> None:
+    """Count a committed password reset in the steward's issue log by the account's id. FAIL-OPEN: the reset has
+    already succeeded, so a fault reading the account back is logged and swallowed, never the command's exit.
+    """
+    try:
+        row = auth.find_user_by_email(conn, email)
+        conn.rollback()  # end the read
+        if row is not None:
+            access_issues.account_event("password_reset", row["id"], access_issues.BY_CLI, now=True)
+    except Exception as exc:  # noqa: BLE001
+        try:
+            conn.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        print(
+            f"note: the reset is done; its issue-log report failed ({type(exc).__name__})",
+            file=sys.stderr,
+        )
+
+
 def _read_password(stdin: TextIO) -> str:
     return stdin.readline().rstrip("\r\n")
 
@@ -455,12 +475,7 @@ def run(
             generated = reset_password(conn, args.email, pw)
             conn.commit()
             emit("password reset; every session of the user is signed out")
-            reset = auth.find_user_by_email(conn, args.email)
-            conn.rollback()  # end the read
-            if reset is not None:
-                access_issues.account_event(
-                    "password_reset", reset["id"], access_issues.BY_CLI, now=True
-                )
+            _report_reset(conn, args.email)
             if generated is not None:
                 emit(f"password (shown once): {generated}")
         elif args.cmd == "list":

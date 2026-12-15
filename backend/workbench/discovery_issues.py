@@ -117,10 +117,15 @@ def build_studio_gaps(report: Any) -> list[str]:
     return parts
 
 
-def report_degraded(run: str, user_id: UUID | None, gaps: list[str]) -> None:
-    """One report for a run that finished with ``gaps`` (nothing when there are none). Never raises."""
+def report_degraded(run: str, user_id: UUID | None, report: Any) -> None:
+    """One report for a run whose stored ``report`` (a chain draft's ``DraftReportOut`` or a Build Studio
+    ``MultiNetRunReport``, by ``run``) has any gap; nothing for a clean run. The gaps are read INSIDE the guard,
+    so a fault reading them costs the run nothing. Never raises."""
     try:
-        if not gaps or run not in RUNS:
+        if run not in RUNS:
+            return
+        gaps = chain_draft_gaps(report) if run == CHAIN_DRAFT else build_studio_gaps(report)
+        if not gaps:
             return
         ops_issue.report(
             "discovery_degraded", user_id=user_id, subject=run, message=" · ".join(gaps)
