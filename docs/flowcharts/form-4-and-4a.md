@@ -203,7 +203,7 @@ flowchart TD
 | `insider_cluster_window_days`, `insider_min_usd`, `insider_core_min_distinct`, `insider_core_min_usd`, `insider_strong_single_usd`, `insider_senior_role_keywords`, `insider_offmarket_below_low_frac`, `insider_offmarket_above_high_frac`, `insider_max_plausible_txn_usd`, `insider_hold_on_time_days`, `insider_core_alpha_liveness_days`, `insider_flip_alpha_liveness_days`, `insider_10b5_1_buy_weight` | `backend/domain/config.py` (`CallConfig`) | No (config, not environment) |
 | `insider_sell_enabled`, `insider_sell_cluster_window_days`, `insider_sell_min_usd`, `insider_sell_min_distinct`, `insider_sell_require_senior`, `insider_sell_liveness_days`, `insider_sell_max_score` | `backend/domain/config.py` (`CallConfig`) | No (config, not environment) |
 | `activist_affiliate_screen`, `activist_insider_lookback_days`, `activist_insider_role_keywords` | `backend/domain/config.py` (`CallConfig`) | No (config, not environment) |
-| `ALPHADECK_INSIDER_HOLD_ONE_ROW_POR_AGREES` | `backend/domain/settings.py` | Yes (backend) |
+| `ALPHADECK_INSIDER_HOLD_ONE_ROW_POR_AGREES` | `backend/domain/settings.py` | Yes (API and cron) |
 | `ALPHADECK_INSIDER_AMENDMENT_REVIEW_HORIZON_DAYS` | `backend/domain/settings.py` | No |
 | `ALPHADECK_INGEST_FETCH_CONCURRENCY`, `ALPHADECK_SEC_GLOBAL_RATE_PER_SEC`, `ALPHADECK_USER_AGENT`, `ALPHADECK_NIGHTLY_WALK_ONCE` | `backend/domain/settings.py` | Yes (backend and cron) |
 | `ALPHADECK_ONBOARD_NIGHTLY_WINDOW_DAYS`, `ALPHADECK_ONBOARD_NIGHTLY_MAX_NAMES`, `ALPHADECK_ONBOARD_FAST_LANE_MAX` | `backend/domain/settings.py` | No |
