@@ -103,7 +103,7 @@ from domain.splits import (
     tape_can_tell,
 )
 from ingest import CacheMiss
-from ingest.edgar import ads_ratio, split_calloff, split_filing
+from ingest.edgar import ads_ratio, split_calloff, split_filing, submission
 from ingest.edgar.client import EdgarClient
 from ingest.edgar.form8k import filing_index_url
 from ingest.edgar.split_filing import (
@@ -535,11 +535,12 @@ def _document_url(cik: str, accession: str, filename: str) -> str:
 
 
 # The reader's identity for the extraction MEMO (``read_filing(memo_dir=...)``): a hash of the source of every module
-# a reading runs (``READER_MODULES``: the reader, the call-off reader it asks, and the session calendar it dates by),
+# a reading runs (``READER_MODULES``: the reader, the complete-submission splitter it parses with, the call-off reader
+# it asks, and the session calendar it dates by),
 # so any change to them re-reads every filing instead of serving a stale reading. ``READER_CONSTANTS_ONLY``: the one
 # other first-party module the reader imports from, for a constant only (``domain.splits.PAST_RATIO_ONLY``, an abstain
 # reason); ``tests/pipeline/test_backfill_splits.py`` holds the reader to the two lists.
-READER_MODULES = (split_filing, split_calloff, trading_days)
+READER_MODULES = (split_filing, submission, split_calloff, trading_days)
 READER_CONSTANTS_ONLY = ("domain.splits",)
 
 

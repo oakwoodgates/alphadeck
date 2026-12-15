@@ -1048,8 +1048,9 @@ def test_the_memo_round_trips_a_calloff_and_reads_one_written_without_it(tmp_pat
 
 
 def test_the_memo_key_moves_when_any_reader_module_moves():
-    """``EXTRACTOR_VERSION`` hashes the reader, the call-off reader and the session calendar the reader dates by."""
-    assert bf.READER_MODULES == (split_filing, split_calloff, trading_days)
+    """``EXTRACTOR_VERSION`` hashes the reader, the complete-submission splitter it parses with, the call-off reader and
+    the session calendar the reader dates by."""
+    assert bf.READER_MODULES == (split_filing, bf.submission, split_calloff, trading_days)
     sources = [Path(m.__file__).read_bytes() for m in bf.READER_MODULES]
     assert bf.EXTRACTOR_VERSION == bf.reader_version(sources)
     assert len(bf.EXTRACTOR_VERSION) == 12

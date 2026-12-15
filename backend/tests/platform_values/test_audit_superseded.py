@@ -122,7 +122,7 @@ def _report(sid: UUID, fact_id: UUID, ticker: str) -> au.AuditReport:
         findings=[au.Finding("stale-18m", au.HIGH, "old")],
     )
     assert row.loud
-    return au.AuditReport(today=date.today(), rows=[row], database="test", cache_dir="")
+    return au.AuditReport(today=date(2026, 12, 14), rows=[row], database="test", cache_dir="")
 
 
 def _split(db, sid: UUID) -> flags.AuditFindings:
