@@ -670,11 +670,13 @@ class Delivery:
     404", "could not reach Slack (ConnectError)"); ``code`` is its machine-safe class, the only part ever stored
     (``user_meta.slack_last_detail``, migration 0239): ``http_<status>``, ``timeout``, ``connection_failed`` or
     ``error``. Neither ever carries the URL (a webhook URL is a credential) or a word of Slack's response body.
+    ``cause`` is the exception's CLASS name when the POST raised without an HTTP answer, else empty.
     """
 
     delivered: bool
     detail: str
     code: str
+    cause: str = ""
 
 
 def _failure_code(exc: BaseException) -> str:
@@ -736,7 +738,12 @@ def deliver(
         status = getattr(getattr(exc, "response", None), "status_code", None)
         if status is not None:
             return Delivery(False, f"Slack answered {status}", _http_code(status))
-        return Delivery(False, f"could not reach Slack ({type(exc).__name__})", _failure_code(exc))
+        return Delivery(
+            False,
+            f"could not reach Slack ({type(exc).__name__})",
+            _failure_code(exc),
+            type(exc).__name__,
+        )
 
 
 def _http_code(status: object) -> str:
@@ -769,6 +776,21 @@ RECORDED_KINDS: dict[str, str] = {"notify": "armed_call", "digest": "digest"}
 # Called once per recorded post, AFTER the POST returned: ``(url, kind, outcome)``. It owns its own short
 # transaction; ``SlackNotifier`` swallows anything it raises.
 DeliveryRecorder = Callable[[str, str, Delivery], None]
+
+# Called once per post to the ENV (operator) webhook that finally failed (after ``deliver``'s one retry), with ONE
+# fixed phrase: ``failure_phrase``'s "HTTP 404" or an exception class name. Never the URL, the text, the event's
+# label or its subject (a label carries thesis names). The callers of normal operation wire the steward's issue
+# log here (``db.ops_issue.operator_slack_failed``); this package imports no ``db`` module. ``SlackNotifier``
+# swallows anything it raises.
+FailureHook = Callable[[str], None]
+
+
+def failure_phrase(outcome: Delivery) -> str:
+    """A failed delivery as one fixed phrase: "HTTP <status>" for an HTTP answer, else the exception's class name
+    (else the machine-safe code). Never the URL, never Slack's body."""
+    if outcome.code.startswith("http_"):
+        return f"HTTP {outcome.code.removeprefix('http_')}"
+    return outcome.cause or outcome.code
 
 
 def _subject(event: object) -> str:
@@ -807,6 +829,7 @@ class SlackNotifier:
         webhook_urls: Sequence[str] | None = None,
         *,
         recorder: DeliveryRecorder | None = None,
+        on_failure: FailureHook | None = None,
     ) -> None:
         # the record — every transition, ONCE, however many URLs this notifier posts to: the sink is per
         # NOTIFIER, never per URL (one sink per URL would write each transition N times — the double-log trap)
@@ -817,6 +840,9 @@ class SlackNotifier:
         )
         # the users' last-delivery record (``DeliveryRecorder``): only with the users' own URLs, never the env one
         self._recorder = recorder if webhook_urls is not None else None
+        # the operator channel's failure hook (``FailureHook``): only with the ENV webhook, never a user's own URL
+        # (those have their delivery record above)
+        self._on_failure = on_failure if webhook_urls is None else None
 
     def _urls(self) -> tuple[str, ...]:
         """The webhooks this notifier posts to: the ones it was given; else the env ``SLACK_WEBHOOK_URL`` when
@@ -894,6 +920,12 @@ class SlackNotifier:
                     len(urls),
                     outcome.detail,
                 )
+                if self._on_failure is not None:
+                    # the phrase only: never the URL, the text, ``what`` or ``subject`` (a label names theses)
+                    try:
+                        self._on_failure(failure_phrase(outcome))
+                    except Exception:  # noqa: BLE001 — fail-open, like every push
+                        _log.warning("slack %s failure hook failed (fail-open)", what)
             if kind is not None and self._recorder is not None:
                 # after the POST returned; the recorder runs its own short transaction. A fault is swallowed:
                 # the record of a delivery never costs the delivery, the next URL or the pass
@@ -1056,7 +1088,11 @@ class SlackNotifier:
 
 
 def notifier_for_workspace(
-    urls: Sequence[str], *, has_super_admin: bool, recorder: DeliveryRecorder | None = None
+    urls: Sequence[str],
+    *,
+    has_super_admin: bool,
+    recorder: DeliveryRecorder | None = None,
+    on_failure: FailureHook | None = None,
 ) -> Notifier:
     """The notifier for ONE workspace's pushes (docs/FEED_LOOP.md step 3): every enabled user's own webhook
     (``user_meta.slack_webhook_url``) when any is set — ONE Slack adapter over all of them (deduplicated, sorted),
@@ -1064,20 +1100,23 @@ def notifier_for_workspace(
     when the workspace holds an enabled super admin (the founding operator keeps today's channel with no manual
     step); else the LogNotifier (the record only). A plain user's workspace can never reach the env channel.
     ``recorder`` (``DeliveryRecorder``) rides only on the users' own URLs: a post to the env channel is never
-    recorded against a user (it is not their webhook).
+    recorded against a user (it is not their webhook). ``on_failure`` (``FailureHook``) rides only on the env
+    channel, the operator's: a user's own webhook has its delivery record instead.
     """
     unique = tuple(sorted({u for u in urls if u}))
     if unique:
         return SlackNotifier(unique, recorder=recorder)
     if has_super_admin and get_settings().slack_webhook_url:
-        return SlackNotifier()
+        return SlackNotifier(on_failure=on_failure)
     return LogNotifier()
 
 
-def get_notifier() -> Notifier:
+def get_notifier(*, on_failure: FailureHook | None = None) -> Notifier:
     """The configured notifier: the Slack adapter when ``SLACK_WEBHOOK_URL`` is set, else the LogNotifier
     fallback (the log record stays regardless). One env-selected branch — a future channel (Telegram, …) slots
-    in here as one more same-shape adapter, nothing else changes."""
+    in here as one more same-shape adapter, nothing else changes. ``on_failure`` (``FailureHook``) is for the
+    normal operation's callers; ``notify.page`` (the crash alert, which loads no database module) passes none.
+    """
     if get_settings().slack_webhook_url:
-        return SlackNotifier()
+        return SlackNotifier(on_failure=on_failure)
     return LogNotifier()

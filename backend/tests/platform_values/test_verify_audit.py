@@ -372,8 +372,12 @@ def test_the_audit_reads_every_standing_count_and_writes_nothing(db, tmp_path):
     )  # listed UNAUDITED, never skipped
     assert doc["counts"]["single-source-auto"] == 1 and doc["counts"]["live_fetches"] == 0
     md = (tmp_path / "audit.md").read_text(encoding="utf-8")
-    loud = md.split("## LOUD (2)")[1].split("## UNAUDITED")[0]
-    assert loud.index("GENMAB") < loud.index("OLDV1") and "CLEAN" not in loud  # HIGH first
+    # no LOUD table: each loud value is listed once, by what it needs (MUST SEE first), and the header counts them
+    assert "## LOUD (" not in md and "LOUD: 2;" in md
+    must = md.split("## MUST SEE")[1].split("## Needs a reader")[0]
+    quiet = md.split("## Quiet: loud, nothing")[1].split("## Steward values")[0]
+    assert "GENMAB" in must and "OLDV1" not in must  # a HIGH ADS finding may mean a wrong number
+    assert "OLDV1" in quiet and "CLEAN" not in must + quiet
 
 
 def test_apply_refuses_in_the_window_and_for_a_non_steward(db, tmp_path, monkeypatch):
@@ -686,7 +690,9 @@ def test_a_steward_value_with_only_structural_findings_is_quiet_only_when_the_ex
         today=date(2026, 7, 23), rows=[structural, machine], database="d", cache_dir="c"
     )
     md = au.render_markdown(rep)
-    assert "## LOUD (1)" in md and "## Confirmed by the extractor; structural findings (1)" in md
+    assert "## LOUD (" not in md
+    assert "## Quiet: loud, nothing that may mean a wrong number (1)" in md
+    assert "## Confirmed by the extractor; structural findings (1)" in md
     reviewed_table = md.split("## Confirmed by the extractor; structural")[1].split("## Kept")[0]
     assert structural.ticker in reviewed_table and machine.ticker not in reviewed_table
 

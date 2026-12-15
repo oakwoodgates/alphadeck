@@ -109,7 +109,13 @@ QUEUE_LIMIT_MAX = 200
 QUEUE_OFFSET_MAX = 100_000
 NO_CARDS = CardCount(cards=0, pen_only=False)
 QueueSection = Literal[
-    "all", "facts", "user_flags", "audit_findings", "cash_burn", "shares_outstanding"
+    "all",
+    "facts",
+    "user_flags",
+    "audit_findings",
+    "superseded_findings",
+    "cash_burn",
+    "shares_outstanding",
 ]
 QueueSort = Literal["cards", "ticker", "name", "waiting", "size"]
 QueueOrder = Literal["asc", "desc"]
@@ -423,6 +429,8 @@ class PlatformUserFlagOut(BaseModel):
       decision has since been undone (the closed row is never rewritten: reopen the flag if the fix no longer
       stands).
     - ``can_reopen``; ``reopen_refusal`` the fixed sentence the reopen route would answer (None when it can).
+    - ``superseded``: an OPEN share-count audit finding on a value since replaced (another fact is shown now:
+      ``platform_values.flags.is_replaced``). It stays open and listed; it is not owed.
     """
 
     id: UUID
@@ -446,6 +454,7 @@ class PlatformUserFlagOut(BaseModel):
     fixed_decision_undone: bool = False
     can_reopen: bool = False
     reopen_refusal: str | None = None
+    superseded: bool = False
 
 
 class PlatformUserFlagsOut(BaseModel):
@@ -538,13 +547,26 @@ class PlatformAgedValueOut(BaseModel):
     stale_reason: str | None = None
 
 
+class PlatformSupersededFindingOut(BaseModel):
+    """An open share-count audit finding on a value since replaced (``platform_values.flags``): ``opened_at`` when it
+    was raised, ``seen_value`` the stored version it was about (``set_aside`` when an undo has since set it aside;
+    None if it cannot be read) and ``shown_value`` the share count the as-of read shows today (None = no value
+    shown). It stays open; it is not owed."""
+
+    opened_at: datetime
+    seen_value: PlatformVersionOut | None = None
+    shown_value: PlatformAppliedValueOut | None = None
+
+
 class PlatformQueueItemOut(BaseModel):
     """One company with anything waiting (one row per company): ``cards`` how many live cards hold it, across every
     workspace (a number only, never whose); ``pen_only`` every row it sits in is a Discovered pen; ``waiting_since``
     the oldest of its waiting candidates, its open flags from users, its open audit findings and its aged share
     count; ``shares`` / ``cash_burn`` the candidate that waits (None = none for that value); ``open_flags`` how many
     open flags from users it has (W5c; a number only, never whose or what note); ``open_findings`` how many open
-    share-count audit findings (0228; a number only); ``aged_shares`` its share count shown past the age limit
+    audit findings (0228; a number only) on the share count shown today (or another value): a finding on a share
+    count since replaced is not counted there but listed in ``superseded_findings`` (the value it was about and the
+    value shown now; never owed); ``aged_shares`` its share count shown past the age limit
     (steward W3, flag ``past-age-limit``), None otherwise. A company with only open flags or findings, or only an aged
     share count, has both values None. ``vendor_check``: a second source's latest stored reading of its share count
     and how it compares with the count shown and with the waiting candidate (None = no reading is stored).
@@ -568,6 +590,7 @@ class PlatformQueueItemOut(BaseModel):
     open_findings: int = 0
     open_flags_cash_burn: int = 0
     open_findings_cash_burn: int = 0
+    superseded_findings: list[PlatformSupersededFindingOut] = Field(default_factory=list)
     aged_shares: PlatformAgedValueOut | None = None
     vendor_check: VendorShareCheckOut | None = None
     cap_usd: float | None = None
@@ -585,14 +608,18 @@ class PlatformQueueFlagCountOut(BaseModel):
 class PlatformQueueSectionCountsOut(BaseModel):
     """Companies waiting per section (a company waiting on two sections counts in both): ``user_flags`` with an
     open flag from a user on anything but cash and burn, ``audit_findings`` with an open audit finding on anything
-    but cash and burn,
+    but cash and burn (on a share count, only one about the count shown today),
     ``cash_burn`` with a cash and burn waiting or an open flag or finding on it, ``shares_outstanding`` with a share
     count waiting; ``facts`` each company of the first two and the last ONCE (everything but cash and burn).
+    ``superseded_findings``: companies with an open share-count audit finding on a value since replaced, companies
+    only in a Discovered pen INCLUDED (the one count that keeps them: nothing in it is owed); never counted in
+    ``facts``.
     """
 
     facts: int = 0
     user_flags: int = 0
     audit_findings: int = 0
+    superseded_findings: int = 0
     cash_burn: int = 0
     shares_outstanding: int = 0
 
@@ -1146,6 +1173,8 @@ def _flags_out(
         closed_offset=closed_offset,
     )
     roots = value_flag_repo.first_opened_at(conn, [r["id"] for r in (*cf.open, *cf.closed)])
+    # the share-count fact shown now (``seen_of``'s pick): an open finding on another fact is superseded
+    shown_fact_id = flags.seen_of(cv.shares.state)[0]
     versions: dict[UUID, Mapping[str, Any]] = {}
     candidates: dict[UUID, Mapping[str, Any]] = {}
     decisions: dict[UUID, Mapping[str, Any]] = {}
@@ -1214,6 +1243,12 @@ def _flags_out(
             fixed_decision_undone=bool(decision is not None and decision.get("undone")),
             can_reopen=refusal is None,
             reopen_refusal=VALUE_FLAG_SENTENCES[refusal] if refusal is not None else None,
+            superseded=(
+                row["origin"] == "audit"
+                and row["value_type"] == "shares_outstanding"
+                and row.get("closed_at") is None
+                and flags.is_replaced(row.get("seen_fact_id"), shown_fact_id)
+            ),
         )
 
     return PlatformUserFlagsOut(
@@ -1404,7 +1439,8 @@ def _queue_value(item: state.AwaitingItem | None) -> PlatformQueueValueOut | Non
 class _QueueRow:
     """One company of the queue: its waiting candidates (``awaiting``, None = none waits), its open flags from users
     (``open_flags``) and its open audit findings (``open_findings``; None = none). ``waiting_since`` is the oldest of
-    them all (the W5 plan's Q6)."""
+    them all (the W5 plan's Q6), a finding on a value since replaced only when nothing else waits.
+    """
 
     security_id: UUID
     ticker: str | None
@@ -1413,6 +1449,9 @@ class _QueueRow:
     open_flags: flags.OpenFlags | None
     aged: state.AgedValue | None = None
     open_findings: flags.OpenFlags | None = None
+    # its open share-count audit findings on a value since replaced (``flags.audit_findings_by_company``): listed in
+    # their own quiet section, never owed
+    superseded: tuple[flags.SupersededFinding, ...] = ()
 
     @property
     def shares(self) -> state.AwaitingItem | None:
@@ -1427,17 +1466,22 @@ class _QueueRow:
             since.append(self.open_findings.oldest_opened_at)
         if self.aged is not None:
             since.append(self.aged.since)
-        return min(since)
+        # a finding on a value since replaced is not owed, so it never sets the wait; a company listed for nothing
+        # else waits since its oldest such finding
+        return min(since or [f.opened_at for f in self.superseded])
 
 
 def _queue_rows(conn: psycopg.Connection) -> list[_QueueRow]:
     """Every company waiting for the steward: a waiting candidate (``state.awaiting_companies``) OR an open flag
     from a user or an open audit finding (``flags.open_by_company``, one grouped statement), unioned by company. A
     flag-only company's ticker and name come from ONE master read (made even when there is none, so the statement
-    count never varies).
+    count never varies). Its audit findings are split by ``flags.audit_findings_by_company`` (one read, then a fixed
+    number when there is any): ``open_findings`` counts those on the share count shown today (and any other value),
+    ``superseded`` lists those on a value since replaced.
     """
     companies = {c.security_id: c for c in state.awaiting_companies(conn)}
     open_flags = flags.open_by_company(conn)
+    findings = flags.audit_findings_by_company(conn)
     aged = state.aged_share_counts(conn)
     names = repo.companies(
         conn, [sid for sid in dict.fromkeys([*open_flags, *aged]) if sid not in companies]
@@ -1447,6 +1491,7 @@ def _queue_rows(conn: psycopg.Connection) -> list[_QueueRow]:
         c = companies.get(sid)
         master = names.get(sid) or {}
         by_origin = open_flags.get(sid) or flags.OpenByOrigin()
+        found = findings.get(sid) or flags.AuditFindings()
         rows.append(
             _QueueRow(
                 security_id=sid,
@@ -1455,7 +1500,8 @@ def _queue_rows(conn: psycopg.Connection) -> list[_QueueRow]:
                 awaiting=c,
                 open_flags=by_origin.user,
                 aged=aged.get(sid),
-                open_findings=by_origin.audit,
+                open_findings=found.current,
+                superseded=found.superseded,
             )
         )
     return rows
@@ -1607,6 +1653,8 @@ def _in_section(row: _QueueRow, section: QueueSection, flag: str | None) -> bool
         return _open_on(row.open_flags, "not_cash") > 0
     if section == "audit_findings":
         return _open_on(row.open_findings, "not_cash") > 0
+    if section == "superseded_findings":
+        return bool(row.superseded)
     if section == "all" and flag is None:
         return True
     aged = row.aged is not None and section in ("all", "shares_outstanding", "facts")
@@ -1631,6 +1679,8 @@ def _section_waiting_since(row: _QueueRow, section: QueueSection) -> datetime:
         since = [_oldest_on(row.open_flags, "not_cash")]
     elif section == "audit_findings":
         since = [_oldest_on(row.open_findings, "not_cash")]
+    elif section == "superseded_findings":
+        since = [f.opened_at for f in row.superseded]
     else:
         (item,) = _section_items(row, section)
         since = [item.candidate["recorded_at"] if item is not None else None]
@@ -1688,6 +1738,21 @@ def _queue_counts(
     )
 
 
+def _superseded_out(f: flags.SupersededFinding) -> PlatformSupersededFindingOut:
+    """One superseded finding on the wire: when it was raised, the version it was about and the value shown now."""
+    return PlatformSupersededFindingOut(
+        opened_at=f.opened_at,
+        seen_value=(
+            PlatformVersionOut(**_value_fields(f.seen), set_aside=bool(f.seen.get("set_aside")))
+            if f.seen is not None
+            else None
+        ),
+        shown_value=(
+            PlatformAppliedValueOut(**_value_fields(f.shown)) if f.shown is not None else None
+        ),
+    )
+
+
 def _cap_fields(cell: CapCell | None) -> dict[str, Any]:
     """A queue item's ``cap_usd`` / ``cap_tier``: both None when the cap is unknown."""
     if cell is None or cell.value is None or cell.tier is None:
@@ -1709,7 +1774,8 @@ def list_queue(
 ) -> PlatformQueueOut:
     """THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open
     flagged candidates as ``/awaiting``), with an open flag from a user (``open_flags``, a number only; W5c), with
-    an open share-count audit finding (``open_findings``, a number only; 0228), or with a
+    an open share-count audit finding (``open_findings``, a number only; 0228; one on a count since replaced is listed
+    in ``superseded_findings`` instead, with the value it was about and the value shown now, never owed), or with a
     share count shown past the age limit (``aged_shares``, flag ``past-age-limit``, steward W3: the value stays
     shown; it waits for a newer count), with how
     many live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen always
@@ -1719,13 +1785,14 @@ def list_queue(
     unknown cap last either way). ``pen``: ``after`` (default) lists the pen-only companies after the rest, ``only``
     lists only them, ``exclude`` leaves them out. ``section``: ``all`` (default) every company, ``facts`` every
     company waiting on anything but cash and burn (each once), or only those waiting on ``user_flags``,
-    ``audit_findings``, ``cash_burn`` or ``shares_outstanding``; a company waiting on two sections is in both, and
+    ``audit_findings``, ``cash_burn`` or ``shares_outstanding``; ``superseded_findings`` the companies whose open
+    share-count audit finding is on a value since replaced (not owed, never in ``facts``); a company waiting on two sections is in both, and
     its ``waiting_since`` (and the wait that orders it) is that section's own. A flag from a user or an audit
     finding lists in the section of the value it is about: on cash and burn under ``cash_burn``, on anything else
     (the share count, or any other value type) under ``user_flags`` / ``audit_findings`` (and ``facts``). ``flag``: only the companies whose
     waiting value in the section carries that flag slug (``newer-filing`` = a newer filing waits beside the value
-    shown; ``past-age-limit`` = the share count shown is past the age limit); not with ``user_flags`` or
-    ``audit_findings``. ``size_group``: ``all`` (default), ``small_caps`` (nano, micro and small caps and every
+    shown; ``past-age-limit`` = the share count shown is past the age limit); not with ``user_flags``,
+    ``audit_findings`` or ``superseded_findings``. ``size_group``: ``all`` (default), ``small_caps`` (nano, micro and small caps and every
     UNKNOWN cap, so nothing unknown is folded away) or ``rest`` (mid and large caps); on ``section=cash_burn`` and
     ``section=all`` each item carries ``cap_usd`` and ``cap_tier``, computed in one batched read: for the whole
     section when ``sort=size`` or a ``size_group`` needs them, else for the page alone. On every other section both
@@ -1735,9 +1802,10 @@ def list_queue(
     the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a pen across the
     whole queue (with a ``size_group``, ``flag_counts`` count that group of the section: a pill's number is the rows
     it lists); ``size_counts`` those of the section and flag per size group, on a size request only (else null).
-    **422** a parameter out of bounds, or ``flag`` with ``section=user_flags`` or ``section=audit_findings``.
+    **422** a parameter out of bounds, or ``flag`` with ``section=user_flags``, ``audit_findings`` or
+    ``superseded_findings``.
     Read-only."""
-    if section in ("user_flags", "audit_findings") and flag is not None:
+    if section in ("user_flags", "audit_findings", "superseded_findings") and flag is not None:
         raise RequestValidationError(
             [
                 {
@@ -1757,9 +1825,13 @@ def list_queue(
             if c.awaiting is not None
             or c.open_flags is not None
             or c.open_findings is not None
+            or c.superseded
             or c.security_id in counts
         ]
         section_counts, flag_counts = _queue_counts(pairs)
+        # the quiet fold lists every company with a finding on a replaced value, a pen-only one too: nothing in it is
+        # owed, so nothing in it is folded away
+        section_counts.superseded_findings = sum(1 for r, _n in pairs if r.superseded)
         whole_section = [(r, n) for r, n in pairs if _in_section(r, section, None)]
         in_section = [(r, n) for r, n in whole_section if _in_section(r, section, flag)]
         day = market_today()
@@ -1839,6 +1911,7 @@ def list_queue(
                     open_findings=c.open_findings.count if c.open_findings is not None else 0,
                     open_flags_cash_burn=_open_on(c.open_flags, "cash_burn"),
                     open_findings_cash_burn=_open_on(c.open_findings, "cash_burn"),
+                    superseded_findings=[_superseded_out(f) for f in c.superseded],
                     aged_shares=_aged_out(c.aged),
                     vendor_check=_vendor_check(vendor.get(c.security_id), threshold),
                     **_cap_fields(caps.get(c.security_id)),

@@ -267,10 +267,26 @@ audit's `--apply`. Flags and exit codes: `--help`.
   V1 value (each check: `platform_values/audit.py`). `split-listed-at-acceptance` (HIGH) finds a count stored with
   no basis before the writers held one whose split was listed at its acceptance; the steward Fixes it, stating the basis. A cover-tag-only AUTO is counted, not loud; a value whose
   documents are not cached is listed unaudited.
-- **The steward check** re-reads every steward-set count with this checkout's extractor, as `snapshot` does, and
-  matches it as `compare` does (exact count and ADS divisor). LOUD: `DIFFERS` (HIGH), `UNCONFIRMED` (no value, or
-  the steward's document is newer) and `NEWER` (no candidate of the newer filing waits, or the one that waits reads
-  other figures). Listed: `CONFIRMED-FLAGGED`, `NEWER-IN-QUEUE` (the waiting candidate carries the reading's figures). Quiet: `CONFIRMED`. `UNCHECKED` is unaudited. Structural findings are quiet only when confirmed.
+- **The cited document** is read from the cache only: `forms/<accession>/<document>`, else that document inside the
+  filing's cached complete submission (`forms/<accession>/<accession>.txt`, matched on `<FILENAME>`: exactly, else
+  ignoring case when one document alone matches). A `source_ref` that names the filing's folder reads the first
+  `<DOCUMENT>` and says so in an INFO `cited-folder` finding; a first document with no file name, or typed `EX-` or
+  `GRAPHIC`, is not taken. When unsure, the value stays unaudited with its reason (the filing is not cached, does
+  not contain the document, holds two of that name, is incomplete, or passes a bound of
+  `ingest/edgar/cached_filing.py`) and never gets another document.
+  A `DIFFERS` with the same count names what differs (the ADS status or ratio, the share basis or the day the ratio
+  was read) instead of printing the count twice.
+- **Must see** sits on top of the loudness and changes no severity (`must_see`, `attention`); the key changes only
+  on a row carrying `vendor-gap`, whose key includes the two compared numbers. A loud value is MUST SEE when the
+  number shown may be wrong: a `DIFFERS`; an unsettled `split-listed-at-acceptance`; any other HIGH finding; a
+  statements gap over 5% of the statement's figure, or not measured; a `vendor-gap`
+  ([VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md#where-it-shows)). A split finding is settled as pre-split only by two
+  numbers: the company's newest other current count, accepted before the split's first listing, is within x0.5 to
+  x2 of the count while the split moves a count at least 5 times, AND the Massive.com comparison agrees. It is
+  audit loudness only: the writers' hold and the steward's refusals are unchanged. "Needs a reader" lists values no
+  machine evidence can confirm or contradict: a class sum the extractor cannot weigh, `first-of-multi-class`, and a
+  cover whose printed counts do not give the value. Every other loud value is quiet. The 5% and the continuity
+  bounds await the operator's sign-off. The report lists each loud value once, MUST SEE first.
 - **`--apply --as <steward>`** (the operator's, after a backup) raises one audit finding per loud value as that
   steward, note opening `Audit: [key <hex>]`; no allowance, no Slack message, no value changed (invariant 10). It
   refuses in the nightly window and during a pass, and skips, printing why, a value with an open flag or finding,
@@ -283,7 +299,7 @@ carry it too (a branch without the `today=` seam on `extract_with_annual_fallbac
 change still re-scores recall (`recall-rescore`).
 
 Tests: `tests/platform_values/test_verify_classify.py`, `test_verify_snapshot.py`, `test_verify_audit.py`,
-`test_verify_audit_steward.py`.
+`test_verify_audit_steward.py`, `test_audit_cited_document.py`.
 
 ## Settings and the kill switch
 

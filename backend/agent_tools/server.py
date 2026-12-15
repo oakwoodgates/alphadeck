@@ -89,7 +89,7 @@ from .views.ticker import view_ticker
 from .window import NightlyState
 
 NAME = "alphadeck"
-VERSION = "2.32.0"
+VERSION = "2.33.0"
 DEFAULT_BACKEND = "http://127.0.0.1:8001"
 path_seg = segment  # a tool parameter named ``segment`` shadows the path-segment encoder inside its handler
 log = logging.getLogger("agent_tools")
@@ -1537,10 +1537,11 @@ def build_server(
         "newer-filing for pending newer filings beside a shown value, and past-age-limit for a share count shown "
         "past the 18-month limit, which rides the row as aged_shares) count non-pen-only companies across the "
         "whole queue. section=user_flags, audit_findings, cash_burn or shares_outstanding narrows the queue "
-        "to one section "
+        "to one section, and section=superseded_findings lists the open audit findings on a share count since "
+        "replaced (never owed; each row's superseded_findings names the value it was about and the value shown now) "
         "(ordered by that section's wait time); flag narrows the default queue, cash_burn or shares_outstanding "
-        "to one extractor flag slug or newer-filing (refused on section=user_flags, audit_findings or "
-        "company). "
+        "to one extractor flag slug or newer-filing (refused on section=user_flags, audit_findings, "
+        "superseded_findings or company). "
         "pen=after (default), only or exclude sets where the pen-only ones sit on any queue read (refused on "
         "section=company); cursor pages the queue. section=company with t reads one company's page: both "
         "values' state, the value shown, the waiting candidate with its filing passages (each excerpt cut, its "
@@ -1573,7 +1574,7 @@ def build_server(
         section: Annotated[
             str | None,
             Field(
-                description="user_flags, audit_findings, cash_burn, shares_outstanding, or company (needs t). Omit for the full queue.",
+                description="user_flags, audit_findings, superseded_findings, cash_burn, shares_outstanding, or company (needs t). Omit for the full queue.",
                 max_length=40,
             ),
         ] = None,
@@ -1625,6 +1626,8 @@ def build_server(
             raise ToolFailure("invalid_arguments", shared_facts_view.FLAG_USER_FLAGS_RULE)
         if flag is not None and section == "audit_findings":
             raise ToolFailure("invalid_arguments", shared_facts_view.FLAG_AUDIT_FINDINGS_RULE)
+        if flag is not None and section == "superseded_findings":
+            raise ToolFailure("invalid_arguments", shared_facts_view.FLAG_SUPERSEDED_RULE)
         if section == "company":
             resolved = await resolve_ticker(client, t or "")
             payload, _ = await client.get(

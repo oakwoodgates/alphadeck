@@ -11,6 +11,8 @@ export const ADMIN_TABS = [
   { slug: "stale-companies", label: "Stale companies" },
   { slug: "onboarding", label: "Onboarding" },
   { slug: "runs-backups", label: "Runs & backups" },
+  // read-only and never owed: its label carries at most a quiet count of what is open (Admin.tsx)
+  { slug: "issues", label: "Issues" },
   { slug: "model-routing", label: "Model routing" },
   { slug: "users", label: "Users" },
 ] as const;

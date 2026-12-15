@@ -32,6 +32,7 @@ from domain.base import DomainModel
 from domain.enums import TermTier
 from domain.settings import get_settings
 from llm.client import LLMUnavailable
+from llm.issues import note_failure
 from llm.prompt_loader import load_prompt
 from llm.providers.base import LLMTruncated, ToolSpec, error_summary
 
@@ -400,6 +401,7 @@ def draft_blueprint(
         except LLMUnavailable:
             web_status = "skipped"
         except LLMTruncated as exc:  # keep the text that arrived as context, on the record (#9)
+            note_failure("research", exc)
             _log.warning(
                 "blueprint web search was cut off at the token limit (keeping the partial text)"
             )
@@ -408,6 +410,7 @@ def draft_blueprint(
         except (
             Exception
         ) as exc:  # noqa: BLE001 — web search is fail-open; structured call still runs
+            note_failure("research", exc)
             _log.warning("blueprint web search failed (fail-open): %s", error_summary(exc))
             web_status = "failed"
 
@@ -426,6 +429,7 @@ def draft_blueprint(
     except LLMUnavailable:
         return None
     except LLMTruncated as exc:
+        note_failure("decompose", exc)
         # KEEP the partial blueprint and MARK it: the user sees it was cut off and may be missing links (#9)
         _log.warning(
             "blueprint structured draft was cut off at the token limit (keeping the partial)"
@@ -433,6 +437,7 @@ def draft_blueprint(
         raw = exc.partial if isinstance(exc.partial, dict) else {}
         truncated = True
     except Exception as exc:  # noqa: BLE001 — fail-open
+        note_failure("decompose", exc)
         _log.warning("blueprint structured draft failed: %s", error_summary(exc))
         return None
 
@@ -686,7 +691,8 @@ def _ground_one_batch(
         out = llm.draft_structured(system=system, user=user, tool=FILING_GROUND_TOOL)
     except LLMUnavailable:
         return {}
-    except LLMTruncated:
+    except LLMTruncated as exc:
+        note_failure("decompose", exc)
         # a cut-off batch is a FAILED batch: its rows stay unscreened (``grounded`` false), never half-screened
         _log.warning(
             "ground_candidates: batch %d-%d of %d was cut off at the token limit (rows left unscreened)",
@@ -696,6 +702,7 @@ def _ground_one_batch(
         )
         return {}
     except Exception as exc:  # noqa: BLE001 — fail-open per batch, loud in logs (#9)
+        note_failure("decompose", exc)
         _log.warning(
             "ground_candidates: batch %d-%d of %d failed (%s)",
             start,

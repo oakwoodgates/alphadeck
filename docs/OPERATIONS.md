@@ -261,6 +261,21 @@ local socket, never through `DATABASE_URL` or the app's login.
   That one is a courtesy filter, not a boundary.
 - **Results can hold a private workspace.** Never paste them into a PR, a commit or a tracked doc.
 
+### Issue log
+
+A failure the platform catches and does not raise is counted in the steward's issue log (`ops_issue`,
+`backend/db/ops_issue.py`) beside its log line: a failed or cut-off model call (`model_call_failed`,
+`model_call_truncated`, by seam), a failed post to the operator's Slack webhook (`operator_slack_failed`, from the
+editions jobs and the Admin pass's timeout page today) and a failed change stamp (`change_stamp_failed`, per company). The cron sidecar's scheduled
+steps write status files instead, since a job that failed because Postgres was down could not report into it:
+`data/cron_steps/<step>.json` with the step, its exit status, the UTC time, the seconds and a state, rewritten on
+every run (`note_step` in `scripts/daily_cron.sh`; read by `pipeline/cron_steps.py`). The boot's age-gated backup
+writes `backup_boot`, so a skip never hides a failed nightly `backup`; a step its kill switch turned off writes
+state `off`. The reader flags a file older than its cadence allows (5 days nightly, 9 days weekly): display
+thresholds, not alarms. Admin's Issues tab shows both, read-only ([ADMIN](ADMIN.md), "Issues"); `python -m
+db.ops_issue list` prints the rows. The tab counts only the backend process's own lost reports: the cron
+container's are not visible from the API (its step files cover a failed job).
+
 ### Safety rules
 
 - Never `docker compose down -v` or `DROP DATABASE alphadeck` against prod (the restore is the one exception), and
@@ -302,7 +317,8 @@ Not passed by compose, so the code default holds on every Docker stack: `ALPHADE
 `ALPHADECK_BACKUP_LABELED_MAX_AGE_DAYS`, `ALPHADECK_BACKUP_STALE_HOURS`; `ALPHADECK_TAPE_STALE_DAYS`,
 `ALPHADECK_FUND_SHARES_STALE_DAYS`, `ALPHADECK_TAPE_CLOSED_BEFORE_DAYS`, `ALPHADECK_TAPE_CLOSED_AFTER_DAYS`,
 `ALPHADECK_FREEZE_COMPLETED_FLOOR`, `ALPHADECK_INSIDER_AMENDMENT_REVIEW_HORIZON_DAYS`; the onboarding job's
-`ALPHADECK_ONBOARD_*` dials (only `ALPHADECK_ONBOARD_EVERY_S` and `_TIMEOUT_S` reach the cron);
+`ALPHADECK_ONBOARD_*` dials (only `ALPHADECK_ONBOARD_EVERY_S` and `_TIMEOUT_S` reach the cron, and
+`ALPHADECK_ONBOARD_EVERY_S` the backend too, for the Admin Issues tab);
 `ALPHADECK_CRON_STATEMENT_TIMEOUT_S`; `ALPHADECK_SCOREBOARD_DEFAULT_EDITION`; `ALPHADECK_SESSION_IDLE_DAYS`; and from `.env.example` the
 source base URLs (the Anthropic and OpenAI ones are passed, and so are the `ALPHADECK_LLM_*` model dials),
 `ALPHADECK_EDGAR_RATE_PER_SEC`, the USASpending rate and the HTTP timeouts, and `OPENFIGI_API_KEY`.

@@ -18,9 +18,12 @@ HOW TO CALL IT::
 - The writer enforces what it can on top of that discipline: ``message``, ``subject`` and an explicit
   ``dedupe_key`` are flattened to one line, any URL (and a scheme-less ``hooks.slack.com`` path) becomes ``<url>``,
   an argon2 hash and any run of 24 or more characters of the hex or base64-url alphabet become ``<redacted>``
-  (unless the run is a CamelCase class name, a snake_case identifier or a UUID), then they are cut to ``MESSAGE_MAX`` / ``SUBJECT_MAX`` /
+  (unless the run is a plain CamelCase class name, a snake_case identifier or a UUID), then they are cut to ``MESSAGE_MAX`` / ``SUBJECT_MAX`` /
   ``DEDUPE_KEY_MAX``. A ``subject`` or ``dedupe_key`` containing ``@`` (an email, or typed text) is replaced by
-  None / the default key, and the report is kept.
+  None / the default key, and the report is kept. "Plain CamelCase" is letters only, every capital followed by at
+  least one lowercase letter (``IdleInTransactionSessionTimeout``): a url-safe token that merely starts with a
+  capital is never kept. The cost, accepted: a long class name with an acronym or a digit (``HTTPStatusError``
+  past 24 characters) is redacted too.
 - A kind marked ``workspace_sourced`` (it comes from a user's workspace) keeps no ``security_id`` (it is stripped,
   the report kept: a user beside a company would reveal a basket member), and its ``subject`` must be one of the
   fixed phrases the registry declares for it (the LLM seam names for the model kinds); anything else becomes None.
@@ -172,7 +175,9 @@ _ARGON2 = re.compile(r"\$argon2\S*")  # a password hash's PHC string
 _SECRETISH = re.compile(r"[A-Za-z0-9_-]{24,}")  # hex or base64-url: a token, a key, a hash
 # a long run that is one of these is a name, not a secret, and is kept
 _KEEP = (
-    re.compile(r"(?:[A-Z][a-z0-9]*)+"),  # CamelCase: an exception class name
+    # plain CamelCase, an exception class name: letters only, every capital followed by a lowercase letter (a
+    # url-safe token that starts with a capital is NOT one: digits and adjacent capitals are redacted)
+    re.compile(r"(?:[A-Z][a-z]+)+"),
     re.compile(r"[a-z]+(?:_[a-z0-9]+)+"),  # lowercase snake_case: an identifier
     re.compile(
         r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
@@ -573,6 +578,14 @@ def report_now(
             pass
 
 
+def operator_slack_failed(phrase: str) -> None:
+    """The operator channel's failure hook (``notify.FailureHook``): count one failed post to the env Slack
+    webhook. ``phrase`` is the fixed "HTTP 404" or an exception class name, never a label. Wired only where the
+    notifier for normal operation is built (never for a user's own webhook, never for ``notify.page``). Never
+    raises."""
+    report("operator_slack_failed", message=phrase)
+
+
 def flush(timeout_s: float = ATEXIT_FLUSH_S) -> bool:
     """Drain the queue for at most ``timeout_s``; True when nothing is left. Never raises."""
     try:
@@ -599,10 +612,13 @@ class IssueSummary:
     user_id: UUID | None
     security_id: UUID | None
     subject: str | None
+    # True for the buckets of ``split_kind`` whose ``last_at`` is after ``split_after`` (``list_recent``)
+    after_split: bool = False
 
 
 _LIST_SQL = """
 SELECT kind, dedupe_key,
+       COALESCE(kind = %(sk)s AND last_at > %(sa)s, false) AS after_split,
        min(first_at) AS first_at,
        max(last_at) AS last_at,
        sum(n)::bigint AS n,
@@ -612,21 +628,39 @@ SELECT kind, dedupe_key,
        (array_agg(security_id ORDER BY last_at DESC))[1] AS security_id,
        (array_agg(subject ORDER BY last_at DESC))[1] AS subject
   FROM ops_issue
- WHERE last_at >= now() - make_interval(days => %s)
- GROUP BY kind, dedupe_key
- ORDER BY max(last_at) DESC, kind, dedupe_key
- LIMIT %s
+ WHERE last_at >= now() - make_interval(days => %(span)s)
+    OR (kind = %(sk)s AND last_at > %(sa)s)
+ GROUP BY kind, dedupe_key, 3
+ ORDER BY max(last_at) DESC, kind, dedupe_key, 3
+ LIMIT %(limit)s
 """
 
 
 def list_recent(
-    conn: psycopg.Connection, *, days: int = 7, max_days: int = 30, limit: int = 500
+    conn: psycopg.Connection,
+    *,
+    days: int = 7,
+    max_days: int = 30,
+    limit: int = 500,
+    split_kind: str | None = None,
+    split_after: datetime | None = None,
 ) -> list[IssueSummary]:
     """The issues seen in the last ``days`` (clamped to 1..``max_days``), one per (kind, dedupe_key) across its
-    hourly buckets, newest first. Read-only, on the caller's connection (and transaction)."""
+    hourly buckets, newest first. Read-only, on the caller's connection (and transaction).
+
+    With ``split_kind`` and ``split_after`` (the Admin Issues tab's change stamps and the newest finished pass's
+    end), that kind's buckets whose ``last_at`` is after ``split_after`` form their own summary (``after_split``
+    true; counted and dated from those buckets only, read whatever their age within the kept rows), and its older
+    buckets the usual one. Without them the result is exactly the plain read."""
     span = max(1, min(int(days), int(max_days)))
+    params = {
+        "span": span,
+        "limit": max(1, int(limit)),
+        "sk": split_kind if split_after is not None else None,
+        "sa": split_after,
+    }
     with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(_LIST_SQL, (span, max(1, int(limit))))
+        cur.execute(_LIST_SQL, params)
         rows = cur.fetchall()
     out: list[IssueSummary] = []
     for r in rows:
@@ -644,6 +678,7 @@ def list_recent(
                 user_id=r["user_id"],
                 security_id=r["security_id"],
                 subject=r["subject"],
+                after_split=bool(r["after_split"]),
             )
         )
     return out

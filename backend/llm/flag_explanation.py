@@ -21,6 +21,7 @@ from __future__ import annotations
 from typing import Any
 
 from domain.extraction import ExtractedFact, Tier
+from llm.issues import note_failure
 from llm.prompt_loader import load_prompt
 from llm.providers.base import ToolSpec
 
@@ -89,7 +90,10 @@ def explain_flag(client: Any, candidate: ExtractedFact) -> tuple[str, bool]:
     system = load_prompt("flag_explain")
     try:
         out = client.draft_structured(system=system, user=_build_user(candidate), tool=EXPLAIN_TOOL)
-    except Exception:  # noqa: BLE001 — no key / live disabled / timeout / SDK error -> fail-open
+    except (
+        Exception
+    ) as exc:  # noqa: BLE001 — no key / live disabled / timeout / SDK error -> fail-open
+        note_failure("flag", exc)
         return ("", False)
     if not out:
         return ("", False)

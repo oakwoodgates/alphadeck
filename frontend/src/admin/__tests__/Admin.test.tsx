@@ -326,6 +326,8 @@ const h = vi.hoisted(() => ({
   stale: {} as Record<string, unknown>,
   // the Users tab's own read (its behavior is in Users.test.tsx): a small readout by default, set per test
   users: {} as Record<string, unknown>,
+  // the Issues tab's read: nothing open by default, set per test
+  issues: {} as Record<string, unknown>,
 }));
 
 // the company panel's body (its behavior is in CompanyFacts.test.tsx and FactsPanel.test.tsx), stubbed here
@@ -336,6 +338,8 @@ vi.mock("../../api/hooks", () => ({
   useVendorDisagrees: () => ({ data: undefined, isLoading: true, isError: false, error: null }),
   useAdminStatus: () => h.status,
   useAdminRuns: () => h.runs,
+  // the Issues tab's read (its body's behavior is in IssuesTab.test.tsx): nothing open by default
+  useAdminIssues: () => h.issues,
   useStartDailyRun: () => h.start,
   useDailyRunJob: () => h.job,
   useBackups: () => h.backups,
@@ -482,6 +486,7 @@ beforeEach(() => {
     error: null,
   };
   h.stale = { data: { to_decide: [], decided: [], no_reason: [] }, isError: false, error: null };
+  h.issues = { data: { days: 7, open: [], recent: [], facts: [], read_error: false }, isError: false, error: null };
   h.users = {
     data: {
       users: [],
@@ -1834,6 +1839,7 @@ describe("Admin — tabs (/admin/:tab, docs/ADMIN.md Layout)", () => {
       "Stale companies",
       "Onboarding",
       "Runs & backups",
+      "Issues",
       "Model routing",
       "Users",
     ]);
@@ -2009,6 +2015,36 @@ describe("Admin — what each tab owes (useAdminOwed: the cards' own counts)", (
     renderAdmin();
     expect(screen.queryAllByTestId(/^adm-tab-count-/)).toHaveLength(0);
     expect(screen.getByRole("tab", { name: "Insiders" })).toHaveTextContent(/^Insiders$/);
+  });
+
+  it("the Issues tab owes nothing: a quiet muted count of what is open, absent at zero", () => {
+    const first = renderAdmin();
+    expect(screen.queryByTestId("adm-tab-quiet-issues")).toBeNull();
+    expect(screen.getByRole("tab", { name: "Issues" })).toHaveTextContent(/^Issues$/);
+    first.unmount();
+    const item = { area: "jobs", kind: "step_failed", label: "A scheduled job failed", count: 1 };
+    h.issues = {
+      data: { days: 7, open: [item, { ...item, area: "values", kind: "change_stamp_failed" }], recent: [], facts: [], read_error: false },
+      isError: false,
+      error: null,
+    };
+    const second = renderAdmin("insiders");
+    const quiet = screen.getByTestId("adm-tab-quiet-issues");
+    expect(quiet).toHaveTextContent("2");
+    expect(quiet.className).toContain("adm-sub");
+    expect(quiet.className).not.toContain("adm-loud");
+    // never the owed badge, and never on the Overview's Owed card
+    expect(count("issues")).toBeNull();
+    second.unmount();
+    renderAdmin();
+    expect(screen.queryByTestId("adm-owed-issues")).toBeNull();
+  });
+
+  it("the Issues tab draws its own read, not the status read", () => {
+    h.status = { data: undefined, isLoading: true, error: null, refetch: vi.fn() };
+    renderAdmin("issues");
+    expect(screen.queryByText("Reading the run record…")).toBeNull();
+    expect(screen.getByTestId("adm-panel-issues")).toHaveTextContent("Nothing open.");
   });
 
   it("a read that has not answered gives its tab no count (never a guessed zero)", () => {

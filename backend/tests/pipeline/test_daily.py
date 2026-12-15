@@ -2673,7 +2673,7 @@ def test_main_PAGES_when_the_lock_cannot_be_taken_for_a_DB_reason(monkeypatch):
     """main takes the lock itself (to re-check the catch-up guard under it), so a DB that is down at that
     point must page there too — the pass never starts, and this is the only record it leaves."""
     pager = _Pager()
-    monkeypatch.setattr(daily, "get_notifier", lambda: pager)
+    monkeypatch.setattr(daily, "get_notifier", lambda **_kw: pager)
 
     def _db_down(**kw):
         raise ConnectionRefusedError("connection refused")
@@ -3872,3 +3872,19 @@ def test_main_PRINTS_one_fill_line_deduped_across_theses(monkeypatch, capsys):
         "2026-11-20); 1 deferred (past the night's range-read cap; filled on a later night)"
     ) in out
     assert "PARA: Massive.com fill not read — MassiveBarsError: HTTP 500" in out
+
+
+def test_the_nightly_wires_the_operator_slack_hook_to_the_issue_log():
+    """The pass's own operator notifier and the per-workspace env fallback hand a failed post to the steward's
+    issue log (`db.ops_issue.operator_slack_failed`); the lock-failure crash page in `main` stays unhooked.
+    """
+    import inspect
+
+    from pipeline import daily as d
+
+    src = inspect.getsource(d)
+    assert "get_notifier(on_failure=ops_issue.operator_slack_failed)" in src
+    assert "on_failure=ops_issue.operator_slack_failed," in src
+    assert (
+        src.count("get_notifier()") == 1
+    )  # main's crash page: the database is usually the fault there

@@ -159,9 +159,12 @@ def _end_unfinished(
         except Exception:  # noqa: BLE001 — mark_run_crashed is fail-open already; belt and braces
             _log.exception("could not mark the stopped pass crashed")
     try:
+        from db import ops_issue
         from notify import get_notifier
 
-        _page_crash(notifier or get_notifier(), asof, exc)
+        # the API process, database or not: ``report`` only enqueues, so a failed post to the operator's channel
+        # is counted in the steward's issue log without waiting on Postgres
+        _page_crash(notifier or get_notifier(on_failure=ops_issue.operator_slack_failed), asof, exc)
     except Exception:  # noqa: BLE001 — the page is best-effort
         _log.exception("could not page the stopped pass")
 

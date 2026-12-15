@@ -83,6 +83,18 @@ def cron_runs_dir(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def cron_steps_dir(tmp_path, monkeypatch):
+    """Redirect the cron sidecar's step status files (``pipeline/cron_steps``) to a per-test tmp dir for EVERY app
+    test: ``/admin/issues`` reads them, so a dev machine's real ``data/cron_steps`` must never leak into an
+    assertion. Request it by name to write one."""
+    from pipeline import cron_steps
+
+    d = tmp_path / "cron_steps"
+    monkeypatch.setattr(cron_steps, "_DEFAULT_STEPS_DIR", d)
+    return d
+
+
+@pytest.fixture(autouse=True)
 def onboard_runs_dir(tmp_path, monkeypatch):
     """X1 — redirect the onboarding job's run artifacts (``pipeline/onboarding``) to a per-test tmp dir for
     EVERY app test: the Admin / Workbench onboarding reads list them, so a dev machine's real

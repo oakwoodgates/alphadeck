@@ -78,6 +78,7 @@ from uuid import UUID
 
 import psycopg
 
+from db import ops_issue
 from db.clock import db_now
 from db.session import DEFAULT_TENANT_ID
 from domain.call import CallCard
@@ -1015,7 +1016,11 @@ def _self_check(
         "paged": False,
     }
     if status == "mismatch" and apply:
-        sink = notifier if notifier is not None else get_notifier()
+        sink = (
+            notifier
+            if notifier is not None
+            else get_notifier(on_failure=ops_issue.operator_slack_failed)
+        )
         try:
             sink.notify_health(
                 check_page(

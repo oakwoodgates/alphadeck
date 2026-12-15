@@ -1807,6 +1807,24 @@ export function useAdminStatus() {
   });
 }
 
+// The Issues tab (GET /admin/issues): what is open now, the issue log's last days, the quiet facts. READ-only.
+// Polls at 120 s, slower than the status read (60 s): the tab's label carries a quiet count of what is open, so the
+// read runs on every Admin tab, and nothing on it is owed.
+export type AdminIssuesOut = components["schemas"]["AdminIssuesOut"];
+export type AdminIssueOut = components["schemas"]["AdminIssueOut"];
+export type AdminIssueFactOut = components["schemas"]["AdminIssueFactOut"];
+export function useAdminIssues(days = 7) {
+  return useQuery({
+    queryKey: ["admin-issues", days] as const,
+    refetchInterval: 120_000,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/admin/issues", { params: { query: { days } } });
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
 // The run history — parsed run-of-record artifacts, newest first (a pure file read server-side).
 export function useAdminRuns(limit = 20) {
   return useQuery({
@@ -2431,6 +2449,7 @@ export type PlatformQueueOut = components["schemas"]["PlatformQueueOut"];
 export type PlatformQueueItemOut = components["schemas"]["PlatformQueueItemOut"];
 export type PlatformQueueValueOut = components["schemas"]["PlatformQueueValueOut"];
 export type PlatformAgedValueOut = components["schemas"]["PlatformAgedValueOut"];
+export type PlatformSupersededFindingOut = components["schemas"]["PlatformSupersededFindingOut"];
 export type PlatformQueueFlagCountOut = components["schemas"]["PlatformQueueFlagCountOut"];
 export type PlatformQueueSectionCountsOut = components["schemas"]["PlatformQueueSectionCountsOut"];
 export type PlatformQueueFlagCountsOut = components["schemas"]["PlatformQueueFlagCountsOut"];
@@ -2441,6 +2460,7 @@ export type PlatformQueueSection =
   | "facts"
   | "user_flags"
   | "audit_findings"
+  | "superseded_findings"
   | "cash_burn"
   | "shares_outstanding";
 export type PlatformQueueSort = "cards" | "ticker" | "name" | "waiting" | "size";
@@ -2453,7 +2473,8 @@ export const PLATFORM_QUEUE_PAGE = 50;
 // awaiting a decision, in the server's order, fifty to a page. A READ only, steward-only (the card is mounted for a
 // steward alone, so a plain user fires no request). `pen`: "exclude" the companies that sit only in a Discovered pen,
 // "only" those, "after" all with the pen-only ones last. `section` slices into one queue card ("all", "facts" = all but
-// cash and burn, each company once, "user_flags", "audit_findings", "cash_burn", "shares_outstanding"), `flag` filters
+// cash and burn, each company once, "user_flags", "audit_findings", "superseded_findings" = audit findings on a share
+// count since replaced, never owed, "cash_burn", "shares_outstanding"), `flag` filters
 // a value section by an extractor flag slug (or "newer-filing"), and `sort`/`order` select server-side column sorting
 // ("size" = the approximate market cap, smallest first). `enabled` lets the quiet pen-only list wait until it is
 // opened. `limit` is the card's page size (the server takes up to 200) and `sizeGroup` the size fold (the Cash & burn

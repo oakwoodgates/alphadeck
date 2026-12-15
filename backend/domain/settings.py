@@ -218,6 +218,12 @@ class Settings(BaseSettings):
     # Admin: a queue with pending names and no finished job run for this many hours reads as STALLED (loud).
     # ALPHADECK_ONBOARD_STALLED_AFTER_H.
     onboard_stalled_after_h: float = 6.0
+    # The cron sidecar's onboarding interval (its ``ONBOARD_EVERY_S``, seconds after the previous run ends; 0 = the
+    # job is off), mirrored to the backend under the name Settings reads so the Admin Issues tab judges the
+    # onboarding step's status file on the interval the sidecar runs on (``pipeline.cron_steps.stale``).
+    # ALPHADECK_ONBOARD_EVERY_S; docker-compose.yml passes it to both services from one host variable, with a
+    # fallback equal to this default (pinned by test).
+    onboard_every_s: int = 1800
 
     # --- Admin ops surface (Slice 1) — the "Run daily now" job registry + the schedule read ---
     # The daily-run job's OWN reaper TTLs (pipeline/daily_job.py — deliberately NOT the drafter's dials

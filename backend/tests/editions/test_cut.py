@@ -1062,3 +1062,45 @@ def test_run_cut_announces_market_date_when_end_is_none(tmp_path, monkeypatch):
     assert res.status == "cut" and res.unexplained is True
     assert len(pager.health) == 1
     assert pager.health[0].asof == date(2026, 7, 10)
+
+
+@pytest.mark.parametrize("unexplained", [False, True], ids=["edition-line", "drift-page"])
+def test_a_failed_announce_on_the_operator_channel_reaches_the_issue_log(
+    monkeypatch, ops_issue_sink, unexplained
+):
+    """``notifier=None``: ``_announce`` builds the env notifier with the issue-log hook; Slack answers 503 twice
+    (the one retry), so ONE ``operator_slack_failed`` report with the status only."""
+    from types import SimpleNamespace
+
+    import httpx
+
+    import notify
+    from domain.settings import get_settings
+
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://hooks.example.test/env-channel")
+    get_settings.cache_clear()
+    monkeypatch.setattr(notify, "_sleep", lambda s: None)
+    posts: list[str] = []
+
+    def fake_post(url, **kw):
+        posts.append(url)
+        return httpx.Response(503, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    res = cut.CutResult(
+        status="cut",
+        mode="apply",
+        edition=SimpleNamespace(number=1),
+        new=SimpleNamespace(counts={"n_company_nights_changed": 3}),
+        new_number=2,
+        label="E2",
+        unexplained=unexplained,
+    )
+    try:
+        cut._announce(res, None, asof=date(2026, 7, 10))
+    finally:
+        get_settings.cache_clear()
+    assert len(posts) == 2  # the post and its one retry
+    assert res.paged is unexplained and res.notified is not unexplained
+    (rep,) = ops_issue_sink.reports
+    assert (rep.kind, rep.subject, rep.message) == ("operator_slack_failed", None, "HTTP 503")

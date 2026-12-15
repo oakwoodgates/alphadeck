@@ -117,6 +117,8 @@ function OpenFlag({
       )}
       <div className="cf-quiet">
         {words.currentWhen}: {seenWords(flag)}
+        {/* a finding on a share count since replaced: plain quiet words, never a badge; it is not owed (WB#3) */}
+        {flag.superseded && <span data-testid="cf-finding-superseded"> · on a value since replaced</span>}
       </div>
       {flag.note?.trim() && (
         <div>
