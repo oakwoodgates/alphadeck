@@ -271,6 +271,21 @@ audit's `--apply`. Flags and exit codes: `--help`.
   matches it as `compare` does (exact count and ADS divisor). LOUD: `DIFFERS` (HIGH), `UNCONFIRMED` (no value, or
   the steward's document is newer) and `NEWER` (no candidate of the newer filing waits, or the one that waits reads
   other figures). Listed: `CONFIRMED-FLAGGED`, `NEWER-IN-QUEUE` (the waiting candidate carries the reading's figures). Quiet: `CONFIRMED`. `UNCHECKED` is unaudited. Structural findings are quiet only when confirmed.
+  A `DIFFERS` with the same count names what differs (the ADS status or ratio, the share basis or the day the ratio
+  was read) instead of printing the count twice.
+- **Must see** sits on top of the loudness and changes no severity, no loudness and no key (`must_see`,
+  `attention`). A loud value is MUST SEE when the number shown may be wrong: a `DIFFERS`; a
+  `split-listed-at-acceptance` the continuity test does not settle; any other HIGH finding; a statements gap
+  (`statement-disagrees`, `statements-recheck-disagrees`) over 5% of the statement's figure, or not measured. The
+  continuity test settles a split finding as pre-split when the company's newest other stored count accepted before
+  the split's first listing is within x0.5 to x2 of the count and the split moves a count at least 5 times either
+  way; the finding stays, listed as settled with both counts and the split. It is audit loudness only: the writers'
+  hold and the steward's refusals are unchanged. Every other loud value is quiet, except the one-time review list
+  "Class sums the extractor cannot weigh" (an `UNCONFIRMED` with no value reached on a row with
+  `class-sum-unweighted`). The 5% and the continuity bounds are proposals awaiting the operator's sign-off
+  (`STATEMENT_GAP_MUST_SEE_PCT`, `SPLIT_CONTINUITY_RATIO`, `SPLIT_CONTINUITY_MIN_FACTOR`). The report lists MUST SEE
+  first, then the settled and quiet values, then the review list; its header counts each, and the three add up to
+  the loud count. The CSV and JSON carry `attention` and the must-see reason on each row.
 - **`--apply --as <steward>`** (the operator's, after a backup) raises one audit finding per loud value as that
   steward, note opening `Audit: [key <hex>]`; no allowance, no Slack message, no value changed (invariant 10). It
   refuses in the nightly window and during a pass, and skips, printing why, a value with an open flag or finding,

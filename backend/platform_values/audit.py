@@ -79,6 +79,18 @@ material changed since the keep. A new fact is a new id, so it never matches. Ea
 count, or its no-value reason); a different key re-raises. A note written before the key existed is matched by its
 check names alone, and one without a ``steward-check`` never matches a row that has one.
 
+MUST SEE (``must_see``, ``attention``): a layer ON TOP of the loudness above, which it never changes (no severity,
+no ``loud``, no ``material_key``). A LOUD value is MUST SEE when the number shown may be wrong: a ``steward-check``
+``DIFFERS``; a ``split-listed-at-acceptance`` the continuity test does not settle; any other HIGH finding; or a
+statements gap (``statement-disagrees``, ``statements-recheck-disagrees``) over ``STATEMENT_GAP_MUST_SEE_PCT``
+(unmeasured counts as over). The CONTINUITY TEST (``split_continuity``, audit loudness only: the writers' hold and
+the steward's refusals keep ``basis.split_listed_at_acceptance`` as it is) settles a split finding as pre-split when
+the company's newest other stored count accepted before the split's first listing puts the count within
+``SPLIT_CONTINUITY_RATIO`` of it and the split moves a count at least ``SPLIT_CONTINUITY_MIN_FACTOR`` times either
+way; the finding stays, listed "settled" with both counts and the factor. Every other loud value is quiet, except a
+one-time review list: a ``steward-check`` ``UNCONFIRMED`` with no value reached on a row carrying
+``class-sum-unweighted`` ("Class sums the extractor cannot weigh"). The report lists MUST SEE first.
+
 ``apply_flags`` (``--apply --as <steward>``): one AUDIT FINDING (a ``value_flag`` row with ``origin='audit'``,
 0228) per LOUD value, as the steward's account, through ``platform_values.flags.raise_audit_finding`` (its lock, its
 state read: ``seen_fact_id`` is the value shown), every reason in its note (which opens ``Audit:``); no allowance
@@ -97,7 +109,9 @@ import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -207,6 +221,25 @@ _SINGLE_SOURCE_NOTE = (
 )
 _CF_CHOSEN_NOTE = "CHOSEN over the"  # the annual path's companyfacts winner ("companyfacts count ... CHOSEN over the")
 SOURCE_REF_OTHER_FILING = "source-ref-other-filing"
+SPLIT_LISTED = "split-listed-at-acceptance"
+CLASS_SUM_UNWEIGHTED = "class-sum-unweighted"
+_GAP_CHECKS = frozenset({"statement-disagrees", "statements-recheck-disagrees"})
+
+# --- must see (the module docstring, "MUST SEE"): a layer ON TOP of the loudness above, never a change to it --------
+# PROPOSED, awaiting the operator's sign-off (2026-12-14): a statements gap over this percent of the statement's
+# figure may mean a wrong shown number; at or under it the finding is quiet (a rounding, a dated difference).
+STATEMENT_GAP_MUST_SEE_PCT = 5.0
+# The continuity test of ``split-listed-at-acceptance`` (``split_continuity``), as the audit-noise brief set it
+# (2026-12-14), awaiting the operator's sign-off: the count against an earlier stored count accepted before the
+# split's first listing must sit within these bounds, and the split must be at least this large either way.
+SPLIT_CONTINUITY_RATIO = (Fraction(1, 2), Fraction(2))
+SPLIT_CONTINUITY_MIN_FACTOR = Fraction(5)
+# what a loud value is, on top of its loudness (``attention``)
+MUST_SEE = "must-see"
+QUIET = "quiet"
+SETTLED = "settled"  # quiet: a ``split-listed-at-acceptance`` the continuity test settles, nothing else must-see
+CLASS_SUM_REVIEW = "class-sum-review"
+ATTENTIONS: tuple[str, ...] = (MUST_SEE, SETTLED, QUIET, CLASS_SUM_REVIEW)
 
 
 @dataclass(frozen=True)
@@ -214,6 +247,34 @@ class Finding:
     check: str
     severity: str
     detail: str
+    # the measured gap, in percent of the other figure, for the findings that compare two counts
+    # (``statement-disagrees``, ``statements-recheck-disagrees``); None when not measured. Read by ``must_see`` only:
+    # never part of the finding's identity (equality, hash) or of ``material_key``.
+    gap_pct: float | None = field(default=None, compare=False)
+
+
+@dataclass(frozen=True)
+class SplitSettlement:
+    """The evidence that settles one ``split-listed-at-acceptance`` as pre-split (``split_continuity``): the count, an
+    earlier stored count of the same company accepted before the split's first listing, and the split.
+    """
+
+    value: float
+    prior_value: float
+    prior_as_of: date
+    prior_accepted: datetime
+    split_effective: date
+    split_label: str
+    split_factor: Fraction
+
+    def text(self) -> str:
+        return (
+            f"settled as pre-split: {self.value:,.0f} against the earlier stored count {self.prior_value:,.0f} "
+            f"(as of {self.prior_as_of.isoformat()}, accepted {_iso(self.prior_accepted)}, before the split was "
+            f"listed) is x{float(Fraction(self.value) / Fraction(self.prior_value)):.3f}, while the "
+            f"{self.split_label} split of {self.split_effective.isoformat()} moves a count by x"
+            f"{float(1 / self.split_factor):g}"
+        )
 
 
 @dataclass
@@ -246,6 +307,19 @@ class AuditRow:
     count_basis_date: date | None = None
     filing_accepted: datetime | None = None
     ads_ratio_changes_on: date | None = None
+    # the continuity test's evidence when it settles EVERY ``split-listed-at-acceptance`` of the row as pre-split
+    # (``settle_split_listed``), else None. Must-see only: the finding, its severity and the key stay as they are.
+    split_settled: list[SplitSettlement] | None = None
+
+    @property
+    def must_see(self) -> tuple[bool, str]:
+        """``must_see(self)``: may the value shown be wrong, and why in plain words."""
+        return must_see(self)
+
+    @property
+    def attention(self) -> str | None:
+        """What a LOUD value is on top of its loudness (``ATTENTIONS``), None when it is not loud (``attention``)."""
+        return attention(self)
 
     @property
     def _flagged(self) -> list[Finding]:
@@ -424,6 +498,24 @@ def cover_prints(
     return any(g and (value in g or sum(g) == value) for g in groups)
 
 
+def _gap_pct(value: float, figure: float | None) -> float | None:
+    """``value`` against ``figure``, signed, in percent of ``figure``; None with no figure (or a zero one)."""
+    if figure is None or figure == 0:
+        return None
+    return (value - figure) / figure * 100
+
+
+def _statements_figure(check: cs.CrossCheck) -> float | None:
+    """The statements' outstanding count a stored cover sum is compared with: their total when they state the cover
+    classes as one, else the sum of every class's outstanding figure when each class has one; None otherwise (the gap
+    is not measured, and ``must_see`` treats an unmeasured gap as must-see)."""
+    if check.total is not None:
+        return check.total.value
+    if check.pairs and all(p.outstanding is not None for p in check.pairs):
+        return sum(p.outstanding.value for p in check.pairs if p.outstanding is not None)
+    return None
+
+
 def recheck_annual_cover(raw: str, value: float, on: date, source_ref: str) -> list[Finding]:
     """The statements check (``cover_statements``) run again over a STORED annual cover count, so the audit's dry run
     lists covers stored before the check existed, or before it read own-held shares (S38, S42, S43). PURE; it changes
@@ -437,11 +529,19 @@ def recheck_annual_cover(raw: str, value: float, on: date, source_ref: str) -> l
     cover = cs.read_cover_classes(raw, on)
     if cover is None or sum(c.value for c in cover) != value:
         return []
-    verdict = cs.decide(cs.cross_check(cover, cs.read_statement_counts(raw, on, source_ref)), ())
+    check = cs.cross_check(cover, cs.read_statement_counts(raw, on, source_ref))
+    verdict = cs.decide(check, ())
     note = verdict.note if len(verdict.note) <= 600 else verdict.note[:599] + "…"
     out: list[Finding] = []
     if cs.STATEMENTS_DISAGREE in verdict.flags:
-        out.append(Finding("statements-recheck-disagrees", NORMAL, note))
+        out.append(
+            Finding(
+                "statements-recheck-disagrees",
+                NORMAL,
+                note,
+                gap_pct=_gap_pct(value, _statements_figure(check)),
+            )
+        )
     if cs.OWN_SHARES_HELD in verdict.flags:
         out.append(Finding(cs.OWN_SHARES_HELD, NORMAL, note))
     return out
@@ -607,6 +707,7 @@ def audit_value(
                         "statement-disagrees",
                         NORMAL,
                         f"{tag} {v:,.0f}{at} vs the value {value:,.0f} (gap {value - v:+,.0f})",
+                        gap_pct=_gap_pct(value, v),
                     )
                 )
     if annual and raw is not None and row.source == ANNUAL_COVER_SOURCE:
@@ -756,6 +857,48 @@ def _candidate_text(cand: Mapping[str, Any]) -> str:
     return value_text("shares_outstanding", cand) + (f" on the basis of {basis}" if basis else "")
 
 
+def _count_text(v: Any) -> str:
+    try:
+        return f"{float(v):,.0f}"
+    except (TypeError, ValueError):
+        return str(v)
+
+
+def _divisor_text(d: Any) -> str:
+    """An ADS divisor as ``verify._divisor`` gives it, in words."""
+    if d is None:
+        return "an ADS ratio marked known with no ratio on file"
+    if isinstance(d, str):
+        return f"the ADS ratio {d}"
+    if float(d) == 1:
+        return "no ADS ratio (1:1)"
+    return f"ADS {float(d):g}:1"
+
+
+def _what_differs(
+    got: tuple, mine: tuple, got_read_on: str | None, mine_read_on: str | None
+) -> str:
+    """What differs between a reading and a steward value with the same count (``verify.fact_values``'s other terms,
+    and the day the ratio was read)."""
+    parts: list[str] = []
+    if got[1] != mine[1]:
+        parts.append(
+            f"the ADS status or ratio differs: the extractor reads {_divisor_text(got[1])}, the steward's value "
+            f"has {_divisor_text(mine[1])}"
+        )
+    if got[2] != mine[2]:
+        parts.append(
+            f"the share basis differs: the extractor reads {got[2] or 'none'}, the steward's value has "
+            f"{mine[2] or 'none'}"
+        )
+    if not parts:
+        parts.append(
+            f"the day the ADS ratio was read differs: the extractor's {got_read_on or 'none'}, the steward's "
+            f"{mine_read_on or 'none'}"
+        )
+    return "; ".join(parts)
+
+
 def steward_check(
     steward: Mapping[str, Any],
     reading: Mapping[str, Any],
@@ -803,10 +946,19 @@ def steward_check(
             detail = f"today's extractor reads the same {r_text} (matched by {how}) but still flags it{tail}"
             cls = CONFIRMED_FLAGGED
             return cls, Finding(STEWARD_CHECK, INFO, detail), f"{cls}|{material}"
-        detail = (
-            f"today's extractor reads {r_text} from the same filing (matched by {how}); the steward's value is "
-            f"{st_text}{tail}"
-        )
+        if got[0] == mine[0]:
+            # the same count: say what differs instead of printing the same number twice
+            r_read_on = _day_text(fact.get("ads_ratio_read_on"))
+            what = _what_differs(got, mine, r_read_on, st_read_on)
+            detail = (
+                f"today's extractor reads the same count, {_count_text(got[0])}, from the same filing (matched by "
+                f"{how}), but {what}{tail}"
+            )
+        else:
+            detail = (
+                f"today's extractor reads {r_text} from the same filing (matched by {how}); the steward's value "
+                f"is {st_text}{tail}"
+            )
         return DIFFERS, Finding(STEWARD_CHECK, HIGH, detail), f"{DIFFERS}|{material}"
     if r_day and st_day and r_day > st_day:
         same_filing = pending is not None and (
@@ -846,6 +998,164 @@ def steward_check(
         f"extractor's newest reading is {r_text}, so the steward's value is not confirmed{tail}"
     )
     return UNCONFIRMED, Finding(STEWARD_CHECK, NORMAL, detail), f"{UNCONFIRMED}|{material}"
+
+
+# --- must see: which loud values may show a wrong number (the module docstring, "MUST SEE") --------------------------
+
+
+def _instant(at: datetime | str) -> datetime:
+    if isinstance(at, str):
+        at = datetime.fromisoformat(at)
+    return at if at.tzinfo is not None else at.replace(tzinfo=timezone.utc)
+
+
+def _exact(v: Any) -> Fraction:
+    return Fraction(Decimal(repr(v))) if isinstance(v, float) else Fraction(Decimal(str(v)))
+
+
+def split_continuity(
+    value: float, split: ListedSplit, priors: Sequence[Mapping[str, Any]]
+) -> SplitSettlement | None:
+    """Does an earlier stored count settle a count as PRE-split against ``split``? PURE. ``priors``: the company's
+    other stored share counts (``shares``, ``valid_from``, ``filing_accepted``). Settled when the newest of them whose
+    filing was accepted BEFORE the split's first listing (``ListedSplit.first_listed_at``) puts ``value`` within
+    ``SPLIT_CONTINUITY_RATIO`` of it, and the split moves a count at least ``SPLIT_CONTINUITY_MIN_FACTOR`` times
+    either way: a post-split count would sit that far off the earlier one. None (not settled) with no such earlier
+    count, an unknown first listing, a smaller split, or a ratio outside the bounds. Audit loudness only: the writers'
+    hold (``basis.split_listed_at_acceptance``) is not this rule's."""
+    k = split.factor
+    if 1 / SPLIT_CONTINUITY_MIN_FACTOR < k < SPLIT_CONTINUITY_MIN_FACTOR:
+        return None
+    if split.first_listed_at is None or not value:
+        return None
+    listed = _instant(split.first_listed_at)
+    before = [
+        p
+        for p in priors
+        if p.get("filing_accepted") is not None
+        and p.get("shares")
+        and float(p["shares"]) > 0
+        and _instant(p["filing_accepted"]) < listed
+    ]
+    if not before:
+        return None
+    prior = max(
+        before, key=lambda p: (_instant(p["filing_accepted"]), p.get("valid_from") or date.min)
+    )
+    ratio = _exact(value) / _exact(prior["shares"])
+    lo, hi = SPLIT_CONTINUITY_RATIO
+    if not lo <= ratio <= hi:
+        return None
+    return SplitSettlement(
+        value=float(value),
+        prior_value=float(prior["shares"]),
+        prior_as_of=prior["valid_from"],
+        prior_accepted=_instant(prior["filing_accepted"]),
+        split_effective=split.effective_date,
+        split_label=split.label,
+        split_factor=k,
+    )
+
+
+def settle_split_listed(
+    row: AuditRow, splits: Sequence[ListedSplit], priors: Sequence[Mapping[str, Any]]
+) -> list[SplitSettlement] | None:
+    """The continuity test over EVERY split that raises ``split-listed-at-acceptance`` on ``row`` (each judged alone
+    by the writers' own predicate): the evidence when each one is settled (``split_continuity``), else None. PURE.
+    """
+    values = {
+        "count_basis_date": row.count_basis_date,
+        "ads_ratio_status": row.ads_ratio_status,
+        "ads_ratio_changes_on": row.ads_ratio_changes_on,
+    }
+    listed = [
+        s
+        for s in splits
+        if split_listed_at_acceptance(values, row.valid_from, [s], row.filing_accepted) is not None
+    ]
+    if not listed:
+        return None
+    out = [split_continuity(row.value, s, priors) for s in listed]
+    return [s for s in out if s is not None] if all(out) else None
+
+
+# plain words for a HIGH finding (``must_see``); a HIGH check not named here is named by its check
+_HIGH_WORDS = {
+    "ads-one-unproven": "the stored ADS ratio of 1 has evidence against it in the filing",
+}
+
+
+def must_see(row: AuditRow) -> tuple[bool, str]:
+    """May the number shown be WRONG? PURE, over the row's flagged findings (HIGH, NORMAL); ``(must see, the reasons
+    in plain words)``. Must see on any of:
+
+    1. ``steward-check`` ``DIFFERS``: today's extractor reads other figures from the same filing;
+    2. ``split-listed-at-acceptance`` the continuity test does not settle (``row.split_settled`` is None);
+    3. any other HIGH finding;
+    4. ``statement-disagrees`` / ``statements-recheck-disagrees`` with a gap over ``STATEMENT_GAP_MUST_SEE_PCT``
+       (an unmeasured gap counts as over).
+
+    Nothing here changes a severity, the loudness or ``material_key``."""
+    reasons: list[str] = []
+    for f in row._flagged:
+        if f.check == STEWARD_CHECK:
+            if row.steward_check == DIFFERS:
+                reasons.append("today's extractor reads other figures from the same filing")
+            elif f.severity == HIGH:
+                reasons.append(f"a HIGH {f.check} finding")
+        elif f.check == SPLIT_LISTED:
+            if row.split_settled is None:
+                reasons.append(
+                    "a split was already listed when the filing was accepted, and no earlier count settles "
+                    "which side of it the count is on"
+                )
+        elif f.severity == HIGH:
+            reasons.append(_HIGH_WORDS.get(f.check, f"a HIGH {f.check} finding"))
+        elif f.check in _GAP_CHECKS:
+            if f.gap_pct is None:
+                reasons.append("the filing's statements disagree and the gap was not measured")
+            elif abs(f.gap_pct) > STATEMENT_GAP_MUST_SEE_PCT:
+                reasons.append(f"the filing's statements count is {f.gap_pct:+.1f}% off the value")
+    reasons = list(dict.fromkeys(reasons))
+    return bool(reasons), "; ".join(reasons)
+
+
+def _class_sum_review(row: AuditRow) -> bool:
+    """A sum of share classes nobody checked against the filing's words: the steward check is ``UNCONFIRMED`` with no
+    value reached, and the row carries ``class-sum-unweighted``."""
+    fact = (row.extractor or {}).get("fact")
+    return (
+        row.steward_check == UNCONFIRMED
+        and fact_values("shares_outstanding", fact) is None
+        and any(f.check == CLASS_SUM_UNWEIGHTED for f in row._flagged)
+    )
+
+
+def attention(row: AuditRow) -> str | None:
+    """What a LOUD value is, on top of its loudness: ``MUST_SEE`` (``must_see``), ``CLASS_SUM_REVIEW`` (the one-time
+    review list, ``_class_sum_review``), ``SETTLED`` (its split finding settled, nothing else must-see) or
+    ``QUIET``. None when the value is not loud (quiet, reviewed or kept)."""
+    if not row.loud:
+        return None
+    if must_see(row)[0]:
+        return MUST_SEE
+    if _class_sum_review(row):
+        return CLASS_SUM_REVIEW
+    if row.split_settled is not None and any(f.check == SPLIT_LISTED for f in row._flagged):
+        return SETTLED
+    return QUIET
+
+
+def attention_counts(rows: Iterable[AuditRow]) -> dict[str, int]:
+    """The loud values split by ``attention``: ``must_see_values + quiet_values + review_values`` is the loud count;
+    ``settled_values`` (a settled split finding) are counted inside ``quiet_values``."""
+    by = Counter(attention(r) for r in rows)
+    return {
+        "must_see_values": by[MUST_SEE],
+        "quiet_values": by[QUIET] + by[SETTLED],
+        "settled_values": by[SETTLED],
+        "review_values": by[CLASS_SUM_REVIEW],
+    }
 
 
 # --- the run (reads the database read-only and the cache) -----------------------------------------------------------
@@ -989,6 +1299,14 @@ def audit(
             raw=raw,
             splits=splits.get(sid, []),
         )
+        if any(f.check == SPLIT_LISTED for f in row.findings):
+            # the continuity test (must-see only): the company's other stored counts, set-aside ones excluded
+            priors = [
+                p
+                for p in repo.versions(conn, sid, "shares_outstanding")
+                if not p.get("set_aside") and p.get("id") != row.fact_id
+            ]
+            row.split_settled = settle_split_listed(row, splits.get(sid, []), priors)
         rows.append(row)
     conn.rollback()
 
@@ -1062,6 +1380,7 @@ def audit(
     counts["steward_values"] = sum(r.steward_check is not None for r in rows)
     for cls in STEWARD_CLASSES:
         counts[f"steward:{cls}"] = sum(r.steward_check == cls for r in rows)
+    counts.update(attention_counts(rows))
     counts["extract_ms"] = round(extract_s * 1000)
     counts["live_fetches"] = client.live_fetches
     return AuditReport(
@@ -1136,8 +1455,20 @@ _TOTALS = frozenset(
         "steward_values",
         "extract_ms",
         "live_fetches",
+        "must_see_values",
+        "quiet_values",
+        "settled_values",
+        "review_values",
     }
 )
+
+
+def _by_attention(rep: AuditReport, which: str) -> list[AuditRow]:
+    return [r for r in rep.loud if r.attention == which]
+
+
+def _settled_text(r: AuditRow) -> str:
+    return " | ".join(s.text() for s in r.split_settled or ())
 
 
 def render_markdown(rep: AuditReport) -> str:
@@ -1151,6 +1482,9 @@ def render_markdown(rep: AuditReport) -> str:
         f"- values audited: {c.get('values', 0):,}; LOUD: {c.get('loud_values', 0):,}; confirmed by the extractor "
         f"with structural findings only: {c.get('reviewed_values', 0):,}; kept after an audit: "
         f"{c.get('kept_values', 0):,}; UNAUDITED (not cached): {c.get('unaudited_values', 0):,}",
+        f"- of the LOUD: MUST SEE (may show a wrong number): {c.get('must_see_values', 0):,}; quiet: "
+        f"{c.get('quiet_values', 0):,} (of which a split settled as pre-split: {c.get('settled_values', 0):,}); "
+        f"class sums the extractor cannot weigh (one-time review): {c.get('review_values', 0):,}",
         f"- steward check: {c.get('steward_values', 0):,} steward-set values re-read by today's extractor in "
         f"{c.get('extract_ms', 0) / 1000:,.1f} s: "
         + ", ".join(f"{cls} {c.get(f'steward:{cls}', 0):,}" for cls in STEWARD_CLASSES),
@@ -1159,6 +1493,44 @@ def render_markdown(rep: AuditReport) -> str:
         f"- live SEC fetches: {c.get('live_fetches', 0)}",
         "- findings: " + (", ".join(f"{k} {c[k]:,}" for k in checks) or "none"),
     ]
+    _table(
+        lines,
+        "MUST SEE: the shown number may be wrong",
+        ["severity", "ticker", "value", "as of", "set by", "why", "findings"],
+        [
+            ["HIGH" if r.high else "normal", r.ticker, _value_text(r), r.valid_from.isoformat(), r.ratified_by,
+             r.must_see[1], _found(r)]
+            for r in _by_attention(rep, MUST_SEE)
+        ],
+    )  # fmt: skip
+    _table(
+        lines,
+        "Quiet: a split settled as pre-split by an earlier count",
+        ["ticker", "value", "as of", "set by", "evidence", "findings"],
+        [
+            [r.ticker, _value_text(r), r.valid_from.isoformat(), r.ratified_by, _settled_text(r), _found(r)]
+            for r in _by_attention(rep, SETTLED)
+        ],
+    )  # fmt: skip
+    _table(
+        lines,
+        "Quiet: loud, nothing that may mean a wrong number",
+        ["ticker", "value", "as of", "set by", "findings"],
+        [
+            [r.ticker, _value_text(r), r.valid_from.isoformat(), r.ratified_by, _found(r)]
+            for r in _by_attention(rep, QUIET)
+        ],
+    )  # fmt: skip
+    _table(
+        lines,
+        "Class sums the extractor cannot weigh (one-time review: nobody has checked the sum against the filing's "
+        "words)",
+        ["ticker", "value", "as of", "set by", "extractor reads", "findings"],
+        [
+            [r.ticker, _value_text(r), r.valid_from.isoformat(), r.ratified_by, _reading_text(r), _found(r)]
+            for r in _by_attention(rep, CLASS_SUM_REVIEW)
+        ],
+    )  # fmt: skip
     _table(
         lines,
         "LOUD",
@@ -1261,6 +1633,9 @@ def render_csv(rep: AuditReport) -> str:
             "extractor_filing",
             "extractor_flags",
             "kept_after_audit",
+            "attention",
+            "must_see_reason",
+            "split_settled",
         ]
     )
     for r in rep.rows:
@@ -1304,6 +1679,9 @@ def render_csv(rep: AuditReport) -> str:
                 ),
                 ",".join(fact.get("flags") or ()),
                 (r.kept or {}).get("closed_at") or "",
+                r.attention or "",
+                r.must_see[1],
+                _settled_text(r),
             ]
         )
     return buf.getvalue()
@@ -1337,6 +1715,19 @@ def to_json(rep: AuditReport) -> dict[str, Any]:
                 "extractor": r.extractor,
                 "kept": r.kept,
                 "material_key": r.material_key() if r.findings_loud else None,
+                "attention": r.attention,
+                "must_see": r.must_see[0],
+                "must_see_reason": r.must_see[1] or None,
+                "split_settled": (
+                    [
+                        _json_safe(
+                            s.__dict__ | {"split_factor": str(s.split_factor), "text": s.text()}
+                        )
+                        for s in r.split_settled
+                    ]
+                    if r.split_settled is not None
+                    else None
+                ),
             }
             for r in rep.rows
         ],
@@ -1413,17 +1804,25 @@ def apply_flags(
 
 
 __all__ = [
+    "ATTENTIONS",
+    "CLASS_SUM_REVIEW",
     "CONFIRMED",
     "CONFIRMED_FLAGGED",
     "DIFFERS",
     "HIGH",
     "INFO",
+    "MUST_SEE",
     "NEWER",
     "NEWER_IN_QUEUE",
     "NORMAL",
     "NOTE_PREFIX",
+    "QUIET",
+    "SETTLED",
     "SKIP_FINDING",
     "SKIP_USER_FLAG",
+    "SPLIT_CONTINUITY_MIN_FACTOR",
+    "SPLIT_CONTINUITY_RATIO",
+    "STATEMENT_GAP_MUST_SEE_PCT",
     "STEWARD_CHECK",
     "STEWARD_CLASSES",
     "UNCHECKED",
@@ -1432,15 +1831,21 @@ __all__ = [
     "AuditReport",
     "AuditRow",
     "Finding",
+    "SplitSettlement",
     "ads_one_findings",
     "apply_flags",
+    "attention",
+    "attention_counts",
     "audit",
     "audit_value",
     "cover_counts",
     "kept_match",
+    "must_see",
     "reading_summary",
     "render_csv",
     "render_markdown",
+    "settle_split_listed",
+    "split_continuity",
     "statement_rows",
     "steward_check",
     "to_json",
