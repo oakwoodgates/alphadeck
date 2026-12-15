@@ -2338,7 +2338,7 @@ def _run_daily_pass_locked(
     # steps' finished marker, `nightly_issues.LATE_STEPS_MARKERS`). Fail-open; a raise or a failed fetch is a
     # passenger failure (Admin's Nightly issues).
     submissions_failed, submission_errors = _audit_submissions_leg(
-        outcome=outcome, allow_live=allow_live
+        outcome=outcome, allow_live=allow_live, runs=runs
     )
     _note_passenger(
         passengers, "audit_submissions", errors=submission_errors, raised=submissions_failed
@@ -2403,18 +2403,28 @@ def _platform_extraction_leg(*, outcome: DailyPassOutcome, allow_live: bool) -> 
 
 
 def _audit_submissions_leg(
-    *, outcome: DailyPassOutcome, allow_live: bool
+    *, outcome: DailyPassOutcome, allow_live: bool, runs: Iterable[dict] | None = None
 ) -> tuple[str | None, list[str]]:
     """The audit's missing filings (``pipeline/audit_submissions.py``): its own connection (``_pass_connect``), the
     nightly's recurring client, FAIL-OPEN. A ``--no-live`` pass skips it. The block rides the outcome and is added to
     THIS pass's finished artifact (``amend_run_block``); one quiet line is printed (``WARNING`` on a failure).
 
-    Returns ``(the step's failure text, else None; one text per failed fetch)``, for the passenger record.
+    The step stops before the pass's time bound (``pass_started_at``) and after failed fetches in a row; it orders
+    and skips by its block on the previous finished live pass (``runs``, the pass's shared view).
+
+    Returns ``(the step's failure text, else None; one text per failed fetch, and one for an early stop)``, for the
+    passenger record.
     """
     try:
         from pipeline import audit_submissions as leg
 
-        block = timed("audit_submissions")(leg.run)(live=allow_live, connect=_pass_connect)
+        prev = _previous_live_runs(outcome.started_at, n=1, runs=runs) if allow_live else []
+        block = timed("audit_submissions")(leg.run)(
+            live=allow_live,
+            connect=_pass_connect,
+            pass_started_at=outcome.started_at,
+            previous_block=prev[0].get(leg.BLOCK_KEY) if prev else None,
+        )
         outcome.audit_submissions = block
         if outcome.log_path is not None:
             amend_run_block(
@@ -2422,10 +2432,15 @@ def _audit_submissions_leg(
             )
         failed = block.get("status") == leg.STATUS_ERROR
         line = str(block.get("admin_line", ""))
-        print(f"WARNING: {line}" if failed or block.get("failed") else line)
+        print(f"WARNING: {line}" if failed or block.get("failed") or block.get("stopped") else line)
+        errors = [str(e) for e in block.get("errors") or []]
+        if block.get("stopped"):
+            errors.insert(
+                0, f"stopped early ({block['stopped']}); {block.get('left', 0)} left for tomorrow"
+            )
         return (
             str(block.get("error") or "the step reported status error") if failed else None,
-            [str(e) for e in block.get("errors") or []],
+            errors,
         )
     except Exception as e:  # noqa: BLE001 — the step is a passenger, never the driver
         print(f"WARNING: audit filings step failed: {e}")

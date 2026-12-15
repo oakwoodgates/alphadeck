@@ -1,11 +1,13 @@
 """The audit's missing filings (``pipeline/audit_submissions.py``): the late nightly step that caches the complete
 submission of a filing a steward cited when the share-count audit cannot read it from the cache.
 
-- Only a value a steward set (an email in ``ratified_by``) and shown today is considered, share count and cash and
-  burn; one fetch per accession; a filing the audit can already read (its submission, or the cited document under
+- Only a share count a steward set (an email in ``ratified_by``) and shown today is considered (the audit reads
+  share counts only, so a cash value is never a reason); one fetch per accession; a filing the audit can already read (its submission, or the cited document under
   its own key) is never fetched.
 - Idempotent: a second run makes no request (counted through the fake client).
-- Bounded by ``max_fetches``: the rest is ``left`` for the next night.
+- Bounded by ``max_fetches``, by the pass's time bound and by failed fetches in a row: the rest is ``left`` for the
+  next night and the stop recorded. A filing that failed on the previous pass goes last; one too large for the audit
+  is not cached and not asked for again.
 - A ``source_ref`` with no EDGAR accession is counted ``unparsed``, never guessed.
 - A failed fetch, or a body that is not a whole submission, is counted ``failed`` with its text and nothing is
   cached; a ``--no-live`` run reads nothing and fetches nothing.
@@ -115,8 +117,10 @@ def test_a_steward_set_value_citing_an_uncached_filing_is_fetched_once_and_never
     db, tmp_path
 ):
     sid = _shares(db, REF_A)
-    _cash(db, sid, REF_A)  # the same filing for cash and burn: one fetch
-    _shares(db, REF_B, by="auto")  # set by the machine: not this step's
+    _cash(db, sid, REF_A)  # the same filing for cash and burn: still one fetch
+    _cash(
+        db, _shares(db, REF_B, by="auto"), REF_C
+    )  # a machine count, a steward's cash value: neither is read
     client = _Client(tmp_path)
     block = leg.run(live=True, connect=connect, client=client)
     assert client.requests == [_url(ACC_A)]
@@ -226,3 +230,92 @@ def test_a_fault_is_an_error_block_never_a_raise(tmp_path):
     block = leg.run(live=True, connect=_down, client=_Client(tmp_path))
     assert block["status"] == leg.STATUS_ERROR
     assert "database down" in block["error"]
+
+
+def _need(n: int) -> list[dict]:
+    """``n`` steward-set share counts, each citing its own uncached filing (accessions 1..n)."""
+    return [
+        {
+            "ratified_by": STEWARD,
+            "source_ref": f"https://www.sec.gov/Archives/edgar/data/7/00000000072600{i:04d}/x.htm",
+        }
+        for i in range(1, n + 1)
+    ]
+
+
+def _acc(i: int) -> str:
+    return f"0000000007-26-00{i:04d}"
+
+
+def _no_db(monkeypatch, values: list[dict]) -> None:
+    monkeypatch.setattr(leg, "shown_values", lambda conn, **k: values)
+
+
+class _Conn:
+    read_only = False
+
+    def rollback(self):
+        pass
+
+    def close(self):
+        pass
+
+
+def test_a_clock_past_the_reserve_makes_no_request_and_records_the_stop(monkeypatch, tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    from pipeline.vendor_share_evidence import RESERVE_S, STOP_NO_TIME
+
+    _no_db(monkeypatch, _need(4))
+    now = datetime(2026, 12, 15, 4, tzinfo=timezone.utc)
+    monkeypatch.setattr(leg, "_now", lambda: now)
+    started = now - timedelta(seconds=float(get_settings().cron_run_timeout_s) - RESERVE_S + 1)
+    client = _Client(tmp_path)
+    block = leg.run(live=True, connect=_Conn, client=client, pass_started_at=started)
+    assert client.requests == []
+    assert (block["stopped"], block["left"], block["fetched"]) == (STOP_NO_TIME, 4, 0)
+    assert "stopped" in block["admin_line"]
+    # with time left, the same night fetches all four
+    fresh = _Client(tmp_path)
+    leg.run(live=True, connect=_Conn, client=fresh, pass_started_at=now - timedelta(seconds=60))
+    assert len(fresh.requests) == 4
+
+
+def test_three_failed_fetches_in_a_row_stop_the_night(monkeypatch, tmp_path):
+    _no_db(monkeypatch, _need(5))
+    base = get_settings().sec_archives_base
+    bodies = {
+        f"{base}/7/{_acc(i).replace('-', '')}/{_acc(i)}.txt": RuntimeError("SEC is silent")
+        for i in range(1, 6)
+    }
+    client = _Client(tmp_path, bodies)
+    block = leg.run(live=True, connect=_Conn, client=client)
+    assert len(client.requests) == 3
+    assert (block["failed"], block["left"]) == (3, 2)
+    assert block["stopped"] == "3 failed fetches in a row"
+    assert block["failed_accessions"] == [_acc(1), _acc(2), _acc(3)]
+
+
+def test_filings_that_failed_last_night_go_last(monkeypatch, tmp_path):
+    """30 needs, the first 25 (by accession) failed on the previous pass: tonight fetches the other 5 first."""
+    _no_db(monkeypatch, _need(30))
+    client = _Client(tmp_path)
+    prev = {"failed_accessions": [_acc(i) for i in range(1, 26)]}
+    block = leg.run(live=True, connect=_Conn, client=client, previous_block=prev)
+    first = [u.rsplit("/", 1)[-1].removesuffix(".txt") for u in client.requests[:5]]
+    assert first == [_acc(i) for i in range(26, 31)]
+    assert (block["fetched"], block["left"]) == (25, 5)
+
+
+def test_a_body_too_large_for_the_audit_is_not_cached_nor_asked_again(monkeypatch, tmp_path):
+    _no_db(monkeypatch, _need(1))
+    monkeypatch.setattr(leg, "max_bytes", lambda: 10)
+    client = _Client(tmp_path)
+    block = leg.run(live=True, connect=_Conn, client=client)
+    assert (block["too_large"], block["failed"], block["fetched"]) == (1, 0, 0)
+    assert block["too_large_accessions"] == [_acc(1)]
+    assert not (tmp_path / leg.submission_key(_acc(1))).exists()
+    nxt = _Client(tmp_path)
+    again = leg.run(live=True, connect=_Conn, client=nxt, previous_block=block)
+    assert nxt.requests == []
+    assert (again["too_large"], again["too_large_accessions"]) == (1, [_acc(1)])  # carried forward

@@ -23,8 +23,9 @@ THE RULES (this docstring is the tool's contract):
   batched read, never a per-company loop).
 - **The queue is the steward's own** (``steward_queue``): the three batched reads ``GET
   /admin/platform-values/queue`` unions, kept to the share count: an undecided share-count candidate that still
-  waits (``state.awaiting``), an open user flag (``flags.open_by_company``) or an audit finding on the share count
-  shown today (``flags.audit_findings_by_company``, not on a replaced value) and a count shown past the age limit (``state.aged_share_counts``). No second definition lives here.
+  waits (``state.awaiting``), an open user flag (``flags.open_by_company``) or an audit finding on the share
+  count shown today (``flags.audit_findings_by_company``, not on a replaced value) and a count shown past the age
+  limit (``state.aged_share_counts``). No second definition lives here.
 - **The queue is read FIRST, the longest wait first.** The queue's companies, then everyone else; inside each
   group the companies never read, then the oldest reading, the ticker as the tiebreak. A killed, stopped or
   ``--limit``ed run has served the queue before anything else, and the next run starts with the companies that

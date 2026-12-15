@@ -493,7 +493,8 @@ class CompanyValuesOut(BaseModel):
     (W5c). ``findings``: its share-count audit findings (0228), each paged on its own. ``splits``: every split on
     its split list, oldest first (evidence for a share count's basis). ``cap_usd`` / ``cap_tier`` its approximate
     market cap today and its band, as the queue computes them (``live_caps``); when unknown, ``cap_gap`` says why
-    (the ``Gap`` key) and ``cap_note`` the specific reason in words, when there is one. Steward evidence, display
+    (the ``Gap`` key, or ``unreadable`` when the read failed) and ``cap_note`` the specific reason in words, when
+    there is one. Steward evidence, display
     only."""
 
     security_id: UUID
@@ -1328,8 +1329,30 @@ def _company_out(
                 conn, tenant_id=DATA_TENANT_ID, security_ids=[security_id]
             )
         ],
-        **_cap_fields(live_caps(conn, [security_id], asof=day).get(security_id)),
+        **_company_cap(conn, security_id, day),
     )
+
+
+# the company page's ``cap_gap`` when its cap could not be computed (a fault in the read): never a blank that looks
+# like a real absence
+CAP_UNREADABLE = "unreadable"
+
+
+def _company_cap(conn: psycopg.Connection, security_id: UUID, day: date) -> dict[str, Any]:
+    """The company page's cap fields (``live_caps``), read inside a savepoint: a fault leaves the page working, the
+    cap unknown with ``cap_gap`` ``unreadable`` ("could not be read" on the page)."""
+    try:
+        with conn.transaction():
+            cell = live_caps(conn, [security_id], asof=day).get(security_id)
+    except Exception:  # noqa: BLE001 — evidence on the page, never the page's failure
+        _log.exception("company page: the market cap could not be read (%s)", security_id)
+        return {
+            "cap_usd": None,
+            "cap_tier": None,
+            "cap_gap": CAP_UNREADABLE,
+            "cap_note": None,
+        }
+    return _cap_fields(cell)
 
 
 def _read(

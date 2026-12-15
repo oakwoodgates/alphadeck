@@ -50,11 +50,13 @@ reach the per-thesis counters or the recording gate. Leg k budgets against what 
 limit ([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md), "The nightly step"); the fund radar is
 [FUND_RADAR](FUND_RADAR.md)'s.
 
-The audit's missing filings: for each value shown that a steward set, whose cited filing the share-count audit
-cannot read from the cache, one request caches the filing's complete submission (`forms/<accession>/<accession>.txt`),
-at most `MAX_FETCHES_PER_NIGHT` (25) a night through the recurring client; the rest wait for the next night. A
-reference with no EDGAR accession is counted, never guessed. Its block (`audit_submissions`) goes on the artifact; a
-failed fetch is a `passenger_failures` entry.
+The audit's missing filings: for each share count shown that a steward set, whose cited filing the share-count
+audit cannot read from the cache, one request caches the filing's complete submission
+(`forms/<accession>/<accession>.txt`), at most `MAX_FETCHES_PER_NIGHT` (25) a night through the recurring client,
+by accession with last pass's failures last. It stops with under leg l's 600-second reserve left or after three
+failed fetches in a row; the rest wait for the next night. A body larger than the audit reads is not cached and
+not asked for again. Its block
+(`audit_submissions`) goes on the artifact; a failed fetch or a stop is a `passenger_failures` entry.
 
 Leg l reads Massive.com's share count for companies in the steward's share-count queue that have no stored
 reading in the last `vendor_share_evidence_fresh_days` days (7), and stores each reading

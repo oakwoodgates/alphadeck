@@ -49,8 +49,9 @@ The steward's way into shared share counts and cash/burn, from `GET /admin/platf
   A withheld count, no close in 14 days, an unread ADS ratio, an unsettled basis, a split awaiting review, or the
   data flags' own price holds (the split-night hold, mixed-scale history reaching a price reading, a count dated
   before an unapplied split or step) leave it unknown, and the row says which ("size unknown" plus a short reason,
-  the specific one on hover: `cap_gap`, `cap_note`). The company page shows the cap, or "Market cap withheld:" and
-  that reason; plain-user payloads do not carry it. Bars that switch scale between nightly pulls are not read. The small card's pills count
+  the specific one on hover: `cap_gap`, `cap_note`). The company page shows the cap, or "Market cap withheld:"
+  (inputs held back) or "Market cap unknown:" (no recent close or count, or the read failed) and the reason;
+  plain-user payloads do not carry it. Bars that switch scale between nightly pulls are not read. The small card's pills count
   its own group (`flag_counts` follow `size_group`, whatever the flag, sort, page or page size), taken from the
   card's own page read; the fold has none. Display only (invariant 4).
 - A company waiting on several kinds appears in each matching card, on its tab. A user's flag or an audit finding

@@ -12800,7 +12800,8 @@ export interface components {
          *     (W5c). ``findings``: its share-count audit findings (0228), each paged on its own. ``splits``: every split on
          *     its split list, oldest first (evidence for a share count's basis). ``cap_usd`` / ``cap_tier`` its approximate
          *     market cap today and its band, as the queue computes them (``live_caps``); when unknown, ``cap_gap`` says why
-         *     (the ``Gap`` key) and ``cap_note`` the specific reason in words, when there is one. Steward evidence, display
+         *     (the ``Gap`` key, or ``unreadable`` when the read failed) and ``cap_note`` the specific reason in words, when
+         *     there is one. Steward evidence, display
          *     only.
          */
         CompanyValuesOut: {

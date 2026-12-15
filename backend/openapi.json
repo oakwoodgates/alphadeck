@@ -28077,7 +28077,7 @@
           "cash_burn"
         ],
         "title": "CompanyValuesOut",
-        "description": "A company's two platform values (the steward's company page). ``attempts``: the company's newest\nbackground-extraction attempts (at most 10, newest first; W4d), whoever ran them. ``flags``: its users' flags\n(W5c). ``findings``: its share-count audit findings (0228), each paged on its own. ``splits``: every split on\nits split list, oldest first (evidence for a share count's basis). ``cap_usd`` / ``cap_tier`` its approximate\nmarket cap today and its band, as the queue computes them (``live_caps``); when unknown, ``cap_gap`` says why\n(the ``Gap`` key) and ``cap_note`` the specific reason in words, when there is one. Steward evidence, display\nonly."
+        "description": "A company's two platform values (the steward's company page). ``attempts``: the company's newest\nbackground-extraction attempts (at most 10, newest first; W4d), whoever ran them. ``flags``: its users' flags\n(W5c). ``findings``: its share-count audit findings (0228), each paged on its own. ``splits``: every split on\nits split list, oldest first (evidence for a share count's basis). ``cap_usd`` / ``cap_tier`` its approximate\nmarket cap today and its band, as the queue computes them (``live_caps``); when unknown, ``cap_gap`` says why\n(the ``Gap`` key, or ``unreadable`` when the read failed) and ``cap_note`` the specific reason in words, when\nthere is one. Steward evidence, display\nonly."
       },
       "ConnectionListOut": {
         "properties": {

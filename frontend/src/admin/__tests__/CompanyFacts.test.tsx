@@ -263,6 +263,16 @@ describe("CompanyFacts: the market cap line", () => {
     );
   });
 
+  it("says unknown, not withheld, when an input is missing or the read failed", () => {
+    serve({ ...company(), cap_gap: "no_price" });
+    const r = renderPage();
+    expect(screen.getByTestId("cf-cap")).toHaveTextContent("Market cap unknown: no close in the last 14 days");
+    r.unmount();
+    serve({ ...company(), cap_gap: "unreadable" });
+    renderPage();
+    expect(screen.getByTestId("cf-cap")).toHaveTextContent("Market cap unknown: could not be read");
+  });
+
   it("shows nothing when no cap was computed", () => {
     renderPage();
     expect(screen.queryByTestId("cf-cap")).toBeNull();

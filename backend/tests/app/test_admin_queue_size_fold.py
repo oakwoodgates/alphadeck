@@ -484,3 +484,23 @@ def test_a_flag_on_another_value_type_lists_under_facts_and_user_flags(world, db
     (row,) = _body(world, section="user_flags")["items"]
     assert row["ticker"] == "CATFLAG" and (row["open_flags"], row["open_flags_cash_burn"]) == (1, 0)
     assert row["waiting_since"].startswith(opened.isoformat())
+
+
+def test_a_cap_read_that_fails_leaves_the_company_page_working_with_the_cap_unreadable(
+    world, db, monkeypatch
+):
+    """A fault in the company page's cap read never fails the page and never reads as a real absence: the cap is
+    unknown with ``cap_gap`` ``unreadable`` (the page says "could not be read")."""
+    from app.routers import admin_platform_values as route
+
+    ids = _size_scene(world, db)
+
+    def _boom(*a, **k):
+        raise RuntimeError("cap read down")
+
+    monkeypatch.setattr(route, "live_caps", _boom)
+    page = world["s"].get(f"/admin/platform-values/{ids['MICRO']}")
+    assert page.status_code == 200, page.text
+    body = page.json()
+    assert (body["cap_usd"], body["cap_tier"], body["cap_gap"]) == (None, None, "unreadable")
+    assert body["shares"]["value"] is not None  # the rest of the page is there

@@ -300,7 +300,7 @@ function ExtractNow({
 }
 
 /** The company's approximate market cap today, quiet (display only, never a call input); a withheld cap says the
- *  specific reason the cap rule gave, in words. Nothing when no cap was computed and none is known. */
+ *  specific reason the cap rule gave, in words ("withheld" or "unknown": `capUnknownWords`). Nothing when no cap was computed and none is known. */
 function CapLine({ d }: { d: CompanyValuesOut }) {
   if (d.cap_usd != null && d.cap_tier != null) {
     return (
@@ -314,7 +314,7 @@ function CapLine({ d }: { d: CompanyValuesOut }) {
   if (!why) return null;
   return (
     <div className="cf-quiet" data-testid="cf-cap">
-      Market cap withheld: {why.full}
+      {why.lead}: {why.full}
     </div>
   );
 }

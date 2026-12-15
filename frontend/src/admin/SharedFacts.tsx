@@ -202,7 +202,7 @@ function CapCell({ item }: { item: PlatformQueueItemOut }) {
     // the specific reason the cap rule gave, in words: the short phrase shown, the full reason on hover
     const why = capUnknownWords(item.cap_gap, item.cap_note);
     return (
-      <td className="sf-col-cap" data-testid="sf-cap" title={why ? `market cap withheld: ${why.full}` : "market cap unknown"}>
+      <td className="sf-col-cap" data-testid="sf-cap" title={why ? `${why.lead}: ${why.full}` : "market cap unknown"}>
         size unknown
         {why && (
           <span className="cf-quiet" data-testid="sf-cap-why">

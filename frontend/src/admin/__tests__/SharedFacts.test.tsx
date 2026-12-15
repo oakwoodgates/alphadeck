@@ -1036,7 +1036,7 @@ describe("SharedFacts: Cash & burn, small first and the mid and large folded", (
     expect(cap).toHaveTextContent("size unknown (share basis not settled)");
     expect(cap).toHaveAttribute(
       "title",
-      "market cap withheld: share basis not settled: a 1-for-10 split falls after the count",
+      "Market cap withheld: share basis not settled: a 1-for-10 split falls after the count",
     );
   });
 

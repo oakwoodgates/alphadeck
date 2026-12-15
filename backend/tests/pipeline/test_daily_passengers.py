@@ -291,3 +291,48 @@ def test_the_audit_filings_step_reporting_status_error_is_a_failed_leg(monkeypat
     legs = {x["leg"]: x for x in doc["passenger_failures"]["legs"]}
     assert legs["audit_submissions"]["raised"] is True
     assert legs["audit_submissions"]["error"] == "RuntimeError: database down"
+
+
+def test_an_early_stop_of_the_audit_filings_step_is_on_the_record_and_never_moves_the_exit(
+    monkeypatch, runs, posted
+):
+    """A stop (the pass's time bound near, or failed fetches in a row) is on the artifact's block and is a
+    passenger entry with what was left, so Nightly issues shows it; the pass's exit code is unchanged (0 here: a
+    pass over no theses)."""
+    from pipeline import audit_submissions
+    from tests.pipeline.test_daily import _tonight
+
+    _prime_pass(monkeypatch)
+    block = {
+        "status": "ok",
+        "wanted": 25,
+        "fetched": 0,
+        "failed": 0,
+        "too_large": 0,
+        "left": 25,
+        "unparsed": 0,
+        "stopped": "the pass's time bound is near",
+        "errors": [],
+        "admin_line": "audit filings: stopped",
+    }
+    seen: dict = {}
+
+    def _stopped(**k):
+        seen.update(k)
+        return dict(block)
+
+    monkeypatch.setattr(audit_submissions, "run", _stopped)
+    out, doc = _live_pass(monkeypatch, runs)
+    assert seen["pass_started_at"] == out.started_at  # the step is handed the pass's start
+    assert doc["audit_submissions"]["stopped"] == "the pass's time bound is near"
+    (leg,) = doc["passenger_failures"]["legs"]
+    assert leg["leg"] == "audit_submissions" and leg["raised"] is False
+    assert leg["samples"] == ["stopped early (the pass's time bound is near); 25 left for tomorrow"]
+    monkeypatch.setattr(daily, "run_daily_pass", lambda **kw: out)
+    _tonight(monkeypatch, _ASOF)
+    try:
+        daily.main(["--asof", _ASOF.isoformat()])
+        code = 0
+    except SystemExit as exc:
+        code = int(exc.code or 0)
+    assert code == 0

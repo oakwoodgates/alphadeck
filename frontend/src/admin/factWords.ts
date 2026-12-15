@@ -530,7 +530,8 @@ export function closedWords(f: PlatformUserFlagOut): string {
 }
 
 /** Why a company's market cap is unknown, as the steward reads it (the server's `Gap` key): a short phrase for the
- *  queue's size cell. `market_cap.py` names every key; an unexpected one prints as itself, never hidden. */
+ *  queue's size cell. `market_cap.py` names every key (`unreadable`: the company page's read failed); an unexpected
+ *  one prints as itself, never hidden. */
 const CAP_GAP_WORDS: Record<string, string> = {
   flagged: "prices or a split held",
   no_price: "no close in the last 14 days",
@@ -539,15 +540,22 @@ const CAP_GAP_WORDS: Record<string, string> = {
   ads_unread: "ADS ratio not read",
   basis_unsettled: "share basis not settled",
   no_cap: "count or close not positive",
+  unreadable: "could not be read",
 };
 
-/** A withheld market cap in words: `short` the phrase, `full` the phrase and the specific reason the cap rule gave
- *  (`cap_note`), when there is one. Null when nothing says the cap was withheld (known, or not computed). */
+/** The gaps where an input is missing (or the read failed): the cap is UNKNOWN. Every other gap means the platform
+ *  has the inputs and holds the number back: WITHHELD. */
+const CAP_UNKNOWN_GAPS = new Set(["no_price", "no_shares", "unreadable"]);
+
+/** A blank market cap in words: `lead` ("Market cap withheld" when the platform holds the number back, "Market cap
+ *  unknown" when an input is missing), `short` the phrase, `full` the phrase and the specific reason the cap rule
+ *  gave (`cap_note`), when there is one. Null when nothing says why (known, or not computed). */
 export function capUnknownWords(
   gap: string | null | undefined,
   note: string | null | undefined,
-): { short: string; full: string } | null {
+): { lead: string; short: string; full: string } | null {
   if (!gap) return null;
   const short = CAP_GAP_WORDS[gap] ?? gap;
-  return { short, full: note ? `${short}: ${note}` : short };
+  const lead = CAP_UNKNOWN_GAPS.has(gap) ? "Market cap unknown" : "Market cap withheld";
+  return { lead, short, full: note ? `${short}: ${note}` : short };
 }
