@@ -381,12 +381,12 @@ window.FLOWCHART_DATA = {
       kicker: "FULL-SUBMISSION FETCH + DETERMINISTIC EXTRACT", title: "Fetch Full .txt & Deterministic Extract", sub: "forms/{acc}/{acc}.txt + SHA-1 memo · EX-99.x · restatement & known_for",
       summary: "Fetches `{accession}.txt` once ever into the immutable `forms/` cache (under shared SEC budget), caches readings in a SHA-1 module-versioned extraction memo, and extracts ratio, first session (`trading` or `legal`), call-offs, and verbatim passage.",
       details: [
-        "`relevant_documents` reads the 8-K body + `EX-99.x` press releases; skips `EX-3.x` charter exhibits, XBRL/graphics, and subsidiary releases of another listed issuer.",
+        "`relevant_documents` reads the 8-K body + `EX-99.x` press releases via the shared SGML complete-submission splitter (`ingest/edgar/submission.py::submission_documents`, also reused by `platform_values/audit.py`); skips `EX-3.x` charter exhibits, XBRL/graphics, and subsidiary releases of another listed issuer.",
         "Matches five deterministic ratio phrasings (`N-for-M`, `N:M`, `N for every M`, `A additional for every B`, `every M into N`) inside share-split sentences only; never uses an LLM (#3).",
         "Screens out authorized ranges, `> HISTORICAL_GAP_DAYS` past splits, already-confirmed `known_for` splits, IPO `PRE_LISTING` splits, `ADS_TERMINATION`, and `ADS_RATIO_CHANGE`; runs `extract_split_screened` on charter/unresolved 8-Ks and `extract_split(filed=...)` on catch-alls."
       ],
       invariants: ["#3 Deterministic triggers", "#6 Explainability"],
-      code: ["backend/ingest/edgar/split_filing.py::extract_split_screened", "backend/ingest/edgar/split_filing.py::relevant_documents", "backend/pipeline/backfill_splits.py::known_for"]
+      code: ["backend/ingest/edgar/split_filing.py::extract_split_screened", "backend/ingest/edgar/split_filing.py::relevant_documents", "backend/ingest/edgar/submission.py::submission_documents", "backend/pipeline/backfill_splits.py::known_for"]
     },
     {
       id: "MASSIVE", stage: "S4", kind: "external", x: 92, y: 1900, w: 324, h: 78,
@@ -653,7 +653,7 @@ window.FLOWCHART_DATA = {
     { resp: "Item tape schema & acceptance column", mod: "backend/db/migrations/", sym: "0038_fact_corporate_event.sql, 0072_filing_acceptance_dates.sql", node: "DB" },
     { resp: "Corporate risk & catalyst detectors + policy map", mod: "backend/signals/corporate_events.py, corporate_risk.py, corporate_catalyst.py", sym: "event_facts, live_policy_items, detect, score, horizons; CallConfig.corporate_event_items", node: "D_ITEM" },
     { resp: "Succession reader, predecessor scan & Admin routes", mod: "backend/ingest/edgar/succession.py, pipeline/successor_cik.py, app/routers/admin_price_feed.py", sym: "succession_filings, succession_context, run_successor_scan, security_predecessor (0225)", node: "D_REL" },
-    { resp: "Split extractor, call-off reader & matcher", mod: "backend/ingest/edgar/split_filing.py, split_calloff.py, domain/splits.py, domain/split_calloffs.py", sym: "extract_split_screened, read_sentence, decide, with_tape, refuse_called_off", node: "SP_EXT" },
+    { resp: "Split extractor, SGML submission splitter, call-off reader & matcher", mod: "backend/ingest/edgar/split_filing.py, submission.py, split_calloff.py, domain/splits.py, domain/split_calloffs.py", sym: "extract_split_screened, submission_documents, FilingDocument, read_sentence, decide, with_tape, refuse_called_off", node: "SP_EXT" },
     { resp: "Nightly split detector, backfill & Admin Splits", mod: "backend/pipeline/detect_splits.py, backfill_splits.py, split_history.py, app/routers/admin_splits.py", sym: "detect_security, plan_against, SPLIT_8K_ITEMS, security_split (0052/0061/0236)", node: "SP_DEC" },
     { resp: "Convertible-note parser & dilution detector", mod: "backend/ingest/edgar/converts.py, signals/dilution_clock.py", sym: "parse_convert_terms, discover_convert_issuance, ingest_convert_terms, overhang_pct, score", node: "CONV_SCAN" },
     { resp: "Display readers, replay Key-1, mirror export & SPAC radar", mod: "backend/dashboards/filings.py, scoreboard/overlays.py, replay/key1.py, replay/export.py, radar/spac.py", sym: "rows_from_corporate_events, episode_corporate_events, trigger_source, FACT_TABLES", node: "DIRECT" },
