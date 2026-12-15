@@ -413,3 +413,112 @@ def test_apply_still_skips_an_open_finding_on_the_value_shown(db):
     res, _ = au.apply_flags(connect, _report(sid, fact, "CUR"), steward_user_id=second)
     assert res.raised == [] and res.skipped_open == [(f"CUR ({sid})", au.SKIP_FINDING)]
     assert _count(db) == before
+
+
+# --- what is NOT superseded ----------------------------------------------------------------------------------------
+
+
+def test_a_finding_stays_current_when_the_company_now_shows_no_value(db, no_wait):
+    """Only "another fact is shown now" supersedes: a finding whose value was set aside and nothing replaced it is
+    still current and owed."""
+    sid = _company(db, "GONE")
+    s_id = _user(db)
+    db.commit()
+    fixed = steward.correct(
+        db,
+        sid,
+        "shares_outstanding",
+        {"shares": 30_000_000},
+        source_ref=NEW_REF,
+        event_date=D2,
+        by=STEWARD,
+    )
+    finding = _finding(db, s_id, sid)
+    assert finding["seen_fact_id"] == fixed.fact_id
+    assert fixed.decision_id is not None
+    steward.undo(db, fixed.decision_id, by=STEWARD, reason="wrong filing")  # no value shown now
+    got = _split(db, sid)
+    assert got.superseded == ()
+    assert got.current is not None and got.current.shares == 1
+
+
+def test_a_finding_that_saw_no_value_stays_current_when_one_is_applied_later(db):
+    sid = _company(db, "LATE")
+    s_id = _user(db)
+    db.commit()
+    finding = _finding(db, s_id, sid)
+    assert finding["seen_fact_id"] is None
+    _shares(db, sid, OLD_REF, D1, 10_000_000)
+    db.commit()
+    got = _split(db, sid)
+    assert got.superseded == ()
+    assert got.current is not None and got.current.shares == 1
+
+
+# --- reopen: per fact for a finding, per value for a user's flag -------------------------------------------------
+
+
+def _refusal(db, sid: UUID, flag_id: UUID, origin: str) -> str | None:
+    db.rollback()
+    company = flags.for_company(db, sid, origin=origin)  # type: ignore[arg-type]
+    row = next(r for r in company.closed if r["id"] == flag_id)
+    db.rollback()
+    return flags.reopen_refusal(row, company)
+
+
+def test_a_closed_finding_is_not_reopened_beside_an_open_one_on_the_same_fact(db):
+    sid = _company(db, "SAME")
+    s_id = _user(db)
+    _shares(db, sid, OLD_REF, D1, 10_000_000)
+    db.commit()
+    first = _finding(db, s_id, sid)
+    flags.close(db, first["id"], outcome="kept", note="stands", decision_id=None, closed_by=STEWARD)
+    db.commit()
+    _finding(db, s_id, sid)  # a new one on the same fact
+    assert _refusal(db, sid, first["id"], "audit") == "newer_finding_open"
+    with pytest.raises(flags.FlagConflict) as refused:
+        flags.reopen(db, first["id"], reopened_by=STEWARD)
+    assert refused.value.kind == "newer_finding_open"
+    db.rollback()
+
+
+def test_a_closed_finding_is_reopened_beside_an_open_one_on_another_fact(db):
+    sid = _company(db, "OTHERFACT")
+    s_id = _user(db)
+    _shares(db, sid, OLD_REF, D1, 10_000_000)
+    db.commit()
+    first = _finding(db, s_id, sid)
+    flags.close(db, first["id"], outcome="kept", note="stands", decision_id=None, closed_by=STEWARD)
+    db.commit()
+    _shares(db, sid, NEW_REF, D2, 30_000_000)
+    db.commit()
+    _finding(db, s_id, sid)  # open, on the new fact
+    assert _refusal(db, sid, first["id"], "audit") is None
+    flags.reopen(db, first["id"], reopened_by=STEWARD)
+    db.commit()
+
+
+def test_a_users_flag_keeps_its_per_value_reopen_rule_beside_an_audit_finding(db):
+    """The page and the route agree for a user's flag exactly as before 0241: any open row of the same user on the
+    value blocks its reopen, whatever its origin (here the same steward's own flag and finding)."""
+    sid = _company(db, "MIXED")
+    s_id = _user(db)
+    _shares(db, sid, OLD_REF, D1, 10_000_000)
+    db.commit()
+    own = flags.raise_flag(
+        db,
+        user_id=s_id,
+        security_id=sid,
+        value_type="shares_outstanding",
+        note="mine",
+        charge=lambda: True,
+    ).flag
+    db.commit()
+    flags.close(db, own["id"], outcome="kept", note="stands", decision_id=None, closed_by=STEWARD)
+    db.commit()
+    _finding(db, s_id, sid)
+    assert _refusal(db, sid, own["id"], "user") == "user_has_open_flag"
+    with pytest.raises(flags.FlagConflict) as refused:
+        flags.reopen(db, own["id"], reopened_by=STEWARD)
+    assert refused.value.kind == "user_has_open_flag"
+    db.rollback()

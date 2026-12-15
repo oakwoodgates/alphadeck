@@ -429,6 +429,8 @@ class PlatformUserFlagOut(BaseModel):
       decision has since been undone (the closed row is never rewritten: reopen the flag if the fix no longer
       stands).
     - ``can_reopen``; ``reopen_refusal`` the fixed sentence the reopen route would answer (None when it can).
+    - ``superseded``: an OPEN share-count audit finding on a value since replaced (another fact is shown now:
+      ``platform_values.flags.is_replaced``). It stays open and listed; it is not owed.
     """
 
     id: UUID
@@ -452,6 +454,7 @@ class PlatformUserFlagOut(BaseModel):
     fixed_decision_undone: bool = False
     can_reopen: bool = False
     reopen_refusal: str | None = None
+    superseded: bool = False
 
 
 class PlatformUserFlagsOut(BaseModel):
@@ -1170,6 +1173,8 @@ def _flags_out(
         closed_offset=closed_offset,
     )
     roots = value_flag_repo.first_opened_at(conn, [r["id"] for r in (*cf.open, *cf.closed)])
+    # the share-count fact shown now (``seen_of``'s pick): an open finding on another fact is superseded
+    shown_fact_id = flags.seen_of(cv.shares.state)[0]
     versions: dict[UUID, Mapping[str, Any]] = {}
     candidates: dict[UUID, Mapping[str, Any]] = {}
     decisions: dict[UUID, Mapping[str, Any]] = {}
@@ -1238,6 +1243,12 @@ def _flags_out(
             fixed_decision_undone=bool(decision is not None and decision.get("undone")),
             can_reopen=refusal is None,
             reopen_refusal=VALUE_FLAG_SENTENCES[refusal] if refusal is not None else None,
+            superseded=(
+                row["origin"] == "audit"
+                and row["value_type"] == "shares_outstanding"
+                and row.get("closed_at") is None
+                and flags.is_replaced(row.get("seen_fact_id"), shown_fact_id)
+            ),
         )
 
     return PlatformUserFlagsOut(
@@ -1428,7 +1439,8 @@ def _queue_value(item: state.AwaitingItem | None) -> PlatformQueueValueOut | Non
 class _QueueRow:
     """One company of the queue: its waiting candidates (``awaiting``, None = none waits), its open flags from users
     (``open_flags``) and its open audit findings (``open_findings``; None = none). ``waiting_since`` is the oldest of
-    them all (the W5 plan's Q6)."""
+    them all (the W5 plan's Q6), a finding on a value since replaced only when nothing else waits.
+    """
 
     security_id: UUID
     ticker: str | None
@@ -1452,10 +1464,11 @@ class _QueueRow:
             since.append(self.open_flags.oldest_opened_at)
         if self.open_findings is not None:
             since.append(self.open_findings.oldest_opened_at)
-        since += [f.opened_at for f in self.superseded]
         if self.aged is not None:
             since.append(self.aged.since)
-        return min(since)
+        # a finding on a value since replaced is not owed, so it never sets the wait; a company listed for nothing
+        # else waits since its oldest such finding
+        return min(since or [f.opened_at for f in self.superseded])
 
 
 def _queue_rows(conn: psycopg.Connection) -> list[_QueueRow]:

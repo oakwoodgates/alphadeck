@@ -169,7 +169,7 @@ class OpenByOrigin:
 class SupersededFinding:
     """An open share-count AUDIT FINDING on a value since replaced: the fact it was about (``seen_fact_id``) is not
     the fact the as-of read shows today (``shown``: the value ``state.read_states`` picks, exactly the fact a finding
-    raised now would record; None when no value is shown). Read-side only: the row stays open in the table, the
+    raised now would record). Only when another fact is shown (``is_replaced``): with no value shown it stays current. Read-side only: the row stays open in the table, the
     steward can still close it, and nothing closes or deletes it. ``seen``: the stored version it was about (with
     ``set_aside``), None if the row cannot be read."""
 
@@ -550,12 +550,18 @@ def reopen_refusal(row: dict, company: CompanyFlags) -> str | None:
     if row["id"] in company.reopened_as:
         return "already_reopened"
 
-    def key(r: dict) -> tuple:
-        # a user's flag: one open per value; an audit finding: one open per value AND fact (0241)
-        base = (r["user_id"], r["value_type"], r["value_ref"], r["origin"] == "audit")
-        return (*base, r.get("seen_fact_id")) if r["origin"] == "audit" else base
+    value = (row["user_id"], row["value_type"], row["value_ref"])
 
-    if any(key(o) == key(row) for o in company.all_open):
+    def blocks(o: dict) -> bool:
+        if (o["user_id"], o["value_type"], o["value_ref"]) != value:
+            return False
+        if row.get("origin") == "audit":
+            # an audit finding is about one fact (0241): only an open finding on the same fact blocks it, as
+            # ``reopen``'s ``open_findings_of`` check
+            return o.get("origin") == "audit" and o.get("seen_fact_id") == row.get("seen_fact_id")
+        return True  # a user's flag: any open row on the value, whatever its origin, as ``reopen``'s ``any_open``
+
+    if any(blocks(o) for o in company.all_open):
         return _newer_open_kind(row)
     return None
 
@@ -582,6 +588,14 @@ def open_by_company(
             oldest_not_cash=r.get("oldest_not_cash"),
         )
     return {sid: OpenByOrigin(**by) for sid, by in parts.items()}
+
+
+def is_replaced(seen_fact_id: UUID | None, shown_fact_id: UUID | None) -> bool:
+    """Is a share-count finding that saw ``seen_fact_id`` on a value since replaced, now that the as-of read shows
+    ``shown_fact_id`` (``seen_of``'s fact; None = no value shown)? Only when ANOTHER fact is shown now: a finding that
+    saw no fact, or one on a company that now shows no value (dismissed, nothing found), stays current and owed.
+    """
+    return seen_fact_id is not None and shown_fact_id is not None and seen_fact_id != shown_fact_id
 
 
 def _open_flags_of(rows: list[dict]) -> OpenFlags | None:
@@ -611,7 +625,7 @@ def audit_findings_by_company(
 
     "Replaced" is read through the as-of read, never by comparing raw rows: a share-count finding is superseded when
     its ``seen_fact_id`` is not the fact ``state.read_states`` picks today (what ``seen_of`` records for a finding
-    raised now). An undo that sets the newer version aside brings the old fact back as the one shown, and the finding
+    raised now) and some fact IS picked (``is_replaced``: no value shown keeps it current). An undo that sets the newer version aside brings the old fact back as the one shown, and the finding
     is current again. A company with none is absent. A fixed number of statements whatever the number of findings:
     the open rows, then (only when a share-count finding saw a fact) the states of those companies and the versions
     the superseded ones saw. Read-only."""
@@ -629,7 +643,9 @@ def audit_findings_by_company(
     ]
     states = state.read_states(conn, [r["security_id"] for r in on_shares], "shares_outstanding")
     shown_id = {sid: seen_of(st)[0] for sid, st in states.items()}
-    replaced = {r["id"] for r in on_shares if r["seen_fact_id"] != shown_id.get(r["security_id"])}
+    replaced = {
+        r["id"] for r in on_shares if is_replaced(r["seen_fact_id"], shown_id.get(r["security_id"]))
+    }
     seen = (
         pv_repo.facts_by_id(
             conn,
@@ -680,6 +696,7 @@ __all__ = [
     "RaisedFlag",
     "SupersededFinding",
     "audit_findings_by_company",
+    "is_replaced",
     "close",
     "for_company",
     "lock_key",

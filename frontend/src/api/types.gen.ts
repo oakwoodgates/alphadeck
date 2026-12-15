@@ -22161,8 +22161,9 @@ export interface components {
          *     but cash and burn (on a share count, only one about the count shown today),
          *     ``cash_burn`` with a cash and burn waiting or an open flag or finding on it, ``shares_outstanding`` with a share
          *     count waiting; ``facts`` each company of the first two and the last ONCE (everything but cash and burn).
-         *     ``superseded_findings``: companies with an open share-count audit finding on a value since replaced; NOT owed,
-         *     and never counted in ``facts``.
+         *     ``superseded_findings``: companies with an open share-count audit finding on a value since replaced, companies
+         *     only in a Discovered pen INCLUDED (the one count that keeps them: nothing in it is owed); never counted in
+         *     ``facts``.
          */
         PlatformQueueSectionCountsOut: {
             /**
@@ -22274,6 +22275,8 @@ export interface components {
          *       decision has since been undone (the closed row is never rewritten: reopen the flag if the fix no longer
          *       stands).
          *     - ``can_reopen``; ``reopen_refusal`` the fixed sentence the reopen route would answer (None when it can).
+         *     - ``superseded``: an OPEN share-count audit finding on a value since replaced (another fact is shown now:
+         *       ``platform_values.flags.is_replaced``). It stays open and listed; it is not owed.
          */
         PlatformUserFlagOut: {
             /**
@@ -22337,6 +22340,11 @@ export interface components {
             can_reopen: boolean;
             /** Reopen Refusal */
             reopen_refusal?: string | null;
+            /**
+             * Superseded
+             * @default false
+             */
+            superseded: boolean;
         };
         /**
          * PlatformUserFlagsOut

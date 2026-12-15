@@ -4,7 +4,8 @@ Two reads share this module. The default is the QUEUE (``GET /admin/platform-val
 a share count or a cash-and-burn waiting for the steward (a flagged extractor candidate, with no value shown or newer
 than the value shown), with an open flag from a user or with an open share-count audit finding, in the panel's order
 (companies only on a Discovered pen last, then most cards, then the longest wait). ``section`` narrows the queue to
-``user_flags``, ``audit_findings``, ``cash_burn`` or ``shares_outstanding`` (ordered by that section's wait time); a
+``user_flags``, ``audit_findings``, ``superseded_findings`` (open findings on a share count since replaced, never
+owed), ``cash_burn`` or ``shares_outstanding`` (ordered by that section's wait time); a
 user's flag or an audit finding lists under the value it is about (a share count's under ``user_flags`` /
 ``audit_findings``, a cash and burn's under ``cash_burn``). ``flag`` narrows the default queue, ``cash_burn`` or
 ``shares_outstanding`` to one extractor flag slug or ``newer-filing``. ``section_counts`` (``facts`` = each company
@@ -49,10 +50,17 @@ from typing import Any
 from ...budget import OutputTooLarge, TrimRule, fit
 from .common import BUDGET, ResearchRequest, ViewError, header, pick, put_cut
 
-QUEUE_SECTIONS = ("user_flags", "audit_findings", "cash_burn", "shares_outstanding")
+QUEUE_SECTIONS = (
+    "user_flags",
+    "audit_findings",
+    "superseded_findings",
+    "cash_burn",
+    "shares_outstanding",
+)
 SECTIONS = (
     ("user_flags", None),
     ("audit_findings", None),
+    ("superseded_findings", None),
     ("cash_burn", None),
     ("shares_outstanding", None),
     ("company", "t"),
@@ -77,6 +85,7 @@ FLAG_SECTION_RULE = (
 )
 FLAG_USER_FLAGS_RULE = "flag cannot be combined with section=user_flags."
 FLAG_AUDIT_FINDINGS_RULE = "flag cannot be combined with section=audit_findings."
+FLAG_SUPERSEDED_RULE = "flag cannot be combined with section=superseded_findings."
 
 QUEUE_NOTE = 160
 ANCHOR_CUT = 80
@@ -542,6 +551,8 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
                 raise ViewError(FLAG_USER_FLAGS_RULE)
             if req.section == "audit_findings":
                 raise ViewError(FLAG_AUDIT_FINDINGS_RULE)
+            if req.section == "superseded_findings":
+                raise ViewError(FLAG_SUPERSEDED_RULE)
             if not isinstance(req.flag, str) or not FLAG_RE.match(req.flag):
                 raise ViewError(FLAG_RULE)
         return _queue(payload, req)

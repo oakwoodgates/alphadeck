@@ -38,7 +38,9 @@ count. When a value is shown and a newer candidate is pending, the flag targets 
   check admits only the two);
 - one open flag per user and value (a partial unique index, `ux_value_flag_one_open_user`); an audit finding is
   about one fact, so a steward holds one open finding per value AND `seen_fact_id` (`ux_value_flag_one_open_audit`,
-  0241; a finding that saw no fact counts as the all-zero uuid, so there is at most one such);
+  0241; a finding that saw no fact counts as the all-zero uuid, so there is at most one such). Since 0241 a
+  steward's own user flag and audit finding on one value no longer exclude each other at the index (before, they
+  did, by accident of the shared key);
 - closed once, as `fixed` or `kept` by the steward or `withdrawn` by the user; a trigger refuses any edit of a
   closed row, so a reopen appends a new row;
 - a flag sees a value or a candidate, never both (a check);
@@ -146,8 +148,12 @@ audit found. It is never a user's flag, and nothing user-side reads it.
   opens beside the old one, which stays open.
 - **A finding on a value since replaced** (superseded; `flags.audit_findings_by_company`). A share-count finding
   is superseded when the fact it saw (`seen_fact_id`) is not the fact the as-of read (`state.read_states`) picks
-  today: a newer filing or a steward's correction replaced it. An undo that sets the newer version aside brings the
-  old fact back as the one shown, and the finding is current again (and one raised on the newer fact superseded).
+  today and some fact is shown: a newer filing or a steward's correction replaced it. With no value shown now
+  (dismissed, nothing found), or when the finding saw no fact, it stays current and owed. An undo that sets the
+  newer version aside brings the old fact back as the one shown, and the finding is current again (and one raised
+  on the newer fact superseded). A finding stops being owed, with no steward action, the moment a newer value
+  replaces the one it was about; it stays listed in the fold, and the new value carries no finding until the next
+  audit run raises one.
   It is read-side only: no outcome, the row stays open, and nothing closes or deletes it. The steward closes it with
   the same buttons as any finding, each row by its id; `fixed` still needs a decision made for it, so a value the
   machine replaced is closed `kept` with a note.
@@ -156,7 +162,10 @@ audit found. It is never a user's flag, and nothing user-side reads it.
 - **The steward's side.** The queue counts findings apart (`open_findings`, section `audit_findings`); a company
   with only a finding counts in the owed number. A superseded finding is not counted there and is never owed: the
   queue lists it under section `superseded_findings` and each row's `superseded_findings` (the value it was about
-  and the value shown now). Shared facts shows an Audit findings card after User flags (URL prefix `af`), with the
+  and the value shown now); in the whole queue its wait counts only when nothing else of the company waits. Two
+  reads still count every open finding, including those on a replaced value: Fact Coverage's `open_findings`, and
+  the vendor check's queue reason (`pipeline/vendor_share_check.py`). The company page marks such a finding "on a
+  value since replaced" (`superseded`), in quiet words. Shared facts shows an Audit findings card after User flags (URL prefix `af`), with the
   superseded ones in a quiet fold at its foot, "On a value since replaced (N)", collapsed by default and never a
   badge (URL `afs.open=1`; WB#2, WB#3); the company page has its own block per value, in its own words: "Raised by
   the share-count audit, run by <steward>", "Note for the record", "Steward's note" ([ADMIN_FACTS](ADMIN_FACTS.md)). The company read

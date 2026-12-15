@@ -1147,6 +1147,7 @@ def test_the_default_shared_facts_reply_is_the_queue_in_the_apis_order():
     assert reply["sections"] == {
         "user_flags": None,
         "audit_findings": None,
+        "superseded_findings": None,
         "cash_burn": None,
         "shares_outstanding": None,
         "company": "t",
@@ -1378,8 +1379,8 @@ def test_an_unknown_ticker_on_the_company_page_is_unknown_ticker():
         ),
         (
             {"section": "bogus"},
-            "Unknown section 'bogus'; `get_shared_facts` has: user_flags, audit_findings, cash_burn, "
-            "shares_outstanding, company.",
+            "Unknown section 'bogus'; `get_shared_facts` has: user_flags, audit_findings, superseded_findings, "
+            "cash_burn, shares_outstanding, company.",
         ),
         ({"pen": "sideways"}, "pen must be one of: after, only, exclude."),
         ({"section": "company", "t": "TK01", "pen": "only"}, "pen narrows the queue"),
@@ -1576,6 +1577,41 @@ def test_queue_view_keeps_backward_compatibility_when_counts_are_absent():
         sf.view(minimal_payload, ResearchRequest(section="audit_findings", flag="dual-class"))
     with pytest.raises(ViewError, match="flag narrows the queue"):
         sf.view(minimal_payload, ResearchRequest(section="company", t="TK01", flag="dual-class"))
+
+
+def test_the_superseded_findings_section_and_rows_pass_through():
+    """``section=superseded_findings`` (open audit findings on a share count since replaced, never owed) is a queue
+    section: the view keeps the section and copies each row's ``superseded_findings`` as the API states them; a row
+    without one has no such key; a flag is refused with it."""
+    from agent_tools.views.admin import shared_facts as sf
+    from agent_tools.views.research.common import ResearchRequest, ViewError
+
+    items = afx.queue_items(2, 0)
+    sup = {
+        "opened_at": "2026-12-02T15:00:00+00:00",
+        "seen_value": {
+            "id": "f1",
+            "valid_from": "2026-03-31",
+            "shares": 10_000_000,
+            "set_aside": False,
+        },
+        "shown_value": {"id": "f2", "valid_from": "2026-12-09", "shares": 12_000_000},
+    }
+    items[0] = {**items[0], "open_findings": 0, "superseded_findings": [sup]}
+    items[1] = {**items[1], "superseded_findings": []}
+    reply = sf.view(
+        {"items": items, "total": 2, "pen_only_total": 0},
+        ResearchRequest(section="superseded_findings"),
+    )
+    assert reply["section"] == "superseded_findings"
+    assert reply["items"][0]["superseded_findings"] == [sup]
+    assert "superseded_findings" not in reply["items"][1]
+    with pytest.raises(ViewError, match="flag cannot be combined with section=superseded_findings"):
+        sf.view({"items": items}, ResearchRequest(section="superseded_findings", flag="dual-class"))
+    api = FakeApi()
+    reply = ok(api, "get_shared_facts", section="superseded_findings")
+    assert reply["section"] == "superseded_findings"
+    assert api.requests[0][2]["section"] == "superseded_findings"
 
 
 def test_a_queue_row_carries_its_aged_share_count_only_when_the_api_states_one():

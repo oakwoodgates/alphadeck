@@ -218,6 +218,17 @@ describe("audit findings: their own block", () => {
     expect(row).not.toHaveTextContent("From ");
   });
 
+  it("says, in plain quiet words and no badge, when an open finding is on a value since replaced", () => {
+    serve(withFindings({ open: [finding({ superseded: true }), finding({ id: FID(51) })] }));
+    renderPage();
+    const rows = within(sharesBlock()).getAllByTestId("cf-finding-open");
+    expect(rows).toHaveLength(2); // both stay listed, each with its own close
+    expect(within(rows[0]).getByTestId("cf-finding-superseded")).toHaveTextContent("on a value since replaced");
+    expect(within(rows[0]).getByTestId("cf-finding-superseded").closest(".cf-quiet")).not.toBeNull();
+    expect(rows[0].querySelector(".adm-loud")).toBeNull();
+    expect(within(rows[1]).queryByTestId("cf-finding-superseded")).toBeNull();
+  });
+
   it("closes as kept with a note for the record, never a note to the user", async () => {
     serve(withFindings({ open: [finding()] }, { decisions: [dec()] }));
     renderPage();

@@ -839,6 +839,44 @@ def test_a_finding_on_a_replaced_value_waits_in_its_own_quiet_section_never_owed
     assert row["open_findings"] == 1 and len(row["superseded_findings"]) == 1
 
 
+def test_a_superseded_finding_never_sets_a_companys_wait_beside_anything_owed(world, db):
+    """In the whole queue (``all``), a company's wait is that of what it owes: an older finding on a value since
+    replaced does not set it. A company listed for nothing else waits since that finding."""
+    asof = world["asof"]
+    both = _company(db, "BOTHWAIT")
+    only = _company(db, "ONLYSUP")
+    _card(world, db, "a", [(both, "Fuel"), (only, "Fuel")])
+    for sid in (both, only):
+        _value(db, sid, asof - timedelta(days=40))
+    old_both = _audit_finding(db, both)
+    old_only = _audit_finding(db, only)
+    for i, sid in enumerate((both, only)):
+        ingest_shares_outstanding(
+            db,
+            sid,
+            shares=12_000_000,
+            source="cover",
+            source_ref=f"{NEW_REF}?{i}",
+            event_date=asof - timedelta(days=5),
+            ratified_by="auto",
+            tenant_id=DATA_TENANT_ID,
+        )
+    db.commit()
+    cid = _flag(
+        db, both, asof - timedelta(days=1)
+    )  # a newer filing waits beside the value shown: owed
+    db.rollback()
+    with db.cursor() as cur:
+        cur.execute("SELECT recorded_at FROM extraction_candidate WHERE id = %s", (cid,))
+        cand_at = cur.fetchone()["recorded_at"]
+    db.rollback()
+    by = {i["ticker"]: i for i in _body(world)["items"]}
+    assert len(by["BOTHWAIT"]["superseded_findings"]) == 1 and by["BOTHWAIT"]["shares"] is not None
+    assert datetime.fromisoformat(by["BOTHWAIT"]["waiting_since"]) == cand_at
+    assert cand_at > old_both["opened_at"]
+    assert datetime.fromisoformat(by["ONLYSUP"]["waiting_since"]) == old_only["opened_at"]
+
+
 def test_flag_with_the_audit_findings_section_is_a_clean_422(world, db):
     r = world["s"].get(QUEUE, params={"section": "audit_findings", "flag": "annual-cover"})
     assert r.status_code == 422, r.text
