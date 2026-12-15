@@ -336,6 +336,8 @@ vi.mock("../CompanyFacts", () => ({ CompanyFacts: () => <div data-testid="cf-pan
 vi.mock("../../api/hooks", () => ({
   // the "Massive.com disagrees" card is its own read (VendorCheck.test.tsx); here it never answers
   useVendorDisagrees: () => ({ data: undefined, isLoading: true, isError: false, error: null }),
+  useShareAudit: () => ({ data: undefined, isLoading: true, isError: false, error: null }),
+  useRaiseAuditFindings: () => ({ mutate: () => {}, isPending: false, isError: false, data: undefined, error: null }),
   useAdminStatus: () => h.status,
   useAdminRuns: () => h.runs,
   // the Issues tab's read (its body's behavior is in IssuesTab.test.tsx): nothing open by default

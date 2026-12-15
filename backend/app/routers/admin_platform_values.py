@@ -84,7 +84,7 @@ from domain.text_types import (
     UrlText,
 )
 from ingest.edgar.client import EdgarClient
-from platform_values import extraction, flags, state, steward, vendor_evidence
+from platform_values import audit_artifact, extraction, flags, state, steward, vendor_evidence
 from platform_values.cards import CardCount, card_counts, live_card_counts
 from platform_values.machine import MachineOutcome
 from platform_values.market_cap import CapCell, live_caps
@@ -613,13 +613,17 @@ class PlatformQueueSectionCountsOut(BaseModel):
     count waiting; ``facts`` each company of the first two and the last ONCE (everything but cash and burn).
     ``superseded_findings``: companies with an open share-count audit finding on a value since replaced, companies
     only in a Discovered pen INCLUDED (the one count that keeps them: nothing in it is owed); never counted in
-    ``facts``.
+    ``facts``. ``audit_must_see``: companies the scheduled share-count audit's stored run says may show a wrong
+    number, with no open audit finding on the value shown now and the value unchanged since the audit read it (the
+    Audit findings card's "May show a wrong number" list, ``GET /admin/share-audit``); every such company counts,
+    whatever its cards, and ``facts`` counts each one not already in it ONCE.
     """
 
     facts: int = 0
     user_flags: int = 0
     audit_findings: int = 0
     superseded_findings: int = 0
+    audit_must_see: int = 0
     cash_burn: int = 0
     shares_outstanding: int = 0
 
@@ -1738,6 +1742,20 @@ def _queue_counts(
     )
 
 
+def _audit_must_see_owed(conn: psycopg.Connection) -> set[UUID]:
+    """The companies the share-count audit's stored run says may show a wrong number, with no open audit finding on
+    the value shown now and the value unchanged since the audit read it (``audit_artifact.open_must_see``). Empty
+    with no readable stored run (no statement then); otherwise a fixed number of batched reads."""
+    stored = audit_artifact.read()
+    if stored.state != audit_artifact.OK:
+        return set()
+    return {
+        o.security_id
+        for o in audit_artifact.open_must_see(conn, stored.rows("must_see"))
+        if not o.changed
+    }
+
+
 def _superseded_out(f: flags.SupersededFinding) -> PlatformSupersededFindingOut:
     """One superseded finding on the wire: when it was raised, the version it was about and the value shown now."""
     return PlatformSupersededFindingOut(
@@ -1802,6 +1820,8 @@ def list_queue(
     the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a pen across the
     whole queue (with a ``size_group``, ``flag_counts`` count that group of the section: a pill's number is the rows
     it lists); ``size_counts`` those of the section and flag per size group, on a size request only (else null).
+    ``section_counts.audit_must_see`` counts the share-count audit's owed must-see values (``GET
+    /admin/share-audit``), and ``facts`` counts each of those companies once.
     **422** a parameter out of bounds, or ``flag`` with ``section=user_flags``, ``audit_findings`` or
     ``superseded_findings``.
     Read-only."""
@@ -1832,6 +1852,14 @@ def list_queue(
         # the quiet fold lists every company with a finding on a replaced value, a pen-only one too: nothing in it is
         # owed, so nothing in it is folded away
         section_counts.superseded_findings = sum(1 for r, _n in pairs if r.superseded)
+        # the share-count audit's owed must-see values (its stored run, read through the database: no open finding on
+        # the value shown, the value unchanged), each company owed ONCE: ``facts`` adds the ones not already in it
+        must_see = _audit_must_see_owed(conn)
+        section_counts.audit_must_see = len(must_see)
+        in_facts = {
+            r.security_id for r, n in pairs if not n.pen_only and _in_section(r, "facts", None)
+        }
+        section_counts.facts += len(must_see - in_facts)
         whole_section = [(r, n) for r, n in pairs if _in_section(r, section, None)]
         in_section = [(r, n) for r, n in whole_section if _in_section(r, section, flag)]
         day = market_today()

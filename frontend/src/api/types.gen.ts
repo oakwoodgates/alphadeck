@@ -3429,6 +3429,8 @@ export interface paths {
          *     the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a pen across the
          *     whole queue (with a ``size_group``, ``flag_counts`` count that group of the section: a pill's number is the rows
          *     it lists); ``size_counts`` those of the section and flag per size group, on a size request only (else null).
+         *     ``section_counts.audit_must_see`` counts the share-count audit's owed must-see values (``GET
+         *     /admin/share-audit``), and ``facts`` counts each of those companies once.
          *     **422** a parameter out of bounds, or ``flag`` with ``section=user_flags``, ``audit_findings`` or
          *     ``superseded_findings``.
          *     Read-only.
@@ -4118,6 +4120,61 @@ export interface paths {
         get: operations["get_admin_issues_admin_issues_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/share-audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Share Audit
+         * @description WHAT THE SHARE-COUNT AUDIT FOUND, from its stored run (the cron step ``share_audit`` writes it each night
+         *     after the pass; nothing here runs the audit). ``summary``: when it last ran and its counts in plain words, or
+         *     plainly that it has not run (none stored, unreadable, or older than 3 days: ``stale``). ``must_see``: the values
+         *     whose shown number may be wrong and that have no open audit finding on the value shown now, the owed ones first
+         *     (``must_see_total``), each with its company, the value and date the audit read, the reason and the evidence; a
+         *     value whose number changed since the audit read it is listed with ``changed`` and is not owed. A must-see value
+         *     leaves the list at once when a finding is raised on it, and by itself on the next run when its evidence no
+         *     longer holds. ``needs_reader`` and ``unaudited``: the values a person must read and those the audit could not
+         *     check, each with its reasons; listed, never owed. Platform data only. Read-only.
+         */
+        get: operations["get_share_audit_admin_share_audit_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/share-audit/raise": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Raise Findings
+         * @description RAISE AS FINDINGS: one share-count audit finding (``origin='audit'``) per value of the ``must_see`` list,
+         *     under YOUR account (never another's, never a system account), from the stored run's rows: the audit is not run
+         *     again. Each finding's note is the stored one (``Audit: [key ...]`` and the findings), and each is recorded
+         *     against the value shown now. A value is skipped, and counted with why, when a user's flag is open on its share
+         *     count, when an audit finding is already open on the value shown, or when the value changed since the audit read
+         *     it. One commit per finding, no allowance charged and no Slack message; it changes no value (a finding is a
+         *     recommendation: you decide on the company page). A second click raises nothing. **409** inside the nightly
+         *     window or while a pass holds the call-of-record lock (nothing raised), or with no stored run to raise from.
+         */
+        post: operations["raise_findings_admin_share_audit_raise_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -22163,7 +22220,10 @@ export interface components {
          *     count waiting; ``facts`` each company of the first two and the last ONCE (everything but cash and burn).
          *     ``superseded_findings``: companies with an open share-count audit finding on a value since replaced, companies
          *     only in a Discovered pen INCLUDED (the one count that keeps them: nothing in it is owed); never counted in
-         *     ``facts``.
+         *     ``facts``. ``audit_must_see``: companies the scheduled share-count audit's stored run says may show a wrong
+         *     number, with no open audit finding on the value shown now and the value unchanged since the audit read it (the
+         *     Audit findings card's "May show a wrong number" list, ``GET /admin/share-audit``); every such company counts,
+         *     whatever its cards, and ``facts`` counts each one not already in it ONCE.
          */
         PlatformQueueSectionCountsOut: {
             /**
@@ -22186,6 +22246,11 @@ export interface components {
              * @default 0
              */
             superseded_findings: number;
+            /**
+             * Audit Must See
+             * @default 0
+             */
+            audit_must_see: number;
             /**
              * Cash Burn
              * @default 0
@@ -25118,6 +25183,183 @@ export interface components {
          */
         SetBusinessTypeRequest: {
             business_type?: components["schemas"]["BusinessType"] | null;
+        };
+        /**
+         * ShareAuditCountsOut
+         * @description The stored run's counts: ``audited`` every share count shown that it checked; of the loud ones, ``must_see``
+         *     (the number shown may be wrong), ``needs_reader`` (no machine evidence can confirm or contradict it) and ``quiet``
+         *     (nothing that may mean a wrong number); ``unaudited`` could not be checked (a filing or companyfacts not in the
+         *     cache, no CIK); ``kept`` kept by the steward after an earlier finding (not raised again unless something
+         *     changed).
+         */
+        ShareAuditCountsOut: {
+            /**
+             * Audited
+             * @default 0
+             */
+            audited: number;
+            /**
+             * Loud
+             * @default 0
+             */
+            loud: number;
+            /**
+             * Must See
+             * @default 0
+             */
+            must_see: number;
+            /**
+             * Needs Reader
+             * @default 0
+             */
+            needs_reader: number;
+            /**
+             * Quiet
+             * @default 0
+             */
+            quiet: number;
+            /**
+             * Unaudited
+             * @default 0
+             */
+            unaudited: number;
+            /**
+             * Kept
+             * @default 0
+             */
+            kept: number;
+        };
+        /**
+         * ShareAuditOut
+         * @description What the scheduled share-count audit found (``state``: ``ok``, ``missing`` no stored run, ``unreadable`` a
+         *     stored run that cannot be read). ``ran_at`` when it last ran, ``market_day`` the market date it audited,
+         *     ``code_sha`` the code it ran (None = unknown); ``stale`` it has not run in 3 days (or never); ``summary`` the
+         *     header line in plain words. ``must_see``: the stored must-see values with no open audit finding on the value
+         *     shown now, the owed ones first (``must_see_total`` counts them: a value whose number changed since the audit is
+         *     listed, marked ``changed``, and not owed; ``must_see_changed`` counts those); ``must_see_with_finding`` the stored
+         *     must-see values that already have an open finding (they wait in the Audit findings queue). ``needs_reader`` and
+         *     ``unaudited``: listed, never owed.
+         */
+        ShareAuditOut: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "missing" | "unreadable";
+            /** Ran At */
+            ran_at?: string | null;
+            /** Market Day */
+            market_day?: string | null;
+            /** Code Sha */
+            code_sha?: string | null;
+            /**
+             * Stale
+             * @default true
+             */
+            stale: boolean;
+            /** Summary */
+            summary: string;
+            counts?: components["schemas"]["ShareAuditCountsOut"] | null;
+            /** Must See */
+            must_see?: components["schemas"]["ShareAuditRowOut"][];
+            /**
+             * Must See Total
+             * @default 0
+             */
+            must_see_total: number;
+            /**
+             * Must See Changed
+             * @default 0
+             */
+            must_see_changed: number;
+            /**
+             * Must See With Finding
+             * @default 0
+             */
+            must_see_with_finding: number;
+            /** Needs Reader */
+            needs_reader?: components["schemas"]["ShareAuditRowOut"][];
+            /** Unaudited */
+            unaudited?: components["schemas"]["ShareAuditRowOut"][];
+        };
+        /**
+         * ShareAuditRaiseOut
+         * @description What "Raise as findings" did: ``raised`` findings opened under your account; skipped, each with why:
+         *     ``skipped_user_flag`` a user's flag is open on the share count, ``skipped_finding`` an audit finding is already
+         *     open on the value shown, ``skipped_changed`` the value changed since the audit read it; ``stopped`` the nightly
+         *     window opened or a pass started part way (the findings already raised stand), else None. ``summary`` says it in
+         *     plain words.
+         */
+        ShareAuditRaiseOut: {
+            /**
+             * Raised
+             * @default 0
+             */
+            raised: number;
+            /**
+             * Skipped User Flag
+             * @default 0
+             */
+            skipped_user_flag: number;
+            /**
+             * Skipped Finding
+             * @default 0
+             */
+            skipped_finding: number;
+            /**
+             * Skipped Changed
+             * @default 0
+             */
+            skipped_changed: number;
+            /** Stopped */
+            stopped?: string | null;
+            /** Summary */
+            summary: string;
+        };
+        /**
+         * ShareAuditRowOut
+         * @description One value of the stored run: the company, the share count shown when the audit read it (``value_text``,
+         *     with its ADS ratio when it has one) and its date (``as_of``), who set it as a kind (``set_by``: ``machine``,
+         *     ``steward`` or ``carried``). ``reason`` why the number may be wrong, in plain words (must-see rows);
+         *     ``evidence`` the audit's findings (check: detail); ``needs_reader`` which of the reasons a person must read the
+         *     filing applies; ``unaudited`` why it could not be checked. On a must-see row: ``changed`` the value shown is no
+         *     longer the one the audit read (not owed, not raised: the next run judges the new value) and ``user_flag`` a
+         *     user's flag is open on its share count (a finding is never raised over it).
+         */
+        ShareAuditRowOut: {
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /** Ticker */
+            ticker?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Value Text */
+            value_text?: string | null;
+            /** As Of */
+            as_of?: string | null;
+            /** Set By */
+            set_by?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Evidence */
+            evidence?: string | null;
+            /** Needs Reader */
+            needs_reader?: string[];
+            /** Unaudited */
+            unaudited?: string[];
+            /**
+             * Changed
+             * @default false
+             */
+            changed: boolean;
+            /**
+             * User Flag
+             * @default false
+             */
+            user_flag: boolean;
         };
         /** SharedNameCardRefOut */
         SharedNameCardRefOut: {
@@ -33461,6 +33703,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_share_audit_admin_share_audit_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareAuditOut"];
+                };
+            };
+        };
+    };
+    raise_findings_admin_share_audit_raise_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareAuditRaiseOut"];
                 };
             };
         };

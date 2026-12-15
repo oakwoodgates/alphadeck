@@ -21,6 +21,15 @@ newest versions, candidates, decisions and extraction attempts, the users' open 
 count: evidence for its share basis, never a verdict). ``fact`` narrows the page to
 one value and reads its passages and its candidates in full, paged by ``cursor``.
 
+THE SHARE-COUNT AUDIT (``GET /admin/share-audit``, the scheduled audit's stored run): the default queue's first page
+carries ``share_audit``, its header in brief (``summary``: when it last ran and its counts in plain words, or plainly
+that it has not run; ``stale``; ``must_see_total`` the values that may show a wrong number with no open finding on the
+value shown, owed and counted in ``section_counts.audit_must_see``). ``section=audit_must_see`` carries the whole
+header (the counts, the code sha, the totals) and lists those values (each with the
+company, the value and date the audit read, the reason, the evidence cut, ``changed`` and ``user_flag``), paged by
+``cursor`` within the reply budget; the values that need a reader or could not be checked are counted in the header,
+never listed here (they are not owed). A view of the stored run: it never runs the audit and raises nothing.
+
 A queue row and the company page's share count carry ``vendor_check`` when the API states one: Massive.com's latest
 stored reading of the company's share count (its count, the symbol and market day read, whether it lists the symbol,
 its type code) and how the count shown and the waiting candidate each compare with it. It is steward evidence only:
@@ -57,12 +66,16 @@ QUEUE_SECTIONS = (
     "cash_burn",
     "shares_outstanding",
 )
+AUDIT_SECTION = (
+    "audit_must_see"  # the share-count audit's must-see list (``GET /admin/share-audit``)
+)
 SECTIONS = (
     ("user_flags", None),
     ("audit_findings", None),
     ("superseded_findings", None),
     ("cash_burn", None),
     ("shares_outstanding", None),
+    (AUDIT_SECTION, None),
     ("company", "t"),
 )
 FACTS = ("shares_outstanding", "cash_burn")
@@ -86,6 +99,8 @@ FLAG_SECTION_RULE = (
 FLAG_USER_FLAGS_RULE = "flag cannot be combined with section=user_flags."
 FLAG_AUDIT_FINDINGS_RULE = "flag cannot be combined with section=audit_findings."
 FLAG_SUPERSEDED_RULE = "flag cannot be combined with section=superseded_findings."
+FLAG_AUDIT_MUST_SEE_RULE = "flag cannot be combined with section=audit_must_see."
+PEN_AUDIT_MUST_SEE_RULE = "pen narrows the queue, not section=audit_must_see."
 
 QUEUE_NOTE = 160
 ANCHOR_CUT = 80
@@ -319,7 +334,9 @@ def _listed(payload: dict[str, Any], pen: str) -> int:
     return total
 
 
-def _queue(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
+def _queue(
+    payload: dict[str, Any], req: ResearchRequest, audit: dict[str, Any] | None = None
+) -> dict[str, Any]:
     pen = req.pen or "after"
     reply = header(req)
     if req.section is not None:
@@ -333,6 +350,9 @@ def _queue(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
         reply["section_counts"] = payload["section_counts"]
     if payload.get("flag_counts") is not None:
         reply["flag_counts"] = payload["flag_counts"]
+    if audit is not None:
+        # the share-count audit's header (its must-see list: section=audit_must_see)
+        reply["share_audit"] = audit_header(audit, AUDIT_BRIEF_KEYS)
     reply["items"] = [_queue_row(i) for i in payload.get("items") or []]
     reply["sections"] = dict(SECTIONS)
     done = fit(reply, BUDGET, [TrimRule(("items",), min_keep=1, start=req.cursor, hint="cursor")])
@@ -342,6 +362,65 @@ def _queue(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
         done["next_cursor"] = reached
         done["next_cursor_for"] = "items"
     return done
+
+
+# --- the share-count audit's stored run -----------------------------------------------------------------------
+
+AUDIT_HEADER_KEYS = (
+    "state",
+    "summary",
+    "ran_at",
+    "market_day",
+    "code_sha",
+    "stale",
+    "counts",
+    "must_see_total",
+    "must_see_changed",
+    "must_see_with_finding",
+)
+AUDIT_ROW_KEYS = (
+    "security_id",
+    "ticker",
+    "name",
+    "value_text",
+    "as_of",
+    "set_by",
+    "reason",
+    "changed",
+    "user_flag",
+)
+AUDIT_EVIDENCE = 400  # the audit's findings on a row, cut (its full length beside it)
+
+
+# the header's brief form, on the default queue's first page: the line, whether it is old, and the owed total
+AUDIT_BRIEF_KEYS = ("summary", "stale", "must_see_total")
+
+
+def audit_header(
+    payload: dict[str, Any], keys: tuple[str, ...] = AUDIT_HEADER_KEYS
+) -> dict[str, Any]:
+    """The share-count audit's header as the API states it: when it ran (or that it has not), its counts and the
+    must-see totals (``keys``: all of them, or the brief form). Copied, never derived."""
+    return {k: payload[k] for k in keys if k in payload}
+
+
+def _audit_row(r: dict[str, Any]) -> dict[str, Any]:
+    out = pick(r, AUDIT_ROW_KEYS)
+    put_cut(out, "evidence", r.get("evidence"), AUDIT_EVIDENCE)
+    return out
+
+
+def _audit(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
+    reply = header(req)
+    reply["section"] = AUDIT_SECTION
+    reply["share_audit"] = audit_header(payload)
+    rows = payload.get("must_see") or []
+    reply["must_see_listed"] = len(rows)
+    reply["must_see"] = [_audit_row(r) for r in rows[req.cursor :]]
+    reply["sections"] = dict(SECTIONS)
+    return fit(
+        reply, BUDGET, [TrimRule(("must_see",), min_keep=1, start=req.cursor, hint="cursor")]
+    )
 
 
 # --- the company page --------------------------------------------------------------------------------------
@@ -538,7 +617,21 @@ def _company(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
     raise OutputTooLarge("fact" if req.fact is None else last.hint, last.chars, last.budget)
 
 
-def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
+def view(
+    payload: dict[str, Any], req: ResearchRequest, audit: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """``audit``: the share-count audit's stored run (``GET /admin/share-audit``), carried as ``share_audit`` on the
+    default queue read when given."""
+    if req.section == AUDIT_SECTION:
+        if req.t is not None:
+            raise ViewError(T_RULE)
+        if req.fact is not None:
+            raise ViewError(FACT_RULE)
+        if req.pen is not None:
+            raise ViewError(PEN_AUDIT_MUST_SEE_RULE)
+        if req.flag is not None:
+            raise ViewError(FLAG_AUDIT_MUST_SEE_RULE)
+        return _audit(payload, req)
     if req.section is None or req.section in QUEUE_SECTIONS:
         if req.t is not None:
             raise ViewError(T_RULE)
@@ -555,7 +648,7 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
                 raise ViewError(FLAG_SUPERSEDED_RULE)
             if not isinstance(req.flag, str) or not FLAG_RE.match(req.flag):
                 raise ViewError(FLAG_RULE)
-        return _queue(payload, req)
+        return _queue(payload, req, audit)
     if req.section == "company":
         if req.pen is not None:
             raise ViewError(PEN_SECTION_RULE)

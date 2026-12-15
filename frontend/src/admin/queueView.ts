@@ -19,8 +19,10 @@ import type {
 // REPLACES the history entry (a view dial like the Cockpit's ?name= and ?rail=): each one has its inverse on screen
 // (WB#1), and Back still walks pages. Pure parsing here, plus the one hook that writes.
 
-export type CardKey = "sc" | "uf" | "af" | "afs" | "vd" | "cb" | "cbr" | "pen" | "fc";
-export const CARD_KEYS: readonly CardKey[] = ["sc", "uf", "af", "afs", "vd", "cb", "cbr", "pen", "fc"];
+// "anr" / "aun": the share-count audit's two quiet folds on the Audit findings card (Needs a reader, Could not be
+// checked; AuditRun.tsx), open or closed only
+export type CardKey = "sc" | "uf" | "af" | "afs" | "vd" | "cb" | "cbr" | "pen" | "fc" | "anr" | "aun";
+export const CARD_KEYS: readonly CardKey[] = ["sc", "uf", "af", "afs", "vd", "cb", "cbr", "pen", "fc", "anr", "aun"];
 export const isCardKey = (raw: string | null): raw is CardKey => CARD_KEYS.includes(raw as CardKey);
 
 export const PAGE_SIZES = [25, 50, 100] as const;

@@ -102,12 +102,15 @@ def test_a_refusal_code_is_not_a_failure_and_is_listed_as_refused():
         _st("term_mentions", 75),
         _st("editions_nightly", 75),
         _st("vendor_share_check", 75),
+        _st("share_audit", 75),  # a pass held the lock: refused, not failed
+        _st("share_audit", 1),  # a live fetch or a crash: a failure
         _st("vendor_share_check", 1),  # a stop OR a crash: stays a failure
         _st("signin_prune", 75),  # no refusal code for this step
         _st("master_refresh", 124),
         _st("backup", 0),
     ]
     assert [(s.step, s.rc) for s in cron_steps.failing(steps)] == [
+        ("share_audit", 1),
         ("vendor_share_check", 1),
         ("signin_prune", 75),
         ("master_refresh", 124),
@@ -117,6 +120,7 @@ def test_a_refusal_code_is_not_a_failure_and_is_listed_as_refused():
         ("term_mentions", 75),
         ("editions_nightly", 75),
         ("vendor_share_check", 75),
+        ("share_audit", 75),
     ]
 
 
@@ -130,6 +134,7 @@ def test_every_refusal_code_is_one_the_script_logs_as_refused():
         "master_refresh": '75) echo "master-refresh: REFUSED',
         "term_mentions": '75) echo "term-mentions: REFUSED or STOPPED',
         "vendor_share_check": '75) echo "vendor-share-check: refused or stopped',
+        "share_audit": '75) echo "share-audit: REFUSED for night',
     }
     assert set(cron_steps.REFUSAL_CODES) == set(arm)
     for step, codes in cron_steps.REFUSAL_CODES.items():
@@ -186,6 +191,8 @@ def test_a_deeply_nested_file_is_skipped_not_raised(tmp_path):
         ("signin_prune", timedelta(days=6), True),
         ("master_refresh", timedelta(days=8, hours=23), False),
         ("vendor_share_check", timedelta(days=9, minutes=1), True),
+        ("share_audit", timedelta(days=4, hours=12), False),  # nightly: a long weekend passes
+        ("share_audit", timedelta(days=5, minutes=1), True),
         ("onboarding", timedelta(hours=1, minutes=59), False),  # 3 x 1800 s is under the 2 h floor
         ("onboarding", timedelta(hours=2, minutes=1), True),
         ("failure_page", timedelta(days=400), False),  # its age means nothing

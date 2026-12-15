@@ -104,7 +104,9 @@ state read: ``seen_fact_id`` is the value shown), every reason in its note (whic
 charge and no Slack message (both are the user route's). It skips a value that already has an open share-count flag
 of either origin (a user's flag or a finding), naming each skipped company and why, and refuses in the nightly
 window and while a pass holds the call-of-record lock. It changes no value (invariant 10: a finding is a
-recommendation; the steward decides).
+recommendation; the steward decides). ``--must-see-only`` raises the MUST SEE values alone, as the Admin button does:
+the button raises from the scheduled run's STORED rows (``audit_artifact``, ``raise_targets``), never by running the
+audit in a request, and a row whose value changed since the audit read it is skipped.
 """
 
 from __future__ import annotations
@@ -2075,6 +2077,33 @@ class ApplyResult:
     skipped_changed: list[str] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class RaiseTarget:
+    """One finding to raise: the company (``label`` names it in the output), the fact the audit read (``fact_id``:
+    the finding is raised only while that fact is shown) and the note (``AuditRow.note``: ``Audit: [key ...]`` and
+    its findings). Built from a live report (``apply_flags``) or from a stored run (``audit_artifact.targets``).
+    """
+
+    label: str
+    security_id: UUID
+    fact_id: UUID
+    note: str
+
+
+def report_targets(rep: AuditReport, *, must_see_only: bool = False) -> list[RaiseTarget]:
+    """The LOUD values of a report as targets (only the MUST SEE ones with ``must_see_only``)."""
+    return [
+        RaiseTarget(
+            label=f"{r.ticker} ({r.security_id})" if r.ticker else str(r.security_id),
+            security_id=r.security_id,
+            fact_id=r.fact_id,
+            note=r.note(),
+        )
+        for r in rep.loud
+        if not must_see_only or r.attention == MUST_SEE
+    ]
+
+
 def _apply_blocked(conn: psycopg.Connection, security_id: UUID) -> str | None:
     """Why the audit raises no finding on the company's share count (``SKIP_USER_FLAG`` / ``SKIP_FINDING``), or
     None when nothing blocks it: an open user's flag on the share count blocks, as before; an open audit finding
@@ -2096,54 +2125,75 @@ def apply_flags(
     *,
     steward_user_id: UUID,
     should_stop: Callable[[], str | None] = lambda: None,
+    must_see_only: bool = False,
 ) -> tuple[ApplyResult, str | None]:
-    """One audit finding per LOUD value, as ``steward_user_id`` (see the module docstring), one commit each.
+    """One audit finding per LOUD value (only the MUST SEE ones with ``must_see_only``, as the Admin button
+    raises), as ``steward_user_id`` (see the module docstring), one commit each, on a connection of its own
+    (``raise_targets``). ``(result, the stop reason)``."""
+    conn = connect_fn()
+    try:
+        return raise_targets(
+            conn,
+            report_targets(rep, must_see_only=must_see_only),
+            steward_user_id=steward_user_id,
+            should_stop=should_stop,
+        )
+    finally:
+        conn.close()
+
+
+def raise_targets(
+    conn: psycopg.Connection,
+    targets: Sequence[RaiseTarget],
+    *,
+    steward_user_id: UUID,
+    should_stop: Callable[[], str | None] = lambda: None,
+) -> tuple[ApplyResult, str | None]:
+    """One audit finding per target, as ``steward_user_id``, one commit each on ``conn`` (the caller's; left open).
     ``should_stop`` (the nightly window, a pass) is checked before each flag; ``(result, the stop reason)``.
 
     What blocks a new finding on a company's share count: an open flag from a USER (a user's report is never
     buried or duplicated), or an open audit finding on the value shown TODAY. An open audit finding on a value since
     replaced (``flags.audit_findings_by_company``) does not, even the running steward's own: one open finding per
-    fact (0241), so the new one opens beside it and the old one stays open.
+    fact (0241), so the new one opens beside it and the old one stays open. A target whose fact is no longer the one
+    shown is skipped (``skipped_changed``): nothing is written for it.
     """
     from platform_values import flags
 
     res = ApplyResult()
-    conn = connect_fn()
     try:
-        for r in rep.loud:
+        for t in targets:
             why = should_stop()
             if why is not None:
+                conn.rollback()
                 return res, why
-            label = f"{r.ticker} ({r.security_id})" if r.ticker else str(r.security_id)
             conn.rollback()
-            skip = _apply_blocked(conn, r.security_id)
+            skip = _apply_blocked(conn, t.security_id)
             if skip is not None:
-                res.skipped_open.append((label, skip))
+                res.skipped_open.append((t.label, skip))
                 conn.rollback()
                 continue
             try:
                 raised = flags.raise_audit_finding(
                     conn,
                     steward_user_id=steward_user_id,
-                    security_id=r.security_id,
+                    security_id=t.security_id,
                     value_type="shares_outstanding",
-                    note=r.note(),
+                    note=t.note,
                 )
             except flags.FlagConflict:  # a finding on the value shown, raised since the check above
                 conn.rollback()
-                res.skipped_open.append((label, SKIP_FINDING))
+                res.skipped_open.append((t.label, SKIP_FINDING))
                 continue
-            if raised.flag.get("seen_fact_id") != r.fact_id:
+            if raised.flag.get("seen_fact_id") != t.fact_id:
                 conn.rollback()  # the value changed since the audit read it: nothing written
-                res.skipped_changed.append(label)
+                res.skipped_changed.append(t.label)
                 continue
             conn.commit()
-            res.raised.append(label)
+            res.raised.append(t.label)
     except BaseException:
         conn.rollback()
         raise
-    finally:
-        conn.close()
     return res, None
 
 
@@ -2161,6 +2211,7 @@ __all__ = [
     "NORMAL",
     "NOTE_PREFIX",
     "QUIET",
+    "RaiseTarget",
     "SETTLED",
     "SKIP_FINDING",
     "SKIP_USER_FLAG",
@@ -2190,9 +2241,11 @@ __all__ = [
     "kept_match",
     "must_see",
     "needs_reader",
+    "raise_targets",
     "reading_summary",
     "render_csv",
     "render_markdown",
+    "report_targets",
     "settle_split_listed",
     "split_continuity",
     "statement_rows",

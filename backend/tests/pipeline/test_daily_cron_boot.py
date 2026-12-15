@@ -410,6 +410,7 @@ _STEPS = {
     "snapshot": {"backup", "backup_boot"},
     "editions_nightly": {"editions_nightly"},
     "warm_dashboards": {"warm_dashboards"},
+    "share_audit": {"share_audit"},
     "prune_change_log": {"change_log_prune"},
     "prune_expired": {"signin_prune"},
     "onboard_loop": {"onboarding"},
@@ -460,6 +461,7 @@ def _hook(
         f'STEPS_DIR="{steps_dir.as_posix()}"\n'
         "EDITIONS_NIGHTLY=1\nEDITIONS_TIMEOUT_S=30\nWARM_DASHBOARDS_TIMEOUT_S=30\n"
         "MASTER_REFRESH_TIMEOUT_S=30\nVENDOR_SHARE_CHECK_TIMEOUT_S=30\n"
+        "SHARE_AUDIT=1\nSHARE_AUDIT_TIMEOUT_S=30\n"
         + pre
         + _function("note_step")
         + _function("elapsed_since")
@@ -498,6 +500,7 @@ _HOOKS = [
         "dashboard warm-up FAILED",
     ),
     ("vendor_share_check_run", "vendor_share_check_run", "vendor_share_check", "stopped early"),
+    ("share_audit", "share_audit 2026-07-10", "share_audit", "share-audit: FAILED (exit 1)"),
 ]
 
 
@@ -540,8 +543,9 @@ def test_a_passing_step_writes_rc_0(tmp_path, fn, call, step, says):
             "ALPHADECK_WARM_DASHBOARDS=0\n",
             "warm_dashboards",
         ),
+        ("share_audit", "share_audit 2026-07-10", "SHARE_AUDIT=0\n", "share_audit"),
     ],
-    ids=["editions", "warm-up"],
+    ids=["editions", "warm-up", "share-audit"],
 )
 def test_a_kill_switch_notes_the_step_off_and_runs_nothing(tmp_path, fn, call, switch, step):
     steps = tmp_path / "cron_steps"

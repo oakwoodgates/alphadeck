@@ -12,6 +12,7 @@ from typing import Any
 
 from app.routers.admin_insider_holds import AdminInsiderHoldsOut
 from app.routers.admin_platform_values import CompanyValuesOut, PlatformQueueOut
+from app.routers.admin_share_audit import ShareAuditOut
 from app.routers.admin_splits import AdminSplitListOut, AdminSplitTapeOut
 from app.schemas_api import AdminStatusOut, OnboardingReadoutOut
 from domain.insider_holds import reason_words
@@ -1752,3 +1753,47 @@ def status_with_price_repairs(
         "limitations": status()["price_repairs"]["limitations"],
     }
     return _dump(AdminStatusOut, body)
+
+
+def share_audit_row(n: int, **over: Any) -> dict[str, Any]:
+    """One must-see value of the share-count audit's stored run (synthetic)."""
+    return {
+        "security_id": uid(f"sec-{n}"),
+        "ticker": f"TK{n:02d}",
+        "name": f"Company {n:02d}",
+        "value_text": f"{n * 1_000_000:,}",
+        "as_of": "2025-12-31",
+        "set_by": "machine",
+        "reason": "the stored ADS ratio of 1 has evidence against it in the filing",
+        "evidence": "ads-one-unproven: " + text(600, n),
+        "changed": False,
+        "user_flag": False,
+        **over,
+    }
+
+
+def share_audit(must_see: int = 2, **over: Any) -> dict[str, Any]:
+    """``GET /admin/share-audit``: a fresh stored run with ``must_see`` owed rows."""
+    rows = [share_audit_row(n) for n in range(1, must_see + 1)]
+    return _dump(
+        ShareAuditOut,
+        {
+            "state": "ok",
+            "ran_at": "2026-11-06T04:05:00Z",
+            "market_day": "2026-11-05",
+            "code_sha": "abc1234",
+            "stale": False,
+            "summary": (
+                "The share-count audit last ran 2026-11-05 23:05 EST: 40 share counts checked; "
+                f"{must_see} may show a wrong number, 1 needs a reader, 30 quiet, 3 could not be checked, "
+                "0 kept after an audit."
+            ),
+            "counts": {"audited": 40, "loud": 33, "must_see": must_see, "needs_reader": 1, "quiet": 30,
+                       "unaudited": 3, "kept": 0},
+            "must_see": rows,
+            "must_see_total": must_see,
+            "needs_reader": [],
+            "unaudited": [],
+            **over,
+        },
+    )  # fmt: skip

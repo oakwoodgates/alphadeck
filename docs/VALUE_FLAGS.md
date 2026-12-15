@@ -14,12 +14,13 @@ table (`origin = 'audit'`) and nothing else ([Audit findings](#audit-findings)).
 |---|---|
 | Raise, withdraw, list; the steward's close, reopen and reads; the audit's raise (`raise_audit_finding`) | `platform_values/flags.py` |
 | The audit's apply (one finding per loud value, the skips and their reasons) | `platform_values/audit.py`, `pipeline/verify_values.py` |
+| The scheduled audit and its stored run; "Raise as findings" | `pipeline/share_audit.py`, `platform_values/audit_artifact.py`, `app/routers/admin_share_audit.py` |
 | Every query of the table | `repositories/value_flag_repo.py` (and the user's read in `platform_values/user_view.py`) |
 | The user's routes | `app/routers/value_flags.py` |
 | The steward's routes | `app/routers/admin_platform_values.py` |
 | The Slack message | `notify/flags.py` |
 | Refusal sentences | `app/errors.py` (`VALUE_FLAG_SENTENCES`, `VALUE_FLAG_STEWARD`, `VALUE_FLAG_NOT_FOUND`) |
-| Screens | user: `frontend/src/workbench/SharedValues.tsx`; steward: `frontend/src/admin/CompanyFacts.tsx`, `SharedFacts.tsx`, `FlagsFromUsers.tsx` (both origins, each in its own words: `factWords.ts` `ORIGIN_WORDS`) |
+| Screens | user: `frontend/src/workbench/SharedValues.tsx`; steward: `frontend/src/admin/CompanyFacts.tsx`, `SharedFacts.tsx`, `AuditRun.tsx`, `FlagsFromUsers.tsx` (both origins, each in its own words: `factWords.ts` `ORIGIN_WORDS`) |
 
 ## How it works
 
@@ -135,10 +136,27 @@ company with an open flag even when no candidate waits, with the count of open f
 
 ## Audit findings
 
-An audit finding is what the share-count audit's apply raised (`python -m pipeline.verify_values audit --apply --as
-<steward>`, [PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md#verifying-an-extractor-change)): one row per loud value,
-`origin = 'audit'`, filed under the steward who ran it, its note opening `Audit: [key <hex>]` and listing what the
+An audit finding is what the share-count audit raised, on the Admin's "Raise as findings" or by hand
+(`python -m pipeline.verify_values audit --apply --as <steward>`,
+[PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md#verifying-an-extractor-change)): one row per value,
+`origin = 'audit'`, filed under the steward who raised it, its note opening `Audit: [key <hex>]` and listing what the
 audit found. It is never a user's flag, and nothing user-side reads it.
+
+- **The scheduled run.** The cron step `share_audit` ([CRON_SIDECAR](CRON_SIDECAR.md)) runs the audit each session
+  night after the pass and its late steps (`python -m pipeline.share_audit`): cache only (a live SEC fetch fails the
+  step), report only (no flag, no value changed), refused while a pass holds the call-of-record lock. It stores what
+  it found in `data/share_audit/latest.json` (`audit_artifact`, written atomically; a failed run keeps the last): when
+  it ran, the code sha, the counts, and three lists (must see, needs a reader, could not be checked), each row with the
+  company, the value and date shown, the reason, the evidence, and the fact id and note a finding needs. Platform data
+  only: who set a value is a kind (`machine`, `steward`, `carried`), never an email.
+- **On Admin** (`GET /admin/share-audit`, the Audit findings card; [ADMIN_FACTS](ADMIN_FACTS.md)): the line saying
+  when it last ran (or plainly that it has not, past 3 days), "May show a wrong number (N)" and two quiet folds. A
+  must-see value with an open finding on the value shown has left that list; one whose value changed since the audit
+  stays listed, marked, and is not owed. The queue's `section_counts.audit_must_see` counts the owed ones, and
+  `facts` counts each such company once. **Raise as findings** (`POST /admin/share-audit/raise`) raises one finding
+  per listed value under the signed-in steward from the stored rows (`audit.raise_targets`; the audit never runs in a
+  request), skipping a user's flag, an open finding and a changed value and counting each; it refuses in the nightly
+  window and during a pass (409). A second click raises nothing. `--apply --must-see-only` is its hand twin.
 
 - **Raising** (`flags.raise_audit_finding`) takes the same lock, duplicate check and state read as a user's raise,
   spends no allowance and sends no Slack message. The audit skips a share count with an open flag from a user (on
@@ -177,7 +195,7 @@ audit found. It is never a user's flag, and nothing user-side reads it.
   of the value does not stand in the way, so closing a superseded finding keeps its inverse. A closed finding stays
   in the block's History, gray (WB#2).
 - **Must see.** The audit's report marks which loud values may show a wrong number (MUST SEE) and which are quiet;
-  the apply still raises one finding per loud value. The key is unchanged, except that a row carrying `vendor-gap`
+  the hand apply raises one finding per loud value (`--must-see-only`: the MUST SEE ones, as the button does). The key is unchanged, except that a row carrying `vendor-gap`
   has a key that includes the two compared numbers (the count as compared and Massive.com's), so its keep holds
   until either changes ([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md#verifying-an-extractor-change)).
 - **A stale-company decision** closes, as `kept`, an open finding on the same count whose only check is
@@ -205,6 +223,8 @@ two workspaces and the steward) in `tests/app/test_admin_platform_values_flags_a
 | The Flag control on the Shared values block | plain user | the steward sees a link to the company page instead |
 | Close, reopen, the company read's flags and findings | steward | `require_super_admin` (`_STEWARD`) |
 | `pipeline.verify_values audit --apply --as <steward>` (raises findings) | operator, after a backup | the CLI refuses in the nightly window and during a pass |
+| Raise as findings (`POST /admin/share-audit/raise`), under the signed-in steward | steward | `require_super_admin`; refused in the nightly window and during a pass |
+| The scheduled audit (`pipeline.share_audit`; report only) | the cron sidecar, prod only | the sidecar runs on prod alone |
 
 ## Settings
 
@@ -214,6 +234,7 @@ two workspaces and the steward) in `tests/app/test_admin_platform_values_flags_a
 | `ALPHADECK_STEWARD_SLACK_WEBHOOK_URL` | `domain/settings.py` | yes, backend |
 | `SLACK_WEBHOOK_URL` (the fallback) | `domain/settings.py` | yes |
 | `ALPHADECK_PUBLIC_ORIGIN` (the message's link) | `domain/settings.py` | see [AUTH](AUTH.md) |
+| `SHARE_AUDIT` (0 = the scheduled audit off), `SHARE_AUDIT_TIMEOUT_S` | `backend/scripts/daily_cron.sh` | yes, cron (`ALPHADECK_SHARE_AUDIT`, `ALPHADECK_SHARE_AUDIT_TIMEOUT_S`) |
 
 ## Known limits
 

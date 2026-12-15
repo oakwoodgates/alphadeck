@@ -1094,6 +1094,7 @@ def test_no_steward_tool_ever_sends_anything_but_a_get_and_only_to_the_panels_ro
         "/admin/splits",
         "/admin/status",
         "/admin/platform-values/queue",
+        "/admin/share-audit",  # the default read's first page carries the share-count audit's header
         "/dashboards/ticker-lookup/resolve",
         f"/admin/platform-values/{afx.SHARED_SECURITY_ID}",
         "/admin/insider-holds",
@@ -1130,6 +1131,7 @@ def test_the_default_shared_facts_reply_is_the_queue_in_the_apis_order():
         "user_flags": 1,
         "audit_findings": 0,
         "superseded_findings": 0,
+        "audit_must_see": 0,
         "cash_burn": 2,
         "shares_outstanding": 3,
     }
@@ -1150,6 +1152,7 @@ def test_the_default_shared_facts_reply_is_the_queue_in_the_apis_order():
         "superseded_findings": None,
         "cash_burn": None,
         "shares_outstanding": None,
+        "audit_must_see": None,
         "company": "t",
     }
     assert reply["next_cursor"] is None
@@ -1380,7 +1383,7 @@ def test_an_unknown_ticker_on_the_company_page_is_unknown_ticker():
         (
             {"section": "bogus"},
             "Unknown section 'bogus'; `get_shared_facts` has: user_flags, audit_findings, superseded_findings, "
-            "cash_burn, shares_outstanding, company.",
+            "cash_burn, shares_outstanding, audit_must_see, company.",
         ),
         ({"pen": "sideways"}, "pen must be one of: after, only, exclude."),
         ({"section": "company", "t": "TK01", "pen": "only"}, "pen narrows the queue"),
@@ -1487,6 +1490,7 @@ def test_queue_sections_narrow_the_queue_and_keep_whole_section_and_flag_counts(
         "user_flags": 1,
         "audit_findings": 1,
         "superseded_findings": 0,
+        "audit_must_see": 0,
         "cash_burn": 2,
         "shares_outstanding": 2,
     }
@@ -1551,6 +1555,7 @@ def test_flag_filtering_and_newer_filing_pass_through_and_filter(args, tickers, 
         "user_flags": 1,
         "audit_findings": 1,
         "superseded_findings": 0,
+        "audit_must_see": 0,
         "cash_burn": 2,
         "shares_outstanding": 2,
     }
@@ -2086,3 +2091,64 @@ def test_the_worst_night_sections_page_within_the_budget(section):
     assert first["next_cursor"] is not None
     second = ok(api, "get_admin_status", section=section, cursor=first["next_cursor"])
     assert second["totals"] == first["totals"]
+
+
+# --- the share-count audit (2.33.0) ---------------------------------------------------------------------------------
+
+
+def test_the_default_queue_carries_the_share_audits_header_only():
+    """The default read asks the queue, then the stored audit run, and carries its header (never its rows)."""
+    api = FakeApi()
+    reply = ok(api, "get_shared_facts")
+    assert [r[1] for r in api.requests] == ["/admin/platform-values/queue", "/admin/share-audit"]
+    head = reply["share_audit"]
+    assert head["summary"].startswith(
+        "The share-count audit last ran 2026-11-05 23:05 EST: 40 share counts"
+    )
+    assert set(head) == {"summary", "stale", "must_see_total"}  # the brief form: no counts, no rows
+    assert (head["stale"], head["must_see_total"]) == (False, 2)
+    # a section read, and a later page, ask the queue alone
+    api = FakeApi()
+    ok(api, "get_shared_facts", section="user_flags")
+    ok(api, "get_shared_facts", cursor=3)
+    assert [r[1] for r in api.requests] == ["/admin/platform-values/queue"] * 2
+
+
+def test_the_audit_must_see_section_pages_its_rows_within_the_budget():
+    api = FakeApi(share_audit=afx.share_audit(must_see=60))
+    reply = ok(api, "get_shared_facts", section="audit_must_see")
+    assert [r[1] for r in api.requests] == ["/admin/share-audit"]
+    assert reply["section"] == "audit_must_see" and reply["must_see_listed"] == 60
+    assert reply["share_audit"]["must_see_total"] == 60
+    assert (
+        reply["share_audit"]["counts"]["needs_reader"] == 1
+        and reply["share_audit"]["code_sha"] == "abc1234"
+    )
+    first = reply["must_see"][0]
+    assert first["ticker"] == "TK01" and first["reason"].startswith("the stored ADS ratio of 1")
+    assert len(first["evidence"]) == shared_facts_view.AUDIT_EVIDENCE
+    assert first["evidence_total_chars"] > shared_facts_view.AUDIT_EVIDENCE  # a cut is never silent
+    assert (first["changed"], first["user_flag"]) == (False, False)
+    shown = len(reply["must_see"])
+    assert 1 <= shown < 60 and reply["next_cursor"] == shown
+    nxt = ok(api, "get_shared_facts", section="audit_must_see", cursor=shown)
+    assert nxt["must_see"][0]["ticker"] == f"TK{shown + 1:02d}"
+
+
+@pytest.mark.parametrize(
+    "args,needle",
+    [
+        (
+            {"section": "audit_must_see", "flag": "dual-class"},
+            "flag cannot be combined with section=audit_must_see.",
+        ),
+        (
+            {"section": "audit_must_see", "pen": "only"},
+            "pen narrows the queue, not section=audit_must_see.",
+        ),
+        ({"section": "audit_must_see", "t": "TK01"}, "t narrows section=company only."),
+    ],
+)
+def test_the_audit_must_see_section_refuses_the_queues_narrowings(args, needle):
+    body = failed(FakeApi(), "get_shared_facts", **args)
+    assert body["code"] == "invalid_arguments" and needle in body["message"]

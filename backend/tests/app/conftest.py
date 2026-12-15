@@ -95,6 +95,18 @@ def cron_steps_dir(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def share_audit_dir(tmp_path, monkeypatch):
+    """Redirect the share-count audit's stored run (``platform_values/audit_artifact``) to a per-test tmp dir for
+    EVERY app test: the queue route and ``/admin/share-audit`` read it, so a dev machine's real
+    ``data/share_audit`` must never leak into an assertion. Request it by name to write one."""
+    from platform_values import audit_artifact
+
+    d = tmp_path / "share_audit"
+    monkeypatch.setattr(audit_artifact, "DEFAULT_DIR", d)
+    return d
+
+
+@pytest.fixture(autouse=True)
 def onboard_runs_dir(tmp_path, monkeypatch):
     """X1 — redirect the onboarding job's run artifacts (``pipeline/onboarding``) to a per-test tmp dir for
     EVERY app test: the Admin / Workbench onboarding reads list them, so a dev machine's real
