@@ -5,6 +5,7 @@
     python -m pipeline.verify_values compare /out/main.json /out/branch.json --out /out/compare
     python -m pipeline.verify_values audit [--today D] [--ticker T] [--out /out/audit]
     python -m pipeline.verify_values audit --apply --as steward@example.com      # the operator's, after a backup
+    python -m pipeline.verify_values audit --apply --must-see-only --as steward@example.com
 
 - ``snapshot`` runs THIS checkout's extractor over every company on a live card plus every company with a stored
   value, candidate or decision, CACHE ONLY (no SEC request: exit 1 if one was made), and writes one JSON file.
@@ -18,7 +19,8 @@
   email>`` raises one audit finding (``value_flag.origin='audit'``) per LOUD value as that steward (no allowance, no
   Slack), skips a value with an open flag or finding (printing each skipped company and why) and one the steward
   kept after an earlier finding (unless the value or a finding changed since), refuses inside the nightly window and
-  while a pass runs (exit 75), and changes no value.
+  while a pass runs (exit 75), and changes no value. ``--must-see-only`` raises only the MUST SEE values (the shown
+  number may be wrong), as the Admin's "Raise as findings" button does from the scheduled run (``pipeline.share_audit``).
 
 THE DATABASE is ``DATABASE_URL`` (``db/session.py`` defaults to PROD when it is unset): run it in a one-off container
 of the dev image on the dev network, with the dev database URL (the doc's recipe). Every report names the database
@@ -159,6 +161,9 @@ def run_compare(
 
 
 def _stop_reason(conn: psycopg.Connection) -> str | None:
+    """Why a write of audit findings may not run now: inside the nightly window, or while a pass holds the
+    call-of-record lock (``pass_holder`` reads ``pg_locks``; it never takes the lock). None when it may. The Admin's
+    "Raise as findings" (``app/routers/admin_share_audit.py``) refuses on the same answer."""
     w = _window_now(datetime.now(timezone.utc))
     if w is not None:
         return f"inside the nightly window ({w[0]:%H:%M}-{w[1]:%H:%M})"
@@ -176,6 +181,7 @@ def run_audit(
     cache_dir: Path | None = None,
     apply: bool = False,
     as_email: str | None = None,
+    must_see_only: bool = False,
     connect_fn: Callable[[], psycopg.Connection] = connect,
     echo: Callable[[str], None] = print,
 ) -> int:
@@ -250,14 +256,19 @@ def run_audit(
             c.close()
 
     res, stopped = audit_mod.apply_flags(
-        writer, rep, steward_user_id=steward_id, should_stop=should_stop
+        writer,
+        rep,
+        steward_user_id=steward_id,
+        should_stop=should_stop,
+        must_see_only=must_see_only,
     )
     for label, why in res.skipped_open:
         echo(f"{NAME}: skipped {label}: {why}")
     if res.skipped_changed:
         echo(f"{NAME}: changed since the read: {', '.join(res.skipped_changed)}")
+    which = " (MUST SEE only)" if must_see_only else ""
     echo(
-        f"{NAME}: APPLY as {as_email}: {len(res.raised):,} audit findings raised · {len(res.skipped_open):,} skipped "
+        f"{NAME}: APPLY{which} as {as_email}: {len(res.raised):,} audit findings raised · {len(res.skipped_open):,} skipped "
         f"(an open flag or finding already) · {len(res.skipped_changed):,} skipped (the value changed since the "
         f"audit read it) · {rep.counts.get('kept_values', 0):,} kept after an audit (not raised again)"
     )
@@ -320,6 +331,11 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument(
         "--as", dest="as_email", default=None, help="the steward account the flags are raised as"
     )
+    a.add_argument(
+        "--must-see-only",
+        action="store_true",
+        help="with --apply: raise only the MUST SEE values (as the Admin button does)",
+    )
     ns = p.parse_args(argv)
     if ns.cmd == "snapshot":
         return run_snapshot(
@@ -333,6 +349,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_compare(a_path=Path(ns.a), b_path=Path(ns.b), out=Path(ns.out))
     if ns.as_email and not ns.apply:
         p.error("--as goes with --apply")
+    if ns.must_see_only and not ns.apply:
+        p.error("--must-see-only goes with --apply")
     return run_audit(
         today=ns.today,
         out=Path(ns.out) if ns.out else None,
@@ -340,6 +358,7 @@ def main(argv: list[str] | None = None) -> int:
         cache_dir=Path(ns.cache_dir) if ns.cache_dir else None,
         apply=ns.apply,
         as_email=ns.as_email,
+        must_see_only=ns.must_see_only,
     )
 
 

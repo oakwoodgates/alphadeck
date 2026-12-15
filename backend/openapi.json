@@ -6975,7 +6975,7 @@
           "admin"
         ],
         "summary": "List Queue",
-        "description": "THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open\nflagged candidates as ``/awaiting``), with an open flag from a user (``open_flags``, a number only; W5c), with\nan open share-count audit finding (``open_findings``, a number only; 0228; one on a count since replaced is listed\nin ``superseded_findings`` instead, with the value it was about and the value shown now, never owed), or with a\nshare count shown past the age limit (``aged_shares``, flag ``past-age-limit``, steward W3: the value stays\nshown; it waits for a newer count), with how\nmany live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen always\nlast; then ``sort`` (``cards`` default, ``ticker``, ``name``, ``waiting`` or ``size``) in ``order`` (``asc`` /\n``desc``; omitted uses the sort's natural default: ``cards`` desc = most cards first, ``waiting`` desc = longest\nwait first, ``ticker`` / ``name`` asc with blanks last, ``size`` asc = smallest approximate market cap first, an\nunknown cap last either way). ``pen``: ``after`` (default) lists the pen-only companies after the rest, ``only``\nlists only them, ``exclude`` leaves them out. ``section``: ``all`` (default) every company, ``facts`` every\ncompany waiting on anything but cash and burn (each once), or only those waiting on ``user_flags``,\n``audit_findings``, ``cash_burn`` or ``shares_outstanding``; ``superseded_findings`` the companies whose open\nshare-count audit finding is on a value since replaced (not owed, never in ``facts``); a company waiting on two sections is in both, and\nits ``waiting_since`` (and the wait that orders it) is that section's own. A flag from a user or an audit\nfinding lists in the section of the value it is about: on cash and burn under ``cash_burn``, on anything else\n(the share count, or any other value type) under ``user_flags`` / ``audit_findings`` (and ``facts``). ``flag``: only the companies whose\nwaiting value in the section carries that flag slug (``newer-filing`` = a newer filing waits beside the value\nshown; ``past-age-limit`` = the share count shown is past the age limit); not with ``user_flags``,\n``audit_findings`` or ``superseded_findings``. ``size_group``: ``all`` (default), ``small_caps`` (nano, micro and small caps and every\nUNKNOWN cap, so nothing unknown is folded away) or ``rest`` (mid and large caps); on ``section=cash_burn`` and\n``section=all`` each item carries ``cap_usd`` and ``cap_tier``, computed in one batched read: for the whole\nsection when ``sort=size`` or a ``size_group`` needs them, else for the page alone. On every other section both\nare null (no cap is computed: a size sort or group there reads every cap as unknown). ``offset`` / ``limit`` cut\nthe page (``limit`` 1-200, ``offset``\n0-100,000); ``total`` and ``pen_only_total`` count every company in the section, flag and size group, whatever\nthe page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a pen across the\nwhole queue (with a ``size_group``, ``flag_counts`` count that group of the section: a pill's number is the rows\nit lists); ``size_counts`` those of the section and flag per size group, on a size request only (else null).\n**422** a parameter out of bounds, or ``flag`` with ``section=user_flags``, ``audit_findings`` or\n``superseded_findings``.\nRead-only.",
+        "description": "THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open\nflagged candidates as ``/awaiting``), with an open flag from a user (``open_flags``, a number only; W5c), with\nan open share-count audit finding (``open_findings``, a number only; 0228; one on a count since replaced is listed\nin ``superseded_findings`` instead, with the value it was about and the value shown now, never owed), or with a\nshare count shown past the age limit (``aged_shares``, flag ``past-age-limit``, steward W3: the value stays\nshown; it waits for a newer count), with how\nmany live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen always\nlast; then ``sort`` (``cards`` default, ``ticker``, ``name``, ``waiting`` or ``size``) in ``order`` (``asc`` /\n``desc``; omitted uses the sort's natural default: ``cards`` desc = most cards first, ``waiting`` desc = longest\nwait first, ``ticker`` / ``name`` asc with blanks last, ``size`` asc = smallest approximate market cap first, an\nunknown cap last either way). ``pen``: ``after`` (default) lists the pen-only companies after the rest, ``only``\nlists only them, ``exclude`` leaves them out. ``section``: ``all`` (default) every company, ``facts`` every\ncompany waiting on anything but cash and burn (each once), or only those waiting on ``user_flags``,\n``audit_findings``, ``cash_burn`` or ``shares_outstanding``; ``superseded_findings`` the companies whose open\nshare-count audit finding is on a value since replaced (not owed, never in ``facts``); a company waiting on two sections is in both, and\nits ``waiting_since`` (and the wait that orders it) is that section's own. A flag from a user or an audit\nfinding lists in the section of the value it is about: on cash and burn under ``cash_burn``, on anything else\n(the share count, or any other value type) under ``user_flags`` / ``audit_findings`` (and ``facts``). ``flag``: only the companies whose\nwaiting value in the section carries that flag slug (``newer-filing`` = a newer filing waits beside the value\nshown; ``past-age-limit`` = the share count shown is past the age limit); not with ``user_flags``,\n``audit_findings`` or ``superseded_findings``. ``size_group``: ``all`` (default), ``small_caps`` (nano, micro and small caps and every\nUNKNOWN cap, so nothing unknown is folded away) or ``rest`` (mid and large caps); on ``section=cash_burn`` and\n``section=all`` each item carries ``cap_usd`` and ``cap_tier``, computed in one batched read: for the whole\nsection when ``sort=size`` or a ``size_group`` needs them, else for the page alone. On every other section both\nare null (no cap is computed: a size sort or group there reads every cap as unknown). ``offset`` / ``limit`` cut\nthe page (``limit`` 1-200, ``offset``\n0-100,000); ``total`` and ``pen_only_total`` count every company in the section, flag and size group, whatever\nthe page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a pen across the\nwhole queue (with a ``size_group``, ``flag_counts`` count that group of the section: a pill's number is the rows\nit lists); ``size_counts`` those of the section and flag per size group, on a size request only (else null).\n``section_counts.audit_must_see`` counts the share-count audit's owed must-see values (``GET\n/admin/share-audit``), and ``facts`` counts each of those companies once; ``audit_must_see_listed`` every value\nthat list shows.\n**422** a parameter out of bounds, or ``flag`` with ``section=user_flags``, ``audit_findings`` or\n``superseded_findings``.\nRead-only.",
         "operationId": "list_queue_admin_platform_values_queue_get",
         "parameters": [
           {
@@ -8718,6 +8718,121 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/share-audit": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get Share Audit",
+        "description": "WHAT THE SHARE-COUNT AUDIT FOUND, from its stored run (the cron step ``share_audit`` writes it each night\nafter the pass; nothing here runs the audit). ``summary``: when it last ran and its counts in plain words, or\nplainly that it has not run (none stored, unreadable, or older than 4 days: ``stale``), and when an earlier\nversion of the audit made it (``code_differs``). ``must_see``: the values whose shown number may be wrong and\nthat have no open audit finding on the value shown now, the owed ones first (``must_see_total``), then those\nlisted but not owed, each marked why (changed since the audit, kept since, a user's flag open, on no card or only\nin a Discovered pen), at most 200 (``must_see_more`` counts the rest). A value leaves the list at once when a\nfinding is raised on it, and by itself on the next run when its evidence no longer holds. ``can_raise`` and\n``raise_blocked`` say whether \"Raise as findings\" may run. The values that need a reader and those the audit could\nnot check are counted (``needs_reader_total``, ``unaudited_total``); their rows are ``GET\n/admin/share-audit/rows``. Platform data only. Read-only.",
+        "operationId": "get_share_audit_admin_share_audit_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareAuditOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/share-audit/rows": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get Share Audit Rows",
+        "description": "ONE QUIET LIST of the share-count audit's stored run, asked for when its fold opens: ``list=needs_reader``\n(values no machine evidence can confirm or contradict, each with the reason that applies) or ``list=unaudited``\n(values the audit could not check, each with why). ``offset`` / ``limit`` page it (``limit`` 1-200); ``total``\ncounts the list. Never owed. An absent or unreadable stored run is an empty list. **422** a parameter out of\nbounds. Read-only; reads no database.",
+        "operationId": "get_share_audit_rows_admin_share_audit_rows_get",
+        "parameters": [
+          {
+            "name": "list",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "needs_reader",
+                "unaudited"
+              ],
+              "type": "string",
+              "title": "List"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100000,
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareAuditRowsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/share-audit/raise": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Raise Findings",
+        "description": "RAISE AS FINDINGS: one share-count audit finding (``origin='audit'``) per raisable value of the ``must_see``\nlist (unchanged since the audit, not kept since, on a card), under YOUR account (never another's, never a system\naccount), from the stored run's rows: the audit is not run again. Each finding's note is the stored one\n(``Audit: [key ...]`` and the findings), and each is recorded against the value shown now. A value is skipped,\nand counted with why, when a user's flag is open on its share count, when an audit finding is already open on\nthe value shown (another steward's raise included: the raise takes one lock per company and value), or when the\nvalue changed since the audit read it. Values on no card or only in a Discovered pen are listed, never raised.\nOne commit per finding, no allowance charged and no Slack message; it changes no value (a finding is a\nrecommendation: you decide on the company page). A second click raises nothing. **409** inside the nightly\nwindow or while a pass holds the call-of-record lock, with no stored run, with a run older than 4 days, or with a\nrun made by another version of the audit (nothing raised).",
+        "operationId": "raise_findings_admin_share_audit_raise_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareAuditRaiseOut"
                 }
               }
             }
@@ -51293,6 +51408,16 @@
             "title": "Superseded Findings",
             "default": 0
           },
+          "audit_must_see": {
+            "type": "integer",
+            "title": "Audit Must See",
+            "default": 0
+          },
+          "audit_must_see_listed": {
+            "type": "integer",
+            "title": "Audit Must See Listed",
+            "default": 0
+          },
           "cash_burn": {
             "type": "integer",
             "title": "Cash Burn",
@@ -51306,7 +51431,7 @@
         },
         "type": "object",
         "title": "PlatformQueueSectionCountsOut",
-        "description": "Companies waiting per section (a company waiting on two sections counts in both): ``user_flags`` with an\nopen flag from a user on anything but cash and burn, ``audit_findings`` with an open audit finding on anything\nbut cash and burn (on a share count, only one about the count shown today),\n``cash_burn`` with a cash and burn waiting or an open flag or finding on it, ``shares_outstanding`` with a share\ncount waiting; ``facts`` each company of the first two and the last ONCE (everything but cash and burn).\n``superseded_findings``: companies with an open share-count audit finding on a value since replaced, companies\nonly in a Discovered pen INCLUDED (the one count that keeps them: nothing in it is owed); never counted in\n``facts``."
+        "description": "Companies waiting per section (a company waiting on two sections counts in both): ``user_flags`` with an\nopen flag from a user on anything but cash and burn, ``audit_findings`` with an open audit finding on anything\nbut cash and burn (on a share count, only one about the count shown today),\n``cash_burn`` with a cash and burn waiting or an open flag or finding on it, ``shares_outstanding`` with a share\ncount waiting; ``facts`` each company of the first two and the last ONCE (everything but cash and burn).\n``superseded_findings``: companies with an open share-count audit finding on a value since replaced, companies\nonly in a Discovered pen INCLUDED (the one count that keeps them: nothing in it is owed); never counted in\n``facts``. ``audit_must_see``: companies the scheduled share-count audit's stored run says may show a wrong\nnumber and that are OWED there (``GET /admin/share-audit``, the Audit findings card's \"May show a wrong number\"\nlist): no open audit finding on the value shown now, the value unchanged since the audit read it, not kept since,\nno user's flag open on it, and on a card outside a Discovered pen; ``facts`` counts each one not already in it\nONCE. ``audit_must_see_listed``: every value that list shows, owed or not (never counted in ``facts``)."
       },
       "PlatformQueueSizeCountsOut": {
         "properties": {
@@ -58431,6 +58556,412 @@
         "type": "object",
         "title": "SetBusinessTypeRequest",
         "description": "Body for ``POST /workbench/securities/{security_id}/business-type`` \u2014 the operator's per-security\nbusiness-type RE-TAG (Business-Type M1). ``business_type`` is the leaf to tag, or ``null`` to CLEAR the\nre-tag (the visible revert back to the maps-derived classification \u2014 reversibility, WB #1). Identity\nmetadata, never a fact (#3); the server stores it ONLY when it differs from the derived leaf (0033\nstore-on-diff) and stamps ``operator:retag`` as the basis."
+      },
+      "ShareAuditCountsOut": {
+        "properties": {
+          "audited": {
+            "type": "integer",
+            "title": "Audited",
+            "default": 0
+          },
+          "loud": {
+            "type": "integer",
+            "title": "Loud",
+            "default": 0
+          },
+          "must_see": {
+            "type": "integer",
+            "title": "Must See",
+            "default": 0
+          },
+          "needs_reader": {
+            "type": "integer",
+            "title": "Needs Reader",
+            "default": 0
+          },
+          "quiet": {
+            "type": "integer",
+            "title": "Quiet",
+            "default": 0
+          },
+          "unaudited": {
+            "type": "integer",
+            "title": "Unaudited",
+            "default": 0
+          },
+          "kept": {
+            "type": "integer",
+            "title": "Kept",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "ShareAuditCountsOut",
+        "description": "The stored run's counts: ``audited`` every share count shown that it checked; of the loud ones, ``must_see``\n(the number shown may be wrong), ``needs_reader`` (no machine evidence can confirm or contradict it) and ``quiet``\n(nothing that may mean a wrong number); ``unaudited`` could not be checked (a filing or companyfacts not in the\ncache, no CIK); ``kept`` kept by the steward after an earlier finding (not raised again unless something\nchanged)."
+      },
+      "ShareAuditOut": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "missing",
+              "unreadable"
+            ],
+            "title": "State"
+          },
+          "ran_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ran At"
+          },
+          "market_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Day"
+          },
+          "code_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code Sha"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale",
+            "default": true
+          },
+          "code_differs": {
+            "type": "boolean",
+            "title": "Code Differs",
+            "default": false
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "counts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShareAuditCountsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "must_see": {
+            "items": {
+              "$ref": "#/components/schemas/ShareAuditRowOut"
+            },
+            "type": "array",
+            "title": "Must See"
+          },
+          "must_see_total": {
+            "type": "integer",
+            "title": "Must See Total",
+            "default": 0
+          },
+          "must_see_listed": {
+            "type": "integer",
+            "title": "Must See Listed",
+            "default": 0
+          },
+          "must_see_more": {
+            "type": "integer",
+            "title": "Must See More",
+            "default": 0
+          },
+          "must_see_changed": {
+            "type": "integer",
+            "title": "Must See Changed",
+            "default": 0
+          },
+          "must_see_with_finding": {
+            "type": "integer",
+            "title": "Must See With Finding",
+            "default": 0
+          },
+          "raisable": {
+            "type": "integer",
+            "title": "Raisable",
+            "default": 0
+          },
+          "can_raise": {
+            "type": "boolean",
+            "title": "Can Raise",
+            "default": false
+          },
+          "raise_blocked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raise Blocked"
+          },
+          "needs_reader_total": {
+            "type": "integer",
+            "title": "Needs Reader Total",
+            "default": 0
+          },
+          "unaudited_total": {
+            "type": "integer",
+            "title": "Unaudited Total",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "summary"
+        ],
+        "title": "ShareAuditOut",
+        "description": "What the scheduled share-count audit found (``state``: ``ok``, ``missing`` no stored run, ``unreadable`` a\nstored run that cannot be read). ``ran_at`` when it last ran, ``market_day`` the market date it audited,\n``code_sha`` the code it ran (None = unknown); ``stale`` it has not run in 4 days (or never); ``code_differs``\nthis server runs other code than the run's; ``summary`` the header line in plain words. ``must_see``: the stored\nmust-see values with no open audit finding on the value shown now, the owed ones first, then the other\non-card ones, then those on no card (at most ``MUST_SEE_MAX``; ``must_see_more`` counts the rest).\n``must_see_total`` the owed ones, ``must_see_listed`` every one listed, ``must_see_changed`` those changed since,\n``must_see_with_finding`` the stored must-see values that already have an open finding (in the findings queue).\n``raisable`` how many \"Raise as findings\" would raise; ``can_raise`` whether it may run now and, when not,\n``raise_blocked`` why in plain words (a stale run, other code, nothing to raise). ``needs_reader_total`` and\n``unaudited_total``: the two quiet lists' sizes (their rows: ``GET /admin/share-audit/rows``), never owed."
+      },
+      "ShareAuditRaiseOut": {
+        "properties": {
+          "raised": {
+            "type": "integer",
+            "title": "Raised",
+            "default": 0
+          },
+          "skipped_user_flag": {
+            "type": "integer",
+            "title": "Skipped User Flag",
+            "default": 0
+          },
+          "skipped_finding": {
+            "type": "integer",
+            "title": "Skipped Finding",
+            "default": 0
+          },
+          "skipped_changed": {
+            "type": "integer",
+            "title": "Skipped Changed",
+            "default": 0
+          },
+          "not_on_card": {
+            "type": "integer",
+            "title": "Not On Card",
+            "default": 0
+          },
+          "stopped": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stopped"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "summary"
+        ],
+        "title": "ShareAuditRaiseOut",
+        "description": "What \"Raise as findings\" did: ``raised`` findings opened under your account (they are in the findings\nlist); skipped, each with why: ``skipped_user_flag`` a user's flag is open on the share count,\n``skipped_finding`` an audit finding is already open on the value shown, ``skipped_changed`` the value changed\nsince the audit read it; ``not_on_card`` listed values never raised (on no card or only in a Discovered pen);\n``stopped`` the nightly window opened or a pass started part way (the findings already raised stand), else\nNone. ``summary`` says it in plain words."
+      },
+      "ShareAuditRowOut": {
+        "properties": {
+          "security_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Security Id"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "value_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Text"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "set_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set By"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          },
+          "needs_reader": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Needs Reader"
+          },
+          "unaudited": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unaudited"
+          },
+          "changed": {
+            "type": "boolean",
+            "title": "Changed",
+            "default": false
+          },
+          "kept": {
+            "type": "boolean",
+            "title": "Kept",
+            "default": false
+          },
+          "user_flag": {
+            "type": "boolean",
+            "title": "User Flag",
+            "default": false
+          },
+          "card": {
+            "type": "string",
+            "enum": [
+              "on_card",
+              "pen_only",
+              "no_card"
+            ],
+            "title": "Card",
+            "default": "on_card"
+          },
+          "owed": {
+            "type": "boolean",
+            "title": "Owed",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "security_id"
+        ],
+        "title": "ShareAuditRowOut",
+        "description": "One value of the stored run: the company, the share count shown when the audit read it (``value_text``,\nwith its ADS ratio when it has one) and its date (``as_of``), who set it as a kind (``set_by``: ``machine``,\n``steward`` or ``carried``). ``reason`` why the number may be wrong, in plain words (must-see rows);\n``evidence`` the audit's findings (check: detail); ``needs_reader`` which of the reasons a person must read the\nfiling applies; ``unaudited`` why it could not be checked. On a must-see row, why it is listed but not owed:\n``changed`` the value shown is no longer the one the audit read (the next run judges the new value); ``kept`` a\nfinding on that value was closed kept since, with the same key; ``user_flag`` a user's flag is open on its share\ncount (owed under User flags; no finding is raised over it); ``card`` where the company sits (``on_card``,\n``pen_only`` only in a Discovered pen, ``no_card``; only ``on_card`` is owed). ``owed`` none of those."
+      },
+      "ShareAuditRowsOut": {
+        "properties": {
+          "list": {
+            "type": "string",
+            "enum": [
+              "needs_reader",
+              "unaudited"
+            ],
+            "title": "List"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset",
+            "default": 0
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ShareAuditRowOut"
+            },
+            "type": "array",
+            "title": "Rows"
+          }
+        },
+        "type": "object",
+        "required": [
+          "list"
+        ],
+        "title": "ShareAuditRowsOut",
+        "description": "One quiet list of the stored run, paged: ``list`` (``needs_reader`` or ``unaudited``), ``total`` its rows,\n``rows`` those from ``offset``."
       },
       "SharedNameCardRefOut": {
         "properties": {

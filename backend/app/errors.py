@@ -132,6 +132,22 @@ PLATFORM_VALUE_NO_CIK = "This company has no CIK, so its SEC filings cannot be r
 PLATFORM_VALUE_FUND = "This is a fund: its share count comes from the fund's own filings, not this extraction. Nothing was fetched."
 
 
+# The share-count audit's "Raise as findings" (``app/routers/admin_share_audit.py``): refused before anything is
+# raised (409). The detail a steward sees names the window or the pass.
+SHARE_AUDIT_REFUSED = "Findings are not raised during the nightly window or while a pass runs. Nothing was raised; try again later."
+SHARE_AUDIT_NO_RUN = (
+    "The share-count audit has no stored run to raise findings from. Nothing was raised."
+)
+SHARE_AUDIT_STALE = (
+    "The share-count audit's last run is too old to raise findings from; the next nightly run replaces it. "
+    "Nothing was raised."
+)
+SHARE_AUDIT_OLD_CODE = (
+    "The share-count audit's last run was made by an earlier version of the audit; the next nightly run replaces "
+    "it. Nothing was raised."
+)
+
+
 # A malformed ALPHADECK_CRON_AT, wherever a route reads the schedule (the value itself: a steward only, and the log).
 SCHEDULE_SETTING_MALFORMED = "The server's nightly schedule setting is malformed, so the schedule cannot be read. A steward needs to fix it."
 

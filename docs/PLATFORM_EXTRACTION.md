@@ -291,6 +291,8 @@ audit's `--apply`. Flags and exit codes: `--help`.
   steward, note opening `Audit: [key <hex>]`; no allowance, no Slack message, no value changed (invariant 10). It
   refuses in the nightly window and during a pass, and skips, printing why, a value with an open flag or finding,
   or one kept after a finding on its current fact whose key is unchanged ([VALUE_FLAGS](VALUE_FLAGS.md#audit-findings)).
+  `--must-see-only` raises the MUST SEE values alone. The cron runs the audit each night, report only
+  (`pipeline.share_audit`), and Admin's Audit findings card raises its MUST SEE values from that stored run.
 
 Both checkouts run as one-off containers of the dev image on the dev network, with the checkout's `backend` mounted
 read-only over `/app`, the dev database URL and the dev appdata volume read-only (the EDGAR cache, refreshed from

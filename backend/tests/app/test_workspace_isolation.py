@@ -702,6 +702,7 @@ def test_steward_routes_never_act_on_the_callers_workspace():
         "admin_filings.py",
         "admin_users.py",
         "admin_queues.py",
+        "admin_share_audit.py",
     ):
         text = (_BACKEND / "app" / "routers" / name).read_text(encoding="utf-8")
         # the whole name: ``account_audit.target_workspace_id`` (admin_users.py) is not the dependency

@@ -153,7 +153,7 @@
 #   image carries the `.[replay]` extra it needs (duckdb + pyarrow; docker-compose.yml's cron build args).
 # - WARMS THE DASHBOARDS' CACHE AFTER THAT (2026-10-30). The dashboards' in-process cache is cleared by every new
 #   cron run, so the operator's first visit paid each heavy page's cold compute (MEASURED on a prod copy: 7 to 96
-#   s a page). Last in the nightly wake, `warm_dashboards` fires `python -m pipeline.warm_dashboards --night
+#   s a page). Last in the nightly wake but for the share-count audit, `warm_dashboards` fires `python -m pipeline.warm_dashboards --night
 #   <the last expected night>`: ONE GET per heavy page's default view against the running API (GETs only; it reads the workspace list from
 #   the database and walks every workspace; no write), for the as-of the next visit sends: the night itself (F1 — the app's dial opens on the server's
 #   current night, which stays this night until the next pass), so the morning visit is a cache hit. Bounded by WARM_DASHBOARDS_TIMEOUT_S, fail-open (one log line, never the
@@ -183,6 +183,13 @@
 #   refuses inside the nightly window and re-checks it before every read, takes no lock, and stops after three
 #   failed reads in a row; a refused, stopped, failed or timed-out run is one log line and waits for the next week (no retry
 #   and no run at boot: the readings it stored are kept, and the vendor is read less). docs/CRON_SIDECAR.md §Schedules.
+# - AUDITS THE STANDING SHARE COUNTS LAST IN THE NIGHTLY WAKE (2026-12-14). After the warm-up, `share_audit` fires
+#   `python -m pipeline.share_audit`: the verify kit's audit of every share count shown, from the EDGAR cache alone
+#   (zero SEC requests: its client cannot fetch; a cache miss is listed as could not be checked), REPORT ONLY (it writes no flag and changes no
+#   value), stored for the Admin page (data/share_audit/latest.json, written atomically: a failed run keeps the last).
+#   After the pass, the backup, the editions page and the warm-up, never inside them: it refuses (exit 75) while a
+#   pass holds the call-of-record lock. Bounded by SHARE_AUDIT_TIMEOUT_S, fail-open (one log line), off with
+#   SHARE_AUDIT=0. It writes nothing the dashboards read, so the warm-up's cache stays the morning's. docs/VALUE_FLAGS.md.
 # - The as-of dates come from this shell's `date` in the container TZ, which compose pins to the market TZ
 #   (the same "today" `market_today()` derives) — keep those two in step.
 # - Inherits the container env directly (DATABASE_URL / ALPHADECK_USER_AGENT / TZ), so unlike a cron daemon
@@ -313,6 +320,13 @@ case "${VENDOR_SHARE_CHECK_DOW}" in [1-7]) ;; *) VENDOR_SHARE_CHECK_DOW=6 ;; esa
 VENDOR_SHARE_CHECK_AT="${VENDOR_SHARE_CHECK_AT:-12:00}"
 VENDOR_SHARE_CHECK_TIMEOUT_S="${VENDOR_SHARE_CHECK_TIMEOUT_S:-28800}"
 [ "${VENDOR_SHARE_CHECK_TIMEOUT_S}" -ge 1 ] 2>/dev/null || VENDOR_SHARE_CHECK_TIMEOUT_S=28800
+# The share-count audit (`share_audit`, below): last in the nightly wake, report only. Its kill switch (SHARE_AUDIT=0
+# = off, an env-only cron deploy) and the hard `timeout` around one run (seconds; default an hour: it re-reads every
+# steward-set count with the extractor from the cache, minutes on prod, so this only stops a HUNG run). Same guard
+# as SLICE_S.
+SHARE_AUDIT="${SHARE_AUDIT:-1}"
+SHARE_AUDIT_TIMEOUT_S="${SHARE_AUDIT_TIMEOUT_S:-3600}"
+[ "${SHARE_AUDIT_TIMEOUT_S}" -ge 1 ] 2>/dev/null || SHARE_AUDIT_TIMEOUT_S=3600
 
 # --- schedule math (over their arguments; GNU date + the one session calendar, asked of Python) ----------
 
@@ -651,7 +665,7 @@ editions_nightly() {
 # warm_dashboards NIGHT -> the dashboards' cache warm-up (2026-10-30): one `python -m pipeline.warm_dashboards
 # --night NIGHT`, which GETs each heavy dashboard's default view once from the running API so the next visit is a
 # cache hit (the cache is in the API process and is emptied by every cron run; see the header). It sits LAST in the
-# nightly wake, after the backup and the editions page, in this SCHEDULING layer: never inside run_daily_pass, so
+# nightly wake but for the share-count audit (which moves no dashboard's cache), after the backup and the editions page, in this SCHEDULING layer: never inside run_daily_pass, so
 # the Admin "Run daily now" never fires it, and it runs after the heartbeat has already closed the night. NIGHT is
 # the last expected night; the job warms NIGHT itself, the as-of the next visit sends (F1: the app's dial opens on
 # the server's current night, which is NIGHT until the next pass). It reads over HTTP only (base URL: ALPHADECK_WARM_BASE_URL, default the compose
@@ -674,6 +688,34 @@ warm_dashboards() {
     0) ;;
     124) echo "daily-cron: dashboard warm-up TIMED OUT after ${WARM_DASHBOARDS_TIMEOUT_S}s for night $1 (continuing; the first visit computes cold)" ;;
     *) echo "daily-cron: dashboard warm-up FAILED (exit ${_wd_rc}) for night $1 (continuing; the first visit computes cold)" ;;
+  esac
+  return 0
+}
+
+# share_audit NIGHT -> the share-count audit (2026-12-14): one `python -m pipeline.share_audit`, which audits every
+# share count shown from the EDGAR cache alone and stores what it found for the Admin page (Admin > Facts & flags >
+# Audit findings). REPORT ONLY: it writes no flag and changes no value (the steward raises findings from the stored
+# rows). It sits LAST in the nightly wake, after the warm-up, in this SCHEDULING layer: never inside run_daily_pass,
+# so the Admin "Run daily now" never fires it, and it writes nothing the dashboards read (the warm-up's cache stays
+# the morning's). The job refuses (exit 75) while a pass holds the call-of-record lock; its client cannot fetch (a
+# cache miss is listed as could not be checked), and a crash exits 1 with nothing stored. Bounded by `timeout` (SHARE_AUDIT_TIMEOUT_S), FAIL-OPEN and ALWAYS returns 0: a
+# failure is one log line and the step's status file (the Admin Issues tab), never a page and never the pass's status
+# or exit code; the last stored run stays. SHARE_AUDIT=0 turns it OFF. NIGHT is for the log line only.
+share_audit() {
+  if [ "${SHARE_AUDIT}" = 0 ]; then
+    echo "daily-cron: SHARE_AUDIT=0 — the share-count audit is OFF"
+    note_step share_audit 0 0 off
+    return 0
+  fi
+  _sa_rc_t0=$(date +%s)
+  timeout -k 60 "${SHARE_AUDIT_TIMEOUT_S}" python -m pipeline.share_audit
+  _sa_rc=$?
+  note_step share_audit "${_sa_rc}" "$(elapsed_since "${_sa_rc_t0}")"
+  case "${_sa_rc}" in
+    0) ;;
+    75) echo "share-audit: REFUSED for night ${1} (a pass holds the call-of-record lock) — the last stored run stays; the next night runs again" ;;
+    124) echo "share-audit: TIMED OUT after ${SHARE_AUDIT_TIMEOUT_S}s for night ${1} (continuing; the last stored run stays)" ;;
+    *) echo "share-audit: FAILED (exit ${_sa_rc}) for night ${1} (continuing; the last stored run stays)" ;;
   esac
   return 0
 }
@@ -1169,9 +1211,12 @@ while :; do
     prune_expired
     # The dashboards' change log prune (rows older than 24 hours), just before the warm-up. Fail-open.
     prune_change_log
-    # The dashboards' cache warm-up, LAST: after the pass, the backup and the editions page, so the cache it fills
-    # is the generation the morning visit reads (nothing after this moves it). NIGHT is the last expected night
+    # The dashboards' cache warm-up, LAST of the steps that move the dashboards' cache: after the pass, the backup and
+    # the editions page, so the cache it fills is the generation the morning visit reads (nothing after this moves it). NIGHT is the last expected night
     # (`_last`, read above), the one the pass or the catch-up just recorded. Fail-open; see the function.
     warm_dashboards "${_last}"
+    # The share-count audit, after everything above (report only, cache only; it writes nothing the warm-up's cache
+    # reads), so the Admin card shows tonight's audit in the morning. Fail-open; see the function.
+    share_audit "${_last}"
   fi
 done
