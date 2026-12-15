@@ -3,12 +3,14 @@ import { createElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { blankInit, correctBody, CorrectForm } from "../CorrectForm";
-import { valueWords } from "../factWords";
+import { DECISION_NOTE_HELP, valueWords } from "../factWords";
 
 // The ADS ratio in the steward's Correct form (W4): a fraction is a ratio (Genmab's ADS is one-tenth of a share), a
 // later ratio change rides with "known", and an ended ADR program needs its day before the form can send.
 
-const base = { ...blankInit, shares: "64000000", sourceRef: "https://www.sec.gov/x", eventDate: "2025-12-31" };
+// the steward's note is required (at least LIMITS.decisionNoteMin characters) on every Fix
+const NOTE = "10-Q cover: 64,000,000 shares as of Dec 31; Massive.com agrees";
+const base = { ...blankInit, shares: "64000000", sourceRef: "https://www.sec.gov/x", eventDate: "2025-12-31", note: NOTE };
 
 describe("the Correct form's ADS ratio", () => {
   it("sends a fractional ratio as a number", () => {
@@ -87,7 +89,14 @@ describe("the Correct form's ADS ratio", () => {
 // The number fields are plain text inputs: a number input's stepper, wheel and arrow keys nudged a typed share count
 // by one (410568229 became 410568228). The form's own check is then the only one, so it takes a plain decimal only.
 describe("the Fix form's number fields", () => {
-  const cash = { ...blankInit, cash: "9000000", burn: "1500000", sourceRef: "https://www.sec.gov/x", eventDate: "2025-12-31" };
+  const cash = {
+    ...blankInit,
+    cash: "9000000",
+    burn: "1500000",
+    sourceRef: "https://www.sec.gov/x",
+    eventDate: "2025-12-31",
+    note: NOTE,
+  };
   const form = (factType: "shares_outstanding" | "cash_burn", init: typeof blankInit, onSave = vi.fn()) => {
     render(createElement(CorrectForm, { factType, init, busy: false, onSave, onCancel: vi.fn() }));
     return onSave;
@@ -118,6 +127,7 @@ describe("the Fix form's number fields", () => {
       shares: 410568229,
       source_ref: "https://www.sec.gov/x",
       event_date: "2025-12-31",
+      note: NOTE,
     };
     expect(correctBody("shares_outstanding", { ...base, shares: "410568229" })).toEqual(want);
     expect(correctBody("shares_outstanding", { ...base, shares: " 410568229 " })).toEqual(want);
@@ -128,6 +138,17 @@ describe("the Fix form's number fields", () => {
       investments_usd: 0.5,
       source_ref: "https://www.sec.gov/x",
       event_date: "2025-12-31",
+      note: NOTE,
+    });
+  });
+
+  it("needs the steward's note, trimmed, at least the server's floor", () => {
+    for (const note of ["", "   ", "ok", "x".repeat(19), ` ${"x".repeat(19)} `]) {
+      expect(correctBody("shares_outstanding", { ...base, note })).toBeNull();
+      expect(correctBody("cash_burn", { ...cash, note })).toBeNull();
+    }
+    expect(correctBody("shares_outstanding", { ...base, note: ` ${"x".repeat(20)} ` })).toMatchObject({
+      note: "x".repeat(20),
     });
   });
 
@@ -165,5 +186,19 @@ describe("the Fix form's number fields", () => {
     }
     fireEvent.change(screen.getByLabelText("Share count"), { target: { value: "1000" } });
     expect(save).toBeEnabled();
+  });
+
+  it("Save fix waits for the required note, and says what belongs in it", () => {
+    const onSave = form("cash_burn", { ...cash, note: "" });
+    const save = screen.getByRole("button", { name: "Save fix" });
+    expect(save).toBeDisabled();
+    expect(screen.getByText(DECISION_NOTE_HELP)).toBeInTheDocument();
+    const box = screen.getByLabelText("Fix note (required)");
+    fireEvent.change(box, { target: { value: "ok" } });
+    expect(save).toBeDisabled();
+    fireEvent.change(box, { target: { value: NOTE } });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ note: NOTE }));
   });
 });

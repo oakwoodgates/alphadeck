@@ -12,6 +12,7 @@ import type {
   PlatformUserFlagOut,
   PlatformValueOut,
 } from "../api/hooks";
+import { LIMITS } from "../api/limits";
 import { cashSymbol, labelCurrency, storedCurrency } from "../components/currency";
 
 export const FACT_TITLE: Record<PlatformFactType, string> = {
@@ -214,11 +215,34 @@ const ACTION_PAST: Record<string, string> = {
   undo: "Undid",
 };
 
-/** "Approved by steward@x on 2026-11-14" (+ ": reason"). */
+// The steward's note on an Approve or a Fix (and on an audit finding's close): required, at least
+// LIMITS.decisionNoteMin characters, so a later reader can check why the value was chosen. The server refuses a
+// shorter one with its own sentence.
+export const DECISION_NOTE_HELP =
+  "The filing and the sentence that decides it, and the second source. No card names.";
+export const NO_NOTE_WORDS = "no note recorded";
+
+/** Whether a typed decision note is long enough to send (the server's floor, after the trim). */
+export const noteReady = (text: string): boolean => text.trim().length >= LIMITS.decisionNoteMin;
+
+/** "Approved by steward@x on 2026-11-14" (+ ": reason"). An approve or fix made before the note was required says
+ *  "no note recorded": nothing is invented for it. */
 export function decisionWords(d: PlatformDecisionOut): string {
+  const note = decisionNote(d);
+  return note ? `${decisionHead(d)}: ${note}` : decisionHead(d);
+}
+
+/** "Approved by steward@x on 2026-11-14": who decided what, and when, without the note. */
+export function decisionHead(d: PlatformDecisionOut): string {
   const what = d.action === "undo" ? "Undid a decision" : (ACTION_PAST[d.action] ?? d.action);
-  const head = `${what} by ${d.decided_by} on ${day(d.recorded_at)}`;
-  return d.reason?.trim() ? `${head}: ${d.reason.trim()}` : head;
+  return `${what} by ${d.decided_by} on ${day(d.recorded_at)}`;
+}
+
+/** The decision's note as the steward wrote it, "no note recorded" for an approve or fix made without one, else
+ *  null (a dismiss always has its reason; an undo's is optional). */
+export function decisionNote(d: PlatformDecisionOut): string | null {
+  if (d.reason?.trim()) return d.reason.trim();
+  return d.action === "approve" || d.action === "correct" ? NO_NOTE_WORDS : null;
 }
 
 export const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
@@ -396,7 +420,7 @@ export function flagCountWords(n: number): string {
 export const FINDINGS_HEADING = "Audit findings";
 export const FINDING_KEPT_NOTE_HINT =
   "The next audit shows this note and does not raise this value again unless the value or a finding changes.";
-export const FINDING_KEPT_NOTE_REQUIRED = "Closing a finding as kept needs a note for the record.";
+export const FINDING_KEPT_NOTE_REQUIRED = `Closing a finding needs a note for the record of at least ${LIMITS.decisionNoteMin} characters.`;
 export const FINDING_FIXED_NEEDS_CORRECTION =
   "No fix since this finding was raised: fix the value first, then close the finding as fixed, or close it as kept.";
 
@@ -442,7 +466,7 @@ export const ORIGIN_WORDS: Record<FlagOrigin, OriginWords> = {
     keptRequired: FINDING_KEPT_NOTE_REQUIRED,
     fixedNeedsCorrection: FINDING_FIXED_NEEDS_CORRECTION,
     noteLabelKept: "Note for the record (required)",
-    noteLabelFixed: "Note for the record (optional)",
+    noteLabelFixed: "Note for the record (required)",
     currentWhen: "Current when raised",
     noteLead: "Findings: ",
     historyNoteLead: "Findings: ",

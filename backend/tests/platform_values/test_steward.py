@@ -181,7 +181,9 @@ def test_approve_a_flag_writes_the_value_with_the_stewards_email(db):
 def test_approve_a_cash_flag(db):
     sid = _company(db)
     cid = _flag(db, sid, fact_type="cash_burn")
-    out = steward.approve(db, cid, by=STEWARD)
+    out = steward.approve(
+        db, cid, by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+    )
     got = _state(db, sid, "cash_burn")
     assert (got.state, got.value["id"]) == (ValueState.VERIFIED, out.fact_id)
     assert (float(got.value["cash_usd"]), float(got.value["quarterly_burn_usd"])) == (
@@ -199,7 +201,9 @@ def test_approve_refuses_a_candidate_with_no_value(db, kind):
         cid = _flag(db, sid, fact_type="cash_burn", cash_usd=9_000_000)  # the burn was not read
     before = _counts(db)
     with pytest.raises(PlatformValueInvalid) as exc:
-        steward.approve(db, cid, by=STEWARD)
+        steward.approve(
+            db, cid, by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+        )
     assert exc.value.kind == kind
     assert _counts(db) == before
 
@@ -207,10 +211,14 @@ def test_approve_refuses_a_candidate_with_no_value(db, kind):
 def test_approve_twice_is_refused(db):
     sid = _company(db)
     cid = _flag(db, sid)
-    steward.approve(db, cid, by=STEWARD)
+    steward.approve(
+        db, cid, by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+    )
     before = _counts(db)
     with pytest.raises(PlatformValueConflict) as exc:
-        steward.approve(db, cid, by=STEWARD)
+        steward.approve(
+            db, cid, by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+        )
     assert exc.value.kind == "already_decided"
     assert _counts(db) == before
 
@@ -221,7 +229,9 @@ def test_approve_a_stale_candidate_names_the_blocking_date(db):
     _shares(db, sid, OTHER_REF, D2, 10_000_000)  # a newer value on file
     before = _counts(db)
     with pytest.raises(PlatformValueConflict) as exc:
-        steward.approve(db, cid, by=STEWARD)
+        steward.approve(
+            db, cid, by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+        )
     assert exc.value.kind == "older_than_shown"
     assert D2.isoformat() in str(exc.value) and OTHER_REF in str(exc.value)
     assert _counts(db) == before
@@ -229,13 +239,16 @@ def test_approve_a_stale_candidate_names_the_blocking_date(db):
 
 def test_approve_an_unknown_candidate_is_a_lookup_error(db):
     with pytest.raises(LookupError):
-        steward.approve(db, uuid4(), by=STEWARD)
+        steward.approve(
+            db, uuid4(), by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+        )
 
 
 # --- correct -------------------------------------------------------------------------------------------------
 
 
 def _correct(db, sid, *, ref=NEW_REF, d=D2, count=40_000_000, **kw):
+    kw.setdefault("note", "test: the filing cover states this count; vendor agrees")
     return steward.correct(
         db,
         sid,
@@ -359,6 +372,7 @@ def test_correct_refuses_a_bad_ads_pairing(db, ads):
             source_ref=NEW_REF,
             event_date=D2,
             by=STEWARD,
+            note="test: the filing cover states this count; vendor agrees",
         )
     assert exc.value.kind == "bad_ads"
     assert _counts(db) == before
@@ -394,6 +408,7 @@ def test_correct_stores_a_fractional_ratio_exactly_and_a_termination_with_its_da
         source_ref=NEW_REF,
         event_date=D1,
         by=STEWARD,
+        note="test: the filing cover states this count; vendor agrees",
     )
     assert _stored_ads(db, frac.fact_id) == (None, "known", Decimal("0.1"), None)
     changed = steward.correct(
@@ -409,6 +424,7 @@ def test_correct_stores_a_fractional_ratio_exactly_and_a_termination_with_its_da
         source_ref=OTHER_REF,
         event_date=D2,
         by=STEWARD,
+        note="test: the filing cover states this count; vendor agrees",
     )
     assert _stored_ads(db, changed.fact_id) == (2, "known", Decimal(2), date(2026, 7, 1))
 
@@ -427,6 +443,7 @@ def test_correct_stores_a_termination_with_its_day(db):
         source_ref=NEW_REF,
         event_date=D2,
         by=STEWARD,
+        note="test: the filing cover states this count; vendor agrees",
     )
     assert _stored_ads(db, out.fact_id) == (None, "terminated", None, D1)
 
@@ -442,7 +459,9 @@ def test_approve_carries_the_candidates_exact_fraction(db):
         ads_ratio_status="known",
         ads_shares_per_ads=Decimal("0.1"),
     )
-    out = steward.approve(db, cid, by=STEWARD)
+    out = steward.approve(
+        db, cid, by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+    )
     assert _stored_ads(db, out.fact_id) == (None, "known", Decimal("0.1"), None)
 
 
@@ -468,7 +487,9 @@ def test_approve_refuses_a_bad_ads_pairing(db, ads_cols):
     cid = _flag(db, sid, shares=1_000_000, **ads_cols)
     before = _counts(db)
     with pytest.raises(PlatformValueInvalid) as exc:
-        steward.approve(db, cid, by=STEWARD)
+        steward.approve(
+            db, cid, by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+        )
     assert exc.value.kind == "bad_ads"
     assert _counts(db) == before
 
@@ -478,7 +499,9 @@ def test_approve_checks_missing_shares_before_ads_validation(db):
     cid = _flag(db, sid, shares=None, ads_ratio_status="known")
     before = _counts(db)
     with pytest.raises(PlatformValueInvalid) as exc:
-        steward.approve(db, cid, by=STEWARD)
+        steward.approve(
+            db, cid, by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+        )
     assert exc.value.kind == "no_value"
     assert _counts(db) == before
 
@@ -493,6 +516,7 @@ def test_correct_cash_burn(db):
         source_ref=NEW_REF,
         event_date=D2,
         by=STEWARD,
+        note="test: the filing cover states this count; vendor agrees",
     )
     got = _state(db, sid, "cash_burn")
     assert (got.state, got.value["id"], got.value["ratified_by"]) == (
@@ -556,7 +580,9 @@ def test_undo_an_approve_reads_the_earlier_value_and_the_candidate_again(db):
     sid = _company(db)
     old = _shares(db, sid, OLD_REF, D1, 10_000_000)
     cid = _flag(db, sid)
-    out = steward.approve(db, cid, by=STEWARD)
+    out = steward.approve(
+        db, cid, by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+    )
     assert _state(db, sid).value["id"] == out.fact_id
     undone = steward.undo(db, out.decision_id, by=STEWARD, reason="misread the cover")
     got = _state(db, sid)
@@ -602,7 +628,9 @@ def test_an_undo_cannot_be_undone(db):
 def test_a_second_undo_of_one_decision_is_refused(db):
     sid = _company(db)
     cid = _flag(db, sid)
-    out = steward.approve(db, cid, by=STEWARD)
+    out = steward.approve(
+        db, cid, by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+    )
     steward.undo(db, out.decision_id, by=STEWARD)
     before = _counts(db)
     with pytest.raises(PlatformValueConflict) as exc:
@@ -661,7 +689,9 @@ def test_a_held_company_is_busy_and_nothing_is_written(db, no_wait):
         hold = acquire_company_lock(other, sid, wait_s=0)
         before = _counts(db)
         for act in (
-            lambda: steward.approve(db, cid, by=STEWARD),
+            lambda: steward.approve(
+                db, cid, by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+            ),
             lambda: _correct(db, sid),
             lambda: steward.dismiss(db, cid, by=STEWARD, reason="no"),
             lambda: steward.pin(db, sid, "shares_outstanding", by=STEWARD),
@@ -670,7 +700,9 @@ def test_a_held_company_is_busy_and_nothing_is_written(db, no_wait):
                 act()
         assert _counts(db) == before
         hold.release()
-        steward.approve(db, cid, by=STEWARD)  # the company is free again
+        steward.approve(
+            db, cid, by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+        )  # the company is free again
     finally:
         other.close()
 
@@ -730,7 +762,9 @@ def test_approve_carries_the_candidates_basis_and_read_day(db):
         ads_ratio_read_on=date(2026, 4, 30),
     )
     before = _counts(db)
-    out = steward.approve(db, cid, by=STEWARD)
+    out = steward.approve(
+        db, cid, by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+    )
     assert _stored_0229(db, out.fact_id) == (date(2026, 4, 2), date(2026, 4, 30))
     after = _counts(db)
     assert after["fact_shares_outstanding"] == before["fact_shares_outstanding"] + 1
@@ -748,6 +782,7 @@ def test_correct_sets_the_basis_including_the_counts_own_date(db):
         source_ref=NEW_REF,
         event_date=D1,
         by=STEWARD,
+        note="test: the filing cover states this count; vendor agrees",
     )
     assert _stored_0229(db, later.fact_id) == (date(2026, 4, 2), None)
     own = steward.correct(
@@ -758,6 +793,7 @@ def test_correct_sets_the_basis_including_the_counts_own_date(db):
         source_ref=NEW_REF,
         event_date=D2,
         by=STEWARD,
+        note="test: the filing cover states this count; vendor agrees",
     )
     assert _stored_0229(db, own.fact_id) == (D2, None)
 
@@ -802,6 +838,7 @@ def test_correct_refuses_a_bad_basis_or_read_day(db, values, kind):
             source_ref=NEW_REF,
             event_date=D1,
             by=STEWARD,
+            note="test: the filing cover states this count; vendor agrees",
         )
     assert exc.value.kind == kind
     assert _counts(db) == before
@@ -813,7 +850,9 @@ def test_approve_refuses_a_candidate_whose_basis_is_after_today(db):
     cid = _flag(db, sid, D1, shares=1_000_000, count_basis_date=market_today() + timedelta(days=1))
     before = _counts(db)
     with pytest.raises(PlatformValueInvalid) as exc:
-        steward.approve(db, cid, by=STEWARD)
+        steward.approve(
+            db, cid, by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+        )
     assert exc.value.kind == "bad_values"
     assert _counts(db) == before
 
@@ -880,6 +919,7 @@ def _ratio_fix(db, sid: UUID, cache, **extra):
         event_date=COUNT_DAY,
         by=STEWARD,
         cache_dir=cache,
+        note="test: the filing cover states this count; vendor agrees",
     )
 
 
@@ -951,7 +991,13 @@ def test_approve_of_a_ratio_only_candidate_on_a_withheld_count_is_refused(db, tm
     cid = _flag(db, sid, COUNT_DAY, shares=50_000_000, ads_ratio=2, ads_ratio_status="known")
     before = _counts(db)
     with pytest.raises(PlatformValueInvalid) as exc:
-        steward.approve(db, cid, by=STEWARD, cache_dir=tmp_path)
+        steward.approve(
+            db,
+            cid,
+            by=STEWARD,
+            cache_dir=tmp_path,
+            note="test: the filing cover states this count; vendor agrees",
+        )
     assert exc.value.kind == "bad_values"
     assert _counts(db) == before
 
@@ -969,6 +1015,7 @@ def _fix(db, sid: UUID, cache, shares: float, day: date, **extra):
         event_date=day,
         by=STEWARD,
         cache_dir=cache,
+        note="test: the filing cover states this count; vendor agrees",
     )
 
 
@@ -1104,7 +1151,13 @@ def test_approve_of_a_candidate_whose_basis_is_the_legal_date_is_refused(db, tmp
     _listed_split(db, sid, date(2026, 9, 14), 10, 1)
     cid = _flag(db, sid, date(2026, 6, 30), shares=5_000_000, count_basis_date=date(2026, 9, 11))
     with pytest.raises(PlatformValueInvalid) as exc:
-        steward.approve(db, cid, by=STEWARD, cache_dir=tmp_path)
+        steward.approve(
+            db,
+            cid,
+            by=STEWARD,
+            cache_dir=tmp_path,
+            note="test: the filing cover states this count; vendor agrees",
+        )
     assert "2026-09-14" in str(exc.value)
 
 
@@ -1158,7 +1211,13 @@ def test_approve_of_a_basis_held_candidate_is_refused(db, tmp_path, flag, accept
     cid = _held(db, sid, flag, accepted)
     before = _counts(db)
     with pytest.raises(PlatformValueInvalid) as exc:
-        steward.approve(db, cid, by=STEWARD, cache_dir=tmp_path)
+        steward.approve(
+            db,
+            cid,
+            by=STEWARD,
+            cache_dir=tmp_path,
+            note="test: the filing cover states this count; vendor agrees",
+        )
     assert exc.value.kind == "no_basis"
     assert "count basis" in str(exc.value) and "Fix" in str(exc.value)
     assert _counts(db) == before
@@ -1179,11 +1238,18 @@ def test_approve_after_an_undone_fix_of_a_held_candidate_is_still_refused(db, tm
         by=STEWARD,
         candidate_id=cid,
         cache_dir=tmp_path,
+        note="test: the filing cover states this count; vendor agrees",
     )
     steward.undo(db, fixed.decision_id, by=STEWARD)
     before = _counts(db)
     with pytest.raises(PlatformValueInvalid) as exc:
-        steward.approve(db, cid, by=STEWARD, cache_dir=tmp_path)
+        steward.approve(
+            db,
+            cid,
+            by=STEWARD,
+            cache_dir=tmp_path,
+            note="test: the filing cover states this count; vendor agrees",
+        )
     assert exc.value.kind == "no_basis"
     assert _counts(db) == before
 
@@ -1208,7 +1274,13 @@ def test_a_count_with_no_basis_before_a_split_not_yet_in_force_is_refused_with_a
     before = _counts(db)
     with pytest.raises(PlatformValueInvalid) as exc:
         if action == "approve":
-            steward.approve(db, cid, by=STEWARD, cache_dir=tmp_path)
+            steward.approve(
+                db,
+                cid,
+                by=STEWARD,
+                cache_dir=tmp_path,
+                note="test: the filing cover states this count; vendor agrees",
+            )
         else:
             steward.correct(
                 db,
@@ -1220,6 +1292,7 @@ def test_a_count_with_no_basis_before_a_split_not_yet_in_force_is_refused_with_a
                 by=STEWARD,
                 candidate_id=cid,
                 cache_dir=tmp_path,
+                note="test: the filing cover states this count; vendor agrees",
             )
     assert exc.value.kind == "bad_values"
     assert ahead.isoformat() in str(exc.value) and "not in force yet" in str(exc.value)
@@ -1234,5 +1307,6 @@ def test_a_count_with_no_basis_before_a_split_not_yet_in_force_is_refused_with_a
         by=STEWARD,
         candidate_id=cid,
         cache_dir=tmp_path,
+        note="test: the filing cover states this count; vendor agrees",
     )
     assert _stored(db, out.fact_id)["count_basis_date"] == D2

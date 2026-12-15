@@ -473,6 +473,8 @@ def test_a_closed_or_withdrawn_flag_waits_for_nothing(world, db):
             "user_flags": 0,
             "audit_findings": 0,
             "superseded_findings": 0,
+            "audit_must_see": 0,
+            "audit_must_see_listed": 0,
             "cash_burn": 0,
             "shares_outstanding": 0,
         },
@@ -537,6 +539,8 @@ def test_the_scene_counts_sections_and_flags_without_the_pen(world, db):
         "user_flags": 0,
         "audit_findings": 0,
         "superseded_findings": 0,
+        "audit_must_see": 0,
+        "audit_must_see_listed": 0,
         "cash_burn": 1,
         "shares_outstanding": 5,
     }
@@ -660,6 +664,8 @@ def test_flag_counts_count_each_flag_and_newer_filing(world, db):
         "user_flags": 1,
         "audit_findings": 0,
         "superseded_findings": 0,
+        "audit_must_see": 0,
+        "audit_must_see_listed": 0,
         "cash_burn": 3,
         "shares_outstanding": 3,
     }
@@ -720,6 +726,8 @@ def test_a_flag_narrows_items_total_and_pen_total(world, db, params, want, total
         "user_flags": 1,
         "audit_findings": 0,
         "superseded_findings": 0,
+        "audit_must_see": 0,
+        "audit_must_see_listed": 0,
         "cash_burn": 3,
         "shares_outstanding": 3,
     }
@@ -1147,6 +1155,7 @@ def test_an_aged_count_stays_listed_when_a_newer_version_was_undone(world, db):
         source_ref="https://sec.example/newer",
         event_date=world["asof"] - timedelta(days=10),
         by="steward@example.test",
+        note="test: the filing cover states this count; vendor agrees",
     )
     steward.undo(db, fixed.decision_id, by="steward@example.test")
     assert _tickers(world, flag="past-age-limit") == ["OLD"]

@@ -140,7 +140,9 @@ def test_machine_flag_carries_the_pace_onto_the_candidate_once(db):
 def test_machine_flag_then_approve_stores_the_pace(db):
     sid = _company(db)
     cid = _record(db, sid, _cash_fact(Tier.FLAG, flags=["stale-cash"]))["cash_burn"].candidate_id
-    out = steward.approve(db, cid, by=STEWARD)
+    out = steward.approve(
+        db, cid, by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+    )
     shown = _shown(db, sid)
     assert shown["id"] == out.fact_id
     assert _pace_of(shown) == (69_943_025.0, 272)
@@ -150,7 +152,11 @@ def test_machine_flag_then_approve_stores_the_pace(db):
 # --- the steward's correction ------------------------------------------------------------------------------------
 
 
-def _correct(db, sid: UUID, *, note: str | None = _NOTE, ref: str = NEW_REF, **parts):
+# the steward's note: stored only on the decision, never on the fact
+_STEWARD_NOTE = "10-Q cash flow statement, page 6; Massive.com agrees"
+
+
+def _correct(db, sid: UUID, *, ref: str = NEW_REF, candidate_id=None, **parts):
     return steward.correct(
         db,
         sid,
@@ -158,9 +164,15 @@ def _correct(db, sid: UUID, *, note: str | None = _NOTE, ref: str = NEW_REF, **p
         {"cash_usd": 51_800_000.0, "quarterly_burn_usd": 60_000_000.0, **parts},
         source_ref=ref,
         event_date=D2,
-        note=note,
+        note=_STEWARD_NOTE,
+        candidate_id=candidate_id,
         by=STEWARD,
     )
+
+
+def _flagged(db, sid: UUID) -> UUID:
+    """A FLAG candidate whose machine note carries the year-to-date pace segment (``_NOTE``)."""
+    return _record(db, sid, _cash_fact(Tier.FLAG, flags=["stale-cash"]))["cash_burn"].candidate_id
 
 
 def test_correct_stores_a_restated_pace(db):
@@ -174,15 +186,44 @@ def test_correct_stores_a_restated_pace(db):
 
 def test_correct_without_the_pace_stores_none_and_does_not_inherit_the_notes_pace(db):
     """The previous builder's finding: a correction that keeps the old note would re-apply the OLD year-to-date
-    pace to the corrected burn. The new version stores NULL pace columns and its note no longer carries the pace.
+    pace to the corrected burn. A Fix that closes a candidate keeps the candidate's own note (never the steward's
+    words), and with no pace stated it stores NULL pace columns and drops the pace from that note.
     """
     sid = _company(db)
-    _correct(db, sid)  # the steward's note is the extractor's, with its pace segment
+    cid = _flagged(db, sid)
+    _correct(db, sid, candidate_id=cid)
     shown = _shown(db, sid)
     assert _pace_of(shown) == (None, None)
     assert "year-to-date pace" not in (shown["note"] or "")
     assert burn_pace.stored_pace(shown) is None
-    assert shown["note"].startswith("cash+equivalents 51,800,000")  # the rest of the note is kept
+    assert shown["note"].startswith(
+        "cash+equivalents 51,800,000"
+    )  # the rest of the candidate's note is kept
+    assert _STEWARD_NOTE not in shown["note"]
+
+
+def test_correct_with_the_pace_keeps_the_candidates_whole_note(db):
+    """A Fix that closes a candidate and restates the pace keeps the candidate's note as it is, pace included; the
+    columns still win on read."""
+    sid = _company(db)
+    cid = _flagged(db, sid)
+    _correct(db, sid, candidate_id=cid, ytd_quarterly_burn_usd=69_943_025.0, ytd_burn_days=272)
+    shown = _shown(db, sid)
+    assert shown["note"] == _NOTE
+    assert _pace_of(shown) == (69_943_025.0, 272)
+
+
+def test_correct_with_no_candidate_stores_no_fact_note(db):
+    """A Fix with no candidate: the fact has no note (the steward's words stay on the decision)."""
+    sid = _company(db)
+    out = _correct(db, sid)
+    shown = _shown(db, sid)
+    assert shown["id"] == out.fact_id and shown["note"] is None
+    assert burn_pace.stored_pace(shown) is None
+    with db.cursor() as cur:
+        cur.execute("SELECT reason FROM platform_value_decision WHERE id = %s", (out.decision_id,))
+        assert cur.fetchone()["reason"] == _STEWARD_NOTE
+    db.rollback()
 
 
 @pytest.mark.parametrize(

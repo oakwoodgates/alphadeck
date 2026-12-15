@@ -84,7 +84,7 @@ from domain.text_types import (
     UrlText,
 )
 from ingest.edgar.client import EdgarClient
-from platform_values import extraction, flags, state, steward, vendor_evidence
+from platform_values import audit_artifact, extraction, flags, state, steward, vendor_evidence
 from platform_values.cards import CardCount, card_counts, live_card_counts
 from platform_values.machine import MachineOutcome
 from platform_values.market_cap import CapCell, live_caps
@@ -613,13 +613,19 @@ class PlatformQueueSectionCountsOut(BaseModel):
     count waiting; ``facts`` each company of the first two and the last ONCE (everything but cash and burn).
     ``superseded_findings``: companies with an open share-count audit finding on a value since replaced, companies
     only in a Discovered pen INCLUDED (the one count that keeps them: nothing in it is owed); never counted in
-    ``facts``.
+    ``facts``. ``audit_must_see``: companies the scheduled share-count audit's stored run says may show a wrong
+    number and that are OWED there (``GET /admin/share-audit``, the Audit findings card's "May show a wrong number"
+    list): no open audit finding on the value shown now, the value unchanged since the audit read it, not kept since,
+    no user's flag open on it, and on a card outside a Discovered pen; ``facts`` counts each one not already in it
+    ONCE. ``audit_must_see_listed``: every value that list shows, owed or not (never counted in ``facts``).
     """
 
     facts: int = 0
     user_flags: int = 0
     audit_findings: int = 0
     superseded_findings: int = 0
+    audit_must_see: int = 0
+    audit_must_see_listed: int = 0
     cash_burn: int = 0
     shares_outstanding: int = 0
 
@@ -824,20 +830,24 @@ class PlatformExtractOut(BaseModel):
 
 
 class PlatformApproveIn(BaseModel):
-    """Optional ``note`` (stored on the fact and the decision; else the candidate's own note is kept)."""
+    """``note`` (required, at least 20 characters after trimming): why the value is right, stored on the decision
+    (the filing, the sentence that decides it, the second source). The fact keeps the candidate's own note.
+    """
 
-    note: Prose | None = None
+    note: Prose
 
 
 class _CorrectBase(BaseModel):
     """The filing the value comes from (``source_ref``, required) and the value's as-of date, the date the filing
-    states it as of, never its filing date (``event_date``: on or after the value shown and not after today), an
-    optional ``note``, and an optional ``candidate_id`` the fix closes (this company's and type's, still open).
+    states it as of, never its filing date (``event_date``: on or after the value shown and not after today), the
+    ``note`` (required, at least 20 characters after trimming: the filing, the sentence that decides it, the second
+    source; stored only on the decision, never on the fact, whose note users' meters show), and an optional ``candidate_id`` the fix closes (this company's and
+    type's, still open).
     """
 
     source_ref: UrlText
     event_date: RequestDate
-    note: Prose | None = None
+    note: Prose
     candidate_id: UUID | None = None
 
 
@@ -900,9 +910,10 @@ class PlatformPinIn(BaseModel):
 
 
 class PlatformFlagCloseIn(BaseModel):
-    """Close a user's flag (W5c). ``outcome`` ``fixed``: ``decision_id`` names the steward's approve or correct of
-    the SAME company and value type that fixed it, still standing; ``note`` optional. ``kept``: the value stands;
-    ``note`` (required, not blank) tells the user why; no ``decision_id``."""
+    """Close a user's flag (W5c) or an audit finding. ``outcome`` ``fixed``: ``decision_id`` names the steward's
+    approve or correct of the SAME company and value type that fixed it, still standing; ``note`` optional on a
+    user's flag. ``kept``: the value stands; ``note`` (required, not blank) tells the user why; no ``decision_id``.
+    An audit finding needs a ``note`` of at least 20 characters either way."""
 
     outcome: Literal["fixed", "kept"]
     note: Prose | None = None
@@ -1738,6 +1749,17 @@ def _queue_counts(
     )
 
 
+def _audit_must_see_owed(conn: psycopg.Connection) -> tuple[set[UUID], int]:
+    """The companies the share-count audit's stored run says may show a wrong number and that are owed there
+    (``audit_artifact.OpenRow.owed``), and how many values that list shows (``open_must_see``). Empty with no
+    readable stored run (no statement then); otherwise a fixed number of batched reads."""
+    stored = audit_artifact.read()
+    if stored.state != audit_artifact.OK:
+        return set(), 0
+    rows = audit_artifact.open_must_see(conn, stored.rows("must_see"))
+    return {o.security_id for o in rows if o.owed}, len(rows)
+
+
 def _superseded_out(f: flags.SupersededFinding) -> PlatformSupersededFindingOut:
     """One superseded finding on the wire: when it was raised, the version it was about and the value shown now."""
     return PlatformSupersededFindingOut(
@@ -1802,6 +1824,9 @@ def list_queue(
     the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a pen across the
     whole queue (with a ``size_group``, ``flag_counts`` count that group of the section: a pill's number is the rows
     it lists); ``size_counts`` those of the section and flag per size group, on a size request only (else null).
+    ``section_counts.audit_must_see`` counts the share-count audit's owed must-see values (``GET
+    /admin/share-audit``), and ``facts`` counts each of those companies once; ``audit_must_see_listed`` every value
+    that list shows.
     **422** a parameter out of bounds, or ``flag`` with ``section=user_flags``, ``audit_findings`` or
     ``superseded_findings``.
     Read-only."""
@@ -1832,6 +1857,15 @@ def list_queue(
         # the quiet fold lists every company with a finding on a replaced value, a pen-only one too: nothing in it is
         # owed, so nothing in it is folded away
         section_counts.superseded_findings = sum(1 for r, _n in pairs if r.superseded)
+        # the share-count audit's owed must-see values (its stored run, read through the database: no open finding on
+        # the value shown, the value unchanged), each company owed ONCE: ``facts`` adds the ones not already in it
+        must_see, listed = _audit_must_see_owed(conn)
+        section_counts.audit_must_see = len(must_see)
+        section_counts.audit_must_see_listed = listed
+        in_facts = {
+            r.security_id for r, n in pairs if not n.pen_only and _in_section(r, "facts", None)
+        }
+        section_counts.facts += len(must_see - in_facts)
         whole_section = [(r, n) for r, n in pairs if _in_section(r, section, None)]
         in_section = [(r, n) for r, n in whole_section if _in_section(r, section, flag)]
         day = market_today()
@@ -2171,11 +2205,12 @@ def close_flag(
     approve or correct that fixed it (``decision_id``: this company's, this value's, not undone, recorded at or after
     the flag was opened, and not the decision of the value the flag saw; checked under the company write lock, so an
     undo cannot slip in between); ``kept``: the value stands, and ``note`` (required) says why. On a user's flag the
-    user reads the outcome and the note; on an audit finding the note is for the record, and the next audit lists it
-    with the value it kept. No Slack message. Undo with ``POST .../flags/{id}/reopen``. Answers the company's new
-    state. **404** unknown flag; **409** already closed (or withdrawn), a decision that is not a standing approve or
-    correct of this company's value made for this flag, or the company is busy; **422** ``kept`` with a blank note
-    or a decision, ``fixed`` with no decision, a note over 2,000 characters."""
+    user reads the outcome and the note; on an audit finding the note (required either way, at least 20 characters)
+    is for the record, and the next audit lists it with the value it kept. No Slack message. Undo with
+    ``POST .../flags/{id}/reopen``. Answers the company's new state. **404** unknown flag; **409** already closed (or
+    withdrawn), a decision that is not a standing approve or correct of this company's value made for this flag, or
+    the company is busy; **422** ``kept`` with a blank note or a decision, ``fixed`` with no decision, an audit
+    finding's note under 20 characters, a note over 2,000 characters."""
     wait_s = get_settings().ingest_lock_request_wait_s
     return _flag_act(
         conn,
@@ -2245,19 +2280,21 @@ def get_company_values(
 @router.post("/candidates/{candidate_id}/approve", response_model=CompanyValuesOut)
 def approve_candidate(
     candidate_id: UUID,
-    body: PlatformApproveIn | None = Body(default=None),
+    body: PlatformApproveIn,
     conn: psycopg.Connection = Depends(get_conn),
     user: CurrentUser = Depends(require_super_admin),
 ) -> CompanyValuesOut:
     """APPROVE a flagged candidate: its own value (filing, date, ADS fields) becomes the company's value, stamped
-    with your email, and the candidate is closed. A share count keeps the candidate's filing and acceptance (else a
-    filing on file that states the count on its date), so history views count it from that filing, never from the
-    click unless no filing on file states it. Undo with ``POST .../decisions/{id}/undo``. **404** unknown
-    candidate; **409** already decided, a value with a later date is shown (the detail names it), or the company
-    is busy; **422** a "nothing" candidate, a flag without a complete value, or a date after today.
+    with your email, and the candidate is closed; your ``note`` (required) is stored on the decision. A share count
+    keeps the candidate's filing and acceptance (else a filing on file that states the count on its date), so history
+    views count it from that filing, never from the click unless no filing on file states it. Undo with
+    ``POST .../decisions/{id}/undo``. **404** unknown candidate; **409** already decided, a value with a later date is
+    shown (the detail names it), or the company is busy; **422** a note missing or under 20 characters, a "nothing"
+    candidate, a flag without a complete value, or a date after today.
     """
-    b = body or PlatformApproveIn()
-    return _act(conn, user, lambda: steward.approve(conn, candidate_id, by=user.email, note=b.note))
+    return _act(
+        conn, user, lambda: steward.approve(conn, candidate_id, by=user.email, note=body.note)
+    )
 
 
 @router.post("/{security_id}/correct", response_model=CompanyValuesOut)
@@ -2269,13 +2306,13 @@ def correct_value(
 ) -> CompanyValuesOut:
     """FIX the company's value by hand (the Admin page's Fix; the action is ``correct``), citing the filing
     (``source_ref``) and the date the filing states the value as of (``event_date``), stamped with your email
-    (``source`` ``ratified``). It is written only when it will be shown: dated on or after the value shown and not
+    (``source`` ``ratified``), with your ``note`` (required) on the decision. It is written only when it will be shown: dated on or after the value shown and not
     after today (approved decision D1 (a)). With ``candidate_id`` it also closes that candidate. A share count counts
     on history views from the candidate's filing when it keeps the candidate's count and date, else from a filing on
     file that states the count on that date (a companyfacts cover row, or the cited filing's own cover), else from
     the save: late, never early. Undo with ``POST .../decisions/{id}/undo``. **404** unknown company or candidate; **409** a value
     with a later date is shown (the detail names its date and filing), the candidate is decided or not this
-    company's, or the company is busy; **422** a date after today, an ADS ratio without the status ``known`` (or a
+    company's, or the company is busy; **422** a note missing or under 20 characters, a date after today, an ADS ratio without the status ``known`` (or a
     ``terminated`` status without its date), a ratio read day without ``known``, a share basis before the count's
     date, a
     currency that is not an ISO code, or an investment part below zero or above the cash.

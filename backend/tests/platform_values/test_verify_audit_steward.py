@@ -324,7 +324,7 @@ def _set(db, sid: UUID, shares: float, ref: str, day: date, cache: Path) -> None
     """The steward's own value, through the steward's writer (a correction citing the filing)."""
     steward.correct(
         db, sid, "shares_outstanding", {"shares": shares}, source_ref=ref, event_date=day, by=STEWARD,
-        wait_s=0, cache_dir=cache,
+        wait_s=0, cache_dir=cache, note="test: the filing cover states this count; vendor agrees",
     )  # fmt: skip
 
 

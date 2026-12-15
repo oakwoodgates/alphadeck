@@ -15,7 +15,8 @@ is not a user's flag, and no user reads it. Every row is written here, through `
   value yet"; an applied value with a newer candidate pending is the applied value); the insert. Nothing commits
   here: the route commits the unit and the row together, so they cannot diverge, and a refusal rolls both back.
   The partial unique index still guards the row (a ``UniqueViolation`` becomes the same ``FlagConflict``).
-- ``raise_audit_finding``: the audit's raise, under the steward's id: the same lock, state read and insert as
+- ``raise_audit_finding``: the audit's raise, under the steward's id: the company-and-value lock
+  (``lock_audit_value``, no user, so two stewards raise one after the other), the state read and insert of
   ``raise_flag``, with ``origin='audit'`` and no allowance. Its duplicate check is per fact (0241: one open finding
   per steward, value and ``seen_fact_id``), so a finding on a fact since replaced never blocks one on the fact shown.
 - ``withdraw``: the user's own OPEN flag only; another user's id is ``FlagNotFound`` exactly like an unknown id.
@@ -27,7 +28,8 @@ is not a user's flag, and no user reads it. Every row is written here, through `
   and value type made for this flag: recorded at or after the original flag (the root of its ``reopens`` chain) was
   opened, and not the decision of the value the
   flag saw (``seen_fact_id``), checked in this transaction; else ``wrong_decision``, and the honest close is
-  ``kept``, which needs a note that is not blank after trimming), ``reopen``
+  ``kept``, which needs a note that is not blank after trimming; an audit finding's close, either outcome, needs a
+  note of at least ``DECISION_NOTE_MIN`` characters), ``reopen``
   (a NEW open row copying the original's user, company, value and what it saw, stamped with the steward who
   reopened it; never an open, already reopened or user-withdrawn flag, nor over the user's newer open flag),
   ``reopen_refusal`` (why a listed flag cannot be reopened), ``for_company`` and ``open_by_company``.
@@ -56,6 +58,7 @@ from psycopg.pq import TransactionStatus
 
 from db.write_lock import acquire_company_lock
 from domain.platform_values import DerivedState, FactType, ValueState, is_steward_email
+from domain.text_types import DECISION_NOTE_MIN
 from platform_values import state
 from repositories import platform_value_repo as pv_repo
 from repositories import value_flag_repo as repo
@@ -210,6 +213,19 @@ def lock_value(conn: psycopg.Connection, user_id: UUID, security_id: UUID, value
         )
 
 
+def lock_audit_value(conn: psycopg.Connection, security_id: UUID, value_type: str) -> None:
+    """Take the AUDIT raise lock on one company's value, whoever raises (an advisory TRANSACTION lock keyed on the
+    company and the value, no user): two stewards raising audit findings on the same value at once run one after
+    the other, so the second sees the first's committed finding (``audit.raise_targets`` reads what blocks a finding
+    again under it). A user's flag keeps its own per-user lock (``lock_value``)."""
+    digest = hashlib.sha256(f"audit:{security_id}:{value_type}".encode()).digest()
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT pg_advisory_xact_lock(%s, %s)",
+            (FLAG_LOCK_NAMESPACE, int.from_bytes(digest[:4], "big", signed=True)),
+        )
+
+
 def seen_of(st: DerivedState) -> tuple[UUID | None, UUID | None]:
     """What a flag records as current: ``(seen_fact_id, seen_candidate_id)``. An applied value (from the filing or
     verified) is the value, even with a newer candidate pending; a value awaiting the steward is its candidate; no
@@ -265,8 +281,8 @@ def raise_audit_finding(
     value_type: FactType,
     note: str | None,
 ) -> RaisedFlag:
-    """Raise one AUDIT FINDING (``origin='audit'``) under the steward who runs the audit: the same lock, state read
-    and insert as a user's flag, no allowance and no Slack message. Its duplicate check is per FACT (0241):
+    """Raise one AUDIT FINDING (``origin='audit'``) under the steward who runs the audit: the company-and-value
+    lock (``lock_audit_value``), then the state read and insert of a user's flag, no allowance and no Slack message. Its duplicate check is per FACT (0241):
     ``FlagConflict('already_open')`` only when this steward already has an open finding on the fact shown now; an
     open finding of theirs on a fact since replaced stays open beside the new one. No commit
     (``platform_values.audit.apply_flags`` commits each one)."""
@@ -291,7 +307,11 @@ def _raise(
     note: str | None,
     charge: Callable[[], bool],
 ) -> RaisedFlag:
-    lock_value(conn, user_id, security_id, value_type)
+    if origin == "audit":
+        # the company-and-value lock, no user: two stewards at once raise one after the other
+        lock_audit_value(conn, security_id, value_type)
+    else:
+        lock_value(conn, user_id, security_id, value_type)
     if origin == "audit":
         # one open finding per fact (0241): refused only when one of this steward's open findings is on the fact
         # shown now (or, with no fact shown, on none); one on a fact since replaced does not stand in the way
@@ -384,8 +404,12 @@ def close(
     closed_by: str,
 ) -> dict:
     """The steward closes an open flag as ``fixed`` (naming the decision that fixed it) or ``kept`` (with a note:
-    on a user's flag the user reads it; on an audit finding it is for the record, and the next audit lists it). The
-    flag row is locked first, then the decision checked, in this transaction. No commit.
+    on a user's flag the user reads it; on an audit finding it is for the record, and the next audit lists it). An
+    audit finding's close, ``kept`` or ``fixed``, needs a note of at least ``DECISION_NOTE_MIN`` characters (the
+    filing, its deciding sentence, the second source): ``finding_blank_note``. A user's flag needs a note only when
+    ``kept``, of any length (``blank_note``). The note is the close's ``outcome_note``; the finding's own keyed note,
+    which ``audit.kept_match`` reads, is never touched. The flag row is locked first, then the decision checked, in
+    this transaction. No commit.
     """
     flag = repo.lock_row(conn, flag_id)
     if flag is None:
@@ -393,14 +417,19 @@ def close(
     if flag["closed_at"] is not None:
         raise FlagConflict("already_closed")
     text = (note or "").strip() or None
+    finding = flag["origin"] == "audit"
     if outcome == "kept":
         if decision_id is not None:
             raise FlagInvalid("decision_on_kept")
-        if text is None:
-            raise FlagInvalid("finding_blank_note" if flag["origin"] == "audit" else "blank_note")
+        if text is None and not finding:
+            raise FlagInvalid("blank_note")
+        if finding and len(text or "") < DECISION_NOTE_MIN:
+            raise FlagInvalid("finding_blank_note")
     elif outcome == "fixed":
         if decision_id is None:
             raise FlagInvalid("fixed_needs_decision")
+        if finding and len(text or "") < DECISION_NOTE_MIN:
+            raise FlagInvalid("finding_blank_note")
         _check_fixing_decision(conn, flag, decision_id)
     else:  # pragma: no cover - the route's Literal refuses it first
         raise FlagInvalid("bad_outcome")
@@ -473,6 +502,8 @@ def reopen(conn: psycopg.Connection, flag_id: UUID, *, reopened_by: str) -> dict
         raise FlagConflict("already_reopened")
     lock_value(conn, original["user_id"], original["security_id"], original["value_type"])
     if original["origin"] == "audit":
+        # the raise's own lock too, so a reopen and a raise on one value run one after the other
+        lock_audit_value(conn, original["security_id"], original["value_type"])
         # a finding is about one fact (0241): refused only by an open finding of the same steward on the SAME fact,
         # so closing a finding on a value since replaced keeps its inverse while a finding on the new value is open
         blocked = any(
@@ -700,6 +731,7 @@ __all__ = [
     "close",
     "for_company",
     "lock_key",
+    "lock_audit_value",
     "lock_value",
     "mine",
     "open_by_company",

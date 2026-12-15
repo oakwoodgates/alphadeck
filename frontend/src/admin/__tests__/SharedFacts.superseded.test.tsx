@@ -28,6 +28,9 @@ const h = vi.hoisted(() => ({ items: [] as MockRow[] }));
 
 vi.mock("../../api/hooks", () => ({
   useVendorDisagrees: () => ({ data: undefined, isLoading: true, isError: false, error: null }),
+  useShareAudit: () => ({ data: undefined, isLoading: true, isError: false, error: null }),
+  useShareAuditRows: () => ({ data: undefined, isLoading: true, isError: false, error: null }),
+  useRaiseAuditFindings: () => ({ mutate: () => {}, isPending: false, isError: false, data: undefined, error: null }),
   usePlatformQueue: (_o: number, _pen: string, enabled = true, section = "all") => {
     if (!enabled) return { data: undefined, isLoading: false, isError: false, error: null };
     const current = h.items.filter((i) => i.open_findings > 0);

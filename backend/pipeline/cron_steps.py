@@ -44,6 +44,7 @@ _DEFAULT_STEPS_DIR = Path(__file__).resolve().parents[2] / "data" / "cron_steps"
 #   master_refresh 75: ``75) echo "master-refresh: REFUSED ..."``; the loop retries only on 75
 #   term_mentions 75: ``75) echo "term-mentions: REFUSED or STOPPED ..."``; the loop retries only on 75
 #   vendor_share_check 75: ``75) echo "vendor-share-check: refused or stopped for the nightly window ..."``
+#   share_audit 75: ``75) echo "share-audit: REFUSED for night ... (a pass holds the call-of-record lock) ..."``
 # vendor_share_check's exit 1 is NOT here: the script says it is "three vendor reads failed in a row, or the run
 # itself did", so a crash exits 1 too and must stay visible as a failure.
 REFUSAL_CODES: dict[str, frozenset[int]] = {
@@ -51,13 +52,15 @@ REFUSAL_CODES: dict[str, frozenset[int]] = {
     "master_refresh": frozenset({75}),
     "term_mentions": frozenset({75}),
     "vendor_share_check": frozenset({75}),
+    "share_audit": frozenset({75}),
 }
 
 # Every step name the script writes, and its cadence class, read from ``scripts/daily_cron.sh`` (a test pins
 # this set equal to the names ``note_step`` is called with, so a new step cannot be added without a cadence):
 #   nightly: backup (``snapshot "${target}" "nightly"``), editions_nightly, signin_prune (``prune_expired``),
-#     change_log_prune (``prune_change_log``) and warm_dashboards, all in the nightly wake block after the pass;
-#     warm_dashboards also runs after a weekly job, which only makes it fresher
+#     change_log_prune (``prune_change_log``), warm_dashboards and share_audit (``share_audit``, the share-count
+#     audit, last), all in the nightly wake block after the pass; warm_dashboards also runs after a weekly job,
+#     which only makes it fresher
 #   interval: onboarding (``onboard_loop``: ``wait_until "$(( $(date +%s) + ONBOARD_EVERY_S ))"``, default
 #     ``ONBOARD_EVERY_S`` 1800)
 #   weekly: master_refresh, term_mentions, vendor_share_check (each loop waits on ``next_weekly_epoch``)
@@ -69,6 +72,7 @@ CADENCE: dict[str, str] = {
     "signin_prune": "nightly",
     "change_log_prune": "nightly",
     "warm_dashboards": "nightly",
+    "share_audit": "nightly",
     "onboarding": "interval",
     "master_refresh": "weekly",
     "term_mentions": "weekly",

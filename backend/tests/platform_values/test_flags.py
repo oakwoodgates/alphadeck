@@ -731,21 +731,55 @@ def test_the_user_side_reads_never_return_an_audit_finding(db):
 def test_a_finding_keeps_its_origin_through_close_and_reopen(db):
     sid, st = _company(db), _steward(db)
     fid = _finding(db, st, sid).flag["id"]
-    with pytest.raises(flags.FlagInvalid) as exc:
-        flags.close(db, fid, outcome="kept", note="  ", decision_id=None, closed_by=STEWARD)
-    assert exc.value.kind == "finding_blank_note"
+    for short in (
+        "  ",
+        "checked the filing",
+        " " + "x" * 19 + " ",
+    ):  # blank, or under DECISION_NOTE_MIN
+        with pytest.raises(flags.FlagInvalid) as exc:
+            flags.close(db, fid, outcome="kept", note=short, decision_id=None, closed_by=STEWARD)
+        assert exc.value.kind == "finding_blank_note"
     closed = flags.close(
-        db, fid, outcome="kept", note="checked the filing", decision_id=None, closed_by=STEWARD
+        db, fid, outcome="kept", note="x" * 20, decision_id=None, closed_by=STEWARD
     )
     assert closed["origin"] == "audit"
     again = flags.reopen(db, fid, reopened_by=STEWARD)
     assert again["origin"] == "audit" and again["reopens"] == fid
 
 
+def test_a_finding_closed_as_fixed_needs_its_note_too_and_a_users_flag_does_not(db):
+    """An audit finding's ``fixed`` close needs the steward's note (``DECISION_NOTE_MIN``); a user's flag closed as
+    fixed still takes none."""
+    sid, uid, st = _company(db), _user(db), _steward(db)
+    fid = _finding(db, st, sid).flag["id"]
+    did = _decision(db, sid)
+    for short in (None, "  ", "fixed from cover"):
+        with pytest.raises(flags.FlagInvalid) as exc:
+            flags.close(db, fid, outcome="fixed", note=short, decision_id=did, closed_by=STEWARD)
+        assert exc.value.kind == "finding_blank_note"
+    note = "fixed: the 10-Q cover states 41,000,000 shares; vendor agrees"
+    row = flags.close(db, fid, outcome="fixed", note=note, decision_id=did, closed_by=STEWARD)
+    assert (row["outcome"], row["outcome_note"], row["fixed_decision_id"]) == ("fixed", note, did)
+    assert row["note"] == "Audit: [key ab] stale-18m: old"  # the finding's keyed note is untouched
+    user_flag = _raise(db, uid, sid).flag["id"]
+    later = _decision(db, sid)  # a fix made after the user's flag was raised
+    got = flags.close(
+        db, user_flag, outcome="fixed", note=None, decision_id=later, closed_by=STEWARD
+    )
+    assert got["outcome"] == "fixed" and got["outcome_note"] is None
+
+
 def test_a_finding_reopen_over_a_newer_finding_names_the_finding(db):
     sid, st = _company(db), _steward(db)
     fid = _finding(db, st, sid).flag["id"]
-    flags.close(db, fid, outcome="kept", note="right", decision_id=None, closed_by=STEWARD)
+    flags.close(
+        db,
+        fid,
+        outcome="kept",
+        note="kept: the 10-K cover states this count; vendor agrees",
+        decision_id=None,
+        closed_by=STEWARD,
+    )
     _finding(db, st, sid, note="Audit: [key cd] stale-18m: older")
     with pytest.raises(flags.FlagConflict) as exc:
         flags.reopen(db, fid, reopened_by=STEWARD)
@@ -764,7 +798,14 @@ def test_for_company_and_open_by_company_split_by_origin(db):
     assert [r["id"] for r in user_got.open] == [user_open]
     assert [r["id"] for r in audit_got.open] == [finding]
     assert {r["id"] for r in audit_got.all_open} == {user_open, finding}
-    flags.close(db, finding, outcome="kept", note="right", decision_id=None, closed_by=STEWARD)
+    flags.close(
+        db,
+        finding,
+        outcome="kept",
+        note="kept: the 10-K cover states this count; vendor agrees",
+        decision_id=None,
+        closed_by=STEWARD,
+    )
     assert flags.for_company(db, sid, origin="user").closed_total == 0
     assert flags.for_company(db, sid, origin="audit").closed_total == 1
     other = _company(db, "S2")
@@ -789,7 +830,12 @@ def test_the_kept_audit_read_ignores_a_users_flag_whose_note_starts_audit(db):
     assert value_flag_repo.kept_with_note_prefix(db, [fact], "Audit:") == []
     finding = _finding(db, st, sid).flag
     flags.close(
-        db, finding["id"], outcome="kept", note="right", decision_id=None, closed_by=STEWARD
+        db,
+        finding["id"],
+        outcome="kept",
+        note="kept: the 10-K cover states this count; vendor agrees",
+        decision_id=None,
+        closed_by=STEWARD,
     )
     got = value_flag_repo.kept_with_note_prefix(db, [fact], "Audit:")
     assert [r["id"] for r in got] == [finding["id"]]

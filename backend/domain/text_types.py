@@ -43,6 +43,9 @@ PROSE_MAX = (
     2_000  # short prose: a link descriptor, thesis fit, a kill criterion, a reason, a ratify note
 )
 NARRATIVE_MAX = 20_000  # the thesis narrative
+# the floor on a steward's value-decision note (an Approve, a Fix, an audit finding's close): enough that "ok" is
+# refused and the filing, its deciding sentence and the second source fit; the ceiling is PROSE_MAX
+DECISION_NOTE_MIN = 20
 TERM_MAX = 200  # a search term, a seed, a surfaced term
 URL_MAX = 2_000  # a URL or a ``source_ref``
 EMAIL_MAX = 254
@@ -325,6 +328,7 @@ __all__ = [
     "CIK_MAX_DIGITS",
     "CURRENCY_CODE_PATTERN",
     "DECISION_AMOUNT_MAX",
+    "DECISION_NOTE_MIN",
     "EMAIL_MAX",
     "EXCERPT_MAX",
     "EXCLUSIONS_MAX",

@@ -26,6 +26,7 @@ DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
 
 from __future__ import annotations
 
+import json
 import re
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
@@ -436,11 +437,14 @@ def test_b_own_thesis_reads_the_shared_data_and_none_of_a_ratified_fact(world, d
 # --- V2: share counts and cash/burn are platform data the steward sets; the company-catalyst form is retired ----
 
 
-def _platform_value(c: TestClient, sid, asof: date, fact_type: str):
+def _platform_value(c: TestClient, sid, asof: date, fact_type: str, **over):
     common = {
         "security_id": str(sid),
         "source": "10-q-cover",
         "event_date": (asof - timedelta(days=30)).isoformat(),
+        # the steward's note: required on a share count or cash/burn confirm (it is a ``correct`` decision)
+        "note": "10-Q cover states the count; Massive.com agrees",
+        **over,
     }
     if fact_type == "shares_outstanding":
         body = {"source_ref": "https://example.test/10q.htm#cover", "shares": 50_000_000}
@@ -458,6 +462,24 @@ def _all_rows(db, table: str) -> int:
     with db.cursor() as cur:
         cur.execute(f"SELECT count(*) AS n FROM {table}")  # noqa: S608 — a fixed pair
         return cur.fetchone()["n"]
+
+
+def test_the_stewards_confirm_needs_the_note_and_writes_nothing_without_it(world, db):
+    """A share count or cash/burn confirm through the Workbench is a ``correct`` decision: its note is required (at
+    least DECISION_NOTE_MIN characters), else 422 with the plain sentence and nothing written."""
+    from app.errors import PLATFORM_VALUE_SENTENCES
+
+    s, sid, asof = world["s"], world["sid"], world["asof"]
+    for fact_type, table in (
+        ("shares_outstanding", "fact_shares_outstanding"),
+        ("cash_burn", "fact_cash_burn"),
+    ):
+        before = (_all_rows(db, table), _all_rows(db, "platform_value_decision"))
+        for note in (None, "  ", "short note"):
+            r = _platform_value(s, sid, asof, fact_type, note=note)
+            assert r.status_code == 422, r.text
+            assert r.json()["detail"].startswith(PLATFORM_VALUE_SENTENCES["decision_note"])
+        assert (_all_rows(db, table), _all_rows(db, "platform_value_decision")) == before, table
 
 
 def test_a_plain_users_share_count_or_cash_confirm_is_refused(world, db):
@@ -508,6 +530,56 @@ def test_the_stewards_confirm_lands_in_the_data_tenant_and_every_workspace_reads
     assert a_m["runway"]["value"] == 30.0  # 30M cash / (3M a quarter / 3) = 30 months
 
 
+def test_a_fix_note_stays_with_the_steward_and_never_reaches_a_users_meters_or_mcp(world, db):
+    """The steward's note on a Fix is stored only on the decision: a plain user's meter provenance (the scored
+    member read) and the MCP triage member view built from it never carry it, while the steward's company page
+    history does. A share count and a cash/burn value, through the Admin Fix and the Workbench confirm.
+    """
+    triage = pytest.importorskip("agent_tools.views.research.triage")
+    from agent_tools.views.research.common import ResearchRequest
+
+    s, sid, asof = world["s"], world["sid"], world["asof"]
+    secret = "STEWARD-ONLY: the 10-Q cover sentence; Massive.com agrees"
+    day = (asof - timedelta(days=30)).isoformat()
+    ref = "https://example.test/10q.htm#fix"
+    r = s.post(
+        f"/admin/platform-values/{sid}/correct",
+        json={
+            "fact_type": "shares_outstanding",
+            "shares": 50_000_000,
+            "source_ref": ref,
+            "event_date": day,
+            "note": secret,
+        },
+    )
+    assert r.status_code == 200, r.text
+    r = _platform_value(s, sid, asof, "cash_burn", note=secret)
+    assert r.status_code == 200, r.text
+    scored = (
+        world["a"]
+        .get(f"/workbench/theses/{world['a_id']}/scored", params={"asof": asof.isoformat()})
+        .json()
+    )
+    (a_m,) = scored["members"]
+    # the steward's values do reach A (so the check below is not vacuous) ...
+    assert any(p["detail"].get("set_by") == "steward" for p in a_m["market_cap"]["provenance"])
+    assert any(p["detail"].get("set_by") == "steward" for p in a_m["runway"]["provenance"])
+    # ... and their note does not, in the read or in the MCP member view built from it
+    assert secret not in json.dumps(scored)
+    req = ResearchRequest(
+        thesis={"id": str(world["a_id"]), "name": "A"},
+        asof=asof.isoformat(),
+        section="member",
+        t=a_m["ticker"],
+    )
+    assert secret not in json.dumps(triage.view(scored, req), default=str)
+    # the steward's company page history carries it, on each decision
+    page = s.get(f"/admin/platform-values/{sid}").json()
+    for key in ("shares", "cash_burn"):
+        assert page[key]["decisions"][0]["reason"] == secret, key
+        assert all(secret not in (v.get("note") or "") for v in page[key]["versions"]), key
+
+
 def test_the_stewards_confirm_dated_before_the_shown_value_is_refused(world, db):
     """V2 W2c (D4 (a)): the steward's Workbench confirm goes through the steward's correct write. A share count
     dated BEFORE the value shown would never be shown, so it is refused (409) with the date that blocks it, and no
@@ -527,6 +599,7 @@ def test_the_stewards_confirm_dated_before_the_shown_value_is_refused(world, db)
             "source_ref": "https://example.test/an-older-10q.htm#cover",
             "event_date": (asof - timedelta(days=60)).isoformat(),
             "shares": 40_000_000,
+            "note": "10-Q cover states the count; Massive.com agrees",
         },
     )
     assert r.status_code == 409, r.text
@@ -702,6 +775,7 @@ def test_steward_routes_never_act_on_the_callers_workspace():
         "admin_filings.py",
         "admin_users.py",
         "admin_queues.py",
+        "admin_share_audit.py",
     ):
         text = (_BACKEND / "app" / "routers" / name).read_text(encoding="utf-8")
         # the whole name: ``account_audit.target_workspace_id`` (admin_users.py) is not the dependency

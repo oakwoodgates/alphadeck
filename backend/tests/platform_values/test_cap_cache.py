@@ -281,6 +281,7 @@ def test_a_steward_correction_recomputes_the_company(db, today, computed, no_wai
         source_ref=NEW_REF,
         event_date=today - timedelta(days=10),
         by=STEWARD,
+        note="test: the filing cover states this count; vendor agrees",
     )
     got = _caps(db, [a], today)
     assert computed == [[a]]
@@ -300,6 +301,7 @@ def test_a_steward_ads_ratio_recomputes_the_company(db, today, computed, no_wait
         source_ref=REF,
         event_date=today - timedelta(days=30),
         by=STEWARD,
+        note="test: the filing cover states this count; vendor agrees",
     )
     got = _caps(db, [a], today)
     assert computed == [[a]]
@@ -345,6 +347,7 @@ def test_a_steward_share_basis_recomputes_the_company(db, today, computed, no_wa
         source_ref=REF,
         event_date=count_day,
         by=STEWARD,
+        note="test: the filing cover states this count; vendor agrees",
     )
     got = _caps(db, [a], today)
     assert computed == [[a]]

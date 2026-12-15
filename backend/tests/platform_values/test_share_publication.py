@@ -134,7 +134,13 @@ def test_a_flag_candidate_carries_its_filing_and_approve_writes_it(db, tmp_path)
     db.rollback()
     assert (cand["filing_accession"], cand["filing_accepted"]) == (CEG.accession, ACCEPTED)
 
-    out = steward.approve(db, cid, by=STEWARD, cache_dir=cache)
+    out = steward.approve(
+        db,
+        cid,
+        by=STEWARD,
+        cache_dir=cache,
+        note="test: the filing cover states this count; vendor agrees",
+    )
     (v,) = _versions(db, sid)
     assert v["id"] == out.fact_id
     assert (v["filing_accession"], v["filing_accepted"]) == (CEG.accession, ACCEPTED)
@@ -160,7 +166,13 @@ def test_approve_looks_up_the_filing_for_a_candidate_stored_without_one(db, tmp_
         shares=SHARES,
     )
     db.commit()
-    steward.approve(db, cid, by=STEWARD, cache_dir=cache)
+    steward.approve(
+        db,
+        cid,
+        by=STEWARD,
+        cache_dir=cache,
+        note="test: the filing cover states this count; vendor agrees",
+    )
     (v,) = _versions(db, sid)
     assert (v["filing_accession"], v["filing_accepted"]) == (CEG.accession, ACCEPTED)
     _visible_from(db, sid, ACCEPTED)
@@ -184,6 +196,7 @@ def test_a_fix_keeping_the_candidates_count_and_date_inherits_its_filing(db, tmp
         by=STEWARD,
         candidate_id=cid,
         cache_dir=empty,
+        note="test: the filing cover states this count; vendor agrees",
     )
     (v,) = _versions(db, sid)
     assert (v["filing_accession"], v["filing_accepted"]) == (CEG.accession, ACCEPTED)
@@ -209,6 +222,7 @@ def test_a_fix_changing_the_ads_reading_never_inherits_the_candidates_filing(db,
         by=STEWARD,
         candidate_id=cid,
         cache_dir=empty,
+        note="test: the filing cover states this count; vendor agrees",
     )
     (v,) = _versions(db, sid)
     assert (v["filing_accession"], v["filing_accepted"]) == (None, None)
@@ -226,7 +240,13 @@ def test_a_basis_only_fix_on_a_count_on_file_counts_from_its_own_save(db, tmp_pa
     cache = fx.build(tmp_path, "CEG")
     sid = _company(db)
     cid = _extract(db, sid, cache)
-    steward.approve(db, cid, by=STEWARD, cache_dir=cache)
+    steward.approve(
+        db,
+        cid,
+        by=STEWARD,
+        cache_dir=cache,
+        note="test: the filing cover states this count; vendor agrees",
+    )
     steward.correct(
         db,
         sid,
@@ -236,6 +256,7 @@ def test_a_basis_only_fix_on_a_count_on_file_counts_from_its_own_save(db, tmp_pa
         event_date=AS_OF,
         by=STEWARD,
         cache_dir=cache,
+        note="test: the filing cover states this count; vendor agrees",
     )
     first, fix = _versions(db, sid)
     assert (first["filing_accession"], first["filing_accepted"]) == (CEG.accession, ACCEPTED)
@@ -252,7 +273,13 @@ def test_a_ratio_only_fix_on_a_count_on_file_counts_from_its_own_save(db, tmp_pa
     cache = fx.build(tmp_path, "CEG")
     sid = _company(db)
     cid = _extract(db, sid, cache)
-    steward.approve(db, cid, by=STEWARD, cache_dir=cache)
+    steward.approve(
+        db,
+        cid,
+        by=STEWARD,
+        cache_dir=cache,
+        note="test: the filing cover states this count; vendor agrees",
+    )
     steward.correct(
         db,
         sid,
@@ -267,6 +294,7 @@ def test_a_ratio_only_fix_on_a_count_on_file_counts_from_its_own_save(db, tmp_pa
         event_date=AS_OF,
         by=STEWARD,
         cache_dir=cache,
+        note="test: the filing cover states this count; vendor agrees",
     )
     _first, fix = _versions(db, sid)
     assert (fix["filing_accession"], fix["filing_accepted"]) == (None, None)
@@ -289,6 +317,7 @@ def test_a_first_write_with_a_basis_keeps_the_filings_acceptance(db, tmp_path):
         event_date=AS_OF,
         by=STEWARD,
         cache_dir=cache,
+        note="test: the filing cover states this count; vendor agrees",
     )
     (v,) = _versions(db, sid)
     assert (v["filing_accession"], v["filing_accepted"]) == (CEG.accession, ACCEPTED)
@@ -342,6 +371,7 @@ def test_a_first_write_keeps_the_found_acceptance_only_when_its_dates_are_on_or_
         event_date=AS_OF,
         by=STEWARD,
         cache_dir=cache,
+        note="test: the filing cover states this count; vendor agrees",
     )
     (v,) = _versions(db, sid)
     if kept:
@@ -374,9 +404,16 @@ def test_approve_after_an_undone_fix_keeps_the_candidates_acceptance(db, tmp_pat
         by=STEWARD,
         candidate_id=cid,
         cache_dir=cache,
+        note="test: the filing cover states this count; vendor agrees",
     )
     steward.undo(db, fixed.decision_id, by=STEWARD)
-    out = steward.approve(db, cid, by=STEWARD, cache_dir=cache)
+    out = steward.approve(
+        db,
+        cid,
+        by=STEWARD,
+        cache_dir=cache,
+        note="test: the filing cover states this count; vendor agrees",
+    )
     v = next(r for r in _versions(db, sid) if r["id"] == out.fact_id)
     assert (v["filing_accession"], v["filing_accepted"]) == (CEG.accession, ACCEPTED)
 
@@ -397,6 +434,7 @@ def test_a_fix_with_another_count_counts_from_the_save(db, tmp_path):
         by=STEWARD,
         candidate_id=cid,
         cache_dir=cache,
+        note="test: the filing cover states this count; vendor agrees",
     )
     (v,) = _versions(db, sid)
     assert (v["filing_accession"], v["filing_accepted"]) == (None, None)
@@ -419,6 +457,7 @@ def test_a_fix_citing_a_filing_whose_cover_states_it_counts_from_that_filing(db,
         event_date=AS_OF,
         by=STEWARD,
         cache_dir=cache,
+        note="test: the filing cover states this count; vendor agrees",
     )
     (v,) = _versions(db, sid)
     assert (v["filing_accession"], v["filing_accepted"]) == (CEG.accession, ACCEPTED)
@@ -434,6 +473,7 @@ def test_a_fix_citing_a_filing_whose_cover_states_it_counts_from_that_filing(db,
         event_date=AS_OF - timedelta(days=1),
         by=STEWARD,
         cache_dir=cache,
+        note="test: the filing cover states this count; vendor agrees",
     )
     (w,) = _versions(db, other)
     assert (w["filing_accession"], w["filing_accepted"]) == (None, None)
@@ -468,6 +508,7 @@ def test_the_report_lists_the_steward_counts_a_filing_now_dates_and_writes_nothi
             event_date=AS_OF,
             by=STEWARD,
             cache_dir=cache_dir,
+            note="test: the filing cover states this count; vendor agrees",
         )
         return out.decision_id
 

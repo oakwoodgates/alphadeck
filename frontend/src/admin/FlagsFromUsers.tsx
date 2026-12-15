@@ -8,6 +8,7 @@ import type {
   useReopenFlag,
 } from "../api/hooks";
 import {
+  DECISION_NOTE_HELP,
   type FlagOrigin,
   LINKED_UNDONE_WORDS,
   ORIGIN_WORDS,
@@ -15,6 +16,7 @@ import {
   day,
   decisionWords,
   fixingDecision,
+  noteReady,
   seenWords,
 } from "./factWords";
 
@@ -22,7 +24,9 @@ import {
 // "this platform value looks wrong"; an AUDIT FINDING is what the share-count audit raised, filed under the steward
 // who ran it, and no user reads it. The steward closes either as FIXED (naming the approve or correct that fixed it)
 // or KEPT (a note: the user reads it on a flag; on a finding it is for the record, and the next audit shows it), and
-// can REOPEN one the steward closed (the close's visible inverse; it adds a new open row, nothing is rewritten).
+// can REOPEN one the steward closed (the close's visible inverse; it adds a new open row, nothing is rewritten). An
+// audit finding's close, kept or fixed, needs a note of at least LIMITS.decisionNoteMin characters (the filing, its
+// deciding sentence, the second source): its button stays disabled until the note is long enough.
 // Loud only while one is open (nothing renders when none is). Every refusal is the server's own sentence, shown on
 // the row that made the call. Everything a user or the steward wrote (email, note, outcome note) is a React text
 // node: never markup, never a link.
@@ -78,6 +82,9 @@ function OpenFlag({
   const [note, setNote] = useState("");
   const [blank, setBlank] = useState(false);
   const refusal = refusalFor(flag.id, close, reopen);
+  // an audit finding's close needs its note either way, long enough to check (the server's floor)
+  const finding = origin === "audit";
+  const ready = !finding || noteReady(note);
 
   const pick = (m: "fixed" | "kept") => {
     setMode((cur) => (cur === m ? null : m));
@@ -90,6 +97,7 @@ function OpenFlag({
   };
   const send = () => {
     const text = note.trim();
+    if (!ready) return;
     if (mode === "kept") {
       if (!text) {
         setBlank(true);
@@ -149,7 +157,7 @@ function OpenFlag({
             className="cf-note"
             maxLength={2000}
             aria-label={mode === "kept" ? words.noteLabelKept : words.noteLabelFixed}
-            placeholder={mode === "kept" ? "Why the value stands" : "Note (optional)"}
+            placeholder={mode === "kept" ? "Why the value stands" : finding ? "Why this fix is right" : "Note (optional)"}
             value={note}
             onChange={(e) => {
               setNote(e.target.value);
@@ -157,7 +165,12 @@ function OpenFlag({
             }}
           />
           {mode === "kept" && <span className="cf-quiet">{words.keptHint}</span>}
-          <button type="button" className="adm-minibtn primary" disabled={busy} onClick={send}>
+          {finding && (
+            <span className="cf-quiet" data-testid="cf-finding-note-help">
+              {DECISION_NOTE_HELP}
+            </span>
+          )}
+          <button type="button" className="adm-minibtn primary" disabled={busy || !ready} onClick={send}>
             {mode === "kept" ? "Close as kept" : "Close as fixed"}
           </button>
           <button type="button" className="adm-minibtn adm-ghost" onClick={cancel}>

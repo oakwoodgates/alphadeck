@@ -61,7 +61,7 @@ canonically; choosing a tab pushes, so Back walks tabs.
 A tab's label carries what its cards owe, loud, and no badge when nothing is owed (invariant 7). Each count is
 its card's own, through that card's query (`useAdminOwed`, `owed.ts`; shared cache): Form 4/As
 and held rows owed, the Price feed repairs lists, owed company-list conflicts, splits to review and
-unlisted jumps, each Shared facts card's companies, Stale companies' To decide, failed onboarding names. Data flags (read-only, clearing
+unlisted jumps, each Shared facts card's companies (the audit's must-see values included, each company once), Stale companies' To decide, failed onboarding names. Data flags (read-only, clearing
 elsewhere) and Insider history flags add none; Issues owes nothing, so its label shows only a muted count of what
 is open. Inside a queue card only the title's owed count is loud; a card with several owed lists heads each in
 the plain color. The triggers' jobs live above the tabs: a run in flight survives a tab change.
@@ -110,7 +110,8 @@ The first card, from `GET /admin/status`.
 ### Shared facts
 
 The queue of shared values awaiting the steward, split over Facts & flags and Cash & burn, Fact coverage and the company
-page: [ADMIN_FACTS](ADMIN_FACTS.md). A row opens its company in a side panel ("The side panel"); switching rows
+page: [ADMIN_FACTS](ADMIN_FACTS.md). The Audit findings card also shows the nightly share-count audit: when it ran,
+the values that may show a wrong number (owed, with Raise as findings) and two quiet folds. A row opens its company in a side panel ("The side panel"); switching rows
 with the Fix form open drops its unsaved draft ("Known limits").
 
 ### Stale companies

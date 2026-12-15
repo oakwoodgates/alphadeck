@@ -104,6 +104,8 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
   const nShares = sc ? (sc.shares_outstanding ?? 0) : null;
   const nUserFlags = sc ? (sc.user_flags ?? 0) : null;
   const nFindings = sc ? (sc.audit_findings ?? 0) : null;
+  // the share-count audit's must-see values with no open finding: `facts` already counts each of their companies once
+  const nMustSee = sc ? (sc.audit_must_see ?? 0) : null;
   const nFacts = sc ? (sc.facts ?? 0) : null;
   const nCash = sc ? (sc.cash_burn ?? 0) : null;
   const companies = (n: number) => `${n} ${n === 1 ? "company" : "companies"}`;
@@ -178,6 +180,7 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
         (nShares ?? 0) > 0 && `${companies(nShares ?? 0)} on Share count`,
         (nUserFlags ?? 0) > 0 && `${companies(nUserFlags ?? 0)} on User flags`,
         (nFindings ?? 0) > 0 && `${companies(nFindings ?? 0)} on Audit findings`,
+        (nMustSee ?? 0) > 0 && `${companies(nMustSee ?? 0)} may show a wrong number`,
       ]),
       loud: (nFacts ?? 0) > 0,
       failed: failedRead(queueQ),
