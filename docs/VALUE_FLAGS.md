@@ -151,6 +151,10 @@ audit found. It is never a user's flag, and nothing user-side reads it.
   audit shows it and raises that value again only when the value or a finding changes. A reopen keeps the origin and
   refuses when a newer finding is open on the value (`newer_finding_open`). A closed finding stays in the block's
   History, gray (WB#2).
+- **Must see.** The audit's report marks which loud values may show a wrong number (MUST SEE) and which are quiet;
+  the apply still raises one finding per loud value. The key is unchanged, except that a row carrying `vendor-gap`
+  has a key that includes the two compared numbers (the count as compared and Massive.com's), so its keep holds
+  until either changes ([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md#verifying-an-extractor-change)).
 - **A stale-company decision** closes, as `kept`, an open finding on the same count whose only check is
   `stale-18m`, keeping its key ([STALE_COMPANIES](STALE_COMPANIES.md)).
 

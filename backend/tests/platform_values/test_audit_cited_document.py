@@ -340,7 +340,7 @@ def test_the_audit_reads_a_cited_document_from_the_submission_and_lists_the_rest
     # the report lists every UNAUDITED row with its reason, and the header's count is the sum of those rows
     md = (tmp_path / "audit.md").read_text(encoding="utf-8")
     assert doc["counts"]["unaudited_values"] == 2
-    assert "UNAUDITED (not cached): 2" in md
+    assert "UNAUDITED (could not be read): 2" in md
     section = md.split("## UNAUDITED (2)")[1]
     listed = [ln for ln in section.splitlines() if ln.startswith("- ")]
     assert len(listed) == 2
