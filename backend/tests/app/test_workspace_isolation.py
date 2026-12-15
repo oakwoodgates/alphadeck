@@ -26,6 +26,7 @@ DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
 
 from __future__ import annotations
 
+import json
 import re
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
@@ -527,6 +528,56 @@ def test_the_stewards_confirm_lands_in_the_data_tenant_and_every_workspace_reads
     assert any(p["detail"].get("set_by") == "steward" for p in a_m["market_cap"]["provenance"])
     assert not any("ratified_by" in p["detail"] for p in a_m["market_cap"]["provenance"])
     assert a_m["runway"]["value"] == 30.0  # 30M cash / (3M a quarter / 3) = 30 months
+
+
+def test_a_fix_note_stays_with_the_steward_and_never_reaches_a_users_meters_or_mcp(world, db):
+    """The steward's note on a Fix is stored only on the decision: a plain user's meter provenance (the scored
+    member read) and the MCP triage member view built from it never carry it, while the steward's company page
+    history does. A share count and a cash/burn value, through the Admin Fix and the Workbench confirm.
+    """
+    triage = pytest.importorskip("agent_tools.views.research.triage")
+    from agent_tools.views.research.common import ResearchRequest
+
+    s, sid, asof = world["s"], world["sid"], world["asof"]
+    secret = "STEWARD-ONLY: the 10-Q cover sentence; Massive.com agrees"
+    day = (asof - timedelta(days=30)).isoformat()
+    ref = "https://example.test/10q.htm#fix"
+    r = s.post(
+        f"/admin/platform-values/{sid}/correct",
+        json={
+            "fact_type": "shares_outstanding",
+            "shares": 50_000_000,
+            "source_ref": ref,
+            "event_date": day,
+            "note": secret,
+        },
+    )
+    assert r.status_code == 200, r.text
+    r = _platform_value(s, sid, asof, "cash_burn", note=secret)
+    assert r.status_code == 200, r.text
+    scored = (
+        world["a"]
+        .get(f"/workbench/theses/{world['a_id']}/scored", params={"asof": asof.isoformat()})
+        .json()
+    )
+    (a_m,) = scored["members"]
+    # the steward's values do reach A (so the check below is not vacuous) ...
+    assert any(p["detail"].get("set_by") == "steward" for p in a_m["market_cap"]["provenance"])
+    assert any(p["detail"].get("set_by") == "steward" for p in a_m["runway"]["provenance"])
+    # ... and their note does not, in the read or in the MCP member view built from it
+    assert secret not in json.dumps(scored)
+    req = ResearchRequest(
+        thesis={"id": str(world["a_id"]), "name": "A"},
+        asof=asof.isoformat(),
+        section="member",
+        t=a_m["ticker"],
+    )
+    assert secret not in json.dumps(triage.view(scored, req), default=str)
+    # the steward's company page history carries it, on each decision
+    page = s.get(f"/admin/platform-values/{sid}").json()
+    for key in ("shares", "cash_burn"):
+        assert page[key]["decisions"][0]["reason"] == secret, key
+        assert all(secret not in (v.get("note") or "") for v in page[key]["versions"]), key
 
 
 def test_the_stewards_confirm_dated_before_the_shown_value_is_refused(world, db):

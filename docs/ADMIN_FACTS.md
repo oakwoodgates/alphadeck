@@ -100,8 +100,9 @@ offers a plain-English explanation that never supplies a value (`POST /workbench
 (Approve, Fix as `correct`, Dismiss, Undo, Pin, Unpin) follow [PLATFORM_VALUES](PLATFORM_VALUES.md), "The steward".
 Approve and Fix each take a required note (at least 20 characters: the filing, the sentence that decides it, the
 second source; the button stays disabled until it is filled); the decision list shows it as plain text, and "no note
-recorded" on an older decision. Value flags close or reopen here ([VALUE_FLAGS](VALUE_FLAGS.md), "The steward's side"). Extract now runs
-extraction's per-company step on a click, a steward attempt with no undo
+recorded" on an older decision. It is stored only on the decision, so no user sees it. Value flags close or reopen
+here ([VALUE_FLAGS](VALUE_FLAGS.md), "The steward's side"). Extract now runs extraction's per-company step on a
+click, a steward attempt with no undo
 ([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md)); each value's history lists recent attempts. Every write refreshes
 the queue and Fact coverage.
 

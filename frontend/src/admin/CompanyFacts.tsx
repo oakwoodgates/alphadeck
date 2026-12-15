@@ -45,7 +45,6 @@ import {
   countsFromWords,
   day,
   decisionHead,
-  decisionNote,
   decisionWords,
   explainBody,
   extractLine,
@@ -330,7 +329,6 @@ function ValueBlock({
     setForm(null);
     setDismissOpen(false);
     setReason("");
-    setApproveOlder(null);
     setPinNote("");
   }, [v]);
 
@@ -343,6 +341,14 @@ function ValueBlock({
   const candidates = v.candidates ?? [];
   const versions = v.versions ?? [];
   const pinEvent = pinEventOf(v);
+  // an older candidate's open note box, and its typed text, outlive a background refetch: it closes only when that
+  // candidate is no longer an open, superseded flag (approved, dismissed or gone)
+  const olderStillOpen =
+    approveOlder !== null &&
+    candidates.some((c, i) => c.id === approveOlder && c.outcome === "flag" && isOpen(c) && i > 0);
+  useEffect(() => {
+    if (approveOlder !== null && !olderStillOpen) setApproveOlder(null);
+  }, [approveOlder, olderStillOpen]);
   const error = errorFor(factType, m);
 
   const lastStanding = decisions.find(isStanding);
@@ -519,7 +525,7 @@ function ValueBlock({
       {undoneOne && (
         <div className="cf-last cf-quiet" data-testid="cf-undone-note">
           {decisionHead(undoneOne)} was undone
-          {decisionNote(undoneOne) ? ` (its note: ${decisionNote(undoneOne)})` : ""}.{" "}
+          {undoneOne.reason?.trim() ? ` (its note: ${undoneOne.reason.trim()})` : ""}.{" "}
           {undoneOne.action === "correct" && canCorrectAgain(undoneOne) ? (
             <button type="button" className="adm-minibtn" disabled={busy} onClick={() => correctAgain(undoneOne)}>
               Fix again

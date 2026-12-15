@@ -933,7 +933,8 @@ describe("CompanyFacts: the actions and their way back", () => {
     const user = userEvent.setup();
     // the way back is on the page without opening the history
     const note = within(sharesBlock()).getByTestId("cf-undone-note");
-    expect(note).toHaveTextContent(`Fixed by ${STEWARD} on 2026-11-14 was undone`);
+    expect(note).toHaveTextContent(`Fixed by ${STEWARD} on 2026-11-14 was undone.`); // no note: no clause
+    expect(note).not.toHaveTextContent("its note");
     await user.click(within(note).getByRole("button", { name: "Fix again" }));
     expect(within(sharesBlock()).getByLabelText("Share count")).toHaveValue("7777777");
     expect(within(sharesBlock()).getByLabelText("As of (the date the filing states)")).toHaveValue("2026-09-01");
@@ -1127,6 +1128,36 @@ describe("CompanyFacts: nothing vanishes", () => {
       candidateId: older.id,
       note: NOTE,
     });
+  });
+
+  it("keeps an older candidate's open note box and its text across a refetch, and closes it once it is decided", async () => {
+    const newest = cand({ id: "c0000000-0000-4000-8000-000000000003", event_date: "2026-09-30" });
+    const older = cand({ id: "c0000000-0000-4000-8000-000000000002", event_date: "2026-06-30" });
+    const page = (o: Record<string, any>) =>
+      company({ state: "awaiting_steward", reason: null, awaiting: newest, candidates: [newest, o] });
+    serve(page(older));
+    const view = renderPage();
+    const user = userEvent.setup();
+    await user.click(within(sharesBlock()).getByRole("button", { name: /History/ }));
+    const row = () => within(within(sharesBlock()).getByTestId("cf-candidates")).getAllByTestId("cf-candidate-row")[1];
+    await user.click(within(row()).getByRole("button", { name: "Approve…" }));
+    await user.type(within(row()).getByLabelText("Approve note (required)"), "half typed");
+    // a background refetch: a new object, the same candidates
+    serve(page({ ...older }));
+    view.rerender(
+      <MemoryRouter>
+        <CompanyFacts securityId={SEC} asof={null} back={null} />
+      </MemoryRouter>,
+    );
+    expect(within(row()).getByLabelText("Approve note (required)")).toHaveValue("half typed");
+    // the candidate is decided: its box closes
+    serve(page({ ...older, decision: dec({ candidate_id: older.id }) }));
+    view.rerender(
+      <MemoryRouter>
+        <CompanyFacts securityId={SEC} asof={null} back={null} />
+      </MemoryRouter>,
+    );
+    expect(within(row()).queryByLabelText("Approve note (required)")).toBeNull();
   });
 
   it("the history is closed until asked for", () => {

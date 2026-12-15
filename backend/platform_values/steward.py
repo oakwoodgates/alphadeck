@@ -821,7 +821,9 @@ def correct(
 ) -> StewardOutcome:
     """CORRECT the company's value: the steward's own values, citing the filing (``source_ref``, required) and
     its date (``event_date`` -> ``valid_from``), stamped with the steward's email, plus a ``correct`` decision.
-    ``note`` (required, ``decision_note``) is the steward's reason, stored on the decision and as the fact's note.
+    ``note`` (required, ``decision_note``) is the steward's reason, stored ONLY on the decision (steward routes
+    read it): the fact's own note, which every workspace's meter provenance shows, is the closed candidate's note
+    (``candidate_id``), else None, without its pace when the correction states none.
     With ``candidate_id`` the decision also closes that candidate (it must be this company's and type's, and
     open).
 
@@ -858,14 +860,13 @@ def correct(
     # a cash/burn correction that does not state the year-to-date pace stores none, and keeps no old pace in its
     # note either: that pace would no longer describe the corrected burn (a reader falls back to the note only for
     # a row written before 0209, whose pace columns are NULL)
-    kept_note = (
-        drop_pace(reason)
-        if fact_type == "cash_burn" and values.get("ytd_quarterly_burn_usd") is None
-        else reason
-    )
+    drop = fact_type == "cash_burn" and values.get("ytd_quarterly_burn_usd") is None
 
     def body() -> StewardOutcome:
         publication: dict[str, Any] = {}
+        # the fact's note is the closed candidate's own (machine) note, never the steward's words: a fact note
+        # reaches every workspace through the meter provenance (``workbench.scoring._prov``)
+        kept_note: str | None = None
         if candidate_id is not None:
             cand = _candidate(conn, candidate_id)
             if cand["security_id"] != security_id or cand["fact_type"] != fact_type:
@@ -875,6 +876,9 @@ def correct(
                 )
             _open(conn, cand)
             publication = _candidate_publication(cand, values, event_date)
+            kept_note = cand.get("note")
+        if drop:
+            kept_note = drop_pace(kept_note)
         today = _today()
         _check_shown(
             conn, security_id, fact_type, source_ref=source_ref, event_date=event_date, today=today

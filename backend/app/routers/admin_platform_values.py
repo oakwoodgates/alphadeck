@@ -835,7 +835,7 @@ class _CorrectBase(BaseModel):
     """The filing the value comes from (``source_ref``, required) and the value's as-of date, the date the filing
     states it as of, never its filing date (``event_date``: on or after the value shown and not after today), the
     ``note`` (required, at least 20 characters after trimming: the filing, the sentence that decides it, the second
-    source; stored on the decision and the fact), and an optional ``candidate_id`` the fix closes (this company's and
+    source; stored only on the decision, never on the fact, whose note users' meters show), and an optional ``candidate_id`` the fix closes (this company's and
     type's, still open).
     """
 

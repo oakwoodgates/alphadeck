@@ -2640,7 +2640,7 @@ function usePlatformAction<TVars extends { securityId: string }, TOut = CompanyV
 type ActionVars = { securityId: string; factType: PlatformFactType };
 const noteBody = (note?: string) => (note?.trim() ? { note: note.trim() } : {});
 
-// APPROVE a flagged candidate: its own stored value becomes the company's value (the optional note rides along).
+// APPROVE a flagged candidate: its own stored value becomes the company's value.
 // APPROVE: the steward's note is required (the server refuses one under its floor with its own sentence).
 export function useApproveCandidate() {
   return usePlatformAction(async (vars: ActionVars & { candidateId: string; note: string }) => {
