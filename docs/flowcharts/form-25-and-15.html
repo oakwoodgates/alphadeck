@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Form 25 / 25-NSE &amp; Form 15 — Alpha Deck Flowchart</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./_assets/flowchart.css">
+</head>
+<body>
+<script>
+window.FLOWCHART_DATA = {
+  meta: {
+    badge: "SEC · 25 / 25-NSE & 15",
+    title: "Form 25 / 25-NSE & Form 15 Processing Flowchart",
+    subtitle: "Derive-on-read stopped-tape monitor (pipeline/tape_health.py · ingest/edgar/form25.py) · Admin Price Feed Repairs",
+    mdHref: "./form-25-and-15.md",
+    worldWidth: 1540,
+    worldHeight: 2460
+  },
+  overview: {
+    description: "SEC delisting notifications (`25-NSE`, `25`) and deregistration forms (`15-12B`, `15-12G`, plus `15-15D` and `15F-*` for unpriceable evidence and secondary consumers). Unlike signal tapes, these forms are NEVER written to a signal fact table and NEVER feed a CallCard: they are derived on read during each live nightly pass from cached submissions JSON to classify stopped price tapes (`closed`, `renamed`, `unpriceable`, or plain `stale` repair) and attach deregistration evidence for steward Admin triage.",
+    invariants: [
+      "#1 No lookahead",
+      "#3 Deterministic triggers",
+      "#6 Explainability",
+      "#7 Inverse loudness",
+      "#9 Recall is sacred",
+      "#10 Model recommends; person decides",
+      "WB#1 Reversibility",
+      "WB#3 Honest loudness"
+    ],
+    outputs: [
+      "Monitor artifact: per-thesis `tape_stale` rows (`closed_at`, `renamed`, `unpriceable`, `acknowledged`, `deregistered`, `massive_ref`) and `expected_price_misses` in `data/cron_runs/<started>.json`.",
+      "Admin triage: `GET /admin/status` and `/admin/price-feed/*` steward actions (Adopt, Set symbol, Acknowledge, Mark limited history, each with Undo/Revoke).",
+      "Display & secondary consumers: Cockpit `price_feed_stopped` data flag, Track Record `ended_companies`, Gardener lifecycle events, Stale Companies proposals, Successor-CIK relevance, and SPAC Radar."
+    ]
+  },
+  stats: [
+    { label: "Delisting Forms (Closed Monitor)", value: "`25-NSE`, `25`, `15-12B`, `15-12G` (`submissions.DELISTING_FORMS`)" },
+    { label: "Deregistration Evidence (Form 15)", value: "`15-12B`, `15-12G`, `15-15D`, `15F-12B`, `15F-12G`, `15F-15D` (`DEREGISTRATION_FORMS`)" },
+    { label: "Storage Model", value: "Derive-on-read (no fact table; Form 25 docs cached forever under `forms/{acc}/{doc}`)" },
+    { label: "Call Engine Isolation", value: "Monitor only — zero imports from `calls/` or `signals/`; never placed on `CallCard`" }
+  ],
+  stages: [
+    { id: "S1", shortLabel: "1. Gather Facts", label: "1. Fact Gathering & Enumeration", sub: "pipeline/ingest_thesis.py::_stop_facts · ingest/edgar/submissions.py", x: 56, y: 20, w: 1428, h: 174 },
+    { id: "S2", shortLabel: "2. Stale & Rename", label: "2. Recency Gate & Rename Guard", sub: "pipeline/tape_health.py::stale_tapes / classify_stop", x: 56, y: 260, w: 1428, h: 420 },
+    { id: "S3", shortLabel: "3. Window & Class", label: "3. Proximity Window & Form 25 Class Check", sub: "pipeline/tape_health.py · ingest/edgar/form25.py", x: 56, y: 750, w: 1428, h: 850 },
+    { id: "S4", shortLabel: "4. Effects & Artifact", label: "4. Nightly Effects & Run Artifact", sub: "pipeline/price_feed.py · pipeline/daily.py · pipeline/cron_run_log.py", x: 56, y: 1672, w: 1428, h: 326 },
+    { id: "S5", shortLabel: "5. Admin & Consumers", label: "5. Admin Triage & Secondary Consumers", sub: "app/routers/admin_price_feed.py · data_flags.py · gardener/ · platform_values/", x: 56, y: 2068, w: 1428, h: 360 }
+  ],
+  nodes: [
+    // STAGE 1
+    {
+      id: "T1", stage: "S1", kind: "trigger", x: 84, y: 80, w: 280, h: 80,
+      kicker: "RUN TRIGGER", title: "Nightly Live Pass & Ingest", sub: "pipeline/daily.py -> ingest_thesis.py",
+      summary: "Evaluates stopped price tapes only on live nightly passes (`allow_live=True`) with `tape_stale_days > 0`. Cache-only `--no-live` runs skip tape evaluation (`tape_evaluated=false`) so they never reset the newly-stale baseline.",
+      details: [
+        "Deferred onboarding names (`onboarding_deferred=True`) are excluded from tape judgment because their price leg did not run tonight.",
+        "Under `nightly_walk_once`, `WalkMemo` reuses a clean company walk's state facts (`tape_edge`, `delisting_filings`, `deregistration`, `edgar_tickers`, `sec_map_tickers`) across theses holding the same company.",
+        "Even when another writer holds a company's advisory lock (`lock_busy`), `_held_result` still reads `_tape_edge` and `_stop_facts` so the monitor never misreads a held name as missing its tape."
+      ],
+      invariants: ["#1 No lookahead", "#9 Recall is sacred"],
+      code: ["backend/pipeline/daily.py::_run_daily_loop", "backend/pipeline/ingest_thesis.py::_ingest_one", "backend/pipeline/ingest_thesis.py::_held_result"]
+    },
+    {
+      id: "E1", stage: "S1", kind: "external", x: 432, y: 80, w: 300, h: 80,
+      kicker: "CACHED SEC SOURCES (0 EXTRA FETCHES)", title: "Submissions JSON & Ticker Map", sub: "submissions/CIK{10}.json · company_tickers_exchange.json",
+      summary: "Reads the company's current CIK submissions JSON cached moments earlier by the Form 4, 8-K, and 13D/G legs (5-minute `RECURRING_CACHE_TTL_S`), plus the cached weekly SEC ticker map on disk.",
+      details: [
+        "Current `sec.cik` only — deliberately never walks predecessor CIKs: a predecessor's Form 15 is the succession itself, never a stop of this security's tape.",
+        "SEC ticker map (`sec_tickers.cached_tickers_for_cik`): disk-only read of `company_tickers_exchange.json`, memoized per `(path, mtime_ns)`. Second rename source checked whenever `edgar_tickers` did not already fire `RENAMED`.",
+        "Fail-open toward loud: missing CIK or a read error degrades to empty stop facts (`delisting=()`, `edgar_tickers=None`) so no tape is ever silenced on a missing read (#9)."
+      ],
+      invariants: ["#9 Recall is sacred", "#11 Exact membership"],
+      code: ["backend/pipeline/ingest_thesis.py::_stop_facts", "backend/ingest/edgar/submissions.py::fetch_submissions", "backend/securities/sec_tickers.py::cached_tickers_for_cik"]
+    },
+    {
+      id: "E2", stage: "S1", kind: "process", x: 800, y: 80, w: 300, h: 80,
+      kicker: "PURE ENUMERATION", title: "Enumerate Forms 25 & 15 + Tickers", sub: "delisting_filings · deregistration · edgar_tickers",
+      summary: "Walks `filings.recent` (~1,000 newest filings) with pure deterministic readers. Deliberately returns ALL delisting forms rather than picking the newest: a form on file alone is never a close.",
+      details: [
+        "`delisting_filings(subs)`: collects every row in `DELISTING_FORMS` (`25-NSE`, `25`, `15-12B`, `15-12G`) as `DelistingFiling(form, filed, accession, primary_doc, cik)`, sorted newest-first; skips blank or malformed dates.",
+        "`deregistration(subs)`: finds the newest Form 15 / 15F in `DEREGISTRATION_FORMS` (`15-12B`, `15-12G`, `15-15D`, `15F-12B`, `15F-12G`, `15F-15D`) plus 8-K-family events in the `DEREGISTRATION_EVENT_DAYS` (45) calendar days up to it carrying items `1.03`, `2.01`, `3.03`, `5.01` or forms `8-K15D5` / `8-K15D5/A`.",
+        "`edgar_tickers(subs)`: upper-cased current EDGAR `tickers` tuple (`()` = lists none; `None` = not read)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability"],
+      code: ["backend/ingest/edgar/submissions.py::DELISTING_FORMS", "backend/ingest/edgar/submissions.py::delisting_filings", "backend/ingest/edgar/submissions.py::DEREGISTRATION_FORMS", "backend/ingest/edgar/submissions.py::deregistration", "backend/ingest/edgar/submissions.py::edgar_tickers"]
+    },
+    {
+      id: "E3", stage: "S1", kind: "process", x: 1168, y: 80, w: 292, h: 80,
+      kicker: "FACTS ONLY (NO JUDGMENT)", title: "Attach Monitor Facts to NameResult", sub: "tape_edge · delisting_filings · deregistration · 404",
+      summary: "Carries the raw listing, filing, and tape-edge facts on `NameResult` up to `pipeline/daily.py`, where `asof` is a parameter and time is never ambient.",
+      details: [
+        "`_tape_edge` runs `latest_bar_date` (`MAX(d)` on `fact_price_eod`) AFTER the price leg and OUTSIDE its `try/except`, so a failing price leg still reports where the stored tape actually ends.",
+        "Also carries `price_symbol`, `price_symbol_basis` (to detect `system:rename-pin`), `price_not_found` (HTTP 404 fact for expected-miss excusal), and rename display evidence (`edgar_name`, `former_names`, item `5.03` 8-Ks).",
+        "No judgment runs inside `ingest_thesis.py`: `pipeline/tape_health.py` stays pure."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability"],
+      code: ["backend/pipeline/ingest_thesis.py::NameResult", "backend/pipeline/ingest_thesis.py::_tape_edge", "backend/pipeline/ingest_thesis.py::_is_not_found"]
+    },
+
+    // STAGE 2
+    {
+      id: "D_STALE", stage: "S2", kind: "decision", x: 590, y: 316, w: 320, h: 72,
+      kicker: "DECISION · RECENCY GATE", title: "Price Tape Stale?", sub: "is_tape_stale(edge, asof, tape_stale_days)",
+      summary: "Deduplicates `NameResult` rows by `security_id` (first-seen order) and tests whether the price tape has gone silent. Classification runs ONLY for tapes already judged stale.",
+      details: [
+        "Stale when `edge is None` (never priced) OR `(asof - edge).days >= tape_stale_days` (calendar days, because `domain/market_time.py` has no trading calendar).",
+        "At the default threshold, a Friday close stays fresh through Tuesday's pass (4 days) and reads stale on Wednesday's (5 days), tolerating a weekend plus a Monday or Friday holiday.",
+        "`tape_stale_days <= 0` disables the price-tape monitor completely."
+      ],
+      invariants: ["#1 No lookahead", "#7 Inverse loudness"],
+      code: ["backend/pipeline/tape_health.py::is_tape_stale", "backend/pipeline/tape_health.py::_stale", "backend/pipeline/tape_health.py::stale_tapes"]
+    },
+    {
+      id: "LIVE_SKIP", stage: "S2", kind: "skip", x: 1120, y: 316, w: 316, h: 72,
+      kicker: "FRESH TAPE", title: "Live Tape — Not Classified", sub: "0 Form 25 fetches · not emitted",
+      summary: "A security whose bars are still arriving is never classified closed or renamed, even if it carries a recent Form 25-NSE for warrants or notes.",
+      details: [
+        "Saves every Form 25 document read for active names: `classify_stop` and its `removes_other_class` hook are invoked only after `is_tape_stale` returns `True`."
+      ],
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/pipeline/tape_health.py::_stale"]
+    },
+    {
+      id: "D_RENAME", stage: "S2", kind: "decision", x: 580, y: 448, w: 340, h: 74,
+      kicker: "DECISION · RENAME GUARD (FIRST)", title: "Listed Under Another Symbol?", sub: "edgar_tickers OR sec_map_tickers disjoint from ours",
+      summary: "Runs BEFORE delisting proximity so a ticker rename or exchange-to-OTC move with a Form 25 at the edge is never mislabeled closed.",
+      details: [
+        "Builds `ours` = `{price_symbol}` when `is_rename_pin(price_symbol_basis)` (`system:rename-pin`, where master `ticker` is already SEC's new ticker that the price leg intentionally does not read), else `{ticker, price_symbol}`.",
+        "Checks case-insensitive MEMBERSHIP (never `tickers[0]`, because EDGAR lists multiple classes side by side) against `edgar_tickers` first, then against cached SEC map `sec_map_tickers` (`company_tickers_exchange.json`).",
+        "An empty (`()`) or unread (`None`) ticker list never fires the rename guard."
+      ],
+      invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
+      code: ["backend/pipeline/tape_health.py::classify_stop", "backend/domain/price_feed_basis.py::is_rename_pin"]
+    },
+    {
+      id: "OUT_RENAMED", stage: "S2", kind: "event", x: 1120, y: 448, w: 316, h: 74,
+      kicker: "CLASSIFICATION · LOUD REPAIR", title: "Classify: RENAMED", sub: "renamed=True · closed_at=None · carries tickers",
+      summary: "Marks the stopped tape as a rename-starved feed gap (never closed, even if a Form 25 sits on the exact last bar) and carries the listed symbols for the nightly splice probe.",
+      details: [
+        "When the rename fired via `sec_map_tickers` (when `edgar_tickers` did not trigger it), `edgar_tickers` on the result is set to `sec_map_tickers` so `run_rename_probe` splices those symbols.",
+        "Display-only marker inside `tape_health.py`: never mutates `security_master.price_symbol`."
+      ],
+      invariants: ["#6 Explainability", "#9 Recall is sacred"],
+      code: ["backend/pipeline/tape_health.py::classify_stop", "backend/pipeline/tape_health.py::StopClassification"]
+    },
+    {
+      id: "D_EDGE", stage: "S2", kind: "decision", x: 590, y: 584, w: 320, h: 76,
+      kicker: "DECISION · LAST BAR REQUIRED", title: "Has Stored Last Bar?", sub: "edge is not None (needed for proximity window)",
+      summary: "Checks whether the security has at least one stored price bar (`edge`). Without a last bar there is no date to measure proximity against, so a never-priced name can never be closed by `classify_stop`.",
+      details: [
+        "`edge is None` -> routed to `OUT_UNPRICE` (`is_unpriceable` is True because `kind == 'price'`, `edge is None`, `closed_at is None`, and `not renamed`).",
+        "`edge is not None` -> enters Stage 3 proximity window evaluation."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/pipeline/tape_health.py::classify_stop", "backend/pipeline/tape_health.py::is_unpriceable"]
+    },
+    {
+      id: "OUT_UNPRICE", stage: "S2", kind: "event", x: 88, y: 584, w: 312, h: 76,
+      kicker: "CLASSIFICATION · NEVER PRICED", title: "Classify: UNPRICEABLE (+ Form 15)", sub: "is_unpriceable · mark_deregistered · mark_acknowledged",
+      summary: "A price row with zero stored bars that is neither closed nor renamed. Attaches Form 15 deregistration evidence when EDGAR lists no ticker, and checks steward acknowledgments.",
+      details: [
+        "`mark_deregistered(row, evidence)`: attaches `deregistration` (newest Form `15`/`15F` + 45-day 8-K events with SEC item titles only) ONLY when `row.unpriceable` AND `row.edgar_tickers == ()`. Evidence, never a class — row stays unpriceable and loud.",
+        "`mark_acknowledged(rows, acknowledged)`: marks `acknowledged=True` ONLY on an unpriceable row whose security has an active `price_feed_ack` (`action='acknowledge'`). An acknowledgment can never silence a tape that once had bars and later stopped.",
+        "Unacknowledged -> loud repair path (pages once); acknowledged -> quiet path (404 excused, still listed)."
+      ],
+      invariants: ["#6 Explainability", "#9 Recall is sacred", "WB#3 Honest loudness"],
+      code: ["backend/pipeline/tape_health.py::is_unpriceable", "backend/pipeline/tape_health.py::mark_deregistered", "backend/pipeline/price_feed.py::mark_acknowledged"]
+    },
+
+    // STAGE 3
+    {
+      id: "WIN", stage: "S3", kind: "process", x: 550, y: 806, w: 400, h: 76,
+      kicker: "PROXIMITY WINDOW & ORDERING", title: "Filter & Sort Window Candidates", sub: "[edge - before_days, edge + after_days] AND filed <= asof",
+      summary: "Filters `delisting_filings` (`25-NSE`, `25`, `15-12B`, `15-12G`) to filings near the tape's last bar and visible by `asof` (#1), then sorts nearest-first so document reads stop at the first qualifying form.",
+      details: [
+        "Window bounds: `max(0, before_days)` before `edge` (Form 25 is filed ahead of removal) and `max(0, after_days)` after `edge` (Form 15 deregistration often lags delisting by weeks). Negative settings clamp to 0.",
+        "No-lookahead guard (#1): requires `f.filed <= asof` so a filing the night could not have seen never explains the stop.",
+        "Sort key: `(abs((f.filed - edge).days), -f.filed.toordinal())` — nearest calendar distance to `edge` first; exact distance tie goes to the later filing."
+      ],
+      invariants: ["#1 No lookahead", "#3 Deterministic triggers"],
+      code: ["backend/pipeline/tape_health.py::classify_stop", "backend/domain/settings.py::Settings.tape_closed_before_days"]
+    },
+    {
+      id: "D_CAND", stage: "S3", kind: "decision", x: 580, y: 944, w: 340, h: 74,
+      kicker: "DECISION · CANDIDATE LOOP", title: "Next Candidate in Window?", sub: "Iterate nearest-first until one qualifies",
+      summary: "Walks the sorted window candidates one by one. Stops immediately on the first filing that counts as this security's close, minimizing Form 25 document reads.",
+      details: [
+        "If no candidate falls inside the window, or every Form 25 candidate in the window was rejected as another security class (`OTHER`), the loop exhausts and classifies the tape as a plain stale feed gap."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/pipeline/tape_health.py::classify_stop"]
+    },
+    {
+      id: "OUT_GAP", stage: "S3", kind: "event", x: 1120, y: 944, w: 320, h: 74,
+      kicker: "CLASSIFICATION · LOUD DEFAULT", title: "Classify: PLAIN STALE GAP", sub: "closed_at=None · renamed=False · repair row",
+      summary: "Default loud classification when no qualifying delisting or deregistration filing explains the stopped tape. Keeps the row visible and pageable so a silent vendor gap is never hidden.",
+      details: [
+        "Covers stopped tapes with no delisting filings, filings outside the proximity window, or only warrant/preferred/unit/note Form 25s inside the window."
+      ],
+      invariants: ["#7 Inverse loudness", "#9 Recall is sacred"],
+      code: ["backend/pipeline/tape_health.py::classify_stop"]
+    },
+    {
+      id: "D_F25", stage: "S3", kind: "decision", x: 580, y: 1080, w: 340, h: 74,
+      kicker: "DECISION · CLASS-CHECK SCOPE", title: "Is Candidate Form 25 / 25-NSE?", sub: "f.form in FORM_25 vs 15-12B / 15-12G",
+      summary: "Applies the security-class document check ONLY to removal-from-listing forms (`25`, `25-NSE`). Deregistration forms (`15-12B`, `15-12G`) count directly with zero document fetches.",
+      details: [
+        "`FORM_25 = frozenset({'25', '25-NSE'})` (parity-pinned between `tape_health.py` and `form25.py` by test).",
+        "Because candidates are checked nearest-first, if a `15-12G` sits nearer `edge` than a `25-NSE`, the `15-12G` closes the tape immediately without opening the `25-NSE`."
+      ],
+      invariants: ["#3 Deterministic triggers"],
+      code: ["backend/pipeline/tape_health.py::FORM_25", "backend/ingest/edgar/form25.py::FORM_25"]
+    },
+    {
+      id: "F15_COUNT", stage: "S3", kind: "process", x: 84, y: 1080, w: 296, h: 74,
+      kicker: "DEREGISTRATION DIRECT MATCH", title: "Form 15 Counts Directly", sub: "15-12B / 15-12G · 0 document fetches",
+      summary: "A Form `15-12B` or `15-12G` inside the proximity window closes the tape without fetching a document, setting `closed_at = f.filed`.",
+      details: [
+        "Only `15-12B` and `15-12G` are members of `DELISTING_FORMS` for `classify_stop` (`15-15D` and `15F-*` are in `DEREGISTRATION_FORMS` for unpriceable evidence and secondary consumers)."
+      ],
+      invariants: ["#3 Deterministic triggers"],
+      code: ["backend/ingest/edgar/submissions.py::DELISTING_FORMS", "backend/pipeline/tape_health.py::classify_stop"]
+    },
+    {
+      id: "F25_FETCH", stage: "S3", kind: "external", x: 540, y: 1216, w: 420, h: 82,
+      kicker: "IMMUTABLE CACHE + DETERMINISTIC PARSER", title: "Fetch & Parse Form 25 Document", sub: "forms/{acc}/{doc} · class_description() -> class_kind()",
+      summary: "Fetches the Form 25 / 25-NSE document once through the polite `EdgarClient` into the never-expiring `forms/` cache (`_IMMUTABLE_PREFIXES`), extracts the class description, and maps its leading phrase to `EQUITY`, `OTHER`, or `None`.",
+      details: [
+        "URL & cache: `form4_doc_url(cik, accession, primary_doc)` strips any `xsl.../` display prefix; cached forever at `forms/{accession}/{doc_name}`. Paper filings (`.paper` or blank doc), missing CIK, or any HTTP/decode error never raise — they return `Form25Class(text=None, kind=None, why=...)`.",
+        "Two document shapes (`class_description`): (1) XML `<descriptionClassSecurity>...</descriptionClassSecurity>` (exchange-filed `25-NSE`); (2) SEC HTML/text Form 25 template between `(Address...)` and `(Description of class of securities)` (issuer-filed `25`), stripping leading residue. Matches over 400 chars return `None`.",
+        "Leading-phrase classification (`class_kind`): splits on `;`, cuts each class before its explanation (`_HEAD_CUT`: `,`, `(`, `each`, `to purchase`, `exercisable`, `representing`, `consisting`, `convertible into`, `expiring`, `and`, `par value`, etc.), then matches in fixed order: (1) depositary (`ADS`/`ADR`/`Dep Shs`) -> `EQUITY` unless segment names preferred or debt -> `OTHER`; (2) preferred/pfd/preference, notes/debentures/bonds, warrants/rights -> `OTHER`; (3) units -> `OTHER` unless partnership/limited partner/beneficial interest/common units -> `EQUITY`; (4) common/ordinary/beneficial interest/capital stock -> `EQUITY`; (5) else `None`.",
+        "Multi-class reduction: ANY `EQUITY` segment -> `EQUITY`; else ANY `None` -> `None`; only ALL-`OTHER` -> `OTHER`."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability"],
+      code: ["backend/ingest/edgar/form25.py::fetch_form25_class", "backend/ingest/edgar/form25.py::class_description", "backend/ingest/edgar/form25.py::class_kind", "backend/ingest/edgar/client.py::_IMMUTABLE_PREFIXES"]
+    },
+    {
+      id: "D_CLASS", stage: "S3", kind: "decision", x: 560, y: 1362, w: 380, h: 76,
+      kicker: "DECISION · SECURITY CLASS POLICY", title: "Form 25 Class Reading?", sub: "delisted_class_is_other(): EQUITY | OTHER | Unknown",
+      summary: "Applies the asymmetric fail-safe policy: only a positive `OTHER` reading skips the Form 25; both `EQUITY` and `None` (unknown) count as this security's delisting.",
+      details: [
+        "`EQUITY`: removed the common, ordinary, or ADS equity -> counts as closed.",
+        "`OTHER`: removed only warrants, units, rights, notes, debentures, or preferred shares -> `delisted_class_is_other` returns `True`, skipping this Form 25 and trying the next-nearest window filing.",
+        "`None` (unknown): fail-safe fallback -> prints one warning line naming ticker, accession, filed date, and `why`, returns `False`, and counts as closed."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability"],
+      code: ["backend/ingest/edgar/form25.py::delisted_class_is_other"]
+    },
+    {
+      id: "F25_OTHER", stage: "S3", kind: "skip", x: 1120, y: 1362, w: 320, h: 76,
+      kicker: "NON-COMMON CLASS IGNORED", title: "Skip Non-Common Form 25", sub: "Warrants / preferred / units / notes -> try next",
+      summary: "Rejects a Form 25 whose every listed class is `OTHER` (for example, expiring SPAC warrants or redeemed preferred depositary shares) so it cannot silence a common-stock feed gap.",
+      details: [
+        "Loops back to `D_CAND` to test the next-nearest candidate in the proximity window (for example, a slightly later `15-12G` or separate common-stock `25-NSE`)."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/pipeline/tape_health.py::classify_stop", "backend/ingest/edgar/form25.py::OTHER"]
+    },
+    {
+      id: "F25_UNK", stage: "S3", kind: "process", x: 84, y: 1362, w: 296, h: 76,
+      kicker: "FAIL-SAFE FALLBACK (LOUD LOG)", title: "Unknown Class -> Warn & Count", sub: "Paper / fetch error / unrecognized -> closed",
+      summary: "When a Form 25 has no CIK, is a `.paper` filing, fails to fetch, has no class line, or names an unrecognized class, `delisted_class_is_other` prints one warning line with `why` and still counts it.",
+      details: [
+        "Never raises inside the nightly pass and never silences an unknown silently: the printed warning names the security, form, accession, filing date, and exact `why`."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/ingest/edgar/form25.py::fetch_form25_class", "backend/ingest/edgar/form25.py::delisted_class_is_other"]
+    },
+    {
+      id: "OUT_CLOSED", stage: "S3", kind: "event", x: 560, y: 1502, w: 380, h: 74,
+      kicker: "CLASSIFICATION · EXPECTED STOP", title: "Classify: CLOSED (Stopped Trading)", sub: "closed_at = f.filed · StaleTape.closed=True",
+      summary: "Marks the stopped price tape as legitimately closed on the qualifying filing's `filed` date. Kept in the monitor inventory forever (#9) but treated as expected and quiet (#7, WB#3).",
+      details: [
+        "Derive-on-read only: nothing persisted to a database table. If a ticker relists or resumes pricing, bars arrive, `is_tape_stale` turns `False`, and the closed classification clears on its own."
+      ],
+      invariants: ["#6 Explainability", "#7 Inverse loudness", "#9 Recall is sacred", "WB#3 Honest loudness"],
+      code: ["backend/pipeline/tape_health.py::classify_stop", "backend/pipeline/tape_health.py::StaleTape.closed"]
+    },
+
+    // STAGE 4
+    {
+      id: "QUIET_404", stage: "S4", kind: "process", x: 96, y: 1730, w: 390, h: 86,
+      kicker: "EXPECTED STOP · QUIET PATH", title: "Quiet Inventory & Excuse Price 404", sub: "StaleTape.quiet=True · excuse_expected_misses()",
+      summary: "Handles `closed` and `acknowledged` unpriceable rows: keeps them off the newly-stale page and removes expected vendor HTTP 404s from `NameResult` errors so `ingest_fresh` stays meaningful.",
+      details: [
+        "`expected_miss_reasons` + `excuse_expected_misses` (`pipeline/price_feed.py`): strips the `price` leg error ONLY when `price_not_found` is `True` (HTTP 404) and records an auditable `ExpectedPriceMiss(reason='closed'|'acknowledged')`. Non-404 price errors (5xx, timeout) and other legs stay loud.",
+        "The nightly price fetch STILL runs for closed and acknowledged names so a relisted name or newly served ticker is noticed automatically instead of becoming self-perpetuating."
+      ],
+      invariants: ["#6 Explainability", "#7 Inverse loudness", "#9 Recall is sacred"],
+      code: ["backend/pipeline/tape_health.py::StaleTape.quiet", "backend/pipeline/price_feed.py::expected_miss_reasons", "backend/pipeline/price_feed.py::excuse_expected_misses"]
+    },
+    {
+      id: "LOUD_DIFF", stage: "S4", kind: "process", x: 566, y: 1730, w: 380, h: 86,
+      kicker: "OPEN REPAIR · PAGE-ONCE DIFF", title: "Loud Repair Path & Newly-Stale Diff", sub: "Key: kind:security_id · previous_stale_tapes()",
+      summary: "Computes the cross-run newly-stale diff for all non-quiet rows (`renamed`, unacknowledged `unpriceable`, plain `stale` gap) BEFORE tonight's artifact is written.",
+      details: [
+        "Diff key is `f'{kind}:{security_id}'` (never the ticker, so ticker-less names and renames diff accurately).",
+        "Both current and baseline (`cron_run_log.previous_stale_tapes`, per-thesis carry-forward) exclude quiet rows (`closed` and `acknowledged`). A name moving `closed -> repair` or whose acknowledgment is revoked pages ONCE as news.",
+        "Renamed and unacknowledged unpriceable vendor 404s stay in `NameResult.leg_errors` and mark `ingest_fresh=False` until repaired."
+      ],
+      invariants: ["#7 Inverse loudness", "#9 Recall is sacred", "WB#3 Honest loudness"],
+      code: ["backend/pipeline/daily.py::_run_daily_pass_locked", "backend/pipeline/cron_run_log.py::previous_stale_tapes"]
+    },
+    {
+      id: "ENRICH_PROBES", stage: "S4", kind: "process", x: 1046, y: 1730, w: 396, h: 86,
+      kicker: "POST-LOOP EVIDENCE & PROBES", title: "Massive.com, Rename Probe & Auto-Adopt", sub: "mark_massive -> run_rename_probe -> run_auto_adopt",
+      summary: "Runs serially after `tape_stale_new` diffing and before `write_cron_run_log` to attach third-party symbol reference evidence and splice-verified rename recommendations.",
+      details: [
+        "`run_massive_reference` (`mark_massive`): runs first on EVERY non-closed `PRICE` row (`tape_crosscheck.names_of`, including acknowledged unpriceable rows; capped per night and carried forward across passes) to attach Massive.com ticker overview (`listed`, `active`, `type`, `delisted_utc`) and grouped-day `traded_on`. Evidence, never a class.",
+        "`run_rename_probe`: fetches each EDGAR symbol for `renamed` rows into a throwaway cache and splices against stored bars (`>= 5` shared closes, median ratio within 1%); also probes other EDGAR symbols for unacknowledged `unpriceable` rows (excluding acknowledged), marking listing class by convention (`/ADR`, OTC 5th letter `Y`/`F`).",
+        "`run_auto_adopt`: automatically adopts ONLY a `system:rename-pin` row that passes the strict splice rule (`>= 20` shared bars, exact x1.000), logging an undoable `system:auto-adopt` change; all other renames wait for steward Adopt (#10)."
+      ],
+      invariants: ["#6 Explainability", "#10 Model recommends; person decides"],
+      code: ["backend/pipeline/rename_probe.py::run_rename_probe", "backend/pipeline/rename_probe.py::run_auto_adopt", "backend/pipeline/massive_evidence.py::run_massive_reference", "backend/pipeline/tape_health.py::mark_massive"]
+    },
+    {
+      id: "ARTIFACT", stage: "S4", kind: "store", x: 566, y: 1882, w: 380, h: 86,
+      kicker: "RUN-OF-RECORD ARTIFACT (NO CALLCARD)", title: "Write Cron Run Log Artifact", sub: "data/cron_runs/<started>.json · monitor-only",
+      summary: "Serializes every thesis's `tape_stale` inventory (including quiet closed/acknowledged rows, `deregistered`, and `massive_ref`), `expected_price_misses`, `tape_stale_new`, `rename_probe`, and the pass's exact thresholds.",
+      details: [
+        "Strictly isolated from the call engine: `tape_health.py` imports nothing from `calls/` or `signals/`, and no day-varying monitor field ever enters `CallCard` (preserving `record_if_changed` idempotency).",
+        "Serves as the durable per-thesis carry-forward inventory (`carried_inventory`) read by Admin, Cockpit data flags, Track Record, and the next pass's diff."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability"],
+      code: ["backend/pipeline/cron_run_log.py::build_run_payload", "backend/pipeline/cron_run_log.py::write_cron_run_log", "backend/pipeline/cron_run_log.py::carried_inventory"]
+    },
+    {
+      id: "HEALTH_PAGE", stage: "S4", kind: "event", x: 1126, y: 1882, w: 316, h: 86,
+      kicker: "BENIGN-CLASS PAGE (ONCE)", title: "Emit HealthEvent Page", sub: "assess_health -> tape_stale_new (non-quiet only)",
+      summary: "Notifies the env ops channel once when new non-quiet price tapes go stale. Benign class: the nightly cron did its job and a feed needs steward triage, so Admin's cron verdict does not turn `unhealthy`.",
+      details: [
+        "Closed tapes and acknowledged unpriceable tapes never appear in `HealthEvent.tape_stale_new`.",
+        "Sent to the environment notifier, never to individual user workspace webhooks."
+      ],
+      invariants: ["#7 Inverse loudness", "WB#3 Honest loudness"],
+      code: ["backend/pipeline/daily.py::assess_health", "backend/notify/__init__.py::HealthEvent"]
+    },
+
+    // STAGE 5
+    {
+      id: "ADM_PANEL", stage: "S5", kind: "ui", x: 96, y: 2124, w: 390, h: 96,
+      kicker: "STEWARD TRIAGE (require_super_admin)", title: "Admin Status & Price Feed Repairs", sub: "GET /admin/status · _tape_out() · price_repairs_out()",
+      summary: "Overlays the newest carried live run artifact with live Postgres repair tables (`price_symbol_change`, `price_feed_ack`, `security_master`) to present stopped tapes across Feed Freshness (`_tape_out`) and Price Feed Repairs (`price_repairs_out`).",
+      details: [
+        "`closed` (`price_repairs_out`): quiet list showing `closed_at` and last bar `edge` — no repair needed; top-level `expected_misses` counts excused 404s across both `closed` and `acknowledged` rows.",
+        "`renamed` (`price_repairs_out`): loud list with `edgar_tickers`, EDGAR entity name, `formerNames`, item `5.03` 8-Ks, splice-probe candidates, and `massive_ref`.",
+        "`unpriceable` (`price_repairs_out`): loud list with vendor error, `deregistered` (Form 15/15F + 45-day 8-K SEC item titles -> recommends removing in basket editor), unpriced probe candidates, and `massive_ref`.",
+        "Plain stale gaps (`OUT_GAP`): not in `price_repairs_out`; rendered in Feed Freshness (`tape`) via `admin.py::_tape_out`. `acknowledged` & `limitations` render as quiet lists with one-click revoke/undo."
+      ],
+      invariants: ["#6 Explainability", "#9 Recall is sacred", "WB#3 Honest loudness"],
+      code: ["backend/app/routers/admin_price_feed.py::price_repairs_out", "backend/app/routers/admin.py::_tape_out", "backend/app/main.py"]
+    },
+    {
+      id: "ADM_ACT", stage: "S5", kind: "trigger", x: 566, y: 2124, w: 400, h: 96,
+      kicker: "STEWARD WRITES (WB#1 REVERSIBLE)", title: "Ratifications & Known Limitations", sub: "Adopt · Set Symbol · Acknowledge · Limited History · Undo",
+      summary: "Every steward repair under `/admin/price-feed/*` (`require_super_admin`) writes an append-only audit row in one transaction with an exact Undo/Revoke inverse (WB#1).",
+      details: [
+        "`POST /{id}/adopt` (`operator:adopt`): sets `price_symbol` from probed EDGAR candidates (refreshes entity name for renames; cross-class ADR/ordinary requires `confirm_class` when `price_feed_cross_class_adopt='confirm'`, or 409 when `'refuse'`). Undo restores prior columns byte-for-byte.",
+        "`POST /{id}/set-symbol` (`operator:set`): validates a steward-typed symbol with one live throwaway vendor pull (`>= 1` bar) before setting `price_symbol`.",
+        "`POST /{id}/acknowledge` (`operator:acknowledge`): appends `price_feed_ack` (`action='acknowledge'`) for an unpriceable row -> quiet + 404 excused until `/acks/{id}/revoke`.",
+        "`POST /{id}/limited-history` (`operator:limited-history`): marks a 1..5-bar vendor feed (`action='limited_history'`) with required reason; NEVER quiets a stale tape or excuses a 404. Basket removal for Form 15 rows stays in the basket editor (no second delete path)."
+      ],
+      invariants: ["#10 Model recommends; person decides", "WB#1 Reversibility"],
+      code: ["backend/app/routers/admin_price_feed.py::adopt_successor", "backend/app/routers/admin_price_feed.py::set_symbol", "backend/app/routers/admin_price_feed.py::acknowledge_unpriceable", "backend/app/routers/admin_price_feed.py::mark_limited_history"]
+    },
+    {
+      id: "FLAGS_TR", stage: "S5", kind: "ui", x: 1046, y: 2124, w: 396, h: 96,
+      kicker: "USER-FACING ARTIFACT READERS", title: "Cockpit Data Flags & Track Record", sub: "pipeline/data_flags.py · dashboards/track_record.py",
+      summary: "Consumes the nightly carried `StopReading` (`closed_at`, `renamed`, `acknowledged`, `edge`) for display and evaluation without re-deriving EDGAR evidence on request.",
+      details: [
+        "Cockpit `stopped_flag` (`pipeline/data_flags.py`): emits `KNOWN_WRONG` `price_feed_stopped` naming why (`Stopped trading <edge>: a delisting form was filed <closed_at>`, renamed, or plain gap), or returns `None` for acknowledged unpriceable rows. Only today's view borrows the carried reading (history views never leak today's EDGAR state, #1).",
+        "Track Record `ended_companies` (`app/routers/dashboards/track_record.py`): counts a stopped-feed company as genuinely ended ONLY when carried `closed_at <= asof` matches this stop's `edge` (never uses the heuristic `security_master.status`)."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability"],
+      code: ["backend/pipeline/data_flags.py::stopped_flag", "backend/pipeline/data_flags.py::run_reads", "backend/app/routers/dashboards/track_record.py::ended_companies"]
+    },
+    {
+      id: "OTHER_CONS", stage: "S5", kind: "ui", x: 96, y: 2280, w: 1346, h: 112,
+      kicker: "SECONDARY SUBSYSTEMS REUSING FORM 25 & FORM 15 HELPERS", title: "Gardener Lifecycle · Stale Companies · Successor-CIK Relevance · SPAC Radar", sub: "gardener/detectors.py · platform_values/stale.py · ingest/edgar/succession.py · radar/spac.py",
+      summary: "Four additional backend modules reuse `form25.py`, `submissions.py`, or `fact_filing_index` for Form 25 and Form 15 detection outside the nightly tape-health monitor.",
+      details: [
+        "Gardener Lifecycle (`gardener/detectors.py`): emits `delisting_form25` (suppressing `OTHER` classes via `make_form25_checker` -> `form25.delisted_class_is_other`; in cache-only mode, suppresses uncached Form 25s when active tickers exist) and `deregistration_form15` via `deregistration()` (suppressed when `edgar_tickers` is non-empty).",
+        "Stale Companies (`platform_values/stale.py`): reads stored `fact_filing_index` (0 SEC requests) for `DEREGISTRATION_FORMS` (`15-12B/G/15D`, `15F-*`) then `25`/`25-NSE` filed on or after the shown share count to propose `deregistered` or `delisted` on read (steward decides, #10).",
+        "Successor-CIK & Predecessor Links (`ingest/edgar/succession.py`, `pipeline/successor_cik.py`): surfaces predecessor `15-12B/G/15D` (+ `/A`) as evidence; flags `wrong_direction` when a CIK files an exit form (`EXIT_FORMS`: `15*`/`25*`) on or after its succession report unless it later filed a non-amended periodic report while still listing a ticker.",
+        "SPAC Radar (`radar/spac.py`): includes `25` and `25-NSE` in `KNOWN_ONLY_FORMS` to record delisting/completion events for known blank-check shells."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability", "#10 Model recommends; person decides"],
+      code: ["backend/gardener/detectors.py::make_form25_checker", "backend/gardener/detectors.py::detect_lifecycle_events", "backend/platform_values/stale.py::propose", "backend/ingest/edgar/succession.py::succession_context", "backend/radar/spac.py::KNOWN_ONLY_FORMS"]
+    }
+  ],
+  edges: [
+    // Stage 1
+    { id: "e_T1_E1", from: "T1", to: "E1", pts: [[364,120],[432,120]] },
+    { id: "e_E1_E2", from: "E1", to: "E2", pts: [[732,120],[800,120]] },
+    { id: "e_E2_E3", from: "E2", to: "E3", pts: [[1100,120],[1168,120]] },
+    { id: "e_E3_STALE", from: "E3", to: "D_STALE", pts: [[1314,160],[1314,212],[750,212],[750,316]] },
+    { id: "e_E2_OTHER", from: "E2", to: "OTHER_CONS", dashed: true, label: "shared form25 / submissions", labelPos: [1150,238], pts: [[950,160],[950,238],[1512,238],[1512,2336],[1442,2336]] },
+
+    // Stage 2
+    { id: "e_STALE_NO", from: "D_STALE", to: "LIVE_SKIP", label: "No (fresh)", labelPos: [1015,352], pts: [[910,352],[1120,352]] },
+    { id: "e_STALE_YES", from: "D_STALE", to: "D_RENAME", label: "Yes (stale)", labelPos: [798,418], pts: [[750,388],[750,448]] },
+    { id: "e_REN_YES", from: "D_RENAME", to: "OUT_RENAMED", label: "Yes (other ticker)", labelPos: [1020,485], pts: [[920,485],[1120,485]] },
+    { id: "e_REN_NO", from: "D_RENAME", to: "D_EDGE", label: "No (ours / empty)", labelPos: [824,553], pts: [[750,522],[750,584]] },
+    { id: "e_EDGE_NO", from: "D_EDGE", to: "OUT_UNPRICE", label: "No (edge=None)", labelPos: [495,622], pts: [[590,622],[400,622]] },
+
+    // Stage 2 -> Stage 3 & Stage 4
+    { id: "e_EDGE_WIN", from: "D_EDGE", to: "WIN", label: "Yes (has last bar)", labelPos: [826,715], pts: [[750,660],[750,806]] },
+    { id: "e_REN_LOUD", from: "OUT_RENAMED", to: "LOUD_DIFF", pts: [[1436,485],[1496,485],[1496,1630],[840,1630],[840,1730]] },
+    { id: "e_UNP_QUIET", from: "OUT_UNPRICE", to: "QUIET_404", dashed: true, label: "if acknowledged", labelPos: [210,1624], pts: [[88,636],[40,636],[40,1624],[390,1624],[390,1730]] },
+    { id: "e_UNP_LOUD", from: "OUT_UNPRICE", to: "LOUD_DIFF", label: "if unacknowledged", labelPos: [545,1650], pts: [[88,610],[24,610],[24,1650],[640,1650],[640,1730]] },
+
+    // Stage 3
+    { id: "e_WIN_CAND", from: "WIN", to: "D_CAND", pts: [[750,882],[750,944]] },
+    { id: "e_CAND_GAP", from: "D_CAND", to: "OUT_GAP", label: "None left", labelPos: [1020,981], pts: [[920,981],[1120,981]] },
+    { id: "e_CAND_F25", from: "D_CAND", to: "D_F25", label: "Next nearest", labelPos: [686,1049], pts: [[750,1018],[750,1080]] },
+    { id: "e_F25_NO", from: "D_F25", to: "F15_COUNT", label: "No (15-12B / 15-12G)", labelPos: [480,1117], pts: [[580,1117],[380,1117]] },
+    { id: "e_F25_YES", from: "D_F25", to: "F25_FETCH", label: "Yes (25 / 25-NSE)", labelPos: [824,1185], pts: [[750,1154],[750,1216]] },
+    { id: "e_FETCH_CLS", from: "F25_FETCH", to: "D_CLASS", pts: [[750,1298],[750,1362]] },
+    { id: "e_CLS_OTHER", from: "D_CLASS", to: "F25_OTHER", label: "OTHER (warrant etc.)", labelPos: [1030,1400], pts: [[940,1400],[1120,1400]] },
+    { id: "e_OTHER_CAND", from: "F25_OTHER", to: "D_CAND", label: "try next", labelPos: [1240,1049], pts: [[1440,1400],[1464,1400],[1464,1049],[860,1049],[860,1018]] },
+    { id: "e_CLS_UNK", from: "D_CLASS", to: "F25_UNK", label: "Unknown (None)", labelPos: [470,1400], pts: [[560,1400],[380,1400]] },
+    { id: "e_CLS_EQ", from: "D_CLASS", to: "OUT_CLOSED", label: "EQUITY", labelPos: [792,1470], pts: [[750,1438],[750,1502]] },
+    { id: "e_UNK_CLOSED", from: "F25_UNK", to: "OUT_CLOSED", label: "count (fail-safe)", labelPos: [396,1528], pts: [[232,1438],[232,1528],[560,1528]] },
+    { id: "e_F15_CLOSED", from: "F15_COUNT", to: "OUT_CLOSED", pts: [[84,1117],[70,1117],[70,1554],[560,1554]] },
+
+    // Stage 3 -> Stage 4
+    { id: "e_CLOSED_QUIET", from: "OUT_CLOSED", to: "QUIET_404", pts: [[640,1576],[640,1612],[450,1612],[450,1730]] },
+    { id: "e_GAP_LOUD", from: "OUT_GAP", to: "LOUD_DIFF", pts: [[1440,981],[1478,981],[1478,1650],[900,1650],[900,1730]] },
+
+    // Stage 4 (serial post-loop: diff -> mark_massive / rename_probe / auto_adopt -> artifact -> assess_health)
+    { id: "e_QUIET_ART", from: "QUIET_404", to: "ARTIFACT", label: "quiet inventory + 404s", labelPos: [428,1925], pts: [[291,1816],[291,1925],[566,1925]] },
+    { id: "e_LOUD_PROBE", from: "LOUD_DIFF", to: "ENRICH_PROBES", pts: [[946,1773],[1046,1773]] },
+    { id: "e_PROBE_ART", from: "ENRICH_PROBES", to: "ARTIFACT", pts: [[1244,1816],[1244,1848],[860,1848],[860,1882]] },
+    { id: "e_ART_HEALTH", from: "ARTIFACT", to: "HEALTH_PAGE", label: "if newly stale", labelPos: [1036,1925], pts: [[946,1925],[1126,1925]] },
+
+    // Stage 4 -> Stage 5
+    { id: "e_ART_ADM", from: "ARTIFACT", to: "ADM_PANEL", label: "carried_inventory", labelPos: [565,2032], pts: [[710,1968],[710,2032],[420,2032],[420,2124]] },
+    { id: "e_ADM_ACT", from: "ADM_PANEL", to: "ADM_ACT", pts: [[486,2172],[566,2172]] },
+    { id: "e_ART_FLAGS", from: "ARTIFACT", to: "FLAGS_TR", label: "run_reads()", labelPos: [1023,2032], pts: [[802,1968],[802,2032],[1244,2032],[1244,2124]] }
+  ],
+  scenarios: [
+    {
+      id: "closed_f25_common",
+      name: "Common Form 25-NSE -> Closed",
+      tone: "good",
+      dot: "green",
+      summary: "A delisted company's tape stops (`>= tape_stale_days`). Neither EDGAR nor SEC's ticker map lists another symbol. A Form `25-NSE` inside the proximity window is fetched once into `forms/`, parses `'Common Stock'` -> `EQUITY`, sets `closed_at`, goes quiet, excuses any vendor 404, and surfaces on Admin, Cockpit data flags, and Track Record.",
+      steps: ["T1","E1","E2","E3","D_STALE","D_RENAME","D_EDGE","WIN","D_CAND","D_F25","F25_FETCH","D_CLASS","OUT_CLOSED","QUIET_404","ARTIFACT","ADM_PANEL","FLAGS_TR"],
+      edges: ["e_T1_E1","e_E1_E2","e_E2_E3","e_E3_STALE","e_STALE_YES","e_REN_NO","e_EDGE_WIN","e_WIN_CAND","e_CAND_F25","e_F25_YES","e_FETCH_CLS","e_CLS_EQ","e_CLOSED_QUIET","e_QUIET_ART","e_ART_ADM","e_ART_FLAGS"]
+    },
+    {
+      id: "warrant_f25_ignored",
+      name: "Warrant Form 25-NSE -> Ignored",
+      tone: "warn",
+      dot: "amber",
+      summary: "A stale tape carries a recent Form `25-NSE` for expiring warrants (`'Redeemable Warrants...'`). `form25.class_kind` reads `OTHER`, `delisted_class_is_other` returns `True`, and `classify_stop` loops back to try the next window form. With none left, the tape stays a LOUD plain stale gap and pages once.",
+      steps: ["T1","E1","E2","E3","D_STALE","D_RENAME","D_EDGE","WIN","D_CAND","D_F25","F25_FETCH","D_CLASS","F25_OTHER","OUT_GAP","LOUD_DIFF","ENRICH_PROBES","ARTIFACT","HEALTH_PAGE","ADM_PANEL"],
+      edges: ["e_T1_E1","e_E1_E2","e_E2_E3","e_E3_STALE","e_STALE_YES","e_REN_NO","e_EDGE_WIN","e_WIN_CAND","e_CAND_F25","e_F25_YES","e_FETCH_CLS","e_CLS_OTHER","e_OTHER_CAND","e_CAND_GAP","e_GAP_LOUD","e_LOUD_PROBE","e_PROBE_ART","e_ART_HEALTH","e_ART_ADM"]
+    },
+    {
+      id: "closed_f15_dereg",
+      name: "Form 15-12G Near Last Bar",
+      tone: "good",
+      dot: "blue",
+      summary: "A company files Form `15-12G` within `tape_closed_after_days` of its last bar (or as the next-nearest candidate after a preferred-share Form 25 is skipped). Form 15 is outside `FORM_25`, so it closes the tape directly with 0 document fetches and excuses vendor 404s.",
+      steps: ["T1","E1","E2","E3","D_STALE","D_RENAME","D_EDGE","WIN","D_CAND","D_F25","F15_COUNT","OUT_CLOSED","QUIET_404","ARTIFACT","ADM_PANEL"],
+      edges: ["e_T1_E1","e_E1_E2","e_E2_E3","e_E3_STALE","e_STALE_YES","e_REN_NO","e_EDGE_WIN","e_WIN_CAND","e_CAND_F25","e_F25_NO","e_F15_CLOSED","e_CLOSED_QUIET","e_QUIET_ART","e_ART_ADM"]
+    },
+    {
+      id: "f25_outside_window",
+      name: "Old Form 25 Outside Window",
+      tone: "warn",
+      dot: "purple",
+      summary: "A company carries a historical Form `25-NSE` filed well outside `[edge - before_days, edge + after_days]` (for example, an old warrant delisting months before the common tape stopped). A form on file alone never closes a tape: `WIN` excludes it and the row stays a LOUD plain stale gap.",
+      steps: ["T1","E1","E2","E3","D_STALE","D_RENAME","D_EDGE","WIN","D_CAND","OUT_GAP","LOUD_DIFF","ENRICH_PROBES","ARTIFACT","HEALTH_PAGE","ADM_PANEL"],
+      edges: ["e_T1_E1","e_E1_E2","e_E2_E3","e_E3_STALE","e_STALE_YES","e_REN_NO","e_EDGE_WIN","e_WIN_CAND","e_CAND_GAP","e_GAP_LOUD","e_LOUD_PROBE","e_PROBE_ART","e_ART_HEALTH","e_ART_ADM"]
+    },
+    {
+      id: "f25_unknown_fallback",
+      name: "Unreadable Form 25 -> Unknown",
+      tone: "warn",
+      dot: "gray",
+      summary: "A window Form 25 is a `.paper` filing, lacks a CIK, fails to fetch, or has an unrecognized class description. `fetch_form25_class` never raises (`kind=None`), `delisted_class_is_other` prints one warning line naming `why`, and the fail-safe counts it as a close.",
+      steps: ["D_EDGE","WIN","D_CAND","D_F25","F25_FETCH","D_CLASS","F25_UNK","OUT_CLOSED","QUIET_404","ARTIFACT"],
+      edges: ["e_EDGE_WIN","e_WIN_CAND","e_CAND_F25","e_F25_YES","e_FETCH_CLS","e_CLS_UNK","e_UNK_CLOSED","e_CLOSED_QUIET","e_QUIET_ART"]
+    },
+    {
+      id: "rename_overrides_f25",
+      name: "Rename Overrides Form 25",
+      tone: "drop",
+      dot: "red",
+      summary: "A company exits an exchange (filing a Form `25-NSE` at its last bar) and trades under a new ticker listed in EDGAR or SEC's cached ticker map. The rename guard fires FIRST: the row is marked `renamed` (never closed), `run_rename_probe` splices candidates, and the steward ratifies via Admin Adopt.",
+      steps: ["T1","E1","E2","E3","D_STALE","D_RENAME","OUT_RENAMED","LOUD_DIFF","ENRICH_PROBES","ARTIFACT","HEALTH_PAGE","ADM_PANEL","ADM_ACT"],
+      edges: ["e_T1_E1","e_E1_E2","e_E2_E3","e_E3_STALE","e_STALE_YES","e_REN_YES","e_REN_LOUD","e_LOUD_PROBE","e_PROBE_ART","e_ART_HEALTH","e_ART_ADM","e_ADM_ACT"]
+    },
+    {
+      id: "unpriceable_f15_evidence",
+      name: "Never-Priced + Form 15 Evidence",
+      tone: "drop",
+      dot: "red",
+      summary: "A member with zero stored bars (`edge=None`) and empty EDGAR tickers (`()`) cannot close by proximity. It lands in `unpriceable`; `mark_deregistered` attaches its newest Form `15`/`15F` and 45-day 8-K events (SEC item titles only). Unacknowledged, it pages once; the steward either removes it in the basket editor or quiets it via `ADM_ACT` Acknowledge.",
+      steps: ["T1","E1","E2","E3","D_STALE","D_RENAME","D_EDGE","OUT_UNPRICE","LOUD_DIFF","ENRICH_PROBES","ARTIFACT","HEALTH_PAGE","ADM_PANEL","ADM_ACT"],
+      edges: ["e_T1_E1","e_E1_E2","e_E2_E3","e_E3_STALE","e_STALE_YES","e_REN_NO","e_EDGE_NO","e_UNP_LOUD","e_LOUD_PROBE","e_PROBE_ART","e_ART_HEALTH","e_ART_ADM","e_ADM_ACT"]
+    }
+  ],
+  dataRows: [
+    { src: "submissions/CIK<10>.json (filings.recent)", raw: "form, filingDate, accessionNumber, primaryDocument, cik", col: "DelistingFiling (in memory)", note: "Matched against `DELISTING_FORMS` (`25-NSE`, `25`, `15-12B`, `15-12G`), sorted newest-first. Malformed dates skipped. Never stored in a signal table.", node: "E2" },
+    { src: "submissions/CIK<10>.json (filings.recent)", raw: "form, filingDate, accessionNumber, primaryDocument, items", col: "Deregistration (artifact deregistered)", note: "Newest Form 15 / 15F in `DEREGISTRATION_FORMS` (`15-12B`, `15-12G`, `15-15D`, `15F-12B`, `15F-12G`, `15F-15D`) plus 8-K-family events in the 45 days up to it (`1.03`, `2.01`, `3.03`, `5.01`, or `8-K15D5` / `8-K15D5/A`). Only item codes serialize; SEC item titles derive on read.", node: "E2" },
+    { src: "submissions/CIK<10>.json", raw: "tickers", col: "edgar_tickers (artifact)", note: "Upper-cased current EDGAR ticker tuple (`()` = none listed; `None` = unread). Checked by membership, never `tickers[0]`.", node: "E2" },
+    { src: "company_tickers_exchange.json (disk cache)", raw: "cik -> ticker rows", col: "sec_map_tickers (in memory)", note: "Disk-only memoized map (`sec_tickers.cached_tickers_for_cik`); second rename-guard source checked whenever `edgar_tickers` did not already fire `RENAMED`.", node: "E1" },
+    { src: "fact_price_eod (Postgres)", raw: "MAX(d)", col: "tape_edge (artifact edge)", note: "Read after the price leg and outside its `try/except`; `None` when never priced.", node: "E3" },
+    { src: "Form 25-NSE XML (forms/{acc}/{doc})", raw: "<descriptionClassSecurity>", col: "Form25Class(text, kind, why)", note: "Primary extraction shape for exchange-filed `25-NSE`; entities unescaped, tags stripped, whitespace collapsed, max 400 chars.", node: "F25_FETCH" },
+    { src: "Form 25 HTML / text (forms/{acc}/{doc})", raw: "Text between (Address...) and (Description of class of securities)", col: "Form25Class(text, kind, why)", note: "Fallback extraction shape for issuer-filed Form `25`; strips leading template residue, max 400 chars.", node: "F25_FETCH" },
+    { src: "class_kind() leading-phrase parser", raw: "Semicolon-split class heads (cut at _HEAD_CUT)", col: "EQUITY | OTHER | None", note: "Fixed order: depositary (unless preferred/debt) -> preferred/debt/warrant/right -> unit (unless partnership/common/beneficial-interest) -> equity -> `None`. Any `EQUITY` wins; else any `None`; only all-`OTHER` yields `OTHER`.", node: "D_CLASS" },
+    { src: "Price leg failure (HTTP 404)", raw: "httpx.HTTPStatusError status 404", col: "ExpectedPriceMiss (artifact)", note: "Excused from `NameResult.leg_errors` ONLY for `closed` or `acknowledged` unpriceable rows; non-404 errors stay loud.", node: "QUIET_404" },
+    { src: "Deliberately ignored", raw: "security_master.status heuristic", col: "(never used for closed)", note: "`parse_identity` `status` (`active`/`inactive`) is a listing-presence heuristic, never a delisting verdict (`classify_stop` and `track_record.ended_companies` never trust it).", node: "D_STALE", ignored: true }
+  ],
+  decisionRows: [
+    { stage: "Gate", name: "Price tape recency", cond: "`edge is None` OR `(asof - edge).days >= tape_stale_days`", out: "Stale -> enter `classify_stop`; fresh -> skip with 0 Form 25 fetches", dial: "Settings.tape_stale_days", node: "D_STALE" },
+    { stage: "Classify", name: "Rename guard (EDGAR + SEC map)", cond: "`edgar_tickers` or `sec_map_tickers` is non-empty and disjoint from `ours` (`{price_symbol}` if `system:rename-pin`, else `{ticker, price_symbol}`)", out: "`renamed=True` (loud repair, never closed, even with a Form 25 at `edge`)", dial: "—", node: "D_RENAME" },
+    { stage: "Classify", name: "Last bar required for close", cond: "`edge is None` (never priced) and not renamed", out: "`is_unpriceable=True` (can never close by proximity); attaches Form 15 `deregistered` evidence when `edgar_tickers == ()`", dial: "—", node: "D_EDGE" },
+    { stage: "Classify", name: "Proximity window & no-lookahead", cond: "Filing in `DELISTING_FORMS` with `filed <= asof` and `edge - before_days <= filed <= edge + after_days`", out: "Sorted nearest to `edge` (tie -> later filing); out-of-window filings ignored", dial: "Settings.tape_closed_before_days, tape_closed_after_days", node: "WIN" },
+    { stage: "Class Check", name: "Form 25 vs Form 15 scope", cond: "`f.form in {'25', '25-NSE'}` vs `15-12B` / `15-12G`", out: "`15-12B` / `15-12G` count directly (0 fetches); `25` / `25-NSE` invoke `removes_other_class`", dial: "Fixed", node: "D_F25" },
+    { stage: "Class Check", name: "Form 25 class policy", cond: "`class_kind` returns `EQUITY`, `OTHER`, or `None` (unknown)", out: "`OTHER` -> skip filing and try next window candidate; `EQUITY` -> close; `None` -> warn once and close (fail-safe)", dial: "Fixed (#3)", node: "D_CLASS" },
+    { stage: "Nightly", name: "Quiet vs loud & 404 excusal", cond: "`StaleTape.closed` OR `StaleTape.acknowledged` (unpriceable only)", out: "`quiet=True` (off newly-stale page) and vendor HTTP 404 moved to `ExpectedPriceMiss`; price fetch still runs nightly", dial: "—", node: "QUIET_404" },
+    { stage: "Nightly", name: "Auto-adopt strict guard", cond: "`renamed` row with `price_symbol_basis == 'system:rename-pin'` passes strict splice", out: "Adopts SEC's new ticker (`system:auto-adopt`, undoable); every other rename waits for steward Adopt (#10)", dial: "—", node: "ENRICH_PROBES" },
+    { stage: "Admin", name: "Cross-class unpriced adopt", cond: "Candidate `listing_class` differs from member's (ADR vs foreign ordinary)", out: "Requires `confirm_class=True` when `confirm`; always 409 when `refuse`", dial: "Settings.price_feed_cross_class_adopt", node: "ADM_ACT" },
+    { stage: "Admin", name: "Known feed limitation guard", cond: "Live vendor pull returns `1..5` bars and non-blank reason", out: "Appends `price_feed_ack` (`action='limited_history'`); NEVER quiets stale rows or excuses 404s", dial: "LIMITED_HISTORY_MAX_VENDOR_BARS", node: "ADM_ACT" }
+  ],
+  codeRows: [
+    { resp: "Delisting & deregistration form enumeration", mod: "backend/ingest/edgar/submissions.py", sym: "DELISTING_FORMS, DelistingFiling, delisting_filings, DEREGISTRATION_FORMS, Deregistration, deregistration, edgar_tickers", node: "E2" },
+    { resp: "Form 25 immutable fetch & deterministic class parser", mod: "backend/ingest/edgar/form25.py", sym: "FORM_25, EQUITY, OTHER, Form25Class, class_description, class_kind, fetch_form25_class, delisted_class_is_other", node: "F25_FETCH" },
+    { resp: "Cached SEC ticker map (rename guard 2nd source)", mod: "backend/securities/sec_tickers.py", sym: "cached_tickers_by_cik, cached_tickers_for_cik", node: "E1" },
+    { resp: "Per-name fact gathering on ingest (zero judgment)", mod: "backend/pipeline/ingest_thesis.py", sym: "NameResult, _stop_facts, _tape_edge, _held_result, _is_not_found", node: "E3" },
+    { resp: "Pure recency rule, stop classification & evidence hooks", mod: "backend/pipeline/tape_health.py", sym: "is_tape_stale, stale_tapes, classify_stop, is_unpriceable, mark_deregistered, mark_massive, StaleTape", node: "D_STALE" },
+    { resp: "Expected 404 excusal & unpriceable acknowledgments", mod: "backend/pipeline/price_feed.py", sym: "mark_acknowledged, expected_miss_reasons, excuse_expected_misses, ExpectedPriceMiss", node: "QUIET_404" },
+    { resp: "Nightly loop wiring, newly-stale diff & health page", mod: "backend/pipeline/daily.py, cron_run_log.py", sym: "_run_daily_loop, assess_health, previous_stale_tapes, carried_inventory, write_cron_run_log", node: "ARTIFACT" },
+    { resp: "Rename splice probe, auto-adopt & Massive.com evidence", mod: "backend/pipeline/rename_probe.py, massive_evidence.py", sym: "run_rename_probe, run_auto_adopt, run_massive_reference", node: "ENRICH_PROBES" },
+    { resp: "Admin Price Feed Repairs panel & steward writes", mod: "backend/app/routers/admin_price_feed.py, admin.py", sym: "price_repairs_out, adopt_successor, set_symbol, acknowledge_unpriceable, mark_limited_history", node: "ADM_PANEL" },
+    { resp: "Cockpit data flags & Track Record ended companies", mod: "backend/pipeline/data_flags.py, app/routers/dashboards/track_record.py", sym: "stopped_flag, stop_readings, run_reads, ended_companies", node: "FLAGS_TR" },
+    { resp: "Secondary consumers (Gardener, Stale Companies, Succession, SPAC)", mod: "backend/gardener/detectors.py, platform_values/stale.py, ingest/edgar/succession.py, radar/spac.py", sym: "make_form25_checker, detect_lifecycle_events, propose, succession_context, KNOWN_ONLY_FORMS", node: "OTHER_CONS" }
+  ]
+};
+</script>
+<script src="./_assets/flowchart.js"></script>
+</body>
+</html>
