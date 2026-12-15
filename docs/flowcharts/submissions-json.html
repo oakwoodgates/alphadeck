@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Submissions JSON — Alpha Deck Flowchart</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./_assets/flowchart.css">
+</head>
+<body>
+<script>
+window.FLOWCHART_DATA = {
+  meta: {
+    badge: "SEC · SUBMISSIONS JSON",
+    title: "SEC Submissions JSON Processing Flowchart",
+    subtitle: "data.sec.gov/submissions/CIK{10}.json · shared mutable cache · fact_filing_index · companyfacts gate · fan-out",
+    mdHref: "./submissions-json.md",
+    worldWidth: 1600,
+    worldHeight: 2340
+  },
+  overview: {
+    description: "Per-CIK EDGAR filing index (`submissions/CIK<10>.json`) fetched once per company pass under the global Postgres SEC budget and fanned out across Form 4 / 4/A, 8-K, Schedule 13D/G, split enumeration, `fact_filing_index`, the disk-only `companyfacts` XBRL gate, tape-health stop/rename/succession monitors, and entity extractors. Older archive pages (`filings.files[]`) are read only by deep acceptance repairs and disk-only cache readers.",
+    invariants: [
+      "#1 No lookahead",
+      "#3 Deterministic triggers",
+      "#6 Explainability",
+      "#7 Inverse loudness",
+      "#9 Recall is sacred",
+      "#11 Exact membership",
+      "#12 DATA tenant"
+    ],
+    outputs: [
+      "Disk cache: `data/edgar_cache/submissions/CIK<10>.json` (mutable class: 5m recurring TTL vs 12h interactive TTL; atomic writes).",
+      "Table: `fact_filing_index` (`DATA_TENANT_ID`, insert-only, `no_update` trigger, `DISPLAY_ONLY_FACT_TABLES` — off detectors and replay mirror).",
+      "Shared fan-out: Form 4/4/A, 8-K, 13D/G, split filings, `companyfacts` XBRL disk gate, `NameResult` stop/rename/succession & freeze-coverage facts."
+    ]
+  },
+  stats: [
+    { label: "SEC Endpoint & Cache Key", value: "`data.sec.gov/submissions/CIK<10>.json` · `submissions/CIK<10>.json` (mutable)" },
+    { label: "Freshness Dials & Lanes", value: "Recurring: 300s (`LANE_RECURRING`) · Interactive: 12h (`LANE_INTERACTIVE`) · Offline: `--no-live`" },
+    { label: "Global SEC Budget", value: "Postgres `sec_request_budget` (`next_slot` atomic upsert, `LANE_DEPTH = 2` fair share)" },
+    { label: "Index Table & Archive Depth", value: "`fact_filing_index` (insert-only, `filings.recent` ~1,000 rows) · `filings.files[]` on `--deep` only" }
+  ],
+  stages: [
+    { id: "S1", shortLabel: "1. Callers & Lineage", label: "1. Callers & CIK Lineage", sub: "EdgarClient TTL dials · _filers · FetchAhead", x: 56, y: 20, w: 1468, h: 254 },
+    { id: "S2", shortLabel: "2. Cache & Budget", label: "2. Cache, SEC Budget & Body Guard", sub: "EdgarClient.get_json · sec_request_budget · InvalidBody", x: 56, y: 340, w: 1468, h: 612 },
+    { id: "S3", shortLabel: "3. recent Fan-Out", label: "3. filings.recent Fan-Out", sub: "Shared cached read across legs (0 extra fetches inside 5m recurring TTL)", x: 56, y: 1020, w: 1468, h: 320 },
+    { id: "S4", shortLabel: "4. Index & Gate", label: "4. Filing Index & XBRL Gate", sub: "fact_filing_index (DATA, insert-only, display-only) · companyfacts_gate.py (disk-only)", x: 56, y: 1410, w: 1468, h: 468 },
+    { id: "S5", shortLabel: "5. Monitors & Deep", label: "5. Monitors, Deep Pages & Consumers", sub: "NameResult stop/rename/succession · edgar_coverage · filings.files[] · Dashboards & Radars", x: 56, y: 1948, w: 1468, h: 344 }
+  ],
+  nodes: [
+    // STAGE 1
+    {
+      id: "T_REC", stage: "S1", kind: "trigger", x: 84, y: 74, w: 316, h: 74,
+      kicker: "RECURRING CALLERS · 5m TTL", title: "Nightly, Onboarding & Radars", sub: "RECURRING_CACHE_TTL_S (300s) · LANE_RECURRING",
+      summary: "Scheduled background passes build `EdgarClient(cache_ttl_s=RECURRING_CACHE_TTL_S)` so no daytime fetch leaves a company warm into the nightly run, while back-to-back legs within one pass share a single network fetch.",
+      details: [
+        "Nightly pass (`pipeline/daily.py` -> `ingest_thesis.py`) builds one recurring client per thesis and skips repeat company walks across theses when `nightly_walk_once` is enabled (`pipeline/walk_memo.py`).",
+        "Staged cold-name onboarding (`pipeline/onboarding.py`) builds a single recurring client (`_edgar_client`), runs serially outside the nightly window, and places itself in `LANE_RECURRING` so interactive Workbench traffic keeps its fair share.",
+        "Recurring jobs and monitors (`radar/spac.py`, `radar/shell_sweep.py`, `pipeline/gardener.py`, `pipeline/successor_cik.py`, `pipeline/ingest_fundamentals.py`, `pipeline/nightly_extraction.py`, `pipeline/extract_values.py`) also use the recurring dial; the dial itself (`cache_ttl_s <= RECURRING_CACHE_TTL_S`) turns on the filing-gated `companyfacts` check and `.404` negative cache."
+      ],
+      invariants: ["#1 No lookahead", "#12 DATA tenant"],
+      code: ["backend/ingest/edgar/client.py::RECURRING_CACHE_TTL_S", "backend/pipeline/daily.py", "backend/pipeline/onboarding.py::_edgar_client", "backend/pipeline/walk_memo.py"]
+    },
+    {
+      id: "T_INT", stage: "S1", kind: "trigger", x: 84, y: 178, w: 316, h: 74,
+      kicker: "INTERACTIVE & REPAIR CALLERS", title: "Workbench, CLIs & Offline Runs", sub: "12h default TTL (LANE_INTERACTIVE) · --no-live",
+      summary: "Ad-hoc Workbench actions, extraction jobs, fast-lane promote, and operator CLIs use the default 12-hour interactive TTL (`_DEFAULT_CACHE_TTL_S`, `LANE_INTERACTIVE`), or pass `allow_live=False` (`--no-live` / tests) for strict cache-only execution.",
+      details: [
+        "Interactive callers: `workbench/enrichment.py`, fast-lane promote (`workbench/ingest_jobs.py`), interactive Workbench extraction (`app/routers/workbench.py::extract_scoring_facts` via `get_edgar_client`), periodic/shares/runway/converts extractors (`extract.py`, `annual_shares.py`, `annual_runway.py`, `converts.py`), and `corpus/extract_sections.py`.",
+        "Operator CLIs: `pipeline.ingest_thesis --no-live`, `pipeline.backfill_accepted` (cache-only by default, `--live` refills under 12h TTL), `pipeline.backfill_predecessor_filings`, `pipeline.backfill_splits`, `pipeline.relink_amendments`.",
+        "Interactive clients never consult the recurring `.404` negative cache or the filing-gated `companyfacts` rule."
+      ],
+      invariants: ["#11 Exact membership"],
+      code: ["backend/ingest/edgar/client.py::_DEFAULT_CACHE_TTL_S", "backend/workbench/enrichment.py", "backend/pipeline/backfill_accepted.py", "backend/pipeline/backfill_predecessor_filings.py"]
+    },
+    {
+      id: "E_LIN", stage: "S1", kind: "process", x: 616, y: 122, w: 344, h: 82,
+      kicker: "CIK LINEAGE & PREFETCH", title: "Resolve Lineage & Fetch-Ahead", sub: "_filers(conn, sec) · FetchAhead -> ReplayingEdgar",
+      summary: "Resolves every CIK belonging to the security's lineage (current CIK first, then standing steward adopts and confirmed predecessor links). On live thesis walks, `FetchAhead` overlaps submissions and Form 4 pulls ahead of the serial company-locked writer.",
+      details: [
+        "`_filers` calls `securities/cik_lineage.py` (`security_master.cik`, standing `security_cik_change` adopts, standing `security_predecessor` links). Returns `()` (0 fetches) when `sec.cik` is empty.",
+        "When `allow_live=True` and `Settings.ingest_fetch_concurrency > 1`, `FetchAhead` plans up to `2 * workers` companies ahead (skipping deferred onboarding names, duplicate basket rows, and already-claimed CIKs) and prefetches submissions across the full lineage.",
+        "Worker results (value or exception) hand over via `Handoff` / `ReplayingEdgar` so the writer's first leg consumes identical bytes and exceptions while all DB writes stay serialized under the company advisory lock (`db/write_lock.py`)."
+      ],
+      invariants: ["#9 Recall is sacred", "#11 Exact membership"],
+      code: ["backend/securities/cik_lineage.py", "backend/pipeline/ingest_thesis.py::_filers", "backend/pipeline/fetch_ahead.py::FetchAhead"]
+    },
+    {
+      id: "E_URL", stage: "S1", kind: "process", x: 1120, y: 122, w: 368, h: 82,
+      kicker: "ENDPOINT & KEY", title: "Build URL & Mutable Cache Key", sub: "submissions_url() -> submissions/CIK{10}.json",
+      summary: "Normalizes the CIK to 10 zero-padded digits, builds the `data.sec.gov/submissions/CIK<10>.json` URL and `submissions/CIK<10>.json` cache key, and dispatches through `EdgarClient.get_json` timed under `timed('submissions')`.",
+      details: [
+        "Base URL comes from `Settings.sec_data_base` (`https://data.sec.gov`).",
+        "Because `submissions/` is NOT in `_IMMUTABLE_PREFIXES` (`('forms/',)`) and not a finished dated index or `companyfacts/`, `_is_stale` treats it as a plain mutable key (default-refresh policy: safe against silent staleness).",
+        "`get_json` wraps `submissions/` calls with `timed('submissions')` on metered passes (`ingest/instrument.py`)."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/ingest/edgar/submissions.py::fetch_submissions", "backend/ingest/edgar/submissions.py::submissions_url", "backend/ingest/edgar/client.py::EdgarClient.get_json"]
+    },
+
+    // STAGE 2
+    {
+      id: "C_EXIST", stage: "S2", kind: "decision", x: 616, y: 398, w: 344, h: 72,
+      kicker: "DECISION · CACHE FRESHNESS", title: "Cached on Disk & Usable?", sub: "exists AND (not allow_live OR age <= ttl)",
+      summary: "Checks `data/edgar_cache/submissions/CIK<10>.json`. With `allow_live=False`, any existing cached file is served even if older than the TTL (preferring stale disk data over `CacheMiss`); with `allow_live=True`, age must satisfy `now - mtime <= cache_ttl_s`.",
+      details: [
+        "Within one nightly pass (`RECURRING_CACHE_TTL_S = 300s`), the first leg (or `FetchAhead`) refreshes a stale file; Form 8-K, Schedule 13D/G, Filing Index, Split Reader, and `_stop_facts` read milliseconds later and hit the fresh disk file.",
+        "Across passes (5m TTL), no daytime warmth survives into the nightly run, closing stale-index blind spots."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/ingest/edgar/client.py::EdgarClient.get_text", "backend/ingest/edgar/client.py::EdgarClient._is_stale"]
+    },
+    {
+      id: "C_CHK", stage: "S2", kind: "decision", x: 1140, y: 398, w: 348, h: 72,
+      kicker: "DECISION · CACHED BODY GUARD", title: "Cached Body Passes _check_body?", sub: "Rejects SEC 2xx errorType replies on disk",
+      summary: "Every cached read passes through `_check_body` (`_error_reply` + optional caller validator) before being returned, so an error reply written to disk before the guard existed is never served as empty data.",
+      details: [
+        "Fast path: `_error_reply` checks `lstrip().startswith('{')` and `'\"errorType\"' in text` before calling `json.loads`, costing one prefix check and substring scan on real documents.",
+        "If `InvalidBody` fires on a cached file and `allow_live=True`, `get_text` sets `cached = False` and falls through to re-fetch and overwrite the poisoned copy.",
+        "If `allow_live=False`, `InvalidBody` re-raises directly (never served and never disguised as a silent `CacheMiss`)."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/client.py::_check_body", "backend/ingest/edgar/client.py::_error_reply", "backend/ingest/edgar/client.py::InvalidBody"]
+    },
+    {
+      id: "C_HIT", stage: "S2", kind: "process", x: 1140, y: 540, w: 348, h: 72,
+      kicker: "DISK CACHE HIT · 0 REQ", title: "Serve Cached Submissions JSON", sub: "note('sec_cached') · 0 live_fetches / completed",
+      summary: "Parses and returns the cached JSON dict with zero network traffic, zero SEC budget slots consumed, and zero increments to `live_fetches` or `live_completed`.",
+      details: [
+        "Records `note('sec_cached')` on the pass timing meter.",
+        "Used by the 2nd through 6th legs in the same company walk, plus offline `--no-live` and pytest runs."
+      ],
+      invariants: [],
+      code: ["backend/ingest/edgar/client.py::EdgarClient.get_text", "backend/ingest/instrument.py::note"]
+    },
+    {
+      id: "D_LIVE", stage: "S2", kind: "decision", x: 616, y: 540, w: 344, h: 72,
+      kicker: "DECISION · NETWORK OPT-IN", title: "Live Pulls Allowed (allow_live)?", sub: "Explicit opt-in; tests & --no-live stay offline",
+      summary: "Live network pulls require `allow_live=True` and a configured `ALPHADECK_USER_AGENT`. Cache-only clients never open the Postgres SEC budget connection or touch the network.",
+      details: [
+        "When `allow_live=False`, an uncached key raises `CacheMiss` (and a poisoned cached key re-raises `InvalidBody` directly from `C_CHK`).",
+        "Tests keep `allow_live=False` against fixture caches so the suite never contacts SEC."
+      ],
+      invariants: [],
+      code: ["backend/ingest/edgar/client.py::EdgarClient.get_text", "backend/ingest/__init__.py::CacheMiss"]
+    },
+    {
+      id: "ERR_MISS", stage: "S2", kind: "skip", x: 92, y: 540, w: 308, h: 72,
+      kicker: "OFFLINE STOP", title: "Raise CacheMiss / InvalidBody", sub: "0 network requests · fail-visible",
+      summary: "Raises `CacheMiss` for an uncached CIK (or `InvalidBody` for a poisoned cached copy) without opening a network socket. Callers either record the leg error or leave optional monitor/backfill scopes empty and counted.",
+      details: [
+        "In `ingest_thesis`, an unhandled `CacheMiss` rolls back only that leg and records it on `NameResult.leg_errors` (or `filing_index_error` for the passenger).",
+        "In `backfill_accepted`, `CacheMiss` leaves the scope NULL and increments `scopes_no_submissions`."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/ingest/__init__.py::CacheMiss", "backend/ingest/edgar/client.py::InvalidBody"]
+    },
+    {
+      id: "B_BUDGET", stage: "S2", kind: "external", x: 564, y: 682, w: 448, h: 86,
+      kicker: "LIVE SEC FETCH · GLOBAL BUDGET + FAIR SHARE", title: "Acquire Global SEC Budget & HTTP GET", sub: "sec_request_budget upsert · LANE_DEPTH=2 · polite_get",
+      summary: "Increments `live_fetches` (attempt counter) and `note('sec_live')`, verifies `ALPHADECK_USER_AGENT`, reserves a paced slot in the per-client limiter and Postgres `sec_request_budget`, and executes `polite_get` with jittered 429/5xx backoff.",
+      details: [
+        "Global budget (`ingest/sec_budget.py`, migration `0058`): one dedicated autocommit connection executes `INSERT ... ON CONFLICT (id) DO UPDATE SET next_slot = GREATEST(b.next_slot, now()) + 1/rate RETURNING slot, now()`, then sleeps outside Postgres.",
+        "Lane fairness: each `(process, lane)` holds a `BoundedSemaphore(LANE_DEPTH)` (`recurring` vs `interactive`) so busy lanes alternate and neither starves the other; a single busy lane takes the full budget.",
+        "Fail-safe politeness: if Postgres is unreachable or times out (`_STATEMENT_TIMEOUT_MS`), falls back to a local `RateLimiter(rate / 2)` (`sec_budget_fallback`), retrying Postgres after `FALLBACK_RETRY_S`.",
+        "Reactive throttle: on HTTP `429` or `503`, `polite_get` jitters exponential backoff and calls `_throttled()` to push `next_slot` out globally for every process."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/ingest/sec_budget.py::SecBudget", "backend/db/migrations/0058_sec_request_budget.sql", "backend/ingest/http.py::polite_get", "backend/ingest/edgar/client.py::EdgarClient._fetch"]
+    },
+    {
+      id: "G_BODY", stage: "S2", kind: "decision", x: 616, y: 842, w: 344, h: 82,
+      kicker: "DECISION · RESPONSE GUARD", title: "Fresh 2xx Passes _check_body?", sub: "Checked BEFORE live_completed & cache write",
+      summary: "Inspects the fresh HTTP 2xx body with `_check_body` before counting it as a completed fetch or writing it to disk. Prevents SEC 2xx-wrapped error replies (`{\"errorType\": ...}`) from poisoning the cache or fooling the freeze detector.",
+      details: [
+        "HTTP 4xx/5xx errors already raised inside `polite_get` (never reaching here, never incrementing `live_completed`).",
+        "A 2xx body carrying top-level `errorType` raises `InvalidBody` here; malformed non-JSON text raises `json.JSONDecodeError` in `get_json`."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/client.py::EdgarClient.get_text", "backend/ingest/edgar/client.py::_check_body"]
+    },
+    {
+      id: "ERR_BODY", stage: "S2", kind: "skip", x: 92, y: 842, w: 308, h: 82,
+      kicker: "REJECTED · NOT CACHED", title: "Raise InvalidBody (Uncached)", sub: "live_fetches kept · live_completed NOT bumped",
+      summary: "Raises `InvalidBody` (a `ValueError` subclass) without writing to the disk cache and without incrementing `live_completed`. The attempt remains in `live_fetches` so failed attempts never mask a frozen feed.",
+      details: [
+        "Because `live_completed` is unchanged, `pipeline/edgar_coverage.py` does not credit this company with fresh SEC data.",
+        "Because nothing is written to `data/edgar_cache/`, the next pass retries immediately instead of serving a poisoned body for the TTL."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/client.py::InvalidBody", "backend/ingest/edgar/client.py::EdgarClient.get_text"]
+    },
+    {
+      id: "W_ATOM", stage: "S2", kind: "store", x: 1140, y: 842, w: 348, h: 82,
+      kicker: "ATOMIC DISK CACHE + METER", title: "Count Completion & Write Cache", sub: "live_completed++ · thread_completed++ · write_atomic",
+      summary: "Increments both global `live_completed` and per-thread `thread_completed()` (used for per-company `NameResult.edgar_completed` under `FetchAhead`), then atomically writes `submissions/CIK<10>.json` to refresh `mtime`.",
+      details: [
+        "`write_atomic` writes to a temp file and renames so concurrent threads or processes never read a half-written JSON document.",
+        "Refreshing `mtime` makes all subsequent legs of the same company walk free cache hits inside `RECURRING_CACHE_TTL_S`."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/ingest/edgar/client.py::EdgarClient.get_text", "backend/ingest/__init__.py::write_atomic"]
+    },
+
+    // STAGE 3
+    {
+      id: "F_RECENT", stage: "S3", kind: "process", x: 540, y: 1078, w: 500, h: 72,
+      kicker: "SHARED IN-MEMORY DICT · filings.recent", title: "Read filings.recent Arrays & Entity Fields", sub: "form, accession, filingDate, reportDate, primaryDocument, acceptanceDateTime, items, isXBRL",
+      summary: "Pure helpers in `ingest/edgar/submissions.py` walk the reverse-chronological parallel arrays of `filings.recent` (~1,000 newest filings / >= 1 year) and top-level issuer fields (`cik`, `name`, `tickers`, `exchanges`, `sicDescription`, `category`, `formerNames`, `addresses`).",
+      details: [
+        "Every helper tolerates sparse or old documents and short parallel arrays without crashing.",
+        "Preserves both `filingDate` and `reportDate` (`filings_of`) so downstream share-count staleness gates compare cover dates against period end rather than filing date.",
+        "Top-level identity fields are treated as descriptive identity, never as call-triggering facts (#3)."
+      ],
+      invariants: ["#1 No lookahead", "#3 Deterministic triggers", "#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/submissions.py::filings_of", "backend/ingest/edgar/submissions.py::index_filings", "backend/ingest/edgar/submissions.py::parse_identity"]
+    },
+    {
+      id: "L_F4", stage: "S3", kind: "process", x: 74, y: 1218, w: 264, h: 86,
+      kicker: "LEG 1 · INSIDER TAPE", title: "Form 4 & 4/A Leg", sub: "form4_leg_filings -> fact_insider_txn",
+      summary: "Enumerates Form `4` and `4/A` across the CIK lineage (`form4_leg_filings`, windowed to `filed_since` with no 4/A during nightly onboarding). Fetches unseen XMLs into immutable `forms/` cache and resolves `acceptanceDateTime` via `resolve_filing_acceptance`.",
+      details: [
+        "Skips already-stored accessions (`existing_accessions`, including held filings) and filters other-issuer reporting-owner filings outside the security's CIK lineage.",
+        "Untrusted listed `acceptanceDateTime` (outside 06:00-22:00 ET or wrong ET date) falls back to the filing's immutable header, then to the ET end of `filingDate`."
+      ],
+      invariants: ["#1 No lookahead", "#9 Recall is sacred"],
+      code: ["backend/pipeline/ingest_thesis.py::_form4_leg", "backend/ingest/edgar/form4a.py::form4_leg_filings", "backend/ingest/edgar/acceptance.py::resolve_filing_acceptance"]
+    },
+    {
+      id: "L_8K", stage: "S3", kind: "process", x: 366, y: 1218, w: 264, h: 86,
+      kicker: "LEG 2 · CORPORATE EVENTS", title: "8-K Item-Code Leg", sub: "form8k_filings -> fact_corporate_event",
+      summary: "Matches `CORPORATE_EVENT_FORMS` (`8-K`, `8-K/A`, and succession reports `8-K12B`/`8-K12G3`/`8-K15D5`) and parses comma-joined `items` (`parse_item_codes`) with zero per-filing document fetches.",
+      details: [
+        "Blank `items` parses to `None` (unresolved), never `[]`; resolving items later appends a new version on `fact_corporate_event`.",
+        "Dates `valid_from` via `resolve_public_acceptance` (rolled 17:30-22:00 ET prior-business-day trust + cache-only header fallback)."
+      ],
+      invariants: ["#1 No lookahead", "#3 Deterministic triggers", "#9 Recall is sacred"],
+      code: ["backend/pipeline/ingest_thesis.py::_form8k_leg", "backend/ingest/edgar/submissions.py::form8k_filings", "backend/ingest/edgar/form8k.py::ingest_form8k"]
+    },
+    {
+      id: "L_13D", stage: "S3", kind: "process", x: 658, y: 1218, w: 264, h: 86,
+      kicker: "LEG 3 · ACTIVIST STAKES", title: "Schedule 13D/G Leg", sub: "schedule13_filings -> fact_activist_stake",
+      summary: "Matches all 8 form strings in `SCHEDULE13_FORMS` across classic (`SC`) and structured-XML (`SCHEDULE`) eras (windowed by `filed_since` during onboarding) using EDGAR's subject indexing at zero extra enumeration fetches.",
+      details: [
+        "Fetches structured `.xml` covers and non-XML 13D SGML headers inline (non-XML 13G skips document fetch by design), screens outbound stakes (`subject_cik != owner_cik`), and appends to `fact_activist_stake`."
+      ],
+      invariants: ["#1 No lookahead", "#3 Deterministic triggers", "#9 Recall is sacred"],
+      code: ["backend/pipeline/ingest_thesis.py::_schedule13_leg", "backend/ingest/edgar/submissions.py::schedule13_filings", "backend/ingest/edgar/schedule13.py"]
+    },
+    {
+      id: "L_SPLITS", stage: "S3", kind: "process", x: 950, y: 1218, w: 264, h: 86,
+      kicker: "SPLIT DETECTION · PRE-PRICE", title: "Split Filings Enumeration", sub: "SecReader.index -> 6-K, Reg A & wide forms",
+      summary: "Runs in `_ingest_one` right after the filing legs and BEFORE the price leg so a split confirmed today is in force before EOD bars normalize. Reads the cached submissions once per CIK per pass.",
+      details: [
+        "Enumerates `6-K`, Reg A, and targeted wide-form filings (periodic reports, ADR registrations, prospectuses) from `filings.recent` alongside stored 8-Ks (`SPLIT_8K_ITEMS`).",
+        "Also shared with `pipeline/backfill_splits.py` and call-off filing detection."
+      ],
+      invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
+      code: ["backend/pipeline/backfill_splits.py::SecReader", "backend/pipeline/detect_splits.py", "backend/pipeline/ingest_thesis.py::_ingest_one"]
+    },
+    {
+      id: "L_EXTRACT", stage: "S3", kind: "process", x: 1242, y: 1218, w: 264, h: 86,
+      kicker: "IDENTITY, EXTRACTORS & RADARS", title: "Entity Identity & Form Readers", sub: "parse_identity · filings_of · SPAC & Gardener",
+      summary: "Powers descriptive company identity (`parse_identity`) and periodic/offering filing enumeration (`filings_of`) for Workbench enrichment, share-count & cash/burn extractors, convertible notes, corpus sections, SPAC radar, and Gardener.",
+      details: [
+        "`parse_identity` extracts sector (`sicDescription`), primary exchange, active/inactive heuristic, HTML-stripped `category`, `formerNames`, origin locators, and `20-F`/`40-F` vs `10-K`/`10-Q` foreign-filer tells.",
+        "`filings_of` (exact form match) locates `10-K`, `10-Q`, `20-F`, `40-F` for `extract.py`, `annual_shares.py`, `annual_runway.py` and `10-K`, `20-F`, `40-F`, `S-1`, `F-1` for `corpus/extract_sections.py`. Other readers walk `index_filings` (`platform_values/extraction.py`, `interim_6k.py`), `filings.recent` directly (`converts.py` for `8-K`, `radar/spac.py`), or `delisting_filings`/`deregistration`/`form8k_filings` (`gardener/detectors.py`)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability"],
+      code: ["backend/ingest/edgar/submissions.py::parse_identity", "backend/workbench/enrichment.py", "backend/ingest/edgar/extract.py", "backend/radar/spac.py"]
+    },
+
+    // STAGE 4
+    {
+      id: "FI_LEG", stage: "S4", kind: "process", x: 520, y: 1468, w: 340, h: 74,
+      kicker: "PASSENGER LEG · 0 EXTRA REQUESTS", title: "Filing Index Leg (_filing_index_leg)", sub: "index_filings() · all forms · never windowed",
+      summary: "Reads every row of `filings.recent` across the CIK lineage (`form`, `accession`, `primary_doc`, `filed`, `accepted_raw`, `is_xbrl`) in an isolated passenger transaction. Never windowed by onboarding `filed_since` because the read is free and one batched insert is cheap.",
+      details: [
+        "Passenger isolation: any failure rolls back only this leg and records on `NameResult.filing_index_error` — NEVER on `error` / `leg_errors` (so a display table can never fail a name's ingest, flip `ingest_fresh`, or block a call).",
+        "In `pipeline/onboarding.py`, `filing_index` is in `TAIL_LEGS` (runs for completeness; never blocks `done`).",
+        "Parses `isXBRL` (`parse_is_xbrl`: `1`/`true` -> True, `0`/`false` -> False, missing -> NULL) so the extraction gate spots tagged foreign 6-Ks without extra requests."
+      ],
+      invariants: ["#6 Explainability", "#9 Recall is sacred", "#12 DATA tenant"],
+      code: ["backend/pipeline/ingest_thesis.py::_filing_index_leg", "backend/ingest/edgar/submissions.py::index_filings", "backend/ingest/edgar/filing_index.py::ingest_filing_index"]
+    },
+    {
+      id: "FI_VALID", stage: "S4", kind: "decision", x: 520, y: 1612, w: 340, h: 74,
+      kicker: "DECISION · INSERT-ONLY & FAIL-VISIBLE", title: "Valid Row & Unseen Accession?", sub: "stored_accessions check · per-row validation",
+      summary: "Loads `SELECT DISTINCT accession FROM fact_filing_index` for `(tenant_id, security_id)` once, validates each row's accession, form, and ISO filing date, and skips already-stored accessions (insert-only: first sighting wins).",
+      details: [
+        "Insert-only policy avoids nightly table churn from SEC's drifting listed `acceptanceDateTime` values (residual: a later correction of a listed form or primary_doc is not re-versioned).",
+        "Checks listed `accepted_raw` via request-free `trusted_listed(raw, filed)` (06:00-22:00 ET on `filed` day); untrusted times store NULL and increment `accepted_set_aside`."
+      ],
+      invariants: ["#1 No lookahead", "#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/filing_index.py::ingest_filing_index", "backend/ingest/edgar/filing_index.py::stored_accessions", "backend/ingest/edgar/acceptance.py::trusted_listed"]
+    },
+    {
+      id: "FI_SKIP", stage: "S4", kind: "skip", x: 84, y: 1612, w: 236, h: 74,
+      kicker: "NO-OP / COUNTED SKIP", title: "Skip Seen or Invalid Row", sub: "First sighting wins · bad rows counted",
+      summary: "Already-stored accessions quietly no-op (idempotent count-the-table re-runs append 0 rows). Missing accession, missing form, bad date, or duplicate accession within the batch are skipped and counted in `filing_index_skips`.",
+      details: [
+        "Explicit skip reasons: `SKIP_NO_ACCESSION`, `SKIP_NO_FORM`, `SKIP_BAD_DATE`, `SKIP_LISTED_TWICE`.",
+        "One malformed row never aborts the rest of the company's filing index (#9)."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/filing_index.py::SKIP_REASONS"]
+    },
+    {
+      id: "FI_DB", stage: "S4", kind: "store", x: 520, y: 1764, w: 340, h: 86,
+      kicker: "DISPLAY-ONLY FACT TABLE (DATA)", title: "Batched Insert -> fact_filing_index", sub: "executemany · valid_from = filed · no_update",
+      summary: "Executes one batched `INSERT INTO fact_filing_index` per filer CIK (`DATA_TENANT_ID`, `no_update` trigger, `valid_from = filed`, `recorded_at = now()`, `source_ref = filing_index_url`). Registered in `DISPLAY_ONLY_FACT_TABLES` so detectors and replay mirrors never read it.",
+      details: [
+        "Columns (migrations `0070` + `0221`): `id`, `tenant_id`, `security_id`, `form`, `accession`, `filed`, `primary_doc`, `accepted`, `is_xbrl`, `source_ref`, `valid_from`, `valid_to`, `recorded_at`.",
+        "Unique constraint: `(tenant_id, security_id, accession, recorded_at)` — serves both the as-of read and `stored_accessions` without a separate as-of index.",
+        "Public clock (`db/public_clock.py`): `PublicTime('date', 'filed')`. Excluded from `replay.export.FACT_TABLES` via `DISPLAY_ONLY_FACT_TABLES`."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability", "#12 DATA tenant"],
+      code: ["backend/db/migrations/0070_fact_filing_index.sql", "backend/db/migrations/0221_filing_index_is_xbrl.sql", "backend/db/bitemporal.py::DISPLAY_ONLY_FACT_TABLES"]
+    },
+    {
+      id: "CF_GATE", stage: "S4", kind: "decision", x: 1100, y: 1468, w: 388, h: 92,
+      kicker: "DECISION · FILING-GATED CLASS (RECURRING ONLY)", title: "Companyfacts XBRL Gate (Disk-Only)", sub: "companyfacts_due() · 6.5d backstop · XBRL_FORMS + 24h grace",
+      summary: "On recurring clients (`cache_ttl_s <= RECURRING_CACHE_TTL_S`), `EdgarClient._gate_due` reads `submissions/CIK<10>.json` directly from DISK (never a network fetch) to decide if `companyfacts/CIK<10>.json` or its `.404` negative marker must be re-pulled.",
+      details: [
+        "Order of checks in `companyfacts_due`: (1) `now - fetched_at >= BACKSTOP_S` (6.5 days) -> DUE; (2) missing/unreadable submissions file on disk -> DUE (fail toward recall #9); (3) any row in `XBRL_FORMS` (measured 51 forms + `/A` amendments) with `request_free_acceptance > fetched_at - ACCEPTANCE_GRACE_S` (24h) or unreadable date -> DUE.",
+        "`request_free_acceptance` takes `min(listed_acceptance, filing_date_bound)` with 0 requests so drifted listed times cannot suppress a due check and rolled evening filings do not churn for 3 nights.",
+        "Interactive clients (12h TTL) bypass this gate and treat `companyfacts/` as plain mutable."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/companyfacts_gate.py::companyfacts_due", "backend/ingest/edgar/client.py::EdgarClient._gate_due", "backend/ingest/edgar/acceptance.py::request_free_acceptance"]
+    },
+    {
+      id: "CF_PULL", stage: "S4", kind: "external", x: 1030, y: 1648, w: 220, h: 78,
+      kicker: "GATE DUE", title: "Re-pull companyfacts/", sub: "Fetch XBRL JSON or retry .404",
+      summary: "Marks the cached `companyfacts/` document (or its `.404` marker) stale so `EdgarClient.get_text` re-fetches from SEC through the global budget; a 2xx clears any stale `.404` marker, while a 404 refreshes `.404`.",
+      details: [
+        "Also queried without network side effects by `EdgarClient.would_fetch` for `pipeline/ingest_fundamentals.py` prefetch planning."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/client.py::EdgarClient.would_fetch", "backend/pipeline/ingest_fundamentals.py"]
+    },
+    {
+      id: "CF_KEEP", stage: "S4", kind: "skip", x: 1280, y: 1648, w: 220, h: 78,
+      kicker: "GATE FRESH · 0 REQ", title: "Reuse Cache / CachedNotFound", sub: "Skips ~94% of nightly GB pulls",
+      summary: "No qualifying XBRL filing arrived since the last fetch (within the 6.5-day backstop): serves the cached `companyfacts` JSON from disk or raises `CachedNotFound` (status 404, `note('sec_cached_404')`) with zero SEC requests.",
+      details: [
+        "`CachedNotFound` carries `response.status_code == 404` so callers handle it identically to a live 404."
+      ],
+      invariants: [],
+      code: ["backend/ingest/edgar/client.py::CachedNotFound", "backend/ingest/edgar/companyfacts_gate.py::companyfacts_due"]
+    },
+
+    // STAGE 5
+    {
+      id: "STOP_FACTS", stage: "S5", kind: "process", x: 84, y: 2006, w: 432, h: 92,
+      kicker: "MONITOR FACTS · CURRENT CIK ONLY (0 FETCHES)", title: "Stop, Rename, Deregistration & Succession Facts", sub: "_stop_facts() -> NameResult (runs even on lock_busy)",
+      summary: "Reads the current CIK's cached submissions (never predecessors: a predecessor's Form 15 is the succession itself) to populate `NameResult` stop/rename/deregistration/succession evidence without judging it here.",
+      details: [
+        "`delisting_filings` (`25`, `25-NSE`, `15-12B`, `15-12G`), `edgar_tickers` (uppercased symbol membership list; `()` when delisted, `None` when unreadable), `entity_name`, `former_names`, `name_change_filings` (ordinary 8-K item 5.03).",
+        "`deregistration` (newest Form 15/15F + 8-K items `1.03`/`2.01`/`3.03`/`5.01` or `8-K15D5` within 45 days) and `succession_filings` / `succession_context` (checks `bool(filings.get('files'))` to verify whether `recent` reaches before the succession).",
+        "Runs in its own fail-soft try (and even inside `_held_result` when `lock_busy`): missing evidence defaults to loud stale-repair rather than quiet closed (#7/#9)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability", "#7 Inverse loudness", "#9 Recall is sacred"],
+      code: ["backend/pipeline/ingest_thesis.py::_stop_facts", "backend/ingest/edgar/submissions.py::delisting_filings", "backend/ingest/edgar/submissions.py::edgar_tickers", "backend/ingest/edgar/succession.py"]
+    },
+    {
+      id: "COV_FLOOR", stage: "S5", kind: "process", x: 560, y: 2006, w: 432, h: 92,
+      kicker: "PASS HEALTH · FREEZE FLOOR", title: "EDGAR Coverage & Freeze Detector", sub: "NameResult.edgar_cik / edgar_completed -> edgar_coverage.py",
+      summary: "Tracks distinct EDGAR-eligible CIKs (`NameResult.edgar_cik`, excluding no-CIK, missing master, `lock_busy`, `onboarding_deferred`, and catch-up skipped theses) against CIKs that completed `>= 1` live 2xx SEC fetch (`NameResult.edgar_completed > 0`, unioned across theses).",
+      details: [
+        "`daily.assess_health` pages FROZEN on a live pass when total completed fetches == 0 OR `fresh < Settings.freeze_completed_floor * eligible` (strictly less; exact equality passes).",
+        "Uses per-thread `thread_completed()` plus `handoff.completed` (and deferred worker completions) so concurrent `FetchAhead` never cross-contaminates companies.",
+        "Both counts and the floor used are saved on the run artifact (`cron_run_log.py`) so later setting edits never recolor historical passes."
+      ],
+      invariants: ["#7 Inverse loudness", "#9 Recall is sacred"],
+      code: ["backend/pipeline/edgar_coverage.py::coverage_of", "backend/pipeline/daily.py::assess_health", "backend/pipeline/ingest_thesis.py::NameResult"]
+    },
+    {
+      id: "DEEP_PAGE", stage: "S5", kind: "external", x: 1036, y: 2006, w: 460, h: 92,
+      kicker: "OLDER ARCHIVE PAGES · filings.files[]", title: "Paginated Archive Pages (Deep Repair & Disk)", sub: "CIK{10}-submissions-{3}.json · _PAGE_NAME regex guard",
+      summary: "Normal nightly legs NEVER fetch `filings.files[]`. Only `pipeline.backfill_accepted --deep` fetches older archive pages live, while `acceptance.cached_listings` reads whatever older pages already sit on disk with zero requests.",
+      details: [
+        "`submissions_page_names` validates every filename against `^CIK\\d{10}-submissions-\\d{3}\\.json$` (`_PAGE_NAME`) before building URLs or cache paths (preventing path traversal); `fetch_submissions_page` repeats the guard.",
+        "`_walk_deep` (`acceptance_times_deep`, `listings_deep`) walks older pages through the same polite `EdgarClient` (key `submissions/<name>`), counts tolerable per-page failures (`CacheMiss`, `JSONDecodeError`, `InvalidBody`, `HTTPError`) in `pages_failed`, and merges `filings.recent` last so `recent` wins overlaps.",
+        "`cached_listings(cache_dir, cik)` (disk-only, 0 fetches) powers `repair_filing_dates`, `ingest/fundamentals.py`, `ingest/shares.py`, and `ingest/edgar/lineage_facts.py`."
+      ],
+      invariants: ["#1 No lookahead", "#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/submissions.py::acceptance_times_deep", "backend/ingest/edgar/submissions.py::listings_deep", "backend/ingest/edgar/acceptance.py::cached_listings", "backend/pipeline/backfill_accepted.py"]
+    },
+    {
+      id: "UI_CONS", stage: "S5", kind: "ui", x: 84, y: 2170, w: 1412, h: 94,
+      kicker: "DOWNSTREAM CONSUMERS & OPERATOR SURFACES", title: "Filings Dashboards · IPO Radar · Platform Extraction Gate · Admin Price Feed & Cron Health", sub: "dashboards/filings.py (deduped + folded) · radar/ipos.py · platform_values/extraction.py · tape_health / rename_probe / successor_cik / Admin",
+      summary: "Surfaces `fact_filing_index`, stop/rename/succession facts, freeze alarms, and repaired acceptances across user research pages, steward queues, and operator health panels.",
+      details: [
+        "Filings reader (`dashboards/filings.py`): reads `pit.filing_index` for Evidence Ledger, Filing Stream, Read-Throughs, Chain Map (`last_filing`), and Ticker Lookup; drops any index row already covered by a richer `8k`/`stake`/`form4`/`form4a`/`revenue`/`split`/`dilution`/`catalyst` row and folds routine prospectus (`424B*`/`FWP`) and ownership (`3`/`4`/`5`/`144`) rows (#7, WB#3).",
+        "IPO Radar (`radar/ipos.py`) reads `S-1`/`S-1/A`/`F-1`/`F-1/A` from `fact_filing_index`; Platform Extraction (`platform_values/extraction.py`, `stale.py`, `repositories/stale_company_repo.py`) reads `fact_filing_index` (including `is_xbrl` on 6-Ks) to schedule due share-count and cash/burn extractions with zero SEC requests.",
+        "Monitors & Admin: `tape_health.classify_stop` + `rename_probe` + `successor_cik` consume `NameResult` stop/rename/deregistration/succession facts; Admin Cron Health surfaces `edgar_coverage` freeze status."
+      ],
+      invariants: ["#6 Explainability", "#7 Inverse loudness", "WB#3 Honest loudness"],
+      code: ["backend/dashboards/filings.py", "backend/radar/ipos.py", "backend/platform_values/extraction.py", "backend/pipeline/tape_health.py", "backend/pipeline/rename_probe.py", "backend/pipeline/successor_cik.py"]
+    }
+  ],
+  edges: [
+    // Stage 1
+    { id: "e_REC_LIN", from: "T_REC", to: "E_LIN", label: "5m TTL · recurring", labelPos: [508, 92], pts: [[400, 111], [508, 111], [508, 148], [616, 148]] },
+    { id: "e_INT_LIN", from: "T_INT", to: "E_LIN", label: "12h TTL / offline", labelPos: [508, 232], pts: [[400, 215], [508, 215], [508, 178], [616, 178]] },
+    { id: "e_LIN_URL", from: "E_LIN", to: "E_URL", pts: [[960, 163], [1120, 163]] },
+
+    // Stage 1 -> Stage 2 (open gutter y=274..340)
+    { id: "e_URL_CEX", from: "E_URL", to: "C_EXIST", pts: [[1304, 204], [1304, 308], [788, 308], [788, 398]] },
+
+    // Stage 2
+    { id: "e_CEX_CCHK", from: "C_EXIST", to: "C_CHK", label: "Fresh / offline", labelPos: [1050, 434], pts: [[960, 434], [1140, 434]] },
+    { id: "e_CEX_LIVE", from: "C_EXIST", to: "D_LIVE", label: "Miss / stale", labelPos: [722, 505], pts: [[788, 470], [788, 540]] },
+    { id: "e_CCHK_LIVE", from: "C_CHK", to: "D_LIVE", label: "InvalidBody", labelPos: [1044, 505], pts: [[1240, 470], [1240, 505], [848, 505], [848, 540]] },
+    { id: "e_CCHK_HIT", from: "C_CHK", to: "C_HIT", label: "Valid", labelPos: [1406, 505], pts: [[1360, 470], [1360, 540]] },
+    { id: "e_LIVE_MISS", from: "D_LIVE", to: "ERR_MISS", label: "No (--no-live)", labelPos: [508, 576], pts: [[616, 576], [400, 576]] },
+    { id: "e_LIVE_BUD", from: "D_LIVE", to: "B_BUDGET", label: "Yes (live)", labelPos: [848, 647], pts: [[788, 612], [788, 682]] },
+    { id: "e_BUD_GBOD", from: "B_BUDGET", to: "G_BODY", pts: [[788, 768], [788, 842]] },
+    { id: "e_GBOD_ERR", from: "G_BODY", to: "ERR_BODY", label: "Error reply", labelPos: [508, 883], pts: [[616, 883], [400, 883]] },
+    { id: "e_GBOD_W", from: "G_BODY", to: "W_ATOM", label: "Valid JSON", labelPos: [1050, 883], pts: [[960, 883], [1140, 883]] },
+
+    // Stage 2 -> Stage 3 (open gutter y=952..1020)
+    { id: "e_HIT_REC", from: "C_HIT", to: "F_RECENT", pts: [[1488, 576], [1506, 576], [1506, 980], [820, 980], [820, 1078]] },
+    { id: "e_W_REC", from: "W_ATOM", to: "F_RECENT", pts: [[1314, 924], [1314, 996], [760, 996], [760, 1078]] },
+
+    // Stage 3 Fan-Out
+    { id: "e_REC_F4", from: "F_RECENT", to: "L_F4", pts: [[640, 1150], [640, 1184], [206, 1184], [206, 1218]] },
+    { id: "e_REC_8K", from: "F_RECENT", to: "L_8K", pts: [[715, 1150], [715, 1184], [498, 1184], [498, 1218]] },
+    { id: "e_REC_13D", from: "F_RECENT", to: "L_13D", pts: [[790, 1150], [790, 1218]] },
+    { id: "e_REC_SPL", from: "F_RECENT", to: "L_SPLITS", pts: [[865, 1150], [865, 1184], [1082, 1184], [1082, 1218]] },
+    { id: "e_REC_EXT", from: "F_RECENT", to: "L_EXTRACT", pts: [[940, 1150], [940, 1184], [1374, 1184], [1374, 1218]] },
+
+    // Stage 3 -> Stage 4 & Stage 2 -> Stage 4 (open gutter y=1340..1410)
+    { id: "e_REC_FI", from: "F_RECENT", to: "FI_LEG", label: "all forms (recent)", labelPos: [690, 1378], pts: [[644, 1150], [644, 1378], [690, 1378], [690, 1468]] },
+    { id: "e_CACHE_CF", from: "W_ATOM", to: "CF_GATE", dashed: true, label: "disk read (0 req)", labelPos: [1420, 1370], pts: [[1488, 870], [1544, 870], [1544, 1370], [1294, 1370], [1294, 1468]] },
+
+    // Stage 4 internals
+    { id: "e_FI_VAL", from: "FI_LEG", to: "FI_VALID", pts: [[690, 1542], [690, 1612]] },
+    { id: "e_VAL_SKIP", from: "FI_VALID", to: "FI_SKIP", label: "Seen / invalid", labelPos: [420, 1649], pts: [[520, 1649], [320, 1649]] },
+    { id: "e_VAL_DB", from: "FI_VALID", to: "FI_DB", label: "New valid", labelPos: [748, 1725], pts: [[690, 1686], [690, 1764]] },
+    { id: "e_CF_DUE", from: "CF_GATE", to: "CF_PULL", label: "Due / 6.5d / missing", labelPos: [1106, 1604], pts: [[1220, 1560], [1220, 1604], [1140, 1604], [1140, 1648]] },
+    { id: "e_CF_FRESH", from: "CF_GATE", to: "CF_KEEP", label: "Not due", labelPos: [1430, 1604], pts: [[1368, 1560], [1368, 1604], [1390, 1604], [1390, 1648]] },
+
+    // Routes into Stage 5 (open gutter y=1878..1948 & outer rails)
+    { id: "e_REC_STOP", from: "F_RECENT", to: "STOP_FACTS", label: "current CIK (0 req)", labelPos: [210, 1912], pts: [[540, 1114], [26, 1114], [26, 1912], [420, 1912], [420, 2006]] },
+    { id: "e_FI_UI", from: "FI_DB", to: "UI_CONS", label: "fact_filing_index", labelPos: [620, 1912], pts: [[690, 1850], [690, 1912], [538, 1912], [538, 2170]] },
+    { id: "e_W_COV", from: "W_ATOM", to: "COV_FLOOR", dashed: true, label: "edgar_completed", labelPos: [1120, 1924], pts: [[1488, 902], [1564, 902], [1564, 1924], [836, 1924], [836, 2006]] },
+    { id: "e_REC_DEEP", from: "F_RECENT", to: "DEEP_PAGE", dashed: true, label: "--deep / cached_listings", labelPos: [1396, 1900], pts: [[1040, 1114], [1526, 1114], [1526, 1900], [1266, 1900], [1266, 2006]] },
+
+    // Stage 5 Row 1 -> UI Consumers
+    { id: "e_STOP_UI", from: "STOP_FACTS", to: "UI_CONS", label: "tape health / rename", labelPos: [214, 2134], pts: [[300, 2098], [300, 2170]] },
+    { id: "e_COV_UI", from: "COV_FLOOR", to: "UI_CONS", label: "freeze alarm", labelPos: [840, 2134], pts: [[776, 2098], [776, 2170]] },
+    { id: "e_DEEP_UI", from: "DEEP_PAGE", to: "UI_CONS", dashed: true, label: "acceptance repairs", labelPos: [1348, 2134], pts: [[1266, 2098], [1266, 2170]] }
+  ],
+  scenarios: [
+    {
+      id: "nightly_fanout",
+      name: "Nightly Pass Shared Read + Fan-Out",
+      tone: "good",
+      dot: "green",
+      summary: "Nightly pass runs with the 5m recurring TTL. Yesterday's cached submissions file is stale, so FetchAhead or the Form 4 leg fetches once through the global SEC budget, writes atomically, bumps `edgar_completed`, and fans out to every leg, `fact_filing_index`, stop monitors, and freeze coverage.",
+      steps: ["T_REC","E_LIN","E_URL","C_EXIST","D_LIVE","B_BUDGET","G_BODY","W_ATOM","F_RECENT","L_F4","L_8K","L_13D","L_SPLITS","L_EXTRACT","FI_LEG","FI_VALID","FI_DB","STOP_FACTS","COV_FLOOR","UI_CONS"],
+      edges: ["e_REC_LIN","e_LIN_URL","e_URL_CEX","e_CEX_LIVE","e_LIVE_BUD","e_BUD_GBOD","e_GBOD_W","e_W_REC","e_REC_F4","e_REC_8K","e_REC_13D","e_REC_SPL","e_REC_EXT","e_REC_FI","e_FI_VAL","e_VAL_DB","e_FI_UI","e_REC_STOP","e_STOP_UI","e_W_COV","e_COV_UI"]
+    },
+    {
+      id: "recurring_cache_hit",
+      name: "Recurring Cache Hit Within 5m",
+      tone: "good",
+      dot: "blue",
+      summary: "Milliseconds after `_form4_leg` refreshes `submissions/CIK<10>.json`, `_form8k_leg`, `_schedule13_leg`, and `_stop_facts` hit the warm disk file (`age <= 300s`), pass `_check_body`, and read at zero SEC request cost.",
+      steps: ["T_REC","E_LIN","E_URL","C_EXIST","C_CHK","C_HIT","F_RECENT","L_8K","L_13D","STOP_FACTS"],
+      edges: ["e_REC_LIN","e_LIN_URL","e_URL_CEX","e_CEX_CCHK","e_CCHK_HIT","e_HIT_REC","e_REC_8K","e_REC_13D","e_REC_STOP"]
+    },
+    {
+      id: "filing_index_passenger",
+      name: "Filing Index Insert-Only Passenger",
+      tone: "good",
+      dot: "purple",
+      summary: "`_filing_index_leg` reads every form in `filings.recent` from the warm cache in an isolated passenger transaction. Already-stored accessions and malformed rows skip cleanly; unseen rows land in `fact_filing_index` in one batched insert to feed Filing Stream, IPO Radar, and the extraction gate.",
+      steps: ["C_HIT","F_RECENT","FI_LEG","FI_VALID","FI_SKIP","FI_DB","UI_CONS"],
+      edges: ["e_HIT_REC","e_REC_FI","e_FI_VAL","e_VAL_SKIP","e_VAL_DB","e_FI_UI"]
+    },
+    {
+      id: "error_body_guard",
+      name: "SEC 2xx Error-Body Guard (InvalidBody)",
+      tone: "drop",
+      dot: "red",
+      summary: "SEC returns HTTP 200 carrying `{\"errorType\": \"ConnectionError\"}`. `_check_body` raises `InvalidBody` BEFORE `live_completed` and BEFORE `write_atomic`, preventing cache poisoning and keeping the freeze detector honest.",
+      steps: ["T_REC","E_LIN","E_URL","C_EXIST","D_LIVE","B_BUDGET","G_BODY","ERR_BODY"],
+      edges: ["e_REC_LIN","e_LIN_URL","e_URL_CEX","e_CEX_LIVE","e_LIVE_BUD","e_BUD_GBOD","e_GBOD_ERR"]
+    },
+    {
+      id: "companyfacts_disk_gate",
+      name: "Companyfacts Gate Disk Check",
+      tone: "warn",
+      dot: "amber",
+      summary: "On a recurring client, `EdgarClient._gate_due` inspects `submissions/CIK<10>.json` directly from disk (0 SEC requests) to decide whether `companyfacts/` or its `.404` negative marker is due (`CF_PULL`) or stays cached (`CF_KEEP`).",
+      steps: ["W_ATOM","CF_GATE","CF_PULL","CF_KEEP"],
+      edges: ["e_CACHE_CF","e_CF_DUE","e_CF_FRESH"]
+    },
+    {
+      id: "deep_backfill_pages",
+      name: "Deep Backfill Older Pages (filings.files[])",
+      tone: "warn",
+      dot: "gray",
+      summary: "`pipeline.backfill_accepted --deep` validates archive page filenames against `_PAGE_NAME` and pulls older `CIK<10>-submissions-<3>.json` pages into the cache so Form 4 accessions beyond the `recent` window resolve (`recent` wins overlap).",
+      steps: ["T_INT","E_LIN","E_URL","C_EXIST","C_CHK","C_HIT","F_RECENT","DEEP_PAGE","UI_CONS"],
+      edges: ["e_INT_LIN","e_LIN_URL","e_URL_CEX","e_CEX_CCHK","e_CCHK_HIT","e_HIT_REC","e_REC_DEEP","e_DEEP_UI"]
+    },
+    {
+      id: "offline_no_live",
+      name: "Offline --no-live Miss / Poisoned Guard",
+      tone: "drop",
+      dot: "red",
+      summary: "Under `allow_live=False`, an uncached CIK raises `CacheMiss` with zero network traffic, and a poisoned cached copy failing `_check_body` re-raises `InvalidBody` directly instead of silently serving bad data.",
+      steps: ["T_INT","E_LIN","E_URL","C_EXIST","C_CHK","D_LIVE","ERR_MISS"],
+      edges: ["e_INT_LIN","e_LIN_URL","e_URL_CEX","e_CEX_CCHK","e_CEX_LIVE","e_CCHK_LIVE","e_LIVE_MISS"]
+    }
+  ],
+  dataRows: [
+    { src: "submissions/CIK<10>.json (filings.recent)", raw: "form, accessionNumber, filingDate, primaryDocument", col: "fact_filing_index + all filing legs", note: "Parallel reverse-chronological arrays (~1,000 newest filings / >= 1 year); walked once per leg off the same disk cache.", node: "F_RECENT" },
+    { src: "submissions/CIK<10>.json (filings.recent)", raw: "reportDate", col: "filings_of()['report_date']", note: "Period-of-report date distinct from `filingDate`; used by share-count cover staleness checks.", node: "F_RECENT" },
+    { src: "submissions/CIK<10>.json (filings.recent)", raw: "acceptanceDateTime", col: "accepted & valid_from (per leg trust rule)", note: "Validated before storage: `resolve_filing_acceptance` (Form 4/4A), `resolve_public_acceptance` (8-K, 13D/G), request-free `trusted_listed` (`fact_filing_index`), and `request_free_acceptance` (`companyfacts_gate`).", node: "FI_VALID" },
+    { src: "submissions/CIK<10>.json (filings.recent)", raw: "items", col: "fact_corporate_event.items + deregistration / rename", note: "Comma-joined 8-K item codes parsed via `parse_item_codes` (`None` when unresolved, never `[]`).", node: "L_8K" },
+    { src: "submissions/CIK<10>.json (filings.recent)", raw: "isXBRL", col: "fact_filing_index.is_xbrl (migration 0221)", note: "Boolean (`1`/`true` -> True, `0`/`false` -> False, blank -> NULL); lets the extraction gate identify tagged foreign 6-Ks without extra fetches.", node: "FI_DB" },
+    { src: "submissions/CIK<10>.json (top-level)", raw: "cik, name, tickers, exchanges, sicDescription, category, formerNames, addresses.business, stateOfIncorporationDescription", col: "SecurityIdentity & NameResult monitor fields", note: "Descriptive identity and stop/rename/deregistration evidence (`parse_identity`, `_stop_facts`); HTML `<br>` stripped from `category`; never a call-triggering number (#3).", node: "STOP_FACTS" },
+    { src: "submissions/CIK<10>.json (filings.files[])", raw: "files[].name (CIK<10>-submissions-<3>.json)", col: "acceptance_times_deep / listings_deep / cached_listings", note: "Validated against `_PAGE_NAME` regex; fetched ONLY by `backfill_accepted --deep`, read disk-only by `cached_listings`, and checked for presence (`bool(files)`) by `succession_context`.", node: "DEEP_PAGE" },
+    { src: "Postgres sec_request_budget", raw: "id = 1, next_slot (timestamptz)", col: "Operational pacing slot (not a fact)", note: "Shared across every process on the deployment database; no `tenant_id` because egress IP rate limits are shared.", node: "B_BUDGET" }
+  ],
+  decisionRows: [
+    { stage: "Callers", name: "Recurring vs. interactive TTL", cond: "`cache_ttl_s <= RECURRING_CACHE_TTL_S` vs. default 12h", out: "Recurring uses 5m TTL, `LANE_RECURRING`, `companyfacts` filing gate, and `.404` negative cache; interactive uses 12h TTL and `LANE_INTERACTIVE`", dial: "RECURRING_CACHE_TTL_S, _DEFAULT_CACHE_TTL_S", node: "T_REC" },
+    { stage: "Cache", name: "Mutable TTL freshness", cond: "Cached file exists AND (`not allow_live` OR `now - mtime <= cache_ttl_s`)", out: "Serve disk cache (`sec_cached`) if body valid; else fetch live or raise `CacheMiss`", dial: "RECURRING_CACHE_TTL_S / _DEFAULT_CACHE_TTL_S", node: "C_EXIST" },
+    { stage: "Guard", name: "SEC 2xx error-body guard", cond: "Top-level JSON object contains `errorType` (or caller validator fails)", out: "Fresh: raise `InvalidBody` uncached without bumping `live_completed`; Cached: re-fetch if live, raise if offline", dial: "Fixed (`_error_reply`)", node: "G_BODY" },
+    { stage: "Budget", name: "Global SEC budget & lane share", cond: "Live fetch attempt (including retries)", out: "Reserve slot in `sec_request_budget` behind `LANE_DEPTH = 2` semaphore; DB outage falls back to local `rate / 2`", dial: "Settings.sec_global_rate_per_sec, edgar_rate_per_sec", node: "B_BUDGET" },
+    { stage: "Prefetch", name: "Fetch-ahead eligibility", cond: "`allow_live` AND `ingest_fetch_concurrency > 1` AND unique CIK/member, not deferred", out: "Prefetch lineage submissions + new Form 4/4A ahead of writer; hand over via `ReplayingEdgar`", dial: "Settings.ingest_fetch_concurrency", node: "E_LIN" },
+    { stage: "Index", name: "Filing index insert-only & passenger", cond: "Accession already in `fact_filing_index` OR row invalid OR leg raises", out: "Seen rows no-op; bad rows counted in `filing_index_skips`; leg errors land on `filing_index_error` only", dial: "Fixed by design", node: "FI_VALID" },
+    { stage: "Gate", name: "Companyfacts XBRL disk gate", cond: "Recurring client AND (`>= BACKSTOP_S` OR missing index OR `XBRL_FORMS` filing accepted after `fetched_at - ACCEPTANCE_GRACE_S`)", out: "Due -> re-pull `companyfacts/` or retry `.404`; Not due -> reuse cache or raise `CachedNotFound`", dial: "BACKSTOP_S, ACCEPTANCE_GRACE_S, XBRL_FORMS", node: "CF_GATE" },
+    { stage: "Health", name: "EDGAR freeze coverage floor", cond: "Live pass has `live_completed == 0` OR `fresh < freeze_completed_floor * eligible`", out: "`daily.assess_health` pages FROZEN loudly", dial: "Settings.freeze_completed_floor", node: "COV_FLOOR" },
+    { stage: "Archive", name: "Deep archive page guard", cond: "`filings.files[].name` matches `^CIK\\d{10}-submissions-\\d{3}\\.json$`", out: "Valid names fetched on `--deep` (or read disk-only in `cached_listings`); bad names skipped/refused", dial: "CLI `--deep` / `_PAGE_NAME`", node: "DEEP_PAGE" }
+  ],
+  codeRows: [
+    { resp: "Cache-first client, TTL dials, InvalidBody, negative cache", mod: "backend/ingest/edgar/client.py", sym: "EdgarClient, RECURRING_CACHE_TTL_S, _check_body, InvalidBody, CachedNotFound, would_fetch", node: "C_EXIST" },
+    { resp: "Global Postgres SEC budget & lane fair share", mod: "backend/ingest/sec_budget.py, migrations/0058", sym: "SecBudget, BudgetStore, LANE_RECURRING, LANE_INTERACTIVE, LANE_DEPTH", node: "B_BUDGET" },
+    { resp: "Submissions URL, parallel-array parsers, identity, deep pages", mod: "backend/ingest/edgar/submissions.py", sym: "fetch_submissions, filings_of, index_filings, parse_identity, edgar_tickers, delisting_filings, deregistration, acceptance_times_deep, listings_deep", node: "F_RECENT" },
+    { resp: "CIK lineage resolution (current + adopts + predecessors)", mod: "backend/securities/cik_lineage.py", sym: "lineage, predecessor_ciks, ciks_for, cik10", node: "E_LIN" },
+    { resp: "Concurrent fetch-ahead & handoff replay", mod: "backend/pipeline/fetch_ahead.py", sym: "FetchAhead, Handoff, ReplayingEdgar, fetch_workers, thread_completed", node: "E_LIN" },
+    { resp: "Per-thesis ingest legs, passenger, stop facts & NameResult", mod: "backend/pipeline/ingest_thesis.py, walk_memo.py", sym: "_filers, _form4_leg, _form8k_leg, _schedule13_leg, _filing_index_leg, _stop_facts, NameResult, WalkMemo", node: "STOP_FACTS" },
+    { resp: "Filing index insert-only ingest & schema", mod: "backend/ingest/edgar/filing_index.py, migrations/0070, 0221", sym: "ingest_filing_index, stored_accessions, parse_is_xbrl, fact_filing_index", node: "FI_DB" },
+    { resp: "Display-only fact registry & public clock", mod: "backend/db/bitemporal.py, db/public_clock.py", sym: "DISPLAY_ONLY_FACT_TABLES, _FACT_IDENTITY, PublicTime", node: "FI_DB" },
+    { resp: "Companyfacts XBRL disk gate & acceptance helpers", mod: "backend/ingest/edgar/companyfacts_gate.py, acceptance.py", sym: "companyfacts_due, XBRL_FORMS, request_free_acceptance, trusted_listed, cached_listings", node: "CF_GATE" },
+    { resp: "EDGAR freeze coverage floor & nightly health", mod: "backend/pipeline/edgar_coverage.py, pipeline/daily.py", sym: "EdgarCoverage, company_sets, coverage_of, assess_health", node: "COV_FLOOR" },
+    { resp: "Split enumeration & succession evidence readers", mod: "backend/pipeline/backfill_splits.py, detect_splits.py, ingest/edgar/succession.py", sym: "SecReader, succession_filings, succession_context", node: "L_SPLITS" },
+    { resp: "Deep acceptance backfill, onboarding & downstream readers", mod: "backend/pipeline/backfill_accepted.py, onboarding.py, dashboards/filings.py, radar/ipos.py", sym: "run_backfill, _edgar_client, read_filing_rows, index_fold", node: "UI_CONS" }
+  ]
+};
+</script>
+<script src="./_assets/flowchart.js"></script>
+</body>
+</html>

@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEC Daily Index — Alpha Deck Flowchart</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./_assets/flowchart.css">
+</head>
+<body>
+<script>
+window.FLOWCHART_DATA = {
+  meta: {
+    badge: "SEC · Daily Index (master.YYYYMMDD.idx)",
+    title: "SEC Daily Index Processing Flowchart",
+    subtitle: "SPAC Radar · Fund Launch Radar · Business Corpus Daily Delta · 0 call detectors (#4)",
+    mdHref: "./daily-index.md",
+    worldWidth: 1660,
+    worldHeight: 1850
+  },
+  overview: {
+    description: "End-to-end processing of the EDGAR daily master filing index (`daily-index/YYYY/QTR#/master.YYYYMMDD.idx`). One HTTP fetch enumerates every US SEC filing accepted that day without touching EFTS full-text search (preserving recall-sacred discovery, invariant #9). Three consumers read `fetch_daily_index`: the SPAC Radar (`radar/spac.py`), the Fund Launch Radar (`radar/funds.py`), and the Business-Description Corpus daily delta (`pipeline/business_corpus.py --daily`). Every output is display or discovery only and structurally isolated from the call path (invariants #3, #4, #10).",
+    invariants: [
+      "#1 No lookahead",
+      "#3 Deterministic triggers",
+      "#4 Opinionated on timing",
+      "#6 Explainability",
+      "#7 Inverse loudness",
+      "#9 Recall is sacred",
+      "#10 Person decides",
+      "#11 Exact membership",
+      "#12 Two tenant scopes",
+      "WB#1 Reversibility"
+    ],
+    outputs: [
+      "SPAC Radar: `fact_spac_event` (`DATA_TENANT_ID`, `no_update`), `fact_spac_match` (per-card `WORKSPACE`, `no_update`), and announced-only per-workspace Slack pushes.",
+      "Fund Launch Radar: `fact_fund_filing`, `fact_fund_series`, and `fact_fund_symbol` (`DATA_TENANT_ID`, `no_update`); stages and card matches derived purely on read.",
+      "Business Corpus: `security_business_profile` and `security_business_chunk` (`DATA_TENANT_ID`) feeding Build Studio Discovery and the New IPOs radar tab."
+    ]
+  },
+  stats: [
+    { label: "Index Source & Key", value: "`{sec_daily_index_base}/{YYYY}/QTR{1..4}/master.{YYYYMMDD}.idx` · Cache: `daily-index/master.{YYYYMMDD}.idx`" },
+    { label: "Finished-Day Cache Rule", value: "Immutable forever once `day < market_today()` (ET, never UTC) AND file `mtime >= 06:00 ET` next day" },
+    { label: "Three Index Consumers", value: "SPAC Radar (`WATCH_FORMS`) · Fund Launch Radar (`FUND_FORMS` + ETP `S-1/F-1`) · Corpus (`CORPUS_FORMS`)" },
+    { label: "Call-Path Isolation", value: "0 imports of `calls/`, `signals/`, or `llm/` (subprocess & AST-guarded); `Kind.ETF_LAUNCH` reserved & unused" }
+  ],
+  stages: [
+    { id: "S1", shortLabel: "1. Fetch", label: "1. Triggers & Index Fetch", sub: "daily.py passengers · CLIs · shell_sweep · EdgarClient (_DATED_INDEX) · dailyindex.py", x: 56, y: 20, w: 1528, h: 326 },
+    { id: "S2", shortLabel: "2. Filter", label: "2. Form Filters & Enrichment", sub: "radar/spac.py · radar/funds.py · radar/fund_header.py · corpus/extract_sections.py", x: 56, y: 410, w: 1528, h: 332 },
+    { id: "S3", shortLabel: "3. Store", label: "3. Fact Storage (DATA Scope)", sub: "fact_spac_event · fact_fund_* · security_business_profile/chunk · DATA_TENANT_ID", x: 56, y: 808, w: 1528, h: 332 },
+    { id: "S4", shortLabel: "4. Derive", label: "4. Match, Derive & Notify", sub: "fact_spac_match (WORKSPACE) · announced push · fund_stage/match · ipos.py · FTS/vec", x: 56, y: 1208, w: 1528, h: 332 },
+    { id: "S5", shortLabel: "5. Surfaces", label: "5. UI Surfaces & Consumers", sub: "/radar tabs · Cockpit line · reversible attach/inbox · Discovery Net 4 & Gardener", x: 56, y: 1616, w: 1528, h: 192 }
+  ],
+  nodes: [
+    // STAGE 1
+    {
+      id: "T1", stage: "S1", kind: "trigger", x: 96, y: 76, w: 320, h: 86,
+      kicker: "RUN TRIGGERS", title: "Triggers & Schedule", sub: "Nightly passengers | Operator CLIs",
+      summary: "Daily-index scans run automatically as fail-open passenger legs inside the live nightly pass (`pipeline/daily.py`) and on demand via three operator CLIs.",
+      details: [
+        "Nightly pass (`pipeline/daily.py`, live passes only — run by cron, steward `POST /admin/run-daily`, or operator live CLI — after calls commit and health page sends): runs `shell_sweep`, then `spac_radar` (`days=3`, `WORKSPACE_ANY`, per-workspace `notifier_for`), then `fund_radar` (`days=3`), each on its own DB connection (`_pass_connect`), timed and fail-open so a passenger fault never fails the call cron or touches per-thesis freeze counters. Failures record into `passenger_failures`, and two consecutive live passes with a failing leg post an ops alert via `SLACK_WEBHOOK_URL` (`_record_passengers`).",
+        "Operator CLIs: `python -m pipeline.spac_sweep` (`--live` opt-in, `--reenrich`, `--cap`), `python -m pipeline.spac_radar` (`--days`, `--until`, `--no-live`, `--no-match`, no notifier), `python -m pipeline.fund_radar` (`--days`, `--until`, `--since` weekday backfill, `--no-live`, read-only `--report`), and `python -m pipeline.business_corpus --daily` (dry-run by default; `--apply` writes; not in `daily_cron.sh`).",
+        "None of the three CLIs acquire advisory locks 1..7 on their own; during `run_daily_pass`, they run while Lock ID 1 (`LOCK_ID_CALL_OF_RECORD`) is still held (released in `finally:` after all passenger legs finish)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#4 Opinionated on timing"],
+      code: ["backend/pipeline/daily.py::run_daily_pass", "backend/pipeline/spac_radar.py", "backend/pipeline/fund_radar.py", "backend/pipeline/spac_sweep.py", "backend/pipeline/business_corpus.py"]
+    },
+    {
+      id: "D_CACHE", stage: "S1", kind: "decision", x: 620, y: 76, w: 370, h: 86,
+      kicker: "DECISION · CACHE FRESHNESS", title: "Dated-Index Cache Fresh?", sub: "_DATED_INDEX · day < ET & mtime >= 06:00",
+      summary: "`EdgarClient._is_stale` classifies `daily-index/master.{YYYYMMDD}.idx` by key class rather than a per-call flag: finished days freeze forever only after EDGAR reopens at 06:00 ET the next morning.",
+      details: [
+        "`_final_dated_index` matches `_DATED_INDEX` (`daily-index/` or `full-index/` ending in `YYYYMMDD.idx`) and requires BOTH: (1) `day < market_today()` in `ALPHADECK_MARKET_TZ` (never UTC, because at 22:30 ET UTC is already tomorrow while tonight's index still grows), AND (2) cached file `mtime >= 06:00 market time` on `day + 1` (`_INDEX_FINAL_HOUR = 6`).",
+        "A copy cached mid-day or during the 22:30 ET nightly pass is refreshed once more after 06:00 ET the next morning so late-evening filings are never frozen out.",
+        "Today's and future dates stay mutable under `cache_ttl_s`: all three recurring consumers pass `RECURRING_CACHE_TTL_S` (5 min) so daytime runs never blind the nightly pass while back-to-back passenger legs (SPAC -> Fund) share the same fresh file.",
+        "Offline (`allow_live=False`): any existing cached copy is served (even stale); a missing file raises `CacheMiss`."
+      ],
+      invariants: ["#1 No lookahead", "#9 Recall is sacred"],
+      code: ["backend/ingest/edgar/client.py::_DATED_INDEX", "backend/ingest/edgar/client.py::_final_dated_index", "backend/ingest/edgar/client.py::_is_stale", "backend/ingest/edgar/client.py::RECURRING_CACHE_TTL_S"]
+    },
+    {
+      id: "FETCH", stage: "S1", kind: "external", x: 1180, y: 76, w: 340, h: 86,
+      kicker: "SEC FETCH · GLOBAL BUDGET", title: "Live EDGAR Index Fetch", sub: "master.YYYYMMDD.idx · sec_request_budget",
+      summary: "Fetches `{sec_daily_index_base}/{YYYY}/QTR{q}/master.{YYYYMMDD}.idx` through `EdgarClient.get_text` behind the per-client limiter, the Postgres-wide SEC budget, and the 2xx error-body guard.",
+      details: [
+        "Requires `ALPHADECK_USER_AGENT` (SEC fair-access rule; raises if unset on live fetch).",
+        "Reserves a slot in `sec_request_budget` (`ingest/sec_budget.py`, `LANE_RECURRING` when `cache_ttl_s <= RECURRING_CACHE_TTL_S`, else `LANE_INTERACTIVE`) after the local `RateLimiter` (`edgar_rate_per_sec`). Any 429/503 pushes back the global slot for every process (`on_throttle`).",
+        "`_check_body` inspects every fresh and cached body for SEC's 2xx-wrapped JSON error replies (`{\"errorType\": ...}`), raising `InvalidBody` before caching or incrementing `live_completed`.",
+        "Writes atomically (`write_atomic`) into `data/edgar_cache/daily-index/master.{YYYYMMDD}.idx` (`appdata` volume)."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/ingest/edgar/dailyindex.py::daily_index_url", "backend/ingest/edgar/dailyindex.py::fetch_daily_index", "backend/ingest/edgar/client.py::EdgarClient.get_text", "backend/ingest/sec_budget.py"]
+    },
+    {
+      id: "SWEEP", stage: "S1", kind: "process", x: 96, y: 234, w: 320, h: 86,
+      kicker: "PRE-RADAR ENRICHMENT", title: "SPAC Shell Sweep (Pre-Leg)", sub: "shell_sweep.py · SIC 6770 · weekly reenrich",
+      summary: "Runs immediately before `run_spac_radar` on nightly so newly listed SPACs with `NULL` sector get enriched to `Blank Checks` (SIC 6770) before the radar reads `known_shell_ciks`.",
+      details: [
+        "Liberal selector (`select_unenriched_candidates`): selects `security_master` CIKs with `NULL` sector that have a units-`U` ticker sibling (`ticker || 'U'`) or name matching `acquisition (corp|holdings|company)`.",
+        "Facts-only rule (invariant #3): the name/units pattern only selects fetch candidates; `enrich_for_ciks` writes SEC's verbatim `sicDescription` from `submissions/CIK<10>.json`. Operating companies enrich to their real sector and never flag.",
+        "Weekly de-SPAC refresh: on `is_first_session_of_week(asof)` (first trading session of the week, handling Monday holidays) passes `reenrich=True`, appending known `Blank Checks` shells ordered least-recently-enriched first (`select_known_shells_lru`) up to `cap` so completed mergers flip off `Blank Checks`.",
+        "Commits per CIK; AST-tested never to import `calls/`, `signals/`, or `llm/`."
+      ],
+      invariants: ["#3 Deterministic triggers", "#9 Recall is sacred", "#12 Two tenant scopes"],
+      code: ["backend/radar/shell_sweep.py::run_shell_sweep", "backend/radar/shell_sweep.py::select_unenriched_candidates", "backend/radar/shell_sweep.py::select_known_shells_lru", "backend/pipeline/spac_sweep.py"]
+    },
+    {
+      id: "PARSE", stage: "S1", kind: "process", x: 620, y: 234, w: 370, h: 86,
+      kicker: "STATELESS PARSER", title: "Stateless Pipe Parser", sub: "parse_master_idx -> IndexFiling(cik, form, acc)",
+      summary: "Parses raw `master.YYYYMMDD.idx` lines without header-line state tracking, normalizing each valid row into an immutable `IndexFiling` and fanning out to the calling consumer.",
+      details: [
+        "Splits each line on `|` expecting 5 fields (`CIK|Company Name|Form Type|Date Filed|Filename`), rejecting header banners, dashed dividers, non-digit CIKs, blank filenames, and invalid ISO dates naturally so preamble quirks never desync the parser.",
+        "Normalizes `cik = str(int(cik))` (leading zeros stripped; downstream consumers pad with `.zfill(10)` for `security_master` and submissions keys).",
+        "Extracts dashed `accession` from `filename` (`rsplit('/', 1)[-1].removesuffix('.txt')`).",
+        "Each consumer walks its `days` window oldest-to-newest (`range(max(1, days) - 1, -1, -1)`): SPAC and Fund radars deduplicate accessions (`seen_accessions`), while `business_corpus._collect_daily_ciks` deduplicates zero-padded CIKs (`set[str]`)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability"],
+      code: ["backend/ingest/edgar/dailyindex.py::parse_master_idx", "backend/ingest/edgar/dailyindex.py::IndexFiling"]
+    },
+    {
+      id: "SKIP_DAY", stage: "S1", kind: "skip", x: 1180, y: 234, w: 340, h: 86,
+      kicker: "NO-INDEX DAY / FAULT", title: "No-Index Skip / Error", sub: "403/404 weekend skip | CacheMiss | errors[]",
+      summary: "Handles dates without an EDGAR daily index quietly while surfacing real fetch errors loudly per day so other days in the window still scan.",
+      details: [
+        "Weekends and market holidays: EDGAR's edge returns HTTP **403 Forbidden** (not 404) for an absent `master.YYYYMMDD.idx`. `_is_no_index_day` treats both 403 and 404 as a quiet `dates_skipped` entry (never an error; invariant #7).",
+        "Offline `--no-live` cache miss (`CacheMiss`): appends `<date> (not cached)` to `dates_skipped` (SPAC and Fund radars) or skips silently (Corpus daily).",
+        "Any other HTTP/network/parse exception (5xx, timeout, `InvalidBody`, missing User-Agent) is appended to `result.errors` (fail-visible, invariant #9; CLIs exit 1 when errors are non-empty)."
+      ],
+      invariants: ["#7 Inverse loudness", "#9 Recall is sacred"],
+      code: ["backend/radar/spac.py::_is_no_index_day", "backend/radar/funds.py::_is_no_index_day", "backend/pipeline/business_corpus.py::_is_no_index_day"]
+    },
+
+    // STAGE 2
+    {
+      id: "SPAC_FILT", stage: "S2", kind: "process", x: 96, y: 468, w: 420, h: 86,
+      kicker: "SPAC RADAR · FORM FILTER", title: "SPAC Watch Forms & Shell Set", sub: "ACCRETE_FORMS | KNOWN_ONLY_FORMS",
+      summary: "Filters daily-index rows to `WATCH_FORMS`, loading `known_shell_ciks` (`sector = 'Blank Checks'`) unioned with `tracked_event_ciks` (prior `fact_spac_event` CIKs) at pass start.",
+      details: [
+        "`ACCRETE_FORMS`: `425`, `S-4`, `S-4/A`, `F-4`, `F-4/A`, `DEFM14A`, `PREM14A`. Low-volume merger forms; an unknown CIK earns an on-demand submissions lookup.",
+        "`KNOWN_ONLY_FORMS`: `8-K`, `8-K/A`, `DEF 14A`, `DEFA14A`, `25`, `25-NSE`. Recorded ONLY for CIKs already in `tracked` (avoids fetching submissions for hundreds of daily operating-company 8-Ks).",
+        "Deduplicates by accession across the multi-day scan window; rows outside `WATCH_FORMS` or unknown CIKs filing `KNOWN_ONLY_FORMS` are skipped."
+      ],
+      invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
+      code: ["backend/radar/spac.py::ACCRETE_FORMS", "backend/radar/spac.py::KNOWN_ONLY_FORMS", "backend/radar/repo.py::known_shell_ciks", "backend/radar/repo.py::tracked_event_ciks"]
+    },
+    {
+      id: "FUND_FILT", stage: "S2", kind: "process", x: 600, y: 468, w: 420, h: 86,
+      kicker: "FUND RADAR · FORM FILTER", title: "Fund Forms & ETP Name Filter", sub: "FUND_FORMS | S-1/F-1 + is_fund_or_etp_name",
+      summary: "Selects 1940 Act fund registrations and 1933 Act ETP/grantor-trust filings via `keep_filing`, deduplicating co-registrant rows by accession.",
+      details: [
+        "`FUND_FORMS` (always kept): `485APOS` (new fund in existing trust), `485BPOS` (effective filing), `N-1A`, `N-1A/A` (new trust).",
+        "`S1_FORMS` (`S-1`, `S-1/A`, `F-1`, `F-1/A`): kept ONLY when `is_fund_or_etp_name(f.company)` matches `\\bETF\\b` or `\\b(trust|fund)\\b` while explicitly excluding REITs (real estate investment, mortgage, property, equity, realty, and real-estate income trusts).",
+        "Because `master.idx` emits one row per co-registrant trust/issuer, `seen_accessions` deduplicates by accession before fetching any header."
+      ],
+      invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
+      code: ["backend/radar/funds.py::FUND_FORMS", "backend/radar/funds.py::S1_FORMS", "backend/radar/funds.py::is_fund_or_etp_name", "backend/radar/funds.py::keep_filing"]
+    },
+    {
+      id: "CORP_FILT", stage: "S2", kind: "process", x: 1104, y: 468, w: 420, h: 86,
+      kicker: "BUSINESS CORPUS · DAILY DELTA", title: "Corpus Forms & Master Allowlist", sub: "CORPUS_FORMS -> master.ids_for_ciks (#11)",
+      summary: "In `--daily` mode, `_collect_daily_ciks` collects every zero-padded CIK filing a `CORPUS_FORMS` report and binds strictly against `security_master`.",
+      details: [
+        "`CORPUS_FORMS` (`corpus/extract_sections.py`): `10-K`, `20-F`, `40-F` (`ANNUAL_FORMS`) plus `S-1`, `F-1` (`IPO_FORMS`).",
+        "Resolves CIKs strictly via `master.ids_for_ciks(conn, daily_ciks, tenant_id=DATA_TENANT_ID)` (exact allowlist, invariant #11); off-master CIKs are ignored and optional `--max-names` caps the batch.",
+        "Releases the read transaction (`conn.rollback()`) before entering outbound EDGAR and embedding HTTP loops."
+      ],
+      invariants: ["#11 Exact membership", "#12 Two tenant scopes"],
+      code: ["backend/pipeline/business_corpus.py::_collect_daily_ciks", "backend/pipeline/business_corpus.py::run_corpus_ingest", "backend/corpus/extract_sections.py::CORPUS_FORMS"]
+    },
+    {
+      id: "SPAC_ACC", stage: "S2", kind: "external", x: 96, y: 626, w: 420, h: 88,
+      kicker: "SPAC · ACCRETION & ITEMS", title: "Lazy Shell Accretion & 8-K Items", sub: "_resolve_shell -> enrich_for_ciks | _items_for",
+      summary: "Resolves unknown merger-form filers via cached `submissions/CIK<10>.json`, durably enriches confirmed shells in `security_master`, and resolves 8-K item codes.",
+      details: [
+        "`_resolve_shell`: fetches `submissions/CIK<10>.json` (memoized per CIK for the run); if `parse_identity(subs).sector == 'Blank Checks'`, admits CIK to `shells` and durably enriches its canonical `security_master` row via `enrich_for_ciks`.",
+        "Non-6770 fallback: if SIC is not `Blank Checks` but `is_spac_name` matches the company or submissions name (`Acquisition Corp/Holdings/Company` or `SPAC`), tracks the CIK for events without mutating `security_master.sector`.",
+        "`_items_for`: for every collected `8-K`/`8-K/A`, reads the parallel `items` array from `submissions` (`parse_item_codes`); returns `None` if not yet listed (contributes nothing to state until next scan re-versions it).",
+        "Canonical master join (`master.ids_for_ciks`): sets `security_id` when present, `NULL` for off-master shells (never dropped, invariant #9)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#9 Recall is sacred", "#11 Exact membership"],
+      code: ["backend/radar/spac.py::_resolve_shell", "backend/radar/spac.py::is_spac_name", "backend/radar/spac.py::_items_for", "backend/workbench/enrichment.py::enrich_for_ciks"]
+    },
+    {
+      id: "FUND_HDR", stage: "S2", kind: "external", x: 600, y: 626, w: 420, h: 88,
+      kicker: "FUND · HEADER & PUBLIC DATE", title: "Fetch & Parse SGML Header", sub: "forms/{acc}/hdr.sgml · public_date_of (#1)",
+      summary: "Fetches each kept filing's immutable `<accession>.hdr.sgml` into `forms/{accession}/hdr.sgml`, parses filers and series line-by-line, and derives its honest public date.",
+      details: [
+        "`radar/fund_header.py::parse_header` (pure, no HTML unescaping): extracts accession, form, `ACCEPTANCE-DATETIME`, `FILING-DATE`, `EFFECTIVENESS-DATE`, `<PRIVATE-TO-PUBLIC>`, first-line release date, co-registrant `<FILER>` blocks, and `<NEW-SERIES>` / `<NEW-CLASSES-CONTRACTS>` / `<EXISTING-SERIES-...>` blocks.",
+        "Public date (`public_date_of`, invariant #1): `private_to_public` counts from `released_on` (never old acceptance; raises `HeaderParseError` if absent); else `edgar_night(accepted_at)` (18:00 ET counts that evening); else `filing_date` / `index_filed`.",
+        "Merges duplicate series within one header by strongest kind (`new > new_classes > existing`) with unioned classes. An `S-1`/`F-1` with no `<SERIES>` block yields a name-only `kind='new'` row keyed `cik:<filer_cik>` (`series_id=None`).",
+        "Per-filing isolation: an unreadable or malformed header appends to `result.errors` and writes nothing so the next night retries it."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability", "#9 Recall is sacred"],
+      code: ["backend/radar/funds.py::header_url", "backend/radar/funds.py::header_cache_key", "backend/radar/funds.py::public_date_of", "backend/radar/funds.py::rows_from_header", "backend/radar/fund_header.py::parse_header"]
+    },
+    {
+      id: "CORP_EXT", stage: "S2", kind: "external", x: 1104, y: 626, w: 420, h: 88,
+      kicker: "CORPUS · SECTION EXTRACT", title: "Extract Business Profile", sub: "extract_profile_for_cik (zero LLM)",
+      summary: "Deterministically extracts business overview and segment footnote text from the primary filing document (zero LLM) before the unchanged-profile diff check and optional embedding step.",
+      details: [
+        "`corpus/extract_sections.py::extract_profile_for_cik`: reads `submissions/CIK<10>.json` and primary doc under immutable `forms/`; prefers newest annual (`10-K` Item 1, `20-F` Item 4, `40-F` Business Overview) over `S-1`/`F-1` unless annual is >365 days older; skips TOC and inline cross-references; caps at `MAX_SECTION_CHARS`.",
+        "Honest statuses: `no_filing` (skipped before embedding), `section_not_found` (recorded with empty text), or `ok` with sentence-aware chunks (`item1` + `segment`).",
+        "Embedding (`corpus/embedder.py`: Voyage -> OpenAI -> fail-open `NoOpEmbedder`) runs only AFTER `D_CORP_WR` confirms the profile is new or changed (unchanged and `no_filing` issuers incur zero embedding calls)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability"],
+      code: ["backend/corpus/extract_sections.py::extract_profile_for_cik", "backend/corpus/embedder.py::get_embedder"]
+    },
+
+    // STAGE 3
+    {
+      id: "DB_SPAC_EV", stage: "S3", kind: "store", x: 96, y: 866, w: 420, h: 88,
+      kicker: "DATA TENANT · APPEND-ONLY", title: "Append fact_spac_event (DATA)", sub: "record_event_if_changed · no_update · facts only",
+      summary: "Appends observed shell transition filings under `DATA_TENANT_ID` (`no_update` trigger) only when `(form, items, filed, security_id)` changed versus the latest version of that accession.",
+      details: [
+        "Natural key: `(tenant_id, accession, recorded_at)` with `valid_from = filed`, `source_ref` = EDGAR filing index URL, `security_id` nullable for off-master shells.",
+        "Stores facts ONLY — deal state (`searching`/`announced`/`terminated`/`completed`) is never stored so state rules can change with zero backfill.",
+        "Before appending (when a notifier is listening), reads `prior_by_cik` across full stored history via `repo.events_for_ciks` as the idempotent transition baseline, then commits events before matching or pushing."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability", "#12 Two tenant scopes"],
+      code: ["backend/db/migrations/0030_spac_radar.sql", "backend/radar/repo.py::record_event_if_changed", "backend/radar/repo.py::events_for_ciks"]
+    },
+    {
+      id: "DB_FUND_FIL", stage: "S3", kind: "store", x: 600, y: 866, w: 420, h: 88,
+      kicker: "DATA TENANT · APPEND-ONLY", title: "Append fact_fund_filing & series", sub: "record_*_if_changed · DATA · no_update",
+      summary: "Appends filing envelope rows (`fact_fund_filing`) and per-series rows (`fact_fund_series`) under `DATA_TENANT_ID` (`no_update` triggers), committing after each scanned date.",
+      details: [
+        "`fact_fund_filing`: natural key `(tenant_id, accession, recorded_at)`; holds `form`, `filer_ciks`, `filer_name`, `accepted_at`, `filing_date`, `effectiveness_date`, `private_to_public`, `released_on`, `public_date`, `valid_from = public_date`, `source_ref`.",
+        "`fact_fund_series`: natural key `(tenant_id, accession, series_key, recorded_at)`; holds `series_id` (NULL for name-only S-1/F-1), `series_name`, `kind` (`new`/`new_classes`/`existing`), `classes` JSONB, `valid_from = public_date`.",
+        "Idempotent append-if-changed: re-scanning the same 3-day window grows zero rows."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability", "#12 Two tenant scopes"],
+      code: ["backend/db/migrations/0074_fund_radar.sql", "backend/radar/fund_repo.py::record_filing_if_changed", "backend/radar/fund_repo.py::record_series_if_changed"]
+    },
+    {
+      id: "D_CORP_WR", stage: "S3", kind: "decision", x: 1104, y: 866, w: 420, h: 88,
+      kicker: "DECISION · DIFF, EMBED & APPLY", title: "Changed -> Embed & --apply?", sub: "diff accession+status -> embed -> --apply",
+      summary: "Compares `(filing_accession, extract_status)` against existing `security_business_profile` first (skipping `no_filing` and unchanged rows before any embedding call), embeds changed chunks, and persists only with `--apply`.",
+      details: [
+        "Skips BEFORE embedding when `profile.extract_status == 'no_filing'` or when `_get_existing_profile` already holds the same `(filing_accession, extract_status)` (`profiles_unchanged`).",
+        "For new or changed profiles, calls `active_embedder.embed_documents(chunk_texts)` (in both dry-run and `--apply` modes), then writes to Postgres strictly when `--apply` is passed."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/pipeline/business_corpus.py::run_corpus_ingest", "backend/pipeline/business_corpus.py::_get_existing_profile", "backend/corpus/embedder.py::get_embedder"]
+    },
+    {
+      id: "D_SPAC_DA", stage: "S3", kind: "decision", x: 96, y: 1024, w: 420, h: 88,
+      kicker: "DECISION · DA MATCH FILTER", title: "DA-Class Event & Match On?", sub: "425/S-4/F-4/DEFM14A/PREM14A or 8-K 1.01",
+      summary: "Routes deal-announcement filings (`DA_MATCH_FORMS` or `8-K`/`8-K/A` containing item `1.01`) to full-text term-set matching when `match=True`, while non-DA events stop at the tape.",
+      details: [
+        "`DA_MATCH_FORMS`: `425`, `S-4`, `S-4/A`, `F-4`, `F-4/A`, `DEFM14A`, `PREM14A`, plus `8-K`/`8-K/A` with `'1.01' in (ev.items or [])`.",
+        "Non-DA events (extension proxies `DEF 14A`/`DEFA14A`, `8-K` 1.02 terminations, `8-K` 2.01 completions, Form `25`/`25-NSE` delistings) or `--no-match` CLI runs skip full-submission text fetches and surface directly on `/radar` with updated read-time `deal_state`."
+      ],
+      invariants: ["#3 Deterministic triggers", "#7 Inverse loudness"],
+      code: ["backend/radar/spac.py::DA_MATCH_FORMS", "backend/radar/spac.py::_match_events"]
+    },
+    {
+      id: "FUND_SYM", stage: "S3", kind: "external", x: 600, y: 1024, w: 420, h: 88,
+      kicker: "FUND · SYMBOL FILES -> DATA", title: "Symbol Legs -> fact_fund_symbol", sub: "company_tickers_mf.json + Nasdaq Trader · DATA",
+      summary: "Tracks ONLY `kind='new'` series with a `series_id` across two external symbol directories, appending first-seen `(series_id, class_id, symbol, source)` rows dated `night`.",
+      details: [
+        "1. SEC `company_tickers_mf.json` (mutable cache key `fund-tickers/company_tickers_mf.json` via `EdgarClient`, global SEC budget): records first sighting (`source='sec_ticker_file'`, `valid_from=night`).",
+        "2. Nasdaq Trader `nasdaqtraded.txt` + `otherlisted.txt` (polite GET with generic non-SEC UA; keeps `ETF=Y` and `Test Issue=N` across all four symbol columns): checks SEC-sighted and header-listed symbols and records first sighting (`source='nasdaq_directory'`, `valid_from=night`).",
+        "Fail-open per source (one file down never blocks the other; offline runs list `symbols_skipped`). During `--since` backfill, runs with `symbol_files=False` per day and calls `run_symbol_legs` ONCE at the end dated `market_today()` because neither file carries history dates."
+      ],
+      invariants: ["#1 No lookahead", "#11 Exact membership", "#12 Two tenant scopes"],
+      code: ["backend/radar/funds.py::run_symbol_legs", "backend/radar/funds.py::parse_sec_ticker_file", "backend/radar/funds.py::parse_nasdaq_etf_symbols", "backend/radar/fund_repo.py::record_symbol_if_new"]
+    },
+    {
+      id: "DB_CORP", stage: "S3", kind: "store", x: 1104, y: 1024, w: 230, h: 88,
+      kicker: "DATA TENANT · CORPUS", title: "Upsert Corpus Tables", sub: "business_profile + chunk",
+      summary: "Upserts `security_business_profile` (`ON CONFLICT (tenant_id, security_id, filing_accession)`) and replaces `security_business_chunk` rows under `DATA_TENANT_ID`, committing per CIK.",
+      details: [
+        "Stores `form`, `filing_accession`, `filing_date`, `accepted_at`, `source_url`, `item1_text`, `segment_text`, and `extract_status`.",
+        "Replaces `security_business_chunk` rows (`section` in `item1`/`segment`, `chunk_idx`, `chunk_text`, optional `embedding` float16 BYTEA, `embedding_model`, `embedding_dim`).",
+        "Per-CIK DB fault isolation: rolls back the failed CIK and records it in `result.errors`."
+      ],
+      invariants: ["#6 Explainability", "#12 Two tenant scopes"],
+      code: ["backend/db/migrations/0220_build_studio.sql", "backend/pipeline/business_corpus.py::_persist_profile_and_chunks", "backend/repositories/corpus_repo.py"]
+    },
+    {
+      id: "SKIP_CORP", stage: "S3", kind: "skip", x: 1364, y: 1024, w: 160, h: 88,
+      kicker: "NO WRITE", title: "Dry-Run / Same", sub: "no DB write",
+      summary: "Leaves Postgres untouched when `--apply` is omitted (default dry-run), when the issuer has `no_filing`, or when `(filing_accession, extract_status)` is unchanged.",
+      details: [
+        "Counts `profiles_unchanged`, `profiles_no_filing`, `profiles_section_not_found`, and `skipped_cache_miss` in `CorpusRunResult.summary`."
+      ],
+      invariants: [],
+      code: ["backend/pipeline/business_corpus.py::CorpusRunResult", "backend/pipeline/business_corpus.py::run_corpus_ingest"]
+    },
+
+    // STAGE 4
+    {
+      id: "SPAC_MATCH", stage: "S4", kind: "store", x: 96, y: 1266, w: 420, h: 86,
+      kicker: "WORKSPACE SCOPE · APPEND-ONLY", title: "DA Match -> fact_spac_match", sub: "full.txt (6MB cap) · matcher.py · WORKSPACE",
+      summary: "Fetches each DA-class filing's full submission into immutable `forms/{accession}/full.txt`, matches every live thesis's tiered term set deterministically, and appends hits into each card's own workspace.",
+      details: [
+        "`radar/matcher.py::fetch_filing_text`: fetches full submission `.txt` (press-release exhibits carry theme language), cleans HTML/SGML, caps at `_MAX_RAW` (6 MB) / `_MAX_TEXT` (2 MB) and persists `truncated=true` whenever capped (no silent caps).",
+        "`match_term_set`: word-boundary matching; all-caps acronym tokens (`[A-Z][A-Z0-9]{1,9}`) match case-sensitively, phrases case-insensitively with flexible whitespace; zero LLM.",
+        "Appends to `fact_spac_match` (`no_update`) under `tenant_id = t.tenant_id` (`Scope.WORKSPACE`, invariant #12) only when >=1 SIGNAL or BROAD term hits and hits changed versus the prior version."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability", "#12 Two tenant scopes"],
+      code: ["backend/radar/spac.py::_match_events", "backend/radar/matcher.py::fetch_filing_text", "backend/radar/matcher.py::match_term_set", "backend/radar/repo.py::record_match_if_changed"]
+    },
+    {
+      id: "NOTIFY_SPAC", stage: "S4", kind: "process", x: 96, y: 1424, w: 420, h: 86,
+      kicker: "INVERSE LOUDNESS · PER WORKSPACE", title: "Announced-Only Workspace Push", sub: "deal_state -> announced + match · per-WS (#7)",
+      summary: "After commits finish (nightly only), emits ONE Slack page per `(CIK, workspace)` ONLY when the shell transitioned INTO `announced` this run AND matched a live card in that workspace.",
+      details: [
+        "Compares `deal_state(prior_by_cik)` against `deal_state(merged_new)` (`radar/state.py`): re-scans over stored events see `prior == new` and page nothing (naturally idempotent).",
+        "`announcements(transitioned, matches)` collapses multiple DA filings per `(CIK, thesis)` to the richest hit and groups by `thesis.tenant_id`; never leaks another workspace's cards and never sends to the ops channel (uses `_WorkspaceNotifiers.for_workspace`).",
+        "Terminated, completed, searching, and unmatched transitions stay silent (invariant #7). Enrichment reads commit before any HTTP POST; faults are redacted and appended to `result.errors` (fail-open)."
+      ],
+      invariants: ["#3 Deterministic triggers", "#7 Inverse loudness", "#12 Two tenant scopes"],
+      code: ["backend/radar/spac.py::_notify_announced", "backend/radar/spac.py::announcements", "backend/radar/state.py::deal_state"]
+    },
+    {
+      id: "FUND_STAGE", stage: "S4", kind: "process", x: 600, y: 1266, w: 420, h: 86,
+      kicker: "FUND · READ-TIME DERIVE", title: "Read-Time Fund Launch Stages", sub: "visible_as_of · filed/effective/ticker/listed",
+      summary: "Pure read-time state derivation (`radar/fund_stage.py`) over stored `fact_fund_*` rows — never stored, so stage rules can evolve with zero backfill and respect any historical `asof`.",
+      details: [
+        "Four stages per `kind='new'` series: `filed` (first public date as `new`), `effective` (first `485BPOS` public date >= `filed`), `ticker` (first `sec_ticker_file` night), `listed` (first `nasdaq_directory` ETF night).",
+        "`visible_as_of(views, symbols, asof)` enforces the public clock (invariant #1): filters `public_date <= asof` and `symbol.night <= asof` so later effective filings or listings never leak into history views.",
+        "`activity_dates`: counts a ticker or listing as in-window activity only when strictly later than `first_stored` (prevents backfilled already-trading funds from looking like brand-new ticker arrivals; `recorded_at` is bookkeeping only, never a replay axis)."
+      ],
+      invariants: ["#1 No lookahead", "#3 Deterministic triggers"],
+      code: ["backend/radar/fund_stage.py::visible_as_of", "backend/radar/fund_stage.py::derive_launches", "backend/radar/fund_stage.py::activity_dates"]
+    },
+    {
+      id: "FUND_MATCH", stage: "S4", kind: "process", x: 600, y: 1424, w: 420, h: 86,
+      kicker: "FUND · READ-TIME MATCH & CACHE", title: "Read-Time Theme & Name Match", sub: "fund_match.py · wrapper/stoplists · cache",
+      summary: "Pure deterministic matching of each launch's fund name against a workspace's live cards (`fund_cards.py`) with two change-token in-process caches (`_FACTS`, `_TAPES`).",
+      details: [
+        "Theme read: matches fund name against card `term_set` via `radar.matcher` word-boundary rules; any SIGNAL or BROAD hit matches (`tier='signal'` if any SIGNAL hit, else `'broad'`).",
+        "Name read (single-stock wrappers like `2X Long <TICKER>`): matches card non-ETF company members; 3+ char tickers match alone (case-sensitive), 1-2 char tickers require a wrapper word (`fund_wrapper_words.txt`), distinctive cleaned company names match as phrases excluding `fund_name_stopwords.txt` and trademark marks.",
+        "Private-to-public filings are stored and counted (`private_held_back_*`) but excluded from matching unless `include_private=true`.",
+        "In-process caches `_FACTS` and `_TAPES` invalidate on DB change tokens (`max(recorded_at)`, card/candidate timestamps, market day) — never on a wall clock."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability", "#9 Recall is sacred"],
+      code: ["backend/radar/fund_match.py::match_launches", "backend/radar/fund_cards.py::card_inputs", "backend/app/routers/fund_radar.py::_facts", "backend/app/routers/fund_radar.py::_tape"]
+    },
+    {
+      id: "CORP_IDX", stage: "S4", kind: "process", x: 1104, y: 1266, w: 420, h: 86,
+      kicker: "CORPUS · SEARCH INDEX", title: "Corpus FTS & Vector Index", sub: "item1_tsv / chunk_tsv (GIN) + float16 vectors",
+      summary: "Postgres generated `tsvector` GIN indexes and optional float16 chunk embeddings power zero-SEC-fetch thematic candidate retrieval inside Build Studio Discovery.",
+      details: [
+        "`security_business_profile.item1_tsv` and `security_business_chunk.chunk_tsv` are Postgres `GENERATED ALWAYS ... STORED` English `tsvector` columns with GIN indexes.",
+        "Hybrid retrieval (`corpus/search.py::hybrid_search`, `fuse_rrf`, `_EMBEDDING_CACHE` keyed by `CorpusWatermark`) fuses FTS and float16 cosine vectors when populated, falling back cleanly to FTS-only when `NoOpEmbedder` is active."
+      ],
+      invariants: ["#9 Recall is sacred", "#12 Two tenant scopes"],
+      code: ["backend/db/migrations/0220_build_studio.sql", "backend/corpus/search.py::hybrid_search", "backend/repositories/corpus_repo.py"]
+    },
+    {
+      id: "IPO_READ", stage: "S4", kind: "process", x: 1104, y: 1424, w: 420, h: 86,
+      kicker: "NEW IPOS · READ-TIME FILTER", title: "New IPOs Read-Time Filter", sub: "radar/ipos.py · S-1/F-1 · no prior periodic",
+      summary: "Pull-only, zero-SEC-fetch reader joining `security_business_profile` and `fact_filing_index` to surface genuine recent `S-1`/`F-1` IPOs matched against the caller workspace's live cards.",
+      details: [
+        "Suppresses secondary offerings (`NOT EXISTS` prior `10-K`/`20-F`/`40-F`/`10-Q` strictly before `filed`), blank-check shells (`sector == 'Blank Checks'` or `is_spac_name`), and ETF/ETP funds (`instrument_kind == 'etf'` or `is_fund_or_etp_name`).",
+        "Matches company name, sector, `item1_text`, and `segment_text` against workspace live cards via `radar.matcher.match_term_set`, returning whole-window counts even when `matched_only=true`."
+      ],
+      invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
+      code: ["backend/radar/ipos.py::read_new_ipos", "backend/app/routers/radar.py::ipo_tape"]
+    },
+
+    // STAGE 5
+    {
+      id: "UI_RADAR", stage: "S5", kind: "ui", x: 96, y: 1674, w: 370, h: 96,
+      kicker: "USER SURFACES · DISPLAY ONLY", title: "Radar Page & Cockpit Fund Line", sub: "/radar (SPAC, Funds, IPOs) · /fund-launches",
+      summary: "Pull-only, workspace-scoped API routes (`require_user`, zero live SEC fetches, zero call inputs) serving the `/radar` tabs and the Cockpit's as-of Fund Launches line.",
+      details: [
+        "`GET /radar/spac`: latest version of each transition filing in window + full-history read-time `deal_state` + caller workspace's `fact_spac_match` hits + live `in_basket_of` / `in_inbox_of` flags.",
+        "`GET /radar/funds`: filing-grouped tape with whole-window counts (`matched_only` trims rows only, WB#2); `GET /theses/{id}/fund-launches`: card's matches as of `asof` (collapsed Cockpit line, hidden at count 0, invariant #7).",
+        "`GET /radar/ipos`: genuine recent IPOs matched against caller workspace's live cards. Radar modules are guarded against importing `calls/`, `signals/`, or `llm/` (subprocess `sys.modules` guard on `radar/fund_match.py`; AST guard on `radar/shell_sweep.py`)."
+      ],
+      invariants: ["#1 No lookahead", "#4 Opinionated on timing", "#7 Inverse loudness", "#12 Two tenant scopes"],
+      code: ["backend/app/routers/radar.py::spac_tape", "backend/app/routers/radar.py::ipo_tape", "backend/app/routers/fund_radar.py::fund_tape", "backend/app/routers/fund_radar.py::fund_launches"]
+    },
+    {
+      id: "UI_ACT", stage: "S5", kind: "ui", x: 646, y: 1674, w: 360, h: 96,
+      kicker: "HUMAN DECISION · INVARIANT #10", title: "Reversible Attach & Inbox Actions", sub: "/attach /detach · /send-to-inbox (WB#1)",
+      summary: "Explicit user clicks promote a matched radar item into a card's live basket or queue it into Build Studio Inbox, with exact reversible inverses and tenant/role boundaries.",
+      details: [
+        "`POST /radar/spac/attach` & `/detach`: requires canonical `security_master` row + listed ticker (422 otherwise), freezes `surfaced_terms` from stored matches, checks `workspace_caps` (409 on cap), mirrors into `thesis_candidate`, and kicks off `start_member_load`.",
+        "`POST /radar/funds/attach` & `/detach`: places fund strictly in the silent `ETFs` link (`silent_conflicts` / `fund_conflicts`, `workspace_caps`, `start_member_load`). Role split: plain users may ONLY attach an ETF already in `security_master` (`instrument_kind='etf'`, else 404); stewards call `resolve_etf` (lookup-or-create in `DATA`).",
+        "`POST /radar/send-to-inbox` & `/remove-from-inbox`: queues SPAC DA (Tier 2A), New IPO (Tier 2B), or Fund Launch (Tier 3A) into `thesis_candidate` (`inbox`, or `unresolved` if pre-ticker/off-master) without mutating `security_master` or live baskets; removal strips only that radar source's provenance."
+      ],
+      invariants: ["#10 Person decides", "#11 Exact membership", "#12 Two tenant scopes", "WB#1 Reversibility"],
+      code: ["backend/app/routers/radar.py::spac_attach", "backend/app/routers/radar.py::radar_send_to_inbox", "backend/app/routers/fund_radar.py::fund_attach"]
+    },
+    {
+      id: "UI_STUDIO", stage: "S5", kind: "ui", x: 1186, y: 1674, w: 360, h: 96,
+      kicker: "DISCOVERY & GARDENER (DB-ONLY LEGS)", title: "Build Studio Discovery & Gardener", sub: "discovery_v2 Net 2/4 · gardener.py (radar/corpus)",
+      summary: "The daily-index, corpus, and radar legs of Build Studio Discovery and Thesis Gardener read persisted facts purely from Postgres (zero extra SEC fetches on these legs, fail-open; other Gardener/Discovery steps fetch EDGAR separately) to populate `thesis_candidate`.",
+      details: [
+        "`workbench/discovery_v2.py`: Net 2 (`_run_corpus_net`, via `corpus/search.py`) queries `security_business_profile`/`security_business_chunk`; Net 4 (`_run_radar_nets`) reads `fact_spac_match` (caller workspace) and `fund_repo.series_views`/`symbol_rows` (`DATA`), binding strictly by exact CIK/ticker against `security_master` (invariant #11).",
+        "`pipeline/gardener.py`: scans recent `security_business_profile`, `fact_spac_event`, `fact_spac_match`, and `fund_stage.derive_launches` / `fund_match.match_launches` across workspaces to populate Build Studio Inbox candidates without mutating live baskets or touching the call path."
+      ],
+      invariants: ["#4 Opinionated on timing", "#9 Recall is sacred", "#11 Exact membership", "#12 Two tenant scopes"],
+      code: ["backend/workbench/discovery_v2.py", "backend/pipeline/gardener.py"]
+    }
+  ],
+  edges: [
+    // Stage 1
+    { id: "e_T1_CACHE", from: "T1", to: "D_CACHE", label: "days window", labelPos: [518, 119], pts: [[416, 119], [620, 119]] },
+    { id: "e_T1_SWEEP", from: "T1", to: "SWEEP", label: "pre-SPAC leg", labelPos: [328, 198], pts: [[256, 162], [256, 234]] },
+    { id: "e_CACHE_PARSE", from: "D_CACHE", to: "PARSE", label: "hit / final", labelPos: [700, 198], pts: [[760, 162], [760, 234]] },
+    { id: "e_CACHE_FETCH", from: "D_CACHE", to: "FETCH", label: "miss / stale", labelPos: [1085, 119], pts: [[990, 119], [1180, 119]] },
+    { id: "e_CACHE_SKIP", from: "D_CACHE", to: "SKIP_DAY", dashed: true, label: "offline miss", labelPos: [1092, 277], pts: [[990, 148], [1014, 148], [1014, 277], [1180, 277]] },
+    { id: "e_FETCH_PARSE", from: "FETCH", to: "PARSE", label: "200 OK body", labelPos: [1085, 198], pts: [[1240, 162], [1240, 198], [940, 198], [940, 234]] },
+    { id: "e_FETCH_SKIP", from: "FETCH", to: "SKIP_DAY", label: "403/404 / err", labelPos: [1430, 198], pts: [[1350, 162], [1350, 234]] },
+
+    // Stage 1 -> Stage 2 (gutter y = 346..410, bus y = 378)
+    { id: "e_SWEEP_SPAC", from: "SWEEP", to: "SPAC_FILT", dashed: true, label: "known shells", labelPos: [236, 378], pts: [[312, 320], [312, 468]] },
+    { id: "e_PARSE_SPAC", from: "PARSE", to: "SPAC_FILT", label: "SPAC forms", labelPos: [548, 378], pts: [[730, 320], [730, 378], [380, 378], [380, 468]] },
+    { id: "e_PARSE_FUND", from: "PARSE", to: "FUND_FILT", label: "Fund forms", labelPos: [810, 378], pts: [[810, 320], [810, 468]] },
+    { id: "e_PARSE_CORP", from: "PARSE", to: "CORP_FILT", label: "Corpus forms", labelPos: [1120, 378], pts: [[890, 320], [890, 378], [1314, 378], [1314, 468]] },
+
+    // Stage 2
+    { id: "e_SF_SA", from: "SPAC_FILT", to: "SPAC_ACC", label: "shell / accrete", labelPos: [378, 590], pts: [[306, 554], [306, 626]] },
+    { id: "e_FF_FH", from: "FUND_FILT", to: "FUND_HDR", label: "dedup by acc", labelPos: [876, 590], pts: [[810, 554], [810, 626]] },
+    { id: "e_CF_CE", from: "CORP_FILT", to: "CORP_EXT", label: "matched CIKs", labelPos: [1380, 590], pts: [[1314, 554], [1314, 626]] },
+
+    // Stage 2 -> Stage 3 (gutter y = 742..808)
+    { id: "e_SA_DBEV", from: "SPAC_ACC", to: "DB_SPAC_EV", label: "events + master join", labelPos: [404, 775], pts: [[312, 714], [312, 866]] },
+    { id: "e_FH_DBFF", from: "FUND_HDR", to: "DB_FUND_FIL", label: "filing + series rows", labelPos: [900, 775], pts: [[810, 714], [810, 866]] },
+    { id: "e_CE_CWR", from: "CORP_EXT", to: "D_CORP_WR", label: "profile + chunks", labelPos: [1394, 775], pts: [[1314, 714], [1314, 866]] },
+
+    // Stage 3
+    { id: "e_DBEV_DA", from: "DB_SPAC_EV", to: "D_SPAC_DA", label: "committed", labelPos: [364, 989], pts: [[306, 954], [306, 1024]] },
+    { id: "e_DBFF_FSYM", from: "DB_FUND_FIL", to: "FUND_SYM", label: "kind='new' series", labelPos: [890, 989], pts: [[810, 954], [810, 1024]] },
+    { id: "e_CWR_DB", from: "D_CORP_WR", to: "DB_CORP", label: "--apply", labelPos: [1219, 989], pts: [[1219, 954], [1219, 1024]] },
+    { id: "e_CWR_SKIP", from: "D_CORP_WR", to: "SKIP_CORP", label: "dry-run / same", labelPos: [1444, 989], pts: [[1444, 954], [1444, 1024]] },
+
+    // Stage 3 -> Stage 4 (gutter y = 1140..1208)
+    { id: "e_DA_SM", from: "D_SPAC_DA", to: "SPAC_MATCH", label: "Yes (DA-class)", labelPos: [380, 1174], pts: [[306, 1112], [306, 1266]] },
+    { id: "e_DA_RADAR", from: "D_SPAC_DA", to: "UI_RADAR", dashed: true, label: "non-DA tape", labelPos: [92, 1174], pts: [[96, 1068], [26, 1068], [26, 1722], [96, 1722]] },
+    { id: "e_FSYM_FSTG", from: "FUND_SYM", to: "FUND_STAGE", label: "facts + symbols", labelPos: [884, 1174], pts: [[810, 1112], [810, 1266]] },
+    { id: "e_DBCORP_IDX", from: "DB_CORP", to: "CORP_IDX", label: "profiles + chunks", labelPos: [1156, 1174], pts: [[1219, 1112], [1219, 1266]] },
+    { id: "e_DBCORP_IPO", from: "DB_CORP", to: "IPO_READ", dashed: true, label: "S-1 / F-1 profiles", labelPos: [1416, 1174], pts: [[1280, 1112], [1280, 1174], [1554, 1174], [1554, 1467], [1524, 1467]] },
+
+    // Stage 4
+    { id: "e_SM_NOTIF", from: "SPAC_MATCH", to: "NOTIFY_SPAC", label: "transition check", labelPos: [314, 1388], pts: [[240, 1352], [240, 1424]] },
+    { id: "e_FSTG_FM", from: "FUND_STAGE", to: "FUND_MATCH", label: "in-window launches", labelPos: [894, 1388], pts: [[810, 1352], [810, 1424]] },
+
+    // Stage 4 -> Stage 5 (gutter y = 1540..1616)
+    { id: "e_SM_RADAR", from: "SPAC_MATCH", to: "UI_RADAR", label: "SPAC matches", labelPos: [446, 1558], pts: [[516, 1300], [546, 1300], [546, 1558], [320, 1558], [320, 1674]] },
+    { id: "e_SM_STUDIO", from: "SPAC_MATCH", to: "UI_STUDIO", dashed: true, pts: [[516, 1326], [566, 1326], [566, 1598], [1250, 1598], [1250, 1674]] },
+    { id: "e_FM_RADAR", from: "FUND_MATCH", to: "UI_RADAR", label: "fund tape / Cockpit", labelPos: [650, 1578], pts: [[760, 1510], [760, 1578], [390, 1578], [390, 1674]] },
+    { id: "e_FM_STUDIO", from: "FUND_MATCH", to: "UI_STUDIO", dashed: true, label: "Net 4 / Gardener", labelPos: [1080, 1598], pts: [[880, 1510], [880, 1598], [1310, 1598], [1310, 1674]] },
+    { id: "e_IPO_RADAR", from: "IPO_READ", to: "UI_RADAR", label: "New IPOs tab", labelPos: [1020, 1558], pts: [[1180, 1510], [1180, 1558], [440, 1558], [440, 1674]] },
+    { id: "e_CIDX_STUDIO", from: "CORP_IDX", to: "UI_STUDIO", dashed: true, label: "FTS / semantic", labelPos: [1524, 1578], pts: [[1524, 1309], [1618, 1309], [1618, 1722], [1546, 1722]] },
+
+    // Stage 5
+    { id: "e_RADAR_ACT", from: "UI_RADAR", to: "UI_ACT", label: "attach / inbox", labelPos: [556, 1722], pts: [[466, 1722], [646, 1722]] },
+    { id: "e_ACT_STUDIO", from: "UI_ACT", to: "UI_STUDIO", dashed: true, label: "thesis_candidate", labelPos: [1096, 1722], pts: [[1006, 1722], [1186, 1722]] }
+  ],
+  scenarios: [
+    {
+      id: "spac_da_announced",
+      name: "Nightly SPAC DA Announcement & Push",
+      tone: "good",
+      dot: "green",
+      summary: "The nightly pass runs `shell_sweep` first, then `spac_radar` fetches today's `master.idx`, accretes or recognizes a blank-check shell filing Form `425`/`S-4` (or `8-K` 1.01), appends `fact_spac_event` (`DATA`), matches `full.txt` into `fact_spac_match` (`WORKSPACE`), fires ONE announced-only Slack push per matched workspace, and surfaces the match on `/radar` and Discovery Net 4.",
+      steps: ["T1", "SWEEP", "D_CACHE", "FETCH", "PARSE", "SPAC_FILT", "SPAC_ACC", "DB_SPAC_EV", "D_SPAC_DA", "SPAC_MATCH", "NOTIFY_SPAC", "UI_RADAR", "UI_ACT", "UI_STUDIO"],
+      edges: ["e_T1_SWEEP", "e_SWEEP_SPAC", "e_T1_CACHE", "e_CACHE_FETCH", "e_FETCH_PARSE", "e_PARSE_SPAC", "e_SF_SA", "e_SA_DBEV", "e_DBEV_DA", "e_DA_SM", "e_SM_NOTIF", "e_SM_RADAR", "e_SM_STUDIO", "e_RADAR_ACT"]
+    },
+    {
+      id: "spac_non_da",
+      name: "SPAC Non-DA Event (Termination / Close)",
+      tone: "warn",
+      dot: "amber",
+      summary: "A known or tracked shell files an `8-K` Item 1.02 (termination), Item 2.01 (merger completion), extension proxy, or Form `25`. On a finished cached day, `D_CACHE` hits disk, `_items_for` resolves the item code, `DB_SPAC_EV` appends the event, and `D_SPAC_DA` bypasses `full.txt` matching and notifications — `deal_state` updates on read on `/radar`.",
+      steps: ["T1", "D_CACHE", "PARSE", "SPAC_FILT", "SPAC_ACC", "DB_SPAC_EV", "D_SPAC_DA", "UI_RADAR"],
+      edges: ["e_T1_CACHE", "e_CACHE_PARSE", "e_PARSE_SPAC", "e_SF_SA", "e_SA_DBEV", "e_DBEV_DA", "e_DA_RADAR"]
+    },
+    {
+      id: "fund_launch_lifecycle",
+      name: "Fund 485APOS -> Ticker -> Nasdaq Listed",
+      tone: "good",
+      dot: "blue",
+      summary: "A `485APOS` registers a new ETF series. `FUND_HDR` parses `<NEW-SERIES>` from immutable `hdr.sgml`, stores `fact_fund_filing` and `fact_fund_series` (`DATA`), symbol legs append first-seen SEC and Nasdaq listings to `fact_fund_symbol`, and read-time `FUND_STAGE`/`FUND_MATCH` surface the launch on `/radar`, the Cockpit line, and Discovery Net 4.",
+      steps: ["T1", "D_CACHE", "FETCH", "PARSE", "FUND_FILT", "FUND_HDR", "DB_FUND_FIL", "FUND_SYM", "FUND_STAGE", "FUND_MATCH", "UI_RADAR", "UI_ACT", "UI_STUDIO"],
+      edges: ["e_T1_CACHE", "e_CACHE_FETCH", "e_FETCH_PARSE", "e_PARSE_FUND", "e_FF_FH", "e_FH_DBFF", "e_DBFF_FSYM", "e_FSYM_FSTG", "e_FSTG_FM", "e_FM_RADAR", "e_FM_STUDIO", "e_RADAR_ACT"]
+    },
+    {
+      id: "etp_s1_name_only",
+      name: "1933 Act ETP S-1 (Name-Only -> Inbox)",
+      tone: "good",
+      dot: "purple",
+      summary: "A spot crypto/commodity trust files an `S-1` matching `is_fund_or_etp_name` (excluding REITs). Its header carries no `<SERIES>` block, so `FUND_HDR` creates a name-only `kind='new'` row (`series_key='cik:<cik>'`, `series_id=None`). Symbol legs skip it, read-time matching fits it to cards, and the user clicks Send to Inbox (Tier 3A `unresolved` in `thesis_candidate`).",
+      steps: ["T1", "D_CACHE", "PARSE", "FUND_FILT", "FUND_HDR", "DB_FUND_FIL", "FUND_SYM", "FUND_STAGE", "FUND_MATCH", "UI_RADAR", "UI_ACT", "UI_STUDIO"],
+      edges: ["e_T1_CACHE", "e_CACHE_PARSE", "e_PARSE_FUND", "e_FF_FH", "e_FH_DBFF", "e_DBFF_FSYM", "e_FSYM_FSTG", "e_FSTG_FM", "e_FM_RADAR", "e_RADAR_ACT", "e_ACT_STUDIO"]
+    },
+    {
+      id: "corpus_daily_apply",
+      name: "Business Corpus Daily Delta (--apply)",
+      tone: "good",
+      dot: "blue",
+      summary: "`python -m pipeline.business_corpus --daily --apply` scans `master.idx` for `10-K`/`20-F`/`40-F`/`S-1`/`F-1` filers present in `security_master`, extracts business overview + segment footnotes deterministically, embeds chunks, upserts `security_business_profile` / `security_business_chunk`, and feeds both Discovery FTS/semantic search and the New IPOs radar tab.",
+      steps: ["T1", "D_CACHE", "FETCH", "PARSE", "CORP_FILT", "CORP_EXT", "D_CORP_WR", "DB_CORP", "CORP_IDX", "IPO_READ", "UI_RADAR", "UI_STUDIO"],
+      edges: ["e_T1_CACHE", "e_CACHE_FETCH", "e_FETCH_PARSE", "e_PARSE_CORP", "e_CF_CE", "e_CE_CWR", "e_CWR_DB", "e_DBCORP_IDX", "e_DBCORP_IPO", "e_CIDX_STUDIO", "e_IPO_RADAR"]
+    },
+    {
+      id: "corpus_dry_run_skip",
+      name: "Corpus Dry-Run or Unchanged Profile",
+      tone: "drop",
+      dot: "gray",
+      summary: "When `business_corpus --daily` runs without `--apply` (default dry-run) or encounters a filing whose `(filing_accession, extract_status)` is already stored, `D_CORP_WR` routes to `SKIP_CORP` with zero Postgres writes.",
+      steps: ["T1", "D_CACHE", "PARSE", "CORP_FILT", "CORP_EXT", "D_CORP_WR", "SKIP_CORP"],
+      edges: ["e_T1_CACHE", "e_CACHE_PARSE", "e_PARSE_CORP", "e_CF_CE", "e_CE_CWR", "e_CWR_SKIP"]
+    },
+    {
+      id: "weekend_403_skip",
+      name: "Weekend / Holiday 403 No-Index Day",
+      tone: "drop",
+      dot: "gray",
+      summary: "Scanning a 3-day window across a weekend or market holiday misses cache and gets HTTP 403 Forbidden from EDGAR. `_is_no_index_day` records the date quietly under `dates_skipped` with zero errors and zero downstream work.",
+      steps: ["T1", "D_CACHE", "FETCH", "SKIP_DAY"],
+      edges: ["e_T1_CACHE", "e_CACHE_FETCH", "e_FETCH_SKIP"]
+    }
+  ],
+  dataRows: [
+    { src: "daily-index/.../master.YYYYMMDD.idx", raw: "CIK | Company Name | Form Type | Date Filed | Filename", col: "IndexFiling(cik, company, form, filed, filename, accession)", note: "Stateless 5-field pipe parser (`parse_master_idx`); normalizes `cik` (stripped leading zeros; callers pad to 10 digits).", node: "PARSE" },
+    { src: "submissions/CIK<10>.json (SPAC)", raw: "sicDescription, name, filings.recent.items[]", col: "security_master.sector, fact_spac_event.items", note: "`sicDescription == 'Blank Checks'` is sole shell authority; `items` NULL when unclassified (re-versioned next scan).", node: "SPAC_ACC" },
+    { src: "SPAC transition filing (index + subs)", raw: "cik, company_name, form, items, filed, accession", col: "fact_spac_event (DATA, no_update, valid_from=filed)", note: "Facts only (`security_id` nullable for off-master shells); `deal_state` derived on read (`radar/state.py`).", node: "DB_SPAC_EV" },
+    { src: "DA full submission (forms/{acc}/full.txt)", raw: "Cleaned text (<= 6 MB raw / 2 MB clean) vs thesis.term_set", col: "fact_spac_match (WORKSPACE, no_update, matched_signal/broad, truncated)", note: "Deterministic word-boundary regex (`radar/matcher.py`); `truncated=true` persisted whenever capped.", node: "SPAC_MATCH" },
+    { src: "Fund filing header (forms/{acc}/hdr.sgml)", raw: "ACCESSION-NUMBER, TYPE, ACCEPTANCE-DATETIME, FILING/EFFECTIVENESS-DATE, PRIVATE-TO-PUBLIC, first-line release date, FILER", col: "fact_fund_filing (DATA, no_update, valid_from=public_date)", note: "Private-to-public uses release date; else `edgar_night(accepted_at)`; else filing date (invariant #1).", node: "DB_FUND_FIL" },
+    { src: "Fund SGML series blocks (or S-1 filer)", raw: "NEW-SERIES, NEW-CLASSES-CONTRACTS, EXISTING-SERIES, CLASS-CONTRACT-*", col: "fact_fund_series (DATA, no_update, series_key, kind, classes JSONB)", note: "Duplicate series merge strongest kind (`new > new_classes > existing`); S-1/F-1 name-only row uses `cik:<cik>`.", node: "DB_FUND_FIL" },
+    { src: "SEC company_tickers_mf.json & Nasdaq Trader", raw: "seriesId, classId, symbol; ETF=Y, Test Issue=N (4 symbol columns)", col: "fact_fund_symbol (DATA, no_update, source, valid_from=night)", note: "First sighting only for `kind='new'` series with `series_id`; neither file carries historical dates.", node: "FUND_SYM" },
+    { src: "10-K / 20-F / 40-F / S-1 / F-1 primary doc", raw: "Item 1 (10-K), Item 4 (20-F), Business Overview (40-F), S-1/F-1 Business + segment footnote", col: "security_business_profile, security_business_chunk (DATA)", note: "Deterministic regex extraction skipping TOC/cross-refs; GIN `tsvector` + optional float16 embeddings.", node: "DB_CORP" },
+    { src: "Deliberately excluded", raw: "EFTS full-text index, LLM classification, REIT S-1/F-1 filings, non-shell 8-Ks", col: "(never read or written by daily-index legs)", note: "Zero `calls/`, `signals/`, or `llm/` imports (subprocess `sys.modules` + AST guards); EFTS untouched so discovery universe cannot drift (#3, #4, #9).", node: "UI_RADAR", ignored: true }
+  ],
+  decisionRows: [
+    { stage: "Fetch", name: "Finished-day dated-index freeze", cond: "Key matches `_DATED_INDEX`, `day < market_today()` (ET), AND file `mtime >= 06:00 ET` on `day + 1`", out: "Cache immutable forever; in-day copies stay mutable under `cache_ttl_s` (5 min recurring)", dial: "ALPHADECK_MARKET_TZ; Fixed (_INDEX_FINAL_HOUR = 6)", node: "D_CACHE" },
+    { stage: "Fetch", name: "No-index weekend / holiday", cond: "EDGAR answers HTTP 403 or 404 for `master.YYYYMMDD.idx`", out: "Append to `dates_skipped` quietly (0 errors); other faults append to `errors`", dial: "Fixed (invariant #7, #9)", node: "SKIP_DAY" },
+    { stage: "Fetch", name: "Weekly de-SPAC shell re-enrich", cond: "`is_first_session_of_week(asof)` is true on nightly pass (or `--reenrich` CLI)", out: "Re-pull known `Blank Checks` shells LRU-first up to `cap` so de-SPAC SIC flips clear", dial: "Fixed (`pipeline/spac_sweep.py --cap`)", node: "SWEEP" },
+    { stage: "Filter", name: "SPAC lazy accretion vs known-only", cond: "Unknown CIK files `ACCRETE_FORMS` (425/S-4/F-4/DEFM14A/PREM14A) vs `KNOWN_ONLY_FORMS` (8-K/proxy/25)", out: "Accrete forms fetch submissions (`Blank Checks` -> enrich; else `is_spac_name` tracks); unknown 8-Ks skipped", dial: "Fixed (`radar/spac.py`)", node: "SPAC_FILT" },
+    { stage: "Filter", name: "Fund 1933 Act ETP screen", cond: "Form in `S1_FORMS` (`S-1`, `S-1/A`, `F-1`, `F-1/A`)", out: "Keep only if `is_fund_or_etp_name` matches ETF/trust/fund and excludes REIT patterns", dial: "Fixed (`radar/funds.py`)", node: "FUND_FILT" },
+    { stage: "Filter", name: "Corpus exact master allowlist", cond: "Daily-index CIK files `CORPUS_FORMS` (`10-K`, `20-F`, `40-F`, `S-1`, `F-1`)", out: "Keep only CIKs resolving in `security_master` via `master.ids_for_ciks`; off-master dropped", dial: "Fixed (invariant #11)", node: "CORP_FILT" },
+    { stage: "Store", name: "Fund public date rule", cond: "`private_to_public` flag set vs normal `ACCEPTANCE-DATETIME` vs absent acceptance", out: "Use header first-line `released_on` (raise if missing), else `edgar_night(accepted_at)`, else `filing_date`", dial: "Fixed (invariant #1)", node: "FUND_HDR" },
+    { stage: "Store", name: "Corpus diff, embed & --apply check", cond: "`no_filing`, identical `(filing_accession, extract_status)`, or `--apply` omitted", out: "Skip unchanged/`no_filing` before embedding; embed changed chunks; skip DB write without `--apply`", dial: "CLI flag `--apply`", node: "D_CORP_WR" },
+    { stage: "Derive", name: "SPAC DA-class match & announced push", cond: "Form in `DA_MATCH_FORMS` or `8-K` item 1.01; `deal_state` transitions into `announced` AND matches live card", out: "Fetch `full.txt`, write `fact_spac_match` (WORKSPACE), push 1 Slack alert per `(CIK, workspace)`", dial: "Fixed (invariant #7, #12)", node: "D_SPAC_DA" },
+    { stage: "Derive", name: "Fund private-to-public & arrival rule", cond: "`private_to_public=true` or symbol `night <= first_stored`", out: "Hold private filings out of matching unless `include_private=true`; symbol counts as activity only when `night > first_stored`", dial: "Query param `include_private`", node: "FUND_STAGE" },
+    { stage: "Surfaces", name: "Fund attach role boundary", cond: "Caller is plain user vs steward (`user.is_super_admin`)", out: "Plain user: 404 unless already `instrument_kind='etf'` in `security_master`; steward: `resolve_etf` may create master row", dial: "Fixed (`app/routers/fund_radar.py`, invariant #12)", node: "UI_ACT" }
+  ],
+  codeRows: [
+    { resp: "EDGAR daily-index URL, fetch & stateless pipe parser", mod: "backend/ingest/edgar/dailyindex.py", sym: "daily_index_url, parse_master_idx, fetch_daily_index, IndexFiling", node: "PARSE" },
+    { resp: "Dated-index immutability, TTL, error-body guard & SEC budget", mod: "backend/ingest/edgar/client.py, backend/ingest/sec_budget.py", sym: "_DATED_INDEX, _final_dated_index, RECURRING_CACHE_TTL_S, EdgarClient.get_text, sec_budget", node: "D_CACHE" },
+    { resp: "Nightly passenger scheduling & pass ordering", mod: "backend/pipeline/daily.py", sym: "run_daily_pass, _WorkspaceNotifiers, _record_passengers", node: "T1" },
+    { resp: "Pre-radar SPAC shell sweep & CLI", mod: "backend/radar/shell_sweep.py, backend/pipeline/spac_sweep.py", sym: "run_shell_sweep, select_unenriched_candidates, select_known_shells_lru", node: "SWEEP" },
+    { resp: "SPAC Radar watcher, state machine, matcher, repo & CLI", mod: "backend/radar/spac.py, state.py, matcher.py, repo.py, backend/pipeline/spac_radar.py", sym: "run_spac_radar, _resolve_shell, _match_events, _notify_announced, deal_state, match_term_set", node: "SPAC_FILT" },
+    { resp: "Fund Launch Radar scan, SGML header parser & CLI", mod: "backend/radar/funds.py, fund_header.py, fund_repo.py, backend/pipeline/fund_radar.py", sym: "run_fund_radar, keep_filing, parse_header, public_date_of, run_symbol_legs, backfill", node: "FUND_FILT" },
+    { resp: "Fund read-time stages, theme/name matcher & card inputs", mod: "backend/radar/fund_stage.py, fund_match.py, fund_cards.py", sym: "visible_as_of, derive_launches, activity_dates, match_launches, card_inputs", node: "FUND_STAGE" },
+    { resp: "Business-corpus daily delta CLI, extractor & hybrid search", mod: "backend/pipeline/business_corpus.py, backend/corpus/extract_sections.py, embedder.py, search.py", sym: "_collect_daily_ciks, run_corpus_ingest, extract_profile_for_cik, hybrid_search, CORPUS_FORMS", node: "CORP_FILT" },
+    { resp: "New IPOs read-time filter", mod: "backend/radar/ipos.py", sym: "read_new_ipos, IPO_FORMS, PERIODIC_FORMS", node: "IPO_READ" },
+    { resp: "Radar & Fund Launch HTTP routes (read + reversible attach/inbox)", mod: "backend/app/routers/radar.py, backend/app/routers/fund_radar.py", sym: "spac_tape, spac_attach, radar_send_to_inbox, ipo_tape, fund_tape, fund_launches, fund_attach", node: "UI_RADAR" },
+    { resp: "Build Studio Discovery Net 2/4 & Thesis Gardener consumers", mod: "backend/workbench/discovery_v2.py, backend/pipeline/gardener.py", sym: "_run_corpus_net, _run_radar_nets, run_gardener", node: "UI_STUDIO" }
+  ]
+};
+</script>
+<script src="./_assets/flowchart.js"></script>
+</body>
+</html>
