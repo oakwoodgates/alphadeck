@@ -267,6 +267,13 @@ audit's `--apply`. Flags and exit codes: `--help`.
   V1 value (each check: `platform_values/audit.py`). `split-listed-at-acceptance` (HIGH) finds a count stored with
   no basis before the writers held one whose split was listed at its acceptance; the steward Fixes it, stating the basis. A cover-tag-only AUTO is counted, not loud; a value whose
   documents are not cached is listed unaudited.
+- **The cited document** is read from the cache only: `forms/<accession>/<document>`, else the same document inside
+  the filing's cached complete submission (`forms/<accession>/<accession>.txt`, matched on its `<FILENAME>`,
+  case-insensitively), read as if cached on its own. A `source_ref` that names the filing's folder reads the primary
+  document (the first `<DOCUMENT>`) and says so in an INFO `cited-folder` finding. Never another document: the value
+  stays unaudited, its reason saying "filing not in the cache" or "the filing is cached but does not contain <doc>".
+  The steward's filing reader's bounds hold (`ingest/edgar/cached_filing.py`: a text document under its byte limit;
+  a submission under four times it). Why: many filings are cached only whole, by the split and 13D readers.
 - **The steward check** re-reads every steward-set count with this checkout's extractor, as `snapshot` does, and
   matches it as `compare` does (exact count and ADS divisor). LOUD: `DIFFERS` (HIGH), `UNCONFIRMED` (no value, or
   the steward's document is newer) and `NEWER` (no candidate of the newer filing waits, or the one that waits reads
@@ -283,7 +290,7 @@ carry it too (a branch without the `today=` seam on `extract_with_annual_fallbac
 change still re-scores recall (`recall-rescore`).
 
 Tests: `tests/platform_values/test_verify_classify.py`, `test_verify_snapshot.py`, `test_verify_audit.py`,
-`test_verify_audit_steward.py`.
+`test_verify_audit_steward.py`, `test_audit_cited_document.py`.
 
 ## Settings and the kill switch
 

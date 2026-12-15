@@ -200,6 +200,8 @@ from fractions import Fraction
 from domain.splits import PAST_RATIO_ONLY
 from domain.trading_days import is_scheduled_day
 from ingest.edgar import split_calloff
+from ingest.edgar.submission import FilingDocument as FilingDocument
+from ingest.edgar.submission import submission_documents as submission_documents
 
 # what makes a sentence ABOUT a split (``_SPLIT_CUE``) and its DIRECTION cues (``_REVERSE_CUE``, ``_FORWARD_CUE``,
 # ``_FORWARD_SENTENCE_CUE``) follow the number words
@@ -968,15 +970,6 @@ _MATCH_MAP = str.maketrans(
 
 
 @dataclass(frozen=True)
-class FilingDocument:
-    """One document of a filing: its EDGAR ``<TYPE>``, file name and raw (usually HTML) text."""
-
-    type: str
-    filename: str
-    raw: str
-
-
-@dataclass(frozen=True)
 class CallOffReading:
     """The call-off a filing states (F10; the module docstring): ``kind`` is the call-off reader's
     (``split_calloff``: ``decision``, ``failed_vote``), ``ratio_from`` -> ``ratio_to`` the ONE distinct ratio its
@@ -1035,27 +1028,8 @@ class KnownSplit:
 
 
 # --- documents ----------------------------------------------------------------------------------------------
-
-
-def submission_documents(raw: str) -> list[FilingDocument]:
-    """Split an EDGAR full-submission ``.txt`` into its documents. A text with no ``<DOCUMENT>`` block is
-    returned as ONE document of type ``HTML`` (a single primary document fetched on its own)."""
-    parts = re.split(r"<DOCUMENT>", raw)
-    if len(parts) == 1:
-        return [FilingDocument(type="HTML", filename="", raw=raw)]
-    docs: list[FilingDocument] = []
-    for part in parts[1:]:
-        t = re.search(r"<TYPE>([^\n<]+)", part)
-        f = re.search(r"<FILENAME>([^\n<]+)", part)
-        body = re.search(r"<TEXT>(.*?)(?:</TEXT>|\Z)", part, re.S)
-        docs.append(
-            FilingDocument(
-                type=(t.group(1).strip() if t else ""),
-                filename=(f.group(1).strip() if f else ""),
-                raw=body.group(1) if body else part,
-            )
-        )
-    return docs
+# ``FilingDocument`` and ``submission_documents`` (the complete-submission splitter) live in
+# ``ingest.edgar.submission``, which the share-count audit reads too; they are re-exported here, unchanged.
 
 
 def relevant_documents(docs: list[FilingDocument], *, wide: bool = False) -> list[FilingDocument]:

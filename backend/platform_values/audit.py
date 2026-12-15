@@ -861,6 +861,99 @@ def _read_json(client: RecordingClient, key: str) -> tuple[dict | None, str | No
         return None, f"{key} not cached" if isinstance(exc, CacheMiss) else f"{key} unreadable"
 
 
+# ``cited-folder`` (``info``): the value's ``source_ref`` names the filing's folder and no document, so the audit read
+# the filing's primary document (the first ``<DOCUMENT>`` of its complete submission). Never loud.
+CITED_FOLDER = "cited-folder"
+# the largest complete submission (``forms/<accession>/<accession>.txt``) read to find a cited document in it, as a
+# multiple of the steward's filing reader's bound on one document (``cached_filing.MAX_DOCUMENT_BYTES``, which the
+# document itself still meets): a submission holds every document of the filing, exhibits and encoded graphics too
+SUBMISSION_BOUND_MULTIPLE = 4
+
+
+def _read_cited_document(
+    client: RecordingClient, source_ref: str | None
+) -> tuple[str | None, str | None, str | None]:
+    """The document a value cites, from the cache only: ``(raw, unaudited reason, note)``; ``raw`` None means
+    UNAUDITED and ``reason`` says why, ``note`` (else None) is the ``cited-folder`` detail.
+
+    First ``forms/<accession>/<document>``, the key the document is cached under when it was fetched on its own. On a
+    miss, the filing's complete submission ``forms/<accession>/<accession>.txt`` through the same cache-only client:
+    split into its documents (``ingest.edgar.submission``), the one whose ``<FILENAME>`` is the cited name (compared
+    case-insensitively) is returned as if cached under its own name, so every check downstream runs unchanged. A
+    ``source_ref`` that names the folder (its last segment is the accession, dashed or not) reads the submission's
+    primary document, its first ``<DOCUMENT>``, and says so in ``note``. Never another document: a submission that
+    does not hold the cited name leaves the value UNAUDITED. The steward's filing reader's bounds hold
+    (``cached_filing``): a document that is not text (``is_text``) or is over ``MAX_DOCUMENT_BYTES`` is not read, nor
+    is a submission over ``SUBMISSION_BOUND_MULTIPLE`` times that."""
+    from ingest.edgar import cached_filing
+    from ingest.edgar.submission import submission_documents
+
+    doc_max = cached_filing.MAX_DOCUMENT_BYTES
+    sub_max = SUBMISSION_BOUND_MULTIPLE * doc_max
+    key = doc_cache_key(source_ref)
+    acc = accession_of(source_ref)
+    if key is None or acc is None:
+        return None, "the value cites no EDGAR filing document", None
+    doc = key.rsplit("/", 1)[-1]
+    folder = doc in (acc, acc.replace("-", ""))
+    sub_key = f"forms/{acc}/{acc}.txt"
+    if not folder:
+        try:
+            return client.get_text(source_ref or "", key), None, None
+        except CacheMiss:
+            if key == sub_key:
+                return None, f"{key}: filing not in the cache", None
+        except (InvalidBody, ValueError):  # a poisoned copy, or one that is not UTF-8
+            return None, f"{key} unreadable", None
+    path = client.cache_dir / sub_key
+    if path.is_file() and path.stat().st_size > sub_max:
+        return None, f"{key}: {sub_key} is over {sub_max:,} bytes, not read", None
+    try:
+        sub = client.get_text("", sub_key)
+    except CacheMiss:
+        if folder:
+            return (
+                None,
+                f"{key}: the value cites the filing's folder and the filing is not in the cache",
+                None,
+            )
+        return None, f"{key}: filing not in the cache (nor its complete submission {sub_key})", None
+    except (InvalidBody, ValueError):
+        return None, f"{sub_key} unreadable", None
+    docs = [d for d in submission_documents(sub) if d.filename] if "<DOCUMENT>" in sub else []
+    if folder:
+        if not docs:
+            return (
+                None,
+                f"{key}: the value cites the filing's folder and {sub_key} holds no document",
+                None,
+            )
+        found = docs[0]
+        note = (
+            f"read the filing's primary document; the value cites the folder ({found.filename}, the first "
+            f"document of {sub_key})"
+        )
+    else:
+        found = next((d for d in docs if d.filename.lower() == doc.lower()), None)
+        if found is None:
+            return None, f"{key}: the filing is cached but does not contain {doc}", None
+        note = None
+    if not cached_filing.is_text(found.filename):
+        return None, f"{key}: {found.filename} in {sub_key} is not a text document, not read", None
+    body = found.raw
+    # inline XBRL sits in an ``<XBRL>`` wrapper inside ``<TEXT>``: the document as served on its own has none
+    wrapped = re.fullmatch(r"\s*<XBRL>(.*)</XBRL>\s*", body, re.S)
+    if wrapped is not None:
+        body = wrapped.group(1)
+    if len(body.encode("utf-8")) > doc_max:
+        return (
+            None,
+            f"{key}: {found.filename} in {sub_key} is over {doc_max:,} bytes, not read",
+            None,
+        )
+    return body.lstrip("\r\n"), None, note
+
+
 def _form_of(subs: Mapping[str, Any] | None, accession: str | None) -> str | None:
     recent = ((subs or {}).get("filings") or {}).get("recent") or {}
     for acc, form in zip(recent.get("accessionNumber") or [], recent.get("form") or []):
@@ -942,16 +1035,12 @@ def audit(
         )
         cik = m.get("cik")
         cik_n = int(cik) if cik and str(cik).strip().isdigit() else None
-        text = raw = None
-        key = doc_cache_key(row.source_ref)
-        if key is None:
-            row.unaudited.append("the value cites no EDGAR filing document")
+        text = None
+        raw, why, cited_note = _read_cited_document(client, row.source_ref)
+        if raw is None:
+            row.unaudited.append(why or "the cited document was not read")
         else:
-            try:
-                raw = client.get_text(row.source_ref or "", key)
-                text = clean_filing_text(raw)
-            except (CacheMiss, InvalidBody):
-                row.unaudited.append(f"{key} not cached")
+            text = clean_filing_text(raw)
         subs = cf = None
         cf_known = False
         if cik_n is None:
@@ -989,6 +1078,8 @@ def audit(
             raw=raw,
             splits=splits.get(sid, []),
         )
+        if cited_note is not None:
+            row.findings.append(Finding(CITED_FOLDER, INFO, cited_note))
         rows.append(row)
     conn.rollback()
 
