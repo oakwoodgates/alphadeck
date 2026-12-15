@@ -171,8 +171,11 @@ audit found. It is never a user's flag, and nothing user-side reads it.
   the share-count audit, run by <steward>", "Note for the record", "Steward's note" ([ADMIN_FACTS](ADMIN_FACTS.md)). The company read
   carries `findings` beside `flags`, each paged on its own (`findings_offset`, `findings_limit`). The weekly
   decisions count closed findings on their own row ([ADMIN](ADMIN.md)).
-- **Close and reopen** use the flag routes. A finding closed as `kept` needs a note (`finding_blank_note`): the next
-  audit shows it and raises that value again only when the value or a finding changes. A reopen keeps the origin and
+- **Close and reopen** use the flag routes. A finding's close, `kept` or `fixed`, needs the steward's note of at
+  least `DECISION_NOTE_MIN` (20) characters: the filing, its deciding sentence, the second source
+  (`finding_blank_note`). It is the close's `outcome_note`; the finding's own keyed note, which `audit.kept_match`
+  reads, is unchanged. The next audit shows a kept note and raises that value again only when the value or a finding
+  changes. A reopen keeps the origin and
   refuses when a finding of the same steward on the same fact is open (`newer_finding_open`); one on another fact
   of the value does not stand in the way, so closing a superseded finding keeps its inverse. A closed finding stays
   in the block's History, gray (WB#2).

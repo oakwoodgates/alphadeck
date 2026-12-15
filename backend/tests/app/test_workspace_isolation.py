@@ -436,11 +436,14 @@ def test_b_own_thesis_reads_the_shared_data_and_none_of_a_ratified_fact(world, d
 # --- V2: share counts and cash/burn are platform data the steward sets; the company-catalyst form is retired ----
 
 
-def _platform_value(c: TestClient, sid, asof: date, fact_type: str):
+def _platform_value(c: TestClient, sid, asof: date, fact_type: str, **over):
     common = {
         "security_id": str(sid),
         "source": "10-q-cover",
         "event_date": (asof - timedelta(days=30)).isoformat(),
+        # the steward's note: required on a share count or cash/burn confirm (it is a ``correct`` decision)
+        "note": "10-Q cover states the count; Massive.com agrees",
+        **over,
     }
     if fact_type == "shares_outstanding":
         body = {"source_ref": "https://example.test/10q.htm#cover", "shares": 50_000_000}
@@ -458,6 +461,24 @@ def _all_rows(db, table: str) -> int:
     with db.cursor() as cur:
         cur.execute(f"SELECT count(*) AS n FROM {table}")  # noqa: S608 — a fixed pair
         return cur.fetchone()["n"]
+
+
+def test_the_stewards_confirm_needs_the_note_and_writes_nothing_without_it(world, db):
+    """A share count or cash/burn confirm through the Workbench is a ``correct`` decision: its note is required (at
+    least DECISION_NOTE_MIN characters), else 422 with the plain sentence and nothing written."""
+    from app.errors import PLATFORM_VALUE_SENTENCES
+
+    s, sid, asof = world["s"], world["sid"], world["asof"]
+    for fact_type, table in (
+        ("shares_outstanding", "fact_shares_outstanding"),
+        ("cash_burn", "fact_cash_burn"),
+    ):
+        before = (_all_rows(db, table), _all_rows(db, "platform_value_decision"))
+        for note in (None, "  ", "short note"):
+            r = _platform_value(s, sid, asof, fact_type, note=note)
+            assert r.status_code == 422, r.text
+            assert r.json()["detail"].startswith(PLATFORM_VALUE_SENTENCES["decision_note"])
+        assert (_all_rows(db, table), _all_rows(db, "platform_value_decision")) == before, table
 
 
 def test_a_plain_users_share_count_or_cash_confirm_is_refused(world, db):
@@ -527,6 +548,7 @@ def test_the_stewards_confirm_dated_before_the_shown_value_is_refused(world, db)
             "source_ref": "https://example.test/an-older-10q.htm#cover",
             "event_date": (asof - timedelta(days=60)).isoformat(),
             "shares": 40_000_000,
+            "note": "10-Q cover states the count; Massive.com agrees",
         },
     )
     assert r.status_code == 409, r.text

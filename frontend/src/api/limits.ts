@@ -11,4 +11,5 @@ export const LIMITS = {
   email: 254,
   passwordMax: 1024,
   search: 100, // the company search box
+  decisionNoteMin: 20, // the floor on a steward's Approve, Fix or audit-finding note (DECISION_NOTE_MIN)
 } as const;

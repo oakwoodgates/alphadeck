@@ -1147,6 +1147,7 @@ def test_an_aged_count_stays_listed_when_a_newer_version_was_undone(world, db):
         source_ref="https://sec.example/newer",
         event_date=world["asof"] - timedelta(days=10),
         by="steward@example.test",
+        note="test: the filing cover states this count; vendor agrees",
     )
     steward.undo(db, fixed.decision_id, by="steward@example.test")
     assert _tickers(world, flag="past-age-limit") == ["OLD"]

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { apiErrorText } from "../api/errorText";
+import { LIMITS } from "../api/limits";
 import {
   useApproveCandidate,
   useClosedFlagPages,
@@ -33,6 +34,7 @@ import { FactSearch } from "./FactSearch";
 import { ClosedFlags, OpenFlags } from "./FlagsFromUsers";
 import { GapBadge, VendorEvidence } from "./VendorCheck";
 import {
+  DECISION_NOTE_HELP,
   EXTRACT_NOTE,
   FACT_TITLE,
   PINNED_FLAG,
@@ -42,12 +44,15 @@ import {
   attemptWords,
   countsFromWords,
   day,
+  decisionHead,
+  decisionNote,
   decisionWords,
   explainBody,
   extractLine,
   isOpen,
   isStanding,
   lowerFirst,
+  noteReady,
   approveRefusal,
   paceWords,
   pinEventOf,
@@ -63,7 +68,9 @@ import {
 // (Approve, Fix, Dismiss, Undo, Pin, Unpin; Fix is the `correct` action, S15) and the history. Workbench interaction principles: every action
 // has a way back on this page (an undo cannot itself be undone, so the page says to decide again); nothing
 // vanishes (a dismissed candidate and an undone decision stay on screen, gray); loudness marks only what awaits
-// the steward. A refusal shows the server's own sentence, as given, inside the block that made the call.
+// the steward. A refusal shows the server's own sentence, as given, inside the block that made the call. Approve and
+// Fix each need the steward's note (at least LIMITS.decisionNoteMin characters: the filing, the sentence that decides
+// it, the second source); it is stored on the decision and shown, as plain text, wherever the decision is.
 
 type AnyMutation = { isError: boolean; error: unknown; isPending: boolean; variables?: unknown };
 
@@ -198,6 +205,46 @@ function CandidateEvidence({ c }: { c: PlatformCandidateOut }) {
   );
 }
 
+/** The steward's required note for an Approve: a labeled box, what belongs in it, and the button, disabled until the
+ *  note is long enough. The typed note stays after a refusal, so the server's sentence can be answered in place. */
+function ApproveNote({
+  busy,
+  onApprove,
+  children,
+}: {
+  busy: boolean;
+  onApprove: (note: string) => void;
+  children?: ReactNode;
+}) {
+  const [note, setNote] = useState("");
+  return (
+    <div className="cf-approve" data-testid="cf-approve-note">
+      <label className="cf-field wide">
+        Approve note (required)
+        <textarea
+          className="cf-note"
+          rows={2}
+          maxLength={LIMITS.prose}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
+      </label>
+      <div className="cf-quiet">{DECISION_NOTE_HELP}</div>
+      <div className="cf-row">
+        <button
+          type="button"
+          className="adm-minibtn primary"
+          disabled={busy || !noteReady(note)}
+          onClick={() => onApprove(note.trim())}
+        >
+          Approve
+        </button>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 /** Extract now (W4d): a quiet button that reads the company's latest SEC filings on a click, the honest note of what
  *  it can change, and, after a click, one line per value type (or the failure's reason, or the server's refusal,
  *  exactly as sent). It is not a steward decision, so there is no Undo here: the way back is Fix or Pin. */
@@ -273,7 +320,8 @@ function ValueBlock({
   const openForm = (init: CorrectInit) => setForm({ key: ++formKey.current, init });
   const [dismissOpen, setDismissOpen] = useState(false);
   const [reason, setReason] = useState("");
-  const [approveNote, setApproveNote] = useState("");
+  // an older candidate reopened in the history: its Approve opens its own note box
+  const [approveOlder, setApproveOlder] = useState<string | null>(null);
   const [pinNote, setPinNote] = useState("");
   const [histOpen, setHistOpen] = useState(false);
 
@@ -282,7 +330,7 @@ function ValueBlock({
     setForm(null);
     setDismissOpen(false);
     setReason("");
-    setApproveNote("");
+    setApproveOlder(null);
     setPinNote("");
   }, [v]);
 
@@ -305,13 +353,8 @@ function ValueBlock({
 
   const undo = (d: PlatformDecisionOut) =>
     m.undo.mutate({ securityId, factType, decisionId: d.id });
-  const approve = (c: PlatformCandidateOut, note?: string) =>
-    m.approve.mutate({
-      securityId,
-      factType,
-      candidateId: c.id,
-      ...(note?.trim() ? { note: note.trim() } : {}),
-    });
+  const approve = (c: PlatformCandidateOut, note: string) =>
+    m.approve.mutate({ securityId, factType, candidateId: c.id, note });
   const correctAgain = (d: PlatformDecisionOut) => {
     const ver = versionOf(d);
     if (ver) openForm(initFromValue(ver));
@@ -414,40 +457,30 @@ function ValueBlock({
       {waiting && (
         <div className="cf-candidate" data-testid="cf-candidate">
           <CandidateEvidence c={waiting} />
-          <div className="cf-row">
-            {approveRefusal(waiting) === null ? (
-              <>
-                <input
-                  type="text"
-                  className="cf-note"
-                  aria-label="Approve note (optional)"
-                  placeholder="Note (optional)"
-                  value={approveNote}
-                  onChange={(e) => setApproveNote(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="adm-minibtn primary"
-                  disabled={busy}
-                  onClick={() => approve(waiting, approveNote)}
-                >
-                  Approve
-                </button>
-              </>
-            ) : (
-              // no value to approve (rule zero), or a count held for its share basis: the server refuses it too; Fix is
-              // the way through
+          {approveRefusal(waiting) === null ? (
+            <ApproveNote key={waiting.id} busy={busy} onApprove={(note) => approve(waiting, note)}>
+              <button type="button" className="adm-minibtn" disabled={busy} onClick={() => openForm(initFromCandidate(waiting))}>
+                Fix…
+              </button>
+              <button type="button" className="adm-minibtn" disabled={busy} onClick={() => setDismissOpen((o) => !o)}>
+                Dismiss…
+              </button>
+            </ApproveNote>
+          ) : (
+            <div className="cf-row">
+              {/* no value to approve (rule zero), or a count held for its share basis: the server refuses it too; Fix
+                  is the way through */}
               <span className="cf-quiet" data-testid="cf-no-value-offered">
                 {approveRefusal(waiting)}
               </span>
-            )}
-            <button type="button" className="adm-minibtn" disabled={busy} onClick={() => openForm(initFromCandidate(waiting))}>
-              Fix…
-            </button>
-            <button type="button" className="adm-minibtn" disabled={busy} onClick={() => setDismissOpen((o) => !o)}>
-              Dismiss…
-            </button>
-          </div>
+              <button type="button" className="adm-minibtn" disabled={busy} onClick={() => openForm(initFromCandidate(waiting))}>
+                Fix…
+              </button>
+              <button type="button" className="adm-minibtn" disabled={busy} onClick={() => setDismissOpen((o) => !o)}>
+                Dismiss…
+              </button>
+            </div>
+          )}
           {dismissOpen && (
             <div className="cf-row">
               <input
@@ -485,7 +518,8 @@ function ValueBlock({
 
       {undoneOne && (
         <div className="cf-last cf-quiet" data-testid="cf-undone-note">
-          {decisionWords(undoneOne)} was undone.{" "}
+          {decisionHead(undoneOne)} was undone
+          {decisionNote(undoneOne) ? ` (its note: ${decisionNote(undoneOne)})` : ""}.{" "}
           {undoneOne.action === "correct" && canCorrectAgain(undoneOne) ? (
             <button type="button" className="adm-minibtn" disabled={busy} onClick={() => correctAgain(undoneOne)}>
               Fix again
@@ -645,9 +679,22 @@ function ValueBlock({
                       <> · open</>
                     ))}{" "}
                   {reopenedOlder && approveRefusal(c) === null && (
-                    <button type="button" className="adm-minibtn" disabled={busy} onClick={() => approve(c)}>
-                      Approve
+                    <button
+                      type="button"
+                      className="adm-minibtn"
+                      aria-expanded={approveOlder === c.id}
+                      disabled={busy}
+                      onClick={() => setApproveOlder((cur) => (cur === c.id ? null : c.id))}
+                    >
+                      Approve…
                     </button>
+                  )}
+                  {reopenedOlder && approveRefusal(c) === null && approveOlder === c.id && (
+                    <ApproveNote key={c.id} busy={busy} onApprove={(note) => approve(c, note)}>
+                      <button type="button" className="adm-minibtn adm-ghost" onClick={() => setApproveOlder(null)}>
+                        Cancel
+                      </button>
+                    </ApproveNote>
                   )}
                   {reopenedOlder && approveRefusal(c) !== null && <span className="cf-quiet">{approveRefusal(c)}</span>}
                 </li>

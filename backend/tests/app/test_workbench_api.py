@@ -1607,6 +1607,7 @@ def _ratify_cash(client, security_id, **over):
         "/workbench/facts",
         json={
             "fact_type": "cash_burn",
+            "note": "10-Q cover states the value; second source agrees",
             "security_id": str(security_id),
             "source": "20-f",
             "source_ref": "https://www.sec.gov/foreign-20f.htm",
@@ -1788,6 +1789,7 @@ def test_ratify_shares_persists_ads_ratio_metadata(client, db, security_id):
     both NULL (the not-applicable → 1:1 encoding every legacy row already has)."""
     body = {
         "fact_type": "shares_outstanding",
+        "note": "10-Q cover states the value; second source agrees",
         "security_id": str(security_id),
         "source": "annual-cover",
         "source_ref": "https://www.sec.gov/tsm-20f.htm",
@@ -1836,6 +1838,7 @@ def test_ratify_shares_with_no_basis_before_a_split_not_yet_in_force_is_422(
     db.commit()
     body = {
         "fact_type": "shares_outstanding",
+        "note": "10-Q cover states the value; second source agrees",
         "security_id": str(security_id),
         "source": "annual-cover",
         "source_ref": "https://www.sec.gov/Archives/edgar/data/7/0002-20f.htm",
@@ -1861,6 +1864,7 @@ def test_ratify_rejects_security_not_in_tenant(client):
         "/workbench/facts",
         json={
             "fact_type": "shares_outstanding",
+            "note": "10-Q cover states the value; second source agrees",
             "security_id": str(uuid.uuid4()),
             "source": "10-q-cover",
             "source_ref": "https://www.sec.gov/x.htm",
@@ -1877,6 +1881,7 @@ def test_ratify_missing_field_is_422(client, security_id):
         "/workbench/facts",
         json={
             "fact_type": "cash_burn",
+            "note": "10-Q cover states the value; second source agrees",
             "security_id": str(security_id),
             "source": "10-q",
             "source_ref": "https://www.sec.gov/x.htm",
@@ -1935,6 +1940,7 @@ def _flag_candidate() -> dict:
     """A FLAG cash_burn candidate as the FE sends it back (the ExtractedFact it got from extract)."""
     return {
         "fact_type": "cash_burn",
+        "note": "10-Q cover states the value; second source agrees",
         "tier": "flag",
         "source": "10-q-cashflow",
         "source_ref": "https://sec.gov/smr-10q#p1",
@@ -4071,6 +4077,7 @@ def test_ratify_and_the_retag_each_move_the_companys_change_stamp(client, db):
         "/workbench/facts",
         json={
             "fact_type": "cash_burn",
+            "note": "10-Q cover states the value; second source agrees",
             "security_id": str(sid),
             "source": "10-q",
             "source_ref": "https://www.sec.gov/nne-10q.htm",

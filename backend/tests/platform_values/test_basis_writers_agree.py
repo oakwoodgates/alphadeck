@@ -182,7 +182,13 @@ def _steward_held(db, tmp_path, case, today: date) -> bool:
     )
     db.commit()
     try:
-        out = steward.approve(db, cid, by=STEWARD, cache_dir=tmp_path)
+        out = steward.approve(
+            db,
+            cid,
+            by=STEWARD,
+            cache_dir=tmp_path,
+            note="test: the filing cover states this count; vendor agrees",
+        )
     except PlatformValueInvalid as exc:
         assert exc.kind == "bad_values"
         assert split_day is not None and split_day.isoformat() in str(exc)
@@ -270,7 +276,13 @@ def test_both_writers_hold_a_no_acceptance_count_while_its_split_is_ahead(
     )
     db.commit()
     with pytest.raises(PlatformValueInvalid) as refused:
-        steward.approve(db, cid, by=STEWARD, cache_dir=tmp_path)
+        steward.approve(
+            db,
+            cid,
+            by=STEWARD,
+            cache_dir=tmp_path,
+            note="test: the filing cover states this count; vendor agrees",
+        )
     assert refused.value.kind == "bad_values"
     assert split_day.isoformat() in str(refused.value) and "count basis" in str(refused.value)
     assert _count(db, "fact_shares_outstanding", sid) == 0

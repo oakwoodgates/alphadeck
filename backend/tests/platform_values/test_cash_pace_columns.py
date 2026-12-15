@@ -140,7 +140,9 @@ def test_machine_flag_carries_the_pace_onto_the_candidate_once(db):
 def test_machine_flag_then_approve_stores_the_pace(db):
     sid = _company(db)
     cid = _record(db, sid, _cash_fact(Tier.FLAG, flags=["stale-cash"]))["cash_burn"].candidate_id
-    out = steward.approve(db, cid, by=STEWARD)
+    out = steward.approve(
+        db, cid, by=STEWARD, note="test: the filing cover states this count; vendor agrees"
+    )
     shown = _shown(db, sid)
     assert shown["id"] == out.fact_id
     assert _pace_of(shown) == (69_943_025.0, 272)

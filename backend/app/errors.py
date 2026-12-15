@@ -40,6 +40,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.auth import CurrentUser, require_user
+from domain.text_types import DECISION_NOTE_MIN
 
 _log = logging.getLogger("alphadeck.errors")
 
@@ -96,6 +97,10 @@ PLATFORM_VALUE_SENTENCES: dict[str, str] = {
     ),
     "bad_values": "The value is incomplete, so nothing was saved. Check it and try again.",
     "blank_reason": "A dismissal needs a reason. Nothing was saved.",
+    "decision_note": (
+        f"Approve and Fix need a note of at least {DECISION_NOTE_MIN} characters: the filing, the sentence that "
+        "decides it, and the second source. Nothing was saved."
+    ),
     # 409: the value's state refuses it
     "older_than_shown": (
         "A value with a later date is shown, so this one would not be. Nothing was saved."
@@ -159,7 +164,10 @@ VALUE_FLAG_SENTENCES: dict[str, str] = {
     "fixed_needs_decision": "Closing a flag as fixed needs the decision that fixed it. Nothing was saved.",
     "decision_on_kept": "A flag closed as kept names no decision. Nothing was saved.",
     "blank_note": "Closing a flag as kept needs a note for the user. Nothing was saved.",
-    "finding_blank_note": "Closing a finding as kept needs a note for the record. Nothing was saved.",
+    "finding_blank_note": (
+        f"Closing a finding needs a note for the record of at least {DECISION_NOTE_MIN} characters: the filing, the "
+        "sentence that decides it, and the second source. Nothing was saved."
+    ),
 }
 
 

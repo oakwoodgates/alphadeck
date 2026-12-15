@@ -1396,8 +1396,8 @@ export interface paths {
          *     steward's ``correct`` write (``platform_values.steward``): the company write lock, the correction rule, and a
          *     ``correct`` decision beside the fact (so ``/admin/platform-values`` can undo it). A value that would not be
          *     shown is refused with the date that blocks it: **409** dated before the value shown (or the company is busy),
-         *     **422** dated after today or an ADS ratio without the status ``known``. The candidate's basis (``source``) is
-         *     kept.
+         *     **422** dated after today, an ADS ratio without the status ``known``, or a ``note`` missing or under 20
+         *     characters (the steward's reason, stored on the decision). The candidate's basis (``source``) is kept.
          */
         post: operations["ratify_fact_workbench_facts_post"];
         delete?: never;
@@ -3517,11 +3517,12 @@ export interface paths {
          *     approve or correct that fixed it (``decision_id``: this company's, this value's, not undone, recorded at or after
          *     the flag was opened, and not the decision of the value the flag saw; checked under the company write lock, so an
          *     undo cannot slip in between); ``kept``: the value stands, and ``note`` (required) says why. On a user's flag the
-         *     user reads the outcome and the note; on an audit finding the note is for the record, and the next audit lists it
-         *     with the value it kept. No Slack message. Undo with ``POST .../flags/{id}/reopen``. Answers the company's new
-         *     state. **404** unknown flag; **409** already closed (or withdrawn), a decision that is not a standing approve or
-         *     correct of this company's value made for this flag, or the company is busy; **422** ``kept`` with a blank note
-         *     or a decision, ``fixed`` with no decision, a note over 2,000 characters.
+         *     user reads the outcome and the note; on an audit finding the note (required either way, at least 20 characters)
+         *     is for the record, and the next audit lists it with the value it kept. No Slack message. Undo with
+         *     ``POST .../flags/{id}/reopen``. Answers the company's new state. **404** unknown flag; **409** already closed (or
+         *     withdrawn), a decision that is not a standing approve or correct of this company's value made for this flag, or
+         *     the company is busy; **422** ``kept`` with a blank note or a decision, ``fixed`` with no decision, an audit
+         *     finding's note under 20 characters, a note over 2,000 characters.
          */
         post: operations["close_flag_admin_platform_values_flags__flag_id__close_post"];
         delete?: never;
@@ -3590,11 +3591,12 @@ export interface paths {
         /**
          * Approve Candidate
          * @description APPROVE a flagged candidate: its own value (filing, date, ADS fields) becomes the company's value, stamped
-         *     with your email, and the candidate is closed. A share count keeps the candidate's filing and acceptance (else a
-         *     filing on file that states the count on its date), so history views count it from that filing, never from the
-         *     click unless no filing on file states it. Undo with ``POST .../decisions/{id}/undo``. **404** unknown
-         *     candidate; **409** already decided, a value with a later date is shown (the detail names it), or the company
-         *     is busy; **422** a "nothing" candidate, a flag without a complete value, or a date after today.
+         *     with your email, and the candidate is closed; your ``note`` (required) is stored on the decision. A share count
+         *     keeps the candidate's filing and acceptance (else a filing on file that states the count on its date), so history
+         *     views count it from that filing, never from the click unless no filing on file states it. Undo with
+         *     ``POST .../decisions/{id}/undo``. **404** unknown candidate; **409** already decided, a value with a later date is
+         *     shown (the detail names it), or the company is busy; **422** a note missing or under 20 characters, a "nothing"
+         *     candidate, a flag without a complete value, or a date after today.
          */
         post: operations["approve_candidate_admin_platform_values_candidates__candidate_id__approve_post"];
         delete?: never;
@@ -3616,13 +3618,13 @@ export interface paths {
          * Correct Value
          * @description FIX the company's value by hand (the Admin page's Fix; the action is ``correct``), citing the filing
          *     (``source_ref``) and the date the filing states the value as of (``event_date``), stamped with your email
-         *     (``source`` ``ratified``). It is written only when it will be shown: dated on or after the value shown and not
+         *     (``source`` ``ratified``), with your ``note`` (required) on the decision. It is written only when it will be shown: dated on or after the value shown and not
          *     after today (approved decision D1 (a)). With ``candidate_id`` it also closes that candidate. A share count counts
          *     on history views from the candidate's filing when it keeps the candidate's count and date, else from a filing on
          *     file that states the count on that date (a companyfacts cover row, or the cited filing's own cover), else from
          *     the save: late, never early. Undo with ``POST .../decisions/{id}/undo``. **404** unknown company or candidate; **409** a value
          *     with a later date is shown (the detail names its date and filing), the candidate is decided or not this
-         *     company's, or the company is busy; **422** a date after today, an ADS ratio without the status ``known`` (or a
+         *     company's, or the company is busy; **422** a note missing or under 20 characters, a date after today, an ADS ratio without the status ``known`` (or a
          *     ``terminated`` status without its date), a ratio read day without ``known``, a share basis before the count's
          *     date, a
          *     currency that is not an ISO code, or an investment part below zero or above the cash.
@@ -21486,11 +21488,12 @@ export interface components {
         };
         /**
          * PlatformApproveIn
-         * @description Optional ``note`` (stored on the fact and the decision; else the candidate's own note is kept).
+         * @description ``note`` (required, at least 20 characters after trimming): why the value is right, stored on the decision
+         *     (the filing, the sentence that decides it, the second source). The fact keeps the candidate's own note.
          */
         PlatformApproveIn: {
             /** Note */
-            note?: string | null;
+            note: string;
         };
         /**
          * PlatformAwaitingItemOut
@@ -21615,7 +21618,7 @@ export interface components {
              */
             event_date: string;
             /** Note */
-            note?: string | null;
+            note: string;
             /** Candidate Id */
             candidate_id?: string | null;
             /**
@@ -21655,7 +21658,7 @@ export interface components {
              */
             event_date: string;
             /** Note */
-            note?: string | null;
+            note: string;
             /** Candidate Id */
             candidate_id?: string | null;
             /**
@@ -21966,9 +21969,10 @@ export interface components {
         };
         /**
          * PlatformFlagCloseIn
-         * @description Close a user's flag (W5c). ``outcome`` ``fixed``: ``decision_id`` names the steward's approve or correct of
-         *     the SAME company and value type that fixed it, still standing; ``note`` optional. ``kept``: the value stands;
-         *     ``note`` (required, not blank) tells the user why; no ``decision_id``.
+         * @description Close a user's flag (W5c) or an audit finding. ``outcome`` ``fixed``: ``decision_id`` names the steward's
+         *     approve or correct of the SAME company and value type that fixed it, still standing; ``note`` optional on a
+         *     user's flag. ``kept``: the value stands; ``note`` (required, not blank) tells the user why; no ``decision_id``.
+         *     An audit finding needs a ``note`` of at least 20 characters either way.
          */
         PlatformFlagCloseIn: {
             /**
@@ -32709,9 +32713,9 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
-                "application/json": components["schemas"]["PlatformApproveIn"] | null;
+                "application/json": components["schemas"]["PlatformApproveIn"];
             };
         };
         responses: {

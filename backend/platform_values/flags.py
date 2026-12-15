@@ -27,7 +27,8 @@ is not a user's flag, and no user reads it. Every row is written here, through `
   and value type made for this flag: recorded at or after the original flag (the root of its ``reopens`` chain) was
   opened, and not the decision of the value the
   flag saw (``seen_fact_id``), checked in this transaction; else ``wrong_decision``, and the honest close is
-  ``kept``, which needs a note that is not blank after trimming), ``reopen``
+  ``kept``, which needs a note that is not blank after trimming; an audit finding's close, either outcome, needs a
+  note of at least ``DECISION_NOTE_MIN`` characters), ``reopen``
   (a NEW open row copying the original's user, company, value and what it saw, stamped with the steward who
   reopened it; never an open, already reopened or user-withdrawn flag, nor over the user's newer open flag),
   ``reopen_refusal`` (why a listed flag cannot be reopened), ``for_company`` and ``open_by_company``.
@@ -56,6 +57,7 @@ from psycopg.pq import TransactionStatus
 
 from db.write_lock import acquire_company_lock
 from domain.platform_values import DerivedState, FactType, ValueState, is_steward_email
+from domain.text_types import DECISION_NOTE_MIN
 from platform_values import state
 from repositories import platform_value_repo as pv_repo
 from repositories import value_flag_repo as repo
@@ -384,8 +386,12 @@ def close(
     closed_by: str,
 ) -> dict:
     """The steward closes an open flag as ``fixed`` (naming the decision that fixed it) or ``kept`` (with a note:
-    on a user's flag the user reads it; on an audit finding it is for the record, and the next audit lists it). The
-    flag row is locked first, then the decision checked, in this transaction. No commit.
+    on a user's flag the user reads it; on an audit finding it is for the record, and the next audit lists it). An
+    audit finding's close, ``kept`` or ``fixed``, needs a note of at least ``DECISION_NOTE_MIN`` characters (the
+    filing, its deciding sentence, the second source): ``finding_blank_note``. A user's flag needs a note only when
+    ``kept``, of any length (``blank_note``). The note is the close's ``outcome_note``; the finding's own keyed note,
+    which ``audit.kept_match`` reads, is never touched. The flag row is locked first, then the decision checked, in
+    this transaction. No commit.
     """
     flag = repo.lock_row(conn, flag_id)
     if flag is None:
@@ -393,14 +399,19 @@ def close(
     if flag["closed_at"] is not None:
         raise FlagConflict("already_closed")
     text = (note or "").strip() or None
+    finding = flag["origin"] == "audit"
     if outcome == "kept":
         if decision_id is not None:
             raise FlagInvalid("decision_on_kept")
-        if text is None:
-            raise FlagInvalid("finding_blank_note" if flag["origin"] == "audit" else "blank_note")
+        if text is None and not finding:
+            raise FlagInvalid("blank_note")
+        if finding and len(text or "") < DECISION_NOTE_MIN:
+            raise FlagInvalid("finding_blank_note")
     elif outcome == "fixed":
         if decision_id is None:
             raise FlagInvalid("fixed_needs_decision")
+        if finding and len(text or "") < DECISION_NOTE_MIN:
+            raise FlagInvalid("finding_blank_note")
         _check_fixing_decision(conn, flag, decision_id)
     else:  # pragma: no cover - the route's Literal refuses it first
         raise FlagInvalid("bad_outcome")

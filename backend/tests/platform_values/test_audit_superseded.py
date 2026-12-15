@@ -186,6 +186,7 @@ def test_an_undo_that_brings_the_old_value_back_makes_the_finding_current_again(
         source_ref=NEW_REF,
         event_date=D2,
         by=STEWARD,
+        note="test: the filing cover states this count; vendor agrees",
     )
     got = _split(db, sid)
     assert [s.seen_fact_id for s in got.superseded] == [old]
@@ -288,6 +289,7 @@ def test_the_same_steward_raises_on_the_new_value_beside_the_old_finding(db, no_
         source_ref=NEW_REF,
         event_date=D2,
         by=STEWARD,
+        note="test: the filing cover states this count; vendor agrees",
     )
     f2 = fixed.fact_id
     assert f2 is not None and f2 != f1
@@ -327,7 +329,12 @@ def test_the_same_steward_raises_on_the_new_value_beside_the_old_finding(db, no_
     # closing the F2 finding closes that row by id; the F1 row is untouched
     f1_row = _row(db, first["id"])
     flags.close(
-        db, second, outcome="kept", note="value set aside", decision_id=None, closed_by=STEWARD
+        db,
+        second,
+        outcome="kept",
+        note="value set aside: the fix from the 10-Q cover stands",
+        decision_id=None,
+        closed_by=STEWARD,
     )
     db.commit()
     assert _row(db, first["id"]) == f1_row
@@ -432,6 +439,7 @@ def test_a_finding_stays_current_when_the_company_now_shows_no_value(db, no_wait
         source_ref=NEW_REF,
         event_date=D2,
         by=STEWARD,
+        note="test: the filing cover states this count; vendor agrees",
     )
     finding = _finding(db, s_id, sid)
     assert finding["seen_fact_id"] == fixed.fact_id
@@ -472,7 +480,14 @@ def test_a_closed_finding_is_not_reopened_beside_an_open_one_on_the_same_fact(db
     _shares(db, sid, OLD_REF, D1, 10_000_000)
     db.commit()
     first = _finding(db, s_id, sid)
-    flags.close(db, first["id"], outcome="kept", note="stands", decision_id=None, closed_by=STEWARD)
+    flags.close(
+        db,
+        first["id"],
+        outcome="kept",
+        note="kept: the 10-K cover states this count; vendor agrees",
+        decision_id=None,
+        closed_by=STEWARD,
+    )
     db.commit()
     _finding(db, s_id, sid)  # a new one on the same fact
     assert _refusal(db, sid, first["id"], "audit") == "newer_finding_open"
@@ -488,7 +503,14 @@ def test_a_closed_finding_is_reopened_beside_an_open_one_on_another_fact(db):
     _shares(db, sid, OLD_REF, D1, 10_000_000)
     db.commit()
     first = _finding(db, s_id, sid)
-    flags.close(db, first["id"], outcome="kept", note="stands", decision_id=None, closed_by=STEWARD)
+    flags.close(
+        db,
+        first["id"],
+        outcome="kept",
+        note="kept: the 10-K cover states this count; vendor agrees",
+        decision_id=None,
+        closed_by=STEWARD,
+    )
     db.commit()
     _shares(db, sid, NEW_REF, D2, 30_000_000)
     db.commit()
@@ -514,7 +536,14 @@ def test_a_users_flag_keeps_its_per_value_reopen_rule_beside_an_audit_finding(db
         charge=lambda: True,
     ).flag
     db.commit()
-    flags.close(db, own["id"], outcome="kept", note="stands", decision_id=None, closed_by=STEWARD)
+    flags.close(
+        db,
+        own["id"],
+        outcome="kept",
+        note="kept: the 10-K cover states this count; vendor agrees",
+        decision_id=None,
+        closed_by=STEWARD,
+    )
     db.commit()
     _finding(db, s_id, sid)
     assert _refusal(db, sid, own["id"], "user") == "user_has_open_flag"

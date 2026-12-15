@@ -201,6 +201,7 @@ def test_the_audit_and_the_snapshot_read_the_settled_basis(db, tmp_path):
         by=STEWARD,
         wait_s=0,
         cache_dir=tmp_path,
+        note="test: the filing cover states this count; vendor agrees",
     )
     conn = connect()
     conn.read_only = True

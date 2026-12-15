@@ -224,6 +224,10 @@ takes the company lock, re-reads the state, checks its rule, appends the fact th
 stamps and commits. `ratified_by` and `decided_by` are the signed-in steward's email, never a request body's. An
 action refuses a connection with an open transaction, so its write is the company's newest.
 
+**The note.** Approve and Fix need the steward's note, at least `DECISION_NOTE_MIN` (20) characters
+(`decision_note`, 422): the filing, its deciding sentence, the second source. It is the decision's `reason`; an
+approved fact keeps the candidate's note. A decision made before shows "no note recorded".
+
 **The correction rule** (`correction_wins`): approve and correct write only a value that will be shown. Its date
 must be on or after the value shown from any other filing and not after today; correcting the shown filing itself
 replaces it. After the write, inside the transaction, the meter's own pick is re-read and the write rolls back if
