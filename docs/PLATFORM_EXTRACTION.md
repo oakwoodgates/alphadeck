@@ -276,7 +276,8 @@ audit's `--apply`. Flags and exit codes: `--help`.
 - **Must see** sits on top of the loudness and changes no severity, no loudness and no key (`must_see`,
   `attention`). A loud value is MUST SEE when the number shown may be wrong: a `DIFFERS`; a
   `split-listed-at-acceptance` the continuity test does not settle; any other HIGH finding; a statements gap
-  (`statement-disagrees`, `statements-recheck-disagrees`) over 5% of the statement's figure, or not measured. The
+  (`statement-disagrees`, `statements-recheck-disagrees`) over 5% of the statement's figure, or not measured; a
+  `vendor-gap` ([VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md#where-it-shows)). The
   continuity test settles a split finding as pre-split when the company's newest other stored count accepted before
   the split's first listing is within x0.5 to x2 of the count and the split moves a count at least 5 times either
   way; the finding stays, listed as settled with both counts and the split. It is audit loudness only: the writers'

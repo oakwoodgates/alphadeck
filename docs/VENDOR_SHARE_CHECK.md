@@ -23,6 +23,7 @@ where a reading shows. The values it checks:
 | The routes that carry it | `app/routers/admin_platform_values.py` |
 | The fold, the badge, the card and their words | `frontend/src/admin/VendorCheck.tsx`, `vendorWords.ts` |
 | The nightly read for the steward's queue | `pipeline/vendor_share_evidence.py` |
+| The share-count audit's `vendor-gap` | `platform_values/audit.py` (`vendor_gap`) |
 | The filing search and its request (`search_company_phrase`) | `pipeline/vendor_share_filing_search.py`; `ingest/edgar/fulltext.py` |
 | The search table and its store | migration 0231; `repositories/vendor_share_repo.py` |
 | The weekly schedule | `backend/scripts/daily_cron.sh` (`vendor_share_check_loop`) |
@@ -189,6 +190,16 @@ only when every count shown was compared.
 `read_states`), the latest readings and the splits, in a fixed number of statements. It keeps no cache and writes
 no flag row, so a company leaves the list when its value is fixed. It is its own request: the queue does not wait
 for it.
+
+**The share-count audit.** `python -m pipeline.verify_values audit` reads each company's latest stored reading
+beside its split list (one query, no request) and runs `compare_row` over the count it audits. When the outcome is
+`differs` and the two counts, in the vendor's units, are a factor of 2 or more apart either way, it raises
+`vendor-gap`, a MUST SEE finding ([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md#verifying-an-extractor-change)). The
+detail gives both counts in the same units, the conversion and the factor, and says the count "differs from"
+Massive.com's: the vendor is evidence, never the decider. The audit's key carries the vendor's count, so a finding
+the steward closed as kept is raised again only when that number changes. The factor of 2
+(`audit.VENDOR_GAP_FACTOR`) is a proposal awaiting the operator's sign-off. The audit's apply raises the finding as
+any loud value's; nothing else changes.
 
 **The agent tool.** `get_shared_facts` copies `vendor_check` whole, `filing_search` included, onto a queue row
 and the company page's share count ([AGENT_STEWARD](AGENT_STEWARD.md)). It is steward scope.
