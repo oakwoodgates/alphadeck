@@ -80,6 +80,8 @@ AREAS = ("values", "jobs", "notify", "access", "model", "discovery")  # the migr
 # The LLM seams (``llm/seams.py`` ``SEAMS``), copied here because this module imports nothing from ``llm/``; a test
 # pins the two equal.
 MODEL_SEAMS = frozenset({"flag", "decompose", "research", "keyword", "tier_rec", "purity"})
+# The discovery runs (``workbench/discovery_issues.py`` ``RUNS``), copied for the same reason; a test pins them equal.
+DISCOVERY_RUNS = frozenset({"chain draft", "Build Studio discovery"})
 
 
 @dataclass(frozen=True)
@@ -118,6 +120,14 @@ KINDS: dict[str, IssueKind] = {
     "password_reset": IssueKind("access", False, "A password was reset"),
     "account_disabled": IssueKind("access", False, "An account was disabled"),
     "account_enabled": IssueKind("access", False, "An account was enabled"),
+    # discovery (``workbench/discovery_issues.py``): one event per degraded run, by the user's id and the gaps'
+    # counts; workspace-sourced, so its subject is only the run kind and it never keeps a company
+    "discovery_degraded": IssueKind(
+        "discovery", True, "A discovery run finished with gaps", DISCOVERY_RUNS
+    ),
+    "discovery_failed": IssueKind(
+        "discovery", True, "A discovery run failed on too many search pages", DISCOVERY_RUNS
+    ),
 }
 
 MESSAGE_MAX = 200

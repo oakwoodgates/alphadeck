@@ -125,6 +125,43 @@ describe("IssuesTab", () => {
     expect(fmtWhen("not a time")).toBe("not a time");
   });
 
+  it("lists sign-in and discovery events under their headings with the server's plain label", () => {
+    // the labels are the backend registry's (db/ops_issue.py KINDS): the tab renders them as sent, so a new kind
+    // needs no frontend map
+    h.q = {
+      data: readout({
+        recent: [
+          item({
+            area: "access",
+            kind: "signin_paused",
+            label: "Sign-in paused after repeated failures",
+            subject: "unknown address",
+            detail: "sign-in from one network address paused after repeated failures",
+            count: 3,
+          }),
+          item({
+            area: "discovery",
+            kind: "discovery_degraded",
+            label: "A discovery run finished with gaps",
+            subject: "u@example.test",
+            detail: "3 of 10 search pages failed · tail sweep cut off",
+          }),
+        ],
+      }),
+      isError: false,
+      error: null,
+    };
+    renderTab();
+    expect(screen.getByTestId("adm-issues-recent-access")).toHaveTextContent(
+      "Sign-in and accessSign-in paused after repeated failures · unknown address",
+    );
+    expect(screen.getByTestId("adm-issues-recent-discovery")).toHaveTextContent(
+      "DiscoveryA discovery run finished with gaps · u@example.test · 3 of 10 search pages failed",
+    );
+    expect(screen.getByTestId("adm-issues-open")).toHaveTextContent("Nothing open.");
+    expect(document.querySelector(".adm-loud")).toBeNull();
+  });
+
   it("links to the named Admin tab and its card, and draws no link for an unknown tab", () => {
     h.q = {
       data: readout({

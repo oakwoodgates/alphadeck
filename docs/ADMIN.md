@@ -269,7 +269,8 @@ line while its verdict, alarms or Nightly issues are not quiet (`cron_health`, t
 user whose last Slack delivery failed. **Last 7 days** (`?days=` up
 to 30): the issue log ([OPERATIONS](OPERATIONS.md), "Issue log") less what is open, and an undelivered failure
 alert. Sign-in and access events (pauses, refused tokens, account changes; [AUTH](AUTH.md), "Sign-in protections")
-are listed here only, never as open. **Facts**, folded: the newest dump on disk, steps off or refused, reports this process's writer lost. A user
+and degraded discovery runs (by user and counts; [DISCOVERY](DISCOVERY.md), "The run report") are listed here
+only, never as open. **Facts**, folded: the newest dump on disk, steps off or refused, reports this process's writer lost. A user
 shows as an email, a company as ticker and CIK, never a card.
 
 ### Run daily now
