@@ -80,7 +80,8 @@ The steward's way into shared share counts and cash/burn, from `GET /admin/platf
   shows only while something can be raised, disabled with the reason beside it on a stale run or one by an earlier
   version; after a click it says "N raised: they are in the findings below" and what it skipped, and the raised rows
   list in the card's table. Under the superseded fold, two quiet folds, collapsed, never owed, each read when
-  opened and paged: "Needs a reader (N)" and "Could not be checked (N)". The card shows while the audit has any row
+  opened and paged: "Needs a reader (N)" and "Could not be checked (N)"; the nightly pass fetches a filing a steward
+  cited that is missing from the cache ([FEED_LOOP](FEED_LOOP.md), leg j), so the audit after it can read it. The card shows while the audit has any row
   or has not run; a fresh run with nothing listed is one quiet line in the calm card.
   Discovered-pen-only companies stay uncounted in a quiet folded card below (`pen=only`), each tab's of its own
   section (`facts` or `cash_burn`).

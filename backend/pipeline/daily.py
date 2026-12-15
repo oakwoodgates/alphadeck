@@ -1500,6 +1500,9 @@ class DailyPassOutcome:
     # added to the FINISHED artifact afterwards (``cron_run_log.amend_run_block``). Not a ``payload_kwargs`` field:
     # it does not exist yet when the artifact is written. None = the step did not report (a direct caller).
     platform_extraction: dict | None = None
+    # The audit's missing filings (``pipeline/audit_submissions.py``): a late step, its block added to the FINISHED
+    # artifact the same way. None = the step did not report (a direct caller).
+    audit_submissions: dict | None = None
     # The steward queue's Massive.com share reads (``pipeline/vendor_share_evidence.py``), after the extraction
     # step: the readings themselves are rows of ``vendor_share_reading``; this is the reads' count for the one
     # report line. Not an artifact field.
@@ -2329,6 +2332,17 @@ def _run_daily_pass_locked(
         except Exception as e:  # noqa: BLE001 — the radar is a passenger, never the driver
             print(f"WARNING: fund radar leg failed: {e}")
             _note_passenger(passengers, "fund_radar", raised=e)
+    # THE AUDIT'S MISSING FILINGS (`pipeline/audit_submissions.py`): the complete submission of each filing a
+    # steward cited that the share-count audit cannot read from the cache, at most `MAX_FETCHES_PER_NIGHT`, through
+    # the nightly's recurring client. Before the extraction step, so that step stays last (its block is the late
+    # steps' finished marker, `nightly_issues.LATE_STEPS_MARKERS`). Fail-open; a raise or a failed fetch is a
+    # passenger failure (Admin's Nightly issues).
+    submissions_failed, submission_errors = _audit_submissions_leg(
+        outcome=outcome, allow_live=allow_live
+    )
+    _note_passenger(
+        passengers, "audit_submissions", errors=submission_errors, raised=submissions_failed
+    )
     # V2 W3c — THE PLATFORM-EXTRACTION STEP, after everything above (approved B2 (a)): every thesis's call of
     # record was written and committed in `run_daily` above, the artifact is finished, the health page sent, the
     # passenger legs done.
@@ -2386,6 +2400,36 @@ def _platform_extraction_leg(*, outcome: DailyPassOutcome, allow_live: bool) -> 
         print(f"WARNING: platform extraction step failed: {e}")
         return f"{type(e).__name__}: {e}"
     return None
+
+
+def _audit_submissions_leg(
+    *, outcome: DailyPassOutcome, allow_live: bool
+) -> tuple[str | None, list[str]]:
+    """The audit's missing filings (``pipeline/audit_submissions.py``): its own connection (``_pass_connect``), the
+    nightly's recurring client, FAIL-OPEN. A ``--no-live`` pass skips it. The block rides the outcome and is added to
+    THIS pass's finished artifact (``amend_run_block``); one quiet line is printed (``WARNING`` on a failure).
+
+    Returns ``(the step's failure text, else None; one text per failed fetch)``, for the passenger record.
+    """
+    try:
+        from pipeline import audit_submissions as leg
+
+        block = timed("audit_submissions")(leg.run)(live=allow_live, connect=_pass_connect)
+        outcome.audit_submissions = block
+        if outcome.log_path is not None:
+            amend_run_block(
+                outcome.log_path, started_at=outcome.started_at, key=leg.BLOCK_KEY, block=block
+            )
+        failed = block.get("status") == leg.STATUS_ERROR
+        line = str(block.get("admin_line", ""))
+        print(f"WARNING: {line}" if failed or block.get("failed") else line)
+        return (
+            str(block.get("error") or "the step reported status error") if failed else None,
+            [str(e) for e in block.get("errors") or []],
+        )
+    except Exception as e:  # noqa: BLE001 — the step is a passenger, never the driver
+        print(f"WARNING: audit filings step failed: {e}")
+        return f"{type(e).__name__}: {e}", []
 
 
 # The passenger legs' failures on the finished artifact (``_record_passengers``): the top-level key, how many

@@ -70,7 +70,8 @@ On a session, or a wake whose catch-up covered a session:
    [VALUE_FLAGS](VALUE_FLAGS.md#audit-findings)): every share count shown, checked from the EDGAR cache alone,
    report only, stored for Admin (`data/share_audit/latest.json`). Exit 75 (a pass holds the call-of-record lock)
    is a refusal; exit 1 (a crash, or the live-fetch backstop: its client cannot
-   fetch, so a cache miss is listed as could not be checked) a failure; neither stores anything.
+   fetch, so a cache miss is listed as could not be checked) a failure; neither stores anything. The pass before it
+   caches the filings stewards cited that the audit could not read ([FEED_LOOP](FEED_LOOP.md), leg j).
 
 Steps 4 to 9 are fail-open: a failure is logged (a failed backup also pages) and the loop goes on. They sit in
 this scheduling layer and never inside `run_daily_pass`, so "Run daily now" from Admin never dumps, cuts pages,

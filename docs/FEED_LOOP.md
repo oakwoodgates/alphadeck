@@ -41,7 +41,7 @@ model runs on this path (invariant 3): every fact is a filing or a price bar.
 | g | The self-audit | `pipeline/self_audit.py` | A failed check pages; the pass goes on |
 | h | Artifact finalized as `finished` | `cron_run_log.write_cron_run_log` | Fail-open |
 | i | The health page | `assess_health` | Fail-open |
-| j | Passenger legs: shell sweep, SPAC radar, fund radar | `radar/shell_sweep.py`, `radar/spac.py`, `radar/funds.py` | Fail-open; failures go on the artifact (`passenger_failures`) |
+| j | Passenger legs: shell sweep, SPAC radar, fund radar, the audit's missing filings | `radar/shell_sweep.py`, `radar/spac.py`, `radar/funds.py`, `pipeline/audit_submissions.py` | Fail-open; failures go on the artifact (`passenger_failures`) |
 | k | Platform-value extraction | `pipeline/nightly_extraction.py` | Fail-open; its block is added to the finished artifact, and an error block counts in `passenger_failures` |
 | l | Massive.com share counts for the steward's share-count queue, then the filing search, last | `pipeline/vendor_share_evidence.py` | Fail-open; one quiet report line each |
 
@@ -50,18 +50,19 @@ reach the per-thesis counters or the recording gate. Leg k budgets against what 
 limit ([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md), "The nightly step"); the fund radar is
 [FUND_RADAR](FUND_RADAR.md)'s.
 
+The audit's missing filings: for each value shown that a steward set, whose cited filing the share-count audit
+cannot read from the cache, one request caches the filing's complete submission (`forms/<accession>/<accession>.txt`),
+at most `MAX_FETCHES_PER_NIGHT` (25) a night through the recurring client; the rest wait for the next night. A
+reference with no EDGAR accession is counted, never guessed. Its block (`audit_submissions`) goes on the artifact; a
+failed fetch is a `passenger_failures` entry.
+
 Leg l reads Massive.com's share count for companies in the steward's share-count queue that have no stored
 reading in the last `vendor_share_evidence_fresh_days` days (7), and stores each reading
 ([VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md), "When it runs"). It sits after leg k so a company whose share
-count leg k flagged tonight is in the queue it reads. It reads at most `vendor_share_evidence_max_names`
-companies a night (20): never-read companies first, then the oldest reading, then the ticker. Twenty reads
-at the vendor's pace, 13 seconds apart, add about 4.3 minutes. It starts no read once less than 600 seconds
-of the pass's time limit are left, and three failed reads in a row stop the night's reads. It is off without
-`MASSIVE_API_KEY`, on a `--no-live` pass and at a cap of 0. A reading is steward evidence: it is never a
-platform value, never on the artifact, never paged, and nothing on the call path reads it. The leg ends with the
-filing search: for each queue company whose latest reading differs and whose count was not searched yet, one
-EDGAR full-text request on the shared SEC budget, under the same time-limit check, capped by
-`vendor_share_filing_search_max_names` ([VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md), "How it works").
+count leg k flagged tonight is in the queue it reads. Its caps (20 companies a night), time-limit check, stop
+rule and closing filing search are [VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md)'s ("How it works"). It is off
+without `MASSIVE_API_KEY`, on a `--no-live` pass and at a cap of 0. A reading is steward evidence: never a platform
+value, never on the artifact, never paged, never read by the call path.
 
 #### The per-thesis loop
 
