@@ -246,6 +246,39 @@ describe("CompanyFacts: header and loading", () => {
   });
 });
 
+describe("CompanyFacts: the market cap line", () => {
+  it("shows a known cap quietly, approximate", () => {
+    serve({ ...company(), cap_usd: 1.2e7, cap_tier: "nano" });
+    renderPage();
+    const line = screen.getByTestId("cf-cap");
+    expect(line).toHaveTextContent("Market cap ~$12M (nano), approximate");
+    expect(line.className).not.toMatch(/loud/);
+  });
+
+  it("says the specific reason a withheld cap is unknown", () => {
+    serve({ ...company(), cap_gap: "flagged", cap_note: "a split first trading 2026-06-01 awaits review" });
+    renderPage();
+    expect(screen.getByTestId("cf-cap")).toHaveTextContent(
+      "Market cap withheld: prices or a split held: a split first trading 2026-06-01 awaits review",
+    );
+  });
+
+  it("says unknown, not withheld, when an input is missing or the read failed", () => {
+    serve({ ...company(), cap_gap: "no_price" });
+    const r = renderPage();
+    expect(screen.getByTestId("cf-cap")).toHaveTextContent("Market cap unknown: no close in the last 14 days");
+    r.unmount();
+    serve({ ...company(), cap_gap: "unreadable" });
+    renderPage();
+    expect(screen.getByTestId("cf-cap")).toHaveTextContent("Market cap unknown: could not be read");
+  });
+
+  it("shows nothing when no cap was computed", () => {
+    renderPage();
+    expect(screen.queryByTestId("cf-cap")).toBeNull();
+  });
+});
+
 describe("CompanyFacts: Massive.com's reference on the share count", () => {
   const vendorCheck: components["schemas"]["VendorShareCheckOut"] = {
     vendor: "Massive.com",

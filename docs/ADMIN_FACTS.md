@@ -48,7 +48,10 @@ The steward's way into shared share counts and cash/burn, from `GET /admin/platf
   the split list, a withhold) stamps the company. The route's statement count is the same whatever the cache holds.
   A withheld count, no close in 14 days, an unread ADS ratio, an unsettled basis, a split awaiting review, or the
   data flags' own price holds (the split-night hold, mixed-scale history reaching a price reading, a count dated
-  before an unapplied split or step) leave it unknown. Bars that switch scale between nightly pulls are not read. The small card's pills count
+  before an unapplied split or step) leave it unknown, and the row says which ("size unknown" plus a short reason,
+  the specific one on hover: `cap_gap`, `cap_note`). The company page shows the cap, or "Market cap withheld:"
+  (inputs held back) or "Market cap unknown:" (no recent close or count, or the read failed) and the reason;
+  plain-user payloads do not carry it. Bars that switch scale between nightly pulls are not read. The small card's pills count
   its own group (`flag_counts` follow `size_group`, whatever the flag, sort, page or page size), taken from the
   card's own page read; the fold has none. Display only (invariant 4).
 - A company waiting on several kinds appears in each matching card, on its tab. A user's flag or an audit finding
@@ -78,7 +81,8 @@ The steward's way into shared share counts and cash/burn, from `GET /admin/platf
   shows only while something can be raised, disabled with the reason beside it on a stale run or one by an earlier
   version; after a click it says "N raised: they are in the findings below" and what it skipped, and the raised rows
   list in the card's table. Under the superseded fold, two quiet folds, collapsed, never owed, each read when
-  opened and paged: "Needs a reader (N)" and "Could not be checked (N)". The card shows while the audit has any row
+  opened and paged: "Needs a reader (N)" and "Could not be checked (N)"; the nightly pass fetches a filing a steward
+  cited that is missing from the cache ([FEED_LOOP](FEED_LOOP.md), leg j), so the audit after it can read it. The card shows while the audit has any row
   or has not run; a fresh run with nothing listed is one quiet line in the calm card.
   Discovered-pen-only companies stay uncounted in a quiet folded card below (`pen=only`), each tab's of its own
   section (`facts` or `cash_burn`).

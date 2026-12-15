@@ -12798,7 +12798,11 @@ export interface components {
          * @description A company's two platform values (the steward's company page). ``attempts``: the company's newest
          *     background-extraction attempts (at most 10, newest first; W4d), whoever ran them. ``flags``: its users' flags
          *     (W5c). ``findings``: its share-count audit findings (0228), each paged on its own. ``splits``: every split on
-         *     its split list, oldest first (evidence for a share count's basis).
+         *     its split list, oldest first (evidence for a share count's basis). ``cap_usd`` / ``cap_tier`` its approximate
+         *     market cap today and its band, as the queue computes them (``live_caps``); when unknown, ``cap_gap`` says why
+         *     (the ``Gap`` key, or ``unreadable`` when the read failed) and ``cap_note`` the specific reason in words, when
+         *     there is one. Steward evidence, display
+         *     only.
          */
         CompanyValuesOut: {
             /**
@@ -12818,6 +12822,14 @@ export interface components {
             findings?: components["schemas"]["PlatformUserFlagsOut"];
             /** Splits */
             splits?: components["schemas"]["CompanySplitOut"][];
+            /** Cap Usd */
+            cap_usd?: number | null;
+            /** Cap Tier */
+            cap_tier?: ("nano" | "micro" | "small" | "mid" | "large") | null;
+            /** Cap Gap */
+            cap_gap?: string | null;
+            /** Cap Note */
+            cap_note?: string | null;
         };
         /**
          * ConnectionListOut
@@ -21881,8 +21893,8 @@ export interface components {
          *     shown; ``pinned`` the steward reviews every future filing value by hand. With a value shown: ``ratifier``
          *     (``machine`` / ``carried`` / ``steward``), ``ratified_by`` who set it (``auto``, ``operator`` or the steward's
          *     email), ``valid_from`` its date and ``age_days`` its age on the read's market date. ``open_flags`` counts the
-         *     open flags from users on this value and ``open_findings`` its open audit findings (numbers only, never whose or
-         *     what note).
+         *     open flags from users on this value and ``open_findings`` its open audit findings, none on a value since replaced
+         *     (numbers only, never whose or what note).
          */
         PlatformCoverageValueOut: {
             /** State */
@@ -22160,7 +22172,9 @@ export interface components {
          *     share count shown, divided by the ADS ratio for an ADR, on the close's split basis: the dashboards' own rule,
          *     ``platform_values.market_cap.live_caps``) and ``cap_tier`` its band (``domain.market_cap``); both None = unknown (no
          *     count or no recent close, a count the steward withheld, an unread ADS ratio, an unsettled share basis, or a split
-         *     awaiting review). Display only: it orders and folds the queue, it decides nothing.
+         *     awaiting review). ``cap_gap`` / ``cap_note``: why a cap that was computed is unknown (``platform_values.market_cap``'s
+         *     ``Gap`` key and its reason in words, None when it gives none); both None when the cap is known or not computed.
+         *     Display only: it orders and folds the queue, it decides nothing.
          */
         PlatformQueueItemOut: {
             /**
@@ -22217,6 +22231,10 @@ export interface components {
             cap_usd?: number | null;
             /** Cap Tier */
             cap_tier?: ("nano" | "micro" | "small" | "mid" | "large") | null;
+            /** Cap Gap */
+            cap_gap?: string | null;
+            /** Cap Note */
+            cap_note?: string | null;
         };
         /**
          * PlatformQueueOut

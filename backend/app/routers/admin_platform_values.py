@@ -491,7 +491,11 @@ class CompanyValuesOut(BaseModel):
     """A company's two platform values (the steward's company page). ``attempts``: the company's newest
     background-extraction attempts (at most 10, newest first; W4d), whoever ran them. ``flags``: its users' flags
     (W5c). ``findings``: its share-count audit findings (0228), each paged on its own. ``splits``: every split on
-    its split list, oldest first (evidence for a share count's basis)."""
+    its split list, oldest first (evidence for a share count's basis). ``cap_usd`` / ``cap_tier`` its approximate
+    market cap today and its band, as the queue computes them (``live_caps``); when unknown, ``cap_gap`` says why
+    (the ``Gap`` key, or ``unreadable`` when the read failed) and ``cap_note`` the specific reason in words, when
+    there is one. Steward evidence, display
+    only."""
 
     security_id: UUID
     ticker: str | None = None
@@ -502,6 +506,10 @@ class CompanyValuesOut(BaseModel):
     flags: PlatformUserFlagsOut = Field(default_factory=PlatformUserFlagsOut)
     findings: PlatformUserFlagsOut = Field(default_factory=PlatformUserFlagsOut)
     splits: list[CompanySplitOut] = Field(default_factory=list)
+    cap_usd: float | None = None
+    cap_tier: Literal["nano", "micro", "small", "mid", "large"] | None = None
+    cap_gap: str | None = None
+    cap_note: str | None = None
 
 
 class PlatformAwaitingItemOut(BaseModel):
@@ -575,7 +583,9 @@ class PlatformQueueItemOut(BaseModel):
     share count shown, divided by the ADS ratio for an ADR, on the close's split basis: the dashboards' own rule,
     ``platform_values.market_cap.live_caps``) and ``cap_tier`` its band (``domain.market_cap``); both None = unknown (no
     count or no recent close, a count the steward withheld, an unread ADS ratio, an unsettled share basis, or a split
-    awaiting review). Display only: it orders and folds the queue, it decides nothing.
+    awaiting review). ``cap_gap`` / ``cap_note``: why a cap that was computed is unknown (``platform_values.market_cap``'s
+    ``Gap`` key and its reason in words, None when it gives none); both None when the cap is known or not computed.
+    Display only: it orders and folds the queue, it decides nothing.
     """
 
     security_id: UUID
@@ -595,6 +605,8 @@ class PlatformQueueItemOut(BaseModel):
     vendor_check: VendorShareCheckOut | None = None
     cap_usd: float | None = None
     cap_tier: Literal["nano", "micro", "small", "mid", "large"] | None = None
+    cap_gap: str | None = None
+    cap_note: str | None = None
 
 
 class PlatformQueueFlagCountOut(BaseModel):
@@ -672,8 +684,8 @@ class PlatformCoverageValueOut(BaseModel):
     shown; ``pinned`` the steward reviews every future filing value by hand. With a value shown: ``ratifier``
     (``machine`` / ``carried`` / ``steward``), ``ratified_by`` who set it (``auto``, ``operator`` or the steward's
     email), ``valid_from`` its date and ``age_days`` its age on the read's market date. ``open_flags`` counts the
-    open flags from users on this value and ``open_findings`` its open audit findings (numbers only, never whose or
-    what note)."""
+    open flags from users on this value and ``open_findings`` its open audit findings, none on a value since replaced
+    (numbers only, never whose or what note)."""
 
     state: str
     reason: str | None = None
@@ -1317,7 +1329,30 @@ def _company_out(
                 conn, tenant_id=DATA_TENANT_ID, security_ids=[security_id]
             )
         ],
+        **_company_cap(conn, security_id, day),
     )
+
+
+# the company page's ``cap_gap`` when its cap could not be computed (a fault in the read): never a blank that looks
+# like a real absence
+CAP_UNREADABLE = "unreadable"
+
+
+def _company_cap(conn: psycopg.Connection, security_id: UUID, day: date) -> dict[str, Any]:
+    """The company page's cap fields (``live_caps``), read inside a savepoint: a fault leaves the page working, the
+    cap unknown with ``cap_gap`` ``unreadable`` ("could not be read" on the page)."""
+    try:
+        with conn.transaction():
+            cell = live_caps(conn, [security_id], asof=day).get(security_id)
+    except Exception:  # noqa: BLE001 — evidence on the page, never the page's failure
+        _log.exception("company page: the market cap could not be read (%s)", security_id)
+        return {
+            "cap_usd": None,
+            "cap_tier": None,
+            "cap_gap": CAP_UNREADABLE,
+            "cap_note": None,
+        }
+    return _cap_fields(cell)
 
 
 def _read(
@@ -1776,10 +1811,13 @@ def _superseded_out(f: flags.SupersededFinding) -> PlatformSupersededFindingOut:
 
 
 def _cap_fields(cell: CapCell | None) -> dict[str, Any]:
-    """A queue item's ``cap_usd`` / ``cap_tier``: both None when the cap is unknown."""
-    if cell is None or cell.value is None or cell.tier is None:
-        return {"cap_usd": None, "cap_tier": None}
-    return {"cap_usd": cell.value, "cap_tier": cell.tier.value}
+    """An item's ``cap_usd`` / ``cap_tier``, both None when the cap is unknown, and then ``cap_gap`` / ``cap_note``
+    why (both None when no cap was computed: ``cell`` None)."""
+    if cell is None:
+        return {"cap_usd": None, "cap_tier": None, "cap_gap": None, "cap_note": None}
+    if cell.value is None or cell.tier is None:
+        return {"cap_usd": None, "cap_tier": None, "cap_gap": cell.gap, "cap_note": cell.note}
+    return {"cap_usd": cell.value, "cap_tier": cell.tier.value, "cap_gap": None, "cap_note": None}
 
 
 @router.get("/queue", response_model=PlatformQueueOut)
@@ -1999,17 +2037,22 @@ class _CoverageRow:
 def _coverage_rows(conn: psycopg.Connection, day: date) -> list[_CoverageRow]:
     """Every company on at least one live card with both states, in a FIXED number of statements whatever the
     set's size: the card counts (one, counts only), the master's ticker and name (one), ``read_states`` once per
-    value type for all ids (never a loop over companies) and the open flags and findings (one grouped statement).
+    value type for all ids (never a loop over companies), the open flags (one grouped statement) and the open audit
+    findings (``flags.audit_findings_by_company``, the queue's own split: one read, then a fixed number when there is
+    any). ``open_findings`` counts only the findings NOT on a value since replaced (``flags.is_replaced``), as the
+    Audit findings card does.
     """
     counts = live_card_counts(conn)
     ids = list(counts)
     names = repo.companies(conn, ids)
     by_type = {ft: state.read_states(conn, ids, ft, asof=day) for ft in FACT_TYPES}
     open_flags = flags.open_by_company(conn, ids)
+    findings = flags.audit_findings_by_company(conn, ids)
     rows = []
     for sid in ids:
         master = names.get(sid) or {}
         by_origin = open_flags.get(sid) or flags.OpenByOrigin()
+        found = findings.get(sid) or flags.AuditFindings()
         rows.append(
             _CoverageRow(
                 security_id=sid,
@@ -2018,7 +2061,7 @@ def _coverage_rows(conn: psycopg.Connection, day: date) -> list[_CoverageRow]:
                 cards=counts[sid],
                 states={ft: by_type[ft][sid] for ft in FACT_TYPES},
                 open_flags=by_origin.user,
-                open_findings=by_origin.audit,
+                open_findings=found.current,
             )
         )
     return rows

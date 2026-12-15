@@ -757,6 +757,24 @@ def test_the_queue_is_the_stewards_own_reads(db, queue_world):
     assert mine[ids["ZQFLAG"]].candidate is None
 
 
+def test_a_finding_on_a_replaced_count_is_no_reason_to_be_in_the_queue(db, queue_world):
+    """ZQAUD's only reason is its audit finding. A newer count replaces the one the finding was about
+    (``flags.is_replaced``): the finding stays open but is not owed, so ZQAUD leaves the sweep's queue, as it
+    leaves the route's Audit findings card."""
+    from app.routers import admin_platform_values as route
+
+    ids, vendor, path, today = queue_world
+    _shares(db, ids["ZQAUD"], 1_500_000_000, today - timedelta(days=5))
+    db.commit()
+    mine = vsc.steward_queue(db, today)
+    rows = {r.security_id: r for r in route._queue_rows(db)}
+    db.rollback()
+    assert ids["ZQAUD"] not in mine
+    aud = rows[ids["ZQAUD"]]
+    assert aud.open_findings is None and len(aud.superseded) == 1  # the route's own split agrees
+    assert set(mine) == {ids[t] for t in ("ZQ NOSY", *QUEUE) if t != "ZQAUD"}
+
+
 def test_inside_the_queue_too_the_longest_wait_is_first_and_the_queue_still_precedes_the_rest(
     db, queue_world
 ):

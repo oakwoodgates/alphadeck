@@ -76,8 +76,8 @@ comparisons: against the count shown, and against its waiting candidate when it 
 
 **The queue is the steward's own.** `steward_queue` reuses the three batched reads the Admin queue route unions
 ([ADMIN_FACTS](ADMIN_FACTS.md)), kept to the share count: a candidate that still waits
-(`platform_values.state.awaiting`), an open user flag or audit finding (`platform_values.flags.open_by_company`)
-and a count shown past the age limit (`platform_values.state.aged_share_counts`). A company queued for its cash
+(`platform_values.state.awaiting`), an open user flag (`platform_values.flags.open_by_company`) or an audit
+finding on the count shown today (`audit_findings_by_company`; never one on a replaced value) and a count shown past the age limit (`platform_values.state.aged_share_counts`). A company queued for its cash
 only is not in it. `tests/pipeline/test_vendor_share_check.py` pins it against the route's own rows.
 
 **The queue is read first, the longest wait first** (`read_order`). The queue's companies come before everyone

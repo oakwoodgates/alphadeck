@@ -23,8 +23,9 @@ THE RULES (this docstring is the tool's contract):
   batched read, never a per-company loop).
 - **The queue is the steward's own** (``steward_queue``): the three batched reads ``GET
   /admin/platform-values/queue`` unions, kept to the share count: an undecided share-count candidate that still
-  waits (``state.awaiting``), an open user flag or audit finding on the share count (``flags.open_by_company``)
-  and a count shown past the age limit (``state.aged_share_counts``). No second definition lives here.
+  waits (``state.awaiting``), an open user flag (``flags.open_by_company``) or an audit finding on the share
+  count shown today (``flags.audit_findings_by_company``, not on a replaced value) and a count shown past the age
+  limit (``state.aged_share_counts``). No second definition lives here.
 - **The queue is read FIRST, the longest wait first.** The queue's companies, then everyone else; inside each
   group the companies never read, then the oldest reading, the ticker as the tiebreak. A killed, stopped or
   ``--limit``ed run has served the queue before anything else, and the next run starts with the companies that
@@ -311,8 +312,9 @@ class QueueEntry:
 def steward_queue(conn: psycopg.Connection, day: date) -> dict[UUID, QueueEntry]:
     """The steward's SHARE-COUNT queue, by company. The three batched reads ``GET /admin/platform-values/queue``
     unions (``app/routers/admin_platform_values._queue_rows``), each kept to the share count: the candidates that
-    still wait (``state.awaiting``: awaiting with no value, or pending beside an older one), the open flags and
-    audit findings (``flags.open_by_company``) and the counts shown past the age limit
+    still wait (``state.awaiting``: awaiting with no value, or pending beside an older one), the open flags
+    (``flags.open_by_company``), the audit findings on the value shown today (``flags.audit_findings_by_company``:
+    one on a value since replaced is not owed) and the counts shown past the age limit
     (``state.aged_share_counts``). A company in the queue for its cash only is not listed. Read-only; a fixed
     number of reads."""
     reasons: dict[UUID, list[str]] = {}
@@ -324,7 +326,10 @@ def steward_queue(conn: psycopg.Connection, day: date) -> dict[UUID, QueueEntry]
     for sid, by_origin in value_flags.open_by_company(conn).items():
         if by_origin.user is not None and by_origin.user.shares > 0:
             reasons.setdefault(sid, []).append(QUEUE_USER_FLAG)
-        if by_origin.audit is not None and by_origin.audit.shares > 0:
+    # an audit finding counts only on the value shown today: one on a value since replaced is not owed
+    # (``flags.audit_findings_by_company``, the route's own split)
+    for sid, found in value_flags.audit_findings_by_company(conn).items():
+        if found.current is not None and found.current.shares > 0:
             reasons.setdefault(sid, []).append(QUEUE_AUDIT_FINDING)
     for sid in value_state.aged_share_counts(conn, asof=day):
         reasons.setdefault(sid, []).append(QUEUE_PAST_AGE_LIMIT)
