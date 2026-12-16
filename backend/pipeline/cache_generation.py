@@ -1,14 +1,8 @@
-"""THE HARD GENERATION of an in-process cache: the two events that can rewrite any company's stored data at once.
+"""The hard generation of an in-process cache: the two events that can rewrite any company's data.
 
-- the newest cron run artifact's identity (``started_at`` / ``status`` / ``finished_at``, so a pass both starting
-  and finishing moves it): a nightly pass;
-- the newest ``data_repair`` journal row (every repair CLI's ``--apply`` / ``--revoke`` appends one).
-
-A cache keyed on per-company change stamps (``db.change_stamp``) clears everything when either moves. Shared by
-the dashboards' cache (``dashboards.cache``, docs/DASHBOARDS.md rule 7) and the steward queue's market caps
-(``platform_values.cap_cache``); it lives here because ``dashboards`` is a leaf package nothing else imports.
-
-Read only: the run artifacts (a file read) and one aggregate over ``data_repair``. There is no clock in it.
+They are the newest cron run artifact's identity (a pass's start and its finish both move it) and
+the newest ``data_repair`` journal row. A cache keyed on per-company change stamps clears everything
+when either moves. Read only: the run artifacts and one aggregate over ``data_repair``; no clock.
 """
 
 from __future__ import annotations

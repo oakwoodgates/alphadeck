@@ -18,40 +18,11 @@ def assemble_from_pit(
     asof: date,
     cfg: CallConfig = DEFAULT_CONFIG,
 ) -> CallCard:
-    """The pure pipeline core: re-derive the dated signal stream from a point-in-time view of the facts +
-    assemble the CallCard. This is the ONE seam the live path and the replay harness share, so replay
-    validates the REAL pipeline — the same detectors, the same M5b theme broadcast, the same
-    ``assemble_call`` — with only the FACT SOURCE differing (``pit``). ``pit`` is any object with the
-    ``PointInTimeData`` accessor interface (the live Postgres-backed one, or ``ReplayPointInTimeData`` over
-    the Parquet mirror); it carries ``asof`` / ``known_at`` / ``tenant_id``, so this core takes no conn and
-    does no recording. A pure function of ``(pit, thesis, asof, cfg)``.
+    """The pure pipeline core: re-derive the signal stream from a point-in-time view and assemble
+    the CallCard. The one seam the live path and replay share; it takes no conn.
 
-    **The split-night hold (S5, ``docs/CALL_LOGIC.md`` §2b)** lives HERE, at the one seam, so the nightly, the
-    serve path and every history view apply it identically: a member whose newest bars carry an unconfirmed
-    split-shaped step (``signals.split_hold.find_holds``) has its PRICE-PATH triggers (``Detector.
-    price_trigger``, and the laggard rotation) read only the bars before the step (``HeldPriceView``). A
-    trigger that reads across the step cannot fire, warm or arm; one wholly before it stands. Every open hold
-    goes on the card's ``missing[]`` for as long as it holds, naming the triggers it withheld (held is never
-    silent, #6). No hold = the stream and the card are exactly what they were before S5.
-
-    **The card's own catalyst entries (V2 W6c, ``docs/CALL_LOGIC.md`` §3c)** are read HERE, once, after
-    ``voting_thesis``: the counting entries of THIS card (``pit.thesis_catalyst_facts(thesis.id)``) wrap the view
-    in ``signals.thesis_catalyst.ThesisCatalystView``, so the catalyst detector sees an entry naming a member as
-    one more company catalyst on that member (R3: this card only), and a whole-card entry is the theme conviction
-    the M5b broadcast reads (R4). The detectors, their registry and their signature are unchanged; a card with no
-    counting entry reads exactly the view it was given. An entry naming a silent member is never asked for (R10).
-
-    **The call reads only the VOTING names.** A company in the thesis's Context, ETFs or Bench link is on the
-    card and visible, but it never counts toward the call: ``voting_thesis`` removes those rows HERE, at the
-    one seam, and everything below — the per-member detectors, the split-night hold and its ``missing[]``
-    lines, the theme broadcast, both rotation reads (so a silent name can neither lead a rotation nor move the
-    basket median a voting laggard is measured against) and ``assemble_call`` — sees only the rest.
-    Discovered is a voting link and still counts. The filter reads each row's ``segment`` as the roster
-    carries it, so a history view (``get_asof`` swaps in the snapshot's roster) judges a past night on the
-    placement the operator had made by then (#1). No ``CallCard`` field records it — a card with every silent
-    link empty is byte-identical to what it was (``docs/CALL_LOGIC.md`` §1). ETFs holds the card's funds (the
-    promote refuses a fund anywhere else), so a fund's own breakout never warms, arms, leads or takes the
-    theme broadcast.
+    Only voting members reach a detector. A split hold makes price-path triggers read only bars
+    before the step and names what it withheld (docs/CALL_LOGIC.md).
     """
     if pit.asof != asof:
         raise ValueError(f"pipeline asof {asof} does not match point-in-time view {pit.asof}")
@@ -59,8 +30,8 @@ def assemble_from_pit(
     thesis = voting_thesis(
         thesis
     )  # Context / ETFs / Bench rows never reach a detector or the assembler
-    # V2 W6c: THIS card's counting catalyst entries reach its detectors through its own view (a card with none
-    # reads the view it was given, untouched)
+    # this card's counting catalyst entries reach its detectors through its own view (a card with
+    # none reads the view it was given, untouched)
     entries = thesis_catalyst.counting_entries(pit.thesis_catalyst_facts(thesis.id))
     if entries:
         pit = thesis_catalyst.ThesisCatalystView(pit, entries)
@@ -90,23 +61,17 @@ def assemble_from_pit(
             if event is not None:
                 events.append(event)
 
-    # M5b — the card's theme conviction (since V2 W6c: a counting catalyst entry naming no member, §3c) supplies
-    # Key 1 as a FALLBACK: broadcast it
-    # onto each eligible member (a live volume-backed confirmation, no own conviction) as a flip-capped
-    # conviction event. Runs AFTER the per-member loop because eligibility reads the assembled member
-    # stream; from here the assembler treats the broadcast events as ordinary convictions (no arming change).
-    # It reads the HELD stream, so a held breakout makes no member eligible.
+    # The card's theme conviction (a counting catalyst entry naming no member) supplies Key 1 as a
+    # fallback, broadcast onto each eligible member as a flip-capped conviction. Runs after the
+    # per-member loop because eligibility reads the member stream; it reads the held stream, so a
+    # held breakout makes no member eligible.
     theme_fact = theme_conviction.detect_fact(pit, thesis.id, asof, cfg)
     events += theme_conviction.broadcast(thesis, events, theme_fact, asof, cfg)
 
-    # §1.2 ROTATION — a cross-member laggard sympathy CONFIRMATION (Key 2): while a basket leader has a
-    # live breakout, a lagging-but-uptrend co-member gets a flip laggard confirmation, which the assembler
-    # co-locates with an own conviction to ARM the name that hasn't run yet (R3/R4). Reads the assembled
-    # member stream (the breakout leaders) like the theme broadcast; adds no ingest and no new fact. A
-    # price-path reader: on a held night it reads the held view and the held stream (its leaders and the
-    # basket's median return then come from one scale). A laggard it WITHHOLDS is named (on a held member's
-    # line, or one line for co-members cued by a held member's price); a co-member's laggard merely re-read
-    # (the basket median in its label) is not a held trigger and adds no line.
+    # Rotation, a laggard confirmation (Key 2): while a basket leader has a live breakout, a lagging
+    # uptrend co-member gets a flip laggard confirmation. A price-path reader, so on a held night it
+    # reads the held view and stream. A laggard it withholds is named; one whose label merely
+    # changed (the basket median) is not a held trigger.
     lagging = laggard.detect(held_view, thesis, events, asof, cfg)
     if holds:
         lagging_unheld = laggard.detect(pit, thesis, unheld, asof, cfg)

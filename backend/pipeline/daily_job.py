@@ -1,29 +1,11 @@
-"""In-process SINGLE-SLOT job registry for the admin "Run daily now" trigger — kick-off → poll, so a
-daily pass that can run ~65 minutes cold is never a held-open request.
+"""In-process single-slot job registry for the admin "Run daily now" trigger: kick off, then poll.
 
-This MIRRORS ``workbench/draft_jobs.py`` deliberately (the same state machine: atomic claim → run in a
-daemon thread → publish → poll; the same executor seam so tests run jobs inline; the same reaper bound)
-but as its OWN registry with its OWN TTLs (Slice-1 decision #1): the drafter's 900s running TTL would
-flip a HEALTHY cold daily pass to "failed" mid-run, so this registry reads
-``Settings.daily_job_running_ttl_s`` (~7200s) / ``daily_job_finished_ttl_s`` (~3600s) instead.
-
-SINGLE-SLOT, not per-thesis: one daily pass walks EVERY thesis, so process-wide there is exactly one
-slot to claim (``DailyRunInFlight`` → HTTP 409 at the route) — a double-click or stray retry must never
-stack a second live-EDGAR pass. Single-process is authoritative for the same reason as the drafter
-(uvicorn is pinned to ``--workers 1``; ``assert_single_worker`` refuses env-driven scaling at boot).
-
-THE CROSS-PROCESS HALF (C1, 2026-10-16): this slot is in-process — it cannot see the cron SIDECAR's run in
-its own container (decision #10 accepted that as "wasteful, never corrupting", but MEASURED overlaps on
-09-01 and 09-09 double-appended through ``record_if_changed``'s unlocked read-compare-append). The pass
-itself now holds a Postgres session-level advisory lock for its whole run (``pipeline/run_lock.py``), and
-the route probes it first, so a click while ANY process runs a pass is a 409 too. This slot stays as the
-in-process double-click guard.
-
-The in-memory ``result`` is a CONVENIENCE copy for the poll — the durable record is what the pass itself
-writes (the calls log + the run-of-record artifact). A restart wipes the registry: an in-flight poll then
-404s, which the FE shows as a visible "lost from view" (the run history stays the authority), never an
-infinite spinner. The reaper bounds the registry: a finished job drops after its TTL, and a still-running
-job past the running TTL flips to ``failed`` and frees the slot (the abandoned-thread backstop).
+The same state machine as ``workbench/draft_jobs.py``, with its own TTLs
+(``daily_job_running_ttl_s`` / ``daily_job_finished_ttl_s``), since the drafter's would fail a
+healthy cold pass. One slot process-wide: a second claim raises ``DailyRunInFlight`` (HTTP 409).
+Another process's pass is caught by the run lock (``pipeline/run_lock.py``), not here. The in-memory
+``result`` is a convenience copy; a restart wipes the registry. The reaper fails a job past its
+running TTL.
 """
 
 from __future__ import annotations

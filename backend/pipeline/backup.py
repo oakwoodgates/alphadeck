@@ -1,57 +1,9 @@
-"""The operator DB-snapshot runner (Slice 4) — CREATE a ``pg_dump`` snapshot, LIST existing ones, and
-RETAIN a rolling window. The one-click safety net the 2026-07-21 truncation proved we needed (recovery
-only worked because an ad-hoc ``pg_dump`` happened to exist).
+"""Database snapshots: create a ``pg_dump`` snapshot, list existing ones, and prune by retention.
 
-Structural bound (the ``cron_run_log.py`` discipline): this module opens NO psycopg connection and
-issues NO app SQL — ``pg_dump`` (a read-only subprocess) is the ONLY DB touch, and it mutates no row.
-It imports nothing from ``calls/`` / ``repositories/`` / ``pipeline.daily`` or any spine-write path;
-``db.session.database_url`` is a pure ``os.environ.get`` (a config-string read, not a connection).
-
-RESTORE is CLI-only — deliberately NOT automated here and NEVER a button. A restore replays into an EMPTY
-database only (the dump carries no DROP statements) and belongs in human hands (docs/CRON_SIDECAR.md). The exact
-sequence (the one used on 2026-07-21)::
-
-    docker exec -i alphadeck-postgres-1 psql -U alphadeck -d alphadeck < ./data/backups/<file>
-
-The snapshots live under the repo's gitignored ``data/`` locally (``/data/backups`` in the container,
-a WRITABLE host bind on both the backend and cron services), so a dump is copyable off-box and
-restorable with the command above without a ``docker cp`` first.
-
-Retention (VISIBLE pruning, never silent loss): after a SUCCESSFUL dump, keep the newest
-``Settings.backup_keep`` (default 7) UNLABELED snapshots and delete older UNLABELED ones. A LABELED (named)
-dump — a deliberate recovery point like ``pre-shares-backfill`` — is deleted only when it is BOTH older than
-``Settings.backup_labeled_max_age_days`` (90) AND outside the newest ``Settings.backup_labeled_keep`` (20)
-labeled dumps (Q16, 2026-10-17: "90 days, or the last 20", whichever keeps more). Before Q16 labeled dumps
-were kept forever, and MEASURED on prod that was 65 dumps holding 19.8 GB. A FAILED dump never prunes (it
-must never shrink the safety net), and the atomic ``tmp -> os.replace`` means a crashed dump never appears in
-the list. Every removed file is logged by name. ``--prune-dry-run`` prints exactly what a prune would remove
-(``plan_prune``, the same pure plan the real prune applies) and removes nothing.
-
-STAGED, THEN PUBLISHED (S6, 2026-12): ``pg_dump`` writes into a STAGING directory beside the backups dir
-(``staging_dir_for``: ``/data/backups_staging`` in the container, on the Linux-side ``appdata`` volume), never
-straight through the Windows bind mount. MEASURED on prod 2026-11-29/30: with the Docker VM's FREE memory low (most
-of it in buffers) a write through the bind mount failed with ``Cannot allocate memory`` (ENOMEM) while
-MemAvailable was high, and a 2 GB ``pg_dump`` died with it. The finished dump is then PUBLISHED: a rename when the
-two directories share a filesystem (the host, the tests), else a chunked copy to ``<name>.tmp`` in the backups dir
-that retries ONLY an ENOMEM write (``_ENOMEM_RETRY_SLEEPS_S``, at most four retries per copy, each logged), checks
-the copy's size and tail against the staged file, and renames it into place. The staging step does not cure the
-ENOMEM (the copy writes the same bytes through the same mount); it moves the failure off the long dump onto a
-cheap, retryable copy. If the copy still fails, the staged dump is KEPT and the run raises naming it, so the cron
-pages, the Admin age alarm keeps counting (a staged dump is not on the host) and ``--newest`` names it. Staged
-leftovers older than ``_STAGED_MAX_AGE`` are removed, by name, after a later successful publish.
-
-The AGE GATE (M3, 2026-10-16): ``--if-older-than-h H`` dumps only when the newest COMPLETE snapshot (labeled or
-not, W0/S6) is at least H hours old (or there is none), and otherwise prints one no-op line and exits 0. A
-snapshot is COMPLETE when it is non-empty, carries ``pg_dump``'s completion trailer in its last ``TAIL_BYTES`` and
-is at least half the median size of the three newest complete dumps before it, so a deploy's labeled dump
-satisfies the gate (no double dump) while a truncated or empty file never does. ``--newest`` prints the newest
-complete snapshot (the cron's failure page names it). The cron sidecar
-calls it on boot, after its catch-up. MEASURED: the nightly dump rode only the in-loop wake, so a night the
-sidecar caught up at BOOT got no dump, and around 10-12 there was none for about 4 days. The gate lets the
-boot dump without a crash-looping container dumping on every restart (at H=20, about one a day). The
-in-loop nightly stays ungated on purpose: it must capture the run that just finished, which no earlier
-dump holds (``scripts/daily_cron.sh``, M3). Retention is untouched: a gated dump IS a ``run_backup`` and
-prunes the same way, and a skip prunes nothing.
+``pg_dump`` (a read-only subprocess) is the only database touch. Restore is CLI-only, into an empty
+database (docs/CRON_SIDECAR.md). A dump is staged, then published into the backups dir. Retention
+keeps the newest ``backup_keep`` unlabeled dumps; a labeled dump goes only when both too old and
+outside the newest ``backup_labeled_keep``. A failed dump never prunes.
 """
 
 from __future__ import annotations
@@ -88,12 +40,13 @@ _log = logging.getLogger("alphadeck.backup")
 # follow it with an unrestrict line, still inside the tail read here). ``pipeline.v2_reset`` re-exports both.
 DUMP_COMPLETE_MARKER = "-- PostgreSQL database dump complete"
 TAIL_BYTES = 4096
-# W0/S6: a dump smaller than this fraction of the median of the complete dumps before it is not complete.
+# a dump smaller than this fraction of the median of the complete dumps before it is not complete.
 _MIN_SIZE_FRACTION = 0.5
 _REFERENCE_DUMPS = 3
 
-# S6: the publish step (staging dir -> backups dir). The copy writes in chunks so an ENOMEM write can be retried
-# from its own offset; only ENOMEM is retried, at most once per entry here (seconds to wait first), per copy.
+# the publish step (staging dir -> backups dir). The copy writes in chunks so an ENOMEM write can be
+# retried from its own offset; only ENOMEM is retried, at most once per entry here (seconds to wait
+# first), per copy.
 _COPY_CHUNK = 8 * 1024 * 1024
 _ENOMEM_RETRY_SLEEPS_S: tuple[float, ...] = (5.0, 15.0, 30.0, 60.0)
 # a staged leftover (a dump whose publish failed, or a killed run's .tmp) older than this is removed, by name,
@@ -118,8 +71,8 @@ def dump_is_complete(tail: bytes) -> bool:
 @dataclass
 class BackupInfo:
     """One snapshot as a value-free file listing (the route maps it to the ``BackupOut`` wire model).
-    ``labeled`` marks a named dump (a deliberate recovery point, under the Q16 age-and-rank rule rather
-    than the rolling keep-N); ``created_at`` is parsed from the filename timestamp.
+    ``labeled`` marks a named dump (a deliberate recovery point, pruned by age and rank rather than
+    the rolling keep-N); ``created_at`` is parsed from the filename timestamp.
     """
 
     name: str
@@ -180,14 +133,11 @@ _URI_PASSWORD = re.compile(r"(://[^:/@\s]*:)([^@\s]*)(@)")
 
 
 def _dump_target(url: str) -> tuple[str, str | None]:
-    """Split the password OUT of a connection string: ``(the string without it, the password or None)``.
+    """Split the password out of a connection string: ``(string without it, password or None)``.
 
-    The password then reaches ``pg_dump`` through ``PGPASSWORD`` in its environment, never on its command
-    line: ``argv`` is world-readable (``ps``, ``/proc/<pid>/cmdline``) and is what ``CalledProcessError`` /
-    ``TimeoutExpired`` print, so a URL there put the password into every failure traceback in the cron log.
-    The environment is readable only by the same user (``/proc/<pid>/environ``) and is printed by nothing.
-    Handles a URI's userinfo (``postgresql://user:pw@host/db``, percent-decoded for ``PGPASSWORD``), a URI
-    ``?password=`` parameter, and a key=value DSN (``host=x password=pw``); anything else passes through.
+    The password goes to ``pg_dump`` as ``PGPASSWORD``, never on its command line, which ``ps``
+    shows and failure tracebacks print. Handles a URI's userinfo (percent-decoded), a URI
+    ``?password=`` parameter and a key=value DSN; anything else passes through.
     """
     if "://" in url:
         parts = urlsplit(url)
@@ -224,9 +174,9 @@ def _redact(text: str, secrets: list[str]) -> str:
 
 
 def _pg_dump_argv(url: str, dest: Path, *, tables: Sequence[str] | None = None) -> list[str]:
-    """The ``pg_dump`` command line (PURE). ``url`` must already be the password-free string ``_dump_target``
-    returns. ``tables`` (W10a: the V2 cutover's history archive) adds one ``--table`` per name, so only those
-    tables are dumped; ``None`` (every existing caller) dumps the whole database, exactly as before.
+    """The ``pg_dump`` command line (PURE). ``url`` must already be the password-free string
+    ``_dump_target`` returns. ``tables`` adds one ``--table`` per name, so only those tables are
+    dumped; ``None`` dumps the whole database.
     """
     argv = ["pg_dump", "--no-owner", "--dbname", url, "--file", str(dest)]
     for t in tables or ():
@@ -237,16 +187,11 @@ def _pg_dump_argv(url: str, dest: Path, *, tables: Sequence[str] | None = None) 
 def _pg_dump(
     url: str, dest: Path, *, timeout_s: float, tables: Sequence[str] | None = None
 ) -> None:
-    """The DB touch — a READ-ONLY ``pg_dump`` subprocess (``--no-owner`` + plain-SQL default, the shape
-    that restored cleanly on 2026-07-17). The ONLY seam that shells the binary, so a test injects a fake
-    ``dump_runner`` and never needs it. A missing binary / non-zero exit is a LOUD, operator-facing raise
-    (the job maps it to a ``failed`` job); the wall ``timeout_s`` turns a hang into a loud failure too.
+    """Run a read-only ``pg_dump`` (``--no-owner``, plain SQL); the only seam that shells it.
 
-    CREDENTIALS NEVER REACH THE LOG (2026-10-17). The password goes to ``pg_dump`` as ``PGPASSWORD`` in its
-    environment, not in the ``--dbname`` it is given (``_dump_target``) — so ``ps`` shows the URL without
-    it. Every message raised from here is ``_redact``-ed (pg_dump's own stderr included), and raised ``from
-    None``: the chained ``CalledProcessError`` / ``TimeoutExpired`` would print the command line in the
-    traceback, and with it whatever connection string it carried.
+    A missing binary, a non-zero exit or ``timeout_s`` raises ``RuntimeError``. The password goes in
+    ``PGPASSWORD``; every message is ``_redact``-ed and raised ``from None``, because the chained
+    exception would print the command line.
     """
     safe_url, password = _dump_target(url)
     secrets = [password] if password else []
@@ -281,15 +226,11 @@ def run_backup(
     dump_runner: Callable[..., None] | None = None,
     tables: Sequence[str] | None = None,
 ) -> BackupResult:
-    """Create ONE snapshot: dump to ``<staging>/<name>.tmp``, atomically ``os.replace`` it to ``<staging>/<name>``,
-    PUBLISH it into the backups dir (``_publish``: a rename, or a verified copy that retries only ENOMEM; S6), then
-    prune — ONLY after the publish succeeds. A crashed dump never lists, and neither does a half-copied one. ``dump_runner`` is the
-    testability hinge (the ``daily_job._DEFAULT_EXECUTOR`` / ``PriceSource`` seam); when ``None`` it falls
-    back to the module-level ``_pg_dump`` resolved AT CALL TIME (so a test that monkeypatches
-    ``pipeline.backup._pg_dump`` takes effect, and no unit test needs the real binary). A raising runner
-    propagates BEFORE the replace + prune — no ``.sql`` is published, the keep-window is untouched and this run's
-    half-written ``.tmp`` is deleted (no other ``.tmp`` is ever touched). ``tables`` (W10a) dumps only those
-    tables (the runner gets ``tables=``); left ``None``, the runner is called exactly as before.
+    """Create one snapshot: dump to a staged ``.tmp``, rename it, publish it, then prune.
+
+    Prune runs only after the publish succeeds. ``dump_runner`` defaults to ``_pg_dump`` resolved at
+    call time, so a monkeypatch takes effect. A raising runner deletes only this run's ``.tmp`` and
+    re-raises; nothing is published or pruned. ``tables`` dumps only those tables.
     """
     now = now or datetime.now(timezone.utc)  # ONE timestamp: names the file AND is created_at
     settings = get_settings()
@@ -314,7 +255,7 @@ def run_backup(
         tmp.unlink(missing_ok=True)
         raise
     os.replace(tmp, staged)  # same directory: atomic, so a staged *.sql is always a FINISHED dump
-    _publish(staged, dest)  # S6: rename or verified copy; raises (staged kept) when it cannot
+    _publish(staged, dest)  # rename or verified copy; raises (staged kept) when it cannot
     size = dest.stat().st_size
     _remove_staged_leftovers(stage, now)
 
@@ -408,11 +349,9 @@ def _copy_retrying_enomem(src: Path, dst: Path) -> None:
 
 
 def _publish(staged: Path, dest: Path) -> None:
-    """Put the FINISHED staged dump at ``dest``. Same filesystem: one atomic rename. Across mounts (EXDEV, the
-    container's staging volume vs the host bind mount): copy to ``<dest>.tmp`` with ``_copy_retrying_enomem``,
-    check the copy's size and last ``TAIL_BYTES`` against the staged file, rename it into place, then delete the
-    staged file. Any failure removes the partial ``<dest>.tmp``, KEEPS the staged dump and raises
-    ``PublishFailed`` naming it: never a silent loss, never a half file in the list."""
+    """Put the finished staged dump at ``dest``: a rename, or across mounts (EXDEV) a copy checked
+    by size and tail, then renamed into place. Any failure removes the partial copy, keeps the
+    staged dump and raises ``PublishFailed`` naming it."""
     try:
         _rename_into_place(staged, dest)
         return
@@ -489,12 +428,9 @@ def list_backups(*, base_dir: Path | None = None) -> list[BackupInfo]:
 def fresh_snapshot(
     max_age_h: float, *, base_dir: Path | None = None, now: datetime | None = None
 ) -> BackupInfo | None:
-    """The M3 age gate, PURE over the dir listing: the newest COMPLETE snapshot, labeled or not (W0/S6), when it
-    is younger than ``max_age_h`` hours (a dump is NOT due), else ``None`` (due: no complete snapshot exists, or
-    the newest complete one is at least that old). A deploy's labeled dump therefore satisfies the gate, and an
-    empty, truncated or implausibly small file never does. Age is read from the filename timestamp, the same
-    ``created_at`` the list and the Admin "last snapshot" age show. A FUTURE-dated newest complete snapshot (the
-    clock went backwards) counts as not fresh, so the gate fails toward dumping, never toward a silent skip.
+    """The age gate: the newest complete snapshot (labeled or not) when it is younger than
+    ``max_age_h`` hours, else ``None`` (a dump is due). Age comes from the filename timestamp. A
+    future-dated snapshot counts as not fresh, so the gate fails toward dumping.
     """
     now = now or datetime.now(timezone.utc)
     info = newest_complete_snapshot(base_dir=base_dir)
@@ -525,10 +461,9 @@ def _median(values: list[int]) -> float:
 
 
 def _judged(d: Path, infos: Sequence[BackupInfo]) -> Iterator[tuple[BackupInfo, bool]]:
-    """THE completeness rule (``complete_snapshots``), one listed dump at a time, newest-first: ``(info, complete)``.
-    LAZY: a dump's tail is read only when the rule first needs it (the candidate's own trailer, then the trailers of
-    the dumps older than it until ``_REFERENCE_DUMPS`` trailer-carrying ones are found), and at most once. A caller
-    that stops early (the newest complete dump) reads only the tails its answer rests on."""
+    """The completeness rule (``complete_snapshots``), newest-first, as ``(info, complete)`` pairs.
+    Lazy: each tail is read only when the rule first needs it, and at most once, so a caller that
+    stops early reads only the tails its answer rests on."""
     trailer: dict[int, bool] = {}
 
     def has(j: int) -> bool:
@@ -550,13 +485,10 @@ def _judged(d: Path, infos: Sequence[BackupInfo]) -> Iterator[tuple[BackupInfo, 
 
 
 def complete_snapshots(*, base_dir: Path | None = None) -> list[BackupInfo]:
-    """The snapshots that are COMPLETE, newest-first (labeled or not; a ``.tmp`` is never listed). Complete =
+    """The complete snapshots, newest-first. Complete =
     non-empty, the ``pg_dump`` trailer in the tail, and at least ``_MIN_SIZE_FRACTION`` of the median size of the
     ``_REFERENCE_DUMPS`` newest trailer-carrying dumps OLDER than it (none older: no size test). Reads only sizes
-    and tails; it fails safe, so a file that cannot be checked is not complete and the gate stays due.
-
-    The FULL list reads every dump's tail. A caller that needs only the newest complete dump uses
-    ``newest_complete_snapshot``; the Admin status uses ``complete_through`` (the same rule, read lazily).
+    and tails; a file that cannot be checked is not complete. Reads every dump's tail.
     """
     d = base_dir or _DEFAULT_BACKUPS
     return [info for info, ok in _judged(d, list_backups(base_dir=d)) if ok]
@@ -568,11 +500,10 @@ def complete_through(
     base_dir: Path | None = None,
     infos: Sequence[BackupInfo] | None = None,
 ) -> list[BackupInfo]:
-    """The newest-first prefix of ``complete_snapshots`` that ends at the first complete dump not dated after
-    ``now`` (inclusive; the whole list when there is none): what the Admin backup alarm reads (the newest complete
-    dump not in the future, and which newer files are complete). Identical to ``complete_snapshots`` over that
-    prefix, by the same rule, but it stops there, so only the tails the answer rests on are read. ``infos`` = the
-    listing already read (``list_backups`` of the same dir), else it is read here. ``now`` must be aware.
+    """The newest-first prefix of ``complete_snapshots`` ending at the first complete dump not dated
+    after ``now`` (inclusive; the whole list when there is none). It stops there, so only the tails
+    it needs are read. ``infos`` is an already-read ``list_backups`` of the same dir. ``now`` must
+    be aware.
     """
     d = base_dir or _DEFAULT_BACKUPS
     listed = list_backups(base_dir=d) if infos is None else list(infos)
@@ -594,8 +525,8 @@ def newest_complete_snapshot(*, base_dir: Path | None = None) -> BackupInfo | No
 
 
 def newest_line(*, base_dir: Path | None = None, now: datetime | None = None) -> str:
-    """One plain line naming the newest COMPLETE snapshot, or saying there is none (the failure page's tail). S6: a
-    complete STAGED dump newer than it (its publish failed) is named too, with where it is kept."""
+    """One plain line naming the newest complete snapshot, or saying there is none. A complete
+    staged dump newer than it (its publish failed) is named too, with where it is kept."""
     now = now or datetime.now(timezone.utc)
     d = base_dir or _DEFAULT_BACKUPS
     info = newest_complete_snapshot(base_dir=d)
@@ -620,20 +551,11 @@ def plan_prune(
     labeled_max_age_days: float = 0.0,
     now: datetime | None = None,
 ) -> list[PruneCandidate]:
-    """What a prune WOULD remove, OLDEST-first — PURE over the dir listing (no delete, no DB, no network).
+    """What a prune would remove, oldest-first; pure over the dir listing.
 
-    Two rules, one per kind of dump:
-
-    - **UNLABELED** (the rolling nightlies): keep the newest ``keep``; every older one is selected.
-      ``keep >= count`` selects nothing.
-    - **LABELED** (Q16): selected only when it is BOTH older than ``labeled_max_age_days`` (by its filename
-      timestamp against ``now``) AND outside the newest ``labeled_keep`` labeled dumps — "90 days, or the
-      last 20", whichever keeps more. Either dial ``<= 0`` turns the labeled rule OFF (nothing labeled is
-      ever selected, the pre-Q16 keep-forever), so a bad setting can only keep MORE. A future-dated dump
-      (the clock went backwards) has a negative age and is never "older than" anything — kept.
-
-    A name we cannot parse is never selected (a foreign file is never auto-deleted), and a file we cannot
-    stat is skipped like ``list_backups`` skips it."""
+    Unlabeled: every one older than the newest ``keep``. Labeled: only when both older than
+    ``labeled_max_age_days`` and outside the newest ``labeled_keep``; either dial ``<= 0`` selects
+    no labeled dump. A future-dated dump is never selected, nor is a name we did not write."""
     now = now or datetime.now(timezone.utc)
     infos = list_backups(
         base_dir=base_dir
@@ -679,14 +601,10 @@ def _prune(
     labeled_max_age_days: float = 0.0,
     now: datetime | None = None,
 ) -> list[str]:
-    """Apply ``plan_prune`` — delete exactly what it selected — and return the deleted names. The labeled
-    dials default OFF here, so a direct caller that passes only ``keep`` keeps the pre-Q16 behavior (labeled
-    dumps untouched); ``run_backup`` passes the settings. Each deletion is logged BY NAME with the rule that
-    selected it — visible pruning, never silent loss — at WARNING, because nothing in the repo configures
-    the root logger (no ``basicConfig`` / ``dictConfig``), so an INFO line from this logger was dropped in
-    both the CLI and the API process: a deleted recovery point must reach the cron's log and the backend's,
-    whichever path triggered it. A file that cannot be deleted is logged and skipped, never a failed
-    backup."""
+    """Delete exactly what ``plan_prune`` selected and return the deleted names. The labeled dials
+    default off, so a caller passing only ``keep`` leaves labeled dumps alone. Each deletion is
+    logged by name at WARNING, since the root logger is not configured and INFO would be dropped. A
+    file that cannot be deleted is logged and skipped."""
     deleted: list[str] = []
     for c in plan_prune(
         base_dir,
@@ -709,11 +627,9 @@ def prune_dry_run_lines(
     base_dir: Path | None = None,
     now: datetime | None = None,
 ) -> list[str]:
-    """The ``--prune-dry-run`` report, as lines (PURE apart from the dir listing; removes NOTHING): every
-    file the NEXT prune would remove under the configured rules, with its size and the rule that selected
-    it, then the bytes it would free. The real prune runs after a successful dump, and that dump adds one
-    UNLABELED snapshot — so when the unlabeled window is already full, the report also names the one extra
-    unlabeled file that dump would push out (an unchanged, pre-Q16 behavior, listed so the count is exact).
+    """The ``--prune-dry-run`` report as lines; removes nothing. Lists each file the next prune
+    would remove, with its size and rule, and the bytes freed. When a window is full, it also names
+    the extra file the triggering dump would push out.
     """
     s = get_settings()
     now = now or datetime.now(timezone.utc)
@@ -769,9 +685,8 @@ def prune_dry_run_lines(
 
 def main(argv: list[str] | None = None) -> None:
     """``python -m pipeline.backup [--label X | --if-older-than-h H | --prune-dry-run | --newest]
-    [--dir D]`` — the nightly + ad-hoc snapshot CLI (the cron sidecar invokes it fail-open: age-gated on boot, ungated after
-    each wake whose target is a session or whose catch-up covered one). ``--prune-dry-run`` dumps nothing and
-    removes nothing: it prints what the next prune would delete (Q16). Restore stays a deliberate CLI act, documented in the module docstring.
+    [--dir D]``: the snapshot CLI the cron sidecar runs. ``--prune-dry-run`` and ``--newest`` dump
+    nothing and remove nothing.
     """
     p = argparse.ArgumentParser(
         description="Create a pg_dump snapshot of the database (the operator DB-snapshot / nightly backup)."

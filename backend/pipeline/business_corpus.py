@@ -6,8 +6,7 @@
     python -m pipeline.business_corpus --embed-only --apply                 # backfill embeddings only
     python -m pipeline.business_corpus --backfill --no-live                 # cache-only dev pass
 
-Dry-run by default: pass ``--apply`` to persist to Postgres. Writes strictly under
-``DATA_TENANT_ID`` and respects the shared SEC rate limiter via ``EdgarClient``.
+Dry-run by default; ``--apply`` persists. Writes under ``DATA_TENANT_ID``.
 """
 
 from __future__ import annotations

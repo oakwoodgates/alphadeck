@@ -1,55 +1,10 @@
-"""Backfill per-member ``surfaced_terms`` — freeze each basket member's discovery-term provenance.
+"""Backfill ``basket_member.surfaced_terms``: which discovery terms surfaced each member.
 
-``basket_member.surfaced_terms`` (migration 0029) records WHICH discovery terms surfaced a name, frozen
-when it enters the Basket (the promote freeze pass). Members promoted before the column existed hold the
-honest default ``{}`` — this CLI productizes the remedy: per thesis, run the SAME deterministic EFTS
-discovery a draft runs (``workbench.discovery.run_discovery`` over the thesis's persisted term set — no
-LLM, no number, #3), then freeze each resolvable member's value as ``sorted(universe.filers[cik].keywords)``
-when its CIK surfaced (identical to draft-time display), else ``{}`` (ETF sleeves / hand-added / unmatched —
-honest, counted). Writes go through the narrow ``thesis_repo.set_surfaced_terms`` (UPDATE-in-place, no
-ordinal churn), committed per thesis (resumable).
-
-**TIMING CAVEAT (time-sensitive, run-before-refining):** the only recoverable record of an existing
-basket's "original" terms is their match against the CURRENT term set. Run this on **prod while it still
-holds the 45-term set**, BEFORE refining prod's terms or running a prod re-scope — once the terms are
-refined, the original is unrecoverable (the spec's sequencing note). Dev is already on the 6-term set;
-its backfill freezes those, accepted.
-
-Scopes (bare invocation = ``--baskets``):
-
-- ``--thesis <id>`` — one thesis.
-- ``--baskets`` — every (non-archived) thesis, each under its OWN tenant (theses are tenant-intrinsic —
-  the daily cron's pattern).
-
-**Freeze protection (only-fills-empty):** by default a member with a stored NON-EMPTY value is KEPT
-untouched — the stored value is a frozen original, and an unconditional rewrite would destroy it (the
-deliberate divergence from ``enrich_identity``'s full re-enrich). ``--overwrite`` is the explicit
-re-freeze: every resolvable member is re-frozen to the current computed value (including ``{}`` for a
-member whose CIK no longer surfaces) — the ONLY correction path, since the promote freeze pass makes
-stored-wins a server property. Idempotent either way: a re-run writes the same values (or keeps), and
-the row count never changes (UPDATE-in-place).
-
-**Degraded-coverage refusal (freeze-specific):** if the discovery run's ``coverage.failed_terms`` is
-non-empty, the run enumerated LESS than the term set asks — freezing under it would under-match originals
-FOREVER, so the thesis is REFUSED (no write, counted, exit 1). ``--force`` overrides for a deliberate
-partial freeze. (``DiscoveryDegraded`` — a run that failed past the tolerance — already hard-fails.)
-
-**Cost is the operator's to spend, never ambient:** a thesis with NOTHING eligible to freeze (no term
-set produced; no member with a CIK-bearing master row; or every candidate already frozen and no
-``--overwrite``) is skipped WITHOUT an EFTS run — visible on the receipt, zero API spend.
-
-**Freshness:** ``--live`` gates ``EdgarClient(allow_live=...)`` (needs ``ALPHADECK_USER_AGENT``);
-cache-first is the offline default — an uncached EFTS page fails its term into ``coverage.failed_terms``
-(or ``DiscoveryDegraded``), which the refusal above surfaces: never a silent partial freeze.
-
-Exit codes: 0 on a normal run; 1 when any thesis was refused for coverage, or a ``--live`` run froze
-NOTHING while eligible members existed (the ``enrich_identity`` scriptable-health precedent — that shape
-is a network/UA fault, not a quiet no-op).
-
-    python -m pipeline.backfill_surfaced_terms                    # bare = --baskets, cache-first
-    python -m pipeline.backfill_surfaced_terms --live             # the real backfill (needs ALPHADECK_USER_AGENT)
-    python -m pipeline.backfill_surfaced_terms --thesis <uuid> --live
-    python -m pipeline.backfill_surfaced_terms --thesis <uuid> --live --overwrite   # the explicit re-freeze
+Per thesis (``--thesis``, or every thesis), runs the deterministic discovery over its term set and
+freezes each member's matched keywords, else ``{}``. A stored non-empty value is kept unless
+``--overwrite``. A run with failed terms is refused (exit 1) unless ``--force``. A thesis with
+nothing eligible is skipped without a discovery run. Cache-first; ``--live`` fetches. Exit 1 also
+when a live run froze nothing while members were eligible.
 """
 
 from __future__ import annotations
@@ -93,9 +48,9 @@ class ThesisReceipt:
 
 
 def _member_ciks(conn: psycopg.Connection, thesis: Thesis) -> dict[UUID, str | None]:
-    """Resolve each distinct member ``security_id`` -> its master row's CIK (``None`` = no CIK-bearing row
-    under this thesis's tenant — an ETF sleeve / OpenFIGI-era row; nothing to match, never guessed). Reads
-    through the tenant-scoped master accessor (#11/#12 — never a raw query, never a fresh fuzzy resolve).
+    """Map each member ``security_id`` to its master row's CIK under the thesis's tenant.
+
+    ``None``: no CIK-bearing row, so nothing to match. Never a fuzzy resolve (invariant 11).
     """
     tenant = thesis.tenant_id or DEFAULT_TENANT_ID
     sids = {m.security_id for m in thesis.basket if m.security_id is not None}
