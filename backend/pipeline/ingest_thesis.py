@@ -117,12 +117,12 @@ class NameResult:
     # overlap bars re-stored because the source RESTATED them (a split re-base; source-strategy A) —
     # the exceptional path, reported loudly only when nonzero
     price_bars_reversioned: int = 0
-    # D2 — fresh bars NOT stored because their session had not settled (today's in-progress bar on a pass
+    # Fresh bars NOT stored because their session had not settled (today's in-progress bar on a pass
     # before `Settings.price_settle_time`); the next settled pass appends them. Summed into ONE quiet count
     # line per run, never one line per name.
     price_bars_withheld: int = 0
-    # F5 — fresh bars NOT stored because they are dated a day with no session (a weekend or an NYSE full-day
-    # closure: the vendor's flat OTC carries on Labor Day 2026). Never stored by any pass. ONE quiet count line
+    # Fresh bars NOT stored because they are dated a day with no session (a weekend or an NYSE full-day
+    # closure, where the vendor carries flat OTC bars). Never stored by any pass. ONE quiet count line
     # per run (`print_closed_day_line`), never one line per name.
     price_bars_closed_day: int = 0
     # Q11 / T5 — older restated bars NOT stored because they REVERT to a value the store held before (a
@@ -130,7 +130,7 @@ class NameResult:
     # later market date agrees. Never silent: ONE quiet line per held name (`print_held_lines`) + the run
     # artifact's per-thesis `price_bars_held`.
     price_bars_held: int = 0
-    # S2 — fresh bars READ onto the split list's scale this pass, per reason (``BarsResult.split_normalized``:
+    # Fresh bars READ onto the split list's scale this pass, per reason (``BarsResult.split_normalized``:
     # vendor_raw / vendor_doubled / mis_factored / first_night) and the splits applied to the stored history
     # for the first time. Most write nothing (the vendor's unadjusted series absorbed); never silent: one quiet
     # pass-summary line (`print_split_lines`) + the run artifact's per-thesis `price_bars_split_normalized`.
@@ -152,15 +152,15 @@ class NameResult:
     price_fill_split: str | None = None
     price_fill_deferred: bool = False
     price_fill_error: str | None = None
-    # the fund-shares leg (ETF net flow, F2): a non-ETF member always contributes 0; a restated
+    # the fund-shares leg (ETF net flow): a non-ETF member always contributes 0; a restated
     # same-day count is a new VERSION (reversioned) — loud only when nonzero
     fund_shares_appended: int = 0
     fund_shares_reversioned: int = 0
-    # the 8-K corporate-event leg (Band 03 S3): new filings stored on the item-code tape; a
+    # the 8-K corporate-event leg: new filings stored on the item-code tape; a
     # reversion = a stored filing whose items RESOLVED (or surface changed) — loud only when nonzero
     form8k_appended: int = 0
     form8k_reversioned: int = 0
-    # the 13D/G activist-stake leg (Band 03 S5): new ownership schedules stored on the tape; a
+    # the 13D/G activist-stake leg: new ownership schedules stored on the tape; a
     # reversion = a stored filing whose filer identity RESOLVED (or surface changed); an
     # identity_skipped = a row stored THIS run with NULL filer (fetch/parse failed — never a
     # dropped row, #9). All loud only when nonzero
@@ -174,7 +174,7 @@ class NameResult:
     # byte-identical to a market holiday. Nothing read it before this field existed, so a dead tape was
     # invisible and every price-driven detector for that name went quietly dark.
     tape_edge: date | None = None
-    # THE FUND-SHARES EDGE (F1) — the price tape's twin for the OTHER per-name feed: the latest stored
+    # THE FUND-SHARES EDGE: the price tape's twin for the OTHER per-name feed: the latest stored
     # shares-outstanding sample date for this ETF sleeve AFTER this pass, or None when it has none. Same
     # silent-end class: the sampler is a fallback chain whose legs miss independently, and a source page
     # whose STATED as-of date freezes re-reports the same count, which the incremental compare correctly
@@ -1055,7 +1055,7 @@ def _ingest_one(
         conn.rollback()  # captured error on ITS NameResult, never a silent omission (#7/#9)
         errs.append(f"fund_shares: {e}")
         leg_errs.append(("fund_shares", str(e)))
-    # THE FUND-SHARES EDGE (F1) — the tape-edge read's twin, placed AFTER the fund-shares leg for the
+    # THE FUND-SHARES EDGE: the tape-edge read's twin, placed AFTER the fund-shares leg for the
     # same reason: a sample appended by this pass must count, or a healthy sleeve would read one pass
     # stale forever. OUTSIDE the leg's try, so an ETF whose sampler RAISED still reports where its
     # stored series actually ends — a failing leg and a dead series are different facts and the monitor
@@ -1162,7 +1162,7 @@ def _report(results: list[NameResult]) -> int:
         # DISTINCTLY (the exceptional path), never folded into the new-filing count
         f8k = f", +{r.form8k_appended} 8-K" if r.form8k_appended else ""
         f8k += f", +{r.form8k_reversioned} 8-K re-versioned" if r.form8k_reversioned else ""
-        # the 13D/G tape (S5) — same exception-loud shape; an unresolved-identity row is surfaced
+        # the 13D/G tape: same exception-loud shape; an unresolved-identity row is surfaced
         # DISTINCTLY (stored, not dropped — #9), never folded into the appended count
         s13 = f", +{r.sched13_appended} 13D/G" if r.sched13_appended else ""
         s13 += f", +{r.sched13_reversioned} 13D/G re-versioned" if r.sched13_reversioned else ""
@@ -1171,7 +1171,7 @@ def _report(results: list[NameResult]) -> int:
             if r.sched13_identity_skipped
             else ""
         )
-        # W1 — a company another writer held past the bounded wait: its legs did not run HERE (loud — this
+        # A company another writer held past the bounded wait: its legs did not run HERE (loud — this
         # run is incomplete for it), and a wait that ended in time is noted quietly
         if r.lock_busy:
             lk = f"   NOT INGESTED: {r.lock_busy}"

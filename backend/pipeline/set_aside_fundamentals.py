@@ -189,7 +189,7 @@ def match_company(
         labels = [named] if named else list(hits)
         found = [hits[c][key] for c in labels if c in hits and key in hits[c]]
         if not found and r.get("accepted") is not None:
-            # F7: a version dated by its SEC acceptance (``pipeline.repair_filing_dates``' re-dated twin, or a
+            # A version dated by its SEC acceptance (``pipeline.repair_filing_dates``' re-dated twin, or a
             # filing the ingest dated so) has ``valid_from`` = the acceptance date, not companyfacts' ``filed`` —
             # matched by its filing (the accession) instead, so the screen reaches it too
             alias = (r["period_end"], r["accession"], r["basis"], value)
@@ -607,7 +607,7 @@ def _run_revoke(args: argparse.Namespace) -> None:
             }
             provenance = write_payload(payload)
             print(f"provenance: {provenance}")
-            # S7 — the data-repair journal: one row per applied --revoke, under the lock
+            # The data-repair journal: one row per applied --revoke, under the lock
             data_repair_repo.journal(
                 conn,
                 tool="set_aside_fundamentals",
@@ -657,7 +657,7 @@ def main(argv: list[str] | None = None) -> None:
             if args.apply:
                 apply(conn, result)
                 provenance = write_payload(build_payload(result))
-                # S7 — the data-repair journal: one row per --apply, under the lock
+                # The data-repair journal: one row per --apply, under the lock
                 data_repair_repo.journal(
                     conn,
                     tool="set_aside_fundamentals",

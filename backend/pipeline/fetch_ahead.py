@@ -198,7 +198,7 @@ class _Job:
     # X1 — a name still ONBOARDING: the Form 4 leg reads only the filings filed since this date and no 4/A,
     # so the job fetches exactly those (``form4_leg_filings`` — the one rule both use). None = the full walk.
     filed_since: date | None = None
-    # S31 — the company's confirmed PREDECESSOR CIKs (``securities/cik_lineage.py``) not fetched earlier in the
+    # The company's confirmed PREDECESSOR CIKs (``securities/cik_lineage.py``) not fetched earlier in the
     # walk: the Form 4 leg reads each one's submissions after the current CIK's, so the job fetches them too
     predecessors: tuple[str, ...] = ()
 
@@ -341,7 +341,7 @@ class FetchAhead:
                 symbol = wanted
         predecessors: list[str] = []
         if sec.cik:
-            # S31 — the lineage the legs walk (``ingest_thesis._filers``), each CIK fetched once per walk
+            # The lineage the legs walk (``ingest_thesis._filers``), each CIK fetched once per walk
             for p in cik_lineage.predecessor_ciks(self._conn, [sid]).get(sid, ()):
                 if _cik_key(p) not in self._ciks:
                     self._ciks.add(_cik_key(p))

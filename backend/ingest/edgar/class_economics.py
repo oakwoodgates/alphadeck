@@ -178,7 +178,7 @@ _TAIL_QUAL = (
     + _QUAL_RE
     + r"|convertible|common|ordinary|capital))*(?:\s+(?:shares?|stock|stoc\s?k))?)"
 )
-# "Class B-1" is its own class (B1), never "Class B"
+# "Class B-1" is its own class, never "Class B"
 _LETTER_RE = re.compile(r"\b(?:[Cc]lass|[Ss]eries)\s+([A-Z](?:-?\d)?)\b" + _TAIL_QUAL)
 # "Class A, C and D Common Stock": one mention per letter, grouped, so a statement about the list is
 # about each

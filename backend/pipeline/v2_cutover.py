@@ -357,7 +357,7 @@ def surprises(inv: Inventory) -> list[Surprise]:
                 )
             )
 
-    # 8. a data-tenant purity row with no ratifier (D2 moves only ratified rows)
+    # 8. a data-tenant purity row with no ratifier (``pipeline.v2_move`` moves only ratified rows)
     mix = inv.tables.get("fact_revenue_mix")
     if mix is not None:
         n = _ratified(mix, data, is_set=False)
