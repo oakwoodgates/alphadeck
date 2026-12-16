@@ -26,12 +26,11 @@ def in_nightly_window(now: datetime, market_tz: str = "America/New_York") -> boo
     return WINDOW_START <= local < WINDOW_END
 
 
-# --- is a pass actually scheduled or running? (W0/M12) ----------------------------------------------------------
+# --- is a pass actually scheduled or running? -------------------------------------------------
 #
-# The hour window is a blunt rule: a Sunday, or a holiday, at 22:30 has no pass, so a note there told a reader to
-# stay away for nothing. ``nightly_state`` refines it from facts the caller probes (the call-of-record lock, the
-# cron run log), and errs LOUD: any doubt reads ``nightly_window: true``. Inside the hours only; outside them
-# the reply carries no note, as before.
+# The hour window alone is blunt: a Sunday or a holiday at 22:30 has no pass. ``nightly_state``
+# refines it from facts the caller probes (the call-of-record lock, the cron run log) and errs
+# loud: any doubt reads ``nightly_window: true``. Outside the hours the reply carries no note.
 
 # the scheduled pass's lead and tail around RUN_AT (the window's own 22:15 start is RUN_AT 22:30 minus 15 min)
 SCHEDULED_LEAD = timedelta(minutes=15)
@@ -76,14 +75,10 @@ def nightly_state(
     lock_held: bool | None,
     catch_up_owed: bool | None,
 ) -> NightlyState:
-    """PURE. ``lock_held`` / ``catch_up_owed`` are the probes' answers, ``None`` when a probe failed. Order:
+    """Pure. Whether a reply needs the nightly note, and why; errs loud.
 
-    1. outside the window hours: no note;
-    2. a probe failed: ``true`` ("unknown");
-    3. the call-of-record lock is held: ``true`` ("pass running");
-    4. a session day inside RUN_AT - 15 min to RUN_AT + 60 min: ``true`` ("pass scheduled");
-    5. a catch-up is owed (the last expected night has no finished live pass): ``true`` ("catch-up owed");
-    6. otherwise ``false`` with the reason.
+    ``lock_held`` and ``catch_up_owed`` are the probes' answers, ``None`` when a probe failed (which
+    reads ``true``).
     """
     if not in_nightly_window(now, market_tz):
         return NO_NOTE

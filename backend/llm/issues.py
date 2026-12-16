@@ -1,25 +1,10 @@
-"""Which model failure is an issue for the steward's issue log (``db/ops_issue.py``), decided in ONE place.
+"""Which model failure is an issue for the steward's issue log, decided in one place.
 
-Every fail-open handler in a feature module (``keyword_gen``, ``tier_recommendation``, ``flag_explanation``,
-``purity_estimate``, ``chain_decomposition``, ``blueprint``) keeps its own log line and fallback, and adds one
-call: ``note_failure(seam, exc)``. The rule:
-
-- ``LLMUnavailable`` (live calls disabled, or no key) is NOT an issue: it is the deliberate off switch, the normal
-  state in tests, dev and forks. Nothing is reported.
-- ``LLMTruncated`` is ``model_call_truncated``: the call ran and its answer was cut off.
-- Any other exception is ``model_call_failed``.
-
-The report carries the seam name (``llm.seams.SEAMS``) as its subject and the exception's CLASS name as its
-message: never ``str(exc)`` (an SDK error's text can echo the request, a user's thesis), never a user id or a
-company (a model call runs for a user's workspace).
-
-``db.ops_issue`` is imported lazily, inside the call, so importing any module of this package still loads no
-database module (``tests/llm/test_qualify.py``). ``report`` only enqueues and never raises, so this is safe from
-a ``ThreadPoolExecutor`` worker; this function never raises either.
-
-``suppressed()`` turns reporting off while it is open (in every thread): the ``llm.qualify`` host CLI runs inside
-it, because it promises to open no database connection and its failures are trials of a model, not platform
-issues.
+Each feature's fail-open handler calls ``note_failure(seam, exc)``. ``LLMUnavailable`` is the
+deliberate off switch and is not reported; ``LLMTruncated`` is ``model_call_truncated``; anything
+else is ``model_call_failed``. The report carries the seam name and the exception's class name,
+never ``str(exc)``, a user or a company. ``db.ops_issue`` is imported lazily; nothing here raises.
+``suppressed()`` turns reporting off while open.
 """
 
 from __future__ import annotations

@@ -1,12 +1,10 @@
 """``list_indicators`` and ``compute_indicator``: the per-name indicator read as tape context.
 
-``list_indicators`` is the catalog (``GET /dashboards/ticker-lookup/indicators``) kept compact. ``compute_indicator``
-is one spec read for one company (``GET /dashboards/ticker-lookup/{security_id}/indicators``). Both are tape context
-computed by deterministic code: never an input to the call, never an instruction. The view COPIES the API's values and
-computes nothing: the params by name, the window L, the bars used, each line's drawn values as ``[date, value]`` pairs
-(the dates are the bars' own), the last value of each line, the states, the last ten events, the notes, the stale and
-scale notes and the price flag. A cut reply drops the OLDEST drawn values first (every line together) and says how
-many it kept; when even one value per line does not fit it raises ``OutputTooLarge`` naming ``points``.
+``list_indicators`` is the catalog kept compact; ``compute_indicator`` is one spec read for one
+company. Both are deterministic tape context, never a call input. The view copies the API's values
+and computes nothing. A cut reply drops the oldest drawn values first (every line together) and
+says how many it kept; when one value per line does not fit it raises ``OutputTooLarge`` naming
+``points``.
 """
 
 from __future__ import annotations

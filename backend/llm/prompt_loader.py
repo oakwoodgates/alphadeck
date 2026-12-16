@@ -1,20 +1,9 @@
-"""Load the externalized LLM system prompts from files (refactor Slice 3).
+"""Load the LLM system prompts from ``backend/llm/prompts/*.md``.
 
-The prose ``SYSTEM_PROMPT``s live as files (``backend/llm/prompts/*.md``) so a prompt tweak is a reviewable
-one-file PR, not a code edit + redeploy. The tool schemas (``DECOMPOSE_TOOL`` / ``EXPLAIN_TOOL``) and the
-user-message builders STAY in code — they're structured logic that should break loudly on a typo.
-
-**Fail-LOUD:** a missing prompt file is a DEPLOY bug, so this raises ``PromptNotFound`` — deliberately NOT the
-seams' API-key fail-open. The seams call ``load_prompt`` OUTSIDE their fail-open ``try``, so a missing prompt
-surfaces immediately instead of silently drafting nothing.
-
-**Newlines normalized:** CRLF/CR -> LF and leading/trailing newlines stripped, so a file saved with Windows
-line endings (or an editor-added trailing newline) can't change the prompt the model sees. The golden hash in
-the tests is computed on THIS function's output, so it pins the model-visible bytes, not the on-disk bytes.
-
-Cached after first read; with ``Settings.prompt_reload`` set, re-read per call (dev iteration, no restart).
-The files ship via the editable install (``COPY . .`` + ``pip install -e .``), read relative to ``__file__``,
-exactly like ``seed_data/`` — no ``package_data`` needed (a non-editable wheel build would be the exception).
+Tool schemas and user-message builders stay in code. A missing file raises ``PromptNotFound``
+(a deploy bug, not the seams' fail-open). Newlines are normalized and the ends stripped, so the
+model-visible text does not depend on line endings. Cached after the first read unless
+``Settings.prompt_reload`` is set. Files are read relative to ``__file__``.
 """
 
 from __future__ import annotations

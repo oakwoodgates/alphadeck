@@ -1,15 +1,10 @@
 """A thin LLM client: the single facade the app uses to talk to a model API.
 
-Mirrors the repo's ``EdgarClient`` idiom (``ingest/edgar/client.py``): live calls are explicit opt-in
-(``allow_live``), and the vendor SDK is imported lazily inside the provider's live path, so the package imports
-(and the whole test suite runs) with **no** SDK installed and **no** API key. With ``allow_live=False`` or no key,
-every call raises ``LLMUnavailable`` (the offline gate), which every caller turns into fail-open.
-
-The interface is deliberately generic: ``draft_structured(system, user, tool) -> dict`` (one forced tool call,
-its validated args returned) plus ``research(system, user, max_searches) -> str`` (a web-search pass returning
-free-text synthesis). The wire format lives in a provider (``llm/providers/``); this facade resolves the dials
-from Settings and picks the provider. Prompts + schemas live with the feature module (``llm/flag_explanation.py``,
-``llm/chain_decomposition.py``), never here (CLAUDE.md). Which seam runs on which dials: ``llm/seams.py``.
+Live calls are explicit opt-in (``allow_live``) and the vendor SDK is imported lazily, so the
+package imports with no SDK and no key. Offline or keyless, every call raises ``LLMUnavailable``,
+which every caller turns into fail-open. The interface is ``draft_structured`` (one forced tool
+call) and ``research`` (free text). The wire format lives in ``llm/providers/``; prompts and schemas
+live with each feature module.
 """
 
 from __future__ import annotations
@@ -94,13 +89,11 @@ class LLMClient:
         )
 
     def research(self, *, system: str, user: str, max_searches: int) -> str | None:
-        """Run a web-search RESEARCH pass (up to ``max_searches`` searches) and return the model's synthesized
-        TEXT, or ``None`` if it produced none. The result is free text used as CONTEXT for a drafting step,
-        never structured output and never a written fact (INVARIANT #3: the chain stays value-free by the
-        decompose tool's schema, not by this text).
+        """Run a web-search research pass and return the model's text, or ``None`` if it produced
+        none.
 
-        Raises ``LLMUnavailable`` when no live call is possible (offline gate / no key); the caller fails open
-        to the recall-only decompose.
+        The text is context for a drafting step, never a written fact. Raises ``LLMUnavailable``
+        when no live call is possible.
         """
         self._require_live()
         return self._provider.research(

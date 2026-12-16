@@ -1,23 +1,10 @@
-"""Which cards a new fund fits — two plain word-matching reads on the FUND NAME, derived on read (no match
-table, no LLM, #3). Pure: card inputs are passed in; no I/O but the editable wrapper-word file.
+"""Which cards a new fund fits: two plain word-matching reads on the fund name, derived on read.
+Pure; no LLM.
 
-**Theme read** — the fund name against a card's tiered term set, through ``radar.matcher.match_term_set`` (the
-same word-boundary rules the SPAC radar uses, so "IND" cannot match inside "INDEX"). A match is ANY hit, SIGNAL
-or BROAD; both tuples are kept and ``tier`` says which it is ("signal" when any SIGNAL term hit, else "broad").
-BROAD counts on its own because fund names are short (operator decision, reversing the signed plan's Q1): a
-dev check over 24 months found SIGNAL alone matched 5 funds while BROAD added 66, nearly all real theme
-launches. Display only, never a call input.
-
-**Name read** — the fund name against the card's COMPANY members (basket rows whose master row is not a fund,
-in any link, each labeled with its link):
-- a ticker of 3+ characters matches alone, as a case-sensitive word token;
-- a 1-2 character ticker matches only when the name also holds a wrapper word (``fund_wrapper_words.txt``);
-- the company name, legal suffixes stripped, matches as a whole phrase (case-insensitive), only when the
-  cleaned name is 2+ words or one word of 5+ letters.
-The matched token rides along as provenance. A funds-only wrapper ("2X Long <TICKER>") filed on a card's company
-is a retail-attention read on that company — display only: never a call input (#4).
-
-Private-to-public filings (old confidential filings SEC released) are left out of matching unless asked for.
+The theme read matches the name against a card's term set (``radar.matcher.match_term_set``); a
+signal or broad hit counts, because fund names are short. The name read matches a card's company
+members by ticker or cleaned company name, with stricter rules for short tickers. Display only,
+never a call input (invariant #4). Private-to-public filings are left out unless asked for.
 """
 
 from __future__ import annotations
@@ -83,10 +70,10 @@ def strip_marks(fund_name: str) -> str:
 def _phrase(
     words: str, *, ignore_case: bool = True, hyphen_joins: bool = False, short: bool = False
 ) -> re.Pattern[str]:
-    """A whole-word phrase. ``hyphen_joins`` (the name read) treats ``-`` as part of the word, so a ticker or a
-    company name never matches beside a hyphen ("Q" in "Q-ZEN", "Acme" in "Acme-500"). ``short`` (a 1-2
-    character ticker only) also refuses a neighbor of ``.``, ``&``, ``/`` or ``'`` ("Q" in "Q&R 500", "U.Q.",
-    "Q/z"): a letter or two beside punctuation is an abbreviation, not a ticker."""
+    """A whole-word phrase. ``hyphen_joins`` treats ``-`` as part of the word; ``short`` (a 1-2
+    character ticker) also refuses a neighbor of ``.``, ``&``, ``/`` or ``'``, where a letter or two
+    is an abbreviation.
+    """
     body = r"\s+".join(re.escape(w) for w in words.split())
     edge = "A-Za-z0-9-" if hyphen_joins else "A-Za-z0-9"
     if short:

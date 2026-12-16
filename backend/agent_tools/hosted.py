@@ -1,33 +1,9 @@
-"""The hosted agent tools endpoint: the same server, mounted in the API at ``/mcp`` (Streamable HTTP, stateless).
+"""The hosted agent tools endpoint: the same server, mounted in the API at ``/mcp`` (stateless).
 
-Pure composition over the MCP SDK; no auth logic of its own. ``ALPHADECK_PUBLIC_ORIGIN`` set = ``app/main.py``
-calls ``mount_hosted``; unset = nothing here is imported (docs/AGENT_TOOLS.md §Hosted endpoint).
-
-* **The login door IS the verifier.** A bearer is valid when the API's own gate accepts it: ``MeVerifier`` asks
-  ``GET /auth/me`` in-process (``httpx.ASGITransport``, no socket) with that bearer and nothing else, so a revoked
-  token, a disabled user, the system token (403 at ``/auth/me``: it is not a user) and a session cookie alone are
-  all 401 here. No cache: a revocation bites on the next request. A personal access token is ``client_id="pat"``
-  with its role's scopes; an OAuth access token (docs/CONNECTORS.md) carries the connected app's client id, the
-  scopes the user granted and the resource it was issued for, from ``/auth/me``'s ``token`` object.
-* **The audience is checked.** An OAuth token carries the resource STORED with it, and the SDK's
-  ``BearerAuthBackend`` refuses one that is not this endpoint's URL (a token with no stored resource included).
-  A personal access token has no resource (it is the user's own key to the whole API): it is given this
-  endpoint's, so the same check passes it.
-* **Every API read rides the caller's bearer.** ``hosted_client_for`` builds, per tool call, an ``ApiClient`` over
-  the same in-process transport with the request's token; the API's gate then scopes it to the caller's own
-  workspace. Nothing here names a tenant; the call closes the client when it ends (``server.track``).
-* **Two routes, never a Mount.** A Starlette ``Mount("/mcp")`` answers ``POST /mcp`` with a 307 to ``/mcp/``, and a
-  redirect strips the client's Authorization header. So ``/mcp`` is one ``Route`` (GET, POST, DELETE) wrapped
-  exactly as the SDK's own ``streamable_http_app`` wraps it, plus the RFC 9728 protected-resource document at
-  ``/.well-known/oauth-protected-resource/mcp``.
-* **A refused bearer is reported.** ``_ReportingBearerBackend`` is the SDK's ``BearerAuthBackend`` that hands
-  every refusal (not accepted at ``/auth/me``, or issued for another resource) to ``on_refused`` as the bearer's
-  sha256 (``app.main`` passes ``app.access_issues.RefusalReporter``, which only enqueues: ``agent_tools`` may not
-  import the database layer). A request
-  with no bearer at all is a client discovering the sign-in, never a refusal.
-* **The principal per request.** ``_PrincipalMiddleware`` (inside ``AuthContextMiddleware``) sets
-  ``CURRENT_PRINCIPAL`` from the verified token for the request's own task context; the SDK carries that context
-  to the tool handler, so interleaved callers never see each other's.
+A bearer is valid when ``GET /auth/me`` accepts it in-process (``MeVerifier``), with no cache; an
+OAuth token must have been issued for this endpoint. Every API read rides the caller's own bearer.
+``/mcp`` is a ``Route``, never a ``Mount``: a ``Mount`` redirects ``POST /mcp``, and the redirect
+strips the Authorization header. A refused bearer goes to ``on_refused`` as its sha256.
 """
 
 from __future__ import annotations
@@ -329,11 +305,12 @@ def build_hosted(
     run_at: str = "22:30",
     on_refused: RefusalHook | None = None,
 ) -> Hosted:
-    """Compose the endpoint over ``api_app`` (the API itself: the verifier and every tool read go through it
-    in-process). ``clock`` is injectable for the nightly-window note's tests. ``probes`` (W0/M12) tell the note
-    whether a pass is running or owed; without them every reply inside the hours reads ``true`` ("unknown"), the
-    loud side. ``run_at`` is the cron's ``HH:MM`` (``Settings.cron_run_at``). ``on_refused`` hears each refused bearer
-    (``_ReportingBearerBackend``)."""
+    """Compose the endpoint over ``api_app``; the verifier and every tool read go through it.
+
+    ``probes`` tell the nightly-window note whether a pass is running or owed; without them
+    every reply inside the hours reads ``true``. ``run_at`` is the cron's ``HH:MM``.
+    ``on_refused`` hears each refused bearer.
+    """
     run_time = parse_run_at(run_at)
     resource_url = connector_url(public_origin)
     metadata_url = str(build_resource_metadata_url(AnyHttpUrl(resource_url)))

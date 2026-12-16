@@ -1,14 +1,9 @@
-"""``list_theses``: every card with the nightly record in effect at the as-of (``GET /theses?with_call=true``).
+"""``list_theses``: every card with the nightly record in effect at the as-of.
 
-The queue is the ``/theses`` order filtered to live cards whose record is ARMED and dated the as-of itself (a stale
-record, ``record_asof < asof``, is never in it: the Board bars a previous-date call from its Decision Queue). It is
-never sorted.
-
-``cards`` is ordered QUEUE-FIRST so the first page holds the whole queue: the queue cards in full, in queue order
-(each with its record's first fired trigger), then the other live cards briefly in ``/theses`` order, then the archived
-cards briefly. A full record is lean: ``ticker`` is omitted when null, ``archived`` / ``stale`` / ``reconstructed``
-when false. A card with no nightly record carries ``no_record: true`` beside ``state: null``. Every value is copied from the API's JSON; ``stale``,
-``trigger_count`` and the counts only compare and count them.
+The queue is the ``/theses`` order filtered to live cards whose record is armed and dated the as-of
+itself; it is never sorted. ``cards`` is ordered queue-first so the first page holds the whole
+queue in full, then the other live cards briefly, then the archived ones. A card with no nightly
+record carries ``no_record: true``. Every value is copied from the API's JSON.
 """
 
 from __future__ import annotations

@@ -1,25 +1,11 @@
 """Qualify one model on one LLM seam with live calls, before that seam's model dial moves.
 
-``python -m llm.qualify --seam <name> --model <provider:model or bare id> --input <file.json> [--repeat N]``
+``python -m llm.qualify --seam <name> --model <provider:model> --input <file.json>``
 
-Fake-client tests prove the wiring only. This sends the seam's REAL system prompt and REAL tool, built by the
-feature module's own function (``generate_keywords``, ``explain_flag`` and the rest), through a client on that
-seam's dials with only the model overridden. The client is wrapped so each model call is timed and its raw
-arguments kept; what the feature then does with them is not judged here. Per call it prints the provider, model,
-latency, whether a tool call came back, whether its arguments validate against the tool's JSON Schema, and
-whether the truncation warning fired.
-
-The ``research`` seam returns free text, not a tool call: it runs the tail-sweep
-(``chain_decomposition.research_tail_sweep``, the seam's discovery caller) with the input's narrative and names,
-and per run prints the provider, model, latency, whether text came back and its length.
-
-It opens no database connection and writes nothing. Each run is a live, paid call (more than one for a feature
-that batches; a research run also pays for its web searches). With no key for the provider it exits 2 before any
-call.
-
-Exit codes: 0 every call of every run returned valid arguments with no truncation (research: every run returned
-non-empty text); 1 otherwise; 2 a usage or configuration error (bad arguments, an input the feature does not send
-to the model, no key).
+It sends the seam's real prompt and tool with only the model overridden, and prints per call the
+provider, model, latency, and whether the tool call came back, validated and was truncated. No
+database connection, no writes; each call is paid. Exit 0 all valid, 1 otherwise, 2 a usage or
+configuration error.
 """
 
 from __future__ import annotations

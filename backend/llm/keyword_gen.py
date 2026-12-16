@@ -1,14 +1,9 @@
-"""The thesis→keyword generator (discovery Slice 2a) — the LLM's FIRST bounded job in the EDGAR-first
-architecture (the second is the directed tail-sweep).
+"""The thesis-to-keyword generator: EDGAR full-text search keywords for a narrative.
 
-Given a narrative, generate the EDGAR full-text search keywords that enumerate the theme's US filers, split into
-two tiers: **SIGNAL** (specific/discriminating terms — incl. adjacent-mechanism terms so CNS-adjacents surface —
-a single hit places a company) and **BROAD** (collision-prone terms that count only toward the >=2-overlap rule;
-a single BROAD-only match goes to the verify tier, never auto-placed). Cheap, bounded, no web search.
-
-The LLM only PROPOSES keywords; the deterministic EFTS enumerator + the precision filter + exact CIK membership
-DECIDE the universe (INVARIANT #11). It sources no number (#3). Fail-open: any trouble -> ``None`` (the caller
-then has no EFTS keywords for this thesis and degrades to the LLM tail-sweep / hand-authoring).
+Keywords come in two tiers: signal terms (a single hit places a company) and broad terms
+(collision-prone, counting only toward the overlap rule). The model only proposes; the
+deterministic enumerator, the precision filter and exact CIK membership decide the universe
+(invariant #11). It sources no number (invariant #3). Any failure returns ``None``.
 """
 
 from __future__ import annotations
@@ -69,11 +64,10 @@ def _clean(terms: Any) -> list[str]:
 
 
 def generate_keywords(client: Any, narrative: str) -> tuple[list[str], list[str]] | None:
-    """Generate the ``(signal, broad)`` keyword tiers for a narrative, or ``None`` on ANY failure — fail-open:
-    no key / live disabled / timeout / SDK error / no tool call / blank narrative / empty result -> ``None``.
+    """The ``(signal, broad)`` keyword tiers for a narrative, or ``None`` on any failure.
 
-    ``client`` only needs a ``draft_structured(system, user, tool)`` method (the real ``LLMClient`` or a test
-    fake). It sources NO number; the no-number bound rests on the schema (no number field) + the prompt.
+    ``client`` needs only a ``draft_structured(system, user, tool)`` method. The schema has no
+    number field.
     """
     if not narrative or not narrative.strip():
         return None

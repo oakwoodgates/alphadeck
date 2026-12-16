@@ -1,12 +1,10 @@
-"""``get_discovery``: what discovery found for a card (``GET /workbench/theses/{id}/runs`` then ``/runs/{run_id}``;
-``section="terms"`` also reads the thesis for its term set; undated).
+"""``get_discovery``: what discovery found for a card (``GET /workbench/theses/{id}/runs``, then
+``/runs/{run_id}``; undated).
 
-A slice (``status`` and/or ``segment``) first page carries the run's id, ``written_at`` and the slice's own counts
-instead of the whole report (``section="report"`` reads it). The default reply keeps the run's report (the #9 visibility: failed, capped and empty terms whole), the placements counted
-by status, source and segment, and the ONE paged list of placements in the run's order, narrowed by ``status`` and/or
-``segment``. VERIFY and off-thesis are recommendations, never deletions. A card with no saved run answers with an empty
-``runs`` list and a note, never an error. Every value is copied from the API's JSON; this module counts entries,
-filters rows on a copied field and cuts strings.
+The default reply keeps the run's report (failed, capped and empty terms whole, invariant #9), the
+placements counted by status, source and segment, and one paged placement list in the run's order.
+VERIFY and off-thesis are recommendations, never deletions. A card with no saved run answers an
+empty ``runs`` list and a note. Every value is copied from the API's JSON.
 """
 
 from __future__ import annotations

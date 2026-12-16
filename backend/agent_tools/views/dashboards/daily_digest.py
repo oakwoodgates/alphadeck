@@ -1,13 +1,10 @@
-"""``daily-digest``: what the last pass changed, what is due, the insider purchases, the tape on armed names and
-what is forming (``GET /dashboards/daily-digest``, dated; display only).
+"""``daily-digest``: what the last pass changed, what is due, insider purchases, the tape on armed
+names and what is forming (``GET /dashboards/daily-digest``, dated; display only).
 
-The default reply keeps the counts, the nights, what is forming and the positions whole, then the leading rows of each
-list (the API's order; the tape shows its first AND last rows, since the API lists rises first and the falls sit at the
-tail): ``last_night.cards`` is the ONE paged list (the rest continues by cursor); the tape, insider
-and due lists show their leading rows and carry the full count beside them (the tape also says how many of each end
-it shows; ``section`` reads one in full). ``section="last_night"`` cuts each card's lines at ``LINES_SHOWN`` (with
-``lines_total``) so a page always fits; with ``thesis`` it returns that ONE card with every line, paged by line.
-Every value is copied from the API's JSON; entries are only counted and strings cut (with their full length).
+The default reply keeps the counts, nights, forming cards and positions whole;
+``last_night.cards`` is the one paged list, and other lists show leading rows beside a full count
+(the tape shows both ends). ``section="last_night"`` cuts each card's lines at ``LINES_SHOWN``.
+Every value is copied from the API's JSON.
 """
 
 from __future__ import annotations

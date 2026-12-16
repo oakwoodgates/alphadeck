@@ -1,21 +1,10 @@
-"""The pure parser for an EDGAR submission header (``<accession>.hdr.sgml``) — the fund launch radar's one
-source of fund facts (docs/FUND_RADAR.md).
+"""The pure parser for an EDGAR submission header (``<accession>.hdr.sgml``), the fund launch
+radar's one source of fund facts.
 
-The header is SGML with UNCLOSED leaf tags (``<SERIES-NAME>Some Fund`` runs to the end of the line) and a
-handful of paired containers. Read line by line: a leaf tag carries its value on the same line, so no tree is
-needed and a raw ``&`` in a name ("Science &Technology") is just text — the names are NOT HTML-unescaped
-(``&Technology`` would be mangled by a lenient decoder).
-
-What it reads:
-- the envelope: accession, form, ``ACCEPTANCE-DATETIME`` (ET wall clock → an aware instant, via the shared
-  ``parse_header_acceptance``), ``FILING-DATE``, ``EFFECTIVENESS-DATE``, the ``<PRIVATE-TO-PUBLIC>`` flag and
-  the RELEASE date from the first line (``<SEC-HEADER>….hdr.sgml : 20261104``);
-- the filers: one ``<FILER>`` block per co-registrant (CIK + conformed name);
-- the series: ``<NEW-SERIES>`` (a new fund), ``<NEW-CLASSES-CONTRACTS>`` (new share classes on an existing
-  fund) and ``<SERIES>`` inside ``<EXISTING-SERIES-AND-CLASSES-CONTRACTS>`` (existing funds), each with its
-  classes (class ID, name, optional ticker).
-
-A header with no series block (S-1, N-8A) parses to an empty ``series`` tuple. Pure: no I/O, no clock.
+The header is SGML with unclosed leaf tags, read line by line. Names are not HTML-unescaped, so a
+raw ``&`` stays text. It reads the envelope (accession, form, acceptance, dates, the
+private-to-public flag), the filers and the series with their classes. A header with no series block
+parses to an empty ``series`` tuple. Pure: no I/O, no clock.
 """
 
 from __future__ import annotations

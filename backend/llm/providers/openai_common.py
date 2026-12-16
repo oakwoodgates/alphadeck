@@ -1,11 +1,9 @@
-"""What the two OpenAI providers share: the key variable, the default base URL, the error class and the one POST.
+"""What the two OpenAI providers share: the key variable, the default base URL, the error class, the
+one POST and the model check.
 
-``openai`` (Chat Completions, ``openai_compat.py``) and ``openai-responses`` (the Responses API,
-``openai_responses.py``) speak different request shapes to the same endpoint family. Both read the same key
-(late, from ``ALPHADECK_LLM_OPENAI_API_KEY``), the same base URL (``Settings.openai_base_url``) and the same
-reasoning-effort setting, and send through this one POST: no retry, no streaming, an error status raised with the
-status and the error's ``type`` and ``code`` only, never the body (it can echo request content or a key prefix). They share the model check too (``check_model``, one GET of the
-models route).
+Chat Completions (``openai_compat.py``) and the Responses API (``openai_responses.py``) read the
+same key (``ALPHADECK_LLM_OPENAI_API_KEY``), base URL and reasoning-effort setting. The POST has no
+retry and no streaming, and an error carries the status and error identifiers only, never the body.
 """
 
 from __future__ import annotations
@@ -36,10 +34,11 @@ API_KEY_ENV = "ALPHADECK_LLM_OPENAI_API_KEY"
 
 
 class OpenAICompatError(RuntimeError):
-    """The endpoint answered with an error status. The seams catch it like any SDK error and fail open (and log
-    it verbatim), so the message carries only the status and the body's ``error.type`` / ``error.code`` when
-    they are short identifiers: never the body itself, which can echo request content or a key prefix.
-    ``status_code`` holds the HTTP status (``error_summary`` logs it)."""
+    """The endpoint answered with an error status (``status_code``).
+
+    The message carries only the status and short ``error.type`` / ``error.code`` identifiers, never
+    the body, which can echo request content or a key prefix.
+    """
 
     def __init__(self, message: str, *, status_code: int | None = None) -> None:
         super().__init__(message)
@@ -108,14 +107,12 @@ def _error_fields(resp: Any) -> list[tuple[str, str | None]]:
 def check_model(
     *, provider: str, base_url: str | None, api_key: str | None, model: str, timeout_s: float
 ) -> ModelCheck:
-    """Both OpenAI providers' model check: one ``GET {base_url}/models/{model}`` (OpenAI's "Retrieve model"). No
-    model call, no retry. Never raises.
+    """Both OpenAI providers' model check: one ``GET {base_url}/models/{model}``, no retry. Never
+    raises.
 
-    ``found`` on a 2xx. ``not_found`` only on HTTP 404 whose body's ``error.code`` is ``model_not_found``, what
-    OpenAI answers for a model id it does not have (or the key cannot use). A 404 without that code is
-    ``unverified``: an OpenAI-compatible server may offer no models route at all. Every other answer or failure is
-    ``unverified``, with a sentence that holds no key and no response body (an auth error body can quote the
-    key's start)."""
+    ``not_found`` only on HTTP 404 with ``error.code`` ``model_not_found``; anything else that is
+    not a 2xx is ``unverified``. The detail never holds the key or a response body.
+    """
     if not api_key:
         return ModelCheck("unverified", NO_KEY)
     try:

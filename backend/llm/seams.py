@@ -1,12 +1,9 @@
 """The seam table: every LLM seam the app runs, and the Settings dials each one reads.
 
-Each seam keeps its OWN dials so tuning one never disturbs another (the Opus research pass, the Sonnet decompose,
-the Haiku flag, keyword, tier and purity drafters). ``client_for(seam)`` builds the live ``LLMClient`` for a seam;
-the ``app.deps`` factories call it through ``app.llm_routing.seam_client`` (the steward's route in force, read
-outside this package), and tests override those factories with fakes.
-
-A model setting may be written ``provider:model`` (``llm.providers.split_model_setting``); a bare model id runs on
-Anthropic, as every seam does today.
+Each seam keeps its own dials, so tuning one never disturbs another. ``client_for(seam)`` builds the
+live ``LLMClient``; the ``app.deps`` factories call it through ``app.llm_routing.seam_client``, and
+tests override those factories with fakes. A model setting may be ``provider:model``; a bare model
+id runs on Anthropic.
 """
 
 from __future__ import annotations
@@ -88,13 +85,12 @@ SEAMS: dict[str, Seam] = {
 def client_for(
     seam: str, *, model_setting: str | None = None, max_tokens: int | None = None
 ) -> LLMClient:
-    """The live ``LLMClient`` for ``seam``, on that seam's dials. Fail-open by contract: with no API key every
-    call raises ``LLMUnavailable``, which each feature turns into no draft. An unknown seam name is a code bug
-    and raises ``LLMConfigError``.
+    """The live ``LLMClient`` for ``seam``, on that seam's dials.
 
-    ``model_setting`` (``provider:model`` or a bare id) and ``max_tokens``, when given, replace the seam's
-    Settings values: the steward's route in force (``app/llm_routing.py`` reads it; this package reads no
-    database). ``None`` keeps the Settings value."""
+    With no API key every call raises ``LLMUnavailable``. An unknown seam raises ``LLMConfigError``.
+    ``model_setting`` and ``max_tokens``, when given, replace the seam's Settings values (the
+    steward's route in force); ``None`` keeps them.
+    """
     spec = SEAMS.get(seam)
     if spec is None:
         raise LLMConfigError(f"unknown LLM seam {seam!r}; known: {', '.join(SEAMS)}")

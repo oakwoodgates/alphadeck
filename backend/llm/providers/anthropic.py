@@ -101,13 +101,10 @@ class AnthropicProvider:
         return anthropic.Anthropic(**kwargs)
 
     def check_model(self, model: str, *, timeout_s: float = 5.0) -> ModelCheck:
-        """Ask the Models API whether ``model`` exists: ``GET /v1/models/{model_id}`` through the SDK's
-        ``client.models.retrieve`` (it takes an id or an alias). No model call, one request: the SDK's retries are
-        off. Never raises.
+        """Ask the Models API whether ``model`` exists (one request, SDK retries off). Never raises.
 
-        ``found`` on a 200. ``not_found`` only on the documented answer for a missing resource: HTTP 404 with
-        error type ``not_found_error``. A 404 without it (a proxy at a custom base URL with no models route) and
-        every other failure is ``unverified``, with a sentence that holds no key and no response body.
+        ``not_found`` only on HTTP 404 with error type ``not_found_error``; any other failure,
+        including a 404 without it, is ``unverified``. The detail holds no key and no response body.
         """
         if not self.api_key:
             return ModelCheck("unverified", NO_KEY)
@@ -141,12 +138,12 @@ class AnthropicProvider:
     def draft_structured(
         self, *, system: str, user: str, tool: ToolSpec, model: str, max_tokens: int
     ) -> dict[str, Any] | None:
-        """Force the model to call ``tool`` once and return its input dict, as the model wrote it: nothing here
-        validates it against the tool's schema (a caller reads each field defensively).
+        """Force the model to call ``tool`` once and return its input dict unvalidated, or ``None``
+        with no tool call.
 
-        Raises ``LLMUnavailable`` when no live call is possible (no key), and ``LLMTruncated`` (carrying the
-        partial input, if any) when the reply was cut off at ``max_tokens`` or paused (``pause_turn``). Returns
-        ``None`` if the model returned no tool call."""
+        Raises ``LLMUnavailable`` with no key, and ``LLMTruncated`` (carrying the partial input)
+        when the reply was cut off at ``max_tokens`` or paused.
+        """
         client = self._live_client()
         # STREAM (not create): a large structured call is a LONG generation (the decompose organizer runs
         # ~70-80s / ~4k tokens on a broad thesis), and a non-streaming request that long is dropped server-side
@@ -196,12 +193,12 @@ class AnthropicProvider:
     def research(
         self, *, system: str, user: str, max_searches: int, model: str, max_tokens: int
     ) -> str | None:
-        """Run a web-search RESEARCH pass and return the model's synthesized TEXT (the concatenated text blocks),
-        or ``None`` if it produced none. The server-side web_search tool is offered with ``max_searches`` uses and
-        the model MAY use it (``tool_choice=auto``), the opposite of ``draft_structured``'s one FORCED tool.
+        """Run a web-search research pass and return the model's text blocks joined, or ``None`` if
+        it produced none.
 
-        Raises ``LLMUnavailable`` when no live call is possible (no key), and ``LLMTruncated`` (carrying the
-        text so far, if any) when the reply was cut off at ``max_tokens`` or paused (``pause_turn``).
+        The web_search tool is offered with ``max_searches`` uses and the model may use it. Raises
+        ``LLMUnavailable`` with no key, and ``LLMTruncated`` (carrying the text so far) when the
+        reply was cut off or paused.
         """
         client = self._live_client()
         # STREAM (not create): the web-search pass is also a LONG Opus generation (multiple searches + synthesis),

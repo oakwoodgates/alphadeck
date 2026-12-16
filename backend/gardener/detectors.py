@@ -1,16 +1,9 @@
-"""Deterministic 10-Year Thesis Gardener detectors (`backend/gardener/detectors.py`).
+"""Deterministic Thesis Gardener detectors: no LLM and no notification (invariants #3 and #7).
 
-100% deterministic, zero LLM, zero Slack push (Invariants #3 & #7):
-- ``detect_lifecycle_events``: bankruptcy (8-K Item 1.03), merger/control close (8-K Item
-  2.01 / 5.01), exchange delisting (Form 25 / 25-NSE with warrant/preferred suppression via
-  ``form25.delisted_class_is_other``), and deregistration (Form 15 / 15F with active-ticker
-  suppression via ``submissions.edgar_tickers``).
-- ``detect_mention_drop``: flags when a company previously matched >=1 SIGNAL term in its
-  prior 10-K Item 1 and now matches 0 in its newest 10-K Item 1.
-- ``detect_new_entrants_from_profiles``: deterministic word-boundary match of newly filed
-  10-K/20-F/40-F/S-1/F-1 Item 1 profiles against a card's card-wide and per-link SIGNAL terms.
-- ``detect_radar_matches``: wraps existing ``radar.fund_match`` and ``radar.spac`` matches
-  into quiet Inbox signals.
+``detect_lifecycle_events`` reads bankruptcy, merger close, delisting and deregistration filings;
+``detect_mention_drop`` flags a company whose newest 10-K Item 1 matches no signal term its prior
+one did; ``detect_new_entrants_from_profiles`` matches newly filed business profiles against a
+card's signal terms; ``detect_radar_matches`` wraps radar matches into quiet Inbox signals.
 """
 
 from __future__ import annotations
@@ -196,15 +189,10 @@ def detect_lifecycle_events(
 ) -> list[LifecycleSignal]:
     """Deterministically detect corporate lifecycle events from an EDGAR submissions JSON.
 
-    Reuses PR #655 helpers (``deregistration``, ``delisting_filings``, ``form8k_filings``,
-    ``edgar_tickers``):
-    - 8-K ``Item 1.03`` -> ``bankruptcy_8k``
-    - 8-K ``Item 5.01`` (with or without ``2.01``), or ``Item 2.01`` when ``edgar_tickers``
-      is empty -> ``merger_close_8k`` (suppresses active acquirer 2.01-only noise)
-    - Form ``25`` / ``25-NSE`` -> ``delisting_form25``, suppressing warrant/preferred removals
-      when ``form25_is_other(accession)`` returns ``True``
-    - Form ``15`` / ``15F`` -> ``deregistration_form15``, suppressed when ``edgar_tickers``
-      is non-empty (active-ticker false-positive guard)
+    8-K item 1.03 is ``bankruptcy_8k``; item 5.01, or item 2.01 with no active ticker, is
+    ``merger_close_8k``; Form 25 is ``delisting_form25`` unless ``form25_is_other`` says another
+    class was removed; Form 15 is ``deregistration_form15`` unless the company still has active
+    tickers.
     """
     raw_cik = str(submissions.get("cik") or "").strip()
     cik10 = raw_cik.zfill(10) if raw_cik.isdigit() else raw_cik

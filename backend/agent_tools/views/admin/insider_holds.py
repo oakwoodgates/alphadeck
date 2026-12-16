@@ -1,17 +1,10 @@
-"""``get_insider_holds``: the steward's Held insider rows panel (``GET /admin/insider-holds``, undated, read live).
+"""``get_insider_holds``: the steward's Held insider rows panel (``GET /admin/insider-holds``,
+undated, read live).
 
-A held row is a Form 4 transaction the ingest held because the filing's own date cannot be true. The API buckets
-each one with the same ladder the insider read runs: ``owed`` (the one loud bucket: no decision, not placed by the
-rule), ``placed_by_rule``, ``filer_corrected``, ``decided``, ``dismissed`` and ``amendment_row``. The default reply
-keeps the counts, the buckets in the backend's words and the owed rows (brief), trimmed to the budget with the
-cursor to read on; a bucket section pages that bucket's brief rows in the API's order; ``one`` with a ticker reads
-that ticker's rows in full, every bucket, with each row's history of decisions.
-
-Every value is copied from the API's JSON: the view never sorts, derives a date or decides whether a suggested date
-is right (``suggested_date``, ``agrees``, ``suggestion_basis``, ``suggestion_words`` and the filing's window
-``window_from`` / ``window_to`` are the API's own reading of the filing's fields, ``copies`` its other securities'
-holds of the same row, and the dates "as filed" are the filing's text verbatim: evidence, never a correction). A
-decision's ``decided_by`` is the steward's user id and display name, never an email (the API's own rule).
+A held row is a Form 4 transaction held because the filing's own date cannot be true; the API
+buckets each, and ``owed`` is the one loud bucket. The default reply keeps the counts and the owed
+rows in brief; a bucket section pages that bucket; ``one`` reads a ticker's rows in full. Every
+value is copied from the API's JSON; a suggested date is evidence only.
 """
 
 from __future__ import annotations

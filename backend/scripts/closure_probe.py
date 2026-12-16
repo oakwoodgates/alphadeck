@@ -1,39 +1,9 @@
-"""Run the backend suite at NYSE closure instants and at a control a week earlier: the failures only a closure has.
+"""Run the backend suite at NYSE closure instants and at controls: the failures only a closure has.
 
-F5 (framework-completion plan §3.3). CI broke on Thanksgiving twice (#680, #690) on tests that took "today" or "the
-night before" as a market session. ``ALPHADECK_TEST_MARKET_NOW`` pins the market clock for a whole pytest run
-(``tests/market_clock_probe.py``, wired by ``tests/conftest.py``); this script runs the suite once per instant with
-``--junitxml`` and compares each closure-side run with its control. A failure in both is noise from the pin itself
-(the market day runs weeks ahead of transaction time: staleness ages, known-at caps); a failure only on the closure
-side is a calendar bug to fix.
-
-    cd backend && .venv/Scripts/python.exe scripts/closure_probe.py --out DIR [--pair CLOSURE,CONTROL ...]
-        [--with-mlk] [--dry-run | --diff-only] [--max-run-min 20] [-- PYTEST_ARGS ...]
-
-**Instants** (ISO with offset, each later than now): by default these pairs, noon ET unless stated:
-
-    Fri 2026-12-25          vs Fri 2026-12-18         today is a closure (#680)
-    Mon 2026-12-28          vs Mon 2026-12-21         the session after a Friday closure (#690)
-    Thu 2026-12-24 23:00    vs Thu 2026-12-17 23:00   the night before a closure (the action day crosses it)
-    Fri 2027-01-01          vs Fri 2026-12-18         a closure across a year boundary
-    Mon 2027-01-04          vs Mon 2026-12-21         the session after it
-    --with-mlk adds: Mon 2027-01-18 vs Mon 2027-01-11, Tue 2027-01-19 vs Tue 2027-01-12
-
-``--pair`` (repeatable) replaces them. A control shared by two pairs runs once (8 runs by default, 12 with MLK).
-
-**Runs**, one at a time, from ``backend/`` with this interpreter: ``python -m pytest PYTEST_ARGS
---junitxml=DIR/<label>.xml`` with the env var set, output to ``DIR/<label>.log`` (``<label>`` is the instant in ET,
-``2026-12-25T1200``). PYTEST_ARGS default to ``-n 4`` (CI's). Prod's nightly (22:20-23:30 ET) shares the Postgres
-server: a run that could reach it within ``--max-run-min`` does not start until 23:30. ``--dry-run`` prints the runs;
-``--diff-only`` compares the junit files already in DIR (no run, no clock check).
-
-**Output**: ``DIR/differential.txt`` (also printed) and ``DIR/differential.json``: per pair, the closure-only failures
-(a failure or an error) with the first line of each message, the noise (failing in both), the control-only failures,
-and the tests the closure run skipped but its control did not (a lost database connection skips a test, which hides
-its failure).
-
-**Exit**: 1 on any closure-only failure; 3 when there is none but a closure run skipped tests its control ran (not
-comparable: re-run it); 2 on bad arguments or a missing junit file; else 0.
+``ALPHADECK_TEST_MARKET_NOW`` pins the market clock per run; each closure run (``DEFAULT_PAIRS`` or
+``--pair``) is compared with its control a week earlier. A failure on both sides is noise from the
+pin; one only on the closure side is a calendar bug. Exit 1 on a closure-only failure, 3 when a
+closure run skipped tests its control ran, 2 on bad arguments.
 """
 
 from __future__ import annotations

@@ -1,33 +1,9 @@
-"""The narrative→chain DECOMPOSE drafter — the SECOND LLM seam (Slice 5b), on the proven `backend/llm`
-plumbing the flag drafter (#59) established.
+"""The narrative-to-chain decompose drafter: segments of a value chain and the names in each.
 
-Given an operator's narrative, draft a value chain: 2-6 **segments** (links in the chain, each with a label +
-descriptor) and the **names** that sit in each. The organize output is STRUCTURE + ASSIGNMENT only — no
-per-name prose: every placed/verify name's thesis-fit sentence is authored by the batched ``narrate_placements``
-step below (the prose reroute — per-name prose in the organize call scaled its OUTPUT with the universe and
-truncated the tool JSON past ``llm_decompose_max_tokens``, collapsing large drafts to 0 segments; narration is
-batched and structurally immune). It is a drafting aid the operator ratifies, never a decision.
-
-EDGAR-FIRST DISCOVERY (Slice 4): the names no longer come from the model's recall. The deterministic EDGAR
-full-text enumerator finds the US-listed universe (``workbench.discovery``); the directed ``research_tail_sweep``
-below adds the foreign / brand-new tail EFTS can't see. Their combined synthesis is threaded into
-``decompose_narrative`` as ``research_context`` so the model only ORGANIZES a stable, deterministic name set into
-value-chain segments — never enumerates it. Research is CONTEXT only — INVARIANT #3 stays structural (the tool
-schema below has no number field). Fail-open throughout: with no context the decompose runs recall-only, never an
-empty draft; the reconciler (``workbench.chain_draft.resolve_discovered_chain``) then guarantees per-CIK that no
-deterministically-found name is dropped by the organizer's layout.
-
-THE BOUNDS (carried from the gate-1 plan):
-- **Never a number** (INVARIANT #3). The prompt + tool schema forbid any price / %% / share count / cash /
-  runway / market cap / catalyst value; the response carries no value field. This half of the bound rests on
-  the PROMPT — Sonnet is the adherence lever, and the gate-2 MANUAL no-number-in-the-prose check is its real
-  test (a fake-client unit test cannot exercise a prompt).
-- **A name is a discovery suggestion, never a decision** (INVARIANT #11). This module proposes
-  ``{name, ticker?}``; exact master membership DECIDES, downstream in ``workbench.chain_draft`` — the
-  model's ticker is a best-guess key, never trusted as the id.
-- **Fail-open.** Every failure path (no key, live disabled, timeout, SDK error, no tool call, blank
-  narrative) returns ``None`` — the draft endpoint then returns an empty draft and hand-authoring is
-  untouched.
+The model organizes a name set found by the deterministic EDGAR enumerator and the tail-sweep; it
+never enumerates the universe, and it writes no per-name prose (``narrate_placements`` does). Never
+a number (invariant #3): the schema has no value field. A name is a suggestion; exact master
+membership decides (invariant #11). Every failure returns ``None``.
 """
 
 from __future__ import annotations
@@ -114,22 +90,12 @@ DECOMPOSE_TRUNCATED = "_truncated"
 def decompose_narrative(
     client: Any, narrative: str, *, research_context: str | None = None
 ) -> dict[str, Any] | None:
-    """Draft a value-chain decomposition from a narrative. Returns the model's tool input
-    (``{"segments": [...]}``) or ``None`` on ANY failure — fail-open: no key / live disabled / timeout / SDK
-    error / no tool call / blank narrative → ``None`` (the draft endpoint then returns an empty draft, and
-    hand-authoring is untouched).
+    """Draft a value-chain decomposition: the model's tool input (``{"segments": [...]}``), or
+    ``None`` on any failure.
 
-    When ``research_context`` is given (the Slice-1 research pass's synthesis of currently-listed companies),
-    it is appended to the user message so the model decomposes using RESEARCHED current names instead of
-    training recall — fixing the run-to-run instability + off-thesis drift. It is CONTEXT only: the tool schema
-    carries no number field and the prompt forbids numbers, so the chain stays value-free regardless of what the
-    research text contains (INVARIANT #3 is structural here, not trust). ``research_context=None`` is exactly
-    today's recall-only behavior.
-
-    ``client`` only needs a ``draft_structured(system, user, tool)`` method (the real ``LLMClient`` or a test
-    fake). It sources NO number; the no-number bound rests on the schema + prompt — the gate-2 manual check is
-    its real test. Parsing/validation of the shape happens downstream
-    (``workbench.chain_draft.proposed_from_decomposition``), also fail-open.
+    ``research_context``, when given, is appended to the user message as context only; the schema
+    has no number field. ``client`` needs only a ``draft_structured(system, user, tool)`` method.
+    The shape is parsed downstream by ``workbench.chain_draft.proposed_from_decomposition``.
     """
     if not narrative or not narrative.strip():
         return None
@@ -239,26 +205,13 @@ NARRATE_TOOL = ToolSpec(
 def narrate_placements(
     client: Any, narrative: str, items: list[dict[str, Any]]
 ) -> dict[str, dict[str, Any]]:
-    """Draft a per-name thesis-fit sentence for each placement in ``items`` (``{name, ticker?, segment?}``),
-    returning ``{name: {"prose": str, "off_thesis": bool}}``. This step is the SOLE prose author (the prose
-    reroute): the organizer emits structure + assignment only (its schema has no prose field), and the
-    deterministic EDGAR reconciler appends dropped CIKs the same way — so EVERY placed/verify name arrives with
-    ``prose=""`` and gets its reasoning here (the reconciler stays deterministic + completeness-owning; this only
-    adds DISPLAY prose + the narrator's on/off-thesis OPINION).
+    """Draft a thesis-fit sentence for each placement, returning ``{name: {"prose",
+    "off_thesis"}}``.
 
-    ``off_thesis`` surfaces the model's already-made "this doesn't fit" judgment as a bit (the prose is the why) —
-    a display recommendation, never a decision (#10): a flagged name STAYS placed (membership is deterministic,
-    #11) with a ``remove`` the operator clicks. Fail-open: an absent ``off_thesis`` defaults ``False`` — never flag
-    on missing data. COVERAGE = every empty-prose PLACED/VERIFY name — organizer-placed and reconciler-appended
-    alike are narrated here, so ANY of them can be flagged (the old organizer-placements-exempt scope ended with
-    the prose reroute; the boilerplate-collision flood is still mostly the reconciler-appended population).
-
-    BATCHED (``_NARRATE_BATCH``) so a large universe can't truncate the tool output to nothing (the live failure
-    mode). FAIL-OPEN PER BATCH + #9-safe: a batch that errors / returns no tool call is LOGGED (with the reason)
-    and skipped — its names keep ``prose=""`` (never a 5xx, never a dropped name, only missing prose), while the
-    other batches still fill; "prose empty because narration BROKE" is then distinguishable in the logs from
-    "nothing needed it". Sources NO number (#3 — schema + prompt forbid figures). ``client`` needs a
-    ``draft_structured(system, user, tool)`` method (the decompose client; the real ``LLMClient`` or a fake).
+    This is the only prose author: every placed or verify name arrives with empty prose.
+    ``off_thesis`` is a display recommendation, never a decision (invariant #10); an absent one
+    defaults ``False``. Batched by ``_NARRATE_BATCH``; a failed batch is logged and skipped, its
+    names keep empty prose, never dropped.
     """
     if not narrative or not narrative.strip() or not items:
         return {}
@@ -375,20 +328,13 @@ TailSweepStatus = Literal["ran", "truncated", "failed", "busy", "skipped"]
 
 @dataclass(frozen=True)
 class TailSweep:
-    """The tail-sweep's result WITH its outcome named — so the caller (and the draft report) can tell "ran and
-    found nothing" from "failed" from "deliberately off". A bare ``None`` conflated all three (#9 rule 2: the
-    foreign/ADR tail losing its sweep SILENTLY was indistinguishable from the tail not existing).
+    """The tail-sweep's result with its outcome named, so "found nothing", "failed" and "off"
+    differ.
 
-    - ``ran`` — the research call completed; ``synthesis`` is its text, or ``None`` when it found nothing (an
-      honest empty, not a failure).
-    - ``truncated`` — the reply was CUT OFF at the token limit: ``synthesis`` is the text that arrived (still
-      parsed and used), but names may be missing; rendered loud, and never cached.
-    - ``failed`` — a transient fault (timeout / SDK / transport) lost the sweep; still fail-open, but ON THE
-      RECORD (the draft report renders it loud).
-    - ``busy`` — another discovery for the same card was sweeping at that moment (``ResearchInFlight``), so this
-      run has no sweep; not the user's configuration, so rendered loud with "run again".
-    - ``skipped`` — the operator's own configuration (no key / live disabled / a blank narrative): deliberate,
-      shown quietly, never alarmed.
+    ``ran``: completed (``synthesis`` ``None`` is an honest empty). ``truncated``: cut at the token
+    limit; the text is used but names may be missing, never cached. ``failed``: a transient fault.
+    ``busy``: another sweep for the card was in flight. ``skipped``: the configuration turned it
+    off.
     """
 
     synthesis: str | None
@@ -396,17 +342,12 @@ class TailSweep:
 
 
 def research_tail_sweep(client: Any, narrative: str, found_names: list[str]) -> TailSweep:
-    """The DIRECTED tail-sweep (discovery Slice 3) — the LLM's SECOND bounded job in the EDGAR-first
-    architecture. Given the names the EDGAR full-text enumerator already found, web-search the corners EFTS
-    STRUCTURALLY can't see — foreign-with-US-listing (ADR/dual) / brand-new IPOs / DBA-or-very-recent-rebrand /
-    no-US-filing — for on-thesis, US-tradeable names NOT in the found list. Returns a ``TailSweep``: the
-    plain-text synthesis (the NEW names + tickers + roles) plus the run's status — every failure path stays
-    FAIL-OPEN (the draft proceeds on the EDGAR context alone) but is now NAMED, never a silent ``None``.
+    """The directed tail-sweep: web-search for on-thesis, US-tradeable names that EDGAR full-text
+    search cannot see and that are not in ``found_names``.
 
-    Framed as a directed sweep, NOT a bare "ignore these" (a bare exclusion makes the model re-list the core and
-    stop early). The found list is threaded into the user message. ``client`` only needs a
-    ``research(system, user, max_searches)`` method. It sources NO number (#3); discovery only PROPOSES (#11 — the
-    resolver + the secondary name/ticker bridges decide membership, never auto-place).
+    Returns a ``TailSweep`` whose status names every outcome; every failure stays fail-open. The
+    found list is framed as a directed sweep, not a bare exclusion. ``client`` needs only a
+    ``research(system, user, max_searches)`` method. Discovery only proposes (invariant #11).
     """
     if not narrative or not narrative.strip():
         return TailSweep(None, "skipped")
