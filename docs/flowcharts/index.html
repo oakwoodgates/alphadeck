@@ -26,12 +26,13 @@
   </header>
 
   <div class="hub-filters" id="hubFilters">
-    <button class="filter-pill active" data-filter="all">All (11)</button>
+    <button class="filter-pill active" data-filter="all">All (13)</button>
     <button class="filter-pill" data-filter="ready">Ready</button>
     <button class="filter-pill" data-filter="planned">Planned</button>
     <button class="filter-pill" data-filter="Ingest Leg">Ingest Legs</button>
     <button class="filter-pill" data-filter="Fundamentals & Extractor">Fundamentals &amp; Extractor</button>
     <button class="filter-pill" data-filter="Radar & Master">Radar, Master &amp; Discovery</button>
+    <button class="filter-pill" data-filter="Prices & Calls">Prices &amp; Calls</button>
   </div>
 
   <div class="hub-grid" id="hubGrid"></div>
@@ -113,6 +114,24 @@
       forms: "NPORT-P, NPORT-P/A (browse-edgar Atom + primary_doc.xml)",
       tables: "Response-only (Workbench) & thesis_candidate (Discovery Net 3)",
       summary: "On-the-fly fund series resolution, browse-edgar Atom discovery, immutable N-PORT XML parsing, OpenFIGI CUSIP crosswalk, three-way sleeve overlap, and Build Studio Net 3 staging."
+    },
+    {
+      slug: "price-data",
+      title: "Price data",
+      category: "Prices & Calls",
+      status: "ready",
+      forms: "Vendor end-of-day bars, split references",
+      tables: "fact_price_eod, security_split",
+      summary: "How an end-of-day bar is fetched, settled, split-adjusted and stored, what is held or flagged, and where it becomes readable by a detector."
+    },
+    {
+      slug: "breakout-to-call",
+      title: "Volume breakout to call",
+      category: "Prices & Calls",
+      status: "ready",
+      forms: "Settled bars; Key 1 from the filing legs",
+      tables: "SignalEvent, calls",
+      summary: "How a breakout becomes the confirmation key, how the two keys compose into a member's verdict, grades and exit-by, what vetoes an arm, and how the card's state follows."
     },
     {
       slug: "daily-index",

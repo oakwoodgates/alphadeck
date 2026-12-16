@@ -23,6 +23,8 @@ Owning subsystem docs live in `docs/FILINGS.md`, `docs/INGEST.md`, `docs/DATA_SO
 | SEC Daily Index | Radars | [daily-index.html](./daily-index.html) | [daily-index.md](./daily-index.md) | `fact_spac_event`, `fact_spac_match`, `fact_fund_*`, `security_business_profile` |
 | SEC Ticker Files | Master | [sec-ticker-files.html](./sec-ticker-files.html) | [sec-ticker-files.md](./sec-ticker-files.md) | `security_master`, `security_ticker_history`, conflict/CIK logs, `fact_fund_symbol` |
 | SEC EFTS | Discovery | [sec-efts.html](./sec-efts.html) | [sec-efts.md](./sec-efts.md) | `thesis_candidate`, `thesis_term`, `fact_term_mentions`, `vendor_share_filing_search` |
+| Price data | Prices | [price-data.html](./price-data.html) | [price-data.md](./price-data.md) | `fact_price_eod`, `security_split`; ends where a detector reads settled bars |
+| Breakout to call | Call logic | [breakout-to-call.html](./breakout-to-call.html) | [breakout-to-call.md](./breakout-to-call.md) | The two keys, grades, `exit_by`, the risk veto, the card's state |
 
 ## Directory layout and portability
 
