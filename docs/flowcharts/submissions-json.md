@@ -125,7 +125,8 @@ Per-CIK EDGAR filing index (`submissions/CIK<10>.json`) fetched once per company
 
 ## Known limits
 
-- Normal nightly legs read `filings.recent` only (~1,000 newest filings or at least one year); older `filings.files[]` archive pages are fetched only by `pipeline.backfill_accepted --deep --live` (and read from disk by `acceptance.cached_listings`), so a filing that scrolled out of `recent` before a leg read it is never stored.
+- Normal nightly legs read `filings.recent` only (~1,000 newest filings or at least one year); older `filings.files[]` archive pages are fetched only by `pipeline.backfill_accepted --deep --live` (and read from disk by `acceptance.cached_listings`), so a filing that scrolled out of `recent` before a leg read it is never stored, and nothing counts or flags the miss (the deep backfill fills acceptance times on stored Form 4 rows only; it adds no filing).
+- `fact_filing_index` counts on the public clock from 06:00 ET of its filing date although it stores the acceptance time, so a history view shows a filing accepted that afternoon some hours before it was public (display only; no detector reads the table).
 - Freshness is the file's age, not the pass: a fetch-ahead worker may fetch a company's index well before the writer reaches it, and any read more than `RECURRING_CACHE_TTL_S` (300 s) after that fetch goes to SEC again, so a slow walk can cost a second request for the same index.
 - `filings_of`, `form8k_filings` and `schedule13_filings` index the accession and date arrays without a length check, so a `filings.recent` whose parallel arrays are shorter than `form` raises `IndexError` and fails the Form 4, 8-K or 13D/G leg (fail-visible on `leg_errors`), while the filing index, the stop facts and the companyfacts gate read the same document without error.
 - `fact_filing_index` is insert-only (first sighting wins) to avoid nightly churn from SEC's drifting listed acceptance times; a later SEC correction to a filing's listed form or `primary_doc` is not re-versioned, and rows stored before migration `0221` keep `is_xbrl = NULL` (never counted as tagged).
@@ -134,6 +135,15 @@ Per-CIK EDGAR filing index (`submissions/CIK<10>.json`) fetched once per company
 - The Postgres `sec_request_budget` table coordinates all processes sharing one database, not separate databases sharing a host egress IP (for example, dev and prod running live SEC requests simultaneously on one host).
 - `_stop_facts` inspects only the security's current CIK by design, never predecessor CIKs, so a predecessor's deregistration is never misread as a stop on the successor's tape.
 - `fetch_submissions` calls `EdgarClient.get_json` with `validate=None`, so a syntactically valid 2xx JSON payload without `"errorType"` and without `"filings"` parses as an empty `filings.recent`, and a non-JSON 2xx payload without `"errorType"` (such as an HTML page) is written to disk and bumps `live_completed` before `json.loads` raises `JSONDecodeError`.
+
+## Acceptance questions
+
+1. A company files an 8-K at 5 PM. When tonight's pass reads its submissions index, is it fetched from SEC again or served from a copy cached earlier that day?
+2. A filing appears in a company's submissions index. What row is stored for it, from what date does that row count, and can it change a call?
+3. SEC later changes a stored filing's listed form or primary document in the submissions index. What happens to the stored row?
+4. SEC answers a submissions request with HTTP 200 but an error body. Is it written to the cache or counted as a completed fetch, and what happens next?
+5. A filing scrolled out of the newest entries in `filings.recent` before any leg read it. Does a nightly leg ever see it, and what can?
+6. SEC stops answering mid-night and most companies' submissions fetches fail. How does the pass notice, and where does it say so?
 
 ## Related
 

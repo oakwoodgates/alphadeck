@@ -76,11 +76,11 @@ Current reports (`8-K`, `8-K/A`) and successor-issuer reports (`8-K12B`, `8-K12G
 | Append-if-changed surface | `(form, items, filed)` matches latest stored version | Append 0 rows; else resolve public acceptance and append new version (`reversioned++` when `items` resolves) | `D_CHG` |
 | Detector master switches | `corporate_risk_enabled` or `corporate_catalyst_enabled` is false | Detector returns `None` immediately with 0 PIT reads; tape and UI untouched | `D_SW` |
 | Succession-form exclusion | `form` in `SUCCESSION_8K_FORMS` (`is_succession_8k`) | Dropped by `event_facts()` before item matching; stays stored and visible (`#9`) | `D_SUCC` |
-| Policy map & liveness | Item in `corporate_event_items` for role AND `entry_signal_is_live` | Emits 1 `CORPORATE_RISK` (max-severity headline; severe `>= risk_block_severity` vetoes timing) or 1 `CATALYST` (5.02 FLIP); unmapped (`1.01`) & `NULL` items stay quiet | `D_ITEM` |
+| Policy map & liveness | Item in `corporate_event_items` for role AND `entry_signal_is_live` | Emits 1 `CORPORATE_RISK` (max-severity headline; severe `>= risk_block_severity` withholds that member's arm on timing) or 1 `CATALYST` (5.02 FLIP); unmapped (`1.01`) & `NULL` items stay quiet | `D_ITEM` |
 | Predecessor-link relevance | Unlinked successor: age, prior `PERIODIC_FORMS`, `EXIT_FORMS` / `CARRY_ON_FORMS`, or steward ack | `wrong_direction` stays loud (`recommended=None`); `stale_report`, `own_history`, or acked rows move to Admin quiet fold; owed new rows page once | `D_REL` |
 | Split extraction screen | `screen_of`: 8-K items `3.03`/`5.03` or `NULL`, or a 6-K; `7.01`/`8.01` catch-all 8-K; any other form | Restatement screen (`extract_split_screened`); catch-all -> `extract_split(filed=...)`; any other form (Reg A, a stored succession report) -> no screen; all know `known_for` confirmed splits | `SP_SEL` |
 | Call-off & abstain screen | `split_calloff.read_sentence` matches, or 0 / >1 operative ratios | Abstains (`CALLED_OFF` / unplaced on artifact); blocks tape confirm for stated ratio; warns/demotes listed splits under call-off rule | `SP_CO` |
-| Two-source split match & demote | Exact ratio + session match across 2 independent sources, not called off or withdrawn | `confirmed` (`<= asof`) or `announced` (future); single source, disagreement, or demote -> `needs_review` on Admin Splits; small vendor-only forward splits auto-set-aside | `SP_DEC` |
+| Two-source split match & demote | Exact ratio + session match across 2 independent sources, not called off or withdrawn | `confirmed` (`<= asof`) or `announced` (future); single source, disagreement, or demote -> `needs_review` on Admin Splits (the tape may still confirm a past SEC-only reverse split that states its trading session, `auto:sec+tape`); small vendor-only forward splits auto-set-aside | `SP_DEC` |
 
 ## Scenarios
 
@@ -142,6 +142,15 @@ Current reports (`8-K`, `8-K/A`) and successor-issuer reports (`8-K12B`, `8-K12G
 - The Thesis Gardener's lifecycle read walks every 8-K-family form, succession reports included, so a successor's own report carrying Item `5.01` raises a `merger_close_8k` alert (display only).
 - Split call-off detection ignores postponements and adjournments by design, and requires a split mention near the cue in the same sentence.
 - A malformed `filed` string in `submissions/CIK<10>.json` raises `ValueError` in `date.fromisoformat` inside `ingest_form8k`, rolling back only `_form8k_leg` into `leg_errors`.
+
+## Acceptance questions
+
+1. An ordinary 8-K is accepted by EDGAR at 18:00 ET on a Tuesday. What date does its tape row carry as `valid_from`, and is the in-document event date ever used?
+2. A live 8-K carries Item 4.02. What does it do to that member's call, and which items reach a call by default?
+3. An 8-K/A amends an earlier 8-K. How is it stored, and can the pair fire two risks?
+4. A successor issuer's 8-K12B carries Item 3.01. Does it fire corporate risk, and how can it reach a call instead?
+5. An 8-K announces a 1-for-10 reverse split. What must agree before the split is confirmed automatically, and what happens when only the 8-K reports it?
+6. An 8-K with Item 5.02 (an officer departure) is filed. Does it reach a call by default?
 
 ## Related
 

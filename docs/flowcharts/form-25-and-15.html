@@ -248,7 +248,7 @@ window.FLOWCHART_DATA = {
     {
       id: "F15_COUNT", stage: "S3", kind: "process", x: 84, y: 1080, w: 296, h: 74,
       kicker: "DEREGISTRATION DIRECT MATCH", title: "Form 15 Counts Directly", sub: "15-12B / 15-12G · 0 document fetches",
-      summary: "A Form `15-12B` or `15-12G` inside the proximity window closes the tape without fetching a document, setting `closed_at = f.filed`.",
+      summary: "A Form `15-12B` or `15-12G` inside the proximity window closes the tape without fetching a document, setting `closed_at = f.filed`. No class check runs on a Form 15, so one that deregisters only another class still closes the tape.",
       details: [
         "Only `15-12B` and `15-12G` are members of `DELISTING_FORMS` for `classify_stop` (`15-15D` and `15F-*` are in `DEREGISTRATION_FORMS` for unpriceable evidence and secondary consumers)."
       ],
@@ -271,7 +271,7 @@ window.FLOWCHART_DATA = {
     {
       id: "D_CLASS", stage: "S3", kind: "decision", x: 560, y: 1362, w: 380, h: 76,
       kicker: "DECISION · SECURITY CLASS POLICY", title: "Form 25 Class Reading?", sub: "delisted_class_is_other(): EQUITY | OTHER | Unknown",
-      summary: "Applies the asymmetric fail-safe policy: only a positive `OTHER` reading skips the Form 25; both `EQUITY` and `None` (unknown) count as this security's delisting.",
+      summary: "Applies the asymmetric fail-safe policy: only a positive `OTHER` reading skips the Form 25; both `EQUITY` and `None` (unknown) count as this security's delisting. So an unreadable Form 25 closes the tape quietly with one warn line, while a misread toward `OTHER` leaves it a loud gap.",
       details: [
         "`EQUITY`: removed the common, ordinary, or ADS equity -> counts as closed.",
         "`OTHER`: removed only warrants, units, rights, notes, debentures, or preferred shares -> `delisted_class_is_other` returns `True`, skipping this Form 25 and trying the next-nearest window filing.",
@@ -303,7 +303,7 @@ window.FLOWCHART_DATA = {
     {
       id: "OUT_CLOSED", stage: "S3", kind: "event", x: 560, y: 1502, w: 380, h: 74,
       kicker: "CLASSIFICATION · EXPECTED STOP", title: "Classify: CLOSED (Stopped Trading)", sub: "closed_at = f.filed · StaleTape.closed=True",
-      summary: "Marks the stopped price tape as legitimately closed on the qualifying filing's `filed` date. Kept in the monitor inventory forever (#9) but treated as expected and quiet (#7, WB#3).",
+      summary: "Marks the stopped price tape as legitimately closed on the qualifying filing's `filed` date. Listed in each night's run-artifact inventory for as long as the tape stays stopped (#9), but treated as expected and quiet (#7, WB#3).",
       details: [
         "Derive-on-read only: nothing persisted to a database table. If a ticker relists or resumes pricing, bars arrive, `is_tape_stale` turns `False`, and the closed classification clears on its own."
       ],
@@ -641,6 +641,14 @@ window.FLOWCHART_DATA = {
       "A never-priced company (`edge is None`) can never be classified closed by proximity, even with a Form 15 on file: it remains a loud unpriceable row carrying `deregistered` evidence until the steward acknowledges it or sets a symbol the vendor serves, or the user removes it in the basket editor.",
       "The nightly price fetch still executes for closed and acknowledged names (costing one vendor request per name per night) so a relisted security or a vendor that starts serving bars clears itself automatically.",
       "Cockpit `stopped_flag` borrows today's carried nightly classification only on the live record view (`clock == \"record\"`, never on history views, invariant #1). Track Record `ended_companies` checks `r.closed_at <= asof and r.edge == reads[sid].since` against `flags_reader.run_reads()` without a separate `clock == \"record\"` gate."
+    ],
+    questions: [
+      "A company's price bars stop, and a Form 25-NSE for its common stock was filed two days before its last bar. How does the nightly pass classify the tape, which date does it record as the close, and where is that kept?",
+      "The only Form 25 near a stopped tape's last bar removes the company's warrants from listing. Does it close the common stock's tape?",
+      "A stopped tape has a Form 25 at its last bar, but SEC lists the company under a different ticker. Is it classified closed or renamed?",
+      "Can a Form 25 or Form 15 filed after the as-of date, or months before the last bar, close a tape?",
+      "Once a tape is classified closed, does that change any call, and does the nightly price fetch for that name stop?",
+      "A name that was never priced has a Form 15 on file. What does the pass do with it, and who can clear it?"
     ],
     related: [
       "- Interactive flowchart: [form-25-and-15.html](./form-25-and-15.html)",

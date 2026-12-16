@@ -98,6 +98,7 @@ window.FLOWCHART_DATA = {
       summary: "Two of the three index readers (the SPAC and fund radars) run automatically as fail-open passenger legs inside the live nightly pass (`pipeline/daily.py`); every reader also runs by hand through an operator CLI. The business corpus's `--daily` mode runs only by hand.",
       details: [
         "Nightly pass (`pipeline/daily.py`, live passes only — run by cron, steward `POST /admin/run-daily`, or operator live CLI — after calls commit and the health page sends): runs `shell_sweep`, then `spac_radar` (`until=asof`, `days=3`, `WORKSPACE_ANY`, per-workspace `notifier_for`), then `fund_radar` (`until=asof`, `days=3`), each on its own DB connection (`_pass_connect`), timed and fail-open so a passenger fault never fails the call cron or touches per-thesis freeze counters. The pass then runs `audit_submissions`, `platform_extraction` and `vendor_share_evidence`, which read no daily index.",
+        "The window is `days=3` CALENDAR days ending on the pass's as-of date, not three sessions: the radars read `asof - 2`, `asof - 1` and `asof` (`run_spac_radar`, `run_fund_radar`: `until - timedelta(days=offset)`). A Monday pass reads Saturday and Sunday (both quiet skips) and Monday, so Friday's index is read on Friday's pass only; a hand run with a wider `--days` re-reads it.",
         "Leg failures (a raise, or per-item errors) go on the finished artifact's `passenger_failures` block (`_record_passengers`; `vendor_share_evidence` is not in it). A leg that raised on this pass and on the previous finished live pass posts one plain line to `SLACK_WEBHOOK_URL`, once; per-item errors never page.",
         "Operator CLIs: `python -m pipeline.spac_sweep` (`--live` opt-in, `--reenrich`, `--cap`), `python -m pipeline.spac_radar` (`--days`, `--until`, `--no-live`, `--no-match`, no notifier), `python -m pipeline.fund_radar` (`--days`, `--until`, `--since` weekday backfill, `--no-live`, read-only `--report`), and `python -m pipeline.business_corpus --daily` (dry-run by default; `--apply` writes; not in `daily_cron.sh` or the nightly pass).",
         "None of the four CLIs takes an advisory lock, so a hand run can overlap the nightly legs. Inside `run_daily_pass` the legs run while the pass still holds lock 1 (`LOCK_ID_CALL_OF_RECORD`, released in `finally:` after the late legs)."
@@ -112,7 +113,7 @@ window.FLOWCHART_DATA = {
       details: [
         "`_final_dated_index` matches `_DATED_INDEX` (`daily-index/` or `full-index/` ending in `YYYYMMDD.idx`) and requires BOTH: (1) `day < market_today()` in `ALPHADECK_MARKET_TZ` (never UTC, because at 22:30 ET UTC is already tomorrow while tonight's index still grows), AND (2) cached file `mtime >= 06:00 market time` on `day + 1` (`_INDEX_FINAL_HOUR = 6`).",
         "A copy cached mid-day or during the 22:30 ET nightly pass is refreshed once more after 06:00 ET the next morning so late-evening filings are never frozen out.",
-        "Today's and future dates stay mutable under `cache_ttl_s`: all three recurring consumers pass `RECURRING_CACHE_TTL_S` (5 min) so daytime runs never blind the nightly pass while back-to-back passenger legs (SPAC -> Fund) share the same fresh file.",
+        "Today's and future dates stay mutable under `cache_ttl_s`: the two radars and the corpus in its `--daily` mode build their client with `RECURRING_CACHE_TTL_S` (5 min; the corpus's other modes use 12 h) so daytime runs never blind the nightly pass while back-to-back passenger legs (SPAC -> Fund) share the same fresh file.",
         "Offline (`allow_live=False`): any existing cached copy is served (even stale); a missing file raises `CacheMiss`."
       ],
       invariants: ["#1 No lookahead", "#9 Recall is sacred"],
@@ -300,7 +301,8 @@ window.FLOWCHART_DATA = {
       details: [
         "1. SEC `company_tickers_mf.json` (mutable cache key `fund-tickers/company_tickers_mf.json` via `EdgarClient`, global SEC budget): records first sighting (`source='sec_ticker_file'`, `valid_from=night`).",
         "2. Nasdaq Trader `nasdaqtraded.txt` + `otherlisted.txt` (polite GET with generic non-SEC UA; keeps `ETF=Y` and `Test Issue=N` across all four symbol columns): checks SEC-sighted and header-listed symbols and records first sighting (`source='nasdaq_directory'`, `valid_from=night`).",
-        "Fail-open per source (one file down never blocks the other; offline runs list `symbols_skipped`). During `--since` backfill, runs with `symbol_files=False` per day and calls `run_symbol_legs` ONCE at the end dated `market_today()` because neither file carries history dates."
+        "Fail-open per source (one file down never blocks the other; offline runs list `symbols_skipped`). During `--since` backfill, runs with `symbol_files=False` per day and calls `run_symbol_legs` ONCE at the end dated `market_today()` because neither file carries history dates.",
+        "`night` is the market date on the clock when the leg runs (`symbol_night or market_today()` in `run_fund_radar`), not the pass's as-of date: the nightly passes no `symbol_night`, so a pass run late or as a catch-up dates a sighting to the day it ran. A symbol's date is never its series' registration or filing date."
       ],
       invariants: ["#1 No lookahead", "#11 Exact membership", "#12 Two tenant scopes"],
       code: ["backend/radar/funds.py::run_symbol_legs", "backend/radar/funds.py::parse_sec_ticker_file", "backend/radar/funds.py::parse_nasdaq_etf_symbols", "backend/radar/fund_repo.py::record_symbol_if_new"]
@@ -361,7 +363,7 @@ window.FLOWCHART_DATA = {
       details: [
         "Four stages per `kind='new'` series: `filed` (first public date as `new`), `effective` (first `485BPOS` public date >= `filed`), `ticker` (first `sec_ticker_file` night), `listed` (first `nasdaq_directory` ETF night).",
         "`visible_as_of(views, symbols, asof)` enforces the public clock (invariant #1): filters `public_date <= asof` and `symbol.night <= asof` so later effective filings or listings never leak into history views.",
-        "`activity_dates`: counts a ticker or listing as in-window activity only when strictly later than `first_stored` (prevents backfilled already-trading funds from looking like brand-new ticker arrivals; `recorded_at` is bookkeeping only, never a replay axis)."
+        "`activity_dates`: counts a ticker or listing as in-window activity only when strictly later than `first_stored`, the market date of the earliest `recorded_at` of the series' `kind='new'` row (`fund_repo.py`) (prevents backfilled already-trading funds from looking like brand-new ticker arrivals; `recorded_at` is bookkeeping only, never a replay axis)."
       ],
       invariants: ["#1 No lookahead", "#3 Deterministic triggers"],
       code: ["backend/radar/fund_stage.py::visible_as_of", "backend/radar/fund_stage.py::derive_launches", "backend/radar/fund_stage.py::activity_dates"]
@@ -581,7 +583,7 @@ window.FLOWCHART_DATA = {
     { stage: "Store", name: "Fund public date rule", cond: "`private_to_public` flag set vs normal `ACCEPTANCE-DATETIME` vs absent acceptance", out: "Use header first-line `released_on` (raise if missing), else `edgar_night(accepted_at)`, else `filing_date`", dial: "Fixed (invariant #1)", node: "FUND_HDR" },
     { stage: "Store", name: "Corpus diff, embed & --apply check", cond: "`no_filing`, identical `(filing_accession, extract_status)`, or `--apply` omitted", out: "Skip unchanged/`no_filing` before embedding; embed changed chunks; skip DB write without `--apply`", dial: "CLI flag `--apply`", node: "D_CORP_WR" },
     { stage: "Derive", name: "SPAC DA-class match & announced push", cond: "Form in `DA_MATCH_FORMS` or `8-K` item 1.01; `deal_state` transitions into `announced` AND matches live card", out: "Fetch `full.txt`, write `fact_spac_match` (WORKSPACE), push 1 Slack alert per `(CIK, workspace)`", dial: "Fixed (invariant #7, #12)", node: "D_SPAC_DA" },
-    { stage: "Derive", name: "Fund private-to-public & arrival rule", cond: "`private_to_public=true` or symbol `night <= first_stored`", out: "Hold private filings out of matching unless `include_private=true`; symbol counts as activity only when `night > first_stored`", dial: "Query param `include_private`", node: "FUND_STAGE" },
+    { stage: "Derive", name: "Fund private-to-public & arrival rule", cond: "`private_to_public=true` or symbol `night <= first_stored` (`first_stored`: the market date the series' `kind='new'` row was first stored)", out: "Hold private filings out of matching unless `include_private=true`; symbol counts as activity only when `night > first_stored`", dial: "Query param `include_private`", node: "FUND_STAGE" },
     { stage: "Surfaces", name: "Fund attach role boundary", cond: "Caller is plain user vs steward (`user.is_super_admin`)", out: "Plain user: 404 unless already `instrument_kind='etf'` in `security_master`; steward: `resolve_etf` may create master row", dial: "Fixed (`app/routers/fund_radar.py`, invariant #12)", node: "UI_ACT" }
   ],
   codeRows: [
@@ -678,6 +680,14 @@ window.FLOWCHART_DATA = {
       "Name-only 1933 Act ETP rows (`S-1`/`F-1` without a `<SERIES>` block) carry `series_id=NULL`, so symbol legs cannot track them automatically to `ticker` or `listed` stages; they surface as `filed` and queue to Build Studio Inbox as `unresolved`.",
       "`pipeline.business_corpus --daily` is an operator CLI and does not run automatically inside `daily_cron.sh`; off-master CIKs in the daily index are ignored by `--daily` because `security_business_profile` requires a canonical `security_master` foreign key.",
       "A DA full-submission document exceeding `_MAX_RAW` or `_MAX_TEXT` is truncated before regex matching (marked `truncated=true` on `fact_spac_match` so the cap is visible)."
+    ],
+    questions: [
+      "SEC posts a new daily index each business day. Which parts of Alpha Deck read it, and which of them run on their own each session night rather than only when someone runs a command?",
+      "On a session night, which days' index files do the SPAC and fund radars read, and what happens to a weekend or market-holiday date in that window?",
+      "A day's index was cached at 23:00 ET that same evening. Is that copy fetched again later, and from what moment is a cached day's index never fetched again?",
+      "A SPAC shell files an 8-K announcing a merger agreement (item 1.01). What does the radar store, in which tenant scope, and who gets a Slack message?",
+      "A company the platform has never seen as a SPAC shell files an 8-K. Does the SPAC radar pick it up, and what would make it pick that company up?",
+      "A new ETF series registers and, weeks later, shows up with a ticker in SEC's fund ticker file. What date does the fund radar give that ticker, and why that date?"
     ],
     related: [
       "- Interactive flowchart: [daily-index.html](./daily-index.html)",

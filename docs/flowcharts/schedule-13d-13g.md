@@ -4,7 +4,7 @@
 
 End-to-end processing of SEC beneficial ownership schedules (`SC 13D`, `SC 13D/A`, `SCHEDULE 13D`, `SCHEDULE 13D/A`, `SC 13G`, `SC 13G/A`, `SCHEDULE 13G`, `SCHEDULE 13G/A`) from submissions enumeration through `fact_activist_stake` storage, `activist_stake` detection, call composition, and UI overlays. The machine runs the ingest leg on the nightly pass, cold-name onboarding, and fast-lane promote; the operator runs repair and predecessor backfill CLIs; users see results through calls, filings dashboards, Ticker Lookup, and the Scoreboard drawer. Read this companion alongside the interactive visual flowchart in [schedule-13d-13g.html](./schedule-13d-13g.html) and the owning docs (`docs/FILINGS.md`, `docs/DETECTORS.md`, `docs/DATA_SOURCES.md`).
 
-Where this filing reaches a call: only a live, unscreened 13D-family original, read point in time by `signals/activist_stake.py`, becomes a Key-1 conviction; its CORE grade and its liveness (`exit_by`) enter the call assembler. 13G rows and 13D/A amendments change a call only through that detector: a 13G enriches the label, a same-filer 13D/A under 5% ends the fire, and a Form 4 role (read from the Form 4 tape) can screen an original out. Everything else is display only: the filings dashboards, Ticker Lookup and the episode drawers show every stored row, and none of them feeds a call.
+Where this filing reaches a call: only a live, unscreened 13D-family original, read point in time by `signals/activist_stake.py`, becomes a Key-1 conviction; its CORE grade and its liveness (`exit_by`) enter the call assembler. 13G rows and 13D/A amendments change a call only through that detector: a 13G enriches the label, a same-filer 13D/A under 5% ends the fire, and with `activist_affiliate_screen` on, a controlling stake or the filer's officer or director role on the Form 4 tape screens an original out (labeled and shown, never fired). Everything else is display only: the filings dashboards, Ticker Lookup and the episode drawers show every stored row, and none of them feeds a call.
 
 Neighboring steps live in other charts: the submissions index and its cache in [submissions-json.md](./submissions-json.md); the Form 4 tape the holder screen reads in [form-4-and-4a.md](./form-4-and-4a.md); the shared acceptance helper (`filing_acceptance`) and the 8-K tape in [form-8k.md](./form-8k.md). The call assembler has no chart: `docs/CALL_LOGIC.md` owns it.
 
@@ -58,10 +58,10 @@ Beneficial ownership schedules filed with the SEC when a holder crosses 5% owner
   - `PIT` Point-in-Time Tape Read: Reads the latest bitemporal version per accession with `valid_from <= asof` through `SignalPointInTimeData` (plus `pit.security_cik` for the self-filed screen, and ...
   - `SPLIT` Partition 13D vs. 13G Family: The SEC form type is the fire boundary (invariant #3): 13D indicates >5% with intent to influence; 13G is ...
   - `F4_IN` Subject Form 4 Tape: Read ONLY when `activist_affiliate_screen` is ON: fetches the subject's own point-in-time Form 4 rows to identify officers and ...
-  - `HS` Outside Activist or Control / Insider?: Evaluates 13D originals (grouped by accession) to screen out non-outsiders (parent companies, SPAC sponsors, founders, CEOs) who must ...
+  - `HS` Outside Activist or Control / Insider?: Evaluates 13D originals (grouped by accession) on two tests only: a stake at or above `activist_control_pct` (a parent ...
   - `SCREENED` Label as Control Holder / Insider: Screened originals cannot anchor a fire, but are never hidden: if another activist anchors an episode on or ...
   - `CAND` Filter to Live Clean 13D Originals: Filters `d_family` down to original 13D filings eligible to anchor a Key-1 conviction signal (`live_originals`).
-  - `EXIT` Has Fired Holder Exited (< 5%)?: When `CallConfig.activist_exit_terminates` is ON, checks each eligible original for a subsequent sell-down below 5% by the SAME resolved ...
+  - `EXIT` Has Holder Exited (< 5%)?: When `CallConfig.activist_exit_terminates` is ON, checks each eligible original for a subsequent sell-down below 5% by the SAME resolved ...
   - `DROP_EX` Exclude Exited Original: Drops the exited 13D from `live_originals` before picking the anchor.
   - `D_ANY` Any Live Original Survives?: If at least one eligible, non-exited 13D original remains, selects the anchor and emits a signal; otherwise returns ...
   - `NOOP2` No Fire (None): No `ACTIVIST_STAKE` signal is emitted for this security on `asof`.
@@ -145,6 +145,15 @@ Beneficial ownership schedules filed with the SEC when a holder crosses 5% owner
 - A filer whose Form 4 rows were collapsed under a co-reporter (`domain/insider_joint_reports.py`) has no Form 4 row under its own CIK for the insider half of `holder_screen`.
 - Standard backtest mirrors exported with `identity=False` return `None` from `ReplayPointInTimeData.security_cik()`, disabling the self-filed half of `_is_misattributed` while keeping the sub-5% half (edition mirrors pass `identity=True` for full parity).
 - A malformed `filed` string passes `filed_on_or_after` (invariant #9) and then fails `date.fromisoformat` inside `ingest_schedule13`, rolling back the leg into `leg_errors` rather than skipping only that row.
+
+## Acceptance questions
+
+1. A holder's 13D states an event date of the 1st, and EDGAR accepts it on the 10th. Which date does the platform count it from?
+2. A holder files a passive 13G on a member. Can it reach a call, and what does it change?
+3. An activist whose 13D fired later files a 13D/A showing 4% ownership. What happens to the signal?
+4. A 13D original is filed by the company's CEO, or by a holder owning a controlling stake. Does it fire, and is it hidden?
+5. A fresh outside 13D fires on a member. What does it do to the call alone, and when does it stop counting?
+6. A member company files a 13D about a different company. Is that filing on the member's tape?
 
 ## Related
 

@@ -125,6 +125,15 @@ End-to-end processing of SEC EDGAR Full-Text Search (`https://efts.sec.gov/LATES
 - `vendor_share_filing_search` issues one page-0 query per `(company, vendor, searched_count)` with no date filter and keeps up to `_PHRASE_HITS_KEPT` newest hits; a hit proves the comma-formatted digits appear in the filing, never that the filing labels them as a share count.
 - `POST /build/theses/{id}/terms/probe` bounds each call via `ProbeTermsRequest` in `app/routers/build_studio.py` and `build_thesis_blueprint` caps live probing at `MAX_PROBED_TERMS_PER_LINK` per link, keeping unprobed terms visible in `cut_notes`.
 
+## Acceptance questions
+
+1. Which parts of Alpha Deck query SEC full-text search, and which of them run on a schedule rather than on a person's click or command?
+2. A SIGNAL term matches tens of thousands of filings. How far does discovery page through it, and does the run say it stopped short?
+3. Full-text search returns a filer whose CIK has no row in the company master. What happens to that company in discovery, and does the run report count it?
+4. SEC answers a full-text query with HTTP 200 but an error message in the body. Is it read as zero hits, and is the reply cached?
+5. When does the monthly term-mentions count run, which of a card's terms does it count, and does the count ever feed a call?
+6. A company's Massive.com share count differs from the platform's. When is SEC full-text search asked about that number, when is the search skipped, and who sees the result?
+
 ## Related
 
 - Interactive flowchart: [sec-efts.html](./sec-efts.html)

@@ -140,6 +140,15 @@ End-to-end processing of SEC's two published ticker files: `company_tickers_exch
 - A company with no `security_master` row is invisible to every exact bind: discovery drops its EFTS CIK uncounted, the corpus never profiles it and the radar nets skip it. Only the weekly refresh (from SEC's company file) or the steward's ETF resolve creates the row; there is no other path for a plain user.
 - Two independent caches hold `company_tickers_mf.json` (`data/sec_cache/company_tickers_mf.json` for `fund_tickers.py` and `EdgarClient`'s `fund-tickers/company_tickers_mf.json` for `radar/funds.py`), and `pipeline/successor_cik.py` reads `company_tickers_exchange.json` under `EdgarClient`'s `files/company_tickers_exchange.json` rather than `sec_tickers.py`'s cache.
 
+## Acceptance questions
+
+1. When does SEC's company ticker file get loaded into the company master, and what makes it run if the machine was off at that time?
+2. The weekly company-list refresh comes due while the nightly pass is running. What does it do?
+3. A company changes its ticker in SEC's file. What changes in the company master, and what happens to the price history stored under the old ticker?
+4. A company new to SEC's file wants a ticker that a different company on a live basket already holds. Is the new company added, and who settles it?
+5. A company re-registers under a new CIK and keeps its ticker. Does the weekly refresh move the master row to the new CIK, and if not, what does?
+6. A brand-new ETF is not yet in the cached copy of SEC's fund ticker file. Can its holdings be resolved, and when does that change?
+
 ## Related
 
 - Interactive flowchart: [sec-ticker-files.html](./sec-ticker-files.html)

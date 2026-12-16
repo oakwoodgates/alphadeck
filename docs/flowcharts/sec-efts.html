@@ -126,7 +126,8 @@ window.FLOWCHART_DATA = {
       kicker: "CRON SCHEDULE & OPERATOR CLI", title: "Weekly & Backfill Term Mentions", sub: "pipeline.term_mentions · lock 6 · weekly cron",
       summary: "Counts monthly SEC filings mentioning each live card's SIGNAL terms (BROAD never counted) across a rolling calendar window.",
       details: [
-        "CLI `python -m pipeline.term_mentions` (`--backfill` / `--weekly`, dry-run by default; `--apply` writes under each card's own `WORKSPACE` tenant). Cron sidecar (`term_mentions_loop`) fires `--weekly --apply --run-kind cron` on `TERM_MENTIONS_DOW` at `TERM_MENTIONS_AT` plus boot `--if-stale-days` catch-up, records `data/cron_steps/term_mentions.json` via `note_step` for Admin Issues (`pipeline/cron_steps.py`), and runs `warm_dashboards` on success.",
+        "CLI `python -m pipeline.term_mentions` (`--backfill` / `--weekly`, dry-run by default; `--apply` writes under each card's own `WORKSPACE` tenant). Cron sidecar (`term_mentions_loop`) fires `--weekly --apply --run-kind cron` on `TERM_MENTIONS_DOW` at `TERM_MENTIONS_AT` (Saturday 10:00 by default) plus boot `--if-stale-days` catch-up, records `data/cron_steps/term_mentions.json` via `note_step` for Admin Issues (`pipeline/cron_steps.py`), and runs `warm_dashboards` on success.",
+        "The window is the last `DEFAULT_MONTHS` (36) calendar months; `--weekly` fills any month not yet stored and re-counts the current and previous month. The counts are display only: `fact_term_mentions` is in `DISPLAY_ONLY_FACT_TABLES` and no detector reads it (`BOUNDARY`).",
         "`--weekly` no-ops when `fact_term_mentions` is empty for the tenant (first backfill is always the operator's call). `--apply` takes session advisory lock 6 (`LOCK_ID_TERM_MENTIONS`), probes call-of-record lock 1, and refuses or stops cleanly between terms inside the nightly window (exit 75).",
         "Runs one workspace at a time (every workspace unless `--workspace`) and deduplicates SIGNAL terms case-insensitively across that workspace's cards; recurring-lane `EdgarClient(cache_ttl_s=RECURRING_CACHE_TTL_S)` builds `?q=\"<term>\"&dateRange=custom&startdt=...&enddt=...` under `efts_month/<slug>_<sha1>_<YYYY-MM>.json`."
       ],
@@ -138,9 +139,9 @@ window.FLOWCHART_DATA = {
       kicker: "NIGHTLY LAST STEP & WEEKLY SWEEP", title: "Vendor Share Filing Search", sub: "vendor_share_evidence | vendor_share_check",
       summary: "When Massive.com's stored share count differs from the platform count or waiting candidate, prepares one exact-phrase EFTS query inside that company's own CIK.",
       details: [
-        "Runs last in the nightly pass (`pipeline/vendor_share_evidence.py`, after `nightly_extraction`, over the steward's share-count queue only, off without `MASSIVE_API_KEY`, `RECURRING_CACHE_TTL_S` client, stops within `RESERVE_S` of `cron_run_timeout_s`) and at the end of the weekly `pipeline/vendor_share_check.py --apply` or `--filings-only` (`_DEFAULT_CACHE_TTL_S` client, stops inside nightly window; cron records `data/cron_steps/vendor_share_check.json` via `note_step` for Admin Issues).",
-        "Orders owed unsearched differing companies: steward queue first (ignoring superseded audit findings), then largest absolute `gap_pct`. Bounded by `vendor_share_filing_search_max_names` (0 = off).",
-        "Pre-request bypass: counts `< MIN_SEARCHED_COUNT`, non-whole numbers, or companies with no master CIK skip EFTS (`0` requests) and store `status='not_searched'` with reason. Valid whole counts build `?q=\"<comma-count>\"&ciks=<cik10>` under `efts_phrase/<cik10>_<slug>.json`."
+        "Runs last in the nightly pass (`pipeline/vendor_share_evidence.py`, after `nightly_extraction`, over the steward's share-count queue only, off without `MASSIVE_API_KEY`, `RECURRING_CACHE_TTL_S` client, stops within `RESERVE_S` of `cron_run_timeout_s`) and at the end of the weekly `pipeline/vendor_share_check.py --apply` or `--filings-only` (cron `vendor_share_check_loop`, Saturday 12:00 by default; it covers every differing company, not only the queue; `_DEFAULT_CACHE_TTL_S` client, stops inside nightly window; cron records `data/cron_steps/vendor_share_check.json` via `note_step` for Admin Issues).",
+        "A company differs when its latest Massive.com reading is off the shown count, or a waiting candidate, by more than `vendor_share_check_threshold_pct` (1.0% by default), and that exact count has no stored search yet. Orders owed unsearched differing companies: steward queue first (ignoring superseded audit findings), then largest absolute `gap_pct`. Bounded by `vendor_share_filing_search_max_names` (150 per run by default; 0 = off).",
+        "Pre-request bypass: counts `< MIN_SEARCHED_COUNT` (100,000), non-whole numbers, or companies with no master CIK skip EFTS (`0` requests) and store `status='not_searched'` with reason. Valid whole counts build `?q=\"<comma-count>\"&ciks=<cik10>` under `efts_phrase/<cik10>_<slug>.json`."
       ],
       invariants: ["#6 Explainability", "#11 Exact membership", "#12 Two tenant scopes"],
       code: ["backend/pipeline/vendor_share_filing_search.py::run_filing_search", "backend/pipeline/vendor_share_evidence.py::run_vendor_share_evidence", "backend/pipeline/vendor_share_check.py::main", "backend/ingest/edgar/fulltext.py::phrase_cache_key"]
@@ -215,7 +216,7 @@ window.FLOWCHART_DATA = {
       kicker: "PARSER · TWO-PHASE ENUMERATOR", title: "Per-Tier Pagination & Pair Hit", sub: "discover() · _pair_hit() · capped_terms · empty_terms",
       summary: "Enumerates distinct filer CIKs across all card terms concurrently with deterministic input-order merging and per-tier hit caps.",
       details: [
-        "Phase A fetches page 0 for every keyword on `ThreadPoolExecutor(discovery_max_workers)`; Phase B fans out remaining offsets up to `discovery_hit_cap` (SIGNAL or terms in both tiers) vs `discovery_broad_hit_cap` (BROAD-only). Records `capped_terms`, `empty_terms`, and `coverage`.",
+        "Phase A fetches page 0 for every keyword on `ThreadPoolExecutor(discovery_max_workers)`; Phase B fans out remaining offsets up to `discovery_hit_cap` filing hits (5,000 by default; SIGNAL or terms in both tiers) vs `discovery_broad_hit_cap` (1,000; BROAD-only). A term whose EFTS total passes its cap is named in `capped_terms` and its later pages are never fetched; the run report shows it, and the steward's issue log (`discovery_issues`) counts it (\"N terms hit the search cap\"). Records `capped_terms`, `empty_terms`, and `coverage`.",
         "`_pair_hit` pairs `_source.ciks` to `_source.display_names` by embedded `(CIK 000...)` (order-proof against joint-filing counterparty misbinds like merger 425/S-4 or 13D/G; index fallback only when a display embeds no CIK).",
         "Tracks `hit_count`, `operating_hits`, `non_operating_hits` (`OPERATING_FORMS`), `forms`, `latest_filing_date`, `latest_form`, and up to `_SAMPLE_FILING_CAP` archive links per CIK at zero extra HTTP cost."
       ],
@@ -578,6 +579,14 @@ window.FLOWCHART_DATA = {
       "Narrative Adoption and the cross-card dashboards sum `fact_term_mentions` counts across a card's SIGNAL terms at read time (so a filing matching two terms counts under both); each stored row marks `filers_sampled=True` whenever neither the `PAGE_SIZE` page-0 slice nor `entity_filter` covers every matching filer.",
       "`vendor_share_filing_search` issues one page-0 query per `(company, vendor, searched_count)` with no date filter and keeps up to `_PHRASE_HITS_KEPT` newest hits; a hit proves the comma-formatted digits appear in the filing, never that the filing labels them as a share count.",
       "`POST /build/theses/{id}/terms/probe` bounds each call via `ProbeTermsRequest` in `app/routers/build_studio.py` and `build_thesis_blueprint` caps live probing at `MAX_PROBED_TERMS_PER_LINK` per link, keeping unprobed terms visible in `cut_notes`."
+    ],
+    questions: [
+      "Which parts of Alpha Deck query SEC full-text search, and which of them run on a schedule rather than on a person's click or command?",
+      "A SIGNAL term matches tens of thousands of filings. How far does discovery page through it, and does the run say it stopped short?",
+      "Full-text search returns a filer whose CIK has no row in the company master. What happens to that company in discovery, and does the run report count it?",
+      "SEC answers a full-text query with HTTP 200 but an error message in the body. Is it read as zero hits, and is the reply cached?",
+      "When does the monthly term-mentions count run, which of a card's terms does it count, and does the count ever feed a call?",
+      "A company's Massive.com share count differs from the platform's. When is SEC full-text search asked about that number, when is the search skipped, and who sees the result?"
     ],
     related: [
       "- Interactive flowchart: [sec-efts.html](./sec-efts.html)",
