@@ -28,11 +28,17 @@ their own work: a diff the session wrote itself gets no second reader.
 
 1. Agree the goal with the operator. Say the workflow in one line: one PR with a commit per step, a stack, or
    an integration branch (`land-pr`).
-2. Write the brief: the goal, the evidence, the rules that bind it and what done looks like. Leave the
-   file-by-file route to the builder. Include:
-   - the base sha, and "if HEAD is not `<sha>`, run `git merge --ff-only <sha>`";
-   - its own worktree (`isolation: worktree`), never an existing one;
-   - the absolute path of any gitignored spec, which a fresh worktree does not hold.
+2. Write the brief. It is short, about 150 words plus any evidence, and holds only what the builder cannot
+   find in the repo:
+   - the goal in the operator's terms, and why it matters;
+   - what done looks like, as something the builder can check;
+   - limits this task adds: files another builder owns, a decision the operator already made;
+   - the base sha with "if HEAD is not `<sha>`, run `git merge --ff-only <sha>`", its own worktree
+     (`isolation: worktree`), and the absolute path of any gitignored spec.
+   Leave out what `AGENTS.md`, `builder.md` and the skills already say (style, contract regeneration, test
+   commands, the report format), and leave out which files to change and how. Finding the route is the
+   builder's job and often turns up what you missed. If you are writing file-by-file steps, you have done
+   the discovery already: stop and cut the brief to the goal, or hand over your findings as evidence.
 3. Send an isolation dispatch alone in its message, with no git command of your own beside it.
 4. Plan first. The builder investigates and returns a plan with no code. Have it create its branch and an empty
    commit before it reports: an isolation worktree with no change is deleted when the agent stops. Approve,
