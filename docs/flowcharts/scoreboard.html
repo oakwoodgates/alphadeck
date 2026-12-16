@@ -1,0 +1,796 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scoreboard and Track Record — Alpha Deck Flowchart</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./_assets/flowchart.css">
+</head>
+<body>
+<script>
+window.FLOWCHART_DATA = {
+  verified: {
+    date: "2026-12-16",
+    fingerprint: "774ce688c8e128e6",
+    files: {
+      "backend/app/routers/dashboards/track_record.py": "1d03e966d114",
+      "backend/app/routers/record.py": "f13cb380c489",
+      "backend/app/routers/scoreboard.py": "99d4bf03dde3",
+      "backend/backtest/nulls.py": "61baf7435775",
+      "backend/dashboards/track_record.py": "190caaa6b414",
+      "backend/domain/market_cap.py": "452d487d6756",
+      "backend/pipeline/night_coverage.py": "9ba6cc09bb88",
+      "backend/replay/episodes.py": "ce741e0e2413",
+      "backend/replay/metrics.py": "bc09657d1c68",
+      "backend/replay/scoring.py": "73f0a3fb0304",
+      "backend/repositories/calls_repo.py": "df306e0be381",
+      "backend/repositories/decisions_repo.py": "1092c321f29c",
+      "backend/repositories/editions_repo.py": "0bf5a37eb259",
+      "backend/repositories/thesis_repo.py": "3607d6258681",
+      "backend/scoreboard/assemble.py": "01f1b4573aa2",
+      "backend/scoreboard/decisions.py": "d7d0dd08ca11",
+      "backend/scoreboard/late.py": "a86b2c51c858",
+      "backend/scoreboard/prices.py": "f4cd96456d35",
+      "backend/scoreboard/provenance.py": "79dcc313ba3d",
+      "backend/scoreboard/record.py": "73f705ea4625",
+      "backend/scoreboard/schema.py": "6511143624fc",
+    }
+  },
+  meta: {
+    badge: "SCORE · Scoreboard",
+    title: "Scoreboard and Track Record Flowchart",
+    subtitle: "GET /scoreboard -> which edition -> which rows count -> arm episodes and flags -> forward returns -> eligibility, metrics and the n >= 5 gate -> the user's decisions -> the Track Record by cap tier (app/routers/scoreboard.py · scoreboard/ · replay/episodes.py · replay/scoring.py · replay/metrics.py · dashboards/track_record.py)",
+    mdHref: "./scoreboard.md",
+    worldWidth: 1560,
+    worldHeight: 3120
+  },
+  overview: {
+    description: "How the platform scores itself, computed on every read and never stored. `GET /scoreboard` picks one edition: Edition 0 is the `calls` log (what the platform said), a stored Edition N is a frozen re-run (the `editions` chart). For Edition 0 it drops reconstructed rows always and late rows under the late policy, keeps the final card per thesis-night, and cuts the timeline into arm episodes: one company's contiguous run in `armed_members`. Each episode is scored over its own horizon, from the first close on or after the arm date to the last bar on or before `exit_by`, on prices capped at the as-of. Only matured, uncensored, clean-ingest episodes with a price result feed the seven claim-tied metrics, and each metric reports `insufficient_n` below five. The user's decision log rides beside the episodes it answered. The Track Record dashboard reads the same episodes and slices what the tape did after each arm by market-cap tier at the event, at 5, 10, 20 and 60 sessions and `exit_by`, against IWM and SPY, with n and how often it held; a cell under ten is too small to read. Neither read computes a null baseline: the random-draw nulls belong to the backtest.",
+    invariants: [
+      "#1 No lookahead",
+      "#4 Deferential on the thesis",
+      "#6 Explainability",
+      "#7 Inverse loudness",
+      "#12 Two tenant scopes"
+    ],
+    outputs: [
+      "`ScoreboardResponse`: one `ThesisRecord` per thesis (archived included by default) with its scored episodes, their flags, evidence and the user's operator slot, the off-record spans, and a summary: counts, the seven metrics with n and `insufficient_n`, the banner, the maturity countdown, the reconstructed and late nights, the record's freshness and the edition served.",
+      "`GET /dashboards/track-record`: one row per episode with its cap and liquidity at the event and both entry rules' horizon spans, the left-out counts, and the opening table (next-session entry, excess over IWM, by cap tier, unpinned, then pooled last).",
+      "Nothing is written: no table, no cache row of record, no model call."
+    ]
+  },
+  stats: [
+    { label: "What counts (Edition 0)", value: "The final card per thesis-night, never a reconstructed row, and never a late row while the late policy excludes them (the default)" },
+    { label: "The horizon", value: "Each episode's own `[arm_date, exit_by]`: entry is the first close on or after the arm date, exit the last bar inside the window" },
+    { label: "Enters a metric", value: "Matured (`exit_by <= asof`), not `censored_start`, not `ingest_flagged`, with a price result; `insufficient_n` below 5" },
+    { label: "Track Record cell", value: "Tier at the event, 5/10/20/60 sessions or `exit_by`, excess over IWM or SPY on the same two dates, hit = above zero; n < 10 prints n only" }
+  ],
+  stages: [
+    { id: "S1", shortLabel: "1. Edition", label: "1. Which Edition a Read Serves", sub: "app/routers/scoreboard.py::get_scoreboard · _resolve_edition · _default_edition", x: 56, y: 20, w: 1428, h: 330 },
+    { id: "S2", shortLabel: "2. Rows", label: "2. Which Rows Count", sub: "scoreboard/record.py::scoreboard_records · calls_repo.latest_records_for_theses · scoreboard/late.py", x: 56, y: 400, w: 1428, h: 450 },
+    { id: "S3", shortLabel: "3. Episodes", label: "3. Arm Episodes and Their Flags", sub: "replay/episodes.py::derive_episodes · scoreboard/provenance.py · record._assemble_thesis_record", x: 56, y: 900, w: 1428, h: 300 },
+    { id: "S4", shortLabel: "4. Returns", label: "4. Forward Returns", sub: "replay/scoring.py::score_episode · scoreboard/prices.py::PgRealizedPrices · record.inked_outcome", x: 56, y: 1250, w: 1428, h: 330 },
+    { id: "S5", shortLabel: "5. Metrics", label: "5. Eligibility, Metrics and the n >= 5 Gate", sub: "scoreboard/assemble.py::assemble_scoreboard · replay/metrics.py::compute_metrics · MIN_N", x: 56, y: 1630, w: 1428, h: 450 },
+    { id: "S6", shortLabel: "6. Decisions", label: "6. The User's Decisions and Overrides", sub: "scoreboard/decisions.py::spans_and_passes · attach_operator_track · _priced", x: 56, y: 2130, w: 1428, h: 450 },
+    { id: "S7", shortLabel: "7. Track Record", label: "7. Track Record by Cap Tier", sub: "dashboards/track_record.py · app/routers/dashboards/track_record.py · domain/market_cap.py", x: 56, y: 2630, w: 1428, h: 450 }
+  ],
+  nodes: [
+    // STAGE 1
+    {
+      id: "IN_READ", stage: "S1", kind: "ui", x: 84, y: 80, w: 400, h: 90,
+      kicker: "GET /scoreboard · THE USER'S OWN WORKSPACE", title: "A Scoreboard Read at an As-Of", sub: "asof · include_archived · include_late · edition",
+      summary: "Any signed-in user reads their own workspace's Scoreboard as of a date; the as-of caps both the record and the prices. The response is cached per workspace token and request, and writes nothing.",
+      details: [
+        "`include_archived` defaults to true: archiving stops accrual and never erases the record.",
+        "`include_late` overrides the late policy for this read; omitted follows `Settings.scoreboard_exclude_late`.",
+        "The Track Record (`GET /dashboards/track-record`) and the chart drawer (`GET /scoreboard/price-window`) resolve the edition the same way.",
+        "The response also carries the record's freshness: `record_edge` (the newest as-of in the whole log), `days_behind` and `stale` against the last expected run."
+      ],
+      invariants: ["#1 No lookahead", "#12 Two tenant scopes"],
+      code: ["backend/app/routers/scoreboard.py::get_scoreboard", "backend/app/routers/scoreboard.py::read_scoreboard"]
+    },
+    {
+      id: "D_EDITION", stage: "S1", kind: "decision", x: 560, y: 80, w: 380, h: 90,
+      kicker: "DECISION · _resolve_edition", title: "Which Edition?", sub: "omitted · 0 · N >= 1",
+      summary: "Omitted: the default, which is `Settings.scoreboard_default_edition` when set (0 pins the record; an unpublished N falls back), else the newest published edition, else Edition 0. `edition=0` is the record. An explicit N is read only if this workspace holds it in its current generation.",
+      details: [
+        "Every store read names the workspace's current generation, so an edition retired by a reset reads as not found.",
+        "The banner names the edition served; Edition 0's descriptor carries the workspace's first and last nights from `calls_repo.record_first` and `record_edge`."
+      ],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/app/routers/scoreboard.py::_resolve_edition", "backend/app/routers/scoreboard.py::_default_edition", "backend/repositories/editions_repo.py::newest", "backend/repositories/editions_repo.py::get_by_number"]
+    },
+    {
+      id: "NOTFOUND", stage: "S1", kind: "skip", x: 1020, y: 80, w: 440, h: 90,
+      kicker: "404 · NOTHING READ", title: "Edition N Not Found", sub: "an explicit number this workspace does not hold",
+      summary: "Only an explicit number fails. The default never 404s: an override naming an unpublished edition falls back to the newest.",
+      details: [],
+      invariants: [],
+      code: ["backend/app/routers/scoreboard.py::_resolve_edition"]
+    },
+    {
+      id: "REC_SRC", stage: "S1", kind: "process", x: 84, y: 210, w: 400, h: 90,
+      kicker: "EDITION 0 · THE RECORD", title: "RecordSource", sub: "the calls log, never a recompute",
+      summary: "Edition 0 scores what the platform actually said: the cards in the `calls` log. It carries the record's provenance (ingest stamps, run identity, disclosure lags) and the late policy, resolved once per request.",
+      details: [
+        "Re-deriving past calls with today's code is replay's or an edition's job, never this read's."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/scoreboard/record.py::RecordSource", "backend/scoreboard/late.py::resolve_exclude_late"]
+    },
+    {
+      id: "ED_SRC", stage: "S1", kind: "process", x: 1020, y: 210, w: 440, h: 90,
+      kicker: "EDITION N · SEE THE EDITIONS CHART", title: "EditionSource", sub: "its frozen edition_call pages",
+      summary: "A stored edition is read from its own pages, never a `calls` row, by the same scoring code. It has no reconstructed or late rows and no ingest history, so those lists come back empty and the late policy reads `n/a`.",
+      details: [
+        "How an edition is made, grown, cut and retired is the `editions` chart."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/scoreboard/record.py::EditionSource"]
+    },
+
+    // STAGE 2
+    {
+      id: "CALLS", stage: "S2", kind: "external", x: 84, y: 460, w: 400, h: 90,
+      kicker: "UPSTREAM · RECORD-AND-PUSH CHART", title: "The calls Log", sub: "append-only; one or more rows per thesis-night",
+      summary: "The nightly appends a row per thesis per recorded night (more when a same-night re-run changed the card), with `ingest_fresh`, `ingest_errors`, `config_hash`, `code_sha` and `run_kind` beside the card. The `record-and-push` chart covers how a row gets here.",
+      details: [
+        "Nothing here is deleted or marked: the two filters below are read policies over rows that stay in the log."
+      ],
+      invariants: ["#1 No lookahead", "#12 Two tenant scopes"],
+      code: ["backend/repositories/calls_repo.py::latest_records_for_theses"]
+    },
+    {
+      id: "D_RECON", stage: "S2", kind: "decision", x: 560, y: 460, w: 380, h: 90,
+      kicker: "DECISION · ALWAYS", title: "Reconstructed Row?", sub: "calls.reconstructed (pipeline.backfill)",
+      summary: "A row the backfill reconstructed on the public clock is a recompute, not what the platform said: it is dropped before the per-night pick, so it never arms, de-arms or stamps a flag.",
+      details: [
+        "A night with an honest row beside a reconstruction scores the honest row; a night with only reconstructions reads like a cron gap."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/repositories/calls_repo.py::latest_records_for_theses"]
+    },
+    {
+      id: "RECON_SKIP", stage: "S2", kind: "skip", x: 1020, y: 460, w: 440, h: 90,
+      kicker: "REPORTED, NEVER SCORED", title: "summary.reconstructed_nights", sub: "nights on which every row is reconstructed",
+      summary: "Each night with nothing honest is named once in a quiet banner line, scoped to the workspace and capped at the as-of.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/repositories/calls_repo.py::reconstructed_asofs"]
+    },
+    {
+      id: "D_LATE", stage: "S2", kind: "decision", x: 560, y: 590, w: 380, h: 90,
+      kicker: "DECISION · THE LATE POLICY", title: "Late Row, and Late Rows Excluded?", sub: "recorded at or after EDGAR's next open (06:00 ET, next weekday)",
+      summary: "A non-reconstructed row recorded after its night's on-time window closed may have read a filing that night could not. Lateness is judged from `recorded_at` on every read; under the exclude policy (the default) the row is dropped before the per-night pick, so an on-time row wins.",
+      details: [
+        "`include_late=true` scores late rows as before; the summary's `late_policy` names the reading on every response.",
+        "The filters compose by AND: a row is scored only if it is neither reconstructed nor (under the policy) late."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/scoreboard/late.py::late_call_ids_by_thesis", "backend/pipeline/night_coverage.py::is_late"]
+    },
+    {
+      id: "LATE_SKIP", stage: "S2", kind: "skip", x: 1020, y: 590, w: 440, h: 90,
+      kicker: "SET ASIDE · LISTED EITHER WAY", title: "summary.late_nights", sub: "with the honest row scored instead, or a gap",
+      summary: "Every thesis-night holding a late row is listed under both readings, with the on-time row the policy scores or none. A late-only night reads as a gap here and as covered on the Admin page, which lists exactly those nights.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/scoreboard/late.py::late_nights", "backend/scoreboard/late.py::judge_late_nights"]
+    },
+    {
+      id: "WINNER", stage: "S2", kind: "process", x: 560, y: 720, w: 380, h: 90,
+      kicker: "ONE BATCHED READ", title: "The Final Card per Thesis-Night", sub: "DISTINCT ON (thesis, asof) ORDER BY seq DESC · asof <= the read's as-of",
+      summary: "For every thesis in the workspace, one query returns the highest-`seq` surviving row per night up to the as-of, with its card, ingest stamp and run identity from that same row. A day with no row means the record last spoke on the prior row.",
+      details: [
+        "The card's bulkiest keys are left out of this first pass; `risk_signals` is read back only for the nights and companies an episode needs.",
+        "Each thesis's cards are parsed inside its own guard: an unreadable card becomes that thesis's `error`, never a blank page.",
+        "The basket size shown is the point-in-time roster count at the as-of."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability"],
+      code: ["backend/scoreboard/record.py::scoreboard_records", "backend/repositories/calls_repo.py::risk_signals_for_calls", "backend/repositories/thesis_repo.py::basket_sizes_asof"]
+    },
+    {
+      id: "PAGES", stage: "S2", kind: "store", x: 1020, y: 720, w: 440, h: 90,
+      kicker: "EDITION N · ONE PAGE PER NIGHT", title: "edition_call", sub: "editions_repo.pages_for_theses (asof <= as-of)",
+      summary: "An edition's pages, one per thesis-night by the table's key, so there is nothing to dedup and no filter to apply. A `calls` row appended later never moves an edition.",
+      details: [],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/repositories/editions_repo.py::pages_for_theses"]
+    },
+
+    // STAGE 3
+    {
+      id: "EPIS", stage: "S3", kind: "process", x: 560, y: 960, w: 380, h: 90,
+      kicker: "THE SCORING UNIT", title: "Arm Episodes", sub: "replay.episodes.derive_episodes (pure)",
+      summary: "One company's contiguous run in `armed_members`, keyed (thesis, company, arm date), with the verdict, grades, `exit_by` and `arm_until` captured on the arm card. A re-arm after a gap in the armed set is a new episode.",
+      details: [
+        "Close reason, from the de-arm card: `managing`; `conviction_aged_out` when the next session is past `exit_by`; `arm_until_lapsed`; else `dearmed_other`; still armed at the edge is `window_end`.",
+        "`warm_date`: the start of the warming-with-conviction run just before the arm, for `warm_return`.",
+        "`status` is open while still armed at the edge; `matured` once `exit_by <= asof`."
+      ],
+      invariants: ["#6 Explainability", "#14 Keys on the property"],
+      code: ["backend/replay/episodes.py::derive_episodes", "backend/replay/episodes.py::_close_reason", "backend/replay/episodes.py::_warm_date"]
+    },
+    {
+      id: "TRIG", stage: "S3", kind: "process", x: 84, y: 960, w: 400, h: 90,
+      kicker: "THE EVIDENCE · INVARIANT 6", title: "Why It Armed, and What Followed", sub: "triggers_at_arm · dearm_detail · risk_events · transitions",
+      summary: "The company's own fired triggers on the arm card, the member's risk signals over the run (deduped by kind and date), the verdict and grade changes between armed nights, and for a `dearmed_other` close the reason read off the de-arm card.",
+      details: [
+        "A missing row is skipped, never invented; no card on the de-arm night leaves `dearm_detail` empty."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/scoreboard/record.py::_triggers_at_arm", "backend/scoreboard/record.py::_risk_events", "backend/scoreboard/record.py::_transitions", "backend/scoreboard/record.py::_dearm_detail"]
+    },
+    {
+      id: "PROV", stage: "S3", kind: "process", x: 1020, y: 960, w: 440, h: 90,
+      kicker: "EDITION 0 ONLY · AFTER SCORING", title: "Ingest Provenance Flags", sub: "arm_ingest_fresh · freeze_era · thaw_lag_days -> ingest_flagged",
+      summary: "Flagged when the arm-night row says a partial ingest, the arm falls in the July 2026 EDGAR freeze window, or a Form 4 the arm cited became public more than 7 days after its event date. A null stamp is unknown, never a judgment.",
+      details: [
+        "Composed after scoring from reads the scoring path never sees: a flag annotates and excludes from the aggregate, it never changes a return.",
+        "The run-identity caption names the arm row's policy hash, run kind and image; it flags nothing.",
+        "An edition carries none of these: its caption names the edition, engine and policy instead."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/scoreboard/provenance.py::derive_episode_provenance", "backend/scoreboard/provenance.py::thaw_lags", "backend/scoreboard/provenance.py::run_identity_note", "backend/scoreboard/record.py::edition_identity_note"]
+    },
+    {
+      id: "D_CENSOR", stage: "S3", kind: "decision", x: 560, y: 1090, w: 380, h: 90,
+      kicker: "DECISION · censored_start", title: "Arm Date Unknowable?", sub: "armed on the first card, or (edition) on an estimated join night",
+      summary: "Edition 0: an episode already armed on the thesis's first scored card began before the record did, so its arm date is unknowable. An edition: an arm on the company's estimated join night is censored; a company with no join row falls back to the first-page rule.",
+      details: [
+        "Censored episodes are still scored and shown; only the aggregate leaves them out."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability"],
+      code: ["backend/scoreboard/record.py::_assemble_thesis_record", "backend/scoreboard/record.py::edition_join"]
+    },
+    {
+      id: "CENSORED", stage: "S3", kind: "skip", x: 84, y: 1090, w: 400, h: 90,
+      kicker: "FLAGGED · LEDGER ONLY", title: "Censored Start", sub: "scored, shown, kept out of every aggregate",
+      summary: "The row stays on the ledger with its mark on the arm date. The withheld-arm metric trims a warming run already open on the first card the same way.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/scoreboard/assemble.py::_censor_leading_warming"]
+    },
+
+    // STAGE 4
+    {
+      id: "D_INK", stage: "S4", kind: "decision", x: 560, y: 1310, w: 380, h: 90,
+      kicker: "DECISION · EDITION N ONLY", title: "An Inked Score Applies?", sub: "record.inked_outcome",
+      summary: "An edition freezes a final score once: a `matured` ink applies once `exit_by <= asof`, a `running_at_close` ink from the night its edition closed. A view scrubbed back before that scores on read. Edition 0 never inks.",
+      details: [
+        "Only the price-derived numbers are inked; the episode's own fields still come from the pages."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/scoreboard/record.py::inked_outcome", "backend/repositories/editions_repo.py::outcomes_by_thesis"]
+    },
+    {
+      id: "INKED", stage: "S4", kind: "event", x: 1020, y: 1310, w: 440, h: 90,
+      kicker: "FROZEN · NEVER RE-SCORED", title: "The Edition's Inked Outcome", sub: "edition_outcome (matured | running_at_close)",
+      summary: "A later price correction never moves an inked score. The row carries `inked` so the page can say the number is frozen.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/repositories/editions_repo.py::outcomes_for_thesis"]
+    },
+    {
+      id: "PRICES", stage: "S4", kind: "store", x: 84, y: 1310, w: 400, h: 90,
+      kicker: "DATA SCOPE · CAPPED AT THE AS-OF", title: "PgRealizedPrices", sub: "fact_price_eod: d <= asof, recorded_at <= known_at",
+      summary: "One shared reader per request: the latest version of each bar recorded by `known_at` (now, by default), no bar after the as-of, null closes and NYSE closures skipped. Tapes are prefetched in one query.",
+      details: [
+        "The Postgres twin of replay's DuckDB reader; a parity test pins them row for row.",
+        "A scrubbed-back view can never see a later bar; a running episode's return runs to the last bar at or before the as-of."
+      ],
+      invariants: ["#1 No lookahead", "#12 Two tenant scopes"],
+      code: ["backend/scoreboard/prices.py::PgRealizedPrices", "backend/scoreboard/prices.py::market_tape_edge"]
+    },
+    {
+      id: "SCORE", stage: "S4", kind: "process", x: 560, y: 1440, w: 380, h: 90,
+      kicker: "THE FORWARD RETURN", title: "score_episode over [arm_date, exit_by]", sub: "entry: first close on or after the arm · exit: last bar in the window",
+      summary: "`forward_return` is the window's last close over the entry close. The same read gives `warm_return` (from the warm date), `arm_until_return`, peak and trough closes, intraday high and low wicks, the path and where the de-arm falls on it.",
+      details: [
+        "`exit_by` is the call's signal-validity horizon, not a trade exit; the comparison is the name's own entry close, with no benchmark here.",
+        "`truncated`: the horizon runs past this name's last bar (always true while running). `tape_behind_market`: truncated, and the market printed past `exit_by` anyway.",
+        "A wick field is all-or-nothing: one bar missing its high or low nulls it."
+      ],
+      invariants: ["#1 No lookahead", "#3 Model never sources a number", "#6 Explainability"],
+      code: ["backend/replay/scoring.py::score_episode", "backend/replay/scoring.py::_extreme"]
+    },
+    {
+      id: "INSUFF", stage: "S4", kind: "skip", x: 84, y: 1440, w: 400, h: 90,
+      kicker: "NO NUMBER", title: "insufficient_prices", sub: "no bar on or after the arm, no exit_by, or an empty window",
+      summary: "The episode stays on the ledger with no return, worded as awaiting a bar or as a window with none; it never enters a metric.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/replay/scoring.py::score_episode"]
+    },
+    {
+      id: "STATUS", stage: "S4", kind: "process", x: 1020, y: 1440, w: 440, h: 90,
+      kicker: "PER EPISODE", title: "ScoredEpisode", sub: "status · matured · censored_start · ingest_flagged · inked",
+      summary: "The episode, its outcome (inked or on read) and its flags, plus the evidence and the operator slot. The summary counts open, matured, censored and flagged episodes across the workspace.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/scoreboard/schema.py::ScoredEpisode"]
+    },
+
+    // STAGE 5
+    {
+      id: "D_ELIG", stage: "S5", kind: "decision", x: 560, y: 1690, w: 380, h: 90,
+      kicker: "DECISION · ELIGIBLE FOR AN AGGREGATE", title: "Matured, Uncensored, Clean?", sub: "matured and not censored_start and not ingest_flagged",
+      summary: "Only an episode whose own `exit_by` has passed can shape a number, so a running return never drifts inside a metric before its deadline. A censored or ingest-flagged episode stays on the ledger, with no toggle.",
+      details: [
+        "Each metric then keeps only outcomes with a price result (`insufficient_prices` false and a forward return)."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability"],
+      code: ["backend/scoreboard/assemble.py::assemble_scoreboard"]
+    },
+    {
+      id: "LEDGER", stage: "S5", kind: "skip", x: 84, y: 1690, w: 400, h: 90,
+      kicker: "LEDGER ONLY", title: "Open, Immature, Censored or Flagged", sub: "shown on the page, never in a metric",
+      summary: "These rows still carry their running return and badges. The maturity countdown counts every future `exit_by`; its projection counts only uncensored, unflagged ones.",
+      details: [],
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/scoreboard/assemble.py::assemble_scoreboard"]
+    },
+    {
+      id: "WITHHELD", stage: "S5", kind: "process", x: 1020, y: 1690, w: 440, h: 90,
+      kicker: "THE GATE'S OTHER ERROR", title: "Withheld-Arm Counterfactual", sub: "single-name theses · warming-with-conviction runs",
+      summary: "For a thesis with one member, the move over each warming-with-conviction run the gate withheld: first close on or after its start to the last close through its end. A run already open on the first card is trimmed.",
+      details: [
+        "Multi-name theses are skipped: a withheld return cannot be attributed to one name.",
+        "These timelines are not provenance-filtered; episodes are the provenance unit."
+      ],
+      invariants: ["#4 Deferential on the thesis", "#6 Explainability"],
+      code: ["backend/replay/metrics.py::_withheld_arm", "backend/replay/metrics.py::_warming_runs", "backend/scoreboard/assemble.py::_censor_leading_warming"]
+    },
+    {
+      id: "METRICS", stage: "S5", kind: "process", x: 560, y: 1820, w: 380, h: 90,
+      kicker: "SEVEN CLAIM-TIED METRICS", title: "compute_metrics", sub: "replay/metrics.py, fixed set",
+      summary: "Arm-timing forward return; early-vs-armed delta (warm return minus arm return); grade calibration (core median vs flip median); name-selection lift (headline vs the rest of the basket); false-arm count (return at or below zero, Managing closes left out); withheld-arm; exit-by vs rollover.",
+      details: [
+        "Each names the claim it tests, so none reads as a generic hit rate.",
+        "No descriptive field on an episode moves a metric."
+      ],
+      invariants: ["#3 Model never sources a number", "#4 Deferential on the thesis"],
+      code: ["backend/replay/metrics.py::compute_metrics", "backend/replay/metrics.py::_calibration", "backend/replay/metrics.py::_name_selection", "backend/replay/metrics.py::_false_arm"]
+    },
+    {
+      id: "NONULL", stage: "S5", kind: "skip", x: 84, y: 1820, w: 400, h: 90,
+      kicker: "NOT IN THIS READ", title: "No Null Baseline", sub: "the random-draw nulls live in the backtest",
+      summary: "Neither the Scoreboard nor the Track Record draws a null: the timing null (random entry sessions) and the name-selection null (random other members) run only in a backtest pass, which is never pooled with the record.",
+      details: [
+        "The Track Record's comparisons are IWM and SPY over the same two dates; the Scoreboard's return has no comparison."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/backtest/nulls.py::draw_nulls"]
+    },
+    {
+      id: "SUMMARY", stage: "S5", kind: "event", x: 1020, y: 1820, w: 440, h: 90,
+      kicker: "THE BANNER AND THE COUNTDOWN", title: "ScoreboardSummary", sub: "FORWARD RECORD, NOT A CLAIM · or EDITION N, NOT A CLAIM",
+      summary: "The banner names when the record began and how many episodes are eligible. `next_maturity`, `n_maturing_30d` and `projected_min_n_date` turn an empty gate into a countdown, a projection over recorded episodes, never a promise.",
+      details: [
+        "`record_began` is the earliest first scored card across the workspace's theses.",
+        "Freshness: `record_edge` is the newest as-of in the whole log (all workspaces, reconstructed rows included); `stale` is loud only when behind."
+      ],
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/scoreboard/assemble.py::assemble_scoreboard", "backend/repositories/calls_repo.py::record_edge"]
+    },
+    {
+      id: "D_GATE", stage: "S5", kind: "decision", x: 560, y: 1950, w: 380, h: 90,
+      kicker: "DECISION · THE n >= 5 GATE", title: "n Below MIN_N?", sub: "MIN_N = 5 · calibration needs 5 in each graded bucket",
+      summary: "Every metric carries its `n` and `insufficient_n`; below five the page withholds the number. Calibration is insufficient unless both the core and the flip buckets hold five each.",
+      details: [
+        "A presentation safeguard against over-reading a tiny sample, not an evidence threshold: clearing it makes no metric conclusive."
+      ],
+      invariants: ["#6 Explainability", "#7 Inverse loudness"],
+      code: ["backend/replay/metrics.py::MIN_N", "backend/replay/metrics.py::_result"]
+    },
+    {
+      id: "INSUFF_N", stage: "S5", kind: "skip", x: 84, y: 1950, w: 400, h: 90,
+      kicker: "insufficient_n · NUMBER WITHHELD", title: "An Instrument, Not a Claim", sub: "the n is shown, the statistic is not",
+      summary: "The metric still ships with its n and summary on the wire; the page reads the flag and shows the count and the countdown instead of the value.",
+      details: [],
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/replay/metrics.py::MetricResult"]
+    },
+    {
+      id: "SHOWN", stage: "S5", kind: "ui", x: 1020, y: 1950, w: 440, h: 90,
+      kicker: "n >= 5", title: "The Metric, With Its n", sub: "median, mean, min, max or the metric's own summary",
+      summary: "Shown with the claim it tests, its n and its detail rows. The read names its edition and late policy; quote both with the number.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/app/routers/scoreboard.py::read_scoreboard"]
+    },
+
+    // STAGE 6
+    {
+      id: "DLOG", stage: "S6", kind: "external", x: 84, y: 2190, w: 400, h: 90,
+      kicker: "UPSTREAM · RECORD-AND-PUSH CHART", title: "operator_decision", sub: "append-only take, pass, close and void rows",
+      summary: "Each row carries the action, `decision_date`, company (or none for the thesis), shares, price, reason, `voids`, and the stance frozen at logging: the newest recorded state and verdict, not the live card.",
+      details: [],
+      invariants: ["#5 Advisory only", "#12 Two tenant scopes"],
+      code: ["backend/repositories/decisions_repo.py::list_for_theses"]
+    },
+    {
+      id: "SPANS", stage: "S6", kind: "process", x: 560, y: 2190, w: 380, h: 90,
+      kicker: "AS OF THE READ", title: "Spans and Passes", sub: "spans_and_passes",
+      summary: "Voided rows are left out of all math and counted; rows dated after the as-of are ignored. Takes and closes pair in date order into take-to-close spans; passes stand alone.",
+      details: [
+        "A take while a span is open or a close while flat is named in `decision_anomaly`; the pairing never repairs the log."
+      ],
+      invariants: ["#1 No lookahead", "#5 Advisory only"],
+      code: ["backend/scoreboard/decisions.py::spans_and_passes"]
+    },
+    {
+      id: "VOID", stage: "S6", kind: "skip", x: 1020, y: 2190, w: 440, h: 90,
+      kicker: "COUNTED, NOT SCORED", title: "Voided or After the As-Of", sub: "n_voided · decision_anomaly",
+      summary: "A voided row stays in the log and grays on the page; it is counted in `n_voided` and never priced or matched.",
+      details: [],
+      invariants: ["WB#1 Reversibility"],
+      code: ["backend/scoreboard/decisions.py::spans_and_passes"]
+    },
+    {
+      id: "D_MATCH", stage: "S6", kind: "decision", x: 560, y: 2320, w: 380, h: 90,
+      kicker: "DECISION · EACH TAKE", title: "Take Inside an Episode on the Same Company?", sub: "arm_date <= take date <= de-arm (or the as-of)",
+      summary: "The earliest take whose date falls in an episode's window on the same company fills that episode's operator slot. A take with no company never matches an episode.",
+      details: [
+        "Prices: a logged fill wins; a missing one is the close (first close on or after the take, last close through the close or the as-of), flagged `inferred`. Logged fills are put on the tape's split-adjusted scale for the return only.",
+        "No counterfactual: the row shows the record's return and the user's side by side."
+      ],
+      invariants: ["#5 Advisory only", "#6 Explainability"],
+      code: ["backend/scoreboard/decisions.py::attach_operator_track", "backend/scoreboard/decisions.py::_priced"]
+    },
+    {
+      id: "TOOK", stage: "S6", kind: "event", x: 1020, y: 2320, w: 440, h: 90,
+      kicker: "operator.action = took", title: "The User Took the Arm", sub: "entry and exit price, inferred flags, operator_return",
+      summary: "The episode's slot names the decision, its date and reason and the user's own return beside the record's.",
+      details: [],
+      invariants: ["#5 Advisory only"],
+      code: ["backend/scoreboard/schema.py::EpisodeOperator"]
+    },
+    {
+      id: "OFFREC", stage: "S6", kind: "event", x: 84, y: 2320, w: 400, h: 90,
+      kicker: "OFF-RECORD SPAN · THE OVERRIDE", title: "A Take That Answered No Arm", sub: "override = stance at the take not armed or managing",
+      summary: "The span rides `operator_spans` with the stance frozen on its take row. It is an override when that stance was neither armed nor managing; `n_overrides` counts only these off-record overrides. A take with no company stays unpriced.",
+      details: [
+        "The gate never blocked the take; the disagreement is written down and scored here."
+      ],
+      invariants: ["#5 Advisory only", "#6 Explainability"],
+      code: ["backend/scoreboard/schema.py::OperatorSpan", "backend/scoreboard/decisions.py::attach_operator_track"]
+    },
+    {
+      id: "D_PASS", stage: "S6", kind: "decision", x: 560, y: 2450, w: 380, h: 90,
+      kicker: "DECISION · THEN EACH PASS", title: "Pass Inside an Episode, Slot Still Empty?", sub: "same company, or a thesis-level pass on the headline",
+      summary: "After every take, a pass inside an armed window fills the slot only when no take did. A thesis-level pass lands on the headline episode.",
+      details: [],
+      invariants: ["#5 Advisory only"],
+      code: ["backend/scoreboard/decisions.py::attach_operator_track"]
+    },
+    {
+      id: "PASSED", stage: "S6", kind: "event", x: 1020, y: 2450, w: 440, h: 90,
+      kicker: "operator.action = passed", title: "The User Passed", sub: "the episode's outcome shows beside the pass",
+      summary: "No price for the user's side: the pass reads against what the tape did over the episode.",
+      details: [],
+      invariants: ["#5 Advisory only"],
+      code: ["backend/scoreboard/schema.py::EpisodeOperator"]
+    },
+    {
+      id: "UNANSWERED", stage: "S6", kind: "skip", x: 84, y: 2450, w: 400, h: 90,
+      kicker: "THE CAPTURE GAP", title: "No Decision Logged", sub: "operator stays null",
+      summary: "An episode no take or pass answered keeps an empty slot: visible, never filled in.",
+      details: [],
+      invariants: ["WB#2 Keep it visible"],
+      code: ["backend/scoreboard/decisions.py::attach_operator_track"]
+    },
+
+    // STAGE 7
+    {
+      id: "TR_IN", stage: "S7", kind: "ui", x: 84, y: 2690, w: 400, h: 90,
+      kicker: "GET /dashboards/track-record", title: "Track Record by Cap Tier", sub: "edition · include_late · the as-of dial",
+      summary: "Reads the Scoreboard's own episodes (`scoreboard_records`, archived cards included) for the same resolved edition and late policy, then each company's bars, share counts, splits and price flags and the IWM and SPY bars, on the public clock for a past as-of.",
+      details: [
+        "An episode armed after the as-of is not an event. A tier is display only, never a call input.",
+        "Its cache key is the edition number, the late reading and the clock."
+      ],
+      invariants: ["#1 No lookahead", "#4 Deferential on the thesis"],
+      code: ["backend/app/routers/dashboards/track_record.py::track_record", "backend/app/routers/dashboards/track_record.py::read_record"]
+    },
+    {
+      id: "D_LEFTOUT", stage: "S7", kind: "decision", x: 560, y: 2690, w: 380, h: 90,
+      kicker: "DECISION · PER EPISODE", title: "Left Out of Every Cell?", sub: "flagged price · stopped feed · censored · ingest flag",
+      summary: "In order: a flagged price history; a stopped feed on a company still trading (or off every live card); a censored start; an ingest flag. A stopped feed that is the only flag on a company that ended is counted: its bars are true up to the stop.",
+      details: [],
+      invariants: ["#6 Explainability", "#9 Recall is sacred"],
+      code: ["backend/dashboards/track_record.py::left_out_of", "backend/dashboards/track_record.py::feed_ended"]
+    },
+    {
+      id: "TR_OUT", stage: "S7", kind: "skip", x: 1020, y: 2690, w: 440, h: 90,
+      kicker: "COUNTED, NEVER DROPPED", title: "Left-Out Row", sub: "identity and reason only",
+      summary: "The row keeps its identity and the reader's own words for why; the counts line names each reason once.",
+      details: [],
+      invariants: ["WB#2 Keep it visible"],
+      code: ["backend/dashboards/track_record.py::count_rows"]
+    },
+    {
+      id: "TR_CAP", stage: "S7", kind: "process", x: 560, y: 2820, w: 380, h: 90,
+      kicker: "MEASURED AT THE EVENT", title: "Cap Tier and Liquidity", sub: "nano < 50M · micro · small 300M · mid 2B · large >= 10B",
+      summary: "The last close strictly before the arm date, put back to the price as traded, times the share count public before it (the Workbench's, else the filing cover's). No count is `unpinned`, never guessed. Liquidity: 20-session mean dollar volume before the arm.",
+      details: [
+        "Approximate: a cover count is not ratified, and the row says which source made the cap.",
+        "Liquidity bands: under $1M, $1M to $10M, $10M and up; under 20 bars is unpinned."
+      ],
+      invariants: ["#1 No lookahead", "#4 Deferential on the thesis"],
+      code: ["backend/dashboards/track_record.py::event_cap", "backend/dashboards/track_record.py::event_adv", "backend/dashboards/track_record.py::liquidity_band", "backend/domain/market_cap.py::CapTier"]
+    },
+    {
+      id: "TR_SPAN", stage: "S7", kind: "process", x: 1020, y: 2820, w: 440, h: 90,
+      kicker: "HORIZONS AND COMPARISONS", title: "Spans per Entry Rule", sub: "h5 · h10 · h20 · h60 · exit_by · IWM · SPY · raw",
+      summary: "Entry is the next session's close (default) or the arm night's (the Scoreboard's). Horizons count the name's own bars; `exit_by` takes the last bar on or before it. Excess is the return minus the benchmark's over the same two dates, blank when it has no bar on either.",
+      details: [
+        "A missing bar reads `path_ended` only when the market has had those sessions and the tape stopped more than `stale_days` behind; else `maturing`, never counted.",
+        "As traded, no dividends."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability"],
+      code: ["backend/dashboards/track_record.py::entry_index", "backend/dashboards/track_record.py::session_span", "backend/dashboards/track_record.py::exit_by_span", "backend/dashboards/track_record.py::Benchmarks"]
+    },
+    {
+      id: "TR_CELL", stage: "S7", kind: "event", x: 560, y: 2950, w: 380, h: 90,
+      kicker: "ONE CELL · RULE 6", title: "n, Held, Hit Rate, Median, Quartiles", sub: "hit = strictly above zero · n < 10 prints n only",
+      summary: "Rows run nano to large, then unpinned, then pooled last, never first. Each cell gives n, how many held, the hit rate, the median and quartiles of the excess (or raw return) and both medians; a cell with fewer than ten is too small to read.",
+      details: [
+        "Its MIN_N is 10, not the Scoreboard's 5.",
+        "The page re-tables client side with the same arithmetic (`recordView.ts`)."
+      ],
+      invariants: ["#6 Explainability", "#7 Inverse loudness"],
+      code: ["backend/dashboards/track_record.py::cell_stats", "backend/dashboards/track_record.py::table_rows", "backend/dashboards/track_record.py::MIN_N"]
+    },
+    {
+      id: "RECSTART", stage: "S7", kind: "ui", x: 84, y: 2820, w: 400, h: 90,
+      kicker: "GET /record/start", title: "Where This Workspace's Record Starts", sub: "calls_repo.record_start",
+      summary: "The first night the caller's workspace holds an honest (non-reconstructed) call, or null before its first nightly call. Workspaces start on different nights.",
+      details: [],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/app/routers/record.py::get_record_start", "backend/repositories/calls_repo.py::record_start"]
+    }
+  ],
+  edges: [
+    // Stage 1
+    { id: "e_IN_ED", from: "IN_READ", to: "D_EDITION", pts: [[484,125],[560,125]] },
+    { id: "e_ED_404", from: "D_EDITION", to: "NOTFOUND", label: "no such N", labelPos: [980,115], pts: [[940,125],[1020,125]] },
+    { id: "e_ED_REC", from: "D_EDITION", to: "REC_SRC", label: "Edition 0", labelPos: [600,245], pts: [[700,170],[700,255],[484,255]] },
+    { id: "e_ED_EDN", from: "D_EDITION", to: "ED_SRC", label: "Edition N", labelPos: [910,245], pts: [[800,170],[800,255],[1020,255]] },
+
+    // Stage 2
+    { id: "e_REC_CALLS", from: "REC_SRC", to: "CALLS", pts: [[284,300],[284,460]] },
+    { id: "e_CALLS_RECON", from: "CALLS", to: "D_RECON", pts: [[484,505],[560,505]] },
+    { id: "e_RECON_SKIP", from: "D_RECON", to: "RECON_SKIP", label: "yes", labelPos: [980,495], pts: [[940,505],[1020,505]] },
+    { id: "e_RECON_LATE", from: "D_RECON", to: "D_LATE", label: "honest", labelPos: [795,572], pts: [[750,550],[750,590]] },
+    { id: "e_LATE_SKIP", from: "D_LATE", to: "LATE_SKIP", label: "yes", labelPos: [980,625], pts: [[940,635],[1020,635]] },
+    { id: "e_LATE_WIN", from: "D_LATE", to: "WINNER", label: "kept", labelPos: [785,702], pts: [[750,680],[750,720]] },
+    { id: "e_ED_PAGES", from: "ED_SRC", to: "PAGES", pts: [[1460,255],[1510,255],[1510,765],[1460,765]] },
+
+    // Stage 3
+    { id: "e_WIN_EPIS", from: "WINNER", to: "EPIS", label: "ascending snapshots", labelPos: [840,860], pts: [[750,810],[750,960]] },
+    { id: "e_PAGES_EPIS", from: "PAGES", to: "EPIS", pts: [[1240,810],[1240,880],[870,880],[870,960]] },
+    { id: "e_EPIS_TRIG", from: "EPIS", to: "TRIG", pts: [[560,1005],[484,1005]] },
+    { id: "e_EPIS_PROV", from: "EPIS", to: "PROV", dashed: true, label: "Edition 0", labelPos: [980,995], pts: [[940,1005],[1020,1005]] },
+    { id: "e_EPIS_CENS", from: "EPIS", to: "D_CENSOR", pts: [[750,1050],[750,1090]] },
+    { id: "e_CENS_YES", from: "D_CENSOR", to: "CENSORED", label: "yes", labelPos: [522,1125], pts: [[560,1135],[484,1135]] },
+
+    // Stage 4
+    { id: "e_CENS_INK", from: "D_CENSOR", to: "D_INK", label: "every episode is scored", labelPos: [860,1230], pts: [[750,1180],[750,1310]] },
+    { id: "e_INK_YES", from: "D_INK", to: "INKED", label: "inked", labelPos: [980,1345], pts: [[940,1355],[1020,1355]] },
+    { id: "e_INK_SCORE", from: "D_INK", to: "SCORE", label: "score on read", labelPos: [830,1422], pts: [[750,1400],[750,1440]] },
+    { id: "e_PRICES_SCORE", from: "PRICES", to: "SCORE", dashed: true, pts: [[484,1355],[520,1355],[520,1475],[560,1475]] },
+    { id: "e_SCORE_INSUFF", from: "SCORE", to: "INSUFF", label: "no bar", labelPos: [522,1520], pts: [[560,1500],[484,1500]] },
+    { id: "e_SCORE_STATUS", from: "SCORE", to: "STATUS", pts: [[940,1485],[1020,1485]] },
+    { id: "e_INKED_STATUS", from: "INKED", to: "STATUS", pts: [[1240,1400],[1240,1440]] },
+
+    // Stage 5
+    { id: "e_STATUS_ELIG", from: "STATUS", to: "D_ELIG", pts: [[1240,1530],[1240,1605],[800,1605],[800,1690]] },
+    { id: "e_PROV_ELIG", from: "PROV", to: "D_ELIG", dashed: true, label: "ingest_flagged", labelPos: [1380,1650], pts: [[1460,1005],[1525,1005],[1525,1665],[900,1665],[900,1690]] },
+    { id: "e_CENSORED_ELIG", from: "CENSORED", to: "D_ELIG", dashed: true, label: "censored_start", labelPos: [180,1650], pts: [[84,1135],[38,1135],[38,1665],[620,1665],[620,1690]] },
+    { id: "e_ELIG_LEDGER", from: "D_ELIG", to: "LEDGER", label: "no", labelPos: [522,1725], pts: [[560,1735],[484,1735]] },
+    { id: "e_ELIG_MET", from: "D_ELIG", to: "METRICS", label: "eligible", labelPos: [800,1802], pts: [[750,1780],[750,1820]] },
+    { id: "e_WITHHELD_MET", from: "WITHHELD", to: "METRICS", pts: [[1020,1755],[980,1755],[980,1840],[940,1840]] },
+    { id: "e_MET_NONULL", from: "METRICS", to: "NONULL", dashed: true, pts: [[560,1865],[484,1865]] },
+    { id: "e_MET_SUMMARY", from: "METRICS", to: "SUMMARY", pts: [[940,1885],[1020,1885]] },
+    { id: "e_MET_GATE", from: "METRICS", to: "D_GATE", pts: [[750,1910],[750,1950]] },
+    { id: "e_GATE_INSUFF", from: "D_GATE", to: "INSUFF_N", label: "n < 5", labelPos: [522,1985], pts: [[560,1995],[484,1995]] },
+    { id: "e_GATE_SHOWN", from: "D_GATE", to: "SHOWN", label: "n >= 5", labelPos: [980,1985], pts: [[940,1995],[1020,1995]] },
+
+    // Stage 6
+    { id: "e_DLOG_SPANS", from: "DLOG", to: "SPANS", pts: [[484,2235],[560,2235]] },
+    { id: "e_SPANS_VOID", from: "SPANS", to: "VOID", label: "dropped", labelPos: [980,2225], pts: [[940,2235],[1020,2235]] },
+    { id: "e_SPANS_MATCH", from: "SPANS", to: "D_MATCH", label: "takes", labelPos: [790,2302], pts: [[750,2280],[750,2320]] },
+    { id: "e_MATCH_TOOK", from: "D_MATCH", to: "TOOK", label: "yes", labelPos: [980,2355], pts: [[940,2365],[1020,2365]] },
+    { id: "e_MATCH_OFF", from: "D_MATCH", to: "OFFREC", label: "no", labelPos: [522,2355], pts: [[560,2365],[484,2365]] },
+    { id: "e_MATCH_PASS", from: "D_MATCH", to: "D_PASS", label: "then passes", labelPos: [820,2432], pts: [[750,2410],[750,2450]] },
+    { id: "e_PASS_PASSED", from: "D_PASS", to: "PASSED", label: "yes", labelPos: [980,2485], pts: [[940,2495],[1020,2495]] },
+    { id: "e_PASS_UNANS", from: "D_PASS", to: "UNANSWERED", label: "no", labelPos: [522,2485], pts: [[560,2495],[484,2495]] },
+
+    // Stage 7
+    { id: "e_TRIN_LEFT", from: "TR_IN", to: "D_LEFTOUT", pts: [[484,2735],[560,2735]] },
+    { id: "e_LEFT_OUT", from: "D_LEFTOUT", to: "TR_OUT", label: "yes", labelPos: [980,2725], pts: [[940,2735],[1020,2735]] },
+    { id: "e_LEFT_CAP", from: "D_LEFTOUT", to: "TR_CAP", label: "counted", labelPos: [800,2802], pts: [[750,2780],[750,2820]] },
+    { id: "e_CAP_SPAN", from: "TR_CAP", to: "TR_SPAN", pts: [[940,2865],[1020,2865]] },
+    { id: "e_CAP_CELL", from: "TR_CAP", to: "TR_CELL", label: "tier or unpinned", labelPos: [830,2932], pts: [[750,2910],[750,2950]] },
+    { id: "e_SPAN_CELL", from: "TR_SPAN", to: "TR_CELL", pts: [[1240,2910],[1240,2995],[940,2995]] }
+  ],
+  scenarios: [
+    {
+      id: "clean_arm",
+      name: "A clean arm matures on the record",
+      tone: "good",
+      dot: "green",
+      summary: "Edition 0 (nothing published). A company armed on an on-time nightly row a month after the record began; its `exit_by` passed last week. Its rows survive both filters, the episode is not censored, the arm row's ingest was fresh, and the forward return runs from the first close on or after the arm to the last bar on or before `exit_by`. It is eligible and enters the seven metrics; with only four eligible episodes so far, each metric ships `insufficient_n` and the page shows the n and the countdown.",
+      steps: ["IN_READ","D_EDITION","REC_SRC","CALLS","D_RECON","D_LATE","WINNER","EPIS","PROV","D_CENSOR","D_INK","SCORE","STATUS","D_ELIG","METRICS","D_GATE","INSUFF_N"],
+      edges: ["e_IN_ED","e_ED_REC","e_REC_CALLS","e_CALLS_RECON","e_RECON_LATE","e_LATE_WIN","e_WIN_EPIS","e_EPIS_PROV","e_EPIS_CENS","e_CENS_INK","e_INK_SCORE","e_SCORE_STATUS","e_STATUS_ELIG","e_ELIG_MET","e_MET_GATE","e_GATE_INSUFF"]
+    },
+    {
+      id: "late_only",
+      name: "A night recorded only after the host woke",
+      tone: "warn",
+      dot: "purple",
+      summary: "The host slept through a night and the catch-up recorded it after 06:00 the next weekday. Under the default policy that late row is set aside: the night reads like a cron gap, so an arm that night starts on the next on-time row. `summary.late_nights` lists it with no honest row; `include_late=true` scores it.",
+      steps: ["IN_READ","D_EDITION","REC_SRC","CALLS","D_RECON","D_LATE","LATE_SKIP"],
+      edges: ["e_IN_ED","e_ED_REC","e_REC_CALLS","e_CALLS_RECON","e_RECON_LATE","e_LATE_SKIP"]
+    },
+    {
+      id: "edition_inked",
+      name: "Reading a stored edition with an inked score",
+      tone: "good",
+      dot: "green",
+      summary: "The workspace's newest published edition is Edition 2, so the default read serves it. Its pages carry no reconstructed or late rows. An episode whose window ended was inked by the edition's nightly job; at today's as-of the inked score applies, so a later price correction does not move it.",
+      steps: ["IN_READ","D_EDITION","ED_SRC","PAGES","EPIS","D_CENSOR","D_INK","INKED","STATUS","D_ELIG","METRICS"],
+      edges: ["e_IN_ED","e_ED_EDN","e_ED_PAGES","e_PAGES_EPIS","e_EPIS_CENS","e_CENS_INK","e_INK_YES","e_INKED_STATUS","e_STATUS_ELIG","e_ELIG_MET"]
+    },
+    {
+      id: "censored",
+      name: "Already armed on the record's first card",
+      tone: "drop",
+      dot: "gray",
+      summary: "A company was armed on the thesis's first scored card, so the true arm date is unknowable. The episode is scored and shown with its censored mark, and the eligibility check sends it to the ledger only.",
+      steps: ["EPIS","D_CENSOR","CENSORED","D_ELIG","LEDGER"],
+      edges: ["e_EPIS_CENS","e_CENS_YES","e_CENSORED_ELIG","e_ELIG_LEDGER"]
+    },
+    {
+      id: "took_arm",
+      name: "The user took an armed company",
+      tone: "good",
+      dot: "green",
+      summary: "The user logged a take on the company two days after it armed, with a fill price. The take falls inside the episode's window on the same company, so it fills the operator slot: the logged fill is the entry, the exit is the last close through the as-of (inferred) while the span is open, and the user's return shows beside the record's.",
+      steps: ["DLOG","SPANS","D_MATCH","TOOK"],
+      edges: ["e_DLOG_SPANS","e_SPANS_MATCH","e_MATCH_TOOK"]
+    },
+    {
+      id: "override",
+      name: "An early entry on a Warming card",
+      tone: "warn",
+      dot: "amber",
+      summary: "The user took a company while the card was Warming; no episode covers that date. The span rides off-record with the stance frozen on the take (Warming), so it is an override and counts in `n_overrides`. Had the user logged a pass inside a later armed window, it would fill that episode's slot.",
+      steps: ["DLOG","SPANS","D_MATCH","OFFREC"],
+      edges: ["e_DLOG_SPANS","e_SPANS_MATCH","e_MATCH_OFF"]
+    },
+    {
+      id: "track_record",
+      name: "A micro-cap arm in the Track Record",
+      tone: "good",
+      dot: "blue",
+      summary: "A counted episode: the close before the arm times the share count public before it gives about $120M, the micro tier. Entry is the next session's close; at 20 sessions the name's return minus IWM's over the same two dates is one observation in the micro row's h20 cell. That cell has seven episodes, so the page prints n only.",
+      steps: ["TR_IN","D_LEFTOUT","TR_CAP","TR_SPAN","TR_CELL"],
+      edges: ["e_TRIN_LEFT","e_LEFT_CAP","e_CAP_SPAN","e_SPAN_CELL"]
+    },
+    {
+      id: "unknown_edition",
+      name: "A link to an edition the workspace does not hold",
+      tone: "drop",
+      dot: "red",
+      summary: "`?edition=3` names an edition this workspace never published, or one a reset retired. The read answers 404 and scores nothing; the same page with no edition named serves the default.",
+      steps: ["IN_READ","D_EDITION","NOTFOUND"],
+      edges: ["e_IN_ED","e_ED_404"]
+    }
+  ],
+  dataRows: [
+    { src: "calls (final row per thesis-night)", raw: "card, ingest_fresh, ingest_errors, config_hash, code_sha, run_kind", col: "CallSnapshot timeline; health and identity by as-of", note: "Reconstructed rows always and late rows under the policy dropped before the pick.", node: "WINNER" },
+    { src: "edition_call", raw: "card", col: "CallSnapshot timeline", note: "No filters: one page per night.", node: "PAGES" },
+    { src: "armed_members on the arm card", raw: "verdict, entry_grade, conviction_grade, confidence, exit_by, arm_until, triggers", col: "Episode (arm_date, last_armed_date, dearm_date, close_reason, warm_date)", note: "Pure derivation; a re-arm is a new episode.", node: "EPIS" },
+    { src: "calls stamps, fact_insider_txn (accepted)", raw: "ingest_fresh, the freeze window, Form 4 disclosure lag", col: "arm_ingest_fresh, freeze_era, thaw_lag_days, ingest_flagged, ingest_note", note: "Edition 0 only; composed after scoring.", node: "PROV" },
+    { src: "fact_price_eod (DATA)", raw: "OHLCV, d <= asof, recorded_at <= known_at", col: "Outcome: forward_return, warm_return, arm_until_return, peak and trough, wicks, path, truncated, tape_behind_market", note: "Computed on read, never stored (an edition's ink excepted).", node: "SCORE" },
+    { src: "edition_outcome", raw: "the frozen Outcome", col: "ScoredEpisode.outcome, inked", note: "Applies once matured at the as-of, or from the close night.", node: "INKED" },
+    { src: "eligible outcomes", raw: "matured, uncensored, clean, priced", col: "ScoreboardSummary.metrics (name, claim, n, insufficient_n, summary, detail)", note: "MIN_N = 5.", node: "METRICS" },
+    { src: "operator_decision", raw: "action, decision_date, security_id, price, reason, voids, call_state, call_verdict", col: "EpisodeOperator; OperatorSpan; n_takes, n_passes, n_overrides, n_voided; decision_anomaly", note: "Voided and post-as-of rows left out of the math.", node: "D_MATCH" },
+    { src: "bars, share facts, cover counts, splits (DATA, point in time)", raw: "close before the arm, shares public before it, 20-session volume", col: "RecordRow.cap (tier, source), adv_usd, liquidity", note: "Unpinned when no count; approximate.", node: "TR_CAP" },
+    { src: "IWM and SPY bars", raw: "closes on the entry and end dates", col: "Span.iwm, Span.spy; CellStats", note: "Blank when the benchmark has no bar on either date.", node: "TR_SPAN" },
+    { src: "Not written", raw: "every number on this chart", col: "(none)", note: "The Scoreboard owns no table; a test counts the tables.", node: "STATUS", ignored: true }
+  ],
+  decisionRows: [
+    { stage: "Read", name: "Edition served", cond: "Omitted: the override setting, else the newest published in the current generation, else 0; explicit N must exist", out: "Edition 0, Edition N, or 404", dial: "ALPHADECK_SCOREBOARD_DEFAULT_EDITION, edition=", node: "D_EDITION" },
+    { stage: "Rows", name: "Reconstructed", cond: "calls.reconstructed", out: "Never scored; reconstructed_nights lists all-reconstructed nights", dial: "Fixed", node: "D_RECON" },
+    { stage: "Rows", name: "Late", cond: "Recorded at or after the next weekday's 06:00 ET EDGAR open, not reconstructed", out: "Set aside under the policy; late_nights lists every one", dial: "ALPHADECK_SCOREBOARD_EXCLUDE_LATE, include_late=", node: "D_LATE" },
+    { stage: "Episode", name: "Censored start", cond: "Armed on the first scored card (Edition 0) or on an estimated join night (edition)", out: "Scored, ledger only", dial: "Fixed", node: "D_CENSOR" },
+    { stage: "Episode", name: "Ingest flagged", cond: "Partial ingest on the arm row, arm in FREEZE_WINDOW, or a cited Form 4 disclosed > THAW_LAG_DAYS late", out: "Badge; ledger only", dial: "THAW_LAG_DAYS, FREEZE_WINDOW (code)", node: "PROV" },
+    { stage: "Score", name: "Ink", cond: "Edition only: matured ink once exit_by <= asof; running_at_close from its night", out: "Frozen outcome, else score on read", dial: "Fixed", node: "D_INK" },
+    { stage: "Metric", name: "Eligible", cond: "matured and not censored_start and not ingest_flagged, with a price result", out: "Into the seven metrics", dial: "Fixed", node: "D_ELIG" },
+    { stage: "Metric", name: "The n >= 5 gate", cond: "n < MIN_N; calibration needs MIN_N in core and in flip", out: "insufficient_n: number withheld", dial: "MIN_N (code)", node: "D_GATE" },
+    { stage: "Decision", name: "Operator slot", cond: "Earliest take inside an episode's window on the same company; else a pass inside it (thesis-level pass: the headline)", out: "took / passed / null; else an off-record span", dial: "Fixed", node: "D_MATCH" },
+    { stage: "Decision", name: "Override", cond: "Off-record span whose take stance was neither armed nor managing", out: "override true; counted in n_overrides", dial: "Fixed", node: "OFFREC" },
+    { stage: "Track Record", name: "Left out", cond: "Flagged price; stopped feed on a trading company; censored; ingest flag", out: "Counted, not in any cell", dial: "Settings.tape_stale_days", node: "D_LEFTOUT" },
+    { stage: "Track Record", name: "Cell readable", cond: "n >= 10", out: "Hit rate, median, quartiles; else n only", dial: "MIN_N = 10 (code)", node: "TR_CELL" }
+  ],
+  codeRows: [
+    { resp: "Routes, edition resolution, freshness", mod: "backend/app/routers/scoreboard.py", sym: "get_scoreboard, read_scoreboard, _resolve_edition, _default_edition, get_scoreboard_editions, get_price_window", node: "D_EDITION" },
+    { resp: "Where a workspace's record starts", mod: "backend/app/routers/record.py", sym: "get_record_start", node: "RECSTART" },
+    { resp: "The record read and the two sources", mod: "backend/scoreboard/record.py", sym: "RecordSource, EditionSource, scoreboard_records, derive_thesis_record, inked_outcome, edition_join, SCOREBOARD_RECORD_DROP_CARD_KEYS", node: "WINNER" },
+    { resp: "Winning rows, stamps, record edges", mod: "backend/repositories/calls_repo.py", sym: "latest_records_for_theses, risk_signals_for_calls, call_stamps, reconstructed_asofs, record_start, record_first, record_edge", node: "WINNER" },
+    { resp: "The late-row reading", mod: "backend/scoreboard/late.py, backend/pipeline/night_coverage.py", sym: "resolve_exclude_late, late_call_ids_by_thesis, late_nights, judge_late_nights, is_late", node: "D_LATE" },
+    { resp: "Episodes", mod: "backend/replay/episodes.py", sym: "derive_episodes, _close_reason, _warm_date", node: "EPIS" },
+    { resp: "Provenance flags and the run-identity caption", mod: "backend/scoreboard/provenance.py", sym: "derive_episode_provenance, thaw_lags, run_identity_note, FREEZE_WINDOW, THAW_LAG_DAYS", node: "PROV" },
+    { resp: "Scoring and realized prices", mod: "backend/replay/scoring.py, backend/scoreboard/prices.py", sym: "score_episode, PgRealizedPrices, market_tape_edge", node: "SCORE" },
+    { resp: "Eligibility, banner, countdown", mod: "backend/scoreboard/assemble.py", sym: "assemble_scoreboard, _censor_leading_warming", node: "D_ELIG" },
+    { resp: "The metric set and the gate", mod: "backend/replay/metrics.py", sym: "compute_metrics, MIN_N, MetricResult, _withheld_arm, _calibration, _false_arm, _name_selection", node: "METRICS" },
+    { resp: "The operator track", mod: "backend/scoreboard/decisions.py", sym: "spans_and_passes, attach_operator_track, _priced", node: "D_MATCH" },
+    { resp: "Edition pages and ink reads", mod: "backend/repositories/editions_repo.py", sym: "newest, get_by_number, pages_for_theses, outcomes_by_thesis, entries_by_thesis", node: "PAGES" },
+    { resp: "Track Record compute", mod: "backend/dashboards/track_record.py", sym: "SESSION_HORIZONS, BENCHMARKS, MIN_N, entry_index, session_span, exit_by_span, event_cap, event_adv, liquidity_band, left_out_of, cell_stats, table_rows", node: "TR_CELL" },
+    { resp: "Track Record route", mod: "backend/app/routers/dashboards/track_record.py", sym: "track_record, read_record", node: "TR_IN" },
+    { resp: "The cap bands", mod: "backend/domain/market_cap.py", sym: "CapTier, cap_tier", node: "TR_CAP" },
+    { resp: "The backtest's null draws (not this read)", mod: "backend/backtest/nulls.py", sym: "draw_nulls", node: "NONULL" }
+  ],
+  doc: {
+    title: "Scoreboard and Track Record flowchart",
+    lead: [
+      "How the platform scores itself, traced from the code: which edition a read serves, which rows of the `calls` log count, how the record is cut into arm episodes, how each is scored and flagged, which episodes enter the seven metrics behind the n >= 5 gate, how a user's decisions and overrides ride beside them, and how the Track Record slices the same episodes by market-cap tier. Read this companion beside the interactive chart, [scoreboard.html](./scoreboard.html); the owning docs are `docs/SCOREBOARD.md` and `docs/dashboards/track-record.md`.",
+      "In one line: the Scoreboard scores what the platform said, never a recompute; an episode is one company's armed run scored to its own `exit_by` on prices capped at the as-of; only matured, uncensored, clean episodes shape a number, and below five the number is withheld.",
+      "Upstream, [record-and-push.md](./record-and-push.md) covers how a `calls` row and a decision row are written. A stored edition, the other source a read can serve, is [editions.md](./editions.md)."
+    ],
+    dataColumn: "Read model field",
+    access: {
+      head: ["Route, control, or CLI", "Who", "Enforced by"],
+      rows: [
+        ["`GET /scoreboard`, `GET /scoreboard/price-window`", "Anyone signed in, own workspace", "`require_user`, `get_workspace`; a thesis in another workspace is a 404"],
+        ["`GET /record/start`", "Anyone signed in, own workspace", "`get_workspace`"],
+        ["`GET /dashboards/track-record`", "Anyone signed in, own workspace", "`get_workspace`; the Scoreboard's edition resolver"],
+        ["`python -m scoreboard.run`", "Operator or developer; reads every workspace, writes nothing", "None: a host run with no `DATABASE_URL` reads production"]
+      ]
+    },
+    settings: {
+      head: ["Setting", "Owner", "Read by"],
+      rows: [
+        ["`ALPHADECK_SCOREBOARD_EXCLUDE_LATE` (`Settings.scoreboard_exclude_late`)", "Operator, env", "`resolve_exclude_late`"],
+        ["`ALPHADECK_SCOREBOARD_DEFAULT_EDITION` (`Settings.scoreboard_default_edition`)", "Operator, env", "`_default_edition`"],
+        ["`ALPHADECK_CRON_AT` (`Settings.cron_run_at`)", "Operator, compose env", "The freshness line's expected night"],
+        ["`Settings.tape_stale_days`", "Operator, env", "The Track Record's path-ended test"],
+        ["`MIN_N`, `THAW_LAG_DAYS`, `FREEZE_WINDOW`, `SESSION_HORIZONS`, the cap bands", "Code, by PR", "The gates, flags, horizons and tiers above"]
+      ]
+    },
+    limits: [
+      "The Scoreboard's forward return has no comparison and neither read computes a null baseline; the Track Record compares IWM and SPY only, and the random-draw nulls exist only in a backtest.",
+      "The withheld-arm metric's warming-run timelines are not provenance-filtered.",
+      "A take with no company never fills an episode's slot: it always rides off-record, unpriced.",
+      "`n_overrides` counts only off-record spans; a take inside an armed window is never an override, whatever stance its row carries.",
+      "The Scoreboard's gate is n >= 5 and the Track Record's is n >= 10: the two pages withhold at different sizes.",
+      "Edition 0's descriptor dates its first night with `calls_repo.record_first`, which counts reconstructed rows, while `GET /record/start` and the banner's `record_began` count honest rows only.",
+      "A night recorded only late reads as a gap here and as covered on the Admin page, by design."
+    ],
+    questions: [
+      "A thesis-night holds an on-time row and a late re-run row with a different card. Which one is scored by default? (The on-time row: under the default exclude policy the late row is dropped before the per-night pick, and the night is listed in `late_nights` with the on-time row named.)",
+      "An episode armed three weeks ago is still armed and its `exit_by` is next week. Does its return enter `false_arm_rate`? (No: it is not matured, so it stays on the ledger with a running return; only `exit_by <= asof` episodes are eligible.)",
+      "Four eligible episodes have matured. What does the page show for the arm-timing metric? (Its n and the countdown, not the statistic: n < 5 sets `insufficient_n`.)",
+      "A user logs a take on a Warming card and no episode covers that date. How is it scored? (As an off-record span with the stance frozen on the take; it is an override and counts in `n_overrides`.)",
+      "A request names no edition and the workspace has published Edition 2. Which source is read? (`EditionSource` over Edition 2's frozen pages; `edition=0` would read the `calls` log.)",
+      "What does a Track Record cell compare a micro-cap arm's 20-session return against? (IWM's return over the same entry and end dates by default, or SPY or raw; no null baseline. With fewer than ten episodes the cell shows n only.)"
+    ],
+    related: [
+      "- Interactive flowchart: [scoreboard.html](./scoreboard.html)",
+      "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",
+      "- Upstream: [record-and-push.md](./record-and-push.md) (the `calls` log and the decision log)",
+      "- A stored edition: [editions.md](./editions.md)",
+      "- Owning repo docs: `docs/SCOREBOARD.md`, `docs/dashboards/track-record.md`, `docs/REPLAY.md`, `docs/BACKTEST.md`, `docs/INVARIANTS.md`"
+    ]
+  }
+};
+</script>
+<script src="./_assets/stamps.js"></script>
+<script src="./_assets/flowchart.js"></script>
+</body>
+</html>

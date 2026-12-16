@@ -25,6 +25,12 @@ window.FLOWCHART_STAMPS = {
     "count": 32,
     "changed": []
   },
+  "editions": {
+    "state": "verified",
+    "date": "2026-12-16",
+    "count": 20,
+    "changed": []
+  },
   "form-25-and-15": {
     "state": "verified",
     "date": "2026-12-16",
@@ -77,6 +83,12 @@ window.FLOWCHART_STAMPS = {
     "state": "verified",
     "date": "2026-12-16",
     "count": 34,
+    "changed": []
+  },
+  "scoreboard": {
+    "state": "verified",
+    "date": "2026-12-16",
+    "count": 21,
     "changed": []
   },
   "sec-efts": {
