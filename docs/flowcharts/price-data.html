@@ -98,7 +98,7 @@ window.FLOWCHART_DATA = {
   stats: [
     { label: "Bar source", value: "Yahoo chart API (`YahooPriceSource`, 2y range; benchmarks 5y), cache-first under `data/price_cache`" },
     { label: "Massive.com roles", value: "Split reference (one request a pass), gap-fill raw bars, tonight's grouped day for the cross-check; off without `MASSIVE_API_KEY`" },
-    { label: "Settled", value: "A bar dated d is stored only after d at `price_settle_time` (18:00 market time), and only for a session day" },
+    { label: "Settled", value: "A bar dated d is stored only from d at `price_settle_time` (18:00 market time), and only for a session day" },
     { label: "Scale", value: "Every bar on the split list's scale; only `confirmed` splits and `announced` ones whose first session arrived apply" }
   ],
   stages: [
@@ -214,7 +214,7 @@ window.FLOWCHART_DATA = {
       summary: "Confirmed (announced while the first session is ahead) only when a non-superseded SEC filing states Massive.com's exact ratio and an agreeing date, or when one of them and the stored tape agree. Anything else needs review, with both sources' evidence kept.",
       details: [
         "Dates: a filing stating the first trading session must equal Massive.com's execution date; a legal effective date may sit up to `SESSION_TOLERANCE` (2) sessions away.",
-        "The tape settles a one-source split only when nothing could disagree: every filing in its window read, no conflicting Massive.com rows, no call-off of that ratio. The tape never picks between the company's own dates.",
+        "The tape settles a one-source split only when nothing could disagree (every filing in its window read, no conflicting Massive.com rows, no call-off of that ratio) and the stored bar on the split's first session steps by the ratio, within tolerance, with volume moving the other way. A forward split, or one moving the price by less than x1.8, never confirms by tape, and a split whose first session has no stored bar yet waits in review. The tape never picks between the company's own dates.",
         "Set aside automatically, kept on the list grayed: a forward split under `split_distribution_max_factor` (x1.5) that only Massive.com lists (a distribution), and an ADR termination.",
         "Against the stored list (`plan_against`): a new split appends; a stored one gets a version only when the system wrote it, it is still open and its evidence changed. An operator's version is never touched."
       ],
@@ -284,7 +284,7 @@ window.FLOWCHART_DATA = {
     {
       id: "SETTLE", stage: "S3", kind: "process", x: 1152, y: 670, w: 300, h: 88,
       kicker: "GUARD · SETTLED SESSIONS ONLY", title: "Settle Guard and No-Session Dates", sub: "settle.withhold_unsettled · withhold_closed_days",
-      summary: "A bar dated d is kept only once the clock passes d at `price_settle_time` (18:00 market time); an earlier bar is dropped from every write path and the next settled pass stores it. A bar dated a weekend or an NYSE full-day closure is never stored.",
+      summary: "A bar dated d is kept only once the clock reaches d at `price_settle_time` (18:00 market time); an earlier bar is dropped from every write path and the next settled pass stores it. A bar dated a weekend or an NYSE full-day closure is never stored.",
       details: [
         "`now` must be timezone-aware; a naive clock is refused.",
         "The calendar is `domain.trading_days`: Monday to Friday minus NYSE full-day closures, listed for 2020 to 2028, plain weekdays outside that range. A half-day close is a session.",
@@ -328,7 +328,7 @@ window.FLOWCHART_DATA = {
     {
       id: "WITHHELD", stage: "S3", kind: "skip", x: 1152, y: 800, w: 300, h: 88,
       kicker: "QUIET · EXPECTED", title: "Unsettled Bar Withheld", sub: "price_bars_withheld · next pass stores it",
-      summary: "A pull during the session returns the session so far. It is withheld, counted in one quiet line, and stored by the next pass after the settle time. A no-session bar is counted the same way and never stored.",
+      summary: "A pull before the settle time (during the session, or after the close but before 18:00 market time) returns today's bar unsettled. It is withheld, counted in one quiet line, and stored by the next pass after the settle time. A no-session bar is counted the same way and never stored.",
       details: [],
       invariants: ["#1 No lookahead", "#7 Inverse loudness"],
       code: ["backend/pipeline/ingest_thesis.py::print_withheld_line", "backend/pipeline/ingest_thesis.py::print_closed_day_line"]
@@ -340,7 +340,7 @@ window.FLOWCHART_DATA = {
       kicker: "DECISION · A HOLE", title: "A Session Left Without a Close?", sub: "gap_fill.GapSource.plan · nightly and fill_price_gaps",
       summary: "Candidates: settled sessions after the tape's first bar with no vendor bar and no stored bar. Default scope `split` fills one only within 20 sessions of the newest in-force split's first session, or when the vendor has served nothing since that session.",
       details: [
-        "Refused and listed with the reason: before the newest split's first session (`before_split`), on or after a pending split's (`pending_split`), no split in force (`no_split`), past the window while the vendor serves again (`outside_window`), Massive.com has no bar or zero volume (`no_trade`), not read (`not_read`).",
+        "Refused with a reason: before the newest split's first session (`before_split`), on or after a pending split's (`pending_split`), no split in force (`no_split`), past the window while the vendor serves again (`outside_window`), Massive.com has no bar or zero volume (`no_trade`), not read (`not_read`). The nightly keeps no record of a refusal; only `pipeline.fill_price_gaps` (dry run by default) lists them. The hole itself shows as a missing close and, when Massive.com traded that session on its own night, a cross-check `vendor_gap`.",
         "Scope `all` fills any such session; `off` or no `MASSIVE_API_KEY` means no fill. The Workbench pull, the fast lane and the onboarding job pass no gap source."
       ],
       invariants: ["#9 Recall is sacred", "#6 Explainability"],
@@ -459,7 +459,8 @@ window.FLOWCHART_DATA = {
       kicker: "STEWARD READOUTS", title: "Admin Shows the Night", sub: "GET /admin/status · GET /admin/splits",
       summary: "Feed freshness and Price feed repairs (stopped tapes), missing closes beside the cross-check, the split-basis panel, and the Splits panel with its needs-review count, jumps and unplaced filings.",
       details: [
-        "Fills, held reverts, first-night stamps and refused pre-split writes ride the run artifact and the pass's printed summary; no Admin panel reads them."
+        "Fills, held reverts, first-night stamps and refused pre-split writes ride the run artifact and the pass's printed summary; no Admin panel reads them.",
+        "A name whose leg newly fails (a 404 included) is named on that night's run row in `GET /admin/status`; a name already failing is a quiet count."
       ],
       invariants: ["#6 Explainability", "WB#3 Honest loudness"],
       code: ["backend/app/routers/admin.py::_missing_closes_out", "backend/app/routers/admin.py::_crosscheck_out", "backend/app/routers/admin.py::_split_out", "backend/app/routers/admin_splits.py::splits_out"]
@@ -754,6 +755,14 @@ window.FLOWCHART_DATA = {
       "The session calendar lists NYSE closures for 2020 to 2028; outside that range any weekday counts as a session.",
       "A Yahoo bar's date is the UTC date of its timestamp.",
       "The Yahoo cache file name does not carry the range. The OTC resolver probes history with `fetch_eod`'s default one-year range into the same cache folder, so the Workbench pull that follows it (cache-first) can read that one-year file; the next nightly's forced two-year re-pull backfills the older dates as holes."
+    ],
+    questions: [
+      "The market closed at 4 pm and the nightly pulls my name at 5 pm market time. Is today's bar stored, and from when can a detector read it?",
+      "Massive.com lists a reverse split for my name but no SEC filing states it. Is the price history rescaled, and who settles it?",
+      "Yahoo serves no bar for one session last week, with no split near it. Does the nightly fill the hole, and where would I see it?",
+      "Yahoo revises the close of a bar from two weeks ago by 3%. What is stored, and does a call replayed as of last week see the new close?",
+      "Yahoo returns a 404 for my name every night from tonight. What happens to its tape, and where and when does it show?",
+      "Massive.com's grouped day disagrees with a close stored tonight. Does that change the stored close or the call?"
     ],
     related: [
       "- Interactive flowchart: [price-data.html](./price-data.html)",

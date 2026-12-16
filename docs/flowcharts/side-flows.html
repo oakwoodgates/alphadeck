@@ -82,7 +82,7 @@ window.FLOWCHART_DATA = {
       "WB#1 Reversibility"
     ],
     outputs: [
-      "Workspace rows a user's click writes: basket members (attach), `thesis_candidate` Inbox rows and alerts (Send to Inbox, the Gardener), `thesis_playbook` and `thesis_playbook_card` (Playbooks), `fact_term_mentions`.",
+      "Workspace rows a user's click writes: basket members (attach), `thesis_candidate` Inbox rows and alerts (Send to Inbox, the Gardener), `thesis_playbook` and `thesis_playbook_card` (Playbooks). `fact_term_mentions` is a workspace table too, but the Saturday job writes it, not a click.",
       "Shared data rows: `fact_security_lifecycle` (the Gardener), `security_business_profile` and `security_business_chunk` (the corpus), the company list, `vendor_share_reading`, and whatever a repair CLI rewrites, journaled in `data_repair`.",
       "Files outside the database: the backtest store, the master-refresh, term-mentions and vendor-sweep run records, the repair provenance under `data/repairs`."
     ]
@@ -121,7 +121,7 @@ window.FLOWCHART_DATA = {
       kicker: "TRIGGER · A USER'S CLICK",
       title: "A Signed-in User",
       sub: "require_user · get_workspace",
-      summary: "Attach, Send to Inbox, Check Gardener, a playbook edit and Ticker Lookup run on a click, in the caller's workspace. Backtests are steward-only and read files.",
+      summary: "Attach, Send to Inbox, Check Gardener, a playbook edit and Ticker Lookup run on a click, in the caller's workspace. Backtests run only from the CLI; the `/backtest` pages are steward-only reads of their files.",
       details: [
         "Every radar, Build Studio and Playbooks route is mounted behind `require_user`; `/backtest` behind `require_super_admin`.",
         "A foreign workspace's card or playbook answers 404."
@@ -312,7 +312,7 @@ window.FLOWCHART_DATA = {
       title: "Strip This Source",
       sub: "POST /radar/remove-from-inbox",
       summary: "While the row is still in the Inbox, removes only this radar's source and badge; the row itself is deleted only when no other source (discovery, the Gardener) remains.",
-      details: ["A decided row is left alone."],
+      details: ["A decided row is left alone. An `unresolved` row (no master row) is removed the same way as an `inbox` one."],
       invariants: ["WB#1 Reversibility"],
       code: ["backend/app/routers/radar.py::radar_remove_from_inbox"]
     },
@@ -687,7 +687,7 @@ window.FLOWCHART_DATA = {
       kicker: "WRITES · FILES ONLY",
       title: "The Backtest Store",
       sub: "data/backtest",
-      summary: "A new directory per run (manifest, episodes, outcomes, metrics, the mirror) and a registry row. Nothing reaches `calls`, an edition or any table.",
+      summary: "A new directory per run (manifest, episodes, outcomes, metrics, the mirror) and a summary row in the registry file, `index.json`. Nothing reaches `calls`, an edition or any database table.",
       details: [],
       invariants: ["#5 Advisory only"],
       code: ["backend/backtest/store.py::DEFAULT_ROOT"]
@@ -830,7 +830,7 @@ window.FLOWCHART_DATA = {
       name: "A User Presses Check Gardener",
       tone: "warn",
       dot: "amber",
-      summary: "Build Studio's button runs the Gardener for one card, cache-only, and writes. A basket member's cached submissions show a Form 25 delisting its common: a `fact_security_lifecycle` row is appended under the shared data tenant and an alert set on the member's candidate row. A company whose latest annual profile in the corpus holds a SIGNAL term lands quietly in the Inbox. No page. The alert shows in Build Studio and on the Radar page's Lifecycle tab, where every workspace holding the company sees the shared event.",
+      summary: "Build Studio's button runs the Gardener for one card, cache-only, and writes. A basket member's cached submissions show a Form 25 delisting its common: a `fact_security_lifecycle` row is appended under the shared data tenant and an alert set on the member's candidate row. A company not yet on the card whose corpus profile from the last 7 days holds a SIGNAL term lands quietly in the Inbox. No page. The alert shows in Build Studio and on the Radar page's Lifecycle tab, where every workspace holding the company sees the shared event.",
       steps: ["T_CLICK", "GD_START", "GD_LIFE", "GD_DROP", "GD_ENT", "GD_RAD", "GD_WRITE", "GD_SEEN", "GD_SCHED"],
       edges: ["e_GD_1", "e_GD_2", "e_GD_3", "e_GD_4", "e_GD_5", "e_GD_6", "e_GD_7"]
     },
@@ -839,7 +839,7 @@ window.FLOWCHART_DATA = {
       name: "Nobody Runs the Corpus Update",
       tone: "drop",
       dot: "red",
-      summary: "The corpus `--daily` update is a CLI that no cron line or pass step runs. Until the operator runs it with `--apply`, new annual reports and registrations never reach `security_business_profile`: discovery's corpus net, the Gardener's entrant and mention-drop checks and the New IPOs tab all read an older corpus, with no warning.",
+      summary: "The corpus `--daily` update is a CLI that no cron line or pass step runs. Until the operator runs it with `--apply`, new annual reports and registrations never reach `security_business_profile`: discovery's corpus net, the Gardener's entrant and mention-drop checks, the New IPOs tab and the estimated purity all read an older corpus, with no warning.",
       steps: ["T_CLI", "CO_START", "CO_READ", "CO_WRITE", "CO_SEEN"],
       edges: ["e_TC_CO", "e_CO_1", "e_CO_2", "e_CO_3"]
     },
@@ -936,7 +936,7 @@ window.FLOWCHART_DATA = {
     },
     limits: [
       "Nothing schedules the Gardener: a card is gardened only when someone presses Check Gardener (cache-only) or the operator runs `pipeline.gardener`.",
-      "Nothing schedules the corpus: `pipeline.business_corpus --daily` is hand-run, so the corpus that discovery, the Gardener and the New IPOs tab read is as old as its last run.",
+      "Nothing schedules the corpus: `pipeline.business_corpus --daily` is hand-run, so the corpus that discovery (its corpus net and estimated purity), the Gardener and the New IPOs tab read is as old as its last run.",
       "The Gardener button lets any signed-in user append shared `fact_security_lifecycle` rows, which every workspace holding the company then sees on its Lifecycle tab.",
       "A Gardener lifecycle alert lands only on a basket member that already has a `thesis_candidate` row; for a member with none the shared event is stored and the alert is not.",
       "`pipeline.term_mentions --weekly` skips a workspace with no stored rows, so a new workspace's cards are never counted until the operator backfills that workspace.",

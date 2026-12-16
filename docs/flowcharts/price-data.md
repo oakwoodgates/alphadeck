@@ -17,7 +17,7 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 - Run artifact blocks and Admin readouts: missing closes, the Massive.com cross-check, split-basis defects, unlisted split jumps, stopped tapes; Cockpit data flags on read.
 - Bar source: Yahoo chart API (`YahooPriceSource`, 2y range; benchmarks 5y), cache-first under `data/price_cache`
 - Massive.com roles: Split reference (one request a pass), gap-fill raw bars, tonight's grouped day for the cross-check; off without `MASSIVE_API_KEY`
-- Settled: A bar dated d is stored only after d at `price_settle_time` (18:00 market time), and only for a session day
+- Settled: A bar dated d is stored only from d at `price_settle_time` (18:00 market time), and only for a session day
 - Scale: Every bar on the split list's scale; only `confirmed` splits and `announced` ones whose first session arrived apply
 - Invariants: #1 No lookahead, #3 Deterministic triggers, #6 Explainability, #7 Inverse loudness, #9 Recall is sacred, #10 Model recommends; person decides, #12 Two tenant scopes, WB#1 Reversibility, WB#2 Keep it visible
 
@@ -40,11 +40,11 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
   - `SYM` Pick the Price Symbol: The leg asks the vendor for `price_symbol or ticker`; the bars land under the same `security_id` either way.
   - `FETCH` Yahoo Chart Pull: The live bar source is Yahoo's chart API (free, no key).
   - `DVEND` Vendor Served Bars?: A 404, a network fault, or a cache miss on a cache-only pass raises out of the price ...
-  - `SETTLE` Settle Guard and No-Session Dates: A bar dated d is kept only once the clock passes d at `price_settle_time` (18:00 market time); an ...
+  - `SETTLE` Settle Guard and No-Session Dates: A bar dated d is kept only once the clock reaches d at `price_settle_time` (18:00 market time); an ...
   - `NOTICKER` No Ticker: A security with no listed ticker returns an empty receipt with no request and no error; the Workbench ...
   - `LINEAGE` Renames and Successors: The tape belongs to one `security_id`.
   - `VFAIL` Price Leg Error: The error rides the name's result and the run artifact; a newly failing name and leg pages once.
-  - `WITHHELD` Unsettled Bar Withheld: A pull during the session returns the session so far.
+  - `WITHHELD` Unsettled Bar Withheld: A pull before the settle time (during the session, or after the close but before 18:00 market time) ...
 - **4. Fill, scale, restate and append** (ingest/prices/ingest_security.py · gap_fill.py · split_normalize.py · restatement.py · split_guard.py)
   - `DGAP` A Session Left Without a Close?: Candidates: settled sessions after the tape's first bar with no vendor bar and no stored bar.
   - `NORM` Put Pre-Split Bars on the List's Scale: For each split in force, a fresh bar dated before it is read against the stored bar: a ...
@@ -152,6 +152,15 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 - The session calendar lists NYSE closures for 2020 to 2028; outside that range any weekday counts as a session.
 - A Yahoo bar's date is the UTC date of its timestamp.
 - The Yahoo cache file name does not carry the range. The OTC resolver probes history with `fetch_eod`'s default one-year range into the same cache folder, so the Workbench pull that follows it (cache-first) can read that one-year file; the next nightly's forced two-year re-pull backfills the older dates as holes.
+
+## Acceptance questions
+
+1. The market closed at 4 pm and the nightly pulls my name at 5 pm market time. Is today's bar stored, and from when can a detector read it?
+2. Massive.com lists a reverse split for my name but no SEC filing states it. Is the price history rescaled, and who settles it?
+3. Yahoo serves no bar for one session last week, with no split near it. Does the nightly fill the hole, and where would I see it?
+4. Yahoo revises the close of a bar from two weeks ago by 3%. What is stored, and does a call replayed as of last week see the new close?
+5. Yahoo returns a 404 for my name every night from tonight. What happens to its tape, and where and when does it show?
+6. Massive.com's grouped day disagrees with a close stored tonight. Does that change the stored close or the call?
 
 ## Related
 
