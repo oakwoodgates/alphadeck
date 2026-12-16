@@ -237,7 +237,8 @@ window.FLOWCHART_DATA = {
       summary: "Raises `InvalidBody` (a `ValueError` subclass) without writing to the disk cache and without incrementing `live_completed`. The attempt remains in `live_fetches` so failed attempts never mask a frozen feed.",
       details: [
         "Because `live_completed` is unchanged, `pipeline/edgar_coverage.py` does not credit this company with fresh SEC data.",
-        "Because nothing is written to `data/edgar_cache/`, the next read of the key goes to SEC again instead of serving a poisoned body for the TTL."
+        "Because nothing is written to `data/edgar_cache/`, the next read of the key goes to SEC again instead of serving a poisoned body for the TTL.",
+        "In the nightly, the raise fails only the leg whose read hit it: the Form 4, 8-K and 13D/G legs each roll back and record it on `NameResult.leg_errors` (a name error); the filing index leg, a passenger, records it on `filing_index_error` only (`pipeline/ingest_thesis.py`)."
       ],
       invariants: ["#9 Recall is sacred"],
       code: ["backend/ingest/edgar/client.py::InvalidBody", "backend/ingest/edgar/client.py::EdgarClient.get_text"]
@@ -362,7 +363,7 @@ window.FLOWCHART_DATA = {
     {
       id: "FI_DB", stage: "S4", kind: "store", x: 520, y: 1764, w: 340, h: 86,
       kicker: "DISPLAY-ONLY FACT TABLE (DATA)", title: "Batched Insert -> fact_filing_index", sub: "executemany · valid_from = filed · no_update",
-      summary: "Executes one batched `INSERT INTO fact_filing_index` per filer CIK (`DATA_TENANT_ID`, `no_update` trigger, `valid_from = filed`, `recorded_at = now()`, `source_ref = filing_index_url`). Registered in `DISPLAY_ONLY_FACT_TABLES` so detectors and replay mirrors never read it.",
+      summary: "Executes one batched `INSERT INTO fact_filing_index` per filer CIK (`DATA_TENANT_ID`, `no_update` trigger, `valid_from = filed`, `recorded_at = now()`, `source_ref = filing_index_url`). Registered in `DISPLAY_ONLY_FACT_TABLES` so detectors and replay mirrors never read it. On the public clock a row counts from 06:00 ET of its filing date (`db/public_clock.py`: `PublicTime('date', 'filed')`), not from the stored `accepted`.",
       details: [
         "Columns (migrations `0070` + `0221`): `id`, `tenant_id`, `security_id`, `form`, `accession`, `filed`, `primary_doc`, `accepted`, `is_xbrl`, `source_ref`, `valid_from`, `valid_to`, `recorded_at`.",
         "Unique constraint: `(tenant_id, security_id, accession, recorded_at)` — serves both the as-of read and `stored_accessions` without a separate as-of index.",
@@ -425,7 +426,8 @@ window.FLOWCHART_DATA = {
       details: [
         "`daily.assess_health` pages FROZEN on a live pass when total completed fetches == 0 OR `fresh < Settings.freeze_completed_floor * eligible` (strictly less; exact equality passes).",
         "Uses per-thread `thread_completed()` plus `handoff.completed` (and deferred worker completions) so concurrent `FetchAhead` never cross-contaminates companies.",
-        "Both counts and the floor used are saved on the run artifact (`cron_run_log.py`) so later setting edits never recolor historical passes."
+        "Both counts and the floor used are saved on the run artifact (`cron_run_log.py`) so later setting edits never recolor historical passes.",
+        "The floor defaults to 0.5 (`DEFAULT_FREEZE_COMPLETED_FLOOR`): fewer than half the eligible companies fresh is FROZEN. The page goes through `notifier.notify_health`: Slack when configured, else a loud log line; Admin Cron Health re-derives the same verdict from the artifact."
       ],
       invariants: ["#7 Inverse loudness", "#9 Recall is sacred"],
       code: ["backend/pipeline/edgar_coverage.py::coverage_of", "backend/pipeline/daily.py::assess_health", "backend/pipeline/ingest_thesis.py::NameResult"]
@@ -515,7 +517,7 @@ window.FLOWCHART_DATA = {
       name: "Nightly Pass Shared Read + Fan-Out",
       tone: "good",
       dot: "green",
-      summary: "Nightly pass runs with the 5m recurring TTL. Yesterday's cached submissions file is stale, so FetchAhead or the Form 4 leg fetches once through the global SEC budget, writes atomically, bumps `edgar_completed`, and fans out to every leg, `fact_filing_index`, stop monitors, and freeze coverage.",
+      summary: "Nightly pass runs with the 5m recurring TTL. Yesterday's cached submissions file is stale, so FetchAhead or the Form 4 leg fetches it through the global SEC budget, writes atomically, bumps `edgar_completed`, and the later legs read that copy while it is under 5 minutes old (an older copy is fetched again) as it fans out to every leg, `fact_filing_index`, stop monitors, and freeze coverage.",
       steps: ["T_REC","E_LIN","E_URL","C_EXIST","D_LIVE","B_BUDGET","G_BODY","W_ATOM","F_RECENT","L_F4","L_8K","L_13D","L_SPLITS","L_EXTRACT","FI_LEG","FI_VALID","FI_DB","STOP_FACTS","COV_FLOOR","UI_CONS"],
       edges: ["e_REC_LIN","e_LIN_URL","e_URL_CEX","e_CEX_LIVE","e_LIVE_BUD","e_BUD_GBOD","e_GBOD_W","e_W_REC","e_REC_F4","e_REC_8K","e_REC_13D","e_REC_SPL","e_REC_EXT","e_REC_FI","e_FI_VAL","e_VAL_DB","e_FI_UI","e_REC_STOP","e_STOP_UI","e_W_COV","e_COV_UI"]
     },
@@ -560,7 +562,7 @@ window.FLOWCHART_DATA = {
       name: "Deep Backfill Older Pages (filings.files[])",
       tone: "warn",
       dot: "gray",
-      summary: "`pipeline.backfill_accepted --deep --live` validates archive page filenames against `_PAGE_NAME` and pulls older `CIK<10>-submissions-<3>.json` pages into the cache so stored Form 4 accessions beyond the `recent` window resolve (`recent` wins overlap).",
+      summary: "`pipeline.backfill_accepted --deep --live` validates archive page filenames against `_PAGE_NAME` and pulls older `CIK<10>-submissions-<3>.json` pages into the cache so stored Form 4 accessions beyond the `recent` window resolve (`recent` wins overlap). It only fills the acceptance time of `fact_insider_txn` rows and 4/A records already stored; it never adds a filing to any table.",
       steps: ["T_INT","E_LIN","E_URL","C_EXIST","C_CHK","C_HIT","F_RECENT","DEEP_PAGE","UI_CONS"],
       edges: ["e_INT_LIN","e_LIN_URL","e_URL_CEX","e_CEX_CCHK","e_CCHK_HIT","e_HIT_REC","e_REC_DEEP","e_DEEP_UI"]
     },
@@ -688,7 +690,8 @@ window.FLOWCHART_DATA = {
       ]
     },
     limits: [
-      "Normal nightly legs read `filings.recent` only (~1,000 newest filings or at least one year); older `filings.files[]` archive pages are fetched only by `pipeline.backfill_accepted --deep --live` (and read from disk by `acceptance.cached_listings`), so a filing that scrolled out of `recent` before a leg read it is never stored.",
+      "Normal nightly legs read `filings.recent` only (~1,000 newest filings or at least one year); older `filings.files[]` archive pages are fetched only by `pipeline.backfill_accepted --deep --live` (and read from disk by `acceptance.cached_listings`), so a filing that scrolled out of `recent` before a leg read it is never stored, and nothing counts or flags the miss (the deep backfill fills acceptance times on stored Form 4 rows only; it adds no filing).",
+      "`fact_filing_index` counts on the public clock from 06:00 ET of its filing date although it stores the acceptance time, so a history view shows a filing accepted that afternoon some hours before it was public (display only; no detector reads the table).",
       "Freshness is the file's age, not the pass: a fetch-ahead worker may fetch a company's index well before the writer reaches it, and any read more than `RECURRING_CACHE_TTL_S` (300 s) after that fetch goes to SEC again, so a slow walk can cost a second request for the same index.",
       "`filings_of`, `form8k_filings` and `schedule13_filings` index the accession and date arrays without a length check, so a `filings.recent` whose parallel arrays are shorter than `form` raises `IndexError` and fails the Form 4, 8-K or 13D/G leg (fail-visible on `leg_errors`), while the filing index, the stop facts and the companyfacts gate read the same document without error.",
       "`fact_filing_index` is insert-only (first sighting wins) to avoid nightly churn from SEC's drifting listed acceptance times; a later SEC correction to a filing's listed form or `primary_doc` is not re-versioned, and rows stored before migration `0221` keep `is_xbrl = NULL` (never counted as tagged).",
@@ -697,6 +700,14 @@ window.FLOWCHART_DATA = {
       "The Postgres `sec_request_budget` table coordinates all processes sharing one database, not separate databases sharing a host egress IP (for example, dev and prod running live SEC requests simultaneously on one host).",
       "`_stop_facts` inspects only the security's current CIK by design, never predecessor CIKs, so a predecessor's deregistration is never misread as a stop on the successor's tape.",
       "`fetch_submissions` calls `EdgarClient.get_json` with `validate=None`, so a syntactically valid 2xx JSON payload without `\"errorType\"` and without `\"filings\"` parses as an empty `filings.recent`, and a non-JSON 2xx payload without `\"errorType\"` (such as an HTML page) is written to disk and bumps `live_completed` before `json.loads` raises `JSONDecodeError`."
+    ],
+    questions: [
+      "A company files an 8-K at 5 PM. When tonight's pass reads its submissions index, is it fetched from SEC again or served from a copy cached earlier that day?",
+      "A filing appears in a company's submissions index. What row is stored for it, from what date does that row count, and can it change a call?",
+      "SEC later changes a stored filing's listed form or primary document in the submissions index. What happens to the stored row?",
+      "SEC answers a submissions request with HTTP 200 but an error body. Is it written to the cache or counted as a completed fetch, and what happens next?",
+      "A filing scrolled out of the newest entries in `filings.recent` before any leg read it. Does a nightly leg ever see it, and what can?",
+      "SEC stops answering mid-night and most companies' submissions fetches fail. How does the pass notice, and where does it say so?"
     ],
     related: [
       "- Interactive flowchart: [submissions-json.html](./submissions-json.html)",

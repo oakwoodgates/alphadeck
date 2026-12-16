@@ -202,7 +202,7 @@ window.FLOWCHART_DATA = {
     {
       id: "B_ASOF", stage: "S2", kind: "process", x: 1000, y: 566, w: 452, h: 76,
       kicker: "NO-LOOKAHEAD + WINNER SORT", title: "Filter filed <= asof & Pick Latest", sub: "Sort (filed, is_amendment, accession) DESC",
-      summary: "Applies point-in-time knowability (`filed <= asof`) and picks the winning filing deterministically so same-day amendments beat their originals.",
+      summary: "Applies point-in-time knowability (`filed <= asof`) and picks the winning filing deterministically so same-day amendments beat their originals. The pick is by filing date, never by report period (`repPdDate`): an amendment to an older quarter, filed after the newer quarter's original, wins, and the older holdings are shown.",
       details: [
         "No-lookahead (#1): when `asof` is set, discards entries with `filed > asof`. Filtering on `filed` is stronger than report-period date (`repPdDate`) because a period ends ~60 days before filing. `filed` is the entry's `filing-date`; the `updated` timestamp beside it is not read.",
         "Tie-breaking: newest `filed` first; on a same-day tie, `NPORT-P/A` (`is_amendment=True`) wins over `NPORT-P` (it amends the same period); `accession` breaks any remaining tie.",
@@ -227,7 +227,7 @@ window.FLOWCHART_DATA = {
       summary: "Stops cleanly when no N-PORT is knowable at `asof` or when SEC `browse-edgar` returns an error.",
       details: [
         "Workbench: 404 (`no N-PORT on file for series <seriesId> [as of <asof>]`) on `None`; 502 `NPORT_UNREADABLE` on HTTP/XML exception.",
-        "Build Studio Net 3: logs warning (if exception) and skips this ETF fail-open."
+        "Build Studio Net 3: skips this ETF fail-open; no filing in the feed skips with no log line, while an exception (a feed or fetch fault) logs one warning."
       ],
       invariants: ["#6 Explainability"],
       code: ["backend/app/routers/workbench.py::etf_holdings", "backend/workbench/discovery_v2.py::_run_etf_net"]
@@ -276,7 +276,7 @@ window.FLOWCHART_DATA = {
       summary: "Aborts processing of this filing if `primary_doc.xml` fails to fetch/parse or carries a mismatched or missing `seriesId`.",
       details: [
         "Workbench: raises HTTP 502 (`N-PORT series mismatch: wanted ..., document carries ...` or `NPORT_UNREADABLE`).",
-        "Build Studio Net 3: skips the ETF fail-open without tainting other discovery nets."
+        "Build Studio Net 3: skips the ETF fail-open without tainting other discovery nets; a series mismatch skips with no log line, a fetch or parse exception logs one warning."
       ],
       invariants: ["#6 Explainability"],
       code: ["backend/app/routers/workbench.py::etf_holdings", "backend/workbench/discovery_v2.py::_run_etf_net"]
@@ -322,7 +322,7 @@ window.FLOWCHART_DATA = {
     {
       id: "ERR_FIGI", stage: "S4", kind: "skip", x: 1092, y: 1636, w: 360, h: 80,
       kicker: "CALLER-SPECIFIC FAULT", title: "WB 502 / Net 3 Degrade", sub: "WB: CUSIP_UNRESOLVED · Net 3: ticker-only",
-      summary: "Prevents a silently empty Workbench overlap while allowing multi-net discovery to preserve filing-stamped tickers.",
+      summary: "Prevents a silently empty Workbench overlap while allowing multi-net discovery to preserve filing-stamped tickers. In Net 3 the CUSIP-only holdings then fall to `unresolved` candidates, and nothing on the candidate records that the lookup failed rather than found no match.",
       details: [
         "Workbench: raises HTTP 502 `CUSIP_UNRESOLVED` so a ticker-less ETF never renders as 100% unresolved due to a transient OpenFIGI outage.",
         "Build Studio Net 3: logs a warning and continues into `M_LOOKUP` with `cusip_tickers = {}` (keeping any holdings that carried `h.ticker`)."
@@ -357,7 +357,7 @@ window.FLOWCHART_DATA = {
     {
       id: "P_PART", stage: "S4", kind: "process", x: 520, y: 1636, w: 380, h: 80,
       kicker: "PURE PARTITION (ZERO DROPS)", title: "Three-Way Overlap Partition", sub: "etf_overlap.classify(): held · available · unresolved",
-      summary: "Pure function partitioning every holding into exactly one bucket using `effective_ticker(h, cusip_tickers)` and structurally asserting `len(held) + len(available) + len(unresolved) == len(holdings)` (#9).",
+      summary: "Pure function partitioning every holding into exactly one bucket using `effective_ticker(h, cusip_tickers)` and structurally asserting `len(held) + len(available) + len(unresolved) == len(holdings)` (#9). A holding's own filing ticker always wins: one the master does not hold goes to `unresolved` without trying its CUSIP.",
       details: [
         "`held`: exact `security_id` match AND present in `basket_sids`.",
         "`available`: exact `security_id` match NOT in `basket_sids` (missing discovery candidate).",
@@ -673,6 +673,14 @@ window.FLOWCHART_DATA = {
       "The Docker stacks run OpenFIGI keyless (compose does not pass `OPENFIGI_API_KEY`): 10 CUSIPs per request at 0.4 requests a second, so a first pull of a large ticker-less fund waits on OpenFIGI.",
       "Build Studio stores an unresolved holding's CUSIP and ISIN but its API (`EtfWeightOut`) does not serve them, so the Inbox cannot show them.",
       "Net 3 takes no as-of: it always reads each fund's latest filing on file, so its evidence is today's holdings, not a point-in-time view."
+    ],
+    questions: [
+      "A user pulls an ETF's holdings in the Workbench with an as-of date. Which N-PORT filing is used, and what if an amendment was filed the same day as the original?",
+      "Build Studio's Discovery Net 3 reads an ETF in the card's ETFs link. Does it read the holdings as of a past date or the latest filing?",
+      "A holding has no ticker in the filing, only a CUSIP, and OpenFIGI cannot be reached. What does the Workbench pull do, and what does Discovery Net 3 do?",
+      "A holding cannot be matched to any company on the platform. Is it dropped, and where does it show?",
+      "What does an N-PORT pull store, in the Workbench and in a discovery run?",
+      "An ETF holds 8% of its assets in a company on the card. Can that weight change the card's call, and what would?"
     ],
     related: [
       "- Interactive flowchart: [form-nport.html](./form-nport.html)",

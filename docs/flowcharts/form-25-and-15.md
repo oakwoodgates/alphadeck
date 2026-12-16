@@ -133,6 +133,15 @@ SEC delisting notifications (`25-NSE`, `25`) and deregistration forms (`15-12B`,
 - The nightly price fetch still executes for closed and acknowledged names (costing one vendor request per name per night) so a relisted security or a vendor that starts serving bars clears itself automatically.
 - Cockpit `stopped_flag` borrows today's carried nightly classification only on the live record view (`clock == "record"`, never on history views, invariant #1). Track Record `ended_companies` checks `r.closed_at <= asof and r.edge == reads[sid].since` against `flags_reader.run_reads()` without a separate `clock == "record"` gate.
 
+## Acceptance questions
+
+1. A company's price bars stop, and a Form 25-NSE for its common stock was filed two days before its last bar. How does the nightly pass classify the tape, which date does it record as the close, and where is that kept?
+2. The only Form 25 near a stopped tape's last bar removes the company's warrants from listing. Does it close the common stock's tape?
+3. A stopped tape has a Form 25 at its last bar, but SEC lists the company under a different ticker. Is it classified closed or renamed?
+4. Can a Form 25 or Form 15 filed after the as-of date, or months before the last bar, close a tape?
+5. Once a tape is classified closed, does that change any call, and does the nightly price fetch for that name stop?
+6. A name that was never priced has a Form 15 on file. What does the pass do with it, and who can clear it?
+
 ## Related
 
 - Interactive flowchart: [form-25-and-15.html](./form-25-and-15.html)

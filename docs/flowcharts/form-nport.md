@@ -133,6 +133,15 @@ Quarterly portfolio holdings filed by registered investment companies per fund s
 - Build Studio stores an unresolved holding's CUSIP and ISIN but its API (`EtfWeightOut`) does not serve them, so the Inbox cannot show them.
 - Net 3 takes no as-of: it always reads each fund's latest filing on file, so its evidence is today's holdings, not a point-in-time view.
 
+## Acceptance questions
+
+1. A user pulls an ETF's holdings in the Workbench with an as-of date. Which N-PORT filing is used, and what if an amendment was filed the same day as the original?
+2. Build Studio's Discovery Net 3 reads an ETF in the card's ETFs link. Does it read the holdings as of a past date or the latest filing?
+3. A holding has no ticker in the filing, only a CUSIP, and OpenFIGI cannot be reached. What does the Workbench pull do, and what does Discovery Net 3 do?
+4. A holding cannot be matched to any company on the platform. Is it dropped, and where does it show?
+5. What does an N-PORT pull store, in the Workbench and in a discovery run?
+6. An ETF holds 8% of its assets in a company on the card. Can that weight change the card's call, and what would?
+
 ## Related
 
 - Interactive flowchart: [form-nport.html](./form-nport.html)
