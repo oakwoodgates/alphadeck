@@ -208,7 +208,7 @@ that episodes exist may fail for a correct reason.
 ### Rebench and slice nulls
 
 - `backtest.rebench` recomputes both excess figures from a run's own artifacts and mirror. It writes
-  nothing, and refuses a run whose mirror hash differs, whose roster cannot be rebuilt, or whose recompute
+  nothing to the run or a database (`--out` writes the result as one JSON file), and refuses a run whose mirror hash differs, whose roster cannot be rebuilt, or whose recompute
   does not reproduce the stored numbers. `--no-db` works for manifests that carry `member_ids`.
 - `backtest.slice_nulls` re-draws one family's timing and name nulls off the frozen mirror and refuses any
   run whose whole-pool re-draw does not reproduce its stored `pooled.json`. It reads no database.
