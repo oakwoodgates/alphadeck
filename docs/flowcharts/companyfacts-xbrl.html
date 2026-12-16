@@ -613,7 +613,97 @@ window.FLOWCHART_DATA = {
     { resp: "Platform value extraction, cross-checks, machine & steward writers", mod: "backend/ingest/edgar/extract.py, annual_shares.py, annual_runway.py, platform_values/", sym: "extract_facts, REVENUE_CONCEPTS, machine.py, steward.py, extraction.py", node: "PV_EXT" },
     { resp: "Call assembly, confidence, filings, dashboards, flags & replay", mod: "backend/calls/, dashboards/, domain/data_flags.py, pipeline/data_flags.py, repositories/fundamentals_repo.py, replay/", sym: "assembler.py, confidence.py, filings.py, fundamentals_multiples.py, market_cap.py, fundamentals_lag.py, fundamentals_refresh_failed, fundamentals_newly_missing, export.py, key1.py", node: "UI_OUT" },
     { resp: "Operator repair CLIs (date, re-ingest, set-aside)", mod: "backend/pipeline/", sym: "repair_filing_dates.py, reingest_fundamentals.py, set_aside_fundamentals.py", node: "REPAIR" }
-  ]
+  ],
+  doc: {
+    title: "Companyfacts JSON (XBRL) processing flowchart",
+    lead: [
+      "End-to-end processing of SEC EDGAR XBRL companyfacts (`data.sec.gov/api/xbrl/companyfacts/CIK<10>.json`) from recurring prefetch planning and disk-only filing gating through CIK lineage merging, quarterly revenue and share-count storage in `fact_fundamentals`, cover-share publication dating in `fact_shares_outstanding`, deterministic signal detection (`revenue_acceleration`, `share_creep`), platform-value extraction, call composition, dashboards, replay export, and operator repair CLIs. The machine runs nightly step 1b, nightly platform extraction, and onboarding tail loads; the steward triggers on-demand platform extraction and ratifies flagged values; users trigger read-only interactive Workbench purity extraction and read calls, dashboards, and data flags; the operator runs repair and re-ingest CLIs. The share counts and cash shown on screen (`fact_shares_outstanding`, `fact_cash_burn`) come from a different path, [periodic-filings.md](./periodic-filings.md), and are not call inputs; the XBRL numbers that do reach calls are the `fact_fundamentals` rows this chart stores. Read this companion alongside the interactive visual flowchart in [companyfacts-xbrl.html](./companyfacts-xbrl.html) and the owning docs (`docs/FILINGS.md`, `docs/DATA_SOURCES.md`, `docs/DETECTORS.md`, `docs/EXTRACTOR.md`, `docs/PLATFORM_EXTRACTION.md`)."
+    ],
+    dataColumn: "Stored column or target",
+    access: {
+      head: ["Entry point or CLI", "Who", "Enforced by"],
+      rows: [
+        [
+          "Nightly step 1b (`_refresh_fundamentals`), nightly platform extraction (`run_nightly_extraction`), onboarding `fundamentals` tail leg and `_extraction_step`",
+          "Machine (cron sidecar)",
+          "`pipeline/daily.py`, `pipeline/nightly_extraction.py`, `pipeline/onboarding.py`, `db/write_lock.py` (`acquire_company_lock`)"
+        ],
+        [
+          "Workbench extract (`GET /workbench/securities/{security_id}/extract`, read-only)",
+          "Plain user (purity only) or steward (full extract)",
+          "`app/routers/workbench.py` (`require_user`, `require_own_security`, `allowance.charge(\"extract\")`, `user.is_super_admin`)"
+        ],
+        [
+          "Steward \"Extract now\" (`POST /admin/platform-values/{security_id}/extract`)",
+          "Steward",
+          "`app/routers/admin_platform_values.py` (`require_super_admin`), `app/deps.py` (`get_platform_sec_client`)"
+        ],
+        [
+          "`python -m pipeline.ingest_fundamentals`",
+          "Operator",
+          "Manual CLI; per-company `acquire_company_lock`, session `alphadeck-writer:cli-fundamentals`"
+        ],
+        [
+          "`python -m pipeline.extract_values`",
+          "Operator",
+          "Dry run by default; `--apply` takes `LOCK_ID_EXTRACTION` (lock 7), refuses nightly window or active pass (exit 75)"
+        ],
+        [
+          "`python -m pipeline.repair_filing_dates`",
+          "Operator",
+          "Dry run by default (read-only, cache-only); `--apply` takes `repair_lock_or_exit` (exit 75), checks row counts, stamps `mark_changed`, writes `data/repairs/` JSON and `data_repair` journal"
+        ],
+        [
+          "`python -m pipeline.reingest_fundamentals`",
+          "Operator",
+          "Dry run by default; `--apply` fetches uncached companyfacts live by default (`--no-live` for cache-only), takes `acquire_repair_lock` (exit 75 if busy), checks row counts, writes `data/repairs/` JSON and `data_repair` journal"
+        ],
+        [
+          "`python -m pipeline.set_aside_fundamentals`",
+          "Operator",
+          "Dry run by default (cache-only); `--apply` takes `repair_lock_or_exit` (exit 75), appends reversible `fundamentals_set_aside` rows (`--revoke` supported), writes `data/repairs/` JSON and `data_repair` journal"
+        ]
+      ]
+    },
+    settings: {
+      head: ["Knob", "Owner", "Passed by compose?"],
+      rows: [
+        [
+          "`revenue_accel_min_yoy`, `revenue_accel_min_accel`, `revenue_accel_alpha_liveness_days`, `revenue_accel_max_quarter_age_days`, `revenue_accel_grade`, `revenue_accel_key`, `computed_conviction_requires_core_confirmation`",
+          "`backend/domain/config.py` (`CallConfig`)",
+          "No (config, not environment)"
+        ],
+        [
+          "`share_creep_enabled`, `share_creep_window_quarters`, `share_creep_cum_min_pct`, `share_creep_pair_ceiling_pct`, `share_creep_liveness_days`, `share_creep_score`",
+          "`backend/domain/config.py` (`CallConfig`)",
+          "No (config, not environment)"
+        ],
+        ["`ALPHADECK_SHARE_CREEP` (replay CLI `--share-creep`)", "`backend/replay/run.py`", "No"],
+        [
+          "`ALPHADECK_NIGHTLY_FUNDAMENTALS_PREFETCH`, `ALPHADECK_INGEST_FETCH_CONCURRENCY`, `ALPHADECK_SEC_GLOBAL_RATE_PER_SEC`, `ALPHADECK_USER_AGENT`, `ALPHADECK_PREDECESSOR_LINK_RELEVANCE_DAYS`, `ALPHADECK_PLATFORM_EXTRACTION_HOLD_H`",
+          "`backend/domain/settings.py`",
+          "Yes"
+        ],
+        ["`ALPHADECK_EDGAR_RATE_PER_SEC`, `ALPHADECK_INGEST_LOCK_WAIT_S`", "`backend/domain/settings.py`", "No"]
+      ]
+    },
+    limits: [
+      "SEC EDGAR can lag weeks behind a filed 10-Q or 10-K before adding its rows to `companyfacts`; the live `fundamentals_not_current` data flag surfaces this upstream lag, and platform extraction holds `new_filing` runs for `Settings.platform_extraction_hold_h` hours, but `revenue_acceleration` and `share_creep` remain blind to that filing until SEC publishes it.",
+      "Foreign private issuers on 20-F or 40-F annual cadence, fresh IPOs, and dual-class filers whose per-class `dei` dimensions SEC omits from `companyfacts` lack a quarterly share series; `share_creep` declines on them rather than fabricating counts.",
+      "`share_creep` evaluates only the first concept on its availability ladder that carries a fresh trailing window; a concept-specific anomaly in `shares_out_xbrl` can mask a clean fallback series.",
+      "`first_knowable_versions` requires exact numeric equality across consecutive versions; a rounding or precision restatement counts as new knowledge at the later filing.",
+      "Predecessor CIKs are not prefetched on the nightly worker pool; they are fetched serially under the company write lock only after the current CIK succeeds.",
+      "Step 1b runs only on a live pass, and skips any name whose ingest was blocked by a busy company lock (`lock_busy`) or deferred past the onboarding cap (`onboarding_deferred`); those names wait for a later pass.",
+      "A share filing already held with a different value is skipped, never superseded; only revenue appends a `supersedes` re-parse (`plan_versions`).",
+      "`shares_publication` dates a platform share count by the earliest of three disk-only bases (the companyfacts cover row through `count_publication`, the cited filing's inline cover, the cited annual filing's printed cover), so the date can come from a filing other than the companyfacts row this chart reads.",
+      "`companyfacts_due` scans `filings.recent` only; a newly introduced XBRL form outside `XBRL_FORMS` waits up to `BACKSTOP_S` (6.5 days) to trigger a re-pull."
+    ],
+    related: [
+      "- Interactive flowchart: [companyfacts-xbrl.html](./companyfacts-xbrl.html)",
+      "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",
+      "- Owning repo docs: `docs/FILINGS.md`, `docs/DATA_SOURCES.md`, `docs/DETECTORS.md`, `docs/EXTRACTOR.md`, `docs/EXTRACTOR_ANNUAL.md`, `docs/PLATFORM_EXTRACTION.md`, `docs/CALL_LOGIC.md`, `docs/INVARIANTS.md`"
+    ]
+  }
 };
 </script>
 <script src="./_assets/flowchart.js"></script>

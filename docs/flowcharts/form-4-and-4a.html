@@ -751,7 +751,101 @@ window.FLOWCHART_DATA = {
     { resp: "Nightly scans, pre-loop sweep & steward Admin APIs", mod: "backend/pipeline/insider_*_scan.py, app/routers/admin_insider_*.py", sym: "run_amendment_sweep, run_amendment_scan, run_hold_scan, /admin/insider-amendments, /admin/insider-holds, /admin/insider-history-flags", node: "A_ADM" },
     { resp: "Detectors, display flow, overlays, dashboards & export", mod: "backend/signals/, dashboards/, scoreboard/, replay/", sym: "insider_conviction, insider_sell, activist_stake, insider_flow, episode_insider_overlays, insider_tracker, export", node: "DET_BUY" },
     { resp: "Operator repair & backfill CLIs", mod: "backend/pipeline/", sym: "backfill_accepted, backfill_predecessor_filings, relink_amendments, rederive_amendment_matches, repair_insider_*, backfill_aff10b5_1, backfill_insider_holds, repair_impossible_txn_dates", node: "REPAIR" }
-  ]
+  ],
+  doc: {
+    title: "Form 4 and Form 4/A processing flowchart",
+    lead: [
+      "End-to-end processing of SEC Section 16 insider ownership filings (`Form 4` originals and `Form 4/A` amendments) for every resolved basket member's CIK lineage, from submissions enumeration and fetch-ahead XML parsing through `fact_insider_txn`, `insider_txn_hold`, and `insider_amendment` storage, the shared read-time seam (`ResolutionInputs.resolve`), buy conviction and sell risk detection, call assembly, and UI displays. The machine runs the ingest leg, pre-loop amendment sweep, and nightly scans; the steward reviews held rows, ambiguous amendments, and history cutoff flags in Admin; the operator runs dry-run-first repair and backfill CLIs; users see results through calls, Cockpit insider flow, Insider Buying, Filings, Ticker Lookup, and Scoreboard overlays. Read this companion alongside the interactive visual flowchart in [form-4-and-4a.html](./form-4-and-4a.html) and the owning docs (`docs/FILINGS.md`, `docs/DETECTORS.md`, `docs/DISPLAY_SIGNALS.md`, `docs/DATA_SOURCES.md`)."
+    ],
+    dataColumn: "Stored column",
+    access: {
+      head: ["Entry point, route, or CLI", "Who", "Enforced by"],
+      rows: [
+        [
+          "Nightly `_form4_leg`, `run_amendment_sweep`, `run_amendment_scan`, `run_hold_scan`, onboarding `HISTORY_LEGS`, fast-lane promote (`start_ingest_job`)",
+          "Machine (cron sidecar, background thread)",
+          "`pipeline/daily.py`, `pipeline/onboarding.py`, `db/write_lock.py`, `routers/workbench.py` (`require_user`, daily allowance for plain users; stewards exempt)"
+        ],
+        [
+          "`GET/POST /admin/insider-holds` (`approve`, `dismiss`, `decisions/{id}/revoke`)",
+          "Steward",
+          "`require_super_admin` (`backend/app/routers/admin_insider_holds.py`); append-only `insider_txn_hold_decision` with single-revoke trigger"
+        ],
+        [
+          "`GET/POST /admin/insider-amendments` (`apply`, `keep`, `add`, `link`, `undo-pick`, `decisions/{id}/revoke`)",
+          "Steward",
+          "`require_super_admin` (`backend/app/routers/admin_insider_amendments.py`); append-only `insider_amendment_decision`"
+        ],
+        [
+          "`GET/POST /admin/insider-history-flags` (set and undo tracking-stock cutoff flags)",
+          "Steward",
+          "`require_super_admin` (`backend/app/routers/admin_insider_history.py`)"
+        ],
+        [
+          "`python -m pipeline.backfill_predecessor_filings`, `relink_amendments`, `rederive_amendment_matches`, `repair_insider_ownership`, `repair_insider_filer_text`, `repair_insider_trading_symbol`, `repair_adr_insider_misattribution`, `backfill_insider_holds`",
+          "Operator",
+          "Dry run by default; `--apply` takes the global repair lock (`repair_lock_or_exit` or `acquire_repair_lock`, exit 75 if busy), writes a `data_repair` journal row, and stamps `security_change` where reads shift"
+        ],
+        [
+          "`python -m pipeline.backfill_accepted`, `python -m pipeline.backfill_aff10b5_1`",
+          "Operator",
+          "Dry run by default; `--execute` takes `repair_lock_or_exit` (exit 75 if busy), appends re-versioned rows from cache/submissions, writes `data_repair` journal"
+        ],
+        [
+          "`python -m pipeline.repair_impossible_txn_dates`",
+          "Operator",
+          "Dry run by default; requires explicit `DATABASE_URL`; `--apply` takes `repair_lock_or_exit` (exit 75 if busy), executes hard `DELETE` on legacy pre-hold `<1934` / `>filing_year` rows (never deletes after-filing rows), writes `data_repair` journal"
+        ]
+      ]
+    },
+    settings: {
+      head: ["Knob", "Owner", "Passed by compose?"],
+      rows: [
+        [
+          "`insider_cluster_window_days`, `insider_min_usd`, `insider_core_min_distinct`, `insider_core_min_usd`, `insider_strong_single_usd`, `insider_senior_role_keywords`, `insider_offmarket_below_low_frac`, `insider_offmarket_above_high_frac`, `insider_max_plausible_txn_usd`, `insider_hold_on_time_days`, `insider_core_alpha_liveness_days`, `insider_flip_alpha_liveness_days`, `insider_10b5_1_buy_weight`",
+          "`backend/domain/config.py` (`CallConfig`)",
+          "No (config, not environment)"
+        ],
+        [
+          "`insider_sell_enabled`, `insider_sell_cluster_window_days`, `insider_sell_min_usd`, `insider_sell_min_distinct`, `insider_sell_require_senior`, `insider_sell_liveness_days`, `insider_sell_max_score`",
+          "`backend/domain/config.py` (`CallConfig`)",
+          "No (config, not environment)"
+        ],
+        [
+          "`activist_affiliate_screen`, `activist_insider_lookback_days`, `activist_insider_role_keywords`",
+          "`backend/domain/config.py` (`CallConfig`)",
+          "No (config, not environment)"
+        ],
+        ["`ALPHADECK_INSIDER_HOLD_ONE_ROW_POR_AGREES`", "`backend/domain/settings.py`", "Yes (API and cron)"],
+        ["`ALPHADECK_INSIDER_AMENDMENT_REVIEW_HORIZON_DAYS`", "`backend/domain/settings.py`", "No"],
+        [
+          "`ALPHADECK_INGEST_FETCH_CONCURRENCY`, `ALPHADECK_SEC_GLOBAL_RATE_PER_SEC`, `ALPHADECK_USER_AGENT`, `ALPHADECK_NIGHTLY_WALK_ONCE`",
+          "`backend/domain/settings.py`",
+          "Yes (backend and cron)"
+        ],
+        [
+          "`ALPHADECK_ONBOARD_NIGHTLY_WINDOW_DAYS`, `ALPHADECK_ONBOARD_NIGHTLY_MAX_NAMES`, `ALPHADECK_ONBOARD_FAST_LANE_MAX`",
+          "`backend/domain/settings.py`",
+          "No"
+        ]
+      ]
+    },
+    limits: [
+      "Nightly and onboarding walks enumerate only `filings.recent` (~1,000 newest filings of all forms); older `filings.files[]` archive pages are walked only by `python -m pipeline.backfill_accepted --deep`.",
+      "Form 4 XML parses only Table I (`nonDerivativeTransaction`) under the first `reportingOwner`; Table II derivatives are ignored in `fact_insider_txn` (counted for display only on Form 4/A), and co-owners inside a single Form 4 document are omitted to prevent intra-filing double counting.",
+      "Held Form 4/A rows (`form='4/A'` in `insider_txn_hold`, bucket `amendment_row`) are paged once; automatic or steward application of held Form 4/A rows is not built.",
+      "A forward split missing from the company's split list leaves pre-split price bars restated downward against an unscaled as-traded buy price, which can cause a genuine pre-split buy to trip `insider_offmarket_above_high_frac`; the stale-split monitors guard split-list completeness.",
+      "Legacy pre-XML SGML Form 4 filings fail XML parsing (`FORM4_UNPARSEABLE`), are logged once per pass, and are never marked seen so future passes retry them.",
+      "A filer whose Form 4 rows collapse into a co-reporter via `collapse_joint_reports` retains its role in `joint_roles` for buy/sell seniority checks, while `activist_stake.holder_screen` checks `rpt_owner_cik` on surviving rows.",
+      "`private_purchase_note` is display-only (Scoreboard Event Ledger overlays) and never screens calls or alters detector scores."
+    ],
+    related: [
+      "- Interactive flowchart: [form-4-and-4a.html](./form-4-and-4a.html)",
+      "- Sibling flowcharts: [submissions-json.md](./submissions-json.md) · [schedule-13d-13g.md](./schedule-13d-13g.md) · [form-8k.md](./form-8k.md) · [form-25-and-15.md](./form-25-and-15.md)",
+      "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",
+      "- Owning repo docs: `docs/FILINGS.md`, `docs/DETECTORS.md`, `docs/DISPLAY_SIGNALS.md`, `docs/DATA_SOURCES.md`, `docs/INGEST.md`, `docs/CALL_LOGIC.md`, `docs/CLI.md`, `docs/INVARIANTS.md`"
+    ]
+  }
 };
 </script>
 <script src="./_assets/flowchart.js"></script>

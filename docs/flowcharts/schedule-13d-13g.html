@@ -666,7 +666,74 @@ window.FLOWCHART_DATA = {
     { resp: "Call assembly, replay Key-1, notifications", mod: "backend/calls/assembler.py, replay/key1.py, notify/__init__.py", sym: "conviction_kinds, trigger_source", node: "ASM" },
     { resp: "Filings dashboards, episode overlays, mirror export", mod: "backend/dashboards/filings.py, scoreboard/overlays.py, replay/export.py", sym: "rows_from_stakes, episode_activist_stakes, FACT_TABLES", node: "DIRECT" },
     { resp: "Operator repair & backfill CLIs", mod: "backend/pipeline/", sym: "repair_filing_dates, repair_activist_misattribution, backfill_predecessor_filings", node: "REPAIR" }
-  ]
+  ],
+  doc: {
+    title: "Schedule 13D and 13G processing flowchart",
+    lead: [
+      "End-to-end processing of SEC beneficial ownership schedules (`SC 13D`, `SC 13D/A`, `SCHEDULE 13D`, `SCHEDULE 13D/A`, `SC 13G`, `SC 13G/A`, `SCHEDULE 13G`, `SCHEDULE 13G/A`) from submissions enumeration through `fact_activist_stake` storage, `activist_stake` detection, call composition, and UI overlays. The machine runs the ingest leg on the nightly pass, cold-name onboarding, and fast-lane promote; the operator runs repair and predecessor backfill CLIs; users see results through calls, filings dashboards, Ticker Lookup, and the Scoreboard drawer. Read this companion alongside the interactive visual flowchart in [schedule-13d-13g.html](./schedule-13d-13g.html) and the owning docs (`docs/FILINGS.md`, `docs/DETECTORS.md`, `docs/DATA_SOURCES.md`)."
+    ],
+    dataColumn: "Stored column (`fact_activist_stake`)",
+    access: {
+      head: ["Entry point or CLI", "Who", "Enforced by"],
+      rows: [
+        [
+          "Nightly `_schedule13_leg`, onboarding `HISTORY_LEGS`, fast-lane promote background job (`start_ingest_job`)",
+          "Machine (cron sidecar, background thread)",
+          "`pipeline/daily.py`, `pipeline/onboarding.py`, `db/write_lock.py`, `routers/workbench.py` (`require_user`, daily allowance for plain users)"
+        ],
+        [
+          "`python -m pipeline.repair_filing_dates`",
+          "Operator",
+          "Dry run by default; `--apply` takes `repair_lock_or_exit` (exit 75 if busy), cache-only append, stamps `security_change`, writes `data_repair` journal"
+        ],
+        [
+          "`python -m pipeline.repair_activist_misattribution`",
+          "Operator",
+          "Dry run by default; `--apply` takes `repair_lock_or_exit` (exit 75 if busy), executes hard `DELETE` on legacy self-filed rows, writes `data_repair` journal"
+        ],
+        [
+          "`python -m pipeline.backfill_predecessor_filings`",
+          "Operator",
+          "Dry run by default; `--apply` takes `repair_lock_or_exit` (exit 75 if busy), runs `_schedule13_leg`, writes `data_repair` journal"
+        ]
+      ]
+    },
+    settings: {
+      head: ["Knob", "Owner", "Passed by compose?"],
+      rows: [
+        [
+          "`activist_stake_enabled`, `activist_13d_score`, `activist_13d_liveness_days`, `activist_switch_min_gap_days`, `activist_exit_terminates`, `activist_affiliate_screen`, `activist_control_pct`, `activist_insider_role_keywords`, `activist_insider_lookback_days`",
+          "`backend/domain/config.py` (`CallConfig`)",
+          "No (config, not environment)"
+        ],
+        [
+          "`ALPHADECK_ACTIVIST_STAKE` (replay force-on; CLI `--no-activist-stake` forces off)",
+          "`backend/replay/run.py`",
+          "No"
+        ],
+        [
+          "`ALPHADECK_ONBOARD_NIGHTLY_WINDOW_DAYS`, `ALPHADECK_ONBOARD_NIGHTLY_MAX_NAMES`, `ALPHADECK_ONBOARD_FAST_LANE_MAX`, `ALPHADECK_NIGHTLY_WALK_ONCE`",
+          "`backend/domain/settings.py`",
+          "No (`ALPHADECK_NIGHTLY_WALK_ONCE`: Yes)"
+        ],
+        ["`ALPHADECK_SEC_GLOBAL_RATE_PER_SEC`, `ALPHADECK_USER_AGENT`", "`backend/domain/settings.py`", "Yes"]
+      ]
+    },
+    limits: [
+      "Only `filings.recent` (~1,000 newest filings) is enumerated; older `filings.files[]` archive pages are not walked.",
+      "Individual 13D/G identity documents are fetched serially inline during `_schedule13_leg`; `pipeline/fetch_ahead.py` prefetches only the submissions JSON (and Form 4/4A), not 13D/G covers or SGML headers.",
+      "Group filings record only the lead reporting person (`reportingPersonName` or first `FILED BY` block); other group members are visible via the EDGAR provenance URL and cannot be matched individually by `holder_screen`.",
+      "Non-XML 13G filings keep NULL filer identity by design and do not participate in 13G-to-13D switch matching.",
+      "A filer whose Form 4 rows were collapsed under a co-reporter (`domain/insider_joint_reports.py`) has no Form 4 row under its own CIK for the insider half of `holder_screen`.",
+      "Standard backtest mirrors exported with `identity=False` return `None` from `ReplayPointInTimeData.security_cik()`, disabling the self-filed half of `_is_misattributed` while keeping the sub-5% half (edition mirrors pass `identity=True` for full parity).",
+      "A malformed `filed` string passes `filed_on_or_after` (invariant #9) and then fails `date.fromisoformat` inside `ingest_schedule13`, rolling back the leg into `leg_errors` rather than skipping only that row."
+    ],
+    related: [
+      "- Interactive flowchart: [schedule-13d-13g.html](./schedule-13d-13g.html)",
+      "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",
+      "- Owning repo docs: `docs/FILINGS.md`, `docs/DETECTORS.md`, `docs/DATA_SOURCES.md`, `docs/INGEST.md`, `docs/CALL_LOGIC.md`, `docs/INVARIANTS.md`"
+    ]
+  }
 };
 </script>
 <script src="./_assets/flowchart.js"></script>

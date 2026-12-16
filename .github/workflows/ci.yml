@@ -96,6 +96,10 @@ jobs:
       # The skills index (.claude/skills/INDEX.md) is generated from each skill's front matter.
       - name: Skills index
         run: python scripts/skills_index.py --check
+      # Each flowchart's .md is generated from the data block of its .html; the check also looks up every module
+      # and symbol a chart names. Known misses: scripts/flowchart_symbol_baseline.json.
+      - name: Flowcharts
+        run: python scripts/flowcharts.py --check
       # Docstrings and comments in backend/ stay short and free of history (backend/AGENTS.md). A file may not
       # exceed its count in scripts/docstring_baseline.json; a cleaned file drops out of the baseline.
       - name: Docstring checker

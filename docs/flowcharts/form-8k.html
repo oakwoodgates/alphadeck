@@ -658,7 +658,94 @@ window.FLOWCHART_DATA = {
     { resp: "Convertible-note parser & dilution detector", mod: "backend/ingest/edgar/converts.py, signals/dilution_clock.py", sym: "parse_convert_terms, discover_convert_issuance, ingest_convert_terms, overhang_pct, score", node: "CONV_SCAN" },
     { resp: "Display readers, replay Key-1, mirror export & SPAC radar", mod: "backend/dashboards/filings.py, scoreboard/overlays.py, replay/key1.py, replay/export.py, radar/spac.py", sym: "rows_from_corporate_events, episode_corporate_events, trigger_source, FACT_TABLES", node: "DIRECT" },
     { resp: "Operator repair & predecessor backfill CLIs", mod: "backend/pipeline/", sym: "repair_filing_dates, backfill_predecessor_filings, backfill_splits, detect_splits", node: "REPAIR" }
-  ]
+  ],
+  doc: {
+    title: "Form 8-K family processing flowchart",
+    lead: [
+      "End-to-end processing of the SEC Form 8-K family (`8-K`, `8-K/A`, `8-K12B`, `8-K12B/A`, `8-K12G3`, `8-K12G3/A`, `8-K15D5`, `8-K15D5/A`) across all four platform pipelines: the zero-fetch item-code tape (`fact_corporate_event`) feeding `corporate_risk` and `corporate_catalyst`, nightly succession and predecessor-link scans (`security_predecessor`), full-submission stock-split extraction and call-off guards (`security_split`), and convertible-note term parsing (`fact_dilution` and `dilution_clock`). The machine runs the item-tape leg, stop-facts reads, succession scan, and split detection on the nightly pass and onboarding jobs; stewards ratify predecessor links and split reviews on Admin; the operator runs repair and backfill CLIs; users see results on calls, filings dashboards, Ticker Lookup, and the Scoreboard drawer. Read this companion alongside the interactive visual flowchart in [form-8k.html](./form-8k.html) and the owning docs (`docs/FILINGS.md`, `docs/DETECTORS.md`, `docs/DATA_SOURCES.md`, `docs/CALL_LOGIC.md`)."
+    ],
+    dataColumn: "Stored column or target",
+    access: {
+      head: ["Route, control, or CLI", "Who", "Enforced by"],
+      rows: [
+        [
+          "Nightly `_form8k_leg`, `_stop_facts`, `run_successor_scan`, `detect_splits`; onboarding `HISTORY_LEGS`, `split_history`; fast-lane `start_ingest_job`",
+          "Machine (cron sidecar, background thread)",
+          "`pipeline/daily.py`, `pipeline/onboarding.py`, `db/write_lock.py`, `routers/workbench.py` (`require_user`, daily allowance for plain users)"
+        ],
+        [
+          "Admin Successor CIK (`/admin/price-feed/...`: adopt CIK, link predecessor, undo, acknowledge no link needed)",
+          "Steward",
+          "`require_super_admin` on router mount in `backend/app/main.py`"
+        ],
+        [
+          "Admin Splits (`/admin/splits/...`: confirm SEC/Massive.com/cited, reject, revoke, restore, add, dismiss unplaced)",
+          "Steward",
+          "`require_super_admin` on router mount in `backend/app/main.py`; optimistic version check (`SplitConflict` -> 409)"
+        ],
+        [
+          "`python -m pipeline.repair_filing_dates`",
+          "Operator",
+          "Dry run by default; `--apply` takes `repair_lock_or_exit` (exit 75 if busy), cache-only append, stamps `security_change`, writes `data_repair` journal"
+        ],
+        [
+          "`python -m pipeline.backfill_predecessor_filings`",
+          "Operator",
+          "Dry run by default; `--apply` takes `repair_lock_or_exit` (exit 75 if busy), runs lineage filing legs, writes `data_repair` journal"
+        ],
+        [
+          "`python -m pipeline.backfill_splits`, `python -m pipeline.detect_splits`, `python -m pipeline.split_history`",
+          "Operator",
+          "Dry run by default; `--apply` holds `run_lock` (or onboarding lock for `split_history`), verifies table count, writes `data_repair` journal on backfill and when `split_history` appends rows"
+        ]
+      ]
+    },
+    settings: {
+      head: ["Knob", "Owner", "Passed by compose?"],
+      rows: [
+        [
+          "`corporate_risk_enabled`, `corporate_catalyst_enabled`, `corporate_event_items`, `risk_block_severity`, `dilution_overhang_severe_pct`, `dilution_severe_score`",
+          "`backend/domain/config.py` (`CallConfig`)",
+          "No (config, not environment)"
+        ],
+        [
+          "`ALPHADECK_CORPORATE_RISK`, `ALPHADECK_CORPORATE_CATALYST` (replay force-on; CLI `--no-*` forces off)",
+          "`backend/replay/run.py`",
+          "No"
+        ],
+        ["`ALPHADECK_PREDECESSOR_LINK_RELEVANCE_DAYS`", "`backend/domain/settings.py`", "Yes"],
+        [
+          "`ALPHADECK_SPLIT_DISTRIBUTION_AUTO_SET_ASIDE`, `ALPHADECK_SPLIT_DISTRIBUTION_MAX_FACTOR`, `ALPHADECK_SPLIT_DISTRIBUTION_LABEL_OVERRIDES_ABSTAIN`, `ALPHADECK_SPLIT_SEC_RESTATE_DAYS`, `ALPHADECK_SPLIT_LEGAL_DATE_NEXT_SESSION`",
+          "`backend/domain/settings.py`",
+          "Yes"
+        ],
+        [
+          "`ALPHADECK_SPLIT_CALLOFF_WARN`, `ALPHADECK_SPLIT_CALLOFF_FORMS`, `ALPHADECK_SPLIT_CALLOFF_AFTER_DAYS`, `ALPHADECK_SPLIT_CALLOFF_RATIO`, `ALPHADECK_SPLIT_CALLOFF_DEMOTE`",
+          "`backend/domain/settings.py`",
+          "Yes"
+        ],
+        [
+          "`ALPHADECK_ONBOARD_NIGHTLY_MAX_NAMES`, `ALPHADECK_NIGHTLY_WALK_ONCE`, `ALPHADECK_SEC_GLOBAL_RATE_PER_SEC`, `ALPHADECK_USER_AGENT`, `MASSIVE_API_KEY`",
+          "`backend/domain/settings.py`",
+          "Yes (except `ALPHADECK_ONBOARD_NIGHTLY_MAX_NAMES`: No)"
+        ]
+      ]
+    },
+    limits: [
+      "Only `filings.recent` (~1,000 newest filings) is enumerated by `_form8k_leg`, `_stop_facts`, and split candidate selection; older `filings.files[]` archive pages are not walked.",
+      "`corporate_catalyst` stays parked off by default and covers Item `5.02` only; Item `1.01` is stored on `fact_corporate_event` for recall and display but fires nothing because many `1.01` filings are financing agreements rather than bullish commercial deals.",
+      "`fact_corporate_event` stores item codes only, never located document passages; readers link to the EDGAR filing-index URL for human inspection.",
+      "An `8-K/A` is stored as its own accession row; current existence-based detectors do not double-count it, so any future cadence-counting reader over `fact_corporate_event` must deduplicate amendments and read through `event_facts()`.",
+      "Convertible-note 8-K parsing (`ingest/edgar/converts.py`) is not wired into the nightly `_ingest_one` loop; only `pipeline/seed.py` currently writes `fact_dilution`, and `discover_convert_issuance` is an on-demand library scanner tuned to standard convertible senior notes phrasing.",
+      "Split call-off detection ignores postponements and adjournments by design, and requires a split mention near the cue in the same sentence.",
+      "A malformed `filed` string in `submissions/CIK<10>.json` raises `ValueError` in `date.fromisoformat` inside `ingest_form8k`, rolling back only `_form8k_leg` into `leg_errors`."
+    ],
+    related: [
+      "- Interactive flowchart: [form-8k.html](./form-8k.html)",
+      "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",
+      "- Owning repo docs: `docs/FILINGS.md`, `docs/DETECTORS.md`, `docs/DATA_SOURCES.md`, `docs/INGEST.md`, `docs/CALL_LOGIC.md`, `docs/ADMIN.md`, `docs/INVARIANTS.md`"
+    ]
+  }
 };
 </script>
 <script src="./_assets/flowchart.js"></script>

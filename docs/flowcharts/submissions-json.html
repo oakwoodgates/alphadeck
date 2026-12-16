@@ -554,7 +554,89 @@ window.FLOWCHART_DATA = {
     { resp: "EDGAR freeze coverage floor & nightly health", mod: "backend/pipeline/edgar_coverage.py, pipeline/daily.py", sym: "EdgarCoverage, company_sets, coverage_of, assess_health", node: "COV_FLOOR" },
     { resp: "Split enumeration & succession evidence readers", mod: "backend/pipeline/backfill_splits.py, detect_splits.py, ingest/edgar/succession.py", sym: "SecReader, succession_filings, succession_context", node: "L_SPLITS" },
     { resp: "Deep acceptance backfill, onboarding & downstream readers", mod: "backend/pipeline/backfill_accepted.py, onboarding.py, dashboards/filings.py, radar/ipos.py", sym: "run_backfill, _edgar_client, read_filing_rows, index_fold", node: "UI_CONS" }
-  ]
+  ],
+  doc: {
+    title: "SEC Submissions JSON processing flowchart",
+    lead: [
+      "End-to-end handling of SEC per-company submissions documents (`data.sec.gov/submissions/CIK<10>.json` and, on deep repairs, older archive pages in `filings.files[]`) from caller TTL selection and CIK lineage resolution through disk caching, global SEC request pacing, 2xx error-body rejection, shared `filings.recent` fan-out, `fact_filing_index` storage, the disk-only `companyfacts` XBRL gate, and nightly health monitors. The machine fetches and fans out submissions during the nightly pass, cold-name onboarding, recurring radars, and interactive Workbench flows; the operator runs deep acceptance and predecessor backfill CLIs; users see the resulting index rows and monitor summaries across filings dashboards, Ticker Lookup, and Admin panels. Read this companion alongside the interactive visual flowchart in [submissions-json.html](./submissions-json.html) and the owning docs (`docs/FILINGS.md`, `docs/DATA_SOURCES.md`, `docs/INGEST.md`, `docs/FEED_LOOP.md`)."
+    ],
+    dataColumn: "Destination or consumer",
+    access: {
+      head: ["Entry point or CLI", "Who", "Enforced by"],
+      rows: [
+        [
+          "Nightly pass (`pipeline.daily`), staged onboarding (`pipeline.onboarding`), recurring jobs (`radar.spac`, `radar.shell_sweep`, `pipeline.gardener`, `pipeline.nightly_extraction`)",
+          "Machine (cron sidecar)",
+          "`pipeline/daily.py`, `pipeline/onboarding.py`, `db/write_lock.py`, `ingest/sec_budget.py`"
+        ],
+        [
+          "Workbench enrichment, extractors, fast-lane promote (`start_ingest_job`)",
+          "User or steward (via API)",
+          "`app/routers/workbench.py` (`require_user`, daily allowance for plain users; plain users get purity-only on `/extract`, stewards get full extraction), `workbench/ingest_jobs.py`"
+        ],
+        [
+          "`python -m pipeline.ingest_thesis --thesis <uuid>`",
+          "Operator",
+          "Local CLI (`--no-live` cache-only, `--force-refresh` bypasses price/fund cache); takes company lock per member"
+        ],
+        [
+          "`python -m pipeline.backfill_accepted` (`--deep`, `--drift`, `--live`, `--execute`)",
+          "Operator",
+          "Dry run by default; every `--execute` (NULL-only or `--drift`) takes `repair_lock_or_exit` (exit 75 if busy) and writes a `data_repair` journal; `--drift --execute` also writes repair provenance under `data/repairs/`"
+        ],
+        [
+          "`python -m pipeline.backfill_predecessor_filings`",
+          "Operator",
+          "Dry run by default (cache-only); `--apply` takes `repair_lock_or_exit` (exit 75 if busy), runs all four filing legs across lineage, writes `data_repair` journal"
+        ]
+      ]
+    },
+    settings: {
+      head: ["Knob", "Owner", "Passed by compose?"],
+      rows: [
+        ["`ALPHADECK_USER_AGENT` (`user_agent`)", "`backend/domain/settings.py`", "Yes (`backend`, `cron`)"],
+        [
+          "`ALPHADECK_SEC_GLOBAL_RATE_PER_SEC` (`sec_global_rate_per_sec`)",
+          "`backend/domain/settings.py`",
+          "Yes (`backend`, `cron`)"
+        ],
+        [
+          "`ALPHADECK_INGEST_FETCH_CONCURRENCY` (`ingest_fetch_concurrency`)",
+          "`backend/domain/settings.py`",
+          "Yes (`backend`, `cron`)"
+        ],
+        [
+          "`ALPHADECK_NIGHTLY_WALK_ONCE` (`nightly_walk_once`)",
+          "`backend/domain/settings.py`",
+          "Yes (`backend`, `cron`)"
+        ],
+        [
+          "`ALPHADECK_EDGAR_RATE_PER_SEC`, `ALPHADECK_SEC_DATA_BASE`, `ALPHADECK_SEC_ARCHIVES_BASE`, `ALPHADECK_HTTP_TIMEOUT_S`",
+          "`backend/domain/settings.py`",
+          "No"
+        ],
+        [
+          "`ALPHADECK_FREEZE_COMPLETED_FLOOR`, `ALPHADECK_INGEST_LOCK_WAIT_S`, `ALPHADECK_ONBOARD_NIGHTLY_WINDOW_DAYS`, `ALPHADECK_ONBOARD_NIGHTLY_MAX_NAMES`",
+          "`backend/domain/settings.py`",
+          "No"
+        ]
+      ]
+    },
+    limits: [
+      "Normal nightly legs read `filings.recent` only (~1,000 newest filings or at least one year); older `filings.files[]` archive pages are fetched only by `pipeline.backfill_accepted --deep` (and read from disk by `acceptance.cached_listings`).",
+      "`fact_filing_index` is insert-only (first sighting wins) to avoid nightly churn from SEC's drifting listed acceptance times; a later SEC correction to a filing's listed form or `primary_doc` is not re-versioned, and rows stored before migration `0221` keep `is_xbrl = NULL` (never counted as tagged).",
+      "`fact_filing_index` is registered in `DISPLAY_ONLY_FACT_TABLES` and excluded from `SignalPointInTimeData` and replay mirrors; detectors never read it.",
+      "A second recurring pass started within five minutes of an earlier pass hits the first pass's warm disk cache for recently fetched companies and can trigger the freeze coverage alarm once (loud, never silent).",
+      "The Postgres `sec_request_budget` table coordinates all processes sharing one database, not separate databases sharing a host egress IP (for example, dev and prod running live SEC requests simultaneously on one host).",
+      "`_stop_facts` inspects only the security's current CIK by design, never predecessor CIKs, so a predecessor's deregistration is never misread as a stop on the successor's tape.",
+      "`fetch_submissions` calls `EdgarClient.get_json` with `validate=None`, so a syntactically valid 2xx JSON payload without `\"errorType\"` and without `\"filings\"` parses as an empty `filings.recent`, and a non-JSON 2xx payload without `\"errorType\"` (such as an HTML page) is written to disk and bumps `live_completed` before `json.loads` raises `JSONDecodeError`."
+    ],
+    related: [
+      "- Interactive flowchart: [submissions-json.html](./submissions-json.html)",
+      "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",
+      "- Owning repo docs: `docs/FILINGS.md`, `docs/DATA_SOURCES.md`, `docs/INGEST.md`, `docs/FEED_LOOP.md`, `docs/DASHBOARDS.md`, `docs/INVARIANTS.md`"
+    ]
+  }
 };
 </script>
 <script src="./_assets/flowchart.js"></script>

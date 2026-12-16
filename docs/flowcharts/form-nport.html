@@ -535,7 +535,85 @@ window.FLOWCHART_DATA = {
     { resp: "Build Studio Discovery Net 3, stratification & candidate staging", mod: "backend/workbench/discovery_v2.py, app/routers/build_studio.py", sym: "_run_etf_net, stratify_tier, classify_inbox_sub_tier, start_discovery", node: "OUT_BS" },
     { resp: "UI sleeve rail, Build Studio Inspector & MCP research view", mod: "frontend/src/workbench/SleeveRail.tsx, frontend/src/build/, backend/agent_tools/views/research/build_studio.py", sym: "SleeveRail, useEtfHoldings, ETF_WEIGHT_KEYS", node: "OUT_MCP" },
     { resp: "Isolated non-consumers (ETFs dashboard & Fund Launch Radar)", mod: "backend/dashboards/etfs.py, backend/radar/funds.py", sym: "etf_inputs, etfs, run_symbol_legs, SEC_TICKER_CACHE_KEY", node: "NO_CALL" }
-  ]
+  ],
+  doc: {
+    title: "Form N-PORT (ETF holdings) processing flowchart",
+    lead: [
+      "End-to-end processing of SEC Form N-PORT filings (`NPORT-P` and `NPORT-P/A`) from on-the-fly fund series resolution (`company_tickers_mf.json`) through SEC `browse-edgar` series discovery, immutable `primary_doc.xml` parsing, OpenFIGI CUSIP-to-ticker crosswalk, exact `security_master` overlap partitioning, Workbench sleeve display, and Build Studio Discovery Net 3 staging. Plain users and stewards trigger interactive pulls on ETF sleeves (bounded for plain users by own-card ownership and daily allowances) or run multi-net discovery jobs; the cron sidecar refreshes the cached SEC fund roster weekly. Form N-PORT is strictly discovery and dossier context and never enters `calls/` or `signals/`. Read this companion alongside the interactive visual flowchart in [form-nport.html](./form-nport.html) and the owning docs (`docs/DATA_SOURCES.md`, `docs/BUILD_STUDIO.md`, `docs/AUTH.md`, `docs/FUND_RADAR.md`)."
+    ],
+    dataColumn: "Output or staging field",
+    access: {
+      head: ["Entry point or CLI", "Who", "Enforced by"],
+      rows: [
+        [
+          "`GET /workbench/securities/{security_id}/etf-holdings`",
+          "Anyone signed in (plain user bounded; steward unbounded)",
+          "`require_user`, `require_own_security` (404 if not on caller's cards), `allowance.charge(\"holdings\")` (429 over daily limit); pinned by `tests/app/test_user_fetches.py`"
+        ],
+        [
+          "`POST /workbench/securities/resolve-etf`",
+          "Steward only",
+          "`require_super_admin` (403 for plain users); marks existing `security_master` row `instrument_kind='etf'` in place, or creates under `DATA_TENANT_ID` with `cik=None` when absent from `company_tickers_exchange.json`"
+        ],
+        [
+          "`POST /radar/funds/attach`",
+          "Anyone signed in (role-split)",
+          "Stewards may create/mark `security_master` via `resolve_etf`; plain users require an already-listed `instrument_kind='etf'` row (`_listed_fund`, else 404)"
+        ],
+        [
+          "`POST /build/theses/{thesis_id}/discover` (runs Net 3 `_run_etf_net`)",
+          "Anyone signed in (plain user bounded; steward unbounded)",
+          "`require_user`, `get_thesis_or_404`, `_require_discovery_slot` (409/429), `allowance.charge(\"chain_draft\")`"
+        ],
+        [
+          "`python -m pipeline.populate_master --live --apply` (refreshes `company_tickers_mf.json`)",
+          "Machine (Saturday cron sidecar and boot catch-up) or Operator",
+          "Dry-run by default; `--apply` refuses inside the nightly window or while lock 5 / call-of-record lock is held (exit 75); its `fund_tickers.refresh()` tail step writes nothing to `security_master`"
+        ]
+      ]
+    },
+    settings: {
+      head: ["Knob", "Owner", "Passed by compose?"],
+      rows: [
+        [
+          "`ALPHADECK_SEC_COMPANY_TICKERS_MF_URL`, `ALPHADECK_SEC_BROWSE_EDGAR_URL`, `ALPHADECK_SEC_ARCHIVES_BASE`, `ALPHADECK_OPENFIGI_URL`",
+          "`backend/domain/settings.py` (`Settings`)",
+          "No"
+        ],
+        ["`OPENFIGI_API_KEY`", "`backend/domain/settings.py` (`Settings.openfigi_api_key`)", "No"],
+        [
+          "`ALPHADECK_USER_AGENT`, `ALPHADECK_SEC_GLOBAL_RATE_PER_SEC`, `ALPHADECK_MARKET_TZ`",
+          "`backend/domain/settings.py` (`Settings`)",
+          "Yes"
+        ],
+        [
+          "`ALPHADECK_EDGAR_RATE_PER_SEC`, `ALPHADECK_HTTP_TIMEOUT_S`",
+          "`backend/domain/settings.py` (`Settings`)",
+          "No"
+        ],
+        [
+          "`ALPHADECK_ALLOWANCE_HOLDINGS_PER_DAY`, `ALPHADECK_ALLOWANCE_CHAIN_DRAFT_PER_DAY`, `ALPHADECK_DRAFT_JOBS_MAX_RUNNING`",
+          "`backend/domain/settings.py` (`Settings`)",
+          "Yes"
+        ]
+      ]
+    },
+    limits: [
+      "Holdings are ~60 days lagged quarter-end snapshots (`repPdDate`); they serve discovery and sleeve context, not real-time portfolio weights or trading signals.",
+      "`browse-edgar` fetches the newest `_ATOM_COUNT` entries per series; an `asof` older than that window resolves to `None` (no knowable filing).",
+      "Non-1940-Act vehicles (such as 1933 Act spot commodity or crypto grantor trusts filing on Form S-1/F-1) do not appear in `company_tickers_mf.json` and do not file Form N-PORT.",
+      "A newly launched 1940 Act ETF cannot resolve until `data/sec_cache/company_tickers_mf.json` is replaced by the weekly `populate_master --live --apply` refresh (or manual cache deletion).",
+      "OpenFIGI maps only US-exchange listings (`exchCode: US`); foreign-local equities, cash, repos, swaps, and futures remain in `unresolved` (kept visible under invariant #9).",
+      "Per-CUSIP negative OpenFIGI caches (`cusip-{CUSIP}.json` with `ticker: null`) never expire automatically; if a foreign issuer later gains a US listing under the same CUSIP, its cache file must be cleared to re-query.",
+      "`parse_nport_holdings` does not read share `balance`, `lei`, `assetCat`, or derivative sub-blocks, and does not filter out cash or derivative lines.",
+      "`dashboards/etfs.py` does not consume N-PORT filings (it computes approximate fund size from `pit.fund_shares * close` and flows from `etf_flow`), and `calls/` never reads N-PORT data."
+    ],
+    related: [
+      "- Interactive flowchart: [form-nport.html](./form-nport.html)",
+      "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",
+      "- Owning repo docs: `docs/DATA_SOURCES.md`, `docs/BUILD_STUDIO.md`, `docs/AUTH.md`, `docs/FUND_RADAR.md`, `docs/INVARIANTS.md`, `docs/dashboards/etfs.md`"
+    ]
+  }
 };
 </script>
 <script src="./_assets/flowchart.js"></script>

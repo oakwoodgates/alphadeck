@@ -476,7 +476,94 @@ window.FLOWCHART_DATA = {
     { resp: "Security master identity writers, canonical reads, coherence & splits", mod: "backend/securities/master.py, coherence.py, backend/workbench/pick_list.py, backend/pipeline/detect_splits.py, split_history.py", sym: "ids_for_ciks, canonicalize_ids, primary_flag_gaps, search, set_cik, classify_members, former_tickers", node: "CONS_ID" },
     { resp: "Fund ticker resolution (on-the-fly) & weekly fail-open refresh", mod: "backend/securities/fund_tickers.py", sym: "FundIdentity, resolve, refresh", node: "FUND_RES" },
     { resp: "Fund Launch Radar SEC + Nasdaq symbol legs, CLI & router", mod: "backend/radar/funds.py, backend/pipeline/fund_radar.py, backend/app/routers/fund_radar.py", sym: "SEC_TICKER_CACHE_KEY, parse_sec_ticker_file, parse_nasdaq_etf_symbols, run_symbol_legs", node: "FUND_RAD" }
-  ]
+  ],
+  doc: {
+    title: "SEC ticker files processing flowchart",
+    lead: [
+      "End-to-end processing of SEC's two published ticker files: `company_tickers_exchange.json` (operating companies with per-instrument exchange) and `company_tickers_mf.json` (mutual funds and ETFs keyed by trust CIK and series ID). The machine runs the weekly company-list refresh, boot catch-up, nightly tape-health rename guard, rename auto-adoption, successor-CIK scan, and Fund Radar symbol leg; the operator runs dry-run plans or manual `--live --apply` refreshes; the steward curates ticker-reuse conflicts, successor-CIK adopts, and predecessor links on Admin; plain users search former tickers, view canonical securities, and trigger on-the-fly ETF holdings resolution. Identity writes never enter a fact table or feed a call detector (invariant #3). Read this companion alongside the interactive visual flowchart in [sec-ticker-files.html](./sec-ticker-files.html) and the owning docs (`docs/DATA_SOURCES.md`, `docs/ADMIN.md`, `docs/FEED_MONITORS.md`, `docs/CRON_SIDECAR.md`, `docs/FUND_RADAR.md`, `docs/DISCOVERY.md`)."
+    ],
+    dataColumn: "Stored column or target",
+    access: {
+      head: ["Entry point, route, or CLI", "Who", "Enforced by"],
+      rows: [
+        [
+          "Weekly `master_refresh_loop` and boot `--if-stale-days` catch-up",
+          "Machine (cron sidecar)",
+          "`backend/scripts/daily_cron.sh`, window check, lock 5 (`LOCK_ID_MASTER_REFRESH`), `pg_locks` probe of lock 1; records `data/cron_steps/master_refresh.json` via `note_step` for Admin Issues (`pipeline/cron_steps.py`)"
+        ],
+        [
+          "Nightly `cached_tickers_for_cik`, `run_auto_adopt`, `run_successor_scan`, and `run_fund_radar`",
+          "Machine (cron sidecar)",
+          "`pipeline/daily.py`, read-only DB connection in `successor_cik.py`, strict splice checks in `rename_probe.py`"
+        ],
+        [
+          "`python -m pipeline.populate_master` (`--live`, `--apply`, `--tenant-id`, `--run-kind`, `--if-stale-days`) and `python -m pipeline.fund_radar`",
+          "Operator (or cron sidecar)",
+          "`populate_master`: dry run by default (`conn.read_only=True`), `--apply` enforces window, lock 5, and lock 1 probe (exit 75 if busy); `fund_radar`: live by default (`--no-live` cache-only)"
+        ],
+        [
+          "`POST /admin/company-list/conflicts/acknowledge`, `/acks/{ack_id}/revoke`, `/rename`, `/renames/{change_id}/undo`",
+          "Steward",
+          "`require_super_admin` (`app/main.py`, `tests/app/test_auth_gate.py`), `ack_key` match (409), lock 5 try-lock + `FOR UPDATE`, `tests/app/test_admin_company_list_actions.py`"
+        ],
+        [
+          "`POST /admin/price-feed/changes/{change_id}/undo`, `/{security_id}/adopt-cik`, `/cik-changes/{change_id}/undo`, `/{security_id}/link-predecessor`, `/predecessor-links/{link_id}/undo`, `/{security_id}/no-predecessor`, `/predecessor-acks/{ack_id}/revoke`",
+          "Steward",
+          "`require_super_admin` (`app/main.py`, `tests/app/test_auth_gate.py`), `FOR UPDATE` row locks, `tests/app/test_admin_successor_cik_api.py` and `tests/app/test_admin_predecessor_link_api.py`"
+        ],
+        [
+          "`GET /workbench/securities/{security_id}/etf-holdings`",
+          "Anyone signed in (role-split)",
+          "`require_user`; plain users pass own-card check and `allowance_holdings_per_day` (429 when spent); stewards exempt"
+        ],
+        [
+          "`GET /workbench/securities`, `GET /dashboards/ticker-lookup/resolve`, `GET /radar/funds`",
+          "Anyone signed in",
+          "`require_user`; read-only lookups over `DATA_TENANT_ID` (`security_master`, `security_ticker_history`, and `fact_fund_symbol`)"
+        ]
+      ]
+    },
+    settings: {
+      head: ["Knob", "Owner", "Passed by compose?"],
+      rows: [
+        [
+          "`ALPHADECK_USER_AGENT`, `ALPHADECK_SEC_GLOBAL_RATE_PER_SEC`, `ALPHADECK_CRON_AT`, `ALPHADECK_MARKET_TZ`, `ALPHADECK_PREDECESSOR_LINK_RELEVANCE_DAYS`",
+          "`backend/domain/settings.py`",
+          "Yes (API and cron)"
+        ],
+        ["`ALPHADECK_ALLOWANCE_HOLDINGS_PER_DAY`", "`backend/domain/settings.py`", "Yes (API only)"],
+        [
+          "`ALPHADECK_MASTER_REFRESH`, `ALPHADECK_MASTER_REFRESH_DOW`, `ALPHADECK_MASTER_REFRESH_AT`, `ALPHADECK_MASTER_REFRESH_TIMEOUT_S`",
+          "`docker-compose.yml` -> `backend/scripts/daily_cron.sh` (`MASTER_REFRESH*`)",
+          "Yes (cron only)"
+        ],
+        [
+          "`MASTER_REFRESH_RETRY_S`, `MASTER_REFRESH_RETRIES`",
+          "`backend/scripts/daily_cron.sh`",
+          "No (script defaults)"
+        ],
+        [
+          "`ALPHADECK_SEC_COMPANY_TICKERS_URL`, `ALPHADECK_SEC_COMPANY_TICKERS_MF_URL`, `ALPHADECK_HTTP_TIMEOUT_S`, `ALPHADECK_TAPE_STALE_DAYS`, `ALPHADECK_ONBOARD_WINDOW_BEFORE_MIN`, `ALPHADECK_ONBOARD_WINDOW_AFTER_MIN`",
+          "`backend/domain/settings.py`",
+          "No"
+        ]
+      ]
+    },
+    limits: [
+      "`sec_tickers.line_form` infers instrument type strictly from SEC's ticker conventions (the file names no instrument type), so a plain-ticker preferred, ETN, or tracking stock without `-P` or a sibling base suffix reads as `plain` (rank 0).",
+      "Dual-class issuers listed on the same major exchange tie on structural rank and fall back to SEC file order (governance-primary rather than necessarily highest-liquidity class); primacy stays sticky on ties while the existing row remains listed.",
+      "`company_tickers_exchange.json` and `company_tickers_mf.json` carry no effective dates: ticker renames are recorded at `seen_at = now()` when the refresh runs, and Fund Radar dates newly observed symbols by the first night seen.",
+      "A newly launched ETF absent from `data/sec_cache/company_tickers_mf.json` does not resolve via `fund_tickers.resolve()` until the weekly `populate_master --live --apply` tail refreshes the cache (or the cache file is removed so the next live resolve re-pulls it).",
+      "`populate_master` never re-keys `security_master.cik`: a company that re-registers under a new CIK and keeps its ticker requires the nightly successor-CIK scan and an explicit steward Adopt (`master.set_cik`).",
+      "A ticker-reuse conflict blocked by a delisted CIK never clears automatically on subsequent refreshes; it remains listed on Admin until the steward acknowledges it or confirms Apply rename (when eligible).",
+      "Two independent caches hold `company_tickers_mf.json` (`data/sec_cache/company_tickers_mf.json` for `fund_tickers.py` and `EdgarClient`'s `fund-tickers/company_tickers_mf.json` for `radar/funds.py`), and `pipeline/successor_cik.py` reads `company_tickers_exchange.json` under `EdgarClient`'s `files/company_tickers_exchange.json` rather than `sec_tickers.py`'s cache."
+    ],
+    related: [
+      "- Interactive flowchart: [sec-ticker-files.html](./sec-ticker-files.html)",
+      "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",
+      "- Owning repo docs: `docs/DATA_SOURCES.md`, `docs/ADMIN.md`, `docs/FEED_MONITORS.md`, `docs/CRON_SIDECAR.md`, `docs/FUND_RADAR.md`, `docs/DISCOVERY.md`, `docs/INVARIANTS.md`"
+    ]
+  }
 };
 </script>
 <script src="./_assets/flowchart.js"></script>

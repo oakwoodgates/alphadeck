@@ -2,7 +2,8 @@
 
 Portable reference set tracing every SEC document family Alpha Deck fetches, parses, stores, and turns
 into signals or operational evidence. Each document ships as a pair: an interactive browser flowchart
-(`<slug>.html`) for people and a structured Markdown companion (`<slug>.md`) for agents and code review.
+(`<slug>.html`) for people and a Markdown companion (`<slug>.md`) for agents and code review. The data block in
+the `.html` is the one source; `scripts/flowcharts.py` generates the `.md` from it, so the two cannot drift.
 Open [index.html](./index.html) in any browser (works directly over `file://` or HTTP with no build step).
 Owning subsystem docs live in `docs/FILINGS.md`, `docs/INGEST.md`, `docs/DATA_SOURCES.md`,
 `docs/DETECTORS.md`, `docs/EXTRACTOR.md`, and `docs/EXTRACTOR_ANNUAL.md`.
@@ -33,7 +34,7 @@ flowcharts/
     flowchart.css         # Shared Alpha Deck dark-theme styling
     flowchart.js          # Zero-dependency SVG renderer, pan/zoom, inspector, scenario stepper
   <slug>.html             # Thin data shell loading ./_assets/flowchart.css and ./_assets/flowchart.js
-  <slug>.md               # Agent-friendly companion with Mermaid diagram and reference tables
+  <slug>.md               # Generated companion: Mermaid diagram, every node's text, reference tables
 ```
 
 All internal links use `./` relative paths, and all JS/CSS loads via classic `<link>` and `<script>` tags
@@ -41,17 +42,33 @@ so the folder can be opened directly from disk or hosted over HTTP without chang
 files cite owning repo docs by repo-relative path in backticks (for example `docs/FILINGS.md`) and follow
 `docs/DOCS_STANDARD.md` (`python scripts/check_docs.py`).
 
+## Editing a chart
+
+Edit the `window.FLOWCHART_DATA` block in `<slug>.html`, never the `.md`. Then, from the repo root:
+
+```bash
+python scripts/flowcharts.py --write    # regenerate every <slug>.md from its data
+python scripts/flowcharts.py --check    # what CI runs: a stale .md or a missing symbol fails
+```
+
+The renderer reads `meta`, `overview`, `stats`, `stages`, `nodes`, `edges`, `scenarios`, `dataRows`,
+`decisionRows` and `codeRows`. The `doc` key holds the text only the `.md` shows, and the page ignores it:
+`title`, `lead` (paragraphs), `dataColumn` (the third header of the Data extracted table), `access` and
+`settings` (tables as `head` and `rows`), `limits` and `related` (Markdown bullet lines).
+
+`--check` also looks up every module path and symbol a chart names: each node's `code` entries
+(`backend/x.py::name`), each `codeRows` module and symbol, and every `.py`, `.sql`, `.sh` or `.ts` path in
+backticks. A miss already known is listed in `scripts/flowchart_symbol_baseline.json`; a new miss fails, and so
+does a listed miss that now resolves (run `--write-baseline` after fixing one). `--symbols` lists every miss.
+
 ## Authoring a new document flowchart
 
 1. Verify every branch, extracted field, storage column, config knob, and downstream consumer directly
    against the backend source.
 2. Create `<slug>.html` by copying the thin shell from [schedule-13d-13g.html](./schedule-13d-13g.html)
-   and populating `window.FLOWCHART_DATA` (`meta`, `overview`, `stats`, `stages`, `nodes`, `edges`,
-   `scenarios`, `dataRows`, `decisionRows`, `codeRows`). Verify zero node overlaps, zero out-of-stage
-   bounds, and zero dangling IDs.
-3. Create `<slug>.md` using [schedule-13d-13g.md](./schedule-13d-13g.md) as the template: lead paragraph,
-   `Code`, `Flowchart` (Mermaid `flowchart TD`, quoted labels, no HTML tags), `Data extracted`,
-   `Decisions and guards`, `Trace scenarios`, `Who can do what`, `Settings` (no copied defaults),
-   `Known limits`, and `Related`.
+   and populating `window.FLOWCHART_DATA`, `doc` included (Settings name knobs and owners, no copied
+   defaults). Verify zero node overlaps and zero out-of-stage bounds; the generator fails on a dangling
+   edge ID.
+3. Run `python scripts/flowcharts.py --write` to create `<slug>.md`, then `--check`.
 4. Flip the entry's `status` from `"planned"` to `"ready"` in [index.html](./index.html) and add the
    relative links to the Inventory table above.
