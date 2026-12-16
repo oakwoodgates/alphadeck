@@ -54,7 +54,7 @@ view reads each row's link from the roster snapshot (invariant 1). Rule `2026-10
 never call a silent link "watch"; `CallCard.watch_members` means the confirmation-only members.
 
 **A meta index card** (`thesis.meta_index`, migration 0075) has no voting names: `voting_thesis` returns an
-empty basket, so the card stays Incubating and never warms, arms, notifies or enters the Decision Queue or the
+empty basket, so the card stays Incubating (Managing while a position is open) and never warms, arms, notifies or enters the Decision Queue or the
 Scoreboard; its links still feed dashboards. One writer, `PUT /theses/{id}/meta-index` (the promote never
 writes it). The switch is card state, not versioned, so flipping it
 changes re-runs of past nights; the editions engine freezes it with the card body. Rule

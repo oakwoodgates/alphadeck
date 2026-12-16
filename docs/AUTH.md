@@ -201,13 +201,14 @@ the Workbench is unusable without it. Each fetch is bounded:
   `user_action_count` for the current market day (`domain.market_time.market_today`). Past the day's allowance the
   route answers 429 naming the reset. The count is one upsert, so racing requests never pass the limit; a request
   is counted when admitted, so a fetch that then fails still spent its unit. `0` means no limit. The steward and
-  the system principal are never counted. The actions are extract, holdings, chain draft, term runs (the Build Studio blueprint, terms and
+  the system principal are never counted; a steward's bearer without the `steward` scope is
+  counted. The actions are extract, holdings, chain draft, term runs (the Build Studio blueprint, terms and
   tier recommendations share one count), flags (they bound the steward's Slack messages; a refused flag spends
   nothing, a withdrawal never refunds) and new names loaded at once. That last one keeps the key
   `ALPHADECK_ALLOWANCE_PRICE_PULL_PER_DAY` so the variable name does not change, though no user route pulls prices.
 - **One load path for a new name.** A promote, a fund attach or a SPAC attach starts its companies' data load
   through `app.routers.workbench.start_member_load`: the fast lane while today's units last, else the onboarding
-  queue (the answer says which).
+  queue for its cold names; any other new name waits for the nightly (the answer says which).
 - **No database transaction held across the network.** Request routes end their read before calling SEC, a vendor
   or a model (`backend/tests/app/test_read_then_call.py`).
 
