@@ -1,13 +1,9 @@
-"""``GET /clock`` — the server's days, so the app's "today" is never the browser's (F1, 2026-10-30).
+"""``GET /clock``: the server's days, so the app's "today" is never the browser's.
 
-The SPA's default as-of used to be the browser's local calendar date. At 09:00 Tuesday that recomputed a
-"Tuesday" call from Monday's facts — a different call from the one Monday night recorded and alerted on (an
-entry trigger's liveness and an arm's lapse both read the as-of). The default as-of is now the CURRENT NIGHT
-(``domain.market_time.current_night``: the night the nightly pass last recorded or is recording), served here,
-and the serve path reads that night live (``serve_view``). ``market_today`` is the date a decision or a ratified
-fact is dated with; ``action_day`` is the day the operator acts on the night's call.
-
-Read-only and cheap: no database, one clock read (``market_clock``) so the three days never disagree.
+The app's default as-of is the current night (``domain.market_time.current_night``), so a morning
+view shows the call the night recorded, not one recomputed from a browser date. ``market_today``
+dates a decision or a ratified fact; ``action_day`` is the day the user acts on the night's call. No
+database; one clock read (``market_clock``) so the three days never disagree.
 """
 
 from __future__ import annotations

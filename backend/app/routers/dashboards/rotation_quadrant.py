@@ -1,10 +1,9 @@
-"""The Rotation Quadrant dashboard's API (``docs/dashboards/rotation-quadrant.md``): each group's strength vs SPY
-and that strength's momentum, with an 8-week tail, at the as-of dial. It READS the cards and their rosters as of
-the as-of (``dashboards/baskets.py``), every company's closes and SPY's on the public clock, the master's business
-types and sectors and the price flags, and hands them to the pure compute in ``dashboards/rotation_quadrant.py``
-(the line math is the Narrative Index's, ``dashboards/series.py``). Every grouping's groups are computed once per
-(clock, toggle, as-of) in the shared dashboard cache (``dashboards/cache.py``, ``docs/DASHBOARDS.md`` rule 7);
-each view picks one grouping per request. Its wire models live here, not in ``app/schemas_api.py`` (rule 8).
+"""The Rotation Quadrant dashboard's API (``docs/dashboards/rotation-quadrant.md``): each
+group's strength vs SPY and that strength's momentum, with a tail, at the as-of dial. It
+reads the cards and rosters as of the as-of, every company's and SPY's closes, business
+types, sectors and the price flags, and hands them to the pure compute in
+``dashboards/rotation_quadrant.py``. Every grouping is cached per (clock, toggle, as-of)
+(``docs/DASHBOARDS.md`` rule 7); each view picks one grouping per request.
 """
 
 from __future__ import annotations

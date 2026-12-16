@@ -1,16 +1,9 @@
-"""The Daily Digest dashboard's API (``docs/dashboards/daily-digest.md``): one GET, the morning page at the as-of dial.
-It READS the cards counted at the as-of with their rosters then (``dashboards/baskets.py``), the ``calls`` log (the two
-nights and the card in effect on each: plain SELECTs, never ``call_for_thesis``), the thesis children and the operator's
-position as of the view's instant (``decisions_repo.effective_position``, a read), the Form 4 filings through the
-shared reader (``dashboards/filings.py``, narrowed to the Form 4 kinds), the closes of the names on a row and IWM's
-through the point-in-time view (``baskets.per_company``) and the data flags that reach a price reading, all on the
-request's one ``serve_view(asof)`` pair, and hands them to the pure compute in ``dashboards/daily_digest.py``, where
-every rule lives (each section is a source page's own pure function). The heavy read is cached once per (clock,
-origin, as-of) in the shared dashboard cache (``dashboards/cache.py``, ``docs/DASHBOARDS.md`` rule 7); the cards'
-entries (catalysts, kill criteria) and the held positions come from decisions and edits that move none of the
-cache's generation, so ``live_digest_inputs`` reads them on every request and the page is built from that
-(operator decision 2026-11-04); the tape's "show every
-armed name" toggle is the page's own. Its wire models live here, not in ``app/schemas_api.py`` (rule 8).
+"""The Daily Digest dashboard's API (``docs/dashboards/daily-digest.md``): the morning page at
+the as-of dial. It reads the counted cards, the ``calls`` log (never the live call), Form 4
+filings, closes and price flags, and hands them to the pure compute in
+``dashboards/daily_digest.py``, where every rule lives. The heavy read is cached per (clock,
+origin, as-of); the cards' entries and the held positions move no cache generation, so
+``live_digest_inputs`` reads them on every request.
 """
 
 from __future__ import annotations
@@ -640,11 +633,9 @@ def read_digest(
     *,
     workspace: UUID,
 ) -> DigestInputs:
-    """The cached read: the counted cards and their rosters at the as-of, the night pair and the cards in effect on
-    each, the Managing cards' positions, the Form 4 filings filed since P, the armed names' and the held names'
-    closes, IWM's, and the data flags of the names on a row. Reads only; the request's ``known_at`` + ``clock`` ride
-    into every one of them. The page is NOT built here: the cards' entries and the positions are read live on every
-    request (``live_digest_inputs``) and the pure compute runs after, so what this holds is the heavy part only.
+    """The cached heavy read, on the request's ``known_at`` + ``clock``. Reads only. The page
+    is not built here: the cards' entries and the positions are read on every request
+    (``live_digest_inputs``).
     """
     got = cards_as_of(conn, asof, known_at, workspace=workspace)
     theses = got.cards
@@ -767,11 +758,10 @@ def live_digest_inputs(
     *,
     workspace: UUID,
 ) -> DigestInputs:
-    """The cached inputs with what a decision or a card edit moves laid in NOW (operator decision 2026-11-04): the
-    counted cards' catalysts and kill criteria, and the Managing cards' positions (the decision log read at the
-    view's instant ``known_at``, so a fill logged after a past view is no position then). A name newly held that
-    the cached read did not hold gets its flags, closes and splits read here (a few companies); everything else
-    is the cached read's. Reads only."""
+    """The cached inputs with what a decision or a card edit moves read per request: the
+    cards' entries and the Managing cards' positions, read at ``known_at`` (a fill logged
+    after a past view is no position then). A held name the cached read did not hold gets its
+    flags and tape read here. Reads only."""
     theses = with_live_entries(conn, inp.theses)
     positions: dict[UUID, HeldPosition] = {}
     for t in theses:
@@ -827,8 +817,8 @@ def daily_digest_page(
     """
     mclock = market_clock()
     known_at, clock = serve_view(asof, night=mclock.night)
-    # F2: the countdowns (due this week, an entry window closing) count from the action day on a live view; the
-    # origin is part of the key because it moves when the night does
+    # the countdowns count from the action day on a live view; the origin is part of the key
+    # because it moves when the night does
     origin = countdown_origin(asof, mclock)
     got = cached(
         conn,

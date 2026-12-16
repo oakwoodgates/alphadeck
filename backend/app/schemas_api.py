@@ -78,9 +78,9 @@ from scoreboard.schema import EpisodeOperator, OperatorSpan, ScoredEpisode, Thes
 from signals.display.base import DisplaySignal
 from workbench.chain_draft import ResolvedPlacement, ResolvedSegment
 
-# The request input limits live in ``domain.text_types`` (security hardening PR 3): every REQUEST model below uses
-# them; no response model and no domain model does (stored data is never held to a request limit). ``TickerIn``
-# (PR 1a) is re-exported from there.
+# The request input limits live in ``domain.text_types``: every REQUEST model below uses them; no
+# response model and no domain model does (stored data is never held to a request limit).
+# ``TickerIn`` is re-exported from there.
 
 # API response contracts — the WIRE shape, kept distinct from domain/ so the frontend's generated TS
 # types follow the API, not the domain schema. The one real transform vs. the domain CallCard: each
@@ -122,7 +122,7 @@ class TriggerRefOut(BaseModel):
     # the name this trigger fired on — attributes it in a multi-name basket
     ticker: str | None = None
     sources: list[ProvenanceOut] = []
-    # V2 W6c (R9, operator decision N8 (a)): where a catalyst trigger came from, COMPUTED for the response from the
+    # where a catalyst trigger came from, computed for the response from the
     # recorded provenance (never stored on the card): "operator" = the card's own counting catalyst entry (a
     # member entry, or the theme conviction = a whole-card entry), "platform" = platform data; None = not a catalyst
     origin: Literal["platform", "operator"] | None = None
@@ -133,10 +133,10 @@ _OPERATOR_SOURCE = "thesis_catalyst"
 
 
 def trigger_origin(t: TriggerRef) -> Literal["platform", "operator"] | None:
-    """Where a trigger came from (V2 W6c, R9), derived from what the card records: a theme conviction is the card's
-    whole-card entry (operator); a catalyst is the operator's when its FIRST source (the one that counted) is a
-    thesis-catalyst entry, else platform data (a muted "also live" source never decides it); any other kind:
-    None."""
+    """Where a trigger came from, derived from what the card records: a theme conviction is the
+    card's whole-card entry (operator); a catalyst is the operator's when its FIRST source (the one
+    that counted) is a thesis-catalyst entry, else platform data (a muted "also live" source never
+    decides it); any other kind: None."""
     if t.kind is Kind.THEME_CONVICTION:
         return "operator"
     if t.kind is Kind.CATALYST:
@@ -147,12 +147,12 @@ def trigger_origin(t: TriggerRef) -> Literal["platform", "operator"] | None:
 
 
 def _provenance_out(p: Provenance, cik: str | None) -> ProvenanceOut:
-    """One provenance ref -> its wire form, resolving the clickable EDGAR URL from the issuer ``cik``. The
-    single place ProvenanceOut is built (reused by the trigger/risk-signal + scored-figure mappers).
+    """One provenance ref -> its wire form, resolving the clickable EDGAR URL from the issuer
+    ``cik``.
 
-    A card's own catalyst entry (``thesis_catalyst``, V2 W6c) cites a link or an SEC accession: a link goes out as
-    is (``HttpUrlOut`` drops anything that is not a safe http(s) URL), an accession resolves to its EDGAR filing
-    index like a Form 4's.
+    A card's own catalyst entry (``thesis_catalyst``) cites a link or an SEC accession: a link goes
+    out as is (``HttpUrlOut`` drops anything that is not a safe http(s) URL), an accession resolves
+    to its EDGAR filing index.
     """
     url = edgar_url(p.source, p.ref, cik)
     if p.source == _OPERATOR_SOURCE:
@@ -527,7 +527,7 @@ class ThesisDetail(BaseModel):
         )
 
 
-# --- Workbench (Slice 3) — the scored read + the promote payload ---
+# --- Workbench: the scored read + the promote payload ---
 
 
 class ScoredFigureOut(BaseModel):
@@ -545,43 +545,41 @@ class ScoredMemberOut(BaseModel):
 
     security_id: UUID
     ticker: str | None = None
-    # Display identity, joined from the master on read (never promoted onto a BasketMember, #11): the
-    # company NAME rides the scored row (a ticker-only list made the finalize pass a memory quiz), and
-    # the enrichment strings give the rail its who-is-this context.
+    # Display identity, joined from the master on read (never promoted onto a BasketMember,
+    # invariant 11): the company name rides the scored row, and the enrichment strings give the rail
+    # its who-is-this context.
     name: str | None = None
     sector: str | None = None
     exchange: str | None = None
     category: str | None = None
-    # WHERE the name is from — DERIVED ON READ by the master join (``identity_for`` -> ``resolve_origin``
-    # over the stored 0028 locator ingredients; the raw ingredients stay OFF the wire). Display identity
-    # like the block above: never promoted (#11), never a call input, never a number (#3). ``None`` =
-    # un-enriched / unknown — the FE renders NOTHING (honest abstain, never a guessed origin).
+    # WHERE the name is from: derived on read by the master join (``identity_for`` ->
+    # ``resolve_origin``; the raw ingredients stay off the wire). Display identity: never promoted,
+    # never a call input. ``None`` = un-enriched / unknown; the FE renders nothing (never a guessed
+    # origin).
     origin: str | None = None
-    # WHETHER this is a §16-exempt foreign filer that files NO Form 4 — DERIVED ON READ the same way
-    # (``identity_for`` -> ``foreign_filer_form`` over the stored 0031 ingredients; raw ingredients stay OFF
-    # the wire). "20-F" FPI / "40-F" Canadian-MJDS — §16-exempt, files NO Form 4; the insider signal is
-    # structurally unavailable, not quiet. Display identity like origin, never a call input (#3/#4). None =
+    # WHETHER this is a §16-exempt foreign filer ("20-F" or "40-F") that files no Form 4, derived on
+    # read the same way (``identity_for`` -> ``foreign_filer_form``): the insider signal is
+    # structurally unavailable, not quiet. Display identity like origin, never a call input. None =
     # not a foreign filer / unknown.
     foreign_filer_form: str | None = None
-    # The RESOLVED vendor price symbol (migration 0032) — carried verbatim from the master (``identity_for``).
-    # A non-null value is the EXCEPTION: the name is priced under a different symbol than its SEC ticker
-    # (EXMPL priced under "EXMPLD"). Display identity like origin, never a call input (#3). ``None`` = priced
-    # under the canonical ticker (the common, healthy case) — the FE renders the note ONLY when set, and the
-    # watchlist export emits ``price_symbol ?? ticker`` so TradingView resolves the right listing.
+    # The resolved vendor price symbol, carried verbatim from the master (``identity_for``). A
+    # non-null value is the exception: the name is priced under a different symbol than its SEC
+    # ticker. Display identity, never a call input. ``None`` = priced under the canonical ticker;
+    # the FE renders the note only when set, and the watchlist export emits
+    # ``price_symbol ?? ticker``.
     price_symbol: str | None = None
-    # WHAT the company DOES — the two-level business type (Business-Type M1), DERIVED ON READ by the master
-    # join (``identity_for`` -> ``resolve_business_type`` over the stored ``sector``/name/ticker + the 0033
-    # re-tag). MONITOR display identity like origin: never promoted (#11), never a call input (#3/#4).
-    # ``business_type`` is the EFFECTIVE leaf (the stored re-tag already folded in); ``None`` = unclassified
-    # (un-enriched — the FE renders its own visible group, never a guess).
+    # WHAT the company does: the two-level business type, derived on read by the master join
+    # (``identity_for`` -> ``resolve_business_type``). Display identity: never promoted, never a
+    # call input. ``business_type`` is the effective leaf (the stored re-tag already folded in);
+    # ``None`` = unclassified (the FE renders its own visible group, never a guess).
     business_type: BusinessType | None = None
     # The super-sector rollup of the effective leaf ("are the utilities moving?"); ``None`` iff the leaf is.
     business_supersector: BusinessSupersector | None = None
-    # The stored operator re-tag VERBATIM (0033; NULL = classified by the maps — the store-on-diff exception
-    # marker). Non-null lets the FE mark "your tag" and offer the revert-to-derived (reversibility, WB #1).
+    # The stored user re-tag verbatim (NULL = classified by the maps). Non-null lets the FE mark
+    # "your tag" and offer the revert-to-derived (WB#1).
     business_type_override: BusinessType | None = None
-    # The royalty/streaming OVERLAY (a company-NAME tell; SIC-invisible class) — co-exists with the leaf,
-    # derive-only. Honest loudness: the FE marks ONLY when True (measured live: 32 of 8,106 names).
+    # The royalty/streaming overlay (a company-name tell the SIC code misses): co-exists with the
+    # leaf, derive-only. Honest loudness: the FE marks only when True.
     royalty: bool = False
     # What the instrument IS (``equity``/``etf``), carried verbatim from the master — an ETF's sleeve label
     # keys on THIS, not the SIC maps (a fund has no sector). ``None`` only for a pre-migration hand-built row.
@@ -1025,8 +1023,9 @@ class RatifyShares(_RatifyBase):
     shares: Shares
     # ADS-ratio derivation metadata, carried through from the annual-cover candidate (spec §10) —
     # None/None for every 10-Q name and any hand-authored fact (the scorer then computes at 1:1).
-    # "known" divides the ordinary count by the ratio (a fraction allowed, W4); "unread" SUPPRESSES the cap (never a
-    # 1:1 guess); "terminated" (the ADR program ended on ``ads_ratio_changes_on``) prices 1:1 from that day.
+    # "known" divides the ordinary count by the ratio (a fraction allowed); "unread" SUPPRESSES the
+    # cap (never a 1:1 guess); "terminated" (the ADR program ended on ``ads_ratio_changes_on``)
+    # prices 1:1 from that day.
     ads_ratio: AdsRatio | None = None
     ads_ratio_status: Literal["known", "unread", "terminated"] | None = None
     ads_ratio_changes_on: RequestDate | None = None
@@ -1120,7 +1119,7 @@ class ExtractedFactIn(ExtractedFact):
     ads_ratio_changes_on: RequestDate | None = None
     ads_ratio_read_on: RequestDate | None = None
     count_basis_date: RequestDate | None = None
-    # the burn pace (V2 extractor correctness PR 3), sent back as the extract returned it; display only
+    # the burn pace, sent back as the extract returned it; display only
     ytd_quarterly_burn_usd: FiniteFloat | None = None
     pace_caveat: Prose | None = None
 
@@ -1137,7 +1136,7 @@ class FlagExplanationOut(BaseModel):
     grounded: bool
 
 
-# --- S5: the narrative→chain DECOMPOSE drafter (the SECOND LLM seam) — a DISPLAY draft, never a fact ---
+# --- the narrative→chain DECOMPOSE drafter: a DISPLAY draft, never a fact ---
 
 
 class DraftCoverageOut(BaseModel):
@@ -1447,11 +1446,10 @@ class ScoreboardEpisodeOut(BaseModel):
     thaw_lag_days: int | None = None  # max ingest lag of the arm's cited form4 facts
     ingest_flagged: bool = False  # the rollup: the INGEST badge + metric exclusion
     ingest_note: str | None = None  # the composed human "why" — None when clean
-    # run identity (F1 / migration 0044) — which POLICY and which CODE wrote the arm-date row. Pure
-    # provenance: no flag, no badge, no metric exclusion. All None on a legacy row (the stamp predates it)
-    # and on a replayed episode (a recompute has no recorded run). The raw fields ride beside the composed
-    # note so the full hash is always available (#6 — show the work); the note is the only thing rendered,
-    # and it is authored HERE-side so the hash is shortened in exactly one place in the codebase.
+    # run identity: which policy and which code wrote the arm-date row. Pure provenance: no flag, no
+    # badge, no metric exclusion. All None on a legacy row and on a replayed episode. The raw fields
+    # ride beside the composed note so the full hash is always available (invariant 6); only the
+    # note is rendered.
     arm_config_hash: str | None = None
     arm_code_sha: str | None = None
     arm_run_kind: str | None = None  # 'cron' | 'manual' | 'backfill'
@@ -1497,7 +1495,7 @@ class ScoreboardEpisodeOut(BaseModel):
     tape_behind_market: bool = False
     insufficient_prices: bool = False  # e.g. a day-1 arm: no bar on/after the arm yet
     operator: "EpisodeOperatorOut | None" = None  # None = no decision logged (the capture gap)
-    # Editions S4 — the company's join date in the edition being read. Null on Edition 0 (the record has no
+    # the company's join date in the edition being read. Null on Edition 0 (the record has no
     # join dates: it simply began). On an edition >= 1 the drawer renders ``note`` (set only for an
     # ESTIMATED join); ``armed_on_join_night`` = the arm fell on that estimated night, so the episode is
     # ``censored_start`` there (the true arm date is unknowable).
@@ -1771,7 +1769,7 @@ class ScoreboardEditionsResponse(BaseModel):
     notice: EditionCutNoticeOut | None = None
 
 
-# --- "what changed" between two editions (editions S6) — the wire twin of ``scoreboard.diff`` -------------
+# --- "what changed" between two editions: the wire twin of ``scoreboard.diff`` --------------------
 
 
 class EditionNightReadOut(BaseModel):
@@ -2261,7 +2259,7 @@ class DisplaySignalsResponse(BaseModel):
     members: list[MemberDisplaySignalsOut] = []
 
 
-# --- Backups (Slice 4): the operator DB-snapshot button — create + list + retain (NEVER restore) ---
+# --- Backups: the operator DB-snapshot button — create + list + retain (NEVER restore) ---
 # Defined BEFORE the Admin ops block so BackupOut is in scope for AdminStatusOut.last_backup (below).
 
 
@@ -2312,7 +2310,7 @@ class BackupJobStatus(BaseModel):
     error: str | None = None
 
 
-# --- Admin ops surface (Slice 1): freshness/health READS + the explicit "run now" trigger ---
+# --- Admin ops surface: freshness/health READS + the explicit "run now" trigger ---
 
 
 class AdminAuditCheckOut(BaseModel):
@@ -4118,19 +4116,18 @@ class RadarLifecycleOut(BaseModel):
     window_days: int
 
 
-# --- /backtest (B6) — the research surface's wire shapes --------------------------------------------
-# ARTIFACT-SERVED, like the Scoreboard's replay panel: a run is written by a CLI and the API only reads
-# the JSON it left behind. `available` is the ONLY required field on the two envelopes, so
-# `BacktestRunsResponse(available=False)` is a complete, valid 200 — which is what makes the route
-# available BY DATA AVAILABILITY, with no build flag anywhere. Where no store is mounted the page
-# renders one quiet line (dev/sig mount the live store, prod a frozen archive).
+# --- /backtest: the research surface's wire shapes ------------------------------------------------
+# Artifact-served: a run is written by a CLI and the API only reads the JSON it left behind.
+# `available` is the only required field on the two envelopes, so
+# `BacktestRunsResponse(available=False)` is a complete, valid 200: the route is available by data,
+# with no build flag.
 
 
 class BacktestRunSummaryOut(BaseModel):
     """One registry row — enough to pick a run without opening it."""
 
     run_id: str
-    # The curve this run is a point of (S1). Once a point is N window runs, the registry holds dozens of
+    # The curve this run is a point of. Once a point is N window runs, the registry holds dozens of
     # rows per sweep and this is the only thing in it that says which belong together — `sweep.json` is
     # latest-only, so the grouping has to live on the rows themselves.
     pass_id: str | None = None

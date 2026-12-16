@@ -1,18 +1,10 @@
-"""The Admin "Stale companies" tab (migration 0232; ``docs/STALE_COMPANIES.md``): why a company's
-share count is old or missing, and the steward's decision on it, every action with a visible inverse (WB#1).
+"""The Admin "Stale companies" tab (docs/STALE_COMPANIES.md): why a company's share count is old or
+missing, and the steward's decision on it, every action with a visible inverse (WB#1).
 
-- ``GET  /admin/stale-companies`` — every company whose share count is past the age limit, or that shows none while
-  its newest candidate carries ``no-current-sec-count``, in three lists: ``to_decide`` (a permanent reason, proposed
-  by the machine from a Form 15 or Form 25 on file, or recorded by the steward), ``decided`` (keep, withhold or
-  successor, still applying: kept visible, never dropped, WB#2) and ``no_reason`` (none yet, or a temporary one).
-- ``POST /admin/stale-companies/{security_id}/decide`` — record a reason, or decide: keep as final, withhold, or
-  point to a successor (``platform_values.steward.stale_decide``).
-- ``POST /admin/stale-companies/decisions/{decision_id}/reopen`` — the inverse of the company's standing row.
-
-Each write answers the whole tab. Steward only (mounted with ``require_super_admin`` in ``app/main.py``). It acts on
-the DATA tenant, never on the caller's workspace. A company is listed only while a live card holds it or a row of
-its own stands (the queue's rule for an aged count), with how many live cards hold it (a number only). No action
-removes a company from the platform or touches any card, basket or workspace.
+Lists ``to_decide``, ``decided`` (kept visible, WB#2) and ``no_reason``; decide records a reason or
+keep, withhold or successor (``platform_values.steward.stale_decide``), and reopen is its inverse.
+Each write answers the whole tab. It acts on the DATA tenant, never a workspace, shows live-card
+counts only, and no action removes a company or touches a card.
 """
 
 from __future__ import annotations

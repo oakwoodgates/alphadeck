@@ -1,13 +1,10 @@
-"""The fund launch radar's display API (docs/FUND_RADAR.md §"What you see"): the tape of fund filings, one card's
-matching launches as of a night, and the reversible add-to-ETFs pair.
+"""The fund launch radar's display API (docs/FUND_RADAR.md §"What you see"): the tape of fund
+filings, one card's matching launches as of a night, and the reversible add-to-ETFs pair.
 
-DISPLAY ONLY (Kind B): every GET reads the stored facts (``fact_fund_*``) and derives stages and card matches on
-read — no SEC request, no LLM (#3), and no ``calls/`` import (the radar is structurally outside the call path; a
-fund also sits in the silent ETFs link, so it never votes). The attach / detach pair is the operator's click
-(#10: the radar recommends, the operator decides), reversible (#1), and goes through the SAME promote validation
-the Workbench uses, so a fund can never land outside the ETFs link. Attach never adds to or alters the shared
-security master for a plain user: it attaches a fund that is already in the company list (security hardening
-PR 1a); only a steward's attach may create or re-mark the master row (the Workbench's resolve).
+Every GET derives on read from stored facts: no SEC request, no LLM, no ``calls/`` import. Attach
+and detach are the user's reversible click (invariant 10) through the Workbench's promote
+validation, so a fund lands only in the silent ETFs link. Only a steward's attach may create a
+security master row.
 """
 
 from __future__ import annotations
@@ -148,12 +145,12 @@ def _filings(
 
 
 # --- the in-process cache -----------------------------------------------------------------------------
-# MEASURED on dev (24-month backfill, 65 live cards): reading every card against ~1,000 funds in the window took
-# ~60 s before the matcher's prefilters and ~1-3 s after; loading the fund rows is its own cost. So two small
-# caches, both cleared by "something new happened", never by a clock: the loaded fund facts (keyed on the three
-# fund tables' newest `recorded_at`) and the computed tape (keyed on those plus the cards' change marker: how
-# many cards, the newest `updated_at`, the newest roster snapshot). A new market day changes the window, so it
-# rides in the tape key. Single worker app (`assert_single_worker`), so in-process is the whole cache.
+# Matching every card against every fund in the window is slow, so two small caches, both cleared by
+# "something new happened", never by a clock: the loaded fund facts (keyed on the three fund tables'
+# newest `recorded_at`) and the computed tape (keyed on those plus the cards' change marker: how
+# many cards, the newest `updated_at`, the newest roster snapshot). A new market day changes the
+# window, so it rides in the tape key. Single worker app (`assert_single_worker`), so in-process is
+# the whole cache.
 
 _CACHE_LOCK = threading.Lock()
 _FACTS: dict[str, object] = {}

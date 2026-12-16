@@ -1,12 +1,9 @@
-"""The Evidence Ledger dashboard's API (``docs/dashboards/evidence-ledger.md``): one card's provenance as a dated
-list, at the as-of dial. It READS the cards that existed by the as-of (``dashboards/baskets.py``), the picked card's
-roster as of the as-of (``thesis_repo.get_asof``), the recorded call in effect from the ``calls`` log (a plain
-SELECT, What Changed's "in effect at D" rule; never ``call_for_thesis``), the ratified and stored facts through the
-shared filing reader (``dashboards/filings.py``: both clocks on the request's one ``serve_view(asof)`` pair) and the
-roster snapshots that date a context role, then hands them to the pure compute in ``dashboards/evidence_ledger.py``.
-The heavy read is computed once per (card, clock, as-of) in the shared dashboard cache (``dashboards/cache.py``,
-``docs/DASHBOARDS.md`` rule 7); the card's own entries (catalysts, kill criteria, evidence links) load live on every
-request, because they are not snapshotted. Its wire models live here, not in ``app/schemas_api.py`` (rule 8).
+"""The Evidence Ledger dashboard's API (``docs/dashboards/evidence-ledger.md``): one card's
+provenance as a dated list, at the as-of dial. It reads the roster as of the as-of, the
+recorded call in effect (never the live call), the filing facts and the roster snapshots
+that date a context role, then hands them to the pure compute in
+``dashboards/evidence_ledger.py``. The heavy read is cached per (card, clock, as-of); the
+card's own entries load on every request, because they are not snapshotted.
 """
 
 from __future__ import annotations
@@ -264,11 +261,10 @@ def read_inputs(
     *,
     workspace: UUID,
 ) -> LedgerBase:
-    """The heavy read the cache holds: the card's roster as of the as-of (``baskets.cards_as_of``'s rule for one
-    card: the live view reads today's roster, a past view the latest snapshot by ``known_at``, today's roster
-    standing in before the first one), the recorded call in effect, the ratified and stored facts of every roster
-    company (Context and Bench included: the page tags them) for the shared reader's year, and the roster
-    snapshots that date a role."""
+    """The heavy read the cache holds. The live view reads today's roster; a past view reads
+    the latest snapshot by ``known_at``, with today's roster standing in before the first one.
+    Context and Bench companies are read too: the page tags them. 404 when the card is not
+    counted at this as-of."""
     if known_at is None:
         card, fallback = thesis_repo.get(conn, thesis_id, workspace=workspace), False
     else:

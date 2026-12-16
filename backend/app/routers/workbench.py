@@ -162,8 +162,8 @@ _log = logging.getLogger("alphadeck.workbench")
 
 router = APIRouter(prefix="/workbench", tags=["workbench"])
 
-# The fixed sentences a caught failure answers (security hardening PR 2, docs/SECURITY.md §Errors). ``app.errors.fail``
-# adds a reference id and logs the exception under it; a steward also sees the underlying error.
+# The fixed sentences a caught failure answers (docs/SECURITY.md §Errors). ``app.errors.fail`` adds
+# a reference id and logs the exception under it; a steward also sees the underlying error.
 ETF_RESOLVE_FAILED = "The fund could not be looked up. Try again."
 FUND_FILE_UNREADABLE = "The SEC fund list could not be read. Try again."
 NPORT_UNREADABLE = "The fund's holdings filing could not be read from SEC. Try again."
@@ -177,7 +177,7 @@ COMPANY_BUSY = (
 SAVED_RUN_INCOMPATIBLE = (
     "This saved run no longer matches the current format, so it cannot be loaded."
 )
-# The global background-job caps (security hardening PR 2, Settings.draft_jobs_max_running / ingest_jobs_max_running).
+# The global background-job caps (Settings.draft_jobs_max_running / ingest_jobs_max_running).
 DRAFTS_AT_CAPACITY = "Too many chain drafts are running right now. Try again in a few minutes."
 INGEST_AT_CAPACITY = "too many data loads are running right now, so their history loads outside the nightly window instead"
 TRIAGE_SESSION_FAILED = {
@@ -381,13 +381,13 @@ def resolve_etf(
     ticker = req.ticker  # already stripped, uppercased and held to securities.symbols (else 422)
     # the master is DATA (domain.scopes, docs/TENANT_SCOPES.md): looked up + written under the data tenant
     existing_id = master.ids_for_tickers(conn, [ticker], tenant_id=DATA_TENANT_ID).get(ticker)
-    # END THE READ before calling out (security hardening PR 2): only reads ran on this transaction since the gate's
-    # and the allowance's commits, so the rollback loses nothing, and no request sits idle in a transaction across
-    # the network (the request connection's idle-in-transaction timeout, db.session.connect_request).
+    # End the read before calling out: only reads ran on this transaction since the gate's and the
+    # allowance's commits, so the rollback loses nothing, and no request sits idle in a transaction
+    # across the network.
     conn.rollback()
     try:
         if existing_id is not None:
-            # the HIT case (SPY/GLD already present as equity) — flip it in place, then re-read so the
+            # the HIT case (a fund already present as equity): flip it in place, then re-read so the
             # response carries the stamped kind (resolve's early-return would return the pre-mark row)
             master.mark_instrument_kind(
                 conn, existing_id, InstrumentKind.ETF, tenant_id=DATA_TENANT_ID
@@ -424,7 +424,7 @@ def resolve_etf(
     )
 
 
-# The fixed 404 a plain user's fetch answers for a company on none of their cards (security hardening PR 1b).
+# The fixed 404 a plain user's fetch answers for a company on none of their cards.
 NOT_ON_YOUR_CARDS = "This company is not on any of your cards. Add it to a card first."
 
 
@@ -441,11 +441,9 @@ def _on_a_card(conn: psycopg.Connection, workspace: UUID, security_id: UUID) -> 
 def _require_own_security(
     conn: psycopg.Connection, user: CurrentUser, workspace: UUID, security_id: UUID
 ) -> None:
-    """OWN CARDS ONLY (security hardening PR 1b): a plain user's fetch names a company on one of their own cards,
-    else 404 with ``NOT_ON_YOUR_CARDS`` before any fetch or count. A steward may fetch any company. Every Workbench
-    screen that fetches (the scored rows, the facts panel, the section runner, the sleeve rail, the fund-launch
-    attach) works on a SAVED card's members, so the stored basket is the whole check; the triage session's saved
-    draft is not consulted (the user writes it, so it would prove nothing)."""
+    """Own cards only: a plain user's fetch names a company on one of their own saved cards, else
+    404 with ``NOT_ON_YOUR_CARDS`` before any fetch or count. A steward may fetch any company. The
+    triage session's saved draft is not consulted: the user writes it, so it would prove nothing."""
     if user.is_super_admin:
         return
     if not _on_a_card(conn, workspace, security_id):
@@ -547,9 +545,9 @@ def etf_holdings(
         if thesis is None:
             raise HTTPException(status_code=404, detail="thesis not found")
         basket_sids = {m.security_id for m in thesis.basket if m.security_id is not None}
-    # END THE READ before calling out (security hardening PR 2): only reads ran on this transaction since the gate's
-    # and the allowance's commits, so the rollback loses nothing, and no request sits idle in a transaction across
-    # the network (the request connection's idle-in-transaction timeout, db.session.connect_request).
+    # End the read before calling out: only reads ran on this transaction since the gate's and the
+    # allowance's commits, so the rollback loses nothing, and no request sits idle in a transaction
+    # across the network.
     conn.rollback()
     try:
         ident = fund_tickers.resolve(sec.ticker, allow_live=True)
@@ -687,14 +685,15 @@ def extract_scoring_facts(
     cik = master.ciks_for(conn, {security_id}, tenant_id=DATA_TENANT_ID).get(security_id)
     if not cik:
         raise HTTPException(status_code=404, detail="no CIK for this security — resolve it first")
-    # S31 PR 2: a successor issuer's lineage (its current CIK first); the extractor reads a predecessor's filings only
-    # while the company has no periodic filing of its own, and then offers every value as a flag
+    # a successor issuer's lineage (its current CIK first); the extractor reads a predecessor's
+    # filings only while the company has no periodic filing of its own, and then offers every value
+    # as a flag
     lineage = cik_lineage.lineage(
         cik, cik_lineage.predecessor_ciks(conn, [security_id]).get(security_id, ())
     )
-    # END THE READ before calling out (security hardening PR 2): only reads ran on this transaction since the gate's
-    # and the allowance's commits, so the rollback loses nothing, and no request sits idle in a transaction across
-    # the network (the request connection's idle-in-transaction timeout, db.session.connect_request).
+    # End the read before calling out: only reads ran on this transaction since the gate's and the
+    # allowance's commits, so the rollback loses nothing, and no request sits idle in a transaction
+    # across the network.
     conn.rollback()
     try:
         client = EdgarClient(allow_live=True)
@@ -813,14 +812,12 @@ def ingest_security_prices(
         ) as exc:  # noqa: BLE001 — fail-open: a resolution failure never blocks the pull
             conn.rollback()
             _log.warning("price-symbol resolve failed for %s (fail-open): %s", sec.ticker, exc)
-    # FETCH FIRST, with the company FREE (security hardening PR 1b): the vendor round trip is the slow part, and
-    # the nightly waits at most `Settings.ingest_lock_wait_s` for a company before it skips it, so a click
-    # must never hold the lock across the network. Fetched exactly as `ingest_bars_for_security` would (the
-    # effective symbol, live, cache-first) and handed to it below as its source, so the shared function and the
-    # nightly's path are unchanged.
-    # END THE READ before calling out (security hardening PR 2): only reads ran on this transaction since the gate's
-    # commit, so the rollback loses nothing, and no request sits idle in a transaction across the network (the
-    # request connection's idle-in-transaction timeout, db.session.connect_request).
+    # Fetch first, with the company free: the vendor round trip is the slow part and the nightly
+    # waits only so long for a company's lock, so a click never holds the lock across the network.
+    # The bars are handed to `ingest_bars_for_security` below as its source, so the shared function
+    # is unchanged.
+    # End the read before calling out: only reads ran on this transaction since the gate's commit,
+    # so the rollback loses nothing, and no request sits idle in a transaction across the network.
     conn.rollback()
     try:
         fetched = price_leg.YahooPriceSource().get_bars(
@@ -828,11 +825,10 @@ def ingest_security_prices(
         )
     except Exception as exc:  # noqa: BLE001 — source unreachable -> a clear 502, never a silent 500
         raise fail(502, PRICE_SOURCE_UNREACHABLE, exc, user=user) from exc
-    # W1 — the per-company write lock (`db/write_lock.py`): the compare-and-append is a read-compare-append on the
-    # same `fact_price_eod` rows the nightly pass and the on-promote ingest write, so it runs only while it holds
-    # the company. A REQUEST must never hang behind a long writer: it waits at most
-    # `Settings.ingest_lock_request_wait_s`, then answers 409 naming the holder (the holder is writing these
-    # very bars — a re-click a moment later is a cheap incremental no-op or the remaining tail).
+    # The per-company write lock (`db/write_lock.py`): the compare-and-append touches the same
+    # `fact_price_eod` rows the nightly pass and the on-promote ingest write. A request never hangs
+    # behind a long writer: it waits at most `Settings.ingest_lock_request_wait_s`, then answers 409
+    # naming the holder.
     try:
         lock = acquire_company_lock(conn, sec.id, wait_s=get_settings().ingest_lock_request_wait_s)
     except CompanyLockBusy as busy:
@@ -937,28 +933,14 @@ def _run_member_ingest(
     *,
     tenant_id: UUID | None = None,
 ) -> dict[str, int]:
-    """The on-promote ingest job body: run the SAME per-thesis ingest unit the cron uses
-    (``pipeline.ingest_thesis``), scoped to the given newly-added members, on the job's OWN connection
-    (the job outlives the request — the request conn is closed once the promote returns). FACTS ONLY:
-    the unit appends facts with ``recorded_at`` = now (never backdated, never UPDATE-in-place); no call
-    record is written — ``record_if_changed`` stays the daily cron's. Cache-first (``force_refresh``
-    defaults False): a brand-new name's cache MISSES and fetches live; recurring freshness stays the
-    cron's job (the #72 split).
+    """The on-promote ingest job: the cron's per-thesis ingest unit, scoped to the new members, on
+    the job's own connection. Facts only, no call record. With ``tenant_id``, marks the onboarding
+    queue (fail-open).
 
-    X1 — THE FAST LANE's bookkeeping: every walked name that is queued for the staged onboarding job (a cold
-    name — this promote queued it, or an earlier one did) is marked from this run's results
-    (``pipeline.onboarding.mark_from_results``): a name whose history legs all landed is ``done``, so the
-    nightly treats it as warm; one that failed (or another writer held) stays queued and the staged job
-    resumes it outside the nightly window. A warm name has no queue row and is untouched. Keyed on the walked
-    ids, not the kick's, so a promote whose ids MERGED into a queued follow-up job is marked too. Fail-open: a
-    bookkeeping fault is logged and the rows stay queued (the job re-walks them incrementally — a wasted
-    minute, never a lost name). ``tenant_id`` None (a pre-X1 caller) skips it.
-
-    Returns the summary the poll serves. Raises ``IngestJobError`` (→ a VISIBLE failed job) when any
-    name's legs errored — the per-name isolation inside ``ingest_thesis`` means what succeeded is
-    already committed; the message says what landed and what failed."""
+    Returns the summary the poll serves. Raises ``IngestJobError`` when any name errored or was held
+    by another writer; what succeeded is already committed."""
     own = connect_job()  # the job's own timeouts (Settings.job_*), never the request's idle limit
-    # W1 — the per-company write lock: `ingest_thesis` takes each company's lock on THIS connection, so a
+    # the per-company write lock: `ingest_thesis` takes each company's lock on THIS connection, so a
     # concurrent nightly (or another job) never interleaves with it on the same company; the name is what
     # such a writer reports as the holder while it waits
     name_session(own, "alphadeck-writer:workbench-ingest")
@@ -989,17 +971,19 @@ def _run_member_ingest(
     }
     # the failure summary counts NAMES, not rows (dedup by security_id, mirroring `members` above)
     errored = list({r.security_id: r for r in results if r.error}.values())
-    # W1 — names another writer (the nightly pass, another job) held past the bounded wait: this job did not
-    # run their legs. Not an error of the name — the holder is writing those very facts — but the job did not
-    # finish its scope, so it says so on the poll (a visible failed job), naming who held them.
+    # names another writer (the nightly pass, another job) held past the bounded wait: this job did
+    # not run their legs. Not an error of the name — the holder is writing those very facts — but
+    # the job did not finish its scope, so it says so on the poll (a visible failed job), naming who
+    # held them.
     busy = list({r.security_id: r for r in results if r.lock_busy and not r.error}.values())
     if errored or busy:
         ok = summary["members"] - len(errored) - len(busy)
         parts = []
         raw: str | None = None
         if errored:
-            # D10 (the error contract): a plain user sees each failed ticker with its legs in plain words; the raw
-            # per-leg exception text is logged under a reference and shown to a steward only (``IngestJobError``)
+            # the error contract: a plain user sees each failed ticker with its legs in plain words;
+            # the raw per-leg exception text is logged under a reference and shown to a steward only
+            # (``IngestJobError``)
             named = "; ".join(f"{r.ticker or r.security_id}: {_failed_legs(r)}" for r in errored)
             parts.append(f"{len(errored)} failed — {named}")
             raw = "; ".join(f"{r.ticker or r.security_id}: {r.error}" for r in errored)
@@ -1041,11 +1025,10 @@ def _kick_member_ingest(
     *,
     tenant_id: UUID | None = None,
 ) -> ingest_jobs.IngestJob | None:
-    """Kick (or queue — see ``ingest_jobs.start_ingest_job``) the background ingest for a promote's
-    newly-added members. The kick must NEVER fail the promote — the spine write is already committed —
-    so a (should-never-happen) registry/thread fault is logged LOUD and swallowed; the nightly cron
-    remains the backstop that ingests everything regardless (since X1, a cold name's history through the
-    staged onboarding job it was queued for)."""
+    """Kick (or queue, see ``ingest_jobs.start_ingest_job``) the background ingest for a promote's
+    newly added members. The kick never fails the committed promote: a fault is logged and
+    swallowed, and the nightly remains the backstop. ``IngestCapReached`` is re-raised for the
+    caller."""
     try:
         return ingest_jobs.start_ingest_job(
             thesis_id,
@@ -1185,22 +1168,19 @@ def promote(
         )
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    # THE LEGACY-AUTHORSHIP TRANSLATION (Discovery cleanup S1): `operator_set` is RETIRED for basket
-    # members — authorship is the DESCRIPTION's ("model draft" until the operator edits → operator_edited),
-    # and the old accept's system_drafted→operator_set flip claimed words the operator never wrote. A
-    # pre-change payload can still carry it (an autosaved triage-session blob restored after the cutover —
-    # the session-blob resurrection path), so it is translated here, never stored: the old accept/hand-add
-    # meant ENDORSED → signed_off=True, and the text stays the model's → authored_by='system_drafted'
-    # (the 0035 reset rule, applied at the wire so Save can't write the retired value back). TERM-SET
-    # authorship is untouched — `operator_set` remains the load-bearing "seed" marker there.
+    # `operator_set` is retired for basket members: authorship is the description's. An old payload
+    # (a restored triage-session blob) can still carry it, so it is translated here, never stored:
+    # it meant endorsed (signed_off=True) and the text stays the model's
+    # (authored_by='system_drafted'). Term-set authorship is untouched: `operator_set` remains the
+    # "seed" marker there.
     for i, m in enumerate(thesis.basket):
         if m.authored_by is Authorship.OPERATOR_SET:
             thesis.basket[i] = m.model_copy(
                 update={"authored_by": Authorship.SYSTEM_DRAFTED, "signed_off": True}
             )
-    # Invariant #11, fail-closed: a placed security must be an EXACT member of this tenant's master (mirrors the
-    # ratify write-side check). The id is caller-supplied — the operator's pick or an S5 draft's resolved
-    # placement — so a foreign / hallucinated id must NEVER reach the spine. A null id (unplaced name) is OK.
+    # Invariant 11, fail-closed: a placed security must be an exact member of the master. The id is
+    # caller-supplied, so a foreign or hallucinated id must never reach the spine. A null id
+    # (unplaced) is OK.
     for m in thesis.basket:
         if m.security_id is not None and not master.exists(
             conn, m.security_id, tenant_id=DATA_TENANT_ID
@@ -1209,15 +1189,10 @@ def promote(
                 status_code=404,
                 detail=f"basket member {m.ticker!r} references a security not in this tenant's master",
             )
-    # The guard's second half — CANONICALIZE (the operator-ratified coerce-all rule): the spine stores each
-    # CIK's PRIMARY instrument regardless of which sibling the draft surfaced. ``exists`` proves the id is *a*
-    # master row; this makes it the RIGHT one (ASML never ASMLF, KTTA never KTTAW) — everything downstream
-    # (shown ticker, the price cache, the position MONITOR tracks) anchors to security_id, so a non-primary
-    # sibling here would be a stably-wrong instrument a real trade rides on. Same pick as ``ids_for_ciks``,
-    # so draft-time and promote-time resolution can never disagree. Visible, never silent: each coercion is
-    # logged and the response (the FE re-snapshot) carries the canonical ticker. Accepted consequence
-    # (gate-1): a DELIBERATE non-primary line (e.g. intentionally trading the foreign ordinary) is
-    # unrepresentable in v1.
+    # Canonicalize: the spine stores each CIK's primary instrument whichever sibling the draft
+    # surfaced, since everything downstream anchors to security_id. Same pick as ``ids_for_ciks``,
+    # so draft-time and promote-time resolution never disagree. Each coercion is logged and the
+    # response carries the canonical ticker. A deliberate non-primary line cannot be represented.
     canon = master.canonicalize_ids(
         conn, [m.security_id for m in thesis.basket if m.security_id], tenant_id=DATA_TENANT_ID
     )
@@ -1236,17 +1211,12 @@ def promote(
             thesis.basket[i] = m.model_copy(
                 update={"security_id": primary_id, "ticker": primary_ticker}
             )
-    # The IDENTITY-COHERENCE guard (the misbind class, fail-closed): after canonicalize, a member whose
-    # shown ticker STILL disagrees with its bound master row is either another company's label riding the id
-    # (cross-company — how KLAC's label rode LRCX's security_id) or a label no current row carries
-    # (label-drift). Persisting that pair silently would corrupt every downstream read (facts pull by the
-    # bound id; the operator reads the label), and choosing a side is not promote's judgment to make (#11) —
-    # so it 422s NAMING BOTH IDENTITIES, unless the operator explicitly listed the member's security_id in
-    # ``identity_overrides`` (per-member, logged — the gate idiom: friction + a record, never a silent
-    # pass). A SIBLING disagreement (same CIK, another line's label) is ALIGNED instead, mirroring the
-    # canonicalize coerce-all rule the operator already ratified — same company, the spine's label follows
-    # the bound instrument. So is a RENAMED one: the label is the bound row's FORMER ticker (the company-list
-    # refresh renamed that very row in place), so the spine's label follows the row's current ticker.
+    # Identity coherence, fail-closed: after canonicalize, a member whose shown ticker still
+    # disagrees with its bound master row is another company's label riding the id (cross-company)
+    # or a label no current row carries (label drift). Choosing a side is not promote's judgment
+    # (invariant 11), so it 422s naming both identities, unless the user listed the member's
+    # security_id in ``identity_overrides`` (logged). A sibling (same CIK) or renamed label is
+    # aligned to the bound row's current ticker instead.
     findings = coherence.classify_members(
         conn, [(m.ticker, m.security_id) for m in thesis.basket], tenant_id=DATA_TENANT_ID
     )
@@ -1339,27 +1309,25 @@ def promote(
             ),
         )
     thesis.basket = with_inherited_context_roles(thesis.basket)
-    # THE FREEZE PASS (Re-scope S1): ``surfaced_terms`` is frozen-at-entry PROVENANCE, so for a member
-    # ALREADY in the stored basket the STORED value wins over the incoming payload — a re-draft's fresh
-    # matched terms (or a client echoing stale ones) can never rewrite the record of why a name entered.
-    # A NEW member (or one with no security_id to key by) keeps the payload — its promote IS the entry
-    # event. Runs AFTER canonicalize (ids match what the spine stores); the backfill CLI's --overwrite
-    # is the only correction path. "Frozen at entry" is a server property, not a client courtesy.
+    # The freeze pass: ``surfaced_terms`` is frozen-at-entry provenance, so for a member already in
+    # the stored basket the stored value wins over the payload; a re-draft can never rewrite why a
+    # name entered. A new member (or one with no security_id) keeps the payload. Runs after
+    # canonicalize, so ids match the spine.
     stored = thesis_repo.get(conn, thesis.id, workspace=tenant_id)
     if stored is not None:
         frozen = {m.security_id: m.surfaced_terms for m in stored.basket if m.security_id}
         for i, m in enumerate(thesis.basket):
             if m.security_id in frozen:
                 thesis.basket[i] = m.model_copy(update={"surfaced_terms": frozen[m.security_id]})
-    # THE NEW-MEMBER DIFF (on-promote ingest, PR-4): the resolved ids this promote ADDS to the spine —
-    # incoming minus pre-upsert stored, by security_id (post-canonicalize, so the diff keys match what
-    # the spine stores). A brand-new thesis (no stored row) is all-new — the starter-basket case.
+    # The new-member diff: the resolved ids this promote adds to the spine, incoming minus
+    # pre-upsert stored, by security_id. A brand-new thesis (no stored row) is all new.
     prior_ids = {m.security_id for m in stored.basket if m.security_id} if stored else set()
     new_ids = {m.security_id for m in thesis.basket if m.security_id} - prior_ids
-    # WORKSPACE CAPS (V2 W7c): a new card counts toward the live cards, and the final basket's companies toward the
-    # distinct companies on live cards. Refused whole (409, nothing written, no name dropped) only when a count
-    # would rise past its cap, so a save that keeps or shrinks an over-cap card always passes. The check takes the
-    # workspace's caps lock, held through this transaction's commit below.
+    # Workspace caps: a new card counts toward the live cards, and the final basket's companies
+    # toward the distinct companies on live cards. Refused whole (409, nothing written, no name
+    # dropped) only when a count would rise past its cap, so a save that keeps or shrinks an
+    # over-cap card always passes. The check takes the workspace's caps lock, held through this
+    # transaction's commit below.
     workspace_caps.check(
         conn,
         tenant_id,
@@ -1394,31 +1362,26 @@ def start_member_load(
     thesis_id: UUID,
     new_ids: set[UUID],
 ) -> tuple[PromoteIngestRef | None, PromoteOnboardingRef | None]:
-    """Start the data load for the companies a write just ADDED to a card (``new_ids``), AFTER that write is
-    committed: the ONE lane every basket writer that adds companies uses (the promote, ``POST /radar/funds/attach``
-    and ``POST /radar/spac/attach``, V2 W7b). Returns the fast-lane job (``ingest``) or the onboarding queue
-    (``onboarding``), never both; ``(None, None)`` when nothing was added or the kick itself failed open.
-
-    In order: plan the lane (cold names are queued for the staged onboarding job; a few, outside the nightly
-    window, take the fast lane), the global ingest cap, the plain user's allowance (one ``price_pull`` unit per new
-    name: "new names loaded at once"; a steward is not counted), then the kick. Never raises over the load: the
-    card is already saved, and the onboarding job and the nightly are the backstop.
+    """Start the data load for the companies a committed write just added to a card: the one lane
+    every basket writer that adds companies uses. Returns the fast-lane job or the onboarding queue,
+    never both; ``(None, None)`` when nothing was added or the kick failed open. Never raises over
+    the load.
     """
     ingest_ref: PromoteIngestRef | None = None
     onboarding_ref: PromoteOnboardingRef | None = None
     if not new_ids:
         return ingest_ref, onboarding_ref
-    # X1 — THE LANE: the new names no other live basket holds are COLD (their history was never loaded) and
-    # are queued for the staged onboarding job; at most `Settings.onboard_fast_lane_max` of them, outside
-    # the nightly window, still ingest at once in the background (the fast lane — a 3-name promote stays
-    # instant). Fail-open toward the pre-X1 kick: a queue fault never costs the write or its names.
+    # The lane: new names no other live basket holds are cold and are queued for the staged
+    # onboarding job; at most `Settings.onboard_fast_lane_max` of them, outside the nightly window,
+    # ingest at once in the background (the fast lane). A queue fault never costs the write or its
+    # names.
     plan = _plan_lane(conn, thesis_id, DATA_TENANT_ID, new_ids)
-    # THE GLOBAL INGEST CAP (security hardening PR 2): with `Settings.ingest_jobs_max_running` ingests running
-    # across all theses, no new one starts (each holds a connection); the names wait for the staged onboarding
-    # job and the nightly, the same fallback as a spent allowance. Checked before the allowance is spent.
+    # The global ingest cap: with `Settings.ingest_jobs_max_running` ingests running, no new one
+    # starts (each holds a connection); the names wait for the onboarding job and the nightly.
+    # Checked before the allowance.
     if plan.fast and not ingest_jobs.has_room(thesis_id):
         plan = onboarding.PromotePlan(plan.cold, False, INGEST_AT_CAPACITY)
-    # BOUNDED (security hardening PR 1b): a plain user's fast lane loads every new name at once, so it spends one
+    # Bounded: a plain user's fast lane loads every new name at once, so it spends one
     # `price_pull` unit per name; when today's allowance cannot cover them all, it takes none and the names wait
     # for the staged onboarding job (cold ones are already queued by the plan) and the nightly. The write itself
     # never fails over the allowance. A steward is not counted.
@@ -1565,9 +1528,9 @@ def produce_terms(
         terms_after=len(floor),
         at_least=True,
     )
-    # END THE READ before calling out (security hardening PR 2): only reads ran on this transaction since the gate's
-    # and the allowance's commits, so the rollback loses nothing, and no request sits idle in a transaction across
-    # the network (the request connection's idle-in-transaction timeout, db.session.connect_request).
+    # End the read before calling out: only reads ran on this transaction since the gate's and the
+    # allowance's commits, so the rollback loses nothing, and no request sits idle in a transaction
+    # across the network.
     conn.rollback()
     prior_drafted = [e for e in thesis.term_set if e.authored_by is Authorship.SYSTEM_DRAFTED]
     entries, run = produce_term_set(
@@ -1652,9 +1615,9 @@ def recommend_tiers_endpoint(
     metadata, never a tier the producer applies — recall stays sacred, #9). Fail-open: no key / model trouble ->
     ``[]`` (the chips render with no recommendation). Sources NO number (#3) — a tier label + a reason string.
     """
-    # END THE READ before calling out (security hardening PR 2): only reads ran on this transaction since the gate's
-    # and the allowance's commits, so the rollback loses nothing, and no request sits idle in a transaction across
-    # the network (the request connection's idle-in-transaction timeout, db.session.connect_request).
+    # End the read before calling out: only reads ran on this transaction since the gate's and the
+    # allowance's commits, so the rollback loses nothing, and no request sits idle in a transaction
+    # across the network.
     conn.rollback()
     recs = recommend_tiers(tier_rec_llm, thesis.narrative, [e.term for e in thesis.term_set])
     by_key = {r["term"].strip().lower(): r for r in recs}
@@ -1684,52 +1647,12 @@ def execute_draft(
     scope: Literal["full", "seeds_only"] = "full",
     steward: bool = False,
 ) -> ChainDraftOut:
-    """The narrative→chain draft PIPELINE — the SECOND LLM seam (S5), EDGAR-FIRST. Unchanged by the async-job
-    move; it runs inside a background job now (``start_draft_chain`` → ``workbench.draft_jobs``), not held open.
+    """The narrative-to-chain draft pipeline, run inside a background job (``start_draft_chain``).
 
-    Discovery is OFF the model: (1) the thesis's PERSISTED term set (SIGNAL seeds + BROAD terms, produced
-    out-of-band by ``POST .../terms``) is read — no keyword-gen on the draft path; (2) the deterministic EDGAR
-    full-text enumerator finds the US-listed universe by CIK and ``classify`` splits PLACED (>=1 SIGNAL seed) vs
-    the lower-confidence VERIFY tier (``run_discovery``); (3) a directed web-search TAIL-SWEEP
-    (``research_tail_sweep``, Opus) adds only the foreign / brand-new names EFTS structurally can't see, given
-    the already-found list. Their combined synthesis is threaded as CONTEXT into the DECOMPOSE call (Sonnet
-    ORGANIZES the stable name set into segments — structure + assignment only, no per-name prose; it never
-    enumerates). Then ``resolve_discovered_chain`` reconciles the organizer's layout against the discovered
-    universe PER CIK: a matched name is PLACED / VERIFY by its CIK's exact membership (the cleanest INVARIANT
-    #11), an off-universe name falls to the master resolver, and every discovered CIK the organizer dropped is
-    appended to a 'Discovered' bucket — completeness is the deterministic layer's, never the organizer's to
-    lose. A final fail-open narration step then authors ALL thesis-fit prose (the prose reroute: organizer-placed
-    and reconciler-appended names alike arrive prose-less, so EVERY placed/verify name gets its reasoning from
-    the batched, truncation-immune narrate step); each name also carries its matched discovery term(s) as
-    provenance. Both are display strings — no number (#3), nothing persisted.
-
-    Only the expensive Opus TAIL-SWEEP runs behind the cost-safety wrapper (``workbench.research_runner``): its
-    TTL cache keyed by thesis + narrative-hash (``llm_research_cache_ttl_s``; 0 = always fresh) makes a re-draft
-    free. Its amplifiers stay closed: the SDK research client runs ``max_retries=0``. EFTS is free + deterministic
-    (no guard needed). (The in-flight 409 guard now lives at the JOB layer — one running draft per thesis —
-    ``start_draft_chain``; ``run_research``'s own guard is harmless defense-in-depth and owns the TTL cache.)
-
-    RESPONSE-ONLY for the THESIS SPINE: it returns a draft and persists no basket member / fact / number — the
-    operator's promote is the only spine writer (INVARIANT #11/#3). For a STEWARD's draft (``steward=True``) it
-    DOES enrich the discovered names' MASTER identity columns (sector / exchange / status, machine-parsed from
-    submissions with an enrichment basis, Slice 2) — an operational universe write that touches no spine, no
-    fact, and no number, and lets the chain reconciler's status-gate read a fresh listing status. A plain user's
-    draft (the default, ``steward=False``) reads the SAME submissions and lays the parsed identity over the master
-    rows for this response only (``identities_for_ciks`` -> ``resolve_discovered_chain(identity=...)``), so its
-    placements and status gate read exactly as an enriched draft's would while the shared master is untouched
-    (security hardening PR 1b). DISCOVERY IS COMPLETENESS-OR-FAIL: every not-ready /
-    can't-enumerate state
-    RAISES (``DiscoveryNoTerms`` / the ``DiscoveryUnavailable`` base = Degraded/Empty) — the JOB RUNNER maps these
-    to a VISIBLE failed job (never a silent recall draft, #9). The tail-sweep still fails-open to None (an
-    additive corner), and a failed DECOMPOSE yields an EMPTY draft (a done-but-empty job, today's benign note).
-
-    THE SCOPE (the fast lane): ``scope="seeds_only"`` narrows discovery's INPUT to the term set's SIGNAL
-    seeds — the operator's own ratified anchors — and SKIPS the Opus tail-sweep outright (never invoked, not
-    called-and-ignored; the report reads ``tail_sweep="skipped"``). The filter lives HERE at the orchestration
-    layer (``run_discovery``/``discover``/``classify`` are untouched), and zero SIGNAL entries is guarded
-    BEFORE any EFTS traffic (``DiscoveryNoSeeds`` → a visible failed job naming both ways out). Everything
-    downstream (narration, organize, reconcile, enrichment) runs unchanged over the smaller universe;
-    ``scope="full"`` (the default) is byte-identical to the pre-scope pipeline.
+    Discovery is deterministic over the persisted term set; the model organizes, sweeps the tail and
+    narrates display prose. Nothing reaches the thesis spine. Only a steward's draft writes master
+    identity columns. ``seeds_only`` uses SIGNAL seeds and skips the tail sweep. Discovery failures
+    raise (invariant 9).
     """
     term_set = list(thesis.term_set)
     if scope == "seeds_only":
@@ -1739,23 +1662,21 @@ def execute_draft(
             # EFTS fetches), with the verbatim operator-facing message (never the generic wrapper).
             raise DiscoveryNoSeeds()
     universe = run_discovery(conn, edgar, term_set, tenant_id=DATA_TENANT_ID)
-    # Lazy IDENTITY enrichment (Slice 2): sector / exchange / status for the discovered names from their
-    # submissions, BEFORE resolution — so the chain reconciler's status-gate reads a fresh listing status.
-    # Per-CIK fail-visible (a miss leaves a row un-enriched → abstains); the network stays OUT of the pure
-    # resolver. A STEWARD's draft stores it on the master's identity columns (machine-parsed, an enrichment basis
-    # — no thesis spine, no fact, no number, #3). A plain user's draft never writes the SHARED master (security
-    # hardening PR 1b): the same identity rides this response only, laid over the master rows at resolution.
+    # Identity enrichment (sector, exchange, status) before resolution, so the reconciler's status
+    # gate reads a fresh listing status; the network stays out of the pure resolver. A steward's
+    # draft stores it on the master's identity columns; a plain user's draft never writes the shared
+    # master: the identity rides this response only, laid over the master rows at resolution.
     discovered = {**universe.placed, **universe.verify}
     identity = None
     if steward:
         enrich_for_ciks(conn, edgar, discovered, tenant_id=DATA_TENANT_ID)
     else:
         identity = identities_for_ciks(edgar, discovered)
-    # The sweep's OUTCOME rides the draft report (the tri-state — a lost foreign/ADR tail is no longer
-    # indistinguishable from "no foreign names exist"). run_research's Callable contract stays str|None (its
-    # cache-only-non-None property is load-bearing), so the status travels via a cell the thunk writes; a TTL
-    # cache HIT never runs the thunk but IS a prior successful run -> "ran".
-    # None until the thunk runs: a cache HIT never runs it (and the cache only holds a whole prior sweep)
+    # The sweep's outcome rides the draft report, so a lost foreign tail is distinguishable from "no
+    # foreign names exist". run_research's Callable contract stays str|None, so the status travels
+    # via a cell the thunk writes; a TTL cache hit never runs the thunk but is a prior successful
+    # run -> "ran". None until the thunk runs: a cache HIT never runs it (and the cache only holds a
+    # whole prior sweep)
     sweep_status: list[TailSweepStatus | None] = [None]
 
     if scope == "seeds_only":
@@ -1791,17 +1712,11 @@ def execute_draft(
         conn, segments, universe, tenant_id=DATA_TENANT_ID, identity=identity
     )
 
-    # Fill thesis-fit prose for every empty-prose PLACED + VERIFY name — since the prose reroute that is ALL of
-    # them: the organizer emits structure + assignment only (no per-name prose — it scaled the organize output
-    # with the universe and truncated large drafts to 0 segments), and the deterministic reconciler appends
-    # dropped CIKs with prose="" (it owns completeness, not prose). Both tiers are PROMOTABLE (a verify name the
-    # operator adds becomes a basket member, and promote — the structured writer, no LLM — carries whatever prose
-    # it had at draft time), so both must carry reasoning or the gap just moves one tier down onto the names
-    # acted on by hand. AMBIGUOUS/ABSENT are left alone (accepted: they render without a fit sentence — the
-    # "Couldn't resolve" drawer is identity triage, not thesis-fit). narrate_placements BATCHES (a large universe
-    # would truncate one call to nothing) and logs any batch failure (#9 — visible, never a silent empty).
-    # FAIL-OPEN: a narration miss leaves prose empty, never drops a name; a DISPLAY string only — no number (#3),
-    # nothing persisted (response-only).
+    # Fill thesis-fit prose for every empty-prose PLACED and VERIFY name: the organizer emits no
+    # per-name prose (it would truncate large drafts) and the reconciler appends dropped CIKs with
+    # prose="". Both tiers are promotable, so both need reasoning. AMBIGUOUS and ABSENT are left
+    # alone. narrate_placements batches and logs any batch failure. Fail-open: a miss leaves prose
+    # empty, never drops a name; display only.
     def _needs_prose(p) -> bool:
         return (
             p.status in (PlacementStatus.PLACED, PlacementStatus.VERIFY)
@@ -1817,12 +1732,11 @@ def execute_draft(
     placements = chain.placements
     narration_filled = 0
     if needs:
-        # narrate_placements returns {name: {"prose", "off_thesis"}} — the display prose AND the narrator's
-        # on/off-thesis opinion (a display recommendation, #10; the flagged name stays placed). This merge is the
-        # ONE seam narration lands on placements: off_thesis is set here (not at resolution) and defaults False
-        # everywhere else — and since the prose reroute it reaches EVERY placed/verify name (organizer-placed
-        # included), not just the reconciler-appended. Fail-open: a narration miss leaves prose empty +
-        # off_thesis False (never flag on a miss).
+        # narrate_placements returns {name: {"prose", "off_thesis"}} — the display prose AND the
+        # narrator's on/off-thesis opinion (a display recommendation, invariant 10; the flagged name
+        # stays placed). This merge is the one seam narration lands on placements: off_thesis is set
+        # here and defaults False everywhere else. Fail-open: a narration miss leaves prose empty
+        # and off_thesis False.
         narrated = narrate_placements(decompose_llm, thesis.narrative, needs)
         if narrated:
             placements = [

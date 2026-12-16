@@ -1,11 +1,9 @@
-"""The Chain Wave dashboard's API (``docs/dashboards/chain-wave.md``): one card's links in chain order, week by week
-against SPY, with its counting names and one row per context role, at the as-of dial. It READS the cards that
-existed by the as-of (``dashboards/baskets.py``), the picked card's roster as of the as-of (``thesis_repo.get_asof``),
-every company's closes and SPY's on the public clock and the price flags, and hands them to the pure compute in
-``dashboards/chain_wave.py`` (the line math is the shared ``dashboards/series.py``). Every row's 52 weeks are
-computed once per (card, clock, as-of) in the shared dashboard cache (``dashboards/cache.py``,
-``docs/DASHBOARDS.md`` rule 7); the window and the Context/Bench toggle are sliced per request. Its wire models live
-here, not in ``app/schemas_api.py`` (rule 8).
+"""The Chain Wave dashboard's API (``docs/dashboards/chain-wave.md``): one card's links in
+chain order, week by week against SPY, with its counting names and one row per context role,
+at the as-of dial. It reads the card's roster as of the as-of, every company's and SPY's
+closes and the price flags, and hands them to the pure compute in ``dashboards/chain_wave.py``.
+Every row's weeks are cached per (card, clock, as-of) (``docs/DASHBOARDS.md`` rule 7); the
+window and the Context/Bench toggle are sliced per request.
 """
 
 from __future__ import annotations
@@ -354,10 +352,10 @@ def read_inputs(
     *,
     workspace: UUID,
 ) -> WaveInputs:
-    """The heavy read the cache holds: the card's roster as of the as-of (``baskets.cards_as_of``'s rule for one
-    card: the live view reads today's roster, a past view the latest snapshot by ``known_at``, today's roster
-    standing in before the first one), every company's closes and price flags (Context and Bench included: the
-    role rows read them and the toggle is sliced per request), SPY's closes, built into every row's 52 weeks.
+    """The heavy read the cache holds. The live view reads today's roster; a past view reads
+    the latest snapshot by ``known_at``, with today's roster standing in before the first one.
+    Context and Bench companies are read too: the role rows use them and the toggle is sliced
+    per request.
     """
     if known_at is None:
         card, fallback = thesis_repo.get(conn, thesis_id, workspace=workspace), False

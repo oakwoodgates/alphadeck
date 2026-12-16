@@ -1,17 +1,10 @@
-"""The shared "is this real?" DATA FLAGS (split plan S3) — two compute-on-read endpoints.
+"""The shared "is this real?" data flags: two compute-on-read endpoints, one per thesis and one
+across the active basket union.
 
-- ``GET /theses/{thesis_id}/data-flags?asof=`` — the Cockpit's read: per resolved basket member with a flag or
-  a split on the list, its flags (which cells they reach, the reason, the evidence, since when, what clears
-  it) and its split rows (the NamePanel's split section, the Scoreboard chart's split marker).
-- ``GET /data-flags?asof=`` — every flagged name across the active basket union, each with the theses that
-  hold it: the Admin list and the Board's ticker marks.
-
-Each member also carries its quiet MARKERS (``notes`` — information, not a defect: a price history under a year,
-so the 52-week checks cannot run yet), which never mark a row or a ticker.
-
-Display-only (``domain/data_flags.py``): computed on read on the view's clock (``serve_view`` — a past as-of
-reads what was public by then, #1), never stored, never on the call card, never an input to it, and never a
-push alert (#7). The rules are ``pipeline/data_flags.py``.
+Display-only: computed on read on the view's clock (``serve_view``; a past as-of reads what was
+public by then, invariant 1), never stored, never a call input and never a push alert (invariant 7).
+Quiet markers (``notes``) are information, not a defect, and never mark a row. The rules live in
+``pipeline/data_flags.py``.
 """
 
 from __future__ import annotations

@@ -1,35 +1,9 @@
-"""The steward's Issues tab (``GET /admin/issues``, docs/ADMIN.md "Issues"): what the platform noticed went wrong.
+"""The steward's Issues tab (docs/ADMIN.md, "Issues"): what the platform noticed went wrong.
+Read-only.
 
-READ-ONLY: no button, no fix, no write (``test_admin_reads_write_NOTHING`` counts every table around it). Nothing
-here is owed, so the tab carries no loud badge and adds nothing to the Overview's Owed card.
-
-Two lists and the facts beside them:
-
-- ``open``: what is true NOW, each derived on read and cleared by its own rule.
-  (a) the cron sidecar's step status files (``pipeline/cron_steps.py``): a step whose last run failed
-      (``open_failures``: a failed boot backup is superseded by a later good nightly one; a failed failure page is
-      never open) and a step past its cadence (``stale``, the onboarding interval from ``Settings.onboard_every_s``).
-      Only on a stack whose run history shows the cron (``admin.cron_present``, the backup alarm's gate): a copied
-      stack carries another stack's step files, so without the cron they are listed as facts, never judged;
-  (b) a company whose change stamp failed after the newest FINISHED pass ended (the nightly rebuilds every cache,
-      which clears it), counted and dated from those buckets only;
-  (c) ONE line for the Overview's Cron health card while its verdict is not healthy, it has alarms (the backup
-      alarm among them) or its Nightly issues block holds anything: read through the status route's own builders
-      (``admin.cron_health``, ``admin._nightly_reads``), never copied, linking to the card;
-  (d) each enabled user whose newest Slack delivery to their own webhook failed (never the URL; only the user can
-      replace it).
-- ``recent``: the issue log's rows (``db.ops_issue.list_recent``) in the last ``days``, one per issue across its
-  hourly buckets; an open change stamp's buckets are split off, so an earlier, cleared episode stays here; and a
-  failure alert that was not delivered (seven days).
-- ``facts``: quiet records, never issues: the newest backup on disk (the Backups card's own read), a step its kill
-  switch turned off ("off as of"), a step that ended on a refusal, step files on a stack with no scheduler, and the
-  reports this process's issue-log writer and ``/mcp`` refusal reporter lost since it started (a count since
-  process start never clears, so it is never open).
-
-PRIVACY: a user shows as their email, a company as its ticker and CIK, a model failure as its seam only (a model
-report carries no user by design); never a card or thesis name, a thesis id, a term or typed text. The writer
-already redacts and bounds each message; every text is bounded again here. Every part is read on its own (a
-SAVEPOINT for each database read) and fails open into ``read_error``, so a fault never reads as "nothing wrong".
+``open`` is what is true now, derived on read; ``recent`` is the issue log's last ``days``;
+``facts`` are quiet records. Never a card or thesis name, a term or typed text. Each part is read in
+its own SAVEPOINT and fails open into ``read_error``, so a fault never reads as "nothing wrong".
 """
 
 from __future__ import annotations
@@ -126,7 +100,7 @@ def _now() -> datetime:
 
 
 def _stamp(at: datetime | None) -> str:
-    """A UTC instant as "2026-12-13 03:30 UTC"; "an unknown time" when it did not parse."""
+    """A UTC instant as "YYYY-MM-DD HH:MM UTC"; "an unknown time" when it did not parse."""
     if at is None:
         return "an unknown time"
     return at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")

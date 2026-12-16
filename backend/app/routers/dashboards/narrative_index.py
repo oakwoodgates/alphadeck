@@ -1,10 +1,9 @@
-"""The Narrative Index dashboard's API (``docs/dashboards/narrative-index.md``): each counted card's basket as one
-equal-weighted line against SPY and IWM, at the as-of dial. It READS the cards and their rosters as of the as-of
-(``dashboards/baskets.py``), every company's closes and the two benchmarks' on the public clock, each card's
-creation instant and its latest recorded state, and hands them to the pure compute in
-``dashboards/narrative_index.py``. Every card's 1Y series is computed once per (clock, toggle, as-of) in the
-shared dashboard cache (``dashboards/cache.py``, ``docs/DASHBOARDS.md`` rule 7); each window is sliced and
-rebased from it per request. Its wire models live here, not in ``app/schemas_api.py`` (rule 8)."""
+"""The Narrative Index dashboard's API (``docs/dashboards/narrative-index.md``): each counted
+card's basket as one equal-weighted line against SPY and IWM, at the as-of dial. It reads the
+cards and rosters as of the as-of, every company's and the two benchmarks' closes, each
+card's creation instant and latest recorded state, and hands them to the pure compute in
+``dashboards/narrative_index.py``. Every card's series is cached per (clock, toggle, as-of)
+(``docs/DASHBOARDS.md`` rule 7); each window is sliced and rebased per request."""
 
 from __future__ import annotations
 

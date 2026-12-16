@@ -1,10 +1,8 @@
-"""The Price & Volume Landing dashboard's API (``docs/dashboards/landing.md``): one GET over every live card, at
-the as-of dial. It READS the cards and their rosters as of the as-of (``dashboards/baskets.py``, the Rotation
-Map's own read), reads each company's price bars once on the public clock, reads which companies' data flags
-reach their price readings (``dashboards.baskets.price_flags``, on the same view), and hands the readings to
-the pure grouping in ``dashboards/landing.py``. The heavy read is cached per as-of in the shared dashboard cache
-(``dashboards/cache.py``, ``docs/DASHBOARDS.md`` rule 7), so one cold compute serves every grouping and
-toggle. Its wire models live here, not in ``app/schemas_api.py`` (rule 8)."""
+"""The Price & Volume Landing dashboard's API (``docs/dashboards/landing.md``): one GET over
+every live card, at the as-of dial. It reads the cards and rosters as of the as-of, each
+company's price bars and the price flags, and hands the readings to the pure grouping in
+``dashboards/landing.py``. The heavy read is cached per as-of (``docs/DASHBOARDS.md`` rule 7),
+so one cold compute serves every grouping and toggle."""
 
 from __future__ import annotations
 

@@ -1,11 +1,8 @@
-"""The ETFs dashboard's API (``docs/dashboards/etfs.md``): one GET over the funds on every live card, at the as-of
-dial. It READS the cards and their rosters as of the as-of (``dashboards/baskets.py``), which roster securities are
-funds (``security_master.instrument_kind = 'etf'``), the funds' and the card companies' closes, the funds' display
-readings and shares samples on the public clock, and which securities' data flags reach their price readings
-(``dashboards.baskets.price_flags``), and hands them to the pure compute in ``dashboards/etfs.py``. The heavy read
-is cached once per (clock, as-of) in the shared dashboard cache (``dashboards/cache.py``, ``docs/DASHBOARDS.md``
-rule 7); the window is sliced from it per request. No write, no LLM call and no network request: every panel reads
-stored data. Its wire models live here, not in ``app/schemas_api.py`` (rule 8)."""
+"""The ETFs dashboard's API (``docs/dashboards/etfs.md``): the funds on every live card, at
+the as-of dial. It reads the rosters as of the as-of, which roster securities are funds, the
+funds' and the card companies' closes, the funds' readings and shares samples, and the price
+flags, and hands them to the pure compute in ``dashboards/etfs.py``. The heavy read is cached
+per (clock, as-of); the window is sliced per request. No write, LLM call or network request."""
 
 from __future__ import annotations
 

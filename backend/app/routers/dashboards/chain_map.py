@@ -1,11 +1,8 @@
-"""The Chain Map dashboard's API (``docs/dashboards/chain-map.md``): one card as a picture, at the as-of dial. It
-READS the cards that existed by the as-of (``dashboards/baskets.py``), the picked card's roster as of the as-of
-(``thesis_repo.get_asof``), each roster company's identity (the master), its 50-day side (the ``sma_position``
-display member, on the public clock) and its filing-derived facts (the shared reader ``dashboards/filings.py``),
-and the price flags, then hands them to the pure placement in ``dashboards/chain_map.py``. The whole page is
-computed once per (card, clock, as-of) in the shared dashboard cache (``dashboards/cache.py``,
-``docs/DASHBOARDS.md`` rule 7); the Context/Bench toggle is client side. Its wire models live here, not in
-``app/schemas_api.py`` (rule 8).
+"""The Chain Map dashboard's API (``docs/dashboards/chain-map.md``): one card as a picture,
+at the as-of dial. It reads the card's roster as of the as-of, each roster company's
+identity, 50-day side and filing-derived facts, and the price flags, then hands them to the
+pure placement in ``dashboards/chain_map.py``. The page is cached per (card, clock, as-of)
+(``docs/DASHBOARDS.md`` rule 7).
 """
 
 from __future__ import annotations
@@ -224,11 +221,10 @@ def read_page(
     *,
     workspace: UUID,
 ) -> ChainMap:
-    """The heavy read the cache holds, built into the page: the card's roster as of the as-of
-    (``baskets.cards_as_of``'s rule for one card: the live view reads today's roster, a past view the latest
-    snapshot by ``known_at``, today's roster standing in before the first one), then for each resolved company its
-    identity, its 50-day side (a flagged company's bars are never read) and its filing-derived rows for the year,
-    all on the request's ``known_at`` + ``clock``."""
+    """The heavy read the cache holds, built into the page. The live view (``known_at``
+    None) reads today's roster; a past view reads the latest snapshot by ``known_at``, with
+    today's roster standing in before the first one. A flagged company's bars are never
+    read. 404 when the card is not counted at this as-of."""
     if known_at is None:
         card, fallback = thesis_repo.get(conn, thesis_id, workspace=workspace), False
     else:

@@ -1,13 +1,9 @@
-"""The Narrative Adoption dashboard's API (``docs/dashboards/narrative-adoption.md``): how many filings mention one
-card's SIGNAL terms each month over three years, by who files them, with the card's basket line against SPY on
-the same axis, at the as-of dial. It READS the cards that existed by the as-of (``dashboards/baskets.py``), the
-picked card's roster as of the as-of, its stored monthly term counts through the point-in-time view
-(``PointInTimeData.term_mentions``: ``valid_from`` = the month's last day, so a past as-of ends the curve at the
-last month closed by then), the roster's closes and SPY's, and the term-mentions job's newest run artifact, then
-hands them to the pure compute in ``dashboards/narrative_adoption.py``. One card's page is computed once per
-(card, clock, newest job run, as-of) in the shared dashboard cache (``dashboards/cache.py``, ``docs/DASHBOARDS.md``
-rule 7): the cache's own generation token knows the nightly pass and basket edits, so the weekly job's run is
-part of this page's key. Its wire models live here, not in ``app/schemas_api.py`` (rule 8).
+"""The Narrative Adoption dashboard's API (``docs/dashboards/narrative-adoption.md``): how
+many filings mention one card's SIGNAL terms each month, by who files them, with the card's
+basket line against SPY, at the as-of dial. It reads the roster, the stored monthly term
+counts, the roster's and SPY's closes, and the term-mentions job's newest run, then hands
+them to the pure compute in ``dashboards/narrative_adoption.py``. The page is cached per
+(card, clock, newest job run, as-of): the cache generation does not track that job's runs.
 """
 
 from __future__ import annotations
@@ -287,11 +283,9 @@ def read_page(
     *,
     workspace: UUID,
 ) -> tuple[Adoption, bool]:
-    """The heavy read the cache holds, built into the page: ``(the page, roster_fallback)``. The card's roster
-    as of the as-of (``baskets.cards_as_of``'s rule for one card: the live view reads today's roster, a past
-    view the latest snapshot by ``known_at``, today's roster standing in before the first one), its stored
-    term counts and SPY's bars on the request's ``known_at`` + ``clock``, the roster's closes and price flags
-    on the same pair."""
+    """The heavy read the cache holds: ``(the page, roster_fallback)``. The live view reads
+    today's roster; a past view reads the latest snapshot by ``known_at``, with today's roster
+    standing in before the first one. 404 when the card is not counted at this as-of."""
     if known_at is None:
         card, fallback = thesis_repo.get(conn, thesis_id, workspace=workspace), False
     else:

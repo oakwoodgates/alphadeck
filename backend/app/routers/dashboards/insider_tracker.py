@@ -1,13 +1,9 @@
-"""The Insider Buying dashboard's API (``docs/dashboards/insider-tracker.md``): one GET, every open-market insider
-purchase (Form 4 code P) across the counted cards' names in a window, one row per Form 4, at the as-of dial. It READS
-the cards that existed by the as-of with their rosters then (``dashboards/baskets.py``), every counted name's filings
-through the shared reader (``dashboards/filings.py``, narrowed to the Form 4 kinds: the point-in-time view's Form 4
-tape plus the Form 4/A SELECT, both on the request's one ``serve_view(asof)`` pair), the ``calls`` log's nights for
-the window (one plain SELECT; never ``call_for_thesis``), and, for the names with a purchase only, the data flags that
-reach a price reading and the as-traded bars, shares facts and splits through the same point-in-time view, plus IWM's
-bars. It then hands them to the pure compute in ``dashboards/insider_tracker.py``. The whole read is computed once per (window, Context-and-Bench
-toggle, clock, as-of) in the shared dashboard cache (``dashboards/cache.py``, ``docs/DASHBOARDS.md`` rule 7);
-grouping, filters and sorts are the page's own. Its wire models live here, not in ``app/schemas_api.py`` (rule 8).
+"""The Insider Buying dashboard's API (``docs/dashboards/insider-tracker.md``): every
+open-market insider purchase (Form 4 code P) across the counted cards' names in a window, one
+row per Form 4, at the as-of dial. It reads the rosters, their Form 4 filings, the window's
+recorded nights, and for the names with a purchase the price flags, tape and cap, plus IWM's
+bars, and hands them to the pure compute in ``dashboards/insider_tracker.py``. The read is
+cached per (window, Context-and-Bench toggle, clock, as-of).
 """
 
 from __future__ import annotations
@@ -250,10 +246,10 @@ class InsiderTrackerOut(_Wire):
 def read_nights(
     conn: psycopg.Connection, cards: Sequence[tuple[UUID, str]], asof: date, window_days: int
 ) -> list[CardNights]:
-    """Each counted card's recorded nights in the window (``asof`` in ``[as-of - days, as-of]``, each night's highest
-    ``seq``). A row dated after the as-of is never read; a stored card that no longer validates reads as
-    ``card=None`` (counted, never read). No row before the window is read: a filing in the window was filed after
-    it opened, so nothing recorded earlier can carry it."""
+    """Each counted card's recorded nights in the window. A row dated after the as-of is never
+    read; a stored card that fails validation reads as ``card=None``. No row before the window
+    is read: a filing in the window was filed after it opened, so nothing recorded earlier can
+    carry it."""
     ids = [tid for tid, _ in cards]
     nights: dict[UUID, list[Night]] = {tid: [] for tid in ids}
     if ids:
@@ -281,11 +277,9 @@ def read_tape(
     flag: str | None,
     withhold: Mapping[str, Any] | None = None,
 ) -> Tape:
-    """One company's closes (the view's price scale, positive or not: the compute drops a non-bar) and its approximate
-    cap by the Peer Table's inputs and rule (the latest close, the latest shares fact, the splits between them). A
-    company whose data flags reach its price readings reads no bar: the cap names the flag. ``withhold`` = the
-    company's standing withhold row (``platform_values.stale.withhold_rows``; None on a history view): a share count
-    the steward withheld blanks the cap (``withheld``)."""
+    """One company's closes (unfiltered: the compute drops a non-bar) and its approximate cap.
+    A flagged company reads no bar and its cap names the flag. ``withhold`` is the company's
+    standing withhold row (None on a history view): a withheld share count blanks the cap."""
     if flag is not None:
         return Tape({}, cap_cell(CompanyReads(flag=flag)))
     rows = [b for b in pit.price_history(sid) if b.get("close") is not None]
@@ -354,8 +348,8 @@ def read_tracker(
     sids = resolved_ids(counted.rows)
     # the ticker a name shows under is the one most of its cards use (the Cockpit's ?name= key)
     tickers = {sid: display_ticker(cards) for sid, cards in companies_in(counted.rows)}
-    # the Form 4 family alone: this page never shows an 8-K, a revenue print, a split or an index row, so none of
-    # their reads run (MEASURED on a dev copy of prod, the full read was 67.7 s cold for the 30-day window)
+    # the Form 4 family alone: this page never shows an 8-K, a revenue print, a split or an
+    # index row, so none of their reads run
     filings = read_filing_rows(
         conn,
         sids,

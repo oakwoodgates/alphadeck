@@ -1,12 +1,9 @@
-"""The Entry Windows dashboard's API (``docs/dashboards/entry-windows.md``): one GET, each Armed card's entry window
-and hold horizon on one date axis, at the as-of dial. It READS the cards that existed by the as-of
-(``dashboards/baskets.py``), the ``calls`` log (every row at or before the as-of without its card blob, then the
-winning card of each night of each current run: plain SELECTs, never ``call_for_thesis``), the master's tickers and
-CIKs, the data flags that reach a price reading (``baskets.price_flags``), the armed names' closes and IWM's and
-SPY's through the point-in-time view (both halves of ``serve_view(asof)``), and hands them to the pure compute in
-``dashboards/entry_windows.py``. The whole page is computed once per (clock, as-of) in the shared dashboard cache
-(``dashboards/cache.py``, ``docs/DASHBOARDS.md`` rule 7); the Managing toggle and the sorts are the client's. Its
-wire models live here, not in ``app/schemas_api.py`` (rule 8)."""
+"""The Entry Windows dashboard's API (``docs/dashboards/entry-windows.md``): each Armed card's
+entry window and hold horizon on one date axis, at the as-of dial. It reads the counted cards,
+the ``calls`` log (never the live call), tickers and CIKs, the price flags, and the armed
+names', IWM's and SPY's closes, and hands them to the pure compute in
+``dashboards/entry_windows.py``. The page is cached per (clock, origin, as-of); the Managing
+toggle and the sorts are the client's."""
 
 from __future__ import annotations
 
@@ -359,7 +356,7 @@ def read_page(
 ) -> EntryWindows:
     """The heavy read the cache holds: the counted cards, their runs, the armed names' tape and the page built
     from them. ``known_at`` + ``clock`` are the request's one ``serve_view(asof)`` pair; ``origin`` is where the
-    countdowns count from (F2)."""
+    countdowns count from."""
     counted = cards_as_of(conn, asof, known_at, workspace=workspace)
     ids = [t.id for t in counted.cards]
     nights = _nights(conn, ids, asof)
@@ -415,7 +412,8 @@ def entry_windows_page(
     what was public by the end of that date."""
     mclock = market_clock()
     known_at, clock = serve_view(asof, night=mclock.night)
-    # F2: the hold days and the catalysts' passed flag count from the countdown origin (the action day when live)
+    # the hold days and the catalysts' passed flag count from the countdown origin (the action
+    # day when live)
     origin = countdown_origin(asof, mclock)
     # the clock and the origin are the key: the same date read live today and on the public clock tomorrow are two
     # reads, and the origin moves when the night does

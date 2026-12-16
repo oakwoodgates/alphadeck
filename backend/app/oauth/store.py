@@ -1,11 +1,9 @@
-"""The OAuth tables (migration 0080) as plain functions over a psycopg connection (dict rows).
+"""The OAuth tables as plain functions over a psycopg connection (dict rows).
 
-No MCP SDK import: the login door (``app.auth``), the consent routes and ``/account/connections`` call these on any
-install. The caller owns the transaction (commits or rolls back) everywhere. Every token and code is a random
-``secrets.token_urlsafe(32)``; only its sha256 is stored (``hash_secret``), never the value.
-
-Lifetimes (plan D9): a consent and a code live ten minutes, an access token one hour, a refresh token thirty days
-from its issue, slid by every rotation.
+No MCP SDK import, so ``app.auth`` and the consent routes can call these on any install. The caller
+owns the transaction everywhere. Every token and code is random; only its sha256 is stored
+(``hash_secret``). Lifetimes are the ``*_TTL`` constants; a refresh token's thirty days restart at
+each rotation.
 """
 
 from __future__ import annotations
@@ -37,8 +35,8 @@ REFRESH_TTL = timedelta(days=30)
 TOUCH_EVERY = timedelta(minutes=5)  # the gate's _TOUCH_EVERY
 MAX_CLIENT_NAME = 60
 MCP_PATH = "/mcp"
-# The two clients migration 0080 seeds (docs/CONNECTORS.md "Clients"). No request path reads this: it names them
-# for the docs and for the test that the nightly prune never removes a client.
+# The two clients the migration seeds (docs/CONNECTORS.md "Clients"). No request path reads this: it
+# names them for the docs and for the test that the nightly prune never removes a client.
 STATIC_CLIENTS = ("https://claude.ai/oauth/claude-code-client-metadata", "alphadeck-claude")
 
 
@@ -131,10 +129,11 @@ def insert_static_client(
     redirect_uris: list[str],
     client_secret: str | None,
 ) -> bool:
-    """Store a client the steward added (``pipeline.users oauth-client add``) as ``registration='static'`` (a known
-    client, plan D8): scope ``read steward``, the authorization-code and refresh grants, public
-    (``token_endpoint_auth_method='none'``) unless a secret is given (``client_secret_post``, stored as its sha256
-    only). False, writing nothing, when the client id exists already (never overwritten)."""
+    """Store a client the steward added (``pipeline.users oauth-client add``) as
+    ``registration='static'``: scope ``read steward``, the authorization-code and refresh grants,
+    public (``token_endpoint_auth_method='none'``) unless a secret is given (``client_secret_post``,
+    stored as its sha256 only). False, writing nothing, when the client id exists already (never
+    overwritten)."""
     name = client_name.strip()[:MAX_CLIENT_NAME] or None
     with conn.cursor() as cur:
         cur.execute(
@@ -222,11 +221,9 @@ def create_consent(
 
 
 def lock_consent_cap(conn: psycopg.Connection) -> None:
-    """Take the transaction's turn at the hourly cap on new sign-in requests: a transaction-level advisory lock,
-    held until the caller commits or rolls back. ``/authorize`` takes it before ``count_recent_consents`` and
-    ``create_consent``, so concurrent requests count and insert one at a time and the cap holds (without it each
-    transaction counts the rows committed so far, and all of them fit under the cap at once). A lock rather than
-    one ``INSERT ... SELECT ... WHERE count < cap``: that statement's count is a snapshot too."""
+    """Take a transaction-level advisory lock on the hourly cap of new sign-in requests, held until
+    the caller commits or rolls back, so concurrent requests count and insert one at a time. A lock
+    rather than one ``INSERT ... WHERE count < cap``, whose count would be a snapshot too."""
     with conn.cursor() as cur:
         cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", ("oauth_consent:cap",))
 
@@ -290,10 +287,9 @@ def decide_consent(
 ) -> str:
     """Record the user's Allow / Deny and return the URL to send the browser to.
 
-    Allow grants exactly the requested scopes this user may grant (never ``steward`` to a plain user), creates or
-    updates the user's live grant for the client and mints the single-use code. Deny records the decision and
-    sends ``error=access_denied`` (+ ``state``). Raises ``LookupError`` (no such consent), ``ConsentDecided``,
-    ``ConsentGone``. The caller commits."""
+    Allow grants the requested scopes this user may grant, upserts the live grant and mints a
+    single-use code; Deny redirects with ``error=access_denied``. Raises ``LookupError``,
+    ``ConsentDecided`` or ``ConsentGone``. The caller commits."""
     row = get_consent(conn, consent_id, for_update=True)
     if row is None:
         raise LookupError("no such consent")
@@ -347,14 +343,10 @@ def decide_consent(
 def upsert_grant(
     conn: psycopg.Connection, *, user_id: UUID, client_id: str, scopes: list[str]
 ) -> UUID:
-    """The user's one LIVE grant for the client: a second consent updates its scopes. When narrowing scopes,
-    over-scoped live access tokens are revoked and live unrotated refresh tokens are narrowed in place (without
-    revoking them, so presenting one does not trigger replay revocation of the narrowed grant).
-
-    A first consent inserts the grant with ``ON CONFLICT DO NOTHING`` on the live-grant index
-    (``oauth_grant_live_uq``), so two first consents decided at once (two tabs) cannot both insert: the second
-    waits for the first's transaction, inserts nothing and then updates the grant the first one made, exactly as
-    a later consent would. (A ``SELECT ... FOR UPDATE`` alone cannot do this: it locks no row before one exists.)
+    """The user's one live grant for the client; a later consent updates its scopes. Narrowing
+    revokes over-scoped access tokens and narrows unrotated refresh tokens in place (not revoked, so
+    no replay revocation). The insert is ``ON CONFLICT DO NOTHING`` on the live-grant index, so two
+    concurrent first consents cannot both insert.
     """
     with conn.cursor() as cur:
         for _ in range(_GRANT_TRIES):
@@ -578,12 +570,10 @@ class ScopeNotGranted(Exception):
 def rotate_refresh(
     conn: psycopg.Connection, token: str, *, scopes: list[str], resource: str
 ) -> IssuedTokens:
-    """Use a refresh token once under a row lock: verify the grant, user and client are active and ``scopes``
-    lies within the grant's current scopes capped by the user's current role; mint a new access token
-    (``scopes``) and a successor refresh token (the old one's scopes capped to what is currently allowed, a
-    fresh thirty days), and stamp the old one's ``rotated_to``. Raises ``Replayed`` when it was rotated or
-    revoked meanwhile (the grant is then revoked), ``RefreshInvalid`` when unknown, expired, or inactive
-    (without revoking the grant), or ``ScopeNotGranted`` when a requested scope is not allowed."""
+    """Use a refresh token once under a row lock: mint an access token for ``scopes`` and a
+    successor refresh token, and stamp the old one's ``rotated_to``. Raises ``Replayed`` (already
+    rotated or revoked; the grant is then revoked), ``RefreshInvalid`` (unknown, expired or
+    inactive) or ``ScopeNotGranted`` (a scope outside the grant capped by the user's role)."""
     token_hash = hash_secret(token)
     with conn.cursor() as cur:
         cur.execute(
@@ -663,11 +653,10 @@ def revoke_access(conn: psycopg.Connection, token: str) -> None:
 
 
 def refusal_lookup(conn: psycopg.Connection, token_sha256: str) -> dict[str, Any] | None:
-    """Why a bearer the login door refused is not live, for the steward's issue log (``app.access_issues``): the
-    token's user and whether it is revoked (its grant or its app included), expired or its account disabled, as an
-    OAuth access token first, then as a personal token; None when it is neither. Read-only; user-keyed tables
-    (``domain/scopes.py``: no tenant). Takes the bearer's sha256 (``hash_secret``), never the bearer; returns
-    neither."""
+    """Why a refused bearer is not live, for the issue log: its user and the ``revoked``,
+    ``expired`` and ``disabled`` flags, as an OAuth access token first, then a personal token; None
+    when it is neither. Takes the bearer's sha256, never the bearer. Read-only; user-keyed tables,
+    no tenant."""
     with conn.cursor() as cur:
         cur.execute(
             "SELECT g.user_id, (t.revoked_at IS NOT NULL OR g.revoked_at IS NOT NULL OR c.disabled_at IS NOT NULL) "

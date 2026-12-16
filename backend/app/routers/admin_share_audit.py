@@ -1,21 +1,10 @@
-"""The steward's SHARE-COUNT AUDIT routes (``docs/VALUE_FLAGS.md``, "Audit findings"; Admin > Facts & flags > Audit
-findings): what the scheduled audit found, read from its stored run, and the one button that raises it as findings.
+"""The steward's share-count audit routes (docs/VALUE_FLAGS.md, "Audit findings"): what the
+scheduled audit found, read from its stored run, and "Raise as findings" from those rows.
 
-- ``GET  /admin/share-audit`` — when the audit last ran and its counts in plain words, and the values that MAY SHOW A
-  WRONG NUMBER with no open audit finding on the value shown now (``platform_values.audit_artifact.open_must_see``):
-  the owed ones first (the queue's ``section_counts.audit_must_see`` counts them), then those listed but not owed
-  (changed since the audit, kept since, a user's flag open, on no card or only in a Discovered pen). Capped at
-  ``MUST_SEE_MAX`` rows (``must_see_more`` counts the rest). The values that NEED A READER and those that COULD NOT
-  BE CHECKED are counted here, never owed;
-- ``GET  /admin/share-audit/rows?list=needs_reader|unaudited`` — one of those two lists, paged (``offset`` /
-  ``limit``), asked for when its fold opens;
-- ``POST /admin/share-audit/raise`` — "Raise as findings": one audit finding per raisable must-see value, under the
-  SIGNED-IN steward, from the stored rows (the multi-minute audit never runs in a request).
-
-The audit runs in the cron sidecar (``python -m pipeline.share_audit``, the step ``share_audit``), never here. The
-stored run is PLATFORM DATA only (a company's id, ticker and name, the value shown, who set it as a kind, the
-reasons and the evidence): no user, no email, no workspace data. Steward only (mounted with ``require_super_admin`` in
-``app/main.py``); it acts on the DATA tenant, never on the caller's workspace.
+The audit itself runs in the cron sidecar (``pipeline.share_audit``), never in a request. Must-see
+rows are capped at ``MUST_SEE_MAX``; the needs-reader and unaudited lists are paged and never owed.
+The stored run is platform data only: no user, email or workspace data. It acts on the DATA tenant,
+never a workspace.
 """
 
 from __future__ import annotations

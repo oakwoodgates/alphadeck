@@ -1,20 +1,10 @@
-"""The Operator Admin ops surface (Slice 1) — a READ surface over the cron's own instrumentation plus
-ONE explicit trigger, for the laptop-deploy reality (a sleep-loop cron that misses nights, containers
-that don't restart): "is the record current, did last night's run actually work, and run it NOW if not."
+"""The Admin ops surface: reads over the cron's own instrumentation, plus operator-triggered runs.
 
-Bounds (the slice's invariants):
-- **Pure ops surface.** The status/history reads own no tables and WRITE NOTHING (test-proved by
-  counting every public table before/after) — they read the calls log's MAX(asof), the run-of-record
-  artifacts (``data/cron_runs/``), and the schedule math. No LLM anywhere near this router.
-- **Operator-initiated only.** ``POST /run-daily`` fires the full (live-EDGAR) daily pass and exists
-  ONLY behind an explicit click — cost is the operator's to spend, never ambient. Reads may poll; the
-  trigger never does.
-- **Honest loudness.** Staleness is measured against the last EXPECTED scheduled run (Mon-Fri +
-  RUN_AT — ``pipeline/schedule.py``), so a weekend never cries wolf; and a bad LAST run (freeze /
-  errors / total ingest failure) is its own loud ``unhealthy`` verdict, peer to ``stale`` — the R1
-  freeze must never hide behind a green "healthy".
-
-Auth stays deferred project-wide (these routes ride the same tenancy seam as the rest).
+The status and history reads use the calls log's MAX(asof), the run-of-record artifacts
+(``data/cron_runs/``) and the schedule math. ``POST /run-daily`` fires the live daily pass only on
+an explicit click; reads may poll, the trigger never does. Staleness is measured against the last
+expected scheduled run (``pipeline/schedule.py``), so a weekend never reads stale, and a bad last
+run is its own ``unhealthy`` verdict.
 """
 
 from __future__ import annotations
@@ -149,11 +139,8 @@ _BENIGN_MARK = "not an error"
 
 
 def _now() -> datetime:
-    """The MARKET wall clock (``domain/market_time.market_now`` — an explicit ``ZoneInfo``, no longer the
-    container's ambient TZ) — a seam so tests pin the clock; the schedule functions themselves are pure
-    over the injected now. Aware, unlike the ``datetime.now()`` it replaced; ``last_expected_asof`` reads
-    it via ``.date()`` / ``.time()``, and ``.time()`` drops the tzinfo, so the RUN_AT comparison against a
-    naive ``time`` still holds (a test may keep pinning this with a naive datetime)."""
+    """The market wall clock (``domain/market_time.market_now``, tz-aware); a seam so tests pin the
+    clock. A test may pin it naive: readers that need tz-aware time attach the market tz."""
     return market_now()
 
 
@@ -163,27 +150,27 @@ def _problems(health: HealthEvent | None) -> list[str]:
     if health is None:
         return []
     out: list[str] = []
-    # H3 — never on an artifact (a crashed pass writes none); kept in step with the label anyway
+    # never on an artifact (a crashed pass writes none); kept in step with the label anyway
     if health.crashed:
         out.append(f"PASS CRASHED — {health.crashed}")
     if health.frozen:
-        out.append(health.frozen_line)  # O5 — the page's own wording (attempted vs completed)
+        out.append(health.frozen_line)  # the page's own wording (attempted vs completed)
     if health.withheld_failure:
         out.append(f"{health.withheld_failure} call(s) WITHHELD — TOTAL INGEST FAILURE")
     if health.errored:
         out.append(f"{health.errored} thesis error(s)")
-    # G4 — the shared-input alarms (a stale SPY/IWM tape silently degrades benchmark_rs for every call
-    # that night). NOT benign: these sit above the no-live note and DO make the cron verdict unhealthy.
+    # the shared-input alarms (a stale SPY/IWM tape silently degrades benchmark_rs for every call
+    # that night). NOT benign: these make the cron verdict unhealthy.
     if health.benchmark_leg_failed:
         out.append("BENCHMARK REFRESH LEG FAILED — the SPY/IWM tape did not refresh tonight")
     if health.benchmark_errors:
         out.append(
             f"{health.benchmark_errors} benchmark refresh error(s) — benchmark_rs read a stale tape"
         )
-    # V1 — a FAILED self-audit check is a real alarm (the night's record is not what the pass claims)
+    # a FAILED self-audit check is a real alarm (the night's record is not what the pass claims)
     out.extend(f"SELF-AUDIT FAILED — {line}" for line in health.audit_failed)
-    # O1 — a newly failing name is BENIGN for the verdict (the thesis still recorded; `ingest_fresh` marks
-    # the row) but it shows on the run row and it paged; the known-failing ones are a quiet count, not here
+    # a newly failing name is BENIGN for the verdict (the thesis still recorded) but shows on the
+    # run row; the known-failing ones are a quiet count, not here
     if health.name_errors_new:
         out.append(
             f"{len(health.name_errors_new)} name(s) newly failing to ingest: "
@@ -208,42 +195,39 @@ def _problems(health: HealthEvent | None) -> list[str]:
             f"{health.withheld_no_live} call(s) withheld — no-live "
             f"(a cache-only run, {_BENIGN_MARK})"
         )
-    # G5a/F1 — a newly stale FEED (a price tape, an ETF's fund-shares samples, or both — one line per
-    # feed kind, from the shared `stale_feed_bits` so this row and the notifier's page cannot drift).
-    # Every line deliberately carries the BENIGN marker, so it shows on the run row and pages through the
-    # notifier but does NOT make the one-word cron verdict `unhealthy`: the cron did its job, the FEED has
-    # a gap for the operator to repair. (Honest loudness cuts both ways — an `unhealthy` chip that really
-    # means "a vendor renamed a ticker" would teach the operator to ignore the chip.) The freshness PANEL
-    # is where this lives; these lines are its breadcrumb on the run.
+    # a newly stale FEED, one line per feed kind from the shared `stale_feed_bits` so this row and
+    # the notifier's page cannot drift. Benign-marked: the cron did its job, the feed has a gap to
+    # repair, and an `unhealthy` chip for a renamed ticker would teach the operator to ignore the
+    # chip.
     out.extend(
         f"{bit} — a feed gap to repair, {_BENIGN_MARK} in this run"
         for bit in stale_feed_bits(health.tape_stale_new)
     )
-    # T4 — a NEW split-basis defect: a vendor TAPE defect (flag only — the call is unchanged), so it carries
-    # the benign marker like a stale feed. It paged and shows on the run row; the standing inventory lives
-    # on the split-basis panel (`split_defects`), never in the one-word cron verdict.
+    # a NEW split-basis defect: a vendor tape defect (flag only, the call is unchanged), so
+    # benign-marked like a stale feed; the standing inventory lives on the split-basis panel
+    # (`split_defects`).
     if health.split_defects_new:
         out.append(
             f"{len(health.split_defects_new)} NEW split-basis defect(s): "
             f"{', '.join(health.split_defects_new)} — a vendor tape defect, flag only, {_BENIGN_MARK} "
             "in this run"
         )
-    # F10 — a filing NEWLY calls off a listed split: display only (the steward settles it on the Splits panel), so
-    # benign-marked like a split-basis defect; the page's own words (`split_called_off_bit`)
+    # a filing NEWLY calls off a listed split: display only (the steward settles it on the Splits
+    # panel), so benign-marked; the page's own words (`split_called_off_bit`)
     if health.split_called_off_new:
         out.append(
             f"{split_called_off_bit(health.split_called_off_new)}, {_BENIGN_MARK} in this run"
         )
-    # T7 — a member NEWLY found filing under a successor CIK: a data gap the operator's Adopt repairs, so
-    # benign-marked like a stale feed (it paged; the standing list lives on the Price feed repairs panel)
+    # a member NEWLY found filing under a successor CIK: a data gap the steward's Adopt repairs, so
+    # benign-marked (the standing list lives on the Price feed repairs panel)
     if health.successor_cik_new:
         out.append(
             f"{len(health.successor_cik_new)} name(s) now file under a NEW CIK: "
             f"{', '.join(health.successor_cik_new)} — Adopt or link on the Price feed repairs panel, "
             f"{_BENIGN_MARK} in this run"
         )
-    # R8-A — a Form 4/A NEWLY owed the operator's decision: the decision is the operator's, not a cron fault,
-    # so benign-marked (it paged; the standing list lives on the Insider amendments panel)
+    # a Form 4/A NEWLY owed a person's decision, not a cron fault, so benign-marked (the standing
+    # list lives on the Insider amendments panel)
     if health.insider_amendments_new or health.insider_amendments_more:
         n = len(health.insider_amendments_new) + health.insider_amendments_more
         out.append(
@@ -251,8 +235,8 @@ def _problems(health: HealthEvent | None) -> list[str]:
             f"{page_text(health.insider_amendments_new, health.insider_amendments_more)} — decide on the "
             f"Insider amendments panel, {_BENIGN_MARK} in this run"
         )
-    # 0082 — insider rows NEWLY held (the filing's transaction date cannot be true; the ingest held the row
-    # instead of storing it as a fact): a filer's typo, not a cron fault, so benign-marked (it paged once)
+    # insider rows NEWLY held (the filing's transaction date cannot be true): a filer's typo, not a
+    # cron fault, so benign-marked
     if health.insider_holds_new or health.insider_holds_more:
         out.append(
             f"{insider_holds_bit(health.insider_holds_new, health.insider_holds_more)}, "
@@ -262,9 +246,9 @@ def _problems(health: HealthEvent | None) -> list[str]:
 
 
 def _timings_headline(payload: dict) -> tuple[float | None, str | None, float | None]:
-    """X5 — ``(whole-pass seconds, slowest leg, its seconds)`` off the artifact's ``timings`` block, each
-    ``None`` when absent or malformed (an artifact written before X5, an unmeasured pass). Lenient by design:
-    a measurement must never make a run row unparseable."""
+    """``(whole-pass seconds, slowest leg, its seconds)`` off the artifact's ``timings`` block,
+    each ``None`` when absent or malformed. Lenient: a measurement must never make a run row
+    unparseable."""
     t = payload.get("timings")
     if not isinstance(t, dict):
         return None, None, None
@@ -283,42 +267,21 @@ def _timings_headline(payload: dict) -> tuple[float | None, str | None, float | 
 
 
 def _admin_run_out(payload: dict) -> AdminRunOut:
-    """One parsed run-of-record payload -> the wire row. STRICT over the artifact's own schema — a
-    missing/malformed key raises and the CALLER skips that artifact fail-open (the run-log read
-    discipline). ``healthy``/``problems`` re-derive via ``assess_health`` over results RECONSTRUCTED
-    from the per-thesis entries (the pure assessor reads only counts the artifact carries — the same
-    verdict the run itself paged on, re-readable forever from the file). The FREEZE predicate follows the
-    rule the run was paged under (O5, ``assess_health``): an artifact carrying per-thesis
-    ``edgar_fetches_completed`` is judged by COMPLETED fetches over the theses it processed (a catch-up's
-    skipped ones left out); one written before O5 by attempts, with a ``catch_up`` pass exempt wholesale
-    exactly as it was then — so no past night's row changes color. An artifact from before ``catch_up``
-    reads False. The RATIO FLOOR (``pipeline/edgar_coverage.py``) is re-judged only on an artifact carrying the
-    run-level coverage (``edgar_companies`` / ``edgar_companies_fresh`` / ``freeze_completed_floor``), with the
-    floor THAT pass recorded; one without it (every artifact written before the floor) keeps its rule.
-
-    The RUN-LEVEL keys added after the original schema (``catch_up``, and G4's benchmark counts) are read
-    with ``.get`` ON PURPOSE, unlike the strict ``payload[...]`` above: this function is strict by design and
-    its callers skip a RAISING artifact fail-open, so reading a new key strictly would make every artifact
-    written before the deploy unparseable — silently blanking the entire run history and ``last_run``.
-
-    M1 — a pass that has NOT finished (``status`` ``running`` / ``crashed``: a start artifact, never
-    finalized) is REFUSED here (``ValueError``, so every caller skips it): it has no outcome to show, and a
-    row built from it would read as a clean zero-thesis pass. ``/admin/status`` reports it separately
-    (``unfinished_run`` + its alarm). A pre-M1 artifact has no ``status`` and reads finished.
-    """
+    """One parsed run-of-record payload -> the wire row. A missing or malformed core key raises
+    and the caller skips that artifact; later keys use ``.get`` so older artifacts parse.
+    ``healthy`` and ``problems`` re-derive via ``assess_health``, matching the verdict the run
+    paged on. An unfinished pass raises ``ValueError``: its row would read as a clean pass."""
     if not is_finished(payload):
         raise ValueError(f"not a finished pass (status {run_status(payload)!r})")
     asof = date.fromisoformat(payload["asof"])
     allow_live = payload["mode"] == "live"
     catch_up = bool(payload.get("catch_up", False))
-    # G4 — re-derive the benchmark alarm from the artifact, so the history's verdict matches what the run
-    # paged (see the note on .get above: an artifact from before these keys reads clean, not broken).
+    # re-derive the benchmark alarm from the artifact, so the history's verdict matches what the run
+    # paged (an artifact without these keys reads clean, not broken).
     benchmark_errors = int(payload.get("benchmark_errors") or 0)
     benchmark_leg_failed = bool(payload.get("benchmark_leg_failed", False))
-    # G5a/F1 — the night's newly-stale entries, re-read so the history shows the same per-feed page this run
-    # emitted. TWO shapes on disk, both valid: {kind, label} objects (current) and BARE STRINGS from every
-    # artifact written before fund shares were monitored — those are price entries, and reading them as such
-    # is what keeps the whole pre-deploy history rendering instead of raising into the caller's skip.
+    # the night's newly-stale entries, re-read so the history shows the same per-feed page this run
+    # emitted. Two shapes on disk: {kind, label} objects and bare strings, which are price entries.
     tape_stale_new = tuple(
         (
             StaleFeedLabel(kind=str(x.get("kind") or PRICE.key), label=str(x.get("label") or ""))
@@ -327,8 +290,8 @@ def _admin_run_out(payload: dict) -> AdminRunOut:
         )
         for x in (payload.get("tape_stale_new") or ())
     )
-    # Phase 1B — every new key read with .get (the rule above): an artifact written before it reads as "not
-    # recorded", never as an alarm and never as an unparseable row.
+    # read with .get: an artifact without the key reads as "not recorded", never as an alarm and
+    # never as an unparseable row.
     name_errors_new = tuple(
         f"{e.get('ticker') or e.get('security_id')} ({e.get('leg')})"
         for e in (payload.get("name_errors_new") or ())
@@ -344,9 +307,10 @@ def _admin_run_out(payload: dict) -> AdminRunOut:
         if isinstance(a, dict)
     ]
     audit_failed = tuple(f"{a.check}: {a.detail}" for a in audit if a.ok is False)
-    # T4 — the night's NEW split-basis defects, re-read so the history shows the same page this run emitted
+    # the night's NEW split-basis defects, re-read so the history shows the same page this run
+    # emitted
     split_defects_new = split_new_labels(payload)
-    # F10 — and the listed splits a filing NEWLY called off (the labels as that night paged them)
+    # and the listed splits a filing NEWLY called off (the labels as that night paged them)
     split_called_off_new = split_called_off_new_labels(payload)
     env_raw = payload.get("env")
     env = AdminRunEnvOut.model_validate(env_raw) if isinstance(env_raw, dict) else None
@@ -358,7 +322,7 @@ def _admin_run_out(payload: dict) -> AdminRunOut:
             transition=t.get("transition"),
             error=t.get("error"),
             edgar_fetches=int(t.get("edgar_fetches") or 0),
-            # O5 — absent on a pre-O5 artifact (None), which `assess_health` then judges by the old rule
+            # absent on an older artifact (None), which `assess_health` judges by attempted fetches
             edgar_fetches_completed=_count_or_none(t.get("edgar_fetches_completed")),
             withheld_reason=t.get("withheld_reason"),
             skipped=t.get("skipped") if isinstance(t.get("skipped"), str) else None,
@@ -377,12 +341,12 @@ def _admin_run_out(payload: dict) -> AdminRunOut:
         audit_failed=audit_failed,
         split_defects_new=split_defects_new,
         split_called_off_new=split_called_off_new,
-        # T7 — re-derive the successor-CIK page, so the history shows the same page the run emitted
+        # re-derive the successor-CIK page, so the history shows the same page the run emitted
         successor_cik_new=successor_new_labels(payload),
-        # R8-A — re-derive the Form 4/A page, so the history shows the same page the run emitted
+        # re-derive the Form 4/A page, so the history shows the same page the run emitted
         insider_amendments_new=amendment_new_labels(payload),
         insider_amendments_more=amendment_new_more(payload),
-        # 0082 — re-derive the held-insider-rows page, so the history shows the same page the run emitted
+        # re-derive the held-insider-rows page, so the history shows the same page the run emitted
         insider_holds_new=hold_new_labels(payload),
         insider_holds_more=hold_new_more(payload),
         # the RATIO FLOOR, re-judged with the coverage AND the floor this pass recorded (None on an artifact
@@ -414,7 +378,7 @@ def _admin_run_out(payload: dict) -> AdminRunOut:
         transitions=int(summary["transitions"]),
         skipped=int(summary.get("skipped") or 0),
         edgar_fetches=int(payload["edgar_fetches"]),
-        # O5 — the COMPLETED fetches the freeze verdict reads; null on an artifact written before O5
+        # the COMPLETED fetches the freeze verdict reads; null on an artifact without the key
         edgar_fetches_completed=_count_or_none(payload.get("edgar_fetches_completed")),
         healthy=health is None,
         problems=_problems(health),
@@ -487,23 +451,18 @@ def _count_or_none(v: object) -> int | None:
 
 
 def _threshold(doc: dict, key: str, live: int) -> int:
-    """One threshold off the artifact (F6), falling back to the live setting only when the artifact does
-    not carry it at all (every artifact written before F6).
-
-    The ``is not None`` check is the point, and ``or`` would be a bug: **0 is a real stored value** meaning
-    that feed's monitor was DISABLED for the pass. Under ``or`` a stored 0 would silently render as
-    whatever the setting says today — exactly the misdescription F6 exists to stop, inverted."""
+    """One threshold off the artifact, falling back to the live setting only when the artifact does
+    not carry it. A stored 0 is real (that feed's monitor was disabled for the pass), so it must not
+    fall through to today's setting."""
     v = doc.get(key)
     return int(v) if isinstance(v, int) and not isinstance(v, bool) else live
 
 
 class _NameGuard:
-    """A thesis NAME belongs to its workspace (auth PR 2, docs/ADMIN.md): the super admin sees another
-    workspace's card only as ids. ``label`` answers the card's name when it sits in the caller's own workspace,
-    else ``workspace <first 8 hex of the workspace id> · thesis <first 8 hex of the thesis id>``. The owner map
-    is ONE read of ``thesis`` (id -> tenant) per request; a card this read cannot find (deleted) is not the
-    caller's, so it reads as ids too (its workspace shows as ``unknown``). Tickers and security ids are DATA
-    and are never passed through here."""
+    """A thesis name belongs to its workspace: the super admin sees another workspace's card only
+    as ids. ``label`` returns the name for a card in the caller's own workspace, else ``workspace
+    <8 hex> · thesis <8 hex>``; a card not found reads as ids with workspace ``unknown``. One
+    read of ``thesis`` per instance."""
 
     def __init__(self, conn: psycopg.Connection | None, workspace: UUID | None) -> None:
         self._workspace = workspace
@@ -526,30 +485,10 @@ class _NameGuard:
 
 
 def _tape_out(payloads: list[dict], names: _NameGuard | None = None) -> AdminTapeOut | None:
-    """The FEED freshness panel (G5a price tapes · F1 fund shares), built from the run artifacts that
-    actually EVALUATED recency — ARTIFACT-SOURCED on purpose, not a fresh DB scan: this router's bound is
-    "a read surface over the cron's own instrumentation" that owns no tables, and a second definition of
-    "stale" living in a query here could drift from the one the page fired on. The cost is that the panel
-    reads "as of the last pass", which is the right granularity for a nightly feed.
-
-    THE SAME INVENTORY THE PAGE DIFFS AGAINST (2026-10-17): the per-thesis carry-forward
-    (``cron_run_log.carried_inventory`` — the rule ``previous_stale_tapes`` reads), so each thesis's rows
-    come from the newest finished, live, evaluated pass that COVERED it, and a ``--catch-up`` that skipped
-    theses (M2) shows what it found in the theses it did cover. Its loud rows are exactly what the next pass
-    treats as already told; ``newly_stale`` is what the NEWEST such pass paged (a catch-up included), and
-    ``asof`` / ``ran_at`` / the thresholds are that pass's. A skipped thesis's rows are as of the last pass
-    that covered it — normally the night before, in the killed-night shape M2 exists for.
-
-    ``None`` = no pass has looked yet (the quiet state right after deploy, and for a ``--no-live``-only
-    history). Rows are deduped by ``kind`` + ``security_id`` across theses — a name held by two theses is
-    ONE dead feed, while a name stale on BOTH feeds is two rows with two repairs — and the first thesis
-    that saw it names it. A row without a ``kind`` (a pre-F1 artifact) reads as a price row. A ticker-less
-    row is kept and rendered by id (#9). A row with ``closed_at`` set (G5b) is a CLOSED name (delisted /
-    acquired / deregistered) — it stays in the list (never dropped, #9) and the FE renders it quietly.
-    Fail-open per artifact, mirroring the run-history read: a malformed row is skipped, never an exception.
-
-    Both THRESHOLDS come off the artifact (F6) — see ``_threshold`` for why a stored 0 must survive.
-    """
+    """The feed freshness panel (price tapes, fund shares) from the run artifacts, not a DB scan,
+    so "stale" means what the page fired on. Rows come from ``cron_run_log.carried_inventory``.
+    ``None`` means no pass has evaluated recency. Rows dedup by ``kind`` + ``security_id``; a
+    closed or ticker-less row is kept (invariant #9); a malformed row is skipped."""
     settings = get_settings()
     inv = carried_inventory(payloads, evaluated_key="tape_evaluated")
     if inv is not None:
@@ -573,13 +512,13 @@ def _tape_out(payloads: list[dict], names: _NameGuard | None = None) -> AdminTap
                             else str(t.get("name") or "")
                         ),
                         kind=kind,
-                        # G5b — the delisting classification: a date here reclassifies the row from "stale
-                        # — repair" to "closed — stopped trading <date>" (a pre-G5b artifact lacks the key
-                        # and reads None — a plain stale-repair row, the correct reading).
+                        # the delisting classification: a date here reclassifies the row from "stale
+                        # — repair" to "closed — stopped trading <date>" (an older artifact lacks
+                        # the key and reads None — a plain stale-repair row, the correct reading).
                         closed_at=(
                             date.fromisoformat(s["closed_at"]) if s.get("closed_at") else None
                         ),
-                        # T1 — the rename marker + EDGAR's current symbols, display only (an older
+                        # the rename marker + EDGAR's current symbols, display only (an older
                         # artifact lacks both keys and reads not-renamed / null).
                         renamed=bool(s.get("renamed")),
                         edgar_tickers=(
@@ -587,21 +526,22 @@ def _tape_out(payloads: list[dict], names: _NameGuard | None = None) -> AdminTap
                             if isinstance(s.get("edgar_tickers"), list)
                             else None
                         ),
-                        # Q8 — never priced (neither closed nor renamed) / acknowledged by the operator;
+                        # never priced (neither closed nor renamed) / acknowledged by the steward;
                         # an older artifact lacks both and reads false
                         unpriceable=bool(s.get("unpriceable")),
                         acknowledged=bool(s.get("acknowledged")),
-                        # W6-3a — the same pass's Massive.com cross-check: this symbol traded that session
+                        # the same pass's Massive.com cross-check: this symbol traded that session
                         **(traded.get(str(s["security_id"]), {}) if kind == PRICE.key else {}),
-                        # W6-4 — what Massive.com says of the symbol (evidence; an older artifact reads null)
+                        # what Massive.com says of the symbol (evidence; an older artifact reads
+                        # null)
                         massive_ref=(
                             massive_ref_out(s.get("massive_ref")) if kind == PRICE.key else None
                         ),
                     )
                 except Exception:  # noqa: BLE001 — skip a malformed row, never blank the panel
                     continue
-        # the newly-stale entries are {kind, label} objects now; older artifacts hold bare strings. Either
-        # way this field is the LABELS — stringifying the objects would put raw dicts on the wire.
+        # the newly-stale entries are {kind, label} objects or bare strings. Either way this field
+        # is the LABELS — stringifying the objects would put raw dicts on the wire.
         newly = [
             str(x.get("label") or "") if isinstance(x, dict) else str(x)
             for x in (doc.get("tape_stale_new") or [])
@@ -620,7 +560,7 @@ def _tape_out(payloads: list[dict], names: _NameGuard | None = None) -> AdminTap
 
 
 def _massive_traded(doc: Mapping) -> dict[str, dict]:
-    """W6-3a — ``{security_id: {massive_traded, massive_close}}`` for each open stale price row the pass's
+    """``{security_id: {massive_traded, massive_close}}`` for each open stale price row the pass's
     Massive.com cross-check found TRADED that session (``tape_crosscheck.stale_traded``); ``{}`` for an artifact
     without the block, a check that did not run, or a malformed block (never blanks the panel)."""
     block = doc.get("tape_crosscheck")
@@ -663,7 +603,7 @@ def _crosscheck_row(kind: str, r: Mapping) -> AdminTapeCrosscheckRowOut:
 
 
 def _crosscheck_out(doc: Mapping | None) -> AdminTapeCrosscheckOut | None:
-    """W6-3a — the pass's Massive.com TAPE CROSS-CHECK block (``pipeline/tape_crosscheck.py``) from the same
+    """The pass's Massive.com tape cross-check block (``pipeline/tape_crosscheck.py``) from the same
     artifact as the missing-close flag; the lines are the module's own builders, so the page and the cron log say
     the same thing. ``None`` = an artifact written before the check (or a malformed block)."""
     block = doc.get("tape_crosscheck") if isinstance(doc, Mapping) else None
@@ -714,16 +654,10 @@ def _split_row(d: Mapping) -> dict:
 
 
 def _split_out(payloads: list[dict]) -> AdminSplitOut | None:
-    """The SPLIT-BASIS panel (T4), from the artifacts already read (no DB query — this router owns no
-    tables, and a second definition of "defect" here could drift from the one the page fired on). The
-    inventory comes from the newest LIVE, FINISHED (M1) artifact whose scan EVALUATED — a partial
-    ``--catch-up`` (M2) included, since the scan reads the whole basket union — the same pass
-    ``cron_run_log.previous_split_defects`` diffs against, so the panel and the page agree; ``error`` is
-    set when the newest such artifact that ran the monitor at all (``split_evaluated`` present) FAILED its
-    scan, so a broken monitor shows instead of the panel quietly aging. ``None`` = no pass has scanned yet
-    (the quiet state right after deploy). Fail-open per row, like ``_tape_out``: a malformed row is
-    skipped. ``settled`` (the flaps no reader sees on two bases) comes from the same artifact's
-    ``split_settled`` — absent on one written before the settle check, read as nothing settled."""
+    """The split-basis panel from the artifacts (no DB query): the newest live, finished artifact
+    whose scan evaluated. ``error`` is set when the newest live artifact that ran the monitor failed
+    its scan, so a broken monitor shows. ``None`` means no pass has scanned yet. A malformed row is
+    skipped; an absent ``split_settled`` reads as nothing settled."""
     newest_error: str | None = None
     seen_live = False
     for doc in payloads:
@@ -792,13 +726,10 @@ def _rows(raw: object, build) -> list:
 
 
 def _missing_closes_out(payloads: list[dict]) -> AdminMissingClosesOut | None:
-    """The MISSING-CLOSES flag (``pipeline/missing_closes.py``), from the artifacts already read (no DB query —
-    this router owns no tables, and a second definition of "missing" here could drift from the pass's). The
-    flag comes from the newest FINISHED, LIVE artifact whose check EVALUATED — the same block the next pass
-    re-checks — so the loud rows here are exactly what the next pass carries. When a NEWER live pass's check
-    FAILED, ``error`` says so (the rows stay the last evaluated pass's, so a broken check never silently hides a
-    loud close). ``None`` = no live pass has run the check yet (the quiet state right after deploy). The lines
-    are the module's own builders, so the page and the cron log say the same thing."""
+    """The missing-closes flag from the artifacts (no DB query): the newest finished, live
+    artifact whose check evaluated. When a newer live pass's check failed, ``error`` says so and
+    the rows stay the last evaluated pass's. ``None`` means no live pass has run the check. The
+    lines come from ``pipeline/missing_closes.py``, so the page and the cron log agree."""
     error: str | None = None
     for doc in payloads:
         if doc.get("mode") != "live" or not is_finished(doc):
@@ -876,23 +807,10 @@ def _started(doc: dict) -> datetime | None:
 
 
 def _identity_alarms(payloads: list[dict], backend_sha: str | None) -> tuple[list[str], str | None]:
-    """I1/I2 — the run-IDENTITY alarms, read off the run artifacts (no DB): returns ``(alarms, cron_sha)``.
-
-    Two artifacts are consulted, both newest-first and both ONLY if they carry the Phase-1B keys (an
-    artifact written before them is "not recorded" — never an alarm by absence, or every deploy would
-    page until the first new pass):
-    - the newest CRON-kind pass (``run_kind == "cron"``) — its ``code_sha`` must be KNOWN (84 cron rows
-      carried a NULL sha 09-18..09-28, MEASURED) and must EQUAL this backend's own ``image_sha`` (a partial
-      rebuild leaves one image stale: the cron ran 2f3cdfa while the backend ran 9cd6862, MEASURED
-      2026-10-16). A backend whose own sha is unknown cannot confirm the match and says so. The two shas
-      are compared ONLY when that cron pass started AFTER this backend process did: a pass from before the
-      backend's (re)start says nothing about whether the cron image was rebuilt alongside it, and comparing
-      anyway would paint every full deploy ``unhealthy`` until the night's pass — a false alarm on the
-      common case. A backend-only rebuild (the measured failure) is caught by the very next cron pass;
-    - the newest LIVE pass that recorded an ``env`` (any kind) — a ``LogNotifier`` there means a bad night
-      pages NOBODY (``SLACK_WEBHOOK_URL`` unset), and ``user_agent_set: false`` means it could not fetch
-      EDGAR at all. Read off the pass, not this process, because the cron sidecar's environment is the one
-      that matters at 22:30 and this backend cannot see it any other way."""
+    """The run-identity alarms off the run artifacts: ``(alarms, cron_sha)``. The newest cron pass's
+    ``code_sha`` must be known and equal this backend's, compared only when that pass started after
+    this process did. The newest live pass with an ``env`` must not use ``LogNotifier`` or lack a
+    user agent (this backend cannot see the sidecar's environment)."""
     alarms: list[str] = []
     cron_doc = next((d for d in payloads if d.get("run_kind") == "cron" and "code_sha" in d), None)
     cron_sha: str | None = None
@@ -957,24 +875,10 @@ def _backup_alarm(
     tz: tzinfo,
     stale_hours: float,
 ) -> str | None:
-    """B4 — the BACKUP-AGE alarm, SCHEDULE-AWARE like the record edge: the nightly dump rides the weekday
-    pass, so the clock is "since the last scheduled night's RUN_AT", never raw wall time (a Friday dump read
-    on Sunday is current). The night whose dump is DUE is ``last_expected_asof(now - (stale_hours - 24h))``
-    — at the default 30 h that gives a pass ~6 h after its RUN_AT to leave a dump — and the newest COMPLETE
-    dump must be at/after that night's RUN_AT and not in the future. ``None`` = no alarm.
-
-    S29: COMPLETE is the cron boot gate's own rule (``pipeline.backup.complete_snapshots``: the ``pg_dump``
-    trailer, and at least half the median size of the dumps before it), labeled or not. So a fresh complete
-    labeled dump (a deploy's) is not reported as old, and a truncated or empty file never counts, whatever its
-    name. ``backups`` is the full listing (newest-first) and ``complete`` that rule's subset, at least down to the
-    newest complete dump not in the future (``pipeline.backup.complete_through``; nothing older is read): a listed file
-    newer than the newest complete one is NAMED as incomplete, so a broken dump stays loud. A FUTURE-dated
-    dump (the clock went backwards) never satisfies the alarm, as it never satisfies the gate.
-
-    Only on a stack whose run history shows the CRON sidecar (a ``run_kind == "cron"`` artifact): the
-    nightly dump is the sidecar's job, so a stack without one (dev — cron OFF) expects none, and its
-    snapshots are the operator's to take. ``stale_hours <= 0`` disables the alarm. Pure over its inputs.
-    """
+    """The schedule-aware backup-age alarm: the newest complete dump not in the future must be at or
+    after RUN_AT of ``last_expected_asof(now - (stale_hours - 24h))``. ``complete`` is the subset
+    passing the boot gate's rule; a newer incomplete file is named. Only with cron runs;
+    ``stale_hours <= 0`` disables it. ``None`` means no alarm. Pure."""
     if stale_hours <= 0 or not cron_present(payloads):
         return None
     if now.tzinfo is None:  # the clock seam may be pinned naive in a test — read it as market time
@@ -1011,8 +915,8 @@ def _backup_alarm(
 
 
 def _market_stamp(raw: str, tz: tzinfo) -> str:
-    """An artifact's ISO instant as a short market-time wall clock (``2026-10-12 22:30 EDT``) for a detail
-    line; the raw string when it does not parse."""
+    """An artifact's ISO instant as a short market-time wall clock (``YYYY-MM-DD HH:MM TZ``) for a
+    detail line; the raw string when it does not parse or is naive."""
     try:
         t = datetime.fromisoformat(raw)
     except (TypeError, ValueError):
@@ -1025,13 +929,10 @@ def _market_stamp(raw: str, tz: tzinfo) -> str:
 def _unfinished_run(
     payloads: list[dict], *, now: datetime, tz: tzinfo, timeout_s: float
 ) -> AdminUnfinishedRunOut | None:
-    """M1 — the NEWEST artifact, when its pass has not finished: ``running`` (a start artifact never
-    finalized) or ``crashed``. ``past_timeout`` = a ``running`` one older than the sidecar's whole-pass
-    ceiling (C2's ``RUN_TIMEOUT_S``): nothing that old can still be alive under the sidecar — the VM died,
-    the timeout killed it, the container restarted mid-pass. Only the NEWEST counts: an older unfinished
-    artifact was followed by a later pass, and its night's damage is what the per-thesis coverage reports.
-    A newest artifact with an unparseable / naive ``started_at`` cannot be aged and reads as past the
-    timeout (loud — a damaged start record must not read as a healthy pass in flight). Pure."""
+    """The newest artifact, when its pass has not finished (``running`` or ``crashed``). Only the
+    newest counts: an older one was followed by a later pass. ``past_timeout`` marks a
+    ``running`` one older than ``timeout_s``, or one whose ``started_at`` cannot be aged, so a
+    damaged start record never reads as a pass in flight. Pure."""
     if not payloads:
         return None
     doc = payloads[0]
@@ -1061,7 +962,7 @@ def _unfinished_run(
 
 
 def _unfinished_alarm(u: AdminUnfinishedRunOut | None, tz: tzinfo) -> str | None:
-    """M1 (a) — the alarm line for a pass that will never finish, or ``None`` (none, or one still inside
+    """The alarm line for a pass that will never finish, or ``None`` (none, or one still inside
     its timeout — that one reads ``running``, never an alarm)."""
     if u is None:
         return None
@@ -1088,17 +989,9 @@ def _unfinished_alarm(u: AdminUnfinishedRunOut | None, tz: tzinfo) -> str | None
 def _orphan_rows_alarm(
     coverage: dict[date, NightCoverage], payloads: list[dict], run_at: time
 ) -> str | None:
-    """M1 (c) — the newest night with post-``RUN_AT`` (non-reconstructed) rows has NO run artifact at all:
-    the newest artifact of ANY status is for an older night. The 10-12 shape on an image from before the
-    start artifact (a pass recorded 4 theses and died, leaving no file, while ``last_run`` kept showing the
-    night before); now it means a start artifact that could not be written, or rows written outside the
-    daily pass. ``None`` when every recorded night has an artifact (or nothing was recorded / no artifact
-    exists — ``never_ran`` speaks for the latter).
-
-    Only on a stack whose run history shows the CRON sidecar (a ``run_kind == "cron"`` artifact — the
-    ``_backup_alarm`` gate): the check assumes this stack's own passes wrote its rows. On DEV (cron OFF, the
-    ``calls`` table a one-way copy of prod's, the artifacts only dev's own hand runs) every prod night would
-    read "rows without an artifact" forever."""
+    """An alarm when the newest night with post-``RUN_AT`` rows has no run artifact: the newest
+    artifact of any status is for an older night. ``None`` otherwise, or when nothing was recorded.
+    Only on a stack with cron runs: a copied stack's rows came from another stack's passes."""
     nights = [d for d, c in coverage.items() if c.any_post_cutoff]
     if not nights or not cron_present(payloads):
         return None
@@ -1129,10 +1022,9 @@ def _backup_out(info: BackupInfo) -> BackupOut:
 
 
 def _run_at() -> time:
-    """The schedule wall time the sidecar actually runs on, off ``Settings.cron_run_at`` (env ``ALPHADECK_CRON_AT``,
-    the same host var compose hands the sidecar). A value that is not a valid ``HH:MM`` by the sidecar's rule
-    (``nightly_issues.run_at_falls_back``) is the sidecar's 22:30 fallback here too, so the page models the schedule
-    that runs and LOADS: the "Nightly issues" block names the bad value (it used to be a 500 that blanked the page).
+    """The schedule wall time the sidecar runs on, off ``Settings.cron_run_at``. A value the sidecar
+    rejects (``nightly_issues.run_at_falls_back``) reads as its fallback here too, so the page
+    models the schedule that runs and still loads; the "Nightly issues" block names the bad value.
     """
     raw = get_settings().cron_run_at
     if nightly_issues.run_at_falls_back(raw):
@@ -1174,55 +1066,44 @@ class CronHealth:
 
 
 def cron_health(conn: psycopg.Connection, payloads: list[dict], *, now: datetime) -> CronHealth:
-    """The record edge, its holes and partial nights, the newest finished run, the backups and the status alarms,
-    and the cron verdict built from them: ONE builder for ``GET /admin/status`` and the Issues tab, so the two never
-    disagree. Reads five small queries (edge, first as-of, stamps, night coverage) and files (``payloads`` is the
-    caller's newest-first run artifacts; the backups directory); writes nothing."""
+    """The record edge, its holes and partial nights, the newest finished run, the backups, the
+    status alarms and the cron verdict built from them: one builder for ``GET /admin/status`` and
+    the Issues tab, so the two never disagree. ``payloads`` is the caller's newest-first run
+    artifacts."""
     run_at = _run_at()
     edge = calls_repo.record_edge(conn)
     expected = last_expected_asof(now, run_at)
     days_behind = expected_runs_behind(edge, expected)
     stale = bool(days_behind)  # None (never begun) and 0 (current) are both quiet
 
-    # THE HOLE CHECK (hole-aware freshness). The edge check above sees only MAX(asof): a run that fired on
-    # the WRONG day — the laptop's sleep drift; a 00:24 / 09:09 wake recorded the NEXT day's asof — advances
-    # the edge right over the night it skipped, and the edge read "current" over 6 empty nights in 13. So
-    # scan the last N scheduled weekdays for nights with NO call-of-record at all, bounded to the window
-    # AND to the record's own span (never pre-history: a fresh install has no holes). Two more read-only
-    # queries (MIN(asof) + DISTINCT asof since the window's first day) — the surface still writes nothing.
+    # THE HOLE CHECK. The edge check above sees only MAX(asof): a run that fired on the wrong day
+    # advances the edge right over the night it skipped. So scan the last N scheduled weekdays for
+    # nights with no call-of-record, bounded to the window and to the record's own span (a fresh
+    # install has no holes).
     window_days = scheduled_window(expected, get_settings().admin_missed_window)
     first = calls_repo.record_first(conn) if (edge is not None and window_days) else None
     stamps = (
         calls_repo.recorded_asof_stamps(conn, since=window_days[0]) if first is not None else {}
     )
-    # G2c — A NIGHT IS COVERED ONLY BY A POST-RUN_AT ROW. Existence of a row for the as-of was too weak:
-    # a pre-open "Run daily now" at 09:15 writes a row for TODAY's as-of off the PRIOR session's bars, and
-    # the old membership test counted it — so a night whose 22:30 pass then FAILED read as covered and the
-    # hole was invisible (MEASURED on prod for 2026-09-09: two pre-open passes, the host off at 22:30).
-    # The cutoff is that night's RUN_AT in MARKET time, so the comparison is made where the deploy config
-    # lives (the repo read stays value-free); a next-morning catch-up row is recorded AFTER the cutoff and
-    # correctly qualifies, and a `reconstructed` row's stamp is its reconstruction instant, so a backfilled
-    # night still counts as covered (unchanged, deliberate).
+    # A NIGHT IS COVERED ONLY BY A POST-RUN_AT ROW: a pre-open manual run writes a row for today's
+    # as-of off the prior session's bars, and counting it would hide a night whose scheduled pass
+    # then failed. The cutoff is that night's RUN_AT in market time; a next-morning catch-up row is
+    # recorded after it and qualifies, and a `reconstructed` row's stamp is its reconstruction
+    # instant, so a backfilled night counts as covered.
     tz = market_tz()
     covered = {d for d, rec in stamps.items() if rec >= datetime.combine(d, run_at, tzinfo=tz)}
     missed = missed_asofs(covered, expected=expected, first=first, window=len(window_days))
-    # ``daytime_only`` is a SUBSET OF ``missed``, not of every as-of that happens to carry a pre-cutoff row.
-    # The difference bit on dev: a weekend manual pass leaves rows for a Saturday/Sunday as-of recorded
-    # before 22:30, and a raw ``set(stamps) - covered`` listed those days — but no pass is ever SCHEDULED on
-    # a weekend (``missed_asofs`` walks scheduled weekdays only), so such a day is not a hole and "daytime
-    # only" is meaningless for it. Filtering through ``missed`` keeps the wire field equal to what it
-    # promises: the holes whose ONLY row is a pre-``RUN_AT`` one. Ascending, since ``missed`` is.
+    # ``daytime_only`` is a SUBSET OF ``missed``: the holes whose only row is a pre-``RUN_AT`` one.
+    # A weekend manual pass leaves pre-cutoff rows on a day no pass is scheduled, which is not a
+    # hole. Ascending, since ``missed`` is.
     pre_cutoff = set(stamps) - covered
     daytime_only = [d for d in missed if d in pre_cutoff]
 
-    # The run artifacts, newest-first (a bounded file read): the M1 in-flight / did-not-finish read below
-    # and the run row further down both come from this one list.
     settings = get_settings()
 
-    # M1 — THE PASS THAT HAS NOT FINISHED. The pass writes its artifact `running` at its start and
-    # finalizes it at the end, so a `running` newest artifact is a pass in flight — or, past the sidecar's
-    # run timeout, a pass that was killed (10-12: the VM died at 22:42 and nothing said so). In flight, its
-    # own night is not judged yet (a healthy pass mid-loop is partial by construction); dead, it alarms.
+    # THE PASS THAT HAS NOT FINISHED. A `running` newest artifact is a pass in flight, or, past the
+    # run timeout, a pass that was killed. In flight, its own night is not judged yet (a healthy
+    # pass mid-loop is partial by construction); dead, it alarms.
     unfinished = _unfinished_run(
         payloads, now=now, tz=tz, timeout_s=float(settings.cron_run_timeout_s)
     )
@@ -1234,15 +1115,12 @@ def cron_health(conn: psycopg.Connection, payloads: list[dict], *, now: datetime
         else None
     )
 
-    # M1 — PER-(THESIS, NIGHT) COVERAGE. `covered` above asks whether ANY row landed after the cutoff, so a
-    # pass killed after 4 of 12 theses read as a covered night (10-12, healthy for ~18 h). Every window night
-    # inside the record's span is judged per thesis by the SAME rule the nightly self-audit uses
-    # (`pipeline/night_coverage.py`): each thesis in that night's roster needs a NON-reconstructed row at/after
-    # the cutoff. A night already in `missed` stays there (nothing ran after the close); any other night with
-    # an UNRESOLVED thesis is PARTIAL. A thesis whose gap a `pipeline.backfill` filled is RESOLVED (operator
-    # decision 2026-10-16): the backfill is the operator's answer to that hole, so the night reads quiet — kept
-    # VISIBLE as a quiet reconstructed count, never an alarm — and a NEW miss stands out. Two read-only
-    # queries; the surface still writes nothing.
+    # PER-(THESIS, NIGHT) COVERAGE. `covered` above asks whether ANY row landed after the cutoff, so
+    # a pass killed partway would read as covered. Every window night in the record's span is judged
+    # per thesis by the nightly self-audit's rule (`pipeline/night_coverage.py`). A night in
+    # `missed` stays there; any other night with an unresolved thesis is PARTIAL. A gap a backfill
+    # filled is resolved: the night reads quiet, kept visible as a reconstructed count, never an
+    # alarm.
     cov_nights = [d for d in window_days if first is not None and d >= first]
     coverage = read_night_coverage(conn, cov_nights, run_at=run_at, tz=tz) if cov_nights else {}
     missed_set = set(missed)
@@ -1251,12 +1129,6 @@ def cron_health(conn: psycopg.Connection, payloads: list[dict], *, now: datetime
     reconstructed = [
         coverage[d] for d in judged if coverage[d].resolved and coverage[d].reconstructed_only
     ]
-    # LATE-ONLY thesis-nights (operator decision 2026-10-17). A late row COVERS its night above (the pass
-    # recorded it), but the Scoreboard never scores a late row (L1, `scoreboard/late.py`), so a (thesis, night)
-    # with a late row and NO row the Scoreboard would score reads "covered" here and a GAP there. Named across
-    # the same judged nights by L1's own judge and its own gap marker (one definition of late, one of a gap)
-    # — INFORMATIONAL: it touches neither `reason`, nor the verdict, nor `cron.alarms`, and never pages
-    # (honest loudness). One read-only query.
     # the verdict's view of the edge/hole checks: the night an in-flight pass is recording is not missing yet
     # (`record.*` keeps the raw edge-check meaning; only the one-word verdict reads through the in-flight pass)
     missed_eff = [d for d in missed if d != in_flight_asof]
@@ -1285,8 +1157,7 @@ def cron_health(conn: psycopg.Connection, payloads: list[dict], *, now: datetime
     else:
         reason = "current — no scheduled run is missing"
 
-    # The newest READABLE FINISHED artifact (skip-unreadable fail-open, the run-log read discipline;
-    # `_admin_run_out` refuses a running / crashed one — M1). Bounded: status only needs the newest row.
+    # The newest READABLE FINISHED artifact (`_admin_run_out` refuses a running / crashed one).
     last_run: AdminRunOut | None = None
     for p in payloads:
         try:
@@ -1295,20 +1166,18 @@ def cron_health(conn: psycopg.Connection, payloads: list[dict], *, now: datetime
         except Exception:  # noqa: BLE001 — a malformed artifact is skipped, never a failed status
             continue
 
-    # The newest DB snapshot (honest visibility — the page shows the last-snapshot age). A pure directory
-    # read (list_backups is skip-unreadable fail-open); None = the quiet "no snapshots yet" state. Writes
-    # nothing, so the test_admin_reads_write_NOTHING gate still holds (no table is touched).
+    # The newest DB snapshot, a directory read; None = the quiet "no snapshots yet" state.
     backups = list_backups()
     last_backup = _backup_out(backups[0]) if backups else None
 
-    # Phase 1B — the STATUS-level alarms (not one run's health): the run identity (I1/I2) and the backup
-    # age (B4). Both read files only (the artifacts + the backups dir), so the surface still writes nothing.
+    # the STATUS-level alarms (not one run's health): the run identity and the backup age. Both read
+    # files only (the artifacts + the backups dir).
     backend_sha = settings.image_sha
     status_alarms, cron_sha = _identity_alarms(payloads, backend_sha)
     backup_alarm = _backup_alarm(
         backups,
-        # S29: the boot gate's completeness rule, read lazily: newest-first down to the newest complete dump not
-        # in the future, reading only the 4 KB tails that answer rests on (the alarm reads nothing older)
+        # the boot gate's completeness rule, read lazily: newest-first down to the newest complete
+        # dump not in the future (the alarm reads nothing older)
         complete_through(now if now.tzinfo is not None else now.replace(tzinfo=tz), infos=backups),
         payloads,
         now=now,
@@ -1318,8 +1187,8 @@ def cron_health(conn: psycopg.Connection, payloads: list[dict], *, now: datetime
     )
     if backup_alarm:
         status_alarms.append(backup_alarm)
-    # M1 (a) — the last pass did not finish / crashed; (c) — a recorded night with no run artifact at all.
-    # (c) is skipped when (a) already fired: the dead pass's own artifact explains the night.
+    # the last pass did not finish or crashed; else a recorded night with no run artifact at all
+    # (skipped when the first fired: the dead pass's own artifact explains the night).
     unfinished_alarm = _unfinished_alarm(unfinished, tz)
     if unfinished_alarm:
         status_alarms.append(unfinished_alarm)
@@ -1328,7 +1197,7 @@ def cron_health(conn: psycopg.Connection, payloads: list[dict], *, now: datetime
         if orphan:
             status_alarms.append(orphan)
 
-    # the per-night PARTIAL line, shared by the gappy detail below ("2026-10-12: 4 of 12 theses")
+    # the per-night PARTIAL line, shared by the gappy detail below ("<asof>: 4 of 12 theses")
     partial_detail = "; ".join(f"{c.asof.isoformat()}: {c.describe()}" for c in partial)
 
     if last_run is None and in_flight_asof is not None:
@@ -1366,14 +1235,12 @@ def cron_health(conn: psycopg.Connection, payloads: list[dict], *, now: datetime
                 f"run(s) behind (last expected as-of {expected.isoformat()})",
             )
         elif missed_eff or partial:
-            # gappy: the edge is current and the last run clean, yet a recent night has no post-RUN_AT
-            # record — the wrong-day shape. As loud as stale (a hole is a missing run the edge check can't
-            # see); a clean window never mentions holes (honest loudness). G2c — the two shapes are named
-            # DISTINCTLY, because they call for different things: a night with NOTHING at all is a run that
-            # never fired, while a night whose only row is a DAYTIME one had a pass that ran on the prior
-            # session's bars and then a post-close pass that failed or never happened. Marking the second is
-            # the whole point of the cutoff: it used to read as covered. M1 — a PARTIAL night (some thesis
-            # in its roster has no on-time row: a pass killed mid-loop) is the third shape, named per night.
+            # gappy: the edge is current and the last run clean, yet a recent night has no
+            # post-RUN_AT record. As loud as stale; a clean window never mentions holes. The shapes
+            # are named distinctly because they call for different things: a night with nothing at
+            # all is a run that never fired; a night whose only row is a daytime one had a
+            # post-close pass that failed or never happened; a PARTIAL night (some thesis has no
+            # on-time row) is named per night.
             parts = []
             if missed_eff:
                 daytime_set = set(daytime_only)
@@ -1492,8 +1359,8 @@ def get_admin_status(
     a later session's pass — from the newest artifact that ran the check; never paged, never the verdict.
     """
     now = _now()
-    # The run artifacts, newest-first (a bounded file read): the M1 in-flight / did-not-finish read and the run
-    # row both come from this one list.
+    # The run artifacts, newest-first (a bounded file read): every artifact-sourced read below comes
+    # from this one list.
     payloads = list_run_logs(limit=20)
     h = cron_health(conn, payloads, now=now)
     tz, edge, expected, days_behind, stale = h.tz, h.edge, h.expected, h.days_behind, h.stale
@@ -1512,21 +1379,21 @@ def get_admin_status(
         h.cron,
     )
     settings = h.settings
-    # LATE-ONLY thesis-nights (L1's judge over the judged nights): informational, never the verdict.
+    # LATE-ONLY thesis-nights (the Scoreboard's late judge over the judged nights): informational,
+    # never the verdict.
     late_only = late_only_nights(conn, asofs=judged, tz=tz)
 
-    # G5a — the price-tape panel, from the artifacts ALREADY read above (no second read, no DB query): the
-    # "is it watched?" view for prices. None until a pass has evaluated recency.
+    # the feed freshness panel, from the artifacts already read above. None until a pass has
+    # evaluated recency.
     names = _NameGuard(conn, user.workspace_id)
     tape = _tape_out(payloads, names)
-    # T4 — the split-basis panel, from the same artifacts (no second read, no DB query)
+    # the split-basis panel, from the same artifacts (no second read, no DB query)
     split_defects = _split_out(payloads)
     # MISSING CLOSES — the night's quiet line + the loud still-missing closes, from the same artifacts (no DB)
     missing_closes = _missing_closes_out(payloads)
-    # T2 + Q8 + T3 — the price-feed repairs panel: the same artifacts' inventory overlaid with the LIVE
-    # repair log (SELECTs only — this surface still writes nothing). In a SAVEPOINT and fail-open: a fault
-    # reading the repair log costs the panel (null, the FE falls back to the freshness blocks — every row
-    # still shown, #9), never the status read.
+    # the price-feed repairs panel: the same artifacts' inventory overlaid with the LIVE repair log.
+    # In a SAVEPOINT and fail-open: a fault reading the repair log costs the panel (null), never the
+    # status read.
     price_repairs = None
     try:
         with conn.transaction():
@@ -1536,8 +1403,8 @@ def get_admin_status(
             "price-feed repairs panel failed (fail-open — the status read is unaffected)"
         )
 
-    # split plan S1 — how many splits on the list one source could not settle (the panel's loud count). A
-    # SELECT in a SAVEPOINT, fail-open like the repairs panel: a fault costs the count (null), never the read.
+    # how many splits on the list one source could not settle (the panel's loud count). A SELECT in
+    # a SAVEPOINT, fail-open like the repairs panel: a fault costs the count (null), never the read.
     splits_needs_review = None
     try:
         with conn.transaction():
@@ -1545,7 +1412,7 @@ def get_admin_status(
     except Exception:  # noqa: BLE001 — the count is a passenger on the status read
         _log.exception("split list count failed (fail-open — the status read is unaffected)")
 
-    # bad dates step 3 — how many held insider rows are OWED a steward decision (the "Held insider rows" panel's
+    # how many held insider rows are OWED a steward decision (the "Held insider rows" panel's
     # loud count). SELECTs in a SAVEPOINT, fail-open like the split count.
     insider_holds_owed = None
     try:
@@ -1554,7 +1421,7 @@ def get_admin_status(
     except Exception:  # noqa: BLE001 — the count is a passenger on the status read
         _log.exception("held insider rows count failed (fail-open — the status read is unaffected)")
 
-    # migration 0062 — how many stored fundamentals versions the data-quality set-aside skips (one QUIET line:
+    # how many stored fundamentals versions the data-quality set-aside skips (one QUIET line:
     # informational, never a cron verdict). A SELECT in a SAVEPOINT, fail-open like the split count.
     fundamentals_set_aside = None
     try:
@@ -1565,7 +1432,7 @@ def get_admin_status(
     except Exception:  # noqa: BLE001 — the count is a passenger on the status read
         _log.exception("set-aside count failed (fail-open — the status read is unaffected)")
 
-    # editions S5 — the Scoreboard editions' nightly page job, as its newest APPLIED run's one line (a file
+    # the Scoreboard editions' nightly page job, as its newest APPLIED run's one line (a file
     # read; no DB). Fail-open like the panels above: a fault costs the line (null), never the status read.
     editions_nightly = None
     try:
@@ -1573,7 +1440,7 @@ def get_admin_status(
     except Exception:  # noqa: BLE001 — the line is a passenger on the status read
         _log.exception("editions nightly line failed (fail-open — the status read is unaffected)")
 
-    # auth PR 2 — cards left on the DATA tenant (should be 0: a card belongs to a workspace). Fail-open.
+    # cards left on the DATA tenant (should be 0: a card belongs to a workspace). Fail-open.
     data_tenant_theses = 0
     try:
         with conn.transaction():
@@ -1587,8 +1454,8 @@ def get_admin_status(
             "data-tenant thesis count failed (fail-open — the status read is unaffected)"
         )
 
-    # V2 W0b — share counts and cash/burn under any workspace (should be 0 once the V2 move has run: V2 reads
-    # both from the data tenant only). Both tables are small. Fail-open like its neighbors.
+    # share counts and cash/burn under any workspace (should be 0: both are read from the data
+    # tenant only). Both tables are small. Fail-open like its neighbors.
     platform_rows_in_workspaces = 0
     try:
         with conn.transaction():
@@ -1604,7 +1471,7 @@ def get_admin_status(
             "platform-rows-in-workspaces count failed (fail-open — the status read is unaffected)"
         )
 
-    # 0080 — the registered OAuth clients, static and self-registered (a count only). Fail-open.
+    # the registered OAuth clients, static and self-registered (a count only). Fail-open.
     oauth_clients = None
     try:
         with conn.transaction():
@@ -1612,8 +1479,8 @@ def get_admin_status(
     except Exception:  # noqa: BLE001 — the count is a passenger on the status read
         _log.exception("oauth client count failed (fail-open — the status read is unaffected)")
 
-    # editions S7 — the automatic cut's one line, for seven days after it published the newest edition (a DB
-    # read of that edition). Fail-open like the line above.
+    # the automatic editions cut's one line, for seven days after it published the newest edition (a
+    # DB read of that edition). Fail-open like the line above.
     editions_cut = None
     try:
         with conn.transaction():
@@ -1628,9 +1495,9 @@ def get_admin_status(
     except Exception:  # noqa: BLE001 — the line is a passenger on the status read
         _log.exception("editions cut line failed (fail-open — the status read is unaffected)")
 
-    # the weekly company-list refresh, as its newest APPLIED run's one line (a file read), plus S28's conflict
-    # list from the newest FINISHED run, overlaid live (SELECTs in a SAVEPOINT; the T7 rows from the price-repairs
-    # read above). Fail-open.
+    # the company-list refresh, as its newest APPLIED run's one line (a file read), plus the
+    # conflict list from the newest FINISHED run, overlaid live (SELECTs in a SAVEPOINT, with the
+    # price-repairs read above). Fail-open.
     master_refresh = None
     try:
         master_refresh = _master_refresh_out(
@@ -1642,8 +1509,9 @@ def get_admin_status(
     except Exception:  # noqa: BLE001 — the line is a passenger on the status read
         _log.exception("company-list line failed (fail-open — the status read is unaffected)")
 
-    # V2 W3c — background extraction's one line: the newer of the nightly pass's block and the newest backfill /
-    # onboarding / by-hand run (two directory reads; no DB). Fail-open like the lines above.
+    # background extraction's one line: the newer of the nightly pass's block and the newest
+    # backfill / onboarding / by-hand run (two directory reads; no DB). Fail-open like the lines
+    # above.
     platform_extraction = None
     try:
         platform_extraction = _platform_extraction_out(
@@ -1764,11 +1632,10 @@ def _bounded(text: object, chars: int) -> str | None:
 def _nightly_reads(
     conn: psycopg.Connection, payloads: list[dict], *, now: datetime, timeout_s: float
 ) -> tuple[AdminNightlyIssuesOut | None, AdminNoSecFactsOut | None]:
-    """``(the Nightly issues block, the no-SEC-fundamentals count)`` (``pipeline/nightly_issues.py``). Each part is
-    read on its own: a part that raises reads as empty and sets ``read_error``, so a fault never reads as "nothing
-    wrong". The block is ``None`` only when nothing is true and every part was read; the count is ``None`` when
-    there are none, or when the stored-rows read failed (it cannot tell a newly missing company from one SEC never
-    had)."""
+    """``(the Nightly issues block, the no-SEC-fundamentals count)``. A part that raises reads as
+    empty and sets ``read_error``, so a fault never reads as "nothing wrong". The block is
+    ``None`` only when nothing is true and every part was read; the count is ``None`` when there
+    are none or the stored-rows read failed."""
     failed_parts: list[str] = []
 
     def safe(what: str, fn, default):
@@ -1928,16 +1795,10 @@ def _master_refresh_out(
     conn: psycopg.Connection | None = None,
     repairs: AdminPriceRepairsOut | None = None,
 ) -> AdminMasterRefreshOut | None:
-    """The company-list refresh's newest applied artifact -> its one Admin line (``None`` until it has run).
-    The line is the job's own (``MasterPlan.admin_line``) — composed once, where the run's facts are.
-
-    S28 — the conflicts come from ``finished``, the newest FINISHED run (``doc`` itself when it finished; a failed
-    run has no plan, so the last known list stays readable and ``conflicts_from`` names its date), overlaid live by
-    ``company_list_conflicts.conflicts_out`` (SELECTs only).
-
-    S28 PR 2 — ``attention`` is true while an OWED conflict stands (touching a live basket, neither acknowledged
-    nor renamed by the steward) or when the newest run failed: a conflict nobody owes repeats weekly and never keeps
-    the line loud (WB#3). ``renames`` lists the steward's standing renames with their Undo, conflict or not.
+    """The company-list refresh's newest artifact -> its one Admin line (``None`` until it has run).
+    The conflicts come from ``finished``, the newest finished run (``conflicts_from`` names its date
+    when it is older than ``doc``), overlaid live. ``attention`` is true while an owed conflict
+    stands or when the newest run failed (WB#3). ``renames`` lists the steward's standing renames.
     """
     if not doc or not doc.get("admin_line") or not doc.get("started_at"):
         return None
@@ -2031,7 +1892,7 @@ def not_a_session_detail(today: date, why: str) -> str:
     )
 
 
-# The fixed 503 when the run lock cannot be probed (security hardening PR 2: never the connection text alone).
+# The fixed 503 when the run lock cannot be probed (never the connection text alone).
 RUN_LOCK_UNREACHABLE = "The daily-run lock could not be checked because the database cannot be reached. Try again in a moment."
 
 
@@ -2110,10 +1971,9 @@ def get_run_daily_job(job_id: str) -> AdminRunJobStatus:
     )
 
 
-# --- Backups (Slice 4): the operator DB-snapshot button — create + list + retain (NEVER restore) ---
+# --- Backups: the operator DB-snapshot button — create + list + retain (NEVER restore) ---
 # Like /admin/runs, none of these takes a get_conn dep: create kicks a job (the job shells pg_dump with
-# its OWN connection), the poll reads the in-process registry, and the list is a pure file read — so the
-# router still owns no tables (reinforces the writes-nothing bound).
+# its OWN connection), the poll reads the in-process registry, and the list is a file read.
 
 
 @router.post("/backup", status_code=202, response_model=BackupJobRef)

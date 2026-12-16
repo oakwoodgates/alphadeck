@@ -1,18 +1,9 @@
-"""The Track Record by Cap Tier dashboard's API (``docs/dashboards/track-record.md``): what the tape did after each
-Armed call, by market-cap tier at the event, at fixed horizons, against IWM and SPY, with n and the hit rate in every
-cell. It READS the Scoreboard's own arm episodes (``scoreboard.record.scoreboard_records``, the same editions and the
-same honesty policies the Scoreboard route takes, and the same default edition: a request that names none reads the
-newest published edition, or the record, Edition 0, when none is published) and, for the companies on those episodes,
-each one's bars, share facts (the Workbench's and the filing covers': ``pit.fundamentals_facts`` rows of
-``COVER_METRIC``) and split list through the point-in-time view the Cockpit builds, the benchmarks' bars and which companies have a data flag that
-reaches their price readings (``dashboards.baskets.price_flags``). The request's one
-``serve_view(asof)`` pair (``known_at`` + ``clock``) is threaded into every one of those reads. The pure compute is
-``dashboards/track_record.py``; the page's whole read is computed once per (edition, honesty policies, clock, as-of) in
-the shared dashboard cache (``dashboards/cache.py``, ``docs/DASHBOARDS.md`` rule 7), and tiering, slicing, filtering
-and the entry toggle are the page's. Its wire models live here, not in ``app/schemas_api.py`` (rule 8).
-
-Display only (rule 1): no write, no LLM, no ``call_for_thesis``. It imports only the Scoreboard modules the
-Scoreboard route already imports, so it loads in the lean prod image (no ``duckdb``).
+"""The Track Record by Cap Tier dashboard's API (``docs/dashboards/track-record.md``): what
+the tape did after each Armed call, by market-cap tier, at fixed horizons, against IWM and
+SPY. It reads the Scoreboard's arm episodes and those companies' bars, share facts, splits
+and price flags, and hands them to ``dashboards/track_record.py``; the read is cached per
+(edition, honesty policies, clock, as-of). It imports only Scoreboard modules the Scoreboard
+route imports, so it loads in the lean prod image (no ``duckdb``).
 """
 
 from __future__ import annotations
@@ -69,17 +60,17 @@ router = APIRouter(prefix="/track-record")
 READ_CHUNK = 40
 
 # The share-fact columns the cap reads; the rest of the row is dropped as the view is read.
-# F9: ``filing_accepted`` / ``recorded_at`` say when a count was PUBLIC (``dashboards.market_cap.share_public_at``);
-# ``id`` / ``ingested_at`` (the store write on a history read) break a same-date tie in the one pick (V2 W2a,
-# ``domain.platform_values.pick_current``: the newest write wins)
+# ``filing_accepted`` / ``recorded_at`` say when a count was public
+# (``dashboards.market_cap.share_public_at``); ``id`` / ``ingested_at`` break a same-date tie in
+# the one pick (``domain.platform_values.pick_current``: the newest write wins)
 SHARE_COLUMNS = (
     "shares",
     "valid_from",
     "ads_ratio",
     "ads_ratio_status",
-    "ads_shares_per_ads",  # W4 (0222): the exact ratio and a stated change's date (``domain.ads``)
+    "ads_shares_per_ads",  # the exact ratio and a stated change's date (``domain.ads``)
     "ads_ratio_changes_on",
-    "ads_ratio_read_on",  # 0229: the day the ratio was read, and the share basis the count is stated on
+    "ads_ratio_read_on",  # the day the ratio was read, and the share basis the count is stated on
     "count_basis_date",
     "filing_accepted",
     "recorded_at",
@@ -323,11 +314,9 @@ def read_companies(
     *,
     workspace: UUID,
 ) -> dict[UUID, CompanyData]:
-    """Each company's bars, share facts (the Workbench's, and the filing covers' ``COVER_METRIC`` rows of
-    ``fundamentals_facts``, the cap's fallback) and split list through the request's point-in-time view
-    (``known_at`` + ``clock`` from ``serve_view``), ``READ_CHUNK`` companies per view and UNBOUNDED in time: an
-    episode can sit anywhere in a name's history. ``view_day`` is the view's market day, the scale a history view's
-    bars are on.
+    """Each company's bars, share facts, cover rows and split list, ``READ_CHUNK`` companies
+    per view and unbounded in time: an episode can sit anywhere in a name's history.
+    ``view_day`` is the view's market day, the scale a history view's bars are on.
     """
     out: dict[UUID, CompanyData] = {}
     for i in range(0, len(sids), READ_CHUNK):
@@ -384,12 +373,9 @@ def read_benchmarks(
 
 
 def ended_companies(stopped: list[UUID], reads: dict[UUID, PriceFlagRead], asof: date) -> set[UUID]:
-    """Which stopped-feed-only companies really ENDED, by the platform's existing reading (never re-derived): the
-    nightly's closed classifier (``tape_health.classify_stop``, carried on the run artifact as the data flags read
-    it) holds a ``closed_at`` (an SEC delisting form) on or before the as-of for THIS stop. Nothing else ends a
-    company: the security master's ``status`` is a listing-presence heuristic, never a delisting verdict (and is
-    NULL on many rows), and a company with no nightly reading (one off every live card) cannot be told, so it is
-    not claimed to have ended."""
+    """Which stopped-feed-only companies ended: the nightly run's reading holds a
+    ``closed_at`` on or before the as-of for this same stop. Nothing else ends a company; one
+    with no nightly reading is not claimed to have ended."""
     if not stopped:
         return set()
     readings, _ = flags_reader.run_reads()

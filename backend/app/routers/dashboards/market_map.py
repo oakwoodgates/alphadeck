@@ -1,10 +1,9 @@
-"""The Market Map dashboard's API (``docs/dashboards/market-map.md``): one GET over every live card, at the as-of
-dial. It READS the cards (``cards_as_of``: archived excluded, each card's roster as of the as-of), reads which
-companies' data flags reach their price readings (``dashboards.baskets.price_flags``), reads each remaining
-company's bars, share counts and splits ONCE through the same point-in-time view the Cockpit builds, and hands the
-result to the pure ``dashboards/market_map.py``. The heavy read is cached per as-of in the shared dashboard cache
-(``dashboards/cache.py``, ``docs/DASHBOARDS.md`` rule 7). The payload is READINGS, not a layout: the page groups,
-weighs, colors and lays out the tiles itself. Its wire models live here, not in ``app/schemas_api.py`` (rule 8).
+"""The Market Map dashboard's API (``docs/dashboards/market-map.md``): one GET over every live
+card, at the as-of dial. It reads the cards and rosters as of the as-of, the price flags, and
+each unflagged company's bars, share counts and splits once, and hands the result to the
+pure ``dashboards/market_map.py``. The heavy read is cached per as-of (``docs/DASHBOARDS.md``
+rule 7). The payload is readings, not a layout: the page groups, weighs, colors and lays out
+the tiles itself.
 """
 
 from __future__ import annotations
@@ -160,11 +159,10 @@ def read_company(
     member: DisplayMember,
     withhold: Mapping[str, Any] | None = None,
 ) -> CompanyReading:
-    """One company from the point-in-time view: its as-of bars, the ``trailing_returns`` member, and the share
-    count the cap rests on (the Workbench's, else the filing cover's when it is recent and a share count, judged
-    against the as-of; the cover read only when there is no Workbench count). The split list is read only when a count and a close are both on file.
-    ``withhold`` = the company's standing withhold row (``platform_values.stale.withhold_rows``; None on a history
-    view): a Workbench count the steward withheld gives no cap (``withheld``), and no cover count stands in.
+    """One company's as-of bars, its member reading and its approximate cap. The fundamentals
+    are read only when there is no Workbench share count (``pick_shares`` decides).
+    ``withhold`` is the company's standing withhold row (None on a history view): a withheld
+    Workbench count gives no cap, and no other count stands in.
     """
     bars = [b for b in pit.price_history(sid) if b.get("close") is not None]
     workbench = pit.shares_outstanding_facts(sid)

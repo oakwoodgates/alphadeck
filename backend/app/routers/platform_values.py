@@ -1,17 +1,9 @@
-"""The USER'S READ of platform values (V2 W5a; ``docs/PLATFORM_VALUES.md``, "The user's read").
+"""The user's read of platform values (``docs/PLATFORM_VALUES.md``, "The user's read"): share count
+and cash/burn for every company on one of the caller's cards, or for one company.
 
-- ``GET /platform-values/theses/{thesis_id}`` — both values of every company on one of the caller's cards;
-- ``GET /platform-values/{security_id}`` — both values of one company.
-
-A company's share count and cash/burn are shared data: any signed-in user (the steward too) reads any company in
-the master; an unknown id is 404. A card is the caller's own: another workspace's thesis is 404, through the same
-ownership choke point every thesis route uses (``app.deps.get_thesis_or_404``). Each value carries its state in
-the user's words (``platform_values.words``), who set it as a kind (never an email), and the caller's own flag
-(``my_flag``). A value awaiting the steward carries its filing and passages and NO figure (approved B1 (b)).
-
-No ``asof``: this is the CURRENT state. The static ``theses`` path is declared before ``{security_id}``. Read-only.
-Mounted with the plain user gate (``_USER`` in ``app/main.py``). Response models carry no limits (built from stored
-rows); every URL field is ``HttpUrlOut``, built through ``domain.links.source_url``.
+Values are shared data; a card is the caller's own (``get_thesis_or_404``). Each value carries its
+state in the user's words, who set it as a kind (never an email), and the caller's own flag. A value
+awaiting the steward carries its filing and no figure. No ``asof``: this is the current state.
 """
 
 from __future__ import annotations
