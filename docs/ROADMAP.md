@@ -97,9 +97,9 @@ on-chain data, Stooq and Tiingo prices, paid borrow and options data ([DATA_SOUR
 
 - Trade execution, brokerage writes, position sizing and portfolio-risk management: the firm's systems own them
   ([INVARIANTS](INVARIANTS.md), 5).
-- Intraday or streaming data, options-gamma and paid borrow-data signals, crypto, commodities and prediction
-  markets, a separate graph database.
-- Teams or shared workspaces, user-login SSO and impersonation. A private workspace per user is built
+- Not built and not scheduled, but not ruled out (propose them like any other work): intraday or streaming data,
+  options-gamma and paid borrow-data signals, crypto, commodities and prediction markets, a separate graph
+  database, teams or shared workspaces, user-login SSO and impersonation. A private workspace per user is built
   ([AUTH](AUTH.md), [TENANT_SCOPES](TENANT_SCOPES.md)), and so is OAuth sign-in for agent connectors
   ([CONNECTORS](CONNECTORS.md)).
 - **Row-level security.** Not planned. Tenant isolation is the scope map and its tests; a raw query that names the

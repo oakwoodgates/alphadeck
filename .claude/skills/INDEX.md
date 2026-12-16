@@ -77,6 +77,12 @@ Use when asked to merge or land a PR or a set of PRs into main and prove main ha
 
 `.claude/skills/land-pr/SKILL.md`
 
+## oversee-build
+
+Use when the operator asks the main session to build, implement, fix or refactor product code: plan it, brief a `builder`, review its plan and diff, verify on dev and bring the operator in once. Not for a dispatched builder.
+
+`.claude/skills/oversee-build/SKILL.md`
+
 ## predecessor-research
 
 Use when researching the owed predecessor-link rows on Admin, Price feed repairs: brief a research agent and a separate fact-check agent to classify each by succession scenario and return a click list. Read-only; every click is the steward's.
