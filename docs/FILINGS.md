@@ -235,11 +235,14 @@ in `domain/config.py`).
 The split list (`security_split`) confirms a split only when two independent sources, the company's own filing
 and Massive.com's split reference, agree exactly on ratio and first session (`domain/splits.decide`). The filings
 read: 8-Ks under items 3.03 and 5.03 (a charter amendment) and 7.01 and 8.01 (without
-one), 6-Ks and Reg A forms (`backfill_splits.SPLIT_8K_ITEMS`, `SEC_FORMS`). Each is read once, as its full
-submission, by the deterministic extractor `ingest/edgar/split_filing.py`, keeping the located passage verbatim.
+one) or with items not yet resolved, 6-Ks and Reg A forms (`backfill_splits.SPLIT_8K_ITEMS`, `SEC_FORMS`). The
+stored 8-K tape is read by item, not form, so a stored succession report with a split item is read too. Each is
+read once, as its full submission, by the deterministic extractor `ingest/edgar/split_filing.py`, keeping the
+located passage verbatim.
 
-- **Screens.** A date more than `HISTORICAL_GAP_DAYS` before the filing is a past split's. A 6-K or charter
-  8-K goes through the restatement screen (`extract_split_screened`), which only removes readings. Each filing is
+- **Screens.** A date more than `HISTORICAL_GAP_DAYS` before the filing is a past split's. A 6-K, or an 8-K
+  that is not a catch-all (a charter item, or items not resolved), goes through the restatement screen
+  (`extract_split_screened`), which only removes readings; Reg A and any other form are read unscreened. Each filing is
   read knowing the company's confirmed splits (`backfill_splits.known_for`): a ratio equal to one, stated as done,
   is that past split's.
 - **The newest filing wins** (`domain.splits.supersedes`): a later filing filed by the date an earlier one states,
