@@ -1,0 +1,28 @@
+{
+  "questions": [
+    {
+      "question": "The card was Warming last night and is identical tonight. Does tonight's scheduled pass write a row?",
+      "answer": "Yes: no row exists for tonight, so the first pass appends; only a same-night re-run with an identical card writes nothing."
+    },
+    {
+      "question": "An Armed card gains a second armed name and its verdict stays `core_entry`. What is sent?",
+      "answer": "No transition push; one quiet pass-end digest line for the new name, marked \"(re-arm)\" if it was armed on an earlier honest row."
+    },
+    {
+      "question": "A card goes from Armed to Warming after a breakdown. Is anyone told?",
+      "answer": "Only the log: the move classifies `record_only` and is never posted."
+    },
+    {
+      "question": "A workspace has no user webhook and no super admin. Where does its loud push go?",
+      "answer": "The log only; the operator's channel is reached only by a workspace with an enabled super admin."
+    },
+    {
+      "question": "A user logs a take on a Warming card. What is stored, and what changes?",
+      "answer": "One `operator_decision` take row with the latest recorded state and verdict; the next read assembles Managing, and the nightly records it without a push."
+    },
+    {
+      "question": "Does `GET /theses/{id}/call` ever write to `calls`?",
+      "answer": "No: it recomputes with `record=False`; `pipeline.daily` and `pipeline.backfill` append through `record_if_changed`, and the `pipeline.run` CLI appends without the compare."
+    }
+  ]
+}

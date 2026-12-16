@@ -12,7 +12,7 @@ This is the overview. Each step's full detail, the fields extracted and every br
 
 ## Overview
 
-What happens to a `CallCard` once it is assembled. The nightly pass (`pipeline.daily`) decides whether a night runs at all and whether a thesis's ingest was healthy enough to record; it assembles the card without writing, reads the latest call of record at or before the night as the baseline, and appends to the immutable `calls` log only when that night holds no row yet or the card differs in substance from the night's latest row. After the commit, a state or verdict move against the baseline becomes a `TransitionEvent` that the pure push policy sorts into loud (into Armed, or an armed upgrade), quiet (another armed-to-armed move) or record-only (every move to a non-Armed state); names newly armed inside a card that stayed Armed go into one quiet digest per workspace at the end of the pass. Each workspace's pushes go to its users' own Slack webhooks, else the operator's channel when the workspace holds a super admin, else the log. Separately, `GET /theses/{id}/call` recomputes the card live and writes nothing, the Board's record view reads the row in effect, and a user's take, pass, close or void (a take on a card that is not Armed is the gate override) appends to the decision log, which the next read turns into a position.
+What happens to a `CallCard` once it is assembled. The nightly pass (`pipeline.daily`) decides whether a night runs at all and whether a thesis's ingest was healthy enough to record; it assembles the card without writing, reads the latest call of record at or before the night as the baseline, and appends to the immutable `calls` log only when that night holds no row yet or the card differs in substance from the night's latest row. After the commit, a state or verdict move against the baseline becomes a `TransitionEvent` that the pure push policy sorts into loud (into Armed, or an armed upgrade), quiet (another armed-to-armed move) or record-only (every move to a non-Armed state); names newly armed inside a card that stayed Armed go into one quiet digest per workspace at the end of the pass. Each workspace's pushes go to its users' own Slack webhooks, else the operator's channel when the workspace holds an enabled super admin, else the log. Separately, `GET /theses/{id}/call` recomputes the card live and never writes `calls` (it fills only the call cache), the Board's record view reads the row in effect, and a user's take, pass, close or void (a take on a card that is not Armed is the gate override) appends to the decision log, which the next read turns into a position.
 
 - The `calls` log of record: one appended row per thesis per recorded night (more only when a same-night re-run changes the card), with `ingest_fresh`, `ingest_errors`, `config_hash`, `code_sha` and `run_kind` stamped beside the card.
 - Pushes: a `TransitionEvent` per state or verdict move (loud `armed` / `upgrade`, quiet `downgrade` / `mixed` / `changed`, never-sent `record_only`), and one quiet pass-end digest per workspace of names newly armed in already-Armed cards.
@@ -57,14 +57,14 @@ What happens to a `CallCard` once it is assembled. The nightly pass (`pipeline.d
 - **5. Where a Push Goes** (notify/__init__.py::notifier_for_workspace · SlackNotifier · LogNotifier · user_meta_repo.webhooks_by_workspace)
   - `DEST` The Workspace's Notifier: Read once before the loop: every enabled user's own Slack webhook from the Settings page, deduplicated; else the ...
   - `SLACK` One POST per URL: Every push the class allows is posted once to each of the workspace's URLs; one bad URL never ...
-  - `LOGLINE` The Log Record: Every transition and every digest is logged once, before any push decision, whatever the class and however many ...
+  - `LOGLINE` The Log Record: Every transition and every digest is logged once, before the notifier decides whether to post, whatever the class ...
   - `DELIV` user_meta.slack_last_*: After each armed-call push (loud or quiet) or digest POST to a user's own webhook, the pass records ...
 - **6. Live Read, Record Read and the Decision Log** (app/routers/theses.py::get_call · list_theses · post_decision · repositories/decisions_repo.py)
-  - `LIVE` The Live Card: Recomputed from the facts on every read (cached per workspace token).
+  - `LIVE` The Live Card: Recomputed from the facts on every read; it writes only the call cache, never `calls`.
   - `RECREAD` The Record in Effect: The nightly call of record in effect at D for each thesis: the row with the greatest (asof ...
   - `DECIDE` Log a Take, Pass, Close or Void: Logs a decision the user made elsewhere; nothing routes or blocks.
   - `D_OVERRIDE` A Take While the Card Is Not Armed?: The server has no override action and never checks the state: a take is accepted in any state.
-  - `OVERRIDE` Take with a Not-Armed Stance: The row stores the state and verdict of the latest call of record at logging time (newest as-of ...
+  - `OVERRIDE` Take with a Not-Armed Stance: Like every decision row, the take stores the state and verdict of the latest call of record at ...
   - `DLOG` operator_decision: One row per decision under the thesis's workspace: action, `decision_date` (valid time), security, shares, price, reason, `voids`, the ...
   - `POSITION` Open Position -> Managing: The latest non-voided take or close with `decision_date <= asof` and `recorded_at <= known_at` decides: a take is an open position, a ...
 
@@ -85,14 +85,14 @@ What happens to a `CallCard` once it is assembled. The nightly pass (`pipeline.d
 
 ## Scenarios
 
-1. A card moves into Armed on tonight's pass: `IN_PASS -> D_ASOF [allowed] -> D_CATCHUP [run, lock held] -> D_ONTIME [no: ingest the thesis] -> D_GATE [record] -> CARD -> PRIOR -> D_SAMEASOF [none for D] -> APPEND [committed] -> CALLS_LOG -> D_MOVE [moved] -> D_CLASS [armed / upgrade] -> LOUD -> DEST [a webhook] -> SLACK [a user's own URL] -> LOGLINE -> DELIV`
+1. A card moves into Armed on tonight's pass: `IN_PASS -> D_ASOF [allowed] -> D_CATCHUP [run, lock held] -> D_ONTIME [no: ingest the thesis] -> D_GATE [record] -> CARD -> PRIOR -> D_SAMEASOF [none for D] -> APPEND [committed] -> CALLS_LOG -> D_MOVE [moved] -> D_CLASS [armed / upgrade] -> LOUD -> DEST [always] -> LOGLINE -> SLACK [a user's own URL] -> DELIV`
 2. A second pass the same night, card unchanged: `IN_PASS -> D_ASOF [allowed] -> D_CATCHUP [run, lock held] -> D_ONTIME [no: ingest the thesis] -> D_GATE [record] -> CARD -> PRIOR -> D_SAMEASOF [row for D exists] -> D_CANON [identical] -> NOROW`
 3. The last armed name de-arms: `IN_PASS -> D_ASOF [allowed] -> D_CATCHUP [run, lock held] -> D_ONTIME [no: ingest the thesis] -> D_GATE [record] -> CARD -> PRIOR -> D_SAMEASOF [none for D] -> APPEND [committed] -> CALLS_LOG -> D_MOVE [moved] -> D_CLASS [record_only] -> RECORD_ONLY [logged, never posted] -> DEST [always] -> LOGLINE`
-4. A second name arms, verdict unchanged: `IN_PASS -> D_ASOF [allowed] -> D_CATCHUP [run, lock held] -> D_ONTIME [no: ingest the thesis] -> D_GATE [record] -> CARD -> PRIOR -> D_SAMEASOF [none for D] -> APPEND [committed] -> CALLS_LOG -> D_MOVE [no move, or no baseline] -> NOPUSH -> DIGEST [pass end] -> SEND_DIGEST -> DEST [a webhook] -> SLACK`
+4. A second name arms, verdict unchanged: `IN_PASS -> D_ASOF [allowed] -> D_CATCHUP [run, lock held] -> D_ONTIME [no: ingest the thesis] -> D_GATE [record] -> CARD -> PRIOR -> D_SAMEASOF [none for D] -> APPEND [committed] -> CALLS_LOG -> D_MOVE [no move, or no baseline] -> NOPUSH -> DIGEST [pass end] -> SEND_DIGEST -> DEST [always] -> LOGLINE -> SLACK`
 5. A cache-only run on a dev stack: `IN_PASS -> D_ASOF [allowed] -> D_CATCHUP [run, lock held] -> D_ONTIME [no: ingest the thesis] -> D_GATE [withhold] -> WITHHELD`
 6. A catch-up after the host was off: `IN_PASS -> D_ASOF [allowed] -> D_CATCHUP [run, lock held] -> D_ONTIME [yes] -> SKIPPED`
 7. The user logs an early entry on a Warming card: `DECIDE -> D_OVERRIDE [yes] -> OVERRIDE -> DLOG -> POSITION [next read] -> LIVE`
-8. The live card and the record disagree: `CARD [same assembly, record=False] -> LIVE -> CALLS_LOG [row in effect at D] -> RECREAD`
+8. The live card and the record disagree: `CARD [same assembly, record=False] -> PRIOR -> D_SAMEASOF [none for D] -> APPEND -> CALLS_LOG [row in effect at D] -> RECREAD -> LIVE`
 
 ## Code
 
@@ -145,12 +145,12 @@ What happens to a `CallCard` once it is assembled. The nightly pass (`pipeline.d
 
 ## Acceptance questions
 
-1. The card was Warming last night and is identical tonight. Does tonight's scheduled pass write a row? (Yes: no row exists for tonight, so the first pass appends; only a same-night re-run with an identical card writes nothing.)
-2. An Armed card gains a second armed name and its verdict stays `core_entry`. What is sent? (No transition push; one quiet pass-end digest line for the new name, marked "(re-arm)" if it was armed on an earlier honest row.)
-3. A card goes from Armed to Warming after a breakdown. Is anyone told? (Only the log: the move classifies `record_only` and is never posted.)
-4. A workspace has no user webhook and no super admin. Where does its loud push go? (The log only; the operator's channel is reached only by a workspace with an enabled super admin.)
-5. A user logs a take on a Warming card. What is stored, and what changes? (One `operator_decision` take row with the latest recorded state and verdict; the next read assembles Managing, and the nightly records it without a push.)
-6. Does `GET /theses/{id}/call` ever write to `calls`? (No: it recomputes with `record=False`; `pipeline.daily` and `pipeline.backfill` append through `record_if_changed`, and the `pipeline.run` CLI appends without the compare.)
+1. The card was Warming last night and is identical tonight. Does tonight's scheduled pass write a row?
+2. An Armed card gains a second armed name and its verdict stays `core_entry`. What is sent?
+3. A card goes from Armed to Warming after a breakdown. Is anyone told?
+4. A workspace has no user webhook and no super admin. Where does its loud push go?
+5. A user logs a take on a Warming card. What is stored, and what changes?
+6. Does `GET /theses/{id}/call` ever write to `calls`?
 
 ## Related
 

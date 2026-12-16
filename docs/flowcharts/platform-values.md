@@ -113,8 +113,8 @@ How a company's share count or its cash and burn comes to be shown. Late in the 
 1. A clean quarterly share count is applied overnight: `IN_PASS -> D_RUN [run] -> WORKLIST [due, in order] -> EXTRACT_ONE [fetch first] -> FETCH [ExtractionResult] -> PLAN [AUTO] -> SETTLE [settled] -> D_ACTION [apply] -> APPLY -> FACTS [the versions] -> STATE [the same pick and state] -> USERREAD -> SCREENS -> CAP [stated] -> CAPSHOWN -> NOTCALL`
 2. A flagged reading waits and the steward approves it: `IN_PASS -> D_RUN [run] -> WORKLIST [due, in order] -> EXTRACT_ONE [fetch first] -> FETCH [ExtractionResult] -> PLAN [flag or nothing] -> CAND [the flag that waits] -> STATE -> QUEUE [the steward opens a company] -> D_CLICK [Approve] -> APPROVE -> CORR_RULE [shown] -> WRITE [the steward's version] -> DECISIONS -> FACTS`
 3. A newer filing arrives for a count the steward set: `EXTRACT_ONE [fetch first] -> FETCH [ExtractionResult] -> PLAN [AUTO] -> SETTLE [settled] -> D_ACTION [apply] -> APPLY -> FACTS [the versions] -> STATE`
-4. A user flags a count; the steward keeps it: `USER -> D_FLAG [raised] -> FLAGSTORE [a user's raise] -> SLACK -> QUEUE -> CLOSE [closes the row]`
-5. Massive.com and the audit disagree with a count; the steward fixes it: `VENDOR_WEEK -> VENDOR_READ -> COMPARE -> EVIDENCE_UI -> AUDIT -> ARTIFACT [must see] -> RAISE_FIND [origin audit] -> FLAGSTORE [open flags and findings] -> QUEUE [the steward opens a company] -> D_CLICK [Fix] -> FIX -> CORR_RULE [shown] -> WRITE -> DECISIONS -> CLOSE [closes the row]`
+4. A user flags a count; the steward keeps it: `USER -> D_FLAG [raised] -> FLAGSTORE [a user's raise] -> SLACK -> QUEUE -> CLOSE [closes the row] -> FLAGSTORE [a user's raise]`
+5. Massive.com and the audit disagree with a count; the steward fixes it: `VENDOR_WEEK -> VENDOR_READ -> COMPARE -> EVIDENCE_UI -> AUDIT -> ARTIFACT [must see] -> RAISE_FIND [origin audit] -> FLAGSTORE [open flags and findings] -> QUEUE [the steward opens a company] -> D_CLICK [Fix] -> FIX -> CORR_RULE [shown] -> WRITE -> DECISIONS -> CLOSE [closes the row] -> FLAGSTORE [open flags and findings]`
 6. A post-split count with no share basis is held: `PLAN [AUTO] -> SETTLE [held] -> CAND [the flag that waits] -> STATE [the picked count] -> QUEUE [the steward opens a company] -> D_CLICK [Fix] -> FIX -> CORR_RULE [shown] -> WRITE -> CAP [withheld] -> CAPWITHHELD`
 7. A cache-only pass on a dev stack: `IN_PASS -> D_RUN [no] -> OFF`
 
@@ -175,12 +175,12 @@ How a company's share count or its cash and burn comes to be shown. Late in the 
 
 ## Acceptance questions
 
-1. The steward fixed a share count last month and the company files a newer 10-Q with a clean cover count tonight. What is shown tomorrow? (The new count, stamped `auto`, state `from_filing`: the machine applies a strictly newer filing whoever set the value shown, unless the company is pinned.)
-2. The extractor flags a cash value for a company with nothing shown. What does a user see, and what does the steward see? (The user sees awaiting the steward with the filing and passages, never the figure; the steward sees the candidate in the queue and can Approve, Fix or Dismiss it.)
-3. A user flags a share count they think is wrong. Does the value change, and who is told? (No value changes; one Slack message reaches the steward saying "a user", the company joins the queue, and the steward closes it as kept or fixed.)
-4. Massive.com's count differs from the count shown by a factor of three. What happens without a click? (A reading is stored and the audit lists the value MUST SEE; nothing else: no flag, no value change, until the steward raises a finding and decides.)
-5. Why is a company's market cap blank on a dashboard while its share count is shown on the Workbench? (The cap is withheld with a reason, for example the share basis is not settled across a split, the ADS ratio was not read, or the price readings are held.)
-6. Does any call, grade or trigger read a share count or a cash value? (No: the detector protocol has no accessor for these tables and no call-path module imports them.)
+1. The steward fixed a share count last month and the company files a newer 10-Q with a clean cover count tonight. What is shown tomorrow?
+2. The extractor flags a cash value for a company with nothing shown. What does a user see, and what does the steward see?
+3. A user flags a share count they think is wrong. Does the value change, and who is told?
+4. Massive.com's count differs from the count shown by a factor of three. What happens without a click?
+5. Why is a company's market cap blank on a dashboard while its share count is shown on the Workbench?
+6. Does any call, grade or trigger read a share count or a cash value?
 
 ## Related
 

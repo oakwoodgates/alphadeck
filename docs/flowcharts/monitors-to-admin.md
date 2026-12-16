@@ -110,11 +110,11 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 
 ## Scenarios
 
-1. A Vendor Tape Mixes Two Split Bases: `ENTRY [each scan] -> SB_SCAN -> ART -> HEALTH -> SB_ADMIN -> SB_CLICK -> SB_USER [data flags] -> FLAGS`
-2. A Form 4 Row Is Held for an Impossible Date: `ENTRY -> AM_SCAN -> HO_SCAN -> HEALTH -> HO_ADMIN -> HO_CLICK -> HO_USER -> FLAGS`
+1. A Vendor Tape Mixes Two Split Bases: `ENTRY [each scan] -> SB_SCAN -> ART [new items] -> HEALTH -> SB_ADMIN -> SB_CLICK -> SB_USER [data flags] -> FLAGS`
+2. A Form 4 Row Is Held for an Impossible Date: `ENTRY [blocks] -> ART [new items] -> HEALTH -> HO_SCAN -> HO_ADMIN -> HO_CLICK -> HO_USER`
 3. A Pinned Rename Adopts Itself: `ENTRY -> RP_SCAN [pinned rows] -> AA_SCAN [writes] -> AA_ADMIN -> AA_CLICK -> AA_USER`
-4. A Stored Close Disagrees with Massive.com: `ENTRY -> MC_SCAN -> XC_SCAN [no block] -> ART -> XC_ADMIN -> XC_CLICK -> XC_USER [no page] -> NOPAGE`
-5. The Splits-applied Check Fails: `ENTRY -> AU_SCAN [fails] -> HEALTH -> AU_ADMIN -> ISSUES -> AU_CLICK`
+4. A Stored Close Disagrees with Massive.com: `ENTRY [blocks] -> MC_SCAN -> ART -> XC_SCAN [no block] -> XC_ADMIN -> XC_CLICK -> XC_USER [no page] -> NOPAGE`
+5. The Splits-applied Check Fails: `ENTRY [blocks] -> AU_SCAN [fails] -> ART [new items] -> HEALTH -> AU_ADMIN -> AU_CLICK`
 
 ## Code
 

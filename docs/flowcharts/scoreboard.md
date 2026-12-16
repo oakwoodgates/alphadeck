@@ -161,12 +161,12 @@ How the platform scores itself, computed on every read and never stored. `GET /s
 
 ## Acceptance questions
 
-1. A thesis-night holds an on-time row and a late re-run row with a different card. Which one is scored by default? (The on-time row: under the default exclude policy the late row is dropped before the per-night pick, and the night is listed in `late_nights` with the on-time row named.)
-2. An episode armed three weeks ago is still armed and its `exit_by` is next week. Does its return enter `false_arm_rate`? (No: it is not matured, so it stays on the ledger with a running return; only `exit_by <= asof` episodes are eligible.)
-3. Four eligible episodes have matured. What does the page show for the arm-timing metric? (Its n and the countdown, not the statistic: n < 5 sets `insufficient_n`.)
-4. A user logs a take on a Warming card and no episode covers that date. How is it scored? (As an off-record span with the stance frozen on the take; it is an override and counts in `n_overrides`.)
-5. A request names no edition and the workspace has published Edition 2. Which source is read? (`EditionSource` over Edition 2's frozen pages; `edition=0` would read the `calls` log.)
-6. What does a Track Record cell compare a micro-cap arm's 20-session return against? (IWM's return over the same entry and end dates by default, or SPY or raw; no null baseline. With fewer than ten episodes the cell shows n only.)
+1. A thesis-night holds an on-time row and a late re-run row with a different card. Which one is scored by default?
+2. An episode armed three weeks ago is still armed and its `exit_by` is next week. Does its return enter `false_arm_rate`?
+3. Four eligible episodes have matured. What does the page show for the arm-timing metric?
+4. A user logs a take on a Warming card and no episode covers that date. How is it scored?
+5. A request names no edition and the workspace has published Edition 2. Which source is read?
+6. What does a Track Record cell compare a micro-cap arm's 20-session return against?
 
 ## Related
 
