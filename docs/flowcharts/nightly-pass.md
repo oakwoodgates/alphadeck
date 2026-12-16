@@ -46,7 +46,7 @@ The cron sidecar fires `python -m pipeline.daily` at `RUN_AT` on every market se
   - `GAPSRC` Gap Fill Context: Builds the price gap fill's source once: tonight's session reads the grouped day, an older one costs one ...
 - **4. The per-thesis loop** (pipeline/daily.py::run_daily · ingest_thesis · call_for_thesis · calls_repo · push_policy)
   - `SETUP` Loop Setup: Checks the data tenant, reads what the loop needs once, and lists every thesis in every workspace (archived ...
-  - `SKIP` On-time Row Already Stands?: On a catch-up, a thesis that already holds an on-time call of record for the night is skipped ...
+  - `SKIP` On-time Row Already Stands?: On a catch-up, a thesis that already holds an on-time call of record for the night (recorded from ...
   - `INGEST` Refresh the Thesis's Facts: A fresh recurring-TTL EDGAR client per thesis, then `ingest_thesis` with `force_refresh`: per company the filing legs, split detection ...
   - `FUND` Fundamentals Refresh: After this thesis's ingest re-pulled tonight's submissions indexes, its members' filing-gated companyfacts refresh runs, one pull per company ...
   - `STALE` Feed Recency: Judges each name's newest stored price bar and fund-shares sample against the as-of.
@@ -83,7 +83,7 @@ The cron sidecar fires `python -m pipeline.daily` at `RUN_AT` on every market se
   - `VSE` Vendor Share Evidence: The pass's last step reads Massive.com's share count for companies in the steward's share-count queue with no fresh ...
   - `EXIT` Report and Exit: Prints the per-thesis report and the monitors' lines, then picks the exit code the sidecar reads.
 - **8. What the sidecar runs after the pass** (scripts/daily_cron.sh · pipeline/backup.py · editions/nightly.py · db/housekeeping.py · pipeline/warm_dashboards.py · pipeline/share_audit.py)
-  - `RETRY` Read the Exit: 0: the heartbeat pings when this is the last expected night. 3: it pings, then one `--catch-up --retry-partial --late-ok` after ...
+  - `RETRY` Read the Exit: 0: the heartbeat pings when this is the last expected night. 3: it pings and pages nothing (the ...
   - `CATCH` Late-wake Catch-ups: Each session after the target up to the last expected night, read when the run finished, gets its ...
   - `BACKUP` Nightly Database Snapshot: Once per wake that ran a night, or whose catch-up covered a session: an unconditional dump to `data/backups`.
   - `EDITIONS` Editions Nightly Page: The Scoreboard editions' nightly page and catch-up, run only when the newest artifact is a finished nightly pass.
@@ -119,22 +119,22 @@ The cron sidecar fires `python -m pipeline.daily` at `RUN_AT` on every market se
 | Record if changed | The card equals the night's row | No row; else append | `CALL` |
 | Transition | State or verdict differs from the latest row at or before the as-of | Pushed after the commit | `PUSH` |
 | Health page | Frozen, withheld, errored, a benchmark failure, or a new monitor item | One page; a healthy night is silent | `HEALTH` |
-| Repeat line | A leg raised on this and the previous finished live pass, and the line was not sent yet | One Slack line | `PASS` |
+| Repeat line | A leg failed whole (not per-item errors) on this pass and on the previous finished live pass, and the line was not sent yet | One Slack line | `PASS` |
 | Exit code | None recorded / newly partial / otherwise | 1 / 3 / 0 (a partial night missing the same theses as the night before exits 0) | `EXIT` |
 | After the exit | 0 / 3 / 4 / anything else | Ping / ping and one partial retry / nothing / one retry, then a page | `RETRY` |
 | Post-pass steps | The target is a session and the exit was not 4, or a catch-up day was listed | Backup, editions, prunes, warm-up, audit | `BACKUP` |
-| Boot backup gate | The boot pass exited 0 or 3 and wrote a new run artifact | Dump ungated; else only when the newest complete snapshot is old enough | `BOOT` |
+| Boot backup gate | The boot pass exited 0 or 3 and the newest run artifact's name changed across the boot block | Dump ungated; else only when the newest complete snapshot is older than the gate | `BOOT` |
 | Weekly retry | A company-list or term-mentions run exits 75 | Retry later, a bounded number of times; the vendor sweep never retries | `MASTER` |
 
 ## Scenarios
 
-1. A Normal Night: `LOOP [at RUN_AT] -> SESS [session] -> DBWAIT [run_pass] -> CLI -> GUARD [run] -> LOCK [taken] -> START [the pass body] -> BENCH -> BASE -> AMEND -> SPLITS -> GROUPED -> GAPSRC [run_daily] -> SETUP [each] -> SKIP [no] -> INGEST -> FUND -> STALE -> GATE [record] -> CALL [a move] -> PUSH [after the last thesis] -> DIGEST [after the loop] -> DIFFS -> SPLITSCAN -> CALLOFF -> MISSING -> XCHECK -> MREF -> JUMPS -> RENAME -> ADOPT -> SUCC -> AMSCAN -> HOLDS -> AUDIT -> COVER -> ART [then] -> HEALTH [late steps] -> SHELL -> SPAC -> FRADAR -> AUDSUB -> EXTRACT -> PASS -> VSE -> EXIT [exit code] -> RETRY [0 or 3] -> CATCH -> BACKUP -> EDITIONS -> SIGNIN -> CLOG -> WARM -> SAUDIT`
-2. A Partial Night (Exit 3): `LOOP [at RUN_AT] -> SESS [session] -> DBWAIT [run_pass] -> CLI -> GUARD [run] -> LOCK [taken] -> START -> SETUP [each] -> SKIP [no] -> INGEST -> FUND -> STALE -> GATE [withheld] -> WITHHELD -> ART [then] -> HEALTH -> EXIT [exit code] -> RETRY [0 or 3] -> CATCH -> BACKUP`
-3. The Pass Crashes, the Retry Fails Too: `LOOP [at RUN_AT] -> SESS [session] -> DBWAIT [run_pass] -> CLI -> GUARD [run] -> LOCK [taken] -> START [any raise] -> CRASH -> RETRY [retry failed too] -> PAGE [status files] -> ISSUES -> HEALTHUI`
-4. The Host Was Off at RUN_AT: `BOOT [boot catch-up] -> DBWAIT [run_pass] -> CLI -> GUARD [run] -> LOCK [taken] -> START -> SETUP [each] -> SKIP [no] -> INGEST -> CALL -> ART [then] -> HEALTH -> EXIT -> ONB`
-5. A Rebuild After the Night Already Ran: `BOOT [boot catch-up] -> DBWAIT [run_pass] -> CLI -> GUARD [no-op] -> NOOP -> ONB -> MASTER`
-6. A Late Step Fails Two Nights Running: `ART [then] -> HEALTH [late steps] -> SHELL -> SPAC -> FRADAR -> AUDSUB -> EXTRACT -> PASS [Nightly issues] -> NIGHTLY -> HEALTHUI`
-7. Admin Run Daily Now: `ADMIN [own child process] -> LOCK [taken] -> START -> SETUP -> INGEST -> CALL -> ART [then] -> HEALTH -> EXTRACT -> VSE -> RUNLOG`
+1. A Normal Night: `LOOP [at RUN_AT] -> SESS [session] -> DBWAIT [run_pass] -> CLI -> GUARD [run] -> LOCK [taken] -> START [the pass body] -> BENCH -> BASE -> AMEND -> SPLITS -> GROUPED -> GAPSRC [run_daily] -> SETUP [each] -> SKIP [no] -> INGEST -> FUND -> STALE -> GATE [record] -> CALL [a move] -> PUSH [after the last thesis] -> DIGEST [after the loop] -> DIFFS -> SPLITSCAN -> CALLOFF -> MISSING -> XCHECK -> MREF -> JUMPS -> RENAME -> ADOPT -> SUCC -> AMSCAN -> HOLDS -> AUDIT -> COVER -> ART [then] -> HEALTH [late steps] -> SHELL -> SPAC -> FRADAR -> AUDSUB -> EXTRACT -> PASS -> VSE -> EXIT [exit code] -> RETRY [then (not after 4)] -> CATCH -> BACKUP -> EDITIONS -> SIGNIN -> CLOG -> WARM -> SAUDIT`
+2. A Partial Night (Exit 3): `LOOP [at RUN_AT] -> SESS [session] -> DBWAIT [run_pass] -> CLI -> GUARD [run] -> LOCK [taken] -> START [the pass body] -> BENCH -> BASE -> AMEND -> SPLITS -> GROUPED -> GAPSRC [run_daily] -> SETUP [each] -> SKIP [no] -> INGEST -> FUND -> STALE -> GATE [withheld] -> WITHHELD -> CALL [a move] -> PUSH [after the last thesis] -> DIGEST [after the loop] -> DIFFS -> SPLITSCAN -> CALLOFF -> MISSING -> XCHECK -> MREF -> JUMPS -> RENAME -> ADOPT -> SUCC -> AMSCAN -> HOLDS -> AUDIT -> COVER -> ART [then] -> HEALTH [late steps] -> SHELL -> SPAC -> FRADAR -> AUDSUB -> EXTRACT -> PASS -> VSE -> EXIT [exit code] -> RETRY [then (not after 4)] -> CATCH -> BACKUP -> EDITIONS -> SIGNIN -> CLOG -> WARM -> SAUDIT`
+3. The Pass Crashes, the Retry Fails Too: `LOOP [at RUN_AT] -> SESS [session] -> DBWAIT [run_pass] -> CLI -> GUARD [run] -> LOCK [taken] -> START [any raise] -> CRASH [exit 1] -> RETRY [retry failed too] -> PAGE [Slack or log] -> HEALTHUI -> ISSUES -> CATCH -> BACKUP -> EDITIONS -> SIGNIN -> CLOG -> WARM -> SAUDIT`
+4. The Host Was Off at RUN_AT: `BOOT [boot catch-up] -> DBWAIT [run_pass] -> CLI -> GUARD [run] -> LOCK [taken] -> START [the pass body] -> BENCH -> BASE -> AMEND -> SPLITS -> GROUPED -> GAPSRC [run_daily] -> SETUP [each] -> SKIP [no] -> INGEST -> FUND -> STALE -> GATE [record] -> CALL [a move] -> PUSH [after the last thesis] -> DIGEST [after the loop] -> DIFFS -> SPLITSCAN -> CALLOFF -> MISSING -> XCHECK -> MREF -> JUMPS -> RENAME -> ADOPT -> SUCC -> AMSCAN -> HOLDS -> AUDIT -> COVER -> ART [then] -> HEALTH [late steps] -> SHELL -> SPAC -> FRADAR -> AUDSUB -> EXTRACT -> PASS -> VSE -> EXIT -> ONB`
+5. A Rebuild After the Night Already Ran: `BOOT [boot catch-up] -> DBWAIT [run_pass] -> CLI -> GUARD [no-op] -> NOOP -> ONB`
+6. A Late Step Fails Two Nights Running: `ART [then] -> HEALTH [late steps] -> SHELL -> SPAC -> FRADAR -> AUDSUB -> EXTRACT -> PASS [Nightly issues] -> NIGHTLY`
+7. Admin Run Daily Now: `ADMIN [own child process] -> LOCK [taken] -> START [the pass body] -> BENCH -> BASE -> AMEND -> SPLITS -> GROUPED -> GAPSRC [run_daily] -> SETUP [each] -> SKIP [no] -> INGEST -> FUND -> STALE -> GATE [record] -> CALL [a move] -> PUSH [after the last thesis] -> DIGEST [after the loop] -> DIFFS -> SPLITSCAN -> CALLOFF -> MISSING -> XCHECK -> MREF -> JUMPS -> RENAME -> ADOPT -> SUCC -> AMSCAN -> HOLDS -> AUDIT -> COVER -> ART [then] -> HEALTH [late steps] -> SHELL -> SPAC -> FRADAR -> AUDSUB -> EXTRACT -> PASS -> VSE -> RUNLOG`
 
 ## Code
 
@@ -181,8 +181,8 @@ The cron sidecar fires `python -m pipeline.daily` at `RUN_AT` on every market se
 - The chart follows one night; how a card is assembled and recorded is in the `call-assembly` and `record-and-push` charts (being drawn), and each ingest leg is in its SEC or price chart.
 - Only the external heartbeat can tell that the whole box is down: every other signal here needs the box running.
 - A catch-up never reaches a night older than the last expected one plus the nights a sleep skipped; an older hole is the operator's, with `pipeline.backfill`.
-- The health page is sent before the late steps, so a late step's failure never pages on its first night; it shows on Nightly issues, and a leg that raised two passes running sends one Slack line.
-- The Admin Run daily now pass runs none of the sidecar's post-pass steps: no backup, no editions page, no prunes, no warm-up, no audit.
+- The health page is sent before the late steps, so a late step's failure never pages on its first night; it shows on Nightly issues and the run-history row, and a leg that failed whole on two finished live passes running sends one Slack line.
+- The Admin Run daily now pass runs every late step but none of the sidecar's post-pass steps: no backup, no editions page, no prunes, no audit; the API asks for its own dashboard warm-up after it.
 - The shell runs the nightly dump with no `timeout` around it, unlike every other post-pass step.
 
 ## Acceptance questions

@@ -132,10 +132,10 @@ window.FLOWCHART_DATA = {
       summary: "Every start of the `cron` service runs the boot block once: it checks `RUN_AT`, catches up the last expected night, takes the boot backup, then starts the background schedules and the nightly loop.",
       details: [
         "`RUN_AT` must be a real `HH:MM`. A bad value logs one loud line, sends one failure page and falls back to 22:30 for this boot, exported as `ALPHADECK_CRON_AT` so every pass reads the same time. It never exits: a non-zero exit would crash-loop the container.",
-        "The boot target is `last_expected_asof(now)`, fixed before any wait. After the database wait it runs `run_pass --run-kind cron --catch-up --asof <target>`: a no-op when a live pass for that night that started at or after `RUN_AT` already recorded.",
-        "Exit 0 or 3 pings the heartbeat when the night is the last expected one; exit 3 also gets one `--catch-up --retry-partial --late-ok` after `RETRY_DELAY_S`; exit 4 does nothing; any other exit gets one `--catch-up` retry after `RETRY_DELAY_S`, and a second failure pages.",
+        "The boot target is `last_expected_asof(now)`: today once today's `RUN_AT` has passed on a session, else the most recent prior session; fixed before any wait. After the database wait it runs `run_pass --run-kind cron --catch-up --asof <target>`: a no-op when a live pass for that night that started at or after `RUN_AT` already recorded.",
+        "Exit 0 or 3 pings the heartbeat when the night is the last expected one; exit 3 also gets one `--catch-up --retry-partial --late-ok` after `RETRY_DELAY_S` (default 1200 s); exit 4 does nothing; any other exit gets one `--catch-up` retry after `RETRY_DELAY_S`, and a second failure pages.",
         "Then `catch_up_between` for the sessions after the boot target up to the last expected night now: the nights that became expected while the block ran (empty on almost every boot). Never an older hole: a deploy never backfills history; that is `pipeline.backfill`, by hand.",
-        "Boot backup: ungated when the boot pass exited 0 or 3 and the newest run artifact name changed across the block (a real pass wrote one); otherwise `pipeline.backup --if-older-than-h BACKUP_MAX_AGE_H`, so a crash-looping container dumps about once a day. Its status file is `backup_boot`.",
+        "Boot backup: ungated when the boot pass exited 0 or 3 and the newest run artifact's name changed across the boot block (a real pass wrote one; a no-op writes none); otherwise `pipeline.backup --if-older-than-h BACKUP_MAX_AGE_H` (default 20 h), so a crash-looping container dumps about once a day. Its status file is `backup_boot`.",
         "Then the onboarding loop, the company-list refresh, the term-mentions count and the vendor share sweep start in the background (stage 9), each with its own off switch, and the nightly loop starts."
       ],
       invariants: ["#1 No lookahead"],
@@ -181,10 +181,11 @@ window.FLOWCHART_DATA = {
       sub: "POST /admin/run-daily · bounded child",
       summary: "A steward's button runs the same `run_daily_pass` in a spawned child process, as run kind `manual`, bounded by `Settings.cron_run_timeout_s`.",
       details: [
-        "It goes straight to the pass: none of the CLI's refusals or the catch-up guard, and none of the sidecar's post-pass steps (no backup, no editions page, no prunes, no warm-up, no audit).",
+        "It goes straight to the pass: none of the CLI's refusals or the catch-up guard (its own refusal: a day that is not a session gets HTTP 409), and none of the sidecar's post-pass steps (no backup, no editions page, no prunes, no audit). All six late steps run, as in any pass.",
+        "No exit code and no sidecar retry: `main` is bypassed, so the job ends `done` with the run-history row (its health verdict shows a partial or empty night) or `failed` on a crash or timeout. Then the API asks for its own dashboard warm-up (`warm_hook.request_warm`).",
         "One job at a time in the API process (`daily_job`; a second gets HTTP 409). Another process's pass is refused by the call-of-record lock (the job fails with the holder named).",
         "On a timeout or an early death the parent marks the start artifact `crashed`, pages once and fails the job.",
-        "A pre-open run for the same as-of never satisfies the sidecar's catch-up guard: it lacks the night's close."
+        "Like a hand run, it satisfies the sidecar's catch-up guard for that night only when it started at or after `RUN_AT`, finished and recorded for some thesis; a pre-open run never does (it lacks the night's close)."
       ],
       invariants: ["#5 Advisory only"],
       code: [
@@ -295,7 +296,7 @@ window.FLOWCHART_DATA = {
       summary: "On `--catch-up` only: a no-op (exit 0) when the night already has a finished live pass that started at or after its `RUN_AT` and recorded for some thesis.",
       details: [
         "With `--retry-partial` it is a no-op only when that newest live pass left no thesis missing (`night_fully_recorded`).",
-        "The memory is the run artifacts. A running or crashed artifact, a `--no-live` pass and a pre-open manual pass never count.",
+        "The memory is the run artifacts, of any run kind: a hand or Admin pass for the night that started at or after `RUN_AT`, finished and recorded counts like the scheduled one. A running or crashed artifact, a `--no-live` pass and a pass started before `RUN_AT` never count.",
         "Checked again under the lock, so a pass that finished between the first check and the lock turns this one into the no-op it should be."
       ],
       invariants: [],
@@ -550,7 +551,7 @@ window.FLOWCHART_DATA = {
       kicker: "DECISION · CATCH-UP ONLY",
       title: "On-time Row Already Stands?",
       sub: "_catch_up_skip_set",
-      summary: "On a catch-up, a thesis that already holds an on-time call of record for the night is skipped whole.",
+      summary: "On a catch-up, a thesis that already holds an on-time call of record for the night (recorded from `RUN_AT` to the next EDGAR open, not reconstructed) is skipped whole; one whose only row is a daytime, late or reconstructed one runs again.",
       details: ["The honest on-time row stands; nothing later may supersede it. The skip and its time are on the artifact."],
       invariants: ["#1 No lookahead"],
       code: ["backend/pipeline/daily.py::_catch_up_skip_set"]
@@ -1107,7 +1108,7 @@ window.FLOWCHART_DATA = {
       sub: "_record_passengers",
       summary: "Each late leg that raised or reported per-item errors goes on the artifact as `passenger_failures`.",
       details: [
-        "No page on a first failure. A leg that failed whole on two finished live passes running sends one plain line to the env Slack webhook, once.",
+        "No page on a first failure. A leg that failed whole (raised, or reported a failed status) on this pass and on the previous finished live pass, of any run kind, sends one plain line to the env Slack webhook, once. Per-item errors never count toward it.",
         "Admin's Nightly issues lists each failing leg and since when."
       ],
       invariants: ["#7 Inverse loudness"],
@@ -1147,7 +1148,8 @@ window.FLOWCHART_DATA = {
       details: [
         "1: theses existed and none recorded, not by request. 3: some recorded and some that should have did not, and the night is newly partial. 0 otherwise.",
         "A partial night whose missing theses were all missing the night before exits 0: a chronic gap already paged.",
-        "An empty roster and a `--no-live` pass exit 0."
+        "An empty roster and a `--no-live` pass exit 0.",
+        "Only the CLI's `main` picks the code; an Admin run bypasses it and has none."
       ],
       invariants: [],
       code: [
@@ -1167,11 +1169,11 @@ window.FLOWCHART_DATA = {
       kicker: "DECISION · SIDECAR",
       title: "Read the Exit",
       sub: "daily_cron.sh · retry_partial",
-      summary: "0: the heartbeat pings when this is the last expected night. 3: it pings, then one `--catch-up --retry-partial --late-ok` after `RETRY_DELAY_S`.",
+      summary: "0: the heartbeat pings when this is the last expected night. 3: it pings and pages nothing (the pass's own health page already named the errored theses), then one `--catch-up --retry-partial --late-ok` after `RETRY_DELAY_S` (default 1200 s).",
       details: [
         "4: nothing recorded, so no ping, no retry, no page, and no post-pass steps unless a catch-up day was listed.",
         "Any other exit (1, 75, 124, 137): one `--catch-up` retry after `RETRY_DELAY_S`; if it fails too, the shell pages. A partial retry that ends badly is one log line, no page.",
-        "Post-pass steps start only after the retry finishes."
+        "Post-pass steps start only after the retry finishes, and they run whatever it ended with (a failed retry included); only an exit 4 skips them."
       ],
       invariants: [],
       code: [
@@ -1475,7 +1477,7 @@ window.FLOWCHART_DATA = {
       sub: "docker logs cron · GET /admin/runs",
       summary: "The pass prints one line per leg and per thesis to the `cron` service's log.",
       details: [
-        "Admin's run history and status read the artifacts in `data/cron_runs` and re-derive each night's health verdict, so a night that paged never shows green."
+        "Admin's run history and status read the artifacts in `data/cron_runs` and re-derive each night's health verdict, so a night that paged never shows green. A run-history row also names each late step that failed, whole or with item errors."
       ],
       invariants: ["#6 Explainability"],
       code: ["backend/app/routers/admin.py::get_admin_runs", "backend/pipeline/cron_run_log.py::list_run_logs"]
@@ -1536,7 +1538,7 @@ window.FLOWCHART_DATA = {
     { id: "e_PASS_VSE", from: "PASS", to: "VSE", pts: [[740, 2480], [796, 2480]] },
     { id: "e_VSE_EXIT", from: "VSE", to: "EXIT", pts: [[1096, 2480], [1152, 2480]] },
     { id: "e_EXIT_RETRY", from: "EXIT", to: "RETRY", label: "exit code", labelPos: [760, 2562], pts: [[1302, 2524], [1302, 2568], [234, 2568], [234, 2658]] },
-    { id: "e_RETRY_CATCH", from: "RETRY", to: "CATCH", label: "0 or 3", labelPos: [412, 2692], pts: [[384, 2702], [440, 2702]] },
+    { id: "e_RETRY_CATCH", from: "RETRY", to: "CATCH", label: "then (not after 4)", labelPos: [412, 2692], pts: [[384, 2702], [440, 2702]] },
     { id: "e_RETRY_PAGE", from: "RETRY", to: "PAGE", dashed: true, label: "retry failed too", labelPos: [220, 2770], pts: [[150, 2746], [150, 2786]] },
     { id: "e_CATCH_BACKUP", from: "CATCH", to: "BACKUP", pts: [[740, 2702], [796, 2702]] },
     { id: "e_BACKUP_EDITIONS", from: "BACKUP", to: "EDITIONS", pts: [[1096, 2702], [1152, 2702]] },
@@ -1545,6 +1547,8 @@ window.FLOWCHART_DATA = {
     { id: "e_CLOG_WARM", from: "CLOG", to: "WARM", pts: [[1096, 2830], [1152, 2830]] },
     { id: "e_WARM_SAUDIT", from: "WARM", to: "SAUDIT", pts: [[1302, 2874], [1302, 2914]] },
     { id: "e_BACKUP_PAGE", from: "BACKUP", to: "PAGE", dashed: true, label: "backup failed", labelPos: [480, 2772], pts: [[880, 2746], [880, 2778], [340, 2778], [340, 2786]] },
+    { id: "e_CRASH_RETRY", from: "CRASH", to: "RETRY", dashed: true, label: "exit 1", labelPos: [1500, 590], pts: [[1452, 602], [1532, 602], [1532, 2584], [200, 2584], [200, 2658]] },
+    { id: "e_PAGE_HEALTHUI", from: "PAGE", to: "HEALTHUI", dashed: true, label: "Slack or log", labelPos: [480, 3272], pts: [[384, 2850], [412, 2850], [412, 3280], [900, 3280], [900, 3358]] },
     { id: "e_BOOT_ONB", from: "BOOT", to: "ONB", dashed: true, label: "starts in the background", labelPos: [100, 3051], pts: [[84, 124], [24, 124], [24, 3180], [84, 3180]] },
     { id: "e_PAGE_ISSUES", from: "PAGE", to: "ISSUES", dashed: true, label: "status files", labelPos: [120, 3448], pts: [[84, 2850], [40, 2850], [40, 3422], [84, 3422]] },
     { id: "e_ART_RUNLOG", from: "ART", to: "RUNLOG", dashed: true, label: "read by Admin", labelPos: [1180, 3276], pts: [[1006, 2174], [1006, 2188], [1512, 2188], [1512, 3282], [1362, 3282], [1362, 3358]] },
@@ -1675,66 +1679,18 @@ window.FLOWCHART_DATA = {
       name: "A Partial Night (Exit 3)",
       tone: "warn",
       dot: "amber",
-      summary: "One thesis's ingest raises; the others record. The withheld thesis is on the artifact and the health page names the errored thesis. The night is newly partial, so the pass exits 3: the heartbeat pings, nothing pages, and one `--catch-up --retry-partial --late-ok` after `RETRY_DELAY_S` re-runs only the missing thesis (theses with an on-time row are skipped). The post-pass steps start after that retry.",
-      steps: [
-        "LOOP",
-        "SESS",
-        "DBWAIT",
-        "CLI",
-        "GUARD",
-        "LOCK",
-        "START",
-        "SETUP",
-        "SKIP",
-        "INGEST",
-        "FUND",
-        "STALE",
-        "GATE",
-        "WITHHELD",
-        "ART",
-        "HEALTH",
-        "EXIT",
-        "RETRY",
-        "CATCH",
-        "BACKUP"
-      ],
-      edges: [
-        "e_LOOP_SESS",
-        "e_SESS_DBWAIT",
-        "e_DBWAIT_CLI",
-        "e_CLI_GUARD",
-        "e_GUARD_LOCK",
-        "e_LOCK_START",
-        "e_SETUP_SKIP",
-        "e_SKIP_INGEST",
-        "e_INGEST_FUND",
-        "e_FUND_STALE",
-        "e_STALE_GATE",
-        "e_GATE_WITHHELD",
-        "e_ART_HEALTH",
-        "e_EXIT_RETRY",
-        "e_RETRY_CATCH",
-        "e_CATCH_BACKUP"
-      ]
+      summary: "One thesis's ingest raises; the others record. The withheld thesis is on the artifact, and the pass's own health page names the errored thesis. The night is newly partial, so the pass exits 3: the heartbeat pings, and the sidecar pages nothing, because that health page already went out. One `--catch-up --retry-partial --late-ok` after `RETRY_DELAY_S` (default 1200 s) re-runs every thesis without an on-time row for the night: the missing one, and any whose only row was recorded in the daytime or late. The post-pass steps start after that retry.",
+      steps: ["LOOP", "SESS", "DBWAIT", "CLI", "GUARD", "LOCK", "START", "BENCH", "BASE", "AMEND", "SPLITS", "GROUPED", "GAPSRC", "SETUP", "SKIP", "INGEST", "FUND", "STALE", "GATE", "WITHHELD", "CALL", "PUSH", "DIGEST", "DIFFS", "SPLITSCAN", "CALLOFF", "MISSING", "XCHECK", "MREF", "JUMPS", "RENAME", "ADOPT", "SUCC", "AMSCAN", "HOLDS", "AUDIT", "COVER", "ART", "HEALTH", "SHELL", "SPAC", "FRADAR", "AUDSUB", "EXTRACT", "PASS", "VSE", "EXIT", "RETRY", "CATCH", "BACKUP", "EDITIONS", "SIGNIN", "CLOG", "WARM", "SAUDIT"],
+      edges: ["e_LOOP_SESS", "e_SESS_DBWAIT", "e_DBWAIT_CLI", "e_CLI_GUARD", "e_GUARD_LOCK", "e_LOCK_START", "e_START_BENCH", "e_BENCH_BASE", "e_BASE_AMEND", "e_AMEND_SPLITS", "e_SPLITS_GROUPED", "e_GROUPED_GAPSRC", "e_GAPSRC_SETUP", "e_SETUP_SKIP", "e_SKIP_INGEST", "e_INGEST_FUND", "e_FUND_STALE", "e_STALE_GATE", "e_GATE_WITHHELD", "e_GATE_CALL", "e_CALL_PUSH", "e_PUSH_DIGEST", "e_DIGEST_DIFFS", "e_DIFFS_SPLITSCAN", "e_SPLITSCAN_CALLOFF", "e_CALLOFF_MISSING", "e_MISSING_XCHECK", "e_XCHECK_MREF", "e_MREF_JUMPS", "e_JUMPS_RENAME", "e_RENAME_ADOPT", "e_ADOPT_SUCC", "e_SUCC_AMSCAN", "e_AMSCAN_HOLDS", "e_HOLDS_AUDIT", "e_AUDIT_COVER", "e_COVER_ART", "e_ART_HEALTH", "e_HEALTH_SHELL", "e_SHELL_SPAC", "e_SPAC_FRADAR", "e_FRADAR_AUDSUB", "e_AUDSUB_EXTRACT", "e_EXTRACT_PASS", "e_PASS_VSE", "e_VSE_EXIT", "e_EXIT_RETRY", "e_RETRY_CATCH", "e_CATCH_BACKUP", "e_BACKUP_EDITIONS", "e_EDITIONS_SIGNIN", "e_SIGNIN_CLOG", "e_CLOG_WARM", "e_WARM_SAUDIT"]
     },
     {
       id: "crash",
       name: "The Pass Crashes, the Retry Fails Too",
       tone: "drop",
       dot: "red",
-      summary: "The database drops mid-pass. The pass sends its crash page, re-marks the start artifact `crashed` and exits 1. The shell waits `RETRY_DELAY_S` and fires one `--catch-up`; the guard finds no finished live pass, so the retry runs in full and fails again: the shell pages through `notify.page`, which needs no database. Its status file shows on the Issues tab.",
-      steps: ["LOOP", "SESS", "DBWAIT", "CLI", "GUARD", "LOCK", "START", "CRASH", "RETRY", "PAGE", "ISSUES", "HEALTHUI"],
-      edges: [
-        "e_LOOP_SESS",
-        "e_SESS_DBWAIT",
-        "e_DBWAIT_CLI",
-        "e_CLI_GUARD",
-        "e_GUARD_LOCK",
-        "e_LOCK_START",
-        "e_START_CRASH",
-        "e_RETRY_PAGE",
-        "e_PAGE_ISSUES"
-      ]
+      summary: "The database drops mid-pass. The pass sends its crash page, re-marks the start artifact `crashed` and exits 1. The shell waits `RETRY_DELAY_S` (default 1200 s) and fires one `--catch-up`; the guard finds no finished live pass, so the retry runs in full and fails again: the shell pages through `notify.page`, which needs no database, to Slack or the log, and its status file shows on the Issues tab. The post-pass steps still run after it: the catch-ups, the backup, the editions page, the prunes, the warm-up and the audit.",
+      steps: ["LOOP", "SESS", "DBWAIT", "CLI", "GUARD", "LOCK", "START", "CRASH", "RETRY", "PAGE", "HEALTHUI", "ISSUES", "CATCH", "BACKUP", "EDITIONS", "SIGNIN", "CLOG", "WARM", "SAUDIT"],
+      edges: ["e_LOOP_SESS", "e_SESS_DBWAIT", "e_DBWAIT_CLI", "e_CLI_GUARD", "e_GUARD_LOCK", "e_LOCK_START", "e_START_CRASH", "e_CRASH_RETRY", "e_RETRY_PAGE", "e_PAGE_HEALTHUI", "e_PAGE_ISSUES", "e_RETRY_CATCH", "e_CATCH_BACKUP", "e_BACKUP_EDITIONS", "e_EDITIONS_SIGNIN", "e_SIGNIN_CLOG", "e_CLOG_WARM", "e_WARM_SAUDIT"]
     },
     {
       id: "host_off",
@@ -1742,68 +1698,35 @@ window.FLOWCHART_DATA = {
       tone: "warn",
       dot: "amber",
       summary: "The machine was off at `RUN_AT` and comes back the next morning. The boot block's catch-up for the last expected night finds no finished live pass started after that night's `RUN_AT`, so it runs the whole pass for that night. It recorded a night, so the boot backup is not age-gated. Then the background schedules start.",
-      steps: [
-        "BOOT",
-        "DBWAIT",
-        "CLI",
-        "GUARD",
-        "LOCK",
-        "START",
-        "SETUP",
-        "SKIP",
-        "INGEST",
-        "CALL",
-        "ART",
-        "HEALTH",
-        "EXIT",
-        "ONB"
-      ],
-      edges: [
-        "e_BOOT_DBWAIT",
-        "e_DBWAIT_CLI",
-        "e_CLI_GUARD",
-        "e_GUARD_LOCK",
-        "e_LOCK_START",
-        "e_SETUP_SKIP",
-        "e_SKIP_INGEST",
-        "e_ART_HEALTH"
-      ]
+      steps: ["BOOT", "DBWAIT", "CLI", "GUARD", "LOCK", "START", "BENCH", "BASE", "AMEND", "SPLITS", "GROUPED", "GAPSRC", "SETUP", "SKIP", "INGEST", "FUND", "STALE", "GATE", "CALL", "PUSH", "DIGEST", "DIFFS", "SPLITSCAN", "CALLOFF", "MISSING", "XCHECK", "MREF", "JUMPS", "RENAME", "ADOPT", "SUCC", "AMSCAN", "HOLDS", "AUDIT", "COVER", "ART", "HEALTH", "SHELL", "SPAC", "FRADAR", "AUDSUB", "EXTRACT", "PASS", "VSE", "EXIT", "ONB"],
+      edges: ["e_BOOT_DBWAIT", "e_DBWAIT_CLI", "e_CLI_GUARD", "e_GUARD_LOCK", "e_LOCK_START", "e_START_BENCH", "e_BENCH_BASE", "e_BASE_AMEND", "e_AMEND_SPLITS", "e_SPLITS_GROUPED", "e_GROUPED_GAPSRC", "e_GAPSRC_SETUP", "e_SETUP_SKIP", "e_SKIP_INGEST", "e_INGEST_FUND", "e_FUND_STALE", "e_STALE_GATE", "e_GATE_CALL", "e_CALL_PUSH", "e_PUSH_DIGEST", "e_DIGEST_DIFFS", "e_DIFFS_SPLITSCAN", "e_SPLITSCAN_CALLOFF", "e_CALLOFF_MISSING", "e_MISSING_XCHECK", "e_XCHECK_MREF", "e_MREF_JUMPS", "e_JUMPS_RENAME", "e_RENAME_ADOPT", "e_ADOPT_SUCC", "e_SUCC_AMSCAN", "e_AMSCAN_HOLDS", "e_HOLDS_AUDIT", "e_AUDIT_COVER", "e_COVER_ART", "e_ART_HEALTH", "e_HEALTH_SHELL", "e_SHELL_SPAC", "e_SPAC_FRADAR", "e_FRADAR_AUDSUB", "e_AUDSUB_EXTRACT", "e_EXTRACT_PASS", "e_PASS_VSE", "e_VSE_EXIT", "e_BOOT_ONB"]
     },
     {
       id: "noop_reboot",
       name: "A Rebuild After the Night Already Ran",
       tone: "good",
       dot: "green",
-      summary: "A cron deploy restarts the sidecar after tonight's pass finished. The boot catch-up's guard finds the finished live pass and exits 0 with nothing written; the boot backup is age-gated (last night's dump is fresh), and the schedules start.",
-      steps: ["BOOT", "DBWAIT", "CLI", "GUARD", "NOOP", "ONB", "MASTER"],
-      edges: ["e_BOOT_DBWAIT", "e_DBWAIT_CLI", "e_CLI_GUARD", "e_GUARD_NOOP"]
+      summary: "A cron deploy restarts the sidecar after tonight's pass finished. The boot catch-up's guard finds the finished live pass and exits 0 with nothing written; no new run artifact appeared, so the boot backup is age-gated (last night's dump is under 20 h old), and the four background schedules start.",
+      steps: ["BOOT", "DBWAIT", "CLI", "GUARD", "NOOP", "ONB"],
+      edges: ["e_BOOT_DBWAIT", "e_DBWAIT_CLI", "e_CLI_GUARD", "e_GUARD_NOOP", "e_BOOT_ONB"]
     },
     {
       id: "passenger_repeat",
       name: "A Late Step Fails Two Nights Running",
       tone: "warn",
       dot: "amber",
-      summary: "The SPAC radar raises after the artifact and the health page: the call record is untouched. The failure goes on the artifact's `passenger_failures` block; Admin's Nightly issues lists the leg. On the second night running it raises, one plain line goes to the env Slack webhook, once.",
-      steps: ["ART", "HEALTH", "SHELL", "SPAC", "FRADAR", "AUDSUB", "EXTRACT", "PASS", "NIGHTLY", "HEALTHUI"],
-      edges: [
-        "e_ART_HEALTH",
-        "e_HEALTH_SHELL",
-        "e_SHELL_SPAC",
-        "e_SPAC_FRADAR",
-        "e_FRADAR_AUDSUB",
-        "e_AUDSUB_EXTRACT",
-        "e_EXTRACT_PASS",
-        "e_PASS_NIGHTLY"
-      ]
+      summary: "The SPAC radar raises after the artifact and the health page: the call record is untouched. The failure goes on the artifact's `passenger_failures` block; Admin's Nightly issues and the run-history row name the leg. When it fails whole again on the next finished live pass, one plain line goes to the env Slack webhook, once; item errors alone never send it.",
+      steps: ["ART", "HEALTH", "SHELL", "SPAC", "FRADAR", "AUDSUB", "EXTRACT", "PASS", "NIGHTLY"],
+      edges: ["e_ART_HEALTH", "e_HEALTH_SHELL", "e_SHELL_SPAC", "e_SPAC_FRADAR", "e_FRADAR_AUDSUB", "e_AUDSUB_EXTRACT", "e_EXTRACT_PASS", "e_PASS_NIGHTLY"]
     },
     {
       id: "admin_run",
       name: "Admin Run Daily Now",
       tone: "good",
       dot: "green",
-      summary: "A steward starts a pass from Admin. It runs in a bounded child process as run kind `manual`, with the same body, artifact and health page, but none of the sidecar's post-pass steps; Admin's run history reads its artifact.",
-      steps: ["ADMIN", "LOCK", "START", "SETUP", "INGEST", "CALL", "ART", "HEALTH", "EXTRACT", "VSE", "RUNLOG"],
-      edges: ["e_ADMIN_LOCK", "e_LOCK_START", "e_ART_HEALTH"]
+      summary: "A steward starts a pass from Admin. It runs `run_daily_pass` in a bounded child process as run kind `manual`: the same body, artifact, health page and all six late steps (shell sweep, SPAC radar, fund radar, the audit's missing filings, extraction, vendor share evidence). `main` is bypassed, so there is no exit code and no sidecar retry, and none of the post-pass steps run; the job ends `done` with the run-history row, then the API asks for its own dashboard warm-up.",
+      steps: ["ADMIN", "LOCK", "START", "BENCH", "BASE", "AMEND", "SPLITS", "GROUPED", "GAPSRC", "SETUP", "SKIP", "INGEST", "FUND", "STALE", "GATE", "CALL", "PUSH", "DIGEST", "DIFFS", "SPLITSCAN", "CALLOFF", "MISSING", "XCHECK", "MREF", "JUMPS", "RENAME", "ADOPT", "SUCC", "AMSCAN", "HOLDS", "AUDIT", "COVER", "ART", "HEALTH", "SHELL", "SPAC", "FRADAR", "AUDSUB", "EXTRACT", "PASS", "VSE", "RUNLOG"],
+      edges: ["e_ADMIN_LOCK", "e_LOCK_START", "e_START_BENCH", "e_BENCH_BASE", "e_BASE_AMEND", "e_AMEND_SPLITS", "e_SPLITS_GROUPED", "e_GROUPED_GAPSRC", "e_GAPSRC_SETUP", "e_SETUP_SKIP", "e_SKIP_INGEST", "e_INGEST_FUND", "e_FUND_STALE", "e_STALE_GATE", "e_GATE_CALL", "e_CALL_PUSH", "e_PUSH_DIGEST", "e_DIGEST_DIFFS", "e_DIFFS_SPLITSCAN", "e_SPLITSCAN_CALLOFF", "e_CALLOFF_MISSING", "e_MISSING_XCHECK", "e_XCHECK_MREF", "e_MREF_JUMPS", "e_JUMPS_RENAME", "e_RENAME_ADOPT", "e_ADOPT_SUCC", "e_SUCC_AMSCAN", "e_AMSCAN_HOLDS", "e_HOLDS_AUDIT", "e_AUDIT_COVER", "e_COVER_ART", "e_ART_HEALTH", "e_HEALTH_SHELL", "e_SHELL_SPAC", "e_SPAC_FRADAR", "e_FRADAR_AUDSUB", "e_AUDSUB_EXTRACT", "e_EXTRACT_PASS", "e_PASS_VSE", "e_ART_RUNLOG"]
     }
   ],
   dataRows: [
@@ -1829,11 +1752,11 @@ window.FLOWCHART_DATA = {
     { stage: "Loop", name: "Record if changed", cond: "The card equals the night's row", out: "No row; else append", dial: "None", node: "CALL" },
     { stage: "Loop", name: "Transition", cond: "State or verdict differs from the latest row at or before the as-of", out: "Pushed after the commit", dial: "The push policy", node: "PUSH" },
     { stage: "Health", name: "Health page", cond: "Frozen, withheld, errored, a benchmark failure, or a new monitor item", out: "One page; a healthy night is silent", dial: "Settings.freeze_completed_floor, tape_stale_days, fund_shares_stale_days", node: "HEALTH" },
-    { stage: "Late steps", name: "Repeat line", cond: "A leg raised on this and the previous finished live pass, and the line was not sent yet", out: "One Slack line", dial: "SLACK_WEBHOOK_URL", node: "PASS" },
+    { stage: "Late steps", name: "Repeat line", cond: "A leg failed whole (not per-item errors) on this pass and on the previous finished live pass, and the line was not sent yet", out: "One Slack line", dial: "SLACK_WEBHOOK_URL", node: "PASS" },
     { stage: "Exit", name: "Exit code", cond: "None recorded / newly partial / otherwise", out: "1 / 3 / 0 (a partial night missing the same theses as the night before exits 0)", dial: "None", node: "EXIT" },
-    { stage: "Sidecar", name: "After the exit", cond: "0 / 3 / 4 / anything else", out: "Ping / ping and one partial retry / nothing / one retry, then a page", dial: "RETRY_DELAY_S", node: "RETRY" },
+    { stage: "Sidecar", name: "After the exit", cond: "0 / 3 / 4 / anything else", out: "Ping / ping and one partial retry / nothing / one retry, then a page", dial: "RETRY_DELAY_S (default 1200 s)", node: "RETRY" },
     { stage: "Sidecar", name: "Post-pass steps", cond: "The target is a session and the exit was not 4, or a catch-up day was listed", out: "Backup, editions, prunes, warm-up, audit", dial: "Each step's off switch", node: "BACKUP" },
-    { stage: "Sidecar", name: "Boot backup gate", cond: "The boot pass exited 0 or 3 and wrote a new run artifact", out: "Dump ungated; else only when the newest complete snapshot is old enough", dial: "BACKUP_MAX_AGE_H", node: "BOOT" },
+    { stage: "Sidecar", name: "Boot backup gate", cond: "The boot pass exited 0 or 3 and the newest run artifact's name changed across the boot block", out: "Dump ungated; else only when the newest complete snapshot is older than the gate", dial: "BACKUP_MAX_AGE_H (default 20 h)", node: "BOOT" },
     { stage: "Schedules", name: "Weekly retry", cond: "A company-list or term-mentions run exits 75", out: "Retry later, a bounded number of times; the vendor sweep never retries", dial: "MASTER_REFRESH_RETRIES, TERM_MENTIONS_RETRIES", node: "MASTER" }
   ],
   codeRows: [
@@ -1924,8 +1847,8 @@ window.FLOWCHART_DATA = {
       "The chart follows one night; how a card is assembled and recorded is in the `call-assembly` and `record-and-push` charts (being drawn), and each ingest leg is in its SEC or price chart.",
       "Only the external heartbeat can tell that the whole box is down: every other signal here needs the box running.",
       "A catch-up never reaches a night older than the last expected one plus the nights a sleep skipped; an older hole is the operator's, with `pipeline.backfill`.",
-      "The health page is sent before the late steps, so a late step's failure never pages on its first night; it shows on Nightly issues, and a leg that raised two passes running sends one Slack line.",
-      "The Admin Run daily now pass runs none of the sidecar's post-pass steps: no backup, no editions page, no prunes, no warm-up, no audit.",
+      "The health page is sent before the late steps, so a late step's failure never pages on its first night; it shows on Nightly issues and the run-history row, and a leg that failed whole on two finished live passes running sends one Slack line.",
+      "The Admin Run daily now pass runs every late step but none of the sidecar's post-pass steps: no backup, no editions page, no prunes, no audit; the API asks for its own dashboard warm-up after it.",
       "The shell runs the nightly dump with no `timeout` around it, unlike every other post-pass step."
     ],
     questions: [
