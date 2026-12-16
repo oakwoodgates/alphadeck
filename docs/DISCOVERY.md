@@ -93,8 +93,9 @@ model recall: a discovery that cannot enumerate the universe fails.
 ### Classification and the canonical primary
 
 - `classify` splits the in-master CIKs: PLACED has at least one SIGNAL hit; VERIFY has BROAD hits only and is
-  surfaced and promotable by hand. A CIK with no master row is left to the tail-sweep. The old rule that two BROAD
-  hits make PLACED is gone: it was the last model-driven placement and made PLACED swing between runs.
+  surfaced and promotable by hand. A CIK with no master row is dropped here and not counted on the report; only
+  the tail-sweep can bring that company back. The old rule that two BROAD hits make PLACED is gone: it was the
+  last model-driven placement and made PLACED swing between runs.
 - A CIK with several master rows (share classes, an ADR beside a foreign ordinary, warrants) resolves to its
   `is_primary` row, ranked by instrument class, exchange, foreign-ordinary demotion, then SEC file order. Why not
   SEC's first row: checked against every multi-row CIK, it picked OTC lines and warrants over the listed share. The
