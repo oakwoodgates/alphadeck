@@ -52,13 +52,13 @@ window.FLOWCHART_DATA = {
   meta: {
     badge: "SEC · Daily Index (master.YYYYMMDD.idx)",
     title: "SEC Daily Index Processing Flowchart",
-    subtitle: "SPAC Radar · Fund Launch Radar · Business Corpus Daily Delta · 0 call detectors (#4)",
+    subtitle: "SPAC Radar · Fund Launch Radar · Business Corpus Daily Delta (hand-run) · 0 call detectors (#4)",
     mdHref: "./daily-index.md",
     worldWidth: 1660,
     worldHeight: 1850
   },
   overview: {
-    description: "End-to-end processing of the EDGAR daily master filing index (`daily-index/YYYY/QTR#/master.YYYYMMDD.idx`). One HTTP fetch enumerates every US SEC filing accepted that day without touching EFTS full-text search (preserving recall-sacred discovery, invariant #9). Three consumers read `fetch_daily_index`: the SPAC Radar (`radar/spac.py`), the Fund Launch Radar (`radar/funds.py`), and the Business-Description Corpus daily delta (`pipeline/business_corpus.py --daily`). Every output is display or discovery only and structurally isolated from the call path (invariants #3, #4, #10).",
+    description: "End-to-end processing of the EDGAR daily master filing index (`daily-index/YYYY/QTR#/master.YYYYMMDD.idx`). One HTTP fetch enumerates every US SEC filing accepted that day without touching EFTS full-text search (preserving recall-sacred discovery, invariant #9). Three consumers read `fetch_daily_index`: the SPAC Radar (`radar/spac.py`), the Fund Launch Radar (`radar/funds.py`), and the Business-Description Corpus daily delta (`pipeline/business_corpus.py --daily`). The two radars run on every live nightly pass; the corpus delta runs only when the operator runs its CLI, and nothing schedules it (not `daily_cron.sh`, not the nightly pass, no route). Every output is display or discovery only and structurally isolated from the call path (invariants #3, #4, #10).",
     invariants: [
       "#1 No lookahead",
       "#3 Deterministic triggers",
@@ -74,13 +74,13 @@ window.FLOWCHART_DATA = {
     outputs: [
       "SPAC Radar: `fact_spac_event` (`DATA_TENANT_ID`, `no_update`), `fact_spac_match` (per-card `WORKSPACE`, `no_update`), and announced-only per-workspace Slack pushes.",
       "Fund Launch Radar: `fact_fund_filing`, `fact_fund_series`, and `fact_fund_symbol` (`DATA_TENANT_ID`, `no_update`); stages and card matches derived purely on read.",
-      "Business Corpus: `security_business_profile` and `security_business_chunk` (`DATA_TENANT_ID`) feeding Build Studio Discovery and the New IPOs radar tab."
+      "Business Corpus (hand-run `--daily`, unscheduled): `security_business_profile` and `security_business_chunk` (`DATA_TENANT_ID`) feeding Build Studio Discovery and the New IPOs radar tab."
     ]
   },
   stats: [
     { label: "Index Source & Key", value: "`{sec_daily_index_base}/{YYYY}/QTR{1..4}/master.{YYYYMMDD}.idx` · Cache: `daily-index/master.{YYYYMMDD}.idx`" },
     { label: "Finished-Day Cache Rule", value: "Immutable forever once `day < market_today()` (ET, never UTC) AND file `mtime >= 06:00 ET` next day" },
-    { label: "Three Index Consumers", value: "SPAC Radar (`WATCH_FORMS`) · Fund Launch Radar (`FUND_FORMS` + ETP `S-1/F-1`) · Corpus (`CORPUS_FORMS`)" },
+    { label: "Three Index Consumers", value: "SPAC Radar (`WATCH_FORMS`) · Fund Launch Radar (`FUND_FORMS` + ETP `S-1/F-1`) · Corpus (`CORPUS_FORMS`, operator CLI only, unscheduled)" },
     { label: "Call-Path Isolation", value: "0 imports of `calls/`, `signals/`, or `llm/`: the radar modules are subprocess-guarded, the shell sweep AST-guarded, the corpus leg unguarded; `Kind.ETF_LAUNCH` reserved & unused" }
   ],
   stages: [

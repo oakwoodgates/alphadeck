@@ -163,8 +163,8 @@ window.FLOWCHART_DATA = {
     // STAGE 2
     {
       id: "SHIST", stage: "S2", kind: "process", x: 84, y: 300, w: 300, h: 88,
-      kicker: "ONBOARDING · WHOLE HISTORY", title: "Split History for a Joining Name", sub: "pipeline/split_history.py · each onboarding batch",
-      summary: "A live basket member with no `security_split_history` row (or an incomplete one with attempts left) gets the `backfill_splits` decision and append for its whole history, scoped to it.",
+      kicker: "ONBOARDING · SINCE 2024-10-01", title: "Split History for a Joining Name", sub: "pipeline/split_history.py · each onboarding batch",
+      summary: "A live basket member with no `security_split_history` row (or an incomplete one with attempts left) gets the `backfill_splits` decision and append for splits executed since `backfill_splits.DEFAULT_SINCE` (2024-10-01), scoped to it; an older split is not reached.",
       details: [
         "It reads the baskets, so any way a company joins one is covered. `python -m pipeline.split_history --apply` runs it by hand; `--status` lists who needs it.",
         "Same matcher as the nightly (`domain.splits.decide`); an operator's version is never touched. Fail-open inside the batch: a fault rides the batch outcome and never costs it its names."

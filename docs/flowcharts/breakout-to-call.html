@@ -180,8 +180,8 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "LAG", stage: "S2", kind: "process", x: 1020, y: 460, w: 440, h: 84,
-      kicker: "KEY 2 · laggard (FLIP, 15 DAYS)", title: "Rotation: a Lagging Co-Member", sub: "ret30 <= median - 15 pts AND close >= 200d SMA",
-      summary: "Runs after the per-member loop. While any member carries a fired `technical_breakout` (the leader), every other voting member whose 30-bar return trails the basket median by 15 points or more, and whose close sits at or above its 200-day average, gets a flip `laggard` confirmation dated at the freshest leader breakout.",
+      kicker: "KEY 2 · laggard (FLIP, 15 DAYS)", title: "Rotation: a Lagging Co-Member", sub: "ret30 < median - 15 pts AND close >= 200d SMA",
+      summary: "Runs after the per-member loop. While any member carries a fired `technical_breakout` (the leader; the 8-day or the 52-week one), every other voting member whose 30-bar return trails the basket median by more than 15 points, and whose close sits at or above its 200-day average, gets a flip `laggard` confirmation dated at the freshest leader breakout.",
       details: [
         "The leader set is any `technical_breakout` event, so a 52-week breakout leads too; the code comment and `docs/DETECTORS.md` say `volume_breakout`.",
         "The median is over every member with a readable 30-bar return, leaders included. A member with too few bars for the return or the SMA is not fired on.",
@@ -414,7 +414,7 @@ window.FLOWCHART_DATA = {
     {
       id: "NOTIFY", stage: "S6", kind: "event", x: 560, y: 2440, w: 380, h: 90,
       kicker: "PUSH POLICY (INVARIANT 7)", title: "Loud Only for a Real Arm", sub: "notify.policy.classify · LOUD_KINDS",
-      summary: "A state or verdict move against the prior record builds a `TransitionEvent`, sent only after the record commits. Into Armed: `armed` (loud). Armed to armed with a higher grade or more armed names: `upgrade` (loud). Down, mixed or unchanged: a quiet push naming each dropped name and its breakdown. A move to any other state: `record_only`, logged and never pushed.",
+      summary: "A state or verdict move against the prior record builds a `TransitionEvent`, sent only after the record commits. Into Armed: `armed` (loud). Armed to armed (so the verdict moved) with a higher grade or more armed names: `upgrade` (loud); down, mixed or unchanged: a quiet push naming each dropped name and its breakdown. A card that stays Armed with the same verdict builds no event, so nothing is pushed for it. A move to any other state: `record_only`, logged and never pushed.",
       details: [
         "Names newly armed inside a card that was already Armed go into one quiet pass-end digest, first-time arms listed before re-arms.",
         "So a card's last armed name breaking down sends no push; it shows on the card and in the record."
@@ -521,7 +521,7 @@ window.FLOWCHART_DATA = {
       name: "An armed name breaks down",
       tone: "drop",
       dot: "red",
-      summary: "A member armed on a flip insider buy and a momentum-only breakout (entry grade flip). Two nights later the close falls back under the 8-day base the breakout cleared: `breakdown_flip` fires, its `dearm_grade` flip matches the entry grade and it post-dates the arm, so the member de-arms. Alone on the card, the card drops to Warming with the fast-breakdown copy; the move out of Armed is record-only, so no push. Had another member stayed armed, a quiet push would name this one and its breakdown. Had the entry been core, only a 200-day break would de-arm it.",
+      summary: "A member armed on a flip insider buy and a momentum-only breakout (entry grade flip). Two nights later the close falls back under the 8-day base the breakout cleared: `breakdown_flip` fires, its `dearm_grade` flip matches the entry grade and it post-dates the arm, so the member de-arms. Alone on the card, the card drops to Warming with the fast-breakdown copy; the move out of Armed is record-only, so no push. Had another member stayed armed, the card would stay Armed: with its verdict unchanged nothing is pushed for the card, and only a verdict move as well would send a quiet push naming this one and its breakdown. Had the entry been core, only a 200-day break would de-arm it.",
       steps: ["IN_BARS","D_HOLD","VB_SCAN","VB_GRADE","VB_FLIP","K1","BREAKDOWN","D_LIVE","D_COLOC","D_VETO","D_DEARM","DEARMED","D_STATE","CARD_WARM","RECORD"],
       edges: ["e_BARS_HOLD","e_HOLD_NO","e_SCAN_YES","e_GRADE_FLIP","e_FLIP_LIVE","e_K1_LIVE","e_BARS_BREAKDOWN","e_LIVE_YES","e_COLOC_YES","e_VETO_NO","e_BREAKDOWN_DEARM","e_DEARM_YES","e_DEARMED_STATE","e_STATE_WARM","e_WARM_RECORD"]
     },
@@ -539,7 +539,7 @@ window.FLOWCHART_DATA = {
       name: "A laggard with its own conviction",
       tone: "warn",
       dot: "purple",
-      summary: "One member breaks out. A second member trails the basket's 30-bar median return by 15+ points but holds above its 200-day average, and carries a live catalyst of its own. The laggard gives it a flip Key 2 dated at the leader's breakout, so it arms with entry grade flip (a starter or flip-only, by its conviction's window) for 15 days from that date.",
+      summary: "One member breaks out. A second member trails the basket's 30-bar median return by more than 15 points but holds above its 200-day average, and carries a live catalyst of its own. The laggard gives it a flip Key 2 dated at the leader's breakout, so it arms with entry grade flip (a starter or flip-only, by its conviction's window) for 15 days from that date.",
       steps: ["IN_BARS","D_HOLD","VB_SCAN","VB_GRADE","VB_FLIP","LAG","K1","D_LIVE","D_COLOC","D_VETO","D_DEARM","MEMBER_ARM","D_STATE","CARD_ARMED","RECORD","NOTIFY"],
       edges: ["e_BARS_HOLD","e_HOLD_NO","e_SCAN_YES","e_GRADE_FLIP","e_FLIP_LAG","e_LAG_LIVE","e_K1_LIVE","e_LIVE_YES","e_COLOC_YES","e_VETO_NO","e_DEARM_NO","e_ARM_STATE","e_STATE_ARMED","e_ARMED_RECORD","e_RECORD_NOTIFY"]
     },
@@ -581,7 +581,7 @@ window.FLOWCHART_DATA = {
     { stage: "Detector", name: "Breakout grade", cond: "`vol_ratio >= 1.5` and not (`close_strength < 0.70` with grade-down on)", out: "core, else flip", dial: "breakout_volume_mult, breakout_close_strength_min, breakout_weak_close_grade_down", node: "VB_GRADE" },
     { stage: "Detector", name: "Follow-through score cut", cond: "Weak close; next close at or below the base high", out: "Score multiplier minus 0.30 and minus 0.35, floored at 0; grade unchanged", dial: "breakout_weak_close_penalty, breakout_failed_hold_penalty", node: "VB_GRADE" },
     { stage: "Detector", name: "52-week breakout", cond: "Close > max(prior 252 closes), more than 245 bars, RVOL >= 1.5 over 50 bars", out: "core `technical_breakout`, 45 days", dial: "breakout_52w_* dials", node: "B52" },
-    { stage: "Detector", name: "Laggard", cond: "A fired `technical_breakout` on another member; 30-bar return <= median - 0.15; close >= 200-day SMA", out: "flip `laggard`, 15 days from the leader's breakout", dial: "laggard_return_days, laggard_lag_pts, laggard_trend_sma_window, laggard_alpha_liveness_days", node: "LAG" },
+    { stage: "Detector", name: "Laggard", cond: "A fired `technical_breakout` on another member; 30-bar return < median - 0.15; close >= 200-day SMA", out: "flip `laggard`, 15 days from the leader's breakout", dial: "laggard_return_days, laggard_lag_pts, laggard_trend_sma_window, laggard_alpha_liveness_days", node: "LAG" },
     { stage: "Assembler", name: "Live filter", cond: "`next_scheduled_day(asof) <= fire date + alpha_liveness_days`", out: "Kept in `live_entry`, else dropped", dial: "each family's alpha-liveness dial", node: "D_LIVE" },
     { stage: "Assembler", name: "Co-location", cond: "Live conviction and live confirmation on the same security", out: "Member in the arming pool; else one key only", dial: "arming_requires_confirmation, conviction_kinds, confirmation_kinds, revenue_accel_key", node: "D_COLOC" },
     { stage: "Assembler", name: "Risk veto", cond: "Grade-blind risk on the member with score >= 0.7", out: "Member withheld; `missing[]` line", dial: "risk_block_severity", node: "D_VETO" },
