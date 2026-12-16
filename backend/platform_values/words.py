@@ -1,15 +1,8 @@
-"""THE WORDS a user reads about a platform value (V2 W5a; the W5 plan, Q2 and section 6).
+"""The words a user reads about a share count or cash/burn: state labels, missing-value reasons, who set a value
+(a kind, never an email) and the lines beside a value.
 
-One module for every user-facing sentence about a share count or cash/burn: the label of each state and reason,
-who set a value (a kind, never an email), the annual-figure line, the line for a newer filing awaiting the steward,
-and the line for a value awaiting the steward. The user read (``platform_values.user_view`` and
-``GET /platform-values/...``) uses it, and so do the server-written lines (W5d): the Filing Stream's and Ticker
-Lookup's detail lines (``dashboards/filings.py``), the Evidence Ledger's class for the steward, and the scored read's
-market-cap notes (``workbench/scoring.py``), so every screen and agent says the same thing.
-
-Pure: no database, no clock (every date is a parameter). It lives under ``platform_values/``, NOT ``domain/``: the
-editions fingerprint hashes ``domain/``, and a change of wording is not a rule change. Display only: nothing on the
-call path reads it.
+Pure: no database, no clock. It lives outside ``domain/`` because the editions fingerprint hashes ``domain/`` and
+a wording change is not a rule change.
 """
 
 from __future__ import annotations
@@ -26,8 +19,8 @@ from domain.platform_values import (
 
 SetBy = Ratifier  # "machine" | "steward" | "carried"
 
-# Why a value is missing (the state's ``reason`` when it is ``no_value``), in the user's words. A reason not named
-# here reads the plain "No value yet" (never its slug).
+# Why a value is missing (the state's ``reason`` when it is ``no_value``). A reason not named here reads the plain
+# "No value yet", never its slug.
 NO_VALUE_WORDS: dict[str, str] = {
     "not-extracted": "No value yet: the platform has not read this company's filings yet",
     "no-annual-filing": "No value yet: no 10-K, 10-Q, 20-F or 40-F on EDGAR",
@@ -38,9 +31,9 @@ NO_VALUE_WORDS: dict[str, str] = {
     "financials-in-exhibit": "No value yet: the statements were in an exhibit the platform did not read",
     "exhibit-ambiguous": "No value yet: the statements were in more than one exhibit",
     "statements-not-located": "No value yet: the statements were not found in the filing",
-    # defensive: a decision stands but the read returns no fact (the steward's page says "Report this")
+    # defensive: a decision stands but the read returns no fact
     "not-shown": "No value yet",
-    # the steward withheld an old share count (the company stopped reporting; ``platform_values.stale``)
+    # the steward withheld an old share count (``platform_values.stale``)
     "withheld": "No count shown: the company's last share count is too old to use, so the steward withheld it",
 }
 WITHHELD = "withheld"
@@ -60,14 +53,12 @@ _WHAT_WAITS: dict[FactType, str] = {
 
 
 def day_words(d: date) -> str:
-    """A day as a user reads it: ``Mar 31, 2026`` (no leading zero; the same on every platform)."""
+    """A day as a user reads it: ``Mar 31, 2026``, with no leading zero on any platform."""
     return f"{d:%b} {d.day}, {d.year}"
 
 
 def set_by(ratified_by: str | None) -> SetBy:
-    """Who set a stored value, as a kind: ``machine`` (``auto`` / NULL), ``steward`` (an email), ``carried`` (a V1
-    row, ``operator``). The one vocabulary (``domain.platform_values.ratifier_kind``); never the email itself.
-    """
+    """Who set a stored value, as a kind (``machine``, ``steward`` or ``carried``), never the email itself."""
     return ratifier_kind(ratified_by)
 
 
@@ -77,8 +68,7 @@ def no_value_words(reason: str | None) -> str:
 
 
 def state_label(state: ValueState | str, reason: str | None, set_by: SetBy | None) -> str:
-    """The first words of a value's status line: ``From the filing`` / ``Verified by the steward`` / ``Verified
-    (carried over from V1)`` / ``Awaiting the steward`` / the no-value reason's words."""
+    """The first words of a value's status line."""
     s = state.value if isinstance(state, ValueState) else str(state)
     if s == ValueState.AWAITING_STEWARD.value:
         return "Awaiting the steward"
@@ -91,9 +81,8 @@ def state_label(state: ValueState | str, reason: str | None, set_by: SetBy | Non
 
 
 def annual_line(source: str | None, valid_from: date) -> str | None:
-    """For an annual foreign filer's cover count (``source`` ``annual-cover``): ``annual figure from the 20-F or 40-F
-    cover, as of <day>``, said quietly beside the count (it can be most of a year old). None for any other source.
-    """
+    """The line beside an annual foreign filer's cover count, which can be most of a year old. None for any other
+    source."""
     if source != ANNUAL_COVER_SOURCE:
         return None
     return f"annual figure from the 20-F or 40-F cover, as of {day_words(valid_from)}"
@@ -101,28 +90,27 @@ def annual_line(source: str | None, valid_from: date) -> str | None:
 
 def pending_line(event_date: date | None) -> str:
     """Beside a shown value when a newer filing's value awaits the steward. Names the filing's date, never its
-    figure (approved B1 (b))."""
+    figure."""
     if event_date is None:
         return "A newer filing is awaiting the steward"
     return f"A newer filing (dated {day_words(event_date)}) is awaiting the steward"
 
 
-# --- the server-written lines (W5d): the dashboards' detail lines and the scored read's market-cap notes -----------
+# --- the server-written lines: the dashboards' detail lines and the scored read's market-cap notes -----------------
 
-# who set a stored value, as a dashboard's detail line says it (the Filing Stream, Ticker Lookup, the Evidence Ledger)
+# who set a stored value, as a dashboard's detail line says it
 FROM_FILING_LINE = "From the filing (applied automatically)"
 CARRIED_LINE = "Verified (carried over from V1)"
 
-# the scored read's market-cap notes (the DD rail's "Behind the scores", the Cockpit's hover, the agents): what is
-# missing, never an instruction to ratify a shared value (a user flags one in the Workbench; the steward sets it)
+# the scored read's market-cap notes: what is missing, never an instruction to ratify a shared value
 CAP_NO_PRICE = "No price bars for this name yet; the market cap needs shares × price. The share count is on file."
 CAP_NO_SHARES = "Price on file; no shared share count yet (see Shared values)."
-# the steward withheld the company's share count on the Stale companies tab (``platform_values.stale``)
+# the steward withheld the company's share count (``platform_values.stale``)
 CAP_SHARES_WITHHELD = (
     "No market cap: the company's last share count is too old to use, so the steward withheld it."
 )
-# the runway of a company it means nothing for (V2 C1, ``securities.business_type.runway_applies``): the scored
-# read's runway note, the Peer Table's runway hover and the user read's marker; plain and quiet, never a warning
+# runway for a company it means nothing for (``securities.business_type.runway_applies``); plain and quiet, never a
+# warning
 RUNWAY_NOT_APPLICABLE = (
     "Runway does not apply to this kind of company (a bank, insurer, broker, exchange, asset manager, lender or "
     "fund trust): its cash moves with customer money, loans or fund flows, not with spending."
@@ -134,9 +122,8 @@ CAP_ADS_UNREAD = (
 
 
 def set_by_line(kind: SetBy, on: date | None = None) -> str:
-    """A dashboard row's line naming who set a stored value, never an email: ``From the filing (applied
-    automatically)`` / ``Verified by the steward on <day>`` (``on`` = the day the steward set it, when known) /
-    ``Verified (carried over from V1)``."""
+    """A dashboard row's line naming who set a stored value, never an email. ``on`` is the day the steward set it,
+    when known."""
     if kind == "steward":
         return f"Verified by the steward on {day_words(on)}" if on else "Verified by the steward"
     if kind == "carried":
@@ -145,8 +132,8 @@ def set_by_line(kind: SetBy, on: date | None = None) -> str:
 
 
 def awaiting_line(fact_type: FactType, event_date: date | None) -> str:
-    """For a value awaiting the steward with nothing shown: what waits and which meter is blank. No figure (B1 (b)):
-    the user reads the filing and its located passage instead."""
+    """For a value awaiting the steward with nothing shown: what waits and which meter is blank. Never the
+    figure."""
     when = f" dated {day_words(event_date)}" if event_date is not None else ""
     return (
         f"The steward has not checked the {_WHAT[fact_type]} read from the filing{when}. "

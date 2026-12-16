@@ -1,47 +1,9 @@
-"""A USER'S FLAG on a platform value (V2 W5b), or an AUDIT FINDING (0228; ``docs/VALUE_FLAGS.md``).
+"""A user's flag on a platform value, or an audit finding filed in the same table with ``origin='audit'``.
 
-A plain user who thinks a company's share count or cash/burn is wrong, or missing, tells the steward. A flag never
-changes a value; only its user and the steward ever see it. The share-count audit (``platform_values.audit``,
-``--apply``) files its findings in the same table under the steward who ran it, with ``origin='audit'``: a finding
-is not a user's flag, and no user reads it. Every row is written here, through ``repositories.value_flag_repo``
-(the one place that queries the table).
-
-- ``raise_flag``: the caller has already checked the company is on one of the user's own cards. Then, in the
-  caller's ONE transaction: the per-user-and-value lock (``lock_value``, an advisory TRANSACTION lock, so two
-  simultaneous requests run one after the other); the duplicate check (an open flag by this user on this value:
-  ``FlagConflict``, before any charge); the allowance charge (the ``charge`` callable, which takes a unit inside the
-  same transaction: ``FlagAllowanceSpent`` when none is left); the state read (``platform_values.state``: the
-  server records what was current: the applied fact's id, the candidate awaiting the steward, or neither for "no
-  value yet"; an applied value with a newer candidate pending is the applied value); the insert. Nothing commits
-  here: the route commits the unit and the row together, so they cannot diverge, and a refusal rolls both back.
-  The partial unique index still guards the row (a ``UniqueViolation`` becomes the same ``FlagConflict``).
-- ``raise_audit_finding``: the audit's raise, under the steward's id: the company-and-value lock
-  (``lock_audit_value``, no user, so two stewards raise one after the other), the state read and insert of
-  ``raise_flag``, with ``origin='audit'`` and no allowance. Its duplicate check is per fact (0241: one open finding
-  per steward, value and ``seen_fact_id``), so a finding on a fact since replaced never blocks one on the fact shown.
-- ``withdraw``: the user's own OPEN flag only; another user's id is ``FlagNotFound`` exactly like an unknown id.
-  Never refunds the allowance.
-- ``mine``: the user's own flags (the user id in SQL), open first then the newest closed, one page.
-- The steward's side (W5c's routes): ``steward_close`` (the route's entry: it takes the COMPANY WRITE LOCK, the
-  one every steward decision takes, then runs ``close`` and commits, so an undo of the linked decision cannot land
-  between the check and the close), ``close`` (``fixed`` names a standing approve or correct of the SAME company
-  and value type made for this flag: recorded at or after the original flag (the root of its ``reopens`` chain) was
-  opened, and not the decision of the value the
-  flag saw (``seen_fact_id``), checked in this transaction; else ``wrong_decision``, and the honest close is
-  ``kept``, which needs a note that is not blank after trimming; an audit finding's close, either outcome, needs a
-  note of at least ``DECISION_NOTE_MIN`` characters), ``reopen``
-  (a NEW open row copying the original's user, company, value and what it saw, stamped with the steward who
-  reopened it; never an open, already reopened or user-withdrawn flag, nor over the user's newer open flag),
-  ``reopen_refusal`` (why a listed flag cannot be reopened), ``for_company`` and ``open_by_company``.
-- ``audit_findings_by_company``: the open audit findings split into those on the share count shown today and those
-  SUPERSEDED (on a value since replaced, read through the as-of read). Read-side only: a superseded finding stays
-  open, the steward's queue lists it in its own quiet group outside the owed count, and nothing closes it.
-
-A ``fixed`` close whose decision is undone LATER is never rewritten (0202's closed-once trigger refuses it): the
-link stays, the company read marks the decision undone, and the flag can be reopened.
-
-Not on the call path: nothing under ``calls/`` or ``signals/`` imports this module.
-"""
+A flag never changes a value; only its user and the steward see it, and no user reads a finding. A user's raise
+checks for a duplicate, charges the allowance and inserts in the caller's one transaction, so a refusal rolls
+both back; nothing commits here except ``steward_close``. A superseded finding stays open; nothing here closes or
+deletes it."""
 
 from __future__ import annotations
 
@@ -63,8 +25,8 @@ from platform_values import state
 from repositories import platform_value_repo as pv_repo
 from repositories import value_flag_repo as repo
 
-# The advisory-lock namespace of a flag (the two-int form's first key): "ADF" (Alpha Deck Flag). The company write
-# lock is 0x414443 and the fact gate / run lock 0x41444B (db/write_lock.py, pipeline/run_lock.py).
+# The advisory-lock namespace of a flag (the two-int form's first key): "ADF", distinct from the other lock
+# namespaces.
 FLAG_LOCK_NAMESPACE = 0x414446
 # How many closed flags the steward's company read shows by default (newest first; paged).
 CLOSED_SHOWN = 20
@@ -75,7 +37,7 @@ Seen = Literal["value", "withheld", "awaiting", "none"]
 
 
 class FlagError(Exception):
-    """A refused flag action. ``kind`` names the refusal (``app.errors.VALUE_FLAG_SENTENCES``)."""
+    """A refused flag action. ``kind`` names the refusal."""
 
     def __init__(self, kind: str, detail: str = "") -> None:
         super().__init__(detail or kind)
@@ -83,7 +45,7 @@ class FlagError(Exception):
 
 
 class FlagNotFound(FlagError):
-    """No such flag (or, for a user, not theirs): 404."""
+    """No such flag, or, for a user, not theirs: 404."""
 
     def __init__(self, detail: str = "") -> None:
         super().__init__("not_found", detail)
@@ -106,7 +68,7 @@ class FlagAllowanceSpent(FlagError):
 
 @dataclass(frozen=True)
 class RaisedFlag:
-    """A new flag (the stored row) and the state it was raised against (for the steward's message)."""
+    """A new flag (the stored row) and the state it was raised against."""
 
     flag: dict
     state: DerivedState
@@ -120,9 +82,8 @@ class FlagPage:
 
 @dataclass(frozen=True)
 class CompanyFlags:
-    """A company's flags of one origin for the steward: every open one (oldest first) and one page of closed ones
-    (newest first), each with the raiser's email (decision B4 (a)). ``all_open`` is every open flag of the company,
-    whatever its origin (what ``reopen`` checks)."""
+    """A company's flags of one origin for the steward: every open one and one page of closed ones, each with the
+    raiser's email. ``all_open`` is every open flag of the company, whatever its origin."""
 
     origin: Origin
     open: list[dict]
@@ -135,8 +96,8 @@ class CompanyFlags:
 
 @dataclass(frozen=True)
 class OpenFlags:
-    """A company's open flags in the steward's queue: how many, per value, and since when (in all, and per value:
-    None when that value has none)."""
+    """A company's open flags: how many, per value, and since when; a per-value oldest is None when that value has
+    none."""
 
     count: int
     shares: int
@@ -144,8 +105,7 @@ class OpenFlags:
     oldest_opened_at: datetime
     oldest_shares: datetime | None = None
     oldest_cash_burn: datetime | None = None
-    # over every value but cash and burn: the share count and any other value type (a ``catalyst`` row, which
-    # migration 0202 admits and no route raises today), so such a flag still lists somewhere
+    # over every value but cash and burn, so a flag on any other value type still lists somewhere
     oldest_not_cash: datetime | None = None
 
     @property
@@ -156,8 +116,7 @@ class OpenFlags:
 
 @dataclass(frozen=True)
 class OpenByOrigin:
-    """A company's open flags split by origin: ``user`` the users' flags, ``audit`` the audit's findings (None = none
-    of that origin)."""
+    """A company's open flags split by origin; None when there are none of that origin."""
 
     user: OpenFlags | None = None
     audit: OpenFlags | None = None
@@ -170,11 +129,9 @@ class OpenByOrigin:
 
 @dataclass(frozen=True)
 class SupersededFinding:
-    """An open share-count AUDIT FINDING on a value since replaced: the fact it was about (``seen_fact_id``) is not
-    the fact the as-of read shows today (``shown``: the value ``state.read_states`` picks, exactly the fact a finding
-    raised now would record). Only when another fact is shown (``is_replaced``): with no value shown it stays current. Read-side only: the row stays open in the table, the
-    steward can still close it, and nothing closes or deletes it. ``seen``: the stored version it was about (with
-    ``set_aside``), None if the row cannot be read."""
+    """An open share-count audit finding whose ``seen_fact_id`` is not the fact the as-of read shows today
+    (``is_replaced``). Read-side only: the row stays open and the steward can still close it. ``seen``: the stored
+    version it was about, None if the row cannot be read."""
 
     id: UUID
     security_id: UUID
@@ -186,26 +143,23 @@ class SupersededFinding:
 
 @dataclass(frozen=True)
 class AuditFindings:
-    """A company's open audit findings split by the value they are about: ``current`` (None = none) counts every one
-    still about the value shown today (and every finding on another value type, or one that saw no fact: nothing
-    replaces those), ``superseded`` the share-count findings on a value since replaced, oldest first.
-    """
+    """A company's open audit findings: ``current`` counts every one still about the value shown today (and any that
+    nothing can replace), ``superseded`` the share-count findings on a value since replaced."""
 
     current: OpenFlags | None = None
     superseded: tuple[SupersededFinding, ...] = ()
 
 
 def lock_key(user_id: UUID, security_id: UUID, value_type: str) -> int:
-    """The second advisory key for (user, company, value): a stable signed int4 from a hash of the three. Two
-    different flags sharing a key would only wait for each other, never interfere."""
+    """The second advisory key for (user, company, value): a stable signed int4 from a hash. Two flags sharing a key
+    only wait for each other, never interfere."""
     digest = hashlib.sha256(f"{user_id}:{security_id}:{value_type}".encode()).digest()
     return int.from_bytes(digest[:4], "big", signed=True)
 
 
 def lock_value(conn: psycopg.Connection, user_id: UUID, security_id: UUID, value_type: str) -> None:
-    """Take the per-user-and-value advisory TRANSACTION lock (released by the commit or the rollback). A second
-    request for the same user and value waits here (bounded by the connection's lock timeout) until the first one
-    has committed, then sees its row."""
+    """Take the per-user-and-value advisory transaction lock, released by the commit or the rollback, so a second
+    request for the same value waits and then sees the first one's row."""
     with conn.cursor() as cur:
         cur.execute(
             "SELECT pg_advisory_xact_lock(%s, %s)",
@@ -214,10 +168,8 @@ def lock_value(conn: psycopg.Connection, user_id: UUID, security_id: UUID, value
 
 
 def lock_audit_value(conn: psycopg.Connection, security_id: UUID, value_type: str) -> None:
-    """Take the AUDIT raise lock on one company's value, whoever raises (an advisory TRANSACTION lock keyed on the
-    company and the value, no user): two stewards raising audit findings on the same value at once run one after
-    the other, so the second sees the first's committed finding (``audit.raise_targets`` reads what blocks a finding
-    again under it). A user's flag keeps its own per-user lock (``lock_value``)."""
+    """Take the audit raise lock on one company's value, keyed with no user, so two stewards raising findings on the
+    same value run one after the other."""
     digest = hashlib.sha256(f"audit:{security_id}:{value_type}".encode()).digest()
     with conn.cursor() as cur:
         cur.execute(
@@ -227,9 +179,9 @@ def lock_audit_value(conn: psycopg.Connection, security_id: UUID, value_type: st
 
 
 def seen_of(st: DerivedState) -> tuple[UUID | None, UUID | None]:
-    """What a flag records as current: ``(seen_fact_id, seen_candidate_id)``. An applied value (from the filing or
-    verified) is the value, even with a newer candidate pending; a value awaiting the steward is its candidate; no
-    value yet is neither."""
+    """What a flag records as current: ``(seen_fact_id, seen_candidate_id)``. An applied value is the value, even with
+    a newer candidate pending; a value awaiting the steward is its candidate; no value yet is neither.
+    """
     if st.state in (ValueState.FROM_FILING, ValueState.VERIFIED) and st.value is not None:
         return st.value.get("id"), None
     if st.state is ValueState.AWAITING_STEWARD and st.awaiting is not None:
@@ -238,9 +190,8 @@ def seen_of(st: DerivedState) -> tuple[UUID | None, UUID | None]:
 
 
 def seen_word(row: dict) -> Seen:
-    """``value`` / ``withheld`` / ``awaiting`` / ``none``: what was current when the flag was raised. ``withheld``
-    (0233): a share count was picked (``seen_fact_id`` names it) but the steward had withheld it from users on the
-    Stale companies tab, so the user saw no count."""
+    """What was current when the flag was raised. ``withheld``: a share count was picked but the steward had withheld
+    it, so the user saw no count."""
     if row.get("seen_fact_id") is not None and row.get("seen_withheld"):
         return "withheld"
     if row.get("seen_fact_id") is not None:
@@ -259,9 +210,9 @@ def raise_flag(
     note: str | None,
     charge: Callable[[], bool],
 ) -> RaisedFlag:
-    """Raise one USER'S flag (see the module docstring for the order). The caller checked the own-card rule first
-    and commits on success; on any exception the caller rolls back (the unit and the row go together). ``charge``
-    takes one allowance unit in this transaction and answers whether it could."""
+    """Raise one user's flag. The caller checked the own-card rule first, commits on success and rolls back on any
+    exception, so the allowance unit and the row go together. ``charge`` takes one unit in this transaction and
+    answers whether it could."""
     return _raise(
         conn,
         user_id=user_id,
@@ -281,11 +232,9 @@ def raise_audit_finding(
     value_type: FactType,
     note: str | None,
 ) -> RaisedFlag:
-    """Raise one AUDIT FINDING (``origin='audit'``) under the steward who runs the audit: the company-and-value
-    lock (``lock_audit_value``), then the state read and insert of a user's flag, no allowance and no Slack message. Its duplicate check is per FACT (0241):
-    ``FlagConflict('already_open')`` only when this steward already has an open finding on the fact shown now; an
-    open finding of theirs on a fact since replaced stays open beside the new one. No commit
-    (``platform_values.audit.apply_flags`` commits each one)."""
+    """Raise one audit finding under the steward who runs the audit, with no allowance. Refused with
+    ``already_open`` only when this steward already has an open finding on the fact shown now. No commit.
+    """
     return _raise(
         conn,
         user_id=steward_user_id,
@@ -313,8 +262,8 @@ def _raise(
     else:
         lock_value(conn, user_id, security_id, value_type)
     if origin == "audit":
-        # one open finding per fact (0241): refused only when one of this steward's open findings is on the fact
-        # shown now (or, with no fact shown, on none); one on a fact since replaced does not stand in the way
+        # one open finding per fact: refused only when one of this steward's open findings is on the fact shown now
+        # (or, with no fact shown, on none); one on a fact since replaced does not stand in the way
         st = state.read_state(conn, security_id, value_type)
         seen_fact_id, seen_candidate_id = seen_of(st)
         if any(
@@ -340,7 +289,7 @@ def _raise(
                 note=(note or None),
                 seen_fact_id=seen_fact_id,
                 seen_candidate_id=seen_candidate_id,
-                # the count named above was withheld from users (the Stale companies tab): the user saw none
+                # the count named above was withheld from users: the user saw none
                 seen_withheld=seen_fact_id is not None and st.withheld,
             )
     except (
@@ -351,9 +300,8 @@ def _raise(
 
 
 def withdraw(conn: psycopg.Connection, flag_id: UUID, *, user_id: UUID) -> dict:
-    """Withdraw the user's own open flag and return it (with its company's ticker and name). ``FlagNotFound`` for
-    an id that is not theirs or does not exist (one answer for both); ``FlagConflict('already_closed')`` for their
-    closed one. Never refunds. No commit."""
+    """Withdraw the user's own open flag and return it. ``FlagNotFound`` for an id that is not theirs or does not
+    exist; ``FlagConflict('already_closed')`` for their closed one. Never refunds. No commit."""
     if repo.withdraw(conn, flag_id, user_id) is not None:
         row = repo.for_user(conn, flag_id, user_id)
         assert row is not None  # withdrawn above, in this transaction
@@ -364,22 +312,20 @@ def withdraw(conn: psycopg.Connection, flag_id: UUID, *, user_id: UUID) -> dict:
 
 
 def mine(conn: psycopg.Connection, user_id: UUID, *, limit: int, offset: int) -> FlagPage:
-    """The user's own flags (open first, then the newest closed), one page, and how many there are."""
+    """The user's own flags, one page, and how many there are."""
     return FlagPage(
         items=repo.mine(conn, user_id, limit=limit, offset=offset),
         total=repo.count_mine(conn, user_id),
     )
 
 
-# --- the steward's side (W5c's routes) ------------------------------------------------------------------------------
+# --- the steward's side -------------------------------------------------------------------------------------------
 
 
 def _check_fixing_decision(conn: psycopg.Connection, flag: dict, decision_id: UUID) -> None:
-    """The decision behind a ``fixed`` close: a STANDING approve or correct (no undo names it) of the flag's own
-    company and value type, in the data tenant, MADE FOR THIS FLAG: recorded at or after the ORIGINAL flag was opened
-    (the root of its ``reopens`` chain: a reopen is the same report, so the fix it was first closed with still
-    counts), and not the decision whose fact the flag saw (``seen_fact_id``: the value the reporter saw cannot be its
-    own fix). Otherwise ``wrong_decision``; the honest close is ``kept``."""
+    """The decision behind a ``fixed`` close must be a standing approve or correct of the flag's company and value
+    type, recorded at or after the original flag in its reopen chain was opened, and not the decision of the fact
+    the flag saw. Otherwise ``wrong_decision``."""
     d = pv_repo.decision(conn, decision_id)
     raised = repo.first_opened_at(conn, [flag["id"]]).get(flag["id"], flag["opened_at"])
     if (
@@ -403,14 +349,9 @@ def close(
     decision_id: UUID | None,
     closed_by: str,
 ) -> dict:
-    """The steward closes an open flag as ``fixed`` (naming the decision that fixed it) or ``kept`` (with a note:
-    on a user's flag the user reads it; on an audit finding it is for the record, and the next audit lists it). An
-    audit finding's close, ``kept`` or ``fixed``, needs a note of at least ``DECISION_NOTE_MIN`` characters (the
-    filing, its deciding sentence, the second source): ``finding_blank_note``. A user's flag needs a note only when
-    ``kept``, of any length (``blank_note``). The note is the close's ``outcome_note``; the finding's own keyed note,
-    which ``audit.kept_match`` reads, is never touched. The flag row is locked first, then the decision checked, in
-    this transaction. No commit.
-    """
+    """The steward closes an open flag as ``fixed`` (naming the decision) or ``kept``. A user's flag needs a note only
+    when ``kept``; an audit finding needs one of at least ``DECISION_NOTE_MIN`` characters either way. The note is
+    the close's ``outcome_note``; the finding's own note is never touched. No commit."""
     flag = repo.lock_row(conn, flag_id)
     if flag is None:
         raise FlagNotFound()
@@ -456,13 +397,9 @@ def steward_close(
     by: str,
     wait_s: float,
 ) -> dict:
-    """The steward's close, as the route runs it: on a connection with NO open transaction, read the flag's
-    company, take that company's WRITE LOCK (``db.write_lock``, the lock every steward decision and undo takes,
-    waiting up to ``wait_s``), then in ONE transaction lock the flag row, check it (and, for ``fixed``, that the
-    decision still stands), close it and commit; release the lock after the commit. An undo of the linked decision
-    therefore runs wholly before (the close is refused: ``wrong_decision``) or wholly after (the close stands; the
-    read then marks the decision undone). ``CompanyLockBusy`` when the wait runs out, with nothing written. On any
-    failure the transaction is rolled back."""
+    """The steward's close under the company write lock, so an undo of the linked decision runs wholly before or wholly
+    after it. Needs a connection with no open transaction; commits, or rolls back on any failure.
+    ``CompanyLockBusy`` when the wait runs out, with nothing written."""
     if not is_steward_email(by):
         raise ValueError("a steward's close records the steward's email")
     if conn.info.transaction_status != TransactionStatus.IDLE:
@@ -484,11 +421,9 @@ def steward_close(
 
 
 def reopen(conn: psycopg.Connection, flag_id: UUID, *, reopened_by: str) -> dict:
-    """The inverse of the steward's close (decision B3 (a)): a NEW open flag naming the closed one. Its user,
-    company, value, origin, what it saw and its note are COPIED from the original; nothing comes from the caller but
-    ``reopened_by``, the steward's email (0211). Refuses an open flag, one already reopened, one its USER withdrew,
-    and a value the user has since flagged again (for an audit finding: an open finding of the same steward on the
-    same fact, 0241). No Slack message, no allowance. No commit."""
+    """The inverse of the steward's close: a new open flag copied from the closed one, with ``reopened_by`` the only
+    input. Refuses an open, already reopened or user-withdrawn flag, and one blocked by a newer open flag on the
+    same value (for a finding: by the same steward on the same fact). No commit."""
     if not is_steward_email(reopened_by):
         raise ValueError("a reopen records the steward's email")
     original = repo.lock_row(conn, flag_id)
@@ -504,8 +439,8 @@ def reopen(conn: psycopg.Connection, flag_id: UUID, *, reopened_by: str) -> dict
     if original["origin"] == "audit":
         # the raise's own lock too, so a reopen and a raise on one value run one after the other
         lock_audit_value(conn, original["security_id"], original["value_type"])
-        # a finding is about one fact (0241): refused only by an open finding of the same steward on the SAME fact,
-        # so closing a finding on a value since replaced keeps its inverse while a finding on the new value is open
+        # a finding is about one fact: refused only by an open finding of the same steward on the same fact, so a
+        # finding on a value since replaced keeps its inverse while a finding on the new value is open
         blocked = any(
             r.get("seen_fact_id") == original["seen_fact_id"]
             for r in repo.open_findings_of(
@@ -542,7 +477,7 @@ def reopen(conn: psycopg.Connection, flag_id: UUID, *, reopened_by: str) -> dict
 
 
 def _newer_open_kind(row: dict) -> str:
-    """The refusal kind of a reopen over a newer open flag on the same value: a finding's or a user's."""
+    """The refusal kind of a reopen over a newer open flag on the same value."""
     return "newer_finding_open" if row.get("origin") == "audit" else "user_has_open_flag"
 
 
@@ -554,7 +489,7 @@ def for_company(
     closed_limit: int = CLOSED_SHOWN,
     closed_offset: int = 0,
 ) -> CompanyFlags:
-    """A company's flags of ``origin`` for the steward's company page (steward routes only: it names users)."""
+    """A company's flags of ``origin`` for the steward; steward routes only, since it names users."""
     closed = repo.company_closed(
         conn, security_id, origin=origin, limit=closed_limit, offset=closed_offset
     )
@@ -570,10 +505,8 @@ def for_company(
 
 
 def reopen_refusal(row: dict, company: CompanyFlags) -> str | None:
-    """Why the steward cannot reopen ``row`` (one of ``company``'s listed flags), as ``reopen``'s refusal kind
-    (``not_closed``, ``withdrawn_by_user``, ``already_reopened``, ``user_has_open_flag`` / ``newer_finding_open``),
-    or None when it can. Read from the lists already fetched: every open flag of the company is in
-    ``company.all_open``."""
+    """Why the steward cannot reopen ``row``, as ``reopen``'s refusal kind, or None when it can, read from the lists
+    already fetched."""
     if row["closed_at"] is None:
         return "not_closed"
     if row["outcome"] == "withdrawn":
@@ -587,8 +520,7 @@ def reopen_refusal(row: dict, company: CompanyFlags) -> str | None:
         if (o["user_id"], o["value_type"], o["value_ref"]) != value:
             return False
         if row.get("origin") == "audit":
-            # an audit finding is about one fact (0241): only an open finding on the same fact blocks it, as
-            # ``reopen``'s ``open_findings_of`` check
+            # an audit finding is about one fact: only an open finding on the same fact blocks it, as in ``reopen``
             return o.get("origin") == "audit" and o.get("seen_fact_id") == row.get("seen_fact_id")
         return True  # a user's flag: any open row on the value, whatever its origin, as ``reopen``'s ``any_open``
 
@@ -600,9 +532,8 @@ def reopen_refusal(row: dict, company: CompanyFlags) -> str | None:
 def open_by_company(
     conn: psycopg.Connection, security_ids: Iterable[UUID] | None = None
 ) -> dict[UUID, OpenByOrigin]:
-    """``{security_id: OpenByOrigin}`` for every company with an open flag of either origin (or only the given
-    ones), in ONE statement (the steward's queue and the coverage read). A company with none is absent.
-    """
+    """``{security_id: OpenByOrigin}`` for every company with an open flag (or only the given ones), in one statement.
+    A company with none is absent."""
     if security_ids is not None:
         security_ids = list(security_ids)
         if not security_ids:
@@ -622,15 +553,13 @@ def open_by_company(
 
 
 def is_replaced(seen_fact_id: UUID | None, shown_fact_id: UUID | None) -> bool:
-    """Is a share-count finding that saw ``seen_fact_id`` on a value since replaced, now that the as-of read shows
-    ``shown_fact_id`` (``seen_of``'s fact; None = no value shown)? Only when ANOTHER fact is shown now: a finding that
-    saw no fact, or one on a company that now shows no value (dismissed, nothing found), stays current and owed.
-    """
+    """Whether a share-count finding is on a value since replaced: only when another fact is shown now. A finding that
+    saw no fact, or a company that now shows no value, stays current."""
     return seen_fact_id is not None and shown_fact_id is not None and seen_fact_id != shown_fact_id
 
 
 def _open_flags_of(rows: list[dict]) -> OpenFlags | None:
-    """The ``OpenFlags`` counts of some open rows (``value_type``, ``opened_at``), None for none."""
+    """The ``OpenFlags`` counts of some open rows, None for none."""
     if not rows:
         return None
 
@@ -651,15 +580,9 @@ def _open_flags_of(rows: list[dict]) -> OpenFlags | None:
 def audit_findings_by_company(
     conn: psycopg.Connection, security_ids: Iterable[UUID] | None = None
 ) -> dict[UUID, AuditFindings]:
-    """``{security_id: AuditFindings}`` for every company with an open audit finding (or only the given ones): each
-    split into the findings on the value shown today and those on a value since replaced (``SupersededFinding``).
-
-    "Replaced" is read through the as-of read, never by comparing raw rows: a share-count finding is superseded when
-    its ``seen_fact_id`` is not the fact ``state.read_states`` picks today (what ``seen_of`` records for a finding
-    raised now) and some fact IS picked (``is_replaced``: no value shown keeps it current). An undo that sets the newer version aside brings the old fact back as the one shown, and the finding
-    is current again. A company with none is absent. A fixed number of statements whatever the number of findings:
-    the open rows, then (only when a share-count finding saw a fact) the states of those companies and the versions
-    the superseded ones saw. Read-only."""
+    """``{security_id: AuditFindings}`` for every company with an open audit finding, or only the given ones. Replaced
+    is judged through the as-of read, never raw rows, so an undo that brings the old fact back makes its finding
+    current again. A fixed number of statements. Read-only."""
     if security_ids is not None:
         security_ids = list(security_ids)
         if not security_ids:

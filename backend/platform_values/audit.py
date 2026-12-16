@@ -1,113 +1,10 @@
-"""THE AUDIT of standing share counts (the verify kit, ``docs/PLATFORM_EXTRACTION.md``, "Verifying an extractor
-change"): every share count shown today, set by the machine, the steward or carried from V1, re-read against its own
-filing and companyfacts FROM THE CACHE (never a request) and checked for the silent errors rule zero names.
+"""The audit of standing share counts: every count shown today, re-read against its own filing and companyfacts from
+the cache only, and checked for silent errors.
 
-Each check is a ``Finding`` with a severity (``high``, ``normal``, ``info``). The checks:
-
-- ``ads-one-unproven``: ADS status ``known`` with ratio 1. The evidence sentence is quoted; HIGH when it carries a
-  fraction word (``one-tenth``: today's ratio parser reads it as 1), the filing has a ratio-change sentence (one
-  sentence with a change word, the depositary noun, and "ratio" or "represents" with a number:
-  ``ratio_change_sentence``), a parenthesized number in the evidence disagrees with 1, or the only ratio statement is
-  the registration-table row.
-- ``adr-suspected-1to1`` (a HEURISTIC, labeled so): an ``annual-cover`` count with no ADS status whose ticker is five
-  letters ending in Y (an OTC ADR's shape) on an OTC or unknown exchange.
-- ``first-of-multi-class``: the value is the first printed count of a cover that prints several (all are shown),
-  unless the first is the total of the others.
-- ``class-sum-unweighted``: the value is a sum of classes (its note says so), every class weighted 1. A check on rows
-  stored before class weighting: it keys on the old writers' notes (``_CLASS_SUM_NOTES``), which no writer produces
-  any more; a weighted sum ("Share classes, each weighted by the filing's own words:") never raises it.
-- ``no-statement-crosscheck`` / ``statement-disagrees``: a 20-F/40-F count with no companyfacts statement tag
-  (``us-gaap:CommonStockSharesOutstanding``, ``ifrs-full:NumberOfSharesOutstanding``) dated the same day, or one
-  that disagrees beyond its rounding (``statement_precision``: the row's ``decimals``, else the place a figure
-  ending in three or more zeros looks rounded at, bounded by the extractor's own 0.1% (``statement_agrees``,
-  ``cover_statements.CF_ROUNDED_MAX_GAP``), so the audit never agrees more loosely than the extractor applies).
-- ``statements-recheck-disagrees`` / ``own-shares-held``: an ``annual-cover`` count that is its cover's own tagged
-  count, run through today's statements check again (``recheck_annual_cover``): the statements disagree unexplained,
-  or the filing tags shares the company holds itself beside a cover equal to its issued count. Findings only.
-- ``value-not-in-passage``: an annual count companyfacts supplied "CHOSEN over the cover", unless the cited cover
-  itself prints the count (or the classes that sum to it) at the stored date (``cover_prints``: BLRX, PLSM, HLN,
-  RVSN), or one the cover does not print; never on a value a standing steward correction wrote (a correction differs
-  from the cover by design).
-- ``stale-18m``: past the extractor's age limit on today (``share_age.past_age_limit``: more than
-  ``ExtractorConfig.shares_max_age_days`` days old, the one limit the extractor's offering and the steward's queue use).
-- ``split-listed-at-acceptance`` (HIGH): a count with no share basis (``count_basis_date``) whose filing was accepted
-  when a live split after the count's date was already on the split list (``basis.split_listed_at_acceptance``, the
-  rule the machine and the steward's writes hold such a count by today). A row stored before that rule may be
-  post-split and have the split applied again; the steward Fixes the value, stating the count basis.
-- ``vendor-gap`` (MUST SEE): the count shown and the latest STORED Massive.com reading (read beside the split list;
-  never a request), compared by ``vendor_check.compare_row`` (its units, ADS division, split scaling and
-  not-comparable rules), ``differ`` by ``VENDOR_GAP_FACTOR`` or more either way. Never on a value the Stale companies
-  tab withholds (no count is shown). Massive.com is evidence: the detail says the count "differs from" its number.
-  The key carries the count as compared and the vendor's count, so a keep re-raises when either changes.
-- ``carried-v1``: a V1 value (``operator``) with no steward decision and no candidate of its filing behind it.
-- ``single-source-auto`` (``info``): a periodic AUTO value read from the companyfacts cover tag alone. Counted in
-  the header and listed in the CSV, never in the LOUD table.
-- ``source-ref-other-filing`` (``info``, S41): the filing the value cites (``source_ref``) is not the filing that dates
-  its publication (``filing_accession``; GFUZ, VTGN). An amended report does this legitimately (ALP, ZENA cite the
-  original and are dated by the 20-F/A), so it is listed like ``single-source-auto``, never LOUD and never a
-  refusal.
-
-THE STEWARD CHECK (``steward-check``; rule zero: a steward-set value is not proven by having been set). Every
-STEWARD-set count is read again by today's extractor, exactly as the snapshot reads it
-(``extract_with_annual_fallback`` then ``machine.plan``, on the same cache-only client), and the reading is judged
-against the steward's value with the compare's own rules (``verify._same_filing``: the accession, else the date;
-``verify.fact_values``: the count, its ADS divisor and its share basis, EXACT, and the day the ratio was read when the
-steward's value records one). One class per value (``STEWARD_CLASSES``):
-
-- ``CONFIRMED``: the same filing (or the same as-of date), the same count and divisor, planned ``auto``. Quiet.
-- ``CONFIRMED-FLAGGED``: the same, but the extractor still flags it (planned ``flag``). Not loud; listed in its own
-  section with the extractor's flags.
-- ``DIFFERS``: the same filing or date, another count or divisor. LOUD, HIGH.
-- ``UNCONFIRMED``: no value (the extractor's reason and flags quoted), or a reading OLDER than the steward's cited
-  document (the detail says the steward's document is newer than what the extractor reads). LOUD.
-- ``NEWER-IN-QUEUE``: a reading of a NEWER filing that the steward's queue already holds (the state's pending
-  candidate names that filing AND carries the reading's figures: its count, ADS divisor and share basis). Not loud;
-  listed.
-- ``NEWER``: a newer filing's reading no pending candidate carries, or one whose pending candidate of that filing
-  holds other figures (an older reading: the queue would show the steward the old number; the detail says so). LOUD.
-- ``UNCHECKED``: the extractor could not run (not cached, no CIK, an error, an ETF). Listed UNAUDITED, never
-  confirmed.
-
-A STEWARD-set value whose only findings are structural (``STRUCTURAL``) is quiet only when the extractor confirms it
-(or the newer filing waits in the queue): it is listed in "Confirmed by the extractor; structural findings". An
-unconfirmed or unchecked one keeps its structural findings loud. A HIGH finding or ``stale-18m`` keeps a value loud
-even when confirmed (the HIGH ADS check distrusts the very parser that confirms). Machine and carried values are not
-re-extracted and keep their loudness.
-
-A value whose filing or companyfacts is not cached is listed UNAUDITED with the reason (the checks that need no
-document still run); it is never skipped.
-
-KEPT AFTER AN AUDIT: a value that would be LOUD, whose CURRENT fact carries an audit finding (``origin='audit'``;
-a user's flag never counts, whatever its note) the steward closed ``kept`` with a note opening ``Audit:`` (not reopened since), is listed "kept after an audit" and not raised again, unless something
-material changed since the keep. A new fact is a new id, so it never matches. Each note carries ``[key <hex>]``
-(``material_key``: the loud checks, which are HIGH, and the steward check's class with the reading's filing and
-count, or its no-value reason); a different key re-raises. A note written before the key existed is matched by its
-check names alone, and one without a ``steward-check`` never matches a row that has one.
-
-MUST SEE (``must_see``, ``attention``): a layer ON TOP of the loudness above, which it never changes (no severity,
-no ``loud``; ``material_key`` changes only for a row carrying ``vendor-gap``, whose key part is the two compared
-numbers). A LOUD value is MUST SEE when the number shown may be wrong: a ``steward-check`` ``DIFFERS``; a
-``split-listed-at-acceptance`` not settled; any other HIGH finding; a statements gap (``statement-disagrees``,
-``statements-recheck-disagrees``) over ``STATEMENT_GAP_MUST_SEE_PCT`` (unmeasured counts as over); or a
-``vendor-gap``. A split finding is SETTLED as pre-split (audit loudness only: the writers' hold and the steward's
-refusals keep ``basis.split_listed_at_acceptance`` as it is) by TWO numbers: the continuity test
-(``split_continuity``: the current version of the company's newest other stored period accepted before the split's
-first listing puts the count within ``SPLIT_CONTINUITY_RATIO`` of it, and the split moves a count at least
-``SPLIT_CONTINUITY_MIN_FACTOR`` times either way) AND the Massive.com comparison of the count ``agrees``. The
-finding stays, listed "settled" with both. A value no machine evidence can confirm or contradict, with nothing
-must-see, NEEDS A READER (``needs_reader``: a class sum the extractor cannot weigh, one class of several, a cover
-that prints counts other than the value). Every other loud value is quiet. The report lists MUST SEE first.
-
-``apply_flags`` (``--apply --as <steward>``): one AUDIT FINDING (a ``value_flag`` row with ``origin='audit'``,
-0228) per LOUD value, as the steward's account, through ``platform_values.flags.raise_audit_finding`` (its lock, its
-state read: ``seen_fact_id`` is the value shown), every reason in its note (which opens ``Audit:``); no allowance
-charge and no Slack message (both are the user route's). It skips a value that already has an open share-count flag
-of either origin (a user's flag or a finding), naming each skipped company and why, and refuses in the nightly
-window and while a pass holds the call-of-record lock. It changes no value (invariant 10: a finding is a
-recommendation; the steward decides). ``--must-see-only`` raises the MUST SEE values alone, as the Admin button does:
-the button raises from the scheduled run's STORED rows (``audit_artifact``, ``raise_targets``), never by running the
-audit in a request, and a row whose value changed since the audit read it is skipped.
-"""
+Each check is a ``Finding`` with a severity; steward-set counts are also re-read by today's extractor.
+``must_see`` and ``needs_reader`` sort loud values without changing their loudness. A kept value stays quiet until
+its ``material_key`` changes. An unreadable value is listed UNAUDITED, never skipped. Raising findings changes no
+value (invariant 10)."""
 
 from __future__ import annotations
 
@@ -177,7 +74,7 @@ HIGH, NORMAL, INFO = "high", "normal", "info"
 # confirmed table.
 STRUCTURAL = frozenset({"class-sum-unweighted", "first-of-multi-class", "no-statement-crosscheck"})
 
-# --- the steward check (the module docstring) ------------------------------------------------------------------------
+# --- the steward check ------------------------------------------------------------------------------------------------
 STEWARD_CHECK = "steward-check"
 CONFIRMED = "CONFIRMED"
 CONFIRMED_FLAGGED = "CONFIRMED-FLAGGED"
@@ -208,10 +105,9 @@ _FRACTION_RE = re.compile(
     r"hundredth|thousandth)s?\b",
     re.IGNORECASE,
 )
-# A RATIO-CHANGE sentence (LGHL: "Effective from November 26, 2025, the ratio ... changed from one (1) ADS ..."):
-# ONE sentence carrying a change word, the depositary noun, and either the word "ratio" with a number or
-# "represent(s/ing)" followed by a number. "Effective tax rate" or "the effective portion of changes in fair value"
-# names no ADS; "Each ADS represents one ordinary share" has no change word (it is evidence FOR 1:1).
+# A ratio-change sentence: ONE sentence carrying a change word, the depositary noun, and either the word "ratio" with
+# a number or "represent(s/ing)" followed by a number. "Effective tax rate" names no ADS; "Each ADS represents one
+# ordinary share" has no change word (it is evidence FOR 1:1).
 _CHANGE_WORD_RE = re.compile(r"\bchang(?:e|ed|es|ing)\b", re.IGNORECASE)
 _DEPOSITARY_RE = re.compile(r"\bADSs?\b|\bADRs?\b|\bdepositar", re.IGNORECASE)
 _NUMBER = r"(?:\d[\d,]*|" + "|".join(sorted(ads_ratio._UNITS, key=len, reverse=True)) + r")\b"
@@ -227,13 +123,11 @@ _STATEMENT_TAGS: tuple[tuple[str, str], ...] = (
     ("us-gaap", "CommonStockSharesOutstanding"),
     ("ifrs-full", "NumberOfSharesOutstanding"),
 )
-# ``class-sum-unweighted`` is a check on rows STORED BEFORE CLASS WEIGHTING (steward W1, 2026-11-30): the notes below
-# are the wording the writers produced when every class of a sum was weighted 1. No writer produces them any more;
-# today's weighted sum says "Share classes, each weighted by the filing's own words:" (``class_economics.describe``)
-# and never raises it. Kept, not re-keyed: share rows stored before the weighting still carry these notes.
+# ``class-sum-unweighted`` keys on the note wording of a class sum with every class weighted 1. Stored rows still
+# carry these notes; a weighted sum's note never matches them.
 _CLASS_SUM_NOTES = (
     "Multiple share classes",  # the periodic path (companyfacts dual-class or the inline per-class sum)
-    "their SUM is offered",  # the annual path's inline per-class cover (D5)
+    "their SUM is offered",  # the annual path's inline per-class cover
 )
 _SINGLE_SOURCE_NOTE = (
     "Cover-page shares outstanding as of"  # the periodic AUTO from the dei cover tag alone
@@ -247,13 +141,13 @@ VALUE_NOT_IN_PASSAGE = "value-not-in-passage"
 _COVER_PRINTS_PREFIX = "the cover prints "  # the printed-counts variant of ``value-not-in-passage``
 _GAP_CHECKS = frozenset({"statement-disagrees", "statements-recheck-disagrees"})
 
-# --- must see (the module docstring, "MUST SEE"): a layer ON TOP of the loudness above, never a change to it --------
-# PROPOSED, awaiting the operator's sign-off (2026-12-14): a statements gap over this percent of the statement's
-# figure may mean a wrong shown number; at or under it the finding is quiet (a rounding, a dated difference).
+# --- must see: a layer on top of the loudness above, never a change to it --------------------------------------------
+# A statements gap over this percent of the statement's figure may mean a wrong shown number; at or under it the
+# finding is quiet (a rounding, a dated difference).
 STATEMENT_GAP_MUST_SEE_PCT = 5.0
-# The continuity test of ``split-listed-at-acceptance`` (``split_continuity``), as the audit-noise brief set it
-# (2026-12-14), awaiting the operator's sign-off: the count against an earlier stored count accepted before the
-# split's first listing must sit within these bounds, and the split must be at least this large either way.
+# The continuity test of ``split-listed-at-acceptance`` (``split_continuity``): the count against an earlier stored
+# count accepted before the split's first listing must sit within these bounds, and the split must be at least this
+# large either way.
 SPLIT_CONTINUITY_RATIO = (Fraction(1, 2), Fraction(2))
 SPLIT_CONTINUITY_MIN_FACTOR = Fraction(5)
 # what a loud value is, on top of its loudness (``attention``)
@@ -261,9 +155,8 @@ MUST_SEE = "must-see"
 QUIET = "quiet"
 SETTLED = "settled"  # quiet: a ``split-listed-at-acceptance`` the continuity test settles, nothing else must-see
 NEEDS_READER = "needs-reader"  # no machine evidence can confirm or contradict it (``needs_reader``)
-# ``vendor-gap`` (``vendor_gap``): the count shown and the latest stored Massive.com reading, compared by
-# ``vendor_check.compare_row`` (its units, ADS division, split scaling and not-comparable rules), differ by at least this
-# factor either way. PROPOSED, awaiting the operator's sign-off (2026-12-14). Massive.com is evidence, never the decider.
+# ``vendor-gap``: the count shown and the latest stored Massive.com reading differ by at least this factor either
+# way. Massive.com is evidence, never the decider.
 VENDOR_GAP = "vendor-gap"
 VENDOR_GAP_FACTOR = Fraction(2)
 ATTENTIONS: tuple[str, ...] = (MUST_SEE, NEEDS_READER, SETTLED, QUIET)
@@ -282,9 +175,8 @@ class Finding:
 
 @dataclass(frozen=True)
 class SplitSettlement:
-    """The evidence that settles one ``split-listed-at-acceptance`` as pre-split (``split_continuity``): the count, an
-    earlier stored count of the same company accepted before the split's first listing, and the split.
-    """
+    """The evidence that settles one ``split-listed-at-acceptance`` as pre-split: an earlier stored count accepted
+    before the split's first listing, the split, and the Massive.com comparison once it agrees."""
 
     value: float
     prior_value: float
@@ -331,7 +223,7 @@ class AuditRow:
     ads_ratio: Any
     ads_ratio_status: str | None
     findings: list[Finding] = field(default_factory=list)
-    # the filing that dates the value's publication (S13), else None
+    # the filing that dates the value's publication, else None
     filing_accession: str | None = None
     unaudited: list[str] = field(default_factory=list)
     # the steward check (steward-set values only): its class, today's extractor reading (``reading_summary``) and the
@@ -361,7 +253,7 @@ class AuditRow:
 
     @property
     def attention(self) -> str | None:
-        """What a LOUD value is on top of its loudness (``ATTENTIONS``), None when it is not loud (``attention``)."""
+        """``attention(self)``: what a loud value is on top of its loudness, None when not loud."""
         return attention(self)
 
     @property
@@ -370,10 +262,8 @@ class AuditRow:
 
     @property
     def reviewed(self) -> bool:
-        """A STEWARD-set value the extractor confirms (or whose newer filing waits in the queue: ``STEWARD_QUIET``)
-        and whose every other finding is structural (``STRUCTURAL``): listed in its own table, not LOUD. A HIGH
-        finding or ``stale-18m`` keeps it loud; an unconfirmed or unchecked steward value keeps its structural
-        findings loud; machine and carried values keep their loudness."""
+        """A steward-set value in ``STEWARD_QUIET`` whose every flagged finding is structural and not HIGH: listed in its
+        own table, not loud."""
         flagged = self._flagged
         return (
             ratifier_kind(self.ratified_by) == "steward"
@@ -384,7 +274,7 @@ class AuditRow:
 
     @property
     def findings_loud(self) -> bool:
-        """LOUD by its findings, before a steward's earlier keep is considered."""
+        """Loud by its findings, before a steward's earlier keep is considered."""
         return bool(self._flagged) and not self.reviewed
 
     @property
@@ -404,32 +294,28 @@ class AuditRow:
         return ""
 
     def material_key(self) -> str:
-        """What a steward's keep covers (the module docstring): the loud checks, which of them are HIGH, the steward
-        check's class with its reading, and a ``vendor-gap``'s Massive.com count. A row with neither a
-        ``steward-check`` nor a ``vendor-gap`` keys exactly as before either existed. 12 hex characters.
-        """
+        """What a steward's keep covers: each flagged check, whether it is HIGH, and the steward check's or
+        ``vendor-gap``'s key part. 12 hex characters; a different key re-raises the value."""
         items = sorted({(f.check, f.severity == HIGH, self._key_part(f)) for f in self._flagged})
         return hashlib.sha256(json.dumps(items).encode()).hexdigest()[:12]
 
     def note(self) -> str:
-        """The flag note: ``Audit: [key <material_key>]`` then every LOUD finding, bounded to ``NOTE_MAX``."""
+        """The flag note: ``Audit: [key <material_key>]`` then every finding that is not info, bounded to ``NOTE_MAX``."""
         parts = [f"{f.check}: {f.detail}" for f in self.findings if f.severity != INFO]
         text = f"{NOTE_PREFIX} [key {self.material_key()}] " + " | ".join(parts)
         return text if len(text) <= NOTE_MAX else text[: NOTE_MAX - 1] + "…"
 
 
 def note_key(note: str | None) -> str | None:
-    """The ``[key <hex>]`` an audit note opens with (``Audit: [key <hex>] ...``), None for a note with no key (a note
-    from before the key, or not an audit note). The one reader of the key: ``kept_match`` and the stored run's
-    kept check (``audit_artifact.open_must_see``) both go through it."""
+    """The ``[key <hex>]`` an audit note opens with, None for a note with no key. The one reader of the key."""
     m = _KEY_RE.match(note or "")
     return m.group(1) if m is not None else None
 
 
 def kept_match(row: AuditRow, note: str | None) -> bool:
-    """Does a closed ``kept`` flag's note still cover ``row`` (same fact checked by the caller)? A keyed note: its key
-    equals ``row.material_key()``. A note from before the key: its check names equal the row's loud check names (a
-    row with a ``steward-check`` never matches one, since such notes had none)."""
+    """Whether a closed ``kept`` flag's note still covers ``row``; the caller checks the fact. A keyed note matches on
+    its key; a note with no key matches on its check names, and never a row with a ``steward-check``.
+    """
     text = note or ""
     key = note_key(text)
     if key is not None:
@@ -456,8 +342,8 @@ def _bounds(text: str, offset: int, length: int, reach: int = 1280) -> tuple[int
 
 
 def ratio_change_sentence(text: str) -> str | None:
-    """The first sentence that changes the ADS ratio (the rule above ``_CHANGE_WORD_RE``), whitespace collapsed, or
-    None."""
+    """The first sentence that changes the ADS ratio: a change word, the depositary noun, and "ratio" with a number or
+    "represents" followed by one; whitespace collapsed, or None."""
     for m in _CHANGE_WORD_RE.finditer(text):
         start, end = _bounds(text, m.start(), len(m.group(0)))
         if end - start > 2000:
@@ -484,17 +370,16 @@ def _sentence(text: str, offset: int, length: int, cap: int = 320) -> str:
 def ads_one_findings(
     text: str | None, *, has_f6: bool, cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG
 ) -> Finding:
-    """``ads-one-unproven`` for a value stored as ADS ratio 1 ``known``, over the CLEANED filing text (None: not
-    cached, the finding stands without its evidence). HIGH on a fraction word, a ratio-change sentence, a
-    parenthesized number other than 1 in the evidence, or a registration-table row as the only statement.
-    """
+    """``ads-one-unproven`` for a value stored as ADS ratio 1 ``known``, over the cleaned filing text (None: not
+    cached). HIGH on a fraction word, a ratio-change sentence, a parenthesized number other than 1, no ratio
+    statement, or a registration-table row as the only statement."""
     if text is None:
         return Finding(
             "ads-one-unproven", NORMAL, "ADS ratio 1 stored as known; the filing is not cached"
         )
     m = ann._COVER_INSTRUCTION_RE.search(text) or ann._COVER_INSTRUCTION_ALT_RE.search(text)
     cue = m.start() if m else len(text)
-    # the statements the reader finds (W4's reading; its hits do not depend on the count's date)
+    # the statements the reader finds; its hits do not depend on the count's date
     hits = ann._detect_ads_ratio(text, cue, has_f6, cfg, date.max).hits
     why: list[str] = []
     best = next((h for h in hits if h[2] is not None), hits[0] if hits else None)
@@ -528,8 +413,7 @@ def ads_one_findings(
 
 
 def cover_counts(text: str, cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG) -> list[float] | None:
-    """The counts an annual cover prints after its instruction (the extractor's own regexes), or None when the
-    instruction is not found."""
+    """The counts an annual cover prints after its instruction, or None when the instruction is not found."""
     m = ann._COVER_INSTRUCTION_RE.search(text) or ann._COVER_INSTRUCTION_ALT_RE.search(text)
     if m is None:
         return None
@@ -540,10 +424,9 @@ def cover_counts(text: str, cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG) -> 
 def cover_prints(
     text: str, value: float, on: date, today: date, cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG
 ) -> bool:
-    """Does the cited annual cover print ``value`` for the date ``on``? One count of a reading the cover dates to
-    ``on``, or the classes of that reading summed; a sentence that states no date counts as the cover's own date (the
-    period of report). BLRX: "as of March 8, 2026: 2,610,814,390" for a value stored at 2026-03-08. ``text`` is the
-    cleaned filing; ``today`` bounds the dates read (``cover_dates.date_cover``'s filing date)."""
+    """Whether the cited annual cover prints ``value`` for the date ``on``: one count of a reading the cover dates to
+    ``on``, or that reading's classes summed; an undated count counts too. ``today`` bounds the dates read.
+    """
     m = ann._COVER_INSTRUCTION_RE.search(text) or ann._COVER_INSTRUCTION_ALT_RE.search(text)
     if m is None:
         return False
@@ -555,16 +438,16 @@ def cover_prints(
 
 
 def _gap_pct(value: float, figure: float | None) -> float | None:
-    """``value`` against ``figure``, signed, in percent of ``figure``; None with no figure (or a zero one)."""
+    """``value`` against ``figure``, signed, in percent of ``figure``; None with no figure or a zero one."""
     if figure is None or figure == 0:
         return None
     return (value - figure) / figure * 100
 
 
 def _statements_figure(check: cs.CrossCheck) -> float | None:
-    """The statements' outstanding count a stored cover sum is compared with: their total when they state the cover
-    classes as one, else the sum of every class's outstanding figure when each class has one; None otherwise (the gap
-    is not measured, and ``must_see`` treats an unmeasured gap as must-see)."""
+    """The statements' outstanding count a cover sum is compared with: their total, else the sum of every class's
+    figure when each has one; None otherwise, and ``must_see`` treats an unmeasured gap as must-see.
+    """
     if check.total is not None:
         return check.total.value
     if check.pairs and all(p.outstanding is not None for p in check.pairs):
@@ -573,15 +456,9 @@ def _statements_figure(check: cs.CrossCheck) -> float | None:
 
 
 def recheck_annual_cover(raw: str, value: float, on: date, source_ref: str) -> list[Finding]:
-    """The statements check (``cover_statements``) run again over a STORED annual cover count, so the audit's dry run
-    lists covers stored before the check existed, or before it read own-held shares (S38, S42, S43). PURE; it changes
-    no value, it only finds. Run only when the stored value is the cover's own tagged count at its stored date:
-
-    - ``statements-recheck-disagrees``: the statements' outstanding count differs and nothing in the filing explains
-      the gap (``statements-disagree``);
-    - ``own-shares-held``: the filing tags shares the company holds itself beside a cover equal to its issued count.
-
-    Each finding quotes the check's note (both figures, the gap, the held counts)."""
+    """The statements check run again over a stored annual cover count that equals its cover's own tagged classes.
+    Pure; it only finds: ``statements-recheck-disagrees`` when the statements disagree unexplained, and
+    ``own-shares-held`` when the filing tags shares the company holds itself."""
     cover = cs.read_cover_classes(raw, on)
     if cover is None or sum(c.value for c in cover) != value:
         return []
@@ -606,9 +483,8 @@ def recheck_annual_cover(raw: str, value: float, on: date, source_ref: str) -> l
 def statement_rows(
     companyfacts: Mapping[str, Any] | None, on: date
 ) -> list[tuple[str, float, float, bool]]:
-    """The companyfacts statement share counts (``_STATEMENT_TAGS``) dated ``on``: ``(tag, value, precision,
-    stated)``, the precision from ``statement_precision``; ``stated``: the row states its ``decimals`` (else the
-    precision is read from the figure's trailing zeros, and ``statement_agrees`` bounds the gap)."""
+    """The companyfacts statement share counts dated ``on``: ``(tag, value, precision, stated)``; ``stated`` means the
+    row gives its own ``decimals``."""
     facts = (companyfacts or {}).get("facts", {})
     out: list[tuple[str, float, float, bool]] = []
     for ns, concept in _STATEMENT_TAGS:
@@ -623,10 +499,8 @@ def statement_rows(
 
 
 def statement_precision(value: float, decimals: Any = None) -> float:
-    """The place a statement figure is rounded at: ``10 ** -decimals`` when the row states a negative ``decimals``
-    (zero, a positive one or ``INF`` is exact), else the extractor's own reading of a companyfacts row
-    (``cover_statements.companyfacts_precision``: a whole figure ending in three or more zeros looks rounded at its
-    last nonzero place, ARM's 1,064,000,000 at the million), else exact (1)."""
+    """The place a statement figure is rounded at: ``10 ** -decimals`` for a negative ``decimals`` (zero, positive or
+    ``INF`` is exact), else the extractor's own reading of the figure's trailing zeros."""
     if decimals is not None:
         try:
             d = int(decimals)
@@ -639,14 +513,9 @@ def statement_precision(value: float, decimals: Any = None) -> float:
 def statement_agrees(
     value: float, figure: float, precision: float, *, stated: bool = False
 ) -> bool:
-    """Does ``value`` round to ``figure`` at the statement's precision? A gap inside the rounding is agreement.
-
-    ``stated``: the precision is the row's own ``decimals``, so any gap inside it agrees. Otherwise the precision is
-    read from the figure's trailing zeros, and the audit applies the extractor's rule for its auto-apply gate
-    (``cover_statements.by_companyfacts``), never a looser one: ``value`` rounds half up to ``figure``
-    (``cover_statements.rounds_to``) AND sits within ``CF_ROUNDED_MAX_GAP`` (0.1%) of it. An exact round figure is
-    not rounding at its last nonzero place: 10,000,000 does not cover 14,900,000, nor 100,000,000 cover 150,000,000.
-    """
+    """Whether ``value`` rounds to ``figure`` at the statement's precision. With a stated precision any gap inside it
+    agrees; otherwise the audit applies the extractor's own rule, never a looser one: it rounds half up to
+    ``figure`` and sits within ``CF_ROUNDED_MAX_GAP`` of it."""
     if precision <= 1:
         return value == figure
     if stated:
@@ -679,13 +548,10 @@ def audit_value(
     raw: str | None = None,
     splits: Sequence[ListedSplit] = (),
 ) -> list[Finding]:
-    """Every check over one standing value. PURE: the caller reads the cache and the database. ``text`` is the
-    CLEANED filing (None: not cached); ``raw`` the same document uncleaned, for the statements recheck
-    (``recheck_annual_cover``); ``companyfacts_known``: companyfacts was read (a document or a cached 404;
-    False: not cached); ``annual``: the cited filing is a 20-F or 40-F; ``decision``: the action of the standing
-    steward decision that wrote this value (``approve`` / ``correct``), else None. A steward's correction differs
-    from the cover by design, so ``value-not-in-passage`` is never raised on one, nor on a companyfacts winner the
-    cited cover itself prints at the stored date (``cover_prints``)."""
+    """Every check over one standing value. Pure: the caller reads the cache and the database. ``text`` is the cleaned
+    filing (None: not cached) and ``raw`` the same uncleaned; ``decision`` is the standing steward action that wrote
+    the value. ``value-not-in-passage`` is never raised on a correction, which differs from the cover by design.
+    """
     out: list[Finding] = []
     value = float(row.value)
     if row.ads_ratio_status == "known" and row.ads_ratio is not None and float(row.ads_ratio) == 1:
@@ -709,7 +575,7 @@ def audit_value(
         and len(printed) > 1
         and value == printed[0]
         and printed[0]
-        != sum(printed[1:])  # the first is the total of the rest (HSAI): no class taken alone
+        != sum(printed[1:])  # the first is the total of the rest: no class taken alone
     ):
         out.append(
             Finding(
@@ -868,9 +734,8 @@ def audit_value(
 
 
 def reading_summary(p: Any) -> dict[str, Any]:
-    """Today's extractor reading of one company's share count (``p``: ``machine.plan``'s result), as the report and
-    ``steward_check`` read it: the plan's kind and reason, and the fact's value, ADS fields, date, filing, flags and
-    note (bounded)."""
+    """Today's extractor reading of one company's share count, from ``machine.plan``'s result: the plan's kind and
+    reason, and the fact's figures, filing, flags and note (bounded)."""
     out: dict[str, Any] = {"kind": p.kind, "reason": p.reason, "fact": None}
     if p.fact is not None:
         d = _dump_fact(p.fact)
@@ -881,7 +746,7 @@ def reading_summary(p: Any) -> dict[str, Any]:
                 "ads_ratio": d.get("ads_ratio"),
                 "ads_shares_per_ads": d.get("ads_shares_per_ads"),
                 "ads_ratio_status": d.get("ads_ratio_status"),
-                # 0229: ``steward_check`` compares the share basis and the ratio's read day too
+                # ``steward_check`` compares the share basis and the ratio's read day too
                 "ads_ratio_read_on": d.get("ads_ratio_read_on"),
                 "count_basis_date": d.get("count_basis_date"),
                 "event_date": d.get("event_date"),
@@ -903,8 +768,7 @@ def _filing_text(accession: str | None, day: str | None) -> str:
 
 
 def _candidate_values(cand: Mapping[str, Any]) -> tuple | None:
-    """A share-count candidate's figures as the compare reads a reading's (``verify.fact_values``: the count, its ADS
-    divisor and its share basis), None with no count."""
+    """A share-count candidate's figures as ``verify.fact_values`` reads a reading's, None with no count."""
     return fact_values("shares_outstanding", {**cand, "value": cand.get("shares")})
 
 
@@ -934,8 +798,7 @@ def _divisor_text(d: Any) -> str:
 def _what_differs(
     got: tuple, mine: tuple, got_read_on: str | None, mine_read_on: str | None
 ) -> str:
-    """What differs between a reading and a steward value with the same count (``verify.fact_values``'s other terms,
-    and the day the ratio was read)."""
+    """What differs between a reading and a steward value with the same count."""
     parts: list[str] = []
     if got[1] != mine[1]:
         parts.append(
@@ -961,15 +824,13 @@ def steward_check(
     *,
     pending: Mapping[str, Any] | None = None,
 ) -> tuple[str, Finding, str]:
-    """Judge one STEWARD-set share count against today's extractor reading. PURE. ``steward`` is the shown fact
-    (``shares``, ``valid_from``, ``source_ref`` and its ADS fields); ``reading`` is ``reading_summary``'s dict;
-    ``pending`` the state's newer undecided candidate (``DerivedState.pending``), if any. Returns ``(class, finding,
-    material part)`` (the module docstring): the finding is INFO for the quiet classes, NORMAL or HIGH (``DIFFERS``)
-    for the loud ones; the material part is what a steward's keep covers (the class, the reading's filing and value,
-    or its no-value reason)."""
+    """Judge one steward-set share count against today's extractor reading. Pure. ``pending`` is the state's newer
+    undecided candidate. Returns ``(class, finding, key part)``: the finding is INFO for the quiet classes, HIGH for
+    ``DIFFERS``, NORMAL otherwise. A reading of a newer filing is ``NEWER-IN-QUEUE`` only when the pending candidate
+    carries its very figures."""
     shares = float(steward["shares"])
-    # 0229: the share basis moves the cap as much as the divisor (``verify.fact_values``); the day the ratio was read
-    # is judged only when the steward's value records one (``verify.answer_equals``)
+    # the share basis moves the cap as much as the divisor; the day the ratio was read is judged only when the
+    # steward's value records one
     mine = (shares, _divisor(steward), _day_text(steward.get("count_basis_date")))
     st_read_on = _day_text(steward.get("ads_ratio_read_on"))
     st_acc = accession_of(steward.get("source_ref"))
@@ -987,7 +848,7 @@ def steward_check(
     r_acc = accession_of(fact.get("source_ref"))
     r_day = _iso(fact.get("event_date"))
     r_text = f"{value_text('shares_outstanding', fact)} ({_filing_text(r_acc, r_day)})"
-    # the basis joins the key only when the reading has one, so a keep made before 0229 still covers its row
+    # the basis joins the key only when the reading has one, so a keep of a row with no basis still covers it
     material = f"{r_acc or r_day}|{got[0]!r}|{got[1]!r}" + (f"|{got[2]}" if got[2] else "")
     how = _same_filing(st_acc, st_day, r_acc, r_day) or (
         "event_date" if r_day and st_day and r_day == st_day else None
@@ -1056,7 +917,7 @@ def steward_check(
     return UNCONFIRMED, Finding(STEWARD_CHECK, NORMAL, detail), f"{UNCONFIRMED}|{material}"
 
 
-# --- must see: which loud values may show a wrong number (the module docstring, "MUST SEE") --------------------------
+# --- must see: which loud values may show a wrong number -------------------------------------------------------------
 
 
 def _instant(at: datetime | str) -> datetime:
@@ -1078,18 +939,16 @@ def _recorded(p: Mapping[str, Any]) -> tuple:
 
 
 def _prior_order(p: Mapping[str, Any]) -> tuple:
-    """The newest earlier count: its acceptance, its date, then the newest stored version (a tie goes to the later
-    write, as the read path picks)."""
+    """The newest earlier count: its acceptance, its date, then the newest stored version."""
     return (_instant(p["filing_accepted"]), p.get("valid_from") or date.min, *_recorded(p))
 
 
 def current_priors(
     versions: Iterable[Mapping[str, Any]], exclude_id: Any
 ) -> list[Mapping[str, Any]]:
-    """The CURRENT version of each stored period (``valid_from``) of a company's share count, as the read path picks
-    it: set-aside versions dropped, then the newest write of each date (``recorded_at``, then the id). The period
-    whose current version is ``exclude_id`` (the value audited) is dropped, so a superseded version of the value
-    itself is never an "earlier count". PURE."""
+    """The current version of each stored period of a company's share count, as the read path picks it, set-aside
+    versions dropped. The period of ``exclude_id`` is dropped, so a superseded version of the audited value is
+    never an earlier count. Pure."""
     newest: dict[Any, Mapping[str, Any]] = {}
     for v in versions:
         if v.get("set_aside"):
@@ -1103,13 +962,10 @@ def current_priors(
 def split_continuity(
     value: float, split: ListedSplit, priors: Sequence[Mapping[str, Any]]
 ) -> SplitSettlement | None:
-    """Does an earlier stored count settle a count as PRE-split against ``split``? PURE. ``priors``: the company's
-    other stored share counts (``shares``, ``valid_from``, ``filing_accepted``). Settled when the newest of them whose
-    filing was accepted BEFORE the split's first listing (``ListedSplit.first_listed_at``) puts ``value`` within
-    ``SPLIT_CONTINUITY_RATIO`` of it, and the split moves a count at least ``SPLIT_CONTINUITY_MIN_FACTOR`` times
-    either way: a post-split count would sit that far off the earlier one. None (not settled) with no such earlier
-    count, an unknown first listing, a smaller split, or a ratio outside the bounds. Audit loudness only: the writers'
-    hold (``basis.split_listed_at_acceptance``) is not this rule's."""
+    """Whether an earlier count settles ``value`` as pre-split: the newest prior accepted before the split's first
+    listing puts it within ``SPLIT_CONTINUITY_RATIO``, and the split moves a count at least
+    ``SPLIT_CONTINUITY_MIN_FACTOR`` times either way. Audit loudness only; the writers' hold is not this rule's.
+    """
     k = split.factor
     if 1 / SPLIT_CONTINUITY_MIN_FACTOR < k < SPLIT_CONTINUITY_MIN_FACTOR:
         return None
@@ -1150,13 +1006,9 @@ def settle_split_listed(
     vendor: VendorCheck | None,
     reading: Mapping[str, Any] | None = None,
 ) -> list[SplitSettlement] | None:
-    """The continuity test over EVERY split that raises ``split-listed-at-acceptance`` on ``row`` (each judged alone
-    by the writers' own predicate), with a SECOND NUMBER: the evidence when each split is settled
-    (``split_continuity``) AND the Massive.com comparison of the row (``vendor``, ``vendor_check.compare_row``'s
-    answer, which scales the count by the listed splits as the cap does) ``agrees``. Else None. Continuity alone can
-    be fooled (an offering of 4x and a 1-for-5 reverse split leave a post-split count at x0.8 of the earlier one), so
-    no reading, a row not comparable (an unsettled basis, a reading taken before the split) or one that differs
-    leaves the finding must-see. PURE."""
+    """The settlement of every split that raises ``split-listed-at-acceptance`` on ``row``, only when each passes
+    ``split_continuity`` and ``vendor`` agrees; else None. Continuity alone can be fooled by an offering that offsets
+    a reverse split, so a second number is required. Pure."""
     if vendor is None or vendor.outcome != VENDOR_AGREES:
         return None
     values = {
@@ -1190,17 +1042,9 @@ _HIGH_WORDS = {
 
 
 def must_see(row: AuditRow) -> tuple[bool, str]:
-    """May the number shown be WRONG? PURE, over the row's flagged findings (HIGH, NORMAL); ``(must see, the reasons
-    in plain words)``. Must see on any of:
-
-    1. ``steward-check`` ``DIFFERS``: today's extractor reads other figures from the same filing;
-    2. ``split-listed-at-acceptance`` not settled by an earlier count and Massive.com (``row.split_settled`` is None);
-    3. any other HIGH finding;
-    4. ``statement-disagrees`` / ``statements-recheck-disagrees`` with a gap over ``STATEMENT_GAP_MUST_SEE_PCT``
-       (an unmeasured gap counts as over);
-    5. ``vendor-gap``: Massive.com's count differs by ``VENDOR_GAP_FACTOR`` or more.
-
-    Nothing here changes a severity, the loudness or ``material_key``."""
+    """Whether the number shown may be wrong, and why in plain words: a steward check ``DIFFERS``, an unsettled
+    ``split-listed-at-acceptance``, any other HIGH finding, a statements gap over ``STATEMENT_GAP_MUST_SEE_PCT``
+    (unmeasured counts as over), or a ``vendor-gap``. Changes no severity, loudness or key. Pure."""
     reasons: list[str] = []
     for f in row._flagged:
         if f.check == STEWARD_CHECK:
@@ -1230,14 +1074,8 @@ def must_see(row: AuditRow) -> tuple[bool, str]:
 
 
 def needs_reader(row: AuditRow) -> list[str]:
-    """Why a value needs a person to read the filing: no machine evidence can confirm or contradict it. PURE; the
-    reasons, in plain words (empty: none applies). ``attention`` lists it only when nothing is must-see.
-
-    - a sum of share classes nobody checked against the filing's words: the steward check is ``UNCONFIRMED`` with no
-      value reached and the row carries ``class-sum-unweighted``;
-    - ``first-of-multi-class``: the value is one class of a cover that prints several;
-    - ``value-not-in-passage`` in its printed-counts variant: the cover prints counts and neither one of them nor
-      their sum is the value."""
+    """Why a value needs a person to read the filing, since no machine evidence can confirm or contradict it; empty when
+    none applies. Pure."""
     out: list[str] = []
     fact = (row.extractor or {}).get("fact")
     checks = {f.check: f for f in row._flagged}
@@ -1258,9 +1096,8 @@ def needs_reader(row: AuditRow) -> list[str]:
 
 
 def attention(row: AuditRow) -> str | None:
-    """What a LOUD value is, on top of its loudness: ``MUST_SEE`` (``must_see``), ``NEEDS_READER`` (no machine
-    evidence can confirm or contradict it, ``needs_reader``), ``SETTLED`` (its split finding settled, nothing else
-    must-see) or ``QUIET``. None when the value is not loud (quiet, reviewed or kept)."""
+    """What a loud value is on top of its loudness: ``MUST_SEE``, ``NEEDS_READER``, ``SETTLED`` or ``QUIET``. None
+    when the value is not loud."""
     if not row.loud:
         return None
     if must_see(row)[0]:
@@ -1273,7 +1110,7 @@ def attention(row: AuditRow) -> str | None:
 
 
 def _vendor_factor(gap_pct: float | None) -> float:
-    """The factor between the two counts from ``compare_row``'s signed gap (percent of the vendor's count)."""
+    """The factor between the two counts from ``compare_row``'s signed gap, in percent of the vendor's count."""
     if gap_pct is None or gap_pct <= -100:
         return float("inf")
     r = 1 + gap_pct / 100
@@ -1292,23 +1129,17 @@ def audit_vendor_check(
     today: date,
     threshold_pct: float,
 ) -> VendorCheck | None:
-    """The Massive.com comparison of the count the audit reads: ``vendor_check.compare`` over the state (the count the
-    meters show, as the card and the steward's fold compare it). None when the Stale companies tab withholds the
-    value: no count is shown, so no ``vendor-gap`` is raised on it and it is no second number. PURE.
-    """
+    """``vendor_check.compare`` over the count the meters show. None for a withheld count: none is shown, so no
+    ``vendor-gap`` is raised on it. Pure."""
     if state.withheld:
         return None
     return compare(state, splits, reading, today=today, threshold_pct=threshold_pct)
 
 
 def vendor_gap(check: VendorCheck, reading: Mapping[str, Any] | None) -> tuple[Finding, str] | None:
-    """``vendor-gap`` from ``vendor_check.compare_row``'s answer (``check``) over the count shown and the latest stored
-    reading: ``(finding, key part)`` when the outcome is ``differs`` and the two counts, in the vendor's units, are
-    ``VENDOR_GAP_FACTOR`` or more apart either way; else None (agreement, a smaller gap, not comparable, no reading).
-    PURE. The finding is NORMAL (must-see by its own rule) and carries ``compare_row``'s signed gap; the key part is
-    the count as compared and the vendor's count (``stored|vendor``), so a keep re-raises when Massive.com's number
-    changes or a split rescales the stored side. The detail states both counts in
-    the same units and the factor, and says "differs from": the vendor can be the stale side."""
+    """``(finding, key part)`` when the comparison ``differs`` and the two counts, in the vendor's units, are
+    ``VENDOR_GAP_FACTOR`` or more apart either way; else None. The key part is both counts, so a keep re-raises when
+    either changes. The detail says "differs from": the vendor can be the stale side. Pure."""
     if check.outcome != VENDOR_DIFFERS or not check.stored or not check.vendor:
         return None
     factor = max(check.stored / check.vendor, check.vendor / check.stored)
@@ -1356,9 +1187,7 @@ def vendor_summary(
 
 
 def attention_counts(rows: Iterable[AuditRow]) -> dict[str, int]:
-    """The loud values split by ``attention``: ``must_see_values + quiet_values + needs_reader_values`` is the loud
-    count;
-    ``settled_values`` (a settled split finding) are counted inside ``quiet_values``."""
+    """The loud values split by ``attention``; ``settled_values`` are counted inside ``quiet_values``."""
     by = Counter(attention(r) for r in rows)
     return {
         "must_see_values": by[MUST_SEE],
@@ -1372,7 +1201,7 @@ def attention_counts(rows: Iterable[AuditRow]) -> dict[str, int]:
 
 
 def _read_json(client: RecordingClient, key: str) -> tuple[dict | None, str | None]:
-    """``(document, None)``; ``(None, None)`` for a cached 404; ``(None, reason)`` when not cached / unreadable."""
+    """``(document, None)``; ``(None, None)`` for a cached 404; ``(None, reason)`` when not cached or unreadable."""
     try:
         return json.loads(client.get_text("", key)), None
     except CachedNotFound:
@@ -1393,21 +1222,10 @@ SUBMISSION_BOUND_MULTIPLE = 4
 def _read_cited_document(
     client: RecordingClient, source_ref: str | None
 ) -> tuple[str | None, str | None, str | None]:
-    """The document a value cites, from the cache only: ``(raw, unaudited reason, note)``; ``raw`` None means
-    UNAUDITED and ``reason`` says why, ``note`` (else None) is the ``cited-folder`` detail.
-
-    First ``forms/<accession>/<document>``, the key the document is cached under when it was fetched on its own. On a
-    miss, the filing's complete submission ``forms/<accession>/<accession>.txt`` through the same cache-only client:
-    split into its documents (``ingest.edgar.submission``), the one whose ``<FILENAME>`` is the cited name (exactly,
-    else case-insensitively when only one document matches) is returned as if cached under its own name, so every
-    check downstream runs unchanged. A ``source_ref`` that names the folder (its last segment is the accession, dashed
-    or not) reads the submission's primary document, its first ``<DOCUMENT>``, and says so in ``note``; a first
-    document with no file name, or typed ``EX-`` or ``GRAPHIC``, is not a primary document. When unsure, UNAUDITED,
-    never a guess: a submission that does not hold the cited name, holds it more than once, or is incomplete (it does
-    not end ``</SEC-DOCUMENT>``, its ``<DOCUMENT>`` blocks do not all close, or the chosen document's ``<TEXT>`` is
-    not closed). The steward's filing reader's bounds hold
-    (``cached_filing``): a document that is not text (``is_text``) or is over ``MAX_DOCUMENT_BYTES`` is not read, nor
-    is a submission over ``SUBMISSION_BOUND_MULTIPLE`` times that."""
+    """The document a value cites, from the cache only: ``(raw, unaudited reason, cited-folder note)``. On a miss it is
+    taken from the cached complete submission by exact file name, else a sole case-insensitive match; a folder
+    citation reads the first document unless it is an exhibit or a graphic. When unsure, UNAUDITED, never a guess.
+    """
     from ingest.edgar import cached_filing
     from ingest.edgar.submission import submission_documents
 
@@ -1535,10 +1353,8 @@ def audit(
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
     extract: Callable[..., Any] | None = None,
 ) -> AuditReport:
-    """Every share count shown on ``today`` (data tenant; ``tickers`` scopes it), audited, every steward-set one
-    re-read by today's extractor (``extract``, a seam for tests; default this checkout's
-    ``extract_with_annual_fallback``). Read-only: the caller passes a read-only connection; the cache is read through
-    one cache-only ``RecordingClient``, whose ``live_fetches`` the report counts. The database reads end before the
+    """Every share count shown on ``today``, audited, and every steward-set one re-read by today's extractor. Reads
+    only, on the caller's read-only connection and one cache-only client; the database reads end before the
     extraction loop."""
     from repositories import value_flag_repo
 
@@ -2087,10 +1903,7 @@ class ApplyResult:
 
 @dataclass(frozen=True)
 class RaiseTarget:
-    """One finding to raise: the company (``label`` names it in the output), the fact the audit read (``fact_id``:
-    the finding is raised only while that fact is shown) and the note (``AuditRow.note``: ``Audit: [key ...]`` and
-    its findings). Built from a live report (``apply_flags``) or from a stored run (``audit_artifact.targets``).
-    """
+    """One finding to raise: the company, the fact the audit read (raised only while that fact is shown) and the note."""
 
     label: str
     security_id: UUID
@@ -2099,7 +1912,7 @@ class RaiseTarget:
 
 
 def report_targets(rep: AuditReport, *, must_see_only: bool = False) -> list[RaiseTarget]:
-    """The LOUD values of a report as targets (only the MUST SEE ones with ``must_see_only``)."""
+    """The loud values of a report as targets; only the must-see ones with ``must_see_only``."""
     return [
         RaiseTarget(
             label=f"{r.ticker} ({r.security_id})" if r.ticker else str(r.security_id),
@@ -2113,9 +1926,8 @@ def report_targets(rep: AuditReport, *, must_see_only: bool = False) -> list[Rai
 
 
 def _apply_blocked(conn: psycopg.Connection, security_id: UUID) -> str | None:
-    """Why the audit raises no finding on the company's share count (``SKIP_USER_FLAG`` / ``SKIP_FINDING``), or
-    None when nothing blocks it: an open user's flag on the share count blocks, as before; an open audit finding
-    blocks only when it is on the value shown today."""
+    """Why no finding is raised on the company's share count, or None: an open user's flag blocks, and an open audit
+    finding blocks only when it is on the value shown today."""
     from platform_values import flags
 
     users = flags.open_by_company(conn, [security_id]).get(security_id)
@@ -2135,9 +1947,8 @@ def apply_flags(
     should_stop: Callable[[], str | None] = lambda: None,
     must_see_only: bool = False,
 ) -> tuple[ApplyResult, str | None]:
-    """One audit finding per LOUD value (only the MUST SEE ones with ``must_see_only``, as the Admin button
-    raises), as ``steward_user_id`` (see the module docstring), one commit each, on a connection of its own
-    (``raise_targets``). ``(result, the stop reason)``."""
+    """``raise_targets`` over a report's loud values (only the must-see ones with ``must_see_only``) on a connection
+    of its own. ``(result, the stop reason)``."""
     conn = connect_fn()
     try:
         return raise_targets(
@@ -2157,15 +1968,9 @@ def raise_targets(
     steward_user_id: UUID,
     should_stop: Callable[[], str | None] = lambda: None,
 ) -> tuple[ApplyResult, str | None]:
-    """One audit finding per target, as ``steward_user_id``, one commit each on ``conn`` (the caller's; left open).
-    ``should_stop`` (the nightly window, a pass) is checked before each flag; ``(result, the stop reason)``.
-
-    What blocks a new finding on a company's share count: an open flag from a USER (a user's report is never
-    buried or duplicated), or an open audit finding on the value shown TODAY. An open audit finding on a value since
-    replaced (``flags.audit_findings_by_company``) does not, even the running steward's own: one open finding per
-    fact (0241), so the new one opens beside it and the old one stays open. A target whose fact is no longer the one
-    shown is skipped (``skipped_changed``): nothing is written for it.
-    """
+    """One audit finding per target as ``steward_user_id``, one commit each on the caller's ``conn``. ``should_stop``
+    is checked before each. A target blocked by ``_apply_blocked`` or whose fact is no longer shown is skipped with
+    nothing written. ``(result, the stop reason)``."""
     from platform_values import flags
 
     res = ApplyResult()

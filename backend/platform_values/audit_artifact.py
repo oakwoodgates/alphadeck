@@ -1,30 +1,8 @@
-"""THE SHARE-COUNT AUDIT'S STORED RUN: what the scheduled audit (``python -m pipeline.share_audit``, the cron step
-``share_audit``) found, kept as one JSON file the Admin page reads (``docs/VALUE_FLAGS.md``, "Audit findings").
+"""The share-count audit's stored run: the scheduled audit's report kept as one JSON file the Admin page reads, since
+the audit takes minutes and no request runs it.
 
-The audit (``platform_values.audit``) takes minutes, so no request runs it. The cron sidecar runs it once a night
-after the pass and its late steps, and this module turns its report into ``data/share_audit/latest.json`` (beside
-``data/cron_steps``, the same ``/data`` volume the backend reads):
-
-- ``build``: the run's time, the code sha, the counts and three lists of rows (``must_see``: the shown number may be
-  wrong; ``needs_reader``: no machine evidence can confirm or contradict it; ``unaudited``: it could not be checked,
-  with why). PLATFORM DATA ONLY: a company's id, ticker and name, the value shown and its date, who set it as a kind
-  (``machine`` / ``steward`` / ``carried``, never an email), the reasons and the audit's evidence. No user id, no
-  email, no workspace data.
-- ``write``: atomic (a temp file in the same directory, then ``os.replace``), so a reader never sees half a file and
-  a failed run leaves the last good one in place.
-- ``read``: pure file reads, FAIL-OPEN (missing, too large or malformed is a state, never an exception), cached on
-  the file's modification time and size, so the queue route parses it again only after a new run wrote it.
-- ``open_must_see``: the must-see rows as they stand NOW, from the database: a row with an open audit finding on the
-  value shown today has left the list (it is in the Audit findings queue), a row whose value changed since the audit
-  read it is marked ``changed`` (the next run judges the new value), one whose finding was closed KEPT since (same
-  fact, same key) is marked ``kept``, one with an open flag from a user ``user_flag``, and one on no card or only in
-  a Discovered pen by its ``card``. Each such row stays LISTED and is not owed (``OpenRow.owed``).
-- ``targets``: the rows the Admin button raises as findings (``platform_values.audit.raise_targets``), from the
-  stored rows: the multi-minute audit never runs in a request. A stale run (``STALE_AFTER``) or one made by other
-  code than the server runs (``code_differs``) raises nothing: the route refuses.
-
-The audit's rules (``must_see``, ``attention``, ``needs_reader``, ``material_key``) are not this module's: it only
-stores what they decided. Writes no database row.
+Platform data only: no user id, no email, no workspace data. The write is atomic, so a reader never sees half a
+file. The read never raises. The audit's rules are not this module's: it stores what they decided.
 """
 
 from __future__ import annotations
@@ -47,12 +25,11 @@ KIND = "share-audit"
 VERSION = 1
 DEFAULT_DIR = Path(__file__).resolve().parents[2] / "data" / "share_audit"
 FILE_NAME = "latest.json"
-# the run is OLD after this long: the card says plainly when it last ran and no finding is raised from it. A nightly
-# step: a Friday run read on Monday night is 3 days and some hours old and must not read old; a holiday weekend can
-# pass 4 days, and then the card says so, which is true
+# the run is old after this long and no finding is raised from it. A Friday run read on Monday night must not read
+# old; a holiday weekend can pass it, and then the card says so
 STALE_AFTER = timedelta(days=4)
 STALE_DAYS = STALE_AFTER.days  # the same bound in words ("in 4 days")
-# a stored file past this size is not ours (a full run of every shown count is well under 10 MB)
+# a stored file past this size is not ours
 MAX_BYTES = 32 * 1024 * 1024
 EVIDENCE_MAX = au.NOTE_MAX
 
@@ -70,7 +47,7 @@ def _cut(text: str, n: int) -> str:
 
 
 def _evidence(r: au.AuditRow) -> str:
-    """Every finding that is not info, as the report lists it (check: detail), bounded."""
+    """Every finding that is not info, as ``check: detail``, bounded."""
     return _cut(
         "; ".join(f"{f.check}: {f.detail}" for f in r.findings if f.severity != au.INFO),
         EVIDENCE_MAX,
@@ -78,8 +55,7 @@ def _evidence(r: au.AuditRow) -> str:
 
 
 def _row(r: au.AuditRow, names: Mapping[UUID, Mapping[str, Any]]) -> dict[str, Any]:
-    """One audited value as the Admin needs it. ``note`` (the finding's text, opening ``Audit: [key ...]``) and
-    ``audit_key`` are set when the value is loud (a finding could be raised on it), else None."""
+    """One audited value as the Admin needs it. ``note`` and ``audit_key`` are set only when the value is loud."""
     loud = r.loud
     must, reason = au.must_see(r)
     return {
@@ -109,8 +85,8 @@ def build(
     seconds: int,
     names: Mapping[UUID, Mapping[str, Any]],
 ) -> dict[str, Any]:
-    """The stored run from one audit report. PURE. ``names``: ``{security_id: {name}}`` (the master's company
-    names); ``ran_at`` when the run ended (aware)."""
+    """The stored run from one audit report. Pure. ``names``: ``{security_id: {name}}``; ``ran_at``: when the run
+    ended (aware)."""
     c = rep.counts
     by = {a: [r for r in rep.loud if r.attention == a] for a in (au.MUST_SEE, au.NEEDS_READER)}
     unaudited = sorted(
@@ -140,8 +116,8 @@ def build(
 
 
 def write(doc: Mapping[str, Any], dir: Path | str | None = None) -> Path:  # noqa: A002
-    """Write the stored run atomically (a temp file beside it, readable by any user, then ``os.replace``); a reader
-    or a kill never sees half a file, and the last good file stays until this one is whole."""
+    """Write the stored run atomically, readable by any user; a reader or a kill never sees half a file, and the last
+    good file stays until this one is whole."""
     path = _path(dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
@@ -160,8 +136,8 @@ def write(doc: Mapping[str, Any], dir: Path | str | None = None) -> Path:  # noq
 
 @dataclass(frozen=True)
 class Stored:
-    """The stored run as read: ``state`` ``ok`` (``doc`` holds it), ``missing`` (no file) or ``unreadable`` (a
-    file that is not a whole stored run: too large, not JSON, another kind or version)."""
+    """The stored run as read: ``state`` ``ok`` (``doc`` holds it), ``missing`` (no file) or ``unreadable`` (too
+    large, not JSON, another kind or version, or no counts)."""
 
     state: str
     doc: Mapping[str, Any] | None = None
@@ -222,20 +198,17 @@ def _parse(path: Path, size: int) -> Stored:
 
 # --- the must-see rows as they stand now (the database) -------------------------------------------------------------
 
-# where a company sits on the cards, as the queue reads it (``platform_values.cards.card_counts``): on at least one
-# card outside a Discovered pen (owed), only in a Discovered pen, or on no live card (both listed, never owed)
+# where a company sits on the cards: on a card outside a Discovered pen, only in a Discovered pen, or on no live
+# card (the last two listed, never owed)
 ON_CARD, PEN_ONLY, NO_CARD = "on_card", "pen_only", "no_card"
 
 
 @dataclass(frozen=True)
 class OpenRow:
-    """A stored must-see row that has no open audit finding on the value shown today, with why it may not be owed:
-    ``changed`` the value shown is no longer the one the audit read (the next run judges the new value); ``kept``
-    a finding the audit raised on that fact was closed KEPT since, with the row's own key (the steward decided it;
-    the next run lists it as kept); ``user_flag`` a user's flag is open on the share count (the company is owed
-    under User flags already, and no finding is raised over a user's flag); ``card`` where the company sits
-    (``ON_CARD`` / ``PEN_ONLY`` / ``NO_CARD``: the tab's rule, a company held only in a Discovered pen or on no card
-    is never owed). ``owed`` is none of those; ``raisable`` is what "Raise as findings" raises."""
+    """A stored must-see row with no open audit finding on the value shown today. ``changed``: the value shown is not
+    the one the audit read; ``kept``: a finding on that fact with the row's key was closed kept since;
+    ``user_flag``: a user's flag is open on the share count; ``card``: where the company sits. Only ``ON_CARD`` is
+    raisable or owed."""
 
     row: Mapping[str, Any]
     security_id: UUID
@@ -264,10 +237,8 @@ def _uuid(raw: Any) -> UUID | None:
 def kept_since(
     conn: psycopg.Connection, rows: Iterable[tuple[UUID, str | None]]
 ) -> set[tuple[UUID, str]]:
-    """The ``(fact_id, audit_key)`` pairs of ``rows`` that an audit finding closed KEPT covers: one on that fact
-    (``seen_fact_id``) whose note's key (``audit.note_key``, the audit's own reader) equals the stored key, not
-    reopened since (``value_flag_repo.kept_with_note_prefix``, one statement). A note with no key (before the key)
-    never matches here."""
+    """The ``(fact_id, audit_key)`` pairs of ``rows`` covered by an audit finding closed kept on that fact whose note
+    carries the same key, in one statement. A row with no key never matches."""
     from repositories import value_flag_repo
 
     wanted = {(fid, key) for fid, key in rows if key}
@@ -288,11 +259,9 @@ def _card(counts: Mapping[UUID, Any], sid: UUID) -> str:
 
 
 def open_must_see(conn: psycopg.Connection, rows: Iterable[Mapping[str, Any]]) -> list[OpenRow]:
-    """The stored must-see ``rows`` less those with an open audit finding on the value shown today, each marked
-    ``changed``, ``kept``, ``user_flag`` and ``card``, the owed ones first, then the rest of the companies on a card,
-    then those on none (each group in the stored order). A fixed number of statements whatever the rows (none with
-    no rows): the open findings, the users' open flags, the share-count states, the kept findings and the card
-    counts of those companies, each one batched read. Read-only; the caller ends the transaction."""
+    """The stored must-see ``rows`` less those with an open audit finding on the value shown today: owed rows first,
+    then the rest on a card outside a pen, then pen-only and no-card rows, each group in the stored order. A fixed
+    number of statements; none with no rows. Read-only; the caller ends the transaction."""
     from platform_values import flags
     from platform_values.cards import card_counts
     from platform_values.state import read_states
@@ -330,10 +299,8 @@ def open_must_see(conn: psycopg.Connection, rows: Iterable[Mapping[str, Any]]) -
 
 
 def targets(open_rows: Iterable[OpenRow]) -> list[au.RaiseTarget]:
-    """The rows the button raises (``OpenRow.raisable``: unchanged since the audit, not kept since, on a card),
-    each with its stored note (``Audit: [key ...]`` and its findings). A row with a user's flag stays a target: the
-    raise skips it under the lock and says why (``SKIP_USER_FLAG``), so a flag opened after the read is honored.
-    """
+    """The raisable rows with a stored audit note. A row with a user's flag stays a target: the raise skips it under
+    the lock, so a flag opened after the read is honored."""
     out: list[au.RaiseTarget] = []
     for o in open_rows:
         note = o.row.get("note")
@@ -348,8 +315,7 @@ def targets(open_rows: Iterable[OpenRow]) -> list[au.RaiseTarget]:
 
 
 def code_differs(stored: Stored, running: str | None) -> bool:
-    """Was the stored run made by other code than this server runs? Only when both shas are known and differ (a
-    build without ``GIT_SHA`` cannot tell, and says nothing)."""
+    """Whether the stored run was made by other code than this server runs: only when both shas are known and differ."""
     sha = (stored.doc or {}).get("code_sha")
     return isinstance(sha, str) and bool(sha) and bool(running) and sha != running
 

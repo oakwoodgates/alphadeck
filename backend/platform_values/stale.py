@@ -1,31 +1,8 @@
-"""STALE COMPANIES: why a company's share count is old or missing, and the steward's decision on it
-(``docs/STALE_COMPANIES.md``; migration 0232).
+"""Stale companies: why a company's share count is old or missing, and the steward's decision on it.
 
-A share count past the age limit (``ExtractorConfig.shares_max_age_days``) waits in the steward's queue as
-``past-age-limit`` until a newer count arrives. For a company that left SEC reporting none ever will. Here:
-
-- **The reasons**, one per COMPANY (it explains the share count and the cash and burn alike). Permanent:
-  ``deregistered`` (Form 15 or 15F), ``delisted`` (Form 25), ``wound_down`` (wound down or bankrupt), ``succeeded``
-  (replaced by a successor). Temporary: ``late_filer``, ``rare_reporter``.
-- **The proposal** (``propose``): the machine proposes ``deregistered`` or ``delisted`` from the company's stored
-  filing index (``fact_filing_index``, the submissions index the nightly legs already stored: no SEC request), with
-  the form, its filing date and accession as evidence. Computed on read, never stored: it changes nothing until the
-  steward acts (invariant 10). Bankruptcy and wind-down have no single form: the steward picks them.
-- **The standing row** (``repositories.stale_company_repo.standing``): the company's newest row that is not a
-  ``reopen`` and that no ``reopen`` names, so a reopen restores the row before it (WB#1). It APPLIES only while the
-  share count it was made on is still the one picked AND no share-count version of the company was written after it
-  (``applies``). A newer count ends it by itself, with no timer (event-driven: the count's write is the event), and
-  it stays ended if that count is later undone or set aside: the stored version still dates the end.
-- **The decisions** (``DECIDING_ACTIONS``): ``keep`` (the count stays shown; the company leaves the queue),
-  ``withhold`` (no ``meter_value``: the user-facing values block, the queue, the vendor check and the split rescale
-  drop it; Admin still shows it, labeled: ``DerivedState.withheld``, set by ``platform_values.state``; the readers
-  that pick over the point-in-time view themselves, the market caps, Build Studio and the data flags, read it as no
-  count on a live view through ``withhold_rows`` and ``withholds``) and
-  ``successor`` (a marker naming the successor; nothing is re-pointed). ``reopen`` is the inverse of any row.
-
-Pure rules plus ``stale_companies``, the Stale companies tab's read (through ``platform_values.state``, the one
-reader). The writer is ``platform_values.steward`` (``stale_decide``, ``stale_reopen``). Display only: nothing on the
-call path imports this module.
+A reason belongs to the company. The machine proposes ``deregistered`` or ``delisted`` from stored filings, never
+stored (invariant 10). A standing row applies only while its count is still picked and no share-count version was
+written after it, so a newer count ends it with no timer. ``withhold`` applies on a live view only (invariant 1).
 """
 
 from __future__ import annotations
@@ -54,8 +31,8 @@ DECIDING_ACTIONS: tuple[str, ...] = ("keep", "withhold", "successor")
 ACTIONS: tuple[str, ...] = ("reason", *DECIDING_ACTIONS)
 REOPEN = "reopen"
 
-# The forms a proposal reads. A Form 15 ends (or suspends) the duty to report; a Form 25 removes a listing (it can
-# name one class only, such as warrants: the steward reads the form before confirming).
+# The forms a proposal reads. A Form 25 can name one class only, such as warrants, so the steward reads the form
+# before confirming.
 DELISTING_FORMS: frozenset[str] = frozenset({"25", "25-NSE"})
 ENDING_FORMS: frozenset[str] = frozenset(DEREGISTRATION_FORMS) | DELISTING_FORMS
 
@@ -80,10 +57,9 @@ def is_permanent(reason: str | None) -> bool:
 
 
 def applies(row: Mapping[str, Any], picked: Mapping[str, Any] | None) -> bool:
-    """Does a standing row still apply? Only to the share count it was made on: the picked fact's id equals the
-    row's ``count_fact_id`` (both None: made with no count, and still none), and no share-count version of the
-    company was written after the row (``last_count_write``, set-aside and undone versions included). A count
-    written after it ends the row for good, even once that count is undone."""
+    """Whether a standing row still applies: the picked fact is the one it was made on (both None counts as the
+    same), and no share-count version was written after the row. A later write ends the row for good, even once
+    that count is undone."""
     if row["count_fact_id"] != (picked["id"] if picked is not None else None):
         return False
     written = row.get("last_count_write")
@@ -93,15 +69,13 @@ def applies(row: Mapping[str, Any], picked: Mapping[str, Any] | None) -> bool:
 def applying(
     standing: Mapping[str, Any] | None, picked: Mapping[str, Any] | None
 ) -> Mapping[str, Any] | None:
-    """The standing row (``stale_company_repo.standing``) when it applies to ``picked`` (the share count picked
-    now), else None."""
+    """The standing row when it applies to ``picked``, else None."""
     return standing if standing is not None and applies(standing, picked) else None
 
 
 def withholds(row: Mapping[str, Any] | None, picked: Mapping[str, Any] | None) -> bool:
-    """Does the standing row ``row`` withhold ``picked`` (the share count picked now)? Only a ``withhold`` row that
-    still applies to it (``applies``); never with no count picked. THE one rule: ``read_states`` and every reader
-    that picks over the point-in-time view itself ask it (``withhold_rows``)."""
+    """Whether ``row`` withholds ``picked``: a ``withhold`` row that still applies to it, never with no count
+    picked. The one withhold rule every reader asks."""
     return (
         row is not None
         and picked is not None
@@ -113,13 +87,9 @@ def withholds(row: Mapping[str, Any] | None, picked: Mapping[str, Any] | None) -
 def withhold_rows(
     conn: psycopg.Connection, security_ids: Iterable[UUID], *, live: bool = True
 ) -> dict[UUID, Mapping[str, Any]]:
-    """``{security_id: its standing row}`` for the companies whose standing row
-    (``stale_company_repo.standing``) is a ``withhold``; the caller asks ``withholds(row, picked)`` with the count
-    it picked. ONE query whatever the number of ids, made once per request or batch, never per company.
-
-    ``live=False`` (a history view: the public clock at a past as-of, a replay, a backtest) reads nothing and
-    returns ``{}``: a decision made today never rewrites what a past view showed (invariant 1). No ids: no query.
-    """
+    """``{security_id: standing row}`` for the companies whose standing row is a ``withhold``, in one query; the
+    caller asks ``withholds(row, picked)``. ``live=False`` (a history view) returns ``{}`` with no query, so a
+    decision made today never rewrites what a past view showed (invariant 1)."""
     ids = list(dict.fromkeys(security_ids))
     if not live or not ids:
         return {}
@@ -127,15 +97,14 @@ def withhold_rows(
 
 
 def is_decided(row: Mapping[str, Any] | None) -> bool:
-    """Is ``row`` (an applying standing row) a decision that takes the company out of the queue?"""
+    """Whether ``row``, an applying standing row, is a decision that takes the company out of the queue."""
     return row is not None and row["action"] in DECIDING_ACTIONS
 
 
 def propose(filings: list[Mapping[str, Any]], count_date: date | None) -> Proposal | None:
-    """The proposed reason from a company's stored ending filings (newest first): ``deregistered`` from its newest
-    Form 15, else ``delisted`` from its newest Form 25. Only a filing on or after the shown count's date counts (the
-    company kept reporting past an earlier one); with no count shown, any. None when there is none.
-    """
+    """The proposed reason from a company's ending filings, newest first: ``deregistered`` from the first
+    deregistration form, else ``delisted`` from the first Form 25. Only a filing on or after the count's date
+    counts; with no count, any. None when there is none."""
     usable = [f for f in filings if count_date is None or f["filed"] >= count_date]
     for forms, reason in ((DEREGISTRATION_FORMS, "deregistered"), (DELISTING_FORMS, "delisted")):
         hit = next((f for f in usable if f["form"] in forms), None)
@@ -151,9 +120,8 @@ def propose(filings: list[Mapping[str, Any]], count_date: date | None) -> Propos
 
 
 def stale_only_key(note: str | None) -> str | None:
-    """An audit finding's material key when its note names ``stale-18m`` and no other check (the only finding a
-    stale-company decision closes), else None. The note is ``Audit: [key <hex>] <check>: <detail> | ...``
-    (``platform_values.audit.AuditRow.note``)."""
+    """An audit finding's key when its note names ``stale-18m`` and no other check, else None. Only such a finding
+    is closed by a stale-company decision."""
     m = _FINDING_RE.match(note or "")
     if m is None:
         return None
@@ -162,18 +130,15 @@ def stale_only_key(note: str | None) -> str | None:
 
 
 def finding_close_note(action: str, reason: str, note: str, *, limit: int = PROSE_MAX) -> str:
-    """The ``kept`` note a decision closes a stale-only finding with, bounded to ``limit`` characters. The next audit
-    lists the count as kept after an audit through the FINDING's own keyed note (``audit.kept_match``), not this one.
-    """
+    """The ``kept`` note a decision closes a stale-only finding with, bounded to ``limit`` characters."""
     text = f"Closed by a stale-company decision ({action}, {reason}): {note}"
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
 @dataclass(frozen=True)
 class StaleCompany:
-    """One company on the Stale companies tab. ``shares`` and ``cash_burn`` are its states (``shares.value`` the
-    picked count, shown or withheld); ``age_days`` the count's age (None with no count); ``standing`` the applying
-    standing row (None = none); ``proposal`` the machine's; ``history`` every row, newest first."""
+    """One company on the Stale companies tab. ``shares.value`` is the picked count, shown or withheld;
+    ``age_days`` is None with no count; ``standing`` is the applying standing row or None."""
 
     security_id: UUID
     ticker: str | None
@@ -188,8 +153,8 @@ class StaleCompany:
 
     @property
     def kind(self) -> str:
-        """``decided`` (keep, withhold or successor applies), ``to_decide`` (a permanent reason, confirmed or
-        proposed) or ``no_reason`` (none, or a temporary one: it stays in the share-count queue)."""
+        """``decided`` (a deciding action applies), ``to_decide`` (a permanent reason, or a proposal with no
+        standing row) or ``no_reason``."""
         if is_decided(self.standing):
             return "decided"
         if self.standing is not None and is_permanent(self.standing["reason"]):
@@ -202,11 +167,8 @@ class StaleCompany:
 def stale_companies(
     conn: psycopg.Connection, *, asof: date | None = None, limit_days: int | None = None
 ) -> list[StaleCompany]:
-    """Every company whose picked share count is past the age limit, or that shows no count while its newest
-    flag candidate carries ``no-current-sec-count``, with its reasons and decisions (``StaleCompany``), in id order. A
-    fixed number of queries whatever the count: the two population reads, the two value states
-    (``platform_values.state.read_states``), the rows, their history, the stored filings and the names. Read-only.
-    """
+    """Every company whose picked share count is past the age limit, or that has no picked count and is listed by
+    ``no_current_count_companies``, in id order. A fixed number of queries whatever the count."""
     from domain.config import DEFAULT_EXTRACTOR_CONFIG
     from platform_values.state import read_states
     from repositories import platform_value_repo as pv_repo

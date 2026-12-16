@@ -1,22 +1,9 @@
-"""THE STATE READ of a platform value (V2 W2a): for a company and a value type (a share count, cash/burn), the
-value the meters show and its state — no value yet (with the reason) / from the filing / awaiting the steward /
-verified — plus a newer candidate awaiting the steward beside a shown value (``docs/PLATFORM_VALUES.md``).
+"""The state read of a platform value: for a company and a value type, the value the meters show and its state,
+plus a newer candidate awaiting the steward beside a shown value.
 
-The value is read EXACTLY as the meters read it: a point-in-time view on the data tenant (record clock, as of
-today's market date, known now), the same accessor (``shares_outstanding_facts`` / ``cash_burn_facts``; set-aside
-versions already skipped), then the one pick (``domain.platform_values.pick_current``). The candidate, its standing
-decision and the pin come from ``repositories.platform_value_repo``; the state is ``derive_state``'s, nowhere
-else's. A candidate is never a value (``DerivedState.meter_value``). A share count the steward withheld on the
-Stale companies tab (``platform_values.stale``) reads ``withheld``: still the picked ``value`` for the writers, but no
-``meter_value``, so the user-facing values block, the queue, the vendor check and the split rescale drop it. Readers
-that pick over the point-in-time view themselves (the market caps, Build Studio, the data flags) ask the same rule
-(``stale.withhold_rows`` + ``stale.withholds``) on a live view.
-
-Read-only, no lock: a writer (the machine, W2b; the steward, W2c) re-reads the state through ``read_state`` inside
-the company write lock before it writes. ``read_states`` is the same read for a set of companies in a fixed number
-of queries (the steward's queue, W4a); ``read_state`` is ``read_states`` for one. Nothing on the call path imports
-this package.
-"""
+The value is read exactly as the meters read it, then ``pick_current``; the state is ``derive_state``'s. A
+candidate is never a value. A withheld share count keeps its picked ``value`` but has no ``meter_value``.
+Read-only, no lock: a writer re-reads the state inside the company write lock."""
 
 from __future__ import annotations
 
@@ -56,11 +43,9 @@ def winners(
     asof: date | None = None,
     known_at: datetime | None = None,
 ) -> list[Mapping[str, Any]]:
-    """The per-filing rows the meters read for (company, type): one per ``source_ref`` (its newest version, set-aside
-    versions skipped), data tenant, record clock, as of ``asof`` (default today's market date) and ``known_at``
-    (default now). ``pick_current`` over these is the value shown; ``correction_wins`` judges a steward's new
-    value against them."""
-    from signals.base import PointInTimeData  # the concrete live view (the meters' own accessor)
+    """The rows the meters read for (company, type) on the data tenant, as of ``asof`` (default today's market
+    date) and ``known_at``. ``pick_current`` over these is the value shown."""
+    from signals.base import PointInTimeData  # the meters' own accessor
 
     pit = PointInTimeData(
         conn,
@@ -81,14 +66,9 @@ def read_states(
     *,
     asof: date | None = None,
 ) -> dict[UUID, DerivedState]:
-    """The state of one value type for a SET of companies, ``{security_id: DerivedState}`` (one entry per id, an
-    unknown id reads ``no_value`` / ``not-extracted``), in a FIXED number of queries whatever the set's size: one
-    point-in-time view over the whole set (the meters' accessor, prefetched in one read), the newest candidate per
-    company, its newest flag and newest settled "nothing" (``open_flag``'s inputs), the standing decisions of both
-    candidates and the newest pin event per company; then ``pick_current``, ``open_flag`` and ``derive_state`` per
-    company, exactly as for one (``tests/platform_values/test_state_batched.py``). Read-only.
-    """
-    from signals.base import PointInTimeData  # the concrete live view (the meters' own accessor)
+    """``{security_id: DerivedState}`` for one value type, one entry per id, in a fixed number of queries whatever
+    the set's size. The answer per company matches a one-company read."""
+    from signals.base import PointInTimeData  # the meters' own accessor
 
     ids = list(dict.fromkeys(security_ids))
     if not ids:
@@ -107,8 +87,7 @@ def read_states(
         + [f["flag"]["id"] for f in flags.values() if "flag" in f],
     )
     pins = repo.latest_pins(conn, ids, fact_type)
-    # a share count the steward withheld on the Stale companies tab (one more query, share counts only): the one
-    # rule every share-count reader shares (``stale.withhold_rows`` + ``stale.withholds``)
+    # a share count the steward withheld: one more query, share counts only
     held = stale.withhold_rows(conn, ids) if fact_type == "shares_outstanding" else {}
     out: dict[UUID, DerivedState] = {}
     for sid in ids:
@@ -143,19 +122,14 @@ def read_state(
     *,
     asof: date | None = None,
 ) -> DerivedState:
-    """The state of one platform value now (``asof`` defaults to today's market date): the picked value (what the
-    meters show; never a value dated after ``asof``), the newest candidate and its standing decision, the flag that
-    waits (``open_flag``), the pin — through ``derive_state``. ``read_states`` for one company, so there is one way to read a state. Read-only.
-    """
+    """``read_states`` for one company, so there is one way to read a state."""
     return read_states(conn, [security_id], fact_type, asof=asof)[security_id]
 
 
 @dataclass(frozen=True)
 class TypeValues:
-    """One value type of a company: its ``state`` plus the steward's working set — every stored ``versions`` (oldest
-    first, each with ``set_aside``), the newest ``candidates`` (newest first), ``decisions`` (newest first, each
-    with ``undone``) and the newest ``pin`` event (``pin`` / ``unpin``, who, when, the note; None = never pinned).
-    """
+    """One value type of a company: its ``state`` and the steward's working set. ``pin`` is the newest pin event,
+    None when never pinned."""
 
     fact_type: FactType
     state: DerivedState
@@ -167,7 +141,7 @@ class TypeValues:
 
 @dataclass(frozen=True)
 class CompanyValues:
-    """Both platform values of one company (the steward's company page, W2c)."""
+    """Both platform values of one company, for the steward."""
 
     security_id: UUID
     ticker: str | None
@@ -180,7 +154,7 @@ def read_company(
     conn: psycopg.Connection, security_id: UUID, *, asof: date | None = None
 ) -> CompanyValues:
     """Both values of one company with their versions, candidates and decisions. ``LookupError`` for a company the
-    master does not hold (data tenant). Read-only."""
+    master does not hold."""
     master = repo.companies(conn, [security_id]).get(security_id)
     if master is None:
         raise LookupError(f"no company with id {security_id}")
@@ -207,9 +181,8 @@ def read_company(
 
 @dataclass(frozen=True)
 class AwaitingItem:
-    """One company-and-type with an open flag (``open_flag``) the steward has not decided: either no value is shown
-    (``state.state`` is ``awaiting_steward``) or the candidate is newer than the value shown (``state.pending``).
-    """
+    """One company-and-type with an open flag the steward has not decided: no value is shown, or the candidate is
+    newer than the value shown."""
 
     security_id: UUID
     ticker: str | None
@@ -222,15 +195,9 @@ class AwaitingItem:
 def awaiting(
     conn: psycopg.Connection, *, limit: int | None = 200, asof: date | None = None
 ) -> list[AwaitingItem]:
-    """The steward's queue, newest candidate first, at most ``limit`` (None = all): every company-and-type whose
-    open flag (``domain.platform_values.open_flag``: the newest flag no decision closes; a newer empty read does not
-    hide it) the state says still waits (awaiting, or pending beside an older value). The raw rows
-    (``platform_value_repo.awaiting``) and the state apply the same rule, so a state that says a flag waits is
-    listed. A flag older than the value shown is not listed, and neither is a value-less ``no-current-sec-count``
-    share-count candidate of a company DECIDED on the Stale companies tab while that decision applies
-    (``platform_values.stale``: staleness has one home there). The states come from ``read_states``, one batch per
-    value type, and the stale-company rows from one read made even when there is none, so the number of queries does
-    not grow with the list. Read-only."""
+    """The steward's queue, newest candidate first, at most ``limit`` (None = all): each flag the state says still
+    waits. A value-less ``no-current-sec-count`` candidate of a company with an applying stale-company decision
+    waits on the Stale companies tab instead. The number of queries does not grow with the list."""
     from ingest.edgar.share_age import NO_CURRENT_SEC_COUNT
 
     day = asof or market_today()
@@ -259,7 +226,7 @@ def awaiting(
             and NO_CURRENT_SEC_COUNT in (row.get("flags") or ())
             and stale.is_decided(stale.applying(stale_rows[row["security_id"]], None))
         ):
-            continue  # decided on the Stale companies tab: it waits there, not here
+            continue  # it waits on the Stale companies tab, not here
         cand = {k: v for k, v in row.items() if k not in ("ticker", "name")}
         out.append(
             AwaitingItem(row["security_id"], row["ticker"], row["name"], fact_type, cand, st)
@@ -271,9 +238,8 @@ def awaiting(
 
 @dataclass(frozen=True)
 class AwaitingCompany:
-    """One company with anything waiting for the steward (the queue's row, approved B3 (a)): its waiting share
-    count and/or cash/burn (``awaiting``'s items; None = that value waits for nothing). ``waiting_since`` is the
-    older of the two waiting candidates' ``recorded_at``."""
+    """One company with anything waiting for the steward; a value that waits for nothing is None.
+    ``waiting_since`` is the older waiting candidate's ``recorded_at``."""
 
     security_id: UUID
     ticker: str | None
@@ -291,8 +257,7 @@ class AwaitingCompany:
 def awaiting_companies(
     conn: psycopg.Connection, *, asof: date | None = None
 ) -> list[AwaitingCompany]:
-    """``awaiting`` grouped into one row per company (both values on it), in no promised order: the caller orders
-    it (the steward's queue: by card count, then wait). Read-only."""
+    """``awaiting`` grouped into one row per company, in no promised order."""
     by_company: dict[UUID, dict[str, Any]] = {}
     for item in awaiting(conn, limit=None, asof=asof):
         row = by_company.setdefault(
@@ -314,15 +279,14 @@ def awaiting_companies(
 
 @dataclass(frozen=True)
 class AgedValue:
-    """A share count shown past the age limit (steward W3, S20): the value the meters show (``value``, kept shown,
-    never dropped), its age in days on the read's market date and the limit. ``since``: the first day it was past
-    the limit (midnight UTC), the queue's wait."""
+    """A share count shown past the age limit; it stays shown. ``since`` is the first day it was past the limit, at
+    midnight UTC."""
 
     security_id: UUID
     value: Mapping[str, Any]
     age_days: int
     limit_days: int
-    # the reason the steward recorded on the Stale companies tab for this count (``platform_values.stale``), else None
+    # the reason the steward recorded for this count on the Stale companies tab, else None
     stale_reason: str | None = None
 
     @property
@@ -337,12 +301,9 @@ def aged_share_counts(
     asof: date | None = None,
     limit_days: int | None = None,
 ) -> dict[UUID, AgedValue]:
-    """Every company whose SHOWN share count (``read_states``, the meters' own pick) is dated more than the age limit
-    (``ExtractorConfig.shares_max_age_days``, 18 months) before ``asof`` (today's market date): the steward's queue
-    lists it as ``past-age-limit`` for review; the value stays shown. A company the steward DECIDED on the Stale
-    companies tab (keep, withhold or successor, still applying to this count: ``platform_values.stale``) is left out;
-    one with only a recorded reason carries it (``stale_reason``). Three reads: the stored rows' newest dates (a
-    prefilter), the states of those companies and their stale-company rows. Read-only."""
+    """Every company whose shown share count is past the age limit (default
+    ``ExtractorConfig.shares_max_age_days``) on ``asof``. A company with an applying stale-company decision is left
+    out; one with only a recorded reason carries it."""
     from domain.config import DEFAULT_EXTRACTOR_CONFIG
     from ingest.edgar.share_age import past_age_limit
 
