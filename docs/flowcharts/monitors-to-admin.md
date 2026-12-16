@@ -4,21 +4,21 @@
 
 How the platform notices a data problem after the nightly loop and where it shows it, traced from the code: for each scan in `backend/pipeline/daily.py` after the per-thesis loop (and the shell sweep, a late step), what it looks for and writes, whether it changes data by itself or only raises something for a person, the Admin block that shows it, what the steward can click and what that click writes, when the item clears, and whether it reaches a user's screen.
 
-The order the scans run in is the [nightly-pass](./nightly-pass.md) chart's; split detection and the price leg are the [price-data](./price-data.md) chart's. Two findings are detected and shown on no Admin page (Known limits): the operator's rule is that every detected issue stays visible on an Admin page while it is true.
+The order the scans run in is the [nightly-pass](./nightly-pass.md) chart's; split detection and the price leg are the [price-data](./price-data.md) chart's. Several findings are detected and shown on no Admin page (Known limits): the operator's rule is that every detected issue stays visible on an Admin page while it is true.
 
 This is the overview. Each step's full detail, the fields extracted and every branch are in the interactive chart, [monitors-to-admin.html](./monitors-to-admin.html) (its inspector, Data Extracted and Decisions tabs). Generated from that page's data block by `python scripts/flowcharts.py --write`: edit the data, never this file.
 
 ## Overview
 
-After the per-thesis loop, the nightly pass runs its scans (the order is the `nightly-pass` chart's). Each row here is one scan: what it looks for and writes, the Admin block that shows it, what the steward can click and what that writes, when the item clears, and whether it reaches a user's screen. Two scans change data by themselves (the pinned-rename auto-adopt and the shell sweep); every other one only raises something for a person. Findings leave by three roads: the run artifact (read by the next pass and by most Admin blocks), the health page (new items, once) and the Admin panels that re-read their own tables on every request.
+After the per-thesis loop, the nightly pass runs its scans (the order is the `nightly-pass` chart's). Each row here is one scan: what it looks for and writes, the Admin block that shows it, what the steward can click and what that writes, when the item clears, and whether it reaches a user's screen. Two scans after the loop change data by themselves (the pinned-rename auto-adopt and the shell sweep); every other one only raises something for a person. Before the loop, the Form 4/A sweep also writes with no click: system decision rows (the `form-4-and-4a` chart). Findings leave by three roads: the run artifact (read by the next pass and by most Admin blocks), the health page (new items, once) and the Admin panels that re-read their own tables on every request.
 
 - Each scan's block on the run artifact `data/cron_runs/<started-at>.json`, the baseline the next pass diffs against.
 - One health page per pass when something is new (benign class), or a self-audit check failed (alarm).
 - Admin blocks on the Overview, Prices & splits and Insiders tabs; data flags on a user's card; and a short list of findings no page shows.
 - Scans: 13: split basis, call-offs, jumps, missing closes, tape cross-check, Massive.com reference, rename probe, auto-adopt, successor CIK, Form 4/A, held rows, self-audit, shell sweep
-- Change data by themselves: Auto-adopt (`price_symbol`) and the shell sweep (`security_master` sector); the rest only raise
-- Steward clicks: Every one an append-only row with its own Undo or Revoke
-- Shown on no page: The tape cross-check; Massive.com's word on plain stopped tapes; a failed auto-adopt and several scan faults
+- Change data by themselves: After the loop: auto-adopt (`price_symbol`) and the shell sweep (`security_master.sector`, SEC's SIC description); the rest only raise. Before the loop: the Form 4/A sweep's system rows
+- Steward clicks: Each appends a row with its own Undo or Revoke; Adopt, Set and Adopt CIK also change `security_master` in place
+- Shown on no Admin page: The tape cross-check; Massive.com's word on plain and closed stopped tapes; a failed auto-adopt and several scan faults
 - Invariants: #1 No lookahead, #3 Deterministic triggers, #6 Explainability, #7 Inverse loudness, #9 Recall is sacred, #10 Model recommends; person decides, WB#1 Reversibility, WB#2 Keep it visible
 
 ## Path
@@ -26,7 +26,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 - **1. Where a finding goes: the artifact, the page, the Admin read** (pipeline/daily.py · pipeline/cron_run_log.py · app/routers/admin.py)
   - `ENTRY` The Pass's Scans: The scans run after the per-thesis loop, in the order the `nightly-pass` chart draws; the shell sweep runs ...
   - `ART` Run Artifact: Most scans' blocks ride the finished artifact `data/cron_runs/<started-at>.json`; the next pass diffs against it, so an item pages ...
-  - `HEALTH` Health Page: New items page once, benign class: split-basis defects, call-offs, successor rows and owed predecessor links, owed Form 4/As ...
+  - `HEALTH` Health Page: New items page once, benign class: newly stale price tapes, split-basis defects, call-offs, successor rows and owed predecessor ...
   - `ADMINREAD` How Admin Reads It: Two kinds of block: artifact-read ones (the Overview's freshness and cron cards, Price feed repairs) and live ones ...
 - **2. The split scans: split basis, call-offs, unlisted jumps** (split_basis.py · detect_splits.check_called_off · split_jumps.py · admin_splits.py)
   - `SB_SCAN` Split-basis Scan: One read-only scan of every active basket name's stored tape, over the widest call-path price lookback, for a ...
@@ -52,13 +52,13 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
   - `XC_USER` The Card Reads the Stored Close: A disagreeing close stays on the card as stored.
   - `MR_SCAN` Massive.com Reference: For each open stale price row, what Massive.com's ticker overview says of its symbol (listed, active, type, delisted ...
   - `MR_ADMIN` Evidence Fold, Two Lists Only: Drawn only on the renamed and never-priced rows of Price feed repairs, in each row's evidence fold.
-  - `MR_CLICK` Evidence for the Row's Repair: It informs the row's own repair (row 4 of this chart).
+  - `MR_CLICK` Evidence for the Row's Repair: It informs the renamed or never-priced row's own repair (stage 4:
   - `MR_USER` Steward Evidence Only: The card's stopped-feed flag does not quote it.
 - **4. The identity scans: rename probe, auto-adopt, successor CIK** (rename_probe.py · successor_cik.py · admin_price_feed.py)
   - `RP_SCAN` Rename Probe: For each stopped tape classified renamed, one vendor fetch per symbol EDGAR now lists, spliced against the stored ...
   - `RP_ADMIN` Price Feed Repairs: Renamed (loud): each candidate with its splice verdict and the recommended symbol.
   - `RP_CLICK` Adopt, Set, Acknowledge: Adopt or Set writes a `price_symbol_change` row and `security_master.price_symbol`; Acknowledge appends a `price_feed_ack` (quiet from the next pass).
-  - `RP_USER` Stopped-feed Flag: Yes: the stopped-feed flag is known wrong, so the price, volume and market-cap cells show a dash with ...
+  - `RP_USER` Stopped-feed Flag: Yes: the stopped-feed flag marks the numbers known wrong, so the price, volume and market-cap cells show a ...
   - `AA_SCAN` Pinned Rename Auto-adopt: Changes data by itself: a renamed name the company-list refresh pinned to its old ticker is adopted onto ...
   - `AA_ADMIN` In Force: Adopted Automatically: Each auto-adoption is a standing change, listed quietly as adopted automatically, with its Undo.
   - `AA_CLICK` Undo: Undo restores the master's prior `price_symbol` exactly (an `undo` row, basis `operator:undo`); the nightly never auto-adopts that name ...
@@ -74,7 +74,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
   - `AM_USER` Counts Move, No Flag: No data flag.
   - `HO_SCAN` Held Insider Rows: Every Form 4 row the ingest held because its transaction date cannot be true (`insider_txn_hold`), bucketed by the ...
   - `HO_ADMIN` Held Insider Rows: Owed your decision (the only loud bucket; `insider_holds_owed` on the status read) with the filing's words and a ...
-  - `HO_CLICK` Approve, Dismiss, Undo: Approve ratifies a date; Dismiss (reason required) says it is not a trade.
+  - `HO_CLICK` Approve, Dismiss, Undo: Approve ratifies a date (suggested or typed); Dismiss (reason required) says it is not a trade.
   - `HO_USER` Held-rows Flag: Yes: the insider counts leave owed rows out, and each insider cell whose window holds the filing's market ...
 - **6. The self-audit and the shell sweep** (self_audit.py · radar/shell_sweep.py · nightly_issues.py · admin_issues.py)
   - `AU_SCAN` Self-audit: Six read-only checks of the record the pass left: on-time rows, code sha known, every thesis finished, split ...
@@ -101,7 +101,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 | Missing close loud | Still missing after a pass for a later session | Loud on the Overview; never paged | `MC_SCAN` |
 | Cross-check disagree | Log ratio past the tolerance and a gap of more than a cent | A `disagree` row; on no page | `XC_SCAN` |
 | Rename verified | Enough shared dates, median ratio near 1 | Recommended on Price feed repairs | `RP_SCAN` |
-| Auto-adopt | Pinned by the refresh, 20 or more shared bars at x1.000, never auto-adopted before | Adopted, undoable, no page | `AA_SCAN` |
+| Auto-adopt | Pinned by the refresh, 20 or more shared bars at x1.000, no earlier auto-adopt row for the name | Adopted, undoable, no page | `AA_SCAN` |
 | Owed link row | No link, no acknowledgment, not quiet by report age or own history | Loud; a new one pages once | `SC_SCAN` |
 | Owed Form 4/A | The system cannot resolve it and a call can read it | Loud; a new one pages once, named | `AM_SCAN` |
 | Held row paged | New, and owed or a held Form 4/A row | One page, named; the rest a quiet count | `HO_SCAN` |
@@ -111,9 +111,9 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 ## Scenarios
 
 1. A Vendor Tape Mixes Two Split Bases: `ENTRY [each scan] -> SB_SCAN -> ART [new items] -> HEALTH -> SB_ADMIN -> SB_CLICK -> SB_USER [data flags] -> FLAGS`
-2. A Form 4 Row Is Held for an Impossible Date: `ENTRY [blocks] -> ART [new items] -> HEALTH -> HO_SCAN -> HO_ADMIN -> HO_CLICK -> HO_USER`
+2. A Form 4 Row Is Held for an Impossible Date: `ENTRY [blocks] -> HO_SCAN -> ART [new items] -> HEALTH -> HO_ADMIN -> HO_CLICK -> HO_USER`
 3. A Pinned Rename Adopts Itself: `ENTRY -> RP_SCAN [pinned rows] -> AA_SCAN [writes] -> AA_ADMIN -> AA_CLICK -> AA_USER`
-4. A Stored Close Disagrees with Massive.com: `ENTRY [blocks] -> MC_SCAN -> ART -> XC_SCAN [no block] -> XC_ADMIN -> XC_CLICK -> XC_USER [no page] -> NOPAGE`
+4. A Stored Close Disagrees with Massive.com: `ENTRY [blocks] -> MC_SCAN -> ART -> XC_SCAN [no block] -> XC_ADMIN -> XC_CLICK -> XC_USER [no Admin block] -> NOPAGE`
 5. The Splits-applied Check Fails: `ENTRY [blocks] -> AU_SCAN [fails] -> ART [new items] -> HEALTH -> AU_ADMIN -> AU_CLICK`
 
 ## Code
@@ -158,6 +158,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 - A failed auto-adopt (`rename_probe.auto_adopt_error`, or a per-name error) is in the artifact and the cron log only; the renamed row stays loud, so the name is still visible, but not the failure.
 - Faults of the called-off check, the jump scan, the Form 4/A scan, the held-row scan and the Massive.com reference read reach the cron log (and some the artifact) only. Their items stay visible because those panels read live; the failed check is not.
 - A held Form 4/A row pages once when new but takes no decision on Admin (409): it stays listed, quiet, with no click (not built).
+- An unapplied recent split fails `splits_applied` for five sessions, then moves to the passing check's backlog line: the alarm stops without a repair.
 - A close the vendor never serves while later bars keep arriving stays a loud missing close indefinitely; no click closes it.
 - Artifact-read blocks look at the newest 20 run artifacts (`list_run_logs(limit=20)`); an item older than that window drops from them.
 
