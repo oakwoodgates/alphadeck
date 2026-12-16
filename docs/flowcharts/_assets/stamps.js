@@ -43,6 +43,12 @@ window.FLOWCHART_STAMPS = {
     "count": 19,
     "changed": []
   },
+  "nightly-pass": {
+    "state": "verified",
+    "date": "2026-12-16",
+    "count": 57,
+    "changed": []
+  },
   "periodic-filings": {
     "state": "verified",
     "date": "2026-12-16",
