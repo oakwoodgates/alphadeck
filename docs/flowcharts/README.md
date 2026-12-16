@@ -33,6 +33,10 @@ Owning subsystem docs live in `docs/FILINGS.md`, `docs/INGEST.md`, `docs/DATA_SO
 | Onboarding | Thesis and basket | [onboarding.html](./onboarding.html) | [onboarding.md](./onboarding.md) | The fast lane and the staged job, from a basket add to a loaded member |
 | Scoreboard | Score | [scoreboard.html](./scoreboard.html) | [scoreboard.md](./scoreboard.md) | Computed when read from the `calls` log or an edition |
 | Editions | Score | [editions.html](./editions.html) | [editions.md](./editions.md) | The cut decision, what a cut writes, reset and purge |
+| Platform values | Steward and Admin | [platform-values.html](./platform-values.html) | [platform-values.md](./platform-values.md) | The machine's actions, the steward queue, value flags, the audit; display only |
+| Monitors to Admin | Steward and Admin | [monitors-to-admin.html](./monitors-to-admin.html) | [monitors-to-admin.md](./monitors-to-admin.md) | Each post-loop scan, its Admin block, the steward's click |
+| Views and decisions | Views and access | [views-and-decisions.html](./views-and-decisions.html) | [views-and-decisions.md](./views-and-decisions.md) | What each screen is built from; the dashboard cache; logged decisions |
+| Sign-in and workspaces | Views and access | [sign-in-and-workspaces.html](./sign-in-and-workspaces.html) | [sign-in-and-workspaces.md](./sign-in-and-workspaces.md) | Sessions, tokens, OAuth, the two tenant scopes, allowances |
 
 ## Directory layout and portability
 

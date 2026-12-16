@@ -36,6 +36,8 @@
     <button class="filter-pill" data-filter="Prices & Calls">Prices &amp; Calls</button>
     <button class="filter-pill" data-filter="Thesis & Basket">Thesis &amp; Basket</button>
     <button class="filter-pill" data-filter="Score">Score</button>
+    <button class="filter-pill" data-filter="Steward & Admin">Steward &amp; Admin</button>
+    <button class="filter-pill" data-filter="Views & Access">Views &amp; Access</button>
   </div>
 
   <p class="doc-meta" id="hubStamps"></p>
@@ -200,6 +202,42 @@
       forms: "The engine and the calls log",
       tables: "edition, edition_event, edition_reset, edition_purge",
       summary: "What an edition is and how one is cut: the fingerprint, the nightly trial, the substance comparison, what a cut writes, and the operator's reset and purge."
+    },
+    {
+      slug: "platform-values",
+      title: "Platform values and the steward queue",
+      category: "Steward & Admin",
+      status: "ready",
+      forms: "Extraction candidates, user flags, vendor evidence",
+      tables: "fact_shares_outstanding, fact_cash_burn, extraction_candidate, value_flag",
+      summary: "How a share count or a cash-and-burn value comes to be shown: what the machine settles, what waits for the steward, each steward click, a user's flag, the audit, the withheld market cap. No call input reads these tables."
+    },
+    {
+      slug: "monitors-to-admin",
+      title: "Monitors to Admin",
+      category: "Steward & Admin",
+      status: "ready",
+      forms: "The nightly's post-loop scans",
+      tables: "The issue log, the run artifact, Admin blocks",
+      summary: "How the platform notices a data problem and where it shows it: each scan, what it writes, the Admin block, the steward's click, when the item clears, and whether a user sees it."
+    },
+    {
+      slug: "views-and-decisions",
+      title: "Views and decisions",
+      category: "Views & Access",
+      status: "ready",
+      forms: "The record, live assembly, dashboard caches",
+      tables: "decisions; the dashboard cache",
+      summary: "What each screen a user reads is built from and when: the Board, a card's call, the member panel, dashboards and their cache, the agent tools; and what a user can write from them."
+    },
+    {
+      slug: "sign-in-and-workspaces",
+      title: "Sign-in and workspaces",
+      category: "Views & Access",
+      status: "ready",
+      forms: "A request and its credentials",
+      tables: "users, sessions, tokens, OAuth grants",
+      summary: "How a request is tied to a person and a workspace: sign-in, sessions and tokens, OAuth for the connector, the two tenant scopes, roles and allowances."
     },
     {
       slug: "daily-index",
