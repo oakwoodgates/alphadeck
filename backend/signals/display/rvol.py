@@ -1,31 +1,9 @@
 """Relative volume (RVOL) — is the name's as-of move backed by volume? Two windows, one fetch.
 
-Display-only tape context: the as-of bar's volume ÷ the mean volume over the N trading bars
-immediately before it, so the operator sees at a glance whether a move is volume-backed. Read-only,
-structurally OFF the call path (#4/#6): no ``role``, it cannot fire/arm/veto/grade, and it never
-feeds the call's OWN volume confirmation — it only SURFACES the same kind of read beside it.
-
-TWO windows off the SAME price fetch (the ``trailing_returns`` multi-window idiom):
-
-* ``rvol`` — the **8-bar** read, MIRRORING the breakout detector's base window (the call-matched
-  column). Same base window (``BASELINE_BARS=8``) and loud threshold (``LOUD_MULT=1.5``) as
-  ``CallConfig.breakout_base_window`` / ``breakout_volume_mult`` — the display seam is structurally
-  barred from importing ``domain.config`` (``base.py`` + the ``test_registry`` import-ban), so they
-  are hand-kept equal and ``test_rvol.py::test_dials_mirror_the_call_config_exactly`` catches a
-  drift. Because window + threshold match, the column and the trigger never CONTRADICT — but the
-  detector computes its ``vol_ratio`` at the BREAKOUT bar's date while this column computes at the
-  AS-OF bar, so on a non-breakout day the two legitimately differ (a different anchor bar).
-* ``rvol20`` — the **20-bar** read: a display-only TRADER CONVENTION ("is this name unusually
-  active vs its month?"). Deliberately DECOUPLED from the call — 20 is NOT the call's window — so
-  its dials (``BASELINE_BARS_20`` / ``LOUD_MULT_20``) are standalone display constants, NOT mirrored
-  from ``CallConfig`` and NOT drift-guarded (there is no call dial to guard them against). It is
-  context the operator reads beside the call, never a gate the call honors.
-
-Each window handles its OWN gaps honestly (#6/#9): a name with only 9–20 bars gets a real ``rvol``
-but an honest "—" + the bar shortfall on ``rvol20``; a volumeless as-of bar and a zero base sum
-blank BOTH. The loud accent is left to the FE (``value >= params.loud_mult`` for the 8-bar,
-``params.loud_mult_20`` for the 20-bar) so each threshold lives in ONE place — this module — and
-renders a warm 'hot', never the return-green ``pos``/``neg`` tone (#7).
+The as-of bar's volume over the mean volume of the N bars before it. Display-only. ``rvol`` (8 bars)
+mirrors the breakout detector's base window and volume multiple, hand-kept equal and drift-tested,
+but is computed at the as-of bar rather than the breakout bar. ``rvol20`` is a 20-bar convention
+with its own dials. Each window states its own gap.
 """
 
 from __future__ import annotations
@@ -74,10 +52,8 @@ def _window(
     priced: list[dict[str, Any]], anchor_vol: float | None, baseline: int, key: str, label: str
 ) -> tuple[DisplayMetric, int]:
     """One window's RVOL = the anchor (as-of) bar's volume ÷ the mean volume of the ``baseline`` bars
-    immediately before it. Returns the metric + the count of volumeless base bars dropped (named in
-    the basis, mirroring the breakout detector). An HONEST gap — never a fabricated ratio — when the
-    as-of bar has no volume, the tape is short of ``baseline`` base bars, or the base sums to zero;
-    the note distinguishes the three reasons (#6). A gap reports 0 dropped (nothing was averaged).
+    immediately before it, plus the count of volumeless base bars dropped. A gap (no as-of volume,
+    too few base bars, or zero base volume) carries its reason and reports 0 dropped.
     """
     base_slice = priced[-(baseline + 1) : -1]  # up to `baseline` bars immediately before the anchor
     base_vols = [float(b["volume"]) for b in base_slice if b.get("volume") is not None]
@@ -93,12 +69,8 @@ def _window(
 
 
 def compute(bars: list[dict[str, Any]], asof: date) -> DisplaySignal | None:
-    """Pure RVOL over ascending EOD bars: TWO windows off ONE fetch — the 8-bar call-matched read and
-    the 20-bar trader-convention read — each the last (as-of) bar's volume ÷ its OWN base-window
-    mean. Volumeless base bars are dropped per window (and counted in the basis, mirroring the
-    breakout detector); an as-of bar with no volume blanks both honestly, never a stale ratio. The
-    loud accent is left to the FE (value >= the window's params threshold) so each threshold lives in
-    ONE place — this module — and never greens as a return would (it renders a warm 'hot')."""
+    """Pure RVOL over ascending EOD bars, the 8-bar and 20-bar windows. Volumeless base bars are
+    dropped per window and counted in the basis note."""
     priced = [b for b in bars if b.get("close") is not None]
     if not priced:
         return None
@@ -106,8 +78,8 @@ def compute(bars: list[dict[str, Any]], asof: date) -> DisplaySignal | None:
     metric8, dropped8 = _window(priced, anchor_vol, BASELINE_BARS, _KEY, _MLABEL)
     metric20, dropped20 = _window(priced, anchor_vol, BASELINE_BARS_20, _KEY_20, _MLABEL_20)
 
-    # Show-the-work per window (#6): each names its OWN volumeless exclusions. The 8-bar keeps its
-    # original unlabeled phrasing; the 20-bar clause is window-labeled so the two never blur.
+    # Show-the-work per window (#6): each names its OWN volumeless exclusions. The 8-bar clause is
+    # unlabeled; the 20-bar clause is window-labeled so the two never blur.
     drop_notes: list[str] = []
     if dropped8:
         drop_notes.append(f"{dropped8} base bars without volume excluded")

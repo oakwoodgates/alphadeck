@@ -13,11 +13,11 @@ from scoreboard.record import scoreboard_records
 from scoreboard.schema import ScoreboardResult, ScoredEpisode
 from securities import master
 
-# The SB1 checkpoint CLI — the record, scored, readable from the terminal (the ``replay.run``
-# precedent, minus the Parquet mirror: this reads the live SoR and writes NOTHING).
+# The Scoreboard CLI: the record, scored, readable from the terminal. Reads the live database
+# and writes nothing.
 #
-#   python -m scoreboard.run --asof 2026-07-11            # the human-readable ledger
-#   python -m scoreboard.run --asof 2026-07-11 --json     # the full analytical dump
+#   python -m scoreboard.run --asof YYYY-MM-DD            # the human-readable ledger
+#   python -m scoreboard.run --asof YYYY-MM-DD --json     # the full analytical dump
 
 
 def _pct(x: float | None) -> str:

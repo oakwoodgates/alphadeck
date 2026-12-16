@@ -17,20 +17,15 @@ from signals.common import entry_signal_is_live, window_end
 from signals.conviction_source import is_computed_conviction
 from signals.revenue_acceleration import DETECTOR_NAME as REVENUE_ACCEL_DETECTOR
 
-# The LLM (M4b) supplies counter-case prose via this hook; it never sets state/verdict/grade/triggers.
+# The LLM supplies counter-case prose via this hook; it never sets state/verdict/grade/triggers.
 CounterCaseFn = Callable[[Thesis, list[SignalEvent], list[str], list[str]], str]
 
 
 # --- which KEY does an event turn? (the two-key partition, §2) -------------------------------------
-# Kind membership is the rule, with ONE targeted exception the backtest can flip (`revenue_accel_key`,
-# DORMANT — default `conviction`, byte-identical). The exception is keyed on `SignalEvent.detector`
-# rather than on the kind, because THREE detectors emit `Kind.CATALYST` — the operator-ratified catalyst,
-# the 8-K item code, and this computed screen — so moving the KIND between the two sets would move all
-# three and H1's hypothesis could not be isolated. `detector` is a marker the event already carries and
-# which never reaches the wire (`TriggerRef` has no detector field), so no schema, enum or card changes.
-#
-# Every kind-membership read in this module goes through these two, so the partition has ONE definition
-# and a future exception cannot be added to four of the ten sites.
+# Kind membership is the rule, with one exception set by `cfg.revenue_accel_key`. The exception keys
+# on `SignalEvent.detector`, not the kind, because several detectors emit `Kind.CATALYST`.
+# Every kind-membership read in this module goes through these two, so the partition has one
+# definition.
 
 
 def _is_conviction(e: SignalEvent, cfg: CallConfig) -> bool:
@@ -56,18 +51,12 @@ def _confirmation_events(sec: UUID, live_entry: list[SignalEvent], cfg: CallConf
 
 
 def _key1_requirement_met(sec: UUID, live_entry: list[SignalEvent], cfg: CallConfig) -> bool:
-    """H1 leg 3 (``computed_conviction_requires_core_confirmation``, DORMANT — default False, so this
-    returns True before reading anything and the call path is byte-identical).
+    """Whether the member may arm under ``cfg.computed_conviction_requires_core_confirmation``.
 
-    When ON: a member whose ONLY live conviction is a COMPUTED screen (a rule fired over reported numbers
-    — see ``signals/conviction_source.py``) arms solely against a volume-backed CORE confirmation. A
-    member that also carries a named-actor or operator-ratified conviction is untouched, which is the
-    point: the hypothesis is about what a SCREEN is worth as a sole Key 1, not about raising the bar
-    everywhere.
-
-    Reads the CONFIRMATION grade, not the member's entry grade, because the requirement is specifically
-    "volume-backed" — ``volume_breakout`` grades CORE on volume backing and FLIP on momentum alone, and
-    it is the momentum-only half (213 of the 395 insider-less revenue-accel arms) the hypothesis suspects.
+    Off (the default): always True. On: a member whose only live conviction is a computed screen
+    (``signals/conviction_source.py``) arms only against a CORE confirmation; any non-computed
+    conviction leaves the ordinary rule in place. Reads the confirmation grade, not the entry grade,
+    because the requirement is "volume-backed".
     """
     if not cfg.computed_conviction_requires_core_confirmation:
         return True
@@ -88,59 +77,45 @@ def assemble_call(
     *,
     held: Sequence[str] = (),
 ) -> CallCard:
-    """Pure, deterministic call-assembler: same (thesis, events, asof, cfg, held) -> same CallCard.
+    """Pure, deterministic call assembler: same (thesis, events, asof, cfg, held) -> same CallCard.
 
-    This is the read path — the API recomputes the CallCard live at the requested ``asof`` from the
-    dated signal stream (re-derived from the bitemporal facts, not a persisted firing layer); the
-    ``calls`` table only stores the result as an accountability record. See docs/CALL_LOGIC.md.
-
-    ``held`` (S5, CALL_LOGIC §2b) — the split-night hold's lines, one per member whose price-path triggers
-    were held tonight ("Breakout on BTOC held: possible unconfirmed 1-for-16 reverse split (...)"). The
-    held triggers are already out of ``events`` (``pipeline.core`` read them on the bars before the step);
-    here they only join ``missing[]``, after its own entries, so a hold is never silent (#6). Empty (the
-    default, every night without a hold) = the card is exactly what it was before S5.
+    ``held`` holds the split-night hold's lines (CALL_LOGIC §2b), one per member whose price-path
+    triggers were held. The caller has already removed those triggers from ``events``; the lines are
+    appended to ``missing`` so a hold is never silent (invariant #6). See docs/CALL_LOGIC.md.
     """
     fired_entry = [e for e in events if e.role == Role.ENTRY_TRIGGER and e.fired]
     active_risk = [e for e in events if e.role == Role.RISK_SIGNAL and e.fired]
-    # Two risk MECHANISMS, split on a PROPERTY (``dearm_grade``) — never a per-kind branch (the
-    # through-line): a GRADE-BLIND block (dilution etc.) withholds the NAME on timing at any grade; a
-    # GRADE-AWARE de-arm (a breakdown, R12) de-arms an armed entry ONLY when its ``dearm_grade`` matches
-    # the member's ENTRY grade. Dilution carries no ``dearm_grade``, so its withhold / confidence-haircut
-    # behavior is exactly as before — grade-awareness is specific to the breakdown de-arm.
+    # Two risk mechanisms, split on a property (``dearm_grade``), never on kind: a grade-blind block
+    # (dilution) withholds the name at any grade; a grade-aware de-arm (a breakdown) de-arms an
+    # armed entry only when its ``dearm_grade`` matches the member's entry grade.
     block_risks = [r for r in active_risk if r.dearm_grade is None]
     dearm_risks = [r for r in active_risk if r.dearm_grade is not None]
 
-    # Date-aware liveness (§2): a fired entry trigger counts only while inside its alpha-liveness window —
-    # since F3, only while the first session AFTER this night is on or before the window's end
-    # (``entry_signal_is_live``), so no night shows a trigger nobody can act on. ``e.asof`` is the trigger's
-    # FIRE date (the event date), so an Armed call stays sticky across a consolidation (the breakout firing
-    # is still live) and lapses once that firing ages out.
+    # Date-aware liveness (§2): a fired entry trigger counts only while the first session after this
+    # night is on or before its window's end, so no night shows a trigger nobody can act on.
+    # ``e.asof`` is the fire date, so an Armed call stays armed until that firing ages out.
     live_entry = [e for e in fired_entry if _live(e, asof)]
 
-    # Two keys + CO-LOCATION (§2): a conviction trigger only warms; arming needs a confirmation on
-    # the SAME security. Group/sector ("group breakout") confirmation across a basket is a separate,
-    # explicitly-labeled mode (M5) — not folded into this single-name arm.
+    # Two keys + co-location (§2): a conviction trigger only warms; arming needs a confirmation on
+    # the same security.
     conv_secs = {e.security_id for e in live_entry if _is_conviction(e, cfg)}
     conf_secs = {e.security_id for e in live_entry if _is_confirmation(e, cfg)}
     armed_secs = conv_secs & conf_secs
     conviction_on = bool(conv_secs)
     confirmation_on = bool(conf_secs)
 
-    # Per-member risk scoping (M5 Part A): a severe (grade-blind) risk withholds only the NAME it's on,
-    # never the theme. Reads block_risks only — a breakdown never lands here (it takes the grade-aware path).
+    # Per-member risk scoping: a severe grade-blind risk withholds only the name it is on, never the
+    # theme. Breakdowns take the grade-aware path instead.
     blocked_secs = {r.security_id for r in block_risks if r.score >= cfg.risk_block_severity}
     # The ACTIONABLE armed members = co-located AND not risk-blocked (conviction alone can arm when the
     # config doesn't require confirmation). Ranked for the menu + the headline; the headline is the top.
     pool = armed_secs if cfg.arming_requires_confirmation else (armed_secs or conv_secs)
-    # H1 leg 3, DORMANT (default False -> the comprehension is the identity). Applied to the POOL rather
-    # than to `armed_secs` so it also covers the conviction-alone branch above: a computed screen with no
-    # volume-backed confirmation must not arm under EITHER arming mode, or the two dials would interact.
+    # Applied to the pool rather than `armed_secs` so it also covers the conviction-alone branch: a
+    # computed screen without a core confirmation must not arm under either arming mode.
     arming_pool = {s for s in pool if _key1_requirement_met(s, live_entry, cfg)}
-    # Grade-aware structural de-arm (R12), POST-DATING the arm: drop a member whose ENTRY grade a severe
-    # breakdown targets AND whose break fired strictly AFTER the arm formed (a give-back after the entry,
-    # never a break already true at the arming bar — the UNH bounce-inside-a-downtrend case). A core
-    # structural break de-arms a core hold (even inside arm_until); a flip fast breakdown de-arms a flip
-    # entry; neither crosses grades.
+    # Grade-aware de-arm: drop a member whose entry grade a severe breakdown targets and whose break
+    # fired strictly after the arm formed (a give-back, never a break already true at the arming
+    # bar). Neither breakdown crosses grades.
     dearmed_secs = {
         r.security_id
         for r in dearm_risks
@@ -193,20 +168,17 @@ def assemble_call(
             (
                 r.dearm_grade is None and r.score >= cfg.risk_block_severity
             )  # grade-blind block (dilution)
-            or _is_dearming(r, live_entry, cfg)  # grade-aware, post-dating breakdown (R12)
+            or _is_dearming(r, live_entry, cfg)  # grade-aware, post-dating breakdown
         )
     ]
     can_arm = bool(ranked_actionable)
     risk_blocked = bool(arming_pool) and not can_arm and bool(blocking_risks)
-    # Did a breakdown (fast or structural) cause the withhold? Drives the de-arm-specific expression (a
-    # signal-validity event, never a sell — #4/#5), distinct from a pre-arm risk block.
+    # Did a breakdown cause the withhold? Drives the de-arm expression (a signal-validity event,
+    # never a sell: invariants #4, #5), distinct from a pre-arm risk block.
     dearmed = risk_blocked and any(r.dearm_grade is not None for r in blocking_risks)
-    # WHICH breakdown de-armed it (Q12) picks the de-arm copy: the dearm_grade of every breakdown that
-    # actually de-armed a member. `_is_dearming` only passes a breakdown whose dearm_grade MATCHES its
-    # member's entry grade, so this is exactly the set of entry grades the broken-down members carried
-    # — {FLIP} fast breakdown, {CORE} structural break, both = mixed. NOT the card's own entry_grade:
-    # a de-armed card grades across the whole live basket (scope None), and MEASURED on the record 16
-    # of the 28 pure fast-breakdown de-arm rows carried a card-level entry_grade of "core".
+    # Which breakdown de-armed it picks the de-arm copy: the matched entry grades of the de-armed
+    # members. Not the card's own entry_grade, which a de-armed card computes across the whole
+    # basket.
     dearm_grades = frozenset(r.dearm_grade for r in blocking_risks if r.dearm_grade is not None)
 
     state = _state(thesis, live_entry, asof, can_arm, risk_blocked, cfg)
@@ -224,10 +196,8 @@ def assemble_call(
     missing = _missing(conviction_on, confirmation_on, blocking_risks, held)
 
     # Confidence is an ARMED-state metric (§7): the Armed card's bar. For a not-yet card
-    # (Incubating/Warming) there is no entry to size, so it's None — never computed across the live
-    # basket, which would noisy-OR unrelated breakouts (e.g. four separate names) into a false "high".
-    # When armed it's scoped to the armed security's live triggers (grading is already scoped there),
-    # so an unrelated live trigger on another name can't inflate it (a no-op for single-name HIMS).
+    # (Incubating/Warming) it is None: computed across the basket it would noisy-OR unrelated
+    # breakouts into a false "high". When armed it is scoped to the armed security's live triggers.
     confidence_value = (
         confidence(
             [e for e in live_entry if e.security_id == armed_sec],
@@ -240,10 +210,9 @@ def assemble_call(
     )
 
     # Two fire-date-anchored clocks (§6). exit_by = the HOLD horizon (the conviction key) and drives
-    # the catalyst surface; arm_until = the ENTRY window (the confirmation key) — the arm lapses on the
-    # first night whose next session is after it (F3: ``next_scheduled_day(asof) > arm_until``, through
-    # ``_live``), so an armed card's arm_until is always on or after the session it is acted on. Both
-    # anchored to each trigger's fire date, so they don't slide as asof advances.
+    # the catalyst surface; arm_until = the ENTRY window (the confirmation key), which lapses on the
+    # first night whose next session is after it (through ``_live``). Both are anchored to each
+    # trigger's fire date, so they do not slide as asof advances.
     exit_by = _clock(conviction_events)
     arm_until = _clock(confirmation_events)
 
@@ -272,9 +241,8 @@ def assemble_call(
     else:
         counter_case = deterministic_counter_case(thesis, active_risk, missing, caveats)
 
-    # M5 Part A — the per-member ranked menu (reuses the scoped helpers per member; no new arming logic):
-    # the actionable armed members, RANKED (freshness band on liveness runway, grade within), then the
-    # confirmation-only "watch" tier ("moving, no conviction yet"). The headline above is armed_members[0].
+    # The per-member menu: the actionable armed members, ranked by ``rank_members``, then the
+    # confirmation-only "watch" tier. The headline above is armed_members[0].
     armed_members = [
         _member_call(sec, live_entry, active_risk, asof, cfg) for sec in ranked_actionable
     ]
@@ -285,21 +253,16 @@ def assemble_call(
     )
     watch_members = [_member_call(sec, live_entry, active_risk, asof, cfg) for sec in watch_secs]
 
-    # Per-member Managing attribution (§4): when the open position carries the held NAME (the take
-    # row's security_id — absent on a thesis-level take and the seed-era stored columns, which
-    # attribute nothing), the held member's call LEADS armed_members with the two ACTION fields
-    # overridden: verdict = managing (the action is "manage", not "enter") and confidence = None
-    # (an entry-sizing bar; the thesis-level Managing rule, applied per-member). Built by the same
-    # scoped helper as every member, so its live grades/clocks/triggers ride along — computed
-    # facts, unchanged. The held name never sits in the watch tier; the entry ranking below it is
-    # untouched. No-lookahead is inherited: state is MANAGING only when the as-of-derived position
-    # is open (§2), so a future-dated fill neither flips the state nor attributes a member.
+    # Per-member Managing attribution (§4): when the open position names a security, that member's
+    # call leads armed_members with verdict = managing and confidence = None; its grades, clocks and
+    # triggers are unchanged. The held name never sits in the watch tier. State is MANAGING only
+    # when the as-of position is open, so a future-dated fill attributes nothing.
     position = thesis.position
     if state is State.MANAGING and position is not None and position.security_id is not None:
         held = position.security_id
         held_call = _member_call(held, live_entry, active_risk, asof, cfg).model_copy(
             # entry_window_closing too: the held name is past its entry, so an "entry window closing"
-            # flag would be noise on a Managing row (#7 — that loudness belongs to Armed only)
+            # flag would be noise on a Managing row (invariant #7: that loudness belongs to Armed)
             update={"verdict": Verdict.MANAGING, "confidence": None, "entry_window_closing": False}
         )
         armed_members = [held_call] + [m for m in armed_members if m.security_id != held]
@@ -375,19 +338,12 @@ def assemble_call(
 
 
 def _live(e: SignalEvent, asof: date) -> bool:
-    """A fired entry trigger counts only while inside its alpha-liveness window (``e.asof`` = its fire date):
-    while the first session after ``asof`` is on or before ``fire date + alpha_liveness_days`` (F3).
+    """A fired entry trigger counts while the first session after ``asof`` is on or before its
+    fire date (``e.asof``) plus ``alpha_liveness_days``.
     """
     if e.alpha_liveness_days is None:
         raise ValueError("fired entry trigger is missing alpha_liveness_days")
     return entry_signal_is_live(e.asof, e.alpha_liveness_days, asof)
-
-
-# (`_member_events(sec, live_entry, kinds)` lived here. Every caller now goes through
-# `_conviction_events` / `_confirmation_events` at the top of this module, so that the two-key partition
-# has ONE definition and the `revenue_accel_key` exception cannot be applied to some sites and not others.
-# Left as a note rather than kept as an unused helper: a kind-membership shortcut sitting in scope is an
-# invitation to bypass the classifiers.)
 
 
 def _confirmation_grade(sec: UUID, live_entry: list[SignalEvent], cfg: CallConfig) -> Grade | None:
@@ -395,8 +351,8 @@ def _confirmation_grade(sec: UUID, live_entry: list[SignalEvent], cfg: CallConfi
 
 
 def _entry_grade(sec: UUID, live_entry: list[SignalEvent], cfg: CallConfig) -> Grade | None:
-    """The member's ENTRY grade — the weaker of its co-located conviction / confirmation keys (§4). The
-    grade a structural breakdown must MATCH (``dearm_grade ==``) to de-arm the member (R12)."""
+    """The member's ENTRY grade: the weaker of its conviction and confirmation keys (§4). A
+    breakdown's ``dearm_grade`` must match it to de-arm the member."""
     return weaker_grade(
         call_grade(_conviction_events(sec, live_entry, cfg)),
         call_grade(_confirmation_events(sec, live_entry, cfg)),
@@ -412,12 +368,9 @@ def _arm_date(sec: UUID, live_entry: list[SignalEvent]) -> date | None:
 
 
 def _is_dearming(r: SignalEvent, live_entry: list[SignalEvent], cfg: CallConfig) -> bool:
-    """Does this breakdown risk actually DE-ARM its member (R12 + the post-date rule)? Three gates:
-    (1) severe (score >= the veto threshold) and carries a ``dearm_grade``; (2) that grade MATCHES the
-    member's ENTRY grade — so a flip-breakdown never de-arms a core hold and vice-versa; (3) it fired
-    strictly AFTER the member's arm formed (``r.asof > _arm_date``) — a give-back AFTER the entry, never a
-    break already true at (or before) the arming bar (the UNH bounce-inside-a-downtrend case). Price logic
-    lives in the detector (CALL_LOGIC §2); this is the grade match + the timing gate only."""
+    """Does this breakdown de-arm its member? It must be severe and carry a ``dearm_grade``, that
+    grade must match the member's entry grade, and it must fire strictly after the member's arm
+    date. Price logic lives in the detector (CALL_LOGIC §2)."""
     if r.dearm_grade is None or r.score < cfg.risk_block_severity:
         return False
     if r.dearm_grade != _entry_grade(r.security_id, live_entry, cfg):
@@ -429,16 +382,10 @@ def _is_dearming(r: SignalEvent, live_entry: list[SignalEvent], cfg: CallConfig)
 def rank_members(
     secs: set[UUID], live_entry: list[SignalEvent], asof: date, cfg: CallConfig
 ) -> list[UUID]:
-    """Rank armed members for the per-member menu (M5 Part A): a freshness BAND on liveness runway PRIMARY,
-    grade WITHIN the band — separate axes as a deterministic tuple, never fused into one score (the
-    through-line). "Runway" = the member's LIVENESS horizon (``exit_by - asof``, the conviction hold clock
-    from ``_clock`` / ``alpha_liveness_days``) — NOT the dilution cash-runway. A member with fewer than
-    ``cfg.headline_lapsing_soon_days`` of runway left is "lapsing-soon" and ranks below any "fresh" member
-    *regardless of grade* (so a core arm about to lapse doesn't headline over a long-runway starter).
-    Tuple, best-first: (is_fresh, entry-grade rank, is_own, runway_days, conviction score, id) — `is_own`
-    (M5b) orders a name armed on its OWN conviction above one armed only on the theme conviction (the
-    fallback), as a within-band tiebreak after grade; freshness stays primary (the within-band weighting
-    is a tuning candidate, not a dial today).
+    """Rank armed members best-first by the tuple (is_fresh, entry-grade rank, is_own, runway_days,
+    conviction score, id), never fused into one score. Runway is the conviction hold clock
+    (``exit_by - asof``), not the dilution cash runway; under ``cfg.headline_lapsing_soon_days`` a
+    member is not fresh and ranks below every fresh one regardless of grade.
     """
 
     def key(sec: UUID) -> tuple[bool, int, bool, int, float, int]:
@@ -449,11 +396,9 @@ def rank_members(
         runway_days = ((exit_by or date.max) - asof).days
         is_fresh = runway_days >= cfg.headline_lapsing_soon_days
         conviction_score = max((e.score for e in conv), default=0)
-        # own-above-theme (M5b): a name with its OWN conviction outranks a theme-armed one within the
-        # same band + grade. Keyed on the conviction SOURCE (a property), not the kind (the through-line).
-        # Read off `conv` (the member's CLASSIFIED convictions) rather than re-scanning `live_entry`, so an
-        # event reclassified out of Key 1 cannot still count as "its own conviction" here. Identical under
-        # the default, since `own_conviction_kinds` is a subset of `conviction_kinds`.
+        # Own above theme within the same band and grade. Read off `conv` (the classified
+        # convictions) so an event reclassified out of Key 1 cannot count as the member's own
+        # conviction.
         is_own = any(e.kind in cfg.own_conviction_kinds for e in conv)
         return (
             is_fresh,
@@ -474,30 +419,26 @@ def _member_call(
     asof: date,
     cfg: CallConfig,
 ) -> MemberCall:
-    """One basket member's own call (M5 Part A). An ARMED member (co-located + not risk-blocked) gets a
-    verdict + confidence; a confirmation-only "watch" member gets its breakout grade + clock but no verdict.
-    Reuses the same scoped helpers as the thesis-level call — no new arming logic."""
+    """One basket member's own call. An armed member (co-located, not risk-blocked) gets a verdict
+    and confidence; a confirmation-only "watch" member gets its grades and clocks but no verdict."""
     conv = _conviction_events(sec, live_entry, cfg)
     conf = _confirmation_events(sec, live_entry, cfg)
     conviction_grade = call_grade(conv)
     confirmation_grade = call_grade(conf)
-    # theme-armed (M5b): this member's conviction is the theme FALLBACK, not its own — a display flag
-    # (the basis), not a behavior branch. Keyed on the conviction source, never re-coupled to behavior.
+    # theme-armed: this member's conviction is the theme fallback, not its own. A display flag only.
     theme_armed = any(e.kind is Kind.THEME_CONVICTION for e in conv) and not any(
         e.kind in cfg.own_conviction_kinds for e in conv
     )
     member_risk = [r for r in active_risk if r.security_id == sec]
-    # Grade-aware, consistent with the thesis-level veto (same _is_dearming predicate): a grade-blind risk
-    # (dilution — no dearm_grade) blocks on severity; a grade-aware breakdown blocks only when it targets
-    # THIS member's entry grade AND post-dates the arm. Dilution's behavior is unchanged.
+    # Same predicate as the thesis-level veto: a grade-blind risk blocks on severity; a breakdown
+    # blocks only through ``_is_dearming``.
     blocked = any(
         (r.dearm_grade is None and r.score >= cfg.risk_block_severity)
         or _is_dearming(r, live_entry, cfg)
         for r in member_risk
     )
-    # H1 leg 3, DORMANT (default False -> `_key1_requirement_met` returns True before reading anything).
-    # Applied here as well as at the thesis level so the per-member menu and the thesis headline can never
-    # disagree about whether a name armed.
+    # Applied here as well as at the thesis level so the menu and the headline never disagree about
+    # whether a name armed.
     armed = (
         bool(conv)
         and (bool(conf) or not cfg.arming_requires_confirmation)
@@ -522,8 +463,8 @@ def _member_call(
         # lapsing = the HOLD clock closing: the same freshness band the ranking uses (the dial) on the
         # conviction's exit_by, surfaced for the UI to flag ("hold clock closing"). NOT the entry window.
         lapsing = exit_by is not None and (exit_by - asof).days < cfg.headline_lapsing_soon_days
-        # entry_window_closing = the ENTRY window closing (Q14): few trading sessions left through
-        # arm_until. Display only — computed AFTER every decision above and read by none of them (#4).
+        # entry_window_closing = the ENTRY window closing: few trading sessions left through
+        # arm_until. Display only; no decision above reads it.
         entry_window_closing = _entry_window_closing(asof, arm_until, cfg)
 
     return MemberCall(
@@ -599,12 +540,9 @@ def _verdict(
 
 
 def sessions_left(asof: date, until: date) -> int:
-    """Trading sessions strictly AFTER ``asof`` through ``until`` (inclusive) — how many more sessions an
-    inclusive window ending on ``until`` stays open once ``asof``'s session is done (the cron records after
-    the close). ``0`` when ``until <= asof``. Counted on the ONE session calendar
-    (``domain.trading_days.is_scheduled_day``: Mon-Fri minus the NYSE's full-day closures, F5) rather than
-    a hand-rolled one, so a market holiday inside the window is not a session (CALL_LOGIC §6).
-    Pure: both dates are parameters, never a wall clock."""
+    """Trading sessions strictly after ``asof`` through ``until`` inclusive; ``0`` when
+    ``until <= asof``. Counted on ``domain.trading_days.is_scheduled_day``, so a market holiday is
+    not a session (CALL_LOGIC §6)."""
     n = 0
     d = asof + timedelta(days=1)
     while d <= until:
@@ -615,12 +553,8 @@ def sessions_left(asof: date, until: date) -> int:
 
 
 def _entry_window_closing(asof: date, arm_until: date | None, cfg: CallConfig) -> bool:
-    """The entry-window flag (Q14): an armed member's entry window (``arm_until``, the confirmation clock)
-    has at most ``cfg.entry_window_closing_sessions`` trading sessions left. Computed from the card's own
-    ``asof`` and the member's own ``arm_until`` only (no ambient clock — no lookahead). ``None`` (no
-    confirmation clock — the conviction-alone arming mode) and a window with no session left never flag:
-    the same test as the lapse (F3 — the window is over once the first session after ``asof`` is past
-    ``arm_until``), so an armed member always has at least one session left here.
+    """True when the entry window (``arm_until``) has at most ``cfg.entry_window_closing_sessions``
+    trading sessions left. ``None`` (no confirmation clock) and a lapsed window never flag.
     """
     if arm_until is None or next_scheduled_day(asof) > arm_until:
         return False
@@ -628,10 +562,7 @@ def _entry_window_closing(asof: date, arm_until: date | None, cfg: CallConfig) -
 
 
 def _clock(events: list[SignalEvent]) -> date | None:
-    """The latest window end over a set of triggers — None if none carry one. The end is
-    ``signals.common.window_end``, the one place it is computed (F4): a bar-driven window counted in
-    sessions arrives here as its calendar span (``signals.common.BarWindow``), so this needs no unit.
-    """
+    """The latest ``signals.common.window_end`` over a set of triggers; None if none carry one."""
     ends = [
         window_end(e.asof, e.alpha_liveness_days)
         for e in events
@@ -659,7 +590,7 @@ def _missing(
         missing.append("Volume-confirmed breakout (the confirmation key)")
     for r in blocking_risks:
         missing.append(f"Risk must clear before arming: {r.label}")
-    # S5 — the split-night hold's lines (CALL_LOGIC §2b): what a possible unconfirmed split is holding back
+    # The split-night hold's lines (CALL_LOGIC §2b)
     missing.extend(held)
     return missing
 
@@ -708,9 +639,8 @@ def _expression(
         )
     if risk_blocked:
         if dearmed:
-            # a breakdown de-armed the arm. ADVISORY, a signal-validity event — NEVER a sell instruction
-            # (#4/#5): the platform withdraws its go-signal; the trade decision stays the operator's.
-            # Which copy = which breakdown (Q12).
+            # A breakdown de-armed the arm: a signal-validity event, never a sell instruction
+            # (invariants #4, #5).
             return _dearm_expression(dearm_grades)
         # both keys are in and the grade qualifies, but a severe risk withholds the entry on TIMING
         return (
@@ -733,15 +663,10 @@ def _expression(
     return "Watching — banked idea, nothing to act on. No nag while incubating."
 
 
-# --- the de-arm copy (Q12, operator-approved 2026-10-18, VERBATIM) ---------------------------------------
-# Chosen by WHICH breakdown de-armed the arm (`dearm_grades` — see assemble_call). Every factual clause
-# was checked against the code before it shipped (CALL_LOGIC §2): the flip break is a close back below the
-# 8-day breakout base (`breakdown.flip_score`, `breakout_base_window` = 8) and it lifts once the close
-# reclaims that base or a fresh breakout resets it; the core break is a close below the 200-day SMA
-# (`breakdown.core_score`, `breakdown_core_sma_window` = 200) reached by a downward cross, and it lifts on a
-# reclaim or once a fresh confirmation post-dates it (`_is_dearming`'s post-date gate). The re-arm routes
-# the copy names are real but not exhaustive — CALL_LOGIC §2 lists the two it leaves out. The numbers are
-# written into the approved prose; `test_expression_boundary` pins both dials so a retune fails loudly.
+# --- the de-arm copy (operator-approved, verbatim) ------------------------------------------------
+# Chosen by which breakdown de-armed the arm (`dearm_grades`). The numbers are written into the
+# approved prose (`breakout_base_window`, `breakdown_core_sma_window`); `test_expression_boundary`
+# pins both dials so a retune fails loudly. CALL_LOGIC §2 lists the re-arm routes the copy omits.
 _DEARM_FLIP = (
     "De-armed on a fast breakdown — the close fell back below the 8-day breakout base, so the flip "
     "entry signal is no longer valid (a signal-validity event, not a sell). It re-arms if price "
@@ -759,11 +684,8 @@ _DEARM_MIXED = (
 
 
 def _dearm_expression(dearm_grades: frozenset[Grade]) -> str:
-    """The de-arm copy for the grades of the breakdowns that de-armed the arm: only fast (flip)
-    breakdowns -> the flip copy; only structural (core) breaks -> the core copy; both -> the mixed copy,
-    which names no base. An empty set cannot come out of ``assemble_call`` (a de-arm always has at least
-    one de-arming breakdown); a direct caller passing none gets the grade-neutral mixed copy rather than
-    a claim about a base it cannot name."""
+    """The de-arm copy for the de-arming breakdowns' grades: {FLIP} -> flip copy, {CORE} -> core
+    copy, anything else (both, or empty) -> the mixed copy, which names no base."""
     if dearm_grades == frozenset({Grade.FLIP}):
         return _DEARM_FLIP
     if dearm_grades == frozenset({Grade.CORE}):

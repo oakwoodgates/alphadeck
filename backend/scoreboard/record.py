@@ -44,32 +44,14 @@ from scoreboard.schema import (
 # A day with no row means the record last spoke on the prior row (weekends / cron gaps) — episode
 # boundaries stay exact because a membership change always recorded a row that day.
 #
-# HONEST ROWS ONLY. That assumption holds for the NIGHTLY record; it is exactly what a reconstructed
-# row (``pipeline.backfill``, ``calls.reconstructed``, migration 0042) breaks: a reconstruction's roster
-# is the night's ``basket_snapshot`` where one exists (since 2026-09-15), else TODAY's basket
-# (``basket_member`` is full-replace), so it can never be shown honest. THE RULE: a reconstructed row
-# never defines an episode boundary. ``thesis_timeline`` reads with ``include_reconstructed=False`` —
-# the filter runs BEFORE the per-as-of dedup, so every downstream consumer (``derive_episodes``,
-# ``score_episode``, the metrics, the arm-day trigger enrichment, ``_dearm_detail``, the provenance
-# stamp) sees ONE honest list, and a night that carries both a nightly row and a later reconstruction
-# scores the nightly row. Reconstructed rows stay in the log (reversible; the evidence the backfill
-# happened) and are REPORTED — the summary names the nights it has nothing honest for (every row on
-# the night reconstructed; a mixed night is scored from its honest rows) — not scored. MEASURED when the
-# rule landed (dev copy, 2026-09-12): of 106 episode starts that sat on a reconstructed night, 48
-# survive with a later (honest) arm date, 56 drop (armed only on reconstructed rows), 2 drop (the
-# thesis did not exist). A gap left by the exclusion reads exactly like a cron gap: the record last
-# spoke on the prior HONEST row.
+# Honest rows only: a reconstructed row (``calls.reconstructed``) may carry a roster the night never
+# had, so it never defines an episode boundary. ``thesis_timeline`` drops reconstructed rows before
+# the per-as-of dedup, so every consumer sees one honest list. They stay in the log and the summary
+# names the nights with nothing honest. A gap left this way reads like a cron gap.
 #
-# LATE ROWS — the SECOND filter, a POLICY over a DERIVED fact (L1, operator Q5 = A; ``scoreboard/late.py``).
-# A non-reconstructed row recorded at/after its night's on-time window closed (the next weekday's 06:00 ET
-# EDGAR open, ``pipeline.night_coverage.is_late``) can have read a filing SEC accepted after the night —
-# MEASURED on the 2026-10-12 boot catch-up. Under the policy (``Settings.scoreboard_exclude_late``, default
-# on; the request's ``include_late`` overrides it) every record read below ALSO drops the thesis's late rows
-# — once more at the same place and the same way: inside the WHERE, BEFORE the per-as-of dedup, on all three
-# peer reads. So an on-time row for the night wins over a later late re-version, and a late-only night reads
-# like a cron gap. The two filters compose by AND: a row is scored only if it is not reconstructed and not late
-# (under this policy). Lateness is derived from
-# ``recorded_at`` on every read — nothing is stored, so flipping the policy re-scores exactly as before L1.
+# Late rows are the second filter, a policy over a derived fact (``scoreboard/late.py``): under
+# ``Settings.scoreboard_exclude_late`` every record read below also drops late rows, at the same
+# place and the same way. A row is scored only if it is neither reconstructed nor late.
 
 
 def thesis_timeline(
@@ -81,14 +63,10 @@ def thesis_timeline(
     late_ids: frozenset[UUID] | None = None,
     drop_card_keys: Sequence[str] = (),
 ) -> tuple[list[CallSnapshot], dict[date, CallCard]]:
-    """The thesis's HONEST call-of-record timeline up to ``asof``, ascending, plus the cards by as-of
-    (for trigger enrichment). ``latest_for_thesis`` dedups to the final card per as-of — its own
-    docstring: the read a scoreboard wants — with reconstructed rows EXCLUDED before that dedup (the
-    header rule: a reconstructed row never defines an episode boundary), and — under
-    the late-night policy (``resolve_exclude_late``) — the thesis's LATE rows too. ``late_ids`` = the late
-    rows already judged by the caller (``derive_thesis_record`` reads them once for all three peer reads);
-    ``None`` = judge them here when the policy excludes. ``drop_card_keys`` (default none) thins the cards
-    for a caller that only needs the snapshots (``SNAPSHOT_UNREAD_CARD_KEYS``); the rows are the same.
+    """The thesis's honest call-of-record timeline up to ``asof``, ascending, plus the cards by
+    as-of: the final card per as-of, reconstructed rows and (under the late policy) late rows
+    dropped first. ``late_ids`` = late rows the caller already judged; ``None`` = judge them here.
+    ``drop_card_keys`` thins the cards for a caller that only needs the snapshots.
     """
     if late_ids is None:
         late_ids = (
@@ -109,36 +87,28 @@ def thesis_timeline(
     return [CallSnapshot.from_card(c) for c in cards], {c.asof: c for c in cards}
 
 
-# --- THE TIMELINE SOURCE SEAM (editions S4) -----------------------------------------------------------------
-# WHERE the episode timeline comes from. Everything ``derive_thesis_record`` does with a timeline — episodes,
-# scoring on read, the trigger enrichment, the de-arm detail, the risk tape, the record trail, the operator
-# track — is the same for every source. A source decides only what is source-specific:
+# --- the timeline source seam ---------------------------------------------------------------------
+# Where the episode timeline comes from; everything ``derive_thesis_record`` does with it is the
+# same for every source.
 #
-# - ``RecordSource`` = EDITION 0, the original record: ``thesis_timeline`` over the calls log under the
-#   request's late policy, plus the record's own provenance (ingest stamps, run identity,
-#   thaw lags). Byte-for-byte the pre-editions read (a golden pins it).
-# - ``EditionSource`` = a stored edition >= 1: its frozen ``edition_call`` pages, ascending — never a
-#   ``calls`` row. A re-run has no reconstructed or late rows and no ingest history (every page is
-#   computed the same way, on the PUBLIC clock), so those readings do not apply. Its provenance is the
-#   edition itself (the engine fingerprint caption), and its censoring rule is G12's: an arm on the
-#   company's own ESTIMATED join night has an unknowable true arm date.
+# - ``RecordSource`` = Edition 0: ``thesis_timeline`` over the calls log, plus the record's own
+#   provenance (ingest stamps, run identity, disclosure lags).
+# - ``EditionSource`` = a stored edition >= 1: its frozen ``edition_call`` pages, never a ``calls``
+#   row. It has no reconstructed or late rows and no ingest history; its provenance is the edition
+#   itself, and an arm on the company's estimated join night is censored.
 
 
-# The top-level card keys ``CallSnapshot.from_card`` never reads — and most of a card's bytes (MEASURED on dev
-# Edition 1: risk_signals 39 MB + triggers_fired 15 MB + counter_case 7 MB of 73 MB over 659 pages). A reader
-# that needs ONLY the snapshot timeline (the editions "what changed" comparison) passes these as
-# ``drop_card_keys`` so they never leave Postgres; the Scoreboard's own record path must NOT (its arm-day
-# triggers, risk tape and de-arm detail read them off the cards). A test pins that the snapshot is identical.
+# The top-level card keys ``CallSnapshot.from_card`` never reads, and most of a card's bytes. A
+# reader that needs only the snapshot timeline passes these as ``drop_card_keys``; the Scoreboard's
+# record path must not (it reads them off the cards). A test pins that the snapshot is identical.
 SNAPSHOT_UNREAD_CARD_KEYS = ("risk_signals", "triggers_fired", "counter_case")
 
-# Top-level card keys omitted on Pass 1 of the Scoreboard record load (``derive_thesis_record`` and
-# ``scoreboard_records``):
+# Top-level card keys omitted on the first pass of the Scoreboard record load:
 # - ``counter_case``, ``catalyst_surface``, ``safe_sleeve``: never read by the Scoreboard.
-# - ``triggers_fired``: ``_triggers_at_arm`` only falls back to it if ``ep.security_id`` is absent
-#   from ``card.armed_members``, which is unreachable for episodes derived from ``armed_members``.
-# - ``risk_signals``: the largest JSONB key (~53% of card bytes on dev). Omitted in Pass 1 and
-#   selectively hydrated in Pass 2 ONLY for ``(thesis_id, asof)`` dates covered by an episode and
-#   ONLY for episode ``security_id``s, preserving exact wire order and per-thesis validation.
+# - ``triggers_fired``: ``_triggers_at_arm`` only falls back to it when the member is absent from
+#   ``card.armed_members``, unreachable for episodes derived from ``armed_members``.
+# - ``risk_signals``: the largest key; hydrated in a second pass only for the episodes' dates and
+#   securities, in wire order.
 SCOREBOARD_RECORD_DROP_CARD_KEYS = (
     "risk_signals",
     "triggers_fired",
@@ -238,17 +208,10 @@ _EPISODE_OUTCOME_FIELDS = (
 
 
 def inked_outcome(ink: InkedOutcome | None, ep: Episode, asof: date) -> Outcome | None:
-    """THE INK (editions S5, migration 0064): an edition's FINAL score for this episode, when it applies at
-    ``asof`` — else ``None`` and the caller scores on read, exactly as before the ink existed.
-
-    - ``matured``: inked once the episode's signal window ENDED (``exit_by``); it applies at every as-of the
-      window has ended by (``exit_by <= asof`` — the ``matured`` flag). Before that the episode is running
-      and is scored on read, so a scrubbed-back view never shows a final number early (no lookahead, #1).
-    - ``running_at_close``: inked when the edition closed mid-run, at its last night; it applies from that
-      night on (an as-of inside the closed edition still scores on read — the stated G13 limitation).
-
-    The ink froze only the price-derived numbers: the episode's own fields (close reason, grades) are taken
-    from the pages again."""
+    """An edition's inked final score for this episode when it applies at ``asof``; else ``None``
+    and the caller scores on read. A ``matured`` ink applies once ``exit_by <= asof`` (no
+    lookahead); a ``running_at_close`` ink applies from its night on. Only the price-derived numbers
+    are inked; the episode's own fields come from the pages."""
     if ink is None:
         return None
     if ink.kind == "matured":
@@ -320,7 +283,7 @@ def edition_identity_note(edition: Edition) -> str:
 
 def _triggers_at_arm(card: CallCard | None, security_id: UUID) -> list[TriggerRef]:
     """The member's own fired evidence on the arm-date card (the WHY behind the arm). Falls back to
-    the headline ``triggers_fired`` filtered by name (pre-M5 cards had no per-member triggers)."""
+    the headline ``triggers_fired`` filtered by name."""
     if card is None:
         return []
     for m in card.armed_members:
@@ -330,15 +293,10 @@ def _triggers_at_arm(card: CallCard | None, security_id: UUID) -> list[TriggerRe
 
 
 def _dearm_detail(card: CallCard | None, security_id: UUID) -> str | None:
-    """The composed WHY behind a ``dearmed_other`` close (Slice C1) — from the de-arm-day card, in
-    priority order: the member's own fired risk labels (the risks that ended the run), then the
-    card's first ``missing[]`` entry (the key that un-turned — deliberately BEFORE the state phrase:
-    ``missing`` is non-empty exactly when a key is un-turned, so state-first would make it dead
-    code), then the state fallback, then the member-only case (the thesis stayed Armed on another
-    name — an armed card's ``missing`` is empty by construction), then None (no card recorded on
-    the de-arm day — a record gap, said as silence, never guessed). Backend-authored copy — ONE
-    authority for the "why" (the ``ingest_note`` precedent). The caller gates on
-    ``close_reason == "dearmed_other"``; the other four tokens self-explain (#7)."""
+    """Why a ``dearmed_other`` close happened, from the de-arm-day card, in priority order: the
+    member's risk labels, the card's first ``missing`` entry, the state fallback, the member-only
+    case (thesis still Armed). ``None`` when no card was recorded that day: a gap is never
+    guessed."""
     if card is None:
         return None
     risks = [r.label for r in card.risk_signals if r.security_id == security_id]
@@ -354,19 +312,10 @@ def _dearm_detail(card: CallCard | None, security_id: UUID) -> str | None:
 
 
 def _risk_events(cards_by_asof: dict[date, CallCard], ep: Episode) -> list[TriggerRef]:
-    """The member's risk-signal tape over the run (Slice C2): walk the recorded cards over the
-    CLOSED interval ``[arm_date, dearm_date or last_armed_date]`` (arm day included — a risk live
-    AT arm haircut the arm's own setup strength, and omitting it would show a clean tape for an arm
-    the record itself discounted; de-arm day included — its risk is what ended the run, exactly what
-    ``_dearm_detail`` reads; an open episode's ``last_armed_date`` IS the record edge), collect the
-    risks attributed to the member, and DEDUPE by the raw ``(kind, event_date)`` — a live risk
-    re-fires on every daily card under a stable fact-anchored event date. Different kinds on the
-    same day are distinct (#9). A ``None`` event_date keys as ``(kind, None)`` — its re-fires are
-    the same live risk — and is stamped with the FIRST card-asof it appeared on (a recorded fact:
-    when the record first said it). Known, accepted limit: two DISTINCT same-kind risks sharing an
-    event date on one member would collapse to one row — in practice the assembler emits one risk
-    event per (kind, member) per card. Order: chronological by first appearance, wire order within
-    a card."""
+    """The member's risk signals over ``[arm_date, dearm_date or last_armed_date]``, both ends
+    included, deduped on ``(kind, event_date)`` since a live risk re-fires daily. A ``None``
+    event_date is stamped with the first card as-of it appeared on. Limit: two same-kind risks
+    sharing an event date collapse to one. Ordered by first appearance."""
     walk_end = ep.dearm_date or ep.last_armed_date
     seen: set[tuple[Kind, date | None]] = set()
     out: list[TriggerRef] = []
@@ -382,19 +331,16 @@ def _risk_events(cards_by_asof: dict[date, CallCard], ep: Episode) -> list[Trigg
     return out
 
 
-# The three per-member fields the record trail diffs (Slice C3) — the CALL-read of the member, and
+# The three per-member fields the record trail diffs: the call-read of the member, and
 # nothing that wobbles daily (confidence is deliberately out: a per-day float would spam a trail
 # whose whole point is the rare, meaningful shift).
 _TRANSITION_FIELDS = ("verdict", "entry_grade", "conviction_grade")
 
 
 def _transitions(snaps: list[CallSnapshot], ep: Episode) -> list[Transition]:
-    """The member's intra-run RECORD changes over ``[arm_date, last_armed_date]`` (Slice C3):
-    consecutive-card diffs of verdict / entry_grade / conviction_grade on the member's own armed
-    row. The first card is the baseline (no emission — the episode already carries the at-arm
-    values); a change across a weekend/cron gap lands on the LATER card's asof (a recorded fact:
-    when the record first said it). By ``derive_episodes`` construction the member is armed on
-    every snap in the interval; a missing row is skipped defensively, never invented."""
+    """The member's changes of ``_TRANSITION_FIELDS`` between consecutive armed rows over
+    ``[arm_date, last_armed_date]``. The first card is the baseline; a change across a gap lands on
+    the later card's as-of. A missing row is skipped, never invented."""
     prev: MemberRow | None = None
     out: list[Transition] = []
     for s in snaps:
@@ -546,7 +492,7 @@ def _assemble_thesis_record(
             if isinstance(src, EditionSource):
                 join = edition_join(joins.get(ep.security_id), ep.arm_date)
                 specific = dict(
-                    # G12: an arm on the company's own ESTIMATED join night has an unknowable true arm
+                    # an arm on the company's own estimated join night has an unknowable true arm
                     # date; a company with no join row falls back to the record's rule (the first page)
                     censored_start=(
                         join.armed_on_join_night
@@ -586,8 +532,7 @@ def _assemble_thesis_record(
                     matured=ep.exit_by is not None and ep.exit_by <= asof,
                     **specific,
                     triggers_at_arm=trigs,
-                    # Slice C — composed ONLY for the one opaque token (the others self-explain, #7);
-                    # dict lookups over the cards already in hand, no new queries.
+                    # composed only for the one opaque token (the others self-explain, invariant #7)
                     dearm_detail=(
                         _dearm_detail(cards_by_asof.get(ep.dearm_date), ep.security_id)
                         if ep.close_reason == "dearmed_other"
@@ -598,7 +543,7 @@ def _assemble_thesis_record(
                 )
             )
 
-    # the operator track (SB3): the decision log joined to the episodes it answered — runs even
+    # the operator track: the decision log joined to the episodes it answered — runs even
     # with no record yet (a decision can predate the first call-of-record; it rides off-record)
     if decision_rows:
         record.operator_spans, counts, record.decision_anomaly = attach_operator_track(
@@ -623,28 +568,11 @@ def derive_thesis_record(
     source: TimelineSource | None = None,
     prices: PgRealizedPrices | None = None,
 ) -> tuple[ThesisRecord, list[CallSnapshot]]:
-    """One thesis's record scored as-of: episodes from the log, outcomes against asof-capped prices,
-    plus the record-honesty flags. Returns the snapshots too (SB2 feeds them to the metric set).
-
-    ``source`` (editions S4) is WHERE the timeline comes from: ``None`` = Edition 0, the calls log under the
-    read policy below (``RecordSource`` — exactly the pre-editions read); an ``EditionSource`` = a
-    stored edition's frozen pages. Every step below is the same for both, except the three source-specific
-    ones: the record provenance (Edition 0 only), ``censored_start`` (an edition censors an arm on the
-    company's own ESTIMATED join night, G12) and the run-identity caption (an edition's names the edition
-    and its engine fingerprint).
-    ``exclude_late`` is the L1 read policy (``resolve_exclude_late``), resolved ONCE here and applied to every
-    record read below, so the timeline, the ingest stamps and the run identity all describe the same winning
-    rows; under it the thesis's late rows are judged ONCE here (``late_call_ids``) and the same ids are
-    dropped from all three reads.
-
-    - ``status``: open iff the run reached the record edge un-dearmed (``dearm_date is None``).
-    - ``matured``: the episode's own ``exit_by`` elapsed (<= asof) — judged only at its deadline.
-    - ``censored_start``: armed already on the thesis's FIRST recorded card — the record began
-      mid-arm, the true arm date is unknowable; marked, never reconstructed (no backfill).
-    - ``basket_size``: the roster count AS OF ``known_at`` (F12) — the caller resolves it once per
-      thesis via ``thesis_repo.basket_size_asof`` (a count-only PIT read) and threads it here; None
-      falls back to the LIVE ``thesis`` count (the direct-call default, e.g. unit tests). The live
-      roster would misreport a past-as-of.
+    """One thesis's record scored as of ``asof``, plus the snapshots. ``source`` ``None`` reads
+    Edition 0 under the ``exclude_late`` policy; an ``EditionSource`` reads frozen pages (no record
+    provenance; arms on an estimated join night are censored). ``basket_size`` is the caller's
+    point-in-time roster count; ``None`` falls back to the live basket, which would misreport a
+    past as-of.
     """
     src: TimelineSource = source if source is not None else RecordSource(exclude_late=exclude_late)
     resolved_size = basket_size if basket_size is not None else len(thesis.basket)
@@ -804,22 +732,10 @@ def scoreboard_records(
     workspace: WorkspaceScope,
     prices: PgRealizedPrices | None = None,
 ) -> tuple[ScoreboardResult, dict[UUID, list[CallSnapshot]], dict[UUID, UUID]]:
-    """Every thesis's record scored as-of (archived INCLUDED by default — the record is not erased
-    by archiving; it just stops accruing). Per-thesis fault isolation: an unreadable historical card
-    (the log outlives schema changes; ``DomainModel`` is ``extra="forbid"``) becomes a visible
-    ``ThesisRecord.error``, never a raised 500 — siblings score unaffected.
-
-    Returns ``(result, timelines, single_name_security)`` — the last is thesis_id -> its sole
-    resolved member's security_id (replay's ``_single_name_security`` shape, computed here where the
-    loaded theses are in scope), the unit the withheld-arm metric can price.
-
-    ``exclude_late`` (L1): the late-night policy, resolved ONCE for the whole request and stamped on the
-    result (``exclude_late``), so every thesis is read under the same reading and the response can say which
-    one it is.
-
-    ``edition`` (editions S4): ``None`` = Edition 0, the record (the late policy above applies); a stored
-    edition = its frozen pages for every thesis (``EditionSource``) — the policy does not apply to a
-    re-run and is stamped False (the summary reports it ``n/a``)."""
+    """Every thesis's record scored as of ``asof``, archived included by default. An unreadable card
+    becomes a visible ``ThesisRecord.error``, never a 500. Returns ``(result, timelines,
+    single_name_security)``, the last mapping a thesis to its sole member. ``exclude_late`` is
+    resolved once and stamped on the result; for a stored ``edition`` it is False."""
     source: TimelineSource
     if edition is None:
         exclude_late = resolve_exclude_late(exclude_late)
@@ -856,7 +772,7 @@ def scoreboard_records(
         )
     )
 
-    # Phase 1: batch-load thesis-level PIT basket sizes, operator decisions, and trimmed Pass-1 cards
+    # batch-load point-in-time basket sizes, operator decisions, and the trimmed first-pass cards
     roster_known_at = (
         known_at if known_at is not None else known_at_for_asof(asof, now=reader.known_at)
     )
@@ -889,7 +805,7 @@ def scoreboard_records(
             drop_card_keys=SCOREBOARD_RECORD_DROP_CARD_KEYS,
         )
 
-    # Phase 2: per-thesis card validation & episode derivation (strict per-thesis fault isolation)
+    # per-thesis card validation and episode derivation (per-thesis fault isolation)
     prepared_by_id: dict[UUID, _PreparedThesis] = {}
     errors_by_id: dict[UUID, ThesisRecord] = {}
     for thesis in theses:
@@ -935,7 +851,7 @@ def scoreboard_records(
                 error=f"{type(e).__name__}: {e}",
             )
 
-    # Phase 3: batch-load episode-only metadata (Pass-2 risk_signals, provenance lags or edition
+    # batch-load episode-only metadata (second-pass risk_signals, provenance lags or edition
     # joins/inks) and batch-prefetch all required price tapes in ONE query.
     ep_prepared = [p for p in prepared_by_id.values() if p.episodes]
     needed_dates_by_thesis = {
@@ -990,7 +906,7 @@ def scoreboard_records(
     reader.prefetch(price_sids)
     price_scales = _load_price_scales(conn, logged_price_sids, known_at=reader.known_at)
 
-    # Phase 4: score each thesis using cached prices & preloaded metadata (per-thesis fault isolation)
+    # score each thesis using cached prices and preloaded metadata (per-thesis fault isolation)
     for thesis in theses:
         if thesis.id in errors_by_id:
             result.theses.append(errors_by_id[thesis.id])

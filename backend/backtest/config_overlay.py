@@ -1,12 +1,7 @@
-"""Config as DATA — a run's dials come from a JSON overlay, never from a code edit.
+"""Config as data: a run's dials come from a JSON overlay, never from a code edit.
 
-Before this, sweeping any of the 83 ``CallConfig`` dials outside the six lab master switches meant editing
-``domain/config.py`` (or hand-writing a variant list in ``replay/compare.py``). That makes an experiment
-unreviewable and unreproducible: the dials that produced a result live in a diff nobody kept.
-
-An overlay is a flat JSON object of ``{dial: value}``. It is applied to ``DEFAULT_CONFIG`` and the result is
-what the whole run — detectors, PIT read bounds, assembler — is threaded with, and what the manifest
-fingerprints.
+An overlay is a flat JSON object of ``{dial: value}`` applied to ``DEFAULT_CONFIG``; the resulting
+``CallConfig`` is what the run is threaded with and what the manifest fingerprints.
 """
 
 from __future__ import annotations
@@ -23,26 +18,11 @@ class OverlayError(ValueError):
 
 
 def apply_overlay(raw: dict[str, Any], *, base: CallConfig = DEFAULT_CONFIG) -> CallConfig:
-    """``base`` with ``raw``'s dials applied, VALIDATED.
+    """``base`` with ``raw``'s dials applied, validated; raises ``OverlayError``.
 
-    Two guards:
-
-    **Unknown dials fail loudly.** ``model_copy(update=...)`` happily sets an attribute the model never
-    declared, so a typo (``insider_core_min_distnct``) would ride into a run, change nothing, and produce a
-    result the operator would read as "that dial is inert on this tape". The message names the key. This is
-    the guard that earns its keep — it catches the failure that is otherwise INVISIBLE.
-
-    **The result is CONSTRUCTED, not copied.** Merging into ``base.model_dump()`` and going back through
-    ``model_validate`` means the overlay's values are coerced and checked exactly as if the config had been
-    written by hand — a JSON list becomes the declared ``frozenset[Kind]``, a string becomes the enum, an
-    out-of-range value raises. ``model_copy(update=...)`` does NONE of that: it is a copy, so the raw JSON
-    value is installed verbatim and the type declared on the field is a suggestion.
-
-    **Be honest about the second guard's reach.** MEASURED at the time of writing: exactly ONE of
-    ``CallConfig``'s 83 fields carries a value constraint (``insider_10b5_1_buy_weight``, ``ge=0, le=1``).
-    So re-validation today buys type coercion and that one bound — it is not a claim that every nonsensical
-    dial value is caught, because the model does not declare enough to catch them. A dial worth bounding
-    should get its bound on ``CallConfig``, where the live path benefits too, rather than a check here.
+    An unknown dial fails by name, so a typo cannot ride into a run and look inert. The result goes
+    through ``model_validate`` rather than ``model_copy``, so values are coerced and checked as if
+    written by hand; only the constraints declared on ``CallConfig`` are enforced.
     """
     unknown = sorted(set(raw) - set(CallConfig.model_fields))
     if unknown:
@@ -75,15 +55,12 @@ def load_overlay(path: str | Path, *, base: CallConfig = DEFAULT_CONFIG) -> Call
 
 
 def load_overlay_ladder(path: str | Path) -> list[dict[str, Any]]:
-    """Read an OVERLAY LADDER — a JSON array of flat overlays, one per point of ONE curve — and validate
-    every point before any work (``backtest.sweep --overlay-ladder``).
+    """Read an overlay ladder (a JSON array of flat overlays, one per point of one curve) and
+    validate every point before any work.
 
-    For a family whose dials move TOGETHER, which ``--ladder dial=v1,v2`` cannot express: F4's unit and
-    session count are refused one without the other (``CallConfig._bar_window_units``), so each point has to
-    set both, and the baseline is the point that sets the unit back to ``"calendar"``. Each item is exactly
-    the ``backtest.run --config`` format. Refused, naming the file and the point: an empty ladder, a point
-    that is not a JSON object, an unknown dial or invalid value (``apply_overlay``'s two guards), and two
-    points that resolve to the same config — one measurement drawn twice on a curve reads as two.
+    For dials that must move together. Refused, naming the file and point: an empty ladder, a point
+    that is not a non-empty object, a point ``apply_overlay`` rejects, and two points with one
+    config.
     """
     p = Path(path)
     try:
@@ -118,14 +95,8 @@ def overlay_diff(
 ) -> dict[str, dict[str, Any]]:
     """Every dial on which ``cfg`` differs from ``base``, as ``{dial: {"default": x, "run": y}}``.
 
-    Compared on the CANONICAL form, not the raw attributes, for the same reason the fingerprint is: a
-    ``frozenset`` dial's iteration order is process-dependent, so comparing raw values would report a
-    spurious difference (or miss a real one) depending on ``PYTHONHASHSEED``. Rendering both sides through
-    ``_canonical_config`` also makes the diff JSON-serializable by construction — it is written straight
-    into the manifest.
-
-    This is the human-readable half of run identity: ``config_hash`` says WHETHER two runs used the same
-    dials, this says WHICH ones moved.
+    Compared on the canonical form, so a ``frozenset`` dial's iteration order cannot report a
+    spurious difference, and the diff is JSON-serializable for the manifest.
     """
     out: dict[str, dict[str, Any]] = {}
     for name in sorted(CallConfig.model_fields):

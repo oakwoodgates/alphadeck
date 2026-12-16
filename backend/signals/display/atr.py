@@ -1,9 +1,8 @@
 """ATR(14): Wilder's average true range, in price units and as a percent of the close.
 
-Display-only tape context, read off the indicator kernel (``indicators``) so this chip, the Ticker Lookup tape
-figure and the per-name indicator read print the same number for the same bar. ATR is a volatility reading and
-nothing else: this member states how wide the bars have been, and no level, size or instruction is derived from
-it (invariant 5). No events and no headline: the reading stays quiet (invariant 7).
+Display-only tape context, read off the indicator kernel (``indicators``) so every surface that
+reads ATR prints the same number for the same bar. A volatility reading only: no level, size or
+instruction is derived from it (invariant 5). No events and no headline (invariant 7).
 """
 
 from __future__ import annotations

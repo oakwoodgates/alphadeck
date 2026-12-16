@@ -1,19 +1,10 @@
 """The recent close PATH — the last N EOD closes, for the basket table's sparkline column.
 
-Display-only SHAPE context beside the endpoint-return columns: ``trailing_returns`` states WHERE the
-close ended up vs N bars back; this member shows HOW it got there — the same bar convention (N
-trading BARS, never calendar days) over ONLY bars dated <= asof (the bitemporal read enforces
-no-lookahead, #1). Read-only, structurally OFF the call path (#4/#6): no ``role``, no scalar, it
-cannot fire/arm/veto/grade — or even be sorted on — a shape the operator reads, never a number the
-system acts on.
+``trailing_returns`` states where the close ended up; this member shows how it got there, over the
+same 90 trading bars dated <= asof. Display-only: no ``role``, no scalar, nothing to sort on.
 
-The series is a FIXED-SLOT window (``BARS`` slots, ascending, one per trading bar, the last slot =
-the latest close knowable at asof). A thinner tape is LEFT-padded with ``None`` — an honest gap the
-FE draws as no line — so a young name draws a genuinely shorter path (right-aligned to "now"), never
-a line stretched across the window to look like a full tape (#6/#9); the shortfall is named in the
-basis note. A single close is still emitted (the honest tape) and the FE reads it as "—" (a point is
-not a path). The window is deliberately the ``90d`` return window, so the sparkline IS the path
-behind that cell's endpoint number.
+``BARS`` ascending slots, the last the latest close at asof. A thinner tape is left-padded with
+``None`` so a young name draws a shorter path, never a stretched one.
 """
 
 from __future__ import annotations

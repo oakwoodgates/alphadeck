@@ -1,37 +1,9 @@
-"""MARGINAL PER-FAMILY NULLS — does one algorithm family beat ITS OWN nulls, not just the whole book's?
+"""Marginal per-family nulls: does one algorithm family beat its own timing and name nulls?
 
-The pooled report (`backtest/pooled.py`) reads the algorithm over the WHOLE book and over fully-crossed
-cells, each beside its two nulls. What it does NOT answer is the MARGINAL question: take one family --
-`key1_source=insider`, or `key1_source=insider AND confirmation_grade=core` -- and ask whether THAT pocket's
-actual return beats a timing null and a name null drawn over THAT pocket. A data run on the stored actuals
-can show a pocket with a positive median while the book is negative; that is not evidence until the pocket
-is read against its own nulls.
-
-The nulls are drawn at run time and persisted only as pool-level and fully-crossed-cell stats in
-`pooled.json` -- the raw per-episode draws are not saved, and `sweep.py --metric-slice` re-slices only the
-ACTUAL return (`outcomes.parquet`). So a marginal slice's own nulls have to be RE-DRAWN. This module
-re-draws them FAITHFULLY: same K, same seed, each episode's own horizon and sub-seed, the run's population
-rule, over the FROZEN mirror the pass already cites -- never a re-run of the pass, never a new mirror.
-
-**WHY A FAITHFUL SUBSET IS EVEN POSSIBLE.** A draw is a pure function of `(run seed, episode identity)`:
-`nulls.episode_seed` sub-seeds each episode off `sha256(seed|thesis|security|arm_date)`, the timing null
-draws from the run's `sessions` (a per-RUN property) and the name null from the roster (a per-THESIS one) --
-never from which other episodes co-armed. `tests/backtest/test_nulls.py::
-test_adding_an_episode_does_not_reshuffle_the_others` pins exactly that. So `draw_nulls` over a subset
-reproduces, episode for episode, the draws the full pass made -- a filter, not a fresh random draw.
-
-**WHY IT IS TRUSTWORTHY.** Two run-level inputs are reconstructed rather than stored: the name-null roster
-(the LIVE basket the run's nulls used -- `run.py` builds `roster_at` from `list_all`, date-independent --
-which is exactly `manifest.member_ids`), and the timing-null `sessions` (`harness.trading_sessions` over the
-union of those member ids and the manifest window, on the frozen mirror). Neither is trusted: for every run
-the WHOLE pool is re-drawn and checked against the stored `pooled.json` (`vs_timing`/`vs_name` to
-`rebench.TOLERANCE`), and a run that does not reproduce is REFUSED, never pooled. Whole-pool reproduction
-implies every episode's draws reproduced, hence the slice's (a subset) are faithful -- the gate is the
-proof, the same "worth only what the old numbers reproduce" rule `rebench.py` holds. It also makes the
-point-in-time roster question moot: the numbers themselves are verified, not a roster proxy.
-
-READ-ONLY over the frozen mirror + completed runs. No Postgres, no re-run, no write to the store. CLI only;
-no served route, no OpenAPI contract.
+Per-episode null draws are not stored, so they are re-drawn over the run's frozen mirror with the
+same K and seed; a draw depends only on the run seed and the episode, so a subset reproduces the
+full pass. Rosters come from ``manifest.member_ids``. Each run's whole pool is re-drawn first and
+checked against its stored ``pooled.json``; a run that does not reproduce is refused. Read-only.
 """
 
 from __future__ import annotations
@@ -48,11 +20,7 @@ from uuid import UUID
 from backtest import manifest as mf
 from backtest import store
 
-# Intra-package reuse of the exact primitives the run itself used, so the re-draw cannot drift from it.
-# Importing module-privates within the package follows the `rebench` precedent
-# (`from backtest.nulls import _BasketBenchmark`): `_slice_key` is the canonical enum->wire stringify the
-# pooled report groups on, and `_episodes` / `_find_mirror` are the one reader for a run's episodes and its
-# frozen mirror.
+# The run's own primitives, module-privates included, so the re-draw cannot drift from it.
 from backtest.nulls import EpisodeNulls, draw_nulls
 from backtest.pooled import SLICE_KEYS, Stat, _slice_key, build_report
 from backtest.rebench import TOLERANCE, _episodes, _find_mirror
@@ -73,13 +41,10 @@ _TIMING_METRIC = "arm_timing_forward_return"
 
 
 class SliceKeyError(ValueError):
-    """A slice named a dimension that is not an ALGORITHM dimension, or matched nothing.
+    """A slice named a dimension outside ``pooled.SLICE_KEYS``, or matched nothing.
 
-    #4 enforced structurally, the same guard `sweep.MetricSliceError` applies: slicing by `thesis_id` is
-    the leaderboard trap, and a typo like `key1_sources` (plural) would match nothing and read as a null
-    result. The authority is `pooled.SLICE_KEYS` -- one definition of what a family IS, shared with the
-    pooled report and the sweep. A local exception (not `sweep.MetricSliceError`) so this read-only tool
-    need not import the sweep harness."""
+    Slicing by thesis would rank theses (invariant #4), and a typo would read as a null result.
+    Local, so this tool need not import the sweep harness."""
 
 
 @dataclass(frozen=True)
@@ -92,8 +57,9 @@ class SliceSpec:
     def parse(cls, raw: str) -> "SliceSpec":
         """``key1_source=insider`` or ``key1_source=insider,confirmation_grade=core`` -> the spec.
 
-        Refuses a thesis-level or unknown key (#4), an empty value, a repeated key, and more than two
-        constraints (a marginal read is one family or a pair of them, never the whole cross)."""
+        Refuses a thesis-level or unknown key (invariant #4), an empty value, a repeated key, and
+        more than two constraints (a marginal read is one family or a pair of them, never the whole
+        cross)."""
         specs = [p.strip() for p in raw.split(",") if p.strip()]
         if not specs or len(specs) > 2:
             raise SliceKeyError(

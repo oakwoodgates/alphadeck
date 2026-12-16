@@ -1,36 +1,10 @@
-"""8-K item-code corporate RISK (Band 03 S3) — the counter-case's deterministic teeth.
+"""8-K item-code corporate RISK: a risk signal emitting ``Kind.CORPORATE_RISK``, ungraded.
 
-A RISK signal (never an entry trigger) off the same ``fact_corporate_event`` tape as the trigger
-side: an 8-K whose item code is on the risk side of the policy map fires ``kind=CORPORATE_RISK``.
-The v1 cut: 3.01 listing-deficiency + 4.01 auditor change (moderate — counter-case + a confidence
-haircut, sub-veto) and 4.02 non-reliance/restatement + 1.03 bankruptcy (SEVERE — score >=
-``risk_block_severity``, so the assembler's existing grade-blind role+score composition withholds
-the NAME on timing; zero assembler edits, zero kind branches). Grade-blind like dilution
-(``grade=None``, no ``dearm_grade`` — this is not a de-arm).
-
-ONE event per name per read (the detector contract): the MAX-severity live item is the headline —
-its policy score is the event's score and its filing date the event's ``asof`` — and EVERY other
-live risk item is enumerated in the label and carried in the provenance, so two simultaneous flags
-(an auditor change + a listing notice) are both visible while the composition stays the max. The
-accepted consequence: co-live moderates cost ONE confidence haircut, not one each.
-
-Freshness is DETECTOR-ENFORCED (the assembler never ages risk signals): each item stays live for
-its configured ``liveness_days`` anchored on its filing date, then drops out of the re-derived
-stream — replay stays honest. An 8-K/A is its own tape row; these existence/latest-shaped reads
-can't double-count an amendment (the deferred cadence slice, which COUNTS, must dedupe — noted in
-docs/DETECTORS.md, corporate_catalyst and corporate_risk).
-
-SUCCESSION REPORTS NEVER FIRE (operator decision, 2026-10-17): a successor issuer's 8-K12B / 8-K12G3 /
-8-K15D5 is stored on the tape, but its 3.01 is the listing TRANSFER and its 3.02 the share exchange, not
-a deficiency or a dilutive sale — ``live_policy_items`` drops it by FORM (``corporate_events.event_facts``),
-so it neither fires nor rides the provenance. A plain 8-K carrying the same items fires as before.
-
-MASTER SWITCH (``corporate_risk_enabled``) — **DEFAULT ON since the operator flip of 2026-08-17**
-(shipped OFF behind the insider_sell precedent; validated on real prod data BEFORE the flip — zero
-spurious arm-withholdings, zero recorded calls changed, so every existing golden stayed
-byte-for-byte unchanged). ``detect`` is still GATED: set the dial False and it no-ops, and the
-detector stays registered either way. The pure ``score`` is UNGATED; ``replay.run``'s
-``--corporate-risk`` / ``ALPHADECK_CORPORATE_RISK`` set it explicitly for the sig-lab pass.
+An 8-K whose item code is on the risk side of ``CallConfig.corporate_event_items`` fires; a policy
+score at or above ``risk_block_severity`` withholds the Armed call. One event per name: the
+max-severity live item is the headline, and every other live item is named in the label and rides
+the provenance. Freshness is enforced here (each item's ``liveness_days`` from its filing), not by
+the assembler. Succession reports never fire (``corporate_events.event_facts``).
 """
 
 from __future__ import annotations
@@ -58,7 +32,7 @@ def score(
 ) -> SignalEvent | None:
     """Pure: the LIVE risk-cut 8-K items on a security -> ONE risk SignalEvent (or None), scored at
     the max-severity live item. Severity/liveness come from the item's POLICY row, never decided
-    here (#3). UNGATED by the master switch (``detect`` holds the gate)."""
+    here (invariant #3). Ungated; ``detect`` holds the gate."""
     live = live_policy_items(facts, asof, cfg, Role.RISK_SIGNAL)
     if not live:
         return None
@@ -122,9 +96,8 @@ def detect(
     asof: date,
     cfg: CallConfig = DEFAULT_CONFIG,
 ) -> SignalEvent | None:
-    """Risk signal — 8-K item-code corporate events. Reads ``fact_corporate_event`` via the
-    point-in-time view. MASTER SWITCH — **DEFAULT ON since 2026-08-17**: gated on
-    ``cfg.corporate_risk_enabled``, so setting it False still no-ops the detector."""
+    """Corporate-event risk off the point-in-time 8-K item tape. No-ops when
+    ``cfg.corporate_risk_enabled`` is False."""
     if not cfg.corporate_risk_enabled:
         return None
     return score(pit.corporate_event_facts(security_id), security_id, asof, cfg)

@@ -108,25 +108,11 @@ def lab_config(
     base: CallConfig = DEFAULT_CONFIG,
     env: Mapping[str, str] | None = None,
 ) -> CallConfig:
-    """Build the lab's ``CallConfig`` from the parsed switch flags — pure, so it is testable without
-    running a replay (``main`` stays thin).
+    """Build the lab's ``CallConfig`` from the parsed switch flags, inheriting ``base`` by default.
 
-    **The lab INHERITS production** (operator decision "option A", 2026-08-20). Precedence per switch,
-    force-OFF > force-ON > inherit:
-
-    1. ``--no-<stem>`` → ``False`` (the explicit off-leg of an off-vs-on measure);
-    2. ``--<stem>`` or its env var → ``True``;
-    3. otherwise the LIVE default from ``base`` (``DEFAULT_CONFIG``).
-
-    Before this, each switch was an unconditional override (``args.x or _env_on(...)``), so a missing
-    flag forced ``False``. Once five of the six switches flipped ON in ``DEFAULT_CONFIG`` (2026-08-15 →
-    -08-20) that quietly meant a bare ``python -m replay.run`` backtested a configuration that was NOT
-    production — the lab measured a stack with five live detectors disabled. Inheriting is what keeps
-    "what the lab measures" and "what prod runs" the same thing by default.
-
-    The force-OFF leg is CLI-ONLY on purpose (no ``ALPHADECK_NO_*``): an env var that silently disables
-    a live detector is exactly the footgun this change removes, so turning a detector off for a
-    measurement has to be typed on the command line, visibly, in that one run's invocation.
+    Per switch: ``--no-<stem>`` gives ``False``; else ``--<stem>`` or its env var gives ``True``;
+    else the value in ``base``. The off switch is command-line only, so no env var can silently
+    disable a live detector.
     """
     environ = os.environ if env is None else env
     update: dict[str, bool] = {}
@@ -152,34 +138,12 @@ def _single_name_security(conn: psycopg.Connection, tenant_id: UUID) -> dict[UUI
     return out
 
 
-# --- the artifact schema (F3) -------------------------------------------------------------------------
-# `_write_parquet` used to SKIP an empty table, which left the PREVIOUS run's episodes.parquet /
-# outcomes.parquet sitting beside a fresh metrics.json — a zero-episode run silently reported the last
-# run's episodes. The fix is to always write, which needs a DECLARED schema: `pa.Table.from_pylist([])`
-# produces a ZERO-COLUMN table, which is why the skip existed in the first place.
-#
-# The declared schema is applied to the POPULATED path too, and that is deliberate rather than tidiness:
-# inference is value-dependent, so a run where (say) every `forward_return` happened to be None would infer
-# a `null`-typed column and the two runs' files would not share a schema. `replay/export.py` already holds
-# this discipline for the mirror ("correct even for an empty table") — this is the same rule on the model
-# side, where the types come from the Pydantic model instead of Postgres OIDs.
-#
-# THE TYPES ARE THOSE OF `model_dump(mode="json")`, not of the Python annotation. That distinction is
-# load-bearing for `date`: mode="json" renders it as an ISO STRING, so declaring `pa.date32()` would make
-# the empty file's schema disagree with every populated one. Same for UUID and the str-enums.
-#
-# The two models' field sets are reproduced here so that ADDING a field is a visible, deliberate edit
-# rather than something that silently changes the artifact's shape:
-#   Episode (21): thesis_id, security_id, is_headline, arm_date, last_armed_date, dearm_date,
-#                 close_reason, warm_date, verdict, entry_grade, conviction_grade, confidence,
-#                 theme_armed, exit_by, arm_until,
-#                 + BREADTH (B3): co_arm_count, armed_count_that_night, co_arm_bucket, key1_source,
-#                   key1_sources (list[str] — the second non-scalar in the artifact, after Outcome.path),
-#                   confirmation_grade
-#   Outcome (31): the Episode entry attributes + entry_close, exit_close, exit_date, forward_return,
-#                 arm_until_return, warm_return, the excursion pair (peak/trough/intraday_high/
-#                 intraday_low × return+date), path (list[float] — the ONE non-scalar), dearm_index,
-#                 exit_vs_peak_days, truncated, tape_behind_market, insufficient_prices
+# --- The artifact schema --------------------------------------------------------------------------
+# Every artifact file is written with a declared schema, even when empty, so a zero-episode run
+# never leaves the previous run's file in place, and the empty and populated files share one schema
+# (inference would type an all-None column as null). The types are those of
+# ``model_dump(mode="json")``, not of the annotation: a ``date`` is ISO text, not ``date32``; UUIDs
+# and str-enums are strings.
 _ARROW_BY_TYPE: dict[type, pa.DataType] = {
     bool: pa.bool_(),  # declared BEFORE int: bool is an int subclass
     int: pa.int64(),
@@ -193,10 +157,8 @@ _ARROW_BY_TYPE: dict[type, pa.DataType] = {
 def _arrow_type(annotation: Any) -> pa.DataType:
     """The Arrow type for one model field's annotation, as ``model_dump(mode="json")`` renders it.
 
-    RAISES on anything unmapped rather than defaulting to string: a silent fallback would let a new dial of
-    an unexpected type change the artifact's shape without anyone deciding to, which is the class of drift
-    this declared schema exists to prevent (the `signals/horizons.py` "a reader with no declaration fails a
-    TEST" discipline)."""
+    Raises on anything unmapped rather than defaulting to string, so a field of a new type cannot
+    change the artifact's shape without someone deciding to."""
     args = [a for a in get_args(annotation) if a is not type(None)]
     if get_origin(annotation) in (Union, UnionType):  # `X | None` -> X
         if len(args) != 1:
@@ -237,11 +199,10 @@ def run(
     cfg: CallConfig = DEFAULT_CONFIG,
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> ReplayMetrics:
-    """The full instrument: export the SoR to the Parquet mirror, replay every thesis day-by-day over
-    ``[start, end]`` at ``known_at=pin`` (the determinism pin), derive arm episodes, score them against
-    realized forward prices, and aggregate the metric set. Writes ``outcomes.parquet`` / ``episodes.parquet``
-    (DuckDB-queryable) + ``metrics.json`` (the readable summary) to ``out_dir``. Deterministic for a given
-    ``(snapshot, pin, window, cfg)`` — no clock/random in the loop. Returns the metrics."""
+    """Export the mirror to ``out_dir``, replay every thesis over ``[start, end]`` at
+    ``known_at=pin``, score the arm episodes against realized prices and return the metrics. Writes
+    ``outcomes.parquet``, ``episodes.parquet`` and ``metrics.json``. Deterministic for a given
+    snapshot, pin, window and ``cfg``."""
     out = Path(out_dir)
     # the two scopes (domain.scopes): DATA tables from the data tenant, the rest from the workspace
     export_snapshot(conn, out, data_tenant=DATA_TENANT_ID, workspace=tenant_id)
@@ -251,9 +212,8 @@ def run(
             conn, con, start=start, end=end, known_at=pin, cfg=cfg, tenant_id=tenant_id
         )
         timeline = result.timelines
-        # F4 — say out loud when a thesis replayed on TODAY's basket because no snapshot reached that far
-        # back. Printed only when it happened (loudness marks the exception); silence means every thesis
-        # replayed on a real point-in-time roster.
+        # say when a thesis replayed on today's basket because no snapshot reached that far back;
+        # printed only when it happened
         roster_note = result.note()
         if roster_note:
             print(f"ROSTER: {roster_note}")
@@ -266,8 +226,7 @@ def run(
             realized=realized,
             single_name_security=_single_name_security(conn, tenant_id),
         )
-        # ALWAYS written, schema declared — a zero-episode run leaves an EMPTY file, never the previous
-        # run's (F3). The schema comes from the model, so the empty and populated shapes are identical.
+        # always written with the model's schema: a zero-episode run leaves an empty file
         _write_parquet(
             out / "outcomes.parquet",
             [o.model_dump(mode="json") for o in outcomes],

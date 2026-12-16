@@ -11,14 +11,10 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-# The pandas sentinel (a measured ~5x on the replay lab, Windows). DuckDB's Python binding probes
-# ``import pandas`` twice per bound parameter on EVERY execute (8x per as-of read below), and CPython
-# never caches a FAILED import — each probe re-walks sys.path with stat calls (69,559 attempts ->
-# 483,920 nt.stat = 217 s of a 308 s replay test; Windows stat is far slower than Linux, which was the
-# whole CI-vs-local gap). A ``None`` entry makes ``import pandas`` raise ImportError IMMEDIATELY (loud,
-# not silent — DuckDB's own try/except takes its no-pandas branch exactly as before) with no path scan;
-# semantically a no-op because pandas is absent anyway. The ``find_spec`` guard means a venv WITH pandas
-# is untouched. Measured: test_compare 315 s -> 67 s, rows identical. Pinned by test_pandas_probe.py.
+# The pandas sentinel. DuckDB's Python binding probes ``import pandas`` per bound parameter on every
+# execute, and CPython never caches a failed import, so each probe re-walks sys.path (slow on
+# Windows). A ``None`` entry makes ``import pandas`` raise ImportError at once, and DuckDB takes its
+# no-pandas branch as before. The ``find_spec`` guard leaves a venv with pandas untouched.
 if importlib.util.find_spec("pandas") is None:  # only when pandas is genuinely absent
     sys.modules["pandas"] = None
 
@@ -55,7 +51,7 @@ _AUX_JSON_COLS: dict[str, tuple[str, ...]] = {
     "insider_amendment": ("rows", "footnotes"),
     "insider_amendment_link": ("original_accessions", "voided_accessions", "candidate_accessions"),
     "insider_amendment_decision": ("original_accessions", "voided_accessions", "replaced_rows"),
-    # the held insider rows (0082) + the steward's decisions (0083) — rule 2026-11-insider-rows-dated-after-filing
+    # the held insider rows and the steward's decisions about them
     "insider_txn_hold": ("row",),
     "insider_txn_hold_decision": ("detail",),
 }
@@ -76,10 +72,9 @@ class _AuxRows:
     hold_decisions: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
 
 
-# R8-A — the aux tables are tiny (about one row per amendment) and IMMUTABLE for a mirror connection's life
-# (``connect_mirror`` materializes them once; nothing writes a mirror), so they are read ONCE per connection
-# and every view filters in memory — a basket sweep keeps its one-query-per-table cost (B5a). Keyed WEAKLY on
-# the connection, so a closed mirror takes its cache with it. ``None`` = the mirror carries no aux tables.
+# The aux tables are small and immutable for a mirror connection's life, so they are read once per
+# connection and every view filters in memory. Keyed weakly on the connection, so a closed mirror
+# takes its cache with it. ``None``: the mirror carries no aux tables.
 _AUX: weakref.WeakKeyDictionary[duckdb.DuckDBPyConnection, _AuxRows | None] = (
     weakref.WeakKeyDictionary()
 )
@@ -87,7 +82,7 @@ _AUX: weakref.WeakKeyDictionary[duckdb.DuckDBPyConnection, _AuxRows | None] = (
 
 def _aux_of(con: duckdb.DuckDBPyConnection) -> _AuxRows | None:
     """The connection's aux rows, read once (``connect_mirror`` primes it; a hand-built connection is read
-    on first use). A mirror exported before R8-A has none -> ``None`` -> nothing to resolve."""
+    on first use). ``None`` when the mirror has no aux tables: nothing to resolve."""
     if con in _AUX:
         return _AUX[con]
     found = con.execute(
@@ -139,7 +134,7 @@ _JSON_COLS: dict[str, tuple[str, ...]] = {
     "fact_dilution": ("terms",),
     "fact_corporate_event": ("items",),
     "fact_insider_txn": ("txn_footnotes", "filing_natures"),
-    # V2 W6a: the named members (a Postgres uuid[]) ride as a JSON array of uuid strings
+    # the named members (a Postgres uuid[]) ride as a JSON array of uuid strings
     "fact_thesis_catalyst": ("security_ids",),
 }
 
@@ -149,7 +144,7 @@ _JSON_COLS: dict[str, tuple[str, ...]] = {
 # held. A mirror whose manifest DOES list the table but lacks its file is a broken export: loud, as for every
 # other fact table. (No manifest at all: nothing is assumed, the missing file fails loudly.)
 _LATE_FACT_TABLES: dict[str, str] = {
-    # V2 W6a (0212): the counting catalyst entries
+    # the counting catalyst entries
     "fact_thesis_catalyst": (
         "id VARCHAR, tenant_id VARCHAR, thesis_id VARCHAR, entry_id VARCHAR, counts BOOLEAN, "
         "security_ids VARCHAR, grade VARCHAR, label VARCHAR, citation VARCHAR, relevant_until DATE, "
@@ -166,12 +161,9 @@ def _uuid_text(hex_expr: str) -> str:
 
 
 def _fold_theme_conviction(con: duckdb.DuckDBPyConnection, *, public: bool) -> None:
-    """V2 W6c: a mirror exported BEFORE ``fact_thesis_catalyst`` existed still carries its theme conviction in
-    ``fact_theme_conviction``, which the call no longer reads. Convert it here exactly as migration 0213 converts
-    the stored rows (the same entry id ``md5(thesis_id || source_ref)``, a whole-card counting flip entry, the
-    citation = ``source_ref``, relevant until = ``horizon_end``, the source kept, no entry time, the same
-    ``valid_from`` and ``recorded_at``; on a public mirror ``recorded_at`` / ``ingested_at`` copied as exported), so
-    an old frozen mirror replays the theme conviction it held, byte for byte (operator decision N4 (a)).
+    """Convert an older mirror's ``fact_theme_conviction`` rows into ``fact_thesis_catalyst``
+    entries, the same conversion migration 0213 applies to stored rows, so an old frozen mirror
+    replays the theme conviction it held.
     """
     entry = _uuid_text("md5(thesis_id || source_ref)")
     row_id = _uuid_text("md5('0213:' || id)")
@@ -188,21 +180,11 @@ def _fold_theme_conviction(con: duckdb.DuckDBPyConnection, *, public: bool) -> N
 
 
 def connect_mirror(parquet_dir: str | Path) -> duckdb.DuckDBPyConnection:
-    """Open an in-memory DuckDB over the Parquet mirror — one materialized table per fact table. The
-    mirror is rebuildable + non-authoritative; this reads it for the fast as-of sweeps.
+    """Open an in-memory DuckDB over the Parquet mirror, one table per file.
 
-    A table the export DECLARED excluded (B2: a ``clock=public`` mirror drops any table with no public
-    clock) has no file and is skipped. The list comes from the mirror's own manifest, not from a
-    "skip whatever is missing" rule: a file missing for any OTHER reason is a broken export and must still
-    fail loudly here rather than produce a mirror that silently answers nothing for that table. A detector
-    that reads an excluded table then fails loudly too, which is the honest outcome — and
-    ``export_snapshot`` names those detectors in the manifest before the run starts.
-
-    The read goes through ``read_mirror_manifest`` rather than a direct ``json.loads`` because a run that
-    exported its OWN mirror leaves a RUN manifest at that same filename once it finishes (both are
-    ``manifest.json``, in one directory, run-manifest last). Re-opening a completed public-clock run as a
-    mirror is a legitimate thing to want, and the run manifest records the same exclusion list under
-    ``mirror`` — so the reader understands both shapes instead of silently seeing none."""
+    Tables the manifest lists as excluded are skipped; any other missing file fails loudly, as does
+    a partial aux or held-row set, or a split or identity file the manifest records but that is
+    absent. A late fact table the mirror predates opens empty."""
     con = duckdb.connect()
     base = Path(parquet_dir)
     manifest = read_mirror_manifest(base)
@@ -228,9 +210,8 @@ def connect_mirror(parquet_dir: str | Path) -> duckdb.DuckDBPyConnection:
         con.execute(f"CREATE TABLE {table} AS SELECT * FROM read_parquet('{path}')")
     if "fact_thesis_catalyst" in late and "fact_theme_conviction" not in excluded:
         _fold_theme_conviction(con, public=manifest is not None and manifest.clock == "public")
-    # R8-A — the insider-amendment aux tables: ALL present (a mirror exported since they exist — the
-    # exporter always writes every one, empty or not) or NONE (a mirror from before; the resolver then has
-    # nothing to apply, exactly what that export held). A PARTIAL set is a broken export: loud.
+    # the insider-amendment aux tables: all present or none (the resolver then has nothing to
+    # apply). A partial set is a broken export: loud.
     present = [t for t in AUX_TABLES if (base / f"{t}.parquet").is_file()]
     if present and len(present) != len(AUX_TABLES):
         missing = sorted(set(AUX_TABLES) - set(present))
@@ -240,10 +221,8 @@ def connect_mirror(parquet_dir: str | Path) -> duckdb.DuckDBPyConnection:
     for table in present:
         path = (base / f"{table}.parquet").as_posix().replace("'", "''")
         con.execute(f"CREATE TABLE {table} AS SELECT * FROM read_parquet('{path}')")
-    # S2 — the split list: present in every mirror exported since S2, absent from older ones. An old mirror
-    # opens unchanged and reads "no splits listed" (``_splits_of``) — what the system knew when it was written.
-    # A mirror whose manifest SAYS the file was written but lacks it is a broken export, not an old one: loud
-    # (the B5 review fix — it would otherwise replay with the pre-S2 behavior, silently).
+    # the split list: a mirror without the file reads "no splits listed" (``_splits_of``). One whose
+    # manifest records the file but lacks it is a broken export: loud.
     split_file = base / f"{SPLIT_TABLE}.parquet"
     if manifest is not None and manifest.split_table and not split_file.is_file():
         raise FileNotFoundError(
@@ -262,11 +241,9 @@ def connect_mirror(parquet_dir: str | Path) -> duckdb.DuckDBPyConnection:
     if ident_file.is_file():
         path = ident_file.as_posix().replace("'", "''")
         con.execute(f"CREATE TABLE {IDENTITY_TABLE} AS SELECT * FROM read_parquet('{path}')")
-    # the held-row pair (rule 2026-11-insider-rows-dated-after-filing): BOTH present (every export since) or
-    # NONE (a mirror from before: no holds, what that export held); partial, or missing while the manifest
-    # records it, is a broken export: loud. A hold's ``accepted`` (and its ``public_at``) arrive RESOLVED by the
-    # export (rule 2026-11-held-row-reads-its-filings-acceptance: its own, else its filing's stored one), so
-    # nothing here joins the fact rows
+    # the held-row pair: both present or none (no holds). Partial, or missing while the manifest
+    # records it, is a broken export: loud. A hold's ``accepted`` arrives resolved by the export, so
+    # no join here
     held_present = [t for t in HOLD_TABLES if (base / f"{t}.parquet").is_file()]
     if held_present and len(held_present) != len(HOLD_TABLES):
         missing = sorted(set(HOLD_TABLES) - set(held_present))
@@ -311,9 +288,8 @@ def _identity_of(con: duckdb.DuckDBPyConnection) -> dict[str, tuple[str | None, 
     return ident
 
 
-# S2 — the split list per mirror connection, read ONCE (it is tiny and immutable for the connection's life),
-# grouped by security (text id), every version; each view applies its own gate in Python. ``None`` = the
-# mirror predates the list (no table): every view then reads no splits.
+# The split list per mirror connection, read once and grouped by security (text id), every version;
+# each view applies its own gate in Python. ``None``: the mirror has no split table, so no splits.
 _SPLITS: weakref.WeakKeyDictionary[duckdb.DuckDBPyConnection, dict[str, list[dict]] | None] = (
     weakref.WeakKeyDictionary()
 )
@@ -339,60 +315,20 @@ def _splits_of(con: duckdb.DuckDBPyConnection) -> dict[str, list[dict]] | None:
 
 
 def _partition_cols(table: str) -> list[str]:
-    """The natural-key partition for a BASKET-WIDE read: ``security_id`` prefixed to the per-security
-    identity, exactly as ``db.bitemporal.as_of_many`` builds it (``bitemporal.py:190``).
-
-    Prefixing matters twice. It keeps each security's partition equal to what the SCOPED read sees (so a
-    batch can never collapse two securities' rows onto one natural key — ``fact_insider_txn``'s identity
-    is ``(accession, insider_name, valid_from, txn_seq)``, which is unique only *within* a security), and
-    it makes the ORDER BY prefix a security boundary, so the within-security row order is identical on
-    both paths."""
+    """The natural-key partition for a basket-wide read: ``security_id`` prefixed to the identity,
+    as ``db.bitemporal.as_of_many`` builds it, so a batch never merges two securities' rows and
+    keeps the scoped read's within-security order."""
     ident = _FACT_IDENTITY[table]
     return ["security_id"] + [c for c in ident if c != "security_id"]
 
 
 class ReplayPointInTimeData:
-    """A DuckDB/Parquet-backed point-in-time view that **duck-types** ``signals.base.PointInTimeData`` —
-    the same five accessors, same signatures, same ``list[dict]`` returns — so the unchanged detectors
-    (and ``pipeline.core.assemble_from_pit``) consume it identically. Only the fact SOURCE differs.
+    """A DuckDB/Parquet point-in-time view that duck-types ``signals.base.PointInTimeData``, so the
+    detectors and ``assemble_from_pit`` consume it unchanged; only the fact source differs.
 
-    The as-of read mirrors ``db.bitemporal._as_of`` exactly: ``valid_from <= asof AND recorded_at <=
-    known_at``, then the latest row per natural-key identity (``_FACT_IDENTITY``) by ``recorded_at DESC,
-    id DESC`` (the same deterministic tiebreak; ``fact_fundamentals`` picks its latest FILING through the
-    shared ``first_knowable_versions``, exactly as Postgres does). The cap is constructor-bound — every
-    accessor query is upper-bounded by ``asof``/``known_at`` with no widening path (the lookahead boundary).
-    A parity test asserts each accessor equals the live ``PointInTimeData`` accessor row-for-row.
-
-    **The memo + basket prefetch + read bounds (backtest B5a) — the LIVE PIT's rule, ported.** This view
-    had none of the three, and that was the entire cost of a replay: MEASURED on the dev copy of prod, a
-    196-name thesis issued **2,935 DuckDB queries per session** (``price_history`` alone ~7x per
-    member-session, each re-reading that name's WHOLE tape unbounded and trimming in Python) and took
-    **42.1 s per session**. With the three below it issues **8 queries per session** and takes **1.65 s**
-    — a MEASURED **25.5x**, with byte-identical ``CallSnapshot``s. The mechanisms are deliberately the
-    same ones ``signals.base.PointInTimeData`` already documents, so the two PITs read as twins:
-
-    - **memo** — each ``(table, scope_id)`` as-of result is fetched ONCE for this view's lifetime. The key
-      is the table + the tenant tuple that table reads (``domain.scopes.tenants_for``) + the scope id:
-      ``asof`` / ``known_at`` / ``data_tenant`` / ``workspace`` are constructor-bound, so a memo can never
-      cross a time or a scope boundary, and a per-CALL value (``price_history``'s
-      ``lookback_days``) is NEVER part of a key — every caller trims its own window from the memoized rows.
-    - **prefetch** — with a ``basket`` (the roster's resolved security ids AT THIS asof), the FIRST read of
-      a security-scoped table loads that table for the WHOLE basket in one query and fills the memo,
-      seeding an EMPTY list for a member with no rows so it is never re-queried. An id outside the basket
-      falls back to the per-security read, memoized. ``basket=None`` is the plain per-security read.
-    - **bounds** — the registry-DERIVED event-time floor per table (``signals/horizons.call_bounds(cfg)``:
-      ``max(declared reader horizons) + MARGIN_DAYS``, ``None`` = unbounded). Applied as a ``valid_from >=``
-      predicate on BOTH paths. Like the live twin, this view **never applies a floor on its own
-      initiative**: the map is caller-supplied and registry-derived, and the caller must derive it from the
-      SAME ``cfg`` the assembler runs with — a sweep that widens a lookback dial widens the floor with it,
-      or the read silently truncates. The floor is version-safe on the tables the registry bounds because
-      ``valid_from`` is a natural-key column there (``db/bitemporal.py:176-182``), so it can only drop
-      whole facts older than the floor, never change which VERSION of a fact wins.
-
-    **Row ORDER is pinned.** Both queries carry an explicit ``ORDER BY`` on the partition columns. DuckDB's
-    ``QUALIFY`` leaves the output order implementation-defined, and a tool whose premise is reproducible,
-    addressable runs must not rest on an accident — the same reason ``db.bitemporal.as_of_many`` states
-    that its ``DISTINCT ON`` ordering makes the batch's within-security order equal the scoped read's.
+    Every read is capped at the constructor's ``asof`` / ``known_at`` and picks versions as
+    ``db.bitemporal`` does. Reads are memoized, prefetched for the whole ``basket`` on first use,
+    and floored by the caller's ``bounds``.
     """
 
     def __init__(
@@ -423,11 +359,11 @@ class ReplayPointInTimeData:
         # the mirror stores uuid columns as VARCHAR (``export._OID_ARROW[2950]`` is ``pa.string()`` and
         # ``_coerce`` stringifies), so a prefetched row's ``security_id`` comes back as text. This maps it
         # BACK to the caller's UUID; without it every memo lookup misses and the prefetch silently serves
-        # empty lists — which looks exactly like a 35x speed-up and is measuring nothing.
+        # empty lists.
         self._sid_by_text: dict[str, UUID] = {str(s): s for s in self._basket}
         self._bounds: dict[str, int | None] = dict(bounds or {})
         self._memo: dict[tuple[str, tuple[UUID, ...], UUID], list[dict[str, Any]]] = {}
-        self._scaled: dict[UUID, list[dict[str, Any]]] = {}  # S2 — price rows on the view's scale
+        self._scaled: dict[UUID, list[dict[str, Any]]] = {}  # price rows on the view's scale
         self._prefetched: set[str] = set()
 
     # --- the memo + prefetch seam (every fact accessor below goes through here) ---------------------
@@ -465,13 +401,9 @@ class ReplayPointInTimeData:
     def _read_versions(
         self, table: str, where: str, params: list[Any], partition: list[str]
     ) -> list[dict[str, Any]]:
-        """The D3a first-knowability read — the twin of ``db.bitemporal``'s branch: EVERY visible version
-        under the SAME gate (no ``QUALIFY``), picked + annotated by the SAME pure
-        ``first_knowable_versions``, so the mirror cannot drift from Postgres — including the version order
-        (the latest FILING held wins, ``first_knowable_order``), pre-sorted here exactly as Postgres pre-sorts
-        it. The registry floor (never derived for these tables today) is applied AFTER the pick, to the picked
-        ``valid_from`` — a SQL floor could cut the history the run walks (``db.bitemporal.as_of_many``'s rule,
-        mirrored)."""
+        """The first-knowability read, twin of ``db.bitemporal``'s: every visible version, sorted by
+        ``first_knowable_order`` and picked by the shared ``first_knowable_versions``. The floor is
+        applied after the pick, because a SQL floor could cut the history the pick walks."""
         ident = ", ".join(partition)
         query = (
             f"SELECT * FROM {table} WHERE {where} "
@@ -487,8 +419,7 @@ class ReplayPointInTimeData:
         return self._decode(table, rows)
 
     def _read_scoped(self, table: str, scope_col: str, scope_id: UUID) -> list[dict[str, Any]]:
-        """The per-scope as-of read — one security (or one thesis). The pre-B5a query, plus the optional
-        registry floor and the explicit ORDER BY."""
+        """The per-scope as-of read for one security (or one thesis), with the optional floor."""
         tenant_where, tenant_params = self._tenant_sql(self._tenants(table))
         if has_first_knowability(table):
             return self._read_versions(
@@ -520,18 +451,13 @@ class ReplayPointInTimeData:
             )
         return rows
 
-    # --- R8-A — the insider-amendment resolution (the twin of db.insider_resolution) -----------------
+    # --- the insider-amendment resolution (the twin of db.insider_resolution) ---------------------
 
     def _resolution_inputs(self, security_ids: Iterable[UUID]) -> ResolutionInputs:
-        """Every 4/A record, link and decision of these securities recorded at/before ``known_at``, plus their
-        CIK sets — the gate ``db.insider_resolution.load_inputs`` applies on Postgres (``tenant_id`` +
-        ``recorded_at <= known_at``), fed to the SAME pure resolver (replay parity by construction). Read from
-        the per-mirror aux cache (``_aux_of``): no query per view.
-
-        A PUBLIC mirror's aux rows carry ``public_at`` (``replay.export.AUX_PUBLIC_COL`` — the row's public
-        instant from the SAME ``db.public_clock.aux_public_sql`` the live public read gates on): the gate reads
-        it instead, while the order the resolver reads stays the honest ``recorded_at`` — the live public
-        read's rule exactly. A record mirror has no such column and gates on ``recorded_at`` as always.
+        """The 4/A records, links, decisions, holds and CIK sets of these securities visible at
+        ``known_at`` in the DATA tenant, from the per-mirror aux cache, as
+        ``db.insider_resolution.load_inputs`` gates them. A public mirror's rows gate on
+        ``public_at``; a record mirror's on ``recorded_at``.
         """
         aux = _aux_of(self.con)
         sids = [str(s) for s in dict.fromkeys(security_ids)]
@@ -556,8 +482,7 @@ class ReplayPointInTimeData:
             visible(aux.links),
             visible(aux.decisions),
             [(s, c) for s in sids for c in aux.ciks.get(s, ())],
-            # rule 2026-11-insider-rows-dated-after-filing — the Form 4 holds + the steward's decisions, under
-            # the same gate (the resolver reads form '4' only, as the Postgres loader selects)
+            # the held rows and the steward's decisions, under the same gate
             visible(aux.holds),
             visible(aux.hold_decisions),
         )
@@ -615,7 +540,7 @@ class ReplayPointInTimeData:
         inputs = self._resolution_inputs(self._basket) if table == RESOLVED_TABLE else None
         for sid, rows in by_sid.items():
             rows = self._decode(table, rows)
-            if inputs is not None:  # R8-A — the same resolution the scoped read applies, one load
+            if inputs is not None:  # the same resolution the scoped read applies, one load
                 rows = inputs.resolve(sid, rows, asof=self.asof, lower=lower)
             self._memo[(table, tenants, sid)] = rows
 
@@ -644,9 +569,8 @@ class ReplayPointInTimeData:
         self, security_id: UUID, lookback_days: int | None = None
     ) -> list[dict[str, Any]]:
         rows = self._as_of("fact_price_eod", "security_id", security_id)
-        # S2 — a PUBLIC mirror's bars on the view's scale: the SAME pure function the live PIT runs
-        # (``domain.splits.on_view_scale``); a record mirror's rows carry no ``split_store_through`` and an
-        # older mirror has no split file, so both read exactly as stored
+        # a public mirror's bars on the view's scale (``domain.splits.on_view_scale``, as the live
+        # view); a record mirror's rows carry no ``split_store_through`` and read as stored
         if security_id not in self._scaled:
             self._scaled[security_id] = on_view_scale(
                 rows,
@@ -664,32 +588,23 @@ class ReplayPointInTimeData:
         return self._as_of("fact_catalyst", "security_id", security_id)
 
     def fundamentals_facts(self, security_id: UUID) -> list[dict[str, Any]]:
-        """The mirror twin of ``PointInTimeData.fundamentals_facts`` (§2.2) — the same as-of quarterly
-        series over the DuckDB/Parquet mirror, so the revenue-acceleration detector runs identically in
-        replay (A.1: everything the live path reads, replay must read). Parity-gated row-for-row, the D3a
-        ``knowable_from`` / ``knowable_accession`` annotation included (the SAME pure function computes it
-        on both engines — ``_read_versions``)."""
+        """The mirror twin of ``PointInTimeData.fundamentals_facts``, with the ``knowable_from`` /
+        ``knowable_accession`` annotation from ``_read_versions``."""
         return self._as_of("fact_fundamentals", "security_id", security_id)
 
     def corporate_event_facts(self, security_id: UUID) -> list[dict[str, Any]]:
-        """The mirror twin of ``PointInTimeData.corporate_event_facts`` (Band 03 S3) — the as-of 8-K
-        item-code tape over the mirror, so the corporate-catalyst/-risk detectors run identically in
-        replay. ``items`` (a Postgres text[]) round-trips through the export as a JSON string and is
-        decoded back to a list here (``_JSON_COLS``). Parity-gated row-for-row."""
+        """The mirror twin of ``PointInTimeData.corporate_event_facts``, the as-of 8-K item-code
+        tape; ``items`` is decoded back to a list (``_JSON_COLS``)."""
         return self._as_of("fact_corporate_event", "security_id", security_id)
 
     def activist_stake_facts(self, security_id: UUID) -> list[dict[str, Any]]:
-        """The mirror twin of ``PointInTimeData.activist_stake_facts`` (Band 03 S5) — the as-of
-        SC 13D/G ownership tape over the mirror, so the activist-stake detector runs identically in
-        replay (scalar columns only — no ``_JSON_COLS`` decode needed). Parity-gated row-for-row."""
+        """The mirror twin of ``PointInTimeData.activist_stake_facts``, the as-of SC 13D/G tape."""
         return self._as_of("fact_activist_stake", "security_id", security_id)
 
     def thesis_catalyst_facts(self, thesis_id: UUID) -> list[dict[str, Any]]:
-        """V2 W6a: the mirror twin of ``repositories.thesis_catalyst_repo.versions_asof``: per catalyst entry,
-        the newest version of the card's counting statement visible at this view's ``asof`` / ``known_at`` (on a
-        public mirror ``recorded_at`` already IS each version's public instant, ``db.public_clock``).
-        ``security_ids`` is decoded back to a list of uuid strings (``_JSON_COLS``). The call reads it (W6c,
-        ``signals.thesis_catalyst``); it replaced the mirror's ``theme_conviction_facts``.
+        """The mirror twin of ``repositories.thesis_catalyst_repo.versions_asof``: per catalyst
+        entry, the newest version visible at this view's ``asof`` / ``known_at``. ``security_ids``
+        is decoded back to a list of uuid strings (``_JSON_COLS``).
         """
         return self._as_of("fact_thesis_catalyst", "thesis_id", thesis_id)
 
@@ -707,18 +622,12 @@ class ReplayPointInTimeData:
         return [newest[k] for k in sorted(newest)]
 
     def split_events(self, security_id: UUID) -> list[dict[str, Any]]:
-        """The mirror twin of ``PointInTimeData.split_events`` (S2): the newest version of each logical split
-        (``security_id, key_date``) with ``recorded_at <= known_at`` — the record pick of
-        ``split_repo.as_of_rows`` on a record mirror (``recorded_at DESC, id DESC``); on a PUBLIC mirror each
-        split's rows carry its public instant as ``recorded_at`` (one row per split, the export's newest), so
-        the same gate is the public read. In key-date order. A mirror exported before the split list existed
-        has no table and returns ``[]`` (``_splits_of``) — what the system knew when it was written.
+        """The mirror twin of ``PointInTimeData.split_events``: the newest version of each split
+        with ``recorded_at <= known_at``, in key-date order; ``[]`` when the mirror has no split
+        table.
 
-        A PUBLIC mirror's split row (it carries ``ingested_at``, ``db.public_clock.to_public_row``) is
-        DATE-clocked — public from its day's night (06:00 of the date; 00:00 in a mirror exported before
-        that change) — so it also passes the live public read's day gate
-        (``domain.market_time.day_clock_public_by``, F6): it counts from its own day's night, never the night
-        before. A record mirror's rows carry honest instants and keep the plain gate (the record read's).
+        A public mirror's row (it carries ``ingested_at``) must also pass the live public read's day
+        gate, ``domain.market_time.day_clock_public_by``.
         """
         rows = self._newest_splits(security_id, self.known_at)
         return [
@@ -733,25 +642,15 @@ class ReplayPointInTimeData:
         return self._newest_splits(security_id, None)
 
     def security_name(self, security_id: UUID) -> str | None:
-        """Satisfies the protocol. A backtest mirror holds FACT tables only, not ``security_master``
-        (identity), and returns ``None`` — the insider-detector's issuer-self screen falls back here to the
-        CANONICAL CIK match (``rpt_owner_cik == issuer_cik``), which flows into the replay rows via the
-        ``SELECT *`` insider-txn read, so a self-filing captured with CIKs is still excluded in replay.
-        (A pre-capture row with no CIKs is not excluded in replay until the mirror is re-exported — a
-        documented, rebuildable-mirror limitation, never a silent live-path drop.) A mirror exported with
-        the IDENTITY aux (the Scoreboard editions) answers exactly what the live PIT reads
-        (``security_master.name``)."""
+        """``security_master.name`` from the identity aux, or ``None`` when the mirror has none
+        (every backtest mirror); the issuer-self screen then relies on the CIK match in the fact
+        rows."""
         ident = _identity_of(self.con)
         return None if ident is None else ident.get(str(security_id), (None, None))[0]
 
     def security_cik(self, security_id: UUID) -> str | None:
-        """Satisfies the protocol. A backtest mirror holds FACT tables only, not ``security_master``
-        (identity), so there is no subject CIK to resolve. Returns ``None`` — the activist-stake
-        detector's self-filed screen (``filer_cik`` == the subject's CIK) simply keeps the row in replay
-        (recall-safe, #9), exactly the ``security_name`` fallback shape. The sub-5% pct screen is pure
-        (reads the fact row) so it still applies in replay; and the detector is OFF by default, forced on
-        only by ``--activist-stake``. A documented, rebuildable-mirror limitation, never a live-path drop.
-        A mirror exported with the IDENTITY aux answers ``security_master.cik`` like the live PIT.
+        """``security_master.cik`` from the identity aux, or ``None`` when the mirror has none; the
+        activist self-filed screen then keeps the row (recall-safe, invariant #9).
         """
         ident = _identity_of(self.con)
         return None if ident is None else ident.get(str(security_id), (None, None))[1]

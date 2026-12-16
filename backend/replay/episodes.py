@@ -29,12 +29,10 @@ def _warm_date(snaps: list[CallSnapshot], arm_idx: int) -> date | None:
 
 
 def _close_reason(dearm: CallSnapshot | None, exit_by: date | None, arm_until: date | None) -> str:
-    """Classify why the arm ended (member-centric, from the de-arm snapshot + the clocks set at arm).
-    ``managing`` is expected-zero in pure replay (no operator fills in historical facts).
+    """Classify why the arm ended, from the de-arm snapshot and the clocks set at arm.
 
-    A clock has run out on the de-arm night when that night's NEXT session is past it — the call path's own
-    lapse test (F3, ``signals.common.entry_signal_is_live``). Before F3 the de-arm night came after the clock
-    (``dearm.asof > clock``); since F3 it is the clock's own night, or the Friday before a weekend end.
+    A clock has run out on the de-arm night when that night's next session is past it, the same
+    lapse test as ``signals.common.entry_signal_is_live``.
     """
     if dearm is None:
         return "window_end"
@@ -49,12 +47,10 @@ def _close_reason(dearm: CallSnapshot | None, exit_by: date | None, arm_until: d
 
 
 def _newly_armed(armed_sets, i) -> set:
-    """The members whose arm STARTS at session ``i`` — armed now and not armed in the previous session.
+    """The members whose arm starts at session ``i``: armed now and not in the previous session.
 
-    At the first replayed session everything armed counts as new: the sweep cannot see behind its own
-    window, which is the same censoring `ScoredEpisode.censored_start` already marks. Counting them as
-    sticky instead would report a burst of zero co-arms on the one day the window guarantees no
-    information."""
+    At the first replayed session everything armed counts as new, because the sweep cannot see
+    behind its own window (the censoring ``ScoredEpisode.censored_start`` marks)."""
     if i == 0:
         return set(armed_sets[0])
     return set(armed_sets[i]) - set(armed_sets[i - 1])

@@ -1,17 +1,8 @@
-"""The run MANIFEST — what a backtest run says about itself.
+"""The run manifest: the code, dials, window, clock, pin, rosters and exclusions behind a run.
 
-A result nobody can reproduce is an anecdote. The manifest is the difference: it carries the code, the
-dials, the window, the clock, the pin, the rosters and the exclusions that produced the episodes sitting
-beside it, so a number quoted six months from now can be traced to the run that made it — and so promoting
-a dial to ``config.py`` can cite run ids instead of a memory.
-
-**The fingerprint is the SHIPPED helper, never a local re-derivation.** ``domain.config.config_hash`` walks
-the config canonically (sets sorted, list order kept, dict keys sorted, enums as wire values) precisely
-because a ``model_dump`` one-liner hashes DIFFERENTLY IN EVERY PROCESS — ``CallConfig`` carries three
-``frozenset`` dials whose iteration order follows ``PYTHONHASHSEED``. That was measured on the record side
-before it shipped; reproducing the walk here by hand would reintroduce it. So: import the helper, and store
-the exact blob it hashed, so a reader can re-verify the digest with nothing but ``sha256`` — no repo, no
-Pydantic, no walk.
+The config fingerprint is ``domain.config.config_hash``, never a local re-derivation, because a
+plain ``model_dump`` of a ``frozenset`` dial hashes differently per process. The exact blob it
+hashed is stored, so the digest can be re-verified with ``sha256`` alone.
 """
 
 from __future__ import annotations
@@ -32,9 +23,8 @@ from domain.settings import get_settings
 SCHEMA_VERSION = 1
 MANIFEST_NAME = "manifest.json"
 
-# The five permanent labels every backtest surface carries (operator decision Q7, all five). Backend-
-# authored strings — the front end renders them, it never composes them (the ``ingest_note`` precedent),
-# so the caveat cannot drift between the artifact and the page.
+# The permanent labels every backtest surface carries. Backend-authored: the front end renders them
+# and never composes them, so the caveat cannot drift between the artifact and the page.
 LABELS: tuple[str, ...] = (
     "public clock — facts enter when they became public, not when this system ingested them",
     "counterfactual universe — baskets were authored in 2026 over names that had already moved; "
@@ -47,13 +37,10 @@ LABELS: tuple[str, ...] = (
 
 
 def resolve_code_sha() -> str | None:
-    """The git SHA of the code that ran, or ``None`` when it genuinely cannot be determined.
+    """The git SHA of the code that ran, or ``None`` when it cannot be determined.
 
-    ``Settings.image_sha`` is the sha BAKED INTO THE IMAGE, and its docstring is explicit that on a
-    bind-mounted tier the running code is the worktree's and the value can lag. A backtest is normally
-    kicked from a HOST venv where that variable is unset, so fall through to the worktree's own HEAD, which
-    there IS the running code. ``None`` when neither answers — never a fabricated value, the same rule the
-    ``calls`` row's stamp holds (``NULL`` when unknown, never invented)."""
+    ``Settings.image_sha`` when set, else the checkout's ``git rev-parse HEAD``. Never
+    fabricated."""
     baked = get_settings().image_sha
     if baked:
         return baked
@@ -108,9 +95,9 @@ class MirrorInfo(BaseModel):
     tables: dict[str, TableCounts] = Field(default_factory=dict)
     excluded_tables: list[str] = Field(default_factory=list)
     blind_detectors: list[str] = Field(default_factory=list)
-    #: S2 — the split list file the exporter wrote (``security_split.parquet``), carried so a run directory
-    #: re-opened as a mirror can tell a LOST file (refused, loudly) from a mirror that predates the list
-    #: (``None``: no file, no splits — what the system knew then). ``None`` on every run before S2.
+    #: The split list file the exporter wrote (``security_split.parquet``), so a run directory
+    #: reopened as a mirror can tell a lost file (refused) from a mirror written without one
+    #: (``None``).
     split_table: SplitTableInfo | None = None
 
 
@@ -127,11 +114,9 @@ class ThesisEntry(BaseModel):
     name: str
     basket_size: int
     roster_hash: str
-    #: THE ROSTER ITSELF, in the order it was hashed -- the member security ids, `None` for a basket row
-    #: with no resolved security. The hash says WHETHER a roster changed; this says WHAT it was, which is
-    #: what a later recompute needs: the benchmark a finished run was measured against can be rebuilt (or
-    #: refused) months later without asking a live database what the basket is TODAY. Empty on a manifest
-    #: written before B -- that is "not recorded", not "empty basket", and `basket_size` beside it says so.
+    #: The roster itself, in hashed order: member security ids, `None` for a row with no resolved
+    #: security. Lets a later recompute rebuild the run's benchmark without a live database. Empty
+    #: means "not recorded", not an empty basket; `basket_size` beside it says which.
     member_ids: list[str | None] = Field(default_factory=list)
     roster_source: str  # "snapshot" | "live_fallback" | "no_sessions"
     fallback_days: int
@@ -147,17 +132,16 @@ class BacktestManifest(BaseModel):
 
     schema_version: int = SCHEMA_VERSION
     run_id: str
-    # The PASS this run belongs to — one id shared by every run of one curve (S1). ``None`` for a run
-    # launched on its own, which is an honest answer rather than a missing one: a lone run IS its own
-    # evidence, while a point of a curve is only readable beside its siblings.
+    # The pass this run belongs to: one id shared by every run of one curve. ``None`` for a lone
+    # run.
     pass_id: str | None = None
     created_at: str
     code_sha: str | None = None
 
     window_start: date
     window_end: date
-    # WHICH CLOCK the facts entered on: "record" = recorded_at, what this system held (the Scoreboard's
-    # axis); "public" = when anyone could have known (B2). They must never be pooled.
+    # Which clock the facts entered on: "record" = recorded_at, what this system held; "public" =
+    # when anyone could have known. They must never be pooled.
     clock: Literal["record", "public"] = "record"
     # HOW the transaction-axis cap moved across the sweep: "pin" = one run-wide known_at (the determinism
     # pin); "lockstep" = per-session known_at_for_asof(T, now=pin), so the fact axis tracks the roster axis.
@@ -178,12 +162,11 @@ class BacktestManifest(BaseModel):
     theses: list[ThesisEntry] = Field(default_factory=list)
     mirror: MirrorInfo
 
-    # HOW the run was executed (B5b). Not a dial -- it must not change a result, and a test pins that --
-    # but recorded so a timing in this manifest can be read against the shape that produced it.
+    # How the run was executed. Not a dial (it must not change a result), but recorded so a timing
+    # can be read against the shape that produced it.
     workers: int = 1
-    # THE NULLS' OWN IDENTITY (B4). A null model is EVIDENCE, so it has to be re-derivable from the
-    # manifest alone: K draws per episode from this seed, with each episode drawing from a sub-seed of
-    # (seed, thesis, security, arm_date) so that adding an episode never reshuffles the others.
+    # The nulls' identity, so they are re-derivable from the manifest alone: K draws per episode
+    # from this seed (each episode draws from its own sub-seed; see ``nulls``).
     null_draws: int = 0
     null_seed: str = ""
 
@@ -254,33 +237,11 @@ def make_run_id(
     clock: str = "record",
     window_start: date | None = None,
 ) -> str:
-    """``<utc timestamp>-<clock>-<window start>-<hypothesis slug>-<config short hash>`` — see
-    ``RUN_ID_PARTS``.
+    """``<utc timestamp>-<clock>-<window start>-<hypothesis slug>-<config short hash>`` (see
+    ``RUN_ID_PARTS``); the window part is omitted when ``window_start`` is ``None``.
 
-    Sortable first (so a directory listing is a timeline), then legible (which axis, which window, which
-    experiment), then precise (which dials). The timestamp is what guarantees a re-run is a NEW run rather
-    than a silent overwrite — two runs of identical inputs are two trials, and counting trials is the
-    point.
-
-    The CLOCK is a component because it is a component of the EXPERIMENT (CW): the same grid under the same
-    hypothesis on the record clock and on the public clock is two different measurements, and they are
-    routinely run back to back. Without it those two collide inside one second — the timestamp's resolution
-    — and the second one dies on ``create_run_dir``.
-
-    The WINDOW START is a component for exactly the same reason, one slice later (S1): once the unit of
-    work is a sub-window, ONE curve point is N runs that differ ONLY by window, and a tiling pass launches
-    them concurrently — so they land in the same second by construction. It is the START alone, not the
-    whole span: a pass tiles DISJOINT windows, so starts are unique within it; the manifest carries both
-    ends authoritatively; and the residual case (same start, different length, same second, same dials)
-    still raises a legible ``RunDirExists`` naming every component. Omitted (``None``) it is absent from
-    the id entirely, so a run launched without a window concept reads exactly as it did before.
-
-    **TESTS: two ``execute()`` calls with identical inputs inside ONE second is reachable, and became so
-    after M1** — a seed-sized run now finishes in well under a second, so a test that runs the same thing
-    twice on one root collides on ``create_run_dir``. It is not flaky, it is timing-dependent, which is
-    worse: it passed on a slow Windows box and failed on CI. Pass distinct ``now=`` values (this function
-    composes the id from that parameter), or a distinct ``hypothesis`` where the test's point IS the
-    timestamp."""
+    Sortable by time. The timestamp is to the second, so two identical runs in one second collide in
+    ``create_run_dir``; tests that run twice should pass distinct ``now=`` values."""
     stamp = (now or datetime.now(timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
     window = f"w{window_start.strftime('%Y%m%d')}-" if window_start is not None else ""
     return f"{stamp}-{slugify(clock)}-{window}{slugify(hypothesis)}-{short_hash(config_hash(cfg))}"
@@ -289,13 +250,10 @@ def make_run_id(
 def make_pass_id(
     *, hypothesis: str | None, now: datetime | None = None, clock: str = "record"
 ) -> str:
-    """The id every run of ONE curve shares — ``<utc timestamp>-<clock>-<hypothesis slug>``.
+    """The id every run of one curve shares: ``<utc timestamp>-<clock>-<hypothesis slug>``.
 
-    Deliberately carries NO config hash: a pass spans configs, that being what a curve is. It exists
-    because once a point is N window runs, the only record of "these 75 runs are one curve" was
-    ``sweep.json`` — which is latest-only and overwritten by the next sweep (a known gap this slice leans
-    on much harder). With the pass id on every manifest and every registry row, the grouping survives in
-    the artifacts themselves, and the registry can answer it without the curve file."""
+    No config hash, because a pass spans configs. Stamped on every manifest and registry row so the
+    grouping survives without the curve file."""
     stamp = (now or datetime.now(timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
     return f"{stamp}-{slugify(clock)}-{slugify(hypothesis)}"
 
@@ -310,8 +268,7 @@ def write_manifest(run_dir: str | Path, manifest: BacktestManifest) -> Path:
 def read_manifest(run_dir: str | Path) -> BacktestManifest | None:
     """Read a run's manifest, or ``None`` when it is absent or unreadable.
 
-    Absence, not an exception: a half-written run directory is a run that did not finish, and the registry
-    and (later) the route both need to skip it quietly rather than fail the whole listing."""
+    A half-written run directory is a run that did not finish; callers skip it quietly."""
     path = Path(run_dir) / MANIFEST_NAME
     if not path.is_file():
         return None
@@ -322,7 +279,6 @@ def read_manifest(run_dir: str | Path) -> BacktestManifest | None:
 
 
 def verify_config_hash(manifest: BacktestManifest) -> bool:
-    """Re-verify a manifest's fingerprint from the manifest ALONE — the property the stored blob exists for.
-    Needs no ``CallConfig``, no canonical walk, and no repo."""
+    """Re-verify a manifest's config fingerprint from the manifest alone, with ``sha256``."""
     recomputed = hashlib.sha256(manifest.config_canonical_json.encode("utf-8")).hexdigest()
     return recomputed == manifest.config_hash

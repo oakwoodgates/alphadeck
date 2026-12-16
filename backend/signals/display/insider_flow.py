@@ -1,22 +1,10 @@
 """Insider net flow (trailing 90d, open-market only) — the ambient context beside the trigger.
 
-The insider *detector* fires on cluster patterns; this member just states the tape of ingested
-Form 4s: open-market buys vs sells (codes P/S only — awards, tax, and option codes are noise here),
-counts, distinct buyers, dollar totals, and the dates of the last buy/sell. Because the block CLAIMS
-"open-market", code-P buys are screened against the security's own EOD low the SAME way the call is
-(``backend/signals/insider_conviction.py``): an offer-price IPO/PIPE/placement subscription files as
-code P yet transacts below the public tape, so it drops out of the buy total — and the set-aside
-subscription $ is NAMED in the basis, never silently dropped (recall-safe, #9). See
-``_is_open_market_buy`` and ``docs/DETECTORS.md`` (insider_conviction). The mirror screen above the day's HIGH
-sets aside a buy priced more than ``OFFMARKET_ABOVE_HIGH_FRAC`` above it, and a buy OR a sale whose own title
-names a non-common security (preferred, notes, warrants, rights: ``domain.insider_instrument``, the one predicate
-the call reads too) leaves the flow, named in the basis (rule ``2026-12-insider-non-common-and-above-high``).
-Zero rows in the window is honestly zero *ingested* filings, never a proof of no filings — the basis says so.
-
-It also emits a **30-day sub-window** (``buy_count_30d`` / ``distinct_buyers_30d``): the subset of
-the ALREADY-screened open-market buys whose ``valid_from`` falls inside the tighter trailing window —
-a pure filter on the same rows (no re-screen, no lookahead). The Cockpit basket surfaces both as the
-**Ins 30d / Ins 90d** columns (``{open-market buys}/{distinct buyers}`` per window).
+States the tape of ingested Form 4s: code P buys vs code S sells, counts, buyers, dollar totals and
+last dates. Code-P buys are screened as the call screens them
+(``_is_open_market_buy``); every set-aside row is named in the basis, never silently dropped
+(invariant 9). Zero rows means zero ingested filings, not proof of none. The 30-day counts filter
+the same screened buys.
 """
 
 from __future__ import annotations
@@ -68,8 +56,8 @@ OFFMARKET_ABOVE_HIGH_FRAC = 1.0
 # a "purchase" above this $ is bad source data (a $100k/share price → a $2T row), never an open-market buy
 MAX_PLAUSIBLE_TXN_USD = 2_000_000_000.0
 
-# --- buy CHARACTER attribution (Band 03 S2c) — the display-side labels behind the Scoreboard's per-buy
-# chips / event ledger. Each code-P row lands in exactly ONE character (``_screen`` below, deterministic
+# --- buy CHARACTER attribution: the display-side labels behind the Scoreboard's per-buy chips and
+# event ledger. Each code-P row lands in exactly ONE character (``_screen`` below, deterministic
 # field predicates only, #3). These are the wire values (``schemas_api.InsiderBuyOut.character``).
 OPEN_MARKET = "open_market"  # passed the available screens — NEVER "proven discretionary"
 SELF_FILING = (
@@ -79,7 +67,7 @@ PRIMARY_MARKET = "primary_market"  # an offer-price subscription (IPO/PIPE/place
 IMPLAUSIBLE = "implausible"  # physically-impossible $ — bad source data — set aside
 # a buy matched to a sale between LINKED filers (the read's tag, domain.insider_internal_transfers) — set aside
 INTERNAL_TRANSFER = "internal_transfer"
-# a home-market ordinary row on a US ADR's tape (S2c) — labeled; the flow still counts it, like a self-filing
+# a home-market ordinary row on a US ADR's tape — labeled; the flow counts it, like a self-filing
 # (the call screens it: the same tape-vs-call posture as SELF_FILING)
 FOREIGN_ORDINARY = "foreign_ordinary"
 # a trade in a NON-COMMON security of the issuer by its own title (domain.insider_instrument) — set aside
@@ -137,15 +125,10 @@ def _is_below_day_low(
     day_lows: dict[date, float],
     price_scale: Callable[[date], float] | None = None,
 ) -> bool:
-    """Priced materially below the security's own EOD low that day → an offer-price primary-market
-    subscription (an IPO allocation / PIPE / placement files as code P at the OFFER price — PBLS: RA
-    Capital's $394M subscription at $20 vs a $29.65-$34.47 tape). Recall-safe (#9): no day low / no
-    price → False (KEEP — we cannot prove it was off-market); a genuine open-market print is within the
-    day's [low, high], so this cannot exclude one. ``price_scale`` (``domain.splits.tape_scale``, S2) puts
-    the as-traded price on the tape's split scale first — the call's rule, so a genuine buy before a
-    reverse split is no longer read as below its adjusted day low. A held row counted from its FILING NIGHT
-    (``domain.insider_holds.is_filing_night``) sits on a day that is not its trade day, so this screen does not
-    judge it (False — it stays counted; rule 2026-11-insider-rows-dated-after-filing)."""
+    """Priced more than ``OFFMARKET_BELOW_LOW_FRAC`` below the day's EOD low: an offer-price
+    subscription (IPO, PIPE, placement) filed as code P. No price, no low, or a filing-night row
+    (not on its trade day) → False, kept (invariant 9). ``price_scale`` puts the as-traded price on
+    the tape's split scale first."""
     price = txn.get("price")
     low = day_lows.get(txn.get("valid_from"))
     if price is None or low is None or is_filing_night(txn):
@@ -208,11 +191,9 @@ def _norm_entity(name: str | None) -> str:
 
 def _is_issuer_self(txn: dict[str, Any], issuer_name: str | None) -> bool:
     # duplicated from insider_conviction._is_issuer_self (see _norm_entity above — the seam's
-    # duplicate-with-pointer pattern): the ISSUER filing a Form 4 on ITSELF (KYOCERA-on-KYOCERA $690M,
-    # Roivant-on-Roivant $350M — a buyback/treasury/ADR mechanic priced AT the market, so the price
-    # screen keeps it). CIK equality is canonical (migration 0024); the name fallback covers rows
-    # ingested before the capture. A missing CIK / name mismatch KEEPS the row (the one-directional
-    # failure mode — missing identity is never "self", #9).
+    # duplicate-with-pointer pattern): the ISSUER filing a Form 4 on ITSELF (a buyback, treasury or
+    # ADR mechanic priced at the market, so the price screen keeps it). CIK equality first; the name
+    # fallback covers rows without the CIK. A missing CIK or a name mismatch KEEPS the row (#9).
     oc, ic = txn.get("rpt_owner_cik"), txn.get("issuer_cik")
     if oc and ic and str(oc).strip().lstrip("0") == str(ic).strip().lstrip("0"):
         return True
@@ -228,18 +209,10 @@ def _screen(
     price_scale: Callable[[date], float] | None = None,
     day_highs: dict[date, float] | None = None,
 ) -> str:
-    """Which CHARACTER does this code-P buy carry? Ordered most-structural first (implausible data, then the
-    wrong INSTRUMENT — the foreign ordinary line, then a non-common security by its own title — then identity —
-    the issuer itself, then a transfer from a linked filer (the read's tag) — then price, below the day's low
-    then above its high, mirroring ``insider_sell._screen``) so a row tripping several screens
-    has ONE deterministic attribution. Pure field predicates only (#3); the row is never mutated.
-    ``FOREIGN_ORDINARY`` and ``SELF_FILING`` label a row the flow total still counts (the call screens both).
-
-    ``aff_10b5_1`` is deliberately NOT read here: a 10b5-1 planned buy is still an open-market buy —
-    the tri-state plan flag rides BESIDE the character on the wire (and renders only on an explicit
-    ``True``; ``None``/``False`` are never asserted "planned" or "discretionary", #9). ``OPEN_MARKET``
-    means "passed the available screens", never "proven discretionary" — a buy with no day-low context
-    stays ``OPEN_MARKET`` (recall-safe: absent context only disables that one screen).
+    """The one CHARACTER of this code-P buy, by the first screen it trips: data, instrument,
+    identity, linked-filer transfer, then price. ``FOREIGN_ORDINARY`` and ``SELF_FILING`` label a
+    row the flow total still counts. ``aff_10b5_1`` is not read: a planned buy is still open-market.
+    ``OPEN_MARKET`` means "passed the available screens", never "proven discretionary".
     """
     if _is_implausible(txn):
         return IMPLAUSIBLE
@@ -264,23 +237,10 @@ def _is_open_market_buy(
     price_scale: Callable[[date], float] | None = None,
     day_highs: dict[date, float] | None = None,
 ) -> bool:
-    """Does this code-P buy belong in the OPEN-MARKET total? (mirrors the call's screen, re-implemented
-    locally — the display seam can't import ``signals.insider_conviction`` / ``CallConfig``; see ``base.py``).
-
-    A thin composition of the SAME predicates ``_screen`` orders (one source of truth each), matching
-    ``backend/signals/insider_conviction.py`` / ``docs/DETECTORS.md`` (insider_conviction): below the day's low
-    (``_is_below_day_low``) → an offer-price subscription; above the day's high (``_is_above_day_high``) →
-    not this line's open market; above the $ ceiling (``_is_implausible``) → bad source data; a non-common
-    security by its own title (``domain.insider_instrument``) → not a buy of the common line. **Deliberately
-    identity-blind** — the panel's 90d net-flow counts a self-filing as
-    a buy today (the tape and the call disagree on that class; the re-base is DEFERRED — operator
-    decision 3, Band 03 S2c), so this predicate must NOT consult ``_is_issuer_self``. The one corner
-    where the two therefore differ: a self-filing priced below the day's low reads character
-    ``SELF_FILING`` (identity is the more explanatory label) but stays OUT of this net-flow total
-    (below-low) — the same deferred tape-vs-call disagreement, in the other direction.
-
-    Recall-safe (#9): no day low → KEEP (never silently drop). Set-aside rows stay in
-    ``fact_insider_txn``; only this open-market READING skips them (and the basis note says how much).
+    """Does this code-P buy belong in the open-market total? Not if implausible, a non-common
+    security, below the day's low or above its high. Identity-blind: a self-filing counts as a buy
+    here though the call screens it, so a self-filing below the day's low reads ``SELF_FILING`` in
+    ``_screen`` yet stays out of this total. No day low → kept (invariant 9).
     """
     return (
         not _is_implausible(txn)
@@ -378,18 +338,9 @@ def compute(
 ) -> DisplaySignal | None:
     """Pure trailing-window flow over ingested Form 4 rows (any order; filtered here).
 
-    ``day_lows`` maps a trade date to the security's EOD low that day (``display`` builds it from the SAME
-    as-of price view — no lookahead). Because this block CLAIMS "open-market", code-P buys are screened
-    against it exactly as the call is (``_is_open_market_buy``): an offer-price IPO/PIPE subscription files
-    as code P yet transacts below the public tape, so it drops out of the buy total (and is NAMED in the
-    basis, never silently dropped). Absent/empty ``day_lows`` screens nothing on price (recall-safe, #9).
-    Only buys are screened on price — the offer-price conflation is a buy-side phenomenon; sells are the raw
-    code-S tape. The one screen on BOTH sides is the internal transfer (a buy and a sale between linked filers,
-    tagged in the read — ``domain.insider_internal_transfers``): neither leg is open-market flow, so both are
-    set aside and named in the basis, exactly as the call leaves them out. A buy above the day's high
-    (``day_highs``) is set aside with the off-market buys; a buy or a sale whose own title names a non-common
-    security (``domain.insider_instrument``) leaves the flow on both sides, named in the basis, as the call
-    leaves it out (rule ``2026-12-insider-non-common-and-above-high``).
+    ``day_lows`` and ``day_highs`` map a trade date to that day's EOD low and high; absent,
+    nothing is screened on price. Only buys are price-screened. Internal transfers and non-common
+    securities leave the flow on both sides. Every set-aside row is named in the basis.
     """
     if not rows:
         return None  # nothing ingested for this name — nothing to say, honestly absent
@@ -410,10 +361,8 @@ def compute(
     windowed = [r for r in in_window if not is_internal_transfer(r) and not is_other_security(r)]
     buys: list[dict[str, Any]] = []
     # set-aside off-market / implausible code-P rows — named in the basis, never silently dropped (#9)
-    # DEFERRED (Band 03 S2c, operator decision 3): this 90d net-flow still counts an issuer SELF-FILING
-    # as a buy (identity-blind ``_is_open_market_buy``) while the call screens it — the tape and the
-    # call knowingly disagree on that class. The Scoreboard ledger now LABELS self-filings
-    # (``_screen`` → ``character``); re-basing this figure is a separate, operator-signed decision.
+    # This net flow counts an issuer self-filing as a buy (identity-blind ``_is_open_market_buy``)
+    # while the call screens it; ``_screen`` labels such rows ``SELF_FILING``.
     offmarket: list[dict[str, Any]] = []
     for r in windowed:
         if r.get("txn_code") != BUY:
@@ -492,12 +441,8 @@ def compute(
 def display(pit: DisplayPointInTimeData, security_id: UUID, asof: date) -> DisplaySignal | None:
     """Read ingested Form 4 rows via the point-in-time view; the pure ``compute`` windows them.
 
-    When a non-transfer code-P buy exists in the trailing 90-day window, also builds the per-day EOD-low
-    map from the SAME as-of price view (no lookahead) and reads split events so ``compute`` can screen
-    offer-price primary-market subscriptions out of the "open-market" buy total — the same screen the
-    call applies (``backend/signals/insider_conviction.py``). When no such buy exists, price history and
-    split events are skipped because only buys are price-screened. A buy older than the earliest bar we
-    hold has no low → kept (#9).
+    Price bars and split events are read only when a non-transfer code-P buy sits in the window,
+    since only buys are price-screened.
     """
     rows = pit.insider_txns(security_id)
     start_90 = asof - timedelta(days=WINDOW_DAYS)
@@ -523,8 +468,7 @@ def display(pit: DisplayPointInTimeData, security_id: UUID, asof: date) -> Displ
 # - ``fact_insider_txn`` is UNBOUNDED (``None``) on purpose: ``compute`` uses "no rows at all" to mean
 #   "no Form 4 ingested -> render nothing (the panel's '—')" versus "rows, but none in the window ->
 #   0/0". A floor would collapse the two for a name whose only filings are older than it, so this
-#   member keeps the whole display PIT's insider read unbounded (a batched existence check is the
-#   deferred follow-up that would let display take the call's insider bound).
+#   member keeps the whole display PIT's insider read unbounded.
 # - ``fact_price_eod`` at the trailing window: the bars feed ONLY the day-low map for the buys inside
 #   ``(asof - WINDOW_DAYS, asof]``, so a bar older than the window is never consulted.
 HORIZONS: dict[str, int | None] = {"fact_insider_txn": None, "fact_price_eod": WINDOW_DAYS}

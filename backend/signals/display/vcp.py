@@ -1,24 +1,10 @@
-"""§3.2 — base-tightening / VCP (volatility contraction) — WARMING-stage context, DISPLAY-first (R14).
+"""Base tightening (VCP, volatility contraction): the coil before a breakout. Display-only.
 
-The coil BEFORE a breakout: successive pullback ranges contract while price holds above a rising trend
-line. Read-only tape context (like ``rvol`` / ``sma_position``), structurally OFF the call path (#4/#7):
-no ``role``, it cannot fire/arm/veto/grade — it NEVER warms or arms a call, it only SURFACES the setup so
-the operator sees a name coiling. The loud "coiling" headline is reserved for the exception — a name that
-is ACTUALLY coiling (all conditions met); every other name shows the quiet contraction metrics with no
-headline (inverse-loudness, #7).
-
-The rule (module dials below — the display seam is barred from importing ``CallConfig``):
-  * split the last ``VCP_WINDOW`` bars into ``VCP_SEGMENTS`` consecutive segments (oldest -> newest);
-  * each segment's DEPTH = ``(max(high) - min(low)) / max(high)`` — the peak-to-trough drawdown as a
-    fraction of the segment's OWN peak (normalized per-segment, so a steady uptrend's growing price does
-    NOT fake a contraction — only genuinely tighter ranges shrink the depth);
-  * COILING when the depths strictly contract (T1 > T2 > T3), the newest depth is <= ``VCP_MAX_LAST_RATIO``
-    of the oldest (a MEANINGFUL contraction, not a trivial one), AND the close holds above a RISING
-    ``SMA_WINDOW``-day SMA.
-
-Honesty (#6/#9): high/low fall back to the close when absent (an EOD-close-only tape still reads a coil off
-close range); a degenerate/flat base yields no contraction ratio (an honest gap), never a fabricated one.
-Pure bar math, no new data — reads the same ``fact_price_eod`` the other price members read.
+The last ``VCP_WINDOW`` bars split into ``VCP_SEGMENTS`` segments; each segment's depth is
+``(max high - min low) / max high``. Coiling when depths strictly contract, the newest is at most
+``VCP_MAX_LAST_RATIO`` of the oldest, and the close holds above a rising ``SMA_WINDOW``-day SMA.
+Only a coiling name gets a headline (invariant 7). High and low fall back to the close when absent;
+a flat base yields no ratio.
 """
 
 from __future__ import annotations

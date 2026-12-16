@@ -1,35 +1,10 @@
-"""``python -m backtest.pair`` — SEPARATE "timing the same episodes better" from "selecting a different set".
+"""``python -m backtest.pair``: separate better timing of the same episodes from a different set.
 
-A curve point's delta answers one question with two answers inside it. Moving a liveness dial changes the
-``exit_by`` of episodes the baseline also armed — that is TIMING — and it changes WHICH episodes arm at all,
-because a shorter horizon admits fewer and a longer one admits more. The pooled median cannot tell them
-apart, and the first pre-registered pass ran straight into it: ``revenue_accel_alpha_liveness_days`` at 60 d
-was the largest delta anywhere (+2.19%) and arrived with n 1968 against the baseline's 2614, which is
-exactly the case its own decision rule named in advance as a sample-size artifact rather than a lever.
-
-This pairs the two artifacts on the episode's own identity — ``(thesis_id, security_id, arm_date)``, the key
-``replay.episodes`` derives on — and reports three things per window and pooled:
-
-* **shared** — episodes BOTH settings armed. Their returns still differ, because the dial moved their
-  ``exit_by``, so this is the timing effect with composition held fixed. Reported two ways: the difference
-  of medians (comparable with the curve's own delta, which is built that way) and the median of the
-  per-episode differences (the genuinely paired statistic, which removes the cross-sectional spread and is
-  the one that answers "better timing on the same decisions").
-* **only in the baseline** — episodes the point DROPPED. If these were bad, dropping them lifts the pooled
-  median without improving any decision.
-* **only in the point** — episodes the point ADDED, the mirror image.
-
-It reads ARTIFACTS ONLY: the run directories' ``outcomes.parquet``, which already carries the key and the
-forward return. No database, no mirror, no re-run — so a finished pass can be re-interrogated for the cost
-of reading its own bytes.
-
-**It does not decompose the pooled delta into two numbers that sum to it.** Medians do not decompose
-additively, and a number that looked like an exact split would be a lie about what a median is. The three
-components are reported side by side and the reader does the arithmetic that is actually available: is the
-shared-set effect large enough to matter, and how much of the population moved?
-
-    python -m backtest.pair --pass-id 20260918T032952Z-public-h5-… \\
-        --dial revenue_accel_alpha_liveness_days --values 60,90
+Pairs a curve point's runs with the baseline's on ``(thesis_id, security_id, arm_date)`` and
+reports, per window and pooled: the shared episodes (difference of medians and median of paired
+differences), the episodes only the baseline armed, and those only the point armed. Medians do not
+add, so the parts are shown side by side, never as a split of the pooled delta. Reads
+``outcomes.parquet`` only.
 """
 
 from __future__ import annotations

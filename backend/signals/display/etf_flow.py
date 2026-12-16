@@ -1,13 +1,10 @@
 """ETF net flow — is money actually moving into the sleeve's fund, or just its price moving.
 
-The one number AUM cannot give you: an ETF's AUM rises when its price rises, but *flow* is creations
-minus redemptions — the fund's OWN shares outstanding changing. Pure signed rollup over the sampled
-share counts (``fact_fund_shares``): Δshares between consecutive stored samples, each delta priced at
-that day's EOD close, summed over trailing 1-week and 1-month windows anchored at asof. Positive
-Δshares = net creations = INFLOW; negative = redemptions = OUTFLOW; **shares flat ⇒ ZERO flow, no
-matter what price, volume, or AUM did** (the three traps the golden tests pin). Display-only context
-on the sleeve dossier — deliberately not a call input (promoting flow to a signal is F4, a separate
-operator-signed slice); a non-ETF member has no samples and honestly renders nothing.
+Flow is creations minus redemptions: the fund's own shares outstanding changing, which AUM cannot
+show. Δshares between consecutive ``fact_fund_shares`` samples, each priced at the close on or
+before its date, summed over trailing 1-week and 1-month windows. Positive is inflow, negative
+outflow; flat shares mean zero flow whatever price did. Display-only; a non-ETF member has no
+samples and renders nothing.
 """
 
 from __future__ import annotations
@@ -48,12 +45,10 @@ def _window(
     label: str,
 ) -> tuple[DisplayMetric, DisplayMetric, float | None]:
     """One trailing window's two metrics (net flow $ + net Δshares as % of the window-start count),
-    plus the net Δshares (the headline's sign carrier; ``None`` = the window has no honest value).
+    plus the net Δshares (``None`` = the window has no value).
 
-    A window states a value only when the WHOLE window is knowable: a BASELINE sample dated on/before
-    the window start (so the full Δ is real, not a partial series) AND at least one sample inside the
-    window (a series that stopped sampling is stale, not zero). Anything less is ``value=None`` with
-    the why (#6/#7) — distinct from a true zero flow (two equal real samples ⇒ 0.0)."""
+    A value needs a baseline sample on or before the window start and a sample inside the window
+    (a series that stopped sampling is stale, not zero); else ``value=None`` with a note."""
     start = asof - timedelta(days=window_days)
     baseline = next((s for s in reversed(samples) if s["d"] <= start), None)
     windowed = [dl for dl in deltas if start < dl["d"] <= asof]
@@ -83,7 +78,7 @@ def _window(
 
     net_shares = sum(dl["dshares"] for dl in windowed)
     # the window's direction as a render tone — green inflow / red outflow; a true zero flow stays
-    # neutral (no tint), the honest "flat" read (the bare minus was too quiet, per the operator)
+    # neutral (no tint); a bare minus sign alone reads too quietly
     tone = "pos" if net_shares > 0 else "neg" if net_shares < 0 else None
     priced = [dl for dl in windowed if dl["usd"] is not None]
     unpriced = len(windowed) - len(priced)
@@ -218,10 +213,9 @@ def display(pit: DisplayPointInTimeData, security_id: UUID, asof: date) -> Displ
 #   sample on/before a window start may be any age).
 # - ``fact_price_eod`` at the LONGER trailing window (1 month): a delta is priced at "the close on/before
 #   its sample date", and only deltas inside ``(asof - WINDOW_1M_DAYS, asof]`` reach a metric, so the
-#   member's TRUE need is one close on/before each in-window sample date — normally that day's or the
-#   prior day's bar. The one edge, NAMED not silent: a fund whose price tape has gone stale by more than
-#   (the derived display bound - this window) days — today ~600 d — prices such a delta as
-#   "unpriced (no close on file)", the honest note ``_window`` already carries, never a wrong number.
+#   member needs one close on/before each in-window sample date. A fund whose price tape is stale by
+#   more than (the derived display bound - this window) days prices such a delta as "unpriced (no
+#   close on file)", the note ``_window`` already carries, never a wrong number.
 HORIZONS: dict[str, int | None] = {"fact_fund_shares": None, "fact_price_eod": WINDOW_1M_DAYS}
 
 

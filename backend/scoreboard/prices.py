@@ -23,10 +23,8 @@ class _Bar(NamedTuple):
     volume: float | None
 
 
-# F5 — a bar dated an NYSE full-day closure is never a scoring bar: the vendor stored flat OTC carries on
-# Labor Day 2026 (MEASURED on dev: 10 bars, open = high = low, close = the prior close), and there was no
-# session. Every read below skips one — no entry, horizon, exit or tape-edge bar is ever a holiday — the
-# same rule as the point-in-time view (``signals.base.window_prices``) and the DuckDB twin
+# A bar dated an NYSE full-day closure is never a scoring bar: a vendor may store flat carries on a
+# holiday when there was no session. Every read below skips one, the same rule as the DuckDB twin
 # (``replay.scoring.RealizedPrices``). Nothing is deleted.
 
 
@@ -42,22 +40,16 @@ def market_tape_edge(
     cap: date,
     known_at: datetime | None = None,
 ) -> date | None:
-    """The latest bar date ANYWHERE in this tenant's tape, under the same double cap every other read
-    here applies (``d <= cap`` on the valid axis, ``recorded_at <= known_at`` on the transaction
-    axis, null closes skipped). ``None`` when the tenant has no priced bar at all.
-
-    A REQUEST-level fact, deliberately exposed as a module function as well as a reader method: it is
-    the same answer for every episode and every thesis in one tenant, and it costs a scan
-    (``fact_price_eod`` has no ``(tenant_id, d)`` index, so this is a parallel seq scan — MEASURED at
-    ~33 ms over 350k rows). Resolve it ONCE per tenant per request and thread it into the readers;
-    letting each of them compute its own would put that scan on every thesis, which is the
-    Board/Cockpit per-row-query mistake in miniature.
+    """The latest bar date anywhere in this tenant's tape, under the same double cap as every read
+    here (``d <= cap``, ``recorded_at <= known_at``, null closes and closures skipped). ``None``
+    when the tenant has no priced bar. It costs a table scan, so resolve it once per tenant per
+    request and thread it into the readers.
     """
     with conn.cursor() as cur:
         cur.execute(
             "SELECT max(d) AS edge FROM fact_price_eod "
             "WHERE tenant_id = %s AND d <= %s AND recorded_at <= %s AND close IS NOT NULL "
-            "AND d <> ALL(%s)",  # a closure-dated bar never proves the market printed (F5)
+            "AND d <> ALL(%s)",  # a closure-dated bar never proves the market printed
             [
                 tenant_id,
                 cap,
@@ -79,14 +71,9 @@ def market_tape_edge(
 
 
 class PgRealizedPrices:
-    """Realized EOD closes from ``fact_price_eod``, read forward within ``[.., cap]`` — the latest
-    recorded version per ``(security_id, d)``, null closes and NYSE full-day closures skipped (parity
-    with the DuckDB reader).
-
-    Each touched security's capped tape is cached in memory as parallel sorted ``_Bar`` / ``date``
-    lists and queried via ``bisect_left`` / ``bisect_right``. Callers scoring many securities (the
-    Scoreboard, editions diff) call ``prefetch(security_ids)`` once to load all needed tapes in a
-    single SQL query; un-prefetched touches load lazily per security and cache on first use.
+    """Realized EOD closes from ``fact_price_eod`` up to ``cap``: the latest version per
+    ``(security_id, d)`` recorded by ``known_at``, null closes and NYSE closures skipped. Each
+    security's tape is cached on first touch; ``prefetch`` loads many in one query.
     """
 
     def __init__(
@@ -114,12 +101,9 @@ class PgRealizedPrices:
         self._dates: dict[UUID, list[date]] = {}
 
     def prefetch(self, security_ids: Iterable[UUID]) -> None:
-        """Batch-load the capped, deduped OHLCV tapes for ``security_ids`` not yet cached, in ONE
-        query. Securities with no qualifying bars are cached as empty so later lookups never re-query.
-
-        Dedup is ``DISTINCT ON (security_id, d) ... ORDER BY security_id, d, recorded_at DESC, id DESC``
-        WITHOUT filtering ``close IS NOT NULL`` in SQL so a later null-close restatement still
-        supersedes an earlier bar before being skipped in Python — exact parity with the uncached read.
+        """Load the capped, deduped tapes for ``security_ids`` not yet cached, in one query; a
+        security with no bars is cached empty. Null closes are skipped after the dedup, not in SQL,
+        so a later null-close restatement still supersedes an earlier bar.
         """
         missing = list({sid for sid in security_ids if sid not in self._tapes})
         if not missing:
@@ -139,7 +123,7 @@ class PgRealizedPrices:
             )
             rows = cur.fetchall()
         for r in rows:
-            if r["close"] is None or closure_name(r["d"]) is not None:  # F5: no holiday bar
+            if r["close"] is None or closure_name(r["d"]) is not None:  # no holiday bar
                 continue
             sid = r["security_id"]
             d = r["d"]
@@ -177,10 +161,7 @@ class PgRealizedPrices:
         return [(b.d, b.close) for b in tape[i:j]]
 
     def bars_between(self, security_id: UUID, start: date, end: date) -> list[dict]:
-        """Full asof-capped OHLCV bars over ``[start, end]`` — the drawer sparkline's read (Slice 3). The
-        line draws ``close``; open/high/low/volume ride the wire for a future candlestick. Same cap/known_at
-        as ``closes_between``, so the no-lookahead property is identical (never a forked as-of path).
-        """
+        """Capped OHLCV bars over ``[start, end]``, from the same tape as ``closes_between``."""
         tape, dates = self._tape(security_id)
         i = bisect_left(dates, start)
         j = bisect_right(dates, end)
@@ -197,29 +178,17 @@ class PgRealizedPrices:
         ]
 
     def tape_edge(self, security_id: UUID, on_or_after: date) -> date | None:
-        """The date of this name's LAST available bar at or after ``on_or_after`` — where its price
-        tape ends, as this reader can see it. ``None`` when the tape holds no such bar.
-
-        Built on the cached tape, so it inherits THIS reader's double cap unchanged: ``d <= cap`` on the
-        valid axis, ``recorded_at <= known_at`` on the transaction axis. That is load-bearing, not
-        incidental. The scorer asks this method whether a horizon was covered by the tape; a read that
-        reached past the cap would let a bar the operator could not have seen at the request as-of
-        answer yes, which is invariant #1 broken in the one place it would look like a display fix.
-        (The DuckDB twin's version is forward-unbounded, copying THAT side's existing shape — the two
-        readers are duck-typed peers, never a harmonized pair.)"""
+        """The date of this name's last bar, when one exists at or after ``on_or_after``; else
+        ``None``. It inherits this reader's cap, which the scorer relies on: a bar past the cap must
+        never count as covering a horizon (invariant #1)."""
         tape, dates = self._tape(security_id)
         i = bisect_left(dates, on_or_after)
         return tape[-1].d if i < len(tape) else None
 
     def market_tape_edge(self, security_id: UUID) -> date | None:
-        """The latest bar date anywhere in this tenant's tape — the ``truncated`` rule's second leg
-        ("the market has printed past this horizon"). Uses the value threaded in at construction when
-        there is one, else resolves once and caches it on this instance.
-
-        ``security_id`` is unused here and taken deliberately: this reader is already scoped to one
-        tenant, but the method is part of a duck-typed protocol whose other implementation
-        (``_RoutedPrices``) routes per security, and it must be able to pick the owning tenant. The
-        argument is what keeps the two peers the same shape.
+        """The latest bar date anywhere in this tenant's tape (``market_tape_edge``): the value
+        given at construction, else resolved once and cached. ``security_id`` is unused; it keeps
+        the duck-typed price-reader protocol's shape.
         """
         if not self._market_edge_loaded:
             self._market_edge = market_tape_edge(
