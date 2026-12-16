@@ -114,6 +114,15 @@ Alpha Deck end to end. A user seeds a thesis and runs discovery; the names it fi
 - The nightly loop runs per card, not per company: each card refreshes its own companies, then assembles its call, before the next card starts. A company on two cards is walked once a night when its first walk was clean (`pipeline/walk_memo.py`), and both cards read the result.
 - Stage 8 runs any time, not after stage 7: the Board and a card read the latest record and assemble tonight's call live.
 
+## Acceptance questions
+
+1. Which chart owns how a basket add loads a new company's filings and prices, and what does that stage write, in which scope?
+2. What starts discovery, and what does it write, in which scope?
+3. In what order does one night refresh a card's facts, assemble and record its call, run the post-loop monitors, run the share-count and cash extractor, and cut the edition?
+4. A user adds names to a new card's basket in the afternoon. Before that night's pass runs, can they see a call on the card, and is anything written to the calls log?
+5. Which chart do you open to learn how SEC's company list reaches the company master, and how often does that refresh run?
+6. Is the editions store shared between users or one per workspace, and what starts the job that writes it?
+
 ## Related
 
 - Flowchart hub: [README.md](./README.md) · [index.html](./index.html)

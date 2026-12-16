@@ -135,6 +135,15 @@ End-to-end processing of the EDGAR daily master filing index (`daily-index/YYYY/
 - `pipeline.business_corpus --daily` is an operator CLI and does not run automatically inside `daily_cron.sh`; off-master CIKs in the daily index are ignored by `--daily` because `security_business_profile` requires a canonical `security_master` foreign key.
 - A DA full-submission document exceeding `_MAX_RAW` or `_MAX_TEXT` is truncated before regex matching (marked `truncated=true` on `fact_spac_match` so the cap is visible).
 
+## Acceptance questions
+
+1. SEC posts a new daily index each business day. Which parts of Alpha Deck read it, and which of them run on their own each session night rather than only when someone runs a command?
+2. On a session night, which days' index files do the SPAC and fund radars read, and what happens to a weekend or market-holiday date in that window?
+3. A day's index was cached at 23:00 ET that same evening. Is that copy fetched again later, and from what moment is a cached day's index never fetched again?
+4. A SPAC shell files an 8-K announcing a merger agreement (item 1.01). What does the radar store, in which tenant scope, and who gets a Slack message?
+5. A company the platform has never seen as a SPAC shell files an 8-K. Does the SPAC radar pick it up, and what would make it pick that company up?
+6. A new ETF series registers and, weeks later, shows up with a ticker in SEC's fund ticker file. What date does the fund radar give that ticker, and why that date?
+
 ## Related
 
 - Interactive flowchart: [daily-index.html](./daily-index.html)
