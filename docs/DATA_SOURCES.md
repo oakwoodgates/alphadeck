@@ -35,7 +35,7 @@ this before you add a vendor call, a fetch client or a cache. What each SEC fili
 | Massive.com | Fund shares by date; the market's splits; raw bars; ticker overviews | ETF net flow, the split list, the tape cross-check, stale-row evidence |
 | Issuer and aggregator fund pages | Fund shares outstanding (fallback) | ETF net flow |
 | Nasdaq Trader symbol directory | Listed ETF symbols | The fund launch radar (`radar/funds.py`) |
-| OpenFIGI | Ticker to identifier mapping | `securities/master.resolve` |
+| OpenFIGI | Ticker to identifier mapping; CUSIP to US ticker for ETF holdings | `securities/master.resolve`; the ETF holdings overlap (`securities/figi.map_cusip`) |
 | USASpending | DOE awards and their terms | The DOE catalyst feed |
 
 Free sources come first. A paid source is added only when a signal's quality depends on it and the free proxy
