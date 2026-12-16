@@ -59,7 +59,8 @@ reporting owner of another company's stock. A Form 4 or 4/A whose issuer CIK is 
 (a counted `form4_other_issuer` skip). Rows stored before the screen are kept and screened at read; the
 member's CIK set holds each standing steward re-point's prior CIK and each standing predecessor link, so
 neither hides a predecessor's own history. The leg walks every CIK of the lineage ([DATA_SOURCES](DATA_SOURCES.md),
-"Predecessor CIK"), the current one first, and stores a filing two CIKs list once.
+"Predecessor CIK"), the current one first, and stores a filing two CIKs list once. A Form 4 about any lineage CIK
+is kept; a 4/A is compared with the one CIK being walked.
 
 ### Held rows: a date that cannot be true
 
@@ -111,10 +112,11 @@ name or 10b5-1 flag moved; migration 0051), ambiguous; inert when clerical, rowl
 **The system applies the filer's own correction.** A Form 4/A is the insider's legal correction of their own
 filing, filed under penalty: deterministic data, not a model's recommendation (invariant 10). So every amendment
 linked to a definite original gets a system decision, append-only, in the link's transaction at ingest, or from
-the nightly sweep (`run_amendment_sweep`) for anything never decided. An `apply` carries basis
-`system:filer-correction`, or `system:no-signal-effect` when no row of a signal code changes; a void its words do
-not retract gets a `keep` (`system:no-retraction`, or `system:held` when owed). The signal codes are derived from
-the detectors' declarations (`signals.horizons.insider_signal_codes`), never copied.
+the nightly sweep (`run_amendment_sweep`) for anything never decided; the one exception is an unresolved row
+match, which is the steward's. An `apply` carries basis `system:filer-correction`, or `system:no-signal-effect`
+when no row of a signal code changes. A void gets a `keep` when its words retract nothing (`system:no-retraction`)
+or retract a trade the system cannot single out (`system:held`, owed). The signal codes are derived from the
+detectors' declarations (`signals.horizons.insider_signal_codes`), never copied.
 
 **The row match** (`match_rows`). A partial, consolidation, addition, restatement or field change replaces only
 the original rows it accounts for, by exact shape, same owner first: identical; a price fix; a recode; a date
