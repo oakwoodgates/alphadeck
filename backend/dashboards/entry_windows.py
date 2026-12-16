@@ -1,55 +1,8 @@
-"""Entry Windows (``docs/dashboards/entry-windows.md``): each Armed card's entry window and hold horizon on one date
-axis, where the as-of sits in them, and what the armed names have done since the arm night. Follows the as-of dial.
-
-PURE: the router reads the cards, the ``calls`` log (``NightRow`` per row, no card blob; the winning card of every
-night of every run), the master's tickers and CIKs, the data flags, the closes and the two benchmarks through the
-point-in-time view, and hands them to ``entry_windows(...)``. Time is always a parameter (``asof``); nothing here
-reads a clock. Display only: nothing here feeds a call, scores an idea or writes anything
-(``docs/DASHBOARDS.md`` rule 1).
-
-The rules, in one place:
-- **A row.** A counted card whose recorded call in effect at the as-of is Armed. A Managing card (the hold horizon
-  still runs) is a row too; the page hides it behind a toggle. Warming, Incubating and a card with no recorded call
-  are counted, never rows (rule 5).
-- **The night's row.** The log appends only on change, and a night with several rows reads its LAST one (the
-  highest ``seq``, the Idea Timeline's rule). A night with no row carries the previous state through it.
-- **The arm night.** The first night of the card's CURRENT recorded Armed run: walk the nights back from the night in
-  effect while the winning row reads ``armed``. A run broken by any other recorded night starts over. A Managing card
-  walks back through ``armed`` and ``managing`` nights and takes the first ``armed`` night of that span (the Armed
-  run the position came out of); one with no ``armed`` night in it has no arm night and is counted, not drawn. The
-  arm night is the RECORDED night (the public clock: when the operator could first have seen the name Armed), never
-  a trigger's fire date. A reconstructed night counts as a night and is marked.
-- **A member's own arm night.** The first night of the run on which it appears in the recorded card's
-  ``armed_members``.
-- **Sessions** are counted on the IWM bar calendar (``dashboards/series.py::session_calendar``), the arm night
-  excluded and the later date included: ``sessions_between(calendar, a, b)`` = the sessions ``d`` with
-  ``a < d <= b``. "Into the window" = ``(arm night, as-of]`` on the bars. "Left to ``arm_until``" = the sessions
-  strictly after the as-of through ``arm_until``; no bar exists after the as-of, so those are the sessions the
-  call path's own ``sessions_left`` counts (``domain/trading_days.py``: Mon-Fri minus the NYSE's market holidays,
-  F5, stated on the page). At or past ``arm_until`` the window is closed: ``(arm_until, as-of]`` on the bars.
-- **Since the arm night.** As traded (the view's split scale, no dividends): the first close on or after the arm
-  night to the last close on or before the as-of (the Scoreboard's entry rule: the arm night's own close). A row
-  shows the median over its priced armed names (with n), IWM and SPY over the same span, and how many names sit above
-  their arm-night close. A name with no bar on or after the arm night, or on the flagged-price list, is unpriced:
-  counted, never in the median, never silently dropped.
-- **The sparkline.** The armed names' equal-weighted, daily-rebalanced line against IWM, both from 100 at the first
-  session the line steps from (``dashboards/series.py``), ending at the as-of's session.
-- **The clocks.** ``arm_until`` (the entry window) and ``exit_by`` (the hold horizon) are the recorded card's; both
-  bars start at the arm night. A missing clock is ``None``, drawn as no bar. The two flags (``entry_window_closing``,
-  ``lapsing``) are true when ANY armed member's own flag is true (operator decision 2026-10-30), so the page's one
-  accent marks a card whose second name's window is closing, not only the headline name's; a card with no armed
-  member records neither.
-- **Countdowns count from the origin (F2).** ``hold_days`` (days to ``exit_by``) and a catalyst's ``passed`` flag are
-  COUNTDOWNS, so they count from ``origin`` (``domain.market_time.countdown_origin``: the action day on a live view,
-  the as-of on a past one; the as-of when none is given). The session counts above stay on the as-of.
-- **The member clocks.** The row's own figures count to the CARD's ``arm_until`` / ``exit_by`` (the headline
-  member's, ``armed_members[0]``), so a row marked by another name carries that name's own clock: one ``MemberClock``
-  per armed member (each once) whose own ``entry_window_closing`` or ``lapsing`` is true, with the sessions left
-  (or the sessions since it closed) counted to the MEMBER's own ``arm_until`` by the same rule as the card's
-  figure, and ``headline`` = it is ``armed_members[0]``. The page shows a name under the figure only when its clock
-  says something the card's figure does not.
-- **The axis.** One for the page: from five sessions before the earliest arm night to the latest of the as-of and
-  every clock.
+"""Entry Windows (``docs/dashboards/entry-windows.md``): each Armed card's entry window and hold
+horizon on one date axis, where the as-of sits in them, and what the armed names have done since the
+arm night. The arm night is the recorded night that began the card's current Armed run
+(``armed_run``), never a trigger's fire date. Countdowns count from ``origin``. An unpriced or
+flagged name is counted, never dropped. ``entry_windows`` is pure and reads no clock. Display only.
 """
 
 from __future__ import annotations
@@ -132,12 +85,10 @@ def night_winners(rows: Iterable[NightRow]) -> list[NightRow]:
 
 
 def armed_run(rows: Iterable[NightRow]) -> Run | None:
-    """The card's current Armed run from its rows at or before the as-of: ``None`` when the night in effect is
-    not Armed or Managing, or (Managing) when no night of its span reads ``armed``.
-
-    Armed: walk back while the night's winning row reads ``armed``; the run's first night is the arm night.
-    Managing: walk back while it reads ``armed`` or ``managing`` and start at the first ``armed`` night of that
-    span (the Managing nights before it are not part of the run).
+    """The card's current Armed run from its rows at or before the as-of, or ``None`` when the night
+    in effect is neither Armed nor Managing. A Managing card's run starts at the first ``armed``
+    night of its armed-or-managing span (``None`` when there is none); the run's first night is the
+    arm night.
     """
     nights = night_winners(rows)
     if not nights or nights[-1].state not in (_ARMED, _MANAGING):
@@ -176,9 +127,8 @@ def sessions_between(calendar: Sequence[date], a: date, b: date) -> int:
 
 
 def weekdays_between(a: date, b: date) -> int:
-    """The sessions ``d`` with ``a < d <= b`` on the ONE session calendar (Mon-Fri minus the NYSE's full-day
-    closures, ``domain/trading_days.py``, F5): the call path's own count (``calls.assembler.sessions_left``).
-    The name predates F5, when holidays counted.
+    """The sessions ``d`` with ``a < d <= b`` on the session calendar of ``domain/trading_days.py``
+    (weekdays minus market holidays), despite the name.
     """
     n = 0
     d = a + timedelta(days=1)
@@ -192,12 +142,10 @@ def weekdays_between(a: date, b: date) -> int:
 def entry_clock(
     calendar: Sequence[date], asof: date, arm_until: date | None
 ) -> tuple[int | None, int | None]:
-    """``(sessions left, sessions since it closed)`` for the entry window, one of them set: ``None, None`` with no
-    ``arm_until``; ``(left, None)`` while the window is open; ``(None, closed)`` once it is not, with ``closed`` = the
-    bar sessions after ``arm_until`` through the as-of. Open = the first session after the as-of is on or before
-    ``arm_until`` (F3 — the call path's own lapse test, ``signals.common.entry_signal_is_live``), so an open window
-    has at least one session left; a closed one reads ``0`` until a session after ``arm_until`` has printed (a
-    recorded card from before F3 could be Armed on its window's own last night, with no session left).
+    """``(sessions left, sessions since it closed)`` for the entry window, at most one set; ``None,
+    None`` with no ``arm_until``. Open = the first session after the as-of is on or before
+    ``arm_until``, so an open window has at least one session left; ``closed`` counts the bar
+    sessions after ``arm_until`` through the as-of.
     """
     if arm_until is None:
         return None, None
@@ -207,11 +155,10 @@ def entry_clock(
 
 
 def last_session(asof: date, arm_until: date | None) -> date | None:
-    """The entry window's LAST SESSION — the latest session on or before ``arm_until`` (``arm_until`` itself unless
-    it falls on a weekend or a market holiday) — while the window is open on night ``asof`` (``entry_clock``'s test,
-    F3), else ``None``. With one session left it is the first session after the as-of: the day the page names in
-    "1 session left: <date>". On the ONE session calendar (``domain/trading_days.py``), so a future date with no IWM
-    bar is known."""
+    """The entry window's last session (the latest scheduled session on or before ``arm_until``)
+    while the window is open at ``asof`` (``entry_clock``'s test), else ``None``. On the scheduled
+    calendar, so a future date with no bar is known.
+    """
     if arm_until is None or next_scheduled_day(asof) > arm_until:
         return None
     d = arm_until
@@ -409,8 +356,9 @@ def window_end(arm_until: date | None, exit_by: date | None) -> date | None:
 def catalysts_in_window(
     catalysts: Iterable[Catalyst], start: date, end: date | None, origin: date
 ) -> tuple[CatalystTick, ...]:
-    """The dated catalysts with ``start <= date <= end`` (a card with no clock to bound them places none), each
-    once by id, by date then label. ``passed`` = dated before the countdown ``origin`` (F2)."""
+    """The dated catalysts with ``start <= date <= end`` (none with no ``end``), each once by id, by
+    date then label. ``passed`` = dated before the countdown ``origin``.
+    """
     if end is None:
         return ()
     seen: set[UUID] = set()
@@ -510,7 +458,7 @@ class Row:
     sessions_into: int | None
     sessions_left: int | None
     closed_ago: int | None
-    last_session: date | None  # the window's last session while open (F3)
+    last_session: date | None  # the window's last session while open
     hold_days: int | None
     member_clocks: tuple[MemberClock, ...]
     catalysts: tuple[CatalystTick, ...]
@@ -587,13 +535,11 @@ def entry_windows(
     not_yet_created: int = 0,
     origin: date | None = None,
 ) -> EntryWindows:
-    """The whole page for ``asof``. ``origin`` = where the countdowns (``hold_days``, a catalyst's ``passed``) count
-    from (F2); the as-of when none is given.
-
-    ``cards`` = the counted cards ``(id, name)``; ``nights`` = each card's ``calls`` rows at or before the as-of;
-    ``recorded`` = the winning card of every night of every run, keyed ``(thesis id, night)``; ``closes`` = the
-    armed names' closes (a flagged name need not be there: it is never read); ``flagged`` = ``security_id ->
-    reason`` from ``price_flags``; ``bench`` = ``{"IWM": {day: close}, "SPY": ...}``.
+    """The whole page for ``asof``. ``origin``: where the countdowns (``hold_days``, a catalyst's
+    ``passed``) count from; the as-of when none is given. ``nights``: each card's ``calls`` rows at
+    or before the as-of; ``recorded``: the winning card of every night, keyed ``(thesis id,
+    night)``; ``flagged``: ``security_id -> reason``, never read; ``bench``: benchmark ``{day:
+    close}`` maps by symbol.
     """
     origin = origin or asof
     ordered = sorted(cards, key=lambda c: (c[1].casefold(), str(c[0])))

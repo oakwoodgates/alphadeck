@@ -1,41 +1,9 @@
-"""Fundamentals Multiples (``docs/dashboards/fundamentals-multiples.md``): ONE card's revenue series, name by name
-and link by link. Each name is a small chart of its last quarterly revenue prints, each print placed by its period
-end and DATED by the filing that made it public; each link (and the card) carries the median year-over-year change
-of its counting names above the row. Follows the as-of dial.
-
-PURE: the router reads the card's roster as of the as-of (``thesis_repo.get_asof``, today's roster standing in
-before its first snapshot) and, for each resolved company, the as-of ``fundamentals_facts`` through the same
-point-in-time view the Cockpit builds (the request's one ``known_at, clock = serve_view(asof)`` pair, invariant #1),
-and hands them to ``fundamentals_multiples(...)``, which windows, dates and aggregates them. The whole page is
-cached per (card, clock, as-of) (``dashboards/cache.py``); the Context/Bench toggle is client side. Display only:
-the revenue-acceleration detector reads the same series, and this page only DRAWS it. Nothing here feeds a call,
-scores an idea or writes anything (rule 1).
-
-The rules, in one place:
-- **The series.** ``fundamentals_facts`` rows with ``metric_key == "revenue"`` (the as-of read: the latest version
-  per period end, an active data-quality set-aside already falling back to the version it superseded), on or
-  before the as-of by period end. A row whose own filing date (``valid_from``) is after the as-of cannot occur on
-  a well-formed clock; one is dropped here, never drawn (#1).
-- **The axis.** Calendar quarters (fiscal calendars differ: two names' "Q2" may be different months, so a bar
-  says its period end on hover). The card's axis is the ``QUARTERS`` (twelve) calendar quarters ending at the
-  newest quarter any roster name's latest print falls in, Context and Bench included (the toggle is client side,
-  so the axis must not move with it). A name's bars are its period ends inside that axis.
-- **The dots.** A bar's year-over-year change is against the row for the same period end one year earlier (within
-  ``filings.YOY_TOLERANCE_DAYS``, ``filings.prior_year_row``, the Filing Stream's rule) from the SAME as-of read,
-  the prior row needing no bar of its own. No prior row, or a prior of zero or less: no dot. Two bars in one
-  calendar quarter (a fiscal-year change): the later period end is that quarter's dot.
-- **The medians.** Per calendar quarter, the median of the dots of the row's counting names that have one; drawn
-  only where at least two names contribute (a row with exactly one counting name shows that name's dots as the
-  line). Equal weight, no score. The card line is the same over every counting name ONCE (a company in two links
-  counts once). Context and Bench names are NEVER in a median: they have no median row of their own and no
-  counting name is ever one of them.
-- **The names.** Every roster company is drawn, each ONCE per row it sits in (by ``security_id``; a row with no
-  resolved security by its ticker), in roster order. A name with no revenue series, a name whose series ends before
-  the axis and a name with no resolved security draw an empty frame and are counted, never dropped. A name with
-  fewer than ``THIN_BELOW`` bars is ``thin``: drawn as is and marked.
-- **The rows.** The card's real links in chain order (``thesis.segments`` as loaded; a real link is always a row,
-  even with nobody in it), then a roster link that is not on the card today, then "No link", then Context, then
-  Bench (the last three only when somebody sits in them).
+"""Fundamentals Multiples (``docs/dashboards/fundamentals-multiples.md``): one card's revenue
+series, name by name and link by link. Each name is a small chart of its last quarterly revenue
+prints, placed by period end and dated by the filing that made each public; each link and the card
+carry the median year-over-year change of their counting names. Context and Bench are never in a
+median. Every roster company is drawn; one with no series is counted, never dropped.
+``fundamentals_multiples`` is pure. Display only.
 """
 
 from __future__ import annotations
@@ -178,11 +146,11 @@ def yoy_pct(row: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> float 
 
 @dataclass(frozen=True)
 class Bar:
-    """One quarterly revenue print: placed by its ``period_end`` (``quarter`` = its calendar quarter), DATED by
-    the filing that made it public (``filed``, the picked version's ``valid_from``; ``accession`` + ``url`` = the
-    filing and its EDGAR index). ``first_knowable`` = the earlier date the value was first public, set only when
-    it is earlier than ``filed`` (a re-report), with its accession. ``yoy`` = percent change against the same
-    period a year earlier (``prior_period_end``), ``None`` when there is none."""
+    """One quarterly revenue print, placed by ``period_end`` and dated by the filing that made it
+    public (``filed``, the picked version's ``valid_from``). ``first_knowable``: set only when the
+    value was public earlier than ``filed`` (a re-report). ``yoy``: percent change against the same
+    period a year earlier, ``None`` when there is none.
+    """
 
     quarter: str
     period_end: date
@@ -213,10 +181,11 @@ class LastPrint:
 
 @dataclass(frozen=True)
 class Company:
-    """One roster company. ``state``: ``series`` (five or more bars), ``thin`` (one to four), ``stale`` (a series
-    whose newest print is before the axis: no bar), ``none`` (a resolved company with no revenue stored) or
-    ``unresolved`` (a row with no resolved security). ``periods`` = its revenue period ends stored on or before the
-    as-of. ``set_aside`` = its revenue rows an active set-aside covers."""
+    """One roster company. ``state``: ``series``, ``thin`` (fewer than ``THIN_BELOW`` bars),
+    ``stale`` (newest print before the axis), ``none`` (no revenue stored) or ``unresolved``.
+    ``periods``: its revenue period ends on or before the as-of. ``set_aside``: its revenue rows an
+    active set-aside covers.
+    """
 
     company_key: str
     ticker: str
@@ -265,11 +234,11 @@ class Row:
 
 @dataclass(frozen=True)
 class Counts:
-    """The work shown on the page's quiet line. ``companies`` = distinct roster companies, of which ``counting``
-    sit in at least one real, old or No-link row and ``silent_companies`` only in Context or Bench.
-    ``with_series`` / ``without_series`` split them by whether any revenue period end is stored; ``thin`` and
-    ``stale`` are of the ones with a series (``stale``: the newest print is before the axis). ``set_aside`` =
-    revenue rows covered by an active set-aside on the card's names."""
+    """The work shown on the page's quiet line. ``companies``: distinct roster companies, of which
+    ``counting`` sit in a non-silent row and ``silent_companies`` only in Context or Bench. ``thin``
+    and ``stale`` are of those with a series. ``set_aside``: revenue rows an active set-aside covers
+    on the card's names.
+    """
 
     links_today: int
     old_links: int

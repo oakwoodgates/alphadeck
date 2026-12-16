@@ -1,32 +1,9 @@
-"""Overlap Map (``docs/dashboards/overlap-map.md``): the cards as bubbles joined by the companies they share, the
-data the Venn and the sector grid are drawn from, and the layout. A structure-only view (no prices, no calls) at
-the as-of dial.
-
-PURE: ``overlap_map(cards, identity, ...)`` takes the counted cards as ``dashboards.baskets.cards_as_of`` loaded
-them (each with its roster then) and the master's identity (``securities.master.identity_for``), and returns the
-whole payload; the router only reads, caches and calls it. Display only (``docs/DASHBOARDS.md`` rule 1): nothing
-here feeds a call, scores a card or writes anything.
-
-The rules, in one place:
-- **Who counts.** ``baskets.counted_rows(memberships_of(cards), include_silent)`` and nothing else decides it: a
-  Context / ETFs / Bench row (``is_silent``) is left out unless ``include_silent``, and a row with no resolved
-  security is counted on the quiet line, never matched. No label is named here.
-- **Matching is by ``security_id``.** A company with several rows on one card (several links) counts once for
-  that card; its links ride together on that card's entry.
-- **Pairs.** Every pair of cards sharing at least one company, with the shared count. The page's threshold only
-  hides lines on the client; nothing here depends on it, and ``groups`` holds the answer for each threshold 1-5.
-- **Groups.** At threshold N, cards are joined when they share at least N companies; a group is a connected set
-  of 2+ cards, and a card in no group has "no line".
-- **The layout** is a deterministic force layout (``layout_bubbles``): each card starts from a hash of its id
-  (``hashlib``, never Python's per-process ``hash()``), a fixed number of iterations, a pull toward every card it
-  shares companies with (over ALL pairs; stiffness 1 + ln of the shared count), a SHORT-range push between
-  bubbles that are close, a pull to the middle, and a final pass that leaves no two bubbles touching. The cloud
-  is stretched along its short axis to the box's shape, then scaled uniformly (positions and radii together, so
-  nothing overlaps) into a fixed box. A card sharing no company
-  with any other has no position: it sits in the page's "Shares no names" strip, never dropped.
-- **Sector and business type** are today's master (``identity_for``'s ``business_supersector`` and
-  ``business_type``, the read ``baskets.group_of`` uses); a company with neither carries ``None`` (the page's
-  "Unclassified"), never dropped.
+"""Overlap Map (``docs/dashboards/overlap-map.md``): the cards as bubbles joined by the companies
+they share, the data the Venn and the sector grid are drawn from, and the layout. Structure only (no
+prices, no calls) at the as-of. Companies match by ``security_id``; who counts is
+``baskets.counted_rows``. A card sharing no company has no position and sits in the "Shares no
+names" strip, never dropped. ``overlap_map`` is pure and the layout deterministic
+(``layout_bubbles``). Display only.
 """
 
 from __future__ import annotations
@@ -170,12 +147,9 @@ def layout_bubbles(
     box_w: float = BOX_W,
     box_h: float = BOX_H,
 ) -> list[tuple[float, float, float]]:
-    """``(x, y, r)`` per bubble, in the order of ``keys``, inside the ``box_w`` x ``box_h`` box.
-
-    ``keys`` are stable ids (a card's id as text: they seed each start); ``sizes`` the companies per bubble;
-    ``weights`` maps an index pair ``(i, j)``, ``i < j``, to its shared count (ALL pairs sharing at least one).
-    Pure and deterministic: the same input gives the same output, in any process. No threshold is an input.
-    The result leaves no two bubbles overlapping (centers at least ``r_i + r_j`` apart).
+    """``(x, y, r)`` per bubble, in ``keys`` order, inside the ``box_w`` x ``box_h`` box. ``keys``
+    are stable ids that seed each start; ``sizes``: companies per bubble; ``weights``: ``(i, j)``,
+    ``i < j``, to the shared count. Deterministic in any process; no two bubbles overlap.
     """
     n = len(keys)
     if n == 0:

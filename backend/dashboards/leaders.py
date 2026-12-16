@@ -1,36 +1,8 @@
-"""Leaders (``docs/dashboards/leaders.md``): names across every live card near their 52-week high, leading the
-market, coiling, with insider buying or loud volume, at the as-of dial; the names on several of those lists;
-and the groups where insiders cluster. One row per company, with a chip for every card and link it sits on.
-
-PURE: the router reads the cards (``dashboards/baskets.py``, shared with the Rotation Map and the Cross Radar),
-runs seven display members once per company and hands the readings in as ``LeadersInputs`` (cached per as-of,
-``dashboards/cache.py``); ``leaders(...)`` builds one view per request. Display only: every number here comes
-from a display member's own reading (``signals/display/``); nothing here feeds a call, scores an idea or writes
-anything (rule 1).
-
-The rules, in one place:
-- **The lists** (a name can be on several):
-  near 52-week high = ``range_52w``'s ``pct_off_52w_high`` >= ``NEAR_HIGH_PCT`` (-2.0%);
-  RS leader = ``relative_strength``'s headline key ``leading`` (RS at a fresh 13-week high vs SPY or IWM);
-  coiling = ``vcp``'s headline key ``coiling``;
-  insider buying = ``insider_flow_90d``'s ``buy_count_30d`` >= ``INSIDER_MIN_BUYS`` (1), a CLUSTER when its
-  ``distinct_buyers_30d`` >= ``CLUSTER_MIN_BUYERS`` (2, the Cockpit's Ins 30d accent);
-  volume = ``rvol``'s ``rvol20`` >= the member's own ``LOUD_MULT_20`` (1.5, the Cockpit's "loud" threshold).
-- **No reading** (a name absent from a list for want of data, counted per member on the quiet line, never
-  silently gone): the member returned nothing, or the value the list reads is an honest gap. A thin RS (fewer
-  than ``relative_strength.MIN_BARS`` aligned bars on both benchmarks: no 13-week verdict yet) is no reading,
-  never "not leading".
-- **Who counts / groups:** exactly the Rotation Map's (``dashboards/baskets.py``): Context and Bench left out
-  unless ``include_silent``; each company once (by ``security_id``) with its cards and links folded together.
-  In the insider-cluster Link view a company in two links of a card counts in both; elsewhere once per group.
-- **Insider clusters by group:** a group shows when at least ``GROUP_MIN_NAMES`` (2) of its companies have an
-  open-market buy in the last 30 days; its share is those names out of every company in the group.
-- **A flagged price history.** A company whose data flags reach its price readings at the as-of
-  (``dashboards.baskets.price_flags``, the reader the Cockpit's grayed price cells come from) is on NO list
-  (insider buying included: every list row shows its price columns), never in a list's no-reading count, and
-  out of every insider group (neither its names nor its buyers; the group counts it in ``flagged``). It still
-  counts in ``companies``, and the page names it (``flagged``).
-- **Sort.** Each list carries a default order (the page re-sorts); wording stays neutral.
+"""Leaders (``docs/dashboards/leaders.md``): names across every live card near their 52-week high,
+leading the market, coiling, or with insider buying or loud volume at the as-of; the names on
+several lists; and the groups where insiders cluster. One row per company. Every number comes from a
+display member's own reading (``signals/display/``); a name with no reading is counted, never
+silently gone, and a flagged price history is on no list. ``leaders`` is pure. Display only.
 """
 
 from __future__ import annotations
@@ -124,7 +96,8 @@ def _metric(sig: DisplaySignal | None, key: str) -> float | None:
 
 
 def _note_date(sig: DisplaySignal | None, key: str) -> date | None:
-    """A level metric's print date, off its note ("on 2026-05-29"); ``None`` without a parsable one."""
+    """A level metric's print date, off its note ("on <ISO date>"); ``None`` without a parsable one.
+    """
     note = next((m.note for m in (sig.metrics if sig else []) if m.key == key), None)
     if not note or not note.startswith("on "):
         return None

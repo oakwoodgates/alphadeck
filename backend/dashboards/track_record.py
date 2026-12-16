@@ -1,69 +1,8 @@
-"""Track Record by Cap Tier (``docs/dashboards/track-record.md``): what the tape did after each Armed call, by the
-name's market-cap tier AT THE EVENT, at fixed horizons, against IWM and SPY, with n and how often it held in every
-cell. Follows the as-of dial.
-
-PURE: the router reads the Scoreboard's own arm episodes (``scoreboard.record.scoreboard_records``, the honesty
-filters unchanged) and, per company, the point-in-time bars, share facts (the Workbench's and the filing covers')
-and split list through the request's one ``serve_view(asof)`` pair; it hands them in as ``EpisodeIn`` /
-``CompanyData`` / ``Benchmarks`` / ``Market`` and
-``assemble(...)`` builds the page's whole read ONCE per (edition, honesty policies, clock, as-of) in the shared
-dashboard cache (``dashboards/cache.py``). Tiering, slicing, filtering and the entry toggle are the page's, from
-that one read. Display only: nothing here feeds a call, scores an idea or writes anything (rule 1). A cap tier is a
-slicing dimension, never a call input or sizing (#4); every figure is a close, a fact or a count the system already
-holds, and the model never writes one (#3). Nothing here, or on the page, says a signal "works": it states what
-happened, with the four things the rule asks for (horizon, comparison, n, how often it held).
-
-The rules, in one place. This is our own simple table, stated here and on the page.
-- **The events** are the Scoreboard's arm episodes, unchanged (``replay.episodes.derive_episodes`` over the honest
-  timeline): keyed (card, name, arm date), a re-arm is a new episode. An episode the Scoreboard leaves out of its
-  metrics is left out of every cell here and COUNTED, never dropped: a ``censored_start`` one (armed on the card's
-  first recorded night), an ``ingest_flagged`` one, and one whose company is on the flagged-price list
-  (``baskets.price_flags``) (and so are all the ``price_feed_stopped`` ones but one). **The one exception**
-  (operator decision 2026-11-04, revised the same day): a name whose ONLY price flag is ``price_feed_stopped``
-  AND whose company really ENDED (the nightly's closed
-  classifier, ``tape_health.classify_stop``, carries a ``closed_at`` for it) is counted: its bars are read up to
-  where they stop and a horizon past the stop reads path ended. Every other stopped feed stays left out, for its
-  honest reason: ``no_longer_priced`` (the company sits on no live card, so the nightly stopped fetching its
-  prices; the company still trades) or ``feed_stopped`` (still on a card: a data fault). Any other flag, alone
-  or beside a stopped feed, leaves the episode out as ever (``flagged``).
-- **Horizons count SESSIONS of the name's own bars**, never calendar days: the Nth bar after the entry bar (5, 10,
-  20 and 60) plus "to exit_by" (the last bar on or before the episode's own ``exit_by``, the Scoreboard's
-  ``forward_return`` window). A horizon whose bar is not there is not counted. It reads **maturing** when the market
-  has not yet had that many sessions since the entry (or the name's tape is current and simply has not reached it),
-  and **path ended** when the market HAS had them and the name's tape stops more than ``stale_days`` calendar days
-  short of the market's last bar (a delisting, a halt, a stale tape: the recency monitor's own threshold).
-  "The market" is SPY's bar dates, IWM's when SPY has none (the Narrative Index's session calendar). With no market
-  tape at all nothing can read path ended.
-- **Entry.** The page's default (and the ``opening`` table's) is the NEXT SESSION's close, the first close strictly
-  AFTER the arm date: the first session the operator could have acted on a call recorded at 22:30 ET (operator
-  decision 2026-10-30). The toggle's other entry is the Scoreboard's own entry close, the first close on or after
-  the arm date (the arm night's own), so "to exit_by" there reconciles with its ``forward_return`` to the cent. A
-  row carries both.
-- **Return** = horizon close / entry close - 1, as traded (no dividends). **Comparison** = the same span on IWM and
-  on SPY, each benchmark's close on the entry bar's DATE and the horizon bar's DATE (an exact date, never a stale
-  stand-in; a missing benchmark bar leaves that comparison blank, counted). **Excess** = the name's return minus the
-  benchmark's.
-- **Market cap AT THE EVENT** (``CLAUDE.md``, ``docs/BACKTEST.md`` "Sliced by market cap"): the close of the last
-  session BEFORE the arm date, put back to the price as traded that day, times the share count PUBLIC before the
-  arm date, picked by ``dashboards.market_cap.shares_at_event`` (operator sign-off 2026-11-04): the newest
-  Workbench count (by cover date) public before it (F9: its filing's acceptance, else its ratification), else the
-  filing cover's count the nightly stores (``fact_fundamentals``, ``shares_out_cover_xbrl``) by the Market Map's
-  own rule judged at the event's date (only cover rows public before it, by their acceptance, else 06:00 market
-  time on their filing date; a 10-Q filer; the newest filed within 200 days of the event; at least 10,000 shares).
-  ``source`` names which (``workbench`` / ``cover``). Divided by the ADS ratio when known, with a split between the
-  count's own date and the close putting the count on the close's scale (``domain.splits.scale_after``): the Peer
-  Table's own pure ``cap_cell`` with the inputs chosen at the event, so the pages cannot disagree on the
-  arithmetic. A cap that cannot be pinned (no close before the event, no share count public before it, an unread
-  ADS ratio) is **unpinned**: counted, never dropped, never guessed; when the filing cover's count was refused,
-  ``note`` says why (too old, not a share count, not a 10-Q filer). Every cap is approximate.
-- **Liquidity at the event** = the mean close times volume over the last 20 volume-bearing sessions before the arm
-  date (``signals.display.volume_regime`` run at the event date): under $1M, $1M to $10M, $10M and over (PROPOSED
-  bands); unpinned when fewer than 20 volume-bearing bars precede the event.
-- **Cells.** A cell holds, for the episodes of one row that have a counted span at that horizon (and a comparison, when
-  one is picked): n, the median excess (the median raw return under "raw"), the hit rate (the share above zero), the
-  interquartile range (linear interpolation between order statistics) and the medians of the name's and the
-  benchmark's raw returns. **A cell with n under 10 is too small to read** (``MIN_N``): the page prints its n only.
-  The pooled row is the whole counted set and is always last.
+"""Track Record by Cap Tier (``docs/dashboards/track-record.md``): what the tape did after each
+Armed call (the Scoreboard's arm episodes), by the name's market-cap tier at the event, at fixed
+session horizons, against the benchmarks, with n and how often it held in every cell. A cell with n
+under ``MIN_N`` is too small to read. A left-out episode is counted, never dropped; an unpinned cap
+is never guessed. A tier is never a call input (invariant #4). Display only.
 """
 
 from __future__ import annotations
@@ -104,7 +43,7 @@ MIN_N = 10
 # ended" rather than "maturing". The router passes ``Settings.tape_stale_days``, the recency monitor's threshold.
 STALE_DAYS = 5
 
-# Liquidity bands (PROPOSED, the plan's): each lower bound in dollars of 20-day average volume at the event; a
+# Liquidity bands: each lower bound in dollars of 20-day average volume at the event; a
 # value on a bound belongs to the higher band (the cap tiers' rule).
 LIQUIDITY_BANDS: tuple[tuple[str, float], ...] = (
     ("under_1m", 0.0),
@@ -260,10 +199,10 @@ def _counted(entry: Bar, end: Bar, bench: Benchmarks) -> Span:
 def session_span(
     bars: Sequence[Bar], entry_i: int | None, sessions: int, bench: Benchmarks, market: Market
 ) -> Span:
-    """The return over ``sessions`` of the name's own bars after the entry bar. A bar that is not there reads
-    ``path_ended`` when the market has had that many sessions since the entry and the name's tape is behind it, else
-    ``maturing``; with no entry bar at all, ``path_ended`` when the tape is behind the market, else ``maturing``
-    (tonight's bar is not in yet)."""
+    """The return over ``sessions`` of the name's own bars after the entry bar. A missing bar reads
+    ``path_ended`` when the market has had those sessions and the name's tape is behind it, else
+    ``maturing``.
+    """
     name_last = bars[-1].d if bars else None
     if entry_i is None:
         return Span("path_ended" if market.behind(name_last) else "maturing")
@@ -353,19 +292,10 @@ def event_cap(
     view_day: date,
     cover_rows: Sequence[Mapping[str, Any]] = (),
 ) -> EventCap:
-    """The approximate market cap AT THE EVENT, by the Peer Table's rule (``cap_cell``) with the inputs chosen at
-    the arm date: the close of the last session BEFORE it, and the share count PUBLIC before it
-    (``dashboards.market_cap.shares_at_event``): the newest Workbench fact (by cover date) public before it (F9:
-    its filing's acceptance, else the instant it was ratified), else the filing cover's count (``cover_rows``) by
-    the Market Map's rule judged at the arm date. A count filed on or after the arm date is never used, even when
-    its cover date is earlier (the lookahead the cover date alone allowed).
-
-    The bars are on the VIEW's price scale (``view_day``: the splits in force by the view's day applied), so the close
-    is put back to the price AS TRADED that session (divided by ``scale_after`` from that session through the view's
-    day) before ``cap_cell`` puts the share count on the same footing with the splits between the count's own date
-    and the close's: both sides on one basis, never an adjusted price times a pre-split count. ``gap`` names why a
-    cap cannot be pinned (``no_price`` | ``no_shares`` | ``ads_unread`` | ``basis_unsettled`` | ``no_cap``); ``source``
-    is kept only when a cap came out, and a refused filing-cover count's reason only when none did.
+    """The approximate market cap at the event: ``cap_cell`` over the last close before the arm
+    date, put back to the price as traded, and the share count public before it
+    (``shares_at_event``). ``gap`` names why a cap cannot be pinned; ``source`` is kept only when a
+    cap came out, a refused cover count's reason only when none did.
     """
     i = (
         bisect_left(bars, arm_date, key=lambda b: b.d) - 1
@@ -504,9 +434,9 @@ def feed_stopped_only(ep: EpisodeIn) -> bool:
 
 
 def feed_ended(ep: EpisodeIn) -> bool:
-    """Is the episode COUNTED although its price feed stopped (operator decision 2026-11-04)? Only when the stopped
-    feed is the sole price flag and the COMPANY ended: its bars are true up to the stop, and a horizon past it
-    reads path ended. A company that still trades (we simply stopped fetching) is not an ended path.
+    """Is the episode counted although its price feed stopped? Only when the stopped feed is its
+    sole price flag and the company ended: its bars are true up to the stop. A company that still
+    trades is not an ended path.
     """
     return feed_stopped_only(ep) and ep.company_ended
 
@@ -739,13 +669,10 @@ class HorizonCount:
 
 @dataclass(frozen=True)
 class Counts:
-    """What the page rests on, for the quiet work line. ``episodes`` = every Scoreboard episode in the record at the
-    as-of; ``counted`` = those in the cells; the three ``left_out_*`` = those set aside (each episode once, in the
-    order flagged price history, censored start, ingest flag); ``unpinned_cap`` / ``unpinned_liquidity`` = counted
-    episodes with no cap tier / no liquidity band; ``counted_feed_stopped`` = counted episodes whose company's price
-    feed has stopped (a subset of ``counted``: their later horizons read path ended); ``cap_from_cover`` = counted
-    episodes whose cap rests on the filing cover's share count (not ratified; the rest of the pinned caps rest on a
-    Workbench count); ``arm_night`` / ``next_session`` = per horizon, how the counted episodes read.
+    """What the page rests on, for the quiet work line. ``episodes``: every Scoreboard episode at
+    the as-of; ``counted``: those in the cells; ``left_out_*``: those set aside, each once;
+    ``unpinned_*``: counted episodes with no cap tier or liquidity band; ``cap_from_cover``: counted
+    episodes whose cap rests on a filing cover's count.
     """
 
     episodes: int

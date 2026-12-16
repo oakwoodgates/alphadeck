@@ -1,80 +1,9 @@
-"""The shared FILING reader (``docs/DASHBOARDS.md`` rule 7): "what did this company file, and what did the
-system store of it", normalized to ONE row shape so every page that shows it reads the same rows. Built with the
-Filing Stream, shared since the Read-Throughs table.
-
-Every row is a ``FilingRow``. The sources, each read through the SAME point-in-time view the Cockpit builds
-(``baskets.per_company`` over ``PointInTimeData``, with the request's one ``known_at, clock = serve_view(asof)``
-pair; invariant #1), plus one plain SELECT for the Form 4/A filings:
-
-- ``8k``: ``pit.corporate_event_facts``, sorted under ``filed``.
-- ``form4``: ``pit.insider_txns`` grouped by accession, under the SEC acceptance as a market-time date (else the
-  instant we first held it, the public clock's own rule for a filing with no acceptance).
-- ``form4a``: the ``insider_amendment`` records (one SELECT) plus the rows an applied 4/A put on the Form 4 tape,
-  under ``filed`` (else the acceptance date).
-- ``stake``: ``pit.activist_stake_facts``, under ``filed``.
-- ``revenue``: ``pit.fundamentals_facts`` (``revenue``) grouped by accession, under ``valid_from`` (the 10-Q /
-  10-K filing date).
-- ``filing``: ``pit.filing_index``, the company's EDGAR filing index (migration 0070: every form its submissions
-  index lists, ``filings.recent``), under ``filed``. One row per filing NOT already shown by a richer row: an index
-  row whose accession any other row carries (an 8-K, a Form 4 or 4/A, a 13D/G, a revenue print, a split, a
-  dilution or a catalyst) is dropped, so each filing shows once (``rows_for_company``). A prospectus supplement
-  (424B / 424H / 424I / 497 / FWP) and an index-only Form 3/4/5 or a Form 144 notice (``FOLD_FORM_144``) are
-  ROUTINE rows in their own fold group (``FOLD_GROUPS``), beside the routine Form 4s: a page folds them quietly,
-  never drops them.
-- ``split``: ``pit.split_events``, under the split's own publication as the view knows it.
-- ``dilution``: ``pit.dilution_facts``, under ``valid_from`` (the issuance date).
-- ``catalyst``: ``pit.catalyst_facts``, under ``valid_from`` (its event date).
-- ``ratified`` (the wire kind of every row below, told apart by the row's ``form``):
-  ``pit.cash_burn_facts`` / ``shares_outstanding_facts`` / ``revenue_mix_facts``. A row a person set
-  (``ratified_by`` set to anything but ``auto``) is dated by the instant it was set (the public clock's own instant
-  for those three tables): a share count or cash value (a PLATFORM value, the data tenant's) is a "verified value",
-  "Verified by the steward on <day>" or "Verified (carried over from V1)"; the user's own purity (their workspace)
-  is a "ratified fact", "Ratified by you on <day>". A row whose ``ratified_by`` is empty or ``auto`` (applied by the
-  machine: a 10-Q cover figure, an automated feed) is a "stored fact", under its ``valid_from`` (its cover or filing
-  date) with the day we stored it in the detail: an ingest batch never reads as a day of ratifications. WHO set a
-  row is a kind on the wire (``set_by``: ``you`` / ``steward`` / ``carried``), never an email; the words are
-  ``platform_values.words`` (V2 W5d).
-
-The rules, in one place:
-
-- **Pure normalizers.** Each ``rows_from_*`` takes the plain row dicts the point-in-time view returns and builds
-  ``FilingRow``s. No clock, no database, no network: hand-testable. The page's words (headline, detail, tags) are
-  built HERE, neutral: what the data shows, never a verdict. A tag is a PURE FIELD PREDICATE over the stored row
-  (``issuer self-filing``, ``internal transfer``, ``10b5-1 plan``): it never mutates a row, and a missing field
-  asserts nothing (a ``NULL`` ``aff_10b5_1`` is not "no plan"; a ``NULL`` footnote list is not "none stated").
-- **Facts only.** The reader holds what the ingest stores: 8-Ks (with item codes), Form 4s and 4/As, 13D/G
-  stakes, the 10-Q / 10-K revenue series, splits, convertible-note dilution, catalysts, the ratified or stored
-  facts, and every other form in the company's EDGAR index (an S-1, a 424B5, a DEF 14A, ...) as a bare
-  ``filing`` row: its form and primary document, nothing read from inside it. The index is EDGAR's ``recent``
-  window (at least a year, or the last 1,000 filings, whichever reaches further); older filings are not stored.
-- **Not applied here.** The Cockpit's insider column screens a code-P row against the day's low price and an
-  implausible dollar size (they need the price bars and the split scale). The reader does not: it never writes
-  "open market", a code-P row with no tag is a purchase and nothing more.
-- **Form 4s come through the Cockpit's resolved read.** An APPLIED 4/A's rows replace the original's rows on that
-  tape (``domain.insider_amendments``), carrying the 4/A's accession and ``amends_accession``. They are folded
-  into the 4/A's own row, never shown as a second filing; the 4/A itself is a filing shown as filed (its
-  standing lives on the Admin "Insider amendments" page).
-- **A source URL is never made up.** A stored ``source_ref`` that is an http(s) URL is used as is; else the
-  EDGAR filing-index URL is built from the company's CIK and the accession (``filing_index_url``); else the row
-  has no link.
-- **Window.** ``read_filing_rows(..., days=N)`` keeps rows dated from ``asof - N days`` through ``asof``,
-  inclusive. A row dated after the as-of cannot occur on a well-formed clock; one is dropped, never shown (#1).
-- **Kinds.** ``read_filing_rows(..., kinds=...)`` reads ONLY the named kinds: every other kind's read and SQL is
-  skipped outright, not read and filtered (``None``, the default, is every kind, as before). A page that wants one
-  family (Insider Buying: ``FORM4_KINDS``) names it. The rows of a kind it does read are the same rows the full read
-  returns for it. The one cross-kind rule, the filing-index dedupe, compares against the kinds read, so a ``filing``
-  row is only deduped against the richer kinds in ``kinds``.
-- **Kept per company.** Inside a page compute ``read_filing_rows`` keeps each company's rows as a piece of the
-  shared dashboard cache (``baskets.per_company(piece=...)``, ``docs/DASHBOARDS.md`` rule 7), so a recompute after
-  a basket edit reads no company and one after a company's change stamp reads that company alone. EXACT REUSE
-  ONLY: the piece is named by the kinds read and the window length (``filings_piece``: ``filings.all.365d``,
-  ``filings.form4+form4a.60d``), and a stored result is reused only for the same shown ticker and tenant. A
-  narrower window is never served by filtering a wider stored one (the 4/A SELECT is windowed, and the 4/A merge
-  and the filing-index dedupe depend on which records are in view). The 4/A SELECT runs only when at least one
-  company is read. The stored tuples are shared between pages: a ``FilingRow`` is frozen and holds only immutable
-  values, so no caller can change one.
-
-Display only (rule 1): this module READS (the point-in-time view, one SELECT) and writes nothing.
+"""The shared filing reader (``docs/DASHBOARDS.md`` rule 7): what a company filed and what the
+system stored of it, as one row shape (``FilingRow``) every filing page reads. Each source is read
+through the point-in-time view (``baskets.per_company``) on the request's ``serve_view`` pair
+(invariant #1), plus one SELECT for the Form 4/A records. The ``rows_from_*`` normalizers are pure
+and word rows neutrally; a tag is a field predicate and asserts nothing from a missing field. A
+source URL is never made up.
 """
 
 from __future__ import annotations
@@ -154,12 +83,9 @@ SEC_FILING_KINDS: frozenset[FilingKind] = frozenset(
 FORM4_KINDS: frozenset[FilingKind] = frozenset({"form4", "form4a"})
 ALL_KINDS: frozenset[FilingKind] = frozenset(KIND_ORDER)
 
-# THE FOLD GROUPS — the routine rows a page folds into one quiet line (honest loudness, Workbench principle 3: the
-# common noise goes quiet, the exception stays loud; nothing is removed). MEASURED on a dev copy of prod
-# (2026-10-29, 62 cards, 925,651 index rows): one shelf issuer lists 26,439 filings a year, 26,035 of them prospectus
-# paper (JPM: 424B2 22,965, FWP 1,817, 424B3 1,217, 424B8 36), and 15,254 index rows of form "4" plus 6,523 of form
-# "3" are filings the Form 4 tape holds no transaction row for (derivative-only, or the company as the reporting
-# owner of another issuer). Shown as loud rows they drowned the stream and outshouted the parsed routine Form 4s.
+# The fold groups: the routine rows a page folds into one quiet line (WB#3: the common noise goes
+# quiet, the exception stays loud; nothing is removed). Shelf prospectus paper and index-only
+# ownership forms would otherwise drown the stream.
 FoldGroup = Literal["form4", "prospectus", "ownership"]
 FOLD_GROUPS: tuple[FoldGroup, ...] = ("form4", "prospectus", "ownership")
 # a prospectus supplement or free-writing prospectus: the 424B / 424H / 424I families, FWP, and a fund's 497
@@ -169,8 +95,8 @@ PROSPECTUS_FORMS: frozenset[str] = frozenset({"FWP"})
 # the ownership forms as an EDGAR index row: one reaching the stream is a filing no tape row claims (the dedupe in
 # ``rows_for_company`` drops every index row a stored Form 4 / 4/A already shows), so there is nothing parsed to say
 OWNERSHIP_FORMS: frozenset[str] = frozenset({"3", "4", "5", "3/A", "4/A", "5/A"})
-# Form 144 — an insider's notice of an INTENDED sale: the loudness class of a Form 4 sale (~23,000 a year on the dev
-# copy), so it folds with the ownership group. THE OPERATOR'S FLAG: set ``FOLD_FORM_144 = False`` and every 144 /
+# Form 144 — an insider's notice of an INTENDED sale: the loudness class of a Form 4 sale, so it
+# folds with the ownership group. THE OPERATOR'S FLAG: set ``FOLD_FORM_144 = False`` and every 144 /
 # 144/A is a loud row again (nothing else changes).
 FOLD_FORM_144: bool = True
 FORM_144_FORMS: frozenset[str] = frozenset({"144", "144/A"})
@@ -225,19 +151,10 @@ RowSetter = Literal["you", "steward", "carried"]
 
 @dataclass(frozen=True)
 class FilingRow:
-    """One filing-derived fact for one company, in the shape every filing page shares.
-
-    ``form`` = the form as filed ("8-K", "4/A", "SC 13D", "10-Q") or the row's own label ("split", "catalyst",
-    "ratified fact", "stored fact"). ``date`` = the PUBLIC date the row counts from (the day it sorts under). ``headline`` = one
-    neutral line; ``detail`` = the lines the expanded row shows. ``url`` = the filing's EDGAR index (or the
-    stored source), ``None`` when none is known. ``routine`` = a fold candidate: a Form 4 holding no code-P
-    purchase, a prospectus supplement or an index-only Form 3/4/5 (``FOLD_GROUPS``). ``fold`` = the fold group a
-    routine row belongs to (``None`` for every row that is not routine). ``usd`` = the row's dollar size when it
-    has one (a Form 4's purchases minus sales, a dilution's principal). ``set_by`` / ``ratified_on`` = who set
-    the row, as a kind and never an email (``you``: the reader's own purity; ``steward``: the steward verified a
-    shared value; ``carried``: a value verified in V1 and carried over), and the market-time day it was set, on a
-    row a person set (``None`` on every other row, and on a row the machine applied or a feed stored: nobody set
-    it); the Evidence Ledger's authority classes read them.
+    """One filing-derived fact for one company. ``form``: the form as filed or the row's own label;
+    ``date``: the public date it counts from; ``url``: ``None`` when no source is known; ``routine``
+    / ``fold``: a fold candidate and its group (``FOLD_GROUPS``); ``set_by`` / ``ratified_on``: who
+    set it, as a kind (never an email), and the day; ``None`` when nobody set it.
     """
 
     security_id: UUID
@@ -306,10 +223,9 @@ _UNITS: tuple[tuple[str, float, int], ...] = (
 
 
 def fmt_compact(v: float, *, dollars: bool = True, symbol: str = "$") -> str:
-    """A big number in one figure ("$41.2M", "84.2M", "$845.0K"; "CN¥1.2B" with ``symbol``, a stored cash/burn
-    value's own currency from ``domain.cash_currency.currency_symbol``, never converted). THE ROLLOVER RULE: the figure
-    is rounded to what the page shows (a whole number below a thousand, one decimal above), and one that rounds up to
-    1,000 moves to the next unit, so 999,949 reads "$999.9K" and 999,950 reads "$1.0M", never "$1000.0K".
+    """A big number in one figure ("$41.2M", "84.2M"; ``symbol`` = a stored value's own currency,
+    never converted). A figure that rounds up to 1,000 moves to the next unit: 999,950 reads
+    "$1.0M", never "$1000.0K".
     """
     sign = "-" if v < 0 else ""
     a = abs(v)
@@ -450,12 +366,10 @@ def _norm_entity(name: str | None) -> str:
 
 
 def is_issuer_self(txn: Mapping[str, Any], issuer_name: str | None) -> bool:
-    """Did the ISSUER file this Form 4 on ITSELF (reporting owner == issuer)? The reader's OWN copy of a rule two
-    other modules each hold privately (``signals/insider_conviction._is_issuer_self`` and
-    ``signals/display/insider_flow._is_issuer_self``, the seam's duplicate-with-pointer pattern: this module
-    cannot import ``signals/``; re-sync by hand if they change). CIK equality (leading zeros ignored) is
-    canonical; the filer name against the issuer's name (the row's own ``issuer_name``, else the master's)
-    covers rows stored before the CIKs were captured. A missing CIK or name only ever KEEPS the row untagged.
+    """Did the issuer file this Form 4 on itself? A copy of the ``_is_issuer_self`` rule in
+    ``signals/`` (this module cannot import it): keep them in sync. CIK equality (leading zeros
+    ignored) decides; the filer name against the issuer's name covers rows with no CIKs. A missing
+    CIK or name keeps the row untagged.
     """
     oc, ic = txn.get("rpt_owner_cik"), txn.get("issuer_cik")
     if oc and ic and str(oc).strip().lstrip("0") == str(ic).strip().lstrip("0"):
@@ -619,7 +533,7 @@ def _form4_group(
         date=dated,
         headline=f"{filer}: " + "; ".join(summaries),
         detail=tuple(detail),
-        # S31: the filing's own issuer CIK first (a linked predecessor's Form 4 sits under its own CIK)
+        # the filing's own issuer CIK first (a linked predecessor's Form 4 sits under its own CIK)
         url=filing_index_url(first.get("issuer_cik") or who.cik, accession),
         accession=accession,
         tags=tuple(tags),
@@ -632,12 +546,11 @@ def _form4_group(
 def rows_from_insider_txns(
     rows: Iterable[Mapping[str, Any]], who: Who, *, history: InsiderHistoryFlag | None = None
 ) -> list[FilingRow]:
-    """One row per Form 4 filing: the stored transaction rows GROUPED BY ACCESSION, the transactions summed by
-    code. A group of an applied 4/A's emitted rows (``amends_accession``) is a ``form4a`` row; ``merge_4a``
-    folds it into the 4/A's own record row. A group that cannot be dated at all (no acceptance and no recorded
-    instant: impossible from the point-in-time view) is left out. ``history`` = the steward's standing insider
-    history flag on the company: a row holding a trade dated before its cutoff carries
-    ``TAG_INSIDER_HISTORY_MIXED`` (shown, never dropped)."""
+    """One row per Form 4 filing: the stored transaction rows grouped by accession, summed by code.
+    A group of an applied 4/A's rows (``amends_accession``) is a ``form4a`` row for ``merge_4a``.
+    ``history``: the steward's standing insider history flag; a row with a trade before its cutoff
+    carries ``TAG_INSIDER_HISTORY_MIXED`` (shown, never dropped).
+    """
     groups: dict[str, list[Mapping[str, Any]]] = {}
     for r in rows:
         groups.setdefault(str(r.get("accession") or ""), []).append(r)
@@ -685,7 +598,8 @@ def rows_from_amendments(rows: Iterable[Mapping[str, Any]], who: Who) -> list[Fi
                 date=day,
                 headline=f"4/A{by} {amends}",
                 detail=tuple(detail),
-                # S31: the filing's own issuer CIK first (a linked predecessor's 4/A sits under its own CIK)
+                # the filing's own issuer CIK first (a linked predecessor's 4/A sits under its
+                # own CIK)
                 url=filing_index_url(r.get("issuer_cik") or who.cik, accession),
                 accession=str(accession) if accession else None,
             )
@@ -696,9 +610,9 @@ def rows_from_amendments(rows: Iterable[Mapping[str, Any]], who: Who) -> list[Fi
 def merge_4a(
     form4a_from_tape: Sequence[FilingRow], records: Sequence[FilingRow]
 ) -> list[FilingRow]:
-    """One row per 4/A accession. The record row (the filing as filed) leads; the rows an applied 4/A put on the
-    Form 4 tape fold into its detail and set its dollar size. A tape group with no record row in view (a 4/A
-    whose record sits outside the gate or the window) stays a row of its own: a filing is never dropped.
+    """One row per 4/A accession. The record row leads; the rows an applied 4/A put on the Form 4
+    tape fold into its detail and set its dollar size. A tape group with no record row in view stays
+    a row of its own: a filing is never dropped.
     """
     tape = {r.accession: r for r in form4a_from_tape if r.accession}
     out: list[FilingRow] = []
@@ -810,10 +724,10 @@ def _yoy_words(row: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> str
 
 
 def rows_from_revenue(facts: Iterable[Mapping[str, Any]], who: Who) -> list[FilingRow]:
-    """One row per filing that carries a revenue print (``metric_key == 'revenue'``), GROUPED BY ACCESSION: the
-    headline is the latest period the filing states, with its year-over-year change when the same fiscal period
-    a year earlier is in the same as-of read. A row whose first-knowable date is before the carrying filing's is
-    a re-report (a later filing restating a period): tagged, with the first-knowable date in the detail.
+    """One row per filing that carries a revenue print, grouped by accession: the headline is the
+    latest period it states, with the year-over-year change when the same period a year earlier is
+    in the read. A row first knowable before its carrying filing is a re-report: tagged, with the
+    first-knowable date in the detail.
     """
     rev = [f for f in facts if f.get("metric_key") == "revenue"]
     groups: dict[str, list[Mapping[str, Any]]] = {}
@@ -868,12 +782,11 @@ def rows_from_revenue(facts: Iterable[Mapping[str, Any]], who: Who) -> list[Fili
 
 
 def rows_from_filing_index(facts: Iterable[Mapping[str, Any]], who: Who) -> list[FilingRow]:
-    """One row per filing in the company's EDGAR index (migration 0070), under its ``filed`` date: the form as
-    filed and its primary document ("S-1 · s1.htm"; the bare form when EDGAR left the document blank). Nothing
-    is read from inside the filing: no detail lines, no tags. A prospectus supplement or an index-only Form 3/4/5
-    is ROUTINE in its fold group (``index_fold``); every other form stays a loud row. The link is the stored
-    ``source_ref`` (the EDGAR filing-index page), else the index URL built from the CIK and the accession.
-    ``rows_for_company`` drops a row whose accession a richer row already shows."""
+    """One row per filing in the company's EDGAR index, under its ``filed`` date: the form and its
+    primary document, nothing read from inside it. A prospectus supplement or an index-only
+    ownership form is routine in its fold group (``index_fold``); every other form stays loud.
+    ``rows_for_company`` drops a row whose accession a richer row shows.
+    """
     out: list[FilingRow] = []
     for f in facts:
         filed = _day(f.get("filed")) or _day(f.get("valid_from"))
@@ -914,10 +827,9 @@ def _accession_key(accession: str | None) -> str | None:
 
 
 def split_public_date(row: Mapping[str, Any], clock: Literal["record", "public"]) -> date | None:
-    """The split's own publication as the view knows it. On the public clock the row's ``recorded_at`` IS its
-    public instant (``db.public_clock``: the start of the market day of the earliest filing or session any of its
-    versions carries); on the live record clock ``recorded_at`` is only when we stored it, so the earlier of the
-    row's own ``valid_from`` (its first SEC filing, else its first session) and its effective date stands.
+    """The split's own publication as the view knows it. On the public clock the row's
+    ``recorded_at`` is its public instant (``db.public_clock``); on the record clock ``recorded_at``
+    is only when we stored it, so the earlier of ``valid_from`` and the effective date stands.
     """
     if clock == "public" and isinstance(row.get("recorded_at"), datetime):
         return et_date(row["recorded_at"])
@@ -1112,11 +1024,9 @@ def _source_line(f: Mapping[str, Any]) -> str:
 
 
 def rows_from_catalysts(facts: Iterable[Mapping[str, Any]], who: Who) -> list[FilingRow]:
-    """One row per catalyst, dated by its event date (``valid_from``; a future-dated one appears once its day
-    passes, the as-of read sees to that). A company catalyst is shared data (the data tenant): one a person
-    ratified says who as a kind ("Verified by the steward on <day>", never an email); one with no ``ratified_by``
-    (an automated feed) or ``auto`` says it was not operator-ratified, in the detail. The card-level catalysts are
-    the Catalyst Calendar's.
+    """One row per company catalyst, dated by its event date (``valid_from``). One a person ratified
+    says who as a kind, never an email; one with no ``ratified_by`` or ``auto`` says it was not
+    ratified. Card-level catalysts are the Catalyst Calendar's.
     """
     out = []
     for f in facts:
@@ -1154,13 +1064,11 @@ def rows_from_catalysts(facts: Iterable[Mapping[str, Any]], who: Who) -> list[Fi
 
 
 def _share_count_public(f: Mapping[str, Any]) -> datetime | None:
-    """The instant the public clock counts a stored share count from, when a filing publication is stored for it
-    (F9, ``db.public_clock``; operator decision 2026-11-04), else ``None``. Nothing is restated here: a public-clock
-    read already hands the row its public instant as ``recorded_at`` (``to_public_row``), with our honest ingest
-    instant beside it as ``ingested_at``, and that public instant is the filing acceptance exactly when ANY version
-    of the same count and date, at the same ADS ratio (S25), stores one. So a row whose ``ingested_at`` differs from its ``recorded_at``, or that
-    carries ``filing_accepted`` itself, has a publication. A read with no ``ingested_at`` (the record clock) has no
-    rewritten instant, so only the row's own ``filing_accepted`` counts."""
+    """The instant the public clock counts a stored share count from when a filing publication is
+    stored for it (``db.public_clock``), else ``None``. On a public-clock read a row has one when
+    its ``ingested_at`` differs from its ``recorded_at`` or it carries ``filing_accepted``; on a
+    record-clock read (no ``ingested_at``) only its own ``filing_accepted`` counts.
+    """
     accepted, stamped = f.get("filing_accepted"), f.get("recorded_at")
     ingested = f.get("ingested_at")
     if isinstance(ingested, datetime) and isinstance(stamped, datetime):
@@ -1179,25 +1087,10 @@ def _ratified_row(
     own: bool = False,
     extra: Sequence[str] = (),
 ) -> FilingRow | None:
-    """One Workbench fact (cash and burn, shares outstanding, revenue mix), in one of two kinds of row:
-
-    - **a person set it** (``ratified_by`` names someone but the machine): its public date is the instant it was
-      set (``recorded_at``, the public clock's own instant for these tables); the period or cover date it states
-      rides in the detail. ``own`` (the reader's purity, their workspace's row): a "ratified fact", "Ratified by
-      you on <day>". Else a shared value: a "verified value", "Verified by the steward on <day>" or "Verified
-      (carried over from V1)". Never an email (``set_by`` is a kind).
-    - **stored fact** (``ratified_by`` empty or ``auto``): nobody ratified it, so it is not worded as ratified and
-      is not dated by when we stored it (an ingest batch would read as a day of ratifications). Its date is its
-      ``valid_from``, the cover or filing date, and the headline is led by its source as stored ("10-q-cover:
-      shares outstanding 540.6M"); the day we stored it rides in the detail. A row that states no ``valid_from``
-      falls back to the day it was stored, and says so.
-    - **stored share count** (``published``; operator decision 2026-11-04): dated by the market-time day of the
-      instant the public clock counts it from, the SEC acceptance of the filing whose cover states the count
-      (``_share_count_public``), and the detail says so; a count with no publication stored keeps its cover date and
-      says that instead.
-
-    Every kind keeps the wire kind ``ratified`` (the row's ``form`` tells them apart). A shared value nobody set
-    reads "From the filing (applied automatically)"; a purity row nobody ratified says so as before.
+    """One Workbench fact, wire kind ``ratified``. A row a person set (``ratified_by`` not empty or
+    ``auto``) is dated by when it was set, worded "ratified" (own purity) or "verified" (shared). A
+    stored fact nobody ratified is dated by its ``valid_from``, else when stored. A ``published``
+    share count is dated by its filing's acceptance when one is stored.
     """
     stamped = f.get("recorded_at")
     stored = et_date(stamped) if isinstance(stamped, datetime) else None
@@ -1277,26 +1170,26 @@ def rows_from_ratified(
     *,
     withheld_id: Any = None,
 ) -> list[FilingRow]:
-    """The Workbench facts, one row each: cash and burn, shares outstanding, revenue mix. A shared value a person
-    set is a "verified value", the reader's own ratified purity a "ratified fact", and a machine-applied or
-    feed-stored one a "stored fact" (``_ratified_row``). ``withheld_id`` = the id of the share count the steward
-    withheld (``rows_for_company``; None = none): its row stays, its figure reads ``SHARES_WITHHELD_LINE``.
+    """The Workbench facts, one row each (``_ratified_row``): cash and burn, shares outstanding,
+    revenue mix. ``withheld_id``: the share count the steward withheld (``None`` = none); its row
+    stays and its figure reads ``SHARES_WITHHELD_LINE``.
     """
     out = []
     for f in cash_burn:
         cash, burn = _f(f.get("cash_usd")), _f(f.get("quarterly_burn_usd"))
         if cash is None or burn is None:
             continue
-        # the figures in the value's OWN currency (D4; ``domain.cash_currency``): CN¥ for a yuan filer, "?" for an
-        # annual value whose currency was never established, "$" for a quarterly or older row; never converted
+        # the figures in the value's OWN currency (``domain.cash_currency``): CN¥ for a yuan filer,
+        # "?" for an annual value whose currency was never established, "$" for a quarterly or older
+        # row; never converted
         sym = currency_symbol(f.get("currency"), source=f.get("source"))
         tail = f"burn {fmt_compact(burn, symbol=sym)}/qtr" if burn > 0 else "cash-positive quarter"
-        # the year-to-date pace beside last quarter's burn, and its caveat, when the fact carries one (V2 extractor
-        # correctness PR 3, ``domain.burn_pace``); a value without one reads exactly as before
+        # the year-to-date pace beside last quarter's burn, and its caveat, when the fact carries
+        # one (``domain.burn_pace``)
         pace = stored_pace(f, symbol=sym)
         extra: list[str] = []
         part = _f(f.get("investments_usd"))
-        if part is not None:  # the split, quiet, in the detail (D1 (d)); none recorded: no line
+        if part is not None:  # the split, quiet, in the detail; none recorded: no line
             extra.append(f"Of which short-term investments {fmt_compact(part, symbol=sym)}")
         if pace is not None:
             ytd = pace.ytd_quarterly_burn_usd
@@ -1339,13 +1232,10 @@ def read_amendments(
     start: date,
     tenant_id: UUID = DATA_TENANT_ID,
 ) -> dict[UUID, list[dict[str, Any]]]:
-    """The Form 4/A filings of ``sids`` as the view reads them: the newest stored version of each accession,
-    SELECT only, scoped to the tenant. THE TWO-CLOCK GATE (invariant #1): on BOTH clocks the filing must be dated
-    on/before the as-of (``filed``; a 4/A counts from its own filing, never earlier); on the RECORD clock (the
-    live read) the version must also have been recorded by ``known_at``; the PUBLIC clock never reads
-    ``recorded_at`` (operator decision 2026-10-21). A 4/A with no ``filed`` is dated by its acceptance in market
-    time, and by the instant we first held it only when neither is stored (the public clock's own order for a
-    4/A, ``db.public_clock``): never early, never dropped. Rows dated before ``start`` are left out.
+    """The Form 4/A filings of ``sids``: the newest stored version of each accession, scoped to the
+    tenant, dated by ``filed``, else acceptance, else when first held (market time), between
+    ``start`` and the as-of. The record clock also requires the version recorded by ``known_at``;
+    the public clock never reads ``recorded_at`` (invariant #1).
     """
     ids = list(dict.fromkeys(sids))
     if not ids:
@@ -1400,21 +1290,11 @@ def rows_for_company(
     history: InsiderHistoryFlag | None = None,
     withhold: Mapping[str, Any] | None = None,
 ) -> list[FilingRow]:
-    """Every source's rows for one company, through the point-in-time view ``pit`` (the accessors
-    ``PointInTimeData`` serves), the 4/A records folded in. The window is the caller's.
-
-    ``withhold`` = the company's standing withhold row (``platform_values.stale.withhold_rows``; None on a history
-    view): when it still applies to the picked share count (``stale.withholds``), that count's row shows no figure.
-
-    ``kinds`` = read only these kinds (``None`` = every kind). A kind left out is never read: its accessor is not
-    called, so a ``PointInTimeData`` view never loads its table. ``form4`` and ``form4a`` share one accessor
-    (``insider_txns``); either one reads it, and each keeps only its own rows. ``amendments`` (the 4/A records)
-    matter to ``form4a`` alone. ``history`` = the company's standing insider history flag (its Form 4 rows' tag).
-
-    The EDGAR index rows come LAST and only for a filing no other row shows: an index row whose accession any
-    other row carries (an 8-K, a Form 4 or 4/A, a 13D/G, a revenue print, a split, a dilution, a catalyst) is
-    dropped, so each filing appears once, as its richest row. The comparison is over EVERY row built here,
-    before the caller's window, so a richer row just outside the window still claims its filing."""
+    """Every source's rows for one company through the view ``pit``, 4/A records folded in; the
+    window is the caller's. ``withhold``: the company's standing withhold row, which blanks the
+    picked share count while it applies. ``kinds``: read only these (``None`` = all). EDGAR index
+    rows come last, dropped when another row carries the accession.
+    """
     check_kinds(kinds)
 
     def want(kind: FilingKind) -> bool:
@@ -1465,11 +1345,9 @@ def rows_for_company(
 
 
 def filings_piece(kinds: Collection[str] | None, days: int) -> str:
-    """The name of the reader's per-company piece (``baskets.per_company(piece=...)``): everything a company's
-    stored rows depend on besides the company, the view and the per-company variant, so two reads share a
-    stored result only when it is exactly the same read. ``filings.<kinds>.<days>d``: the kinds read (``all`` for
-    every kind, whether asked as ``None`` or as the whole set; else the kinds A to Z, joined by ``+``) and the
-    window length. A different window or a different set of kinds is another piece, never a filter over this one.
+    """The name of the reader's per-company piece: ``filings.<kinds>.<days>d``, the kinds read
+    (``all`` for every kind, else A to Z joined by ``+``) and the window length. A different window
+    or set of kinds is another piece, never a filter over this one.
     """
     read = "all" if kinds is None or set(kinds) == ALL_KINDS else "+".join(sorted(set(kinds)))
     return f"filings.{read}.{days}d"
@@ -1488,21 +1366,11 @@ def read_filing_rows(
     kinds: Collection[FilingKind] | None = None,
     workspace: UUID,
 ) -> dict[UUID, tuple[FilingRow, ...]]:
-    """``{security_id: its FilingRows}`` dated from ``asof - days`` through ``asof``, each company's list in
-    no particular order (a page sorts). ``known_at`` + ``clock`` are the request's ``serve_view(asof)`` pair,
-    threaded into the point-in-time view and the 4/A SELECT alike. ``tickers`` = the ticker a page shows per
-    company (a card's own, the Cockpit's ``?name=`` key); the master's ticker stands in for a company not named.
-    Every company in ``sids`` has an entry (``()`` = nothing in the window).
-
-    ``kinds`` = read only these kinds (``None`` = every kind, the default every existing page uses). A kind left
-    out costs nothing: its point-in-time table is never loaded, and the 4/A SELECT runs only when ``form4a`` is
-    read. The Form 4 / 4/A two-clock gate is the same either way (``FORM4_KINDS`` = the insider family).
-
-    Inside a page compute each company's rows are kept as a piece (the module's "Kept per company" rule): only
-    the companies with no stored result for these kinds, this window, this shown ticker and this tenant are read,
-    and the 4/A SELECT runs only when at least one is (once, on the first company read, over the asked companies:
-    each company's records are its own, so the rows are the ones the up-front SELECT returned). The returned
-    tuples are shared with other pages and recomputes: read-only.
+    """``{security_id: its FilingRows}`` dated from ``asof - days`` through ``asof``, unsorted;
+    every company in ``sids`` has an entry. ``known_at`` + ``clock`` are the request's
+    ``serve_view`` pair. ``tickers``: the ticker a page shows per company (else the master's).
+    ``kinds``: read only these (``None`` = all). Inside a page compute each company's rows are a
+    shared piece: treat them as read-only.
     """
     check_kinds(kinds)
     ids = list(dict.fromkeys(sids))
