@@ -1,29 +1,12 @@
-"""Massive.com HISTORICAL backfill for ``fact_fund_shares`` — flow lands with real history from day one.
+"""Backfill ``fact_fund_shares`` history from Massive.com's dated reference read, so flow windows
+fill.
 
-The forward leg samples one count per sleeve per day, so the etf_flow display windows (1w/1m) would
-otherwise take a month of cron nights to fill. This CLI walks Massive.com's dated reference read back over
-a range (daily across the last 90 days by default — both windows fully populated with margin) and
-appends the historical samples. An EXPLICIT operator-run command, never ambient — the cost thread: the
-free tier is 5 requests/min, so a full 90-day daily walk is ~91 spaced calls ≈ 20 minutes per sleeve
-(deliberate spend; the forward daily sample stays the one ambient GET). A RE-RUN costs nothing: the
-per-(ticker, date) cache serves it and the idempotent write appends nothing.
+An explicit operator command (spaced, rate-limited calls). Each row has ``valid_from`` = the queried
+date and ``recorded_at`` = now; the range ends at today. Writes through the forward leg's
+``ingest_fund_shares_for_security``, so a re-run appends nothing. A null-count date is skipped and
+counted; a real failure stops that member's walk only. Needs a Massive.com key. Display-only.
 
-    python -m pipeline.backfill_fund_shares --thesis <uuid>
-    python -m pipeline.backfill_fund_shares --thesis <uuid> --ticker URA --days 60 --cadence 2
-
-Rules:
-- **No-lookahead (#1).** Every row carries ``valid_from = d`` (the historical QUERIED date) and
-  ``recorded_at = now()`` — never backdated — so a replay pinned before the backfill ran honestly sees
-  none of it; the range end is capped at today (no future-dated samples).
-- **Idempotent (count-the-table).** The write is the SAME ``ingest_fund_shares_for_security`` leg the
-  forward path uses: an already-stored ``(d, count)`` appends nothing; a changed count re-versions.
-- **Gaps skipped visibly (#9).** A null-count date (Massive.com carries occasional holes — URA 2026-06-15,
-  measured) is skipped and COUNTED: no row, no fake zero, no error. A real failure (bad key / plan /
-  network) is a captured, visible error that stops that member's walk — no point spending ninety more
-  spaced calls into a 401 — while the run continues to the next sleeve.
-- **Massive.com-only.** History is the one thing the scraper pair cannot give; without a key this refuses
-  loudly at start.
-- **Display-only (#5).** The rows feed the etf_flow display read; nothing here touches the call path.
+    python -m pipeline.backfill_fund_shares --thesis <uuid> --ticker <T> --days 60 --cadence 2
 """
 
 from __future__ import annotations

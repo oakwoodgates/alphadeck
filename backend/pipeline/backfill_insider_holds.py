@@ -1,46 +1,10 @@
-"""Backfill: HOLD the Form 4 rows an earlier ingest dropped because their transaction date cannot be true.
+"""Hold the Form 4 rows whose transaction date cannot be true, for filings already stored.
 
-THE GAP. Until migration 0082 the ingest printed such a row and stored it nowhere (``ingest.edgar.form4``); the
-repair before it (``pipeline.repair_impossible_txn_dates``) deleted the ones already stored. So a filing that
-stored its good rows and dropped a bad one left no trace of the bad one. The ingest now writes a refused row to
-``insider_txn_hold``, but it never re-reads a filing it already stored — this tool does that re-read, once.
-
-WHAT IT DOES. For every accession stored in ``fact_insider_txn`` it re-reads the CACHED Form 4 document
-(``forms/<accession>/<doc>`` under the EDGAR cache on disk — never the network) with the ingest's own parser
-and the ingest's own rule (``parse_form4`` + ``filing_held_rows``, behind the same other-issuer screen), and plans
-a hold for each row the rule refuses that has no hold yet. Since rule ``2026-11-insider-rows-dated-after-filing``
-that includes a STORED row dated after its own filing (judged on the acceptance stored on the filing's rows): it
-is planned as a hold beside the stored fact, which is never deleted or changed — the read then counts the held
-version instead (``domain.insider_holds``). An accession with no cached document is counted and
-listed as "not cached", never guessed.
-
-``--accessions A,B,...`` limits the run to those accessions. It also accepts an accession with NO stored row —
-a filing whose every row the rule refuses stores nothing — placing it on the company ``--ticker`` names, else
-on the company whose master CIK is the filing's issuer CIK. One it cannot place is listed and skipped. So is an
-un-stored filing that still has a row the ingest would STORE: holding its bad row here would mark the filing
-"already handled" (``existing_accessions``) and the nightly would never store its good rows (#9) — the nightly
-reads that filing itself and holds the bad row in the same transaction.
-
-A hold is NOT a fact and no corrected date is invented (#3). The insider read resolves it (an on-time filing's
-row counts from its filing night, a late one waits for a steward), so ``--apply`` stamps each company it writes a
-hold for (``db.change_stamp.mark_changed``) and dashboards re-read it. The nightly's ``insider_holds`` block names
-each new hold once (``pipeline/insider_hold_scan.py``).
-
-SAFETY.
-- **Dry-run is the default**: it prints one line per planned hold (ticker, accession, row number, person, code,
-  shares, price, the date as filed, the filing's period of report and signature date, the reason), then a
-  summary by reason. Nothing is written.
-- **The scan takes no lock** and holds no database connection: the worklist is read up front, then the scan is
-  file reads only (it is long — prod stores about 424,000 accessions — and prints its progress every 50,000).
-- ``--apply`` takes the REPAIR lock (call-of-record + the fact-writer gate; exit 75 when a pass, a backfill or
-  another repair holds it) only for the write: ``INSERT ... ON CONFLICT DO NOTHING`` in ONE transaction, the
-  table counted before and after. A count that disagrees with the rows written ROLLS BACK and exits non-zero.
-  One ``data_repair`` journal row. Idempotent: a second ``--apply`` writes nothing.
-
-    python -m pipeline.backfill_insider_holds                              # dry-run, every stored accession
-    python -m pipeline.backfill_insider_holds --accessions A,B             # dry-run, only these
-    python -m pipeline.backfill_insider_holds --accessions A --ticker T    # an un-stored filing, placed on T
-    python -m pipeline.backfill_insider_holds --apply                      # write (the operator, after a backup)
+Re-reads each stored accession's cached Form 4 (no network) with ``parse_form4`` and
+``filing_held_rows``, and plans a hold in ``insider_txn_hold`` for each refused row without one. A
+stored fact is never changed. ``--accessions`` also takes an un-stored filing, placed by
+``--ticker`` or issuer CIK. No date is invented. Dry-run by default; ``--apply`` takes the repair
+lock, writes in one counted transaction and stamps each company.
 """
 
 from __future__ import annotations

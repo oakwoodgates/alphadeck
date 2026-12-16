@@ -1,61 +1,15 @@
-"""``pipeline.backfill_splits`` — split plan S1: fill the split list from Massive.com's split reference, every
-split checked against the company's own SEC filing.
+"""Fill the split list from Massive.com's split reference, each split checked against the company's
+SEC filings.
 
-WHAT IT DOES, for the ACTIVE basket union (``pipeline/split_basis.py``'s ``_UNION`` — every resolved member of
-every non-archived thesis):
+Covers the active basket union. Each split is decided by ``domain.splits.decide`` (confirmed only
+when both sources agree exactly) and planned against the stored list; an operator's version is never
+touched.
 
-1. **Massive.com** — one whole-market pull of the split reference since ``--since`` (default 2024-10-01, the
-   stored two-year tape), paced on the shared free-tier budget (``ingest/polygon_splits.py``). The request
-   carries a date only. Rows are matched to members by ticker or vendor price symbol.
-2. **SEC** — for each matched split, the filings in ``[execution - 120 days, execution + 10 days]``:
-   - 8-K filers: the ``fact_corporate_event`` rows the nightly already stores, with item 3.03, 5.03, 7.01
-     or 8.01 (``SPLIT_8K_ITEMS`` — the charter-amendment items, and since 2026-10-23 the press-release items a
-     split with no charter amendment is announced under);
-   - 6-K / Reg A / any filer: the company's submissions index (through the EDGAR client's cache) for
-     6-K, 1-A, 1-U and 8-K (with those items) filings in the window.
-   Each is read ONCE as its full submission (``forms/<accession>/<accession>.txt`` — immutable, cached
-   forever) through the existing EDGAR client — its rate limit (``SEC_RATE_PER_SEC``, well under SEC's 10/s),
-   its declared User-Agent, its cache — and the pure extractor (``ingest/edgar/split_filing.py``) reads the
-   ratio, the first session and the located passage, as ``screen_of`` says (a 6-K or a charter 8-K through the
-   RESTATEMENT screen, a catch-all 8-K through the catch-all screen). The request carries a CIK and an
-   accession only. Each is read KNOWING the company's splits already confirmed on the list (``known_for``): a
-   ratio equal to one of them, stated as done, is that past split's whatever its age (GCTK, PBM, GPUS, TRT).
-3. **Match** — ``domain.splits.decide``: confirmed (``auto:sec+polygon``) only when both sources agree
-   exactly on the ratio and on the date; announced when that agreement points to a future session; every
-   other case ``needs_review`` with both sources' evidence on the row. Never a guessed value. A split whose
-   window holds no agreeing filing gets ONE more look (the TARGETED WIDE-FORM READER, ``WIDE_FORMS``): the
-   company's periodic reports, ADR registrations, prospectuses and information statements filed
-   ``[first session - 60, + 120]`` days — a periodic report from its primary document alone — each through the
-   restatement screen; one that agrees exactly confirms it by the same rule, otherwise the note names them.
-   A forward split under x1.5 that Massive.com alone lists, with no SEC filing in its window stating it or
-   mentioning a split, is SET ASIDE as a distribution (D2, ``distribution_cap``: the settings
-   ``split_distribution_*``) — after the wide forms had their look, which can still confirm it. So is one
-   Massive.com labels a stock dividend whose filing mentions a split without a ratio (W6-2,
-   ``distribution_label_overrides_abstain``). F10 (off: ``calloff_demote_forms``): a split a filing read for it
-   calls off (``domain.split_calloffs.refuse_called_off``) is ``needs_review``, never announced or confirmed.
-4. **Plan** against the stored list: a split not on it yet is APPENDED; one whose newest version the
-   backfill wrote and whose content is unchanged is left alone (``unchanged``); one whose evidence changed
-   gets a new backfill version; one whose newest version the OPERATOR wrote is never touched
-   (``operator decision stands``). Stored splits this run did not produce stay exactly as they are.
+Dry run is the default. ``--apply`` holds the pass lock, appends in one transaction and checks the
+table grew by exactly the plan.
 
-SAFETY (the ``pipeline/repair_benchmark_bars.py`` conventions):
-
-- **Dry-run is the DEFAULT**: a READ-ONLY connection, no lock, no DB row. It prints every split with both
-  sources, the verdict, a passage snippet and what ``--apply`` would append. (It does fill the shared
-  caches: immutable filing documents, today's Massive.com pages — so the ``--apply`` that follows reads the same
-  inputs.)
-- ``--apply`` holds the call-of-record lock (``pipeline/run_lock.py``; exit 75 when held), appends every
-  planned version in ONE transaction, and verifies the TABLE grew by exactly the plan (``count(*)`` before
-  and after) before it commits.
-- **Idempotent**: a re-run on the same inputs plans 0 appends.
-- **The off switch**: with no ``MASSIVE_API_KEY`` it fetches nothing and writes nothing.
-- **The split-history marker**: an ``--apply`` from ``DEFAULT_SINCE`` (or earlier) records every member it
-  covered in ``security_split_history`` (migration 0067), so the newcomer fill (``pipeline/split_history.py``,
-  which runs this same backfill for a company that joins a basket) never re-fills them.
-
-    python -m pipeline.backfill_splits                      # dry run (default)
-    python -m pipeline.backfill_splits --apply              # append the planned versions
-    python -m pipeline.backfill_splits --ticker BTOC --ticker SMX   # only these members
+    python -m pipeline.backfill_splits            # dry run
+    python -m pipeline.backfill_splits --apply
 """
 
 from __future__ import annotations
@@ -127,11 +81,9 @@ _log = logging.getLogger("alphadeck.backfill_splits")
 DEFAULT_SINCE = date(2024, 10, 1)
 WINDOW_BEFORE_DAYS = 120
 WINDOW_AFTER_DAYS = 10
-# the 8-K items a split is reported under: 3.03 (material modification to rights of security holders) and
-# 5.03 (amendments to articles) — the charter amendment — and, since 2026-10-23, 8.01 (other events) and 7.01
-# (Reg FD), where a company announces a split it files no charter amendment for: one paid as a stock dividend
-# (SNEX's three 3-for-2s, two of them inside an earnings 8-K), a trust's share split (Grayscale's ETH / BTC /
-# ZCSH), a board-set ratio (ENHA, OFAL) — the eight 8-Ks the operator's 2026-10-22 review found the list missing.
+# the 8-K items a split is reported under: 3.03 and 5.03 (the charter amendment), and 8.01 and 7.01,
+# where a company announces a split it files no charter amendment for (a stock dividend, a trust's
+# share split).
 CHARTER_8K_ITEMS = frozenset({"3.03", "5.03"})
 CATCH_ALL_8K_ITEMS = frozenset({"7.01", "8.01"})
 SPLIT_8K_ITEMS = CHARTER_8K_ITEMS | CATCH_ALL_8K_ITEMS
@@ -140,17 +92,12 @@ _6K_FORMS = frozenset({"6-K", "6-K/A"})
 SEC_FORMS = frozenset({*_6K_FORMS, "1-A", "1-A/A", "1-A POS", "1-U", *_8K_FORMS})
 SEC_RATE_PER_SEC = 4.0
 
-# THE TARGETED WIDE-FORM READER (2026-10-24). A split whose S1 window holds no agreeing filing (Massive.com only, or
-# a filing that disagrees) gets ONE more look for its second source, in the company's periodic reports, ADR
-# registrations, prospectuses and information statements filed ``[first session - 60, + 120]`` days: MEASURED on
-# prod's list 2026-10-24, 7 operator-confirmed splits are stated ONLY there (LGHL x3 in F-6 POS / 424B3 filings,
-# OPTH's 424B4, HTHIY's F-6, MVNC's DEF 14C, SDCO's 10-K) and DFNS's 10-Q states its 1-for-125 and first session.
-# Only for such a split, never nightly for every company: MEASURED, reading these forms for every company would
-# cost ~1.7 GB of documents a month; targeted, the whole list's 48 splits lacking agreement select 108 filings
-# (``PRIMARY_ONLY_FORMS`` keeps the periodic reports' share small), and a few a month after.
-# A wide form is a CONFIRMATION SEARCH: it settles the split when it agrees exactly (S1's rule, unchanged); when
-# none does, the split's decision stays what its own window gave and the note names what the wide forms state.
-# Every wide form is read through the restatement screen (``split_filing.extract_split_screened``).
+# THE TARGETED WIDE-FORM READER. A split whose window holds no agreeing filing gets ONE more look
+# for its second source, in the company's periodic reports, ADR registrations, prospectuses and
+# information statements filed ``[first session - 60, + 120]`` days. Only for such a split, never
+# nightly for every company: these forms are large. A wide form confirms the split only when it
+# agrees exactly; otherwise the decision stays what its own window gave and the note names what the
+# wide forms state. Each is read through the restatement screen.
 WIDE_FORMS = frozenset(
     {
         "10-Q",
@@ -173,21 +120,19 @@ WIDE_FORMS = frozenset(
 )
 WIDE_WINDOW_BEFORE_DAYS = 60
 WIDE_WINDOW_AFTER_DAYS = 120
-# A periodic report is read from its PRIMARY document alone (the notes state a split; the rest of the submission
-# is XBRL and exhibits): MEASURED 2026-10-24 on the 7 cached ones, the full submission is 5x to 65x the primary
-# document (DGNX's 20-F: 224.6 MB vs 3.5 MB). Over the list's 48 splits lacking agreement the reader selects 108
-# wide filings, 952 MB as full submissions — 864 MB of it the 53 periodic reports. The other wide forms (F-6 /
-# F-6 POS, 424B3 / 424B4, DEF / PRE 14C) are small and may state the ratio in an exhibit, so they are read whole.
+# A periodic report is read from its PRIMARY document alone (the notes state a split; the rest of
+# the submission is XBRL and exhibits, many times larger). The other wide forms are small and may
+# state the ratio in an exhibit, so they are read whole.
 PRIMARY_ONLY_FORMS = frozenset(
     {"10-Q", "10-Q/A", "10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"}
 )
 
 
 def distribution_cap() -> Decimal | None:
-    """D2 (2026-11-25): the bound under which ``domain.splits.decide`` sets a forward split Massive.com alone lists
-    aside as a distribution (the setting ``split_distribution_max_factor``), or ``None`` when
-    ``split_distribution_auto_set_aside`` is off. Read once per run by its edges — this backfill, the newcomer fill
-    (``pipeline/split_history.py``), the nightly detector — and passed down: the pure rule reads no settings.
+    """The bound under which ``domain.splits.decide`` sets a forward split Massive.com alone lists
+    aside as a distribution (``split_distribution_max_factor``), or ``None`` when
+    ``split_distribution_auto_set_aside`` is off. Read once per run and passed down: the pure rule
+    reads no settings.
     """
     s = get_settings()
     return (
@@ -198,23 +143,22 @@ def distribution_cap() -> Decimal | None:
 
 
 def distribution_label_overrides_abstain() -> bool:
-    """W6-2 (decision W6-a): whether Massive.com's ``stock_dividend`` label settles a distribution whose filing
-    mentions a split but states no ratio (the setting ``split_distribution_label_overrides_abstain``). Read beside
-    ``distribution_cap`` by the same three edges and passed down with it."""
+    """Whether Massive.com's ``stock_dividend`` label settles a distribution whose filing mentions a
+    split but states no ratio (``split_distribution_label_overrides_abstain``). Read beside
+    ``distribution_cap`` and passed down with it."""
     return get_settings().split_distribution_label_overrides_abstain
 
 
 def calloff_demote_forms() -> tuple[str, ...] | None:
-    """F10 (shipped off): the forms whose call-off demotes a split (``domain.split_calloffs.refuse_called_off``: the
-    same stated ratio, filed from its announcement to its first session; the forms are the warning's,
-    ``split_calloff_forms``), or ``None`` while the switch ``split_calloff_demote`` is off. Read beside
-    ``distribution_cap`` by the same three edges and passed down with it."""
+    """The forms whose call-off demotes a split (``domain.split_calloffs.refuse_called_off``; the
+    setting ``split_calloff_forms``), or ``None`` while the switch ``split_calloff_demote`` is off.
+    Read beside ``distribution_cap`` and passed down with it."""
     s = get_settings()
     return tuple(s.split_calloff_forms.split(",")) if s.split_calloff_demote else None
 
 
-# How each filing is read (``screen_of``): the catch-all 8-K screen (8.01 / 7.01 only, 2026-10-23), the
-# RESTATEMENT screen (6-Ks, charter 8-Ks, an 8-K whose items are not resolved, every wide form — 2026-10-24), or
+# How each filing is read (``screen_of``): the catch-all 8-K screen (8.01 / 7.01 only), the
+# RESTATEMENT screen (6-Ks, charter 8-Ks, an 8-K whose items are not resolved, every wide form), or
 # no screen (Reg A).
 SCREEN_NONE = "none"
 SCREEN_CATCH_ALL = "catch_all"
@@ -237,8 +181,8 @@ class Member:
     ticker: str | None
     price_symbol: str | None
     cik: str | None
-    # the security's FORMER tickers (``security_ticker_history``, migration 0066): Massive.com lists a split under the
-    # ticker the company traded as then (SDCO's 2025 split under HLLK, DFSC's under KWE)
+    # the security's FORMER tickers (``security_ticker_history``): Massive.com lists a split under
+    # the ticker the company traded as then
     former_tickers: tuple[str, ...] = ()
 
     @property
@@ -270,10 +214,9 @@ class FilingRef:
     )
 
 
-# THE KNOWN SPLITS (2026-11-25): a filing restating a split the list already CONFIRMED for the company is no news,
-# however recent — GCTK's 8-K of 2026-10-22 restated its 1-for-15 of 08-31 beside its new 1-for-2 and abstained on
-# the two; GPUS's of 2024-11-26 restated the 1-for-35 of the day before, and its abstain kept a distribution in
-# review. So each filing is read knowing those splits (``split_filing.KnownSplit``; the rule is the extractor's).
+# THE KNOWN SPLITS: a filing restating a split the list already CONFIRMED for the company is no
+# news, however recent. So each filing is read knowing those splits (``split_filing.KnownSplit``;
+# the rule is the extractor's).
 @dataclass(frozen=True)
 class ConfirmedSplit:
     """A split CONFIRMED on the list for one security (its newest version), with the SEC filing it rests on."""
@@ -343,7 +286,7 @@ class BackfillResult:
     polygon_pages: int = 0
     polygon_skipped: int = 0
     polygon_unlabeled: int = (
-        0  # W6-1: rows with no known Massive.com label (kept; 0 on the v3 fallback)
+        0  # the rows with no known Massive.com split label (kept; 0 on the v3 fallback)
     )
     polygon_matched: int = 0
     planned: list[PlannedSplit] = field(default_factory=list)
@@ -628,28 +571,19 @@ def _memo_save(path: Path, x: SplitExtraction) -> None:
 
 
 def catch_all(ref: FilingRef) -> bool:
-    """Is this an 8-K read only for its Item 8.01 / 7.01 — a catch-all filing (its RESOLVED items carry no
-    3.03 / 5.03)? Its dates are then screened against its filing date (``extract_split(filed=...)``): MEASURED
-    2026-10-23 on the basket, of the 852 such 8-Ks the wider item set reads, 47 mention a split ratio and four
-    of those state a PAST split with its old date (AIRE, ASST, NAKA, CURLD — 123 to 266 days before the filing);
-    AIRE's would have been listed as a new split."""
+    """Is this an 8-K read only for its Item 8.01 / 7.01 (its RESOLVED items carry no 3.03 / 5.03)?
+    Its dates are then screened against its filing date (``extract_split(filed=...)``): such 8-Ks
+    often restate a past split with its old date."""
     return (
         ref.form in _8K_FORMS and bool(ref.items) and not (CHARTER_8K_ITEMS & set(ref.items or ()))
     )
 
 
 def screen_of(ref: FilingRef) -> str:
-    """How a filing is read (the ``SCREEN_*`` constants):
-
-    - a WIDE form -> the restatement screen with the wide forms' own documents kept (``SCREEN_WIDE``);
-    - a catch-all 8-K (``catch_all``) -> the catch-all screen, unchanged since 2026-10-23;
-    - a 6-K, a charter 8-K (3.03 / 5.03) or an 8-K whose items are not resolved -> the RESTATEMENT screen
-      (2026-10-24, ``split_filing.extract_split_screened``): it only ever REMOVES — a date more than 90 days
-      before the filing, or a ratio the text dates there — and leaves a reading with a current date exactly as
-      it was. MEASURED over all 1,139 cached basket 6-Ks: applying the catch-all screen to 6-Ks unchanged gave
-      five a wrong date or ratio (CMND, CPOP, PBM, KXIN, RDY); this one changes none of the 39 splits
-      auto-confirmed from a 6-K. It fixes WSHP's and LGHL's restated old splits, and MEDS's mistyped date;
-    - a Reg A form -> no screen (as before)."""
+    """How a filing is read (the ``SCREEN_*`` constants): a WIDE form -> ``SCREEN_WIDE``; a
+    catch-all 8-K -> ``SCREEN_CATCH_ALL``; a 6-K or any other 8-K -> the restatement screen
+    (``SCREEN_RESTATED``, ``split_filing.extract_split_screened``); anything else (Reg A) -> no
+    screen."""
     if ref.form in WIDE_FORMS:
         return SCREEN_WIDE
     if catch_all(ref):
@@ -704,14 +638,12 @@ def read_filing(
     memo_dir: Path | None = None,
     known: tuple[KnownSplit, ...] = (),
 ) -> SecEvidence:
-    """Fetch one filing's full submission through the EDGAR client and extract its split statement, read as
-    ``screen_of`` says (``extract_for``).
+    """Fetch one filing's full submission through the EDGAR client and extract its split statement,
+    read as ``screen_of`` says (``extract_for``).
 
-    ``memo_dir`` (the nightly, S4): the extraction of an immutable filing by this exact extractor
-    (``EXTRACTOR_VERSION``) is kept as a small JSON there and served instead of re-reading the document —
-    MEASURED 2026-10-22: re-reading 953 cached filings took ~150 s of a pass. Each screen's reading is keyed
-    apart (``_MEMO_TAG``), and a reading with known splits by them (``_known_tag``): a split confirmed later
-    re-reads the filing."""
+    ``memo_dir``: the extraction of an immutable filing by this exact extractor
+    (``EXTRACTOR_VERSION``) is kept as a small JSON there and served instead of re-reading the
+    document; the key carries the screen and the known splits."""
     tag = _MEMO_TAG[screen_of(ref)] + _known_tag(known)
     memo = memo_dir / f"{ref.accession}.{EXTRACTOR_VERSION}{tag}.json" if memo_dir else None
     x = _memo_load(memo) if memo is not None and memo.exists() else None
@@ -767,11 +699,10 @@ def evidence_of(x: SplitExtraction, ref: FilingRef, *, url: str) -> SecEvidence:
 
 
 class SecReader:
-    """The SEC side of one run (the backfill, or one nightly pass — S4): each company's submissions index read
-    once, each filing read once (``evidence`` = accession -> what the extractor read, ``None`` = unread; the
-    accession carries ``_known_tag`` when the filing was read knowing confirmed splits), every read through the
-    run's EDGAR client (its rate limit, User-Agent and cache). A failure that is one filing's or one index's own
-    (``_tolerable``) is skipped and counted; anything else raises."""
+    """The SEC side of one run: each company's submissions index and each filing read once through
+    the run's EDGAR client (``evidence``: accession, with ``_known_tag`` when read knowing confirmed
+    splits -> what the extractor read, ``None`` = unread). A failure that is one filing's or one
+    index's own (``_tolerable``) is skipped and counted; anything else raises."""
 
     def __init__(self, edgar: EdgarClient, *, memo_dir: Path | None = None) -> None:
         self.edgar = edgar
@@ -781,7 +712,8 @@ class SecReader:
         self.evidence: dict[str, SecEvidence | None] = {}
         # the accessions THIS reader was asked for (``evidence`` may be a memo shared across companies)
         self.read_here: set[str] = set()
-        # W4: each filing's ADR-termination reading (``adr_reading``), read once a run; ``None`` = unreadable
+        # each filing's ADR-termination reading (``adr_reading``), read once a run; ``None`` =
+        # unreadable
         self.adr: dict[str, AdrReading | None] = {}
 
     def index(self, m: Member) -> dict[str, Any] | None:
@@ -859,7 +791,7 @@ class SecReader:
         return read, unread
 
     def adr_readings(self, m: Member, refs: dict[str, FilingRef]) -> list[AdrReading]:
-        """W4: each filing's ADR-termination reading (``adr_reading``) over ``refs``, the same documents
+        """Each filing's ADR-termination reading (``adr_reading``) over ``refs``, the same documents
         ``read_filing`` reads through the same EDGAR client and cache keys. A filing that cannot be read is
         skipped (it reads no termination: the row then stays in review)."""
         out: list[AdrReading] = []
@@ -879,8 +811,8 @@ class SecReader:
 
 @dataclass(frozen=True)
 class AdrReading:
-    """One filing's W4 reading for the split list's ADR-termination rule: its termination sentences and the ADS
-    ratios it states (``ingest/edgar/ads_ratio``)."""
+    """One filing's reading for the split list's ADR-termination rule: its termination sentences and
+    the ADS ratios it states (``ingest/edgar/ads_ratio``)."""
 
     terminations: tuple[AdrTerminationEvidence, ...]
     ratios: tuple[Fraction, ...]
@@ -928,9 +860,10 @@ _TAPE_PRIOR_MAX_DAYS = 14
 def tapes_at(
     conn: psycopg.Connection, *, tenant_id: UUID, security_id: UUID, session: date
 ) -> tuple[TapeEvidence | None, TapeEvidence | None]:
-    """W4: the stored tape at ``session`` read two ways — (each bar as FIRST served, never a Massive.com fill: what
-    ``detect_splits.tape_at`` reads; each bar as STORED now, its newest version: the scale the store serves). Each
-    is ``None`` when the bar or the prior bar (within ``_TAPE_PRIOR_MAX_DAYS``) is missing or not positive. A READ.
+    """The stored tape at ``session`` read two ways — (each bar as FIRST served, never a Massive.com
+    fill: what ``detect_splits.tape_at`` reads; each bar as STORED now, its newest version: the
+    scale the store serves). Each is ``None`` when the bar or the prior bar (within
+    ``_TAPE_PRIOR_MAX_DAYS``) is missing or not positive. A READ.
     """
     with conn.cursor() as cur:
         cur.execute(
@@ -979,7 +912,7 @@ def with_adr_termination(
     sec: list[SecEvidence],
     refs: dict[str, FilingRef],
 ) -> SplitDecision:
-    """W4 (S4): a needs-review Massive.com-only row set aside as an ADR termination when
+    """A needs-review Massive.com-only row set aside as an ADR termination when
     ``domain.splits.adr_termination_reason`` says so (``rejected``, the reason first on its note); any other
     decision comes back unchanged. The filings are read only for a factor the tape can tell (cheap check first).
     """
@@ -1011,9 +944,10 @@ def with_adr_termination(
 
 @dataclass(frozen=True)
 class GroupDecision:
-    """S1's verdict for one Massive.com date (``decide_polygon_group``): the decision, the filings read in the S1
-    window (``read`` / ``unread`` — what the tape rule and the counts weigh) and, apart, the WIDE forms the
-    targeted reader read (``wide_read`` / ``wide_unread``; empty unless the window held no agreement).
+    """The verdict for one Massive.com date (``decide_polygon_group``): the decision, the filings
+    read in its window (``read`` / ``unread`` — what the tape rule and the counts weigh) and, apart,
+    the WIDE forms the targeted reader read (``wide_read`` / ``wide_unread``; empty unless the
+    window held no agreement).
     """
 
     decision: SplitDecision
@@ -1064,11 +998,10 @@ def with_wide(
     *,
     asof: date,
 ) -> SplitDecision:
-    """THE CONFIRMATION SEARCH (pure): a needs-review decision — or one set aside as a distribution (D2) —
-    re-decided with the wide forms added — kept when a wide form now agrees exactly (confirmed / announced by S1's
-    own ``decide``); otherwise the decision its own window gave, with the wide forms' readings named in the note.
-    A set-aside whose wide forms state its ratio or a date that agrees (``domain.splits.related``) without
-    agreeing exactly goes back to review instead: a filing states it, so it is not Massive.com's alone.
+    """THE CONFIRMATION SEARCH (pure): a needs-review or set-aside decision re-decided with the wide
+    forms added; when that still needs review, the window's own decision with the wide forms named
+    in the note. A set-aside whose wide forms state a related split (``domain.splits.related``) goes
+    back to review: a filing states it, so it is not Massive.com's alone.
     """
     if d.status not in (STATUS_NEEDS_REVIEW, STATUS_REJECTED) or not (wide_read or wide_unread):
         return d
@@ -1093,14 +1026,11 @@ def decide_polygon_group(
     confirmed: tuple[ConfirmedSplit, ...] = (),
     demote_forms: tuple[str, ...] | None = None,
 ) -> GroupDecision:
-    """S1's verdict for one member's Massive.com rows on one date: every SEC filing in the row's window read
-    (knowing the member's ``confirmed`` splits: ``known_for``), ``domain.splits.decide`` (with D2's
-    ``distribution_max_factor``, ``distribution_cap``, and W6-2's ``label_overrides_abstain``), and the notes for
-    a missing index / CIK and for Massive.com listing different ratios on the date. When the window holds no
-    agreeing filing, the TARGETED WIDE-FORM READER looks once more (``WIDE_FORMS`` filed in ``wide_window``): a
-    wide form that agrees exactly settles it by the same rule; otherwise the decision stands and its note names
-    what the wide forms said (``with_wide``). ``demote_forms`` (F10, ``calloff_demote_forms``; ``None`` = off): the
-    verdict last goes through ``refuse_called_off`` over every filing read for it."""
+    """The verdict for one member's Massive.com rows on one date: ``domain.splits.decide`` over the
+    SEC filings in the row's window (read knowing the ``confirmed`` splits), then the wide forms
+    (``with_wide``), the ADR-termination check, notes for a missing index or CIK and for conflicting
+    Massive.com ratios, and last ``refuse_called_off`` when ``demote_forms`` is set (``None`` =
+    off)."""
     poly = group[0]
     lo, hi = _window(poly.execution_date)
     refs = reader.refs(conn, m, lo, hi)
@@ -1128,7 +1058,7 @@ def decide_polygon_group(
         and wide_unread == 0
         and not (len(group) > 1 and _conflicting(group))
     ):
-        # W4 (S4): every filing read, one Massive.com ratio — an ADR termination may set it aside
+        # every filing read, one Massive.com ratio — an ADR termination may set it aside
         d = with_adr_termination(conn, reader, m, d, poly, [*read, *wide_read], {**refs, **wide})
     if m.cik and reader.submissions.get(m.cik) is None:
         d = replace(d, note=d.note + " The company's SEC filing index could not be read.")
@@ -1156,8 +1086,7 @@ MATCH_WINDOW_DAYS = 45
 def match_stored(d: SplitDecision, stored: Iterable[SplitVersion]) -> SplitVersion | None:
     """The stored split (newest versions of ONE security) a decision is about, or ``None`` for a new split:
     the same key date; else the same Massive.com row; else the same exact ratio within ``MATCH_WINDOW_DAYS``
-    (nearest first) — a split first listed under an SEC filing's date and later under Massive.com's, or one whose
-    sources state dates a few sessions apart, stays ONE logical split; else the same SEC filing."""
+    (nearest first), so sources a few sessions apart stay ONE split; else the same SEC filing."""
     vs = list(stored)
     for v in vs:
         if v.key_date == d.key_date:
@@ -1211,10 +1140,9 @@ def plan_members(
     label_overrides_abstain: bool,
     demote_forms: tuple[str, ...] | None = None,
 ) -> list[PlannedSplit]:
-    """S1's decision for every Massive.com date of every member in ``matched`` (``decide_polygon_group``, each
-    member's filings read knowing its splits confirmed on the list: ``confirmed_splits``; F10's ``demote_forms``
-    passed to it), each a ``PlannedSplit`` still to be planned against the stored list (``plan_against_stored``).
-    Reads only.
+    """The decision for every Massive.com date of every member in ``matched``
+    (``decide_polygon_group``, with the member's ``confirmed_splits``), each a ``PlannedSplit``
+    still to be planned against the stored list (``plan_against_stored``). Reads only.
     """
     planned: list[PlannedSplit] = []
     for m in sorted(matched, key=lambda m: ((m.ticker or ""), str(m.security_id))):
@@ -1251,12 +1179,10 @@ def plan_members(
 def plan_against_stored(
     planned: list[PlannedSplit], stored_by_sec: dict[UUID, list[SplitVersion]]
 ) -> set[tuple[UUID, date]]:
-    """Each planned split against the stored list (the newest version of each split): a split not on it is
-    APPENDED; one whose newest version the backfill wrote is UNCHANGED or re-versioned when its content
-    changed; one the operator (or the nightly detector) wrote is kept. A split is found by ``match_stored`` —
-    its key date, else the same Massive.com row / SEC filing / ratio within days — so a split the nightly detector
-    (S4) listed first under the SEC filing's date is never listed a second time. Sets each plan's ``stored`` /
-    ``action`` / ``changed`` in place; returns the stored ``(security, key date)`` pairs it matched. Pure.
+    """Each planned split against the stored list (newest versions): a split not on it is APPENDED;
+    one the backfill wrote is UNCHANGED or re-versioned when its content changed; one any other
+    author wrote is kept (``match_stored`` finds it). Sets each plan's ``stored`` / ``action`` /
+    ``changed`` in place; returns the stored ``(security, key date)`` pairs it matched. Pure.
     """
     seen: set[tuple[UUID, date]] = set()
     for p in planned:

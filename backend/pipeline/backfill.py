@@ -1,68 +1,11 @@
-"""``pipeline.backfill`` — record a MISSED night's call-of-record, reconstructed on the PUBLIC clock: a
-reconstruction that is faithful on ONE axis (the facts: what was PUBLIC by the end of that night), enforced on a
-second (thesis existence), and NOT reconstructable on a third (basket composition). Read the honesty note
-before trusting a row.
+"""Record a missed night's call-of-record, reconstructed on the public clock (invariant 1).
 
-The cron sidecar missed nights (a laptop-sleep drift, closed by the target-at-schedule-time fix in
-``scripts/daily_cron.sh``). The ``calls`` log is immutable and bitemporal: a row's ``recorded_at`` is
-always now. A naive backfill — ``python -m pipeline.daily --asof <past>`` — computes the past night with
-``known_at = now`` on the record clock, i.e. TODAY's knowledge: MEASURED on dev, a thesis backfilled as ARMED
-on nights whose real nightly neighbors recorded INCUBATING, because its facts arrived AFTER those nights. This
-module reconstructs the night on the PUBLIC clock instead (operator decision 2026-10-21, ``docs/INVARIANTS.md``
-§1): every fact counts from when it became public — a Form 4 from its SEC acceptance, a bar from its settled
-session, an 8-K / 13D from its filing, a correction from its OWN publication — up to the end of that night,
-EDGAR's next open (``domain.market_time.known_at_for_asof``, F6). So the row is how TODAY's rules judge what was PUBLIC
-that night: a filing published later can never leak in, and a fact our database happened to ingest late (an
-outage, a name onboarded afterwards) is not hidden for it. The assembly is ``call_for_thesis(clock="public")``;
-this CLI adds nothing to it.
+Every fact counts from when it became public, up to the end of that night (``known_at_for_asof``). A
+pure recompute over facts already stored: no ingest, no notifier. A thesis created after the night
+gets no row and is reported. Every row is marked ``reconstructed``, so the Scoreboard never scores
+it. Idempotent; a real run holds the call-of-record lock.
 
-**The three axes of a reconstruction — what a reconstructed row IS and IS NOT (the honesty note).**
-
-1. **The facts — the public clock, faithful.** Nothing published after the night leaks in. (The record-clock
-   ``--known-at`` pin this CLI used to take — "what our database held at the next live run" — is RETIRED: it
-   replayed our own ingest history, not the market's. ``--known-at`` is refused with that explanation.)
-2. **Thesis existence — ENFORCED here.** A thesis created AFTER the night was not in that night's cron,
-   so it gets NO row: ``run_backfill`` skips it (``thesis_existed_on``: ``thesis.created_at`` in market
-   time vs the as-of day — a thesis created during the day of ``asof`` WAS in that night's run) and
-   reports the skip LOUDLY, in the per-run summary, in ``--dry-run``, and in the provenance artifact —
-   never silently (recall is sacred; a dropped thesis is visible, not vanished). MEASURED before this gate
-   existed: 37 of 144 reconstructed rows on dev were dated before their thesis's creation, 20 of them
-   warming/armed, two of them arm episodes for a thesis that did not exist.
-3. **Basket composition — read as of the night where a snapshot exists, otherwise NOT reconstructable.** The
-   roster and the operator's logged position are OPERATOR decisions, read as of the end of the night
-   (``basket_snapshot`` since 2026-09-15; before that, TODAY's roster stands in). A reconstructed row can
-   therefore never be shown to be the night's record, and the Scoreboard's record path scores NONE of them:
-   every row this module writes carries ``calls.reconstructed = true`` (migration 0042), and
-   ``scoreboard/record.py`` reads with ``include_reconstructed=False`` — a reconstructed row never opens or
-   closes an arm episode; it is reported (the ledger banner names the nights), not scored.
-
-    python -m pipeline.backfill --asof 2026-09-08
-    python -m pipeline.backfill --asof 2026-09-08 --thesis <uuid> --dry-run
-
-Discipline (``daily.run_daily``'s, minus everything that is not a recompute):
-- **A pure recompute-and-record over facts already in the store.** NO ingest, NO refresh legs, NO SPAC legs,
-  NO notifier — the module imports none of them (pinned structurally by the import guard in
-  ``tests/pipeline/test_backfill.py``). No ``TransitionEvent`` either: a reconstructed row is a RECORD, never
-  a nag — a Slack "ARMED" for a night two weeks ago would be exactly the wrong loudness (#7).
-- **Per-thesis isolation** — own try, commit-on-success / rollback-on-failure; one thesis's failure is
-  captured and the rest still record.
-- **Idempotent** — ``record_if_changed``'s canonical compare: a re-run over the same facts appends ZERO rows.
-  A late ingest of a filing that was public before the night is a genuine change and appends one.
-- **The markers.** ``reconstructed = true`` on every row written here — the explicit provenance the
-  Scoreboard filters on (the cron never sets it). ``ingest_fresh`` / ``ingest_errors`` stay ``None``: there
-  is no ingest in a backfill, NULL is the honest stamp. ``run_kind = 'backfill'`` (0044) rides beside them:
-  the SCORING filter and the RUN IDENTITY are two different questions about the same row, and both are
-  answered explicitly rather than one being derived from the other.
-- **Provenance, write-only, fail-open** — one JSON per invocation under ``data/backfills/``
-  (``pipeline/backfill_log.py``), skips included, carrying the cap the night was judged at (``known_at``)
-  and ``known_at_policy = "public-clock"``. It is NOT a cron run artifact: ``already_ran_live`` stays False
-  for the night. A ``--dry-run`` writes NOTHING — neither a row nor an artifact.
-- **One writer at a time (C1).** A real (non-dry) run takes the SAME cross-process call-of-record lock
-  as the nightly pass (``pipeline/run_lock.py``) for its whole write: a backfill and a daily pass never run
-  ``record_if_changed`` against each other. Another holder refuses the run before any row is written: one
-  loud line, exit ``EXIT_ALREADY_RUNNING`` (75). A ``--dry-run`` writes nothing and takes no lock.
-- **Refusals, all loud (exit 2), all BEFORE a connection is opened:** ``asof >= market_today()`` (tonight is
-  the cron's job); the retired ``--known-at``.
+    python -m pipeline.backfill --asof <YYYY-MM-DD> --thesis <uuid> --dry-run
 """
 
 from __future__ import annotations
@@ -92,11 +35,11 @@ PUBLIC_CLOCK_POLICY = "public-clock"
 
 @dataclass
 class BackfillResult:
-    """Per-thesis outcome. ``recorded``: True = a reconstructed call-of-record was appended, False = an
-    identical row was already logged for this as-of (no row), None = dry-run, skipped, or the call step
-    failed (see ``skipped`` / ``error``). ``skipped``: the reason the thesis got NO row (it did not exist
-    on the night) — reported, never silent. ``prior_state`` / ``prior_verdict``: the row already logged
-    for this as-of before the run (None = the night had no row — the missed-night case)."""
+    """Per-thesis outcome.
+
+    ``recorded``: True appended, False an identical row was already logged, None dry-run, skipped or
+    failed. ``skipped``: why the thesis got no row. ``prior_*``: the row already logged for this
+    as-of (None: the night had none)."""
 
     thesis_id: UUID
     name: str
@@ -114,11 +57,10 @@ class BackfillResult:
 
 
 def thesis_existed_on(created_at: datetime, asof: date, tz: tzinfo) -> bool:
-    """Did a thesis created at ``created_at`` exist on the night of ``asof``? PURE, and the ONE rule both
-    the backfill's existence gate applies. Market time, by the calendar day: a thesis created at any point DURING the
-    as-of day was in that night's cron (the cron fires at 22:30 market time, after the day's work), so
-    it existed; one created 00:00:00 the next market day did not. ``created_at`` must be aware (the
-    column is ``timestamptz``); a naive instant is refused — the same discipline as the pin."""
+    """Did a thesis created at ``created_at`` exist on the night of ``asof``? Pure.
+
+    By market-time calendar day: one created during the as-of day existed. ``created_at`` must be
+    timezone-aware; a naive instant raises ``ValueError``."""
     if created_at.tzinfo is None or created_at.utcoffset() is None:
         raise ValueError("created_at must be timezone-aware — an instant, never a wall time")
     return created_at.astimezone(tz).date() <= asof
@@ -128,11 +70,8 @@ def thesis_existed_on(created_at: datetime, asof: date, tz: tzinfo) -> bool:
 
 
 def reconstruction_known_at(asof: date) -> datetime:
-    """The instant a missed night is judged at: the END of the night ``asof`` (``known_at_for_asof``: since F6
-    the last instant before 06:00 ET on the next weekday, EDGAR's next open) — on the PUBLIC clock,
-    "everything public by the end of that night" (the night's settled bar, every filing EDGAR accepted that
-    day — it accepts until 22:00 ET, before the 22:30 nightly, and reopens at 06:00). The roster and position
-    (operator decisions) are read as of the same instant."""
+    """The instant a missed night is judged at: the end of the night ``asof``
+    (``known_at_for_asof``)."""
     return known_at_for_asof(asof)
 
 
@@ -143,14 +82,11 @@ def run_backfill(
     thesis_id: UUID | None = None,
     dry_run: bool = False,
 ) -> list[BackfillResult]:
-    """Reconstruct the call-of-record for ``asof`` on the PUBLIC clock (``reconstruction_known_at``) for every
-    non-archived thesis (``thesis_repo.list_all``, the cron's set) or the one named — exactly ``daily.run_daily``'s per-thesis
-    isolation: each thesis in its own try, commit on success, rollback on failure, never fatal to the run.
-    A thesis that did NOT exist on the night (``thesis_existed_on``) is SKIPPED before any assembly — no
-    row, no compare — and the skip is carried on its result (``skipped``), so the report and the
-    provenance artifact both say so. ``dry_run`` assembles and reports (skips included) but writes
-    NOTHING (the read transaction is rolled back). Raises ``LookupError`` for an unknown ``thesis_id``
-    (before any thesis runs)."""
+    """Reconstruct the call-of-record for ``asof`` for every listed thesis, or the one named.
+
+    Each thesis commits or rolls back on its own. A thesis that did not exist on the night is
+    skipped and carries the reason. ``dry_run`` writes nothing. Raises ``LookupError`` for an
+    unknown ``thesis_id``."""
     known_at = reconstruction_known_at(asof)
     if thesis_id is not None:
         one = thesis_repo.get(conn, thesis_id, workspace=WORKSPACE_ANY)
@@ -161,19 +97,16 @@ def run_backfill(
         theses = thesis_repo.list_all(conn, workspace=WORKSPACE_ANY)
     tz = market_tz()
     created = thesis_repo.created_at_for(conn, [t.id for t in theses], workspace=WORKSPACE_ANY)
-    # ONE explicit cfg for the whole reconstruction, used for BOTH the assemble and its fingerprint (0044) —
-    # the same honesty rule `daily.run_daily` holds: the stamp must follow the cfg that produced the card,
-    # never a separately-hashed DEFAULT_CONFIG that merely happens to match today.
+    # One cfg for both the assembly and its fingerprint, so the stamp follows the cfg that produced
+    # the card.
     cfg = DEFAULT_CONFIG
     cfg_hash = config_hash(cfg)
     code_sha = get_settings().image_sha
     out: list[BackfillResult] = []
     for thesis in theses:
         res = BackfillResult(thesis_id=thesis.id, name=thesis.name)
-        # THE EXISTENCE GATE (axis 2): a thesis created after the night was not in that night's cron.
-        # Decided before any read of the night, reported loudly, never silent. A missing created_at
-        # (impossible for a loaded row — the column is NOT NULL) is treated as "existed" so the gate can
-        # never drop a thesis on a data surprise (recall over precision).
+        # A thesis created after the night was not in that night's cron. A missing created_at counts
+        # as "existed", so the gate never drops a thesis on a data surprise.
         born = created.get(thesis.id)
         if born is not None and not thesis_existed_on(born, asof, tz):
             res.skipped = (
@@ -199,11 +132,8 @@ def run_backfill(
             if dry_run:
                 conn.rollback()  # nothing to keep — end the read transaction cleanly
             else:
-                # reconstructed=True: the explicit marker the Scoreboard's record path filters on (0042).
-                # ingest_fresh / ingest_errors stay None ON PURPOSE: there was no ingest (the NULL stamp)
-                # run_kind='backfill' (0044) is the PROVENANCE twin of that marker, not a duplicate of it:
-                # `reconstructed` is the Scoreboard's scoring FILTER, `run_kind` is the run's identity, and
-                # both being written here is what keeps the two readings of this row consistent.
+                # reconstructed=True is the Scoreboard's scoring filter; run_kind is the run's
+                # identity. ingest_fresh / ingest_errors stay None: there was no ingest.
                 res.recorded = calls_repo.record_if_changed(
                     conn,
                     card,
@@ -244,13 +174,10 @@ def run_backfill_pass(
     dry_run: bool = False,
     log_dir: Path | None = None,
 ) -> BackfillPassOutcome:
-    """The backfill's FULL unit of work: connect → ``run_backfill`` → write the provenance artifact
-    (fail-open; SKIPPED on a dry run — a dry run writes nothing anywhere). ``main`` keeps the CLI concerns
-    only (args, the refusals, the printed report + exit code).
+    """Connect, run ``run_backfill`` and write the provenance artifact (skipped on a dry run).
 
-    C1 — a real run holds the cross-process call-of-record lock (``pipeline/run_lock.py``) for the whole
-    write, the same one the nightly pass holds; ``PassAlreadyRunning`` propagates before any row is
-    written (``main`` turns it into one loud line + exit 75). A dry run writes nothing, so it takes none.
+    A real run holds the call-of-record lock the nightly pass holds; ``PassAlreadyRunning``
+    propagates before any row is written. A dry run takes no lock.
     """
     started_at = datetime.now(timezone.utc)
     lock = None if dry_run else acquire_pass_lock(holder="backfill")
@@ -338,7 +265,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument(
         "--asof", required=True, help="the missed night, YYYY-MM-DD (must be in the past)"
     )
-    # RETIRED (operator decision 2026-10-21): the record-clock pin. Kept only to refuse it with the reason.
+    # Retired record-clock pin, kept only to refuse it with the reason.
     p.add_argument("--known-at", dest="known_at", default=None, help=argparse.SUPPRESS)
     p.add_argument(
         "--thesis", default=None, help="one thesis id (uuid); default = every live thesis"

@@ -1,34 +1,10 @@
-"""THE AUDIT'S MISSING FILINGS: a late nightly step that caches the complete submission of a filing a steward cited.
+"""Nightly passenger step: cache the complete submission of a filing a steward cited.
 
-A steward's Fix stores the URL it is given and fetches nothing (``platform_values.steward``: never a request), and
-the share-count audit (``platform_values.audit``, the cron step ``pipeline.share_audit``) reads the EDGAR cache alone.
-So a value the steward set from a filing nothing else fetched is listed "could not be checked" night after night.
-This step closes that gap: for each share count shown today (the audit reads share counts only) that a steward set
-(``domain.platform_values.ratifier_kind``), whose cited filing the audit cannot read from the cache (neither the
-cited document under ``forms/<accession>/<document>`` nor the filing's complete submission
-``forms/<accession>/<accession>.txt``, the file the audit's fallback reads), it fetches that complete submission
-once and caches it. The audit itself stays request-free.
-
-- Runs in ``pipeline.daily`` as a LATE, fail-open passenger step, before the platform-extraction step, through the
-  nightly's own recurring ``EdgarClient`` (``nightly_extraction.recurring_client``: the recurring lane of the one
-  global SEC budget). Never during a steward's click; a ``--no-live`` pass skips it. Only prod runs the nightly.
-- Bounded: at most ``MAX_FETCHES_PER_NIGHT`` submissions a night; no fetch starts with less than the vendor read's
-  reserve (``vendor_share_evidence.RESERVE_S``) of the pass's bound left, and ``MAX_FAILURES_IN_A_ROW`` failed fetches
-  in a row (``vendor_share_check``'s) stop the night. Each stop is recorded (``stopped``) with what was ``left``; the
-  rest waits for the next night, and the audit's "could not be checked" list keeps showing it.
-- Fair: by accession, but a filing whose fetch failed on the previous finished live pass (its block's
-  ``failed_accessions``) goes last, so one that always fails cannot take every slot.
-- A body larger than the audit reads (``audit.SUBMISSION_BOUND_MULTIPLE`` x ``cached_filing.MAX_DOCUMENT_BYTES``) is
-  not cached and counted ``too_large``; it is listed in ``too_large_accessions`` and not asked for again while the
-  previous pass's block lists it. The client cannot stop a download early: the bound is the request's read timeout.
-- A ``source_ref`` that names no EDGAR accession is skipped and counted (``unparsed``), never guessed. The URL is
-  built from the settings' archive base, the CIK in the cited path and the accession, never from the cited host.
-- A body that is not a whole submission (it does not end ``</SEC-DOCUMENT>``) is not cached (``InvalidBody``), so
-  a cut-off copy never sticks; it counts as failed and is tried again the next night.
-- Idempotent: a filing already cached is never asked for again (a filing key does not go stale).
-
-Its block (``BLOCK_KEY``) goes on the night's finished artifact; a failure (the step raised, or a fetch failed) is a
-passenger failure there too, so Admin's Nightly issues shows it. Reads only; writes no row.
+The share-count audit reads the EDGAR cache alone, so a steward-set share count whose cited filing
+is not cached could never be checked. This step fetches that filing's complete submission once and
+caches it. Bounded per night (``MAX_FETCHES_PER_NIGHT``, the pass's time bound, failures in a row);
+a filing that failed last pass goes last; an oversized or cut-off body is not cached. Fail-open;
+writes no row.
 """
 
 from __future__ import annotations
@@ -216,11 +192,12 @@ def run(
     pass_started_at: datetime | None = None,
     previous_block: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """The step: its block (``status``, ``wanted``, ``fetched``, ``failed``, ``too_large``, ``left``, ``unparsed``,
-    ``stopped`` (why the night stopped early, else None), ``errors`` (one line per failed fetch),
-    ``failed_accessions``, ``too_large_accessions``, ``admin_line``). ``pass_started_at`` = the pass's start, for the
-    time-bound check (None = no check: a direct caller); ``previous_block`` = this step's block on the previous
-    finished live pass. Never raises: a fault is a ``status: error`` block with ``error``."""
+    """Run the step and return its block (counts, ``stopped``, ``errors``, accessions,
+    ``admin_line``).
+
+    ``pass_started_at`` enables the time-bound check (None: no check); ``previous_block`` is this
+    step's block on the previous finished live pass. Never raises: a fault is a ``status: error``
+    block."""
     from notify.escape import one_line
     from pipeline.nightly_extraction import recurring_client
     from pipeline.vendor_share_check import MAX_FAILURES_IN_A_ROW
