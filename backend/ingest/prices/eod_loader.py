@@ -125,13 +125,11 @@ def fetch_eod(
     range_: str = "1y",
     force_refresh: bool = False,
 ) -> list[dict]:
-    """Cache-first EOD bars from Yahoo Finance (free, no key). Live only behind ``allow_live``.
+    """Cache-first EOD bars from Yahoo Finance. Live only behind ``allow_live``.
 
-    ``force_refresh`` (meaningful ONLY together with ``allow_live``) bypasses a cache hit to re-pull live and
-    OVERWRITE the cache. The recurring/daily ingest sets it so the cron gets NEW bars instead of a frozen
-    cache hit; the dev / ``--no-live`` path leaves it ``False`` and stays cache-first (and is honored even if
-    ``force_refresh`` is set — no network without ``allow_live``). A cache MISS always fetches, so a new
-    name's first ingest is fresh regardless."""
+    ``force_refresh`` (only with ``allow_live``) bypasses a cache hit to re-pull and overwrite the
+    cache, so the recurring ingest gets new bars. A cache miss with ``allow_live`` always fetches.
+    """
     cache_dir = cache_dir or _DEFAULT_CACHE
     path = cache_dir / f"{ticker.upper()}.yahoo.json"
     if path.exists() and not (force_refresh and allow_live):
@@ -141,7 +139,7 @@ def fetch_eod(
     gate = (
         yahoo_limiter()
     )  # X7 — the process-wide Yahoo token bucket (the fetch-ahead runs several pulls at once)
-    resp = polite_get(  # 429/5xx backoff (D6 politeness), jittered; a 429 pauses every puller (X7)
+    resp = polite_get(  # 429/5xx backoff, jittered; a 429 pauses every puller
         yahoo_chart_url(ticker, range_),
         timeout=30,
         headers={"User-Agent": "Mozilla/5.0 (Alpha Deck research)"},
@@ -190,23 +188,11 @@ def ingest_prices_backfill(
     *,
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> int:
-    """Append EOD bars stamping BOTH bitemporal axes at the bar date ``d`` — the RETIRED historical
-    backfill stamp (Signals R17 / plan A.2): ``valid_from = d`` (event time) AND ``recorded_at = d 00:00
-    UTC`` (transaction time), so a read pinned in the past sees each bar on its own date. Returns the count
-    appended; the caller owns the transaction. Reuses ``ingest_prices`` per bar so the exact column mapping
-    (OHLCV + ``valid_from = d``) stays in one place.
+    """Append EOD bars with ``valid_from = d`` and ``recorded_at = d 00:00 UTC``; returns the count.
 
-    NO PRODUCTION CALLER (2026-10-21). Its last one, the benchmark CLI (``python -m
-    pipeline.ingest_benchmarks``), now stamps ``now`` like every other writer: a backdated stamp claims a
-    close was known before its session settled (``d 00:00 UTC`` is the evening BEFORE the session in market
-    time), which the operator's "no backdated recorded_at" bar rules out and the self-audit's
-    ``no_unsettled_bars`` check pages on. The nightly benchmark leg used it until D1 (2026-10-16), stamping
-    every nightly SPY/IWM bar ~26.5 h before it was ingested — 2,598 such rows remain on prod, history.
-    KEPT for the TEST FIXTURES that reproduce exactly that history (the pre-D1 SPY/IWM rows prod still
-    holds) or seed a past-dated tape a pinned read must see (``tests/app/test_theses_api.py``,
-    ``tests/pipeline/test_backfill.py``, ``test_ingest_benchmarks.py``,
-    ``test_repair_benchmark_bars.py``, ``test_settle_audit.py``). ``tests/pipeline/test_ingest_benchmarks.py``
-    pins that no production module calls it."""
+    Test fixtures only: a backdated ``recorded_at`` claims a close was known before its session
+    settled. ``tests/pipeline/test_ingest_benchmarks.py`` pins that no production module calls it.
+    """
     count = 0
     for r in rows:
         d = r["d"]
@@ -258,7 +244,7 @@ def bar_versions(
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> dict[date, list[dict]]:
     """EVERY stored version of the given bar dates, oldest first (``recorded_at`` ascending) — the revert
-    test's history (Q11 / T5): a version other than the last is SUPERSEDED. The last one is the same pick
+    test's history: a version other than the last is SUPERSEDED. The last one is the same pick
     ``stored_bars`` makes (``(d, recorded_at)`` is unique per security). One query for the whole set.
     """
     ds = sorted(set(dates))
@@ -279,11 +265,8 @@ def bar_versions(
 def latest_bar_date(
     conn: psycopg.Connection, security_id: UUID, *, tenant_id: UUID = DEFAULT_TENANT_ID
 ) -> date | None:
-    """The most-recent EOD bar date already stored for (tenant, security), or ``None`` if there are none.
-
-    The per-thesis ingest appends ONLY bars newer than this, so a re-run of an already-current name writes
-    NOTHING — the append-only table never silently grows on re-ingest (the read dedups; this stops the
-    write). A plain ``MAX`` is unaffected by duplicate versions of a date (they share ``d``)."""
+    """The newest stored EOD bar date for (tenant, security), or ``None``. The per-thesis ingest
+    appends only bars newer than this, so a re-run of a current name writes nothing."""
     with conn.cursor() as cur:
         cur.execute(
             "SELECT max(d) AS d FROM fact_price_eod WHERE tenant_id = %s AND security_id = %s",
@@ -300,11 +283,9 @@ def recent_distinct_bar_counts(
     tenant_id: UUID = DEFAULT_TENANT_ID,
     window_days: int = 365,
 ) -> dict[UUID, int]:
-    """Map each security id -> its count of DISTINCT stored bar-dates within the trailing ``window_days``
-    ending at ``asof`` — the thin-history measure (a date counts ONCE regardless of re-versions; ``d <= asof``
-    keeps it no-lookahead, so a scored view at ``asof`` sees only tape knowable then). Ids with no bars in
-    the window are OMITTED (the caller reads a missing id as 0 — a genuinely-uncovered name). Batched so the
-    scored view + the backfill sweep pay one query, not one per name."""
+    """Map each security id to its count of distinct stored bar dates in the ``window_days`` ending
+    at ``asof`` (the thin-history measure; ``d <= asof``). Ids with no bars in the window are
+    omitted; read a missing id as 0. One query for the batch."""
     ids = list({sid for sid in security_ids})
     if not ids:
         return {}

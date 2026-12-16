@@ -1,18 +1,9 @@
-"""X5 — the INSTRUMENTATION SEAM the low-level clients report into: where a nightly pass spends its time
-and its requests. MEASUREMENT ONLY — nothing here changes what is fetched, stored, recorded or paged.
+"""The instrumentation seam low-level clients report into: measurement only.
 
-The meter itself (``pipeline/pass_timings.PassTimer``) lives in the pipeline layer; this module holds only
-the ``ContextVar`` it is made ACTIVE through and the two hooks a client calls, so ``ingest`` never imports
-``pipeline`` (the layering stays one-way). With no active meter — the Workbench, a standalone CLI, the
-suite — every hook is one ``ContextVar`` read and returns.
-
-- ``timed(leg)`` wraps a call (or decorates a function): its wall time is that leg's.
-- ``note(kind, n)`` adds ``n`` to a counter on the innermost open leg (the EDGAR client's cache hits and
-  live fetches, the polite GET's requests per host, the rate limiter's wait).
-
-FAIL-OPEN, the one rule: the hooks wrap the WORK, never the other way round. The meter's ``safe_*`` methods
-swallow (and record) their own faults; the wrapped call runs, returns and raises exactly as it would
-unwrapped.
+Holds the ``ContextVar`` the pass meter (``pipeline.pass_timings.PassTimer``) is made active
+through, so ``ingest`` never imports ``pipeline``, plus two hooks: ``timed(leg)`` times a call and
+``note(kind, n)`` adds to a counter on the innermost open leg. With no active meter each hook is a
+no-op. Fail-open: the wrapped call runs, returns and raises exactly as it would unwrapped.
 """
 
 from __future__ import annotations

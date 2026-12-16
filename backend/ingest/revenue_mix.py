@@ -1,8 +1,7 @@
-"""Ingest an exposure-purity fact — the % of a name's revenue from a named business line.
+"""Ingest an exposure-purity fact: the % of a name's revenue from a named business line.
 
-The Workbench's purity meter re-derives from this fact on read (Option B). It is the operator-ratified
-SOURCED fact behind the number (mirroring the catalyst bridge): ``source``/``source_ref`` carry the real
-10-K segment it came from — NEVER a model guess or a typed estimate. Append-only; the caller owns the txn.
+The Workbench's purity meter derives from this fact on read. ``source`` / ``source_ref`` carry the
+filing segment it came from, never a model guess. Append-only; the caller owns the transaction.
 """
 
 from __future__ import annotations
@@ -32,13 +31,11 @@ def ingest_revenue_mix(
     tenant_id: UUID = DEFAULT_TENANT_ID,
     recorded_at=None,
 ) -> UUID:
-    """Append a revenue-mix fact (append-only; the caller owns the txn — no commit here).
+    """Append a revenue-mix fact and return its id; the caller commits.
 
-    ``segment_label`` is the revenue line (e.g. "nuclear"); ``mix_pct`` is its share of revenue (0..100).
-    ``source_ref`` is the 10-K segment (URL/accession) — provenance and the fact's natural identity, so a
-    later restatement is a NEW row with a later ``recorded_at`` (latest-version-wins on the as-of read).
-    ``vouched`` is confirm/override PROVENANCE ('confirmed' | 'overridden' | None) — never a scoring input.
-    Returns the new fact id.
+    ``mix_pct`` is the line's share of revenue (0..100). ``source_ref`` is the filing segment
+    (provenance and identity). ``vouched`` ('confirmed' | 'overridden' | None) is provenance, never
+    a scoring input.
     """
     values = {
         "tenant_id": tenant_id,

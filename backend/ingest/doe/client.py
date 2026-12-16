@@ -14,12 +14,10 @@ _DEFAULT_CACHE = Path(__file__).resolve().parents[3] / "data" / "doe_cache"
 
 
 class UsaSpendingClient:
-    """Thin, polite, cache-first USASpending client (the DOE feed's transport).
+    """Rate-limited, cache-first USASpending client (the DOE feed's transport).
 
-    Mirrors ``EdgarClient``: cache-first on disk; live pulls are explicit opt-in (``allow_live``). The
-    test transport keeps ``allow_live=False`` so a cache miss raises ``CacheMiss`` and the suite never
-    hits the network. ``spending_by_award`` is a POST, so the request body is hashed into the cache key
-    — each distinct query (term × award-type group) caches as its own file.
+    Live pulls are opt-in (``allow_live``); without them a cache miss raises ``CacheMiss``. The
+    award search is a POST, so its body is hashed into the cache key.
     """
 
     def __init__(

@@ -100,11 +100,9 @@ def is_silent(member: BasketMember) -> bool:
 
 
 def with_silent_links(segments: list[Segment]) -> list[Segment]:
-    """The chain with its three protected links in place: any segment whose label is a reserved name (any
-    case — a lookalike or a wrong descriptor is replaced, not kept) is dropped, every other link keeps its
-    given order untouched (Discovered included, wherever it sits), and Context, ETFs then Bench are appended
-    LAST with their fixed descriptors. Idempotent. The promote route applies it to what the operator sent and
-    the hydrate mapper to what is stored, so the links read back last on every load with no data migration.
+    """The chain with its three protected links in place: any segment whose label is a reserved name
+    (any case) is dropped, every other link keeps its order, and Context, ETFs then Bench are
+    appended last with their fixed descriptors. Idempotent.
     """
     kept = [s for s in segments if reserved_label(s.label) is None]
     return [*kept, *(Segment(label=k, descriptor=d) for k, d in _SILENT_DESCRIPTORS.items())]
@@ -130,12 +128,10 @@ def _and_list(items: list[str]) -> str:
 
 
 def silent_conflicts(basket: list[BasketMember]) -> list[str]:
-    """One plain sentence per company that breaks "silent or voting, never both": it holds a Context / ETFs /
-    Bench row AND another row (a real link, Discovered, no link, or another silent link). A company is keyed by
-    its ``security_id`` — by its upper-cased ticker only when it has none — so run this AFTER the write's
-    canonicalize and identity-coherence passes (sibling listings of one company merge into one id there). The
-    caller refuses the write with these sentences; a row is never dropped to make the rule hold. Empty list =
-    no conflict. In first-seen order."""
+    """One plain sentence per company that holds a Context / ETFs / Bench row and another row
+    ("silent or voting, never both"), in first-seen order; empty = no conflict. Keyed like
+    ``_company_rows``, so run it after the write's canonicalize and identity-coherence passes. The
+    caller refuses the write; no row is dropped."""
     out: list[str] = []
     for group in _company_rows(basket):
         silent = list(dict.fromkeys(m.segment or "" for m in group if is_silent(m)))
@@ -154,17 +150,10 @@ def silent_conflicts(basket: list[BasketMember]) -> list[str]:
 
 
 def fund_conflicts(basket: list[BasketMember], fund_ids: set[UUID] | frozenset[UUID]) -> list[str]:
-    """One plain sentence per company that breaks "funds only in ETFs, and every fund in ETFs". ``fund_ids`` is
-    the set of the basket's ``security_id``s whose master row is a fund (``instrument_kind='etf'``) — the
-    caller looks it up; this stays pure. Three ways to break it:
-
-    - a FUND with a row anywhere but ETFs (another link, Discovered, or no link at all);
-    - a COMPANY that is not a fund with a row in ETFs;
-    - a row in ETFs with no ``security_id`` — nothing shows it is a fund, so it cannot sit there.
-
-    Keyed per company like ``silent_conflicts`` (run it AFTER canonicalize and the identity-coherence pass, so
-    the ids are the ones the spine stores). The caller refuses the write with these sentences; a row is never
-    dropped or moved to make the rule hold (WB#1). Empty list = no conflict. In first-seen order."""
+    """One plain sentence per company that breaks "funds only in ETFs, and every fund in ETFs": a
+    fund with a row outside ETFs, a non-fund in ETFs, or an ETFs row with no ``security_id``.
+    ``fund_ids`` are the basket's ids whose master row is a fund. The caller refuses the write; no
+    row is dropped or moved (WB#1). In first-seen order."""
     out: list[str] = []
     for group in _company_rows(basket):
         ticker = group[0].ticker.strip()
@@ -193,13 +182,9 @@ def fund_conflicts(basket: list[BasketMember], fund_ids: set[UUID] | frozenset[U
 
 
 def context_role_conflicts(basket: list[BasketMember]) -> list[str]:
-    """One plain sentence per company whose rows carry two or more DIFFERENT non-null context roles — the
-    role is per company per card, so a company has one. A company is keyed by its ``security_id`` (run this
-    AFTER the write's canonicalize and identity-coherence passes, where sibling listings of one company merge
-    into one id); a row with no ``security_id`` is never grouped, so it can neither conflict nor be conflicted
-    with. A NULL row is no conflict (it inherits, ``with_inherited_context_roles``). The caller refuses the
-    write with these sentences; a row is never dropped or rewritten to make the rule hold. Empty list = no
-    conflict. In first-seen order."""
+    """One plain sentence per company whose rows carry two or more different non-null context roles
+    (one role per company per card). Keyed by ``security_id``; a row without one, or with a NULL
+    role, never conflicts. The caller refuses the write; no row is changed. In first-seen order."""
     sent: dict[UUID, dict[ContextRole, None]] = {}  # per company: the distinct roles, first-seen
     ticker: dict[UUID, str] = {}
     for m in basket:
@@ -215,14 +200,10 @@ def context_role_conflicts(basket: list[BasketMember]) -> list[str]:
 
 
 def with_inherited_context_roles(basket: list[BasketMember]) -> list[BasketMember]:
-    """The basket with every NULL-role row of a company that carries a role on another row filled with that
-    role — the write-side half of "the role is stored on every row of a company". It is what lets a hand-add
-    or a re-draft that puts an existing company into a second link (the new row arrives with no role) succeed
-    instead of silently splitting the company's role. Keyed by ``security_id``; a row with none is never
-    grouped, and a company with no role on any row stays all-NULL (unset is never defaulted, and clearing =
-    NULL on every row). A company holding two different roles is left untouched — that is the conflict the
-    caller already refused (``context_role_conflicts``), not a case to guess at. A new list; a row that
-    inherits nothing is returned as the same object, and the argument is untouched."""
+    """The basket with each NULL-role row filled with the one role its company carries on another
+    row, so adding a company to a second link keeps its role. Keyed by ``security_id``; a company
+    with no role, or with two different roles (``context_role_conflicts``), is left as is. A new
+    list; unchanged rows are the same objects."""
     roles: dict[UUID, set[ContextRole]] = {}
     for m in basket:
         if m.security_id is not None and m.context_role is not None:
@@ -238,15 +219,9 @@ def with_inherited_context_roles(basket: list[BasketMember]) -> list[BasketMembe
 
 
 def voting_thesis(thesis: Thesis) -> Thesis:
-    """The same thesis with every silent ROW (Context / ETFs / Bench) removed from the basket — the only
-    roster the call reads. Per-row is per-company: the write refuses a company that holds a silent row AND
-    another row (a company is silent or voting, never both), so removing silent rows never removes a voting
-    company's vote. A copy; the argument is untouched (history views hydrate the roster from a snapshot and
-    swap it onto the thesis after construction, so the filter must read ``segment`` off the basket as given).
-
-    A META INDEX card (``thesis.meta_index``) has NO voting names: the basket comes back empty, so the call is
-    exactly the call of a card with an empty roster — Incubating, never warming, arming or notifying. Its links
-    and names stay on the card (only this copy is emptied), so the dashboards and the ingest still read them.
+    """The same thesis with every silent row (Context / ETFs / Bench) removed: the only roster the
+    call reads. A meta index card (``thesis.meta_index``) returns an empty basket, so its call is
+    that of an empty roster. A copy; the argument is untouched.
     """
     if thesis.meta_index:
         return thesis.model_copy(update={"basket": []})
@@ -383,10 +358,8 @@ class Thesis(DomainModel):
 
     @model_validator(mode="after")
     def _segments_consistent(self) -> "Thesis":
-        """Every placed ``member.segment`` must name one of the thesis's segments — the chain stays
-        internally consistent (a name can't sit in a link that isn't in the chain). Context, ETFs and Bench
-        always count as present: they are fixed links every hydrated thesis carries, so a roster that names one
-        is consistent even when a hand-built ``segments`` list leaves them out."""
+        """Every placed ``member.segment`` must name one of the thesis's segments; Context, ETFs and
+        Bench always count as present."""
         labels = {s.label for s in self.segments} | set(SILENT_LABELS)
         for m in self.basket:
             if m.segment is not None and m.segment not in labels:

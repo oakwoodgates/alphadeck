@@ -1,54 +1,9 @@
-"""JOINT REPORTS — one trade reported in SEPARATE Form 4s by several reporting persons, counted ONCE at read.
+"""Joint reports: one trade reported in separate Form 4s by several reporting persons, counted once.
 
-THE DEFECT (found 2026-10-21; operator-approved rule the same day). ``parse_form4`` stores each Table I
-transaction ONCE, under the filing's first reporting owner, so one filing never double-counts. But a trade
-held through a fund, a trust or a spouse is often reported AGAIN, in a separate filing, by every other person
-with a beneficial interest in it: David Singer's own Form 4 re-reports the Maverick funds' INFQ sales that
-Maverick's joint filing already reports; Charles Liang reports his wife's SMCI sale "By Spouse"; five Kim-family
-filers each report the same Sujoda Investments purchase of AMKR. Stored side by side, the detectors summed the
-trade once per filer and counted each filer as an insider (INFQ: "$95.2M across 2 insiders" for $47.6M sold by
-one fund family). The filings prove it is ONE trade — and since migration 0054 the row carries the evidence:
-``direct_indirect`` ('D' / 'I') and ``shares_owned_after`` (the holding the trade left).
-
-THE RULE (``collapse_joint_reports``; the operator's four decisions of 2026-10-21):
-
-1. A GROUP is the rows on one security's tape identical on (date, code, shares, price, post-trade holding),
-   from >= 2 DIFFERENT reporting owners in >= 2 DIFFERENT filings. Across filings only — never two rows of one
-   filing (those are separate lots: several funds each selling the same lot size).
-2. NEVER TWO DIRECT HOLDERS. A group in which two different owners each report the holding as DIRECT is left
-   alone: those are two persons' own positions, however identical — ALAB's co-founders' identical
-   sell-to-cover lots. (The 60 such groups on prod stay as they are, true duplicates among them included.)
-3. A FINGERPRINT LINKS FILINGS. A post-trade holding that is neither 0 (sold out) nor the traded shares
-   (bought from nothing) identifies the position; a group carrying one proves its filings report the SAME
-   holdings and LINKS them (union-find over accessions). A group whose holding is 0 or == shares collapses only
-   when its filings are already linked — a sold-out balance alone identifies nothing (four of Singer's twelve
-   INFQ sales left their fund at 0).
-4. THE SURVIVOR. The DIRECT row when the group has one (the holder's own report: a spouse's sale stays the
-   spouse's), else — for an all-indirect group — the row of the owner who reported that owner-set's trades
-   FIRST (earliest SEC acceptance, then accession), chosen ONCE per owner-set so every group of one joint
-   report keeps the SAME filer and the party is counted once. The survivor keeps its own fields (name, role,
-   10b5-1 flag, accession) and carries ``joint_reporters`` (every reporter's name, its own first),
-   ``joint_accessions`` (every filing that reported it) and ``joint_roles`` (every reporter's role — the
-   seniority test reads them, so a trade a senior officer co-reported stays senior: counted once, never
-   demoted). The other owners' rows leave the read.
-
-SAFE ON MISSING EVIDENCE. A row without BOTH ``direct_indirect`` ('D'/'I') and ``shares_owned_after`` is never
-grouped: it can neither merge nor link. So a row stored before 0054 and not yet repaired
-(``pipeline.repair_insider_ownership``) can only stay double-counted — it never collapses wrongly; and an old
-replay mirror (exported before the columns existed) reads exactly as before.
-
-PURE and engine-agnostic: no clock, no DB. Numbers are compared as rounded floats (Postgres hands ``Decimal``,
-the DuckDB mirror ``float``) and the first-reporter order reads ``accepted`` (else ``recorded_at``), so the
-Postgres read and the replay mirror collapse identically (PIT parity). It runs inside
-``domain.insider_amendments.ResolutionInputs.resolve`` — AFTER the Form 4/A resolution, on the resolved rows —
-which is the one seam every as-of read of ``fact_insider_txn`` passes through (the live PIT's per-security and
-basket reads, the Scoreboard overlays, the replay mirror). A read with nothing to collapse is returned
-UNCHANGED (the same list), so no call golden can move on a tape without a joint report.
-
-THE WINDOW EDGE (documented, not a defect). A link proven only by a row OLDER than a bounded read's floor is
-not seen by that read. The floor (``signals/horizons.py``) sits ``MARGIN_DAYS`` beyond every reader's horizon,
-and one filing's transactions sit days apart, so no reader's window can hold a row whose only fingerprint
-falls below the floor; the unbounded display read sees everything.
+The rules (``collapse_joint_reports``): (1) a group is rows identical on date, code, shares, price
+and post-trade holding, from 2+ owners in 2+ filings; (2) never two direct holders; (3) a holding
+neither 0 nor the traded shares links the filings, and only a linked group collapses; (4) the
+survivor is the direct row, else the owner-set's first reporter.
 """
 
 from __future__ import annotations
@@ -180,11 +135,9 @@ def filing_links(rows: Sequence[Mapping[str, Any]]) -> _Links:
 
 
 def collapse_joint_reports(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    """PURE — ONE security's resolved insider rows with every joint report counted ONCE (the rule above).
-
-    Kept rows keep their input order; a survivor is a NEW dict (the input rows are never mutated) in its own
-    row's place; the other reporters' rows are gone from the read (they stay in ``fact_insider_txn``). A read
-    with nothing to collapse is returned unchanged — the same list."""
+    """One security's resolved insider rows with every joint report counted once (the module's
+    rules). Kept rows keep their order; a survivor is a new dict in its row's place; the other
+    reporters' rows leave the read. Nothing to collapse -> the same list."""
     found = _eligible_groups(rows)
     if found is None:
         return rows if isinstance(rows, list) else list(rows)
@@ -253,7 +206,7 @@ def roles_of(row: Mapping[str, Any]) -> tuple[str, ...]:
 
 
 def joint_label(row: Mapping[str, Any]) -> str | None:
-    """``"MAVERICK CAPITAL LTD / SINGER DAVID B (joint report)"`` for a survivor, else ``None``."""
+    """``"A / B (joint report)"`` for a survivor, else ``None``."""
     names = row.get(JOINT_REPORTERS)
     if not names:
         return None

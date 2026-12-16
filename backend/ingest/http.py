@@ -1,16 +1,9 @@
-"""A polite HTTP GET shared by the live ingest fetchers (EDGAR + Yahoo).
+"""A polite HTTP GET shared by the live ingest fetchers, and the rate limiters in front of it.
 
-Adds REACTIVE backoff on top of any proactive throttle: retries on 429 (rate-limit) and transient 5xx with
-capped exponential backoff, honoring a numeric ``Retry-After`` when the server sends one. On exhaustion it
-raises the last HTTP error, so callers stay fail-visible (the per-name ingest records the failure; data is
-never silently dropped). ``httpx`` is imported lazily so the package imports without it (mirroring the other
-clients); ``sleep`` is injectable so tests never actually wait.
-
-X7 (2026-10-21) — the concurrent fetch-ahead (``pipeline/fetch_ahead.py``) put several threads behind ONE
-vendor, so the reactive half grew two things a single serial caller never needed: JITTER on the exponential
-backoff (``jitter=True`` — N threads that hit the same 429 must not retry in lock-step) and ``on_throttle``
-(a 429 / 503 PUSHES BACK the shared limiter, so every thread pauses, not only the one that was told to). Every
-non-2xx status is counted per host (``http_<status>:<host>``, X5), so the run artifact carries the 429 rate.
+``polite_get`` retries 429, transient 5xx and transport errors with capped exponential backoff
+(a numeric ``Retry-After`` wins), then raises the last error so callers stay fail-visible. For
+threads sharing one vendor, ``jitter`` spreads retries and ``on_throttle`` pushes back the shared
+limiter. Every non-2xx status is counted per host. ``httpx`` is imported lazily.
 """
 
 from __future__ import annotations
@@ -27,17 +20,9 @@ from ingest.instrument import note
 
 
 class RateLimiter:
-    """A minimal token-bucket gate: at most ``max_per_sec`` requests/second — the proactive politeness
-    throttle the cache-first clients put in front of every live fetch (pair with ``polite_get``'s ``pre``).
-
-    THREAD-SAFE and the SHARED throttle across concurrent callers: the EDGAR-first discovery fans out the
-    per-keyword EFTS pages over a thread pool, but they all funnel through the ONE ``RateLimiter`` on the ONE
-    ``EdgarClient``. ``acquire`` RESERVES the next slot under a lock (advancing ``_next`` by the interval) and
-    then sleeps OUTSIDE the lock, so N threads get N distinct slots spaced by ``_min_interval`` (rate <=
-    ``max_per_sec``) without serializing their sleeps. Single-threaded callers behave exactly as before (each
-    slot is ``last + interval``). PROCESS-LOCAL: the SEC's 10/s is an egress-wide limit, which only the
-    Postgres-backed ``ingest.sec_budget`` enforces across processes (X2); this class is the per-client cap and
-    the Yahoo gate (X7).
+    """A thread-safe gate of at most ``max_per_sec`` requests a second, shared by concurrent callers
+    (pair with ``polite_get``'s ``pre``). ``acquire`` reserves a slot under the lock and sleeps
+    outside it. Process-local: the cross-process SEC limit is ``ingest.sec_budget``.
     """
 
     def __init__(self, max_per_sec: float = 8.0) -> None:
@@ -60,13 +45,12 @@ class RateLimiter:
         if (
             wait > 0
         ):  # sleep OUTSIDE the lock — the slot is already reserved, so others don't block on it
-            note("rate_wait_s", wait)  # X5 — the proactive throttle's share of the leg's time
+            note("rate_wait_s", wait)  # the proactive throttle's share of the leg's time
             time.sleep(wait)
 
     def penalize(self, seconds: float) -> None:
-        """X7 — the vendor said "too many" (a 429 / 503): no slot is handed out for ``seconds`` from now, so
-        EVERY thread sharing this limiter backs off together — not just the one that received the answer
-        (the others would otherwise keep firing into the same wall). Never shortens a wait already queued.
+        """Hand out no slot for ``seconds`` from now, so every thread sharing this limiter backs off
+        after a 429 / 503. Never shortens a wait already queued.
         """
         if not math.isfinite(seconds) or seconds <= 0:
             return
@@ -74,12 +58,10 @@ class RateLimiter:
             self._next = max(self._next, time.monotonic() + seconds)
 
 
-# X7 — THE YAHOO GATE. One process-wide limiter in front of every Yahoo chart / search request (the price
-# leg's ``fetch_eod``, the benchmark leg, the rename probe, the symbol resolver), created lazily so the
-# ``ALPHADECK_YAHOO_RATE_PER_SEC`` dial is read at first use. The default and why it is conservative:
-# ``domain.settings.Settings.yahoo_rate_per_sec``. Process-local on purpose: Yahoo is not a fair-access
-# correctness requirement the way SEC's limit is, the nightly pass is the one process that pulls hundreds of
-# bars, and a 429 is answered by ``polite_get``'s backoff plus ``penalize`` (the whole pool pauses).
+# The Yahoo gate: one process-wide limiter in front of every Yahoo chart / search request, created
+# lazily so ``Settings.yahoo_rate_per_sec`` is read at first use. Process-local on purpose: Yahoo
+# has no cross-process fair-access rule like SEC's, and a 429 is answered by backoff plus
+# ``penalize``.
 _YAHOO: RateLimiter | None = None
 _YAHOO_LOCK = threading.Lock()
 
@@ -111,9 +93,8 @@ _THROTTLE_STATUS = frozenset({429, 503})
 
 
 def _jittered(delay: float) -> float:
-    """X7 — the exponential backoff with JITTER: ``delay`` scaled by a uniform factor in [1.0, 1.5]. Never
-    SHORTER than the plain backoff (politeness only ever errs toward waiting), and spread so threads that hit
-    the same 429 at the same moment do not all retry at the same moment."""
+    """``delay`` scaled by a uniform factor in [1.0, 1.5]: never shorter than the plain backoff, and
+    spread so threads that hit the same 429 do not retry in lock-step."""
     return delay * (1.0 + 0.5 * random.random())
 
 
@@ -133,7 +114,7 @@ def _retry_after_seconds(resp: Any) -> float | None:
 
 
 def _host(url: str) -> str:
-    """The URL's host for the X5 request counters (never the path or query — no ticker, no CIK)."""
+    """The URL's host for the request counters (never the path or query — no ticker, no CIK)."""
     try:
         return urlsplit(url).hostname or "unknown"
     except Exception:  # noqa: BLE001 — a counter label never costs the request
@@ -153,24 +134,19 @@ def polite_get(
     jitter: bool = False,
     on_throttle: Callable[[float], None] | None = None,
 ):
-    """GET ``url`` politely, returning the httpx ``Response`` (2xx; ``raise_for_status`` passed).
+    """GET ``url`` politely and return the 2xx httpx ``Response``; raise on a non-retryable status
+    or once retries are spent.
 
-    Retries on 429 / transient 5xx with capped exponential backoff (a numeric ``Retry-After`` wins when
-    given). ``pre`` runs before EACH attempt — pass a rate-limiter's ``acquire`` to keep the proactive
-    throttle in front of every try. Raises on a non-retryable status, or re-raises the final status after the
-    last retry is spent. ``sleep`` is injectable (tests pass a no-op).
-
-    X7 — ``jitter`` spreads the EXPONENTIAL backoff (``_jittered``: never shorter, up to 1.5x); a numeric
-    ``Retry-After`` is honored exactly (the server named the instant). ``on_throttle(delay)`` runs when a 429 /
-    503 is answered, before the sleep — the shared limiter's ``penalize``, so every thread behind it pauses.
-    Every non-2xx answer is counted by status and host (``http_<status>:<host>``)."""
+    ``pre`` runs before each attempt (a limiter's ``acquire``). ``jitter`` spreads the exponential
+    backoff, not a ``Retry-After``. ``on_throttle(delay)`` runs on a 429 / 503 before the sleep,
+    typically the shared limiter's ``penalize``. ``sleep`` is injectable for tests."""
     import httpx
 
     host = _host(url)
     attempt = 0
     while True:
         if attempt:
-            note(f"http_retry:{host}")  # X5 — a retry after a 429 / 5xx / transport blip
+            note(f"http_retry:{host}")  # a retry after a 429 / 5xx / transport blip
         if pre is not None:
             pre()  # the shared rate-limiter runs before EVERY attempt (incl. retries) — never per-call/bypassed
         note(
@@ -179,21 +155,21 @@ def polite_get(
         try:
             resp = httpx.get(url, headers=headers, timeout=timeout)
         except httpx.TransportError:
-            # A transient NETWORK blip (connect / read-timeout / protocol) — the class that, unretried, made the
-            # parallel discovery fan-out fail wholesale on a single flaky request. Retry it with backoff like a
-            # 5xx; re-raise only after the budget is spent (then discover()'s per-page guard skips/threshold it).
+            # A transient network blip (connect / read-timeout / protocol): retry with backoff like
+            # a 5xx, so one flaky request cannot fail a parallel fan-out; re-raise once retries are
+            # spent.
             if attempt < max_retries:
                 backoff = min(backoff_base * (2**attempt), backoff_cap)
                 if jitter:
                     backoff = _jittered(backoff)
-                note("backoff_s", backoff)  # X5 — time lost to a retry's backoff
+                note("backoff_s", backoff)  # time lost to a retry's backoff
                 sleep(backoff)
                 attempt += 1
                 continue
             raise
         status = resp.status_code
         if status >= 400:
-            note(f"http_{status}:{host}")  # X5/X7 — the vendor's refusals by status (the 429 rate)
+            note(f"http_{status}:{host}")  # the vendor's refusals by status (the 429 rate)
         if status in _RETRY_STATUS and attempt < max_retries:
             delay = _retry_after_seconds(resp)
             if delay is None:
@@ -204,7 +180,7 @@ def polite_get(
                 delay = min(delay, backoff_cap)
             if on_throttle is not None and status in _THROTTLE_STATUS:
                 on_throttle(delay)  # the whole pool pauses with this caller
-            note("backoff_s", delay)  # X5 — time lost to a retry's backoff
+            note("backoff_s", delay)  # time lost to a retry's backoff
             sleep(delay)
             attempt += 1
             continue

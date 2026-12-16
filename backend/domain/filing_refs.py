@@ -1,11 +1,9 @@
-"""WHICH SEC FILING a stored ``source_ref`` names: the accession in its EDGAR archive path. Pure; no I/O.
+"""Which SEC filing a stored ``source_ref`` names: the accession in its EDGAR archive path. Pure.
 
-A value cites its filing as a URL, and one filing has several URL forms: the accession folder with or without dashes,
-the CIK with or without leading zeros, a document or the filing index, the inline viewer (``/ix?doc=/Archives/...``),
-``http`` or ``https``. Two references name the SAME filing when their accessions agree (``filing_on_file``), whatever
-the form. The machine writer's "already on file" test reads it (``domain.platform_values.machine_action``), and so
-does the steward writer's "read from the cited filing" test (``platform_values.steward``). A reference with no
-archive path (free text, another host's page) names no accession and matches only itself, exactly as written.
+One filing has several URL forms (dashes or not, leading zeros or not, a document or the index, the
+inline viewer, http or https). Two references name the same filing when their accessions agree
+(``filing_on_file``). A reference with no archive path names no accession and matches only itself,
+exactly as written.
 """
 
 from __future__ import annotations

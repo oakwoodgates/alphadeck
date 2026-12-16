@@ -1,22 +1,9 @@
-"""The request INPUT LIMITS, defined once (security hardening PR 3, docs/SECURITY.md §Request limits).
+"""The request input limits, defined once (docs/SECURITY.md, Request limits).
 
-Limits apply to what comes IN on a request and NEVER when stored data is read. The domain models (``Thesis``,
-``BasketMember``, ``Segment``, ``ExtractedFact``, ...) are built from database rows and server-side extraction on
-every load (the nightly, the replay harness, the backtest, every route), so none of these types may appear on a
-domain model's own field: one stored value over a limit would make that card unloadable everywhere. They are used
-only on the REQUEST models in ``app/schemas_api.py`` (and the request-side copies of the nested domain models there)
-and on query parameters.
-
-The rules every text class shares:
-
-- leading and trailing whitespace is trimmed, and nothing else about the value is altered;
-- a NUL or any other control character (Unicode category Cc: U+0000-U+001F, U+007F-U+009F) is refused; the prose
-  classes (``Prose``, ``Narrative``, ``Excerpt``) allow tab, newline and carriage return, the one-line classes allow
-  none;
-- a value over its limit is refused (422 naming the field and the limit), never cut.
-
-Numbers are finite (no NaN, no Infinity) and ranged; a request date sits in a window around today's market date.
-Each limit is a named constant here, so raising one is a one-line change.
+Limits apply to request models and query parameters only, never to stored data (a domain model
+built from a stored row over a limit would be unloadable). Text is trimmed; a control character is
+refused (prose allows tab and line breaks); a value over its limit gets a 422, never cut. Numbers
+are finite and ranged.
 """
 
 from __future__ import annotations
@@ -54,11 +41,11 @@ PASSWORD_MAX = 1_024
 SEARCH_Q_MAX = 100  # the security search ``q``
 CIK_MAX_DIGITS = 10
 EXCERPT_MAX = 4_000  # one located passage sent back to the flag explainer
-# a catalyst calendar row's label: wider than a Line because the list is re-sent whole and a stored label can be a
-# sentence (the nuclear theme row, converted from a conviction's label, is 227 characters)
+# a catalyst calendar row's label: wider than a Line because the list is re-sent whole and a stored
+# label can be a sentence
 CATALYST_LABEL_MAX = 500
 
-# the OAuth sign-in's unauthenticated routes (security PR 5; app/oauth/provider.py): checked by the provider, since
+# the OAuth sign-in's unauthenticated routes (app/oauth/provider.py): checked by the provider, since
 # the request models there are the MCP SDK's, not ours
 OAUTH_STATE_MAX = 512  # the `state` an app sends to /authorize (echoed back on the redirect)
 PKCE_CHALLENGE_MIN, PKCE_CHALLENGE_MAX = (
@@ -90,10 +77,10 @@ INDICATOR_POINTS_MAX = 600  # bars drawn by one read
 
 # numbers
 MIX_PCT_MIN, MIX_PCT_MAX = 0.0, 100.0
-SHARES_MAX = 1e13  # largest stored share count: 6.1e10
-# ordinary shares per ADS: a fraction allowed (W4: Genmab 0.1), down to a ten-thousandth of a share
+SHARES_MAX = 1e13  # a share count on a request
+# ordinary shares per ADS: a fraction allowed, down to a ten-thousandth of a share
 ADS_RATIO_MIN, ADS_RATIO_MAX = 0.0001, 1_000_000
-MONEY_ABS_MAX = 1e15  # cash and quarterly burn, either sign (largest stored: 2.8e12)
+MONEY_ABS_MAX = 1e15  # cash and quarterly burn, either sign
 # a currency: an ISO 4217 code, three capital letters (the steward states a cash/burn value's statement currency;
 # the same rule as the stored column's check, migration 0208)
 CURRENCY_CODE_PATTERN = r"^[A-Z]{3}$"
@@ -209,9 +196,9 @@ CikIn = Annotated[
     Bounded("cik"),
 ]
 
-# A ticker typed into a request that can reach the shared security master (security hardening PR 1a): stripped +
-# uppercased, then held to ``securities.symbols`` (1-12 of A-Z 0-9 . -, starting with a letter or digit), else 422
-# before the route runs.
+# A ticker typed into a request that can reach the shared security master: stripped and uppercased,
+# then held to ``securities.symbols`` (1-12 of A-Z 0-9 . -, starting with a letter or digit), else
+# 422 before the route runs.
 TickerIn = Annotated[str, AfterValidator(normalize_ticker), Bounded("ticker")]
 
 # --- numbers ------------------------------------------------------------------------------------------------------
@@ -265,14 +252,12 @@ _check_asof = _window(ASOF_MIN, ASOF_AHEAD_DAYS)
 
 
 class AsofDate(date):
-    """An ``asof`` (or other date) QUERY parameter on a read: not before 2000-01-01, not more than 7 days after
-    today's market date. Earlier than any data the app holds; a cold read per distinct date is what the bound
-    protects.
+    """An ``asof`` (or other date) query parameter on a read: from ``ASOF_MIN`` to
+    ``ASOF_AHEAD_DAYS`` days after today's market date.
 
-    A class rather than an ``Annotated`` alias because FastAPI keeps an ``Annotated`` type's validators only in the
-    ``Annotated[..., Query()]`` form, and the routes declare ``asof: AsofDate = Query(...)`` (so each keeps its own
-    description and its parameter order). Validation hands the route a plain ``date``; the schema is a plain
-    ``format: date`` string, so the contract does not change."""
+    A class rather than an ``Annotated`` alias because FastAPI keeps an ``Annotated`` type's
+    validators only in the ``Annotated[..., Query()]`` form. Validation hands the route a plain
+    ``date``; the schema is a plain ``format: date`` string."""
 
     BOUNDED = Bounded("asof")
 

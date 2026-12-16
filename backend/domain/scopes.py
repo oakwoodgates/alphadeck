@@ -1,25 +1,10 @@
-"""The TWO tenant scopes over the one ``tenant_id`` column (docs/TENANT_SCOPES.md).
+"""The two tenant scopes over the one ``tenant_id`` column (docs/TENANT_SCOPES.md).
 
-Every table that carries ``tenant_id`` belongs to exactly one scope, named here ONCE:
-
-- **DATA** — the single shared data tenant (``DATA_TENANT_ID``, the ``tenant`` row with ``kind='data'``,
-  migration 0076): the company master, every ingested fact, the split / ticker / CIK history, the onboarding
-  queue, the price-feed repairs, the Form 4/A tables and their decisions, the held insider rows, the set-asides
-  and the repair journal.
-  Since V2 it also holds the platform's share counts, cash/burn and company catalysts (``fact_shares_outstanding``
-  / ``fact_cash_burn`` / ``fact_catalyst``): one value per company for everyone, never a per-workspace copy.
-  The feed writes it; everyone reads it.
-- **WORKSPACE** — one per user (a ``tenant`` row with ``kind='workspace'``; migration 0078 moved the founding
-  operator's rows out of the data tenant into ``FOUNDING_WORKSPACE_ID``): the thesis and its children, the calls
-  of record, the annotations, the operator's decisions, the editions store, the thesis-scoped facts, and (since
-  V2) purity (``fact_revenue_mix``): a workspace's own judgment, read and written in that workspace only.
-
-V2 removed the third scope (MIXED, a read that unioned the data tenant and the workspace): every read names ONE
-tenant, and a writer of a DATA table writes the data tenant only (``require_write_tenant``).
-
-The map must grow with the schema: ``tests/db/test_scopes.py`` parses every migration and fails when a table
-with a ``tenant_id`` column is missing here. Nothing else may hard-code which tenant a table lives in — a read
-names its scope through ``tenants_for``.
+DATA is the single shared data tenant (``DATA_TENANT_ID``): the company master, every ingested fact
+and the platform values; the feed writes it, everyone reads it. WORKSPACE is one per user: theses,
+calls, decisions, editions and purity. Every read names one tenant (``tenants_for``), and a writer
+of a DATA table writes the data tenant only (``require_write_tenant``). ``tests/db/test_scopes.py``
+fails when a tenant-bearing table is missing from ``SCOPE_OF``.
 """
 
 from __future__ import annotations
@@ -63,12 +48,12 @@ SCOPE_OF: dict[str, Scope] = {
     "security_ticker_history": Scope.DATA,
     "security_cik_change": Scope.DATA,
     "security_predecessor": Scope.DATA,
-    # S31 relevance (0234): the steward's "No link needed" on a predecessor-link row
+    # the steward's "No link needed" on a predecessor-link row
     "predecessor_link_ack": Scope.DATA,
     "security_onboarding": Scope.DATA,
     "price_symbol_change": Scope.DATA,
     "price_feed_ack": Scope.DATA,
-    # S28 PR 2 (0227): the steward's company-list conflict acknowledgments and applied renames
+    # the steward's company-list conflict acknowledgments and applied renames
     "company_list_conflict_ack": Scope.DATA,
     "security_ticker_change": Scope.DATA,
     "price_restatement_hold": Scope.DATA,
@@ -103,9 +88,9 @@ SCOPE_OF: dict[str, Scope] = {
     "fact_theme_conviction": Scope.WORKSPACE,
     "fact_term_mentions": Scope.WORKSPACE,
     "fact_spac_match": Scope.WORKSPACE,
-    # V2 W6a: a card's counting catalyst entries (0212): the user's own statement, on their own card only
+    # a card's counting catalyst entries: the user's own statement, on their own card only
     "fact_thesis_catalyst": Scope.WORKSPACE,
-    # --- V2 W1a: the four formerly-MIXED tables, one scope each (no read unions two tenants) ---------------
+    # --- the platform values and purity, one scope each (no read unions two tenants) --------------
     "fact_revenue_mix": Scope.WORKSPACE,  # purity: the workspace's own judgment
     "fact_cash_burn": Scope.DATA,  # platform values: one per company, for everyone
     "fact_shares_outstanding": Scope.DATA,
@@ -133,10 +118,10 @@ def tenants_for(table: str, *, data: UUID, workspace: UUID) -> tuple[UUID, ...]:
 
 
 def require_write_tenant(table: str, tenant_id: UUID) -> None:
-    """Refuse a write of a DATA table under any tenant other than ``DATA_TENANT_ID`` (``ValueError``): every read
-    of a DATA table names the data tenant only, so such a row would be read by nobody. Called first by each
-    writer of a platform value. A WORKSPACE table is not checked (the test suite uses the data tenant as a
-    workspace). An unmapped table raises ``KeyError`` (``scope_of``)."""
+    """Refuse (``ValueError``) a write of a DATA table under any tenant other than
+    ``DATA_TENANT_ID``: every read of a DATA table names the data tenant only, so such a row would
+    be read by nobody. A WORKSPACE table is not checked. An unmapped table raises ``KeyError``
+    (``scope_of``)."""
     if scope_of(table) is Scope.DATA and tenant_id != DATA_TENANT_ID:
         raise ValueError(
             f"{table} is platform data: it is written under the data tenant {DATA_TENANT_ID} only, "
@@ -202,12 +187,10 @@ def workspace_filter(
 
 
 def resolve_scopes(*, data_tenant: UUID | None, workspace: UUID) -> tuple[UUID, UUID]:
-    """``(data_tenant, workspace)`` for a point-in-time view (the live PIT and the replay mirror share it).
+    """``(data_tenant, workspace)`` for a point-in-time view.
 
-    ``workspace`` is REQUIRED and must be a tenant id: a view always names whose workspace rows (the thesis-scoped
-    facts, purity) it reads; ``None`` raises ``TypeError`` (auth PR 2 removed the PR 1
-    ``tenant_id=`` transition alias and the silent default). ``data_tenant`` unset is ``DATA_TENANT_ID``, the one
-    shared data tenant."""
+    ``workspace`` is required and must be a UUID, else ``TypeError``. ``data_tenant`` unset is
+    ``DATA_TENANT_ID``."""
     if not isinstance(workspace, UUID):
         raise TypeError(f"a point-in-time view must name its workspace (a UUID), not {workspace!r}")
     return (data_tenant if data_tenant is not None else DATA_TENANT_ID, workspace)
@@ -244,12 +227,11 @@ def assert_data_tenant(conn: Any) -> None:
         )
 
 
-# --- V2 W0a: one owner per table (the ownership registry) ---------------------------------------------------
-# Additive block (V2 PR 1). ``SCOPE_OF`` names every table that carries ``tenant_id``; ``UNSCOPED_TABLES`` names
-# every table that does not, so together they name EVERY table the schema has (``tests/db/test_scopes.py`` parses
-# the migrations and fails on a table named in neither or in both). The cutover dry run
-# (``python -m pipeline.v2_cutover plan``) reads the live table list and refuses (exit 2) on any table not named
-# here. ``"platform"`` = one row set for the whole platform; ``"user-keyed"`` = rows keyed by a user (``app_user``).
+# --- One owner per table (the ownership registry) -------------------------------------------------
+# ``SCOPE_OF`` names every table that carries ``tenant_id``; ``UNSCOPED_TABLES`` names every table
+# that does not, so together they name every table the schema has (``tests/db/test_scopes.py`` fails
+# on a table named in neither or in both). ``"platform"`` = one row set for the whole platform;
+# ``"user-keyed"`` = rows keyed by a user (``app_user``).
 UNSCOPED_TABLES: dict[str, str] = {
     # --- platform ----------------------------------------------------------------------------------------
     "tenant": "platform",
@@ -288,41 +270,40 @@ def owner_of(table: str) -> str:
     )
 
 
-# --- end V2 W0a block ---------------------------------------------------------------------------------------
+# --- end ownership registry -----------------------------------------------------------------------
 
 
-# --- V2 W1b: the new tables' owners (migrations 0200-0202) ---------------------------------------------------
-# Additive block (V2 PR 4), kept apart from the entries above so V2 PR 3's rewrite of the map never touches it.
-# ``extraction_candidate`` (an extractor result awaiting the steward; never a fact) and ``steward_pin`` (the
-# steward's pin / unpin events) carry the data tenant's id; ``value_flag`` (a user's flag on a platform value, or,
-# with ``origin='audit'`` (0228), a share-count audit finding filed under the steward who ran the audit) carries no
-# tenant and is keyed by its raiser, like ``user_action_count``.
+# --- Extraction candidates, pins and value flags (migrations 0200-0202) ---------------------------
+# ``extraction_candidate`` (an extractor result awaiting the steward; never a fact) and
+# ``steward_pin`` carry the data tenant's id; ``value_flag`` (a user's flag on a platform value, or
+# with ``origin='audit'`` a share-count audit finding filed under the steward) carries no tenant and
+# is keyed by its raiser.
 SCOPE_OF["extraction_candidate"] = Scope.DATA
 SCOPE_OF["steward_pin"] = Scope.DATA
 UNSCOPED_TABLES["value_flag"] = "user-keyed"
-# --- end V2 W1b block ----------------------------------------------------------------------------------------
+# --- end extraction candidates block --------------------------------------------------------------
 
 
-# --- V2 W2a: the steward's decisions on platform values (migration 0205) -------------------------------------
+# --- The steward's decisions on platform values (migration 0205) ----------------------------------
 # Additive block. ``platform_value_decision`` (approve / correct / dismiss / undo of a share count or cash/burn)
 # carries the data tenant's id, like the candidates and pins it decides on.
 SCOPE_OF["platform_value_decision"] = Scope.DATA
-# --- end V2 W2a block ----------------------------------------------------------------------------------------
+# --- end platform value decisions block -----------------------------------------------------------
 
 
-# --- V2 W3a: the extraction attempt record (migration 0207) --------------------------------------------------
+# --- The extraction attempt record (migration 0207) -----------------------------------------------
 # Additive block. ``platform_extraction_attempt`` (one append-only row per background extraction attempt of a
 # company's share count and cash/burn, the gate's "since its last attempt") carries the data tenant's id.
 SCOPE_OF["platform_extraction_attempt"] = Scope.DATA
-# --- end V2 W3a block ----------------------------------------------------------------------------------------
+# --- end extraction attempt block -----------------------------------------------------------------
 
 
-# --- Framework completion F1-2: the steward's split-filing dismissals (migration 0218) ------------------------
+# --- The steward's split-filing dismissals (migration 0218) ---------------------------------------
 # Additive block. ``split_filing_dismissal`` (the steward's append-only dismiss / undo of a split filing the
 # nightly could not place; display only, never a call input) carries the data tenant's id, like
 # ``split_jump_dismissal``.
 SCOPE_OF["split_filing_dismissal"] = Scope.DATA
-# --- end F1-2 block ------------------------------------------------------------------------------------------
+# --- end split-filing dismissals block ------------------------------------------------------------
 
 
 # --- Build Studio (migration 0220) ---------------------------------------------------------------------------

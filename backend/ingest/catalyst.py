@@ -27,15 +27,11 @@ def ingest_catalyst(
     tenant_id: UUID = DEFAULT_TENANT_ID,
     recorded_at=None,
 ) -> UUID:
-    """Append a catalyst-conviction fact (append-only; the caller owns the txn — no commit here).
+    """Append a catalyst-conviction fact and return its id; the caller commits.
 
-    The bridge that turns a verifiable catalyst into a Key-1 conviction fact with provenance: the
-    operator-ratified path now (``source='ratified'``), the deterministic feeds later
-    (``'8-k'`` / ``'doe_award'`` / ``'nrc'``). NEVER a model guess — ``source`` / ``source_ref`` carry
-    the real source, and ``grade`` is set by the ratifier (or the deterministic rule), not the LLM.
-    ``horizon_end`` is the agreement's relevance horizon (its period-of-performance end, where the
-    structured record carries one) — it drives liveness, decoupled from grade; ``None`` -> the default.
-    Returns the new fact id.
+    ``source`` / ``source_ref`` carry the real source and ``grade`` comes from a person or a
+    deterministic rule, never a model. ``horizon_end`` is the catalyst's relevance horizon,
+    separate from grade; None uses the default.
     """
     # platform data (V2, domain.scopes): the data tenant only, refused before any write
     require_write_tenant("fact_catalyst", tenant_id)

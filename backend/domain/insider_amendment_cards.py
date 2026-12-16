@@ -1,14 +1,8 @@
-"""The Admin "Insider amendments" cards in PLAIN ENGLISH (operator ask, 2026-10-24) — the PURE layer that turns one
-Form 4/A's stored state into what a card says: what the filer did (who, bought / sold, how many shares, at what
-price, on what date, the dollar total), what each button does to the rows a call reads, and whether ANY answer
-can change a call at all ("This changes no call.").
-
-It explains; it never decides. Nothing here writes, and nothing changes what a decision does: each button's
-effect is the RESOLVER's own answer (``domain.insider_amendments.resolve_insider_rows``) to "the read now" vs "the
-read after this decision", over this amendment's stored rows, link and decisions plus ONE hypothetical decision
-(the button's) — so the line a card prints is exactly what the click will do, never a paraphrase of it. Whether a
-changed row can move a call is judged by the same review line that decides what is owed (``ReviewLine`` — a row a
-live call or an edition page reads), so "This changes no call." and "owed" can never disagree.
+"""The Admin "Insider amendments" cards in plain English: the pure layer that turns one Form 4/A's
+stored state into what a card says. It explains; it never decides. Each button's effect is the
+resolver's own answer (``resolve_insider_rows``) for the read now vs the read with that button's
+decision appended, so a card prints exactly what the click does; "This changes no call." uses the
+``ReviewLine`` that decides what is owed.
 """
 
 from __future__ import annotations
@@ -46,7 +40,7 @@ ACT_KEEP = "keep"  # Keep the original
 ACT_ADD = "add"  # Add to the original
 ACT_LINK = "link"  # Pick this filing (an ambiguous amendment)
 ACT_UNDO = "undo"  # Undo the operator's decision (the verdict first, else the link)
-ACT_UNDO_PICK = "undo_pick"  # Undo the system's pick (rule 2b) — the amendment is ambiguous again
+ACT_UNDO_PICK = "undo_pick"  # Undo the system's pick — the amendment is ambiguous again
 
 
 @dataclass(frozen=True)
@@ -196,20 +190,11 @@ def card_actions(
     eff: Effective,
     signal_codes: Iterable[str],
 ) -> list[CardAction]:
-    """PURE — every button this amendment's card offers (the same rules the decision writers enforce —
-    ``repositories.insider_amendment_repo.decide`` / ``link_candidate`` / ``revoke`` / ``undo_pick``), each with
-    its effect on the read: the resolver run over this amendment's stored rows (``stored`` — its originals' and
-    candidates' rows), its record, its newest link and its decisions, once as they stand and once with the
-    button's decision appended.
-
-    - an AMBIGUOUS amendment nobody linked: one ``link`` per candidate (picking alone changes nothing, except a
-      zero-row 4/A, whose pick suppresses that filing until a verdict);
-    - otherwise the operator's verdicts the state admits: ``apply`` (Use the correction — the whole original
-      replaced), ``keep`` (Keep the original), ``add`` (Add to the original — a partial / consolidation / addition /
-      restatement / field change), never over another operator verdict;
-    - ``undo`` — the operator's standing verdict, else the operator's standing link;
-    - ``undo_pick`` — the SYSTEM's pick (rule 2b) with the system's verdict under it (never under an operator
-      verdict: that one's Undo comes first)."""
+    """Every button this amendment's card offers, each with its effect on the read (the resolver
+    over ``stored``, once as the decisions stand and once with the button's decision appended). An
+    unlinked ambiguous amendment offers one ``link`` per candidate; otherwise the verdicts the state
+    admits, ``undo`` for the operator's standing verdict or link, and ``undo_pick`` for the system's
+    pick."""
     codes = frozenset(signal_codes)
     acc = str(link["amendment_accession"])
     rows = [{**r, "accession": a} for a, rs in stored.items() for r in rs]
