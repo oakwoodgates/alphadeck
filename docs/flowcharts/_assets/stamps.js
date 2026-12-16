@@ -7,6 +7,12 @@ window.FLOWCHART_STAMPS = {
     "count": 33,
     "changed": []
   },
+  "call-assembly": {
+    "state": "verified",
+    "date": "2026-12-16",
+    "count": 34,
+    "changed": []
+  },
   "companyfacts-xbrl": {
     "state": "verified",
     "date": "2026-12-16",
