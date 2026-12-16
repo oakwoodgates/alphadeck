@@ -92,7 +92,7 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 4. The Vendor Returns Nothing (404): `T_NIGHT [one request] -> SREF -> SDEC [agree] -> SLIST [splits in force] -> SYM -> FETCH -> DVEND [404 or error] -> VFAIL [edge still read] -> STALE [Price feed repairs] -> ADMIN -> ADMACT -> FLAGS`
 5. One Session Comes Back Without a Close: `T_NIGHT -> SLIST [splits in force] -> SYM -> FETCH -> DVEND [bars] -> SETTLE [settled session bars] -> DGAP [hole in scope] -> GFILL [joins the pull] -> NORM -> DOVER [write set] -> DGUARD [one scale] -> STORE [after the loop] -> MON -> ADMIN`
 6. A New Name Joins a Basket: `T_JOIN [onboarding batch] -> SHIST -> SDEC [agree] -> SLIST [splits in force] -> SYM -> FETCH -> DVEND [bars] -> SETTLE [settled session bars] -> DGAP [no hole] -> NORM -> DOVER [write set] -> DGUARD [one scale] -> STORE [tape edge] -> STALE`
-7. Steward Pulls an OTC Name: `T_STEW [Workbench pull] -> SYM -> LINEAGE [which symbol] -> FETCH -> DVEND [bars] -> SETTLE [settled session bars] -> DGAP [no hole] -> NORM -> DOVER [write set] -> DGUARD [one scale] -> STORE`
+7. Steward Pulls an OTC Name: `T_STEW [Workbench pull] -> LINEAGE [which symbol] -> SYM -> FETCH -> DVEND [bars] -> SETTLE [settled session bars] -> DGAP [no hole] -> NORM -> DOVER [write set] -> DGUARD [one scale] -> STORE`
 8. The Vendor Flips Old Bars Back: `T_NIGHT -> SYM -> FETCH -> DVEND [bars] -> SETTLE [settled session bars] -> DGAP [no hole] -> NORM -> DOVER [revert] -> HOLD`
 9. A Split-Shaped Jump Nobody Listed: `FETCH -> DVEND [bars] -> SETTLE [settled session bars] -> DGAP [no hole] -> NORM -> DOVER [write set] -> DGUARD [one scale] -> STORE [versions] -> PUBCLK -> PIT [history view] -> VIEW -> HANDOFF -> MON -> ADMIN`
 

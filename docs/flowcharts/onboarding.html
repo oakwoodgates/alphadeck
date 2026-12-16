@@ -630,11 +630,11 @@ window.FLOWCHART_DATA = {
       "Nothing gates a call on readiness: a partly loaded name is assembled into the call each night, marked only by `ingest_fresh=false`."
     ],
     questions: [
-      "A plain user saves a card at 14:00 adding three companies no other live card holds. Which lane loads them, what does that lane skip that the nightly runs, and when is each name `done`? (The fast lane, if the ingest cap has room and three `price_pull` units are left; it skips split detection, gap fill, the forced re-pull and fundamentals; each row is `done` when its Form 4, 8-K and 13D/G legs succeeded. Split history comes from the next onboarding batch.)",
-      "The same save at 22:00. What happens tonight and after? (Inside the default 21:30 to 23:30 window the cold names are queued and the response says why. Tonight's pass walks them windowed, Form 4 and 13D/G from the last 30 days and no 4/A, and records the card with `ingest_fresh=false`; the job loads them after 23:30.)",
-      "A name's Form 4 leg fails on three onboarding runs. Where does anyone see it, and what does the nightly do with it meanwhile? (It is `failed`: loud on Admin with Retry and loud in the Workbench note. The nightly keeps the windowed walk, every card holding it records `ingest_fresh=false`, and the editions nightly holds those cards until Retry and a `done` run.)",
-      "A batch of 400 cold names is queued. What does tonight's pass do with them? (The first 300 distinct ones it meets get the windowed walk; the rest are deferred: listed as onboarding, no lock, fetch, write or fundamentals, and left out of the stale-feed judgment. Their cards record with `ingest_fresh=false`.)",
-      "A name's price leg fails in the onboarding job but its history legs succeed. Is it ready? (Yes, `done`; the price failure rides `last_error` and the nightly prices it. Readiness is the three history legs only.)"
+      "A plain user saves a card at 14:00 adding three companies no other live card holds. Which lane loads them, what does that lane skip that the nightly runs, and when is each name `done`?",
+      "The same save at 22:00. What happens tonight and after?",
+      "A name's Form 4 leg fails on three onboarding runs. Where does anyone see it, and what does the nightly do with it meanwhile?",
+      "A batch of 400 cold names is queued. What does tonight's pass do with them?",
+      "A name's price leg fails in the onboarding job but its history legs succeed. Is it ready?"
     ],
     related: [
       "- Interactive flowchart: [onboarding.html](./onboarding.html)",

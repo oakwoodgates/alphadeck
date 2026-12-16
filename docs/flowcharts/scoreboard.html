@@ -773,12 +773,12 @@ window.FLOWCHART_DATA = {
       "A night recorded only late reads as a gap here and as covered on the Admin page, by design."
     ],
     questions: [
-      "A thesis-night holds an on-time row and a late re-run row with a different card. Which one is scored by default? (The on-time row: under the default exclude policy the late row is dropped before the per-night pick, and the night is listed in `late_nights` with the on-time row named.)",
-      "An episode armed three weeks ago is still armed and its `exit_by` is next week. Does its return enter `false_arm_rate`? (No: it is not matured, so it stays on the ledger with a running return; only `exit_by <= asof` episodes are eligible.)",
-      "Four eligible episodes have matured. What does the page show for the arm-timing metric? (Its n and the countdown, not the statistic: n < 5 sets `insufficient_n`.)",
-      "A user logs a take on a Warming card and no episode covers that date. How is it scored? (As an off-record span with the stance frozen on the take; it is an override and counts in `n_overrides`.)",
-      "A request names no edition and the workspace has published Edition 2. Which source is read? (`EditionSource` over Edition 2's frozen pages; `edition=0` would read the `calls` log.)",
-      "What does a Track Record cell compare a micro-cap arm's 20-session return against? (IWM's return over the same entry and end dates by default, or SPY or raw; no null baseline. With fewer than ten episodes the cell shows n only.)"
+      "A thesis-night holds an on-time row and a late re-run row with a different card. Which one is scored by default?",
+      "An episode armed three weeks ago is still armed and its `exit_by` is next week. Does its return enter `false_arm_rate`?",
+      "Four eligible episodes have matured. What does the page show for the arm-timing metric?",
+      "A user logs a take on a Warming card and no episode covers that date. How is it scored?",
+      "A request names no edition and the workspace has published Edition 2. Which source is read?",
+      "What does a Track Record cell compare a micro-cap arm's 20-session return against?"
     ],
     related: [
       "- Interactive flowchart: [scoreboard.html](./scoreboard.html)",

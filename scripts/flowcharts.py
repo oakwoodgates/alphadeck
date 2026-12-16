@@ -5,7 +5,15 @@ Stdlib only: no project imports, no database, no network. Each ``docs/flowcharts
 ``window.FLOWCHART_DATA = { ... };``, a JavaScript object literal. That block is the one source: the page renders
 it, and this script renders the same data as ``<slug>.md``, a short overview for agents. The ``doc`` key holds the
 text only the Markdown shows (title, lead, access and settings tables, known limits, acceptance questions, related
-links); the page ignores it. Never edit a companion by hand: edit the data, then run ``--write``.
+links); the page shows only its questions. Never edit a companion by hand: edit the data, then run ``--write``.
+
+Acceptance questions are bare: the model answers live in ``docs/flowcharts/_answers/<slug>.json``, outside the page
+and the companion, so the reader who answers from the chart alone never sees them. ``--check`` fails when a sidecar's
+questions are not the chart's, in order and word for word.
+
+``--check`` also walks every scenario as the page does (``_assets/flowchart.js`` steps through ``steps`` in order and
+lights the ``edges`` listed): each step after the first must be entered by a lit edge from an earlier step, or, when
+no lit edge enters it (a side input), must feed the next step through one.
 
 The map (``product-map``) is a chart in the same format with two optional keys: a node's ``chart`` names the chart
 that owns its detail (``--check`` fails when no other chart has that slug), and a stage's ``trigger``, ``reads`` and
@@ -21,8 +29,9 @@ The symbol check reads every module path and symbol a chart names (a node's ``co
 a ``.py`` or ``.sql`` path in backticks anywhere) and looks for it in the tree. Known misses are listed in
 ``scripts/flowchart_symbol_baseline.json``; a new miss fails, and so does a baseline entry that now resolves.
 
-``python scripts/flowcharts.py --check``           exit 1 when a companion or a stamp state is out of date, or the
-                                                   symbol check fails
+``python scripts/flowcharts.py --check``           exit 1 when a companion or a stamp state is out of date, the
+                                                   symbol check fails, a scenario skips a step or an answer
+                                                   sidecar drifts from its chart
 ``python scripts/flowcharts.py --write``           regenerate every companion and ``_assets/stamps.js``
 ``python scripts/flowcharts.py --stamp SLUG ...``  record SLUG (or ``all``) as verified against the code today
 ``python scripts/flowcharts.py --symbols``         list every symbol miss, baseline or not
@@ -45,6 +54,7 @@ import tokenize
 from pathlib import Path
 
 CHART_DIR = Path("docs") / "flowcharts"
+ANSWERS_DIR = CHART_DIR / "_answers"
 BASELINE = Path("scripts") / "flowchart_symbol_baseline.json"
 STAMPS_JS = CHART_DIR / "_assets" / "stamps.js"
 STAMPS_TAG = '<script src="./_assets/stamps.js"></script>'
@@ -369,6 +379,62 @@ def render(slug: str, data: dict, state: dict) -> str:
     out += ["", "## Related", ""]
     out += doc.get("related") or [f"- Interactive flowchart: [{slug}.html](./{slug}.html)"]
     return "\n".join(out).rstrip() + "\n"
+
+
+# --- scenarios and acceptance answers ------------------------------------------------------------------
+
+
+def scenario_gaps(data: dict) -> list[str]:
+    """Each scenario step the page's walk reaches by no lit edge. The page steps through ``steps`` in order and
+    lights only the scenario's ``edges``: a step must be entered by one of them from an earlier step, or, when none
+    enters it (a side input such as a second trigger or a store read), must feed the next step through one."""
+    nodes = {n["id"] for n in data["nodes"]}
+    edges = {e["id"]: e for e in data["edges"]}
+    out = []
+    for sc in data.get("scenarios", []):
+        steps = sc["steps"]
+        out += [f"scenario {sc['id']}: step {s} is not a node" for s in steps if s not in nodes]
+        out += [f"scenario {sc['id']}: edge {x} is not an edge" for x in sc.get("edges", []) if x not in edges]
+        lit = [edges[x] for x in sc.get("edges", []) if x in edges]
+        for i, step in enumerate(steps[1:], start=1):
+            if any(e["to"] == step and e["from"] in steps[:i] for e in lit):
+                continue
+            nxt = steps[i + 1] if i + 1 < len(steps) else None
+            if not any(e["to"] == step for e in lit) and any(e["from"] == step and e["to"] == nxt for e in lit):
+                continue
+            out.append(
+                f"scenario {sc['id']}: step {i + 1} ({step}) is entered by none of its edges from an earlier step"
+                + (f" and feeds no next step ({nxt})" if nxt else "")
+            )
+    return out
+
+
+def answer_problems(root: Path, loaded: dict[str, dict]) -> list[str]:
+    """Each ``_answers/<slug>.json`` that names no chart, or whose questions are not that chart's ``doc.questions``
+    in order, or that leaves an answer empty. A chart with no sidecar is valid."""
+    out = []
+    for slug, data in loaded.items():
+        questions = (data.get("doc") or {}).get("questions") or []
+        bad = [i for i, q in enumerate(questions, 1) if not isinstance(q, str)]
+        out += [f"{slug}: acceptance question {i} is not a string" for i in bad]
+    for path in sorted((root / ANSWERS_DIR).glob("*.json")):
+        rel = path.relative_to(root).as_posix()
+        if path.stem not in loaded:
+            out.append(f"{rel}: no chart named {path.stem}")
+            continue
+        try:
+            rows = json.loads(path.read_text(encoding="utf-8"))["questions"]
+            if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+                raise TypeError("each question is an object")
+        except (ValueError, KeyError, TypeError) as exc:
+            out.append(f"{rel}: not a {{'questions': [...]}} file ({exc})")
+            continue
+        want = (loaded[path.stem].get("doc") or {}).get("questions") or []
+        if [r.get("question") for r in rows] != want:
+            out.append(f"{rel}: its questions are not the chart's doc.questions, in order and word for word")
+        empty = [i for i, r in enumerate(rows, 1) if not str(r.get("answer") or "").strip()]
+        out += [f"{rel}: question {i} has no answer" for i in empty]
+    return out
 
 
 # --- the symbol check ----------------------------------------------------------------------------------
@@ -787,6 +853,13 @@ def main(argv: list[str] | None = None) -> int:
                 if target is not None and (target not in pages or target == slug):
                     failed = True
                     print(f"FAIL: {slug}: node {node['id']} links to chart {target!r}, which is not another chart here")
+        for slug, data in loaded.items():
+            for gap in scenario_gaps(data):
+                failed = True
+                print(f"FAIL: {slug}: {gap}")
+        for problem in answer_problems(root, loaded):
+            failed = True
+            print(f"FAIL: {problem}")
         index = (root / CHART_DIR / "index.html").read_text(encoding="utf-8")
         for slug in pages:
             if f'slug: "{slug}"' not in index or STAMPS_TAG not in index:
@@ -825,6 +898,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"FAIL: {slug}: baseline entry {miss!r} now resolves; run --write-baseline")
     if failed:
         print(
+            "A scenario gap or an answer sidecar is fixed in the chart's data (docs/flowcharts/README.md). "
             "A code change under a chart: re-check the chart against the code and run --stamp <slug>, or run --write "
             "to show it as 'Code changed since last check' (docs/flowcharts/README.md)."
         )

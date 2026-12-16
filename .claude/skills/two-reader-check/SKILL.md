@@ -42,11 +42,16 @@ they differ, a source is wrong, and that source is what gets fixed.
 
 ### As a flow's acceptance test
 
-A flowchart keeps its questions in its data (`doc.questions`, three to six, each with a start and an end).
-Both readers answer every question: the docs reader from the chart's `.md` and `.html` only, the code reader
-from the code only. The flow passes when every answer agrees and the code confirms it; then stamp the chart
-(`python scripts/flowcharts.py --stamp <slug>`, `docs/flowcharts/README.md`). A disagreement is fixed first,
-in the chart's data. Never stamp a chart whose questions the readers answered differently.
+A flowchart keeps its questions in its data (`doc.questions`, three to six, each with a start and an end),
+with no answer in the question. Any model answers sit apart, in `docs/flowcharts/_answers/<slug>.json`.
+
+- **Chart reader:** the chart's `.md` and `.html` only (the page's Questions tab lists them). Never the
+  `_answers/` folder, the code or another doc.
+- **Code reader:** `backend/` or `frontend/` source only, with the questions pasted in its brief.
+- **Comparer** (you): both reports and the `_answers` file. The flow passes when every answer agrees and
+  the code confirms it; then stamp the chart (`python scripts/flowcharts.py --stamp <slug>`,
+  `docs/flowcharts/README.md`). A disagreement, or a model answer the code contradicts, is fixed first, in
+  the chart's data. Never stamp a chart whose questions the readers answered differently.
 
 ## Checks
 

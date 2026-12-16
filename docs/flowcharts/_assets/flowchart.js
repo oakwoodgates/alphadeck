@@ -1,6 +1,7 @@
 /* Shared zero-dependency interactive flowchart engine (portable over file:// and http://).
  * Each page sets `window.FLOWCHART_DATA = { meta, overview, stats, stages, nodes, edges, scenarios, dataRows, decisionRows, codeRows, doc }`
- * (`doc` holds the Markdown-only text; this renderer ignores it, and `scripts/flowcharts.py` writes `<slug>.md` from the whole block)
+ * (`doc` holds the Markdown-only text; this renderer shows only `doc.questions`, on the Questions tab, and `scripts/flowcharts.py`
+ * writes `<slug>.md` from the whole block). The questions carry no answers: those live in `_answers/<slug>.json`, never loaded here.
  * and loads this script via `<script src="./_assets/flowchart.js"></script>`.
  * Optional keys a map uses: a node's `chart` (the slug of the chart that owns its detail; the box gets a link to it)
  * and a stage's `trigger`, `reads` and `writes` (shown on the band when the stage has no `sub`).
@@ -26,6 +27,7 @@
     decisionRows = [],
     codeRows = [],
   } = DATA;
+  const questions = (DATA.doc && DATA.doc.questions) || [];
 
   const SVG_NS = "http://www.w3.org/2000/svg";
   const nodeMap = Object.fromEntries(nodes.map((n) => [n.id, n]));
@@ -154,6 +156,7 @@
             <button class="view-tab" data-view="data">Data Extracted</button>
             <button class="view-tab" data-view="decisions">Decisions &amp; Dials</button>
             <button class="view-tab" data-view="code">Code Map</button>
+            <button class="view-tab" data-view="questions">Questions</button>
           </div>
           ${mdLinkHtml}
           <div class="search-box">
@@ -276,6 +279,15 @@
               </thead>
               <tbody></tbody>
             </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="ref-view" id="view-questions">
+        <div class="ref-inner">
+          <div class="ref-card">
+            <h2>Acceptance Questions (answer each from this chart alone)</h2>
+            <ol class="insp-list" id="questionList">${questions.map((q) => `<li>${formatInlineCode(q)}</li>`).join("")}</ol>
           </div>
         </div>
       </section>
@@ -908,7 +920,7 @@
   function switchView(name) {
     document.querySelectorAll(".view-tab").forEach((t) => t.classList.toggle("active", t.dataset.view === name));
     document.getElementById("view-flow").style.display = name === "flow" ? "grid" : "none";
-    ["data", "decisions", "code"].forEach((v) => {
+    ["data", "decisions", "code", "questions"].forEach((v) => {
       document.getElementById("view-" + v).classList.toggle("active", v === name);
     });
     if (name === "flow") {
@@ -917,7 +929,7 @@
     }
   }
   // A reference tab with no rows (a map has none) is hidden.
-  const rowsByView = { data: dataRows, decisions: decisionRows, code: codeRows };
+  const rowsByView = { data: dataRows, decisions: decisionRows, code: codeRows, questions };
   document.querySelectorAll(".view-tab").forEach((t) => {
     if (rowsByView[t.dataset.view] && !rowsByView[t.dataset.view].length) t.style.display = "none";
     t.addEventListener("click", () => switchView(t.dataset.view));
