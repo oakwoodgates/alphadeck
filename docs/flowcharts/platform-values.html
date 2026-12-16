@@ -67,7 +67,7 @@ window.FLOWCHART_DATA = {
     worldHeight: 3700
   },
   overview: {
-    description: "How a company's share count or its cash and burn comes to be shown. Late in the nightly pass, after every call of record is committed, `pipeline.nightly_extraction` walks the companies whose filings changed and runs the deterministic extractor on each. The machine writer (`platform_values.machine`) then decides per value type: a clean AUTO value is applied as a fact stamped `auto`, even over a steward's value when its filing is strictly newer, unless the company is pinned; a flagged reading, a held share basis or a pinned company's reading becomes a candidate for the steward; no value becomes a \"nothing\" candidate; a filing already on file, an older date or a date after today writes nothing. The one pick and the four states (`domain.platform_values`) decide what every reader shows. The steward works a queue that unions waiting candidates, users' flags, audit findings and counts past the age limit, and each click (Approve, Fix, Dismiss, Undo, Pin, a stale-company decision, Close as kept or fixed) appends a row under the company write lock; nothing is updated or deleted. Massive.com's share count and the nightly share audit are evidence only: they never write a value. The result reaches users through the read-only user view, the Workbench meters and the dashboards' approximate market cap, which is withheld, with its reason, whenever the count or the price cannot be trusted. No call input reads these tables.",
+    description: "How a company's share count or its cash and burn comes to be shown. Late in the nightly pass, after every call of record is committed, `pipeline.nightly_extraction` walks the due companies on live cards (a new filing past the hold, a retry, a CIK change, or never extracted) and runs the deterministic extractor on each. The machine writer (`platform_values.machine`) then decides per value type: a clean AUTO value is applied as a fact stamped `auto`, even over a steward's value when its filing is strictly newer, unless the company is pinned; a flagged reading, a held share basis or a pinned company's reading becomes a candidate for the steward; no value becomes a \"nothing\" candidate; a filing already on file, an older date or a date after today writes nothing. The one pick and the four states (`domain.platform_values`) decide what every reader shows. The steward works a queue that unions waiting candidates, users' flags, audit findings and counts past the age limit, and each click (Approve, Fix, Dismiss, Undo, Pin, a stale-company decision, Close as kept or fixed) appends a row under the company write lock; nothing is updated or deleted. Massive.com's share count and the nightly share audit are evidence only: they never write a value. The result reaches users through the read-only user view, the Workbench meters and the dashboards' approximate market cap, which is withheld, with its reason, whenever the count or the price cannot be trusted. No call input reads these tables; two risk detectors read share counts from their own stores (`share_creep` from `fact_fundamentals`, the dilution overhang from `fact_dilution`).",
     invariants: [
       "#1 No lookahead",
       "#3 Model never sources a number",
@@ -86,7 +86,7 @@ window.FLOWCHART_DATA = {
     { label: "The machine applies", value: "A clean AUTO value (or an eligible annual cover count) from a filing not on file, dated on or before today and after the value shown, for a company not pinned, with its share basis settled" },
     { label: "Over a steward's value", value: "Yes, when the filing is strictly newer and the company is not pinned; a same-day annual cover replaces only the machine's own quarterly count" },
     { label: "The steward decides", value: "Every flagged reading, held basis, pinned reading and user flag; Approve and Fix write only a value that will be shown" },
-    { label: "A call input?", value: "No: the detector protocol has no accessor for these tables, and no module on the call path imports them" }
+    { label: "A call input?", value: "Not these tables: the detector protocol has no accessor for them. Two risk detectors read share counts from other stores (`share_creep`: XBRL series in `fact_fundamentals`; the dilution overhang: `fact_dilution`); no call reads a cash value" }
   ],
   stages: [
     { id: "S1", shortLabel: "1. Nightly Step", label: "1. The Nightly Extraction Step", sub: "pipeline/daily.py::_platform_extraction_leg · pipeline/nightly_extraction.py::run_nightly_extraction · platform_values/extraction.py", x: 56, y: 20, w: 1428, h: 440 },
@@ -142,9 +142,10 @@ window.FLOWCHART_DATA = {
     {
       id: "WORKLIST", stage: "S1", kind: "process", x: 560, y: 210, w: 380, h: 90,
       kicker: "THE GATE · PURE", title: "Who Is Due, in What Order", sub: "work_list · due · inputs_key",
-      summary: "Every company on a live card in any workspace, ETFs left out. Due: never attempted, a new public 10-Q, 10-K, 20-F, 40-F or tagged 6-K held past `platform_extraction_hold_h` hours, a CIK change, or a failure streak under `retry_max`. Order: new filing, retry, never; pen-only companies last, most cards first.",
+      summary: "Every company on a live card in any workspace, ETFs left out. Due: never attempted, a new public 10-Q, 10-K, 20-F, 40-F or tagged 6-K held past `platform_extraction_hold_h` hours, a CIK change, or a failure streak under `retry_max`. Order: new filing, retry, never; pen-only companies (every basket row in a card's Discovered segment) last, most cards first.",
       details: [
         "A filing counts only once public (its SEC acceptance, else the end of its filing date in market time): a filing not public now never makes a company due.",
+        "The hold runs from the newest new filing's acceptance, because companyfacts lags it: a 10-Q accepted on the day of tonight's pass is held tonight and read on the next night's pass, so the value shown changes a night later.",
         "A steward's failed Extract now never counts toward `retry_max`; a `busy` attempt is retried next time."
       ],
       invariants: ["#1 No lookahead", "#12 Two tenant scopes"],
@@ -483,7 +484,7 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "SLACK", stage: "S5", kind: "event", x: 1020, y: 2590, w: 440, h: 90,
-      kicker: "AFTER THE ANSWER · ONE PER RAISED FLAG", title: "A Message to the Steward", sub: "notify/flags.py · steward webhook, else the operator's, else the log",
+      kicker: "AFTER THE ANSWER · ONE PER RAISED FLAG", title: "A Message to the Steward", sub: "notify/flags.py · ALPHADECK_STEWARD_SLACK_WEBHOOK_URL, else SLACK_WEBHOOK_URL, else the log",
       summary: "Names the company, the value and what was current (a share count's figure, never a figure for cash or a value awaiting the steward), the note and a link to the company page. It says \"a user\": never an email, user id or workspace. None on a withdrawal, close or reopen.",
       details: [],
       invariants: ["#12 Two tenant scopes"],
@@ -542,7 +543,7 @@ window.FLOWCHART_DATA = {
     {
       id: "AUDIT", stage: "S6", kind: "external", x: 84, y: 3060, w: 400, h: 90,
       kicker: "NIGHTLY · LAST IN THE WAKE · REPORT ONLY", title: "The Share Audit", sub: "python -m pipeline.share_audit",
-      summary: "Re-reads every share count shown against its own filing and companyfacts from the EDGAR cache alone, on a read-only connection; steward-set counts are re-read by today's extractor and compared with Massive.com. Refuses while a pass holds the call-of-record lock. Writes no flag and changes no value.",
+      summary: "Re-reads every share count shown against its own filing and companyfacts from the EDGAR cache alone, on a read-only connection; steward-set counts are also re-read by today's extractor. Every count shown and not withheld is compared with the latest stored Massive.com reading. Refuses while a pass holds the call-of-record lock. Writes no flag and changes no value.",
       details: [
         "An unreadable value is listed as could not be checked, never skipped."
       ],
@@ -552,7 +553,7 @@ window.FLOWCHART_DATA = {
     {
       id: "ARTIFACT", stage: "S6", kind: "store", x: 560, y: 3060, w: 380, h: 90,
       kicker: "WRITTEN ATOMICALLY", title: "data/share_audit/latest.json", sub: "must see · needs a reader · could not be checked",
-      summary: "When it ran, the code sha, the counts and three lists. MUST SEE: the number shown may be wrong (today's extractor reads other figures, an unsettled split-at-acceptance, any other HIGH finding, a statements gap over 5%, a Massive.com gap).",
+      summary: "When it ran, the code sha, the counts and three lists. MUST SEE: the number shown may be wrong (today's extractor reads other figures, an unsettled split-at-acceptance, any other HIGH finding, a statements gap over 5%, a Massive.com reading that differs by a factor of 2 or more either way, `VENDOR_GAP_FACTOR`).",
       details: [
         "A failed run keeps the last stored run; Admin says plainly when it is older than 4 days."
       ],
@@ -581,8 +582,8 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "CAP", stage: "S7", kind: "decision", x: 560, y: 3280, w: 380, h: 90,
-      kicker: "DECISION · THE ONE CAP RULE", title: "Market Cap: Stated or Withheld?", sub: "cap_of · live_caps",
-      summary: "Latest close times the picked count, divided by the ADS ratio and put on the close's split scale. Withheld when the count is unsure; a live view also withholds a stated cap when the price-hold rules hold it or a split awaits review.",
+      kicker: "DECISION · THE LIVE CAP RULE", title: "Market Cap: Stated or Withheld?", sub: "cap_of · live_caps",
+      summary: "Latest close times the picked count, divided by the ADS ratio and put on the close's split scale. Withheld when the steward withheld the count, the ADS ratio is not read or the share basis is not settled. `live_caps` also needs a close within `LIVE_CAP_PRICE_DAYS` (14) days, and withholds a stated cap when the price-hold rules hold it or a split awaits review (reported as `flagged`).",
       details: [
         "The live cap is cached per company until its change stamp, the as-of, the newest cron run or a repair moves."
       ],
@@ -610,10 +611,10 @@ window.FLOWCHART_DATA = {
     {
       id: "CAPSHOWN", stage: "S7", kind: "ui", x: 560, y: 3410, w: 380, h: 100,
       kicker: "THE APPROXIMATE MARKET CAP", title: "Dashboards, Peer Table, Workbench, Queue", sub: "dashboards/market_cap.py · the steward queue's size sort",
-      summary: "The Workbench market-cap figure, the dashboards (Peer Table and the rest) with their tier, Build Studio's rows and the steward queue's size column all use the same rule. A tier is a slicing dimension only.",
+      summary: "The dashboards (Peer Table and the rest) with their tier and the steward queue's size column read `live_caps`. The Workbench figure and Build Studio's rows read `workbench/scoring.py::_market_cap`, which shares the withhold, ADS and basis rules but not the 14-day close window, the price hold or the split-review hold, so it can state a cap a dashboard leaves blank. A tier is a slicing dimension only.",
       details: [],
       invariants: ["#4 Deferential on the thesis"],
-      code: ["backend/dashboards/market_cap.py::cap_cell"]
+      code: ["backend/dashboards/market_cap.py::cap_cell", "backend/workbench/scoring.py::_market_cap"]
     },
     {
       id: "DATAFLAGS", stage: "S7", kind: "ui", x: 1020, y: 3410, w: 440, h: 100,
@@ -626,7 +627,7 @@ window.FLOWCHART_DATA = {
     {
       id: "NOTCALL", stage: "S7", kind: "skip", x: 560, y: 3550, w: 380, h: 90,
       kicker: "NOT A CALL INPUT", title: "No Detector or Call Reads These Tables", sub: "SignalPointInTimeData has no accessor for them",
-      summary: "The detector protocol offers no share-count or cash accessor, and no module of `calls/`, the detectors or `pipeline/call_for_thesis.py` imports a platform-value, market-cap, vendor or flag module. The dilution overhang reads its own `fact_dilution` share basis.",
+      summary: "The detector protocol offers no share-count or cash accessor, and no module of `calls/`, the detectors or `pipeline/call_for_thesis.py` imports a platform-value, market-cap, vendor or flag module. Share counts still reach two risk detectors from other stores: `share_creep` reads the XBRL share-count series in `fact_fundamentals`, and the dilution overhang reads `shares_outstanding` in `fact_dilution`. No call reads a cash value.",
       details: [],
       invariants: ["#4 Deferential on the thesis", "#8 One dilution overhang"],
       code: ["backend/signals/base.py::SignalPointInTimeData"]
@@ -735,7 +736,7 @@ window.FLOWCHART_DATA = {
       name: "A newer filing arrives for a count the steward set",
       tone: "warn",
       dot: "purple",
-      summary: "The value shown is a steward's Fix. A strictly newer 10-Q brings a clean AUTO count. The company is not pinned, so `machine_action` applies it, whoever set the value shown, and the state moves from `verified` to `from_filing`. Had the steward pinned the share count, the same reading would have become a `pinned` candidate waiting in the queue instead.",
+      summary: "The value shown is a steward's Fix. A strictly newer 10-Q brings a clean AUTO count; accepted today, it is held past `platform_extraction_hold_h` and read on the next night's pass. The company is not pinned, so `machine_action` applies it, whoever set the value shown, and the state moves from `verified` to `from_filing`. Had the steward pinned the share count, the same reading would have become a `pinned` candidate waiting in the queue instead.",
       steps: ["EXTRACT_ONE","FETCH","PLAN","SETTLE","D_ACTION","APPLY","FACTS","STATE"],
       edges: ["e_ONE_FETCH","e_FETCH_PLAN","e_PLAN_SETTLE","e_SETTLE_ACTION","e_ACTION_APPLY","e_APPLY_FACTS","e_FACTS_STATE"]
     },
@@ -753,7 +754,7 @@ window.FLOWCHART_DATA = {
       name: "Massive.com and the audit disagree with a count; the steward fixes it",
       tone: "drop",
       dot: "red",
-      summary: "The weekly sweep stores a Massive.com reading that differs from the count shown by a factor of several. That night's share audit marks the value MUST SEE (a vendor gap). The steward presses Raise as findings: one `origin='audit'` row lists the company in the queue. On the company page the steward reads the filing, enters a Fix with a note, then closes the finding as fixed, naming that decision.",
+      summary: "The weekly sweep stores a Massive.com reading that differs from the count shown by a factor of three. That night's share audit marks the value MUST SEE (a vendor gap). The steward presses Raise as findings: one `origin='audit'` row lists the company in the queue. On the company page the steward reads the filing, enters a Fix with a note, then closes the finding as fixed, naming that decision.",
       steps: ["VENDOR_WEEK","VENDOR_READ","COMPARE","EVIDENCE_UI","AUDIT","ARTIFACT","RAISE_FIND","FLAGSTORE","QUEUE","D_CLICK","FIX","CORR_RULE","WRITE","DECISIONS","CLOSE","FLAGSTORE"],
       edges: ["e_WEEK_READ","e_READ_COMPARE","e_COMPARE_UI","e_AUDIT_ARTIFACT","e_ARTIFACT_RAISE","e_RAISE_STORE","e_STORE_QUEUE","e_QUEUE_CLICK","e_CLICK_FIX","e_FIX_RULE","e_RULE_WRITE","e_WRITE_DECISIONS","e_CLOSE_STORE"]
     },
@@ -762,7 +763,7 @@ window.FLOWCHART_DATA = {
       name: "A post-split count with no share basis is held",
       tone: "drop",
       dot: "gray",
-      summary: "A count dated before a split listed after it arrives with no basis and no acceptance on file. `settle` holds it as a `count-basis-open` candidate, never a fact. Approve is refused (`no_basis`); the steward enters a Fix stating the basis. Until then the market cap stays on the old count or is withheld as `basis_unsettled` when the split sits between the count and the close.",
+      summary: "A count dated before a split listed after it arrives with no basis and no acceptance on file. `settle` holds it as a `count-basis-open` candidate, never a fact. Approve is refused (`no_basis`); the steward enters a Fix stating the basis. Meanwhile the market cap stays on the old count or is withheld as `basis_unsettled` when the split sits between the count and the close.",
       steps: ["PLAN","SETTLE","CAND","STATE","QUEUE","D_CLICK","FIX","CORR_RULE","WRITE","CAP","CAPWITHHELD"],
       edges: ["e_PLAN_SETTLE","e_SETTLE_CAND","e_CAND_STATE","e_STATE_QUEUE","e_QUEUE_CLICK","e_CLICK_FIX","e_FIX_RULE","e_RULE_WRITE","e_STATE_CAP","e_CAP_WITHHELD"]
     },
@@ -854,7 +855,7 @@ window.FLOWCHART_DATA = {
         ["`MASSIVE_API_KEY`, `ALPHADECK_VENDOR_SHARE_EVIDENCE_MAX_NAMES`, `_FRESH_DAYS`, `ALPHADECK_VENDOR_SHARE_CHECK_THRESHOLD_PCT`", "Operator, compose env", "`run_vendor_share_evidence`, `vendor_check.compare`"],
         ["`VENDOR_SHARE_CHECK`, `VENDOR_SHARE_CHECK_DOW`, `_AT`, `_TIMEOUT_S`", "Operator, cron env", "`vendor_share_check_loop` in `backend/scripts/daily_cron.sh`"],
         ["`SHARE_AUDIT`, `SHARE_AUDIT_TIMEOUT_S`", "Operator, cron env", "`share_audit` in `backend/scripts/daily_cron.sh`"],
-        ["`ALPHADECK_ALLOWANCE_FLAG_PER_DAY`, `ALPHADECK_STEWARD_SLACK_WEBHOOK_URL`", "Operator, compose env", "`raise_flag`, `notify.flags.post_flag`"]
+        ["`ALPHADECK_ALLOWANCE_FLAG_PER_DAY`, `ALPHADECK_STEWARD_SLACK_WEBHOOK_URL` (else `SLACK_WEBHOOK_URL`)", "Operator, compose env", "`raise_flag`, `notify.flags.post_flag`"]
       ]
     },
     limits: [

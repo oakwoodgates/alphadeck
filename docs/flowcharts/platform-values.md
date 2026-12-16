@@ -12,7 +12,7 @@ This is the overview. Each step's full detail, the fields extracted and every br
 
 ## Overview
 
-How a company's share count or its cash and burn comes to be shown. Late in the nightly pass, after every call of record is committed, `pipeline.nightly_extraction` walks the companies whose filings changed and runs the deterministic extractor on each. The machine writer (`platform_values.machine`) then decides per value type: a clean AUTO value is applied as a fact stamped `auto`, even over a steward's value when its filing is strictly newer, unless the company is pinned; a flagged reading, a held share basis or a pinned company's reading becomes a candidate for the steward; no value becomes a "nothing" candidate; a filing already on file, an older date or a date after today writes nothing. The one pick and the four states (`domain.platform_values`) decide what every reader shows. The steward works a queue that unions waiting candidates, users' flags, audit findings and counts past the age limit, and each click (Approve, Fix, Dismiss, Undo, Pin, a stale-company decision, Close as kept or fixed) appends a row under the company write lock; nothing is updated or deleted. Massive.com's share count and the nightly share audit are evidence only: they never write a value. The result reaches users through the read-only user view, the Workbench meters and the dashboards' approximate market cap, which is withheld, with its reason, whenever the count or the price cannot be trusted. No call input reads these tables.
+How a company's share count or its cash and burn comes to be shown. Late in the nightly pass, after every call of record is committed, `pipeline.nightly_extraction` walks the due companies on live cards (a new filing past the hold, a retry, a CIK change, or never extracted) and runs the deterministic extractor on each. The machine writer (`platform_values.machine`) then decides per value type: a clean AUTO value is applied as a fact stamped `auto`, even over a steward's value when its filing is strictly newer, unless the company is pinned; a flagged reading, a held share basis or a pinned company's reading becomes a candidate for the steward; no value becomes a "nothing" candidate; a filing already on file, an older date or a date after today writes nothing. The one pick and the four states (`domain.platform_values`) decide what every reader shows. The steward works a queue that unions waiting candidates, users' flags, audit findings and counts past the age limit, and each click (Approve, Fix, Dismiss, Undo, Pin, a stale-company decision, Close as kept or fixed) appends a row under the company write lock; nothing is updated or deleted. Massive.com's share count and the nightly share audit are evidence only: they never write a value. The result reaches users through the read-only user view, the Workbench meters and the dashboards' approximate market cap, which is withheld, with its reason, whenever the count or the price cannot be trusted. No call input reads these tables; two risk detectors read share counts from their own stores (`share_creep` from `fact_fundamentals`, the dilution overhang from `fact_dilution`).
 
 - `fact_shares_outstanding` and `fact_cash_burn` in the data tenant: append-only versions stamped `auto` (the machine), a steward's email, or `operator` (carried over from V1).
 - `extraction_candidate` (flag or nothing), `platform_value_decision` (approve, correct, dismiss, undo), `steward_pin`, `stale_company_decision` and `platform_extraction_attempt`: the working rows beside the values, never a fact.
@@ -20,7 +20,7 @@ How a company's share count or its cash and burn comes to be shown. Late in the 
 - The machine applies: A clean AUTO value (or an eligible annual cover count) from a filing not on file, dated on or before today and after the value shown, for a company not pinned, with its share basis settled
 - Over a steward's value: Yes, when the filing is strictly newer and the company is not pinned; a same-day annual cover replaces only the machine's own quarterly count
 - The steward decides: Every flagged reading, held basis, pinned reading and user flag; Approve and Fix write only a value that will be shown
-- A call input?: No: the detector protocol has no accessor for these tables, and no module on the call path imports them
+- A call input?: Not these tables: the detector protocol has no accessor for them. Two risk detectors read share counts from other stores (`share_creep`: XBRL series in `fact_fundamentals`; the dilution overhang: `fact_dilution`); no call reads a cash value
 - Invariants: #1 No lookahead, #3 Model never sources a number, #4 Deferential on the thesis, #6 Explainability, #10 Model recommends; person decides, #12 Two tenant scopes
 
 ## Path
@@ -86,7 +86,7 @@ How a company's share count or its cash and burn comes to be shown. Late in the 
   - `CAP` Market Cap: Stated or Withheld?: Latest close times the picked count, divided by the ADS ratio and put on the close's split scale.
   - `CAPWITHHELD` A Blank Cap with Its Reason: Flagged (the price readings cannot be trusted), withheld (the steward withheld the count), an ADS ratio not read ...
   - `SCREENS` Shared Values, Cockpit, Ticker Lookup: The Workbench rail's read-only Shared values block (with the Flag control), the Cockpit's name panel, the dashboards' company ...
-  - `CAPSHOWN` Dashboards, Peer Table, Workbench, Queue: The Workbench market-cap figure, the dashboards (Peer Table and the rest) with their tier, Build Studio's rows and ...
+  - `CAPSHOWN` Dashboards, Peer Table, Workbench, Queue: The dashboards (Peer Table and the rest) with their tier and the steward queue's size column read `live_caps`.
   - `DATAFLAGS` The Market-Cap Flag: The data flags read the same picked count (a withheld one reads as none) and raise a flag ...
   - `NOTCALL` No Detector or Call Reads These Tables: The detector protocol offers no share-count or cash accessor, and no module of `calls/`, the detectors or `pipeline/call_for_thesis.py` ...
 
@@ -161,7 +161,7 @@ How a company's share count or its cash and burn comes to be shown. Late in the 
 | `MASSIVE_API_KEY`, `ALPHADECK_VENDOR_SHARE_EVIDENCE_MAX_NAMES`, `_FRESH_DAYS`, `ALPHADECK_VENDOR_SHARE_CHECK_THRESHOLD_PCT` | Operator, compose env | `run_vendor_share_evidence`, `vendor_check.compare` |
 | `VENDOR_SHARE_CHECK`, `VENDOR_SHARE_CHECK_DOW`, `_AT`, `_TIMEOUT_S` | Operator, cron env | `vendor_share_check_loop` in `backend/scripts/daily_cron.sh` |
 | `SHARE_AUDIT`, `SHARE_AUDIT_TIMEOUT_S` | Operator, cron env | `share_audit` in `backend/scripts/daily_cron.sh` |
-| `ALPHADECK_ALLOWANCE_FLAG_PER_DAY`, `ALPHADECK_STEWARD_SLACK_WEBHOOK_URL` | Operator, compose env | `raise_flag`, `notify.flags.post_flag` |
+| `ALPHADECK_ALLOWANCE_FLAG_PER_DAY`, `ALPHADECK_STEWARD_SLACK_WEBHOOK_URL` (else `SLACK_WEBHOOK_URL`) | Operator, compose env | `raise_flag`, `notify.flags.post_flag` |
 
 ## Known limits
 

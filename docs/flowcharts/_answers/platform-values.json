@@ -2,7 +2,7 @@
   "questions": [
     {
       "question": "The steward fixed a share count last month and the company files a newer 10-Q with a clean cover count tonight. What is shown tomorrow?",
-      "answer": "The new count, stamped `auto`, state `from_filing`: the machine applies a strictly newer filing whoever set the value shown, unless the company is pinned."
+      "answer": "The steward's Fix still, if the 10-Q was accepted today: the hold (`platform_extraction_hold_h`, from acceptance) keeps it out of tonight's pass. On the next night's pass the machine applies the new count, stamped `auto`, state `from_filing`, because a strictly newer filing replaces the value shown whoever set it, unless the company is pinned."
     },
     {
       "question": "The extractor flags a cash value for a company with nothing shown. What does a user see, and what does the steward see?",
@@ -14,7 +14,7 @@
     },
     {
       "question": "Massive.com's count differs from the count shown by a factor of three. What happens without a click?",
-      "answer": "A reading is stored and the audit lists the value MUST SEE; nothing else: no flag, no value change, until the steward raises a finding and decides."
+      "answer": "A reading is stored, and the share audit lists the value MUST SEE (a factor of 2 or more is a vendor gap); nothing else: no flag, no value change, until the steward raises a finding and decides."
     },
     {
       "question": "Why is a company's market cap blank on a dashboard while its share count is shown on the Workbench?",
@@ -22,7 +22,7 @@
     },
     {
       "question": "Does any call, grade or trigger read a share count or a cash value?",
-      "answer": "No: the detector protocol has no accessor for these tables and no call-path module imports them."
+      "answer": "Not the platform values: the detector protocol has no accessor for those tables and no call-path module imports them. But two risk detectors read share counts from their own stores: `share_creep` (XBRL series in `fact_fundamentals`) and the dilution overhang (`fact_dilution`). No call reads a cash value."
     }
   ]
 }
