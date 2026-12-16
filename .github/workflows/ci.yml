@@ -19,7 +19,7 @@ jobs:
         working-directory: backend
     services:
       postgres:
-        image: postgres:16
+        image: public.ecr.aws/docker/library/postgres:16  # the official image from the AWS public mirror: Docker Hub throttles and refuses GitHub runners
         env:
           POSTGRES_USER: alphadeck
           POSTGRES_PASSWORD: alphadeck
