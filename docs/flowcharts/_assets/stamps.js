@@ -97,6 +97,12 @@ window.FLOWCHART_STAMPS = {
     "count": 51,
     "changed": []
   },
+  "product-map": {
+    "state": "verified",
+    "date": "2026-12-16",
+    "count": 40,
+    "changed": []
+  },
   "record-and-push": {
     "state": "verified",
     "date": "2026-12-16",
@@ -125,6 +131,12 @@ window.FLOWCHART_STAMPS = {
     "state": "verified",
     "date": "2026-12-16",
     "count": 35,
+    "changed": []
+  },
+  "side-flows": {
+    "state": "verified",
+    "date": "2026-12-16",
+    "count": 44,
     "changed": []
   },
   "sign-in-and-workspaces": {

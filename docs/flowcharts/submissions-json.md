@@ -104,7 +104,8 @@ Per-CIK EDGAR filing index (`submissions/CIK<10>.json`) fetched once per company
 
 | Entry point or CLI | Who | Enforced by |
 |---|---|---|
-| Nightly pass (`pipeline.daily`), staged onboarding (`pipeline.onboarding`), recurring jobs (`radar.spac`, `radar.shell_sweep`, `pipeline.gardener`, `pipeline.nightly_extraction`) | Machine (cron sidecar) | `pipeline/daily.py`, `pipeline/onboarding.py`, `db/write_lock.py`, `ingest/sec_budget.py` |
+| Nightly pass (`pipeline.daily`), staged onboarding (`pipeline.onboarding`), recurring jobs (`radar.spac`, `radar.shell_sweep`, `pipeline.nightly_extraction`) | Machine (cron sidecar) | `pipeline/daily.py`, `pipeline/onboarding.py`, `db/write_lock.py`, `ingest/sec_budget.py` |
+| Thesis Gardener: `python -m pipeline.gardener` or `POST /build/theses/{thesis_id}/gardener-check` (on no schedule) | Operator (CLI); any signed-in user on their own card (route, cache-only) | `app/routers/build_studio.py` (`get_thesis_or_404`), `pipeline/gardener.py` |
 | Workbench enrichment, extractors, fast-lane promote (`start_ingest_job`) | User or steward (via API) | `app/routers/workbench.py` (`require_user`, daily allowance for plain users; plain users get purity-only on `/extract`, stewards get full extraction), `workbench/ingest_jobs.py` |
 | Admin "Extract now" (`POST /admin/platform-values/{id}/extract`), on the recurring dial | Steward | `app/routers/admin_platform_values.py` (`require_super_admin`), client from `app/deps.py::get_platform_sec_client` |
 | `python -m pipeline.ingest_thesis --thesis <uuid>` | Operator | Local CLI (`--no-live` cache-only, `--force-refresh` bypasses price/fund cache); takes company lock per member |

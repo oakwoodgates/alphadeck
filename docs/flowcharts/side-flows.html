@@ -1,0 +1,966 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Side Flows — Alpha Deck Flowchart</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./_assets/flowchart.css">
+</head>
+<body>
+<script>
+window.FLOWCHART_DATA = {
+  verified: {
+    date: "2026-12-16",
+    fingerprint: "fe80a46ed7e1bdb9",
+    files: {
+      "backend/app/main.py": "71d1f7965892",
+      "backend/app/routers/admin_company_list.py": "4151e8a4e768",
+      "backend/app/routers/backtest.py": "ed20018f181a",
+      "backend/app/routers/build_studio.py": "b539313d0660",
+      "backend/app/routers/dashboards/ticker_lookup.py": "507c326eee4e",
+      "backend/app/routers/fund_radar.py": "830a00e70088",
+      "backend/app/routers/playbooks.py": "1a2a18e2e606",
+      "backend/app/routers/radar.py": "08781e8f02f1",
+      "backend/app/routers/workbench.py": "a8e5abd1647f",
+      "backend/app/workspace_caps.py": "8bd2e4d76bd9",
+      "backend/backtest/artifact.py": "39db95e99c85",
+      "backend/backtest/run.py": "e755113b36ae",
+      "backend/backtest/store.py": "5dcf2b4a35ea",
+      "backend/backtest/sweep.py": "e4b55b454791",
+      "backend/corpus/embedder.py": "1fb00978ea6b",
+      "backend/corpus/extract_sections.py": "e1bfc567b3d0",
+      "backend/corpus/search.py": "19f568e84344",
+      "backend/dashboards/narrative_adoption.py": "ddbe6f268e15",
+      "backend/db/bitemporal.py": "db8d7726283c",
+      "backend/editions/cut.py": "13b2f0d80437",
+      "backend/gardener/detectors.py": "5815aec8c911",
+      "backend/pipeline/business_corpus.py": "11a56bcfcf43",
+      "backend/pipeline/daily.py": "7d8f0829b1d2",
+      "backend/pipeline/gardener.py": "75b62c3d5e27",
+      "backend/pipeline/populate_master.py": "1a448f3329aa",
+      "backend/pipeline/run_lock.py": "fe138873ff80",
+      "backend/pipeline/term_mentions.py": "0cb72835c441",
+      "backend/pipeline/vendor_share_check.py": "89406ad360a6",
+      "backend/platform_values/vendor_evidence.py": "e20cedbf7595",
+      "backend/radar/fund_cards.py": "e8fa232c9582",
+      "backend/radar/fund_match.py": "c30c8d68672a",
+      "backend/radar/ipos.py": "f6ddefef84da",
+      "backend/radar/lifecycle.py": "cdcc76621dd1",
+      "backend/radar/matcher.py": "cb6d1e5f548f",
+      "backend/radar/repo.py": "818ee5ad1a22",
+      "backend/radar/spac.py": "a698a4d95662",
+      "backend/replay/export.py": "6ed8405d7b93",
+      "backend/repositories/candidate_repo.py": "a425eaa6b5a4",
+      "backend/repositories/corpus_repo.py": "21d3cd14a3cd",
+      "backend/repositories/data_repair_repo.py": "5336a2ccfb29",
+      "backend/repositories/playbook_repo.py": "89ea68d6d74a",
+      "backend/scripts/daily_cron.sh": "22fb13b577b6",
+      "backend/securities/master_refresh.py": "d8eb3ecf709b",
+      "backend/workbench/discovery_v2.py": "486bf51fb4a2",
+    }
+  },
+  meta: {
+    badge: "BESIDE THE MAIN PATH",
+    title: "Side Flows Flowchart",
+    subtitle: "What starts each flow beside the main path, what it reads and writes, where its result shows (radar routes · pipeline/gardener.py · pipeline/business_corpus.py · the Saturday jobs · /playbooks · Ticker Lookup · backtest/ · the repair CLIs)",
+    mdHref: "./side-flows.md",
+    worldWidth: 1540,
+    worldHeight: 2600
+  },
+  overview: {
+    description: "The parts of the product beside the nightly call path that no other chart draws end to end. Each row reads left to right: what starts it, what it reads or decides, what it writes and in which tenant scope, and where a person sees the result. Four things start them: the nightly pass (only the two radar legs), the cron sidecar's Saturday loops (three jobs), a user's click, and the operator at a shell. The Gardener, the business corpus, the backtests and the repair CLIs are started by a person or not at all: nothing schedules them. None of these flows writes the `calls` log or feeds a call.",
+    invariants: [
+      "#2 Every feature attaches to a thesis",
+      "#3 Deterministic triggers",
+      "#4 Deferential on the thesis",
+      "#7 Inverse loudness",
+      "#10 Model recommends; person decides",
+      "#11 Exact allowlist",
+      "#12 Two tenant scopes",
+      "WB#1 Reversibility"
+    ],
+    outputs: [
+      "Workspace rows a user's click writes: basket members (attach), `thesis_candidate` Inbox rows and alerts (Send to Inbox, the Gardener), `thesis_playbook` and `thesis_playbook_card` (Playbooks), `fact_term_mentions`.",
+      "Shared data rows: `fact_security_lifecycle` (the Gardener), `security_business_profile` and `security_business_chunk` (the corpus), the company list, `vendor_share_reading`, and whatever a repair CLI rewrites, journaled in `data_repair`.",
+      "Files outside the database: the backtest store, the master-refresh, term-mentions and vendor-sweep run records, the repair provenance under `data/repairs`."
+    ]
+  },
+  stats: [
+    { label: "Run by themselves", value: "The two radar legs (nightly) and the three Saturday jobs; nothing else here is scheduled" },
+    { label: "Exist only as a CLI nothing runs", value: "The corpus build and its `--daily` update, the Gardener's all-cards pass, the backtests, every repair and backfill" },
+    { label: "Write shared data on a user's click", value: "The Gardener button (`fact_security_lifecycle`)" },
+    { label: "Write nothing", value: "The fund and IPO matches (derived on read), Ticker Lookup, the `/backtest` routes" }
+  ],
+  stages: [
+    { id: "S1", shortLabel: "1. What starts them", label: "1. Four ways a side flow starts", sub: "pipeline/daily.py · scripts/daily_cron.sh · the app's routes · a shell", x: 56, y: 20, w: 1428, h: 172 },
+    { id: "S2", shortLabel: "2. Radars", label: "2. After the radars' scan: what a match is, attach, send to Inbox", sub: "radar/spac.py · radar/fund_match.py · radar/ipos.py · app/routers/radar.py · app/routers/fund_radar.py", x: 56, y: 242, w: 1428, h: 556 },
+    { id: "S3", shortLabel: "3. Gardener", label: "3. The Thesis Gardener: four checks, a button and a CLI", sub: "pipeline/gardener.py · gardener/detectors.py · POST /build/theses/{id}/gardener-check · radar/lifecycle.py", x: 56, y: 848, w: 1428, h: 300 },
+    { id: "S4", shortLabel: "4. Corpus", label: "4. The business corpus build and its daily update", sub: "pipeline/business_corpus.py · corpus/extract_sections.py · corpus/embedder.py", x: 56, y: 1198, w: 1428, h: 172 },
+    { id: "S5", shortLabel: "5. Saturday", label: "5. The Saturday jobs: company list, term mentions, vendor share sweep", sub: "scripts/daily_cron.sh · pipeline/populate_master.py · pipeline/term_mentions.py · pipeline/vendor_share_check.py", x: 56, y: 1420, w: 1428, h: 428 },
+    { id: "S6", shortLabel: "6. Playbooks & Lookup", label: "6. Playbooks and Ticker Lookup", sub: "app/routers/playbooks.py · repositories/playbook_repo.py · app/routers/dashboards/ticker_lookup.py", x: 56, y: 1898, w: 1428, h: 300 },
+    { id: "S7", shortLabel: "7. Backtests & repairs", label: "7. Backtests and the repair and backfill CLIs", sub: "backtest/run.py · app/routers/backtest.py · pipeline/run_lock.py · repositories/data_repair_repo.py", x: 56, y: 2248, w: 1428, h: 300 }
+  ],
+  nodes: [
+    {
+      id: "T_NIGHT", stage: "S1", kind: "trigger", x: 84, y: 80, w: 300, h: 88,
+      kicker: "TRIGGER · NIGHTLY PASS",
+      title: "The Radar Legs",
+      sub: "run_daily_pass passengers",
+      summary: "The only flows here the nightly runs: the SPAC and fund radar legs, fail-open at the end of a live pass. Their scan and storage are the `daily-index` chart's; this chart starts where it ends.",
+      details: [
+        "A steward's Run daily now or a live `pipeline.daily` runs the same legs.",
+        "The Gardener and the corpus are not passenger legs: nothing in the pass calls either."
+      ],
+      invariants: ["#3 Deterministic triggers"],
+      code: ["backend/pipeline/daily.py::run_daily_pass"]
+    },
+    {
+      id: "T_CLICK", stage: "S1", kind: "trigger", x: 440, y: 80, w: 300, h: 88,
+      kicker: "TRIGGER · A USER'S CLICK",
+      title: "A Signed-in User",
+      sub: "require_user · get_workspace",
+      summary: "Attach, Send to Inbox, Check Gardener, a playbook edit and Ticker Lookup run on a click, in the caller's workspace. Backtests are steward-only and read files.",
+      details: [
+        "Every radar, Build Studio and Playbooks route is mounted behind `require_user`; `/backtest` behind `require_super_admin`.",
+        "A foreign workspace's card or playbook answers 404."
+      ],
+      invariants: ["#12 Two tenant scopes", "#10 Model recommends; person decides"],
+      code: ["backend/app/main.py"]
+    },
+    {
+      id: "T_SAT", stage: "S1", kind: "trigger", x: 796, y: 80, w: 300, h: 88,
+      kicker: "TRIGGER · CRON SIDECAR, WEEKLY",
+      title: "The Saturday Loops",
+      sub: "master_refresh_loop · term_mentions_loop · vendor_share_check_loop",
+      summary: "Three background loops of the cron sidecar, each on its own day and time (defaults Saturday 09:00, 10:00 and 12:00 in the container's time zone), each fail-open and each with its own off switch.",
+      details: [
+        "Started after the boot block. The first two run once at start with `--if-stale-days 7` and retry a refused run hourly; the vendor sweep has no run at start and no retry.",
+        "Each writes its exit to `data/cron_steps`, which the Admin Issues tab reads."
+      ],
+      invariants: [],
+      code: [
+        "backend/scripts/daily_cron.sh::master_refresh_loop",
+        "backend/scripts/daily_cron.sh::term_mentions_loop",
+        "backend/scripts/daily_cron.sh::vendor_share_check_loop"
+      ]
+    },
+    {
+      id: "T_CLI", stage: "S1", kind: "trigger", x: 1152, y: 80, w: 300, h: 88,
+      kicker: "TRIGGER · OPERATOR AT A SHELL",
+      title: "A CLI Nothing Runs",
+      sub: "python -m pipeline.* · backtest.*",
+      summary: "The corpus build and its daily update, the Gardener over every card, the backtests and every repair or backfill run only when the operator types them. No cron line, route or job starts any of them.",
+      details: [
+        "Each connects to the database `DATABASE_URL` names, a dry run too; unset means prod.",
+        "The Gardener alone also has a button, for one card and cache-only."
+      ],
+      invariants: [],
+      code: []
+    },
+
+    {
+      id: "RS_START", stage: "S2", kind: "trigger", x: 84, y: 302, w: 300, h: 88,
+      kicker: "NIGHTLY · SPAC RADAR LEG",
+      title: "A Deal Filing Arrives",
+      sub: "run_spac_radar · _match_events",
+      summary: "A shell's deal-announcement filing (a merger form, or an 8-K with item 1.01) in tonight's window is matched against the live cards' term sets.",
+      details: ["Other shell filings (closes, terminations) are stored as events and move the deal state, but are never matched."],
+      invariants: ["#3 Deterministic triggers"],
+      code: ["backend/radar/spac.py::run_spac_radar", "backend/radar/spac.py::_match_events"]
+    },
+    {
+      id: "RS_MATCH", stage: "S2", kind: "decision", x: 440, y: 302, w: 300, h: 88,
+      kicker: "WHAT A SPAC MATCH IS",
+      title: "A Term Hit in the Filing",
+      sub: "matcher.match_term_set",
+      summary: "At least one of a card's terms (SIGNAL or BROAD) found in the filing's full submission text at word boundaries; an acronym matches case-sensitively, a phrase case-insensitively.",
+      details: [
+        "No model reads it. The full text is capped; a capped document is marked `truncated` on the match, never read as no match.",
+        "Every live card with a term set is matched, in every workspace."
+      ],
+      invariants: ["#3 Deterministic triggers", "#6 Explainability"],
+      code: ["backend/radar/matcher.py::match_term_set", "backend/radar/matcher.py::fetch_filing_text"]
+    },
+    {
+      id: "RS_STORE", stage: "S2", kind: "store", x: 796, y: 302, w: 300, h: 88,
+      kicker: "STORE · WORKSPACE",
+      title: "fact_spac_match",
+      sub: "record_match_if_changed",
+      summary: "One row per card and filing in the card's own workspace, appended only when the matched terms changed. A shell moving into announced with a match pages that workspace once.",
+      details: ["The event itself (`fact_spac_event`) is shared data; the match is the workspace's."],
+      invariants: ["#12 Two tenant scopes", "#7 Inverse loudness"],
+      code: ["backend/radar/repo.py::record_match_if_changed", "backend/radar/spac.py::_notify_announced"]
+    },
+    {
+      id: "RS_SEEN", stage: "S2", kind: "ui", x: 1152, y: 302, w: 300, h: 88,
+      kicker: "SEEN · /radar SPAC TAB",
+      title: "The SPAC Tape",
+      sub: "GET /radar/spac",
+      summary: "Each shell filing with its deal state (derived on read over the full history), the cards it matched with their terms, and which cards already hold it or have it in the Inbox.",
+      details: ["A match on an archived card is left off the row. Discovery's radar net and the Gardener read the same matches."],
+      invariants: ["#6 Explainability"],
+      code: ["backend/app/routers/radar.py::spac_tape", "frontend/src/radar/Radar.tsx::Radar"]
+    },
+
+    {
+      id: "RF_START", stage: "S2", kind: "trigger", x: 84, y: 430, w: 300, h: 88,
+      kicker: "ON READ · NO STORED MATCH",
+      title: "A Screen Asks",
+      sub: "GET /radar/funds · /radar/ipos · /theses/{id}/fund-launches",
+      summary: "Fund and IPO matches are computed when a screen asks, from stored facts and the caller's live cards; nothing is stored per card and no SEC request is made.",
+      details: ["The fund leg stores launches nightly; the IPO tab reads the corpus's S-1 and F-1 profiles and the filing index."],
+      invariants: ["#4 Deferential on the thesis"],
+      code: ["backend/app/routers/fund_radar.py::fund_tape", "backend/app/routers/fund_radar.py::fund_launches", "backend/app/routers/radar.py::ipo_tape"]
+    },
+    {
+      id: "RF_FUND", stage: "S2", kind: "decision", x: 440, y: 430, w: 300, h: 88,
+      kicker: "WHAT A FUND MATCH IS",
+      title: "Theme Read or Name Read",
+      sub: "match_launches",
+      summary: "The fund's name holds one of the card's terms (signal or broad: fund names are short), or names one of the card's companies by ticker or cleaned company name, with stricter rules for short tickers.",
+      details: ["A filing SEC released from confidential is left out unless asked for. Display only, never a call input."],
+      invariants: ["#4 Deferential on the thesis", "#3 Deterministic triggers"],
+      code: ["backend/radar/fund_match.py::match_launches", "backend/radar/fund_cards.py::card_inputs"]
+    },
+    {
+      id: "RF_IPO", stage: "S2", kind: "decision", x: 796, y: 430, w: 300, h: 88,
+      kicker: "WHAT AN IPO MATCH IS",
+      title: "A Term Hit in the S-1",
+      sub: "read_new_ipos",
+      summary: "A stored S-1 or F-1 from an issuer with no prior annual or quarterly report, not a shell or a fund, whose business text holds one of the card's terms.",
+      details: ["The counts cover every genuine IPO in the window; `matched_only` trims the rows only."],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/radar/ipos.py::read_new_ipos"]
+    },
+    {
+      id: "RF_SEEN", stage: "S2", kind: "ui", x: 1152, y: 430, w: 300, h: 88,
+      kicker: "SEEN · RADAR TABS, COCKPIT",
+      title: "Funds, New IPOs, the Cockpit Line",
+      sub: "Radar.tsx · FundLaunchesLine.tsx",
+      summary: "The Fund launches and New IPOs tabs list each match with its card and terms; the Cockpit's fund line shows one card's matches as of its night, hidden when there are none.",
+      details: ["A workspace playbook filters the Radar page (`?playbook=`)."],
+      invariants: ["#7 Inverse loudness"],
+      code: ["frontend/src/cockpit/FundLaunchesLine.tsx::FundLaunchesLine", "backend/app/routers/fund_radar.py::read_fund_launches"]
+    },
+
+    {
+      id: "RA_CLICK", stage: "S2", kind: "trigger", x: 84, y: 558, w: 300, h: 88,
+      kicker: "CLICK · ATTACH",
+      title: "Add to a Card",
+      sub: "POST /radar/spac/attach · /radar/funds/attach",
+      summary: "The user adds a matched name straight to a card's basket. The radar recommended; the click decides.",
+      details: ["Already on the card answers `already` and writes nothing."],
+      invariants: ["#10 Model recommends; person decides"],
+      code: ["backend/app/routers/radar.py::spac_attach", "backend/app/routers/fund_radar.py::fund_attach"]
+    },
+    {
+      id: "RA_SPAC", stage: "S2", kind: "process", x: 440, y: 558, w: 300, h: 88,
+      kicker: "SPAC ATTACH · RULES",
+      title: "Listed Company Only",
+      sub: "_resolve_attach_target · workspace_caps.check",
+      summary: "The CIK must have a master row (422 otherwise) with a listed ticker (422). The member lands uncharacterized, `operator_set`, with its terms frozen from the stored match.",
+      details: ["Past the workspace's company cap: 409, nothing added. It never creates a master row."],
+      invariants: ["#11 Exact allowlist", "#6 Explainability"],
+      code: ["backend/app/routers/radar.py::_resolve_attach_target", "backend/app/workspace_caps.py::check"]
+    },
+    {
+      id: "RA_FUND", stage: "S2", kind: "decision", x: 796, y: 558, w: 300, h: 88,
+      kicker: "FUND ATTACH · WHO",
+      title: "Plain User or Steward",
+      sub: "_listed_fund · resolve_etf",
+      summary: "A plain user may attach only a fund already in the company list as a fund (404 otherwise); a steward's attach may create the master row. The fund lands on the ETFs link only.",
+      details: ["The promote's own rules check the whole basket: a fund outside ETFs is a 422."],
+      invariants: ["#12 Two tenant scopes", "#11 Exact allowlist"],
+      code: ["backend/app/routers/fund_radar.py::_listed_fund", "backend/app/routers/workbench.py::resolve_etf"]
+    },
+    {
+      id: "RA_WRITE", stage: "S2", kind: "store", x: 1152, y: 558, w: 300, h: 88,
+      kicker: "WRITES · WORKSPACE",
+      title: "Basket, Then the Data Load",
+      sub: "thesis_repo.upsert · start_member_load",
+      summary: "The card's basket (and, for a SPAC, its `thesis_candidate` row set to voting); after the commit the new name's data load starts, the fast lane or the onboarding queue.",
+      details: ["Detach removes the member (a SPAC's candidate row goes back to the Inbox); facts and prices stay."],
+      invariants: ["WB#1 Reversibility"],
+      code: ["backend/app/routers/workbench.py::start_member_load", "backend/app/routers/radar.py::spac_detach", "backend/app/routers/fund_radar.py::fund_detach"]
+    },
+
+    {
+      id: "RI_CLICK", stage: "S2", kind: "trigger", x: 84, y: 686, w: 300, h: 88,
+      kicker: "CLICK · SEND TO INBOX",
+      title: "Queue for Triage",
+      sub: "POST /radar/send-to-inbox",
+      summary: "The user queues a SPAC deal, a New IPO or a fund launch into one card's Build Studio Inbox without touching the basket.",
+      details: ["The request carries the matched terms the screen showed; the route stores them as given."],
+      invariants: ["#10 Model recommends; person decides"],
+      code: ["backend/app/routers/radar.py::radar_send_to_inbox"]
+    },
+    {
+      id: "RI_WRITE", stage: "S2", kind: "store", x: 440, y: 686, w: 300, h: 88,
+      kicker: "WRITES · WORKSPACE",
+      title: "An Inbox Candidate",
+      sub: "candidate_repo.upsert_candidates",
+      summary: "A `thesis_candidate` row in `inbox`, or `unresolved` when no master row matches the CIK or ticker, with its badge and tier: SPAC 2A, IPO 2B, fund 3A.",
+      details: ["A row a person already decided (voting, silent, excluded, retired) is never changed: `already`."],
+      invariants: ["#11 Exact allowlist", "WB#2 Keep it visible"],
+      code: ["backend/repositories/candidate_repo.py::upsert_candidates", "backend/app/routers/radar.py::_resolve_inbox_security"]
+    },
+    {
+      id: "RI_UNDO", stage: "S2", kind: "decision", x: 796, y: 686, w: 300, h: 88,
+      kicker: "CLICK · REMOVE FROM INBOX",
+      title: "Strip This Source",
+      sub: "POST /radar/remove-from-inbox",
+      summary: "While the row is still in the Inbox, removes only this radar's source and badge; the row itself is deleted only when no other source (discovery, the Gardener) remains.",
+      details: ["A decided row is left alone."],
+      invariants: ["WB#1 Reversibility"],
+      code: ["backend/app/routers/radar.py::radar_remove_from_inbox"]
+    },
+    {
+      id: "RI_SEEN", stage: "S2", kind: "ui", x: 1152, y: 686, w: 300, h: 88,
+      kicker: "SEEN · BUILD STUDIO INBOX",
+      title: "Triage Takes Over",
+      sub: "the discovery-to-basket chart",
+      summary: "The row waits, unseen, in the card's Build Studio Inbox and its count; triage from there is the `discovery-to-basket` chart's.",
+      details: ["The Radar row shows the card under `in_inbox_of`."],
+      invariants: ["#7 Inverse loudness"],
+      code: []
+    },
+
+    {
+      id: "GD_START", stage: "S3", kind: "trigger", x: 84, y: 908, w: 300, h: 88,
+      kicker: "CLICK OR CLI · NEVER SCHEDULED",
+      title: "Check Gardener",
+      sub: "POST /build/theses/{id}/gardener-check · pipeline.gardener",
+      summary: "The Build Studio button runs it for one card, cache-only, and writes. The CLI runs every card (or `--thesis`), live, a dry run unless `--apply`. Nothing else starts it.",
+      details: [
+        "Any signed-in user on their own card can press the button; it charges no allowance.",
+        "No LLM, no Slack page. Lookbacks: 7 days for new profiles and radar matches, 180 for lifecycle filings."
+      ],
+      invariants: ["#3 Deterministic triggers", "#7 Inverse loudness"],
+      code: ["backend/app/routers/build_studio.py::run_gardener_check", "backend/pipeline/gardener.py::run_gardener", "frontend/src/api/buildHooks.ts::useRunGardenerCheck"]
+    },
+    {
+      id: "GD_LIFE", stage: "S3", kind: "process", x: 440, y: 908, w: 300, h: 88,
+      kicker: "CHECK 1 · BASKET MEMBERS",
+      title: "Lifecycle Events",
+      sub: "detect_lifecycle_events",
+      summary: "From each member's submissions: an 8-K item 1.03 bankruptcy, a merger close (item 5.01, or 2.01 with no active ticker), a Form 25 delisting of the common, a Form 15 with no active ticker.",
+      details: ["A Form 25 for another class (warrants, notes) is dropped; cache-only, an uncached Form 25 on a still-listed company is dropped too."],
+      invariants: ["#1 No lookahead", "#3 Deterministic triggers"],
+      code: ["backend/gardener/detectors.py::detect_lifecycle_events", "backend/gardener/detectors.py::make_form25_checker"]
+    },
+    {
+      id: "GD_DROP", stage: "S3", kind: "process", x: 796, y: 908, w: 300, h: 88,
+      kicker: "CHECK 2 · BASKET MEMBERS",
+      title: "10-K Mention Drop",
+      sub: "detect_mention_drop",
+      summary: "A member whose prior annual business section held one of the card's SIGNAL terms and whose latest holds none, read from the two newest annual profiles in the corpus.",
+      details: ["Needs two corpus profiles: no corpus build, no check."],
+      invariants: ["#3 Deterministic triggers"],
+      code: ["backend/gardener/detectors.py::detect_mention_drop", "backend/pipeline/gardener.py::_load_two_latest_annual_item1s"]
+    },
+    {
+      id: "GD_ENT", stage: "S3", kind: "process", x: 1152, y: 908, w: 300, h: 88,
+      kicker: "CHECK 3 · NOT ON THE CARD",
+      title: "New Entrants and IPOs",
+      sub: "detect_new_entrants_from_profiles",
+      summary: "A corpus profile from the last 7 days whose business text holds a SIGNAL term of the card (card-wide or link-scoped), for a company not yet on the card in any state.",
+      details: ["An S-1 or F-1 is a New IPO (tier 2); an annual report is a New entrant or pivot (tier 1)."],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/gardener/detectors.py::detect_new_entrants_from_profiles"]
+    },
+    {
+      id: "GD_RAD", stage: "S3", kind: "process", x: 84, y: 1036, w: 300, h: 88,
+      kicker: "CHECK 4 · NOT ON THE CARD",
+      title: "Radar Matches to the Inbox",
+      sub: "detect_radar_matches",
+      summary: "The last 7 days' fund launches that match the card and SPAC matches stored for it, for companies not yet on the card.",
+      details: ["A match with no master row is dropped, never guessed (invariant 11)."],
+      invariants: ["#11 Exact allowlist"],
+      code: ["backend/gardener/detectors.py::detect_radar_matches", "backend/pipeline/gardener.py::_upsert_inbox_radar"]
+    },
+    {
+      id: "GD_WRITE", stage: "S3", kind: "store", x: 440, y: 1036, w: 300, h: 88,
+      kicker: "WRITES · BOTH SCOPES",
+      title: "Shared Fact, Workspace Alerts",
+      sub: "_record_lifecycle_fact · thesis_candidate",
+      summary: "A lifecycle event appends `fact_security_lifecycle` under the data tenant (shared). Alerts, mention drops and quiet Inbox rows go on the card's `thesis_candidate` rows in its workspace.",
+      details: [
+        "An alert lands only on a member that already has a candidate row; an Inbox write never changes a decided row.",
+        "Each check commits per name; a failure is listed and the run goes on."
+      ],
+      invariants: ["#12 Two tenant scopes"],
+      code: [
+        "backend/pipeline/gardener.py::_record_lifecycle_fact",
+        "backend/pipeline/gardener.py::_write_lifecycle_alert",
+        "backend/pipeline/gardener.py::_write_mention_drop_alert",
+        "backend/pipeline/gardener.py::_upsert_inbox_entrant"
+      ]
+    },
+    {
+      id: "GD_SEEN", stage: "S3", kind: "ui", x: 796, y: 1036, w: 300, h: 88,
+      kicker: "SEEN · BUILD STUDIO, /radar",
+      title: "Alerts and Badges",
+      sub: "lifecycle_alert · gardener_badge · GET /radar/lifecycle",
+      summary: "Build Studio shows each member's alert and mention drop and each new row's badge; the Radar page's Lifecycle tab rolls them up across the workspace's live cards.",
+      details: ["Dismissing an alert clears it but keeps its fingerprint, so the same filing does not fire again."],
+      invariants: ["#7 Inverse loudness", "WB#1 Reversibility"],
+      code: ["backend/radar/lifecycle.py::read_lifecycle_alerts", "backend/repositories/candidate_repo.py::clear_lifecycle_alert"]
+    },
+    {
+      id: "GD_SCHED", stage: "S3", kind: "skip", x: 1152, y: 1036, w: 300, h: 88,
+      kicker: "NOT SCHEDULED",
+      title: "Runs Only When Asked",
+      sub: "no cron line, no pass step",
+      summary: "No schedule runs it: a card is gardened only when someone presses the button or the operator runs the CLI. The button reads the EDGAR cache only, so it sees what the cache already holds.",
+      details: ["The shared lifecycle rows one workspace's click writes show on every workspace's Lifecycle tab that holds the company."],
+      invariants: [],
+      code: []
+    },
+
+    {
+      id: "CO_START", stage: "S4", kind: "trigger", x: 84, y: 1258, w: 300, h: 88,
+      kicker: "CLI ONLY · NOTHING RUNS IT",
+      title: "Build or Update the Corpus",
+      sub: "pipeline.business_corpus --backfill · --daily · --embed-only",
+      summary: "`--backfill` reads every active US company on the master; `--daily` reads only the companies the daily index shows filing an annual report or an S-1/F-1 in the last `--days`; `--embed-only` fills missing vectors.",
+      details: ["A dry run unless `--apply`. No cron line or pass step runs any mode."],
+      invariants: [],
+      code: ["backend/pipeline/business_corpus.py::run_corpus_ingest", "backend/pipeline/business_corpus.py::_collect_daily_ciks"]
+    },
+    {
+      id: "CO_READ", stage: "S4", kind: "external", x: 440, y: 1258, w: 300, h: 88,
+      kicker: "SEC FETCH · NO MODEL",
+      title: "Extract the Business Section",
+      sub: "extract_profile_for_cik",
+      summary: "The company's newest annual report or registration: the business section and the segment note, cut deterministically and chunked. Unchanged accession and status: skipped before any embedding.",
+      details: ["Off-master CIKs are dropped (invariant 11). Embeddings come from Voyage or OpenAI when a key is set, else none (full-text only)."],
+      invariants: ["#3 Deterministic triggers", "#11 Exact allowlist"],
+      code: ["backend/corpus/extract_sections.py::extract_profile_for_cik", "backend/corpus/embedder.py::get_embedder"]
+    },
+    {
+      id: "CO_WRITE", stage: "S4", kind: "store", x: 796, y: 1258, w: 300, h: 88,
+      kicker: "WRITES · DATA (SHARED)",
+      title: "Profiles and Chunks",
+      sub: "security_business_profile · security_business_chunk",
+      summary: "One profile per company and filing, its chunks replaced, under the data tenant, one commit per company. This CLI is the corpus's only writer.",
+      details: [],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/pipeline/business_corpus.py::_persist_profile_and_chunks", "backend/repositories/corpus_repo.py::upsert_profile"]
+    },
+    {
+      id: "CO_SEEN", stage: "S4", kind: "ui", x: 1152, y: 1258, w: 300, h: 88,
+      kicker: "SEEN · FOUR READERS",
+      title: "Discovery, Gardener, IPOs, Purity",
+      sub: "_run_corpus_net · hybrid_search",
+      summary: "Discovery's corpus net, the Gardener's entrant and mention-drop checks, the New IPOs tab and the estimated purity read it. A corpus left stale makes all four quietly older.",
+      details: [],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/workbench/discovery_v2.py::_run_corpus_net", "backend/corpus/search.py::hybrid_search"]
+    },
+
+    {
+      id: "MR_START", stage: "S5", kind: "trigger", x: 84, y: 1480, w: 300, h: 88,
+      kicker: "SATURDAY 09:00 · DEFAULT",
+      title: "Company-list Refresh",
+      sub: "pipeline.populate_master --live --apply",
+      summary: "Refuses (exit 75) inside the nightly window, beside a pass or another refresh; holds its own lock. The operator can run it by hand too.",
+      details: [],
+      invariants: [],
+      code: ["backend/pipeline/populate_master.py::run"]
+    },
+    {
+      id: "MR_READ", stage: "S5", kind: "external", x: 440, y: 1480, w: 300, h: 88,
+      kicker: "SEC FETCH",
+      title: "SEC's Company and Fund Files",
+      sub: "sec_tickers · fund_tickers",
+      summary: "SEC's current company ticker file and the fund list, planned against the master: new companies, renames, new classes, the primary flags.",
+      details: ["The full read is the `sec-ticker-files` chart's."],
+      invariants: ["#11 Exact allowlist"],
+      code: ["backend/securities/master_refresh.py::plan_refresh"]
+    },
+    {
+      id: "MR_WRITE", stage: "S5", kind: "store", x: 796, y: 1480, w: 300, h: 88,
+      kicker: "WRITES · DATA, ONE TRANSACTION",
+      title: "The Master, in Place",
+      sub: "apply_plan",
+      summary: "`security_master` (a rename updated in place, so every fact stays attached), `security_ticker_history`, and a run record with any conflict under `data/master_runs`.",
+      details: [],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/securities/master_refresh.py::apply_plan"]
+    },
+    {
+      id: "MR_SEEN", stage: "S5", kind: "ui", x: 1152, y: 1480, w: 300, h: 88,
+      kicker: "SEEN · ADMIN",
+      title: "Company-list Card",
+      sub: "latest_finished_master_run",
+      summary: "The Admin Overview's company-list line and its conflicts, each with a steward action and its inverse; a failed or stale run on the Issues tab.",
+      details: ["A finished run warms the dashboards' cache."],
+      invariants: ["WB#1 Reversibility"],
+      code: ["backend/app/routers/admin_company_list.py", "backend/pipeline/populate_master.py::latest_finished_master_run"]
+    },
+    {
+      id: "TM_START", stage: "S5", kind: "trigger", x: 84, y: 1608, w: 300, h: 88,
+      kicker: "SATURDAY 10:00 · DEFAULT",
+      title: "Term-mentions Count",
+      sub: "pipeline.term_mentions --weekly --apply",
+      summary: "Runs once per workspace, refuses in the window or beside a pass, and stops between terms when a pass starts. A workspace with no rows yet is skipped until the operator backfills it.",
+      details: [],
+      invariants: [],
+      code: ["backend/pipeline/term_mentions.py::run", "backend/pipeline/term_mentions.py::table_is_empty"]
+    },
+    {
+      id: "TM_READ", stage: "S5", kind: "external", x: 440, y: 1608, w: 300, h: 88,
+      kicker: "SEC FETCH · FULL-TEXT",
+      title: "One Count per Term and Month",
+      sub: "signal_terms",
+      summary: "Each live card's SIGNAL terms, counted on EDGAR full-text search for the current month and the one before, plus any month missing for a newly added term.",
+      details: ["A failed request is listed, never stored as zero."],
+      invariants: ["#3 Deterministic triggers"],
+      code: ["backend/pipeline/term_mentions.py::signal_terms"]
+    },
+    {
+      id: "TM_WRITE", stage: "S5", kind: "store", x: 796, y: 1608, w: 300, h: 88,
+      kicker: "WRITES · WORKSPACE",
+      title: "fact_term_mentions",
+      sub: "append_fact",
+      summary: "Append-only rows under each card's own workspace, one transaction per term, and a run artifact under `data/term_mentions`.",
+      details: [],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/db/bitemporal.py::append_fact"]
+    },
+    {
+      id: "TM_SEEN", stage: "S5", kind: "ui", x: 1152, y: 1608, w: 300, h: 88,
+      kicker: "SEEN · DASHBOARDS",
+      title: "Narrative Adoption Curve",
+      sub: "narrative_adoption · forming_quietly",
+      summary: "The Narrative Adoption Curve dashboard, and the adoption slope on two others. Display only: never a call input or a discovery net.",
+      details: ["A finished run warms the dashboards' cache."],
+      invariants: ["#4 Deferential on the thesis"],
+      code: ["backend/dashboards/narrative_adoption.py::narrative_adoption"]
+    },
+    {
+      id: "VS_START", stage: "S5", kind: "trigger", x: 84, y: 1736, w: 300, h: 88,
+      kicker: "SATURDAY 12:00 · DEFAULT",
+      title: "Vendor Share Sweep",
+      sub: "pipeline.vendor_share_check --apply",
+      summary: "Bounded at 8 hours; refuses in the nightly window and checks it before every read; takes no lock; stops after three failed reads in a row. Without `MASSIVE_API_KEY` it reads nothing.",
+      details: [],
+      invariants: [],
+      code: ["backend/pipeline/vendor_share_check.py::main"]
+    },
+    {
+      id: "VS_READ", stage: "S5", kind: "external", x: 440, y: 1736, w: 300, h: 88,
+      kicker: "MASSIVE.COM · THEN SEC",
+      title: "The Vendor's Share Count",
+      sub: "run",
+      summary: "Massive.com's count for every company with a count shown or in the steward's share-count queue, the queue first; then one EDGAR search for each differing number.",
+      details: ["The symbol asked for is the company's own."],
+      invariants: ["#11 Exact allowlist"],
+      code: ["backend/pipeline/vendor_share_check.py::run"]
+    },
+    {
+      id: "VS_WRITE", stage: "S5", kind: "store", x: 796, y: 1736, w: 300, h: 88,
+      kicker: "WRITES · DATA, EVIDENCE ONLY",
+      title: "vendor_share_reading",
+      sub: "vendor_share_filing_search",
+      summary: "One reading per company and day, and the filing search's result; a CSV under `data/vendor_share_check`. It never writes a platform value.",
+      details: [],
+      invariants: ["#3 Deterministic triggers"],
+      code: []
+    },
+    {
+      id: "VS_SEEN", stage: "S5", kind: "ui", x: 1152, y: 1736, w: 300, h: 88,
+      kicker: "SEEN · STEWARD QUEUE",
+      title: "Evidence Beside the Count",
+      sub: "vendor_evidence.for_page",
+      summary: "The steward's share-count queue shows the reading next to the count shown and the waiting candidate; the steward decides. The `platform-values` chart draws that queue.",
+      details: [],
+      invariants: ["#10 Model recommends; person decides"],
+      code: ["backend/platform_values/vendor_evidence.py::for_page"]
+    },
+
+    {
+      id: "PB_START", stage: "S6", kind: "trigger", x: 84, y: 1958, w: 300, h: 88,
+      kicker: "CLICK · /playbooks",
+      title: "Group Sibling Cards",
+      sub: "POST /playbooks · PUT · archive · spin-out",
+      summary: "A user creates a playbook, orders its cards, edits or archives it; or spins a growing link of a card out into a new sibling card linked into a playbook (Build Studio).",
+      details: ["There is no delete: archive and unarchive."],
+      invariants: ["#2 Every feature attaches to a thesis", "WB#1 Reversibility"],
+      code: ["backend/app/routers/playbooks.py::create_playbook", "backend/app/routers/playbooks.py::update_playbook", "backend/app/routers/build_studio.py::spin_out_link"]
+    },
+    {
+      id: "PB_READ", stage: "S6", kind: "process", x: 440, y: 1958, w: 300, h: 88,
+      kicker: "READS",
+      title: "Cards, Calls, Returns, Inbox",
+      sub: "_build_playbook_detail",
+      summary: "The list reads each card's recorded call in effect; the detail recomputes each card's live call, and adds split-adjusted 1W and 1M returns, Inbox counts and the cards' catalysts.",
+      details: [],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/app/routers/playbooks.py::list_playbooks", "backend/app/routers/playbooks.py::_build_playbook_detail"]
+    },
+    {
+      id: "PB_WRITE", stage: "S6", kind: "store", x: 796, y: 1958, w: 300, h: 88,
+      kicker: "WRITES · WORKSPACE",
+      title: "thesis_playbook",
+      sub: "set_playbook_cards · spin_out_link_to_card",
+      summary: "`thesis_playbook` and its ordered `thesis_playbook_card` rows (replaced whole on an edit); a spin-out also writes the new card and moves the link's members and terms.",
+      details: [],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/repositories/playbook_repo.py::set_playbook_cards", "backend/repositories/playbook_repo.py::spin_out_link_to_card"]
+    },
+    {
+      id: "PB_SEEN", stage: "S6", kind: "ui", x: 1152, y: 1958, w: 300, h: 88,
+      kicker: "SEEN · /playbooks",
+      title: "The Rotation Strip",
+      sub: "PlaybooksPage.tsx",
+      summary: "The cards in rotation order with their calls and returns, the combined universe, ETF sleeves and catalyst calendar; the Radar page's playbook filter. Display only: it never ranks a card.",
+      details: [],
+      invariants: ["#4 Deferential on the thesis"],
+      code: ["frontend/src/build/PlaybooksPage.tsx::PlaybooksPage"]
+    },
+    {
+      id: "TL_START", stage: "S6", kind: "trigger", x: 84, y: 2086, w: 300, h: 88,
+      kicker: "CLICK · TYPE A TICKER",
+      title: "Ticker Lookup",
+      sub: "GET /dashboards/ticker-lookup/resolve",
+      summary: "A user types any ticker (a former one with `former=true`); the exact master match resolves it, else 404. Any company, on a card or not.",
+      details: [],
+      invariants: ["#2 Every feature attaches to a thesis", "#11 Exact allowlist"],
+      code: ["backend/app/routers/dashboards/ticker_lookup.py::ticker_lookup_resolve"]
+    },
+    {
+      id: "TL_READ", stage: "S6", kind: "process", x: 440, y: 2086, w: 300, h: 88,
+      kicker: "READS AS OF A NIGHT",
+      title: "What the Platform Holds",
+      sub: "GET /dashboards/ticker-lookup/{security_id}",
+      summary: "Identity and approximate cap, the cards it sits on and its place there from the record, a year of triggers, its tape, filings, catalysts, meters, shared values and the user's decisions.",
+      details: ["The read is the `views-and-decisions` chart's (its cache and live entries)."],
+      invariants: ["#1 No lookahead", "#3 Deterministic triggers"],
+      code: ["backend/app/routers/dashboards/ticker_lookup.py::ticker_lookup"]
+    },
+    {
+      id: "TL_WRITE", stage: "S6", kind: "skip", x: 796, y: 2086, w: 300, h: 88,
+      kicker: "WRITES NOTHING",
+      title: "Display Only",
+      sub: "ranks nothing",
+      summary: "It gathers figures other screens compute; it makes no number, ranks or screens nothing, and writes nothing.",
+      details: [],
+      invariants: ["#4 Deferential on the thesis"],
+      code: []
+    },
+    {
+      id: "TL_SEEN", stage: "S6", kind: "ui", x: 1152, y: 2086, w: 300, h: 88,
+      kicker: "SEEN · DASHBOARD",
+      title: "The Ticker Lookup Page",
+      sub: "TickerLookup.tsx",
+      summary: "The per-name page under Dashboards, with its indicator and price-window reads.",
+      details: [],
+      invariants: [],
+      code: ["frontend/src/dashboards/ticker-lookup/TickerLookup.tsx"]
+    },
+
+    {
+      id: "BT_START", stage: "S7", kind: "trigger", x: 84, y: 2308, w: 300, h: 88,
+      kicker: "CLI ONLY · REPLAY EXTRA",
+      title: "Run a Backtest",
+      sub: "python -m backtest.run · sweep · rebench · pair · slice_nulls",
+      summary: "The operator or a developer runs it with the `.[replay]` extra; a moved dial needs a stated hypothesis and decision rule. Nothing schedules a run.",
+      details: [],
+      invariants: [],
+      code: ["backend/backtest/run.py::main", "backend/backtest/sweep.py"]
+    },
+    {
+      id: "BT_READ", stage: "S7", kind: "process", x: 440, y: 2308, w: 300, h: 88,
+      kicker: "READS · A FROZEN MIRROR",
+      title: "Export, Then Replay",
+      sub: "export_snapshot · execute",
+      summary: "Exports the facts from the database `DATABASE_URL` names into a frozen point-in-time mirror, then replays the call logic over it, scores the episodes and draws the nulls.",
+      details: ["`pair` and `slice_nulls` read only a finished run's files; `rebench` may read today's rosters from the database."],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/backtest/run.py::execute", "backend/replay/export.py::export_snapshot"]
+    },
+    {
+      id: "BT_WRITE", stage: "S7", kind: "store", x: 796, y: 2308, w: 300, h: 88,
+      kicker: "WRITES · FILES ONLY",
+      title: "The Backtest Store",
+      sub: "data/backtest",
+      summary: "A new directory per run (manifest, episodes, outcomes, metrics, the mirror) and a registry row. Nothing reaches `calls`, an edition or any table.",
+      details: [],
+      invariants: ["#5 Advisory only"],
+      code: ["backend/backtest/store.py::DEFAULT_ROOT"]
+    },
+    {
+      id: "BT_SEEN", stage: "S7", kind: "ui", x: 1152, y: 2308, w: 300, h: 88,
+      kicker: "SEEN · /backtest, STEWARD",
+      title: "Runs and Sweep Curves",
+      sub: "GET /backtest/runs · /sweep",
+      summary: "The steward's `/backtest` page reads the store's JSON only and writes nothing. Prod mounts a frozen archive read-only; a store that is absent reads `available: false`.",
+      details: ["Board, Cockpit and Scoreboard do not link to it, and it never notifies."],
+      invariants: ["#6 Explainability"],
+      code: ["backend/app/routers/backtest.py::list_runs", "backend/app/routers/backtest.py::read_sweep", "backend/backtest/artifact.py::store_exists"]
+    },
+    {
+      id: "RP_START", stage: "S7", kind: "trigger", x: 84, y: 2436, w: 300, h: 88,
+      kicker: "CLI ONLY · AFTER A BACKUP",
+      title: "A Repair or Backfill",
+      sub: "pipeline.repair_* · backfill_* · and the rest",
+      summary: "The operator runs one by hand, after a backup, to rewrite rows stored before a fix or fill history the nightly missed. Nothing schedules any of them; a prod write is the operator's.",
+      details: ["The list, one line per tool, is the `data-repair` skill's."],
+      invariants: [],
+      code: []
+    },
+    {
+      id: "RP_LOCK", stage: "S7", kind: "decision", x: 440, y: 2436, w: 300, h: 88,
+      kicker: "THE SHARED CONTRACT",
+      title: "Dry Run, Then the Repair Lock",
+      sub: "repair_lock_or_exit",
+      summary: "A dry run by default; the write option takes the call-of-record lock, then the fact-writer gate. A pass, another repair or busy writers: one line, exit 75, nothing written.",
+      details: ["Several tools differ (their own write flag, a lighter lock, no preview): the skill names them."],
+      invariants: [],
+      code: ["backend/pipeline/run_lock.py::repair_lock_or_exit", "backend/pipeline/run_lock.py::acquire_repair_lock"]
+    },
+    {
+      id: "RP_WRITE", stage: "S7", kind: "store", x: 796, y: 2436, w: 300, h: 88,
+      kicker: "WRITES · DATA, THEN A JOURNAL ROW",
+      title: "The Repair and Its Journal",
+      sub: "data_repair_repo.journal",
+      summary: "The tool's own rows, then one append-only `data_repair` row (tool, counts, rows changed, a deletes flag, a provenance path), most with a file under `data/repairs`.",
+      details: ["Some tools write no journal row; none reads the journal to refuse a second run."],
+      invariants: ["#6 Explainability"],
+      code: ["backend/repositories/data_repair_repo.py::journal"]
+    },
+    {
+      id: "RP_SEEN", stage: "S7", kind: "ui", x: 1152, y: 2436, w: 300, h: 88,
+      kicker: "SEEN · INDIRECTLY",
+      title: "A Repair Trial, a Cleared Flag",
+      sub: "editions cut · call cache token",
+      summary: "No route lists the journal. A row that changed rows makes the next editions cut run a repair trial and moves the live call cache's token; a split repair clears its data flag.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/editions/cut.py::detect", "backend/repositories/data_repair_repo.py::pending"]
+    }
+  ],
+  edges: [
+    { id: "e_TN_RS", from: "T_NIGHT", to: "RS_START", label: "radar legs", labelPos: [286, 236], pts: [[234, 168], [234, 302]] },
+    { id: "e_TS_MR", from: "T_SAT", to: "MR_START", dashed: true, label: "Saturday", labelPos: [620, 194], pts: [[946, 168], [946, 200], [30, 200], [30, 1524], [84, 1524]] },
+    { id: "e_TS_TM", from: "T_SAT", to: "TM_START", dashed: true, pts: [[946, 168], [946, 200], [30, 200], [30, 1652], [84, 1652]] },
+    { id: "e_TS_VS", from: "T_SAT", to: "VS_START", dashed: true, pts: [[946, 168], [946, 200], [30, 200], [30, 1780], [84, 1780]] },
+    { id: "e_TC_GD", from: "T_CLI", to: "GD_START", dashed: true, label: "by hand", labelPos: [1250, 222], pts: [[1302, 168], [1302, 214], [16, 214], [16, 952], [84, 952]] },
+    { id: "e_TC_CO", from: "T_CLI", to: "CO_START", dashed: true, pts: [[1302, 168], [1302, 214], [16, 214], [16, 1302], [84, 1302]] },
+    { id: "e_TC_BT", from: "T_CLI", to: "BT_START", dashed: true, pts: [[1302, 168], [1302, 214], [16, 214], [16, 2352], [84, 2352]] },
+    { id: "e_TC_RP", from: "T_CLI", to: "RP_START", dashed: true, pts: [[1302, 168], [1302, 214], [16, 214], [16, 2480], [84, 2480]] },
+
+    { id: "e_RS_1", from: "RS_START", to: "RS_MATCH", pts: [[384, 346], [440, 346]] },
+    { id: "e_RS_2", from: "RS_MATCH", to: "RS_STORE", label: "a hit", labelPos: [768, 336], pts: [[740, 346], [796, 346]] },
+    { id: "e_RS_3", from: "RS_STORE", to: "RS_SEEN", pts: [[1096, 346], [1152, 346]] },
+    { id: "e_RF_1", from: "RF_START", to: "RF_FUND", pts: [[384, 474], [440, 474]] },
+    { id: "e_RF_2", from: "RF_FUND", to: "RF_IPO", pts: [[740, 474], [796, 474]] },
+    { id: "e_RF_3", from: "RF_IPO", to: "RF_SEEN", pts: [[1096, 474], [1152, 474]] },
+    { id: "e_SEEN_ATT", from: "RS_SEEN", to: "RA_CLICK", dashed: true, label: "click", labelPos: [1470, 420], pts: [[1452, 346], [1500, 346], [1500, 538], [234, 538], [234, 558]] },
+    { id: "e_RA_1", from: "RA_CLICK", to: "RA_SPAC", pts: [[384, 602], [440, 602]] },
+    { id: "e_RA_2", from: "RA_SPAC", to: "RA_FUND", pts: [[740, 602], [796, 602]] },
+    { id: "e_RA_3", from: "RA_FUND", to: "RA_WRITE", pts: [[1096, 602], [1152, 602]] },
+    { id: "e_RI_1", from: "RI_CLICK", to: "RI_WRITE", pts: [[384, 730], [440, 730]] },
+    { id: "e_RI_2", from: "RI_WRITE", to: "RI_UNDO", label: "undo", labelPos: [768, 720], pts: [[740, 730], [796, 730]] },
+    { id: "e_RI_3", from: "RI_UNDO", to: "RI_SEEN", pts: [[1096, 730], [1152, 730]] },
+
+    { id: "e_GD_1", from: "GD_START", to: "GD_LIFE", pts: [[384, 952], [440, 952]] },
+    { id: "e_GD_2", from: "GD_LIFE", to: "GD_DROP", pts: [[740, 952], [796, 952]] },
+    { id: "e_GD_3", from: "GD_DROP", to: "GD_ENT", pts: [[1096, 952], [1152, 952]] },
+    { id: "e_GD_4", from: "GD_ENT", to: "GD_RAD", pts: [[1302, 996], [1302, 1016], [234, 1016], [234, 1036]] },
+    { id: "e_GD_5", from: "GD_RAD", to: "GD_WRITE", pts: [[384, 1080], [440, 1080]] },
+    { id: "e_GD_6", from: "GD_WRITE", to: "GD_SEEN", pts: [[740, 1080], [796, 1080]] },
+    { id: "e_GD_7", from: "GD_SEEN", to: "GD_SCHED", pts: [[1096, 1080], [1152, 1080]] },
+    { id: "e_RS_GD", from: "RS_STORE", to: "GD_RAD", dashed: true, label: "read", labelPos: [1520, 640], pts: [[946, 390], [946, 410], [1520, 410], [1520, 1028], [120, 1028], [120, 1036]] },
+
+    { id: "e_CO_1", from: "CO_START", to: "CO_READ", pts: [[384, 1302], [440, 1302]] },
+    { id: "e_CO_2", from: "CO_READ", to: "CO_WRITE", label: "--apply", labelPos: [768, 1292], pts: [[740, 1302], [796, 1302]] },
+    { id: "e_CO_3", from: "CO_WRITE", to: "CO_SEEN", pts: [[1096, 1302], [1152, 1302]] },
+
+    { id: "e_MR_1", from: "MR_START", to: "MR_READ", pts: [[384, 1524], [440, 1524]] },
+    { id: "e_MR_2", from: "MR_READ", to: "MR_WRITE", pts: [[740, 1524], [796, 1524]] },
+    { id: "e_MR_3", from: "MR_WRITE", to: "MR_SEEN", pts: [[1096, 1524], [1152, 1524]] },
+    { id: "e_TM_1", from: "TM_START", to: "TM_READ", pts: [[384, 1652], [440, 1652]] },
+    { id: "e_TM_2", from: "TM_READ", to: "TM_WRITE", pts: [[740, 1652], [796, 1652]] },
+    { id: "e_TM_3", from: "TM_WRITE", to: "TM_SEEN", pts: [[1096, 1652], [1152, 1652]] },
+    { id: "e_VS_1", from: "VS_START", to: "VS_READ", pts: [[384, 1780], [440, 1780]] },
+    { id: "e_VS_2", from: "VS_READ", to: "VS_WRITE", pts: [[740, 1780], [796, 1780]] },
+    { id: "e_VS_3", from: "VS_WRITE", to: "VS_SEEN", pts: [[1096, 1780], [1152, 1780]] },
+
+    { id: "e_PB_1", from: "PB_START", to: "PB_READ", pts: [[384, 2002], [440, 2002]] },
+    { id: "e_PB_2", from: "PB_READ", to: "PB_WRITE", pts: [[740, 2002], [796, 2002]] },
+    { id: "e_PB_3", from: "PB_WRITE", to: "PB_SEEN", pts: [[1096, 2002], [1152, 2002]] },
+    { id: "e_TL_1", from: "TL_START", to: "TL_READ", pts: [[384, 2130], [440, 2130]] },
+    { id: "e_TL_2", from: "TL_READ", to: "TL_WRITE", pts: [[740, 2130], [796, 2130]] },
+    { id: "e_TL_3", from: "TL_WRITE", to: "TL_SEEN", pts: [[1096, 2130], [1152, 2130]] },
+
+    { id: "e_BT_1", from: "BT_START", to: "BT_READ", pts: [[384, 2352], [440, 2352]] },
+    { id: "e_BT_2", from: "BT_READ", to: "BT_WRITE", pts: [[740, 2352], [796, 2352]] },
+    { id: "e_BT_3", from: "BT_WRITE", to: "BT_SEEN", pts: [[1096, 2352], [1152, 2352]] },
+    { id: "e_RP_1", from: "RP_START", to: "RP_LOCK", pts: [[384, 2480], [440, 2480]] },
+    { id: "e_RP_2", from: "RP_LOCK", to: "RP_WRITE", label: "write", labelPos: [768, 2470], pts: [[740, 2480], [796, 2480]] },
+    { id: "e_RP_3", from: "RP_WRITE", to: "RP_SEEN", pts: [[1096, 2480], [1152, 2480]] }
+  ],
+  scenarios: [
+    {
+      id: "spac_attach",
+      name: "A Deal Filing Matches a Card and the User Attaches It",
+      tone: "good",
+      dot: "green",
+      summary: "Tonight's SPAC leg finds a shell's merger filing holding one of a card's SIGNAL terms and appends a `fact_spac_match` row in that card's workspace; the shell moved into announced, so the workspace gets one page. The user opens the SPAC tab, sees the card's terms on the row and clicks Attach. The company has a master row and a listed ticker, so it joins the basket as an operator-set member with its terms frozen from the match, its candidate row turns voting and its data load starts. Detach puts it back.",
+      steps: ["T_NIGHT", "RS_START", "RS_MATCH", "RS_STORE", "RS_SEEN", "RA_CLICK", "RA_SPAC", "RA_WRITE"],
+      edges: ["e_TN_RS", "e_RS_1", "e_RS_2", "e_RS_3", "e_SEEN_ATT", "e_RA_1"]
+    },
+    {
+      id: "fund_inbox",
+      name: "A New Fund Fits a Card and Goes to the Inbox",
+      tone: "good",
+      dot: "green",
+      summary: "The Fund launches tab computes, on read, that a new fund's name holds one of a card's terms. Nothing was stored for the card. The user clicks Send to Build Studio: a `thesis_candidate` row lands in the Inbox at tier 3A with the badge and the terms the screen showed, or as unresolved when the fund has no master row yet. Remove from Inbox strips the radar source, deleting the row only if nothing else put it there.",
+      steps: ["T_CLICK", "RF_START", "RF_FUND", "RF_SEEN", "RI_CLICK", "RI_WRITE", "RI_UNDO", "RI_SEEN"],
+      edges: ["e_RF_1", "e_RI_1", "e_RI_2", "e_RI_3"]
+    },
+    {
+      id: "gardener_button",
+      name: "A User Presses Check Gardener",
+      tone: "warn",
+      dot: "amber",
+      summary: "Build Studio's button runs the Gardener for one card, cache-only, and writes. A basket member's cached submissions show a Form 25 delisting its common: a `fact_security_lifecycle` row is appended under the shared data tenant and an alert set on the member's candidate row. A company whose latest annual profile in the corpus holds a SIGNAL term lands quietly in the Inbox. No page. The alert shows in Build Studio and on the Radar page's Lifecycle tab, where every workspace holding the company sees the shared event.",
+      steps: ["T_CLICK", "GD_START", "GD_LIFE", "GD_DROP", "GD_ENT", "GD_RAD", "GD_WRITE", "GD_SEEN", "GD_SCHED"],
+      edges: ["e_GD_1", "e_GD_2", "e_GD_3", "e_GD_4", "e_GD_5", "e_GD_6", "e_GD_7"]
+    },
+    {
+      id: "corpus_stale",
+      name: "Nobody Runs the Corpus Update",
+      tone: "drop",
+      dot: "red",
+      summary: "The corpus `--daily` update is a CLI that no cron line or pass step runs. Until the operator runs it with `--apply`, new annual reports and registrations never reach `security_business_profile`: discovery's corpus net, the Gardener's entrant and mention-drop checks and the New IPOs tab all read an older corpus, with no warning.",
+      steps: ["T_CLI", "CO_START", "CO_READ", "CO_WRITE", "CO_SEEN"],
+      edges: ["e_TC_CO", "e_CO_1", "e_CO_2", "e_CO_3"]
+    },
+    {
+      id: "saturday",
+      name: "A Saturday Runs Its Three Jobs",
+      tone: "good",
+      dot: "green",
+      summary: "At 09:00 the company-list refresh updates the master in one transaction and warms the dashboards; at 10:00 the term-mentions count adds this month's and last month's counts for each workspace already backfilled; at 12:00 the vendor sweep reads Massive.com's share counts for the steward's queue first. Each writes its exit to `data/cron_steps`; a failure or a missed week shows on the Admin Issues tab.",
+      steps: ["T_SAT", "MR_START", "MR_READ", "MR_WRITE", "MR_SEEN", "TM_START", "TM_WRITE", "TM_SEEN", "VS_START", "VS_WRITE", "VS_SEEN"],
+      edges: ["e_TS_MR", "e_MR_1", "e_MR_2", "e_MR_3", "e_TS_TM", "e_TM_2", "e_TM_3", "e_TS_VS", "e_VS_2", "e_VS_3"]
+    },
+    {
+      id: "repair",
+      name: "The Operator Runs a Repair",
+      tone: "warn",
+      dot: "amber",
+      summary: "After a backup the operator runs a repair as a dry run, reads its counts, then runs it with `--apply`. It takes the repair lock (exit 75 beside a pass), rewrites its rows and appends one `data_repair` journal row. No page lists the journal; the next editions cut sees the row and runs a repair trial, and the live call cache's token moves.",
+      steps: ["T_CLI", "RP_START", "RP_LOCK", "RP_WRITE", "RP_SEEN"],
+      edges: ["e_TC_RP", "e_RP_1", "e_RP_2", "e_RP_3"]
+    }
+  ],
+  dataRows: [
+    { src: "SPAC match", raw: "card, CIK, accession, matched SIGNAL and BROAD terms, truncated", col: "`fact_spac_match` (workspace)", note: "Appended only when the terms changed.", node: "RS_STORE" },
+    { src: "Fund and IPO match", raw: "card, theme tier and terms, name token", col: "None: derived on read", note: "Two in-process caches for the fund tape.", node: "RF_FUND" },
+    { src: "Attach", raw: "the card, the master row, terms from the stored match (SPAC)", col: "the card's basket; `thesis_candidate` voting (SPAC)", note: "Starts the member's data load.", node: "RA_WRITE" },
+    { src: "Send to Inbox", raw: "company, CIK or ticker, the screen's terms, filing", col: "`thesis_candidate` inbox or unresolved", note: "Never changes a decided row.", node: "RI_WRITE" },
+    { src: "Gardener lifecycle", raw: "event kind, form, accession, filed, accepted at", col: "`fact_security_lifecycle` (data); `lifecycle_alert_json` (workspace)", note: "The alert needs an existing candidate row.", node: "GD_WRITE" },
+    { src: "Gardener mention drop", raw: "prior terms and hits, current accession", col: "`thesis_candidate.evidence_json` mention drop", note: "One per new annual report.", node: "GD_DROP" },
+    { src: "Gardener entrant or radar row", raw: "badge, excerpt, terms, links, filing", col: "`thesis_candidate` inbox, source `gardener`", note: "Quiet; unseen until opened.", node: "GD_ENT" },
+    { src: "Corpus profile", raw: "form, accession, business section, segment note, chunks, vectors", col: "`security_business_profile`, `security_business_chunk` (data)", note: "Skipped when accession and status are unchanged.", node: "CO_WRITE" },
+    { src: "Company list", raw: "ticker, name, exchange, primary flag, renames", col: "`security_master`, `security_ticker_history` (data)", note: "One transaction.", node: "MR_WRITE" },
+    { src: "Term mentions", raw: "term, month, count", col: "`fact_term_mentions` (workspace)", note: "A failure is never a zero.", node: "TM_WRITE" },
+    { src: "Vendor share reading", raw: "company, vendor count, day, filing search hits", col: "`vendor_share_reading`, `vendor_share_filing_search` (data)", note: "Evidence only.", node: "VS_WRITE" },
+    { src: "Playbook", raw: "name, narrative, ordered cards, role notes", col: "`thesis_playbook`, `thesis_playbook_card` (workspace)", note: "Archive, never delete.", node: "PB_WRITE" },
+    { src: "Backtest run", raw: "manifest, episodes, outcomes, metrics, mirror", col: "files under the backtest store", note: "No table.", node: "BT_WRITE" },
+    { src: "Repair", raw: "tool, counts, rows changed, deletes, provenance", col: "the tool's rows; `data_repair` (data)", note: "Append-only journal.", node: "RP_WRITE" }
+  ],
+  decisionRows: [
+    { stage: "Radars", name: "SPAC match", cond: "A deal-class filing whose full text holds one of the card's terms", out: "A `fact_spac_match` row; a page if the shell just moved into announced", dial: "None", node: "RS_MATCH" },
+    { stage: "Radars", name: "Fund match", cond: "Fund name holds a card term, or names a card company", out: "Shown on the tab and the Cockpit line", dial: "None", node: "RF_FUND" },
+    { stage: "Radars", name: "SPAC attach refused", cond: "No master row, or no listed ticker", out: "422, nothing written", dial: "None", node: "RA_SPAC" },
+    { stage: "Radars", name: "Fund attach by a plain user", cond: "Symbol is not already a fund in the company list", out: "404, nothing written", dial: "None", node: "RA_FUND" },
+    { stage: "Radars", name: "Company cap", cond: "The add would pass the workspace's company cap", out: "409, nothing added", dial: "The plan's caps", node: "RA_SPAC" },
+    { stage: "Gardener", name: "Form 25 of another class", cond: "The Form 25 removed warrants, notes or another class; or uncached on a listed company in cache-only mode", out: "No lifecycle event", dial: "None", node: "GD_LIFE" },
+    { stage: "Gardener", name: "Mention drop", cond: "Prior annual section held a SIGNAL term, latest holds none", out: "Mention-drop alert on the member", dial: "None", node: "GD_DROP" },
+    { stage: "Corpus", name: "Unchanged profile", cond: "Same accession and extract status as stored", out: "Skipped before embedding", dial: "None", node: "CO_READ" },
+    { stage: "Saturday", name: "Term mentions skip", cond: "`--weekly` on a workspace with no stored rows", out: "Skipped until the operator backfills it", dial: "None", node: "TM_START" },
+    { stage: "Repairs", name: "Repair lock held", cond: "A pass, another repair or busy company writers", out: "Exit 75, nothing written", dial: "repair_lock_wait_s", node: "RP_LOCK" }
+  ],
+  codeRows: [
+    { resp: "SPAC match and tape", mod: "backend/radar/spac.py, matcher.py, repo.py", sym: "_match_events, match_term_set, record_match_if_changed, latest_matches", node: "RS_MATCH" },
+    { resp: "Fund and IPO matches", mod: "backend/radar/fund_match.py, fund_cards.py, ipos.py", sym: "match_launches, card_inputs, read_new_ipos", node: "RF_FUND" },
+    { resp: "Radar routes", mod: "backend/app/routers/radar.py, fund_radar.py", sym: "spac_tape, spac_attach, spac_detach, radar_send_to_inbox, radar_remove_from_inbox, lifecycle_alerts, fund_tape, fund_launches, fund_attach, fund_detach", node: "RA_CLICK" },
+    { resp: "The Gardener", mod: "backend/pipeline/gardener.py, backend/gardener/detectors.py", sym: "run_gardener, detect_lifecycle_events, detect_mention_drop, detect_new_entrants_from_profiles, detect_radar_matches", node: "GD_START" },
+    { resp: "The Gardener button and its readers", mod: "backend/app/routers/build_studio.py, backend/radar/lifecycle.py", sym: "run_gardener_check, read_lifecycle_alerts", node: "GD_SEEN" },
+    { resp: "The business corpus", mod: "backend/pipeline/business_corpus.py, backend/corpus/extract_sections.py, embedder.py, search.py", sym: "run_corpus_ingest, extract_profile_for_cik, get_embedder, hybrid_search", node: "CO_START" },
+    { resp: "The Saturday jobs", mod: "backend/pipeline/populate_master.py, term_mentions.py, vendor_share_check.py", sym: "run, main", node: "MR_START" },
+    { resp: "The Saturday loops", mod: "backend/scripts/daily_cron.sh", sym: "master_refresh_loop, term_mentions_loop, vendor_share_check_loop, note_step", node: "T_SAT" },
+    { resp: "Playbooks", mod: "backend/app/routers/playbooks.py, backend/repositories/playbook_repo.py", sym: "list_playbooks, get_playbook_detail, create_playbook, update_playbook, archive_playbook, set_playbook_cards, spin_out_link_to_card", node: "PB_START" },
+    { resp: "Ticker Lookup", mod: "backend/app/routers/dashboards/ticker_lookup.py", sym: "ticker_lookup_resolve, ticker_lookup", node: "TL_START" },
+    { resp: "Backtests", mod: "backend/backtest/run.py, store.py, artifact.py, backend/app/routers/backtest.py", sym: "execute, DEFAULT_ROOT, store_exists, list_runs, read_run, read_sweep", node: "BT_START" },
+    { resp: "The repair contract", mod: "backend/pipeline/run_lock.py, backend/repositories/data_repair_repo.py, backend/editions/cut.py", sym: "repair_lock_or_exit, acquire_repair_lock, journal, pending, detect", node: "RP_LOCK" }
+  ],
+  doc: {
+    title: "Side flows flowchart",
+    lead: [
+      "The parts of the product beside the nightly call path that no other chart draws end to end, traced from the code: the SPAC and fund radars after their nightly scan (what a match is, attach, send to the Inbox), the Thesis Gardener, the business corpus build and its daily update, the three Saturday jobs, Playbooks, Ticker Lookup, the backtests and the repair and backfill CLIs as one group. For each: what starts it, what it reads and writes and in which tenant scope, and where its result is seen.",
+      "Only the two radar legs (nightly) and the three Saturday jobs run by themselves. The Gardener runs when someone presses its button or the operator runs its CLI; the corpus build and its `--daily` update, the backtests and every repair exist only as CLIs nothing runs. The radar scan itself is the [daily-index](./daily-index.md) chart's; triage after the Inbox is [discovery-to-basket](./discovery-to-basket.md)'s; the read behind Ticker Lookup is [views-and-decisions](./views-and-decisions.md)'s."
+    ],
+    dataColumn: "Where it lands",
+    access: {
+      head: ["Route, control, or CLI", "Who", "Enforced by"],
+      rows: [
+        ["`POST /radar/spac/attach`, `/detach`, `POST /radar/send-to-inbox`, `/remove-from-inbox`, `POST /radar/funds/attach`, `/detach`", "Any signed-in user, own workspace (a steward's fund attach may create a master row)", "`require_user`, `get_workspace`, `workspace_caps.check`"],
+        ["`POST /build/theses/{thesis_id}/gardener-check`", "Any signed-in user, own card", "`require_user`, `get_thesis_or_404`; no allowance charge"],
+        ["`/playbooks` routes, `POST /build/theses/{thesis_id}/spin-out`", "Any signed-in user, own workspace", "`require_user`, `get_workspace`"],
+        ["Ticker Lookup routes", "Any signed-in user", "`require_user`, `get_workspace`"],
+        ["`GET /backtest/runs`, `/runs/{run_id}`, `/sweeps`, `/sweep`", "Steward", "`require_super_admin` on the router"],
+        ["The three Saturday jobs", "The cron sidecar; the operator by hand", "`scripts/daily_cron.sh` loops; each job's own window and lock refusal"],
+        ["`pipeline.gardener`, `pipeline.business_corpus`, `backtest.*`, the repair and backfill CLIs", "Operator (shell)", "Shell access; dry run by default except where the `data-repair` skill says otherwise"]
+      ]
+    },
+    settings: {
+      head: ["Knob", "Owner", "Passed by compose?"],
+      rows: [
+        ["`ALPHADECK_MASTER_REFRESH`, `_DOW`, `_AT`, `_TIMEOUT_S`", "`backend/scripts/daily_cron.sh`", "Yes (cron)"],
+        ["`ALPHADECK_TERM_MENTIONS`, `_DOW`, `_AT`, `_TIMEOUT_S`", "`backend/scripts/daily_cron.sh`", "Yes (cron)"],
+        ["`ALPHADECK_VENDOR_SHARE_CHECK`, `_DOW`, `_AT`, `_TIMEOUT_S`", "`backend/scripts/daily_cron.sh`", "Yes (cron)"],
+        ["`MASSIVE_API_KEY`", "`domain/settings.py`", "Yes (backend, cron)"],
+        ["`ALPHADECK_EMBEDDING_PROVIDER`, `VOYAGE_API_KEY`", "`corpus/embedder.py` (read from the environment)", "Yes (backend, cron)"],
+        ["`repair_lock_wait_s`", "`domain/settings.py`", "No"]
+      ]
+    },
+    limits: [
+      "Nothing schedules the Gardener: a card is gardened only when someone presses Check Gardener (cache-only) or the operator runs `pipeline.gardener`.",
+      "Nothing schedules the corpus: `pipeline.business_corpus --daily` is hand-run, so the corpus that discovery, the Gardener and the New IPOs tab read is as old as its last run.",
+      "The Gardener button lets any signed-in user append shared `fact_security_lifecycle` rows, which every workspace holding the company then sees on its Lifecycle tab.",
+      "A Gardener lifecycle alert lands only on a basket member that already has a `thesis_candidate` row; for a member with none the shared event is stored and the alert is not.",
+      "`pipeline.term_mentions --weekly` skips a workspace with no stored rows, so a new workspace's cards are never counted until the operator backfills that workspace.",
+      "Send to Inbox stores the matched terms the request carries rather than re-deriving them from the stored match.",
+      "No route or page lists the `data_repair` journal; a repair is seen only through the editions repair trial, the call cache token and, for a split repair, a cleared data flag."
+    ],
+    questions: [
+      "What is a SPAC radar match, where is it stored and in which scope, and what does Attach write?",
+      "A user sends a new fund launch to a card's Inbox, then removes it. What is written, and when is the row deleted?",
+      "What does the Thesis Gardener check, what does it write to which tenant scope, and does anything run it on a schedule?",
+      "Who keeps the business corpus current, and which screens go stale when nobody does?",
+      "Which jobs run on Saturday, what does each write, and where does a failed run show?",
+      "What does a backtest read and write, and can it ever reach the `calls` log?"
+    ],
+    related: [
+      "- Interactive flowchart: [side-flows.html](./side-flows.html)",
+      "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",
+      "- The radar scan and storage: [daily-index.md](./daily-index.md); the Inbox and triage: [discovery-to-basket.md](./discovery-to-basket.md); a basket add's data load: [onboarding.md](./onboarding.md)",
+      "- The company list: [sec-ticker-files.md](./sec-ticker-files.md); term mentions and the vendor filing search: [sec-efts.md](./sec-efts.md); the share-count queue: [platform-values.md](./platform-values.md); the sidecar's schedules: [nightly-pass.md](./nightly-pass.md)",
+      "- Ticker Lookup and the dashboards' cache: [views-and-decisions.md](./views-and-decisions.md); the repair trial: [editions.md](./editions.md)",
+      "- Owning repo docs: `docs/BUILD_STUDIO.md`, `docs/FUND_RADAR.md`, `docs/CRON_SIDECAR.md`, `docs/BACKTEST.md`, `docs/CLI.md`"
+    ]
+  }
+};
+</script>
+<script src="./_assets/stamps.js"></script>
+<script src="./_assets/flowchart.js"></script>
+</body>
+</html>

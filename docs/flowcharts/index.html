@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SEC Document Flowcharts — Alpha Deck</title>
+<title>Alpha Deck Flowcharts</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="./_assets/flowchart.css">
@@ -13,23 +13,43 @@
 <div class="hub-wrap">
   <header class="hub-hero">
     <div>
-      <span class="doc-badge">ALPHA DECK · SEC DOCUMENT FLOWCHARTS</span>
-      <h1>SEC Document Processing Flowcharts</h1>
-      <p>Interactive human-friendly flowcharts paired with agent-friendly Markdown companions for every SEC document family Alpha Deck fetches, parses, stores, and turns into signals or operational evidence. Self-contained and portable over <code>file://</code> or HTTP.</p>
+      <span class="doc-badge">ALPHA DECK · FLOWCHARTS</span>
+      <h1>Alpha Deck Flowcharts</h1>
+      <p>How the product works, traced from the code. Start with the map: the whole product in the order data moves. Each box opens the chart that owns its detail: a stage, then a filing type. Every chart has an agent-friendly Markdown companion and a stamp saying whether it still matches the code.</p>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <a class="md-link" href="./README.md">Agent README.md</a>
-      <div class="search-box">
-        <input id="hubSearch" type="text" placeholder="Filter SEC documents..." autocomplete="off">
-        <button id="hubClear" class="search-clear" title="Clear">&times;</button>
-      </div>
     </div>
   </header>
 
+  <section class="hub-map" id="hubMap">
+    <div class="hub-map-head">
+      <div>
+        <h2>The product map</h2>
+        <p>Seed, discover, triage, onboard, the nightly pass, monitors, platform values, read and decide, score; sign-in and the two tenant scopes under all of it. Click "open" on a box to go to its chart.</p>
+      </div>
+      <div class="doc-actions">
+        <span id="mapStamp"></span>
+        <a class="card-btn primary" href="./product-map.html">Open the map full screen &rarr;</a>
+        <a class="card-btn" href="./product-map.md">Agent .md</a>
+      </div>
+    </div>
+    <iframe class="hub-map-frame" src="./product-map.html" title="Product map"></iframe>
+  </section>
+
+  <h2 class="hub-list-h">Every chart</h2>
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px">
+    <div class="search-box">
+      <input id="hubSearch" type="text" placeholder="Filter charts..." autocomplete="off">
+      <button id="hubClear" class="search-clear" title="Clear">&times;</button>
+    </div>
+  </div>
+
   <div class="hub-filters" id="hubFilters">
-    <button class="filter-pill active" data-filter="all">All (13)</button>
+    <button class="filter-pill active" data-filter="all">All</button>
     <button class="filter-pill" data-filter="ready">Ready</button>
     <button class="filter-pill" data-filter="planned">Planned</button>
+    <button class="filter-pill" data-filter="Map">Map</button>
     <button class="filter-pill" data-filter="Ingest Leg">Ingest Legs</button>
     <button class="filter-pill" data-filter="Fundamentals & Extractor">Fundamentals &amp; Extractor</button>
     <button class="filter-pill" data-filter="Radar & Master">Radar, Master &amp; Discovery</button>
@@ -50,6 +70,15 @@
   "use strict";
 
   const DOCS = [
+    {
+      slug: "product-map",
+      title: "Product map",
+      category: "Map",
+      status: "ready",
+      forms: "The whole product, stage by stage",
+      tables: "Every store, by scope",
+      summary: "The product end to end in the order data moves: who starts each stage, which stores it reads and writes, and a link from every box to the chart that owns its detail. Read it first."
+    },
     {
       slug: "schedule-13d-13g",
       title: "Schedule 13D & 13G",
@@ -240,13 +269,22 @@
       summary: "How a request is tied to a person and a workspace: sign-in, sessions and tokens, OAuth for the connector, the two tenant scopes, roles and allowances."
     },
     {
+      slug: "side-flows",
+      title: "Side flows",
+      category: "Views & Access",
+      status: "ready",
+      forms: "Radars, the Gardener, weekly jobs, Playbooks, backtests, repairs",
+      tables: "By flow; see the chart",
+      summary: "The parts beside the main path: what starts each, what it reads and writes, where its result is seen, and which exist only as a CLI that nothing runs."
+    },
+    {
       slug: "daily-index",
       title: "SEC Daily Index",
       category: "Radar & Master",
       status: "ready",
       forms: "daily-index/YYYY/QTR#/master.YYYYMMDD.idx",
       tables: "fact_spac_event, fact_spac_match, fact_fund_*, security_business_profile",
-      summary: "Finished-day immutable master filing index feeding the SPAC Radar, Fund Launch Radar, and Business Corpus daily delta, with zero call-path imports."
+      summary: "Finished-day immutable master filing index feeding the SPAC Radar and Fund Launch Radar nightly and the hand-run Business Corpus daily delta, with zero call-path imports."
     },
     {
       slug: "sec-ticker-files",
@@ -376,6 +414,8 @@
   document.getElementById("hubStamps").textContent =
     `Checked against the code: ${tally.verified} verified, ${tally.stale} with code changed since the last check, ` +
     `${tally.unstamped} not verified. A chart's stamp is its last check; docs/flowcharts/README.md says how to re-verify.`;
+
+  document.getElementById("mapStamp").innerHTML = stampHtml("product-map");
 
   render();
 })();

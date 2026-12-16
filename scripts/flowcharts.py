@@ -7,6 +7,10 @@ it, and this script renders the same data as ``<slug>.md``, a short overview for
 text only the Markdown shows (title, lead, access and settings tables, known limits, acceptance questions, related
 links); the page ignores it. Never edit a companion by hand: edit the data, then run ``--write``.
 
+The map (``product-map``) is a chart in the same format with two optional keys: a node's ``chart`` names the chart
+that owns its detail (``--check`` fails when no other chart has that slug), and a stage's ``trigger``, ``reads`` and
+``writes`` say who starts it and which stores it touches.
+
 The stamp: a chart's ``verified`` key records the day it was last checked against the code and a hash of each
 backend file it cites (a node's ``code`` path, a ``codeRows`` module; a cited folder counts only its files that
 define a symbol the row names). The hash drops docstrings, comments and whitespace, so a reformat or a comment
@@ -257,6 +261,7 @@ def scenario_path(data: dict, scenario: dict) -> str:
 
 
 STEP_WORDS = 18  # a step's line in the companion; the page holds the rest
+STAGE_WHO = (("trigger", "Starts"), ("reads", "Reads"), ("writes", "Writes"))  # a map stage's optional keys
 SENTENCE_END_RE = re.compile(r"(?<=[.!?:])\s+(?=[A-Z`(])")
 
 
@@ -300,9 +305,14 @@ def render(slug: str, data: dict, state: dict) -> str:
     for para in doc.get("lead", []):
         out += [md(para), ""]
     out += [
-        f"This is the overview. Each step's full detail, the fields extracted and every branch are in the interactive "
-        f"chart, [{slug}.html](./{slug}.html) (its inspector, Data Extracted and Decisions tabs). Generated from that "
-        "page's data block by `python scripts/flowcharts.py --write`: edit the data, never this file.",
+        md(doc["intro"])
+        if doc.get("intro")
+        else (
+            f"This is the overview. Each step's full detail, the fields extracted and every branch are in the "
+            f"interactive chart, [{slug}.html](./{slug}.html) (its inspector, Data Extracted and Decisions tabs). "
+            "Generated from that page's data block by `python scripts/flowcharts.py --write`: edit the data, never "
+            "this file."
+        ),
         "",
         "## Overview",
         "",
@@ -317,28 +327,36 @@ def render(slug: str, data: dict, state: dict) -> str:
     for stage in data["stages"]:
         sub = f" ({md(stage['sub'])})" if stage.get("sub") else ""
         out.append(f"- **{md(stage['label'])}**{sub}")
+        who = [f"{word}: {md(stage[key])}." for key, word in STAGE_WHO if stage.get(key)]
+        if who:
+            out.append("  - " + " ".join(who))
         for node in (n for n in data["nodes"] if n["stage"] == stage["id"]):
             title = md(node.get("title", ""))
             line = f"  - {code(node['id'])} {title}"
             if node.get("summary"):
                 line += f": {md(first_sentence(str(node['summary'])))}"
+            if node.get("chart"):
+                line += f" Chart: [{node['chart']}](./{node['chart']}.md)."
             out.append(line)
-    out += ["", "## Decisions and guards", ""]
-    out += table(
-        ["Decision or guard", "Condition", "Outcome", "Node"],
-        [[cell(r["name"]), cell(r["cond"]), cell(r["out"]), code(r.get("node"))] for r in data.get("decisionRows", [])],
-    )
-    out += ["", "## Scenarios", ""]
-    for i, sc in enumerate(data.get("scenarios", []), start=1):
-        out.append(f"{i}. {md(sc['name'])}: {scenario_path(data, sc)}")
-    out += ["", "## Code", ""]
-    out += table(
-        ["Piece", "Modules", "Symbols", "Node"],
-        [
-            [cell(r["resp"]), cell(code(r["mod"])), cell(code(r.get("sym"))), code(r.get("node"))]
-            for r in data.get("codeRows", [])
-        ],
-    )
+    if data.get("decisionRows"):
+        out += ["", "## Decisions and guards", ""]
+        out += table(
+            ["Decision or guard", "Condition", "Outcome", "Node"],
+            [[cell(r["name"]), cell(r["cond"]), cell(r["out"]), code(r.get("node"))] for r in data["decisionRows"]],
+        )
+    if data.get("scenarios"):
+        out += ["", "## Scenarios", ""]
+        for i, sc in enumerate(data["scenarios"], start=1):
+            out.append(f"{i}. {md(sc['name'])}: {scenario_path(data, sc)}")
+    if data.get("codeRows"):
+        out += ["", "## Code", ""]
+        out += table(
+            ["Piece", "Modules", "Symbols", "Node"],
+            [
+                [cell(r["resp"]), cell(code(r["mod"])), cell(code(r.get("sym"))), code(r.get("node"))]
+                for r in data["codeRows"]
+            ],
+        )
     for section, key in (("Who can do what", "access"), ("Settings", "settings")):
         block = doc.get(key)
         if block:
@@ -763,6 +781,12 @@ def main(argv: list[str] | None = None) -> int:
             failed = True
             print(f"FAIL: {page.relative_to(root).as_posix()} does not load _assets/stamps.js")
     if args.check:
+        for slug, data in loaded.items():
+            for node in data["nodes"]:
+                target = node.get("chart")
+                if target is not None and (target not in pages or target == slug):
+                    failed = True
+                    print(f"FAIL: {slug}: node {node['id']} links to chart {target!r}, which is not another chart here")
         index = (root / CHART_DIR / "index.html").read_text(encoding="utf-8")
         for slug in pages:
             if f'slug: "{slug}"' not in index or STAMPS_TAG not in index:

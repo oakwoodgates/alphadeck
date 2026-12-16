@@ -104,7 +104,7 @@ window.FLOWCHART_DATA = {
       details: [
         "Nightly pass (`pipeline/daily.py` -> `ingest_thesis.py`) builds one recurring client per thesis and skips repeat company walks across theses when `nightly_walk_once` is enabled (`pipeline/walk_memo.py`).",
         "Staged cold-name onboarding (`pipeline/onboarding.py`) builds a single recurring client (`_edgar_client`), runs serially outside the nightly window, and so draws from `LANE_RECURRING` (the lane follows the dial) while interactive Workbench traffic keeps its fair share.",
-        "Recurring jobs and monitors (`radar/spac.py`, `radar/shell_sweep.py`, `pipeline/gardener.py`, `pipeline/successor_cik.py`, `pipeline/ingest_fundamentals.py`, `pipeline/nightly_extraction.py`, `pipeline/extract_values.py`; `git grep RECURRING_CACHE_TTL_S` lists the rest) also use the recurring dial; the dial itself (`cache_ttl_s <= RECURRING_CACHE_TTL_S`) turns on the filing-gated `companyfacts` check, the `.404` negative cache and the recurring budget lane.",
+        "Recurring jobs and monitors (`radar/spac.py`, `radar/shell_sweep.py`, `pipeline/successor_cik.py`, `pipeline/ingest_fundamentals.py`, `pipeline/nightly_extraction.py`, `pipeline/extract_values.py`; `git grep RECURRING_CACHE_TTL_S` lists the rest) also use the recurring dial; the dial itself (`cache_ttl_s <= RECURRING_CACHE_TTL_S`) turns on the filing-gated `companyfacts` check, the `.404` negative cache and the recurring budget lane. The Thesis Gardener (`pipeline/gardener.py`) uses the same dial but runs on no schedule: by hand (`python -m pipeline.gardener`) or per card from Build Studio (`POST /build/theses/{thesis_id}/gardener-check`).",
         "Not only scheduled work: the steward's \"Extract now\" (`POST /admin/platform-values/{id}/extract`) gets its client from `app/deps.py::get_platform_sec_client`, also on the recurring dial."
       ],
       invariants: ["#1 No lookahead", "#12 DATA tenant"],
@@ -620,9 +620,14 @@ window.FLOWCHART_DATA = {
       head: ["Entry point or CLI", "Who", "Enforced by"],
       rows: [
         [
-          "Nightly pass (`pipeline.daily`), staged onboarding (`pipeline.onboarding`), recurring jobs (`radar.spac`, `radar.shell_sweep`, `pipeline.gardener`, `pipeline.nightly_extraction`)",
+          "Nightly pass (`pipeline.daily`), staged onboarding (`pipeline.onboarding`), recurring jobs (`radar.spac`, `radar.shell_sweep`, `pipeline.nightly_extraction`)",
           "Machine (cron sidecar)",
           "`pipeline/daily.py`, `pipeline/onboarding.py`, `db/write_lock.py`, `ingest/sec_budget.py`"
+        ],
+        [
+          "Thesis Gardener: `python -m pipeline.gardener` or `POST /build/theses/{thesis_id}/gardener-check` (on no schedule)",
+          "Operator (CLI); any signed-in user on their own card (route, cache-only)",
+          "`app/routers/build_studio.py` (`get_thesis_or_404`), `pipeline/gardener.py`"
         ],
         [
           "Workbench enrichment, extractors, fast-lane promote (`start_ingest_job`)",
