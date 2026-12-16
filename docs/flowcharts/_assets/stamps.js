@@ -61,6 +61,12 @@ window.FLOWCHART_STAMPS = {
     "count": 19,
     "changed": []
   },
+  "monitors-to-admin": {
+    "state": "verified",
+    "date": "2026-12-16",
+    "count": 26,
+    "changed": []
+  },
   "nightly-pass": {
     "state": "verified",
     "date": "2026-12-16",
@@ -77,6 +83,12 @@ window.FLOWCHART_STAMPS = {
     "state": "verified",
     "date": "2026-12-16",
     "count": 57,
+    "changed": []
+  },
+  "platform-values": {
+    "state": "verified",
+    "date": "2026-12-16",
+    "count": 41,
     "changed": []
   },
   "price-data": {
@@ -115,10 +127,22 @@ window.FLOWCHART_STAMPS = {
     "count": 35,
     "changed": []
   },
+  "sign-in-and-workspaces": {
+    "state": "verified",
+    "date": "2026-12-16",
+    "count": 24,
+    "changed": []
+  },
   "submissions-json": {
     "state": "verified",
     "date": "2026-12-16",
     "count": 40,
+    "changed": []
+  },
+  "views-and-decisions": {
+    "state": "verified",
+    "date": "2026-12-16",
+    "count": 27,
     "changed": []
   }
 };
