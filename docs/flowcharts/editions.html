@@ -1,0 +1,812 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Editions — Alpha Deck Flowchart</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./_assets/flowchart.css">
+</head>
+<body>
+<script>
+window.FLOWCHART_DATA = {
+  verified: {
+    date: "2026-12-16",
+    fingerprint: "45c8711075656623",
+    files: {
+      "backend/app/routers/scoreboard.py": "99d4bf03dde3",
+      "backend/db/migrations/0242_edition_reset.sql": "2ad1e1c3f193",
+      "backend/db/migrations/0243_edition_purge.sql": "987a60992cf4",
+      "backend/domain/rule_log.py": "c751b2857080",
+      "backend/editions/cut.py": "13b2f0d80437",
+      "backend/editions/engine.py": "c08718cb22c2",
+      "backend/editions/entry.py": "dcd3a399ceac",
+      "backend/editions/fingerprint.py": "b92b7f0e875b",
+      "backend/editions/nightly.py": "8299dd52a913",
+      "backend/editions/preview.py": "1d3bba1939f8",
+      "backend/editions/purge.py": "3075cb1a936f",
+      "backend/editions/reset.py": "4349a3bd3a19",
+      "backend/editions/run.py": "c79d41eb8a42",
+      "backend/editions/selfcheck.py": "160afaacb4e8",
+      "backend/pipeline/edition_run_log.py": "a54e08237c89",
+      "backend/pipeline/run_lock.py": "fe138873ff80",
+      "backend/repositories/data_repair_repo.py": "5336a2ccfb29",
+      "backend/repositories/editions_repo.py": "0bf5a37eb259",
+      "backend/scoreboard/diff.py": "57b2e8cd6024",
+      "backend/scripts/daily_cron.sh": "22fb13b577b6",
+    }
+  },
+  meta: {
+    badge: "SCORE · Editions",
+    title: "Editions Flowchart",
+    subtitle: "The engine and its fingerprint -> Edition 1 by hand -> the nightly job's gate and locks -> the automatic cut's events and trials -> the substance comparison -> pages, ink and self-check -> reset, purge and what a reader sees (editions/ · repositories/editions_repo.py · scoreboard/diff.py · python -m editions.run)",
+    mdHref: "./editions.md",
+    worldWidth: 1560,
+    worldHeight: 3140
+  },
+  overview: {
+    description: "An edition is a frozen re-run of today's call rules over one workspace's history, stored beside the record and scored by the Scoreboard. Edition 0 is the `calls` log itself and is never stored; Edition N >= 1 re-runs every thesis from the night each company joined its basket, on the public clock, never past its cut. The operator publishes a workspace's Edition 1 by hand. Every night after a finished live pass, `editions.run nightly --apply` first runs the automatic cut: when the engine fingerprint changed or a data repair changed rows since the current edition was last checked, it re-runs and compares on substance (the comparison \"What changed\" uses: states, verdicts, armed companies and their grades and `exit_by`, arm episodes). A change of substance cuts Edition E+1, closes E and inks E's open scores; a text-only difference records `trial_no_change` on E and cuts nothing. Then the job appends tonight's page to the current edition, inks matured episodes once and checks tonight's page against tonight's recorded call. A reset retires a workspace's editions without deleting a row; the operator's purge is the one delete, of retired editions only.",
+    invariants: [
+      "#1 No lookahead",
+      "#6 Explainability",
+      "#7 Inverse loudness",
+      "#12 Two tenant scopes",
+      "#13 Pure assembler"
+    ],
+    outputs: [
+      "The editions store (WORKSPACE scope, append-only): `edition` (number, generation, parent, label, causes, engine fingerprint, cut), `edition_entry` join dates, `edition_call` pages (`rerun`, `nightly`, `catchup`), `edition_event` (`published`, `paged`, `trial_no_change`, `closed`), `edition_outcome` ink, `edition_cause`.",
+      "`edition_reset` (one row per reset, starting a generation) and `edition_purge` (one row per purge); both are never updated or deleted.",
+      "A run artifact per workspace in `data/edition_runs/` carrying the one Admin line, and a run directory per trial or cut in `data/editions/runs/`.",
+      "Never a `calls` row: an edition only reads the log."
+    ]
+  },
+  stats: [
+    { label: "Starts a trial", value: "The engine fingerprint (or its version) differs from the last one checked for the current edition, or a journaled repair that changed at least one row was applied since" },
+    { label: "Cuts a new edition", value: "A change of substance: thesis state or card verdict, a company armed or watched, an armed company's verdict, grades or `exit_by`, an episode appearing, moving or vanishing, or a lost thesis" },
+    { label: "Cuts nothing", value: "Text, evidence or scores alone: E records `trial_no_change` and tonight's page goes on E" },
+    { label: "At most", value: "One new edition per market day per workspace; a loading company defers it" }
+  ],
+  stages: [
+    { id: "S1", shortLabel: "1. Engine", label: "1. The Engine, Join Dates and the Fingerprint", sub: "editions/engine.py · editions/entry.py · editions/fingerprint.py · domain/rule_log.py", x: 56, y: 20, w: 1428, h: 330 },
+    { id: "S2", shortLabel: "2. Edition 1", label: "2. Edition 1: Trial and Publish (the operator's)", sub: "editions/run.py::run_trial · run_publish · store_edition", x: 56, y: 400, w: 1428, h: 330 },
+    { id: "S3", shortLabel: "3. Nightly Gate", label: "3. When the Nightly Job Runs", sub: "backend/scripts/daily_cron.sh::editions_nightly · editions/nightly.py::pass_gate · pipeline/run_lock.py", x: 56, y: 780, w: 1428, h: 320 },
+    { id: "S4", shortLabel: "4. Cut: Events", label: "4. The Automatic Cut: Events and Trials", sub: "editions/cut.py::run_cut · detect · rules_trial · new_run", x: 56, y: 1150, w: 1428, h: 450 },
+    { id: "S5", shortLabel: "5. Substance", label: "5. The Substance Comparison and the Cut", sub: "editions/cut.py::substance · scoreboard/diff.py::diff_thesis · count · store_edition", x: 56, y: 1650, w: 1428, h: 450 },
+    { id: "S6", shortLabel: "6. Pages", label: "6. Tonight's Page, the Ink and the Self-Check", sub: "editions/nightly.py::plan_pages · _write_pages · plan_ink · _self_check", x: 56, y: 2150, w: 1428, h: 450 },
+    { id: "S7", shortLabel: "7. Reset, Purge", label: "7. Reset, Purge and What a Reader Sees", sub: "editions/reset.py · editions/purge.py · editions_repo.current_generation · app/routers/scoreboard.py::_resolve_edition", x: 56, y: 2650, w: 1428, h: 450 }
+  ],
+  nodes: [
+    // STAGE 1
+    {
+      id: "ENGINE", stage: "S1", kind: "process", x: 84, y: 80, w: 400, h: 90,
+      kicker: "PURE OVER A PUBLIC-CLOCK MIRROR", title: "The Editions Engine", sub: "prepare · build_job · assemble_night -> assemble_from_pit",
+      summary: "Every input is read in one REPEATABLE READ snapshot into a DuckDB mirror on the public clock, cut at `known_by`. Each thesis-night is assembled by the live call's own `assemble_from_pit` at the night's cap: the end of that night, never past the cut. The engine writes nothing to Postgres.",
+      details: [
+        "A night's roster is the latest `basket_snapshot` taken by its cap (the seed snapshot filtered by join date); a thesis with no snapshot uses its live basket, join-filtered. The position is the decision log's at the cap.",
+        "A thesis runs from its earliest join date to the last night (or its archive date). A night with no resolved member has no page.",
+        "Workers are pure and fan out by thesis over the same mirror; the output never depends on the worker count."
+      ],
+      invariants: ["#1 No lookahead", "#13 Pure assembler"],
+      code: ["backend/editions/engine.py::prepare", "backend/editions/engine.py::build_job", "backend/editions/engine.py::assemble_night", "backend/editions/engine.py::run_jobs", "backend/editions/engine.py::night_cap"]
+    },
+    {
+      id: "JOIN", stage: "S1", kind: "process", x: 560, y: 80, w: 380, h: 90,
+      kicker: "WHEN EACH COMPANY JOINED", title: "Join Dates", sub: "editions/entry.py::derive_all · estimate_entries",
+      summary: "Exact: a company first appearing in a later basket snapshot joined when it was taken. Estimated: a seed-snapshot member (or a live-basket member with no snapshot) joined on its first price or insider pull, refined to the thesis's own batch, never before the thesis existed, never after its first recorded card or the seed snapshot.",
+      details: [
+        "Every input is read as known at the cut, so an edition's join dates are fixed and reproducible.",
+        "A later edition carries its parent's join dates over; the nightly adds a derived date only for a company new to the edition."
+      ],
+      invariants: ["#1 No lookahead", "#9 Recall is sacred"],
+      code: ["backend/editions/entry.py::derive_all", "backend/editions/entry.py::estimate_entries"]
+    },
+    {
+      id: "FP", stage: "S1", kind: "process", x: 1020, y: 80, w: 440, h: 90,
+      kicker: "WHICH RULES MADE IT", title: "The Engine Fingerprint", sub: "sha256(version, config hash, source hash, settings hash)",
+      summary: "Hashes the `CallConfig`, the logic of every engine module (`signals`, `calls`, `domain`, `replay`, `editions` and a listed set of others) as an AST with docstrings and comments dropped, and the values of `market_tz` and `price_settle_time`. A comment or docstring edit never moves it.",
+      details: [
+        "`domain/settings.py` and `domain/rule_log.py` are left out: a rule-log entry alone never starts a trial.",
+        "`code_sha` (the image) is reported beside it, never compared. A stored fingerprint from an older version counts as a change."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/editions/fingerprint.py::engine_fingerprint", "backend/editions/fingerprint.py::source_hash", "backend/editions/fingerprint.py::ENGINE_SOURCES", "backend/editions/fingerprint.py::FINGERPRINT_VERSION"]
+    },
+    {
+      id: "CALLS", stage: "S1", kind: "external", x: 84, y: 210, w: 400, h: 90,
+      kicker: "UPSTREAM · RECORD-AND-PUSH CHART", title: "The calls Log (Read Only)", sub: "Edition 0 · latest recorded night · first card naming a company · the self-check",
+      summary: "An edition never writes `calls`. It reads the workspace's latest honest night by the cut (the default last night), the first recorded card naming each company (a join-date bound) and tonight's recorded row for the self-check.",
+      details: [
+        "`pipeline/daily.py` and `calls/` import nothing from `editions/` (an import-graph test)."
+      ],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/editions/engine.py::latest_recorded_night", "backend/editions/entry.py::load_first_cards"]
+    },
+    {
+      id: "RULELOG", stage: "S1", kind: "process", x: 560, y: 210, w: 380, h: 90,
+      kicker: "DECLARED CHANGES", title: "The Rule Log", sub: "domain/rule_log.py · rule_ids · declared_since",
+      summary: "A call-logic PR appends an entry. It names a cut's label (\"rule change: ...\") with the entries E does not carry; an engine change with none declared is labeled an unexplained change and pages.",
+      details: [
+        "Each edition stores the rule ids it was cut under; each `trial_no_change` adds the ids it checked."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/domain/rule_log.py::declared_since", "backend/domain/rule_log.py::rule_ids"]
+    },
+
+    // STAGE 2
+    {
+      id: "TRIAL", stage: "S2", kind: "ui", x: 84, y: 460, w: 400, h: 90,
+      kicker: "editions.run trial · NO DATABASE ROW", title: "A Trial Run Into a Directory", sub: "run_trial -> finish_run",
+      summary: "Re-runs one workspace (default the founding one) at `--known-by` (default now) through `--end` (default its latest recorded night) and writes cards, join dates, frozen thesis bodies, a self-check and a preview against the record, all to a run directory.",
+      details: [],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/editions/run.py::run_trial", "backend/editions/run.py::finish_run"]
+    },
+    {
+      id: "PREVIEW", stage: "S2", kind: "process", x: 84, y: 590, w: 400, h: 90,
+      kicker: "LOOK BEFORE PUBLISHING", title: "Self-Check and Preview", sub: "selfcheck.live_edge · preview.compare_to_record",
+      summary: "The last night's re-run card against that night's recorded call (match, mismatch, no page), and the re-run's episodes and returns beside the record's.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/editions/selfcheck.py::live_edge", "backend/editions/preview.py::compare_to_record"]
+    },
+    {
+      id: "D_PUB", stage: "S2", kind: "decision", x: 560, y: 460, w: 380, h: 90,
+      kicker: "DECISION · editions.run publish", title: "Publish Refused?", sub: "_refusal · _nothing_to_run",
+      summary: "Refused (exit 2, nothing run or written) when the workspace already holds Edition 1 or an edition at the same cut in its current generation, has no live card, or (without `--end`) has no honest recorded night yet. The check runs again inside the write.",
+      details: [
+        "A dry run unless `--apply`; nothing schedules a new workspace's Edition 1."
+      ],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/editions/run.py::run_publish", "backend/editions/run.py::_refusal", "backend/editions/run.py::_nothing_to_run"]
+    },
+    {
+      id: "PUB_REF", stage: "S2", kind: "skip", x: 1020, y: 460, w: 440, h: 90,
+      kicker: "REFUSED · EXIT 2", title: "Nothing Run or Written", sub: "NO_LIVE_CARDS · NO_RECORDED_NIGHT · already published",
+      summary: "One sentence names why. Editions are immutable: a later one comes only from the automatic cut.",
+      details: [],
+      invariants: [],
+      code: ["backend/editions/run.py::PublishRefused"]
+    },
+    {
+      id: "STORE", stage: "S2", kind: "process", x: 560, y: 590, w: 380, h: 90,
+      kicker: "THE ONE STORE PATH", title: "store_edition, One Transaction", sub: "publish and every cut write through it",
+      summary: "The edition row (in the workspace's current generation), its join dates, one `rerun` page per thesis-night, the `published` event with the frozen thesis bodies, and for a cut the causes and the parent's close. Commits, or rolls back whole.",
+      details: [
+        "A number or a cut the workspace already holds raises before any insert."
+      ],
+      invariants: ["#6 Explainability", "#12 Two tenant scopes"],
+      code: ["backend/editions/run.py::store_edition", "backend/repositories/editions_repo.py::publish_edition"]
+    },
+    {
+      id: "STORE_T", stage: "S2", kind: "store", x: 1020, y: 590, w: 440, h: 90,
+      kicker: "WORKSPACE SCOPE · APPEND ONLY", title: "edition · edition_entry · edition_call · edition_event", sub: "no_update triggers",
+      summary: "Each page carries the edition's cut and engine fingerprint. The `published` event keeps the run's counts and thesis bodies, so a later rules trial can hold them fixed.",
+      details: [],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/repositories/editions_repo.py::table_counts"]
+    },
+
+    // STAGE 3
+    {
+      id: "CRON", stage: "S3", kind: "external", x: 84, y: 840, w: 400, h: 90,
+      kicker: "THE CRON SIDECAR · PROD ONLY", title: "editions_nightly After the Backup", sub: "python -m editions.run nightly --apply",
+      summary: "Runs once per wake right after the post-pass backup, bounded by `EDITIONS_TIMEOUT_S`, off when `EDITIONS_NIGHTLY=0`. Fail-open: a refusal (75), a timeout or a failure is one log line, and the next night catches up.",
+      details: [
+        "It runs every workspace in turn; a crash in one writes a `crashed` artifact and the rest still run."
+      ],
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/scripts/daily_cron.sh::editions_nightly", "backend/editions/run.py::_main_nightly"]
+    },
+    {
+      id: "MANUAL", stage: "S3", kind: "ui", x: 84, y: 970, w: 400, h: 90,
+      kicker: "editions.run cut · THE OPERATOR'S", title: "A Cut by Hand", sub: "dry run unless --apply · one decision per workspace",
+      summary: "Runs the same cut outside the nightly, in the cron container, at the database's now. It takes the editions lock and refuses while the call-of-record lock is held.",
+      details: [],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/editions/run.py::_main_cut"]
+    },
+    {
+      id: "D_GATE", stage: "S3", kind: "decision", x: 560, y: 840, w: 380, h: 90,
+      kicker: "DECISION · THE PASS GATE", title: "Newest Run a Finished Live Nightly Pass?", sub: "pass_gate (bypassed by --end)",
+      summary: "Reads the newest run artifact: it must be a nightly pass, finished, not `--no-live`, with a readable as-of. That as-of is the night the job pages through.",
+      details: [],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/editions/nightly.py::pass_gate"]
+    },
+    {
+      id: "GATE_SKIP", stage: "S3", kind: "skip", x: 1020, y: 840, w: 440, h: 90,
+      kicker: "SKIPPED · NO LOCK TAKEN", title: "No Page Tonight", sub: "\"Edition N · no page for <night>: <reason>\"",
+      summary: "Nothing runs, not even the cut. With `--apply` the skip leaves an artifact so the Admin line says why.",
+      details: [],
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/editions/nightly.py::run_nightly"]
+    },
+    {
+      id: "D_LOCK", stage: "S3", kind: "decision", x: 560, y: 970, w: 380, h: 90,
+      kicker: "DECISION · THE LOCKS", title: "Editions Lock Free, No Pass Running?", sub: "acquire_editions_lock · call_of_record_holder",
+      summary: "The job takes the editions lock (shared by nightly, cut, reset and purge) and only probes the call-of-record lock, so it never delays a pass. It probes again before every write.",
+      details: [
+        "The cut is the database instant this job started (`db_now`): everything below reads at or before it."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/pipeline/run_lock.py::acquire_editions_lock", "backend/pipeline/run_lock.py::LOCK_ID_EDITIONS"]
+    },
+    {
+      id: "LOCKED", stage: "S3", kind: "skip", x: 1020, y: 970, w: 440, h: 90,
+      kicker: "REFUSED · EXIT 75", title: "Another Job Holds a Lock", sub: "NightlyRefused · CutRefused",
+      summary: "Nothing written and no artifact. A refusal ends the whole command, so workspaces after it wait for the next night.",
+      details: [],
+      invariants: [],
+      code: ["backend/editions/nightly.py::NightlyRefused", "backend/editions/cut.py::CutRefused"]
+    },
+
+    // STAGE 4
+    {
+      id: "D_EVENT", stage: "S4", kind: "decision", x: 560, y: 1210, w: 380, h: 90,
+      kicker: "DECISION · detect (STEP ONE OF THE JOB)", title: "A Current Edition, and an Event Since Its Check?", sub: "rules: fingerprint or version moved · repairs: changed rows",
+      summary: "The current edition E is the newest in the current generation, not closed. An event: the fingerprint differs from E's own or its latest `trial_no_change`, or a journaled repair applied after the last check (and by the job's cut) changed at least one row.",
+      details: [
+        "The journal read covers the workspace's own rows and the data tenant's, where every repair CLI journals, never another workspace's.",
+        "Declared rules: the rule-log entries neither E nor its trials carry."
+      ],
+      invariants: ["#6 Explainability", "#12 Two tenant scopes"],
+      code: ["backend/editions/cut.py::detect", "backend/editions/cut.py::checked_state", "backend/repositories/editions_repo.py::current_edition"]
+    },
+    {
+      id: "REPAIRJ", stage: "S4", kind: "store", x: 1020, y: 1210, w: 440, h: 90,
+      kicker: "DATA SCOPE · THE REPAIR JOURNAL", title: "data_repair", sub: "data_repair_repo.pending",
+      summary: "Each `--apply` or `--revoke` of a repair CLI that rewrites fact history journals one row with its rows changed and a summary; a dry run journals nothing. A row with zero changes starts no trial.",
+      details: [
+        "A repair that deletes rows makes the rules trial's differences not separable from it."
+      ],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/repositories/data_repair_repo.py::pending"]
+    },
+    {
+      id: "NOEVENT", stage: "S4", kind: "skip", x: 84, y: 1210, w: 400, h: 90,
+      kicker: "NOTHING TO TRY", title: "No Edition, or No Event", sub: "status no_edition · no_event",
+      summary: "No current edition (nothing published, all retired, or the newest closed): no trial and, below, no page. No event: tonight's page goes on E.",
+      details: [],
+      invariants: [],
+      code: ["backend/editions/cut.py::run_cut"]
+    },
+    {
+      id: "D_ONE", stage: "S4", kind: "decision", x: 560, y: 1340, w: 380, h: 90,
+      kicker: "DECISION · ONE PER NIGHT", title: "E Published Today?", sub: "one_per_night_refusal (market date)",
+      summary: "At most one new edition per market day: when E itself was published today, the trial waits for the next run. Checked again before the write.",
+      details: [],
+      invariants: [],
+      code: ["backend/editions/cut.py::one_per_night_refusal"]
+    },
+    {
+      id: "REFNIGHT", stage: "S4", kind: "skip", x: 84, y: 1340, w: 400, h: 90,
+      kicker: "status refused", title: "No Trial Tonight", sub: "\"no trial tonight: Edition N was published today\"",
+      summary: "Nothing written; tonight's page still goes on E.",
+      details: [],
+      invariants: [],
+      code: ["backend/editions/cut.py::CutResult"]
+    },
+    {
+      id: "RULES", stage: "S4", kind: "process", x: 1020, y: 1340, w: 440, h: 90,
+      kicker: "P · ONLY ON A RULES EVENT", title: "The Rules Trial", sub: "rules_trial: E's rerun nights, at E's own cut",
+      summary: "Today's engine over E's `rerun` pages only, at E's cut, with E's frozen join dates and thesis bodies, so data and roster are held fixed and only the rules differ. A repair-only event skips it.",
+      details: [
+        "E's nightly and catch-up pages each have their own cut and are not re-tested.",
+        "An edition that froze no bodies is tried with today's bodies, and `counter_case` and `catalyst_surface` are left out of its page report."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/editions/cut.py::rules_trial", "backend/repositories/editions_repo.py::rerun_pages", "backend/repositories/editions_repo.py::frozen_bodies"]
+    },
+    {
+      id: "NEWRUN", stage: "S4", kind: "process", x: 1020, y: 1470, w: 440, h: 90,
+      kicker: "N · THE CANDIDATE", title: "The New Run", sub: "new_run: publish's run at the job's cut",
+      summary: "Runs when a repair is pending or P changed: today's engine at now through tonight's night, with E's join dates carried over, compared with every page E holds through E's last night. A repair's rows are stamped after E's cut, so only N sees them.",
+      details: [
+        "N cannot tell a repair from data that arrived late; the label says so."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/editions/cut.py::new_run"]
+    },
+    {
+      id: "D_LOAD", stage: "S4", kind: "decision", x: 560, y: 1470, w: 380, h: 90,
+      kicker: "DECISION · THE ONBOARDING HOLD", title: "A Member's History Still Loading?", sub: "security_onboarding status <> 'done'",
+      summary: "If any company on N's rosters has an onboarding row that is not done (queued, running or failed), the run stops after the read and the cut waits: an edition computed on a partial history would be frozen wrong.",
+      details: [
+        "A failed row blocks every cut until `pipeline.onboarding --retry-failed` re-queues it."
+      ],
+      invariants: ["#1 No lookahead", "#9 Recall is sacred"],
+      code: ["backend/editions/cut.py::new_run", "backend/editions/cut.py::_loading"]
+    },
+    {
+      id: "DEFER", stage: "S4", kind: "skip", x: 84, y: 1470, w: 400, h: 90,
+      kicker: "status deferred · EXIT 0", title: "A New Edition Is Due but Waits", sub: "names up to five loading companies",
+      summary: "Nothing written and N's directory removed; tonight's page still goes on E, and the next run tries again.",
+      details: [],
+      invariants: [],
+      code: ["backend/editions/cut.py::run_cut"]
+    },
+
+    // STAGE 5
+    {
+      id: "SUBST", stage: "S5", kind: "process", x: 560, y: 1710, w: 380, h: 90,
+      kicker: "THE ONE DEFINITION OF A CHANGE", title: "Substance, Never Card Text", sub: "substance -> diff_thesis(score=none) -> count",
+      summary: "Per thesis, on the nights both sides cover: nights where the thesis state or card verdict differs; a company armed or on the watch list in one side only; an armed company's verdict, entry grade, conviction grade or `exit_by`; arm episodes matched, moved, appearing or vanishing; and a thesis E holds that the run has no page for.",
+      details: [
+        "The same pure core serves the \"What changed\" view (`GET /scoreboard/editions/diff`), which adds scores.",
+        "A night with no page reads that side's last page before it, so a cron gap is never a change."
+      ],
+      invariants: ["#6 Explainability", "#14 Keys on the property"],
+      code: ["backend/editions/cut.py::substance", "backend/scoreboard/diff.py::diff_thesis", "backend/scoreboard/diff.py::count"]
+    },
+    {
+      id: "NOTCOUNTED", stage: "S5", kind: "skip", x: 1020, y: 1710, w: 440, h: 90,
+      kicker: "LEFT OUT ON PURPOSE", title: "Not a Change of Substance", sub: "wording, evidence, scores, a non-armed company's call, the last armed night",
+      summary: "The card-by-card page report still counts these pages (money within a cent matches) and records them as `text_only`, but they decide nothing.",
+      details: [],
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/editions/cut.py::compare_pages", "backend/editions/selfcheck.py::cards_match"]
+    },
+    {
+      id: "D_SUBST", stage: "S5", kind: "decision", x: 560, y: 1840, w: 380, h: 90,
+      kicker: "DECISION · CUT OR NOT", title: "A Thesis Changed?", sub: "P changed, or a repair is pending and N changed",
+      summary: "P changing a thesis on a re-run night cuts; so does N changing one on a night E covers while a repair is pending. Anything else, text-only differences included, is no change.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/editions/cut.py::run_cut", "backend/editions/cut.py::RulesTrial"]
+    },
+    {
+      id: "NOCHANGE", stage: "S5", kind: "event", x: 84, y: 1840, w: 400, h: 90,
+      kicker: "status no_change", title: "No New Edition", sub: "\"the rules changed no call (text differed on N pages)\"",
+      summary: "The Admin line says what was tried and, when text differed, on how many pages. N's run directory is removed: it is no edition's evidence.",
+      details: [],
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/editions/cut.py::CutResult"]
+    },
+    {
+      id: "NOCH_STORE", stage: "S5", kind: "store", x: 84, y: 1970, w: 400, h: 90,
+      kicker: "ON E · --apply ONLY", title: "trial_no_change Event", sub: "engine · rule ids · repairs_through · text_only",
+      summary: "Records the fingerprint, rule ids and repairs checked, so the same change is never tried again, plus the pages whose text differed in each trial.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/repositories/editions_repo.py::append_event"]
+    },
+    {
+      id: "CUT", stage: "S5", kind: "process", x: 1020, y: 1840, w: 440, h: 90,
+      kicker: "status cut · EDITION E+1", title: "Label, Causes and the Re-Checks", sub: "compose_label · causes",
+      summary: "Causes: `rule_change` when P changed with a declared rule, `code_drift` without one; `data_repair` for a repair cut or a deleting repair beside P. The label names the rules or \"unexplained change\", the repair summaries, and the data that arrived since E.",
+      details: [
+        "Before writing, the job re-probes the call-of-record lock, the one-per-night rule and that E is still current; any failure writes nothing.",
+        "Unexplained (published marked, and it pages) only when P changed, no rule is declared and no deleting repair rode along."
+      ],
+      invariants: ["#6 Explainability", "#7 Inverse loudness"],
+      code: ["backend/editions/cut.py::compose_label", "backend/editions/cut.py::run_cut"]
+    },
+    {
+      id: "CUT_STORE", stage: "S5", kind: "store", x: 560, y: 1970, w: 380, h: 90,
+      kicker: "ONE TRANSACTION", title: "N Stored, E Closed and Inked", sub: "store_edition(close=E) · edition_cause",
+      summary: "N's row (parent E), N's join dates and rerun pages, the `published` event, P's proven changes as `edition_cause` rows, E's `closed` event, and ink for every E episode not inked yet: `matured` if its `exit_by` passed, else `running_at_close`.",
+      details: [
+        "Only the rules trial stores causes, one per changed company-night or episode; a repair cut stores none.",
+        "E stays readable by number; the default read moves to N."
+      ],
+      invariants: ["#6 Explainability", "#12 Two tenant scopes"],
+      code: ["backend/editions/run.py::store_edition", "backend/editions/nightly.py::ink_running_at_close", "backend/repositories/editions_repo.py::append_causes"]
+    },
+    {
+      id: "ANNOUNCE", stage: "S5", kind: "event", x: 1020, y: 1970, w: 440, h: 90,
+      kicker: "QUIET LINE, OR A PAGE", title: "The Cut Is Announced", sub: "notify_edition · or notify_health (unexplained)",
+      summary: "One quiet Slack line with the number, label and company-nights changed; an unexplained change pages through the health channel instead, counts only, never a thesis name. A notifier that fails never undoes the cut.",
+      details: [],
+      invariants: ["#7 Inverse loudness", "#12 Two tenant scopes"],
+      code: ["backend/editions/cut.py::_announce", "backend/editions/cut.py::EditionDriftPage"]
+    },
+
+    // STAGE 6
+    {
+      id: "PLAN", stage: "S6", kind: "process", x: 560, y: 2210, w: 380, h: 90,
+      kicker: "ONE CONSISTENT SNAPSHOT", title: "The Missing Sessions", sub: "plan_pages",
+      summary: "For each live thesis in the workspace: every real session after its newest page through tonight's night, with frozen join dates kept and a derived one added for a new company. At most 30 sessions per thesis per run, oldest first.",
+      details: [
+        "A cut that failed (status `failed`) is reported and the pages still go on: the trial never costs tonight's page."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/editions/nightly.py::plan_pages", "backend/editions/nightly.py::MAX_NIGHTS_PER_RUN", "backend/editions/nightly.py::_automatic_cut"]
+    },
+    {
+      id: "BEHIND", stage: "S6", kind: "skip", x: 84, y: 2210, w: 400, h: 90,
+      kicker: "STILL CATCHING UP", title: "Owed More Than One Run's Nights", sub: "plan.behind",
+      summary: "The oldest 30 are paged tonight and the rest next run, so a long catch-up always makes progress inside the cron's timeout.",
+      details: [],
+      invariants: [],
+      code: ["backend/editions/nightly.py::plan_pages"]
+    },
+    {
+      id: "HOLD", stage: "S6", kind: "skip", x: 1020, y: 2210, w: 440, h: 90,
+      kicker: "HELD · NO PAGE", title: "A Member Is Still Loading", sub: "Hold (names and statuses)",
+      summary: "A thesis with any member still onboarding gets no page: on the public clock it would be computed on a partial filing history and then frozen. The next run catches up.",
+      details: [],
+      invariants: ["#1 No lookahead", "#9 Recall is sacred"],
+      code: ["backend/editions/nightly.py::Hold", "backend/editions/nightly.py::loading_names"]
+    },
+    {
+      id: "ARCHIVED", stage: "S6", kind: "skip", x: 84, y: 2340, w: 400, h: 90,
+      kicker: "LISTED", title: "Archived Thesis", sub: "no page after archiving",
+      summary: "An archived thesis gets no new page; its earlier pages stay.",
+      details: [],
+      invariants: [],
+      code: ["backend/editions/nightly.py::plan_pages"]
+    },
+    {
+      id: "APPEND", stage: "S6", kind: "store", x: 560, y: 2340, w: 380, h: 90,
+      kicker: "ONE TRANSACTION · --apply", title: "Pages Appended to E", sub: "edition_call nightly | catchup · ON CONFLICT DO NOTHING",
+      summary: "New join dates, tonight's `nightly` page and any `catchup` pages, each stamped with the job's cut and fingerprint, and one `paged` event. A page already there is never replaced, so a second run the same night adds no row.",
+      details: [
+        "Refused, with nothing written, if E stopped being current or a pass took the call-of-record lock while the pages were computed."
+      ],
+      invariants: ["#1 No lookahead", "#12 Two tenant scopes"],
+      code: ["backend/editions/nightly.py::_write_pages", "backend/repositories/editions_repo.py::append_pages", "backend/repositories/editions_repo.py::append_entries"]
+    },
+    {
+      id: "INK", stage: "S6", kind: "process", x: 1020, y: 2340, w: 440, h: 90,
+      kicker: "A FINAL SCORE, ONCE", title: "The Ink", sub: "plan_ink -> edition_outcome (matured)",
+      summary: "An episode whose `exit_by` has passed is inked once the market has printed a session past it and its window reads complete (not truncated, with prices). The Scoreboard reads that score from then on; the rest are listed as waiting.",
+      details: [
+        "The read is the Scoreboard's own (`EditionSource` at tonight's night); the ink is keyed on the episode, so a second ink adds nothing."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability"],
+      code: ["backend/editions/nightly.py::plan_ink", "backend/repositories/editions_repo.py::ink_outcomes"]
+    },
+    {
+      id: "SELFCHECK", stage: "S6", kind: "process", x: 560, y: 2470, w: 380, h: 90,
+      kicker: "THE LIVE EDGE", title: "Tonight's Page vs Tonight's Recorded Call", sub: "live_edge · classify",
+      summary: "Each thesis's page for tonight against its latest honest recorded row by the cut: full canonical equality, else money within a cent. A row recorded under another config hash or image (a deploy day) is skipped and said, never compared; a held thesis is held.",
+      details: [
+        "After a cut, the new edition already holds tonight: the job writes no page and runs only this check."
+      ],
+      invariants: ["#6 Explainability", "#13 Pure assembler"],
+      code: ["backend/editions/nightly.py::_self_check", "backend/editions/nightly.py::classify", "backend/editions/selfcheck.py::live_edge"]
+    },
+    {
+      id: "MISMATCH", stage: "S6", kind: "event", x: 1020, y: 2470, w: 440, h: 90,
+      kicker: "PAGES · COUNTS ONLY", title: "Self-Check Mismatch", sub: "EditionCheckPage via notify_health",
+      summary: "On `--apply`, a real mismatch pages: \"Edition N's page differs from the recorded call for M of K theses\". It never names a thesis, and a failing notifier never fails the job.",
+      details: [],
+      invariants: ["#7 Inverse loudness", "#12 Two tenant scopes"],
+      code: ["backend/editions/nightly.py::EditionCheckPage"]
+    },
+    {
+      id: "ARTIFACT", stage: "S6", kind: "store", x: 84, y: 2470, w: 400, h: 90,
+      kicker: "THE ADMIN LINE", title: "data/edition_runs Artifact", sub: "one per workspace per run",
+      summary: "Carries the one plain-English line the Admin page shows (\"page for <night> added · N theses · self-check passed\"), the cut's result and the counts before and after. It asks for attention on a crash, a mismatch, an unexplained cut or a failed trial.",
+      details: [],
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/editions/nightly.py::admin_line", "backend/pipeline/edition_run_log.py::write_edition_run"]
+    },
+
+    // STAGE 7
+    {
+      id: "RESET", stage: "S7", kind: "ui", x: 84, y: 2710, w: 400, h: 90,
+      kicker: "editions.run reset --workspace <id> · THE OPERATOR'S", title: "Back to Edition 0", sub: "after a backup · dry run unless --apply",
+      summary: "Retires every current edition of the one named workspace; it never runs for every workspace. Takes the editions lock (exit 75 while held).",
+      details: [],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/editions/reset.py::run_reset", "backend/editions/run.py::_main_reset"]
+    },
+    {
+      id: "D_RESET", stage: "S7", kind: "decision", x: 560, y: 2710, w: 380, h: 90,
+      kicker: "DECISION · RESET", title: "A User Workspace With a Current Edition?", sub: "ResetRefused (exit 2) · nothing to retire",
+      summary: "An unknown tenant or the data tenant is refused. A workspace with no current edition writes nothing. A dry run lists what it would retire.",
+      details: [],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/editions/reset.py::run_reset", "backend/editions/reset.py::ResetRefused"]
+    },
+    {
+      id: "RESET_ROW", stage: "S7", kind: "store", x: 1020, y: 2710, w: 440, h: 90,
+      kicker: "DELETES NOTHING", title: "edition_reset: Generation + 1", sub: "reset_workspace · detail.retired",
+      summary: "One appended row starts the next generation and names the editions it retired. Every edition row keeps its own generation, and every store read serves only the current one, so the retired editions vanish from every read without a row changing.",
+      details: [
+        "`calls` is never touched. The next `publish` stores Edition 1 again: numbers are unique per generation."
+      ],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/repositories/editions_repo.py::reset_workspace", "backend/repositories/editions_repo.py::current_generation", "backend/repositories/editions_repo.py::CURRENT_GENERATION_SQL"]
+    },
+    {
+      id: "PURGE", stage: "S7", kind: "ui", x: 84, y: 2840, w: 400, h: 90,
+      kicker: "editions.run purge · THE OPERATOR'S, AFTER A BACKUP", title: "Delete the Retired Editions", sub: "--workspace <id> --apply --confirm-workspace <id>",
+      summary: "The editions store's one delete. An agent never runs it outside the test suite. Dry run by default on a read-only connection; takes the editions lock.",
+      details: [],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/editions/purge.py::run_purge", "backend/editions/run.py::_main_purge"]
+    },
+    {
+      id: "D_PURGE", stage: "S7", kind: "decision", x: 560, y: 2840, w: 380, h: 90,
+      kicker: "DECISION · THE GUARDS", title: "Every Guard Holds?", sub: "a user workspace · confirmation matches · no current edition parented on a retired one",
+      summary: "Refused (exit 2, nothing written) for an unknown or data tenant, an `--apply` without the same id in `--confirm-workspace`, or a current edition whose parent is retired. Only editions with a generation below the current one are planned.",
+      details: [
+        "A row lock on the tenant serializes the purge with a reset of the same workspace.",
+        "After the delete it checks the rows gone per table match the plan and `calls` is unchanged, else it rolls back."
+      ],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/editions/purge.py::run_purge", "backend/editions/purge.py::PurgeRefused", "backend/editions/purge.py::_plan"]
+    },
+    {
+      id: "PURGE_REF", stage: "S7", kind: "skip", x: 1020, y: 2840, w: 440, h: 90,
+      kicker: "REFUSED · EXIT 2", title: "Nothing Deleted", sub: "PurgeRefused",
+      summary: "The sentence names the guard that failed.",
+      details: [],
+      invariants: [],
+      code: ["backend/editions/purge.py::PurgeRefused"]
+    },
+    {
+      id: "PURGE_DEL", stage: "S7", kind: "store", x: 560, y: 2970, w: 380, h: 90,
+      kicker: "THE 0243 TRIGGER GUARDS IT", title: "Retired Editions Deleted, One edition_purge Row", sub: "child rows cascade · purge_only trigger",
+      summary: "The retired `edition` rows go, with their events, join dates, pages, ink and causes. The `purge_only` trigger refuses any `edition` delete unless the transaction names the workspace and the row is retired. One never-deleted `edition_purge` row records what went.",
+      details: [],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/editions/purge.py::run_purge", "backend/db/migrations/0243_edition_purge.sql::edition_purge_only"]
+    },
+    {
+      id: "READER", stage: "S7", kind: "ui", x: 84, y: 2970, w: 400, h: 90,
+      kicker: "SCOREBOARD CHART · WHAT A READER SEES", title: "After a Cut, a Reset and a Purge", sub: "_resolve_edition reads the current generation",
+      summary: "After a cut: the default read moves to N, E stays readable by number, and the notice line shows for seven days. After a reset: Edition 0, a retired number is a 404, and the nightly and cut find no edition. After a purge: nothing visible changes.",
+      details: [
+        "The Scoreboard, the price window and the Track Record share the one resolver; the `scoreboard` chart covers what a read computes."
+      ],
+      invariants: ["#7 Inverse loudness", "#12 Two tenant scopes"],
+      code: ["backend/app/routers/scoreboard.py::_resolve_edition", "backend/app/routers/scoreboard.py::get_scoreboard_editions"]
+    },
+    {
+      id: "NOTICE", stage: "S7", kind: "ui", x: 1020, y: 2970, w: 440, h: 90,
+      kicker: "FOR SEVEN DAYS AFTER A CUT", title: "The Cut Notice", sub: "GET /scoreboard/editions · notice",
+      summary: "One quiet line under the switcher with a \"see what changed\" link, built from the number, cut day, company-nights changed and the unexplained flag; Edition 1 and older cuts carry none.",
+      details: [],
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/repositories/editions_repo.py::cut_notice"]
+    }
+  ],
+  edges: [
+    // Stage 1 and 2
+    { id: "e_JOIN_ENGINE", from: "JOIN", to: "ENGINE", label: "rosters", labelPos: [522,115], pts: [[560,125],[484,125]] },
+    { id: "e_CALLS_ENGINE", from: "CALLS", to: "ENGINE", dashed: true, pts: [[284,210],[284,170]] },
+    { id: "e_ENGINE_TRIAL", from: "ENGINE", to: "TRIAL", pts: [[84,125],[40,125],[40,505],[84,505]] },
+    { id: "e_TRIAL_PREVIEW", from: "TRIAL", to: "PREVIEW", pts: [[284,550],[284,590]] },
+    { id: "e_TRIAL_PUB", from: "TRIAL", to: "D_PUB", label: "publish", labelPos: [522,495], pts: [[484,505],[560,505]] },
+    { id: "e_PUB_REF", from: "D_PUB", to: "PUB_REF", label: "refused", labelPos: [980,495], pts: [[940,505],[1020,505]] },
+    { id: "e_PUB_STORE", from: "D_PUB", to: "STORE", label: "--apply", labelPos: [795,572], pts: [[750,550],[750,590]] },
+    { id: "e_STORE_T", from: "STORE", to: "STORE_T", pts: [[940,635],[1020,635]] },
+
+    // Stage 3
+    { id: "e_CRON_GATE", from: "CRON", to: "D_GATE", pts: [[484,885],[560,885]] },
+    { id: "e_GATE_SKIP", from: "D_GATE", to: "GATE_SKIP", label: "no", labelPos: [980,875], pts: [[940,885],[1020,885]] },
+    { id: "e_GATE_LOCK", from: "D_GATE", to: "D_LOCK", label: "a finished live pass", labelPos: [850,952], pts: [[750,930],[750,970]] },
+    { id: "e_MANUAL_LOCK", from: "MANUAL", to: "D_LOCK", pts: [[484,1015],[560,1015]] },
+    { id: "e_LOCK_LOCKED", from: "D_LOCK", to: "LOCKED", label: "held", labelPos: [980,1005], pts: [[940,1015],[1020,1015]] },
+
+    // Stage 4
+    { id: "e_LOCK_EVENT", from: "D_LOCK", to: "D_EVENT", label: "the cut runs first", labelPos: [840,1120], pts: [[750,1060],[750,1210]] },
+    { id: "e_FP_EVENT", from: "FP", to: "D_EVENT", dashed: true, label: "fingerprint", labelPos: [1400,1170], pts: [[1460,125],[1520,125],[1520,1180],[860,1180],[860,1210]] },
+    { id: "e_REPAIRJ_EVENT", from: "REPAIRJ", to: "D_EVENT", dashed: true, pts: [[1020,1255],[940,1255]] },
+    { id: "e_EVENT_NONE", from: "D_EVENT", to: "NOEVENT", label: "none", labelPos: [522,1245], pts: [[560,1255],[484,1255]] },
+    { id: "e_EVENT_ONE", from: "D_EVENT", to: "D_ONE", label: "an event", labelPos: [800,1322], pts: [[750,1300],[750,1340]] },
+    { id: "e_ONE_REF", from: "D_ONE", to: "REFNIGHT", label: "yes", labelPos: [522,1375], pts: [[560,1385],[484,1385]] },
+    { id: "e_ONE_RULES", from: "D_ONE", to: "RULES", label: "rules", labelPos: [980,1375], pts: [[940,1385],[1020,1385]] },
+    { id: "e_ONE_NEW", from: "D_ONE", to: "NEWRUN", label: "repair only", labelPos: [1050,1452], pts: [[940,1415],[980,1415],[980,1490],[1020,1490]] },
+    { id: "e_RULES_NEW", from: "RULES", to: "NEWRUN", label: "changed, or a repair", labelPos: [1350,1452], pts: [[1240,1430],[1240,1470]] },
+    { id: "e_NEW_LOAD", from: "NEWRUN", to: "D_LOAD", pts: [[1020,1525],[940,1525]] },
+    { id: "e_LOAD_DEFER", from: "D_LOAD", to: "DEFER", label: "loading", labelPos: [522,1505], pts: [[560,1515],[484,1515]] },
+
+    // Stage 5
+    { id: "e_LOAD_SUBST", from: "D_LOAD", to: "SUBST", label: "N vs E", labelPos: [795,1630], pts: [[750,1560],[750,1710]] },
+    { id: "e_RULES_SUBST", from: "RULES", to: "SUBST", dashed: true, label: "P vs E, no repair", labelPos: [1250,1670], pts: [[1460,1385],[1510,1385],[1510,1680],[880,1680],[880,1710]] },
+    { id: "e_SUBST_TEXT", from: "SUBST", to: "NOTCOUNTED", dashed: true, pts: [[940,1755],[1020,1755]] },
+    { id: "e_SUBST_D", from: "SUBST", to: "D_SUBST", pts: [[750,1800],[750,1840]] },
+    { id: "e_D_NOCHANGE", from: "D_SUBST", to: "NOCHANGE", label: "no", labelPos: [522,1875], pts: [[560,1885],[484,1885]] },
+    { id: "e_D_CUT", from: "D_SUBST", to: "CUT", label: "yes", labelPos: [980,1875], pts: [[940,1885],[1020,1885]] },
+    { id: "e_NOCH_STORE", from: "NOCHANGE", to: "NOCH_STORE", label: "--apply", labelPos: [330,1952], pts: [[284,1930],[284,1970]] },
+    { id: "e_CUT_STORE", from: "CUT", to: "CUT_STORE", label: "--apply", labelPos: [1000,1960], pts: [[1020,1910],[980,1910],[980,2015],[940,2015]] },
+    { id: "e_CUT_ANN", from: "CUT", to: "ANNOUNCE", pts: [[1240,1930],[1240,1970]] },
+
+    // Stage 6
+    { id: "e_NOCH_PLAN", from: "NOCH_STORE", to: "PLAN", label: "tonight's page goes on E", labelPos: [480,2168], pts: [[284,2060],[284,2180],[700,2180],[700,2210]] },
+    { id: "e_NOEVENT_PLAN", from: "NOEVENT", to: "PLAN", dashed: true, pts: [[84,1255],[40,1255],[40,2194],[640,2194],[640,2210]] },
+    { id: "e_CUT_SELF", from: "CUT_STORE", to: "SELFCHECK", dashed: true, label: "a cut: self-check only", labelPos: [1250,2108], pts: [[940,2035],[990,2035],[990,2120],[1515,2120],[1515,2585],[750,2585],[750,2560]] },
+    { id: "e_PLAN_HOLD", from: "PLAN", to: "HOLD", label: "loading", labelPos: [980,2245], pts: [[940,2255],[1020,2255]] },
+    { id: "e_PLAN_BEHIND", from: "PLAN", to: "BEHIND", label: "> 30", labelPos: [522,2245], pts: [[560,2255],[484,2255]] },
+    { id: "e_PLAN_ARCH", from: "PLAN", to: "ARCHIVED", pts: [[560,2285],[520,2285],[520,2385],[484,2385]] },
+    { id: "e_PLAN_APPEND", from: "PLAN", to: "APPEND", label: "--apply", labelPos: [795,2322], pts: [[750,2300],[750,2340]] },
+    { id: "e_APPEND_INK", from: "APPEND", to: "INK", pts: [[940,2385],[1020,2385]] },
+    { id: "e_APPEND_SELF", from: "APPEND", to: "SELFCHECK", pts: [[750,2430],[750,2470]] },
+    { id: "e_INK_SELF", from: "INK", to: "SELFCHECK", pts: [[1240,2430],[1240,2450],[880,2450],[880,2470]] },
+    { id: "e_SELF_MISMATCH", from: "SELFCHECK", to: "MISMATCH", label: "mismatch", labelPos: [980,2505], pts: [[940,2515],[1020,2515]] },
+    { id: "e_SELF_ART", from: "SELFCHECK", to: "ARTIFACT", pts: [[560,2515],[484,2515]] },
+
+    // Stage 7
+    { id: "e_RESET_D", from: "RESET", to: "D_RESET", pts: [[484,2755],[560,2755]] },
+    { id: "e_DRESET_ROW", from: "D_RESET", to: "RESET_ROW", label: "--apply", labelPos: [980,2745], pts: [[940,2755],[1020,2755]] },
+    { id: "e_ROW_PURGE", from: "RESET_ROW", to: "D_PURGE", dashed: true, label: "retired editions", labelPos: [1010,2812], pts: [[1240,2800],[1240,2822],[800,2822],[800,2840]] },
+    { id: "e_PURGE_D", from: "PURGE", to: "D_PURGE", pts: [[484,2885],[560,2885]] },
+    { id: "e_DP_REF", from: "D_PURGE", to: "PURGE_REF", label: "refused", labelPos: [980,2875], pts: [[940,2885],[1020,2885]] },
+    { id: "e_DP_DEL", from: "D_PURGE", to: "PURGE_DEL", label: "--apply, confirmed", labelPos: [850,2952], pts: [[750,2930],[750,2970]] },
+    { id: "e_ROW_READER", from: "RESET_ROW", to: "READER", label: "next read: Edition 0", labelPos: [900,3070], pts: [[1460,2755],[1510,2755],[1510,3080],[284,3080],[284,3060]] },
+    { id: "e_ANN_NOTICE", from: "ANNOUNCE", to: "NOTICE", dashed: true, label: "seven days", labelPos: [1470,2900], pts: [[1460,2015],[1530,2015],[1530,3015],[1460,3015]] }
+  ],
+  scenarios: [
+    {
+      id: "text_only",
+      name: "A rule change that only rewords evidence",
+      tone: "warn",
+      dot: "gray",
+      summary: "A PR changes how a trigger's evidence is worded. The fingerprint moves, so tonight's job runs the rules trial over E's re-run nights at E's cut. Pages differ in text, but no state, verdict, armed company, grade, `exit_by` or episode changes, and no repair is pending: no new edition. E records `trial_no_change` with `text_only`, the Admin line says the rules changed no call and on how many pages text differed, and tonight's page goes on E.",
+      steps: ["CRON","D_GATE","D_LOCK","D_EVENT","D_ONE","RULES","SUBST","D_SUBST","NOCHANGE","NOCH_STORE","PLAN","APPEND","INK","SELFCHECK","ARTIFACT"],
+      edges: ["e_CRON_GATE","e_GATE_LOCK","e_LOCK_EVENT","e_EVENT_ONE","e_ONE_RULES","e_RULES_SUBST","e_SUBST_D","e_D_NOCHANGE","e_NOCH_STORE","e_NOCH_PLAN","e_PLAN_APPEND","e_APPEND_INK","e_INK_SELF","e_SELF_ART"]
+    },
+    {
+      id: "rule_cut",
+      name: "A declared rule change moves an arm",
+      tone: "good",
+      dot: "green",
+      summary: "A PR changes a detector and appends a rule-log entry. The rules trial finds an episode that now arms two nights earlier, so N runs at now, is fully loaded, and is stored as Edition E+1 with cause `rule_change`, labeled with the declared rule. E is closed and its open episodes inked. A quiet Slack line goes out, the default read moves to the new edition, the notice shows for seven days, and the job runs only the self-check tonight.",
+      steps: ["CRON","D_GATE","D_LOCK","D_EVENT","D_ONE","RULES","NEWRUN","D_LOAD","SUBST","D_SUBST","CUT","CUT_STORE","ANNOUNCE","SELFCHECK","ARTIFACT"],
+      edges: ["e_CRON_GATE","e_GATE_LOCK","e_LOCK_EVENT","e_EVENT_ONE","e_ONE_RULES","e_RULES_NEW","e_NEW_LOAD","e_LOAD_SUBST","e_SUBST_D","e_D_CUT","e_CUT_STORE","e_CUT_ANN","e_CUT_SELF","e_SELF_ART"]
+    },
+    {
+      id: "repair_no_change",
+      name: "A data repair that changes no call",
+      tone: "warn",
+      dot: "gray",
+      summary: "A split repair was applied today with rows changed, journaled under the data tenant. No rules event, so no rules trial: N runs and is compared with every page E holds. Nothing of substance moves, so E records `trial_no_change` with the repairs it checked, and the same repair is never tried again.",
+      steps: ["D_EVENT","D_ONE","NEWRUN","D_LOAD","SUBST","D_SUBST","NOCHANGE","NOCH_STORE","PLAN"],
+      edges: ["e_EVENT_ONE","e_ONE_NEW","e_NEW_LOAD","e_LOAD_SUBST","e_SUBST_D","e_D_NOCHANGE","e_NOCH_STORE","e_NOCH_PLAN"]
+    },
+    {
+      id: "quiet_night",
+      name: "An ordinary night",
+      tone: "good",
+      dot: "green",
+      summary: "The nightly pass finished live; nothing changed in the engine and no repair ran. The cut has nothing to try; the job appends tonight's page per live thesis, inks any episode whose window closed and whose closes are in, and the self-check passes.",
+      steps: ["CRON","D_GATE","D_LOCK","D_EVENT","NOEVENT","PLAN","APPEND","INK","SELFCHECK","ARTIFACT"],
+      edges: ["e_CRON_GATE","e_GATE_LOCK","e_LOCK_EVENT","e_EVENT_NONE","e_NOEVENT_PLAN","e_PLAN_APPEND","e_APPEND_INK","e_INK_SELF","e_SELF_ART"]
+    },
+    {
+      id: "deferred",
+      name: "A company still loading defers the cut",
+      tone: "drop",
+      dot: "amber",
+      summary: "A rule change is due, but a company just added to a card is still onboarding. N stops after the read, nothing is written, and the Admin line says a new edition is due but waits. The thesis holding that company is also held from tonight's page; the next run tries again.",
+      steps: ["D_EVENT","D_ONE","RULES","NEWRUN","D_LOAD","DEFER"],
+      edges: ["e_EVENT_ONE","e_ONE_RULES","e_RULES_NEW","e_NEW_LOAD","e_LOAD_DEFER"]
+    },
+    {
+      id: "gate_closed",
+      name: "The nightly pass did not finish",
+      tone: "drop",
+      dot: "red",
+      summary: "The newest run artifact is a pass still running, or a cache-only run. The job takes no lock, runs no cut and adds no page; the artifact's line names why, and the next night catches up.",
+      steps: ["CRON","D_GATE","GATE_SKIP"],
+      edges: ["e_CRON_GATE","e_GATE_SKIP"]
+    },
+    {
+      id: "publish_one",
+      name: "The operator publishes a new workspace's Edition 1",
+      tone: "good",
+      dot: "blue",
+      summary: "The workspace has live cards and its first nightly call is on record. The operator runs a trial and reads its preview, then `publish --workspace <id> --apply`: the run at the cut is stored as Edition 1 in one transaction. From tomorrow the nightly grows it.",
+      steps: ["ENGINE","TRIAL","PREVIEW","D_PUB","STORE","STORE_T"],
+      edges: ["e_ENGINE_TRIAL","e_TRIAL_PREVIEW","e_TRIAL_PUB","e_PUB_STORE","e_STORE_T"]
+    },
+    {
+      id: "reset_purge",
+      name: "The operator resets a workspace, then purges",
+      tone: "warn",
+      dot: "purple",
+      summary: "After a backup the operator resets one workspace: one `edition_reset` row retires its editions and every read serves Edition 0. Later, after another backup, the purge with the confirmation deletes the retired editions and their rows and appends an `edition_purge` row; the reader sees no change.",
+      steps: ["RESET","D_RESET","RESET_ROW","READER","PURGE","D_PURGE","PURGE_DEL"],
+      edges: ["e_RESET_D","e_DRESET_ROW","e_ROW_READER","e_PURGE_D","e_DP_DEL"]
+    }
+  ],
+  dataRows: [
+    { src: "Public-clock mirror at the cut", raw: "facts by public instant, rosters, decisions", col: "CallCard per thesis-night", note: "Read in one snapshot; never past the night's end or the cut.", node: "ENGINE" },
+    { src: "basket_snapshot, first pulls, first recorded cards", raw: "taken_at, recorded_at, asof", col: "edition_entry (entry_date, estimated, method, evidence)", note: "Frozen per edition; carried to the next.", node: "JOIN" },
+    { src: "CallConfig, engine module ASTs, ENGINE_SETTINGS", raw: "hashes", col: "edition.engine_fingerprint, edition.reason.engine; edition_call.engine_fingerprint", note: "`code_sha` reported, not compared.", node: "FP" },
+    { src: "The run", raw: "cards, entries, bodies", col: "edition, edition_entry, edition_call (rerun), edition_event (published)", note: "One transaction through `store_edition`.", node: "STORE" },
+    { src: "data_repair (DATA)", raw: "applied_at, rows_changed, summary, deletes", col: "Events.repairs; the label's repair words", note: "Zero-change rows start nothing.", node: "REPAIRJ" },
+    { src: "Rules trial and N comparison", raw: "ThesisDiff per thesis", col: "DiffCounts; edition_cause (rule_change, unexplained, not_separated)", note: "Only P's proven changes are stored as causes.", node: "SUBST" },
+    { src: "No-change trial", raw: "engine, rule ids, repairs seen, text_only", col: "edition_event trial_no_change", note: "Moves E's checked state forward.", node: "NOCH_STORE" },
+    { src: "Tonight's run", raw: "cards per thesis", col: "edition_call (nightly, catchup), edition_entry (new companies), edition_event paged", note: "ON CONFLICT DO NOTHING.", node: "APPEND" },
+    { src: "The Scoreboard read at tonight's night", raw: "matured, complete episodes", col: "edition_outcome (matured; running_at_close on a close)", note: "Never re-scored.", node: "INK" },
+    { src: "Tonight's recorded calls row", raw: "card, config_hash, code_sha", col: "artifact self_check (match, mismatch, skipped, held, no_page)", note: "Not stored in Postgres.", node: "SELFCHECK" },
+    { src: "A reset", raw: "the current editions", col: "edition_reset (generation, at, detail.retired)", note: "No edition row changes.", node: "RESET_ROW" },
+    { src: "A purge", raw: "retired editions and child rows", col: "edition_purge (generation, at, detail)", note: "The store's one delete.", node: "PURGE_DEL" },
+    { src: "Not written", raw: "calls", col: "(none)", note: "An edition only reads the log.", node: "CALLS", ignored: true }
+  ],
+  decisionRows: [
+    { stage: "Publish", name: "Publish refused", cond: "Edition 1 or the same cut already held (current generation); no live card; no honest recorded night (without --end)", out: "Exit 2, nothing run or written", dial: "--apply, --end, --known-by, --workspace", node: "D_PUB" },
+    { stage: "Nightly", name: "Pass gate", cond: "Newest run artifact is a nightly pass, finished, not --no-live, with an as-of", out: "Page through its as-of, else skip", dial: "--end bypasses", node: "D_GATE" },
+    { stage: "Nightly", name: "Locks", cond: "Editions lock free; call-of-record lock not held (probed at start and before each write)", out: "Run, else exit 75", dial: "Fixed", node: "D_LOCK" },
+    { stage: "Cut", name: "Event", cond: "Fingerprint or its version differs from the last checked; or a changed-row repair journaled after the last check, by the cut", out: "Try, else no_event", dial: "domain/rule_log.py entries name the change", node: "D_EVENT" },
+    { stage: "Cut", name: "One per night", cond: "E published on today's market date", out: "Refused until the next run", dial: "Fixed", node: "D_ONE" },
+    { stage: "Cut", name: "Onboarding hold", cond: "A member of N's rosters with an onboarding row not done", out: "Deferred, nothing written", dial: "pipeline.onboarding --retry-failed", node: "D_LOAD" },
+    { stage: "Cut", name: "Substance", cond: "P changed a thesis; or a repair is pending and N changed one on a night E covers", out: "Cut E+1, else trial_no_change", dial: "Fixed (`scoreboard/diff.py` count)", node: "D_SUBST" },
+    { stage: "Cut", name: "Unexplained", cond: "P changed, no declared rule, no deleting repair", out: "Label \"unexplained change\", cause code_drift, a health page", dial: "A rule-log entry", node: "CUT" },
+    { stage: "Pages", name: "Hold", cond: "A thesis member still onboarding", out: "No page tonight; caught up later", dial: "Fixed", node: "HOLD" },
+    { stage: "Pages", name: "Ink", cond: "Matured, not inked, market printed past exit_by, window complete", out: "edition_outcome matured, else waiting", dial: "Fixed", node: "INK" },
+    { stage: "Reset", name: "Reset", cond: "A user workspace with a current edition", out: "edition_reset row; else refused (2) or nothing", dial: "--apply, --workspace", node: "D_RESET" },
+    { stage: "Purge", name: "Purge guards", cond: "User workspace; --confirm-workspace matches; no current edition parented on a retired one; trigger: transaction names the workspace and the row is retired", out: "Delete retired editions, else exit 2", dial: "--apply, --confirm-workspace", node: "D_PURGE" }
+  ],
+  codeRows: [
+    { resp: "The engine", mod: "backend/editions/engine.py", sym: "prepare, build_job, assemble_night, run_jobs, night_cap, latest_recorded_night, consistent_snapshot", node: "ENGINE" },
+    { resp: "Join dates", mod: "backend/editions/entry.py", sym: "derive_all, estimate_entries, load_first_cards", node: "JOIN" },
+    { resp: "The engine fingerprint", mod: "backend/editions/fingerprint.py", sym: "engine_fingerprint, source_hash, settings_hash, ENGINE_SOURCES, EXCLUDED_SOURCES, ENGINE_SETTINGS, FINGERPRINT_VERSION", node: "FP" },
+    { resp: "Declared rule changes", mod: "backend/domain/rule_log.py", sym: "rule_ids, declared_since", node: "RULELOG" },
+    { resp: "CLI, trial, publish and the one store path", mod: "backend/editions/run.py", sym: "run_trial, finish_run, run_publish, publish_plan, store_edition, _main_nightly, _main_cut, _main_reset, _main_purge", node: "STORE" },
+    { resp: "Self-check and preview", mod: "backend/editions/selfcheck.py, backend/editions/preview.py", sym: "live_edge, cards_match, recorded_rows_at, compare_to_record", node: "SELFCHECK" },
+    { resp: "The cron step", mod: "backend/scripts/daily_cron.sh", sym: "editions_nightly, EDITIONS_NIGHTLY, EDITIONS_TIMEOUT_S", node: "CRON" },
+    { resp: "The nightly job", mod: "backend/editions/nightly.py", sym: "run_nightly, pass_gate, plan_pages, plan_ink, ink_running_at_close, classify, admin_line, MAX_NIGHTS_PER_RUN", node: "PLAN" },
+    { resp: "The automatic cut", mod: "backend/editions/cut.py", sym: "run_cut, detect, checked_state, one_per_night_refusal, rules_trial, new_run, substance, compose_label, edition_cause_rows", node: "D_EVENT" },
+    { resp: "The substance comparison", mod: "backend/scoreboard/diff.py", sym: "diff_thesis, count, NIGHT_FIELDS, EPISODE_FIELDS, edition_diff", node: "SUBST" },
+    { resp: "The store, generations, ink, causes, notice", mod: "backend/repositories/editions_repo.py", sym: "publish_edition, current_edition, append_pages, append_entries, append_event, ink_outcomes, append_causes, cut_notice, current_generation, reset_workspace", node: "STORE_T" },
+    { resp: "The repair journal", mod: "backend/repositories/data_repair_repo.py", sym: "pending", node: "REPAIRJ" },
+    { resp: "Locks", mod: "backend/pipeline/run_lock.py", sym: "acquire_editions_lock, LOCK_ID_EDITIONS", node: "D_LOCK" },
+    { resp: "Reset and purge", mod: "backend/editions/reset.py, backend/editions/purge.py", sym: "run_reset, ResetRefused, run_purge, PurgeRefused", node: "D_PURGE" },
+    { resp: "The purge trigger and the reset table", mod: "backend/db/migrations/0243_edition_purge.sql, backend/db/migrations/0242_edition_reset.sql", sym: "edition_purge_only, edition_reset", node: "PURGE_DEL" },
+    { resp: "Which edition a read serves", mod: "backend/app/routers/scoreboard.py", sym: "_resolve_edition, _default_edition, get_scoreboard_editions, get_scoreboard_edition_diff", node: "READER" }
+  ],
+  doc: {
+    title: "Editions flowchart",
+    lead: [
+      "What an edition is and how one is made, traced from the code: the engine and its fingerprint, the operator's Edition 1, when the nightly job runs and when it tries a cut, the substance comparison that decides whether to cut (a text-only difference cuts nothing), what a cut writes, the operator's reset into a new generation and the purge with its guards, and what a reader sees after each. Read this companion beside the interactive chart, [editions.html](./editions.html); the owning doc is `docs/EDITIONS.md`.",
+      "In one line: a stored edition is a frozen public-clock re-run that grows one page a night; it is replaced only when a rules change or a data repair changes a call in substance, at most once a market day, and nothing deletes from the store but the operator's purge of retired editions.",
+      "Upstream, [record-and-push.md](./record-and-push.md) writes the `calls` log an edition is checked against; [scoreboard.md](./scoreboard.md) is how a read scores an edition."
+    ],
+    dataColumn: "Stored table or field",
+    access: {
+      head: ["Route, control, or CLI", "Who", "Enforced by"],
+      rows: [
+        ["`editions.run nightly --apply`", "Machine: the cron sidecar, after the nightly backup (prod only)", "`daily_cron.sh` and `EDITIONS_NIGHTLY`; the locks"],
+        ["`editions.run cut`, `editions.run publish` (with `--apply`)", "Operator, in the cron container", "Dry run by default; the locks; the publish refusals"],
+        ["`editions.run reset --workspace <id>` (with `--apply`)", "Operator, after a backup", "Dry run by default; one named workspace; the editions lock"],
+        ["`editions.run purge --workspace <id>` (with `--apply --confirm-workspace <id>`)", "Operator, after a backup; never an agent outside the test suite", "The confirmation; the editions lock; the 0243 trigger"],
+        ["`editions.run trial`", "Operator or developer; no database row", "Read-only connection"],
+        ["`GET /scoreboard/editions`, `GET /scoreboard/editions/diff`, `edition=`", "Anyone signed in, own workspace", "`require_user`, `get_workspace`"]
+      ]
+    },
+    settings: {
+      head: ["Setting or flag", "Owner", "Read by"],
+      rows: [
+        ["`EDITIONS_NIGHTLY`, `EDITIONS_TIMEOUT_S`", "Operator, cron service env", "`daily_cron.sh` `editions_nightly`"],
+        ["`ALPHADECK_SCOREBOARD_DEFAULT_EDITION` (`Settings.scoreboard_default_edition`)", "Operator, env", "`_default_edition`"],
+        ["`market_tz`, `price_settle_time` (`domain/settings.py`)", "Operator, env", "Hashed into the fingerprint by value"],
+        ["`DEFAULT_CONFIG` (`domain/config.py`)", "Operator, by PR with a rule-log entry", "The engine and the fingerprint's config hash"],
+        ["`--max-nights`, `--workers`, `--trial-workers`, `--keep-mirror`, `--end`", "Cron or the operator", "`editions.run nightly` and `cut`"]
+      ]
+    },
+    limits: [
+      "A new workspace's Edition 1 is published by hand; until then its default view is Edition 0.",
+      "The rules trial re-tests only E's re-run pages; a repair trial cannot separate a repair from data that arrived late, and \"What changed\" says so in the cause.",
+      "When an edition closes, every un-inked episode is inked at once: a matured one as `matured` without the nightly ink's check that its closes are all in.",
+      "A lock refusal for one workspace ends the whole nightly command, so the workspaces after it get no page until the next night.",
+      "An undeclared rules change that rides a deleting repair is stored as `code_drift` and `data_repair` and pages nobody.",
+      "The deploy script checks only the call-of-record lock, so a cron deploy kills a running hand cut (nothing partial lands)."
+    ],
+    questions: [
+      "A PR edits only docstrings and comments under `signals/`. Does tonight's job try a cut? (No: the fingerprint hashes each module's AST with bare strings and comments dropped, so it does not move and there is no event.)",
+      "A rule change rewords evidence on several pages but moves no state, verdict, armed company, grade, `exit_by` or episode, and no repair is pending. What is written? (No new edition: E gets a `trial_no_change` event with the new fingerprint, rule ids and `text_only` page counts, and tonight's page goes on E.)",
+      "A share-count repair changed rows this morning and N arms a company on a night E covers. What is cut, with which cause? (Edition E+1, cause `data_repair`, labeled with the repair's summary and the data that arrived since E; no `edition_cause` rows; a quiet Slack line.)",
+      "Edition 3 was cut by hand this morning; tonight the fingerprint moves again. What happens? (The trial is refused for one-per-night, nothing is written, and tonight's page goes on Edition 3.)",
+      "After `reset --apply` on a workspace, what does `GET /scoreboard?edition=2` return, and what does the nightly do there? (404, because Edition 2 is retired; the default read is Edition 0, and the nightly and cut find no current edition, so no page and no trial.)",
+      "Can the purge delete a current edition? (No: it plans only editions below the current generation, and the 0243 `purge_only` trigger refuses any `edition` delete unless the transaction names the workspace and the row is retired.)"
+    ],
+    related: [
+      "- Interactive flowchart: [editions.html](./editions.html)",
+      "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",
+      "- Upstream: [record-and-push.md](./record-and-push.md) (the `calls` log); how a read scores an edition: [scoreboard.md](./scoreboard.md)",
+      "- Owning repo docs: `docs/EDITIONS.md`, `docs/SCOREBOARD.md`, `docs/REPLAY.md`, `docs/CRON_SIDECAR.md`, `docs/INVARIANTS.md`"
+    ]
+  }
+};
+</script>
+<script src="./_assets/stamps.js"></script>
+<script src="./_assets/flowchart.js"></script>
+</body>
+</html>
