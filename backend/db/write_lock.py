@@ -1,66 +1,10 @@
-"""W1 — the PER-COMPANY write lock: one fact writer per company at a time, across processes.
+"""The per-company write lock: one fact writer per company at a time, across processes.
 
-THE GAP. Every fact ingest is read-compare-append: read what is stored (``existing_accessions``,
-``latest_bar_date``, the stored versions), then append what is new or changed. That is idempotent only when
-nothing else appends for the same company in between. The nightly pass excludes OTHER passes with the
-call-of-record lock (``pipeline/run_lock.py``, C1), but the Workbench's on-promote ingest, its per-name price
-pull and a hand-run ``pipeline.ingest_thesis`` took no lock at all, so two of them walking the SAME company at
-once could each read "not stored yet" and each append — a duplicate version that hides behind the as-of read's
-dedup while the table grows (the "count the table" rule). MEASURED on prod 2026-10-21 (read-only): 1,519
-identical-payload version pairs appended within 5 s of each other — 1,128 ``fact_price_eod`` bars across 217
-securities, 354 ``fact_insider_txn`` rows across 33, 28 ``fact_corporate_event``, 6 ``fact_activist_stake``, 1
-``fact_fund_shares`` — every one of them 2026-09-09 13:15-13:22 UTC, the overlap of two daily passes C1 now
-refuses. The writer kinds this module adds to the guard (the Workbench, the CLI) left none yet; intraday open /
-close runs will make the overlap routine, which is why the lock is per COMPANY, not per pass.
-
-THE MECHANISM — two Postgres SESSION-level advisory locks, taken TOGETHER on the writer's OWN connection:
-
-- **The company lock** ``(COMPANY_LOCK_NAMESPACE, company_key(security_id))``, EXCLUSIVE: one writer per
-  company. Two writers on DIFFERENT companies never wait for each other — the nightly and a Workbench ingest
-  run side by side and serialize only on a company both are writing at that moment.
-- **The fact-writer gate** ``(FACT_GATE_NAMESPACE, FACT_GATE_ID)``, SHARED by every company writer and
-  EXCLUSIVE for a fact REPAIR (``run_lock.acquire_repair_lock``): a repair reads a whole table up front and
-  rewrites it, so it must exclude every company writer for its whole run, and a company writer must never
-  start under a running repair.
-- **Session-level, on the WORKING connection.** The ingest legs commit per leg; a session lock outlives those
-  commits (and rollbacks — Postgres does not release a session advisory lock on rollback), so the company stays
-  held across all of its legs, and a writer that dies loses its session and so its locks: nothing stale is
-  ever left behind. Held on the SAME connection that writes, the lock is re-entrant (a nested acquisition on
-  that session is granted at once), and the commit of a leg's writes always happens before the release.
-- **TRY with a bounded poll, never a blocking wait.** ``pg_try_advisory_lock`` returns at once; a writer that
-  finds a company held re-tries every ``poll_s`` until ``wait_s``, then raises ``CompanyLockBusy`` naming the
-  holder. No session ever BLOCKS inside Postgres on these locks, so no deadlock involving them can form (the
-  waits-for graph has no advisory edges), and every wait has a ceiling that ends in a visible outcome.
-- **Transaction-neutral.** An attempt on an idle connection opens a transaction only for the lock call and
-  ends it at once, so a writer waiting for a company never sits "idle in transaction".
-
-THE LOCK ORDER (the deadlock rule; ``tests/db/test_write_lock.py`` pins it): **call-of-record lock -> the
-fact-writer gate -> a company lock**, never the reverse. The nightly pass holds the call-of-record lock and
-takes gate(shared)+company per company; a repair holds the call-of-record lock and then takes the gate
-(exclusive); the Workbench and the CLI ingest take only gate(shared)+company. Nothing that holds a company lock
-ever goes on to wait for the call-of-record lock or the gate in exclusive mode. And one writer unit uses ONE
-connection for its locks and its writes: a process that held a company on connection A and then waited for
-the same company on connection B would wait out its own lock (bounded, but pointless).
-
-WHAT THE WAITS ARE (``domain.settings``):
-- ``ingest_lock_wait_s`` (180 s) — a background or batch writer (the nightly, the Workbench on-promote job, the
-  CLI). ``pipeline.ingest_thesis`` first tries every company WITHOUT waiting and DEFERS a held one to the end of
-  its walk, so the wait is paid only after every free company is done; a company still held after the wait is
-  NOT ingested by that unit (``NameResult.lock_busy`` — visible, never an error, never a dropped name).
-- ``ingest_lock_request_wait_s`` (15 s) — an interactive request (the Workbench per-name price pull): a 409
-  naming the holder, never a hung request.
-- ``repair_lock_wait_s`` (60 s) — a repair waiting for the company writers to drain before it takes the gate.
-
-THE RELEASE IS AN EVENT: ``CompanyLock.release()`` moves the company's change stamp (``db.change_stamp``,
-migration 0081) before it unlocks, so the dashboards' cache drops that company's pieces (docs/DASHBOARDS.md
-rule 7). The stamp never raises, never blocks the unlock and never ends a caller's open transaction.
-
-A failed stamp is also counted in the steward's issue log (``db.ops_issue``, kind ``change_stamp_failed``, one
-report per company): ``report`` only enqueues, so it never joins or disturbs the caller's transaction.
-
-LAYERING: this module imports only psycopg, ``db.change_stamp`` and ``db.ops_issue`` (both psycopg-only), so
-``ingest/*`` and ``pipeline/*`` writers can both take it.
-"""
+Fact ingest is read-compare-append, idempotent only when nothing else appends for the same company
+in between. Two session-level advisory locks, taken together on the writer's own connection: the
+company lock (exclusive) and the fact-writer gate (shared; a repair takes it exclusive). A bounded
+poll, never a blocking wait, then ``CompanyLockBusy``. Lock order: call-of-record lock -> gate ->
+company. ``CompanyLock.release()`` stamps the company's change log."""
 
 from __future__ import annotations
 
@@ -177,12 +121,9 @@ class CompanyLock:
 
 
 def _stamp_company(conn: psycopg.Connection, security_id: UUID) -> None:
-    """Append ``security_id``'s change stamp (``db.change_stamp``, an INSERT into an append-only log: it waits
-    for no other stamp) as part of a lock release. Never raises and never ends or poisons a caller's
-    transaction: on an idle connection the stamp is its own short transaction (committed here); inside a
-    caller's OPEN transaction it is a SAVEPOINT (``conn.transaction()``), so a failed stamp rolls back only
-    itself and the stamp commits with the caller's commit. A failure is a WARNING, never a blocked unlock.
-    """
+    """Append ``security_id``'s change stamp as part of a lock release. Never raises and never ends
+    or poisons a caller's transaction: a SAVEPOINT inside an open one, its own short transaction
+    otherwise. A failure is a warning and an issue-log report, never a blocked unlock."""
     try:
         with conn.transaction():
             mark_changed(conn, [security_id])
@@ -239,11 +180,10 @@ def acquire_company_lock(
     wait_s: float,
     poll_s: float = DEFAULT_POLL_S,
 ) -> CompanyLock:
-    """Take ``security_id``'s company lock (and the fact-writer gate, shared) on ``conn``'s session, re-trying
-    for up to ``wait_s`` seconds; return the held ``CompanyLock``. ``wait_s <= 0`` = exactly one attempt.
-    Raises ``CompanyLockBusy`` (nothing held) when the wait runs out; ``waited_s`` on the result says how long
-    it took. Re-entrant: a session that already holds the company is granted it again at once (release it once
-    per acquisition)."""
+    """Take ``security_id``'s company lock (and the fact-writer gate, shared) on ``conn``'s session,
+    re-trying for up to ``wait_s`` seconds (``wait_s <= 0`` = one attempt). Raises
+    ``CompanyLockBusy``, nothing held, when the wait runs out. Re-entrant: release once per
+    acquisition."""
     start = time.monotonic()
     while True:
         gate_ok, company_ok = _try_both(conn, security_id)

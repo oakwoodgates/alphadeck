@@ -1,53 +1,10 @@
-"""The COMPANY-LIST REFRESH — plan, then apply, SEC's current ticker file onto THIS tenant's security master.
+"""The company-list refresh: plan, then apply, SEC's current ticker file onto a tenant's security
+master.
 
-THE BUG THIS REPLACES (MEASURED on prod 2026-10-24, read-only). The broadener (``populate_universe``) keyed every
-row on ``(cik, ticker)``: a company SEC now lists under a NEW ticker got a SECOND master row, the old row kept
-``is_primary`` ("a row the SEC file no longer carries keeps its last flag"), and the new row was flagged primary
-too. ``canonicalize_ids`` (every Workbench Save) then picks the newest primary, so the next Save re-pointed the
-basket member to the new, EMPTY row — and every fact keyed by ``security_id`` (the price tape, the Form 4s, the
-8-Ks, the 13D/Gs, the fundamentals, the onboarding checkpoint) stayed behind on the old one. 23 live basket
-companies have a ticker that changed at SEC since the last load (2026-08-16).
-
-THE RULE NOW — one record per company; a rename updates in place:
-
-1. **Rename.** For a CIK already in the master whose CURRENT PRIMARY row's ticker is no longer in SEC's file for
-   that CIK, that row is UPDATED IN PLACE to the file's primary ticker (+ name / exchange / ``is_primary``). The
-   id stays, so every fact stays attached, and the old -> new pair is appended to ``security_ticker_history``
-   (migration 0066). When the new ticker already sits on ANOTHER row of the same CIK that is EMPTY (no stored
-   bar, in no live basket — a placeholder an earlier load inserted: VREOF beside VREOD, MEASURED on dev) the
-   company's row is still renamed in place and the placeholder is left as it is, non-primary (never deleted);
-   a sibling with history of its own is a real tracked line, so primacy moves to it instead (and a live-basket
-   member that re-points is LISTED). An unflagged CIK's "company row" is the one its history is on.
-2. **New classes.** Any other ticker new to the CIK (a warrant, a unit, another class) is INSERTED as a
-   NON-primary row — it never takes primacy from the renamed row.
-3. **Primary flags.** After a run, at most ONE ``is_primary`` per CIK in the file (checked inside the apply's
-   transaction — a violation rolls the whole refresh back). The old "a vanished row keeps its last flag" case
-   is fixed: a row the file no longer carries is demoted when another row of its CIK holds primacy. Primacy is
-   STICKY on a tie: while the company's row is still listed, SEC's rank moves primacy to another line only on
-   structural grounds (a common over its unit, a major venue over OTC), never on file order alone (LRHC / SRTM
-   listed side by side — the new ticker is inserted non-primary, and renamed in place over once the old drops).
-4. **Ticker reuse is a CONFLICT, never applied.** A rename (or a new class / a new primary line) onto a ticker
-   another CIK's master row already holds — a ticker reused after a delisting, or a successor issuer — is
-   surfaced and left alone: the row keeps its old ticker and flag. A NEW company whose ticker a LIVE-basket row
-   of another CIK holds is a conflict too (it may be that member's successor issuer, which the operator's T7
-   Adopt moves in place — an inserted row would block that Adopt, ``repositories/cik_change_repo.adopt``); a new
-   company whose ticker only a non-basket row holds is inserted (recall, #9) and listed as a SHARED ticker.
-5. **A CIK no longer in the file** (a real delisting) is left exactly as it is — never deleted, never re-flagged.
-
-THE PRICE FEED FOLLOWS A RENAME ONLY WHEN SAFE (the price leg reads ``price_symbol or ticker``):
-
-- **no stored bars** -> nothing to protect: the leg prices under the new ticker from the next pass;
-- **stored bars, no price symbol** -> PIN ``price_symbol`` to the OLD ticker (the repair log's ``set``, author
-  ``system:rename-pin``: visible on Admin, undoable), so the stored tape is never silently switched to a series
-  whose overlap could re-version history. The nightly stale-tape machinery takes it from there: once the old
-  symbol stops, the rename probe splice-verifies the new SEC ticker and, under the strict rule, ADOPTS it
-  automatically (``pipeline/rename_probe.run_auto_adopt``, author ``system:auto-adopt``, undoable);
-- **a price symbol already set** (the operator's, or the resolver's) -> never touched.
-
-IDENTITY, never a fact (#3): the master is UPDATE-in-place identity (nothing reads it as-of); no fact table is
-written, and no call input changes. The plan is PURE over what it read; ``apply_plan`` writes it in the CALLER's
-transaction (the caller commits).
-"""
+One record per company: a CIK whose primary ticker left SEC's file is renamed in place (the id
+stays, so every fact stays attached), and another ticker new to the CIK is inserted non-primary. At
+most one ``is_primary`` per CIK in the file after a run. A ticker another CIK holds is a conflict,
+never applied."""
 
 from __future__ import annotations
 
@@ -209,12 +166,10 @@ class Rename:
 
 @dataclass(frozen=True)
 class Holder:
-    """A row (or a file listing) already holding a ticker a change wanted.
-
-    ``listed_in_file`` and ``lists_ticker`` record what SEC's file said of the holder's CIK on THIS run (the next
-    refresh overwrites the cached file, so the run artifact is the only place the answer survives): is the CIK in
-    the file at all, and does the file list this very ticker under it too. A holder from SEC's own file (no master
-    row) is both by construction. ``None`` = an artifact written before the fields existed."""
+    """A row (or a file listing) already holding a ticker a change wanted. ``listed_in_file`` and
+    ``lists_ticker`` record what SEC's file said of the holder's CIK on this run (is it in the file;
+    does it list this ticker too), since the next refresh overwrites the cached file. ``None`` = an
+    artifact written before the fields existed."""
 
     cik: str | None
     security_id: UUID | None  # None = another CIK in SEC's own file lists it
@@ -491,11 +446,9 @@ def _canon_key(r: MasterRow) -> tuple:
 def current_primary(
     rows: list[MasterRow], tracked: frozenset[UUID] | set[UUID] = frozenset()
 ) -> MasterRow | None:
-    """The company's row TODAY: the flagged primary (``canonicalize_ids``' own order when several are flagged),
-    else — an unflagged CIK (a seeded / resolve()-era row set) — the row the company's history is on (``tracked``:
-    a live basket member or a row with stored bars), else the canonical RANK over its stored rows
-    (``sec_tickers.flag_primaries``: the common over a warrant), so a refresh never renames a derivative line in
-    place."""
+    """The company's row today: the flagged primary (``canonicalize_ids``' order when several are),
+    else the canonical rank (``sec_tickers.flag_primaries``) over the rows its history is on
+    (``tracked``), or over all its rows, so a refresh never renames a derivative line in place."""
     if not rows:
         return None
     flagged = [r for r in rows if r.is_primary is True]
@@ -732,11 +685,11 @@ def plan_refresh(
                     plan.placeholders[cur.id] = tuple(s.id for s in mine[primary.ticker])
             target = cur  # renamed or conflict-held, the company's row keeps primacy
         elif cur is not None and cur.ticker != primary.ticker and _sticky(cur, primary, frows):
-            # PRIMACY IS STICKY on a tie: the company's row is still listed and SEC's rank prefers the other line
-            # only by FILE ORDER (same class, venue and F-ordinary standing — MEASURED on dev 2026-10-24: LRHC /
-            # SRTM and WELPM / WELPP, both pairs listed side by side). Moving it would re-point the member to
-            # another (often empty) row on nothing but the order SEC wrote its file in; a new ticker is then
-            # inserted non-primary below, and renamed in place over once the old one drops off the file.
+            # PRIMACY IS STICKY on a tie: the company's row is still listed and SEC's rank prefers
+            # the other line only by FILE ORDER (same class, venue and F-ordinary standing). Moving
+            # it would re-point the member to another (often empty) row on nothing but the order SEC
+            # wrote its file in; a new ticker is then inserted non-primary below, and renamed in
+            # place over once the old one drops off the file.
             target = cur
             primary_new = primary.ticker not in mine
             if primary_new:
@@ -886,10 +839,10 @@ def plan_refresh(
 
 
 def _plan_new_company(plan: MasterPlan, cik: str, frows, primary: FileRow, holders) -> None:
-    """A CIK the master has never held: insert its rows (the file's flags), unless a LIVE-basket row of another
-    CIK holds its primary ticker (a possible successor issuer of that member — the operator's T7 Adopt moves the
-    member in place, and an inserted row would block it) — then the whole company is one conflict. A ticker only
-    a non-basket row holds is inserted (recall, #9) and listed as SHARED."""
+    """A CIK the master has never held: insert its rows (the file's flags), unless a live-basket row
+    of another CIK holds its primary ticker (a possible successor issuer, which an inserted row
+    would block): then the whole company is one conflict. A ticker only a non-basket row holds is
+    inserted and listed as shared."""
     held = holders(primary.ticker, cik)
     if any(h.in_basket for h in held):
         plan.conflicts.append(
@@ -914,13 +867,10 @@ def _plan_new_company(plan: MasterPlan, cik: str, frows, primary: FileRow, holde
 def apply_plan(
     conn: psycopg.Connection, plan: MasterPlan, *, source: str = SOURCE
 ) -> dict[str, int]:
-    """Write ``plan`` in the CALLER's transaction (the caller commits; on any exception it must roll back):
-    the renames IN PLACE (+ their ``security_ticker_history`` rows), the identity / flag updates, the inserts,
-    then each rename's price PIN through the repair log (``price_feed_repo.apply_change``, action ``set``, author
-    ``system:rename-pin``). Then the invariant — at most one ``is_primary`` per CIK in the file — is checked
-    inside the same transaction; a violation raises ``RefreshConflict``. A rename whose row no longer holds its
-    old ticker (the master moved since the plan) raises ``RefreshConflict`` too. Returns the written counts.
-    """
+    """Write ``plan`` in the caller's transaction (the caller commits, or rolls back on an
+    exception): the renames in place, the identity and flag updates, the inserts, then each rename's
+    price pin. A CIK left with two primary rows, or a rename whose row moved since the plan, raises
+    ``RefreshConflict``. Returns the written counts."""
     tenant_id = plan.tenant_id
     pinned = 0
     for r in plan.renames:
@@ -977,12 +927,10 @@ def apply_plan(
 def write_rename(
     conn: psycopg.Connection, r: Rename, *, tenant_id: UUID, source: str = SOURCE
 ) -> None:
-    """Write ONE rename in place (the refresh's rule 1): the row's ticker, name and exchange from SEC's file,
-    ``is_primary`` TRUE, ``recorded_at`` stamped now (the newest row answers a ticker lookup), and the old -> new
-    pair appended to ``security_ticker_history`` under ``source``. ``RefreshConflict`` when the row no longer
-    holds ``r.old_ticker`` (the master moved since the plan): nothing written. The refresh's apply and the
-    steward's rename (``repositories/company_list_repo.apply_rename``) both write through here. The caller owns
-    the transaction and stamps the company (``mark_changed``)."""
+    """Write one rename in place: ticker, name and exchange from SEC's file, ``is_primary`` TRUE,
+    ``recorded_at`` now, and the old -> new pair appended to ``security_ticker_history``.
+    ``RefreshConflict`` when the row no longer holds ``r.old_ticker``: nothing written. The caller
+    owns the transaction and stamps the company."""
     with conn.cursor() as cur:
         cur.execute(
             "UPDATE security_master SET ticker = %s, name = %s, exchange = %s, is_primary = TRUE, "

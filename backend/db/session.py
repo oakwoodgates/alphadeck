@@ -58,12 +58,10 @@ def _connect_with(options: str, connect_timeout_s: float) -> psycopg.Connection:
 
 
 def connect_request() -> psycopg.Connection:
-    """A connection for ONE API request (``app.db_conn.get_conn``, the OAuth provider): like ``connect`` plus
-    ``connect_timeout`` and the session's ``statement_timeout``, ``lock_timeout`` and
-    ``idle_in_transaction_session_timeout`` (``Settings.db_*``, read now; 0 = off). They are connection OPTIONS,
-    set when the session starts: nothing is executed or committed here (unlike ``set_statement_timeout``), and a
-    rollback never undoes them. A canceled statement raises ``QueryCanceled``, a lock wait past the limit
-    ``LockNotAvailable``; the API answers both with a 503 (``app.errors``)."""
+    """A connection for one API request: like ``connect`` plus ``connect_timeout`` and the session's
+    ``statement_timeout``, ``lock_timeout`` and ``idle_in_transaction_session_timeout``
+    (``Settings.db_*``; 0 = off), set as connection options, so nothing is executed here and a
+    rollback never undoes them."""
     from domain.settings import (
         get_settings,  # late: db.session is imported by the settings' own users
     )
@@ -96,13 +94,9 @@ def connect_job() -> psycopg.Connection:
 
 
 def name_session(conn: psycopg.Connection, name: str) -> None:
-    """Name the session in ``pg_stat_activity`` (``application_name``) — what a writer that finds a company
-    lock held (``db/write_lock.py``) reports as the holder: "pid 123 (alphadeck-writer:daily-pass, …)".
-
-    COSMETIC and FAIL-OPEN: a name only makes a holder easier to recognize, so a failure here is logged and
-    swallowed — it never costs the caller its connection. Committed at once for the same reason as
-    ``set_statement_timeout`` (a ``SET`` left in an open transaction is undone by the caller's first
-    ``rollback()``); call it on a FRESH connection."""
+    """Name the session in ``pg_stat_activity`` (``application_name``), which a writer that finds a
+    company lock held reports as the holder. Fail-open: a failure is logged and swallowed. Committed
+    at once, as in ``set_statement_timeout``; call it on a fresh connection."""
     try:
         conn.execute("SELECT set_config('application_name', %s, false)", (name[:63],))
         if not conn.autocommit:
@@ -116,15 +110,10 @@ def name_session(conn: psycopg.Connection, name: str) -> None:
 
 
 def set_statement_timeout(conn: psycopg.Connection, seconds: float) -> None:
-    """Set the SESSION's ``statement_timeout`` (C2) — any single statement on ``conn`` running longer than
-    ``seconds`` is canceled by the server (``QueryCanceled``) instead of hanging its caller. ``seconds <= 0``
-    leaves the server default (no ceiling).
-
-    SESSION-level and COMMITTED here, on purpose: ``SET`` is transactional in Postgres, so a ``SET`` left in
-    an open transaction would be UNDONE by the caller's first ``rollback()`` (and the daily loop rolls back
-    on every per-thesis error). Committing right after makes the ceiling stick for the life of the session.
-    ``set_config`` rather than ``SET`` because psycopg binds parameters server-side and ``SET`` takes none.
-    Call it on a FRESH connection (it commits whatever transaction is open)."""
+    """Set the session's ``statement_timeout``: a statement on ``conn`` running longer than
+    ``seconds`` is canceled (``QueryCanceled``). ``seconds <= 0`` leaves the server default.
+    Committed here on purpose: a ``SET`` left in an open transaction is undone by the caller's first
+    ``rollback()``. Call it on a fresh connection (it commits whatever transaction is open)."""
     if seconds <= 0:
         return
     conn.execute("SELECT set_config('statement_timeout', %s, false)", (f"{int(seconds * 1000)}",))

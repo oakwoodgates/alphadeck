@@ -1,22 +1,10 @@
 """The notify seam: what the platform tells a person, and how it reaches them.
 
-``pipeline.daily`` detects MATERIAL TRANSITIONS — the state or verdict changed vs the call-of-record at or before
-the as-of — and sends each, once its record is committed, through the thesis's workspace ``Notifier``. "Material"
-is deliberately this compare and nothing subtler: trigger churn, provenance reorders, and confidence drift all
-version the calls log via ``record_if_changed`` without being transitions. The same seam carries the pass-end
-digest (``DigestEvent``), the run-health page (``HealthEvent``), the SPAC radar's announced page
-(``SpacStatusEvent``) and the editions line (``EditionCutEvent``).
-
-Two adapters. ``LogNotifier`` records every event as a log line (a log is a record, not a nag). ``SlackNotifier``
-records through it and then POSTs to incoming webhooks (``deliver``, which ``post_text`` wraps: the one
-chokepoint that escapes the text): each user's own ``user_meta.slack_webhook_url`` for their workspace's pushes
-(``notifier_for_workspace``, which also records each user's last delivery, migration 0239), else the env ``SLACK_WEBHOOK_URL`` for a workspace holding a super admin and for the ops pages (``get_notifier``). Inverse
-loudness (#7) lives in the ADAPTER, by the Q13 PUSH POLICY (``notify.policy``, operator 2026-10-17): entering Armed
-and an armed -> armed UPGRADE are loud; an armed -> armed downgrade / mixed / other change is a QUIET push; names
-newly armed inside an already-armed thesis ride ONE quiet digest per pass; a de-arm or any other quiet move is
-recorded only. A SPAC announcement is ONE push listing every matched thesis. Delivery is best-effort and never
-raises (``SlackNotifier``).
-"""
+Events: a call's transition (``TransitionEvent``), the pass-end digest (``DigestEvent``), the
+run-health page (``HealthEvent``), the SPAC radar's announced page (``SpacStatusEvent``) and the
+editions line (``EditionCutEvent``). ``LogNotifier`` records every event as a log line;
+``SlackNotifier`` records through it, then pushes through ``deliver`` by the push policy in
+``notify.policy`` (inverse loudness, invariant #7). Delivery is best-effort and never raises."""
 
 from __future__ import annotations
 
@@ -66,9 +54,8 @@ class ArmedName:
 
 
 def name_label(ticker: str | None, name: str | None, security_id: UUID | None) -> str:
-    """How a push NAMES a company — never collapsed into a count (#9, operator 2026-10-17): its ticker; else
-    ``"<company name> (no ticker)"`` from the security master; else ``"<security id> (no ticker)"`` (the
-    master read failed, or holds no row) — the one identity left, still listed, never dropped."""
+    """How a push names a company, never collapsed into a count (invariant #9): its ticker; else
+    ``"<company name> (no ticker)"``; else ``"<security id> (no ticker)"``."""
     if ticker:
         return ticker
     if name:
@@ -86,9 +73,8 @@ Timing = Literal["current", "past", "late"]
 
 
 def _timing_note(timing: Timing, asof: date) -> str:
-    """N1 — ``"(asof 2026-10-12, recorded late)"`` / ``"(asof 2026-10-12)"`` for a past or late night; ``""``
-    for tonight's (the push reads exactly as before N1). Shared by the transition push and the digest.
-    """
+    """``"(asof <date>, recorded late)"`` / ``"(asof <date>)"`` for a late or past night; ``""`` for
+    tonight's. Shared by the transition push and the digest."""
     if timing == "late":
         return f"(asof {asof}, recorded late)"
     if timing == "past":
@@ -137,8 +123,7 @@ class TransitionEvent:
 
     @property
     def timing_note(self) -> str:
-        """``"(asof 2026-10-12, recorded late)"`` / ``"(asof 2026-10-12)"`` — the night a past or late push
-        is about; ``""`` for tonight's (the push reads exactly as before N1)."""
+        """The night a past or late push is about (``_timing_note``); ``""`` for tonight's."""
         return _timing_note(self.timing, self.asof)
 
     @property
@@ -161,11 +146,9 @@ class TransitionEvent:
 
 @dataclass(frozen=True)
 class DigestThesis:
-    """One already-armed thesis's names that NEWLY armed tonight (O4), each resolved like the armed push's
-    names (ticker + distinct trigger kinds; a name with no ticker is LISTED by its company name — never
-    counted, never dropped, #9). ``names`` = the FIRST-TIME arms (never armed in this thesis on any earlier
-    honest recorded row), ``rearms`` = the RE-ARMS (armed before, de-armed, armed again — the flapping
-    names); each in the card's rank order, and a line always lists the first-time arms first."""
+    """One already-armed thesis's names that newly armed tonight: ``names`` the first-time arms,
+    ``rearms`` the names armed before, de-armed and armed again; each in the card's rank order. A
+    name with no ticker is listed by its company name, never counted (invariant #9)."""
 
     thesis_id: UUID
     thesis_name: str
@@ -179,11 +162,9 @@ class DigestThesis:
 
 @dataclass(frozen=True)
 class DigestEvent:
-    """O4 — the pass-end QUIET digest: the names that newly armed inside theses that were ALREADY Armed and
-    stayed Armed, grouped by thesis, first-time arms before re-arms (``DigestThesis``). ONE per live pass and
-    ONLY when there is at least one name (never a "nothing new" ping). A name already listed on the same
-    pass's thesis-level push for that thesis (an upgrade push lists every armed name) is not repeated here.
-    A catch-up or late pass carries N1's timing label, exactly like a transition push."""
+    """The pass-end QUIET digest: the names that newly armed inside theses already Armed, grouped by
+    thesis (``DigestThesis``), first-time arms before re-arms. A catch-up or late pass carries its
+    timing label, like a transition push."""
 
     asof: date
     theses: tuple[DigestThesis, ...]
@@ -206,9 +187,8 @@ class DigestEvent:
 
 @dataclass(frozen=True)
 class EditionCutEvent:
-    """Editions S7 — the automatic cut published a NEW Scoreboard edition (a declared rule change or a data
-    repair moved history). QUIET by design (#7): context, not a call — one plain line, no emoji, no capitals.
-    An UNEXPLAINED change never comes here: it pages through ``notify_health`` instead."""
+    """The automatic cut published a new Scoreboard edition. Quiet by design (invariant #7): one
+    plain line, no emoji."""
 
     number: int
     previous: int
@@ -239,15 +219,9 @@ class SpacThesisMatch:
 
 @dataclass(frozen=True)
 class SpacStatusEvent:
-    """One SPAC shell's deal-state transition INTO ``announced`` (a DA), for a company whose DA-class
-    filing MATCHED at least one thesis's term set. ANNOUNCED-ONLY by design (the operator's loudness call):
-    a deal announcement is the actionable milestone; ``terminated`` / ``completed`` moves are not paged.
-    The trigger is the deterministic ``radar.state.deal_state`` derive (#3 — never an LLM), and a page is
-    emitted only for a transitioned company that matched, so loudness marks the exception (#7).
-
-    Q13 — ONE event per ANNOUNCEMENT (the transitioned CIK), listing EVERY matched thesis in ``matches``
-    (sorted by thesis name). It used to be one event per (CIK, thesis): MEASURED over the radar tape through
-    2026-10-16, 221 pages for 136 announcements."""
+    """One SPAC shell's deal-state transition into ``announced`` (a DA), for a company whose
+    DA-class filing matched at least one thesis's term set: one event per announcement, listing
+    every matched thesis in ``matches``."""
 
     cik: str
     company_name: str
@@ -268,10 +242,9 @@ class SpacStatusEvent:
 
 
 def split_called_off_bit(labels: Sequence[str]) -> str:
-    """F10 — the words for the listed splits a filing NEWLY calls off, each label
-    ``pipeline.detect_splits.CalledOffSplit.label``: the page's (``HealthEvent.label``) and the Admin run row's
-    (``app/routers/admin.py::_problems``), each adding its own benign marker, so the two cannot drift.
-    """
+    """The words for the listed splits a filing newly calls off (each a
+    ``pipeline.detect_splits.CalledOffSplit.label``), shared by the page and the Admin run row so
+    the two cannot drift."""
     return (
         f"{len(labels)} listed split(s) NEWLY called off by a filing: {'; '.join(labels)} — nothing was "
         "decided on it; settle it on the Admin Splits panel"
@@ -306,25 +279,10 @@ def fundamentals_bit(
 
 @dataclass(frozen=True)
 class HealthEvent:
-    """The cron's RUN-LEVEL health, emitted once per run — but ONLY when something is notable (R4). A silent
-    daily job is a daily job you don't have: the R1 freeze went 11+ days undetected because the operator was
-    the monitoring system. This is the page. It fires on a FREEZE (a live run in which no EDGAR fetch
-    COMPLETED across the theses it processed — the cache never refreshed, or every pull failed; O5 — or in
-    which fewer than the floor of its EDGAR-eligible companies got fresh SEC data: the ratio floor), on
-    WITHHELD calls, or on thesis ERRORS; a healthy run emits nothing (``assess_health`` returns None) —
-    loudness marks the exception.
-
-    WITHHELD is split by its ACTUAL reason, because they are not the same news: ``withheld_failure`` (a TOTAL
-    ingest failure — the ingest raised or every name errored) is a real alarm; ``withheld_no_live`` (a manual
-    ``--no-live`` cache-only run, which the scheduled cron never does) is BENIGN and labeled so — a page must
-    not cry "failure" when someone just ran a dev pass by hand.
-
-    G4 — the BENCHMARK refresh counts ride here too. The SPY/IWM tape is a SHARED call-logic input
-    (``benchmark_rs``), refreshed by a fail-open passenger leg whose faults used to reach stdout only: the
-    night still produced calls, computed against a stale tape, and nothing said so. Two counts, because they
-    are different news: ``benchmark_errors`` = individual benchmark pulls that failed (a partly stale tape),
-    ``benchmark_leg_failed`` = the leg raised before producing any result (no refresh at all).
-    """
+    """The cron's run-level health, emitted only when something is notable. It pages on a freeze (no
+    completed EDGAR fetch, or too few companies with fresh SEC data: the ratio floor), on withheld
+    calls, thesis errors and benchmark-refresh faults. ``withheld_failure`` (a total ingest failure)
+    is an alarm; ``withheld_no_live`` (a manual cache-only run) is benign and labeled so."""
 
     asof: date
     theses: int
@@ -336,7 +294,7 @@ class HealthEvent:
     edgar_fetches: int  # EDGAR pulls ATTEMPTED across the roster (the artifact's `edgar_fetches`)
     # live + processed theses + ZERO completed EDGAR fetches, or too few companies fresh (the ratio floor)
     frozen: bool
-    # G4: benchmark-refresh faults — real alarms (the calls that night read a stale shared input)
+    # benchmark-refresh faults: real alarms (the calls that night read a stale shared input)
     benchmark_errors: int = 0
     benchmark_leg_failed: bool = False
     # O5 — what the freeze verdict READ: the COMPLETED EDGAR fetches (2xx bodies) across the theses the pass
@@ -352,10 +310,10 @@ class HealthEvent:
     edgar_companies: int | None = None
     edgar_companies_fresh: int | None = None
     freeze_completed_floor: float | None = None
-    # G5a/F1: names whose monitored FEED went stale since the previous evaluated pass — each entry a
-    # (kind, label) pair, so the page can group by feed and give each its own repair advice (a price tape's
-    # fix is not a fund-shares tape's). NEWLY stale only — a known-dead feed must not re-page nightly. It
-    # pages, but it is NOT a cron alarm: the run worked, the FEED has a gap to repair (see the label).
+    # names whose monitored FEED went stale since the previous evaluated pass, each a (kind, label)
+    # pair, so the page can group by feed and give each its own repair advice. Newly stale only: a
+    # known-dead feed must not re-page nightly. It pages, but it is NOT a cron alarm: the run
+    # worked, the FEED has a gap to repair.
     tape_stale_new: tuple[StaleFeedLabel, ...] = ()
     # H3 — the pass itself DIED: an unhandled exception escaped ``run_daily_pass`` (the DB unreachable at
     # connect, a bug outside the per-thesis isolation). The exception's type + a clipped first line — no
@@ -377,24 +335,23 @@ class HealthEvent:
     # unchanged — so it is benign-class like a stale feed: it pages once, never re-pages a known defect,
     # and never makes the Admin verdict unhealthy.
     split_defects_new: tuple[str, ...] = ()
-    # F10 — listed splits a filing read tonight NEWLY calls off (``pipeline/detect_splits.check_called_off``, the one
-    # matcher), each a ``"<ticker> <ratio> (<status>, first session <date>): called off by <form> <accession> (filed
-    # <date>)"`` label. Display only (nothing was decided on it; the steward settles it), so benign-class like a
-    # split-basis defect: it pages once, never re-pages a known one, and never makes the Admin verdict unhealthy.
+    # listed splits a filing read tonight newly calls off
+    # (``pipeline/detect_splits.check_called_off``, the one matcher), each a ``"<ticker> <ratio>
+    # (<status>, first session <date>): called off by <form> <accession> (filed <date>)"`` label.
+    # Display only (the steward settles it), so benign-class like a split-basis defect: it pages
+    # once, never re-pages a known one, and never makes the Admin verdict unhealthy.
     split_called_off_new: tuple[str, ...] = ()
     # T7 — members whose company now files under a NEW CIK (``pipeline/successor_cik.py``), NEW since the
     # previous evaluated pass, each a ``"<ticker> -> CIK <successor> (<8-K12B date>)"`` label. A data gap,
     # not a cron fault (the filing legs read the dead CIK; the operator's Adopt repairs it), so it is
     # benign-class like a stale feed: it pages once and never makes the Admin verdict unhealthy.
     successor_cik_new: tuple[str, ...] = ()
-    # R8-A / R8-B — Form 4/A amendments NEW since the previous evaluated pass and OWED the operator's decision
-    # (``pipeline/insider_amendment_scan.py`` — since R8-B only what the system cannot resolve: an ambiguous
-    # link touching a buy/sell inside the review horizon): ``insider_amendments_new`` NAMES every one inside
-    # tonight's signal windows (a ``"<ticker> <accession>: <disposition> — ..."`` label each, never collapsed
-    # into a count) and then the others up to the page's cap; ``insider_amendments_more`` COUNTS the rest.
-    # Benign-class (the run did its job; the decision is the operator's): it pages once, never re-pages a known
-    # one, and never makes the Admin verdict unhealthy. A SYSTEM application (the filer's own correction, or
-    # one with no signal effect) never pages.
+    # Form 4/A amendments new since the previous evaluated pass and owed the operator's decision
+    # (``pipeline/insider_amendment_scan.py``): ``insider_amendments_new`` names every one inside
+    # tonight's signal windows (a ``"<ticker> <accession>: <disposition> — ..."`` label each, never
+    # collapsed into a count), then the others up to the page's cap; ``insider_amendments_more``
+    # counts the rest. Benign-class: it pages once, never re-pages a known one, and never makes the
+    # Admin verdict unhealthy.
     insider_amendments_new: tuple[str, ...] = ()
     insider_amendments_more: int = 0
     # 0082 — insider rows NEWLY held because their filing's transaction date cannot be true
@@ -421,14 +378,9 @@ class HealthEvent:
 
     @property
     def frozen_line(self) -> str:
-        """The FROZEN problem line, shared by the page (``label``) and the Admin history
-        (``app/routers/admin.py::_problems``). O5 — when the verdict read COMPLETED fetches and pulls were
-        ATTEMPTED, it says so: "0 of 255 completed" is an EDGAR feed that delivered nothing (a blocked
-        User-Agent, an outage), not a cache that never reached out, and the two are repaired differently.
-
-        THE RATIO FLOOR — when some EDGAR data DID arrive (completed > 0) the freeze can only be the floor's
-        (too few companies got fresh data), so the line says that in plain words, with the counts it read.
-        """
+        """The FROZEN problem line, shared by the page (``label``) and the Admin history. It tells
+        the ratio floor (some EDGAR data arrived, too few companies got it) from pulls that all
+        failed and from a cache that never reached out, because each is repaired differently."""
         n = self.freeze_theses if self.freeze_theses is not None else self.theses
         if (
             self.edgar_fetches_completed
@@ -480,7 +432,7 @@ class HealthEvent:
             bits.append(f"{self.withheld_failure} call(s) WITHHELD — TOTAL INGEST FAILURE")
         if self.errored:
             bits.append(f"{self.errored} thesis error(s)")
-        # G4 — the shared-input alarms: the leg dying outright and individual pulls failing are distinct
+        # the shared-input alarms: the leg dying outright and individual pulls failing are distinct
         if self.benchmark_leg_failed:
             bits.append("BENCHMARK REFRESH LEG FAILED — the SPY/IWM tape did not refresh tonight")
         if self.benchmark_errors:
@@ -513,13 +465,11 @@ class HealthEvent:
             bits.append(
                 f"{self.withheld_no_live} call(s) withheld — no-live (a cache-only run, not an error)"
             )
-        # G5a/F1 — a FEED gap, not a cron fault, so it sits with the benign note and names what to do.
-        # ONE line per feed kind, each with its own count, names and repair (a price tape's fix is the
-        # vendor symbol; a fund-shares tape's is not), built by the shared `stale_feed_bits` so this page
-        # and the Admin run row cannot drift — they used to keep two hand-written copies in step.
-        # Why it pages at all: every price-driven detector for a dead price tape is dark until it resumes
-        # (no breakout, no SMA flip, no RVOL — and no price-based de-arm), and a dead fund-shares sample
-        # takes the sleeve's flow read quiet with it.
+        # a FEED gap, not a cron fault, so it sits with the benign note and names what to do: one
+        # line per feed kind with its own count, names and repair, built by the shared
+        # `stale_feed_bits` so this page and the Admin run row cannot drift. It pages because every
+        # price-driven detector for a dead price tape is dark until it resumes, and a dead
+        # fund-shares sample takes the sleeve's flow read quiet with it.
         bits.extend(f"{bit} — not a cron error" for bit in stale_feed_bits(self.tape_stale_new))
         # T4 — a price tape that mixes split bases (a half-adjusted island, an unadjusted reverse split, a
         # vendor flapping a bar's basis): a feed defect the operator should see before trusting that name's
@@ -530,7 +480,7 @@ class HealthEvent:
                 f"{listed(self.split_defects_new, list_budget)} — flag only (the call is unchanged), not a "
                 "cron error"
             )
-        # F10 — a filing calls off a listed split (the steward settles it): told once
+        # a filing calls off a listed split (the steward settles it): told once
         if self.split_called_off_new:
             bits.append(f"{split_called_off_bit(self.split_called_off_new)}, not a cron error")
         # T7 — the filing legs read a dead CIK for these names (Form 4 / 8-K / 13D/G missed until adopted)
@@ -540,7 +490,7 @@ class HealthEvent:
                 f"filing legs miss the other CIK's filings): {listed(self.successor_cik_new, list_budget)} — Adopt "
                 "or link on the Admin page, not a cron error"
             )
-        # R8-A / R8-B — a Form 4/A owed the operator's decision (an ambiguous one: pick the original it amends)
+        # a Form 4/A owed the operator's decision (an ambiguous one: pick the original it amends)
         if self.insider_amendments_new or self.insider_amendments_more:
             n = len(self.insider_amendments_new) + self.insider_amendments_more
             bits.append(
@@ -599,7 +549,7 @@ class LogNotifier:
         _log.warning("DIGEST %s", one_line(event.label, limit=None))
 
     def notify_edition(self, event: EditionCutEvent) -> None:
-        # editions S7 — a new Scoreboard edition is a RECORD (logged); delivery is the Slack adapter's job
+        # a new Scoreboard edition is a RECORD (logged); delivery is the Slack adapter's job
         _log.warning("EDITION %s", one_line(event.label, limit=None))
 
 
@@ -666,12 +616,11 @@ def _retry_wait(resp: Any) -> float | None:
 
 @dataclass(frozen=True)
 class Delivery:
-    """One webhook POST's outcome (``deliver``). ``detail`` is the short plain line a person reads ("Slack answered
-    404", "could not reach Slack (ConnectError)"); ``code`` is its machine-safe class, the only part ever stored
-    (``user_meta.slack_last_detail``, migration 0239): ``http_<status>``, ``timeout``, ``connection_failed`` or
-    ``error``. Neither ever carries the URL (a webhook URL is a credential) or a word of Slack's response body.
-    ``cause`` is the exception's CLASS name when the POST raised without an HTTP answer, else empty.
-    """
+    """One webhook POST's outcome (``deliver``). ``detail`` is the plain line a person reads;
+    ``code`` is its machine-safe class (``http_<status>``, ``timeout``, ``connection_failed`` or
+    ``error``), the only part ever stored. Neither carries the URL (a credential) or Slack's
+    response body. ``cause`` is the exception's class name when the POST raised without an HTTP
+    answer."""
 
     delivered: bool
     detail: str
@@ -700,18 +649,10 @@ def deliver(
     timeout: float | None = None,
     sleep: Callable[[float], None] | None = None,
 ) -> Delivery:
-    """ONE incoming-webhook POST of ``{"text": text}`` — the Slack POST path every push and the Settings page's
-    test message share — with at most ONE retry (a 429 or a 5xx; the rule and the worst case are at
-    ``RETRY_AFTER_CAP_S``). Delivered when Slack answered 2xx; the detail is a short plain line ("Slack answered
-    404", "Slack answered 503 (after one retry)", "could not reach Slack (ConnectError)") that never carries the
-    URL (a webhook URL is a credential); the code is its machine-safe class (``Delivery``). NEVER raises.
-    ``timeout`` defaults to ``http_timeout_s``; ``sleep`` (default ``_sleep``, looked up per call) is the test seam
-    for the wait.
-
-    THE CHOKEPOINT (security PR 4a): ``text`` is made inert here (``notify.escape.slack_message``: ``&``, ``<``,
-    ``>`` escaped, other control characters a space, the line breaks kept, the length capped), so no template
-    can post Slack markup it did not mean to. A template still flattens each value it interpolates
-    (``one_line``) so a value cannot forge a line."""
+    """One incoming-webhook POST of ``{"text": text}``, shared by every push and the Settings test
+    message, with at most one retry on a 429 or 5xx (``RETRY_AFTER_CAP_S``). Never raises. The
+    chokepoint: ``text`` is made inert here (``notify.escape.slack_message``), so no template can
+    post Slack markup it did not mean to. ``sleep`` is the test seam for the wait."""
     try:
         import httpx  # lazy (repo convention) — the package imports without a live HTTP client
 
@@ -803,26 +744,10 @@ def _subject(event: object) -> str:
 
 
 class SlackNotifier:
-    """The loud DELIVERY channel: an incoming-webhook POST, gated by inverse loudness (#7).
-
-    Two responsibilities, in order:
-
-    1. **RECORD every transition** — delegates to a ``LogNotifier`` so the log line still fires for every move,
-       exactly as when Slack is off (a log is a record, not a nag; the record stays regardless of delivery).
-    2. **PUSH by the Q13 policy** (``notify.policy.classify``, the rule in words there): a move INTO ``armed``
-       and an armed -> armed UPGRADE push LOUD (the 🔴 ARMED header); an armed -> armed downgrade, mixed move
-       or other verdict change pushes QUIET (no red header, worded honestly — "still armed, weaker: ...");
-       every move out of or short of armed (a de-arm, warming, incubating, managing) is a no-op for Slack,
-       still logged by (1) — Incubating never nags.
-
-    FAIL-OPEN BY CONTRACT: no method here ever raises. The callers send only after their own writes are
-    committed and outside any open transaction: ``pipeline.daily`` pushes a thesis's move only once its
-    call-of-record is committed (a record that fails sends nothing) and the digest after the loop's commits;
-    the radar's announced page follows the radar's commits; the editions jobs page or announce after the edition
-    is stored; ``notify.page`` and the crash pages touch no database. The per-thesis push, the digest, the radar,
-    the editions jobs and the crash pages also guard the call (the pass-end health page relies on this contract
-    alone). Delivery is best-effort: a Slack outage, bad URL, or network error is logged and swallowed.
-    """
+    """The loud delivery channel: an incoming-webhook POST, gated by inverse loudness (invariant
+    #7). Every event is recorded through a ``LogNotifier`` first, then pushed by
+    ``notify.policy.classify``: loud for a move into Armed or an upgrade, quiet for another armed ->
+    armed move, nothing for the rest. No method raises; delivery is best-effort."""
 
     def __init__(
         self,
@@ -885,9 +810,8 @@ class SlackNotifier:
         self._post(text, "digest", f"asof {event.asof}")
 
     def notify_edition(self, event: EditionCutEvent) -> None:
-        """Editions S7 — the QUIET line that a new Scoreboard edition was cut: ``notify_digest``'s shape (record
-        first, then one plain push, no emoji — a new edition is context, never an alarm). FAIL-OPEN like the
-        others. An unexplained change pages through ``notify_health`` and never comes here."""
+        """The quiet line that a new Scoreboard edition was cut: record first, then one plain push.
+        Fail-open."""
         self._log_sink.notify_edition(event)
         try:
             text = one_line(event.label, limit=None)
@@ -940,12 +864,8 @@ class SlackNotifier:
                     )
 
     def notify_health(self, event: HealthEvent) -> None:
-        """R4 — the DURABLE page on a bad cron night. Unlike ``notify`` (which pushes by the Q13 policy: a move
-        into Armed or an armed -> armed upgrade loud, any other armed -> armed move quiet, the rest recorded only),
-        EVERY health event pushes: it fires only when something is notable (an alarm, or a benign item the
-        operator should see once), so it is by construction the exception loudness is for. Records loud first (the log line survives regardless),
-        then best-effort pushes. FAIL-OPEN, like ``notify`` — a Slack outage can never break the cron.
-        """
+        """The page on a bad cron night. Every health event pushes, because one is emitted only when
+        something is notable. Records first, then pushes best-effort; never raises."""
         self._log_sink.notify_health(event)  # (1) record — always, before any push
         try:
             text = f"🚨 {one_line(event.push_text(), limit=None)}"
@@ -955,13 +875,9 @@ class SlackNotifier:
         self._post(text, "health notify", f"'{_subject(event)}'")
 
     def notify_spac_status(self, event: SpacStatusEvent) -> None:
-        """A thesis-matched SPAC shell reached ``announced`` (a DA). ANNOUNCED-ONLY loudness (#7): the radar
-        calls this ONLY on a →announced transition for a thesis-matched company (deterministic #3, never an
-        LLM), ONCE per announcement however many theses it matched (Q13), so — like ``notify_health`` —
-        every call is by construction the rare exception a push is for.
-        Records loud first (the log line survives regardless of delivery), then best-effort pushes. FAIL-OPEN
-        like the others: a Slack outage / bad URL / network error is logged and swallowed — this method must
-        NEVER raise, so a delivery fault can never fail the radar leg or the cron that runs it."""
+        """A thesis-matched SPAC shell reached ``announced``: one push per announcement. Records
+        first, then pushes best-effort; never raises, so a delivery fault cannot fail the radar leg.
+        """
         self._log_sink.notify_spac_status(event)  # (1) record — always, before any push
         try:
             text = self._format_spac(event)
@@ -976,15 +892,10 @@ class SlackNotifier:
 
     @staticmethod
     def _format(event: TransitionEvent) -> str:
-        """The push text for one move, by its Q13 class. LOUD (entering Armed, an upgrade) = the compact
-        company-level push: line 1 the thesis header, line 2 EVERY armed name, line 3 per-company its
-        friendly trigger tail. A name with no ticker is listed by its company name ("Acme Uranium Corp (no
-        ticker)") — never skipped, never counted (#9). It FALLS BACK to the thesis-only header line only when
-        the enrichment produced no names at all (it failed open — a push never depends on it). An upgrade's
-        header carries an explicit up marker and what improved ("ARMED ↑ now core, +2 names"). QUIET (a
-        downgrade, a mixed move, any other change while armed) = ``_format_quiet``. N1: a push about a PAST or
-        LATE night names it on the header (``timing_note``), so a catch-up's arm is never read as tonight's.
-        """
+        """The push text for one move. A loud move (``LOUD_KINDS``) gets the compact company-level
+        push: the thesis header, every armed name, then the trigger tails; a name with no ticker is
+        listed by its company name (invariant #9). With no names it falls back to the header alone.
+        Any other move is ``_format_quiet``."""
         kind = event.push_kind
         if kind not in LOUD_KINDS:
             return SlackNotifier._format_quiet(event)
@@ -1010,13 +921,9 @@ class SlackNotifier:
 
     @staticmethod
     def _format_quiet(event: TransitionEvent) -> str:
-        """A QUIET armed -> armed push (#7 — loudness is reserved for a real arm): no emoji, no red header, no
-        capitals, worded honestly. Line 1 says what moved — "still armed, weaker: core → flip; 4 → 3 names",
-        "still armed, mixed: flip → core; 2 → 1 names" (BOTH sides of an opposite-direction move), or
-        "still armed, changed" for a verdict move at the same grade and count — then the verdict arrow and
-        any timing note. Line 2, only when the card carries one, the REASON: the names no longer armed, each
-        with the de-arm signal on the new card, and the confirmation key's own detail when its grade moved.
-        """
+        """A quiet armed -> armed push (invariant #7): no emoji, no red header. Line 1 says what
+        moved (the grade and armed-count changes, or "changed"), the verdict arrow and any timing
+        note; line 2, when the card carries any, the reasons."""
         kind = event.push_kind
         parts: list[str] = []
         if grade_direction(event.from_grade, event.to_grade):
@@ -1036,10 +943,9 @@ class SlackNotifier:
 
     @staticmethod
     def _format_digest(event: DigestEvent) -> str:
-        """The QUIET digest: a plain header (+ N1's timing note), then one line per thesis in the compact #309
-        shape — ``Thesis: TICK insider buy, breakout · TICK2 (re-arm) breakout``. The FIRST-TIME arms come
-        first, unmarked; the RE-ARMS follow, marked "(re-arm)". Every name is LISTED — a name with no ticker
-        by its company name, never a count (#9)."""
+        """The quiet digest: a plain header (plus its timing note), then one line per thesis listing
+        its first-time arms, then its re-arms marked "(re-arm)". Names past the message cap are
+        summed as "+N more", never silently cut (invariant #9)."""
         head = "Newly armed in already-armed theses"
         if event.timing_note:
             head += f" {event.timing_note}"
@@ -1063,10 +969,8 @@ class SlackNotifier:
 
     @staticmethod
     def _format_spac(event: SpacStatusEvent) -> str:
-        """The compact SPAC-announced push, ONE per announcement. One matched thesis reads exactly as before
-        Q13: line 1 the company + the thesis it matched, line 2 the matched terms (the provenance behind the
-        match, #6), line 3 the DA filing link. Several matched theses: line 1 names them all, then one
-        "<thesis> matched: ..." line each, then every distinct DA link the matches cite. American English.
+        """The compact SPAC-announced push: the company and its matched theses, each thesis's
+        matched terms (the provenance, invariant #6), then every distinct DA link the matches cite.
         """
         company = one_line(event.company_name)
         who = f"{one_line(event.ticker)} ({company})" if event.ticker else company
@@ -1094,15 +998,10 @@ def notifier_for_workspace(
     recorder: DeliveryRecorder | None = None,
     on_failure: FailureHook | None = None,
 ) -> Notifier:
-    """The notifier for ONE workspace's pushes (docs/FEED_LOOP.md step 3): every enabled user's own webhook
-    (``user_meta.slack_webhook_url``) when any is set — ONE Slack adapter over all of them (deduplicated, sorted),
-    so each push reaches every user once and the log records it once; else the env ``SLACK_WEBHOOK_URL`` ONLY
-    when the workspace holds an enabled super admin (the founding operator keeps today's channel with no manual
-    step); else the LogNotifier (the record only). A plain user's workspace can never reach the env channel.
-    ``recorder`` (``DeliveryRecorder``) rides only on the users' own URLs: a post to the env channel is never
-    recorded against a user (it is not their webhook). ``on_failure`` (``FailureHook``) rides only on the env
-    channel, the operator's: a user's own webhook has its delivery record instead.
-    """
+    """The notifier for one workspace's pushes: one Slack adapter over the users' own webhooks when
+    any is set (deduplicated, sorted); else the env ``SLACK_WEBHOOK_URL`` only when
+    ``has_super_admin``; else a ``LogNotifier``. ``recorder`` rides only on the users' URLs,
+    ``on_failure`` only on the env channel."""
     unique = tuple(sorted({u for u in urls if u}))
     if unique:
         return SlackNotifier(unique, recorder=recorder)

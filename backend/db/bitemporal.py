@@ -84,27 +84,22 @@ DISPLAY_ONLY_FACT_TABLES: frozenset[str] = frozenset({"fact_filing_index", "fact
 # SINGLE no-lookahead definition across all tables (a mirror test,
 # ``test_mirror_has_no_valid_time_lookahead_corporate_events``, pins that strictness).
 #
-# ``fact_insider_txn`` deliberately does NOT special-case this onto ``COALESCE(accepted, recorded_at)``
-# (PR #283 tried that; reverted for one strict definition everywhere). ``accepted`` (the SEC acceptance
-# datetime) stays a DISPLAY + metrics column ONLY: the Scoreboard's honest ``disclosed`` line
-# (``scoreboard/overlays.py``) and the B2 disclosure-lag metric (``scoreboard/provenance.py``) read it
-# DIRECTLY, never through this gate. It must never gate the as-of read — insider rows are re-versioned in
-# place by backfills (0037/0040), so a v2 carrying the SAME ``accepted`` but a LATER ``recorded_at`` would
-# clear a ``COALESCE(accepted, …)`` gate BEFORE it was recorded, and the ``ORDER BY recorded_at DESC``
-# version-pick would then surface it — the same latent lookahead the 8-K resolve carries. Gating on
-# ``recorded_at`` closes that. (Live reads pin ``known_at = now`` where ``accepted <= recorded_at <= now``,
-# so the choice is inert on every live path; it matters only for an honest past-as-of replay.)
+# ``fact_insider_txn`` deliberately does NOT special-case this onto ``COALESCE(accepted,
+# recorded_at)``. ``accepted`` (the SEC acceptance datetime) is a display and metrics column only,
+# read directly, never through this gate: insider rows are re-versioned in place by backfills, so a
+# later version carrying the SAME ``accepted`` would clear a ``COALESCE(accepted, ...)`` gate before
+# it was recorded, and the ``recorded_at DESC`` version pick would surface it. Gating on
+# ``recorded_at`` closes that; on live reads (``known_at = now``) the choice is inert.
 #
 # The map is intentionally EMPTY — every table falls through to ``_DEFAULT_KNOWABILITY_EXPR``. It stays as
 # the injection-safe seam for any future per-table override (a trusted literal, never caller input); both
 # engines (Postgres ``_as_of`` + DuckDB ``ReplayPointInTimeData._as_of``) render whatever it returns
 # BYTE-IDENTICALLY, so the replay-parity gate stays provable.
 #
-# THIS IS THE RECORD CLOCK — the LIVE read's gate (``asof`` = today, ``known_at = now``), where it coincides
-# with the public one. HISTORY is judged on the PUBLIC clock (operator decision 2026-10-21, INVARIANTS §1):
-# a past-asof view reads with ``clock="public"``, which gates each version on its PUBLIC instant
-# (``db.public_clock`` — the filing / acceptance / settled session; a correction from its own publication)
-# instead of ``recorded_at``. The paragraphs above are the record-clock history of this gate.
+# THIS IS THE RECORD CLOCK: the live read's gate (``asof`` = today, ``known_at = now``), where it
+# coincides with the public one. History is judged on the PUBLIC clock (invariant #1): a past-asof
+# view reads with ``clock="public"``, which gates each version on its public instant
+# (``db.public_clock``) instead of ``recorded_at``.
 _KNOWABILITY_EXPR: dict[str, str] = {}
 _DEFAULT_KNOWABILITY_EXPR = "recorded_at"
 
@@ -118,47 +113,29 @@ def knowability_expr(table: str) -> str:
 
 # --- FIRST KNOWABILITY (D3a) — a re-reported, UNCHANGED number is not new knowledge ----------------------
 #
-# The XBRL fundamentals ingest versions every ``(metric, period_end, filed)``: when a later 10-Q/10-K re-reports
-# a period as its prior-year comparative, that comparative is a NEW VERSION with ``valid_from = recorded_at =
-# the later filing``, and the latest-version pick hands a detector that later date as the period's "filed". So
-# a year-old revenue inflection re-fired as fresh for another 180 days (MEASURED on prod 2026-10-16: 12,572 of
-# 14,002 later revenue versions are value-identical to the version before them; GEV's Q1-2025 revenue of
-# $8,032M was filed 2025-04-23 and re-reported 2026-04-22, and the 2026-10-01 Nuclear Buildout card cited it
-# dated 2026-04-22).
+# The XBRL fundamentals ingest versions every ``(metric, period_end, filed)``: when a later
+# 10-Q/10-K re-reports a period as its prior-year comparative, that comparative is a NEW VERSION
+# dated by the later filing, and the latest-version pick would hand a detector that later date as
+# the period's "filed", so a year-old inflection would re-fire as fresh.
 #
-# The rule (operator-approved 2026-10-16, rule (a)): a fact's knowability date is the EARLIEST knowable date
-# in the trailing run of value-identical versions that ends at the version the as-of read picked. Every input
-# is a version the as-of read could already see (``valid_from <= asof AND recorded_at <= known_at``), so a
-# version recorded after ``known_at`` can influence nothing — not the pick, not the run, not the date.
+# The rule: a fact's knowability date is the EARLIEST public date in the trailing run of
+# value-identical versions that ends at the version the as-of read picked. Every input is a version
+# the as-of read could already see, so a version recorded after ``known_at`` influences nothing.
 #
-# A version's own knowable date is its PUBLIC date — ``valid_from``, the filing's acceptance date — never the
-# day this system happened to record it (the public clock judges history; ``recorded_at`` is bookkeeping —
-# INVARIANTS.md §1, operator decision 2026-10-21, which also approved retiring the held-date term below). The
-# store stamp only bounds which rows the gate hands in (``recorded_at <= known_at``; at the live nightly's
-# ``asof = today`` the two clocks coincide). Until migration 0057 the ingest stamped ``recorded_at = filed
-# 00:00 UTC`` (a backdated stamp — MEASURED: all 120,876 prod rows), and this date read ``max(valid_from, market
-# date of recorded_at)``, a second term inert on every such row (filed 00:00 UTC is the evening BEFORE in
-# market time). The ingest now stamps the honest transaction time (``ingest.fundamentals.store_quarters``),
-# and that second term would have turned live: a name onboarded today would date every historical quarter
-# TODAY — the phantom-arm class D3a closed (a year-old inflection firing as fresh), re-opened through the
-# onboarding door — and a filing ingested days late would stay live days longer. Dating by the filing keeps
-# every signal exactly where the backdated stamp put it, on every row old and new.
+# A version's own knowable date is its PUBLIC date (``valid_from``, the filing's acceptance date),
+# never the day this system recorded it (invariant #1); ``recorded_at`` only bounds which rows the
+# gate hands in. Dating by ``recorded_at`` would date every historical quarter of a name onboarded
+# today as today.
 #
-# Equality is EXACT on the stored number (compared as float on both engines, which is lossless for these
-# integer XBRL values and keeps the Postgres numeric and the mirror's float64 in lockstep). Any nonzero
-# difference counts as new knowledge at its own date — the only choice under which an event is never dated
-# before the exact number it rests on was public. MEASURED: 0 consecutive version pairs differ by <= 1e-9
-# relative (there is no float jitter to absorb), while 7 revenue pairs differ by <= 1e-6 (a precision change:
-# 84,182,954 re-reported as 84,183,000) — those stay new knowledge, a named residual.
+# Equality is EXACT on the stored number (compared as float on both engines, lossless for these
+# integer XBRL values). Any nonzero difference is new knowledge at its own date, so an event is
+# never dated before the exact number it rests on was public.
 #
-# THE PICK is the latest FILING the read can see: versions ordered ``valid_from, recorded_at, id`` and the
-# last one wins. With the backdated stamp that was byte-for-byte the ``DISTINCT ON ... recorded_at DESC, id
-# DESC`` pick (``recorded_at`` was a strictly increasing function of ``valid_from``, so the two orders — ties
-# and all — coincide on every existing row). With the honest stamp they would not: one pass writes several
-# filings of one period in ONE transaction (MEASURED: 20,752 prod identities hold >= 2 versions written
-# together), all sharing one ``recorded_at``, and ``id`` is a random uuid — so ordering by ``recorded_at``
-# would hand the pick to a coin flip, and a late-recorded OLDER filing would outrank a newer one. The row
-# carries two more keys; detectors date, cite and age a fact by them, never by the picked ``valid_from``.
+# THE PICK is the latest FILING the read can see: versions ordered ``valid_from, recorded_at, id``,
+# the last one wins. Not ``recorded_at`` first: one pass writes several filings of one period in one
+# transaction, sharing one ``recorded_at``, so that order would let a late-recorded older filing
+# outrank a newer one. The row carries two more keys; detectors date, cite and age a fact by them,
+# never by the picked ``valid_from``.
 #
 # the first knowable date of the row's CURRENT value (a date)
 KNOWABLE_FROM = "knowable_from"
@@ -211,33 +188,11 @@ def first_knowable_versions(
     versions: Iterable[Sequence[Any]],
     partition: Sequence[str],
 ) -> list[dict[str, Any]]:
-    """Pure: every as-of-VISIBLE version of ``table`` (already gated on ``valid_from <= asof`` and the
-    knowability column ``<= known_at``) -> the latest version per natural key, annotated (D3a).
-
-    - **The version order** is ascending ``public date, recorded_at, id`` (``first_knowable_order``): the
-      latest FILING last, a same-filing re-record after its predecessor, ``id`` breaking an exact tie
-      (``str(id)`` because the mirror stores uuids as VARCHAR; canonical lowercase-hex text sorts exactly like
-      Postgres's byte-wise uuid order, so both engines break a tie identically).
-    - **The pick** is the last version in that order, all of its columns untouched. On every row stamped
-      before migration 0057 it IS the ``DISTINCT ON ... ORDER BY recorded_at DESC, id DESC`` row (module
-      note).
-    - **The run** is the trailing stretch of versions, ending at the pick, whose value columns equal the
-      pick's. A different value anywhere before it ends the run (a restatement, or a restatement reverted —
-      each is new knowledge at its own date). Only each public date's latest-recorded version takes part:
-      a superseded parse of a filing is not a separate filing (the per-filing collapse, below).
-    - **The annotation** is the run's FIRST version: its public date (``KNOWABLE_FROM`` — the earliest in
-      the run, the order being ascending by it; never the instant this system recorded it) and its filing
-      (``KNOWABLE_SOURCE``).
-
-    ``versions`` are TUPLE rows in ``columns`` order — what both engines' cursors return natively — and only
-    the picks become dicts (``{column: value}``, exactly the shape the ``dict_row`` read returned). Output
-    order follows the first appearance of each natural key — the callers' SQL orders by the partition,
-    exactly the ``DISTINCT ON`` output order. Inputs are not mutated.
-
-    Written for the basket prefetch's volume (~38k versions for a 190-name thesis): tuple rows,
-    ``itemgetter`` keys, a ``(public date, recorded_at)`` sort that falls back to the full key (``id`` too)
-    only on a tie, and no walk for a single version.
-    """
+    """Pure: every as-of-visible version of ``table`` -> the latest version per natural key (the
+    last in ``first_knowable_order``), its columns untouched, annotated with ``KNOWABLE_FROM`` /
+    ``KNOWABLE_SOURCE`` from the first version of the trailing run whose values equal the pick's
+    (one latest-recorded version per public date). ``versions`` are tuple rows in ``columns`` order;
+    output follows each key's first appearance."""
     spec = _FIRST_KNOWABILITY[table]
     columns = list(columns)
     at = {c: i for i, c in enumerate(columns)}
@@ -279,14 +234,13 @@ def first_knowable_versions(
                     key=version_order
                 )  # an exact (public date, recorded_at) tie: the id decides
             pick = group[-1]
-            # ONE version per public date — per FILING, for fundamentals — its latest-recorded: a same-filing
-            # re-parse (the revenue-label supersession, migration 0060) replaces that filing's earlier parse,
-            # exactly as the public read collapses a fact's versions sharing one public instant
-            # (``_public_read``). Without it an old tag's superseded number sitting between two filings of the
-            # current tag's number breaks the run, and the current number dates at its year-later comparative
-            # (the D3 phantom shape — late, never early). The group is in version order, so a public date's
-            # last version is its latest-recorded, and the pick (the last of all) always survives. A no-op on
-            # every filing holding one version (all of them before 0060).
+            # ONE version per public date (per FILING, for fundamentals), its latest-recorded: a
+            # same-filing re-parse replaces that filing's earlier parse, exactly as the public read
+            # collapses a fact's versions sharing one public instant (``_public_read``). Without it
+            # an old tag's superseded number sitting between two filings of the current tag's number
+            # breaks the run, and the current number dates at its year-later comparative (late,
+            # never early). The group is in version order, so a public date's last version is its
+            # latest-recorded, and the pick (the last of all) always survives.
             group = [r for r, nxt in zip(group, group[1:]) if r[pub_i] != nxt[pub_i]] + [pick]
             target = same_value(pick)
             start = len(group) - 1
@@ -311,39 +265,11 @@ def _as_of(
     tenant_id: UUID | Sequence[UUID],
     clock: Clock = "record",
 ) -> list[dict[str, Any]]:
-    """Shared bitemporal point-in-time read, scoped by ``scope_col`` — no lookahead on either axis.
-
-    ``tenant_id`` is ONE tenant or SEVERAL (``domain.scopes.as_tenants``; the caller names them through
-    ``domain.scopes.tenants_for`` — the data tenant for a DATA table, the workspace for a WORKSPACE table: one
-    tenant per table since V2). The read is ``tenant_id = ANY(...)``; the latest-version pick below
-    (``DISTINCT ON (natural key) ... ORDER BY recorded_at DESC, id DESC`` — the natural key carries no tenant)
-    would span every tenant named, which only a caller passing several ids by hand can ask for.
-
-    ``clock="public"`` (a HISTORY view — the past-asof serve path, the backfill) judges the transaction axis on
-    each version's PUBLIC instant instead of ``recorded_at`` (``_public_read``; ``db.public_clock``). The
-    default ``"record"`` is the live read, byte-for-byte what follows.
-
-    Returns the latest version (by ``recorded_at``) of each logical fact whose event time
-    (``valid_from``) is on/before ``asof`` AND whose ingest time (``recorded_at``) is on/before
-    ``known_at``. ``known_at`` is what makes replay honest: a correction recorded after it cannot
-    leak into a read pinned at an earlier transaction time. ``scope_col`` is a TRUSTED literal
-    ('security_id' / 'thesis_id') from the wrappers below, never caller input — kept injection-safe
-    via ``sql.Identifier``.
-
-    On a ``recorded_at`` tie (two versions of one natural key recorded at the same instant), the row with
-    the greater ``id`` wins: a deterministic secondary sort so the read is reproducible and the DuckDB
-    replay mirror, which applies the identical ``recorded_at DESC, id DESC`` ordering, agrees row-for-row.
-
-    A ``_FIRST_KNOWABILITY`` table (``fact_fundamentals``) reads every VISIBLE version under the SAME gate
-    and picks in Python (``first_knowable_versions``): the latest FILING held — ordered by its public date,
-    not by ``recorded_at`` — plus the D3a annotation.
-
-    ``fact_insider_txn`` is then RESOLVED against the Form 4/A amendments, links and operator decisions
-    recorded at/before ``known_at`` (R8-A, ``db.insider_resolution`` -> the pure
-    ``domain.insider_amendments.resolve_insider_rows``, shared with the replay mirror): a suppressed original
-    leaves the read, an applied correction's rows replace it, an other-issuer row is screened. A security no
-    amendment touches is returned unchanged.
-    """
+    """Shared bitemporal point-in-time read scoped by ``scope_col`` (a trusted literal): the latest
+    version of each fact with ``valid_from <= asof`` and its knowability ``<= known_at``, a tie
+    broken by the greater ``id`` as the replay mirror does. ``clock="public"`` judges each version
+    on its public instant (``_public_read``). A first-knowability table picks in Python;
+    ``fact_insider_txn`` is resolved against the Form 4/A amendments."""
     if table not in _FACT_IDENTITY:
         raise ValueError(f"unknown fact table: {table!r}")
     tenants = list(as_tenants(tenant_id))
@@ -415,11 +341,9 @@ def _first_knowable_read(
     params: dict[str, Any],
     partition: Sequence[str],
 ) -> list[dict[str, Any]]:
-    """Run an all-visible-versions query on a TUPLE-row cursor and pick + annotate through the shared pure
-    function. Tuple rows because most of the versions are discarded: only the picks are built into dicts —
-    the same ``{column: value}`` shape the ``dict_row`` read returns (MEASURED on prod, min-of-10: ~0.71 s
-    with every version built as a dict vs ~0.57 s this way, for a 190-name basket's 38k versions).
-    """
+    """Run an all-visible-versions query on a tuple-row cursor and pick and annotate through
+    ``first_knowable_versions``. Tuple rows because most versions are discarded: only the picks
+    become dicts."""
     with conn.cursor(row_factory=tuple_row) as cur:
         cur.execute(query, params)
         columns = [d.name for d in cur.description]
@@ -438,17 +362,11 @@ def _public_read(
     known_at: datetime,
     partition: Sequence[str],
 ) -> list[dict[str, Any]]:
-    """The PUBLIC-clock as-of read (a history view): every version ``where`` admits gets its public instant
-    (``db.public_clock.public_versions_sql`` — the SAME SQL the backtest's public mirror materializes), the
-    gate is ``public <= known_at``, and the pick is the NEWEST version public by then (``public DESC``, then
-    our best parse of it, ``recorded_at DESC, id DESC``). Returned rows carry ``recorded_at`` = that public
-    instant — the axis the read was judged on, exactly the mirror's rewrite, so replay parity holds row-for-row.
-
-    A ``_FIRST_KNOWABILITY`` table first collapses each fact's versions sharing one public instant to our best
-    parse (the mirror's export-time resolution), rewrites, and walks the result through the shared pure
-    ``first_knowable_versions`` — so D3a's walk orders and collapses a fact's versions on the public clock too.
-    The knowable date it returns is the run's first ``valid_from`` on either clock (the held-date term that
-    once read ``recorded_at`` is retired: module note)."""
+    """The public-clock as-of read (a history view): each version ``where`` admits gets its public
+    instant (``db.public_clock.public_versions_sql``, the SQL the backtest's public mirror
+    materializes); the gate is ``public <= known_at`` and the pick the newest version public by
+    then. Returned rows carry ``recorded_at`` = that public instant, as the mirror does, so replay
+    parity holds row-for-row."""
     versions = public_versions_sql(table, where=where)
     ident = sql.SQL(", ").join(sql.Identifier(c) for c in partition)
     pub = sql.Identifier(PUBLIC_COL)
@@ -513,14 +431,10 @@ def as_of(
 def _projection(
     table: str, partition: Sequence[str], columns: Sequence[str] | None, *, clock: Clock
 ) -> sql.Composable:
-    """The select list of the batched record-clock read: ``*``, or with ``columns`` the scope and natural-key
-    columns (``partition``) followed by the requested ones, each once.
-
-    A narrow read is the SAME rows (the ``DISTINCT ON`` pick orders on ``recorded_at, id``, which need not be
-    selected) with fewer columns. It is offered only where the pick happens in SQL on the row's own columns: the
-    record clock, a table without first knowability (its Python pick needs every column) and not the insider table
-    (its resolution rewrites whole rows). Anything else raises ``ValueError``, never a silently wider read. Column
-    names are checked against the identifier rules and quoted, never interpolated."""
+    """The select list of the batched record-clock read: ``*``, or with ``columns`` the scope and
+    natural-key columns followed by the requested ones, each once. A narrow read is offered only on
+    the record clock, for a table without first knowability and not the insider table; anything else
+    raises ``ValueError``. Column names are checked and quoted."""
     if columns is None:
         return sql.SQL("*")
     if clock != "record":
@@ -641,9 +555,9 @@ def _as_of_many(
         for row in cur.fetchall():
             out[row[scope_col]].append(row)
     if table == insider_resolution.RESOLVED_TABLE and scope_col == "security_id":
-        # R8-A — the SAME resolution the scoped ``as_of`` applies, over the whole basket in one load; the
+        # the SAME resolution the scoped ``as_of`` applies, over the whole basket in one load; the
         # floor rides along so an amended row dated before it stays out (row-for-row the scoped read
-        # trimmed in Python — the PIT fallback's rule)
+        # trimmed in Python)
         inputs = insider_resolution.load_inputs(conn, ids, known_at=known_at, tenant_id=tenants)
         for sid in ids:
             out[sid] = inputs.resolve(sid, out[sid], asof=asof, lower=valid_from_lower)
@@ -662,48 +576,11 @@ def as_of_many(
     clock: Clock = "record",
     columns: Sequence[str] | None = None,
 ) -> dict[UUID, list[dict[str, Any]]]:
-    """The BATCH twin of ``as_of``: ONE query for a whole basket of securities, the SAME bitemporal gate.
-
-    Row-for-row equivalent to calling ``as_of`` once per id — same WHERE gate (``valid_from <= asof AND
-    <knowability> <= known_at``, tenant-filtered exactly like ``_as_of``), the same latest-version-per-
-    natural-key pick, the same deterministic ``recorded_at DESC, id DESC`` tiebreak, and the same
-    within-security row ORDER: the ``DISTINCT ON`` partition is the per-security natural key with
-    ``security_id`` prefixed, so each security's partition (and its ``ORDER BY`` prefix) is exactly what
-    the scoped read sees. Returns an entry for EVERY requested id — ``[]`` when it has no rows — so a
-    caller can memoize "nothing on file" and never re-query.
-
-    ``valid_from_lower`` is an OPTIONAL event-time floor (``valid_from >= lower``): the horizon-registry
-    read bound (``signals/horizons.py``). It is version-safe on the tables it is used for because every
-    version of one logical fact shares its ``valid_from`` (``fact_price_eod``: ``valid_from = d`` and
-    ``d`` is the natural key; ``fact_insider_txn``: ``valid_from`` IS a natural-key column), so a floor
-    can only drop whole facts older than the floor — never change which VERSION of a fact wins. The
-    floor is never applied by this function on its own initiative: it is a caller-supplied, registry-
-    derived bound (or None), and a caller that trims further does so in Python (the memo rule).
-
-    A ``_FIRST_KNOWABILITY`` table reads every visible version in ONE query and picks + annotates in Python
-    (``first_knowable_versions``) — row-for-row the scoped ``as_of``. Its floor (never derived today:
-    ``fact_fundamentals`` is not a ``BOUNDED_TABLES`` member) is applied AFTER the pick, to the picked row's
-    ``valid_from``: ``valid_from`` varies across that table's versions, so a SQL floor could cut the version
-    history the run walks and date a fact later than it was knowable. Post-pick it is exactly the per-security
-    ``as_of`` trimmed in Python — the PIT fallback's own rule.
-
-    ``fact_insider_txn`` is resolved against the Form 4/A amendments exactly as the scoped ``as_of`` does
-    (R8-A), in ONE load for the whole basket, with the floor applied to the amended rows too.
-
-    ``clock="public"`` is the history read — row-for-row the scoped public ``as_of`` per id (``_public_read``).
-    Its floor rides in the SQL for every table but a first-knowability one. The horizon registry floors only
-    price and insider (``signals.horizons.BOUNDED_TABLES``), and on those two ``valid_from`` is part of the
-    identity, so the floor admits or drops a fact's versions together and the cross-version public instant is
-    unchanged. The third kind whose instant reads across versions, ``filing`` (``fact_corporate_event``,
-    ``fact_activist_stake``; identity ``accession``), can hold versions at two ``valid_from`` dates after a
-    re-date, so a floor passed for one of them by hand could split a fact: nothing passes one today
-    (``db.public_clock.public_versions_sql`` says why the ``asof`` bound is safe there).
-
-    ``columns`` (optional, the record clock only): a NARROW read — the same rows (the same gate, pick, floor and
-    order), each carrying only ``security_id``, the table's natural-key columns and ``columns`` (``_projection``;
-    the steward queue's market caps read ``d, close, volume`` of the price bars this way). ``ValueError`` on the
-    public clock, a first-knowability table or the insider table.
-    """
+    """The batch twin of ``as_of``: one query for a basket, row-for-row the per-id ``as_of`` (same
+    gate, pick, tiebreak, row order and insider resolution). Returns an entry for every requested id
+    (``[]`` when none). ``valid_from_lower`` is an optional caller-supplied event-time floor,
+    applied after the pick for a first-knowability table. ``columns`` asks for a narrow read
+    (``_projection``)."""
     return _as_of_many(
         conn,
         table,
@@ -821,23 +698,10 @@ def fact_exists(
     tenant_id: UUID | Sequence[UUID],
     **key: Any,
 ) -> bool:
-    """Is ANY version of this natural key already stored for (tenant(s), security)? ``tenant_id`` is one
-    tenant or several (``domain.scopes.tenants_for``) — the probe asks across all of them.
-
-    **This is NOT an as-of read** and must never stand in for one. It is deliberately version- AND
-    time-agnostic: no ``valid_from <= asof`` gate, no ``recorded_at <= known_at`` gate, no ``DISTINCT ON``
-    version pick. It answers exactly one question — "have we stored this fact at all?" — which is the right
-    question for a caller replaying a STATIC fixture that never restates a value (``pipeline.seed``, whose
-    demo fixtures re-run at every container boot). Anything that needs to know what a fact SAYS at a point
-    in time must call ``as_of`` / ``as_of_thesis``.
-
-    It is a guard for the CALLER, never for the writers: the ``ingest_*`` functions stay unguarded, so a
-    genuine restatement through the normal ingest paths still appends a new version (later ``recorded_at``,
-    latest-version-wins on the as-of read) — the bitemporal contract is untouched.
-
-    ``key`` names the table's ``_FACT_IDENTITY`` columns (e.g. ``source_ref=…``, ``accession=…``); a column
-    outside that identity raises.
-    """
+    """Is any version of this natural key already stored for (tenant(s), security)? Not an as-of
+    read and never a stand-in for one: no time gate, no version pick. A guard for a caller replaying
+    a static fixture (``pipeline.seed``); the ingest writers stay unguarded, so a restatement still
+    appends. ``key`` names ``_FACT_IDENTITY`` columns; any other column raises."""
     return _fact_exists(
         conn, table, scope_col="security_id", scope_id=security_id, tenant_id=tenant_id, key=key
     )

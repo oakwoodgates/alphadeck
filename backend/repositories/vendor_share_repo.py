@@ -1,15 +1,10 @@
-"""The VENDOR SHARE READING store (migration 0230): a second source's share count per company, steward evidence.
+"""The vendor share reading store: a second source's share count per company, steward evidence.
 
-Every read and write here is the DATA tenant's (``domain.scopes``): a reading is platform evidence, one record per
-company for everyone. The table is append-only (``no_update``), one reading per (company, vendor, market day of the
-read); this module offers no edit and no delete, and ``append_reading`` calls ``require_write_tenant`` before it
-writes. No commit here: the caller owns the transaction. Value-free: it stores and returns rows; the comparison
-lives in ``platform_values.vendor_check``. A reading is never a platform value and nothing on the call path reads it.
-
-The second table here is the VENDOR FILING SEARCH (migration 0231, at the foot of the module): where the vendor's
-count appears in the company's own SEC filings, one append-only row per (company, vendor, vendor count), under the
-same rules.
-"""
+DATA tenant only; append-only, one reading per (company, vendor, market day of the read);
+``append_reading`` calls ``require_write_tenant`` first. Value-free: the comparison lives in
+``platform_values.vendor_check``. A reading is never a platform value and nothing on the call path
+reads it. The vendor filing search table (at the foot) follows the same rules. The caller owns the
+transaction."""
 
 from __future__ import annotations
 
@@ -41,10 +36,9 @@ def append_reading(
     vendor: str = VENDOR_MASSIVE,
     tenant_id: UUID = DATA_TENANT_ID,
 ) -> bool:
-    """Append one reading (no commit). ``True`` = a row was written; ``False`` = the company already has a reading
-    of this vendor for ``read_on`` and nothing was written (the first reading of a day stands). Refuses a tenant
-    other than the data tenant (``ValueError``) before writing; the table's checks refuse a bad shape (an unknown
-    vendor, a count not above zero, a field on a symbol the vendor does not list)."""
+    """Append one reading (no commit). ``True`` = written; ``False`` = the company already has a
+    reading of this vendor for ``read_on`` (the first of a day stands). ``ValueError`` before
+    writing for a tenant other than the data tenant; the table's checks refuse a bad shape."""
     require_write_tenant(READING_TABLE, tenant_id)
     with conn.cursor() as cur:
         cur.execute(

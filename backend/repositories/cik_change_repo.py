@@ -1,34 +1,10 @@
-"""The security CIK change log (migration 0049, T7) — the operator's ratified re-point of a basket name's
-``security_master.cik`` to its SUCCESSOR issuer, with an EXACT inverse (WB#1). The T2 price-feed repair log
-(``price_feed_repo.py``) is the template; this is its CIK twin.
+"""The security CIK change log: the operator's re-point of a basket name's ``security_master.cik``
+to its successor issuer, with an exact inverse (WB#1).
 
-One append-only table, one pair of verbs:
-
-- ``adopt`` — re-point ``cik`` IN PLACE (``master.set_cik`` — the row id stays, so the tape, every fact, the
-  basket links and the sign-off stay attached) and refresh the CIK-dependent identity from the successor's
-  submissions through the EXISTING derivation: ``master.enrich`` with the ``parse_identity`` result the
-  nightly detector read (``pipeline/successor_cik.py``) — the ``enrich_identity`` path, never a fork — plus
-  the successor's entity name (``master.set_name``). No network: the identity arrives with the call.
-- ``undo`` — put every touched column back VERBATIM (``master.restore_cik_identity``), appending an ``undo``
-  row that names the adopt it reverses.
-
-EXACTNESS RULES (the T2 rules, kept):
-
-1. Every write locks the master row ``FOR UPDATE`` first, so two clicks on one name serialize.
-2. An undo applies only to the security's STANDING change — the newest adopt no undo reverses — and only
-   while the master still holds exactly that change's NEW values (all of ``CIK_IDENTITY_COLUMNS``). If
-   anything moved the master since (an ``enrich_identity`` run, a populate name refresh, a later change), the
-   undo REFUSES (``RepairConflict``) rather than clobber a value it did not write.
-3. The restore writes the stored prior values VERBATIM — so the touched columns come back byte-for-byte.
-
-An adopt also refuses (``RepairConflict``) when the master no longer holds the CIK the detector saw (it moved
-since the pass), when it already holds the successor, and when ANOTHER master row of the tenant already
-carries the successor CIK — re-pointing would then leave two rows on one CIK (two "primary" rows for
-``ids_for_ciks``); that is a merge of rows, which this verb does not do.
-
-Value-free by design: it stores and returns decisions; it judges nothing (which name is a successor case is
-the detector's; whether to re-point is the operator's). The caller owns the transaction.
-"""
+``adopt`` re-points ``cik`` in place (``master.set_cik``; the row id stays, so every fact stays
+attached) and refreshes the CIK-dependent identity. ``undo`` puts every touched column back
+verbatim, only for the standing change and only while the master still holds its new values. Every
+write locks the master row ``FOR UPDATE`` first. The caller owns the transaction."""
 
 from __future__ import annotations
 
@@ -147,12 +123,11 @@ def adopt(
     basis: str,
     detail: dict[str, Any] | None = None,
 ) -> CikChange:
-    """Re-point one name to its successor CIK and refresh its CIK-dependent identity (module docstring),
-    recording the master's prior + new values of every touched column (read back after the write, so the
-    row records what is actually stored). ``expected_cik`` is the CIK the detector saw on the master.
-    ``RepairConflict`` when the master moved since (its CIK is no longer ``expected_cik``), already holds
-    ``new_cik``, or another row of the tenant carries ``new_cik``; ``LookupError`` for an unknown security;
-    ``ValueError`` for a malformed CIK or a blank basis. The caller owns the transaction."""
+    """Re-point one name to its successor CIK and refresh its CIK-dependent identity, recording the
+    prior and new values of every touched column as stored. ``RepairConflict`` when the master's CIK
+    is no longer ``expected_cik``, already is ``new_cik``, or another row of the tenant carries
+    ``new_cik``; ``LookupError`` for an unknown security; ``ValueError`` for a malformed CIK or a
+    blank basis."""
     if not basis.strip():
         raise ValueError("a CIK change needs a basis")
     before = _lock(conn, security_id)

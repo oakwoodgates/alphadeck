@@ -53,24 +53,11 @@ def map_cusip(
     cache_dir: Path | None = None,
     allow_live: bool = False,
 ) -> dict[str, str]:
-    """Batch-resolve CUSIPs to their US ticker via OpenFIGI (``idType: ID_CUSIP``) — the ETF sleeve's
-    overlap upgrade: most N-PORT filers stamp NO ticker on equity holdings (measured: SMH/URA/LIT all
-    0), but a CUSIP rides essentially every US-line holding, so CUSIP→ticker is what lets the overlap
-    resolve at all. A deterministic identifier map, the same class as ``map_ticker`` (#3-safe — an ID
-    crosswalk, never a guess).
-
-    Returns ``{cusip: ticker}`` for the MAPPED subset only — a CUSIP OpenFIGI can't place on a US line
-    (foreign locals, cash/repo lines) is simply OMITTED; the caller keeps its holding visible as
-    ``unresolved`` (#9: unmapped is a shown state, never an error and never a drop).
-
-    Cache-first PER CUSIP (``cusip-<id>.json`` beside the ticker cache — the prefix keeps the two key
-    spaces from colliding), and the NO-MATCH answer is cached too (``ticker: null``): a CUSIP→ticker
-    mapping is stable, so both answers are paid for once and a re-click re-asks nothing. Uncached
-    residue with ``allow_live=False`` raises ``CacheMiss`` (the test-transport guard, as everywhere).
-    Live misses are batched into a few ``/mapping`` POSTs (jobs-per-request and request rate per
-    OpenFIGI's documented key/no-key limits, spaced by a RateLimiter) — a ~26-holding ETF is one to
-    three calls, then cached.
-    """
+    """Batch-resolve CUSIPs to their US ticker via OpenFIGI (``idType: ID_CUSIP``): a deterministic
+    identifier map for ETF holdings that carry no ticker. Returns ``{cusip: ticker}`` for the mapped
+    subset only; an unplaced CUSIP is omitted. Cache-first per CUSIP, the no-match answer cached
+    too; uncached ids with ``allow_live=False`` raise ``CacheMiss``. Live misses are batched and
+    rate-limited."""
     cache_dir = cache_dir or _DEFAULT_CACHE
     wanted: list[str] = []
     seen: set[str] = set()

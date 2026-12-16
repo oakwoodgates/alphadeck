@@ -1,23 +1,10 @@
-"""THE CIK LINEAGE of a security (S31): its current CIK plus every CIK of a company it SUCCEEDED.
+"""The CIK lineage of a security: its current CIK plus every CIK of a company it succeeded.
 
-A successor issuer (Rule 12g-3: a holding-company reorganization, a redomicile) files under a NEW CIK and keeps
-the ticker; EDGAR keeps the predecessor's filings under the OLD CIK. A reader keyed by the master's one CIK
-therefore sees a company born on the succession date. The lineage is the set of CIKs whose filings ARE this
-security's history:
-
-- the master's current ``cik``;
-- the ``prior_cik`` of every T7 adopt no undo reverses (``security_cik_change``, migration 0049) — the steward
-  ratified it when re-pointing the row, so it needs no second confirm;
-- the ``predecessor_cik`` of every confirmed link no undo reverses (``security_predecessor``, migration 0225).
-
-Nothing here judges: which CIK is a predecessor is the steward's (invariant #10), recommended by the nightly
-detector from exact identifiers only (invariant #11). An undone link or adopt leaves the lineage, so the
-filings it brought in are screened out again at read (the rows stay stored; facts are append-only).
-
-The ONE place the rule is stated: the filing legs (``pipeline/ingest_thesis.py``), the fetch-ahead, the
-insider reader's own-issuer screen (``db/insider_resolution.py``) and the replay mirror (``replay/export.py``)
-all read it from here. DATA scope: a lineage is platform identity, the same for every workspace.
-"""
+A successor issuer files under a new CIK and keeps the ticker, so a reader keyed by one CIK would
+see a company born on the succession date. The lineage is the master's ``cik``, the ``prior_cik`` of
+every unreversed successor-CIK adopt (``security_cik_change``) and the ``predecessor_cik`` of every
+unreversed confirmed link (``security_predecessor``). Nothing here judges (invariant #10). DATA
+scope."""
 
 from __future__ import annotations
 

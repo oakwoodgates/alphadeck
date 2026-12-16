@@ -78,11 +78,9 @@ def row(conn: psycopg.Connection, decision_id: UUID) -> dict | None:
 
 
 def standing(conn: psycopg.Connection, security_ids: Iterable[UUID]) -> dict[UUID, dict]:
-    """``{security_id: its STANDING row}``: the newest row that is not a ``reopen`` and that no ``reopen`` names, so
-    a reopen restores the row before it (WB#1). Each row carries ``last_count_write``: the newest ``recorded_at`` of
-    any stored share-count version of the company (set-aside and undone versions included), None with none; the
-    caller ends a row when a count was written after it (``platform_values.stale.applies``). ONE query, whatever
-    the number of ids."""
+    """``{security_id: its standing row}``: the newest row that is not a ``reopen`` and that no
+    ``reopen`` names (WB#1). Each carries ``last_count_write``, the newest ``recorded_at`` of any
+    stored share-count version of the company (None with none). One query."""
     ids = list(dict.fromkeys(security_ids))
     rows = _all(
         conn,

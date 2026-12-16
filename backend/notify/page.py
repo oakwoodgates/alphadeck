@@ -1,32 +1,10 @@
-"""The in-band FAILURE PAGE (H3, 2026-10-16) — ``python -m notify.page --asof YYYY-MM-DD --reason "..."``.
+"""The in-band failure page: ``python -m notify.page --asof YYYY-MM-DD --reason "..."``.
 
-R4's ``HealthEvent`` pages from INSIDE a pass that finished, so a pass that died, hung, or never reached the
-database had no voice at all. MEASURED: the 10-12 run killed mid-way at 22:42 (a WSL auto-update took the VM
-down) and the 10-01 boot catch-up lost to the cold-start DB race both paged NOTHING; the operator found out
-by hand. When a pass fails but the box stays up (a crash, an OOM kill, a DB that drops mid-run, a hang the
-shell's timeout stops, a boot that cannot reach the DB as on 10-01), the cron sidecar's SHELL
-(``scripts/daily_cron.sh``) is still standing, so it calls this CLI once the night has failed for good: the
-scheduled run's ONE retry failed, the boot catch-up's retry failed, a catch-up night failed, or a backup
-failed. A box that goes down entirely (10-12: the VM itself was killed) can page nothing from inside; that
-is the external heartbeat's job (H2, the same script).
-
-Three properties, each load-bearing:
-
-- **It needs no database.** The fault being paged is often the database itself (refused, starting up, gone),
-  so this module imports nothing from ``db`` / ``repositories`` / ``pipeline`` and opens no connection. A
-  test pins it: importing ``notify.page`` in a fresh interpreter loads neither ``db`` nor ``psycopg``.
-- **It never raises, and it always exits 0.** The shell treats it as fire-and-forget on a path that must
-  never block the loop; a page that crashed would just be a second silent failure. Delivery faults are
-  LOGGED (the Slack adapter's own fail-open warning, or this module's fallback lines), never propagated.
-- **The message carries no thesis names.** The shell composes the reason from the as-of, the failure shape
-  and an exit code; nothing here reads a thesis, so nothing here can leak one.
-
-Delivery rides the EXISTING seam, so the channel choice stays in one place: a ``RunFailurePage`` (a
-``HealthEvent`` whose label is the reason) goes through ``get_notifier().notify_health`` — Slack when
-``SLACK_WEBHOOK_URL`` is set, else the LogNotifier's loud ``CRON HEALTH`` line. If that seam cannot even be
-built (``get_settings()`` raising on a malformed env value, the same fault that would also have failed the
-pass), a last-resort stdlib POST to the raw ``SLACK_WEBHOOK_URL`` keeps the page from dying with it.
-"""
+The cron shell (``scripts/daily_cron.sh``) calls it once a night has failed for good, so a pass that
+died or never reached the database still pages. It needs no database (a test pins that importing it
+loads neither ``db`` nor ``psycopg``), never raises, always exits 0 and reads no thesis. It pages
+through ``get_notifier().notify_health``; when that seam cannot be built, a stdlib POST to
+``SLACK_WEBHOOK_URL`` is the fallback."""
 
 from __future__ import annotations
 
@@ -55,13 +33,9 @@ _FALLBACK_TIMEOUT_S = 10.0
 
 @dataclass(frozen=True)
 class RunFailurePage(HealthEvent):
-    """A run-level health page whose news is ONE failure the shell observed, not a pass's counts.
-
-    A ``HealthEvent`` subclass so it rides ``Notifier.notify_health`` unchanged on every adapter (the
-    LogNotifier records ``label`` loud; the SlackNotifier pushes ``🚨 {label}``). The inherited counts are
-    zero by construction: no pass reported them, and ``label`` deliberately ignores them. ``asof`` may be
-    ``None`` when the shell's date did not parse; the page still goes out.
-    """
+    """A health page whose news is one failure the shell observed, not a pass's counts. A
+    ``HealthEvent`` subclass so it rides ``Notifier.notify_health``; ``label`` ignores the inherited
+    counts. ``asof`` may be ``None`` when the shell's date did not parse."""
 
     reason: str = _DEFAULT_REASON
 
@@ -123,13 +97,9 @@ def _fallback_post(text: str) -> None:
 
 
 def send_page(asof: date | None, reason: str | None, *, notifier: Notifier | None = None) -> bool:
-    """Deliver ONE failure page. Returns True when the notify seam took it (its adapter then owns delivery
-    and logs its own failure), False when the seam could not be built or raised and the stdlib fallback ran
-    instead. NEVER raises.
-
-    ``notifier`` is the test seam (a fake that records the event); the CLI passes none and gets the
-    configured ``get_notifier()``, resolved here so a broken Settings lands in the fallback, not a raise.
-    """
+    """Deliver one failure page. True when the notify seam took it; False when the seam could not be
+    built or raised and the stdlib fallback ran. Never raises. ``notifier`` is the test seam;
+    without it ``get_notifier()`` is resolved here, so a broken Settings lands in the fallback."""
     event = failure_event(asof, reason)
     try:
         sink = notifier if notifier is not None else get_notifier()
@@ -155,7 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     saying the call itself was malformed, because the shell only calls this when something already failed.
     """
     logging.basicConfig(level=logging.INFO, format="notify.page %(levelname)s: %(message)s")
-    # W0/S5: INFO on the root would otherwise let httpx log the full webhook URL of every page it posts
+    # INFO on the root would otherwise let httpx log the full webhook URL of every page it posts
     quiet_http_loggers()
     install_redaction()
     p = _Parser(

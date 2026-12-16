@@ -1,25 +1,10 @@
-"""The insider history data flag log (migration 0226) — the ONE writer and its reads. The predecessor link log
-(``predecessor_link_repo.py``) is the template.
+"""The insider history data flag log: the one writer and its reads.
 
-One append-only table, one pair of verbs:
-
-- ``set_flag`` — record that the security's insider rows dated before ``cutoff`` may hold trades in other
-  securities of the same issuer, with the steward's note. Nothing else is written: no fact, no call.
-- ``undo`` — append an ``undo`` row naming the set row: the exact inverse (WB#1). Every read is then what it was
-  before the set. Setting it again appends a NEW set row.
-
-RULES:
-
-1. Every write locks the master row ``FOR UPDATE`` first, so two clicks on one name serialize.
-2. At most one set row stands per security: a set refuses (``FlagConflict``) while one stands; the steward undoes
-   it first (a different cutoff is a new decision, so it never silently replaces the old one).
-3. An undo applies only to a set row no undo reverses; a second undo refuses.
-4. Both writes stamp the company (``db.change_stamp.mark_changed``) in the same transaction, so the pages that keep
-   per-company pieces recompute it (``docs/DASHBOARDS.md`` rule 7).
-
-The caller owns the transaction. ``set_by`` is the steward's email: ``list_flags`` (the steward's read) returns it;
-``standing_for`` (every user-facing reader's) never selects it.
-"""
+``set_flag`` records that the security's insider rows dated before ``cutoff`` may hold trades in
+other securities of the same issuer; nothing else is written. ``undo`` appends a row naming it
+(WB#1). Every write locks the master row ``FOR UPDATE``; at most one set row stands per security
+(``FlagConflict``); both writes stamp the company. ``set_by`` is returned by ``list_flags`` only,
+never by ``standing_for``. The caller owns the transaction."""
 
 from __future__ import annotations
 

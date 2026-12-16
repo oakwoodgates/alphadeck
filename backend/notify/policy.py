@@ -1,35 +1,10 @@
-"""The Slack PUSH POLICY (Q13, operator decision 2026-10-17: O3 + O4 + SPAC grouping) — pure, no DB, no I/O.
+"""The Slack push policy: pure, no database, no I/O.
 
-Inverse loudness (#7) used to live in one line: "push iff the move lands IN ``armed``". That made any verdict
-change while a thesis STAYED armed read like a new arm — the loud red "ARMED" header — even when the setup got
-WEAKER (MEASURED: Digital Asset Treasury Complex 2026-09-23, core_entry -> starter_entry with 4 -> 2 armed names;
-Nuclear Buildout 2026-10-07, core_entry -> starter_entry with 4 -> 3). Loudness is reserved for a real arm, so
-an armed -> armed move is now CLASSIFIED before it is formatted.
-
-THE RULE (``classify``), over a ``TransitionEvent`` — emitted, as before, only when the state or verdict moved
-against the call-of-record at or before the as-of (``pipeline.daily``'s F2 baseline):
-
-- **Not into Armed** (de-arm, warming, incubating, managing) -> ``record_only``: logged, never pushed. UNCHANGED
-  from before Q13 — a de-arm has never been pushed (it is a record, not a nag), and Incubating never nags.
-- **Into Armed from any other state** -> ``armed``: LOUD, the existing "🔴 ARMED" push. UNCHANGED.
-- **Armed -> Armed** compares two numbers read straight off the CallCard:
-    * the thesis call's GRADE = ``CallCard.entry_grade`` (the weaker key, the one that drives the verdict:
-      ``flip`` < ``core``; ``None`` ranks lowest), and
-    * the ARMED-NAME COUNT = the distinct ``security_id``s in ``CallCard.armed_members``.
-  Then:
-    * something rose and nothing fell -> ``upgrade``: LOUD (the ARMED style, with an up marker and what improved);
-    * something fell and nothing rose -> ``downgrade``: QUIET ("still armed, weaker: core -> flip; 4 -> 3 names");
-    * one rose and the other fell (grade up but names down, or the reverse) -> ``mixed``: QUIET, both stated —
-      a weaker side never rides a loud header;
-    * neither moved (e.g. ``flip_only`` <-> ``starter_entry``: a validity-window change at the same grade) ->
-      ``changed``: a QUIET note.
-
-What this rule does NOT do: it never creates a push. A names-only change while the verdict holds still emits no
-``TransitionEvent`` (that baseline is unchanged); a name that arms inside an already-armed thesis reaches the
-operator through the pass-end DIGEST instead (O4 — ``DigestEvent``, one quiet message per pass, never a "nothing
-new" ping). The grade and count are carried on the event by ``pipeline.push_policy`` (enrich in daily, the
-notifier stays PURE — the #309 seam).
-"""
+``classify`` sorts a move: one not into Armed is ``record_only`` (logged, never pushed); into Armed
+from another state is ``armed`` (loud). An armed -> armed move compares the grade (``grade_rank``)
+and the armed-name count: up with nothing down is ``upgrade`` (loud); down with nothing up is
+``downgrade``, one of each ``mixed``, neither ``changed`` (all quiet). Loudness is reserved for a
+real arm (invariant #7)."""
 
 from __future__ import annotations
 

@@ -1,38 +1,10 @@
-"""In-process job registry for the ON-PROMOTE new-member ingest — kick-off → poll, so a promote never
-blocks on (or fails over) the data fetch for its newly-added basket members.
+"""In-process job registry for the on-promote new-member ingest: kick off, then poll, so a promote
+never blocks on the data fetch for its new members.
 
-A promote that adds names kicks their back-half ingest (Form 4 + 8-K + 13D/G + EOD via the SAME
-``pipeline.ingest_thesis`` unit the cron runs, scoped to the new ids) AFTER the spine commit, in a daemon
-thread with its own DB connection; the promote response carries the ``job_id`` and the FE polls
-``GET .../ingest/jobs/{job_id}``. This MIRRORS ``workbench/draft_jobs.py`` deliberately (the same state
-machine: atomic claim → run in a daemon thread → publish → poll; the same executor seam so tests run jobs
-inline; the same reaper bound) but as its OWN registry with its OWN TTLs (the ``daily_job`` precedent —
-a big starter basket's first ingest can run past the drafter's 900s), because the two guards must not
-collide: an ingest in flight must never 409 a draft, or vice versa.
-
-**The in-flight design is QUEUE-AS-ONE-FOLLOW-UP, not fail-the-kick**: one RUNNING ingest per thesis;
-a promote landing while one runs gets its new-member set queued as a single ``queued`` follow-up job
-(further promotes MERGE their ids into that same queued job — one follow-up, never a convoy), which the
-finishing run promotes to running in the same worker thread. Chosen over failing the kick because a
-promote's new members are exactly the names waiting for data — dropping them to the nightly cron would
-undo the feature the moment two Saves land close together; the merge keeps cost bounded (the cost
-thread: at most one running + one pending per thesis). A queued job whose predecessor stalls past the
-running TTL is flipped to a VISIBLE ``failed`` by the reaper (never silently stranded — the cron remains
-the backstop either way).
-
-FACTS ONLY, the cron's domain untouched: the runner ingests facts (append-only, ``recorded_at`` = now via
-the existing machinery); it never writes a call record — ``record_if_changed`` stays ``pipeline.daily``'s.
-State/verdict compute on read, so the Board updates on the next view once facts land. Fail-visible: a
-failed run is a ``failed`` job on the poll + a WARNING log with the cause, never silent. KNOWN
-LIMITATION (accepted — ``pipeline/daily_job.py``'s decision #10, same shape): the guard is in-process,
-so it cannot see the cron SIDECAR's own concurrent walk of the same thesis; an overlap is wasteful,
-never corrupting — the ingest unit is incremental/append-if-changed end-to-end.
-
-Single-process is authoritative (uvicorn pinned to ``--workers 1``; ``draft_jobs.assert_single_worker``
-already refuses env-driven scaling at app lifespan — that guard covers this registry too). A restart wipes
-the registry — an in-flight poll then 404s, which the FE shows as a visible "lost from view" line (the
-nightly cron still ingests everything; never an infinite spinner).
-"""
+The ingest runs ``pipeline.ingest_thesis`` scoped to the new ids, after the spine commit, in a
+daemon thread with its own connection. One running ingest per thesis; a promote landing meanwhile
+queues one follow-up job that later promotes merge into. Facts only, never a call record. Its own
+registry, so an ingest never 409s a draft."""
 
 from __future__ import annotations
 
@@ -94,8 +66,8 @@ class IngestJob:
 
 
 class IngestCapReached(RuntimeError):
-    """``Settings.ingest_jobs_max_running`` ingest workers are already running across all theses (security
-    hardening PR 2): each holds a database connection, so no new one starts. The promote sends its new names to the
+    """``Settings.ingest_jobs_max_running`` ingest workers are already running across all theses;
+    each holds a database connection, so no new one starts. The promote sends its new names to the
     onboarding queue instead."""
 
 
@@ -116,11 +88,9 @@ def has_room(thesis_id: UUID) -> bool:
 
 
 class IngestJobError(Exception):
-    """An ingest run failed with an OPERATOR-FACING message (e.g. the per-name partial-failure summary).
-    ``str(exc)`` is shown verbatim on the poll — the runner raises it with curated text (never a
-    stack-leak); any OTHER exception becomes the fixed sentence + a reference + a logged traceback.
-    ``detail`` is raw text a plain user must not see (the per-leg exception messages): it is logged under a
-    reference and shown to a steward only, after the message and the reference."""
+    """An ingest run failed with an operator-facing message, shown verbatim on the poll; any other
+    exception becomes a fixed sentence and a reference. ``detail`` is raw text a plain user must not
+    see: logged under the reference and shown to a steward only."""
 
     def __init__(self, message: str, *, detail: str | None = None) -> None:
         super().__init__(message)
@@ -156,13 +126,9 @@ _ABANDONED_QUEUED_ERROR = (
 
 
 def _reap_locked() -> None:
-    """Bound the registry. MUST be called holding ``_lock``. Drop a finished job past
-    ``ingest_job_finished_ttl_s``; flip a still-running job past ``ingest_job_running_ttl_s`` to
-    ``failed`` and free the slot (the abandoned-thread backstop). A QUEUED job whose predecessor
-    times out (or that exceeds the running TTL on its own) is flipped to a VISIBLE ``failed`` too
-    — its predecessor's thread is the only thing that ever starts it, so a stalled predecessor
-    must never strand it silently (the nightly cron remains the backstop).
-    """
+    """Bound the registry; call it holding ``_lock``. Drop a finished job past
+    ``ingest_job_finished_ttl_s``; fail a running job past ``ingest_job_running_ttl_s`` and free its
+    slot; fail a queued job past the running TTL too, so it is never stranded silently."""
     s = get_settings()
     now = monotonic()
     for jid in list(_jobs):
@@ -198,14 +164,10 @@ def start_ingest_job(
     *,
     executor: _Executor | None = None,
 ) -> IngestJob:
-    """Claim the thesis's ingest slot ATOMICALLY and start the job — or, when one is already RUNNING for
-    this thesis, queue the ids as the single follow-up run (merging into an existing queued job's set)
-    instead of launching a parallel one. Returns the job the caller should reference (started or queued);
-    it never raises for an in-flight run — a queued job is the answer, not a 409 (the promote must not
-    fail, and the new names must not silently wait for the cron). ``runner`` executes in the executor —
-    a daemon thread in prod, inline under tests — OUTSIDE the lock. Raises ``IngestCapReached`` (and starts
-    nothing) when it would start a new worker while ``Settings.ingest_jobs_max_running`` are running.
-    """
+    """Claim the thesis's ingest slot atomically and start the job, or, when one is running for this
+    thesis, queue the ids as the single follow-up (merging into a queued job). Returns the job to
+    reference; never raises for an in-flight run. ``runner`` executes outside the lock.
+    ``IngestCapReached`` (nothing started) at ``Settings.ingest_jobs_max_running``."""
     tid = str(thesis_id)
     with _lock:
         _reap_locked()

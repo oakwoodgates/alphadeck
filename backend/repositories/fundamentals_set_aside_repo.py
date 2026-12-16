@@ -1,21 +1,10 @@
-"""The fundamentals set-aside log (migration 0062) — append-only judgments naming stored ``fact_fundamentals``
-VERSIONS the read skips.
+"""The fundamentals set-aside log: append-only judgments naming stored ``fact_fundamentals``
+versions the read skips.
 
-``fact_fundamentals`` is append-only; a judgment made LATER about one of its rows ("the data-quality screen would
-have refused this version") lives here, beside it, with its own history.
-Two actions:
-
-- ``set_aside`` — every read of the table skips the version (``db.set_aside``: both clocks, the basket prefetch,
-  the replay mirror), so the read falls back to the version it superseded.
-- ``revoke``    — withdraws one earlier set_aside. Reversing a judgment is APPENDING, never an edit (the table
-  carries the ``no_update`` trigger) and never a delete (this module offers none).
-
-ACTIVE = a set_aside no revoke references — ``db.set_aside.ACTIVE_SQL``, stated once and used by the read and by
-every query here, so "active" cannot mean two things.
-
-Value-free by design (the repository discipline): it stores and returns judgments; it decides nothing. The rule
-that produces them is ``pipeline.set_aside_fundamentals`` (#417's own screen over the stored rows).
-"""
+``set_aside`` makes every read skip the version (``db.set_aside``), so the read falls back to the
+version it superseded; ``revoke`` withdraws one by appending, never by edit or delete. Active = a
+set_aside no revoke references (``db.set_aside.ACTIVE_SQL``). The rule that produces them is
+``pipeline.set_aside_fundamentals``."""
 
 from __future__ import annotations
 
@@ -144,18 +133,18 @@ def all_for_rule_family(conn: psycopg.Connection, family: str) -> list[SetAside]
     )
 
 
-# F7 (``pipeline.repair_filing_dates``): a revenue filing re-dated by its SEC acceptance is a new twin version
-# at the acceptance date, and its versions at the OLD (filing) date are set aside under this family so one filing
-# is never read at two dates. That is bookkeeping for a re-dated filing, not a data-quality judgment: the
-# family-less reads below (the Admin line, the Fundamentals Multiples note) leave it out, and the repair asks for
-# it by name.
+# ``pipeline.repair_filing_dates``: a revenue filing re-dated by its SEC acceptance is a new twin
+# version at the acceptance date, and its versions at the OLD (filing) date are set aside under this
+# family so one filing is never read at two dates. That is bookkeeping for a re-dated filing, not a
+# data-quality judgment: the family-less reads below leave it out, and the repair asks for it by
+# name.
 REDATE_FAMILY = "filings-dated-by-acceptance"
 _NOT_REDATE = " AND split_part(s.rule, '@', 1) <> %(redate)s"
 
 
 def active(conn: psycopg.Connection, *, family: str | None = None) -> list[SetAside]:
-    """Every ACTIVE set_aside (optionally of one rule ``family``), oldest first. Read-only. With no ``family``:
-    every family but the F7 re-dating one (``REDATE_FAMILY``) — the data-quality judgments."""
+    """Every active set_aside (optionally of one rule ``family``), oldest first. With no ``family``:
+    every family but the re-dating one (``REDATE_FAMILY``). Read-only."""
     where = ACTIVE_SQL
     if family is not None:
         where += " AND split_part(s.rule, '@', 1) = %(family)s"
@@ -165,8 +154,8 @@ def active(conn: psycopg.Connection, *, family: str | None = None) -> list[SetAs
 
 
 def count_active(conn: psycopg.Connection, *, tenant_id: UUID | None = None) -> int:
-    """How many stored versions the data-quality judgments set aside right now (optionally for one tenant;
-    never the F7 re-dating family) — the Admin page's one quiet line. Read-only."""
+    """How many stored versions the data-quality judgments set aside now (optionally for one tenant;
+    never the re-dating family). Read-only."""
     where = (
         ACTIVE_SQL
         + _NOT_REDATE

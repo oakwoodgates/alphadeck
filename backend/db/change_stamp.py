@@ -1,36 +1,11 @@
-"""The per-company CHANGE LOG (migration 0081, ``security_change``): "this company's stored data changed".
+"""The per-company change log (``security_change``): "this company's stored data changed".
 
-The dashboards' cache (``dashboards/cache.py``, docs/DASHBOARDS.md rule 7) keeps per-company pieces and whole
-pages. It learns that one company's data changed by reading this log, and drops exactly that company's
-pieces. So every event that changes a company's stored data appends a row for the company:
-
-- the company write lock's release (``db.write_lock.CompanyLock.release``): every fact ingest holds that lock
-  and releases it after its writes are committed, so the release is the "this company's write is finished"
-  event (the nightly, the fast-lane ingest, the staged history load, the per-name price pull, fundamentals,
-  benchmarks, split history);
-- every narrow writer that changes a company's stored data OUTSIDE that lock calls ``mark_changed`` in the
-  same transaction as its write (the master's identity writers, the split list, the Form 4/A decisions, the
-  ratified facts, the convertible-note terms, the price-feed repair log, the company-list refresh, the demo
-  seed's fixture bars and Form 4s).
-
-**The rule for authors:** a writer that changes a company's stored data outside the company write lock calls
-``mark_changed``, or dashboards serve that company stale.
-
-APPEND-ONLY: a stamp is an INSERT (one row per company per change), so no stamp ever waits for another and a
-rolled-back stamp never hides a committed one. Bounded by ``prune``. Bookkeeping, never a fact and never a
-history gate (invariant #1).
-
-The reader's contract: ``stamp_fingerprint`` is one aggregate, ``(max(seq), sum(seq), count)``. Every committed
-insert raises the sum, so the fingerprint moves on every committed change even when two transactions commit out
-of sequence order; a prune lowers it, which the cache also reads as a move. Never compare ``seq > last_seen``:
-a transaction that drew a lower seq can commit after one that drew a higher one.
-
-LAYERING: like ``db/write_lock.py``, this module imports only psycopg (and ``db.session`` for its CLI), so every
-writer can call it.
-
-CLI: ``python -m db.change_stamp --prune [--older-than-hours 24]`` — the cron sidecar runs it after each
-nightly pass (``scripts/daily_cron.sh``), fail-open.
-"""
+The dashboards' cache reads it to drop exactly the changed company's pieces. The company write
+lock's release stamps a company; every writer that changes a company's stored data outside that lock
+calls ``mark_changed`` in the same transaction, or dashboards serve that company stale. Append-only,
+bounded by ``prune``; bookkeeping, never a history gate. ``stamp_fingerprint`` is ``(max(seq),
+sum(seq), count)``: never compare ``seq > last_seen``, because transactions can commit out of
+sequence order."""
 
 from __future__ import annotations
 
@@ -92,14 +67,10 @@ def stamp_map(conn: psycopg.Connection) -> dict[UUID, int]:
 
 
 def prune(conn: psycopg.Connection, older_than_hours: float = DEFAULT_PRUNE_HOURS) -> int:
-    """Delete the log rows older than ``older_than_hours`` (``changed_at < now() - interval``) in the caller's
-    transaction; returns how many. Keeps the table small: the fingerprint is read on every dashboard lookup.
-
-    WHY 24 HOURS IS SAFE: the prune runs right after a nightly pass. That pass's start and finish artifacts
-    hard-clear every cache instance at its next lookup (``dashboards.cache``: a new cron run clears page entries
-    and pieces and re-reads the whole map), and a row more than 24 hours old was committed long before the pass
-    started, so no surviving cache state can still need it. A cache synced before the prune reads the lowered
-    fingerprint as a move: the pruned companies read as "gone" and their pieces drop (harmless)."""
+    """Delete the log rows older than ``older_than_hours`` in the caller's transaction; returns how
+    many. Run right after a nightly pass, whose artifacts clear every cache instance, so a row that
+    old is needed by no surviving cache state; a cache synced before the prune reads the lowered
+    fingerprint as a move."""
     if older_than_hours < 0:
         raise ValueError("older_than_hours cannot be negative")
     with conn.cursor() as cur:
