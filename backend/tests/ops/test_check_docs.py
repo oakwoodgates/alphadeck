@@ -366,11 +366,21 @@ def _dash_tree(cd, tmp_path: Path, words: int) -> list:
     return _run(cd, tmp_path, {})
 
 
-def test_dashboard_budget_warns_at_soft_and_fails_at_hard(cd, tmp_path):
+def test_reference_doc_budget_only_warns(cd, tmp_path):
     soft = _found(_dash_tree(cd, tmp_path / "soft", 420), "budgets")
     assert [(f.severity, f.key) for f in soft] == [("warn", "dashboard: over soft budget 400")]
     hard = _found(_dash_tree(cd, tmp_path / "hard", 520), "budgets")
-    assert [(f.severity, f.key) for f in hard] == [("fail", "dashboard: over hard budget 500")]
+    assert [(f.severity, f.key) for f in hard] == [("warn", "dashboard: over hard budget 500")]
+
+
+def test_skill_over_hard_budget_fails(cd, tmp_path):
+    skill = "---\nname: s\ndescription: >-\n  Use when x.\n---\n\n# S\n\n" + _words(950) + "\n"
+    _tree(tmp_path, {"AGENTS.md": "x\n", ".claude/skills/s/SKILL.md": skill})
+    keys = [
+        (f.severity, f.key)
+        for f in _found(cd.run_checks(tmp_path), "budgets", ".claude/skills/s/SKILL.md")
+    ]
+    assert ("fail", "skill: over hard budget 900") in keys
 
 
 def _always_loaded(cd, root: Path, claude_words: int, desc_words: int) -> list[tuple[str, str]]:

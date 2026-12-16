@@ -54,6 +54,9 @@ their invariants, conventions and commands are binding.
 ## Checks
 
 - `ruff check .` and `black --check .` pass from `backend\`.
+- `python scripts/check_docstrings.py --check` passes from the repo root. A docstring or comment you write is
+  short and current: what it is for and the contract the code cannot show, with no dates, PR numbers, plan
+  labels or account of how the code got here (`backend/AGENTS.md`).
 - Every run's verbatim summary line is in your report, with its wall time. "Tests pass" comes only from a run you
   executed, and the summary shows the database tests executed.
 - Every number in your report is one you ran, or is labeled proposed.

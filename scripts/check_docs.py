@@ -22,7 +22,8 @@ Checks and severities:
   DASHBOARDS rule number is 1-9.
 - ``banned`` (fail or warn per pattern, see ``BANNED_PATTERNS``): the archive is exempt from content
   rules but not from the hygiene rules (scratch paths, line numbers, machine-local paths).
-- ``budgets`` (warn over the soft budget, fail over the hard one): words per doc type, the skill
+- ``budgets`` (warn over the soft budget; over the hard one, fail for rule files and skills and warn for
+  reference docs): words per doc type, the skill
   description, and the always-loaded total (root ``AGENTS.md`` plus every skill and agent description).
 - ``parity`` (fail): every ``AGENTS.md`` has a ``CLAUDE.md`` stub beside it holding only the import;
   every ``frontend/src/dashboards/<slug>/entry.ts`` has its doc
@@ -88,6 +89,9 @@ BUDGETS = {  # type: (soft, hard) in words
     "roadmap": (1500, 2000),
     "standard": (1500, 1800),
 }
+# What every session loads, or a whole job loads, keeps a failing cap. A reference doc's budget only warns:
+# the aim there is no essays, not a word count.
+HARD_BUDGET_KINDS = frozenset({"root AGENTS.md", "nested AGENTS.md", "skill", "agent", "always-loaded"})
 CATALOGS = frozenset({"docs/DETECTORS.md", "docs/DASHBOARDS.md"})
 DESCRIPTION_BUDGET = (40, 60)
 ALWAYS_LOADED_BUDGET = (3200, 3300)
@@ -978,7 +982,7 @@ def _counted_text(rel: str, lines: list[MdLine]) -> str:
 def _budget_finding(rel: str, kind: str, words: int, budget: tuple[int, int]) -> Finding | None:
     soft, hard = budget
     if words > hard:
-        level, limit, severity = "hard", hard, "fail"
+        level, limit, severity = "hard", hard, "fail" if kind in HARD_BUDGET_KINDS else "warn"
     elif words > soft:
         level, limit, severity = "soft", soft, "warn"
     else:

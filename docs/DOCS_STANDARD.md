@@ -16,7 +16,7 @@ or edit a doc, a skill, an agent file or an `AGENTS.md`; it binds people and age
 | 5 | Plain words; see the banned patterns. | |
 | 6 | Tables for enumerations; prose for reasoning. | |
 | 7 | Status in one place. Open work lives in [ROADMAP](ROADMAP.md) only; a dashboard's status in its `entry.ts`; a switch's default in `domain/config.py` or `domain/settings.py` (a doc says "see the setting"). | |
-| 8 | Size budgets per doc type (below). A subsystem doc over 4,000 words splits. | Long docs go unread. |
+| 8 | Size budgets per doc type (below) are guidance: the checker warns. They fail only for what a session loads whole: the `AGENTS.md` files, skills and agent files. The aim is a reference with no essays, not a word count. | Long docs go unread; every session pays for the rule files. |
 | 9 | Say who can do it: a plain user, the steward, the machine (cron or a background job) or anyone signed in, for every route, control and CLI. Name the enforcing dependency (`require_super_admin`) and the test that pins it. | The most common drift. |
 | 10 | A measured number stays only if it sets a dial or a threshold. Case studies, timings and row counts go to the PR description or the rule log. | |
 | 11 | Cite headings or symbols, never line numbers. A heading that code cites is a contract: keep it verbatim or repoint every citer in the same PR. | Line numbers move. |
@@ -29,6 +29,9 @@ or edit a doc, a skill, an agent file or an `AGENTS.md`; it binds people and age
 | 18 | Plans are not reference; a plan lives in the PR description. No `Choices to confirm` sections. | |
 | 19 | One "Known limits" list per doc, current residuals only. | |
 | 20 | Re-check every kept claim against the code. A call-logic disagreement between doc and code is listed for the operator in the PR, never silently fixed either way. | The call logic is the product. |
+| 21 | Prose in code follows this standard. Docstrings and comments under `backend/` are short and current (`backend/AGENTS.md`, "Docstrings and comments are short and current"); `scripts/check_docstrings.py` holds each file to a baseline that only shrinks. | An agent that answers from a stale docstring disagrees with one that reads the code. |
+| 22 | When two sources disagree (two docs, a doc and a docstring, a flowchart and the code), the code decides and every wrong source is fixed in the same PR. Check a doc or flowchart with the `two-reader-check` skill. | A source left wrong is read again tomorrow. |
+| 23 | Agent memory is not documentation. A fact about the code goes in its owning doc or a short docstring, a procedure in a skill, an owed item in [ROADMAP](ROADMAP.md). Memory holds who the operator is and standing preferences, a few lines each, with no account of the incident behind them. | Memory loads into every session and nothing checks it against the code. |
 
 ## Banned patterns
 
@@ -127,6 +130,8 @@ cited heading or DASHBOARDS rule number matches; report only where noted below),
 `budgets`, `parity` (dashboard `entry.ts` files and their docs), `frontmatter` and `archive`.
 
 `python scripts/skills_index.py --write` regenerates `.claude/skills/INDEX.md`; CI runs its `--check`.
+`python scripts/check_docstrings.py` checks docstrings and comments under `backend/` (rule 21); CI runs it in the
+same job. `--list <path>` prints a path's findings and `--same-code <ref>` proves a cleanup changed no code.
 
 There is no baseline: every `fail` finding blocks the `docs` job; a `warn` only prints. Fix a
 finding in the PR that causes it, even a link to a doc a later PR adds.
