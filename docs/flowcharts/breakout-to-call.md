@@ -70,7 +70,7 @@ How a volume breakout on one basket member becomes (or does not become) an Armed
 | Breakout grade | `vol_ratio >= 1.5` and not (`close_strength < 0.70` with grade-down on) | core, else flip | `VB_GRADE` |
 | Follow-through score cut | Weak close; next close at or below the base high | Score multiplier minus 0.30 and minus 0.35, floored at 0; grade unchanged | `VB_GRADE` |
 | 52-week breakout | Close > max(prior 252 closes), more than 245 bars, RVOL >= 1.5 over 50 bars | core `technical_breakout`, 45 days | `B52` |
-| Laggard | A fired `technical_breakout` on another member; 30-bar return <= median - 0.15; close >= 200-day SMA | flip `laggard`, 15 days from the leader's breakout | `LAG` |
+| Laggard | A fired `technical_breakout` on another member; 30-bar return < median - 0.15; close >= 200-day SMA | flip `laggard`, 15 days from the leader's breakout | `LAG` |
 | Live filter | `next_scheduled_day(asof) <= fire date + alpha_liveness_days` | Kept in `live_entry`, else dropped | `D_LIVE` |
 | Co-location | Live conviction and live confirmation on the same security | Member in the arming pool; else one key only | `D_COLOC` |
 | Risk veto | Grade-blind risk on the member with score >= 0.7 | Member withheld; `missing[]` line | `D_VETO` |
