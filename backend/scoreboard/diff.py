@@ -1,12 +1,10 @@
 """What changed between two Scoreboard editions: computed on read, never stored.
 
-Per thesis, on the nights both editions cover: the nights the thesis's own state or card verdict
-differs, changed company-nights (armed in one only, on the watch list in one only, or a differing
-verdict, grade or exit-by while armed in both) and arm episodes paired as matched, moved, appeared or
-vanished, each scored; and a thesis the earlier edition has that the later one lacks (``lost``). The
-automatic cut (``editions.cut``) cuts on exactly this. A change's ``cause`` is filled only when the later edition was cut from the
-earlier (``editions_repo.cause_set``); otherwise it stays ``None``. Pure core: ``diff_thesis`` and
-``count``; the database seam is ``edition_diff``. Read-only.
+Per thesis, on the nights both cover: state and card-verdict nights, changed company-nights (armed
+or watched in one only, or a differing armed call), arm episodes paired and scored, and ``lost`` (the
+later edition lacks the thesis). The automatic cut cuts on this. ``cause`` is filled only when the
+later edition was cut from the earlier (``editions_repo.cause_set``). Pure core: ``diff_thesis`` and
+``count``; the database seam is ``edition_diff``.
 """
 
 from __future__ import annotations
@@ -53,10 +51,9 @@ Scorer = Callable[[Episode], Outcome | None]
 
 
 class NightRead(BaseModel):
-    """One company's read on one night in one edition. ``page`` = the page it comes from: the night itself, or
-    the edition's last page before it when it has none that night. ``watch`` = on the watch list (not armed).
-    The four call fields are filled only on an ARMED night (a company that is not armed has no call to grade).
-    """
+    """One company's read on one night in one edition. ``page`` = the page it comes from: the night itself,
+    or the edition's last page before it. ``watch`` = on the watch list, not armed. The four call fields
+    are filled only on an armed night."""
 
     page: date
     armed: bool

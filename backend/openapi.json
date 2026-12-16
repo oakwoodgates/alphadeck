@@ -33203,7 +33203,7 @@
           "name"
         ],
         "title": "EditionThesisDiffOut",
-        "description": "One thesis: the nights compared (``first_night`` -> ``last_night``, the ones BOTH editions cover; null\nwhen they share none), the pages only one edition holds (``before_only`` / ``after_only`` spans, with\n``n_outside`` unpaired runs lying wholly there \u2014 counted, never compared), the nights its own state differs\n(``n_state_nights``) and its card verdict differs (``n_verdict_nights``), ``lost`` (the earlier edition\nhas pages for the thesis and the later one has none: a change), the matched-episode count, the armed\ncompanies with nothing to list, and the companies that changed."
+        "description": "One thesis: the nights both editions cover (``first_night`` -> ``last_night``), spans only one\nholds (with ``n_outside`` runs there, never compared), nights its state or card verdict differs,\n``lost`` (the later edition has no page for it: a change), matched episodes, unchanged armed\ncompanies, and the companies that changed."
       },
       "EntryWindowsCatalystOut": {
         "properties": {

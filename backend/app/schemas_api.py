@@ -1875,13 +1875,10 @@ class EditionNightSpanOut(BaseModel):
 
 
 class EditionThesisDiffOut(BaseModel):
-    """One thesis: the nights compared (``first_night`` -> ``last_night``, the ones BOTH editions cover; null
-    when they share none), the pages only one edition holds (``before_only`` / ``after_only`` spans, with
-    ``n_outside`` unpaired runs lying wholly there — counted, never compared), the nights its own state differs
-    (``n_state_nights``) and its card verdict differs (``n_verdict_nights``), ``lost`` (the earlier edition
-    has pages for the thesis and the later one has none: a change), the matched-episode count, the armed
-    companies with nothing to list, and the companies that changed.
-    """
+    """One thesis: the nights both editions cover (``first_night`` -> ``last_night``), spans only one
+    holds (with ``n_outside`` runs there, never compared), nights its state or card verdict differs,
+    ``lost`` (the later edition has no page for it: a change), matched episodes, unchanged armed
+    companies, and the companies that changed."""
 
     thesis_id: UUID
     name: str

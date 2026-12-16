@@ -1,10 +1,9 @@
 """The automatic new-edition cut: when the Scoreboard gets a new edition (docs/EDITIONS.md).
 
-A trial runs only when the engine fingerprint differs from the last one checked for the current
-edition E, or a ``data_repair`` journal row applied since then. The rules trial re-runs E's
-``rerun`` pages at E's own cut; a repair trial compares the new edition N with E. A change of substance
-(``scoreboard.diff``: a thesis's state or card verdict, a company armed or not or on the watch list or
-not, an armed company's verdict, grades or exit-by, an arm episode, a thesis the run lacks) cuts N (E+1) and inks E; otherwise, a text-only difference included, E records
+A trial runs when the engine fingerprint differs from the last one checked for the current edition
+E, or a ``data_repair`` journal row applied since. The rules trial re-runs E's ``rerun`` pages at
+E's cut; a repair trial compares the new edition N with E. A change of substance (``scoreboard.diff``
+``count``) cuts N (E+1) and inks E; otherwise, text-only differences included, E records
 ``trial_no_change``. Dry run unless ``apply``.
 """
 
@@ -591,11 +590,10 @@ def compose_label(
 
 @dataclass
 class CutResult:
-    """One cut check. ``status``: ``no_edition`` (nothing published) · ``no_event`` (no rule change, no
-    repair: nothing ran, nothing written) · ``refused`` (one per night) · ``no_change`` (the trial found
-    no change of substance, a text-only difference included; ``trial_no_change`` recorded on apply) · ``cut`` (a new edition; stored on apply) · ``deferred``
-    (a cut is due but waits on history still loading) · ``failed`` (the trial raised — fail-open).
-    """
+    """One cut check. ``status``: ``no_edition`` (nothing published) · ``no_event`` (no rule change or
+    repair: nothing ran) · ``refused`` (one per night) · ``no_change`` (no change of substance;
+    ``trial_no_change`` on apply) · ``cut`` (a new edition; stored on apply) · ``deferred`` (waits on
+    history still loading) · ``failed`` (the trial raised; fail-open)."""
 
     status: str
     mode: str
