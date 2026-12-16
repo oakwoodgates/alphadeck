@@ -1,32 +1,10 @@
-"""N-PORT holdings for one fund SERIES — locate, fetch, parse (ETF Sleeve, Slice 2a).
+"""N-PORT holdings for one fund series: locate, fetch, parse.
 
-A fund trust files N-PORT PER SERIES under the TRUST's CIK (Global X Funds, CIK 1432353, files ~100/yr
-across all its series — LIT is exactly one series of it). The trust-level submissions JSON mixes every
-series together, so the locator uses the ONE EDGAR surface that filters by series id:
-``browse-edgar?action=getcompany&CIK=<seriesId S000…>&type=NPORT-P&output=atom`` — validated live
-(2026-07-26, LIT S000029441): one fetch returns that series' filings only. ``type=NPORT-P``
-prefix-matches ``NPORT-P/A`` amendments too; the observed real shape is an /A filed alongside (same
-day as) its original, amending the SAME report period with corrected holdings — so "latest" is
-newest-FILED first, an amendment winning a same-day tie (it is the correction).
-
-Cache classes (the key-classed freshness model, ``EdgarClient``):
-- the series→filings ATOM is MUTABLE (a new quarter's filing appends) → a non-``forms/`` key, default
-  12h TTL;
-- an accession's ``primary_doc.xml`` is IMMUTABLE (a filed document never changes) → the ``forms/``
-  cache-forever prefix. Every electronic N-PORT's primary document is literally named
-  ``primary_doc.xml`` (verified across filing agents + years: Global X 2024–2026, ARK 2026).
-
-No-lookahead (#1): ``asof`` keeps only filings with ``filed <= asof`` — the filing must have EXISTED at
-the simulated time. (The ATOM carries no period-of-report; ``filed <= asof`` is the stronger condition
-and implies the report period predates ``asof`` too, since a period ends before its filing. The parsed
-doc's ``repPdDate`` is the vintage LABEL the caller shows.)
-
-The parser is PURE (no I/O), namespaced-XML aware (local-name matching — the doc's default namespace is
-``http://www.sec.gov/edgar/nport``), and defensive: a missing/``N/A`` field is ``None``, never a crash.
-Real identifier coverage varies by FILING AGENT, measured live: Global X's LIT carries CUSIP/ISIN but
-ZERO equity tickers; ARK's ARKK carries tickers on 44/46 holdings — so a ticker-keyed overlap match is
-honest-but-sparse for some funds until the CUSIP→ticker upgrade (Slice 2b), and every unmatched holding
-must stay VISIBLE (#9), never dropped.
+A trust files N-PORT per series under its own CIK, so the locator reads the browse-edgar ATOM feed
+filtered by series id (``browse_nport_url``). ``NPORT-P`` also matches ``NPORT-P/A``; the latest is
+the newest filed, an amendment winning a tie. The ATOM is mutably cached; each
+``primary_doc.xml`` lives under ``forms/``. ``asof`` keeps only filings with ``filed <= asof``
+(invariant #1). The parser is pure and namespace-aware; a missing or ``N/A`` field is ``None``.
 """
 
 from __future__ import annotations
@@ -78,11 +56,9 @@ class Holding:
 
 @dataclass(frozen=True)
 class NportReport:
-    """A parsed N-PORT: whose holdings these are (``series_id`` — verified against the requested series
-    by the caller), the report-period vintage (``report_date`` — the as-of LABEL, ~quarter-end and ~60
-    days lagged, fine for a discovery seed), the fund's own financials (``net_assets`` = AUM, with the
-    ``total_assets``/``total_liabs`` composition it nets down from — the ETF-sleeve internals, #6;
-    measured present on every real filer, ARK/VanEck/Global X), and the positions."""
+    """A parsed N-PORT: ``series_id`` (the caller checks it against the requested series),
+    ``report_date`` (the report-period label, not a knowability date), the fund's ``net_assets``
+    with the ``total_assets`` and ``total_liabs`` it nets from, and the positions."""
 
     series_id: str | None
     report_date: date | None

@@ -1,39 +1,9 @@
-"""Which share classes count toward a company's share count, and at what weight: read from the filing's own words.
+"""Which share classes count toward a company's share count, and at what weight, by its own words.
 
-THE RULE (operator 2026-11-30, "it's all about market cap and float"; ``docs/SHARE_CLASSES.md``): a company's share
-count is the classes that share in the listed company's earnings. Up-C voting stock paired with partnership units,
-and voting-only stock, never count; a class with a fraction of the economics counts at that fraction (SES S.A.'s
-B-share, 40%); a class convertible at a ratio counts as converted (a Canadian multiple voting share, x100). The
-filing's own words are the evidence, so a weight is never assumed:
-
-- **0**: the sentence names the class and says it has no economic rights, is not a participating security, does not
-  share in earnings, dividends or distributions, or is vote-only (SPIR: "Class B common stock has no economic rights"),
-  or denies it both dividends and a share of the assets on a liquidation in one sentence (ANIP, AGMH: three explicit
-  shapes, no carve-out; such a 0 is never AUTO, ``Weighting.zero_by_denial``). A joined run of
-  classes before the statement is each its subject (ARES: "Class B ... and Class C ... are non-economic").
-- **1**: a sentence names two or more classes and says they share equally, rank pari passu, or have identical (or the
-  same, or equal) dividend, liquidation or economic rights (GOOGL, META, STDN, FHI); or the filing's per-class basic
-  EPS is the same for every counted class (``eps_per_share``, the caller's reading: every class has its own fact,
-  equal as reported). A sentence that defers its exceptions ("except as described below", BCCQ) reads equal only when
-  the exception it names is not about economics. A sentence that negates the phrase ("do not have equal rights to
-  dividends", "are not identical"), carves it out ("until", "unless", "in excess of", "for so long as") or excepts an
-  economic right ("identical, except that Class B ... receives no dividends", "other than dividend rights") leaves the
-  classes it names undecided, whatever another sentence says (a voting-only exception, VIK's "other than voting
-  rights", and a proviso for the affected class's own vote, TEM's, keep them equal).
-- **a ratio**: "N% of the economic rights of" (fraction), "N times greater than ... dividend" (multiple), or
-  "convertible into / exchangeable for N <class>" and "on a N:1 basis" (as converted, one for one included: a weight
-  of 1 that rests only on a conversion is ``ratio``, GPUS). A conversion sentence about units, an LLC or a partnership
-  is an Up-C exchange, never a ratio.
-- **the only class**: when every other class is stated to be outside earnings, the one class left is the unit (a
-  weight is relative: with one economic class there is nothing to compare it to).
-
-A class no sentence decides is ``unread``; two different readings of one class are a ``conflict``. Either way the
-weighted figure is None: the candidate offers no value and names the class (rule zero, "a flag is always better").
-A token class (at most ``token_class_max_shares`` shares and under ``token_class_max_fraction`` of the weighted total,
-CHTR's single Class B and Class C shares) whose economics are not stated is left out and named, never weighted.
-
-Pure and deterministic: regular expressions over the cleaned filing text (``converts.clean_filing_text``), no model
-(invariant 3). Every weight carries the sentence it came from (invariant 6). The caller decides the tier.
+The count is the classes that share in the listed company's earnings; a class with a fraction of the
+economics counts at that fraction. A weight is never assumed: each carries its sentence (invariant
+6). A class no sentence decides is ``unread``, two readings a ``conflict``; either leaves the figure
+None. Pure, no model (invariant 3). Rules: ``docs/SHARE_CLASSES.md``.
 """
 
 from __future__ import annotations
@@ -87,8 +57,8 @@ def parse_number(phrase: str) -> float | None:
 # a class and how the text names it
 # ---------------------------------------------------------------------------------------------------------------
 
-# The words that name a class without a letter (Canadian multiple and subordinate voting shares, SDGR's limited common
-# stock, BCYC's non-voting ordinary shares). "voting" alone never names one.
+# The words that name a class without a letter (Canadian multiple and subordinate voting shares,
+# limited common stock, non-voting ordinary shares). "voting" alone never names one.
 QUALIFIERS = (
     "subordinate",
     "multiple",
@@ -123,8 +93,9 @@ def _norm_words(words: list[str]) -> frozenset[str]:
 
 @dataclass(frozen=True)
 class ShareClass:
-    """One class on the cover: its label and count, and how the text names it: ``letter`` ("A", "B1"), ``words``
-    (the qualifiers of a named class: {"multiple", "voting"}), ``generic`` (the plain common or ordinary class).
+    """One class on the cover: its label and count, and how the text names it: ``letter`` ("A", or a
+    letter and a digit), ``words`` (the qualifiers of a named class: {"multiple", "voting"}),
+    ``generic`` (the plain common or ordinary class).
     """
 
     label: str
@@ -140,9 +111,9 @@ _LETTER_IN_RE = re.compile(r"Class([A-Z]\d?)(?![a-z])")
 def class_from_member(
     member: str | None, label: str, value: float, printed: str | None = None
 ) -> ShareClass:
-    """A cover class from its XBRL member (None: the undimensioned count), with ``printed``, the words the cover prints
-    right after the count, as an alias when they name the same class (VPG's ``CommonClassAMember`` is printed "common
-    stock")."""
+    """A cover class from its XBRL member (None: the undimensioned count), with ``printed``, the
+    words the cover prints right after the count, as an alias when they name the same class
+    (``CommonClassAMember`` printed "common stock")."""
     letter: str | None = None
     words: frozenset[str] = frozenset()
     generic = member is None
@@ -152,8 +123,8 @@ def class_from_member(
         m = _LETTER_IN_RE.search(name)
         letter = m.group(1) if m else None
         words = _norm_words(re.findall(r"[A-Z][a-z]+|[A-Z]+(?![a-z])", name))
-        # the plain common class under the filer's own name ("HeicoCommonStockMember", which HEI's text calls
-        # "Common Stock" beside its "Class A Common Stock"): no letter, no qualifier
+        # the plain common class under the filer's own name ("<Name>CommonStockMember", which the
+        # text calls "Common Stock" beside its "Class A Common Stock"): no letter, no qualifier
         if local in _GENERIC_MEMBERS or (letter is None and not words and "Common" in name):
             generic = True
     alias = class_from_phrase(printed) if printed else None
@@ -201,23 +172,24 @@ def class_from_phrase(phrase: str | None, label: str = "", value: float = 0.0) -
 # ---------------------------------------------------------------------------------------------------------------
 
 _FOREIGN = -1
-# case-insensitive: "Class A Common Stock" (DELL) as well as "class A common stock" (MSTR)
+# case-insensitive: "Class A Common Stock" as well as "class A common stock"
 _TAIL_QUAL = (
     r"(?i:(?:[\s,]+(?:"
     + _QUAL_RE
     + r"|convertible|common|ordinary|capital))*(?:\s+(?:shares?|stock|stoc\s?k))?)"
 )
-# "Class B-1" is its own class (B1), never "Class B" (IPFX's 10-Q names the post-combination company's B-1 shares)
+# "Class B-1" is its own class (B1), never "Class B"
 _LETTER_RE = re.compile(r"\b(?:[Cc]lass|[Ss]eries)\s+([A-Z](?:-?\d)?)\b" + _TAIL_QUAL)
-# "Class A, C and D Common Stock" (UHS): one mention per letter, grouped, so a statement about the list is about each
+# "Class A, C and D Common Stock": one mention per letter, grouped, so a statement about the list is
+# about each
 _LETTER_LIST_RE = re.compile(
     r"\b(?:[Cc]lass(?:es)?|[Ss]eries)\s+(?P<list>[A-Z](?:-?\d)?(?:\s*,\s*[A-Z](?:-?\d)?)*\s*,?\s*(?:and|or)\s+"
     r"[A-Z](?:-?\d)?)\b" + _TAIL_QUAL
 )
 _LIST_LETTER_RE = re.compile(r"\b[A-Z](?:-?\d)?\b")
-# A class of another entity's stock: "... shares of Class B-1 common stock of New Quantum Space" (IPFX, a SPAC
-# describing the company after its combination), "of the combined company". Such a mention never names the
-# registrant's own class.
+# A class of another entity's stock: "... shares of Class B-1 common stock of New <Name>" (a SPAC
+# describing the company after its combination), "of the combined company". Such a mention never
+# names the registrant's own class.
 _OTHER_ENTITY_RE = re.compile(
     r"^(?:[^.;]|\.(?=\d)){0,80}?\bof\s+(?:New\s+[A-Z]|the\s+(?:combined|post-combination|surviving|target)\b)",
     re.I,
@@ -230,15 +202,15 @@ _NAMED_RE = re.compile(
     re.I,
 )
 _GENERIC_RE = re.compile(r"\b(?:common stock|common shares|ordinary shares?)\b", re.I)
-# The next word after a class mention that makes it something other than stock: an Up-C's units, an LLC's
-# interests, preferred stock, warrants, notes (GLXY's "GDH LP Class A Units", LAES's "Class A Warrants").
+# The next word after a class mention that makes it something other than stock: an Up-C's units, an
+# LLC's interests, preferred stock, warrants, notes ("<Name> LP Class A Units", "Class A Warrants").
 _BLOCKER_RE = re.compile(
     r"^[\s,]*(?:units?|llc|lp\b|l\.p\.|preferred|preference|warrants?|interests?|holdco|holdings|notes?|"
     r"rights|redeemable preferred)\b",
     re.I,
 )
-# A series of preferred stock a few words on ("6.75% Series B mandatory convertible preferred stock", ARES's cover):
-# never the cover's Class B.
+# A series of preferred stock a few words on ("6.75% Series B mandatory convertible preferred
+# stock"): never the cover's Class B.
 _SERIES_PREFERRED_RE = re.compile(
     r"^(?:[\s,]+[\w%.-]+){0,4}?[\s,]+(?:preferred|preference)\b", re.I
 )
@@ -361,11 +333,12 @@ _ZERO_RE = re.compile(
     r"|\bdo(?:es)? not entitle (?:its |their |the )?holders?(?: thereof)? to (?:receive )?(?:any )?economic\b",
     re.I,
 )
-# A DIVIDEND DENIAL THAT ALSO DENIES THE LIQUIDATION RIGHT (the wording review of 2026-12-05): weight 0, but never
-# AUTO (``Weighting.zero_by_denial``, flag ``class-zero-by-denial``): wording like this always has a hole somewhere,
-# so a steward confirms it with the sentence quoted. The liquidation right must sit grammatically inside the denial,
-# in one of three shapes, and the rest of the sentence must carry no carve-out (``_DENIAL_VETO_RE``). Any other sentence
-# that denies dividends and mentions liquidation leaves the class undecided.
+# A DIVIDEND DENIAL THAT ALSO DENIES THE LIQUIDATION RIGHT: weight 0, but never AUTO
+# (``Weighting.zero_by_denial``, flag ``class-zero-by-denial``): wording like this always has a hole
+# somewhere, so a steward confirms it with the sentence quoted. The liquidation right must sit
+# grammatically inside the denial, in one of three shapes, and the rest of the sentence must carry
+# no carve-out (``_DENIAL_VETO_RE``). Any other sentence that denies dividends and mentions
+# liquidation leaves the class undecided.
 _LIQ = r"(?:liquidat\w*(?!\s+preferences?\b)|winding[- ]up|dissolution)"
 # what may follow the liquidation words in shapes (a) and (c): more of the same list and the company, then the end
 _LIQ_TAIL = (
@@ -373,20 +346,21 @@ _LIQ_TAIL = (
     r"(?:\s+(?:of\s+)?(?:the|our|its)\s+(?:Company|Corporation|Partnership|Trust)(?:[’']s)?)?\s*(?=[.;]|$)"
 )
 _DENIAL_ZERO_RE = re.compile(
-    # the older denials (on main before 2026-12-05): dividends or distributions denied
+    # dividends or distributions denied
     r"\bdo(?:es)? not (?:share|participate) in (?:the )?(?:\w+[’']s? )?(?:dividends?|distributions?)\b"
     r"|\bdo(?:es)? not entitle (?:its |their |the )?holders?(?: thereof)? to (?:receive )?(?:any )?"
     r"(?:distributions?|dividends?)\b"
     r"|\b(?:do(?:es)?|will) not have any right to receive (?:any )?dividends\b"
     r"|\bnot entitled to (?:receive )?(?:any )?dividends\b(?=[^.]{0,80}\bnot convertible\b)"
-    # (a) one negative over a coordinated list (ANIP: "not entitled to receive dividends or to participate in the
-    #     distribution of the Company's assets upon liquidation"; "... dividends or liquidation proceeds")
+    # (a) one negative over a coordinated list ("not entitled to receive dividends or to participate
+    # in the distribution of the Company's assets upon liquidation"; "... dividends or liquidation
+    # proceeds")
     r"|\bnot entitled to\s+(?:receive\s+)?(?:any\s+)?dividends?(?:\s+from\s+the\s+\w+)?,?\s+(?:or|nor)\s+(?:to\s+)?"
     r"(?:(?:participate|share)\s+in\s+|receive\s+)?(?:the\s+|any\s+)?"
     r"(?:(?:distributions?|assets|proceeds)\b(?:(?!;|\band\b|\b(?:but|however|whereas|while|although)\b)[^.])"
     r"{0,120}?\b" + _LIQ + r"|" + _LIQ + r"(?:\s+(?:proceeds|distributions?))?)" + _LIQ_TAIL +
-    # (b) enumerated under one "shall not" (AGMH: "shall not (a) receive the right to any dividend paid by the Company;
-    #     and (b) receive the right to any distribution of the surplus assets")
+    # (b) enumerated under one "shall not" ("shall not (a) receive the right to any dividend paid by
+    # the Company; and (b) receive the right to any distribution of the surplus assets")
     r"|\bshall not\s+\(a\)\s+receive[^.;]{0,80}?\bdividends?\b[^.;]{0,80};\s*(?:and|or)\s+\(b\)\s+receive"
     r"[^.;]{0,80}?\b(?:surplus assets|" + _LIQ + r")"
     r"(?:\s+of\s+(?:the|our|its)\s+(?:Company|Corporation)(?:[’']s)?)?"
@@ -409,8 +383,9 @@ _DENIAL_VETO_RE = re.compile(
     r"only upon|solely)\b",
     re.I,
 )
-# the charter a denial is "subject to" (AGMH: "Subject to our second amended and restated memorandum and articles of
-# association, shareholder(s) of Class B ..."): a reference to the governing document, not a carve-out
+# the charter a denial is "subject to" ("Subject to our second amended and restated memorandum and
+# articles of association, shareholder(s) of Class B ..."): a reference to the governing document,
+# not a carve-out
 _CHARTER_REF_RE = re.compile(
     r"\bsubject to (?:the |our |its )?[^,;.]{0,80}?(?:memorandum|articles|certificate|charter|by-?laws)\b[^,;.]*",
     re.I,
@@ -432,17 +407,17 @@ _DIVIDEND_DENIAL_RE = re.compile(
 )
 _EQUAL_RE = re.compile(
     r"\bshare (?:equally|ratably)\b|\bparticipate (?:equally|ratably)\b|\bpari passu\b|\branks? equally\b"
-    # FHI's 10-K: "have equal rights to dividends and distributions"
+    # "have equal rights to dividends and distributions"
     r"|\bequal rights (?:with respect to|to) (?:dividends|distributions|liquidation)\b"
     r"|\bidentical\b|\b(?:the )?same (?:rights|economic rights|dividend rights)\b"
     r"|\b(?:substantially )?(?:similar|equal|equivalent) (?:dividend and other )?economic rights\b",
     re.I,
 )
-# THE EQUAL GUARDS ARE BROAD AND FAIL CLOSED (the operator's standing rule, PR #769 review round 3). An "equal" reading
-# lets the machine apply a summed multi-class count with no person looking, so ANY negation, exception or carve-out
-# word anywhere in the equal sentence, before or after the equal phrase, leaves the classes it names undecided: a real
-# equal pair left undecided costs the steward one entry, a wrong "equal" costs a wrong count. Three rounds of narrowing
-# (a carry-word list, a clause-only carve-out check) each reopened a hole; there is no per-word allow-list.
+# THE EQUAL GUARDS ARE BROAD AND FAIL CLOSED. An "equal" reading lets the machine apply a summed
+# multi-class count with no person looking, so ANY negation, exception or carve-out word anywhere in
+# the equal sentence, before or after the equal phrase, leaves the classes it names undecided: a
+# real equal pair left undecided costs the steward one entry, a wrong "equal" costs a wrong count.
+# There is no per-word allow-list.
 _EQUAL_BLOCK_RE = re.compile(
     r"\b(?:not|no|never|nor|neither|without|cannot|until|unless|upon|when|provided|only|solely|after|following"
     r"|except|save\s+for|subject\s+to|other\s+than|no\s+longer|(?:for\s+)?so\s+long\s+as|in\s+excess\s+of)\b"
@@ -452,18 +427,20 @@ _EQUAL_BLOCK_RE = re.compile(
 # The ONLY exemptions: whole phrases, each shown harmless by a real filing and pinned by a test with its verbatim
 # sentence (``tests/ingest/test_class_economics.py``, "the broad equal guard"). Never a list of single words.
 _EQUAL_HARMLESS_RE = re.compile(
-    # an EPS table's heading that runs into the equal sentence (0001628280-26-017747)
+    # an EPS table's heading that runs into the equal sentence
     r"\(\s*amounts\s+in\s+thousands\s*,\s*except\s+for\s+share\s+and\s+per\s+share\s+amounts\s*\)"
-    # TEM's liquidation sentence: its opening, the creditors and preferred paid first, and the class-vote proviso
+    # a liquidation sentence: its opening, the creditors and preferred paid first, and the
+    # class-vote proviso
     r"|\bupon\s+any\s+liquidation\s*,\s*dissolution\s*,\s*or\s+winding-up\s*,"
     r"|\bremaining\s+after\s+the\s+payment\s+of\s+any\s+liabilities\b"
     r"|\bunless\s+a\s+different\s+treatment\s+is\s+approved\s+by\s+the\s+affirmative\s+vote\s+of\s+the\s+holders\s+of"
     r"\s+a\s+majority\s+of\s+the\s+outstanding\s+shares\s+of\s+such\s+affected\s+class\b",
     re.I,
 )
-# A voting-only exception ("identical, except with respect to voting, conversion, and transferability", ETOR; "other
-# than voting rights", VIK): exempt only when the exception, read to the sentence's end, names voting, no economic
-# word and no other negation or carve-out word. ", which carries ten votes," never ends it.
+# A voting-only exception ("identical, except with respect to voting, conversion, and
+# transferability"; "other than voting rights"): exempt only when the exception, read to the
+# sentence's end, names voting, no economic word and no other negation or carve-out word. ", which
+# carries ten votes," never ends it.
 _EXCEPTION_RE = re.compile(
     r"\b(?:except(?:\s+(?:that|for|with\s+respect\s+to|as\s+to|in\s+respect\s+of))?|other\s+than)\b",
     re.I,
@@ -520,7 +497,7 @@ _CONVERT_TAIL_RE = re.compile(
 _BASIS_RE = re.compile(
     r"\bon an? (\d[\d,]*)\s*(?::|-for-|\s+for\s+)\s*(?:1|one)\b(?:\s+basis)?", re.I
 )
-# "share for share" (CMCSA, UHS) and "one-to-one" (DELL) are the same 1:1
+# "share for share" and "one-to-one" are the same 1:1
 _ONE_FOR_ONE_RE = re.compile(
     r"\b(?:share[- ]for[- ]share|one[- ](?:for|to)[- ]one|1[- ](?:for|to)[- ]1|1:1)\b", re.I
 )
@@ -608,9 +585,9 @@ _EV_BEFORE = 240
 _EV_AFTER = 160
 
 
-# A period that ends an abbreviation, not a sentence ("Quantinuum Inc. on a one-to-one basis").
-# (A single capital letter is not one: "two classes of common stock, Class A and Class B. Class B common stock has no
-# economic rights", SPIR.)
+# A period that ends an abbreviation, not a sentence ("<Name> Inc. on a one-to-one basis"). (A
+# single capital letter is not one: "two classes of common stock, Class A and Class B. Class B
+# common stock has no economic rights".)
 _ABBREV_RE = re.compile(
     r"\b(?:Inc|Corp|Co|Ltd|No|Nos|Mr|Ms|Dr|St|vs|etc|U\.S|S\.A|N\.V|L\.P|N\.A)$"
 )
@@ -651,11 +628,11 @@ def _read(text: str, classes: tuple[ShareClass, ...]) -> tuple[
     set[int],
     dict[int, list[Evidence]],
 ]:
-    """Every zero statement (by class), every relation between two classes the text states, the classes whose
-    terms a sentence states without a weight read from it (``stated``: "entitled to receive dividends ... on an
-    as-converted basis", a conversion into a number of shares the sentence does not give), and every zero read from a
-    dividend-and-liquidation denial (``denied``, ``_DENIAL_ZERO_RE``), and the classes an equal statement names
-    without saying they are equal (``undecided``: negated, carved out or excepting an economic right).
+    """Every zero statement (by class), every relation between two classes, the classes whose terms
+    a sentence states without a readable weight (``stated``), the zeros read from a
+    dividend-and-liquidation denial (``denied``), the classes a carve-out keeps from denial
+    (``carved``) and the classes an equal statement names without saying they are equal
+    (``undecided``).
     """
     zero: dict[int, list[Evidence]] = {}
     undecided: dict[int, list[Evidence]] = {}
@@ -733,10 +710,10 @@ def _read(text: str, classes: tuple[ShareClass, ...]) -> tuple[
                     break
                 idx = _equal_classes(sent, ms, q)
                 if (idx is None or len(idx) < 2) and _GENERIC_SUBJECT_RE.search(sent[: q.start()]):
-                    # the subject is the classes in general: "The rights are identical, including liquidation and
-                    # dividend rights" (HIMS), "The Company has two classes of common stock that are virtually
-                    # identical in all economic respects" (HEI): the classes named before it in this sentence, else
-                    # in the sentence before
+                    # the subject is the classes in general: "The rights are identical, including
+                    # liquidation and dividend rights", "The Company has two classes of common stock
+                    # that are virtually identical in all economic respects": the classes named
+                    # before it in this sentence, else in the sentence before
                     named = {m.target for m in ms if m.end <= q.start() and m.target != _FOREIGN}
                     if len(named) < 2:
                         ps, _ = _sentence(text, max(s - 2, 0), max(s - 2, 0))
@@ -753,8 +730,8 @@ def _read(text: str, classes: tuple[ShareClass, ...]) -> tuple[
                     else:
                         edges.extend(_Edge(a, idx[0], 1.0, "equal", ev) for a in idx[1:])
                     break
-                # else the sentence's next equal phrase may name its classes ("has the same rights, powers ... and
-                # ranks equally in all matters with the Class A Common Stock", LEU)
+                # else the sentence's next equal phrase may name its classes ("has the same rights,
+                # powers ... and ranks equally in all matters with the Class A Common Stock")
         for f in _FRACTION_RE.finditer(sent):
             subj, ref = _before(ms, f.start()), _after(ms, f.end())
             if subj and ref and _FOREIGN not in (subj.target, ref.target):
@@ -794,9 +771,9 @@ def _read(text: str, classes: tuple[ShareClass, ...]) -> tuple[
     return zero, [x for x in edges if x.a != x.b], stated, denied, carved, undecided
 
 
-# "except as described below, are identical to the Class A ordinary shares" (BCCQ, a SPAC whose founder shares waive
-# their trust liquidation rights): the exceptions are stated elsewhere, so the sentence reads equal only when it names
-# its exception and that exception is about voting alone, never economics.
+# "except as described below, are identical to the Class A ordinary shares": the exceptions are
+# stated elsewhere, so the sentence reads equal only when it names its exception and that exception
+# is about voting alone, never economics.
 _DEFERRED_EXCEPT_RE = re.compile(
     r"\bexcept as (?:described|set forth|provided|noted|discussed)\s+(?:below|herein(?:after)?|hereafter)\b",
     re.I,
@@ -818,11 +795,11 @@ def _deferred_exception(sent: str) -> bool:
     return named is None or bool(_EXCEPT_ECON_RE.search(named.group("what")))
 
 
-# The classes an equal statement is about: the run of classes named just before it in its clause, joined only by
-# "and", "or", commas, "the", "our" or "holders of" (GOOGL's "Class A, Class B, and Class C stock are identical"),
-# plus one compared right after it ("the same rights ... as holders of class B common stock", MSTR; "identical to the
-# Class A ordinary shares", SAAQ). A class named earlier in another phrase is not part of it (FLYX's liquidation
-# sentence, where only Class A is "entitled to share ratably").
+# The classes an equal statement is about: the run of classes named just before it in its clause,
+# joined only by "and", "or", commas, "the", "our" or "holders of" ("Class A, Class B, and Class C
+# stock are identical"), plus one compared right after it ("the same rights ... as holders of class
+# B common stock"; "identical to the Class A ordinary shares"). A class named earlier in another
+# phrase is not part of it.
 _JOIN_RE = re.compile(r"^[\s,]*(?:(?:and|or|&)\s+)?(?:(?:the|our|holders of)\s+)*$", re.I)
 _COMPARED_RE = re.compile(
     r"^[^.;]{0,60}?\b(?:as|to|with)\s+(?:(?:that|those) of\s+)?(?:(?:the|our|other|each|holders? of)\s+)*",
@@ -854,12 +831,13 @@ def _equal_classes(sent: str, ms: list[_Mention], q: re.Match[str]) -> list[int]
     return sorted({m.target for m in run if m.target != _FOREIGN})
 
 
-# Where a statement that a class is outside earnings finds its subject. An adjective ("vote-only Class B common
-# stock", FUBO) names the class right after it; otherwise the subject is the first class named in the trigger's
-# clause (clauses end at ";" or ":", and a "because"/"since"/"as"/"while"/"whereas"/"although" clause starts anew:
-# ENHA's "computed on Class A common stock only, because Class B common stock does not participate"; a bullet "•"
-# too: SMR's glossary), or, when that clause names no class (a pronoun or a predicate joined by "and"), the clause
-# before it. A clause that names two different classes before the statement leaves it unread: never a guess.
+# Where a statement that a class is outside earnings finds its subject. An adjective ("vote-only
+# Class B common stock") names the class right after it; otherwise the subject is the first class
+# named in the trigger's clause (clauses end at ";", ":" or a bullet "•", and a "because" / "since"
+# / "as" / "while" / "whereas" / "although" clause starts anew: "computed on Class A common stock
+# only, because Class B common stock does not participate"), or, when that clause names no class (a
+# pronoun or a predicate joined by "and"), the clause before it. A clause that names two different
+# classes before the statement leaves it unread: never a guess.
 _ADJECTIVE_ZERO_RE = re.compile(r"non-?economic|vot(?:e|ing)[- ]only", re.I)
 _CLAUSE_RE = re.compile(
     r"[;:•]|,?\s+(?:because|since|as|while|whereas|although)\s+"
@@ -868,13 +846,13 @@ _CLAUSE_RE = re.compile(
 )
 
 
-# A table that runs into prose with no period ("... $ 0.28 $ 0.23 The Company's Class V Common Stock does not
-# participate", RSI): a figure followed by a capitalized word starts a new clause.
+# A table that runs into prose with no period ("... $ 0.28 $ 0.23 The Company's Class V Common Stock
+# does not participate"): a figure followed by a capitalized word starts a new clause.
 _TABLE_RUN_RE = re.compile(r"\d[\d,.)]*\s+(?=[A-Z][a-z])")
 
 
-# The adjective as a predicate ("The Class B common stock and Class C common stock are non-economic", ARES): its
-# subject is before it, found like any other statement's.
+# The adjective as a predicate ("The Class B common stock and Class C common stock are
+# non-economic"): its subject is before it, found like any other statement's.
 _PREDICATE_RE = re.compile(r"\b(?:is|are|was|were|be)\s+(?:each\s+|both\s+)?$", re.I)
 
 
@@ -895,22 +873,24 @@ def _zero_subject(sent: str, ms: list[_Mention], z: re.Match[str]) -> list[_Ment
         }
     )
     ends = [*cuts[1:], z.start()]
-    # the trigger's own clause first, then each clause before it ("Multiple Voting Shares, as defined herein, are
-    # excluded ... as they do not participate in earnings", GLAS: the subject is a pronoun's antecedent)
+    # the trigger's own clause first, then each clause before it ("Multiple Voting Shares, as
+    # defined herein, are excluded ... as they do not participate in earnings": the subject is a
+    # pronoun's antecedent)
     for lo, hi in reversed(list(zip(cuts, ends, strict=True))):
         inside = [m for m in ms if m.start >= lo and m.end <= hi]
         if inside:
-            # two different classes named before the statement in its clause: which one it is about is not read
-            # (QNT: "Each share of Class B ... for ... one share of Class A common stock and has no economic rights"),
-            # unless they are one joined run ("Class B ... and Class C ..."): then the statement is about each
+            # two different classes named before the statement in its clause: which one it is about
+            # is not read ("Each share of Class B ... for ... one share of Class A common stock and
+            # has no economic rights"), unless they are one joined run ("Class B ... and Class C
+            # ..."): then the statement is about each
             units = {("g", m.group) if m.group >= 0 else ("t", m.target) for m in inside}
             if len(units) == 1:
                 return [inside[0]]
             joins = [sent[a.end : b.start] for a, b in zip(inside, inside[1:])]
             joined = all(_JOIN_RE.match(j) for j in joins)
-            # a list has an "and" or "or" in it: two classes with only a comma between them are a contrast or a
-            # preamble ("Unlike the Class A common stock, the Class B common stock has no economic rights"), and
-            # which one the statement is about is not read (PR #769 review)
+            # a list has an "and" or "or" in it: two classes with only a comma between them are a
+            # contrast or a preamble ("Unlike the Class A common stock, the Class B common stock has
+            # no economic rights"), and which one the statement is about is not read
             listed = any(re.search(r"\b(?:and|or)\b|&", j, re.I) for j in joins)
             return inside if joined and listed else []
     nxt = _after(ms, z.end())
@@ -921,9 +901,9 @@ _EACH_N_RE = re.compile(
     r"\b(?:each|every)\s+" + _NUM + r"\s+(?:\w+\s+){0,2}?(?:shares?\s+of\s+)?(?:the\s+|our\s+)?$",
     re.I,
 )
-# An aggregate holding block ("COH owns 845,385 shares of our Class A common stock, which are convertible into 1,127
-# shares of Common Stock", MBIO): a share count before the subject without "each"/"every" is a block of shares, never
-# a per-share ratio (reading it as 1 -> 1,127 overstated MBIO by ~130x).
+# An aggregate holding block ("<Holder> owns 845,385 shares of our Class A common stock, which are
+# convertible into 1,127 shares of Common Stock"): a share count before the subject without "each" /
+# "every" is a block of shares, never a per-share ratio.
 _HOLDING_COUNT_RE = re.compile(
     r"\b(\d[\d,]*(?:\.\d+)?)\s+(?:(?:thousand|million|billion)\s+)?(?:\w+\s+){0,2}?shares\s+of\s+(?:the\s+|our\s+)?$"
     r"|\b(\d{1,3}(?:,\d{3})+)\s+(?:the\s+|our\s+)?$",
@@ -940,8 +920,8 @@ def _conversion(
     if subj is None or subj.target == _FOREIGN:
         return None
     rest = sent[c.end() : c.end() + 200]
-    # "Each ten shares of Class B ordinary shares are convertible ... into one share of Class A" (SRAD): N of the
-    # subject convert into M of the target, so one subject share is M/N
+    # "Each ten shares of Class B ordinary shares are convertible ... into one share of Class A": N
+    # of the subject convert into M of the target, so one subject share is M/N
     prefix = sent[max(0, subj.start - 60) : subj.start]
     per = _EACH_N_RE.search(prefix)
     each = parse_number(per.group(1)) if per else 1.0
@@ -965,8 +945,9 @@ def _conversion(
     for hit, k in ((basis, None), (one, 1.0)):
         if hit is None:
             continue
-        # the target is the first class after the verb, before the basis ("convertible to Class A shares on a 100:1
-        # basis", TRLV) or after it ("convertible, share for share, into Class A common stock", CMCSA)
+        # the target is the first class after the verb, before the basis ("convertible to Class A
+        # shares on a 100:1 basis") or after it ("convertible, share for share, into Class A common
+        # stock")
         ref = _after(ms, c.end())
         if ref is None or ref.target == _FOREIGN or ref.start > c.end() + len(rest):
             continue
@@ -1012,7 +993,7 @@ def weigh(
         and i not in zero
         and i not in touched
         and i
-        not in stated  # its terms are stated but give no weight: never a token (ARXS's convertible share)
+        not in stated  # its terms are stated but give no weight: never a token (a convertible share, say)
     }
     nonzero = [i for i in range(n) if i not in zero and i not in tokens]
     weights: dict[int, float] = {}
@@ -1052,8 +1033,8 @@ def weigh(
         if i in weights and how.get(i) is None:
             how[i] = "unread"
         if i not in zero:
-            # quoted whether or not another sentence weighed the class: the steward sees the sentence the guard held
-            # back (XNDU, FHI), never "no sentence ... was located"
+            # quoted whether or not another sentence weighed the class: the steward sees the
+            # sentence the guard held back, never "no sentence ... was located"
             evid[i].extend(evs)
     out: list[ClassWeight] = []
     figure_wo_tokens = sum(cl[i].value * w for i, w in weights.items())
@@ -1072,8 +1053,9 @@ def weigh(
         elif i in weights:
             w = weights[i]
             mine = [x for x in edges if i in (x.a, x.b)]
-            # a weight of 1 that rests only on a one-for-one conversion is as converted, not stated equal (GPUS:
-            # "convertible ... into Class A common stock on a one-for-one basis"): ``class-weighted``, never AUTO
+            # a weight of 1 that rests only on a one-for-one conversion is as converted, not stated
+            # equal ("convertible ... into Class A common stock on a one-for-one basis"):
+            # ``class-weighted``, never AUTO
             kind = how.get(i) or (
                 "equal"
                 if w == 1.0
@@ -1106,8 +1088,9 @@ def _components(nodes: list[int], edges: list[_Edge]) -> list[list[int]]:
 
 
 def _solve(comp: list[int], edges: list[_Edge]) -> tuple[dict[int, float], set[int]]:
-    """Weights within one connected group, relative to its unit: the target of a ratio that is never itself the
-    subject of one (GTBIF's subordinate voting share), else the first class; inconsistent readings are a conflict.
+    """Weights within one connected group, relative to its unit: the target of a ratio that is never
+    itself the subject of one (a subordinate voting share, say), else the first class; inconsistent
+    readings are a conflict.
     """
     inside = [x for x in edges if x.a in comp and x.b in comp]
     subjects = {x.a for x in inside if x.k != 1.0}

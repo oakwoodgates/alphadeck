@@ -1,22 +1,10 @@
-"""SUCCESSOR-ISSUER evidence from EDGAR (T7) — pure readers over a submissions JSON, plus SEC's ticker map.
+"""Successor-issuer evidence from EDGAR: pure readers over submissions JSON, plus SEC's ticker map.
 
-THE CASE (MEASURED on prod, 2026-10-17). A company can re-register under a NEW CIK and keep its ticker: a
-redomicile or a holding-company reorganization makes a new legal entity the SUCCESSOR ISSUER under Exchange
-Act Rule 12g-3 (it files an **8-K12B**, or an 8-K12G3, as its first report), and the predecessor then
-deregisters (a **15-12B / 15-12G / 15-15D**). UROY moved from CIK 0001711570 to 0002143673 (8-K12B
-2026-07-28, Rule 12g-3(a)); REAX from 0001862461 to 0002136387 (8-K12B 2026-08-24, Rule 12g-3(c)). Every
-filing leg reads ``fetch_submissions(client, sec.cik)``, so a member whose master row still holds the dead
-CIK silently stops receiving its Form 4s, 8-Ks and 13D/Gs.
-
-This module only READS: which filings on a submissions doc are succession / deregistration EVIDENCE, and
-which CIK SEC's own ticker map assigns a symbol to. The judgment (is this member a successor case?) lives in
-``pipeline/successor_cik.py``; the operator ratifies every re-point (#3). Deterministic, no LLM, no number.
-
-A separate module on purpose: ``submissions.py`` is shared with other in-flight work, and nothing here
-changes what any existing leg reads. The succession FORM SET itself lives in ``domain/edgar_forms.py``
-(``SUCCESSION_8K_FORMS``), shared with the 8-K tape: since 2026-10-17 (operator decision)
-``form8k_filings`` STORES these reports on the corporate-event tape too, and the event detectors skip them
-by form — their items describe the succession itself (``docs/DETECTORS.md`` corporate_catalyst and corporate_risk).
+A company can re-register under a new CIK and keep its ticker (Exchange Act Rule 12g-3: the
+successor files an 8-K12B or 8-K12G3, the predecessor deregisters). Every filing leg reads
+submissions by CIK, so a stale CIK stops a member's filings. This module only reads which
+filings are succession or deregistration evidence and which CIK SEC's ticker map assigns a symbol;
+the judgment lives in ``pipeline/successor_cik.py``.
 """
 
 from __future__ import annotations
@@ -145,23 +133,11 @@ CARRY_ON_FORMS = frozenset(f for f in PERIODIC_FORMS if not f.endswith("/A"))
 
 @dataclass(frozen=True)
 class SuccessionContext:
-    """What a successor issuer's OWN submissions say around its newest succession report (S31 relevance), read
-    from the same ``recent`` window the ingest already walked (zero fetches):
-
-    - ``own_history``: the newest periodic report (``PERIODIC_FORMS``) filed STRICTLY BEFORE the succession
-      report: this CIK already carries the company's earlier history. ``None`` = none in the window.
-    - ``window_reaches``: the ``recent`` window covers the days before the succession report (it lists an older
-      filing, or EDGAR keeps no older page). False = the window starts on or after it and older pages exist, so
-      the absence of a periodic report proves nothing (the row stays loud: erring toward visible).
-    - ``exit_filing``: the oldest Form 15 / 25 (``EXIT_FORMS``) filed on or after the succession report: unless
-      ``reporting_after_exit`` stands it down, this CIK looks like the PREDECESSOR (its successor files under
-      another CIK). ``None`` = none.
-    - ``latest_exit``: the NEWEST such exit form (the same as ``exit_filing`` when there is one). ``None`` = none.
-    - ``reporting_after_exit``: the first report of ``CARRY_ON_FORMS`` filed STRICTLY AFTER ``latest_exit`` (a
-      same-day report does not count), set only when the doc ALSO lists a ticker of its own (``tickers``, read off
-      this same doc) and its ``recent`` arrays are whole. Both signs of life say the company carried on under this
-      CIK: the exit forms retired a class (old shares, warrants, notes), not the registrant, so they do not make
-      it the predecessor. ``None`` = either sign missing or unknown (the exit form counts: erring toward loud).
+    """What a successor's own submissions say around its newest succession report, read from the
+    ``recent`` window. ``own_history``: the newest periodic report strictly before it.
+    ``window_reaches``: the window covers the days before it. ``exit_filing`` and ``latest_exit``:
+    the oldest and newest exit form on or after it. ``reporting_after_exit``: the first carry-on
+    report strictly after ``latest_exit`` (``_reporting_after``).
     """
 
     succession: FilingRef
@@ -223,10 +199,9 @@ def succession_context(
 
 
 def _recent_whole(submissions: dict[str, Any]) -> bool:
-    """The ``recent`` arrays line up (as many filing dates as forms) and every exit form in them has a readable
-    date. False = the list is partial or malformed, so "the newest exit form" or "nothing filed after it" cannot be
-    known. EDGAR's older pages (``files``) never matter here: ``recent`` holds the NEWEST filings, so whatever was
-    filed after an exit form found in it is in it too."""
+    """The ``recent`` arrays line up (as many filing dates as forms) and every exit form has a
+    readable date. Older pages never matter: ``recent`` holds the newest filings, so anything filed
+    after an exit form in it is in it too."""
     recent = (submissions.get("filings") or {}).get("recent") or {}
     names = recent.get("form") or []
     dates = recent.get("filingDate") or []
@@ -264,11 +239,9 @@ def _cik10(v: object) -> str | None:
 
 
 def parse_ticker_map(raw: dict[str, Any]) -> dict[str, frozenset[str]]:
-    """``SYMBOL -> {10-digit CIK, ...}`` from SEC's ticker map, in either published shape: the EXCHANGE
-    variant (``{fields, data}`` rows — ``company_tickers_exchange.json``, what the repo's settings point
-    at) or the plain ``company_tickers.json`` (``{"0": {cik_str, ticker, title}, ...}``). Symbols are
-    upper-cased; a row without a ticker or a CIK is skipped (exact mappings only, never a fuzzy guess). A
-    set, because nothing stops the file listing one symbol under two CIKs — the caller must see both.
+    """``SYMBOL -> {10-digit CIK, ...}`` from SEC's ticker map in either shape: the exchange variant
+    (``{fields, data}`` rows) or the plain ``company_tickers.json``. Symbols are upper-cased; a row
+    without a ticker or a CIK is skipped. A set: the file can list one symbol under two CIKs.
     """
     out: dict[str, set[str]] = {}
 
