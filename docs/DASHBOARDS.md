@@ -163,7 +163,7 @@ The warm-up works in two layers, both read-only and fail-open:
 - **In-process warm coordinator (`app/routers/dashboards/warm.py`):** runs single-flight in a background thread inside
   the API process, warming default dashboard views in piece-sharing order plus each live card's Board call
   (`app/call_cache.py`). Automatic triggers (`app/warm_hook.py`) fire debounced on boot, session activity
-  (`GET /clock`, `GET /theses`), and Admin **Run daily now** completion for `current_night()` only, yielding to a
+  (`GET /clock`, `GET /theses`, `GET /theses/calls`, `GET /scoreboard`), and Admin **Run daily now** completion for `current_night()` only, yielding to a
   running nightly pass and aborting cleanly if the cache generation moves mid-pass. Users can also inspect warmth and
   trigger a warm for any `asof` via `GET /dashboards/warm/status`, `POST /dashboards/warm`, and the `/dashboards`
   index. Kill switches: `ALPHADECK_WARM_DASHBOARDS=0` (all warming) and `ALPHADECK_AUTO_WARM=0` (auto-warm only).
@@ -190,7 +190,8 @@ A slug is lowercase letters, digits and `-`; the Python module swaps `-` for `_`
   `thumbnail.svg`, its hooks (over `api/client.ts`, not `api/hooks.ts`), its CSS (not `index.css`) and tests.
 - `backend/dashboards/<slug>.py` (or a subpackage): the compute.
 - `backend/app/routers/dashboards/<slug>.py`: `router = APIRouter(prefix="/<slug>")`, GET only, its wire models
-  beside it, not in `app/schemas_api.py`.
+  beside it, not in `app/schemas_api.py`. The warm coordinator (`warm.py`) is no dashboard but is mounted the same
+  way, and it also serves `POST /dashboards/warm`.
 - `backend/tests/dashboards/test_<slug>.py` and `docs/dashboards/<slug>.md`.
 - A stylesheet that scopes every rule under a class no other stylesheet or component uses. A page's CSS stays
   loaded after the page closes, so an unscoped rule would leak into other screens, depending on visit order.

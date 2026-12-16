@@ -35,8 +35,8 @@ model runs on this path (invariant 3): every fact is a filing or a price bar.
 | a | Benchmark tape (SPY, IWM) | `pipeline/ingest_benchmarks.py` | Fail-open; counted on the artifact and paged |
 | b | Baselines read from earlier artifacts | `cron_run_log.previous_*` | Fail-open |
 | c | Form 4/A sweep: a system decision for every resolvable amendment that has none | `insider_amendment_scan.run_amendment_sweep` | Fail-open, printed |
-| d | Split detection start (one Massive.com request) | `pipeline/detect_splits.py` | Fail-open, a status on the artifact |
-| e | The per-thesis loop (next section), then one digest per workspace | `run_daily` | Per thesis |
+| d | Split detection start (one Massive.com request), then tonight's grouped bars for the tape cross-check (one Massive.com read) and the price gap fill's context built from them | `pipeline/detect_splits.py`, `tape_crosscheck.fetch_grouped`, `daily.build_gap_source` | Fail-open, a status on the artifact; a gap-fill fault is no fill |
+| e | The per-thesis loop (next section), after the fund-shares fetch-ahead starts (a live pass only), then one digest per workspace | `run_daily`, `pipeline/fund_shares_ahead.py` | Per thesis; a fetch-ahead fault leaves the leg reading in line |
 | f | The monitors | [FEED_MONITORS](FEED_MONITORS.md) | Each fail-open |
 | g | The self-audit | `pipeline/self_audit.py` | A failed check pages; the pass goes on |
 | h | Artifact finalized as `finished` | `cron_run_log.write_cron_run_log` | Fail-open |
@@ -45,9 +45,10 @@ model runs on this path (invariant 3): every fact is a filing or a price bar.
 | k | Platform-value extraction | `pipeline/nightly_extraction.py` | Fail-open; its block is added to the finished artifact, and an error block counts in `passenger_failures` |
 | l | Massive.com share counts for the steward's share-count queue, then the filing search, last | `pipeline/vendor_share_evidence.py` | Fail-open; one quiet report line each |
 
-Legs a, j, k and l run on a live pass only. Each fail-open leg uses its own connection, so its fault cannot
-reach the per-thesis counters or the recording gate. Leg k budgets against what is left of the pass's time
-limit ([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md), "The nightly step"); the fund radar is
+Leg a, the shell sweep and the two radars of leg j, and leg l run on a live pass only. On a `--no-live` pass
+the audit's missing filings and leg k fetch nothing and write a skipped block onto the artifact.
+Each fail-open leg uses its own connection, so its fault cannot reach the per-thesis counters or the
+recording gate. Leg k budgets against what is left of the pass's time limit ([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md), "The nightly step"); the fund radar is
 [FUND_RADAR](FUND_RADAR.md)'s.
 
 The audit's missing filings: for each share count shown that a steward set, whose cited filing the share-count

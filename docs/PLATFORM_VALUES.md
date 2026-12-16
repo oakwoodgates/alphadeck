@@ -3,7 +3,8 @@
 A platform value is a company's share count or its cash and burn: one value per company for everyone, stored in
 the data tenant (invariant 12), never in a workspace. The machine applies clean values from filings, the steward
 decides the rest, and a plain user reads each value with its state and may flag it. The values feed the market
-cap, the runway meter and the Peer Table; neither is a call input. Read this before you change
+cap, the runway meter and the Peer Table, and for display only Build Studio's rows, the data flags' market-cap
+flag and the steward queue's live cap; neither is a call input. Read this before you change
 `backend/platform_values/`, `domain/platform_values.py`, or any reader or writer of `fact_shares_outstanding` or
 `fact_cash_burn`. When the machine runs: [PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md). A user's flag:
 [VALUE_FLAGS](VALUE_FLAGS.md). How a number is parsed from a filing: [EXTRACTOR](EXTRACTOR.md).
@@ -219,7 +220,7 @@ words leave undecided leaves no value: [SHARE_CLASSES](SHARE_CLASSES.md).
 `platform_values/steward.py` holds the steward's six actions: approve a candidate (its own value),
 correct a value (the Admin page's **Fix**: the steward's value citing a filing, `source='ratified'`, optionally
 closing a candidate; the action key and route stay `correct`), dismiss
-a candidate (with a reason), undo a decision, pin and unpin (a pinned company's new filing values all wait). Each
+a candidate (with a reason), undo a decision, pin and unpin (every filing reading of a pinned company waits, not only a newer one; one dated after today is still skipped). Each
 takes the company lock, re-reads the state, checks its rule, appends the fact then the decision or pin event,
 stamps and commits. `ratified_by` and `decided_by` are the signed-in steward's email, never a request body's. An
 action refuses a connection with an open transaction, so its write is the company's newest.
@@ -270,7 +271,9 @@ write answers the company's new state. A plain user gets 403 on each
 share-count and cash confirm, through `correct`.
 
 **The queue** lists one row per company with a candidate waiting (`state.awaiting_companies`), an open user flag or
-audit finding (counts only). Order: pen-only companies last, most cards first, longest wait, then the id. Its
+audit finding (counts only), or a share count shown past the age limit (`state.aged_share_counts`). Order:
+pen-only companies last, then the requested `sort` (`cards`, the default, most first; `waiting`, `ticker`,
+`name` or `size`, the approximate market cap) in its `order`, then tie-breakers ending in the id. Its
 query count is fixed (`tests/app/test_admin_platform_values_queue_api.py`).
 
 **Extract now** (`POST /admin/platform-values/{security_id}/extract`) runs background extraction's per-company step

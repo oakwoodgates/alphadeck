@@ -22,14 +22,20 @@ or change the run artifact.
 
 Every monitor here follows one discipline, and a new one must too:
 
-- **Never a call input.** A monitor imports nothing from `calls/` or `signals/` and neither imports it. It
+- **Never a call input.** A monitor imports nothing from `calls/` and no detector, and neither `calls/` nor
+  `signals/` imports it. Two read helpers come from `signals/`: the jump scan reads through
+  `signals.base.PointInTimeData`, and the split-basis scan takes its window from `signals.horizons`. It
   cannot fire, arm, veto or grade. Its output rides the run result, the artifact, the
   printed report, the health page and Admin, never the CallCard. Why: a day-varying card field would flap
   `record_if_changed` and break the pass's idempotency.
 - **Pure judgment.** The judgment takes the as-of and the facts as parameters; the facts are read by the
   ingest or by one read-only query. Time is never ambient.
 - **Fail-open for the pass, loud for the steward.** Each monitor runs on its own connection; a fault becomes
-  an `error` on its block, a loud report line and a loud Admin line, and the pass goes on.
+  an `error` on its block and a loud report line, and the pass goes on. Admin draws the fault for the
+  split-basis scan, missing closes, the rename probe and the successor-CIK scan. A fault of the call-off check,
+  the jump scan, the auto-adopt, the Form 4/A scan, the held-row scan, the tape cross-check or the Massive.com
+  reference read reaches the cron log (and some the artifact) only: no Admin page shows it. That is an open issue for the operator. The items those
+  panels list stay visible, because the panels read their tables live; the failed check does not.
 - **Page once.** Each monitor pages only what is new since the previous evaluated pass, read from the carried
   artifacts (`cron_run_log.carried_inventory`). A known item is one quiet line. A `--catch-up` that skipped a
   thesis carries that thesis's items from the last pass that covered it, so a catch-up neither re-pages nor
@@ -49,8 +55,8 @@ Every monitor here follows one discipline, and a new one must too:
 | Split-basis defects | `pipeline/split_basis.py` | A stored tape that mixes two split bases (island, cliff, flap); a flap no reader sees is settled and named, never a defect | New ones page once |
 | Split-shaped jumps | `pipeline/split_jumps.py` | A jump the split-night hold released with no split listed | Admin Splits panel and one quiet line; never a page |
 | Missing closes | `pipeline/missing_closes.py` | A company with no close for the night's session | Quiet nightly; loud on Admin once still missing after the next session's pass; never a page |
-| Tape cross-check | `pipeline/tape_crosscheck.py`, `ingest/massive_bars.py` | Tonight's stored closes against Massive.com's raw bars; a stale price row whose symbol traded tonight | One quiet line, one line per stale row that traded; on Admin beside missing closes; never a page |
-| Stale-row reference | `pipeline/massive_evidence.py`, `ingest/massive_reference.py` | What Massive.com says of an open stale price row's symbol | Evidence on the row; one quiet line; never a page |
+| Tape cross-check | `pipeline/tape_crosscheck.py`, `ingest/massive_bars.py` | Tonight's stored closes against Massive.com's raw bars; a stale price row whose symbol traded tonight | One quiet line, one line per stale row that traded; never a page. On no Admin page (an open issue): `GET /admin/status` carries it, no component draws it |
+| Stale-row reference | `pipeline/massive_evidence.py`, `ingest/massive_reference.py` | What Massive.com says of an open stale price row's symbol | Evidence on the row, drawn on Admin for renamed and never-priced rows only; one quiet line; never a page |
 | Form 4/A inventory | `pipeline/insider_amendment_scan.py` | Amendments owed a steward decision; amendments the system applied | New owed items page, named; system applications are one quiet count |
 | Held insider rows | `pipeline/insider_hold_scan.py` | Rows held for an impossible transaction date, by bucket | New rows the read does not count page; the rest are quiet |
 | SEC freshness | `pipeline/edgar_coverage.py` | Fewer than `freeze_completed_floor` of the EDGAR-eligible companies got a completed SEC fetch | Pages (the freeze alarm) |
@@ -114,8 +120,9 @@ Each open stale price row (closed rows excluded) carries `massive_ref`: whether 
 read, at most `massive_reference_max_names` (5) a night, newest stale first, cached per symbol and market day;
 the next pass carries the read from the artifact. Evidence, never a class: OTC warrants (ACLEW), a delisting
 (INDV) or a vendor gap (SNDK) leave each row in its list. A failed read stops the night's reads; the rest wait.
-Shown on Admin's stopped-feed and Price feed repairs rows and through the steward MCP (the tape row's
-`massive_traded` is the cross-check's).
+Admin draws it only on the renamed and never-priced rows of Price feed repairs, in each row's evidence fold.
+`GET /admin/status` and the steward MCP carry it on every open stale row, and the tape row's `massive_traded`
+(the cross-check's), but no Admin component draws either on a plain stopped tape: an open issue for the operator.
 
 #### Known feed limitations
 
@@ -199,6 +206,7 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health");
 | A model call failed or was cut short; the operator's Slack post failed | Issues, Last 7 days (the issue log) |
 | The failure alert itself was not delivered | Issues, Last 7 days, for seven days |
 | A step is off or refused; the newest dump on disk; step files with no scheduler | Issues, Facts (records, not issues) |
+| The tape cross-check's findings; Massive.com's word on a plain stopped tape; a failed auto-adopt; a fault of the call-off check, jump scan, Form 4/A scan, held-row scan, cross-check or Massive.com reference read | No Admin page: the cron log, and for some the artifact, only. An open issue for the operator |
 
 ## Contracts
 
@@ -249,7 +257,9 @@ as the leg failing.
 | Form 4/A and held-row queues: `/admin/insider-amendments/...`, `/admin/insider-holds/...` | Steward | Same |
 | The Cockpit data flag and the "price history limited" note | Any signed-in user, for their workspace's theses | `require_user`; display only |
 
-Every steward decision here is an append-only row with an undo; nothing is applied by the pass.
+Every steward decision here is an append-only row with an undo, and the pass applies none of them. The pass
+writes two things on its own: the auto-adopt of a pinned rename (`security_master.price_symbol`, through the
+Adopt path, with its Undo) and the shell sweep's `security_master` sector.
 
 ## Settings
 

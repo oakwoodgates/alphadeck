@@ -12,8 +12,9 @@ this doc before you change `backend/editions/`, the editions store, `domain/rule
 
 | Piece | Module |
 |---|---|
-| CLI (`trial`, `publish`, `nightly`, `cut`, `reset`) and the one store path, `store_edition` | `editions/run.py` |
+| CLI (`trial`, `publish`, `nightly`, `cut`, `reset`, `purge`) and the one store path, `store_edition` | `editions/run.py` |
 | The reset: a workspace back to Edition 0 | `editions/reset.py` |
+| The purge: delete one workspace's retired editions | `editions/purge.py` |
 | The engine: replay's public-clock mirror and the live assembly | `editions/engine.py` |
 | Join dates | `editions/entry.py` |
 | The nightly page job | `editions/nightly.py` |
@@ -150,7 +151,8 @@ Edition 1 is published the nightly appends only nights after its last night.
 ### The nightly page
 
 The current edition (the newest, not closed) grows: `editions.run nightly --apply` adds one page per live
-thesis for every market session it lacks, in every workspace. The cron sidecar runs it after the nightly
+thesis for every market session it lacks, at most 30 per thesis per run, oldest first (`MAX_NIGHTS_PER_RUN`;
+the rest are listed as behind and wait for the next run), in every workspace. The cron sidecar runs it after the nightly
 backup; `editions/nightly.py` holds the contract.
 
 - Gate: it runs only after a finished, live nightly pass and pages through that pass's as-of; `--end`
@@ -210,8 +212,8 @@ With an event, the trial runs:
   evidence included, a `trial_no_change` event on E records the fingerprint, rule ids and repairs checked,
   and `text_only` the pages whose text differed in each trial, so the same change is never tried again, and
   tonight's page goes on E. The Admin line then says "changed no call (text differed on N pages)".
-- The cut stores N (number E+1, parent E, the proven causes in `edition_cause`), closes E and inks E's
-  running episodes, in one transaction. Only the rules trial stores causes, one row per changed company-night
+- The cut stores N (number E+1, parent E, the proven causes in `edition_cause`), closes E and inks every
+  episode E has not inked yet (matured ones as `matured`, running ones as `running_at_close`), in one transaction. Only the rules trial stores causes, one row per changed company-night
   or episode: a repair cut, and a change of thesis state, card verdict or a lost thesis alone, store none,
   and "What changed" fills a company's cause from the trial's scope. E stays readable; the default moves to N.
 - Labels: "rule change" with the rule-log entries E does not carry; "unexplained change" when none is

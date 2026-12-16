@@ -109,9 +109,10 @@ terms, the off-thesis flag).
 - Save writes the exclusion set first, then sends the included basket through the save route (see "The save
   contract"); if the exclusion write fails, the basket is not sent.
 - The companies a save adds load through `start_member_load`, the same lane a fund or SPAC attach from the Radar
-  uses. Cold names (no other live card holds them) queue for the staged onboarding job
-  ([INGEST](INGEST.md) "Cold names (onboarding)"); a few, outside the nightly window, take the fast lane as a
-  background ingest (`onboard_fast_lane_max`). Past the global ingest cap, or when a plain user's daily allowance of
+  uses. Cold names (history not loaded: an onboarding row still queued, in progress or failed, or no row and no
+  other live card holds them) queue for the staged onboarding job ([INGEST](INGEST.md) "Cold names
+  (onboarding)"); a few, outside the nightly window, take the fast lane as a background ingest
+  (`onboard_fast_lane_max`). A save that adds no cold name takes the fast lane at any hour. Past the global ingest cap, or when a plain user's daily allowance of
   new names loaded at once (`price_pull`, one unit per new name) cannot cover them all, they wait for onboarding and
   the nightly. A save that adds nothing starts nothing, and the load never fails the save
   (`tests/app/test_workbench_ingest_kick.py`; `tests/app/test_user_fetches.py`).
