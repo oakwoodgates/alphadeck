@@ -79,6 +79,12 @@ window.FLOWCHART_STAMPS = {
     "count": 57,
     "changed": []
   },
+  "platform-values": {
+    "state": "verified",
+    "date": "2026-12-16",
+    "count": 41,
+    "changed": []
+  },
   "price-data": {
     "state": "verified",
     "date": "2026-12-16",

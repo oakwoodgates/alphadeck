@@ -1,0 +1,889 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Platform Values — Alpha Deck Flowchart</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./_assets/flowchart.css">
+</head>
+<body>
+<script>
+window.FLOWCHART_DATA = {
+  verified: {
+    date: "2026-12-16",
+    fingerprint: "4b2ca670347216bc",
+    files: {
+      "backend/app/allowance.py": "735240807424",
+      "backend/app/routers/admin_platform_values.py": "7d7ef83cdb08",
+      "backend/app/routers/admin_share_audit.py": "96939b6f8535",
+      "backend/app/routers/admin_stale_companies.py": "8e30e1a25e4b",
+      "backend/app/routers/platform_values.py": "b751cea61fdd",
+      "backend/app/routers/value_flags.py": "686c0dabbf65",
+      "backend/dashboards/market_cap.py": "bdcdd9b43d08",
+      "backend/domain/platform_values.py": "dbcbba8ff21b",
+      "backend/ingest/cash_burn.py": "bb3976e73064",
+      "backend/ingest/edgar/extract.py": "86d4cfd051a0",
+      "backend/ingest/shares.py": "cc3c9481cdd9",
+      "backend/notify/flags.py": "ac17d7ccf45b",
+      "backend/pipeline/daily.py": "7d8f0829b1d2",
+      "backend/pipeline/data_flags.py": "22c56e741da1",
+      "backend/pipeline/extract_values.py": "d491f6e5a8f1",
+      "backend/pipeline/nightly_extraction.py": "f381a0e2b8b9",
+      "backend/pipeline/nightly_issues.py": "40031dec8220",
+      "backend/pipeline/onboarding.py": "e6dc8958f5b2",
+      "backend/pipeline/share_audit.py": "1bf52b902b01",
+      "backend/pipeline/vendor_share_check.py": "89406ad360a6",
+      "backend/pipeline/vendor_share_evidence.py": "08a665f1b1fa",
+      "backend/pipeline/vendor_share_filing_search.py": "6ae6726c4006",
+      "backend/platform_values/audit.py": "5236c667e6c4",
+      "backend/platform_values/audit_artifact.py": "d8b7d46ae0d7",
+      "backend/platform_values/basis.py": "031156989f9d",
+      "backend/platform_values/extraction.py": "c7a28ca7e1a2",
+      "backend/platform_values/flags.py": "aa95831d407f",
+      "backend/platform_values/machine.py": "79380a1c1a10",
+      "backend/platform_values/market_cap.py": "6a4a7b4ba3a4",
+      "backend/platform_values/state.py": "85a74ff7815a",
+      "backend/platform_values/steward.py": "bc2bbacc5c99",
+      "backend/platform_values/user_view.py": "3bbbbfe5f053",
+      "backend/platform_values/vendor_check.py": "9bac1ed12b9d",
+      "backend/platform_values/vendor_evidence.py": "e20cedbf7595",
+      "backend/repositories/platform_extraction_repo.py": "825a010aefa7",
+      "backend/repositories/platform_value_repo.py": "5acf43076d2b",
+      "backend/repositories/stale_company_repo.py": "6fb60a81c8f3",
+      "backend/repositories/value_flag_repo.py": "968f855540b7",
+      "backend/repositories/vendor_share_repo.py": "917672acbe76",
+      "backend/signals/base.py": "34584d22536f",
+      "backend/workbench/scoring.py": "f15f103dd58f",
+    }
+  },
+  meta: {
+    badge: "DATA · Platform Values",
+    title: "Platform Values Flowchart",
+    subtitle: "Nightly extraction step -> machine writer (apply, candidate or nothing) -> the state and the steward's queue -> Approve, Fix, Dismiss, Undo, Pin, stale decisions -> users' value flags -> Massive.com evidence and the share audit -> every place the value and the market cap are shown (pipeline/nightly_extraction.py · platform_values/ · domain/platform_values.py · app/routers/admin_platform_values.py)",
+    mdHref: "./platform-values.md",
+    worldWidth: 1560,
+    worldHeight: 3700
+  },
+  overview: {
+    description: "How a company's share count or its cash and burn comes to be shown. Late in the nightly pass, after every call of record is committed, `pipeline.nightly_extraction` walks the companies whose filings changed and runs the deterministic extractor on each. The machine writer (`platform_values.machine`) then decides per value type: a clean AUTO value is applied as a fact stamped `auto`, even over a steward's value when its filing is strictly newer, unless the company is pinned; a flagged reading, a held share basis or a pinned company's reading becomes a candidate for the steward; no value becomes a \"nothing\" candidate; a filing already on file, an older date or a date after today writes nothing. The one pick and the four states (`domain.platform_values`) decide what every reader shows. The steward works a queue that unions waiting candidates, users' flags, audit findings and counts past the age limit, and each click (Approve, Fix, Dismiss, Undo, Pin, a stale-company decision, Close as kept or fixed) appends a row under the company write lock; nothing is updated or deleted. Massive.com's share count and the nightly share audit are evidence only: they never write a value. The result reaches users through the read-only user view, the Workbench meters and the dashboards' approximate market cap, which is withheld, with its reason, whenever the count or the price cannot be trusted. No call input reads these tables.",
+    invariants: [
+      "#1 No lookahead",
+      "#3 Model never sources a number",
+      "#4 Deferential on the thesis",
+      "#6 Explainability",
+      "#10 Model recommends; person decides",
+      "#12 Two tenant scopes"
+    ],
+    outputs: [
+      "`fact_shares_outstanding` and `fact_cash_burn` in the data tenant: append-only versions stamped `auto` (the machine), a steward's email, or `operator` (carried over from V1).",
+      "`extraction_candidate` (flag or nothing), `platform_value_decision` (approve, correct, dismiss, undo), `steward_pin`, `stale_company_decision` and `platform_extraction_attempt`: the working rows beside the values, never a fact.",
+      "`value_flag` (users' flags and audit findings), `vendor_share_reading` and `vendor_share_filing_search` (evidence), and the share audit's stored run `data/share_audit/latest.json`."
+    ]
+  },
+  stats: [
+    { label: "The machine applies", value: "A clean AUTO value (or an eligible annual cover count) from a filing not on file, dated on or before today and after the value shown, for a company not pinned, with its share basis settled" },
+    { label: "Over a steward's value", value: "Yes, when the filing is strictly newer and the company is not pinned; a same-day annual cover replaces only the machine's own quarterly count" },
+    { label: "The steward decides", value: "Every flagged reading, held basis, pinned reading and user flag; Approve and Fix write only a value that will be shown" },
+    { label: "A call input?", value: "No: the detector protocol has no accessor for these tables, and no module on the call path imports them" }
+  ],
+  stages: [
+    { id: "S1", shortLabel: "1. Nightly Step", label: "1. The Nightly Extraction Step", sub: "pipeline/daily.py::_platform_extraction_leg · pipeline/nightly_extraction.py::run_nightly_extraction · platform_values/extraction.py", x: 56, y: 20, w: 1428, h: 440 },
+    { id: "S2", shortLabel: "2. Machine", label: "2. What the Machine Settles by Itself", sub: "platform_values/machine.py::record_extraction · plan · settle · domain/platform_values.py::machine_action", x: 56, y: 500, w: 1428, h: 570 },
+    { id: "S3", shortLabel: "3. State and Queue", label: "3. The State and the Steward's Queue", sub: "platform_values/state.py::read_states · domain/platform_values.py::derive_state · admin_platform_values.py::list_queue", x: 56, y: 1120, w: 1428, h: 320 },
+    { id: "S4", shortLabel: "4. Steward Clicks", label: "4. The Steward's Clicks and What Each Writes", sub: "platform_values/steward.py · app/routers/admin_platform_values.py · app/routers/admin_stale_companies.py", x: 56, y: 1490, w: 1428, h: 730 },
+    { id: "S5", shortLabel: "5. Value Flags", label: "5. A User's Value Flag and Its Life", sub: "app/routers/value_flags.py · platform_values/flags.py · notify/flags.py", x: 56, y: 2270, w: 1428, h: 430 },
+    { id: "S6", shortLabel: "6. Evidence", label: "6. Massive.com Evidence and the Share Audit", sub: "pipeline/vendor_share_evidence.py · pipeline/vendor_share_check.py · pipeline/share_audit.py · platform_values/audit.py", x: 56, y: 2740, w: 1428, h: 430 },
+    { id: "S7", shortLabel: "7. Where Shown", label: "7. Where the Result Is Shown, and the Withheld Market Cap", sub: "platform_values/user_view.py · platform_values/market_cap.py · workbench/scoring.py · dashboards/", x: 56, y: 3220, w: 1428, h: 440 }
+  ],
+  nodes: [
+    // STAGE 1
+    {
+      id: "IN_PASS", stage: "S1", kind: "trigger", x: 84, y: 80, w: 400, h: 90,
+      kicker: "ENTRY · pipeline.daily", title: "Late in the Nightly Pass", sub: "_platform_extraction_leg, after every call of record",
+      summary: "The pass runs the step after every thesis's call of record is written and committed, the artifact is finished and the passenger legs are done, so nothing it writes can move a call. Its block is added to the finished artifact and is the late steps' finished marker.",
+      details: [
+        "Fail-open: a fault is a `status: error` block and a passenger failure on Admin's Nightly issues, never a failed pass or another exit code.",
+        "Massive.com's share reads for the queue (stage 6) run after this step, so a candidate flagged tonight gets its vendor reading the same night."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/pipeline/daily.py::_platform_extraction_leg", "backend/pipeline/nightly_issues.py::LATE_STEPS_MARKERS"]
+    },
+    {
+      id: "D_RUN", stage: "S1", kind: "decision", x: 560, y: 80, w: 380, h: 90,
+      kicker: "DECISION · BEFORE ANY FETCH", title: "Live Pass, Switch On, Time Left?", sub: "skipped_no_live_block · max_names 0 · leg_budget",
+      summary: "A `--no-live` pass records `skipped: no-live`. `ALPHADECK_PLATFORM_EXTRACTION_MAX_NAMES=0` is the kill switch (status `off`). The budget is the smaller of the step's setting and what is left of the pass's limit minus a 600 s margin; at zero the step reports `no time left` and keeps the due count.",
+      details: [
+        "The kill switch stops the nightly and onboarding runs only; a backfill and the steward's Extract now still run."
+      ],
+      invariants: [],
+      code: ["backend/pipeline/nightly_extraction.py::run_nightly_extraction", "backend/pipeline/nightly_extraction.py::leg_budget", "backend/pipeline/nightly_extraction.py::skipped_no_live_block", "backend/platform_values/extraction.py::KILL_SWITCHED"]
+    },
+    {
+      id: "OFF", stage: "S1", kind: "skip", x: 1020, y: 80, w: 440, h: 90,
+      kicker: "NOTHING FETCHED OR WRITTEN", title: "Skipped, Off or No Time Left", sub: "one Admin line; due companies wait a night",
+      summary: "The block still lands on the artifact with its Admin line, so the step is never silent. Every due company stays due.",
+      details: [],
+      invariants: [],
+      code: ["backend/pipeline/nightly_extraction.py::run_nightly_extraction"]
+    },
+    {
+      id: "OTHER", stage: "S1", kind: "external", x: 84, y: 210, w: 400, h: 90,
+      kicker: "THE SAME PER-COMPANY STEP, OTHER CALLERS", title: "Onboarding, Backfill, Extract Now", sub: "run_kind onboarding · backfill · steward",
+      summary: "The onboarding job's step takes only never-extracted companies; the operator's `pipeline.extract_values` backfill takes every due company (and the rescans); the steward's Extract now runs one company. All go through `extract_one` and the same machine writer.",
+      details: [
+        "Never-extracted companies wait until a `backfill` attempt with status `done` exists (`backfill_applied`), so the first extraction of the whole list is the operator's.",
+        "Extract now answers 200 with an `error` attempt on a fetch failure; 409 when the company stayed busy."
+      ],
+      invariants: [],
+      code: ["backend/pipeline/onboarding.py::_extraction_step", "backend/pipeline/extract_values.py::main", "backend/app/routers/admin_platform_values.py::extract_now", "backend/platform_values/extraction.py::backfill_applied"]
+    },
+    {
+      id: "WORKLIST", stage: "S1", kind: "process", x: 560, y: 210, w: 380, h: 90,
+      kicker: "THE GATE · PURE", title: "Who Is Due, in What Order", sub: "work_list · due · inputs_key",
+      summary: "Every company on a live card in any workspace, ETFs left out. Due: never attempted, a new public 10-Q, 10-K, 20-F, 40-F or tagged 6-K held past `platform_extraction_hold_h` hours, a CIK change, or a failure streak under `retry_max`. Order: new filing, retry, never; pen-only companies last, most cards first.",
+      details: [
+        "A filing counts only once public (its SEC acceptance, else the end of its filing date in market time): a filing not public now never makes a company due.",
+        "A steward's failed Extract now never counts toward `retry_max`; a `busy` attempt is retried next time."
+      ],
+      invariants: ["#1 No lookahead", "#12 Two tenant scopes"],
+      code: ["backend/platform_values/extraction.py::work_list", "backend/platform_values/extraction.py::due", "backend/platform_values/extraction.py::inputs_key"]
+    },
+    {
+      id: "NOTDUE", stage: "S1", kind: "skip", x: 1020, y: 210, w: 440, h: 90,
+      kicker: "LEFT OUT, COUNTED", title: "Up to Date, Held or Waiting", sub: "withheld_never · held · waiting",
+      summary: "Up to date (the last attempt read today's filings), held (a new filing inside the hold), waiting (failed `retry_max` times on the same filings), or never extracted before a backfill. Waiting and held-back companies make the Admin line loud.",
+      details: [],
+      invariants: [],
+      code: ["backend/platform_values/extraction.py::due", "backend/pipeline/nightly_extraction.py::run_nightly_extraction"]
+    },
+    {
+      id: "ATTEMPT", stage: "S1", kind: "store", x: 84, y: 340, w: 400, h: 90,
+      kicker: "APPEND ONLY · DATA TENANT", title: "platform_extraction_attempt", sub: "done · error · busy · skipped",
+      summary: "Exactly one row per company per attempt: the run kind, the inputs key read, the machine writer's reason per value type, a one-line error built from the exception's class (never its text), and the SEC requests made.",
+      details: [
+        "A failure is never a candidate, so it never hides a value awaiting the steward."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/repositories/platform_extraction_repo.py::append_attempt", "backend/platform_values/extraction.py::error_reason"]
+    },
+    {
+      id: "EXTRACT_ONE", stage: "S1", kind: "process", x: 560, y: 340, w: 380, h: 90,
+      kicker: "ONE COMPANY · FAIL-OPEN", title: "extract_one", sub: "fetch with the company free, then write under its lock",
+      summary: "Rolls back any open transaction, fetches over the company's CIK lineage on the recurring SEC client, and only then hands the result to the machine writer, which takes the company write lock. Between companies the run stops on the cap, the budget or a stop signal; the rest is deferred and stays due.",
+      details: [
+        "The writer waits `ingest_lock_request_wait_s` for the lock; a company held longer is a `busy` attempt with nothing written."
+      ],
+      invariants: [],
+      code: ["backend/platform_values/extraction.py::extract_one", "backend/platform_values/extraction.py::run_extraction"]
+    },
+    {
+      id: "FETCH", stage: "S1", kind: "external", x: 1020, y: 340, w: 440, h: 90,
+      kicker: "THE FILING READERS · OWN CHARTS", title: "The Deterministic Extractor", sub: "extract_with_annual_fallback(values_only=True)",
+      summary: "Reads the submissions index, companyfacts and the periodic filing (the annual path for a 20-F or 40-F filer) and returns an `ExtractionResult`: per value type a fact with its tier (AUTO or FLAG), flags, passages and filing, or an empty reason. How it reads a filing: the `periodic-filings` and `companyfacts-xbrl` charts.",
+      details: [
+        "No model call: the writer reads only the extractor's own parse and ignores any fact with an `estimate_source`."
+      ],
+      invariants: ["#3 Model never sources a number"],
+      code: ["backend/ingest/edgar/extract.py::extract_with_annual_fallback"]
+    },
+
+    // STAGE 2
+    {
+      id: "CAND", stage: "S2", kind: "store", x: 84, y: 560, w: 400, h: 90,
+      kicker: "NEVER A FACT · NO METER READS IT", title: "extraction_candidate", sub: "outcome flag or nothing · _record_candidate",
+      summary: "A flagged reading with its raw values, flags, filing, acceptance, date and passages, or a \"nothing\" with the extractor's reason. Not written again when it repeats the company's newest candidate, or repeats one a standing approve, correct or dismiss closes, so a dismissed reading never re-queues; once that decision is undone it queues again.",
+      details: [
+        "A candidate is in no as-of read and no replay mirror; `DerivedState.meter_value` never returns one.",
+        "A candidate write stamps the company changed in the same transaction."
+      ],
+      invariants: ["#10 Model recommends; person decides"],
+      code: ["backend/platform_values/machine.py::_record_candidate", "backend/repositories/platform_value_repo.py::append_candidate"]
+    },
+    {
+      id: "PLAN", stage: "S2", kind: "process", x: 560, y: 560, w: 380, h: 90,
+      kicker: "PER VALUE TYPE · NO DATABASE", title: "Plan: AUTO, Flag or Nothing", sub: "machine.plan",
+      summary: "The extractor's own fact for the type: AUTO with a finite value plans `auto`; FLAG, or AUTO with no number, plans `flag`; no fact plans `nothing` with the extractor's reason (the runway leg's reason first for cash). A share count's filing and acceptance are found in the EDGAR cache on disk, never by a request.",
+      details: [],
+      invariants: ["#3 Model never sources a number"],
+      code: ["backend/platform_values/machine.py::plan", "backend/platform_values/machine.py::record_extraction"]
+    },
+    {
+      id: "ANNUAL", stage: "S2", kind: "process", x: 1020, y: 560, w: 440, h: 90,
+      kicker: "THE ANNUAL SHARE-COUNT RULE", title: "An Annual Cover Count Applied as AUTO", sub: "annual_shares_auto_eligible",
+      summary: "A 20-F or 40-F cover count always comes as FLAG. It plans `auto` only with `statements-agree`, no flag beyond `annual-cover` and `stale-cover`, an ADS ratio read as at least 1 (or none), and an as-of date 0 to `annual_shares_auto_max_age_days` old. Its note says it was applied as an annual figure.",
+      details: [
+        "Share counts only: annual cash and burn always wait for the steward."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/domain/platform_values.py::annual_shares_auto_eligible"]
+    },
+    {
+      id: "SETTLE", stage: "S2", kind: "decision", x: 560, y: 690, w: 380, h: 90,
+      kicker: "DECISION · UNDER THE LOCK, AGAINST THE LIVE SPLIT LIST", title: "Is the Count's Share Basis Settled?", sub: "machine.settle · count-basis-open / count-basis-unread",
+      summary: "A basis naming a split's legal date is stored as the split's listed first session. The count is held (a flagged candidate, never a fact) when that session is after today, when no listed split is near the named date, or when it names no basis while a split after its date has no acceptance to place it, is not yet in force, or was already listed at the filing's acceptance.",
+      details: [
+        "Cash and burn skip this check.",
+        "A held count the machine would have skipped anyway raises nothing new."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/platform_values/machine.py::settle", "backend/platform_values/basis.py::live_splits"]
+    },
+    {
+      id: "D_ACTION", stage: "S2", kind: "decision", x: 560, y: 820, w: 380, h: 90,
+      kicker: "DECISION · machine_action, IN ORDER", title: "After Today? Pinned? On File? Older?", sub: "read_state under the lock",
+      summary: "Dated after today: skip. Pinned: a flagged candidate with the flag `pinned`. Any stored version of the filing, set-aside ones included: skip. Dated on or before the value shown: skip, unless an annual cover replaces the machine's own same-day quarterly count. Otherwise apply, whoever set the value shown.",
+      details: [
+        "So a strictly newer filing replaces a steward's or carried value unless the company is pinned; the same-day annual tie never replaces one.",
+        "The pinned check comes before the on-file and older checks, so a pinned company's re-read of a filing already on file, or an older one, still queues a `pinned` candidate.",
+        "A filing on file with no basis while the reading now names one becomes a `count-basis-open` candidate asking for a Fix; the machine never writes a filing on file again."
+      ],
+      invariants: ["#1 No lookahead", "#10 Model recommends; person decides"],
+      code: ["backend/domain/platform_values.py::machine_action", "backend/domain/platform_values.py::annual_cover_replaces", "backend/platform_values/machine.py::_decide_and_write", "backend/platform_values/machine.py::_on_file_without_basis"]
+    },
+    {
+      id: "SKIP", stage: "S2", kind: "skip", x: 1020, y: 820, w: 440, h: 90,
+      kicker: "NOTHING WRITTEN", title: "after_today · already_on_file · older_than_on_file", sub: "the reason rides the attempt row",
+      summary: "The value shown stands. A company whose last attempt is `done` on today's filings is not retaken until a new periodic filing, even when the value shown is older; the steward presses Extract now.",
+      details: [],
+      invariants: [],
+      code: ["backend/platform_values/machine.py::_decide_and_write"]
+    },
+    {
+      id: "APPLY", stage: "S2", kind: "process", x: 560, y: 950, w: 380, h: 90,
+      kicker: "APPLY · ONE TRANSACTION", title: "Write a Fact Stamped auto", sub: "_apply · ingest_shares_outstanding · ingest_cash_burn",
+      summary: "The extractor's values, source, filing URL, date and note, `ratified_by='auto'`, in the data tenant: one value for every workspace. A share count carries its filing accession and SEC acceptance, so a history view counts it from the acceptance. Committed with the company's change stamp, then the lock is released.",
+      details: [
+        "Cash and burn store no acceptance: they count from when they were written.",
+        "The currency is stored as read, never assumed USD."
+      ],
+      invariants: ["#1 No lookahead", "#12 Two tenant scopes"],
+      code: ["backend/platform_values/machine.py::_apply", "backend/ingest/shares.py::ingest_shares_outstanding", "backend/ingest/cash_burn.py::ingest_cash_burn"]
+    },
+    {
+      id: "FACTS", stage: "S2", kind: "store", x: 1020, y: 950, w: 440, h: 90,
+      kicker: "APPEND-ONLY VERSIONS · DATA TENANT", title: "fact_shares_outstanding · fact_cash_burn", sub: "ratified_by: auto · a steward's email · operator",
+      summary: "The values themselves. One row per filing version; an undo sets a version aside instead of deleting it. Who set a value: `auto` or NULL is the machine, an email the steward, `operator` a V1 row carried over.",
+      details: [],
+      invariants: ["#1 No lookahead", "#12 Two tenant scopes"],
+      code: ["backend/ingest/shares.py::ingest_shares_outstanding", "backend/ingest/cash_burn.py::ingest_cash_burn"]
+    },
+
+    // STAGE 3
+    {
+      id: "STATE", stage: "S3", kind: "process", x: 560, y: 1180, w: 380, h: 100,
+      kicker: "THE ONE PICK AND THE FOUR STATES", title: "What Is Shown, and Its State", sub: "pick_current · derive_state · open_flag · read_states",
+      summary: "The newest `valid_from` wins, then the newest write, never a row dated after today. State: `from_filing` (machine), `verified` (steward or carried), `awaiting_steward` (no value, a flag waits) or `no_value` with its reason; a waiting flag dated after the value rides as `pending`. A count withheld on the Stale companies tab has no meter value.",
+      details: [
+        "The flag that waits is the newest flag candidate with no standing approve, correct or dismiss; a newer \"nothing\" never takes it off the queue.",
+        "Read in the data tenant exactly as the meters read it, in a fixed number of queries for any set."
+      ],
+      invariants: ["#6 Explainability", "#12 Two tenant scopes"],
+      code: ["backend/domain/platform_values.py::pick_current", "backend/domain/platform_values.py::derive_state", "backend/domain/platform_values.py::open_flag", "backend/platform_values/state.py::read_states"]
+    },
+    {
+      id: "AGED", stage: "S3", kind: "process", x: 84, y: 1310, w: 400, h: 90,
+      kicker: "PAST THE AGE LIMIT", title: "A Share Count Shown Too Long", sub: "aged_share_counts · flag past-age-limit",
+      summary: "A count shown more than `shares_max_age_days` old stays shown and joins the queue until a newer count arrives, the steward enters one, or a stale-company decision takes it out.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/platform_values/state.py::aged_share_counts"]
+    },
+    {
+      id: "QUEUE", stage: "S3", kind: "ui", x: 560, y: 1310, w: 380, h: 100,
+      kicker: "ADMIN · SHARED FACTS · STEWARD ONLY", title: "The Steward's Queue", sub: "GET /admin/platform-values/queue",
+      summary: "One row per company with a waiting candidate, an open user flag, an open audit finding on the value shown, or a count past the age limit, with the card count across workspaces (a number only). Default order: pen-only companies last, most cards first. Each row can carry Massive.com evidence and the approximate market cap.",
+      details: [
+        "A finding on a value since replaced is listed apart (`superseded_findings`) and never owed.",
+        "The steward agent tool `get_shared_facts` reads the same queue."
+      ],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/app/routers/admin_platform_values.py::list_queue", "backend/app/routers/admin_platform_values.py::_queue_rows", "backend/platform_values/state.py::awaiting"]
+    },
+
+    // STAGE 4
+    {
+      id: "D_CLICK", stage: "S4", kind: "decision", x: 560, y: 1550, w: 380, h: 90,
+      kicker: "THE COMPANY PAGE · UNDER THE COMPANY WRITE LOCK", title: "Which Click?", sub: "every action appends, stamps the company and commits",
+      summary: "Each action takes the company write lock, re-reads and checks under it, appends (never updates) and commits in one transaction. `ratified_by` and `decided_by` are the signed-in steward's email, never a request body's.",
+      details: [
+        "A plain user gets 403 on every steward route; `POST /workbench/facts` takes the steward's share-count and cash confirm through the same Fix."
+      ],
+      invariants: ["#10 Model recommends; person decides", "WB#1 Reversibility"],
+      code: ["backend/platform_values/steward.py::approve", "backend/app/routers/admin_platform_values.py::get_company_values"]
+    },
+    {
+      id: "DISMISS", stage: "S4", kind: "process", x: 84, y: 1690, w: 320, h: 90,
+      kicker: "DISMISS", title: "Close a Candidate, No Value", sub: "a reason is required",
+      summary: "A `dismiss` decision closes the candidate; no fact changes. The identical reading never queues again while the dismissal stands.",
+      details: [],
+      invariants: ["WB#1 Reversibility"],
+      code: ["backend/platform_values/steward.py::dismiss", "backend/app/routers/admin_platform_values.py::dismiss_candidate"]
+    },
+    {
+      id: "APPROVE", stage: "S4", kind: "process", x: 444, y: 1690, w: 320, h: 90,
+      kicker: "APPROVE", title: "The Candidate's Own Value", sub: "a note of 20 characters or more",
+      summary: "Writes the candidate's own values, filing, acceptance and note as the value. Refused for a \"nothing\", a missing value, a count held for its basis (a Fix names the basis) or a candidate already decided.",
+      details: [
+        "The steward's note is stored on the decision only; users' meters show the fact's note, which stays the candidate's."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/platform_values/steward.py::approve", "backend/app/routers/admin_platform_values.py::approve_candidate", "backend/platform_values/basis.py::held_for_basis"]
+    },
+    {
+      id: "FIX", stage: "S4", kind: "process", x: 804, y: 1690, w: 320, h: 90,
+      kicker: "FIX (THE correct ACTION)", title: "The Steward's Own Value", sub: "cites a filing and a date; may close a candidate",
+      summary: "The steward's values, `source='ratified'`, citing a filing URL and dated by the steward. A share count inherits the candidate's acceptance only when it keeps the candidate's count, date, ADS and basis fields; else one is looked up in the cache, else it counts from its own save.",
+      details: [
+        "A cash Fix that states no year-to-date pace stores none and drops the old pace from the note."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability"],
+      code: ["backend/platform_values/steward.py::correct", "backend/app/routers/admin_platform_values.py::correct_value"]
+    },
+    {
+      id: "PIN", stage: "S4", kind: "process", x: 1144, y: 1690, w: 320, h: 90,
+      kicker: "PIN / UNPIN", title: "Hold Every Future Value", sub: "per company and value type",
+      summary: "A pinned value is never replaced by the machine: every AUTO reading becomes a `pinned` candidate for the steward. Unpin is its inverse.",
+      details: [],
+      invariants: ["WB#1 Reversibility"],
+      code: ["backend/platform_values/steward.py::pin", "backend/platform_values/steward.py::unpin", "backend/app/routers/admin_platform_values.py::pin_value", "backend/app/routers/admin_platform_values.py::unpin_value"]
+    },
+    {
+      id: "UNDO", stage: "S4", kind: "process", x: 84, y: 1830, w: 320, h: 90,
+      kicker: "UNDO", title: "Revoke a Decision", sub: "an undo row names it; cannot itself be undone",
+      summary: "Every read skips the fact version an undone approve or correct wrote and falls back to the version before; an undone approve or dismiss reopens its candidate. Nothing is deleted.",
+      details: [
+        "The machine still sees the undone filing as on file, so it never re-applies it."
+      ],
+      invariants: ["WB#1 Reversibility"],
+      code: ["backend/platform_values/steward.py::undo", "backend/app/routers/admin_platform_values.py::undo_decision"]
+    },
+    {
+      id: "CORR_RULE", stage: "S4", kind: "decision", x: 524, y: 1830, w: 520, h: 90,
+      kicker: "DECISION · THE CORRECTION RULE", title: "Would the New Value Be Shown?", sub: "correction_wins · _check_shown · _verify_shown",
+      summary: "Its date must be on or after the value shown from any other filing and not after today; a Fix of the shown filing itself replaces it. Basis and ADS fields must pair up. After the write, inside the transaction, the meter's own pick is re-read and the write rolls back if the new row is not it.",
+      details: [],
+      invariants: ["#1 No lookahead", "#6 Explainability"],
+      code: ["backend/domain/platform_values.py::correction_wins", "backend/platform_values/steward.py::_check_shown", "backend/platform_values/steward.py::_verify_shown", "backend/platform_values/steward.py::decision_note"]
+    },
+    {
+      id: "PINSTORE", stage: "S4", kind: "store", x: 1144, y: 1830, w: 320, h: 90,
+      kicker: "APPEND ONLY", title: "steward_pin", sub: "pin and unpin events",
+      summary: "The newest event per company and type decides; the machine and the state read it.",
+      details: [],
+      invariants: [],
+      code: ["backend/repositories/platform_value_repo.py::append_pin"]
+    },
+    {
+      id: "STALE", stage: "S4", kind: "process", x: 84, y: 1970, w: 320, h: 90,
+      kicker: "STALE COMPANIES TAB", title: "Reason, Keep, Withhold, Successor", sub: "stale_decide · stale_reopen",
+      summary: "For a count past the age limit (or none current): a reason only, or a decision with a permanent reason and a note. `withhold` hides the count from users and withholds the market cap on live views. A decision closes as `kept` each open audit finding on that count whose only check is `stale-18m`.",
+      details: [
+        "A row applies only while its count is still picked and no newer version was written; a newer count ends it with no timer."
+      ],
+      invariants: ["#1 No lookahead", "WB#1 Reversibility"],
+      code: ["backend/platform_values/steward.py::stale_decide", "backend/platform_values/steward.py::stale_reopen", "backend/app/routers/admin_stale_companies.py::decide_stale_company"]
+    },
+    {
+      id: "WRITE", stage: "S4", kind: "process", x: 524, y: 1970, w: 520, h: 90,
+      kicker: "WRITTEN, THEN THE DECISION", title: "A Fact Stamped with the Steward's Email", sub: "_write_fact · ingest_shares_outstanding · ingest_cash_burn",
+      summary: "The fact goes into the data tenant with `ratified_by` the steward's email, so the state reads `verified`, then an `approve` or `correct` decision names it and the candidate it closes. A newer filing can still replace it unless the company is pinned.",
+      details: [],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/platform_values/steward.py::_write_fact"]
+    },
+    {
+      id: "REFUSED", stage: "S4", kind: "skip", x: 1144, y: 1970, w: 320, h: 90,
+      kicker: "409 / 422 · NOTHING WRITTEN", title: "Refused with What Blocks It", sub: "older_than_shown · after_today · not_shown · no_basis",
+      summary: "The steward sees the date and filing that would still be shown. A company busy past the lock wait is 409 too.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/platform_values/steward.py::_check_shown"]
+    },
+    {
+      id: "STALESTORE", stage: "S4", kind: "store", x: 84, y: 2110, w: 320, h: 90,
+      kicker: "APPEND ONLY", title: "stale_company_decision", sub: "a reopen names the row it revokes",
+      summary: "Why a count is old and what the steward decided, with the proposed evidence (a deregistration or delisting filing) when it matches.",
+      details: [],
+      invariants: ["WB#1 Reversibility"],
+      code: ["backend/repositories/stale_company_repo.py::append"]
+    },
+    {
+      id: "DECISIONS", stage: "S4", kind: "store", x: 524, y: 2110, w: 520, h: 90,
+      kicker: "APPEND ONLY", title: "platform_value_decision", sub: "approve · correct · dismiss · undo",
+      summary: "Each decision with its candidate, its fact, the steward's reason and email. A standing approve, correct or dismiss closes its candidate; an undo revokes one.",
+      details: [],
+      invariants: ["#6 Explainability", "#10 Model recommends; person decides"],
+      code: ["backend/repositories/platform_value_repo.py::append_decision"]
+    },
+
+    // STAGE 5
+    {
+      id: "USER", stage: "S5", kind: "ui", x: 84, y: 2330, w: 400, h: 90,
+      kicker: "POST /value-flags · A PLAIN USER", title: "Flag a Value as Wrong or Missing", sub: "the Flag control on the Shared values block",
+      summary: "A user flags a company's share count or cash and burn in any state, with an optional note. The steward gets a link to the company page instead of the control.",
+      details: [],
+      invariants: ["#10 Model recommends; person decides"],
+      code: ["backend/app/routers/value_flags.py::raise_flag"]
+    },
+    {
+      id: "D_FLAG", stage: "S5", kind: "decision", x: 560, y: 2330, w: 380, h: 90,
+      kicker: "DECISION · ONE TRANSACTION", title: "Own Card, No Open Flag, Allowance Left?", sub: "lock_value · charge · read_state",
+      summary: "The company must be on one of the user's own cards (404 otherwise, before any flag read); one open flag per user and value (409); the day's flag allowance must have a unit (429). The row and its allowance unit commit together.",
+      details: [
+        "The flag records what was current: the value shown (`seen_fact_id`, with `seen_withheld` when the steward withheld it), the candidate awaiting the steward, or neither."
+      ],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/platform_values/flags.py::raise_flag", "backend/platform_values/flags.py::seen_of", "backend/app/allowance.py::take"]
+    },
+    {
+      id: "FLAG_REFUSED", stage: "S5", kind: "skip", x: 1020, y: 2330, w: 440, h: 90,
+      kicker: "403 / 404 / 409 / 429", title: "Refused, Nothing Spent", sub: "the unit goes back with the row",
+      summary: "A refusal rolls back the allowance unit with the row. The steward cannot flag (403): the steward corrects on the company page.",
+      details: [],
+      invariants: [],
+      code: ["backend/app/routers/value_flags.py::raise_flag"]
+    },
+    {
+      id: "WITHDRAW", stage: "S5", kind: "process", x: 84, y: 2460, w: 400, h: 90,
+      kicker: "THE USER", title: "Withdraw", sub: "POST /value-flags/{id}/withdraw",
+      summary: "Closes the user's own open flag as `withdrawn`; the allowance unit is not given back.",
+      details: [],
+      invariants: ["WB#1 Reversibility"],
+      code: ["backend/app/routers/value_flags.py::withdraw_flag", "backend/platform_values/flags.py::withdraw"]
+    },
+    {
+      id: "FLAGSTORE", stage: "S5", kind: "store", x: 560, y: 2460, w: 380, h: 90,
+      kicker: "USER-KEYED · NEVER CHANGES A VALUE", title: "value_flag", sub: "origin user or audit",
+      summary: "Users' flags and the share audit's findings. A closed row is never edited; a reopen appends a new row. Only the flagging user and the steward see a user's flag; no user reads a finding.",
+      details: [
+        "The queue counts open user flags, and audit findings on the value shown, per company."
+      ],
+      invariants: ["#10 Model recommends; person decides", "#12 Two tenant scopes"],
+      code: ["backend/repositories/value_flag_repo.py::insert", "backend/repositories/value_flag_repo.py::close"]
+    },
+    {
+      id: "REOPEN", stage: "S5", kind: "process", x: 84, y: 2590, w: 400, h: 90,
+      kicker: "THE STEWARD", title: "Reopen", sub: "POST .../flags/{id}/reopen",
+      summary: "A new open row copying the closed one, stamped `reopened_by`. Refused for an open, already reopened or withdrawn flag, or when the same raiser has a newer open flag on the value (for a finding: on the same fact).",
+      details: [],
+      invariants: ["WB#1 Reversibility"],
+      code: ["backend/platform_values/flags.py::reopen", "backend/app/routers/admin_platform_values.py::reopen_flag"]
+    },
+    {
+      id: "CLOSE", stage: "S5", kind: "decision", x: 560, y: 2590, w: 380, h: 90,
+      kicker: "DECISION · UNDER THE COMPANY WRITE LOCK", title: "Close as Kept or Close as Fixed?", sub: "steward_close",
+      summary: "Kept: the value stands, with a note (a finding's note at least 20 characters). Fixed: names a standing approve or correct of this value, recorded at or after the flag opened and not the decision of the value the flag saw. An approve or correct never closes a flag by itself.",
+      details: [
+        "The user reads the outcome and the steward's note; never who closed it."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/platform_values/flags.py::steward_close", "backend/platform_values/flags.py::close", "backend/app/routers/admin_platform_values.py::close_flag"]
+    },
+    {
+      id: "SLACK", stage: "S5", kind: "event", x: 1020, y: 2590, w: 440, h: 90,
+      kicker: "AFTER THE ANSWER · ONE PER RAISED FLAG", title: "A Message to the Steward", sub: "notify/flags.py · steward webhook, else the operator's, else the log",
+      summary: "Names the company, the value and what was current (a share count's figure, never a figure for cash or a value awaiting the steward), the note and a link to the company page. It says \"a user\": never an email, user id or workspace. None on a withdrawal, close or reopen.",
+      details: [],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/notify/flags.py::flag_message", "backend/notify/flags.py::post_flag"]
+    },
+
+    // STAGE 6
+    {
+      id: "VENDOR_NIGHT", stage: "S6", kind: "external", x: 84, y: 2800, w: 400, h: 90,
+      kicker: "NIGHTLY · AFTER THE EXTRACTION STEP", title: "Massive.com Reads for the Queue", sub: "run_vendor_share_evidence",
+      summary: "For the share-count queue's companies with no fresh reading, at most `vendor_share_evidence_max_names` reads, never-read first. Off without `MASSIVE_API_KEY`, on a `--no-live` pass, or at a cap of 0; no read starts when less than 600 s of the pass's bound is left.",
+      details: [],
+      invariants: ["#11 Exact allowlist"],
+      code: ["backend/pipeline/vendor_share_evidence.py::run_vendor_share_evidence", "backend/pipeline/vendor_share_evidence.py::plan_reads"]
+    },
+    {
+      id: "VENDOR_READ", stage: "S6", kind: "store", x: 560, y: 2800, w: 380, h: 90,
+      kicker: "EVIDENCE ONLY", title: "vendor_share_reading", sub: "listed · weighted_shares · read_on",
+      summary: "One reading per company and day, committed per company. Never a platform value, and nothing on the call path reads it. A missing vendor count is no reading, never zero.",
+      details: [],
+      invariants: ["#3 Model never sources a number"],
+      code: ["backend/repositories/vendor_share_repo.py::append_reading"]
+    },
+    {
+      id: "VENDOR_WEEK", stage: "S6", kind: "external", x: 1020, y: 2800, w: 440, h: 90,
+      kicker: "WEEKLY · CRON SIDECAR", title: "The Weekly Vendor Sweep", sub: "python -m pipeline.vendor_share_check --apply",
+      summary: "Saturday by default: Massive.com's count for every company with a count shown or in the queue, the queue first. Refuses inside the nightly window and re-checks it before every read; three failed reads in a row stop it. No retry: a stopped run waits a week.",
+      details: [],
+      invariants: [],
+      code: ["backend/pipeline/vendor_share_check.py::main", "backend/pipeline/vendor_share_check.py::covered", "backend/pipeline/vendor_share_check.py::run"]
+    },
+    {
+      id: "FSEARCH", stage: "S6", kind: "process", x: 84, y: 2930, w: 400, h: 90,
+      kicker: "THEN · EDGAR FULL-TEXT SEARCH", title: "Search the Filings for the Vendor's Number", sub: "run_filing_search",
+      summary: "For a queue company whose latest reading differs, one search for that exact number in the company's own filings, stored as `vendor_share_filing_search`. A hit says the number appears in a document, never that it is a share count.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/pipeline/vendor_share_filing_search.py::run_filing_search"]
+    },
+    {
+      id: "COMPARE", stage: "S6", kind: "process", x: 560, y: 2930, w: 380, h: 90,
+      kicker: "PURE", title: "Compare with the Count Shown and the Candidate", sub: "vendor_check.compare · compare_row",
+      summary: "The stored count is put in the vendor's units by the market cap's own ADS and basis rules and nothing else. Agrees within `vendor_share_check_threshold_pct`, else differs; a withheld conversion or a reading older than a split is not comparable, never agreement.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/platform_values/vendor_check.py::compare", "backend/platform_values/vendor_check.py::compare_row"]
+    },
+    {
+      id: "EVIDENCE_UI", stage: "S6", kind: "ui", x: 1020, y: 2930, w: 440, h: 90,
+      kicker: "STEWARD ONLY", title: "Vendor Evidence on the Queue and Company Page", sub: "vendor_evidence.for_page · GET .../vendor-disagrees",
+      summary: "Each queue row and company page shows the latest reading beside the count shown and the waiting candidate, with any filing hits; a list ranks every count shown that differs. It never says which side is right.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/platform_values/vendor_evidence.py::for_page", "backend/platform_values/vendor_evidence.py::disagreements", "backend/app/routers/admin_platform_values.py::list_vendor_disagrees"]
+    },
+    {
+      id: "AUDIT", stage: "S6", kind: "external", x: 84, y: 3060, w: 400, h: 90,
+      kicker: "NIGHTLY · LAST IN THE WAKE · REPORT ONLY", title: "The Share Audit", sub: "python -m pipeline.share_audit",
+      summary: "Re-reads every share count shown against its own filing and companyfacts from the EDGAR cache alone, on a read-only connection; steward-set counts are re-read by today's extractor and compared with Massive.com. Refuses while a pass holds the call-of-record lock. Writes no flag and changes no value.",
+      details: [
+        "An unreadable value is listed as could not be checked, never skipped."
+      ],
+      invariants: ["#10 Model recommends; person decides"],
+      code: ["backend/pipeline/share_audit.py::run", "backend/platform_values/audit.py::audit"]
+    },
+    {
+      id: "ARTIFACT", stage: "S6", kind: "store", x: 560, y: 3060, w: 380, h: 90,
+      kicker: "WRITTEN ATOMICALLY", title: "data/share_audit/latest.json", sub: "must see · needs a reader · could not be checked",
+      summary: "When it ran, the code sha, the counts and three lists. MUST SEE: the number shown may be wrong (today's extractor reads other figures, an unsettled split-at-acceptance, any other HIGH finding, a statements gap over 5%, a Massive.com gap).",
+      details: [
+        "A failed run keeps the last stored run; Admin says plainly when it is older than 4 days."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/platform_values/audit_artifact.py::write", "backend/platform_values/audit.py::must_see", "backend/platform_values/audit.py::attention"]
+    },
+    {
+      id: "RAISE_FIND", stage: "S6", kind: "ui", x: 1020, y: 3060, w: 440, h: 90,
+      kicker: "POST /admin/share-audit/raise · STEWARD", title: "Raise as Findings", sub: "audit.raise_targets",
+      summary: "One `origin='audit'` row per must-see value under the clicking steward, from the stored run. Skipped and counted: a user's flag open on the share count, a finding open on the value shown, a value changed since the audit. Refused in the nightly window, during a pass, or on a stale or other-version run.",
+      details: [
+        "No allowance, no Slack message; a finding is a recommendation, never a change."
+      ],
+      invariants: ["#10 Model recommends; person decides"],
+      code: ["backend/app/routers/admin_share_audit.py::raise_findings", "backend/platform_values/audit.py::raise_targets", "backend/platform_values/flags.py::raise_audit_finding"]
+    },
+
+    // STAGE 7
+    {
+      id: "USERREAD", stage: "S7", kind: "ui", x: 84, y: 3280, w: 400, h: 90,
+      kicker: "GET /platform-values/... · ANY SIGNED-IN USER", title: "The User's Read", sub: "user_view.values_for · current, no as-of",
+      summary: "Each value's state in words, who set it as a kind (never an email), the applied value with its filing, a pending line when a newer filing waits, and the user's own flag. A value awaiting the steward shows its filing and passages, never its figure.",
+      details: [],
+      invariants: ["#6 Explainability", "#12 Two tenant scopes"],
+      code: ["backend/platform_values/user_view.py::values_for", "backend/app/routers/platform_values.py::get_company_values", "backend/app/routers/platform_values.py::get_thesis_values"]
+    },
+    {
+      id: "CAP", stage: "S7", kind: "decision", x: 560, y: 3280, w: 380, h: 90,
+      kicker: "DECISION · THE ONE CAP RULE", title: "Market Cap: Stated or Withheld?", sub: "cap_of · live_caps",
+      summary: "Latest close times the picked count, divided by the ADS ratio and put on the close's split scale. Withheld when the count is unsure; a live view also withholds a stated cap when the price-hold rules hold it or a split awaits review.",
+      details: [
+        "The live cap is cached per company until its change stamp, the as-of, the newest cron run or a repair moves."
+      ],
+      invariants: ["#4 Deferential on the thesis", "#6 Explainability"],
+      code: ["backend/platform_values/market_cap.py::cap_of", "backend/platform_values/market_cap.py::live_caps", "backend/platform_values/market_cap.py::workbench_shares"]
+    },
+    {
+      id: "CAPWITHHELD", stage: "S7", kind: "skip", x: 1020, y: 3280, w: 440, h: 90,
+      kicker: "WITHHELD, NEVER GUESSED", title: "A Blank Cap with Its Reason", sub: "flagged · withheld · ads_unread · basis_unsettled · no_price · no_shares · no_cap",
+      summary: "Flagged (the price readings cannot be trusted), withheld (the steward withheld the count), an ADS ratio not read, a share basis not settled, no recent price, no count, or a non-positive count or close.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/platform_values/market_cap.py::cap_of", "backend/platform_values/market_cap.py::_price_hold"]
+    },
+    {
+      id: "SCREENS", stage: "S7", kind: "ui", x: 84, y: 3410, w: 400, h: 100,
+      kicker: "USER SCREENS", title: "Shared Values, Cockpit, Ticker Lookup", sub: "Workbench rail · Cockpit · company drawer · agent tools",
+      summary: "The Workbench rail's read-only Shared values block (with the Flag control), the Cockpit's name panel, the dashboards' company drawer and Ticker Lookup all read the user view. The Workbench runway meter and the scored read pick the same facts.",
+      details: [
+        "Runway does not apply to a bank, insurer, fund trust or SPAC: a quiet n/a, never a warning."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/workbench/scoring.py::_runway", "backend/workbench/scoring.py::_market_cap"]
+    },
+    {
+      id: "CAPSHOWN", stage: "S7", kind: "ui", x: 560, y: 3410, w: 380, h: 100,
+      kicker: "THE APPROXIMATE MARKET CAP", title: "Dashboards, Peer Table, Workbench, Queue", sub: "dashboards/market_cap.py · the steward queue's size sort",
+      summary: "The Workbench market-cap figure, the dashboards (Peer Table and the rest) with their tier, Build Studio's rows and the steward queue's size column all use the same rule. A tier is a slicing dimension only.",
+      details: [],
+      invariants: ["#4 Deferential on the thesis"],
+      code: ["backend/dashboards/market_cap.py::cap_cell"]
+    },
+    {
+      id: "DATAFLAGS", stage: "S7", kind: "ui", x: 1020, y: 3410, w: 440, h: 100,
+      kicker: "DATA FLAGS · DISPLAY", title: "The Market-Cap Flag", sub: "pipeline/data_flags.py::market_cap_flag",
+      summary: "The data flags read the same picked count (a withheld one reads as none) and raise a flag when the count and the price tape disagree on a split; the live cap's price hold uses these same rules.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/pipeline/data_flags.py::market_cap_flag"]
+    },
+    {
+      id: "NOTCALL", stage: "S7", kind: "skip", x: 560, y: 3550, w: 380, h: 90,
+      kicker: "NOT A CALL INPUT", title: "No Detector or Call Reads These Tables", sub: "SignalPointInTimeData has no accessor for them",
+      summary: "The detector protocol offers no share-count or cash accessor, and no module of `calls/`, the detectors or `pipeline/call_for_thesis.py` imports a platform-value, market-cap, vendor or flag module. The dilution overhang reads its own `fact_dilution` share basis.",
+      details: [],
+      invariants: ["#4 Deferential on the thesis", "#8 One dilution overhang"],
+      code: ["backend/signals/base.py::SignalPointInTimeData"]
+    }
+  ],
+  edges: [
+    // Stage 1
+    { id: "e_PASS_RUN", from: "IN_PASS", to: "D_RUN", pts: [[484,125],[560,125]] },
+    { id: "e_RUN_OFF", from: "D_RUN", to: "OFF", label: "no", labelPos: [980,115], pts: [[940,125],[1020,125]] },
+    { id: "e_RUN_LIST", from: "D_RUN", to: "WORKLIST", label: "run", labelPos: [775,192], pts: [[750,170],[750,210]] },
+    { id: "e_LIST_NOTDUE", from: "WORKLIST", to: "NOTDUE", label: "not due", labelPos: [980,245], pts: [[940,255],[1020,255]] },
+    { id: "e_LIST_ONE", from: "WORKLIST", to: "EXTRACT_ONE", label: "due, in order", labelPos: [810,322], pts: [[750,300],[750,340]] },
+    { id: "e_OTHER_ONE", from: "OTHER", to: "EXTRACT_ONE", dashed: true, pts: [[484,270],[522,270],[522,370],[560,370]] },
+    { id: "e_ONE_ATTEMPT", from: "EXTRACT_ONE", to: "ATTEMPT", label: "one row", labelPos: [522,412], pts: [[560,400],[484,400]] },
+    { id: "e_ONE_FETCH", from: "EXTRACT_ONE", to: "FETCH", label: "fetch first", labelPos: [980,375], pts: [[940,385],[1020,385]] },
+    { id: "e_FETCH_PLAN", from: "FETCH", to: "PLAN", label: "ExtractionResult", labelPos: [1000,462], pts: [[1240,430],[1240,475],[750,475],[750,560]] },
+
+    // Stage 2
+    { id: "e_PLAN_CAND", from: "PLAN", to: "CAND", label: "flag or nothing", labelPos: [522,595], pts: [[560,605],[484,605]] },
+    { id: "e_PLAN_ANNUAL", from: "PLAN", to: "ANNUAL", dashed: true, label: "annual cover", labelPos: [980,595], pts: [[940,605],[1020,605]] },
+    { id: "e_PLAN_SETTLE", from: "PLAN", to: "SETTLE", label: "AUTO", labelPos: [775,672], pts: [[750,650],[750,690]] },
+    { id: "e_ANNUAL_SETTLE", from: "ANNUAL", to: "SETTLE", label: "eligible: as AUTO", labelPos: [1080,662], pts: [[1240,650],[1240,670],[900,670],[900,690]] },
+    { id: "e_SETTLE_CAND", from: "SETTLE", to: "CAND", label: "held", labelPos: [500,712], pts: [[560,720],[540,720],[540,665],[420,665],[420,650]] },
+    { id: "e_SETTLE_ACTION", from: "SETTLE", to: "D_ACTION", label: "settled", labelPos: [790,802], pts: [[750,780],[750,820]] },
+    { id: "e_ACTION_CAND", from: "D_ACTION", to: "CAND", label: "pinned", labelPos: [470,770], pts: [[560,850],[520,850],[520,690],[360,690],[360,650]] },
+    { id: "e_ACTION_SKIP", from: "D_ACTION", to: "SKIP", label: "skip", labelPos: [980,855], pts: [[940,865],[1020,865]] },
+    { id: "e_ACTION_APPLY", from: "D_ACTION", to: "APPLY", label: "apply", labelPos: [780,932], pts: [[750,910],[750,950]] },
+    { id: "e_APPLY_FACTS", from: "APPLY", to: "FACTS", pts: [[940,995],[1020,995]] },
+
+    // Stage 3
+    { id: "e_FACTS_STATE", from: "FACTS", to: "STATE", label: "the versions", labelPos: [1080,1090], pts: [[1240,1040],[1240,1100],[880,1100],[880,1180]] },
+    { id: "e_CAND_STATE", from: "CAND", to: "STATE", dashed: true, label: "the flag that waits", labelPos: [320,1215], pts: [[200,650],[200,1225],[560,1225]] },
+    { id: "e_STATE_QUEUE", from: "STATE", to: "QUEUE", pts: [[750,1280],[750,1310]] },
+    { id: "e_AGED_QUEUE", from: "AGED", to: "QUEUE", pts: [[484,1355],[560,1355]] },
+    { id: "e_QUEUE_CLICK", from: "QUEUE", to: "D_CLICK", label: "the steward opens a company", labelPos: [870,1480], pts: [[750,1410],[750,1550]] },
+
+    // Stage 4
+    { id: "e_CLICK_DISMISS", from: "D_CLICK", to: "DISMISS", label: "Dismiss", labelPos: [300,1652], pts: [[580,1640],[580,1660],[244,1660],[244,1690]] },
+    { id: "e_CLICK_APPROVE", from: "D_CLICK", to: "APPROVE", label: "Approve", labelPos: [640,1672], pts: [[680,1640],[680,1690]] },
+    { id: "e_CLICK_FIX", from: "D_CLICK", to: "FIX", label: "Fix", labelPos: [840,1672], pts: [[820,1640],[820,1690]] },
+    { id: "e_CLICK_PIN", from: "D_CLICK", to: "PIN", label: "Pin / Unpin", labelPos: [1200,1652], pts: [[920,1640],[920,1660],[1304,1660],[1304,1690]] },
+    { id: "e_APPROVE_RULE", from: "APPROVE", to: "CORR_RULE", pts: [[604,1780],[604,1830]] },
+    { id: "e_FIX_RULE", from: "FIX", to: "CORR_RULE", pts: [[964,1780],[964,1830]] },
+    { id: "e_PIN_STORE", from: "PIN", to: "PINSTORE", pts: [[1304,1780],[1304,1830]] },
+    { id: "e_RULE_REFUSED", from: "CORR_RULE", to: "REFUSED", label: "refused", labelPos: [1095,1890], pts: [[1044,1900],[1100,1900],[1100,2015],[1144,2015]] },
+    { id: "e_RULE_WRITE", from: "CORR_RULE", to: "WRITE", label: "shown", labelPos: [815,1952], pts: [[784,1920],[784,1970]] },
+    { id: "e_WRITE_DECISIONS", from: "WRITE", to: "DECISIONS", pts: [[784,2060],[784,2110]] },
+    { id: "e_WRITE_FACTS", from: "WRITE", to: "FACTS", dashed: true, label: "the steward's version", labelPos: [1300,2100], pts: [[1000,2060],[1000,2085],[1500,2085],[1500,1010],[1460,1010]] },
+    { id: "e_DISMISS_DECISIONS", from: "DISMISS", to: "DECISIONS", pts: [[404,1735],[434,1735],[434,2135],[524,2135]] },
+    { id: "e_UNDO_DECISIONS", from: "UNDO", to: "DECISIONS", pts: [[404,1890],[414,1890],[414,2170],[524,2170]] },
+    { id: "e_STALE_STORE", from: "STALE", to: "STALESTORE", pts: [[244,2060],[244,2110]] },
+
+    // Stage 5
+    { id: "e_USER_FLAG", from: "USER", to: "D_FLAG", pts: [[484,2375],[560,2375]] },
+    { id: "e_FLAG_REFUSED", from: "D_FLAG", to: "FLAG_REFUSED", label: "refused", labelPos: [980,2365], pts: [[940,2375],[1020,2375]] },
+    { id: "e_FLAG_STORE", from: "D_FLAG", to: "FLAGSTORE", label: "raised", labelPos: [785,2442], pts: [[750,2420],[750,2460]] },
+    { id: "e_WITHDRAW_STORE", from: "WITHDRAW", to: "FLAGSTORE", pts: [[484,2500],[560,2500]] },
+    { id: "e_REOPEN_STORE", from: "REOPEN", to: "FLAGSTORE", pts: [[484,2620],[522,2620],[522,2530],[560,2530]] },
+    { id: "e_CLOSE_STORE", from: "CLOSE", to: "FLAGSTORE", label: "closes the row", labelPos: [820,2572], pts: [[750,2590],[750,2550]] },
+    { id: "e_STORE_SLACK", from: "FLAGSTORE", to: "SLACK", dashed: true, label: "a user's raise", labelPos: [1060,2575], pts: [[940,2530],[980,2530],[980,2635],[1020,2635]] },
+    { id: "e_STORE_QUEUE", from: "FLAGSTORE", to: "QUEUE", dashed: true, label: "open flags and findings", labelPos: [1300,2470], pts: [[940,2480],[1530,2480],[1530,1340],[940,1340]] },
+
+    // Stage 6
+    { id: "e_NIGHT_READ", from: "VENDOR_NIGHT", to: "VENDOR_READ", pts: [[484,2845],[560,2845]] },
+    { id: "e_WEEK_READ", from: "VENDOR_WEEK", to: "VENDOR_READ", pts: [[1020,2845],[940,2845]] },
+    { id: "e_NIGHT_SEARCH", from: "VENDOR_NIGHT", to: "FSEARCH", label: "then", labelPos: [310,2912], pts: [[284,2890],[284,2930]] },
+    { id: "e_SEARCH_UI", from: "FSEARCH", to: "EVIDENCE_UI", dashed: true, label: "filing hits", labelPos: [880,3032], pts: [[284,3020],[284,3040],[1240,3040],[1240,3020]] },
+    { id: "e_READ_COMPARE", from: "VENDOR_READ", to: "COMPARE", pts: [[750,2890],[750,2930]] },
+    { id: "e_COMPARE_UI", from: "COMPARE", to: "EVIDENCE_UI", pts: [[940,2975],[1020,2975]] },
+    { id: "e_AUDIT_ARTIFACT", from: "AUDIT", to: "ARTIFACT", pts: [[484,3105],[560,3105]] },
+    { id: "e_ARTIFACT_RAISE", from: "ARTIFACT", to: "RAISE_FIND", label: "must see", labelPos: [980,3095], pts: [[940,3105],[1020,3105]] },
+    { id: "e_RAISE_STORE", from: "RAISE_FIND", to: "FLAGSTORE", label: "origin audit", labelPos: [1300,2500], pts: [[1460,3105],[1545,3105],[1545,2510],[940,2510]] },
+
+    // Stage 7
+    { id: "e_STATE_USER", from: "STATE", to: "USERREAD", dashed: true, label: "the same pick and state", labelPos: [150,3300], pts: [[560,1245],[20,1245],[20,3325],[84,3325]] },
+    { id: "e_STATE_CAP", from: "STATE", to: "CAP", dashed: true, label: "the picked count", labelPos: [380,3240], pts: [[560,1265],[36,1265],[36,3250],[750,3250],[750,3280]] },
+    { id: "e_USER_SCREENS", from: "USERREAD", to: "SCREENS", pts: [[284,3370],[284,3410]] },
+    { id: "e_CAP_WITHHELD", from: "CAP", to: "CAPWITHHELD", label: "withheld", labelPos: [980,3315], pts: [[940,3325],[1020,3325]] },
+    { id: "e_CAP_SHOWN", from: "CAP", to: "CAPSHOWN", label: "stated", labelPos: [780,3392], pts: [[750,3370],[750,3410]] },
+    { id: "e_FLAGS_WITHHELD", from: "DATAFLAGS", to: "CAPWITHHELD", dashed: true, label: "the price-hold rules", labelPos: [1340,3392], pts: [[1240,3410],[1240,3370]] },
+    { id: "e_SCREENS_NOTCALL", from: "SCREENS", to: "NOTCALL", dashed: true, pts: [[284,3510],[284,3595],[560,3595]] },
+    { id: "e_SHOWN_NOTCALL", from: "CAPSHOWN", to: "NOTCALL", dashed: true, pts: [[750,3510],[750,3550]] },
+    { id: "e_DATAFLAGS_NOTCALL", from: "DATAFLAGS", to: "NOTCALL", dashed: true, pts: [[1240,3510],[1240,3595],[940,3595]] }
+  ],
+  scenarios: [
+    {
+      id: "clean_auto",
+      name: "A clean quarterly share count is applied overnight",
+      tone: "good",
+      dot: "green",
+      summary: "A company files a 10-Q. After the hold it is due; the nightly step fetches it and the extractor reads a clean AUTO cover count with its basis settled. The filing is not on file, its date is after the value shown and the company is not pinned, so the machine writes a fact stamped `auto` with the filing's acceptance. The state reads `from_filing`; the user's read and the market cap pick it up. No call moves.",
+      steps: ["IN_PASS","D_RUN","WORKLIST","EXTRACT_ONE","FETCH","PLAN","SETTLE","D_ACTION","APPLY","FACTS","STATE","USERREAD","SCREENS","CAP","CAPSHOWN","NOTCALL"],
+      edges: ["e_PASS_RUN","e_RUN_LIST","e_LIST_ONE","e_ONE_FETCH","e_FETCH_PLAN","e_PLAN_SETTLE","e_SETTLE_ACTION","e_ACTION_APPLY","e_APPLY_FACTS","e_FACTS_STATE","e_STATE_USER","e_USER_SCREENS","e_STATE_CAP","e_CAP_SHOWN","e_SHOWN_NOTCALL"]
+    },
+    {
+      id: "flag_to_approve",
+      name: "A flagged reading waits and the steward approves it",
+      tone: "warn",
+      dot: "amber",
+      summary: "The extractor reads a cash value with a flag. The machine records a flagged candidate and writes no fact; with no value shown the state is `awaiting_steward` and users see the filing and passages, never the figure. The steward opens the company from the queue, checks the filing and presses Approve with a note. The correction rule passes, so the candidate's own value is written with the steward's email and an `approve` decision; the state reads `verified`.",
+      steps: ["IN_PASS","D_RUN","WORKLIST","EXTRACT_ONE","FETCH","PLAN","CAND","STATE","QUEUE","D_CLICK","APPROVE","CORR_RULE","WRITE","DECISIONS","FACTS"],
+      edges: ["e_PASS_RUN","e_RUN_LIST","e_LIST_ONE","e_ONE_FETCH","e_FETCH_PLAN","e_PLAN_CAND","e_CAND_STATE","e_STATE_QUEUE","e_QUEUE_CLICK","e_CLICK_APPROVE","e_APPROVE_RULE","e_RULE_WRITE","e_WRITE_DECISIONS","e_WRITE_FACTS"]
+    },
+    {
+      id: "newer_over_steward",
+      name: "A newer filing arrives for a count the steward set",
+      tone: "warn",
+      dot: "purple",
+      summary: "The value shown is a steward's Fix. A strictly newer 10-Q brings a clean AUTO count. The company is not pinned, so `machine_action` applies it, whoever set the value shown, and the state moves from `verified` to `from_filing`. Had the steward pinned the share count, the same reading would have become a `pinned` candidate waiting in the queue instead.",
+      steps: ["EXTRACT_ONE","FETCH","PLAN","SETTLE","D_ACTION","APPLY","FACTS","STATE"],
+      edges: ["e_ONE_FETCH","e_FETCH_PLAN","e_PLAN_SETTLE","e_SETTLE_ACTION","e_ACTION_APPLY","e_APPLY_FACTS","e_FACTS_STATE"]
+    },
+    {
+      id: "user_flag_kept",
+      name: "A user flags a count; the steward keeps it",
+      tone: "warn",
+      dot: "amber",
+      summary: "A user thinks a share count on one of their cards is wrong and flags it. The company is on their card, they hold no open flag on it, and a unit of the day's allowance is spent; the row records the value they saw. After the answer, one message reaches the steward's channel naming \"a user\". The flag lists the company in the queue. The steward checks the filing, finds the value right and closes the flag as kept with a note, which the user reads.",
+      steps: ["USER","D_FLAG","FLAGSTORE","SLACK","QUEUE","CLOSE"],
+      edges: ["e_USER_FLAG","e_FLAG_STORE","e_STORE_SLACK","e_STORE_QUEUE","e_CLOSE_STORE"]
+    },
+    {
+      id: "audit_vendor_fix",
+      name: "Massive.com and the audit disagree with a count; the steward fixes it",
+      tone: "drop",
+      dot: "red",
+      summary: "The weekly sweep stores a Massive.com reading that differs from the count shown by a factor of several. That night's share audit marks the value MUST SEE (a vendor gap). The steward presses Raise as findings: one `origin='audit'` row lists the company in the queue. On the company page the steward reads the filing, enters a Fix with a note, then closes the finding as fixed, naming that decision.",
+      steps: ["VENDOR_WEEK","VENDOR_READ","COMPARE","EVIDENCE_UI","AUDIT","ARTIFACT","RAISE_FIND","FLAGSTORE","QUEUE","D_CLICK","FIX","CORR_RULE","WRITE","DECISIONS","CLOSE"],
+      edges: ["e_WEEK_READ","e_READ_COMPARE","e_COMPARE_UI","e_AUDIT_ARTIFACT","e_ARTIFACT_RAISE","e_RAISE_STORE","e_STORE_QUEUE","e_QUEUE_CLICK","e_CLICK_FIX","e_FIX_RULE","e_RULE_WRITE","e_WRITE_DECISIONS","e_CLOSE_STORE"]
+    },
+    {
+      id: "held_basis",
+      name: "A post-split count with no share basis is held",
+      tone: "drop",
+      dot: "gray",
+      summary: "A count dated before a split listed after it arrives with no basis and no acceptance on file. `settle` holds it as a `count-basis-open` candidate, never a fact. Approve is refused (`no_basis`); the steward enters a Fix stating the basis. Until then the market cap stays on the old count or is withheld as `basis_unsettled` when the split sits between the count and the close.",
+      steps: ["PLAN","SETTLE","CAND","STATE","QUEUE","D_CLICK","FIX","CORR_RULE","WRITE","CAP","CAPWITHHELD"],
+      edges: ["e_PLAN_SETTLE","e_SETTLE_CAND","e_CAND_STATE","e_STATE_QUEUE","e_QUEUE_CLICK","e_CLICK_FIX","e_FIX_RULE","e_RULE_WRITE","e_STATE_CAP","e_CAP_WITHHELD"]
+    },
+    {
+      id: "no_live",
+      name: "A cache-only pass on a dev stack",
+      tone: "drop",
+      dot: "gray",
+      summary: "A `--no-live` pass records no call and runs no extraction: the block says `skipped: no-live`. Massive.com's reads are off too. Every due company stays due.",
+      steps: ["IN_PASS","D_RUN","OFF"],
+      edges: ["e_PASS_RUN","e_RUN_OFF"]
+    }
+  ],
+  dataRows: [
+    { src: "ExtractionResult (AUTO, applied)", raw: "value, source, source_ref, event_date, note, ADS and basis fields", col: "fact_shares_outstanding / fact_cash_burn row, ratified_by auto, filing_accession, filing_accepted", note: "Share counts carry the acceptance; cash and burn store none.", node: "APPLY" },
+    { src: "ExtractionResult (FLAG, held, pinned)", raw: "values, flags, passages, filing", col: "extraction_candidate (outcome flag)", note: "Not written again when identical to the newest or to a decided one.", node: "CAND" },
+    { src: "ExtractionResult (no value)", raw: "empty_reason / runway_empty_reason", col: "extraction_candidate (outcome nothing, reason)", note: "Carries no event_date today.", node: "CAND" },
+    { src: "Each attempt", raw: "status, inputs key, reasons, error class, SEC requests", col: "platform_extraction_attempt", note: "One row per company per attempt.", node: "ATTEMPT" },
+    { src: "Approve / Fix", raw: "values, filing URL, date, note", col: "fact row (ratified_by the steward's email) + platform_value_decision", note: "The note lives on the decision only.", node: "WRITE" },
+    { src: "Dismiss / Undo", raw: "reason, the decision revoked", col: "platform_value_decision (dismiss, undo)", note: "An undo sets the fact version aside on every read.", node: "DECISIONS" },
+    { src: "Pin / Unpin", raw: "company, value type, note", col: "steward_pin", note: "The newest event decides.", node: "PINSTORE" },
+    { src: "Stale companies tab", raw: "action, reason, note, successor", col: "stale_company_decision", note: "Applies only while its count is still picked.", node: "STALESTORE" },
+    { src: "POST /value-flags", raw: "company, value type, note", col: "value_flag (origin user, seen_fact_id / seen_candidate_id / seen_withheld)", note: "One allowance unit per raise.", node: "FLAGSTORE" },
+    { src: "Raise as findings", raw: "stored audit rows", col: "value_flag (origin audit, note Audit: [key ...])", note: "Under the clicking steward; no allowance.", node: "RAISE_FIND" },
+    { src: "Massive.com overview", raw: "listed, type, active, weighted_shares", col: "vendor_share_reading", note: "Evidence only.", node: "VENDOR_READ" },
+    { src: "EDGAR full-text search", raw: "hits for the vendor's number", col: "vendor_share_filing_search", note: "Evidence only.", node: "FSEARCH" },
+    { src: "The share audit", raw: "findings per count shown", col: "data/share_audit/latest.json", note: "A file, not a row; written atomically.", node: "ARTIFACT" },
+    { src: "Not written", raw: "the approximate market cap", col: "(none)", note: "Computed on read; the live cap is cached in memory only.", node: "CAP", ignored: true }
+  ],
+  decisionRows: [
+    { stage: "Gate", name: "Due", cond: "Never attempted; a new public periodic filing past the hold; a CIK change; a failure streak under retry_max; the last attempt busy", out: "In the work list, else up to date, held or waiting", dial: "platform_extraction_hold_h, platform_extraction_retry_max", node: "WORKLIST" },
+    { stage: "Gate", name: "Run", cond: "A live pass; max_names above 0; a budget above 0", out: "Run, else skipped, off or no time left", dial: "platform_extraction_max_names, platform_extraction_budget_s, cron_run_timeout_s", node: "D_RUN" },
+    { stage: "Machine", name: "Plan", cond: "AUTO with a finite value; FLAG; no fact", out: "auto, flag or nothing", dial: "Fixed", node: "PLAN" },
+    { stage: "Machine", name: "Annual rule", cond: "annual-cover, statements-agree, only annual flags, ADS ratio known at least 1 or absent, age within the cap", out: "A FLAG annual count plans auto", dial: "ExtractorConfig.annual_shares_auto_max_age_days", node: "ANNUAL" },
+    { stage: "Machine", name: "Share basis", cond: "The named basis against the live split list; no basis with a split after the count's date", out: "Basis stored as the split's first session, or held as a candidate", dial: "Fixed (platform_values/basis.py)", node: "SETTLE" },
+    { stage: "Machine", name: "machine_action", cond: "After today; pinned; filing on file; on or before the value shown (unless the same-day annual tie)", out: "skip, a pinned candidate, skip, skip, else apply over any setter", dial: "steward_pin", node: "D_ACTION" },
+    { stage: "State", name: "The one pick", cond: "Latest valid_from, then the newest write, never after today", out: "The value shown and its state", dial: "Fixed", node: "STATE" },
+    { stage: "Steward", name: "Correction rule", cond: "Dated on or after the value shown from another filing, not after today; the new row is the meter's pick after the write", out: "Written, else 409 / 422", dial: "Fixed", node: "CORR_RULE" },
+    { stage: "Flag", name: "Raise", cond: "On the user's own card; no open flag on the value; an allowance unit left; not the steward", out: "One value_flag row, else 403 / 404 / 409 / 429", dial: "ALPHADECK_ALLOWANCE_FLAG_PER_DAY", node: "D_FLAG" },
+    { stage: "Flag", name: "Close", cond: "kept: a note; fixed: a standing approve or correct of this value made for this flag", out: "Closed, else 409 / 422", dial: "Fixed", node: "CLOSE" },
+    { stage: "Evidence", name: "Vendor compare", cond: "A listed reading with a count; the stored count converted by the cap's ADS and basis rules; no split since the reading", out: "agrees, differs, not comparable, no reading", dial: "vendor_share_check_threshold_pct", node: "COMPARE" },
+    { stage: "Evidence", name: "Must see", cond: "DIFFERS, an unsettled split at acceptance, any other HIGH finding, a statements gap over 5%, a vendor gap", out: "Listed MUST SEE; raisable as a finding", dial: "Fixed (STATEMENT_GAP_MUST_SEE_PCT, VENDOR_GAP_FACTOR)", node: "ARTIFACT" },
+    { stage: "Display", name: "Market cap", cond: "Price readings trusted; count not withheld; ADS ratio read; basis settled; a recent close; positive", out: "Stated with its tier, else a gap with its reason", dial: "LIVE_CAP_PRICE_DAYS", node: "CAP" }
+  ],
+  codeRows: [
+    { resp: "The nightly step and its hand run", mod: "backend/pipeline/nightly_extraction.py", sym: "run_nightly_extraction, leg_budget, skipped_no_live_block, error_block, main", node: "D_RUN" },
+    { resp: "The pass's call to the step", mod: "backend/pipeline/daily.py", sym: "_platform_extraction_leg", node: "IN_PASS" },
+    { resp: "The gate, the work list, one company, a run", mod: "backend/platform_values/extraction.py", sym: "due, inputs_key, work_list, extract_one, run_extraction, backfill_applied, KILL_SWITCHED", node: "WORKLIST" },
+    { resp: "The machine writer", mod: "backend/platform_values/machine.py", sym: "plan, settle, record_extraction, _decide_and_write, _record_candidate, _apply", node: "D_ACTION" },
+    { resp: "Pure rules: pick, state, machine rule, annual rule, correction rule", mod: "backend/domain/platform_values.py", sym: "pick_current, derive_state, open_flag, machine_action, annual_cover_replaces, annual_shares_auto_eligible, correction_wins", node: "STATE" },
+    { resp: "The one reader and the queue's inputs", mod: "backend/platform_values/state.py", sym: "read_states, read_state, awaiting, aged_share_counts", node: "STATE" },
+    { resp: "The steward's actions", mod: "backend/platform_values/steward.py", sym: "approve, correct, dismiss, undo, pin, unpin, stale_decide, stale_reopen", node: "D_CLICK" },
+    { resp: "Steward routes: queue, company, actions, flags, Extract now", mod: "backend/app/routers/admin_platform_values.py", sym: "list_queue, get_company_values, approve_candidate, correct_value, dismiss_candidate, undo_decision, pin_value, unpin_value, close_flag, reopen_flag, extract_now, list_vendor_disagrees", node: "QUEUE" },
+    { resp: "Value flags and audit findings", mod: "backend/platform_values/flags.py", sym: "raise_flag, withdraw, steward_close, close, reopen, raise_audit_finding, audit_findings_by_company", node: "FLAGSTORE" },
+    { resp: "The user's flag routes", mod: "backend/app/routers/value_flags.py", sym: "raise_flag, list_my_flags, withdraw_flag", node: "USER" },
+    { resp: "Massive.com evidence", mod: "backend/pipeline/vendor_share_evidence.py, backend/pipeline/vendor_share_check.py, backend/platform_values/vendor_check.py", sym: "run_vendor_share_evidence, covered, run, compare, compare_row", node: "COMPARE" },
+    { resp: "The share audit", mod: "backend/pipeline/share_audit.py, backend/platform_values/audit.py, backend/app/routers/admin_share_audit.py", sym: "run, audit, must_see, raise_targets, raise_findings", node: "AUDIT" },
+    { resp: "The user's read", mod: "backend/platform_values/user_view.py", sym: "values_for", node: "USERREAD" },
+    { resp: "The market cap", mod: "backend/platform_values/market_cap.py", sym: "cap_of, live_caps, workbench_shares", node: "CAP" }
+  ],
+  doc: {
+    title: "Platform values flowchart",
+    lead: [
+      "How a company's share count or its cash and burn comes to be shown, traced from the code: the nightly extraction step, what the machine writer applies by itself and what it sends to the steward, the state every reader shares, the steward's queue and each click with what it writes, a user's value flag, Massive.com's share evidence, the share audit, and every place the result and the approximate market cap are shown. Read this companion beside the interactive chart, [platform-values.html](./platform-values.html); the owning docs are `docs/PLATFORM_VALUES.md`, `docs/PLATFORM_EXTRACTION.md` and `docs/VALUE_FLAGS.md`.",
+      "In one line: the machine applies a clean value from a filing newer than the value shown, even over the steward's, unless the company is pinned; everything it is unsure of waits for the steward as a candidate; every steward click appends a row and writes only a value that will be shown; flags, vendor readings and audit findings never change a value; and no call input reads any of it.",
+      "How the filings are read underneath: the `periodic-filings` and `companyfacts-xbrl` charts. When the step runs in a night: the `nightly-pass` chart."
+    ],
+    dataColumn: "Stored column, row or file",
+    access: {
+      head: ["Route, control, or CLI", "Who", "Enforced by"],
+      rows: [
+        ["The nightly extraction step", "Machine (cron sidecar, prod only)", "`pipeline.daily`; the pass's lock"],
+        ["`python -m pipeline.nightly_extraction --apply`, `pipeline.extract_values --apply`", "Operator, by hand", "Refuse in the nightly window or during a pass (exit 75)"],
+        ["`/admin/platform-values/*` (queue, company page, Approve, Fix, Dismiss, Undo, Pin, Unpin, flag close and reopen, Extract now)", "Steward", "`require_super_admin`"],
+        ["`/admin/stale-companies/*`", "Steward", "`require_super_admin`"],
+        ["`POST /admin/share-audit/raise`", "Steward", "`require_super_admin`; refused in the nightly window and during a pass"],
+        ["`GET /platform-values/...`", "Any signed-in user", "`require_user`; current only"],
+        ["`POST /value-flags`, `POST /value-flags/{flag_id}/withdraw`", "Plain user, own cards", "`_plain_user_only`; the allowance"],
+        ["The share audit, the weekly vendor sweep", "Machine (cron sidecar, prod only)", "`backend/scripts/daily_cron.sh`"]
+      ]
+    },
+    settings: {
+      head: ["Setting or flag", "Owner", "Read by"],
+      rows: [
+        ["`ALPHADECK_PLATFORM_EXTRACTION_MAX_NAMES` (0 is the kill switch), `_BUDGET_S`, `_HOLD_H`, `_RETRY_MAX`, `_ONBOARD_MAX_NAMES`", "Operator, compose env (backend and cron)", "`run_nightly_extraction`, `work_list`, `run_extraction`"],
+        ["`ALPHADECK_CRON_RUN_TIMEOUT_S` (`Settings.cron_run_timeout_s`)", "Operator, compose env", "`leg_budget`, the vendor reads' time bound"],
+        ["`ALPHADECK_INGEST_LOCK_REQUEST_WAIT_S`", "`domain/settings.py`", "Every writer's company-lock wait"],
+        ["`ExtractorConfig.annual_shares_auto_max_age_days`, `shares_max_age_days`", "Operator, by PR (`domain/config.py`)", "`annual_shares_auto_eligible`, `aged_share_counts`"],
+        ["`MASSIVE_API_KEY`, `ALPHADECK_VENDOR_SHARE_EVIDENCE_MAX_NAMES`, `_FRESH_DAYS`, `ALPHADECK_VENDOR_SHARE_CHECK_THRESHOLD_PCT`", "Operator, compose env", "`run_vendor_share_evidence`, `vendor_check.compare`"],
+        ["`VENDOR_SHARE_CHECK`, `VENDOR_SHARE_CHECK_DOW`, `_AT`, `_TIMEOUT_S`", "Operator, cron env", "`vendor_share_check_loop` in `backend/scripts/daily_cron.sh`"],
+        ["`SHARE_AUDIT`, `SHARE_AUDIT_TIMEOUT_S`", "Operator, cron env", "`share_audit` in `backend/scripts/daily_cron.sh`"],
+        ["`ALPHADECK_ALLOWANCE_FLAG_PER_DAY`, `ALPHADECK_STEWARD_SLACK_WEBHOOK_URL`", "Operator, compose env", "`raise_flag`, `notify.flags.post_flag`"]
+      ]
+    },
+    limits: [
+      "A strictly newer filing replaces a steward's or carried value unless the company is pinned; a pin is the only way to keep a steward's value against the machine.",
+      "The pinned check runs before the on-file and older checks, so a re-read of a pinned company (a rescan, Extract now) queues a `pinned` candidate even for a filing already on file or older than the value shown.",
+      "A company whose last attempt is `done` on today's filings is not retaken until a new periodic filing; the steward presses Extract now.",
+      "Cash and burn store no filing acceptance: a history view counts them from when they were written.",
+      "The user's read is current only; a dated view must not use it to explain an old meter.",
+      "Massive.com's reading and the share audit are evidence and recommendations: neither writes a value, and the audit writes no flag until the steward presses Raise as findings.",
+      "Massive.com's reads run after the extraction step, whose block is the pass's late-steps finished marker, so a pass killed during those reads still reads as having finished its late steps."
+    ],
+    questions: [
+      "The steward fixed a share count last month and the company files a newer 10-Q with a clean cover count tonight. What is shown tomorrow? (The new count, stamped `auto`, state `from_filing`: the machine applies a strictly newer filing whoever set the value shown, unless the company is pinned.)",
+      "The extractor flags a cash value for a company with nothing shown. What does a user see, and what does the steward see? (The user sees awaiting the steward with the filing and passages, never the figure; the steward sees the candidate in the queue and can Approve, Fix or Dismiss it.)",
+      "A user flags a share count they think is wrong. Does the value change, and who is told? (No value changes; one Slack message reaches the steward saying \"a user\", the company joins the queue, and the steward closes it as kept or fixed.)",
+      "Massive.com's count differs from the count shown by a factor of three. What happens without a click? (A reading is stored and the audit lists the value MUST SEE; nothing else: no flag, no value change, until the steward raises a finding and decides.)",
+      "Why is a company's market cap blank on a dashboard while its share count is shown on the Workbench? (The cap is withheld with a reason, for example the share basis is not settled across a split, the ADS ratio was not read, or the price readings are held.)",
+      "Does any call, grade or trigger read a share count or a cash value? (No: the detector protocol has no accessor for these tables and no call-path module imports them.)"
+    ],
+    related: [
+      "- Interactive flowchart: [platform-values.html](./platform-values.html)",
+      "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",
+      "- Underneath: [periodic-filings.md](./periodic-filings.md) (the extractor), [companyfacts-xbrl.md](./companyfacts-xbrl.md); when it runs: [nightly-pass.md](./nightly-pass.md)",
+      "- Owning repo docs: `docs/PLATFORM_VALUES.md`, `docs/PLATFORM_EXTRACTION.md`, `docs/VALUE_FLAGS.md`, `docs/VENDOR_SHARE_CHECK.md`, `docs/STALE_COMPANIES.md`, `docs/INVARIANTS.md`"
+    ]
+  }
+};
+</script>
+<script src="./_assets/stamps.js"></script>
+<script src="./_assets/flowchart.js"></script>
+</body>
+</html>
