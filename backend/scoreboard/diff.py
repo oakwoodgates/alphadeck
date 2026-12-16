@@ -1,10 +1,10 @@
 """What changed between two Scoreboard editions: computed on read, never stored.
 
-Per thesis, on the nights both editions cover: changed company-nights (armed in one only, or a
-differing verdict, grade or exit-by) and arm episodes paired as matched, moved, appeared or
-vanished, each scored. A change's ``cause`` is filled only when the later edition was cut from the
-earlier (``editions_repo.cause_set``); otherwise it stays ``None``. Pure core: ``diff_thesis`` and
-``count``; the database seam is ``edition_diff``. Read-only.
+Per thesis, on the nights both cover: state and card-verdict nights, changed company-nights (armed
+or watched in one only, or a differing armed call), arm episodes paired and scored, and ``lost`` (the
+later edition lacks the thesis). The automatic cut cuts on this. ``cause`` is filled only when the
+later edition was cut from the earlier (``editions_repo.cause_set``). Pure core: ``diff_thesis`` and
+``count``; the database seam is ``edition_diff``.
 """
 
 from __future__ import annotations
@@ -51,12 +51,13 @@ Scorer = Callable[[Episode], Outcome | None]
 
 
 class NightRead(BaseModel):
-    """One company's read on one night in one edition. ``page`` = the page it comes from: the night itself, or
-    the edition's last page before it when it has none that night. The four call fields are filled only on an
-    ARMED night (a company that is not armed has no call to grade)."""
+    """One company's read on one night in one edition. ``page`` = the page it comes from: the night itself,
+    or the edition's last page before it. ``watch`` = on the watch list, not armed. The four call fields
+    are filled only on an armed night."""
 
     page: date
     armed: bool
+    watch: bool = False
     verdict: str | None = None
     entry_grade: str | None = None
     conviction_grade: str | None = None
@@ -64,8 +65,9 @@ class NightRead(BaseModel):
 
 
 class CompanyNight(BaseModel):
-    """One changed company-night. ``changed`` = ``["armed"]`` when exactly one edition arms the company, else
-    the ``NIGHT_FIELDS`` that differ on a night both arm it."""
+    """One changed company-night. ``changed`` = ``["armed"]`` when exactly one edition arms the company,
+    ``["watch"]`` when neither arms it and exactly one has it on the watch list, else the ``NIGHT_FIELDS``
+    that differ on a night both arm it."""
 
     night: date
     before: NightRead
@@ -143,7 +145,9 @@ class ThesisDiff(BaseModel):
     editions cover for this thesis (``None`` when they share none). ``before_only`` / ``after_only`` = the
     spans of pages only one edition holds (before the other began, or after its last page), with
     ``n_outside`` the unpaired runs lying wholly there: counted, never compared. ``n_state_nights`` = compared
-    nights on which the thesis's own state (Incubating / Warming / Armed / Managing) differs."""
+    nights on which the thesis's own state (Incubating / Warming / Armed / Managing) differs;
+    ``n_verdict_nights`` = those on which the card's own verdict differs. ``lost`` = the earlier edition has
+    pages for the thesis through the last night compared and the later one has none: a change."""
 
     thesis_id: UUID
     # display identity, filled by ``edition_diff`` (the pure core leaves the defaults)
@@ -154,6 +158,8 @@ class ThesisDiff(BaseModel):
     last_night: date | None = None
     n_nights: int = 0
     n_state_nights: int = 0
+    n_verdict_nights: int = 0
+    lost: bool = False
     before_only: list[NightSpan] = []
     after_only: list[NightSpan] = []
     n_outside: int = 0
@@ -171,9 +177,13 @@ class DiffCounts(BaseModel):
     n_companies_changed: int = 0
     n_thesis_nights: int = 0
     n_state_nights: int = 0
+    n_verdict_nights: int = 0
+    n_theses_lost: int = 0
     n_company_nights_changed: int = 0
     n_armed_before_only: int = 0
     n_armed_after_only: int = 0
+    n_watch_before_only: int = 0
+    n_watch_after_only: int = 0
     n_fields_changed: int = 0
     n_episodes_matched: int = 0
     n_episodes_matched_changed: int = 0
@@ -201,7 +211,7 @@ def _value(x: object) -> object:
 
 def _read(snap: CallSnapshot, row: MemberRow | None) -> NightRead:
     if row is None or row.tier != "armed":
-        return NightRead(page=snap.asof, armed=False)
+        return NightRead(page=snap.asof, armed=False, watch=row is not None and row.tier == "watch")
     return NightRead(
         page=snap.asof,
         armed=True,
@@ -351,6 +361,9 @@ def diff_thesis(
     b_first = b_dates[0] if b_dates else None
     a_first = a_dates[0] if a_dates else None
     out = ThesisDiff(thesis_id=thesis_id)
+    # the earlier edition holds the thesis and the later one has no page for it at all: a change, never "no
+    # change" (a run that dropped a thesis would otherwise compare nothing and find nothing)
+    out.lost = bool(b_snaps) and not a_snaps
 
     # The compared window = the nights BOTH editions cover for this thesis: from the later first page to the
     # earlier last page. A page outside it (before the other edition began, or after its last page) is that
@@ -386,17 +399,21 @@ def diff_thesis(
             assert bs is not None and as_ is not None  # both have begun by ``first``
             if bs.state != as_.state:
                 out.n_state_nights += 1
+            if _value(bs.verdict) != _value(as_.verdict):
+                out.n_verdict_nights += 1
             bm, am = b_idx[bs.asof], a_idx[as_.asof]
-            for sid in {
-                *(k for k, m in bm.items() if m.tier == "armed"),
-                *(k for k, m in am.items() if m.tier == "armed"),
-            }:
-                armed_seen.add(sid)
+            # every company armed or on the watch list in either edition (a watch company's call details are
+            # not compared: only whether it is on the list)
+            for sid in {*bm, *am}:
                 br, ar = _read(bs, bm.get(sid)), _read(as_, am.get(sid))
+                if br.armed or ar.armed:
+                    armed_seen.add(sid)
                 if br.armed != ar.armed:
                     changed = ["armed"]
                 elif br.armed:
                     changed = [f for f in NIGHT_FIELDS if getattr(br, f) != getattr(ar, f)]
+                elif br.watch != ar.watch:
+                    changed = ["watch"]
                 else:
                     changed = []
                 if changed:
@@ -502,11 +519,14 @@ def count(theses: Sequence[ThesisDiff]) -> DiffCounts:
     """The headline counts over every thesis's differences."""
     c = DiffCounts(n_theses=len(theses))
     for t in theses:
-        if t.companies or t.n_state_nights:
+        # the one definition of a changed thesis: the automatic cut cuts on it (``editions.cut``)
+        if t.companies or t.n_state_nights or t.n_verdict_nights or t.lost:
             c.n_theses_changed += 1
+        c.n_theses_lost += int(t.lost)
         c.n_companies_changed += len(t.companies)
         c.n_thesis_nights += t.n_nights
         c.n_state_nights += t.n_state_nights
+        c.n_verdict_nights += t.n_verdict_nights
         c.n_episodes_matched += t.n_matched
         c.n_episodes_outside += t.n_outside
         for co in t.companies:
@@ -517,6 +537,11 @@ def count(theses: Sequence[ThesisDiff]) -> DiffCounts:
                         c.n_armed_before_only += 1
                     else:
                         c.n_armed_after_only += 1
+                elif n.changed == ["watch"]:
+                    if n.before.watch:
+                        c.n_watch_before_only += 1
+                    else:
+                        c.n_watch_after_only += 1
                 else:
                     c.n_fields_changed += 1
             for e in co.episodes:

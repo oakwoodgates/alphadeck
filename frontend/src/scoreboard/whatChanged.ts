@@ -75,6 +75,9 @@ export function nightChange(
   if (changed.includes("armed")) {
     return after.armed ? `armed in ${names.after} only` : `armed in ${names.before} only`;
   }
+  if (changed.includes("watch")) {
+    return after.watch ? `on the watch list in ${names.after} only` : `on the watch list in ${names.before} only`;
+  }
   return changed
     .map((f) => {
       const k = f as keyof EditionNightReadOut;
@@ -167,10 +170,14 @@ export function countsLines(c: EditionDiffCountsOut, names: Names): string[] {
       `${plural(c.n_companies_changed, "company", "companies")}`,
     `${plural(c.n_company_nights_changed, "company-night")} differ: ${c.n_armed_after_only} armed in ` +
       `${names.after} only · ${c.n_armed_before_only} armed in ${names.before} only · ${c.n_fields_changed} ` +
-      `armed in both with a different verdict, grade or exit-by`,
+      `armed in both with a different verdict, grade or exit-by · ${c.n_watch_after_only} on the watch list ` +
+      `in ${names.after} only · ${c.n_watch_before_only} on the watch list in ${names.before} only`,
     `episodes: ${c.n_episodes_appeared} appeared · ${c.n_episodes_vanished} vanished · ${c.n_episodes_moved} ` +
       `moved · ${c.n_episodes_matched} on the same arm night (${c.n_episodes_matched_changed} of them changed)`,
   ];
+  if (c.n_theses_lost > 0) {
+    lines.push(`${plural(c.n_theses_lost, "thesis", "theses")} in ${names.before} with no page in ${names.after}`);
+  }
   if (c.n_episodes_outside > 0) {
     lines.push(
       `${plural(c.n_episodes_outside, "episode")} armed on nights only one edition covers · counted, not compared`,
@@ -180,10 +187,14 @@ export function countsLines(c: EditionDiffCountsOut, names: Names): string[] {
 }
 
 /** The thesis's compared window and its quiet receipts. */
-export function thesisLine(t: EditionThesisDiffOut): string {
+export function thesisLine(t: EditionThesisDiffOut, names?: Names): string {
+  if (t.lost) return `${names ? names.after : "the later edition"} has no page for this thesis`;
   if (!t.first_night || !t.last_night) return "no night both editions cover";
   const parts = [`compared ${nightSpan(t.first_night, t.last_night, t.n_nights)}`];
   if (t.n_state_nights > 0) parts.push(`thesis state differs on ${plural(t.n_state_nights, "night")}`);
+  if ((t.n_verdict_nights ?? 0) > 0) {
+    parts.push(`card verdict differs on ${plural(t.n_verdict_nights ?? 0, "night")}`);
+  }
   if (t.n_matched > 0) parts.push(`${plural(t.n_matched, "episode")} on the same arm night`);
   if (t.n_companies_unchanged > 0) {
     parts.push(`${plural(t.n_companies_unchanged, "other armed company", "other armed companies")} unchanged`);

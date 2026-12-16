@@ -407,9 +407,10 @@ def get_scoreboard_edition_diff(
     neither could disagree about is never a change. Edition 0 is read the way the default Scoreboard reads
     it: reconstructed rows never, late rows under the server's default policy.
 
-    Per company-night: armed or not in each edition, and — on a night both arm the company — its verdict,
-    entry grade, conviction grade and exit-by; a night with no page reads that edition's last page before
-    it. Per episode, paired on (thesis, company, arm date): matched (listed only when the run differs),
+    Per thesis-night: its state and its card verdict. Per company-night: armed or not in each edition, on
+    the watch list or not when neither arms it, and — on a night both arm the company — its verdict, entry
+    grade, conviction grade and exit-by; a night with no page reads that edition's last page before it. A
+    thesis the earlier edition holds and the later one has no page for is a change (``lost``). Per episode, paired on (thesis, company, arm date): matched (listed only when the run differs),
     moved (the same company armed in both over overlapping windows), appeared, vanished — each scored
     arm -> exit-by on realized closes through the last night, with the delta on a pair. Pages only one
     edition holds are reported as spans; a run lying wholly on them is counted, never compared, while one

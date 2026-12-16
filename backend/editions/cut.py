@@ -1,9 +1,10 @@
 """The automatic new-edition cut: when the Scoreboard gets a new edition (docs/EDITIONS.md).
 
-A trial runs only when the engine fingerprint differs from the last one checked for the current
-edition E, or a ``data_repair`` journal row applied since then. The rules trial re-runs E's
-``rerun`` pages at E's own cut; a repair trial compares the new edition N with E. A difference cuts
-N (E+1) and inks E; otherwise E records ``trial_no_change``. Dry run unless ``apply``.
+A trial runs when the engine fingerprint differs from the last one checked for the current edition
+E, or a ``data_repair`` journal row applied since. The rules trial re-runs E's ``rerun`` pages at
+E's cut; a repair trial compares the new edition N with E. A change of substance (``scoreboard.diff``
+``count``) cuts N (E+1) and inks E; otherwise, text-only differences included, E records
+``trial_no_change``. Dry run unless ``apply``.
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ from replay.schema import CallSnapshot
 from repositories import data_repair_repo, editions_repo
 from repositories.data_repair_repo import RepairRow
 from repositories.editions_repo import Edition
-from scoreboard.diff import count, diff_thesis
+from scoreboard.diff import DiffCounts, ThesisDiff, count, diff_thesis
 
 # the trial re-runs a whole edition, so it gets more workers than the nightly pages need
 TRIAL_WORKERS = 4
@@ -240,32 +241,35 @@ def _no_score(_episode: Any) -> None:
     return None  # the counts and the proven set compare substance, never a score
 
 
-def proven_changes(
+def substance(
     thesis_id: UUID,
     stored: Sequence[CallCard],
     computed: Sequence[CallCard],
     *,
-    cause: str,
-) -> list[dict[str, Any]]:
-    """The changed company-nights and episodes between stored pages and a run's cards over the SAME nights
-    (``scoreboard.diff.diff_thesis`` — the comparison the "what changed" view reads), as ``edition_cause``
-    rows carrying ``cause``. Substance only: a card that differs only in text has no row here."""
-    if not stored:
-        return []
-    through = max(c.asof for c in stored)
-    d = diff_thesis(
+    through: date | None = None,
+) -> ThesisDiff:
+    """What changed in substance between stored pages and a run's cards on the nights both cover, through
+    ``through`` (default: the last stored page): ``scoreboard.diff.diff_thesis``, the comparison the "what
+    changed" view reads, never card text. A thesis changed when ``count`` says so."""
+    end = through if through is not None else max((c.asof for c in stored), default=date.min)
+    return diff_thesis(
         thesis_id,
         [CallSnapshot.from_card(c) for c in stored],
         [CallSnapshot.from_card(c) for c in computed],
-        through=through,
+        through=end,
         score=_no_score,
     )
+
+
+def edition_cause_rows(d: ThesisDiff, *, cause: str) -> list[dict[str, Any]]:
+    """One thesis's changed company-nights and episodes as ``edition_cause`` rows carrying ``cause``. A
+    thesis-state night with no company change has no row (the table keys on a company)."""
     rows: dict[tuple, dict[str, Any]] = {}
     for co in d.companies:
         for n in co.nights:
             key = (co.security_id, n.night, None)
             rows[key] = {
-                "thesis_id": thesis_id,
+                "thesis_id": d.thesis_id,
                 "security_id": co.security_id,
                 "night": n.night,
                 "cause": cause,
@@ -275,12 +279,42 @@ def proven_changes(
                 if side is not None:
                     key = (co.security_id, None, side.arm_date)
                     rows[key] = {
-                        "thesis_id": thesis_id,
+                        "thesis_id": d.thesis_id,
                         "security_id": co.security_id,
                         "arm_date": side.arm_date,
                         "cause": cause,
                     }
     return list(rows.values())
+
+
+def proven_changes(
+    thesis_id: UUID,
+    stored: Sequence[CallCard],
+    computed: Sequence[CallCard],
+    *,
+    cause: str,
+) -> list[dict[str, Any]]:
+    """The changed company-nights and episodes between stored pages and a run's cards over the SAME nights
+    (``substance``), as ``edition_cause`` rows carrying ``cause``. A card that differs only in text has no
+    row here."""
+    if not stored:
+        return []
+    return edition_cause_rows(substance(thesis_id, stored, computed), cause=cause)
+
+
+def _counts(c: DiffCounts) -> dict[str, int]:
+    return {
+        "n_theses_changed": c.n_theses_changed,
+        "n_theses_lost": c.n_theses_lost,
+        "n_state_nights": c.n_state_nights,
+        "n_verdict_nights": c.n_verdict_nights,
+        "n_company_nights_changed": c.n_company_nights_changed,
+        "n_companies_changed": c.n_companies_changed,
+        "n_episodes_appeared": c.n_episodes_appeared,
+        "n_episodes_vanished": c.n_episodes_vanished,
+        "n_episodes_moved": c.n_episodes_moved,
+        "n_episodes_matched_changed": c.n_episodes_matched_changed,
+    }
 
 
 def frozen_entries(conn: psycopg.Connection, edition_id: UUID) -> dict[UUID, dict[UUID, Entry]]:
@@ -305,18 +339,20 @@ class RulesTrial:
     known_by: datetime
     n_theses: int
     timings: dict[str, float] = field(default_factory=dict)
-    # filled by ``run_trial`` once the cause is known (the proven company-nights / episodes)
-    stored_by_thesis: dict[UUID, list[CallCard]] = field(default_factory=dict, repr=False)
-    cards_by_thesis: dict[UUID, list[CallCard]] = field(default_factory=dict, repr=False)
+    # the substance comparison per thesis (``substance``): what decides the cut and what it proves
+    theses: list[ThesisDiff] = field(default_factory=list, repr=False)
+
+    @property
+    def counts(self) -> dict[str, int]:
+        return _counts(count(self.theses))
+
+    @property
+    def changed(self) -> bool:
+        """A change of substance on a re-run night; a page that differs only in text is not one."""
+        return self.counts["n_theses_changed"] > 0
 
     def proven(self, cause: str) -> list[dict[str, Any]]:
-        return [
-            row
-            for tid in sorted(self.stored_by_thesis, key=str)
-            for row in proven_changes(
-                tid, self.stored_by_thesis[tid], self.cards_by_thesis.get(tid, []), cause=cause
-            )
-        ]
+        return [row for d in self.theses for row in edition_cause_rows(d, cause=cause)]
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -326,6 +362,8 @@ class RulesTrial:
                 "frozen" if self.bodies_frozen else "today's (the edition predates frozen bodies)"
             ),
             "pages": self.diff.as_json(),
+            "changed": self.changed,
+            "counts": self.counts,
             "timings": self.timings,
         }
 
@@ -353,7 +391,6 @@ def rules_trial(
         bodies_frozen=bodies is not None,
         known_by=edition.data_known_by,
         n_theses=len(nights),
-        stored_by_thesis=stored,
     )
     if not nights:
         return trial
@@ -378,11 +415,12 @@ def rules_trial(
         trial.timings["rerun_s"] = round(time.perf_counter() - t1, 1)
     finally:
         shutil.rmtree(mirror, ignore_errors=True)
-    trial.cards_by_thesis = cards
     for tid in sorted(stored, key=str):
         compare_pages(
             trial.diff, tid, stored[tid], cards.get(tid, []), left_out=trial.diff.left_out
         )
+        if stored[tid]:
+            trial.theses.append(substance(tid, stored[tid], cards.get(tid, [])))
     trial.timings["total_s"] = round(time.perf_counter() - t0, 1)
     return trial
 
@@ -406,6 +444,11 @@ class NewRun:
     @property
     def held(self) -> bool:
         return bool(self.loading)
+
+    @property
+    def changed(self) -> bool:
+        """A change of substance on a night E covers; a page that differs only in text is not one."""
+        return self.counts.get("n_theses_changed", 0) > 0
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -496,25 +539,9 @@ def new_run(
         mine = run.cards.get(tid, [])
         compare_pages(run.versus, tid, stored, mine)
         if through is not None:
-            theses.append(
-                diff_thesis(
-                    tid,
-                    [CallSnapshot.from_card(c) for c in stored],
-                    [CallSnapshot.from_card(c) for c in mine],
-                    through=through,
-                    score=_no_score,
-                )
-            )
+            theses.append(substance(tid, stored, mine, through=through))
     conn.commit()
-    c = count(theses)
-    run.counts = {
-        "n_company_nights_changed": c.n_company_nights_changed,
-        "n_companies_changed": c.n_companies_changed,
-        "n_theses_changed": c.n_theses_changed,
-        "n_episodes_appeared": c.n_episodes_appeared,
-        "n_episodes_vanished": c.n_episodes_vanished,
-        "n_episodes_moved": c.n_episodes_moved,
-    }
+    run.counts = _counts(count(theses))
     run.timings["compare_s"] = round(time.perf_counter() - t1, 1)
     return run
 
@@ -563,11 +590,10 @@ def compose_label(
 
 @dataclass
 class CutResult:
-    """One cut check. ``status``: ``no_edition`` (nothing published) · ``no_event`` (no rule change, no
-    repair: nothing ran, nothing written) · ``refused`` (one per night) · ``no_change`` (the trial found
-    nothing; ``trial_no_change`` recorded on apply) · ``cut`` (a new edition; stored on apply) · ``deferred``
-    (a cut is due but waits on history still loading) · ``failed`` (the trial raised — fail-open).
-    """
+    """One cut check. ``status``: ``no_edition`` (nothing published) · ``no_event`` (no rule change or
+    repair: nothing ran) · ``refused`` (one per night) · ``no_change`` (no change of substance;
+    ``trial_no_change`` on apply) · ``cut`` (a new edition; stored on apply) · ``deferred`` (waits on
+    history still loading) · ``failed`` (the trial raised; fail-open)."""
 
     status: str
     mode: str
@@ -581,6 +607,8 @@ class CutResult:
     new_number: int | None = None
     new_edition_id: UUID | None = None
     reason: str | None = None
+    # ``no_change`` only: pages whose text differed with no change of substance, by trial (rules, repair)
+    text_only: dict[str, int] = field(default_factory=dict)
     paged: bool = False
     notified: bool = False
     timings: dict[str, float] = field(default_factory=dict)
@@ -603,6 +631,7 @@ class CutResult:
             "new_edition": self.new_number,
             "new_edition_id": str(self.new_edition_id) if self.new_edition_id else None,
             "reason": self.reason,
+            "text_only": self.text_only,
             "paged": self.paged,
             "notified": self.notified,
             "timings": self.timings,
@@ -626,7 +655,14 @@ class CutResult:
                 what.append("the rules")
             if self.events and self.events.repairs:
                 what.append("a data repair")
-            return f"trial{dry}: {' and '.join(what) or 'nothing'} changed no page — no new edition"
+            subject = " and ".join(what) or "nothing"
+            n = sum(self.text_only.values())
+            if n:
+                return (
+                    f"trial{dry}: {subject} changed no call (text differed on {n} page"
+                    f"{'s' if n != 1 else ''}) — no new edition"
+                )
+            return f"trial{dry}: {subject} changed no page — no new edition"
         if self.status == "deferred":
             return f"a new edition is due but waits: {self.reason}"
         if self.status == "refused":
@@ -723,7 +759,9 @@ def run_cut(
         res.rules = rules_trial(
             conn, edition, work_dir=work_dir, workers=workers, tenant_id=tenant_id
         )
-    p_changed = bool(res.rules and res.rules.diff.changed)
+    # the decision reads substance (``substance``), never card text: a page that differs only in its words
+    # records no change below
+    p_changed = bool(res.rules and res.rules.changed)
     rules_proven = p_changed and not events.deleting
     rules_unseparated = p_changed and events.deleting
     proven_cause = (
@@ -731,10 +769,7 @@ def run_cut(
         if rules_unseparated
         else ("rule_change" if events.declared else "unexplained")
     )
-    # what P proved, taken NOW, so P's cards (an edition's worth) are freed before N runs
     cause_rows = res.rules.proven(proven_cause) if (res.rules and p_changed) else []
-    if res.rules is not None:
-        res.rules.stored_by_thesis, res.rules.cards_by_thesis = {}, {}
 
     # N — needed to compare a repair, or as the new edition
     if events.repairs or p_changed:
@@ -771,11 +806,19 @@ def run_cut(
                 shutil.rmtree(res.new.out, ignore_errors=True)
             res.timings["total_s"] = round(time.perf_counter() - t0, 1)
             return res
-    repair_cut = bool(events.repairs and res.new and res.new.versus.changed)
+    repair_cut = bool(events.repairs and res.new and res.new.changed)
     do_cut = p_changed or repair_cut
 
     if not do_cut:
         res.status = "no_change"
+        res.text_only = {
+            k: v
+            for k, v in (
+                ("rules", res.rules.diff.n_pages_changed if res.rules else 0),
+                ("repair", res.new.versus.n_pages_changed if res.new else 0),
+            )
+            if v
+        }
         if res.new is not None:  # N was a comparison only: no edition, so no evidence to keep
             shutil.rmtree(res.new.out, ignore_errors=True)
         if apply:
@@ -791,6 +834,8 @@ def run_cut(
                         "rule_log": rule_ids(),
                         "repairs_through": known_by.isoformat(),
                         "repairs": [r.as_json() for r in events.seen],
+                        # pages whose text differed with no change of substance, by trial
+                        "text_only": res.text_only,
                         "rules_trial": res.rules.as_json() if res.rules else None,
                         "new_run": res.new.as_json() if res.new else None,
                     },
@@ -958,7 +1003,8 @@ def print_cut(r: CutResult) -> None:
         print(
             f"  rules trial (P at Edition {r.edition.number if r.edition else '?'}'s cut "
             f"{r.rules.known_by.isoformat()}): {d.compared} re-run pages over {r.rules.n_theses} "
-            f"theses · {d.n_pages_changed} differ ({len(d.missing)} missing) · {d.within_cent} matched "
+            f"theses · {d.n_pages_changed} differ ({len(d.missing)} missing) · substance "
+            f"{r.rules.counts} · {d.within_cent} matched "
             f"within a cent · bodies {'frozen' if r.rules.bodies_frozen else 'today' + chr(39) + 's'}"
             f"{' (left out: ' + ', '.join(d.left_out) + ')' if d.left_out else ''} · timings "
             f"{r.rules.timings}"
@@ -994,10 +1040,12 @@ __all__ = [
     "compare_pages",
     "compose_label",
     "detect",
+    "edition_cause_rows",
     "new_run",
     "one_per_night_refusal",
     "print_cut",
     "proven_changes",
     "rules_trial",
     "run_cut",
+    "substance",
 ]

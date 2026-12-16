@@ -277,6 +277,18 @@ RULE_LOG: tuple[RuleEntry, ...] = (
             "stood kept counting; they are now screened out at read, in replays and editions too."
         ),
     ),
+    RuleEntry(
+        id="2026-12-edition-cut-on-substance",
+        date=date(2026, 12, 16),
+        label="a new edition is cut only when a call changes",
+        description=(
+            "The automatic cut decides on the substance the what-changed view compares (a thesis's state or "
+            "card verdict, a company armed or not, a company on the watch list or not, an armed company's "
+            "verdict, entry grade, conviction grade or exit-by, an arm episode appearing, moving or "
+            "vanishing, and a thesis the new run lacks), so a card whose words or evidence changed and no "
+            "call did records no change instead of cutting an edition."
+        ),
+    ),
 )
 
 
