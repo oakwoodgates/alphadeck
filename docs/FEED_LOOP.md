@@ -294,8 +294,10 @@ A batch writer waits `ingest_lock_wait_s` for a held company, the Workbench pric
 exits 75. Every pass connection carries `cron_statement_timeout_s`.
 
 Writers left unserialized: the boot demo seed (one transaction, first boot only), the steward's stored-fact
-and Form 4/A decisions, the pass's Form 4/A sweep (decisions only, under lock 1) and the SPAC radar's
-`fact_spac_*` tables (one writer). The deploy wrapper checks lock 1 only.
+and Form 4/A decisions, the pass's Form 4/A sweep (decisions only, under lock 1), the SPAC and fund radars'
+`fact_spac_*` and `fact_fund_*` tables and the business corpus's tables. Each of those has one writer at a time
+by convention, the nightly leg or an operator's CLI run; the CLIs take no lock, so nothing stops a hand run
+overlapping the nightly. The deploy wrapper checks lock 1 only.
 
 ### Idempotency
 

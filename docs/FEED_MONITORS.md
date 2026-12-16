@@ -229,9 +229,10 @@ history came through a predecessor counts as having rows: a flag beats a silent 
 can outlast a transient SEC 404 by up to a week: the cached 404 is re-asked on a new filing or the weekly backstop
 ([DATA_SOURCES](DATA_SOURCES.md), "Cache freshness").
 
-The passenger legs after the artifact (the shell sweep, the SPAC radar, the fund radar, platform extraction) add a
-`passenger_failures` block to the finished artifact when one raised or reported item errors: per leg, whether it
-raised (with the one-line error), its item error count and the first few item errors. The Admin run row shows it
+The passenger legs after the artifact (the shell sweep, the SPAC radar, the fund radar, the audit's missing filings,
+platform extraction) add a `passenger_failures` block to the finished artifact when one raised or reported item
+errors: per leg, whether it raised (with the one-line error), its item error count and the first few item
+errors. The Admin run row shows it
 on its own field, never as a `problems` line. A first failure never pages. A leg that raised on the previous
 finished live pass too sends one plain line to the env webhook, once: the entry records `repeat_paged`, and a leg
 that keeps raising sends nothing more until it recovers. A platform-extraction block with `status: error` counts
