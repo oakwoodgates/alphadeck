@@ -2,7 +2,7 @@
 
     python -m pipeline.business_corpus --backfill --max-names 100           # dry-run by default
     python -m pipeline.business_corpus --backfill --apply                   # full active US universe
-    python -m pipeline.business_corpus --daily --days 3 --apply             # nightly EDGAR delta
+    python -m pipeline.business_corpus --daily --days 3 --apply             # daily-index delta (hand-run)
     python -m pipeline.business_corpus --embed-only --apply                 # backfill embeddings only
     python -m pipeline.business_corpus --backfill --no-live                 # cache-only dev pass
 

@@ -523,8 +523,8 @@ def etf_holdings(
     include-a-missing-name flow is Slice 2b, and the operator's promote stays the only spine writer.
     NO CALL-PATH TOUCH (#4/#6): holdings are discovery context; nothing here fires, arms, or vetoes.
     RECALL-SAFE (#9): the three buckets PARTITION every holding — ``unresolved`` (no ticker AND no
-    CUSIP, or a CUSIP OpenFIGI can't place on a US line: foreign locals, cash/repo lines) is shown,
-    never dropped. An explicit operator click (the drawer toggle — the cost thread), live SEC/OpenFIGI
+    CUSIP, a CUSIP OpenFIGI can't place on a US line: foreign locals, cash/repo lines, or a ticker
+    with no master row) is shown, never dropped. An explicit operator click (the drawer toggle — the cost thread), live SEC/OpenFIGI
     behind the cache seams; requires ``ALPHADECK_USER_AGENT``.
 
     BOUNDED (security hardening PR 1b): a plain user may pull holdings only for a fund on one of their own cards

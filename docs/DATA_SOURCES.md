@@ -28,14 +28,14 @@ this before you add a vendor call, a fetch client or a cache. What each SEC fili
 | SEC filing documents (`Archives`) | Form 4 and 4/A XML, 13D/G covers, split filings, 10-Q and 10-K text, filing headers | Filing legs, the extractor, the acceptance rule |
 | SEC companyfacts (XBRL) | Reported financials and cover share counts | Fundamentals, platform values |
 | SEC full-text search (EFTS) | Filings containing a term or number | Discovery, term mentions, [VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md) |
-| SEC daily index | Every filing of a day | The SPAC radar, the fund launch radar |
-| SEC ticker files | `company_tickers_exchange.json` (companies), `company_tickers_mf.json` (funds) | The company list, fund resolution, the successor-CIK scan |
+| SEC daily index | Every filing of a day | The SPAC radar, the fund launch radar, the business corpus's `--daily` mode |
+| SEC ticker files | `company_tickers_exchange.json` (companies), `company_tickers_mf.json` (funds) | The company list, `master.resolve`'s CIK, fund resolution, the successor-CIK scan, the tape monitor's rename guard, the fund launch radar's symbols |
 | SEC browse-edgar feed | N-PORT filings of one fund series | ETF holdings |
 | Yahoo chart API | End-of-day bars, symbol search | The price leg, benchmarks, the rename probe |
 | Massive.com | Fund shares by date; the market's splits; raw bars; ticker overviews | ETF net flow, the split list, the tape cross-check, stale-row evidence |
 | Issuer and aggregator fund pages | Fund shares outstanding (fallback) | ETF net flow |
 | Nasdaq Trader symbol directory | Listed ETF symbols | The fund launch radar (`radar/funds.py`) |
-| OpenFIGI | Ticker to identifier mapping | `securities/master.resolve` |
+| OpenFIGI | Ticker to identifier mapping; CUSIP to US ticker for ETF holdings | `securities/master.resolve`; the ETF holdings overlap (`securities/figi.map_cusip`) |
 | USASpending | DOE awards and their terms | The DOE catalyst feed |
 
 Free sources come first. A paid source is added only when a signal's quality depends on it and the free proxy
@@ -97,9 +97,10 @@ minutes; `git grep RECURRING_CACHE_TTL_S` lists them. The dial is also the marke
 at or below it, which switches on the companyfacts gate, the 404 marker and the recurring budget lane. A daytime
 "Run daily now" therefore never blinds the nightly pass.
 
-**Five minutes, not zero.** Within one pass three filing legs read the same `submissions/CIK<10>.json` key
-milliseconds apart; at zero each read refetches, tripling the per-company cost for no freshness. Five minutes
-keeps those re-reads free and still closes the daytime gap, since EDGAR accepts filings only 06:00-22:00 market
+**Five minutes, not zero.** Within one pass the four filing legs, the split check and the stop facts read the
+same `submissions/CIK<10>.json` key moments apart; at zero each read refetches, multiplying the per-company
+cost for no freshness. A read more than five minutes after the fetch refetches. Five minutes keeps those
+re-reads free and still closes the daytime gap, since EDGAR accepts filings only 06:00-22:00 market
 time and the pass starts after that.
 
 **Offline** (`allow_live` off: tests, `--no-live`), a stale cached copy is served.
@@ -130,8 +131,9 @@ rule; every leg that stores an acceptance, and both repairs, call it.
   `2026-11-filings-dated-by-acceptance`). A filing submitted after 17:30 market time carries the next business
   day's filing date, though EDGAR shows it that evening. Trust the listed time when the Form 4 test passes or
   when it is that roll (the business day before the filing date, 17:30-22:00); otherwise the header from the
-  cache only; otherwise nothing is stored and the filing date stands, late but never early. `public_date` makes
-  a trusted time's market-time night the row's `valid_from`.
+  cache only; for an 8-K or 13D/G re-version, otherwise the time its stored version of the same filing date
+  holds (`form8k.filing_acceptance`); otherwise nothing is stored and the filing date stands, late but never
+  early. `public_date` makes a trusted time's market-time night the row's `valid_from`.
 - **Share counts** (`count_publication`). A count is public from the acceptance of the earliest filing whose
   companyfacts cover row states exactly that count on that date, else the end of that filing's date. The machine
   writer and the steward's write (`platform_values/machine.py`, `platform_values/steward.py`) stamp it from the
@@ -191,7 +193,9 @@ per-instrument exchange.
   refresh or a pass holds its lock. The rules are
   `securities/master_refresh.py`'s: a rename updates the company's row in place (the id stays, so every fact
   stays attached) and appends the pair to `security_ticker_history` (migration 0066); new classes are inserted
-  non-primary; a ticker another CIK holds is a conflict, never applied; a CIK SEC no longer lists is left untouched.
+  non-primary; a ticker another CIK holds is a conflict, never applied (except a new company whose ticker only a
+  row outside every live basket holds: it is inserted and listed as shared); a CIK SEC no longer lists is left
+  untouched.
 - **Conflicts are listed, never settled by the refresh.** The run artifact keeps each with its holders, what SEC's
   file said of each holder's CIK that run (`listed_in_file`, `lists_ticker`) and `first_seen` / `refreshes_seen`,
   carried from the previous finished run on kind, CIK and ticker. Each refresh plans from scratch, so a conflict
@@ -214,6 +218,11 @@ per-instrument exchange.
   old ticker (`system:rename-pin`, undoable on Admin); once the old symbol stops, the rename probe adopts the new
   ticker only on a splice of at least `AUTO_ADOPT_MIN_OVERLAP` shared bars at a ratio of exactly one
   (`pipeline/rename_probe.py`, `system:auto-adopt`). A row whose price symbol is set is never touched.
+- **Rows outside the refresh.** The steward's ETF resolve (`POST /workbench/securities/resolve-etf`) is the one
+  route that inserts a row: `master.resolve` takes the CIK from an exact ticker match in the cached company file
+  (`NULL` when the file does not list it) and the name from OpenFIGI. The benchmark seed and the dev seed add
+  reference rows. Every bind downstream is exact, so a company with no row is dropped or shown as unresolved
+  where it is bound ([sec-ticker-files](flowcharts/sec-ticker-files.md)).
 - **The Workbench reads the history**: its search matches a former ticker, and the promote's identity guard
   reads a basket label holding the former ticker as a rename, not a mismatch.
 - **Funds.** An ETF is not in the company file. `securities/fund_tickers.py` resolves a fund symbol on the fly

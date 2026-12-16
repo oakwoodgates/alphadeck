@@ -98,7 +98,7 @@ result list is rebuilt in basket order with one row per resolved basket row, as 
   did: appends, re-versions, new holds, acceptance set-asides, fills, first-night split stamps and the lock wait.
   Every count, report line and artifact key therefore reads as it did when the company was walked twice.
 - **Clean** means no error or leg error, no busy company lock, not onboarding, no failed filing index or gap
-  fill, no vendor 404, no 13D/G row stored without its filer, and no unparseable Form 4 the previous pass did not
+  fill, no vendor 404, no 13D/G filer identity read that failed, and no unparseable Form 4 the previous pass did not
   also skip. Anything else is walked again by the next thesis, as before. A thesis whose ingest raised adds
   nothing, and the memo is filled before the expected-404 excuse.
 - **A thesis whose every company is reused** makes no ingest call and no EDGAR fetch of its own. It still
@@ -278,7 +278,7 @@ run-lock namespace is `0x41444B`:
 | 2 | Fact-writer gate | Shared by every company writer; exclusive for a repair (`run_lock.acquire_repair_lock`) |
 | 3 | Onboarding job | `pipeline.onboarding` |
 | 4 | Editions nightly | `editions.run` |
-| 5 | Company-list refresh | `pipeline.populate_master --apply` |
+| 5 | Company-list refresh | `pipeline.populate_master --apply`; the steward's company-list rename and its undo (a transaction try-lock) |
 | 6 | Term mentions | `pipeline.term_mentions --apply` |
 | 7 | Platform-value backfill | `pipeline.extract_values --apply` |
 
@@ -294,8 +294,10 @@ A batch writer waits `ingest_lock_wait_s` for a held company, the Workbench pric
 exits 75. Every pass connection carries `cron_statement_timeout_s`.
 
 Writers left unserialized: the boot demo seed (one transaction, first boot only), the steward's stored-fact
-and Form 4/A decisions, the pass's Form 4/A sweep (decisions only, under lock 1) and the SPAC radar's
-`fact_spac_*` tables (one writer). The deploy wrapper checks lock 1 only.
+and Form 4/A decisions, the pass's Form 4/A sweep (decisions only, under lock 1), the SPAC and fund radars'
+`fact_spac_*` and `fact_fund_*` tables and the business corpus's tables. Each of those has one writer at a time
+by convention, the nightly leg or an operator's CLI run; the CLIs take no lock, so nothing stops a hand run
+overlapping the nightly. The deploy wrapper checks lock 1 only.
 
 ### Idempotency
 

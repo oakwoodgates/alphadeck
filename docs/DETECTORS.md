@@ -44,7 +44,7 @@ The theme conviction and the laggard run after the per-member loop because they 
 | `corporate_catalyst` | entry, Key 1 | `catalyst` | from the item map | the 8-K's public date (its trusted acceptance's night, else its filing date) |
 | `corporate_risk` | risk | `corporate_risk` | none | the 8-K's public date (its trusted acceptance's night, else its filing date) |
 | `share_creep` | risk | `dilution_risk` | none | first public filing of the newest count |
-| `activist_stake` | entry, Key 1 | `activist_stake` | core | the 13D's acceptance date |
+| `activist_stake` | entry, Key 1 | `activist_stake` | core | the 13D's public date (its trusted acceptance's night, else its filing date) |
 | `theme_conviction` (thesis-level) | entry, Key 1 fallback | `theme_conviction` | flip | the entry's counting night |
 | `laggard` (thesis-level) | entry, Key 2 | `laggard` | flip | the leader's breakout bar |
 
@@ -207,8 +207,8 @@ the veto. It shares the `dilution_risk` kind with `dilution_clock` (realized ver
 **Fires** on the most recent live 13D-family original about the member: an outside party crossed 5% with intent.
 **Reads** `fact_activist_stake` ([FILINGS](FILINGS.md), "SC 13D/G"), the member's CIK, and the member's Form 4
 rows for roles only (`Detector.reads_insider_roles`). **Grade**: core, fixed. **Window**:
-`activist_13d_liveness_days`; score `activist_13d_score`. **Fire date**: the original's `valid_from`, its SEC
-acceptance date.
+`activist_13d_liveness_days`; score `activist_13d_score`. **Fire date**: the original's `valid_from`, the night
+of its trusted SEC acceptance, else its filing date.
 
 - The 13G family fires nothing: passive crossings are mostly index-fund paperwork.
 - Amendments never anchor a fire (a 13D/A reads the same for an increase and an exit); they ride the
@@ -216,9 +216,9 @@ acceptance date.
 - **Misattribution screen** (`_is_misattributed`): a filer equal to the subject, or a stated percent under 5,
   never anchors. A missing value is kept.
 - **Holder screen** (`activist_affiliate_screen`): a filing never anchors when any filer row reports at least
-  `activist_control_pct`, or a filer is an officer or director of the member on a Form 4 within
-  `activist_insider_lookback_days` before the 13D (`activist_insider_role_keywords`; a 10% owner alone does not
-  screen). The Form 4 counts only once public. A screened filing stays on the tape and is named in the label.
+  `activist_control_pct`, or a filer is an officer or director of the member on a Form 4 dated no earlier
+  than `activist_insider_lookback_days` before the 13D (`activist_insider_role_keywords`; a 10% owner alone
+  does not screen). The Form 4 counts only once public. A screened filing stays on the tape and is named in the label.
 - **The 13G-to-13D switch** (`_switch_from_13g`): a same-filer 13G at least `activist_switch_min_gap_days` earlier
   enriches the label and provenance only.
 

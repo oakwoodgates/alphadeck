@@ -57,7 +57,9 @@ page-0 SEC EDGAR Full-Text Search (EFTS) probe before any card is saved. Every L
 ### Multi-net discovery and grounding
 
 `run_multinet_discovery` fuses five recall-preserving nets into `thesis_candidate` (`state='inbox'`, or
-`state='unresolved'` when unbound in `security_master`, preserving Invariant #11):
+`state='unresolved'` for an ETF-holding or tail-sweep name unbound in `security_master`, preserving Invariant #11).
+An EFTS filer CIK with no `security_master` row is skipped at the bind (`_merge_efts_into_accum`) and not counted on
+the run report; only the ETF net or the tail-sweep can bring that company back:
 
 1. Link-scoped SEC EFTS (`ingest.edgar.fulltext.discover`) splitting operating filings (`10-K`, `10-Q`, `20-F`,
    `40-F`, `8-K`) from non-operating boilerplate (`424B2`, `497`, `N-PORT`, `13F`, `DEF 14A`).

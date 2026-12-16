@@ -1,10 +1,9 @@
-"""EDGAR daily-index enumeration: the SPAC radar's event spine (``radar/spac.py``).
+"""EDGAR daily-index enumeration, read by the SPAC and fund radars and the corpus's ``--daily``.
 
-One ``master.{YYYYMMDD}.idx`` per posted day lists every filing accepted that day, so one fetch
-enumerates the whole market. Deliberately not the full-text search path, so the radar never moves
-the recall-gated discovery universe (invariant #9). Today's index grows through the day, so it is
-mutably cached; a finished day's index is kept once a copy written after it closed is on disk
-(``ingest/edgar/client.py``). A weekend or holiday has no index.
+One ``master.{YYYYMMDD}.idx`` per posted day lists every filing accepted that day. Not the
+full-text search path, so the radars never move the discovery universe (invariant #9). Today's
+index grows, so it is mutably cached; a finished day's is kept once a copy written after it closed
+is on disk (``ingest/edgar/client.py``). A weekend or holiday has no index.
 """
 
 from __future__ import annotations

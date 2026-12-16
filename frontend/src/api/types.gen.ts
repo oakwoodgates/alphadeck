@@ -813,8 +813,8 @@ export interface paths {
          *     include-a-missing-name flow is Slice 2b, and the operator's promote stays the only spine writer.
          *     NO CALL-PATH TOUCH (#4/#6): holdings are discovery context; nothing here fires, arms, or vetoes.
          *     RECALL-SAFE (#9): the three buckets PARTITION every holding — ``unresolved`` (no ticker AND no
-         *     CUSIP, or a CUSIP OpenFIGI can't place on a US line: foreign locals, cash/repo lines) is shown,
-         *     never dropped. An explicit operator click (the drawer toggle — the cost thread), live SEC/OpenFIGI
+         *     CUSIP, a CUSIP OpenFIGI can't place on a US line: foreign locals, cash/repo lines, or a ticker
+         *     with no master row) is shown, never dropped. An explicit operator click (the drawer toggle — the cost thread), live SEC/OpenFIGI
          *     behind the cache seams; requires ``ALPHADECK_USER_AGENT``.
          *
          *     BOUNDED (security hardening PR 1b): a plain user may pull holdings only for a fund on one of their own cards
@@ -15529,10 +15529,10 @@ export interface components {
          * EtfHoldingOut
          * @description One holding on the wire (ETF Sleeve, Slice 2a). ``ticker`` is the holding's best-known ticker —
          *     the filing's own where it carried one, else (for a held/available match) its CUSIP resolved to a US
-         *     ticker via OpenFIGI; ``None`` only when nothing matched (``unresolved``). ``cusip``/``isin`` are the
-         *     FILING's own identifiers, carried alongside as provenance (coverage varies by filing agent — some
-         *     stamp no ticker at all). Plus the weight and — for the held/available buckets — the matched master
-         *     ``security_id``.
+         *     ticker via OpenFIGI; an ``unresolved`` holding keeps only the filing's own ticker, else ``None``.
+         *     ``cusip``/``isin`` are the FILING's own identifiers, carried alongside as provenance (coverage
+         *     varies by filing agent — some stamp no ticker at all). Plus the weight and — for the
+         *     held/available buckets — the matched master ``security_id``.
          */
         EtfHoldingOut: {
             /** Name */

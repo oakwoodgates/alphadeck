@@ -126,8 +126,9 @@ def _items_for(
     """The 8-K's item codes from the filer's submissions JSON, parsed by
     ``submissions.parse_item_codes``.
 
-    ``None`` means unknown (the accession is not in the JSON yet); the state derive counts unknown
-    as nothing, and a later re-scan versions the row.
+    ``None`` means unknown: the accession is not in the JSON yet, or the submissions read failed
+    (not recorded as an error). The state derive counts unknown as nothing; a re-scan inside the
+    ``days`` window versions the row.
     """
     if cik10 not in submissions_by_cik:
         try:
