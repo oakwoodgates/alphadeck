@@ -63,7 +63,9 @@ def test_the_file_applies_cleanly_and_re_executes_as_a_no_op(db):
                 "SELECT tgname FROM pg_trigger WHERE tgrelid = %s::regclass AND NOT tgisinternal",
                 (t,),
             )
-            assert [r["tgname"] for r in cur.fetchall()] == ["no_update"], t
+            # 0243 adds the purge guard on `edition`: the one delete the store allows
+            want = ["no_update", "purge_only"] if t == "edition" else ["no_update"]
+            assert sorted(r["tgname"] for r in cur.fetchall()) == want, t
     db.commit()
 
 
