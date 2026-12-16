@@ -35,6 +35,10 @@ Flags: each module's `--help` (read its argparse block).
 - Not a repair, but the operator's on the same terms: `editions.run reset --workspace <id> --apply` retires
   one workspace's editions back to Edition 0. It deletes nothing and writes no journal row; take a backup
   first ([EDITIONS], "Resetting a workspace to Edition 0").
+- Not a repair either, and the operator's alone: `editions.run purge --workspace <id> --apply
+  --confirm-workspace <id>` deletes that workspace's retired editions, the one delete the editions store
+  allows. Take a backup first; an agent never runs it outside the test suite ([EDITIONS], "Purging retired
+  editions").
 - The journal (`repositories/data_repair_repo.py`): one row per write or revoke, even one that changed
   nothing (`split_history` only when it appended, as `backfill_splits`). It holds tool, action,
   `applied_at`, summary, counts, `rows_changed`, a deletes flag and a provenance path. A row that changed

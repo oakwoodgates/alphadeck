@@ -3,6 +3,7 @@
 A reset appends one ``edition_reset`` row; every read of the store then serves the workspace as if nothing
 were published, the next edition is Edition 1 again, a retired edition is a 404 by number, and another
 workspace is untouched. Every test counts the tables: no row leaves any edition table or ``calls``.
+The card sits in a real user workspace, never the data tenant (invariant 12, rule 3): a reset refuses that one.
 """
 
 from __future__ import annotations
@@ -12,6 +13,8 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
+from app.auth import CurrentUser, require_super_admin, require_user
+from app.main import app
 from calls.assembler import assemble_call
 from db.session import DEFAULT_TENANT_ID
 from domain.config import DEFAULT_CONFIG
@@ -21,7 +24,6 @@ from editions.run import _refusal
 from repositories import editions_repo, thesis_repo
 from repositories.insider_amendment_repo import earliest_edition_night
 from tests.calls.factories import insider_event, make_thesis
-from tests.scoreboard.helpers import persist_thesis
 
 ASOF = "2026-07-15"
 CUT = datetime(2026, 7, 15, 2, 0, tzinfo=timezone.utc)
@@ -57,6 +59,32 @@ def _workspace(db, label: str) -> uuid.UUID:
         )
     db.commit()
     return wid
+
+
+def thesis_in(db, workspace: uuid.UUID, sid: uuid.UUID, ticker: str):
+    """A one-company card in ``workspace``."""
+    t = make_thesis(
+        id=uuid.uuid4(),
+        tenant_id=workspace,
+        basket=[BasketMember(ticker=ticker, role="Lead developer", security_id=sid)],
+    )
+    thesis_repo.upsert(db, t)
+    db.commit()
+    return t
+
+
+def sign_in_on(workspace: uuid.UUID) -> None:
+    """Sign the test client in as a steward of ``workspace`` (the autouse fixture signs in on ...0001)."""
+    user = CurrentUser(
+        id=uuid.UUID("00000000-0000-0000-0000-00000000a002"),
+        email="reset@test.invalid",
+        display_name="Reset steward",
+        role="super_admin",
+        workspace_id=workspace,
+        principal="session",
+    )
+    app.dependency_overrides[require_user] = lambda: user
+    app.dependency_overrides[require_super_admin] = lambda: user
 
 
 def _publish(db, thesis, sid, *, number: int, label: str, first: date, cut: datetime) -> uuid.UUID:
@@ -101,7 +129,7 @@ def _assert_nothing_deleted(before: dict[str, int], after: dict[str, int]) -> No
 @pytest.fixture
 def seeded(db):
     sid = _security(db, "RSTA", "0000000301")
-    thesis = persist_thesis(db, sid, thesis_id=uuid.uuid4())
+    thesis = thesis_in(db, _workspace(db, "reset-mine"), sid, "RSTA")
     _publish(db, thesis, sid, number=1, label="first re-run", first=date(2026, 7, 8), cut=CUT)
     _publish(
         db,
@@ -202,13 +230,7 @@ def test_another_workspace_is_untouched(db, seeded):
     thesis, _ = seeded
     other = _workspace(db, "other")
     osid = _security(db, "RSTB", "0000000302")
-    ot = make_thesis(
-        id=uuid.uuid4(),
-        tenant_id=other,
-        basket=[BasketMember(ticker="RSTB", role="Lead developer", security_id=osid)],
-    )
-    thesis_repo.upsert(db, ot)
-    db.commit()
+    ot = thesis_in(db, other, osid, "RSTB")
     _publish(db, ot, osid, number=1, label="theirs", first=date(2026, 7, 8), cut=CUT)
     reset_cli.run_reset(db, tenant_id=thesis.tenant_id, apply=True)
     assert [e.label for e in editions_repo.list_editions(db, tenant_id=other)] == ["theirs"]
@@ -216,10 +238,12 @@ def test_another_workspace_is_untouched(db, seeded):
     assert editions_repo.resets(db, tenant_id=other) == []
 
 
-def test_an_unknown_tenant_is_refused(db):
+def test_an_unknown_tenant_and_the_data_tenant_are_refused(db):
     before = _counts(db)
-    with pytest.raises(reset_cli.ResetRefused):
+    with pytest.raises(reset_cli.ResetRefused, match="no tenant"):
         reset_cli.run_reset(db, tenant_id=uuid.uuid4(), apply=True)
+    with pytest.raises(reset_cli.ResetRefused, match="not a user workspace"):
+        reset_cli.run_reset(db, tenant_id=DEFAULT_TENANT_ID, apply=True)  # the data tenant
     assert _counts(db) == before
 
 
@@ -236,6 +260,7 @@ def test_the_reset_row_is_append_only(db, seeded):
 
 def test_over_the_wire_a_reset_workspace_reads_edition_0(client, db, seeded):
     thesis, sid = seeded
+    sign_in_on(thesis.tenant_id)
     # warm the reads first, so a stale cache would show
     assert client.get("/scoreboard/editions").json()["default"] == 2
     assert client.get("/scoreboard", params={"asof": ASOF, "edition": 1}).status_code == 200

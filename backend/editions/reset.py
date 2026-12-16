@@ -16,7 +16,7 @@ from repositories import editions_repo
 
 
 class ResetRefused(Exception):
-    """The reset cannot go ahead (no such tenant); nothing was written."""
+    """The reset cannot go ahead (no such tenant, or not a user workspace); nothing was written."""
 
 
 def run_reset(conn: psycopg.Connection, *, tenant_id: UUID, apply: bool = False) -> dict[str, Any]:
@@ -25,10 +25,14 @@ def run_reset(conn: psycopg.Connection, *, tenant_id: UUID, apply: bool = False)
     the editions lock; this commits its own write and rolls back otherwise."""
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT 1 FROM tenant WHERE id = %s", (tenant_id,))
+            cur.execute("SELECT kind FROM tenant WHERE id = %s", (tenant_id,))
             row = cur.fetchone()
         if row is None:
             raise ResetRefused(f"no tenant {tenant_id}; nothing was written")
+        if row["kind"] != "workspace":
+            raise ResetRefused(
+                f"tenant {tenant_id} is the {row['kind']} tenant, not a user workspace; nothing was written"
+            )
         current = editions_repo.list_editions(conn, tenant_id=tenant_id)
         generation = editions_repo.current_generation(conn, tenant_id=tenant_id)
         summary: dict[str, Any] = {
