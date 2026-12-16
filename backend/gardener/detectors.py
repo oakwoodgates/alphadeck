@@ -154,9 +154,10 @@ def make_form25_checker(
 ) -> Callable[[str], bool]:
     """Build a ``form25_is_other(accession)`` callback backed by ``form25.delisted_class_is_other``.
 
-    Fetches each Form 25 / 25-NSE document at most once (immutable ``forms/`` cache) and
-    returns ``True`` only when the filing positively removes a non-common class (warrants,
-    units, preferred, debt). Unknown classes return ``False`` (fail-safe).
+    Fetches each Form 25 / 25-NSE document at most once (immutable ``forms/`` cache); ``True``
+    when the filing removes a non-common class (warrants, units, preferred, debt). Unknown is
+    ``False`` (fail-safe), except on a cache-only client for a company EDGAR still lists tickers
+    for: there an uncached Form 25 is ``True``.
     """
     by_accn = {df.accession: df for df in delisting_filings(submissions) if df.form in FORM_25}
     tag = label or str(submissions.get("cik") or "")
