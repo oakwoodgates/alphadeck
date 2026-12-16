@@ -118,10 +118,10 @@ operator decision and carries its own bulk controls.
 | 1A | `1a` | Core Pure-Plays | Item 1 or Segment corpus match (including Gardener Item 1 entrant), or `>= 2` operating hits on `SIGNAL`, or `>= 2` independent nets corroborating (excluding Blank Checks SPACs with DA); `off_thesis = false`; active ticker; `market_cap_usd < LARGE_CAP_CONTEXT_USD` (`$25B`) or unpriced. A row no model screened (`grounded = false`) stays in `1A` and its count but sits in an open `Not LLM-screened` sub-drawer. | Open | Accept all (auto-places into proposed link; screened rows only) |
 | 1B | `1b` | Large-Cap / Context Proxies | Same core evidence as `1a` with `off_thesis = false` and `market_cap_usd >= LARGE_CAP_CONTEXT_USD` (`$25B`). An unscreened row sits in an open `Not LLM-screened` sub-drawer, as in `1A`. | Open when non-empty | Accept all, Context all (screened rows only) |
 | 2A | `2a` | Verify: Broad & Early-Signal Winners | `BROAD`-only operating hit, single `SIGNAL` operating hit, ETF-only holding (0 filing hits), genuine New IPO (`S-1`/`F-1` with no `10-K`/`20-F`/`10-Q`), Blank Checks SPAC with announced DA (`425`/`S-4`/`DEFM14A`/`PREM14A`, badged `SPAC DA`), or tail-sweep find; `off_thesis = false`. Primary manual verification queue; any unscreened overflow past the grounding cap (`grounded = false`) collapses into a separate `Not LLM-screened` sub-drawer so open `2A` stays LLM-vetted. | Open | Accept all, Context all, Exclude all (plus `Exclude all unscreened` in overflow drawer) |
-| 2B | `2b` | Conflict: Signal Hit, LLM Disagrees | Strong evidence (`SIGNAL` hit, corpus, ETF holding, or `>= 2` distinct `BROAD` terms) with `off_thesis = true`, excluding junk-tell collisions. Sorted by operating hits descending for fast stealth-pivot audit. | Collapsed | Context all, Exclude all |
+| 2B | `2b` | Conflict: Signal Hit, LLM Disagrees | Strong evidence (a `SIGNAL` hit with an operating hit or no non-operating hits, corpus, ETF holding, or `>= 2` distinct `BROAD` terms with an operating hit) with `off_thesis = true`, excluding junk-tell collisions. Sorted by operating hits descending for fast stealth-pivot audit. | Collapsed | Context all, Exclude all |
 | 3A | `3a` | ETFs & Funds | `is_etf_or_etp`: `instrument_kind == 'etf'`, `fund_radar`-only match, company name matching `\bETF\b`, or sector `Commodity Contracts Brokers & Dealers` with name ending in `Trust` or `Fund` (catches spot crypto/commodity grantor trusts without matching REITs). Excluded prior to LLM grounding. | Collapsed | Move all to ETFs, Exclude all |
 | 3B | `3b` | Shells, Stale & Uninvestable | Blank-check SPAC without DA, `listing_status == 'inactive'`, missing ticker, or stale EFTS-only mention (`> 24` months old). | Collapsed | Exclude all |
-| 3C | `3c` | Noise & Collisions | `BROAD`-only with `off_thesis = true`, non-operating-only forms (`424B2`, `497`, `13F`, `DEF 14A`), or `off_thesis = true` paired with `matches_junk_tell` (sole all-caps acronym match or closed-end trust name-token pair). | Collapsed | Exclude all |
+| 3C | `3c` | Noise & Collisions | `BROAD`-only with `off_thesis = true` (save the `2B` case of `>= 2` distinct `BROAD` terms with an operating hit), non-operating-only forms (`424B2`, `497`, `13F`, `DEF 14A`), or `off_thesis = true` paired with `matches_junk_tell` (sole all-caps acronym match or closed-end trust name-token pair). | Collapsed | Exclude all |
 
 #### Not LLM-screened rows
 
@@ -173,7 +173,8 @@ link on a card can be spun out into a sibling card and linked into a Playbook vi
 
 ## Known limits
 
-- The unconfirmed `~est` purity requires a stored `security_business_profile` segment excerpt (populated by running
-  `python -m pipeline.business_corpus --backfill --apply` or on-demand extraction per candidate).
-- Semantic vector search in `corpus.search` activates only when `VOYAGE_API_KEY` is configured; otherwise it falls
-  back cleanly to Postgres full-text search.
+- The unconfirmed `~est` purity requires a stored `security_business_profile` segment excerpt (populated only by running
+  `python -m pipeline.business_corpus --backfill --apply`).
+- Semantic vector search in `corpus.search` activates only when an embedding provider resolves: the one named in
+  `ALPHADECK_EMBEDDING_PROVIDER`, else Voyage when `VOYAGE_API_KEY` is set, else OpenAI when `OPENAI_API_KEY` is
+  set; otherwise it falls back cleanly to Postgres full-text search.

@@ -247,8 +247,9 @@ id, the run kind and the counts; never the card, a term, a seed or a company. A 
 
 ## Contracts
 
-- The draft, its poll and the run loader write no `basket_member` or `fact_*` row; the save is the only writer of
-  the basket, and `thesis_repo.set_term_set` the only writer of the term set.
+- The draft, its poll and the run loader write no `basket_member` or `fact_*` row. The basket is written only
+  through `thesis_repo.upsert`: by the save and by Build Studio's commit, candidate transitions, manual add, link
+  operations and spin-out. `thesis_repo.set_term_set` is the only writer of the term set.
 - `ChainDraftOut` and `DraftReportOut` are the wire shapes (`backend/openapi.json`); the run loader serves the same
   `ChainDraftOut`.
 - A file under `data/draft_runs/` is never a fact and never read on the call path.
