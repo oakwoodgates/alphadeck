@@ -98,7 +98,7 @@ result list is rebuilt in basket order with one row per resolved basket row, as 
   did: appends, re-versions, new holds, acceptance set-asides, fills, first-night split stamps and the lock wait.
   Every count, report line and artifact key therefore reads as it did when the company was walked twice.
 - **Clean** means no error or leg error, no busy company lock, not onboarding, no failed filing index or gap
-  fill, no vendor 404, no 13D/G row stored without its filer, and no unparseable Form 4 the previous pass did not
+  fill, no vendor 404, no 13D/G filer identity read that failed, and no unparseable Form 4 the previous pass did not
   also skip. Anything else is walked again by the next thesis, as before. A thesis whose ingest raised adds
   nothing, and the memo is filled before the expected-404 excuse.
 - **A thesis whose every company is reused** makes no ingest call and no EDGAR fetch of its own. It still

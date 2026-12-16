@@ -335,7 +335,7 @@ class PointInTimeData:
 
     def activist_stake_facts(self, security_id: UUID) -> list[dict[str, Any]]:
         """The as-of SC 13D/G tape: one row per filing ABOUT this security, latest version per
-        accession, knowable from the filing date, not the stake crossing inside it. The detector
+        accession, knowable from its public date, not the stake crossing inside it. The detector
         applies the fire policy on read, never at ingest."""
         return self._rows("fact_activist_stake", security_id)
 
