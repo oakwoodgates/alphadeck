@@ -269,13 +269,22 @@
       summary: "How a request is tied to a person and a workspace: sign-in, sessions and tokens, OAuth for the connector, the two tenant scopes, roles and allowances."
     },
     {
+      slug: "side-flows",
+      title: "Side flows",
+      category: "Views & Access",
+      status: "ready",
+      forms: "Radars, the Gardener, weekly jobs, Playbooks, backtests, repairs",
+      tables: "By flow; see the chart",
+      summary: "The parts beside the main path: what starts each, what it reads and writes, where its result is seen, and which exist only as a CLI that nothing runs."
+    },
+    {
       slug: "daily-index",
       title: "SEC Daily Index",
       category: "Radar & Master",
       status: "ready",
       forms: "daily-index/YYYY/QTR#/master.YYYYMMDD.idx",
       tables: "fact_spac_event, fact_spac_match, fact_fund_*, security_business_profile",
-      summary: "Finished-day immutable master filing index feeding the SPAC Radar, Fund Launch Radar, and Business Corpus daily delta, with zero call-path imports."
+      summary: "Finished-day immutable master filing index feeding the SPAC Radar and Fund Launch Radar nightly and the hand-run Business Corpus daily delta, with zero call-path imports."
     },
     {
       slug: "sec-ticker-files",

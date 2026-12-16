@@ -36,6 +36,7 @@ agents (`<slug>.md`) and carries a stamp saying whether it still matches the cod
 | Monitors to Admin | Steward and Admin | [monitors-to-admin.html](./monitors-to-admin.html) | [monitors-to-admin.md](./monitors-to-admin.md) | Each post-loop scan, its Admin block, the steward's click |
 | Views and decisions | Views and access | [views-and-decisions.html](./views-and-decisions.html) | [views-and-decisions.md](./views-and-decisions.md) | What each screen is built from; the dashboard cache; logged decisions |
 | Sign-in and workspaces | Views and access | [sign-in-and-workspaces.html](./sign-in-and-workspaces.html) | [sign-in-and-workspaces.md](./sign-in-and-workspaces.md) | Sessions, tokens, OAuth, the two tenant scopes, allowances |
+| Side flows | Beside the main path | [side-flows.html](./side-flows.html) | [side-flows.md](./side-flows.md) | Radars, the Gardener, weekly jobs, Playbooks, backtests, repairs |
 
 ## Directory layout and portability
 
