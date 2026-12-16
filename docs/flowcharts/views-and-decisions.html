@@ -1,0 +1,691 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Views and Decisions — Alpha Deck Flowchart</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./_assets/flowchart.css">
+</head>
+<body>
+<script>
+window.FLOWCHART_DATA = {
+  verified: {
+    date: "2026-12-16",
+    fingerprint: "455ec487f40cb9ef",
+    files: {
+      "backend/agent_tools/budget.py": "a6ad9ed6edba",
+      "backend/agent_tools/client.py": "a99213fd069d",
+      "backend/agent_tools/hosted.py": "278e6300ff5f",
+      "backend/agent_tools/principal.py": "1b6ae8c392ec",
+      "backend/agent_tools/server.py": "7b7911ce4e2a",
+      "backend/agent_tools/window.py": "838964cc5716",
+      "backend/app/auth.py": "48792ed50fcb",
+      "backend/app/call_cache.py": "e722dbd66a86",
+      "backend/app/deps.py": "1a3014d214d2",
+      "backend/app/routers/clock.py": "1667bb7d9ccb",
+      "backend/app/routers/dashboards/__init__.py": "c180068eb2bc",
+      "backend/app/routers/dashboards/hot_board.py": "3d0cc6db530c",
+      "backend/app/routers/dashboards/ticker_lookup.py": "507c326eee4e",
+      "backend/app/routers/dashboards/warm.py": "e81ebe0b5d93",
+      "backend/app/routers/data_flags.py": "5ce9a8f7df4b",
+      "backend/app/routers/theses.py": "66ff24e4d508",
+      "backend/app/routers/value_flags.py": "686c0dabbf65",
+      "backend/app/warm_hook.py": "c238b6f156cc",
+      "backend/app/workspace_caps.py": "8bd2e4d76bd9",
+      "backend/dashboards/baskets.py": "fc71aab11c49",
+      "backend/dashboards/cache.py": "17ef95e3e39c",
+      "backend/domain/market_time.py": "2b36874ba8c3",
+      "backend/pipeline/call_for_thesis.py": "51e2e51e173d",
+      "backend/pipeline/warm_dashboards.py": "c07284ace3ad",
+      "backend/repositories/calls_repo.py": "df306e0be381",
+      "backend/repositories/decisions_repo.py": "1092c321f29c",
+      "backend/repositories/thesis_repo.py": "3607d6258681",
+    }
+  },
+  meta: {
+    badge: "VIEW · Views and Decisions",
+    title: "Views and Decisions Flowchart",
+    subtitle: "A screen's request -> workspace and ownership -> the Board and a card's live call (cache) or the record -> member panel, display signals, data flags -> dashboards, Ticker Lookup and their cache and warm-up -> the MCP tools -> what a user writes back (app/routers/theses.py · app/call_cache.py · app/routers/data_flags.py · app/routers/dashboards/ · dashboards/cache.py · agent_tools/)",
+    mdHref: "./views-and-decisions.md",
+    worldWidth: 1560,
+    worldHeight: 2800
+  },
+  overview: {
+    description: "What each screen a user reads is built from, and when. Every screen (the Board, the Cockpit, the company drawer, each dashboard, Ticker Lookup) and every MCP tool reads the same API behind the same gate, scoped to the caller's workspace. The Board and the Cockpit show the LIVE call: `GET /theses/{id}/call` recomputes the card on every read with `record=False` and writes nothing; a per-process call cache keyed by the card, the as-of, the clock and a workspace generation token makes a repeat read cheap, and any write that changes the answer moves the token. The record (`calls`, written only by the nightly) is what `GET /theses?with_call=true`, the Scoreboard and every cross-card dashboard read. Dashboards register themselves by module, compute from the record and the shared facts, and sit in their own generation-gated cache that the nightly warm-up and an in-process coordinator fill. What a user writes from these screens (a decision, the override, card edits, a flag on a shared value) goes to the workspace's own append-only or replace-only tables and reaches the next read through the cache token.",
+    invariants: [
+      "#1 No lookahead",
+      "#4 Deferential on the thesis",
+      "#5 Advisory only",
+      "#6 Explainability",
+      "#12 Two tenant scopes",
+      "#13 Pure assembler",
+      "WB#1 Reversibility"
+    ],
+    outputs: [
+      "Read-only replies: the live `CallCardResponse`, the record in effect, the member panel, display signals, data flags, each dashboard's page and Ticker Lookup, each for one workspace.",
+      "Two in-process caches with optional disk copies: the call cache (`app/call_cache.py`) and the dashboard cache (`dashboards/cache.py`); neither writes to the database.",
+      "The user's writes: `operator_decision` rows (take, pass, close, void; the override is a take), card edits (archive, meta index, catalysts and their counting entries, kill criteria, exclusions) and a `value_flag` on a shared value."
+    ]
+  },
+  stats: [
+    { label: "The live call", value: "Recomputed per read with `record=False`; cached until the workspace token or the card itself changes; never the record" },
+    { label: "The record", value: "The `calls` row with the greatest (asof, seq) on or before the as-of; read by `with_call`, the Scoreboard and the dashboards" },
+    { label: "Cache clears", value: "On events, never a clock: a cron run, a data repair, a change stamp, a roster or card change, a decision, a calls row" },
+    { label: "What a screen writes", value: "A decision (the override is a take), card edits, a flag on a shared value; nothing a dashboard route does writes" }
+  ],
+  stages: [
+    { id: "S1", shortLabel: "1. Request", label: "1. The Request, Its Workspace and the Card's Owner", sub: "app/deps.py::get_workspace · get_thesis_or_404 (the sign-in-and-workspaces chart has the gate)", x: 56, y: 20, w: 1428, h: 330 },
+    { id: "S2", shortLabel: "2. Board and Call", label: "2. The Board and a Card's Call: Live, Cached or Recorded", sub: "app/routers/theses.py::list_theses · get_calls · get_call · read_call · app/call_cache.py", x: 56, y: 400, w: 1428, h: 460 },
+    { id: "S3", shortLabel: "3. Beside the Call", label: "3. Beside the Call: Member Panel, Display Signals, Data Flags", sub: "theses.py::get_member_panel · get_display_signals · app/routers/data_flags.py", x: 56, y: 910, w: 1428, h: 330 },
+    { id: "S4", shortLabel: "4. Dashboards", label: "4. Cross-Card Dashboards and Ticker Lookup: Register, Compute, Cache, Warm", sub: "app/routers/dashboards/__init__.py · dashboards/cache.py::cached · warm.py · pipeline/warm_dashboards.py", x: 56, y: 1290, w: 1428, h: 460 },
+    { id: "S5", shortLabel: "5. MCP Tools", label: "5. The MCP Agent Tools' Reads", sub: "agent_tools/hosted.py · agent_tools/server.py · agent_tools/client.py", x: 56, y: 1800, w: 1428, h: 460 },
+    { id: "S6", shortLabel: "6. Writes", label: "6. What a User Writes From These Screens", sub: "theses.py::post_decision · archive · catalysts · kill-criteria · exclusions · app/routers/value_flags.py", x: 56, y: 2310, w: 1428, h: 460 }
+  ],
+  nodes: [
+    // STAGE 1
+    {
+      id: "SCREEN", stage: "S1", kind: "ui", x: 84, y: 80, w: 400, h: 100,
+      kicker: "ENTRY · ANY SCREEN OR TOOL", title: "A Screen Asks the API", sub: "Board · Cockpit · company drawer · dashboards · Ticker Lookup · MCP",
+      summary: "Every screen reads the API through `frontend/src/api/hooks.ts` or a dashboard's own hooks; the MCP tools read the same routes. The as-of the app opens on is `GET /clock`'s current night, never the browser's date.",
+      details: [
+        "`GET /clock` also asks the in-process warm coordinator to warm the caller's workspace (stage 4).",
+        "A past as-of is a labeled recompute on the public clock, not the record of that night."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/app/routers/clock.py::get_clock", "backend/domain/market_time.py::market_clock"]
+    },
+    {
+      id: "GATE", stage: "S1", kind: "external", x: 560, y: 80, w: 380, h: 100,
+      kicker: "UPSTREAM · SIGN-IN-AND-WORKSPACES CHART", title: "Signed-In Caller, Named Workspace", sub: "require_user on the router · get_workspace",
+      summary: "The gate decides who is asking (session, personal token, OAuth token or the system token); `get_workspace` answers the caller's own workspace, and only the system principal names one in a header. Everything below reads that one workspace plus the shared data tenant.",
+      details: [
+        "A list read (the Board's thesis list, `/data-flags`, every dashboard) filters by the workspace; a `/{thesis_id}` route goes through the ownership check first."
+      ],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/app/deps.py::get_workspace", "backend/app/auth.py::require_user"]
+    },
+    {
+      id: "D_OWN", stage: "S1", kind: "decision", x: 1020, y: 80, w: 440, h: 100,
+      kicker: "DECISION · THE ONE OWNERSHIP CHOKE POINT", title: "Thesis in the Caller's Workspace?", sub: "get_thesis_or_404 -> thesis_repo.get(workspace=)",
+      summary: "Every `/theses/{thesis_id}/...` route loads the card from the caller's workspace only. The loaded thesis carries its own tenant, which every read below threads through.",
+      details: [],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/app/deps.py::get_thesis_or_404", "backend/repositories/thesis_repo.py::get"]
+    },
+    {
+      id: "NOTFOUND", stage: "S1", kind: "skip", x: 1020, y: 210, w: 440, h: 90,
+      kicker: "404 · EXISTENCE NOT REVEALED", title: "\"thesis not found\"", sub: "never 403",
+      summary: "Another workspace's thesis id answers exactly like an unknown id, so its existence is not revealed.",
+      details: [],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/app/deps.py::get_thesis_or_404"]
+    },
+
+    // STAGE 2
+    {
+      id: "BOARD", stage: "S2", kind: "ui", x: 84, y: 460, w: 400, h: 100,
+      kicker: "THE HOME DASHBOARD · frontend/src/board/Board.tsx", title: "The Board Opens", sub: "GET /theses?include_archived=true, then the calls",
+      summary: "The Board lists the workspace's cards (archived ones in a collapsed section) and places each in the column of its live call's state at the as-of. Placement is never stored. It first asks the batch route for every warm call, then opens one `GET /theses/{id}/call` per remaining card, a few at a time, smallest basket first.",
+      details: [
+        "The list read and the batch read each ask the warm coordinator to warm the workspace (debounced, skipped during a nightly pass).",
+        "No ranking: columns and the Decision Queue keep list order (invariant 4)."
+      ],
+      invariants: ["#4 Deferential on the thesis", "#12 Two tenant scopes"],
+      code: ["backend/app/routers/theses.py::list_theses", "backend/app/warm_hook.py::request_warm"]
+    },
+    {
+      id: "D_WARM", stage: "S2", kind: "decision", x: 560, y: 460, w: 380, h: 100,
+      kicker: "DECISION · GET /theses/calls?cached_only=true", title: "Call Already in the Cache?", sub: "get_calls · CallCache.get_cached_only",
+      summary: "One read of the workspace token for the batch, then a cache lookup per live card at the same clock, decisions bound and token the single read would use. Warm cards come back at once; cold ones are listed in `missing_ids`.",
+      details: [
+        "Without `cached_only` the batch computes the misses too; the Board always sends it."
+      ],
+      invariants: ["#13 Pure assembler"],
+      code: ["backend/app/routers/theses.py::get_calls", "backend/app/call_cache.py::CallCache.get_cached_only"]
+    },
+    {
+      id: "WARMHIT", stage: "S2", kind: "event", x: 1020, y: 460, w: 440, h: 100,
+      kicker: "WARM · ONE ROUND TRIP", title: "Warm Cards Paint Together", sub: "BoardCallsResponse.calls",
+      summary: "Each warm card is seeded into the browser's query cache under the same key the single read uses, so it never takes a request slot.",
+      details: [],
+      invariants: [],
+      code: ["backend/app/routers/theses.py::get_calls"]
+    },
+    {
+      id: "CALL", stage: "S2", kind: "process", x: 560, y: 600, w: 380, h: 100,
+      kicker: "GET /theses/{id}/call?asof= · WRITES NOTHING", title: "Read the Card's Live Call", sub: "get_call -> read_call",
+      summary: "The Board, the Cockpit's call rail and the member panel all come here. One `market_clock()` read gives the view's clock and the decisions bound; the card is then served from the call cache or assembled.",
+      details: [
+        "The route's docstring still says the `calls` log is written by the batch `pipeline.run`; the nightly record is `pipeline.daily` (record-and-push chart)."
+      ],
+      invariants: ["#1 No lookahead", "#13 Pure assembler"],
+      code: ["backend/app/routers/theses.py::get_call", "backend/app/routers/theses.py::read_call"]
+    },
+    {
+      id: "D_VIEW", stage: "S2", kind: "decision", x: 1020, y: 600, w: 440, h: 100,
+      kicker: "DECISION · serve_view", title: "Live or Past As-Of?", sub: "(known_at, clock) · serve_decisions_asof",
+      summary: "On or after the current night: `(None, \"record\")`, today's knowledge. Before it: the public clock, each fact counted from when it became public through the end of that night. Decisions read up to the action day on a live view of a night before today, else up to the as-of.",
+      details: [
+        "So a fill logged this morning shows on last night's live card before tonight's pass."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/domain/market_time.py::serve_view", "backend/domain/market_time.py::serve_decisions_asof"]
+    },
+    {
+      id: "RECORD", stage: "S2", kind: "ui", x: 84, y: 740, w: 400, h: 100,
+      kicker: "GET /theses?with_call=true&asof=D", title: "The Record in Effect", sub: "calls_repo.in_effect_for (record-and-push chart)",
+      summary: "The nightly call of record in effect at D for every card: one query, never recomputed, tickers resolved in one batch. Its `record_asof` is earlier than D when no row was written for D. The MCP `list_theses` tool reads this, not the live card.",
+      details: [
+        "The Board itself does not read it: the Board is the live view; the Scoreboard and the dashboards read the record."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability"],
+      code: ["backend/app/routers/theses.py::list_theses", "backend/repositories/calls_repo.py::in_effect_for"]
+    },
+    {
+      id: "CACHE", stage: "S2", kind: "store", x: 560, y: 740, w: 380, h: 100,
+      kicker: "IN PROCESS · OPTIONAL DISK COPY", title: "The Call Cache", sub: "app/call_cache.py · CACHE · 512 entries",
+      summary: "Keyed by kind, thesis id, its workspace, the whole thesis as JSON (so any card edit is a new key), as-of, `known_at`, clock, decisions bound, the function and the workspace token. The token is read fresh on each lookup; nothing expires by time.",
+      details: [
+        "The token: the newest cron run artifact; counts and maxima over `data_repair`, `security_change` (every ingest stamps it), splits, set-asides, insider decisions, CIK changes, predecessor links, the insider history flag; the workspace's decisions, roster snapshots, counting catalysts, theme conviction, term mentions, theses (archive, meta index, name) and editions; and the whole `calls` log.",
+        "Disk entries (`data/call_cache`, off under pytest or `ALPHADECK_DASHBOARD_DISK_CACHE=0`) also carry the code fingerprint: the image SHA and the newest file time under `calls/`, `signals/`, `scoreboard/` and the routers.",
+        "An unreadable token skips the cache and computes (fail-open)."
+      ],
+      invariants: ["#12 Two tenant scopes", "#13 Pure assembler"],
+      code: ["backend/app/call_cache.py::CallCache.get_or_compute", "backend/app/call_cache.py::workspace_token", "backend/app/call_cache.py::code_fingerprint"]
+    },
+    {
+      id: "ASSEMBLE", stage: "S2", kind: "external", x: 1020, y: 740, w: 440, h: 100,
+      kicker: "MISS · CALL-ASSEMBLY CHART", title: "Assemble Without Writing", sub: "call_for_thesis(record=False, workspace=thesis.tenant_id)",
+      summary: "The same pure assembly the nightly uses, on the owned thesis's workspace; the `call-assembly` chart covers it. Tickers and CIKs for every trigger, risk, armed and watch member are resolved from the shared master. The result is stored in memory and on disk.",
+      details: [],
+      invariants: ["#13 Pure assembler", "#12 Two tenant scopes"],
+      code: ["backend/pipeline/call_for_thesis.py::call_for_thesis", "backend/app/routers/theses.py::read_call"]
+    },
+
+    // STAGE 3
+    {
+      id: "PANEL", stage: "S3", kind: "ui", x: 84, y: 970, w: 400, h: 100,
+      kicker: "GET /theses/{id}/member-panel?name=&asof=", title: "The Member Panel", sub: "the dashboards' company drawer (CompanyDrawer)",
+      summary: "One name on one card: the card's live call (the same cache), the position as of the market day, the name's scoring meters, display signals and data flags, the shared platform values with the caller's own flag, the decisions on that name, its catalyst facts, the card's catalysts, and every live card in the workspace holding the company.",
+      details: [
+        "`name` is a security id (exact) or a ticker (case-insensitive), ties by basket order; else 404 \"member not found on thesis\".",
+        "The card switcher reads the caller's workspace only."
+      ],
+      invariants: ["#6 Explainability", "#12 Two tenant scopes"],
+      code: ["backend/app/routers/theses.py::get_member_panel", "backend/app/routers/theses.py::read_member_cards", "backend/app/routers/theses.py::read_member_catalysts"]
+    },
+    {
+      id: "DISPLAY", stage: "S3", kind: "process", x: 560, y: 970, w: 380, h: 100,
+      kicker: "GET /theses/{id}/display-signals?asof=", title: "Display Signals", sub: "registered display members · breadth · supersector RS",
+      summary: "Every registered display member read for each resolved basket name off one point-in-time view on the same clock as the call, plus the card's theme breadth and supersector relative strength. Quiet tape context: never a call input, never stored.",
+      details: [
+        "A name with nothing computable shows `signals: []`, never a dropped row.",
+        "Cached in the call cache as kind `display_signals`; the member panel computes one name uncached."
+      ],
+      invariants: ["#1 No lookahead", "#4 Deferential on the thesis", "#9 Recall is sacred"],
+      code: ["backend/app/routers/theses.py::get_display_signals", "backend/app/routers/theses.py::read_display_signals", "backend/app/routers/theses.py::read_member_display_signals"]
+    },
+    {
+      id: "FLAGS", stage: "S3", kind: "process", x: 1020, y: 970, w: 440, h: 100,
+      kicker: "GET /theses/{id}/data-flags?asof=", title: "Data Flags on One Card", sub: "pipeline.data_flags.read_flags · DATA tenant",
+      summary: "Which numbers on each row rest on data the platform knows is wrong or cannot vouch for, why, and what clears it, read on the view's clock from the shared facts and the run artifacts. Only names with a flag, a quiet marker or a split row are listed. Computed on read, never stored, never pushed.",
+      details: [
+        "This per-card read is not cached."
+      ],
+      invariants: ["#6 Explainability", "#7 Inverse loudness"],
+      code: ["backend/app/routers/data_flags.py::get_thesis_data_flags", "backend/app/routers/data_flags.py::read_thesis_data_flags"]
+    },
+    {
+      id: "FLAGS_ALL", stage: "S3", kind: "process", x: 1020, y: 1100, w: 440, h: 100,
+      kicker: "GET /data-flags?asof=", title: "Data Flags Across the Workspace", sub: "read_data_flags · get_or_compute_workspace",
+      summary: "The union over the workspace's live cards' basket rows, each flagged name with the cards holding it: the Board's marks and the MCP `get_data_flags` tool. Cached as a workspace entry in the call cache, keyed by as-of, `known_at` and clock under the same token.",
+      details: [],
+      invariants: ["#12 Two tenant scopes", "#7 Inverse loudness"],
+      code: ["backend/app/routers/data_flags.py::get_data_flags", "backend/app/routers/data_flags.py::read_data_flags", "backend/app/call_cache.py::CallCache.get_or_compute_workspace"]
+    },
+
+    // STAGE 4
+    {
+      id: "REGISTER", stage: "S4", kind: "process", x: 84, y: 1350, w: 400, h: 100,
+      kicker: "SELF-REGISTERING · ONE INCLUDE IN app/main.py", title: "One Module, One Router", sub: "discover_routers · /dashboards prefix · require_user",
+      summary: "Every module in `app/routers/dashboards/` that defines a module-level `router` is mounted under `/dashboards`, in sorted name order; a module that fails to import fails the app's start. Its pure compute lives in `backend/dashboards/<slug>.py`, its page in `frontend/src/dashboards/<slug>/` and the registry (`frontend/src/dashboards/registry.ts`).",
+      details: [
+        "The warm-up module (`warm.py`) is mounted the same way and is the one module with a POST."
+      ],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/app/routers/dashboards/__init__.py::discover_routers"]
+    },
+    {
+      id: "DASH", stage: "S4", kind: "ui", x: 560, y: 1350, w: 380, h: 100,
+      kicker: "GET /dashboards/<slug>?asof=", title: "A Dashboard Page", sub: "get_workspace · market_clock · serve_view",
+      summary: "One clock read gives the view and the countdown origin; every card read takes the caller's workspace (`baskets.cards_as_of`). A card's state on a page is its recorded call in effect: no dashboard route assembles a live call (only the warm coordinator, which warms the Board's). The reply says whether it was a cache hit and how long the compute took.",
+      details: [
+        "Display only: `tests/dashboards/test_isolation.py` keeps every dashboard free of SQL writes, the LLM and notifications."
+      ],
+      invariants: ["#1 No lookahead", "#4 Deferential on the thesis", "#12 Two tenant scopes"],
+      code: ["backend/app/routers/dashboards/hot_board.py::hot_board", "backend/dashboards/baskets.py::cards_as_of"]
+    },
+    {
+      id: "TICKER", stage: "S4", kind: "ui", x: 1020, y: 1350, w: 440, h: 100,
+      kicker: "GET /dashboards/ticker-lookup/{security_id}?asof=", title: "Ticker Lookup", sub: "/resolve?t= · any company · ranks nothing",
+      summary: "Answers for any company in the master (404 for an unknown id): identity and approximate cap, the caller's cards it sits on with their recorded calls, triggers over the last year, tape, filings, catalysts. The heavy read is cached per workspace, company, clock and as-of.",
+      details: [
+        "`/resolve` takes the exact master ticker, or with `former=true` a former ticker."
+      ],
+      invariants: ["#2 Every feature attaches to a thesis", "#12 Two tenant scopes"],
+      code: ["backend/app/routers/dashboards/ticker_lookup.py::ticker_lookup", "backend/app/routers/dashboards/ticker_lookup.py::ticker_lookup_resolve"]
+    },
+    {
+      id: "D_GEN", stage: "S4", kind: "decision", x: 560, y: 1480, w: 380, h: 100,
+      kicker: "DECISION · dashboards.cache.cached", title: "Page Cached for This Generation?", sub: "key (workspace, slug, params, asof)",
+      summary: "The workspace is required in the key, so one workspace's page is never served to another. Each lookup reads the generation: a new cron run or `data_repair` row clears every page and piece; a roster snapshot, a live card's name, meta index or term set, or new term mentions clears pages; a company's change stamp clears pages and that company's pieces.",
+      details: [
+        "Single flight per key; a value computed while the generation moved is returned but not stored.",
+        "The live-card part of the generation reads every workspace's cards, so a change in one workspace clears the others' pages too (never their data)."
+      ],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/dashboards/cache.py::cached", "backend/dashboards/cache.py::generation_token"]
+    },
+    {
+      id: "DCACHE", stage: "S4", kind: "store", x: 1020, y: 1480, w: 440, h: 100,
+      kicker: "IN PROCESS · OPTIONAL DISK COPY", title: "The Dashboard Cache", sub: "dashboards/cache.py::DashboardCache · 256 pages",
+      summary: "Pages plus per-company pieces shared across page computes. Disk entries (`data/dashboard_cache`) also carry the dashboard code's fingerprint. Writes nothing to the database.",
+      details: [],
+      invariants: [],
+      code: ["backend/dashboards/cache.py::DashboardCache"]
+    },
+    {
+      id: "COMPUTE", stage: "S4", kind: "process", x: 84, y: 1480, w: 400, h: 100,
+      kicker: "MISS · READ, THEN PURE COMPUTE", title: "Compute Over the Record", sub: "router reads -> dashboards/<slug>.py",
+      summary: "The router reads the counted cards, their `calls` rows in effect, identities and the point-in-time readings, then hands them to the pure compute where every rule lives.",
+      details: [],
+      invariants: ["#1 No lookahead", "#6 Explainability"],
+      code: ["backend/app/routers/dashboards/hot_board.py::read_board"]
+    },
+    {
+      id: "WARM_CRON", stage: "S4", kind: "external", x: 84, y: 1610, w: 400, h: 100,
+      kicker: "CRON SIDECAR · AFTER THE NIGHTLY", title: "Nightly Warm-Up", sub: "python -m pipeline.warm_dashboards",
+      summary: "Reads each heavy page's default view once per workspace at the night just recorded, through HTTP with the system token and the `X-Alphadeck-Workspace` header, so the morning's first visit is a hit. Fail-open: a failed page is one line.",
+      details: [
+        "No system token: exits 1 before any request. Kill switch `ALPHADECK_WARM_DASHBOARDS`."
+      ],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/pipeline/warm_dashboards.py::main", "backend/pipeline/warm_dashboards.py::http_fetch"]
+    },
+    {
+      id: "WARM_IN", stage: "S4", kind: "process", x: 560, y: 1610, w: 380, h: 100,
+      kicker: "IN THE API PROCESS · SINGLE FLIGHT", title: "Warm Coordinator", sub: "warm_hook.request_warm -> request_auto_warm",
+      summary: "A background thread warms the default dashboard views and each live card's call for the current night. Triggered at boot (after 5 s), by `GET /clock`, `GET /theses`, `GET /theses/calls`, the Scoreboard read and Admin \"Run daily now\"; debounced, skipped while a nightly pass runs, stopped if the generation moves.",
+      details: [
+        "`POST /dashboards/warm` and `GET /dashboards/warm/status` warm and inspect any as-of for the caller's workspace.",
+        "Kill switches `ALPHADECK_AUTO_WARM` (auto only) and `ALPHADECK_WARM_DASHBOARDS` (all)."
+      ],
+      invariants: [],
+      code: ["backend/app/routers/dashboards/warm.py::request_auto_warm", "backend/app/routers/dashboards/warm.py::trigger_warm", "backend/app/warm_hook.py::request_warm"]
+    },
+    {
+      id: "LIVE", stage: "S4", kind: "process", x: 1020, y: 1610, w: 440, h: 100,
+      kicker: "NOT IN ANY GENERATION", title: "Read Live on Every Request", sub: "read_live_entries · with_live_entries",
+      summary: "Catalysts, kill criteria, exclusions and the decision log move no dashboard cache event, so Ticker Lookup and the dashboards read them per request; Ticker Lookup also reads the scoring meters and shared values live.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/app/routers/dashboards/ticker_lookup.py::read_live_entries", "backend/dashboards/baskets.py::with_live_entries"]
+    },
+
+    // STAGE 5
+    {
+      id: "MCP_IN", stage: "S5", kind: "external", x: 84, y: 1860, w: 400, h: 100,
+      kicker: "AN AI CLIENT · READ-ONLY", title: "A Tool Call Arrives", sub: "hosted /mcp, or stdio with a token",
+      summary: "Hosted: `/mcp`, mounted only when `ALPHADECK_PUBLIC_ORIGIN` is set, stateless, refusing a foreign Host and a standalone GET stream. Stdio: `python -m agent_tools` against a loopback API with the user's token from `ALPHADECK_MCP_TOKEN`.",
+      details: [],
+      invariants: ["#5 Advisory only"],
+      code: ["backend/agent_tools/hosted.py::build_hosted", "backend/agent_tools/server.py::main"]
+    },
+    {
+      id: "MCP_VERIFY", stage: "S5", kind: "decision", x: 560, y: 1860, w: 380, h: 100,
+      kicker: "DECISION · MeVerifier", title: "Bearer Accepted by /auth/me?", sub: "in-process GET /auth/me with the bearer",
+      summary: "A bearer is valid when the API's own gate accepts it. An OAuth token must have been issued for this `/mcp` endpoint; a personal token passes as this endpoint's; the system token is not a user and is refused. The tools need the `read` scope.",
+      details: [],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/agent_tools/hosted.py::MeVerifier", "backend/agent_tools/hosted.py::_ReportingBearerBackend"]
+    },
+    {
+      id: "MCP_REFUSED", stage: "S5", kind: "skip", x: 1020, y: 1860, w: 440, h: 100,
+      kicker: "401 · NO TOOL RUNS", title: "Refused, Reported by Hash", sub: "on_refused(sha256, reason, user)",
+      summary: "The refusal is queued for the steward's issue log by the bearer's sha256 and a reason (not verified, wrong audience), never the bearer.",
+      details: [],
+      invariants: [],
+      code: ["backend/agent_tools/hosted.py::_ReportingBearerBackend"]
+    },
+    {
+      id: "MCP_SCOPE", stage: "S5", kind: "decision", x: 560, y: 1990, w: 380, h: 100,
+      kicker: "DECISION · THE TOOL REGISTRY", title: "Tool Held by the Caller's Scopes?", sub: "register_tool · CURRENT_PRINCIPAL",
+      summary: "Each tool and prompt is registered with one scope, `read` or `steward`; a caller lists and calls only what its scopes hold. The principal is set per request, so two callers' requests never see each other's.",
+      details: [
+        "A steward account whose bearer lacks `steward` sees the plain set; the server says why."
+      ],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/agent_tools/server.py::register_tool", "backend/agent_tools/server.py::build_server", "backend/agent_tools/principal.py::current"]
+    },
+    {
+      id: "MCP_HIDDEN", stage: "S5", kind: "skip", x: 84, y: 1990, w: 400, h: 100,
+      kicker: "NOT LISTED", title: "Steward Tools Hidden", sub: "a plain user, or a read-only bearer",
+      summary: "The Admin readout tools and steward recipes are neither listed nor callable without `steward`.",
+      details: [],
+      invariants: [],
+      code: ["backend/agent_tools/server.py::prompt_held"]
+    },
+    {
+      id: "MCP_GET", stage: "S5", kind: "process", x: 1020, y: 1990, w: 440, h: 100,
+      kicker: "GET ONLY · THE CALLER'S OWN BEARER", title: "Read the Same Routes", sub: "ApiClient · in-process ASGI (hosted)",
+      summary: "Each tool GETs the routes the screens read (`/theses` with the record, `/theses/{id}/call`, display signals, data flags, decisions, Ticker Lookup, a dashboard, Workbench and Admin readouts) with the caller's bearer, so every read passes the same gate and workspace. No redirects, no proxy, one timeout.",
+      details: [
+        "`get_extract` reads `GET /workbench/securities/{id}/extract`, which spends one extract allowance unit for a plain user."
+      ],
+      invariants: ["#5 Advisory only", "#12 Two tenant scopes"],
+      code: ["backend/agent_tools/client.py::ApiClient", "backend/agent_tools/hosted.py::build_hosted"]
+    },
+    {
+      id: "MCP_REPLY", stage: "S5", kind: "ui", x: 1020, y: 2120, w: 440, h: 100,
+      kicker: "THE REPLY", title: "Compact Reply With Its As-Of and Source", sub: "views · budget.fit · nightly window note",
+      summary: "Each view shapes the API's payload and trims lists to a character budget with a cursor to continue. A hosted reply between 22:15 and 23:30 market time carries a nightly-window note, never a refusal. An API error passes on only its own short detail.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/agent_tools/budget.py::fit", "backend/agent_tools/window.py::in_nightly_window"]
+    },
+
+    // STAGE 6
+    {
+      id: "DECIDE", stage: "S6", kind: "ui", x: 84, y: 2370, w: 400, h: 100,
+      kicker: "POST /theses/{id}/decisions · RECORD-AND-PUSH CHART", title: "Log a Take, Pass, Close or Void", sub: "post_decision · DecisionActions.tsx",
+      summary: "Logs a decision the user made elsewhere; nothing routes or blocks. Refused: a future date, a take while a position is open, a close with none, a void with no target, of a void, or of a voided row.",
+      details: [
+        "`security_id` on the row is taken as sent; the server does not check that the name is on the card."
+      ],
+      invariants: ["#5 Advisory only", "WB#1 Reversibility"],
+      code: ["backend/app/routers/theses.py::post_decision"]
+    },
+    {
+      id: "D_OVERRIDE", stage: "S6", kind: "decision", x: 560, y: 2370, w: 380, h: 100,
+      kicker: "DECISION · THE GATE IS UI COPY", title: "A Take on a Card Not Armed?", sub: "\"Override — log an early entry\"",
+      summary: "The server never checks the state; a take is accepted on any card. The override is an ordinary take row.",
+      details: [],
+      invariants: ["#5 Advisory only"],
+      code: ["backend/app/routers/theses.py::post_decision"]
+    },
+    {
+      id: "OVERRIDE", stage: "S6", kind: "event", x: 1020, y: 2370, w: 440, h: 100,
+      kicker: "THE STANCE RIDES THE ROW", title: "Latest Recorded State and Verdict", sub: "calls_repo.latest_for_thesis",
+      summary: "The row stores the newest recorded call's state and verdict at logging time, not the live card the user was looking at. Display only.",
+      details: [],
+      invariants: ["#5 Advisory only", "#6 Explainability"],
+      code: ["backend/repositories/calls_repo.py::latest_for_thesis"]
+    },
+    {
+      id: "POSITION", stage: "S6", kind: "process", x: 84, y: 2500, w: 400, h: 100,
+      kicker: "READ BACK", title: "The Position, Then Managing", sub: "decisions_repo.effective_position",
+      summary: "The latest non-voided take or close decides the position. The next live call assembles Managing for an open take; the Cockpit and member panel show the position as of the market day.",
+      details: [],
+      invariants: ["#1 No lookahead", "#5 Advisory only"],
+      code: ["backend/repositories/decisions_repo.py::effective_position"]
+    },
+    {
+      id: "DLOG", stage: "S6", kind: "store", x: 560, y: 2500, w: 380, h: 100,
+      kicker: "APPEND ONLY · WORKSPACE", title: "operator_decision", sub: "decisions_repo.append",
+      summary: "One row per decision under the card's workspace; a mistake is undone by a void row, never a delete; a voided row is grayed, never hidden.",
+      details: [],
+      invariants: ["#12 Two tenant scopes", "WB#2 Keep it visible"],
+      code: ["backend/repositories/decisions_repo.py::append", "backend/app/routers/theses.py::list_decisions"]
+    },
+    {
+      id: "EDITS", stage: "S6", kind: "ui", x: 1020, y: 2500, w: 440, h: 100,
+      kicker: "BOARD AND COCKPIT CONTROLS", title: "Card Edits", sub: "archive · unarchive · meta index · catalysts · kill criteria · exclusions",
+      summary: "Archive (never delete) and restore; the meta index switch; the catalyst list (full replace, a counting row cannot be dropped) and its counting switch (append-only versions); kill criteria; exclusions (each id must be an exact master row). All go through the ownership check and the card's own workspace.",
+      details: [],
+      invariants: ["#11 Exact allowlist", "WB#1 Reversibility", "#12 Two tenant scopes"],
+      code: ["backend/app/routers/theses.py::archive_thesis", "backend/app/routers/theses.py::put_meta_index", "backend/app/routers/theses.py::put_catalysts", "backend/app/routers/theses.py::put_catalyst_counting", "backend/app/routers/theses.py::put_kill_criteria", "backend/app/routers/theses.py::put_exclusions"]
+    },
+    {
+      id: "CAPS", stage: "S6", kind: "decision", x: 84, y: 2630, w: 400, h: 100,
+      kicker: "DECISION · RESTORE ONLY", title: "Restore Past a Workspace Cap?", sub: "workspace_caps.check(adding=RESTORE)",
+      summary: "Unarchive answers 409 with a sentence, restoring nothing, when it would push live cards or distinct companies past the workspace's cap. Archiving always passes.",
+      details: [],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/app/routers/theses.py::unarchive_thesis", "backend/app/workspace_caps.py::check"]
+    },
+    {
+      id: "INVALIDATE", stage: "S6", kind: "process", x: 560, y: 2630, w: 380, h: 100,
+      kicker: "WHAT EACH WRITE MOVES", title: "The Next Read Sees It", sub: "call-cache key and token · dashboard generation",
+      summary: "A decision moves the workspace token (`operator_decision`); a card edit changes the thesis JSON in the call-cache key; archive, meta index and name also move the dashboards' soft generation; catalysts, kill criteria, exclusions and decisions are read live by the dashboards.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/app/call_cache.py::workspace_token", "backend/dashboards/cache.py::live_cards"]
+    },
+    {
+      id: "FLAG", stage: "S6", kind: "ui", x: 1020, y: 2630, w: 440, h: 100,
+      kicker: "POST /value-flags · A PLAIN USER", title: "Flag a Shared Value", sub: "share count or cash/burn · one open flag per value",
+      summary: "From the shared-values block: the company must be on one of the caller's cards, the steward cannot raise one, and each flag spends a `flag` allowance unit in the same transaction as the row. The steward reviews it on Admin.",
+      details: [],
+      invariants: ["#10 A person decides", "#12 Two tenant scopes"],
+      code: ["backend/app/routers/value_flags.py::raise_flag"]
+    }
+  ],
+  edges: [
+    // Stage 1
+    { id: "e_SCREEN_GATE", from: "SCREEN", to: "GATE", pts: [[484,130],[560,130]] },
+    { id: "e_GATE_OWN", from: "GATE", to: "D_OWN", label: "/{thesis_id}", labelPos: [980,118], pts: [[940,130],[1020,130]] },
+    { id: "e_OWN_NF", from: "D_OWN", to: "NOTFOUND", label: "another workspace", labelPos: [1330,196], pts: [[1240,180],[1240,210]] },
+    { id: "e_GATE_BOARD", from: "GATE", to: "BOARD", label: "list reads: the workspace filter", labelPos: [430,370], pts: [[600,180],[600,380],[284,380],[284,460]] },
+    { id: "e_OWN_CALL", from: "D_OWN", to: "CALL", label: "own card", labelPos: [1040,380], pts: [[1020,160],[990,160],[990,580],[800,580],[800,600]] },
+    { id: "e_SCREEN_RECORD", from: "SCREEN", to: "RECORD", dashed: true, label: "with_call (MCP list_theses)", labelPos: [150,640], pts: [[84,150],[40,150],[40,790],[84,790]] },
+
+    // Stage 2
+    { id: "e_BOARD_WARM", from: "BOARD", to: "D_WARM", pts: [[484,510],[560,510]] },
+    { id: "e_WARM_HIT", from: "D_WARM", to: "WARMHIT", label: "warm", labelPos: [980,498], pts: [[940,510],[1020,510]] },
+    { id: "e_WARM_CALL", from: "D_WARM", to: "CALL", label: "cold: one GET per card", labelPos: [640,586], pts: [[700,560],[700,600]] },
+    { id: "e_CALL_VIEW", from: "CALL", to: "D_VIEW", pts: [[940,650],[1020,650]] },
+    { id: "e_VIEW_CACHE", from: "D_VIEW", to: "CACHE", label: "key + token", labelPos: [960,712], pts: [[1100,700],[1100,720],[750,720],[750,740]] },
+    { id: "e_CACHE_ASSEMBLE", from: "CACHE", to: "ASSEMBLE", label: "miss", labelPos: [980,778], pts: [[940,790],[1020,790]] },
+
+    // Stage 3
+    { id: "e_PANEL_CACHE", from: "PANEL", to: "CACHE", label: "read_call", labelPos: [400,872], pts: [[284,970],[284,880],[520,880],[520,815],[560,815]] },
+    { id: "e_PANEL_DISPLAY", from: "PANEL", to: "DISPLAY", label: "one name", labelPos: [522,1008], pts: [[484,1020],[560,1020]] },
+    { id: "e_DISPLAY_CACHE", from: "DISPLAY", to: "CACHE", dashed: true, label: "kind display_signals", labelPos: [840,900], pts: [[750,970],[750,840]] },
+    { id: "e_FLAGSALL_CACHE", from: "FLAGS_ALL", to: "CACHE", dashed: true, label: "workspace entry", labelPos: [1060,1080], pts: [[1020,1150],[990,1150],[990,825],[940,825]] },
+
+    // Stage 4
+    { id: "e_REG_DASH", from: "REGISTER", to: "DASH", pts: [[484,1400],[560,1400]] },
+    { id: "e_DASH_GEN", from: "DASH", to: "D_GEN", pts: [[750,1450],[750,1480]] },
+    { id: "e_GEN_HIT", from: "D_GEN", to: "DCACHE", label: "hit", labelPos: [980,1518], pts: [[940,1530],[1020,1530]] },
+    { id: "e_GEN_COMPUTE", from: "D_GEN", to: "COMPUTE", label: "miss", labelPos: [522,1518], pts: [[560,1530],[484,1530]] },
+    { id: "e_TICKER_DCACHE", from: "TICKER", to: "DCACHE", label: "heavy read", labelPos: [1310,1466], pts: [[1240,1450],[1240,1480]] },
+    { id: "e_TICKER_LIVE", from: "TICKER", to: "LIVE", dashed: true, label: "read live", labelPos: [1500,1540], pts: [[1460,1420],[1505,1420],[1505,1660],[1460,1660]] },
+    { id: "e_CRON_DASH", from: "WARM_CRON", to: "DASH", label: "system token + workspace header", labelPos: [400,1600], pts: [[484,1660],[522,1660],[522,1430],[560,1430]] },
+    { id: "e_WARMIN_GEN", from: "WARM_IN", to: "D_GEN", label: "same reads", labelPos: [800,1596], pts: [[750,1610],[750,1580]] },
+
+    // Stage 5
+    { id: "e_MCP_VERIFY", from: "MCP_IN", to: "MCP_VERIFY", pts: [[484,1910],[560,1910]] },
+    { id: "e_VERIFY_REFUSED", from: "MCP_VERIFY", to: "MCP_REFUSED", label: "refused", labelPos: [980,1898], pts: [[940,1910],[1020,1910]] },
+    { id: "e_VERIFY_SCOPE", from: "MCP_VERIFY", to: "MCP_SCOPE", label: "verified", labelPos: [800,1976], pts: [[750,1960],[750,1990]] },
+    { id: "e_SCOPE_HIDDEN", from: "MCP_SCOPE", to: "MCP_HIDDEN", label: "not held", labelPos: [522,2028], pts: [[560,2040],[484,2040]] },
+    { id: "e_SCOPE_GET", from: "MCP_SCOPE", to: "MCP_GET", label: "held", labelPos: [980,2028], pts: [[940,2040],[1020,2040]] },
+    { id: "e_GET_REPLY", from: "MCP_GET", to: "MCP_REPLY", pts: [[1240,2090],[1240,2120]] },
+    { id: "e_GET_GATE", from: "MCP_GET", to: "GATE", dashed: true, label: "same gate, same workspace", labelPos: [1400,1260], pts: [[1460,2040],[1535,2040],[1535,198],[960,198],[960,165],[940,165]] },
+
+    // Stage 6
+    { id: "e_DECIDE_OVR", from: "DECIDE", to: "D_OVERRIDE", pts: [[484,2420],[560,2420]] },
+    { id: "e_OVR_YES", from: "D_OVERRIDE", to: "OVERRIDE", label: "yes", labelPos: [980,2408], pts: [[940,2420],[1020,2420]] },
+    { id: "e_OVR_NO", from: "D_OVERRIDE", to: "DLOG", label: "no", labelPos: [780,2486], pts: [[750,2470],[750,2500]] },
+    { id: "e_OVERRIDE_DLOG", from: "OVERRIDE", to: "DLOG", label: "stance", labelPos: [1000,2490], pts: [[1020,2455],[980,2455],[980,2530],[940,2530]] },
+    { id: "e_DLOG_POS", from: "DLOG", to: "POSITION", pts: [[560,2550],[484,2550]] },
+    { id: "e_DLOG_INV", from: "DLOG", to: "INVALIDATE", pts: [[750,2600],[750,2630]] },
+    { id: "e_EDITS_INV", from: "EDITS", to: "INVALIDATE", pts: [[1020,2585],[992,2585],[992,2665],[940,2665]] },
+    { id: "e_EDITS_CAPS", from: "EDITS", to: "CAPS", label: "unarchive", labelPos: [380,2606], pts: [[1100,2600],[1100,2615],[284,2615],[284,2630]] },
+    { id: "e_POS_CALL", from: "POSITION", to: "CALL", dashed: true, label: "next live read: Managing", labelPos: [160,2250], pts: [[84,2550],[22,2550],[22,650],[560,650]] }
+  ],
+  scenarios: [
+    {
+      id: "board_morning",
+      name: "The Board the morning after a night",
+      tone: "good",
+      dot: "green",
+      summary: "The user opens `/`. The app reads `GET /clock` (the current night) and the thesis list; both ask the coordinator to warm the workspace, which the nightly warm-up has mostly done already. The batch read returns every warm card at once; each cold card gets its own `GET /theses/{id}/call`, which reads the live view (today's knowledge, decisions up to the action day), misses the cache, assembles with `record=False` and stores the result for the next reader.",
+      steps: ["SCREEN","GATE","BOARD","D_WARM","WARMHIT","CALL","D_VIEW","CACHE","ASSEMBLE"],
+      edges: ["e_SCREEN_GATE","e_GATE_BOARD","e_BOARD_WARM","e_WARM_HIT","e_WARM_CALL","e_CALL_VIEW","e_VIEW_CACHE","e_CACHE_ASSEMBLE"]
+    },
+    {
+      id: "past_asof",
+      name: "The user scrubs the dial to a past night",
+      tone: "warn",
+      dot: "gray",
+      summary: "A past as-of reads the public clock: each fact counts from when it became public through that night, decisions up to that date. It is a different cache key from the live view, so it assembles once and is then cached. It is today's rules on what was public then, not the record of that night; the Scoreboard and `with_call` read the record.",
+      steps: ["CALL","D_VIEW","CACHE","ASSEMBLE"],
+      edges: ["e_CALL_VIEW","e_VIEW_CACHE","e_CACHE_ASSEMBLE"]
+    },
+    {
+      id: "foreign_id",
+      name: "A thesis id from another workspace",
+      tone: "drop",
+      dot: "red",
+      summary: "A pasted link or a guessed id names a card in another workspace. `get_thesis_or_404` reads the caller's workspace only and answers 404 \"thesis not found\", the same as for an id that does not exist.",
+      steps: ["SCREEN","GATE","D_OWN","NOTFOUND"],
+      edges: ["e_SCREEN_GATE","e_GATE_OWN","e_OWN_NF"]
+    },
+    {
+      id: "dashboard_after_night",
+      name: "A dashboard after tonight's pass",
+      tone: "good",
+      dot: "blue",
+      summary: "The pass writes a new cron run, which clears every page. The cron's warm-up then reads the page's default view for each workspace with the system token and the workspace header: a miss, so the router reads the record and the pure compute fills the cache. The user's first visit in the morning is a hit.",
+      steps: ["WARM_CRON","DASH","D_GEN","COMPUTE","DCACHE"],
+      edges: ["e_CRON_DASH","e_DASH_GEN","e_GEN_COMPUTE"]
+    },
+    {
+      id: "ticker_lookup",
+      name: "Ticker Lookup for a company on no card",
+      tone: "warn",
+      dot: "amber",
+      summary: "The user types a ticker. `/resolve` finds the master row; the page answers for any company, with an empty list of the caller's cards. The heavy read is cached per workspace, company, clock and as-of; decisions, catalysts and the shared values are read live on each request.",
+      steps: ["TICKER","DCACHE","LIVE"],
+      edges: ["e_TICKER_DCACHE","e_TICKER_LIVE"]
+    },
+    {
+      id: "mcp_read",
+      name: "An AI client reads a card's call",
+      tone: "good",
+      dot: "purple",
+      summary: "A connected app calls `get_call` on the hosted `/mcp`. The verifier asks `/auth/me` with the app's OAuth token, checks the token was issued for `/mcp`, and the tool registry finds `read` in its scopes. The tool GETs `/theses/{id}/call` in-process with the same token, so the gate, the workspace and the ownership check are the user's own; the reply is trimmed to its budget.",
+      steps: ["MCP_IN","MCP_VERIFY","MCP_SCOPE","MCP_GET","MCP_REPLY"],
+      edges: ["e_MCP_VERIFY","e_VERIFY_SCOPE","e_SCOPE_GET","e_GET_REPLY","e_GET_GATE"]
+    },
+    {
+      id: "early_entry",
+      name: "The user logs an early entry on a Warming card",
+      tone: "warn",
+      dot: "amber",
+      summary: "The user presses \"Override — log an early entry\". The server accepts the take like any other; the row carries the latest recorded stance. The new row moves the workspace token, so the next live read misses the cache, sees the open position and assembles Managing.",
+      steps: ["DECIDE","D_OVERRIDE","OVERRIDE","DLOG","POSITION","INVALIDATE"],
+      edges: ["e_DECIDE_OVR","e_OVR_YES","e_OVERRIDE_DLOG","e_DLOG_POS","e_DLOG_INV","e_POS_CALL"]
+    }
+  ],
+  dataRows: [
+    { src: "GET /theses/{id}/call", raw: "the live CallCard", col: "call cache entry (memory, data/call_cache)", note: "Never written to `calls`.", node: "CACHE" },
+    { src: "GET /theses?with_call=true", raw: "the calls row in effect", col: "ThesisSummary.call (RecordedCallSummary)", note: "Read, never recomputed.", node: "RECORD" },
+    { src: "GET /theses/{id}/display-signals", raw: "display members, breadth, sector RS", col: "call cache entry, kind display_signals", note: "Display only.", node: "DISPLAY" },
+    { src: "GET /data-flags", raw: "flags and markers over the workspace's live names", col: "call cache workspace entry, kind data_flags", note: "The per-card read is uncached.", node: "FLAGS_ALL" },
+    { src: "GET /dashboards/<slug>", raw: "the page", col: "dashboard cache entry (memory, data/dashboard_cache)", note: "Key carries the workspace.", node: "DCACHE" },
+    { src: "POST /theses/{id}/decisions", raw: "action, date, name, shares, price, reason, voids", col: "operator_decision row with call_state, call_verdict", note: "Append only.", node: "DLOG" },
+    { src: "Card edits", raw: "archive flag, meta index, catalysts, counting entries, kill criteria, exclusions", col: "thesis columns and child tables; fact_thesis_catalyst versions", note: "Workspace tables only.", node: "EDITS" },
+    { src: "POST /value-flags", raw: "company, value type, note", col: "value_flag row; one flag allowance unit", note: "User-keyed, no tenant.", node: "FLAG" }
+  ],
+  decisionRows: [
+    { stage: "Request", name: "Ownership", cond: "The thesis id is in the caller's workspace", out: "Continue, else 404", dial: "Fixed", node: "D_OWN" },
+    { stage: "Board", name: "Warm batch", cond: "A cache entry exists for the card at the view's key and the current token", out: "Return it, else list it in missing_ids", dial: "cached_only", node: "D_WARM" },
+    { stage: "Call", name: "View clock", cond: "As-of on or after the current night", out: "Record clock, today's knowledge; else the public clock", dial: "ALPHADECK_CRON_AT (the night)", node: "D_VIEW" },
+    { stage: "Call", name: "Call cache", cond: "Same card JSON, as-of, clock, decisions bound and workspace token", out: "Hit, else assemble with record=False", dial: "ALPHADECK_DASHBOARD_DISK_CACHE (disk copy)", node: "CACHE" },
+    { stage: "Dashboards", name: "Page cache", cond: "Same workspace, slug, params, as-of and generation", out: "Hit, else compute and store", dial: "ALPHADECK_DASHBOARD_DISK_CACHE", node: "D_GEN" },
+    { stage: "Dashboards", name: "Auto warm", cond: "Not disabled, no pass running, not debounced, not already warm for the generation", out: "Warm the current night in the background", dial: "ALPHADECK_AUTO_WARM, ALPHADECK_WARM_DASHBOARDS", node: "WARM_IN" },
+    { stage: "MCP", name: "Bearer", cond: "/auth/me accepts it; an OAuth token's resource is this /mcp", out: "Verified, else 401", dial: "ALPHADECK_PUBLIC_ORIGIN", node: "MCP_VERIFY" },
+    { stage: "MCP", name: "Tool scope", cond: "The tool's scope is in the caller's scopes", out: "Listed and callable, else hidden", dial: "Fixed", node: "MCP_SCOPE" },
+    { stage: "Write", name: "Override", cond: "A take on a card that is not Armed", out: "Accepted; the stance rides the row", dial: "Fixed", node: "D_OVERRIDE" },
+    { stage: "Write", name: "Restore", cond: "Unarchive would push a count past its workspace cap", out: "409, nothing written", dial: "tenant.cap_* (Users tab)", node: "CAPS" }
+  ],
+  codeRows: [
+    { resp: "Workspace and ownership", mod: "backend/app/deps.py", sym: "get_workspace, get_thesis_or_404", node: "D_OWN" },
+    { resp: "Board list, batch, live call, member panel, display signals, decisions, card edits", mod: "backend/app/routers/theses.py", sym: "list_theses, get_calls, get_call, read_call, get_member_panel, get_display_signals, read_display_signals, post_decision, archive_thesis, unarchive_thesis, put_meta_index, put_catalysts, put_catalyst_counting, put_kill_criteria, put_exclusions", node: "CALL" },
+    { resp: "The view clock", mod: "backend/domain/market_time.py", sym: "serve_view, serve_decisions_asof, market_clock", node: "D_VIEW" },
+    { resp: "Call cache and its token", mod: "backend/app/call_cache.py", sym: "CallCache, workspace_token, code_fingerprint", node: "CACHE" },
+    { resp: "Data flags", mod: "backend/app/routers/data_flags.py", sym: "get_thesis_data_flags, get_data_flags, read_data_flags", node: "FLAGS" },
+    { resp: "Dashboard registration", mod: "backend/app/routers/dashboards/__init__.py", sym: "discover_routers", node: "REGISTER" },
+    { resp: "Dashboard cache and generation", mod: "backend/dashboards/cache.py", sym: "cached, generation_token, DashboardCache, live_cards", node: "D_GEN" },
+    { resp: "Warm coordinator and its hook", mod: "backend/app/routers/dashboards/warm.py, backend/app/warm_hook.py", sym: "request_auto_warm, start_warm, trigger_warm, request_warm", node: "WARM_IN" },
+    { resp: "Nightly warm-up", mod: "backend/pipeline/warm_dashboards.py", sym: "main, http_fetch", node: "WARM_CRON" },
+    { resp: "Ticker Lookup", mod: "backend/app/routers/dashboards/ticker_lookup.py", sym: "ticker_lookup, ticker_lookup_resolve, read_live_entries", node: "TICKER" },
+    { resp: "MCP endpoint, verifier, registry, client", mod: "backend/agent_tools/hosted.py, backend/agent_tools/server.py, backend/agent_tools/client.py", sym: "build_hosted, MeVerifier, register_tool, build_server, ApiClient", node: "MCP_VERIFY" },
+    { resp: "Decision log and position", mod: "backend/repositories/decisions_repo.py", sym: "append, effective_position", node: "DLOG" },
+    { resp: "Record reads", mod: "backend/repositories/calls_repo.py", sym: "in_effect_for, latest_for_thesis", node: "RECORD" },
+    { resp: "Caps and flags", mod: "backend/app/workspace_caps.py, backend/app/routers/value_flags.py", sym: "check, raise_flag", node: "CAPS" }
+  ],
+  doc: {
+    title: "Views and decisions flowchart",
+    lead: [
+      "What each screen a user reads is built from and when, traced from the code: the request and its workspace, the Board and a card's live call against the record, the call cache and what moves it, the member panel, display signals and data flags, how a dashboard registers, computes, caches and is warmed, the MCP tools' reads, and what a user writes back from these screens. Read this companion beside the interactive chart, [views-and-decisions.html](./views-and-decisions.html); the owning docs are `docs/BOARD.md`, `docs/DASHBOARDS.md` and `docs/AGENT_TOOLS.md`.",
+      "In one line: the Board and the Cockpit show a live call recomputed on read and cached until something it depends on changes; the record, read by `with_call`, the Scoreboard and the dashboards, is only what the nightly wrote; every read and every write names the caller's workspace.",
+      "Sign-in, scopes and allowances are the `sign-in-and-workspaces` chart; the assembly itself is the `call-assembly` chart; the record and the decision log are [record-and-push.md](./record-and-push.md); the Scoreboard is [scoreboard.md](./scoreboard.md)."
+    ],
+    dataColumn: "Cached entry, response field or stored row",
+    access: {
+      head: ["Route, control, or CLI", "Who", "Enforced by"],
+      rows: [
+        ["`GET /theses`, `/theses/calls`, `/theses/{id}/call`, member panel, display signals, data flags", "The user, own workspace; a restricted bearer may read", "`require_user`, `get_workspace`, `get_thesis_or_404`"],
+        ["`GET /dashboards/<slug>`, Ticker Lookup", "The user, own workspace; the system token with a workspace header", "`get_workspace`; `dashboards.cache.cached(workspace=)`"],
+        ["`POST /dashboards/warm`, `GET /dashboards/warm/status`", "The user, own workspace (not a restricted bearer: a POST)", "`get_workspace`"],
+        ["`python -m pipeline.warm_dashboards`", "Machine (cron sidecar, prod only)", "the system token; `auth.system_may`"],
+        ["MCP tools (hosted `/mcp` or stdio)", "The user's own bearer; steward tools only with `steward`", "`MeVerifier`; `register_tool` scopes"],
+        ["`POST /theses/{id}/decisions` and the card edits", "The card's user, own workspace; never a restricted bearer", "`get_thesis_or_404`; `auth.restricted_may`"],
+        ["`POST /value-flags`", "A plain user, a company on own cards", "`routers/value_flags.py`"]
+      ]
+    },
+    settings: {
+      head: ["Setting or flag", "Owner", "Read by"],
+      rows: [
+        ["`ALPHADECK_CRON_AT`", "Operator, compose env", "`market_clock` (the current night, the live boundary)"],
+        ["`ALPHADECK_DASHBOARD_DISK_CACHE`", "Operator, env", "Both caches' disk copies"],
+        ["`ALPHADECK_AUTO_WARM`, `ALPHADECK_WARM_DASHBOARDS`", "Operator, env", "The warm coordinator; the cron warm-up (the second)"],
+        ["`ALPHADECK_SYSTEM_TOKEN`", "Operator, compose env (backend and cron)", "The cron warm-up's bearer"],
+        ["`ALPHADECK_PUBLIC_ORIGIN`", "Operator, compose env", "Whether `/mcp` is mounted"],
+        ["`ALPHADECK_MCP_TOKEN`, `ALPHADECK_MCP_BACKEND_BASE`", "Each user, the MCP client's env", "The stdio server"],
+        ["`ALPHADECK_IMAGE_SHA`", "Image build", "Both caches' code fingerprints"]
+      ]
+    },
+    limits: [
+      "The live call is never the record: it can differ from the night's `calls` row in both directions, and a past as-of is today's rules on what was public then.",
+      "The `GET /theses/{id}/call` docstring still names `pipeline.run` as the writer of the `calls` log; the nightly record is written by `pipeline.daily`.",
+      "Both caches live in the one API process; a second worker would hold its own copy.",
+      "The dashboards' soft generation reads every workspace's live cards, so a rename or an archive in one workspace clears every workspace's cached pages (never their data).",
+      "A decision's `security_id` is stored as sent; the server does not check it is on the card.",
+      "`GET /workbench/securities/{id}/extract` and `/etf-holdings` spend an allowance unit on a GET, so the MCP `get_extract` tool spends one too."
+    ],
+    questions: [
+      "Does opening the Board write anything to `calls`? (No: `GET /theses/{id}/call` and the batch read assemble with `record=False`; only the nightly writes the record.)",
+      "A user logs a take at 9:00 on last night's card. When does the Board show Managing? (On the next read: the new `operator_decision` row moves the workspace token, the live view reads decisions up to the action day, and the card assembles Managing.)",
+      "Which reads show the record rather than the live call? (`GET /theses?with_call=true` and the MCP `list_theses`, the Scoreboard, and every dashboard and Ticker Lookup: no dashboard route assembles a live call.)",
+      "Can a dashboard page computed for one workspace be served to another? (No: `cached` requires the workspace and it is part of the key.)",
+      "What clears the dashboard cache after a night? (The new cron run moves the hard generation; the cron's warm-up then refills each workspace's default views.)",
+      "An AI client reads a call through `/mcp`. Whose workspace does it see? (The token owner's: the tool GETs the same route in-process with that bearer, through the same gate.)"
+    ],
+    related: [
+      "- Interactive flowchart: [views-and-decisions.html](./views-and-decisions.html)",
+      "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",
+      "- Sibling charts: the `sign-in-and-workspaces` chart, the `call-assembly` chart, [record-and-push.md](./record-and-push.md), [scoreboard.md](./scoreboard.md)",
+      "- Owning repo docs: `docs/BOARD.md`, `docs/DASHBOARDS.md`, `docs/DISPLAY_SIGNALS.md`, `docs/AGENT_TOOLS.md`, `docs/TENANT_SCOPES.md`"
+    ]
+  }
+};
+</script>
+<script src="./_assets/stamps.js"></script>
+<script src="./_assets/flowchart.js"></script>
+</body>
+</html>

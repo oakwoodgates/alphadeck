@@ -1,0 +1,740 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign-In and Workspaces — Alpha Deck Flowchart</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./_assets/flowchart.css">
+</head>
+<body>
+<script>
+window.FLOWCHART_DATA = {
+  verified: {
+    date: "2026-12-16",
+    fingerprint: "4bf9a31a91963126",
+    files: {
+      "backend/agent_tools/client.py": "a99213fd069d",
+      "backend/agent_tools/hosted.py": "278e6300ff5f",
+      "backend/agent_tools/principal.py": "1b6ae8c392ec",
+      "backend/app/allowance.py": "735240807424",
+      "backend/app/auth.py": "48792ed50fcb",
+      "backend/app/call_cache.py": "e722dbd66a86",
+      "backend/app/client_address.py": "ca6ae1ae1a85",
+      "backend/app/deps.py": "1a3014d214d2",
+      "backend/app/errors.py": "c7d95908195e",
+      "backend/app/oauth/provider.py": "25c6409baf20",
+      "backend/app/oauth/server.py": "88d21608afe3",
+      "backend/app/oauth/store.py": "8901c016739b",
+      "backend/app/routers/admin.py": "b0c6a171aaa2",
+      "backend/app/routers/admin_users.py": "a719152cc53b",
+      "backend/app/routers/auth.py": "fc47b3e93e44",
+      "backend/app/routers/oauth_consent.py": "8eda5ffafb06",
+      "backend/app/routers/workbench.py": "a8e5abd1647f",
+      "backend/app/session_cookie.py": "79ea83b1d0da",
+      "backend/app/throttle.py": "7d163b07be09",
+      "backend/app/workspace_caps.py": "8bd2e4d76bd9",
+      "backend/dashboards/cache.py": "17ef95e3e39c",
+      "backend/domain/scopes.py": "3e18c4f2d4ab",
+      "backend/pipeline/users.py": "33bcdd486b62",
+      "backend/repositories/thesis_repo.py": "3607d6258681",
+    }
+  },
+  meta: {
+    badge: "ACCESS · Sign-In and Workspaces",
+    title: "Sign-In and Workspaces Flowchart",
+    subtitle: "Sign-in -> the gate on every request (session, personal token, OAuth token, system token) -> OAuth for the MCP connector -> roles -> the workspace and the two tenant scopes -> allowances and the output rules (app/auth.py · app/routers/auth.py · app/oauth/ · app/deps.py · domain/scopes.py · app/allowance.py · app/errors.py)",
+    mdHref: "./sign-in-and-workspaces.md",
+    worldWidth: 1560,
+    worldHeight: 2800
+  },
+  overview: {
+    description: "How a request is tied to a person and a workspace. A browser signs in with an email and password and gets a server-side session behind an HttpOnly cookie; a script or an AI client carries a bearer: a personal token, an OAuth access token minted through the connector's consent page, or the operator's system token. One gate on every router (`require_user`) turns the credential into a caller with a role, its scopes and its workspace, refusing anything a read-only bearer may not do. Every read then names one tenant: DATA, the one shared platform tenant, or WORKSPACE, the caller's own. Another workspace's card is a 404, never a 403. Steward routes add the role, the Users tab a browser session too. A route that starts a live fetch spends a unit of the caller's daily allowance, and adding a card, company or term is held to the workspace's caps. Errors, caches and the agent tools' replies each carry one workspace's data only.",
+    invariants: [
+      "#5 Advisory only",
+      "#6 Explainability",
+      "#9 Recall is sacred",
+      "#12 Two tenant scopes",
+      "WB#1 Reversibility"
+    ],
+    outputs: [
+      "`user_session`, `api_token` and the `oauth_*` rows, each holding only a hash of its secret; the `alphadeck_session` cookie.",
+      "A `CurrentUser` on every request: id, role (capped for a restricted bearer), scopes, workspace and principal kind.",
+      "`user_action_count` (one row per user, action and market day) and the 429 or 409 refusals of the allowances and caps."
+    ]
+  },
+  stats: [
+    { label: "Four principals", value: "A browser session, a personal token (full or read-only), an OAuth access token, the system token; else 401" },
+    { label: "Restricted bearer", value: "A read-only personal token or any OAuth token: GET, HEAD and OPTIONS only, never the account routes" },
+    { label: "Two scopes", value: "DATA (one shared tenant) and WORKSPACE (one per user); every read names exactly one" },
+    { label: "Spends a unit", value: "Extract, holdings, chain draft, term runs, a value flag, and each new name the fast lane loads; the steward and the system principal never" }
+  ],
+  stages: [
+    { id: "S1", shortLabel: "1. Sign In", label: "1. Signing In", sub: "app/routers/auth.py::login · app/auth.py::begin_attempt · verify_password · create_session", x: 56, y: 20, w: 1428, h: 330 },
+    { id: "S2", shortLabel: "2. The Gate", label: "2. The Gate on Every Request", sub: "app/auth.py::require_user · _session_user · _token_user · _oauth_user · restricted_may · system_may", x: 56, y: 400, w: 1428, h: 460 },
+    { id: "S3", shortLabel: "3. OAuth", label: "3. OAuth for the MCP Connector", sub: "app/oauth/server.py · provider.py · store.py · app/routers/oauth_consent.py · agent_tools/hosted.py", x: 56, y: 910, w: 1428, h: 460 },
+    { id: "S4", shortLabel: "4. Roles", label: "4. Roles: User and Steward", sub: "app/auth.py::require_super_admin · require_steward_session · app/main.py", x: 56, y: 1420, w: 1428, h: 330 },
+    { id: "S5", shortLabel: "5. Workspace", label: "5. The Workspace and the Two Tenant Scopes", sub: "app/deps.py · domain/scopes.py · app/workspace_caps.py", x: 56, y: 1800, w: 1428, h: 460 },
+    { id: "S6", shortLabel: "6. Allowances, Output", label: "6. Allowances and the Output Rules", sub: "app/allowance.py · app/errors.py · agent_tools/client.py", x: 56, y: 2310, w: 1428, h: 460 }
+  ],
+  nodes: [
+    // STAGE 1
+    {
+      id: "LOGIN", stage: "S1", kind: "ui", x: 84, y: 80, w: 400, h: 100,
+      kicker: "OPEN ROUTE · POST /auth/login", title: "Email and Password", sub: "frontend/src/auth/LoginPage.tsx -> login",
+      summary: "One of the two open routes (with `GET /health`). The request model checks the email and password limits before any hash is computed. There is no sign-up page: an account is made on the Users tab or with the operator's CLI.",
+      details: [
+        "The caller's address comes only from `app/client_address.py`, which trusts the forwarded header only from the nginx container."
+      ],
+      invariants: [],
+      code: ["backend/app/routers/auth.py::login", "backend/app/client_address.py::client_address"]
+    },
+    {
+      id: "D_THROTTLE", stage: "S1", kind: "decision", x: 560, y: 80, w: 380, h: 100,
+      kicker: "DECISION · PER CLIENT ADDRESS", title: "Address Paused or at Its Limit?", sub: "begin_attempt · FailureLockout",
+      summary: "Failed sign-ins are counted per client address (an IPv6 caller by its /64), whatever email is typed. An attempt takes its place under the limit before the password check, so a parallel burst gets no more tries than the limit. A success does not clear the count.",
+      details: [
+        "In-process, so it holds for the one API worker the image runs.",
+        "A wrong current password at change-password has its own counter, per user and address together."
+      ],
+      invariants: [],
+      code: ["backend/app/auth.py::begin_attempt", "backend/app/auth.py::throttle_key", "backend/app/throttle.py::FailureLockout"]
+    },
+    {
+      id: "THROTTLED", stage: "S1", kind: "skip", x: 1020, y: 80, w: 440, h: 100,
+      kicker: "429 · NOTHING CHECKED", title: "Too Many Sign-In Attempts", sub: "\"Try again in a minute.\"",
+      summary: "The pause that a failure starts is reported once to the steward's issue log by the account's id, or as an unknown address; never the typed text.",
+      details: [],
+      invariants: [],
+      code: ["backend/app/auth.py::record_failure"]
+    },
+    {
+      id: "D_PAIR", stage: "S1", kind: "decision", x: 560, y: 210, w: 380, h: 100,
+      kicker: "DECISION · ARGON2ID IN A BOUNDED SLOT", title: "Right Pair, Account Enabled?", sub: "find_user_by_email · verify_password · _dummy_verify",
+      summary: "The email is matched case-insensitively. An unknown email still spends one real verify, so timing does not tell who has an account. Only a few checks run at once; one that finds no slot answers 503 and never counts as a failure.",
+      details: [],
+      invariants: [],
+      code: ["backend/app/auth.py::find_user_by_email", "backend/app/auth.py::verify_password", "backend/app/auth.py::password_check_slot"]
+    },
+    {
+      id: "BADPAIR", stage: "S1", kind: "skip", x: 1020, y: 210, w: 440, h: 100,
+      kicker: "401 · ONE ANSWER FOR THREE CASES", title: "\"wrong email or password\"", sub: "unknown email · wrong password · disabled account",
+      summary: "The same answer whichever it was; the attempt is counted against the address.",
+      details: [],
+      invariants: [],
+      code: ["backend/app/routers/auth.py::login"]
+    },
+    {
+      id: "SESSION", stage: "S1", kind: "store", x: 84, y: 210, w: 400, h: 100,
+      kicker: "A NEW SESSION", title: "user_session and the Cookie", sub: "create_session · session_cookie_header",
+      summary: "A random 256-bit token; only its sha256 is stored, with an idle expiry (`ALPHADECK_SESSION_IDLE_DAYS`). The cookie is `alphadeck_session`: HttpOnly, SameSite=Lax, Path=/, Secure unless the stack turns it off. The browser keeps no other credential.",
+      details: [
+        "Sign-out stamps `revoked_at`; a password change revokes every other session; disabling the user stops them all on the next request.",
+        "There is no CSRF token: SameSite=Lax and JSON-only bodies stand in for one (`docs/AUTH.md`)."
+      ],
+      invariants: [],
+      code: ["backend/app/auth.py::create_session", "backend/app/auth.py::session_cookie_header", "backend/app/routers/auth.py::logout"]
+    },
+
+    // STAGE 2
+    {
+      id: "REQ", stage: "S2", kind: "external", x: 84, y: 460, w: 400, h: 100,
+      kicker: "EVERY GATED ROUTER", title: "A Request Reaches the API", sub: "include_router(..., dependencies=[require_user, note_caller])",
+      summary: "Every router is mounted behind the gate on the router itself (the steward routers behind `require_super_admin`), so a request with no credential answers 401 before any parameter is read. The OAuth server's routes and `/mcp` sit outside it and authenticate their own way.",
+      details: [
+        "`tests/app/test_auth_gate.py` walks every route and fails on one mounted open."
+      ],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/app/auth.py::require_user", "backend/app/errors.py::note_caller"]
+    },
+    {
+      id: "D_COOKIE", stage: "S2", kind: "decision", x: 560, y: 460, w: 380, h: 100,
+      kicker: "DECISION · FIRST, THE COOKIE", title: "Live Session Cookie?", sub: "_session_user",
+      summary: "The cookie's hash must name a session that is not revoked or expired, of a user who is not disabled. A cookie that names none falls through to the bearer.",
+      details: [],
+      invariants: [],
+      code: ["backend/app/auth.py::_session_user"]
+    },
+    {
+      id: "SLIDE", stage: "S2", kind: "process", x: 1020, y: 460, w: 440, h: 100,
+      kicker: "AT MOST EVERY FIVE MINUTES", title: "The Idle Deadline Slides", sub: "SlidingSessionCookie",
+      summary: "A used session's `last_seen_at` and expiry move forward; the middleware re-issues the identical cookie with the fresh lifetime on that response (never on a 401).",
+      details: [],
+      invariants: [],
+      code: ["backend/app/session_cookie.py::SlidingSessionCookie"]
+    },
+    {
+      id: "UNAUTH", stage: "S2", kind: "skip", x: 84, y: 590, w: 400, h: 100,
+      kicker: "401", title: "Sign In Required", sub: "WWW-Authenticate: Bearer",
+      summary: "No cookie and no bearer, or a bearer that matches nothing.",
+      details: [],
+      invariants: [],
+      code: ["backend/app/auth.py::require_user"]
+    },
+    {
+      id: "D_BEARER", stage: "S2", kind: "decision", x: 560, y: 590, w: 380, h: 100,
+      kicker: "DECISION · Authorization: Bearer", title: "Which Bearer Is It?", sub: "_token_user -> _oauth_user -> system token",
+      summary: "In order: a live personal `api_token` (by hash), a live OAuth access token (token, grant, user and client all active), then the operator's system token (constant-time compare). Each read also checks the user is not disabled.",
+      details: [
+        "`last_used_at` on a token and a grant is written at most every five minutes."
+      ],
+      invariants: [],
+      code: ["backend/app/auth.py::_token_user", "backend/app/auth.py::_oauth_user", "backend/app/oauth/store.py::gate_lookup"]
+    },
+    {
+      id: "SYSTEM", stage: "S2", kind: "process", x: 1020, y: 590, w: 440, h: 100,
+      kicker: "THE SERVER'S OWN READER", title: "The System Principal", sub: "SYSTEM_USER · system_may",
+      summary: "A fixed nil id with a plain user's role and no workspace of its own. It may GET under `/dashboards/`, `/clock` and `/health` only; it names one workspace per request in a header (stage 5). The cron's dashboard warm-up uses it.",
+      details: [
+        "It has no expiry; it changes only when the operator changes the env value."
+      ],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/app/auth.py::system_may", "backend/app/auth.py::SYSTEM_USER"]
+    },
+    {
+      id: "CALLER", stage: "S2", kind: "process", x: 84, y: 720, w: 400, h: 100,
+      kicker: "THE CALLER EVERY ROUTE SEES", title: "CurrentUser", sub: "role · scopes · workspace_id · principal",
+      summary: "A session or a full token holds its role's scopes (`read`, plus `steward` for a super admin). A read-only token holds its stored scopes capped by the role; an OAuth token, the token's scopes capped by the grant and the role. A restricted bearer is `super_admin` only when the account is one and it carries `steward`.",
+      details: [
+        "The gate reads the role and `disabled_at` on every request, so a role change, a disable or a revoke takes effect on the next one.",
+        "The gate commits before the route runs, so the route starts on an idle connection.",
+        "`GET /auth/me` returns this caller, with the bearer's kind and scopes and the account's own role."
+      ],
+      invariants: [],
+      code: ["backend/app/auth.py::CurrentUser", "backend/app/auth.py::capped_role", "backend/app/auth.py::scopes_for_role", "backend/app/routers/auth.py::me"]
+    },
+    {
+      id: "D_RESTRICT", stage: "S2", kind: "decision", x: 560, y: 720, w: 380, h: 100,
+      kicker: "DECISION · A RESTRICTED BEARER", title: "May This Bearer Do This?", sub: "restricted_may",
+      summary: "Every OAuth token and every read-only personal token (all Settings tokens, the CLI's default) is restricted: never `/account/*` or `/auth/change-password`, and any method but GET, HEAD or OPTIONS needs `write`, which no bearer carries. A full token (CLI `--write`) is not restricted.",
+      details: [],
+      invariants: ["#5 Advisory only"],
+      code: ["backend/app/auth.py::restricted_may"]
+    },
+    {
+      id: "FORBID_R", stage: "S2", kind: "skip", x: 1020, y: 720, w: 440, h: 100,
+      kicker: "403", title: "Not for This Bearer", sub: "\"can only read\" · \"cannot manage your account\" · system token off its paths",
+      summary: "The bearer is known but the request is outside what it may do; nothing runs.",
+      details: [],
+      invariants: [],
+      code: ["backend/app/auth.py::account_refusal", "backend/app/auth.py::require_user"]
+    },
+
+    // STAGE 3
+    {
+      id: "AUTHZ", stage: "S3", kind: "external", x: 84, y: 970, w: 400, h: 100,
+      kicker: "MOUNTED ONLY WITH ALPHADECK_PUBLIC_ORIGIN", title: "An App Starts a Sign-In", sub: "/authorize (the MCP SDK's handler)",
+      summary: "An AI client finds the server from the `/mcp` resource document and the RFC 8414 metadata, then sends the user's browser to `/authorize` with PKCE, a state and the resource. Two clients are seeded; self-registration exists only when it is switched on, and then throttled.",
+      details: [
+        "A registered redirect URI is https, or http on a loopback host (any port), with no fragment or userinfo."
+      ],
+      invariants: [],
+      code: ["backend/app/oauth/server.py::build_oauth_routes", "backend/app/oauth/provider.py::check_redirect_uris"]
+    },
+    {
+      id: "D_AUTHZ", stage: "S3", kind: "decision", x: 560, y: 970, w: 380, h: 100,
+      kicker: "DECISION · BEFORE ANYONE SIGNS IN", title: "Well-Formed and Within Limits?", sub: "AlphaDeckAuthProvider.authorize",
+      summary: "Bounded field lengths; the resource must be this server's `/mcp` (a missing one is bound to it); new sign-in requests per address per hour and in total per hour. Passing stores a pending consent and redirects to the consent page; it never decides.",
+      details: [],
+      invariants: [],
+      code: ["backend/app/oauth/provider.py::AlphaDeckAuthProvider.authorize", "backend/app/oauth/store.py::create_consent"]
+    },
+    {
+      id: "AUTHZ_NO", stage: "S3", kind: "skip", x: 1020, y: 970, w: 440, h: 100,
+      kicker: "ERROR REDIRECT", title: "invalid_request, invalid_target or Try Later", sub: "iss appended to every error redirect",
+      summary: "Nothing is stored. A limit that fills is reported once to the steward's issue log.",
+      details: [],
+      invariants: [],
+      code: ["backend/app/oauth/server.py::build_oauth_routes"]
+    },
+    {
+      id: "CONSENT", stage: "S3", kind: "ui", x: 560, y: 1100, w: 380, h: 100,
+      kicker: "GET, POST /oauth/consent/{id} · BROWSER SESSION ONLY", title: "Allow or Deny", sub: "decide_consent · grantable(role)",
+      summary: "Only a signed-in browser can answer, so no bearer and no app approves its own request. Whoever is signed in decides for their own account. Allow grants only the asked-for scopes that the user's role may grant: `read` always, `steward` only for a super admin.",
+      details: [
+        "404 unknown, 409 already answered, 410 expired or its app disabled; each refusal is counted in the issue log."
+      ],
+      invariants: [],
+      code: ["backend/app/routers/oauth_consent.py::decide_consent", "backend/app/oauth/store.py::decide_consent", "backend/app/oauth/store.py::grantable"]
+    },
+    {
+      id: "DENY", stage: "S3", kind: "skip", x: 1020, y: 1100, w: 440, h: 100,
+      kicker: "DENY", title: "access_denied", sub: "redirect with state and iss",
+      summary: "The decision is recorded on the consent row; no grant and no code.",
+      details: [],
+      invariants: [],
+      code: ["backend/app/oauth/store.py::decide_consent"]
+    },
+    {
+      id: "GRANT", stage: "S3", kind: "store", x: 84, y: 1100, w: 400, h: 100,
+      kicker: "ALLOW", title: "One Grant, One Single-Use Code", sub: "upsert_grant · oauth_code",
+      summary: "One live grant per user and app; a later consent replaces its scopes, and a narrower one revokes over-scoped access tokens. The code is random, stored as a hash, short-lived, single use, and bound to the grant, scopes, redirect URI, PKCE challenge and resource.",
+      details: [],
+      invariants: [],
+      code: ["backend/app/oauth/store.py::upsert_grant"]
+    },
+    {
+      id: "TOKEN", stage: "S3", kind: "process", x: 84, y: 1230, w: 400, h: 100,
+      kicker: "POST /token", title: "The Code for Tokens", sub: "use_code · issue_tokens",
+      summary: "The SDK checks the client and the PKCE verifier; the code is used under a row lock. A used code shown again revokes its grant. The app gets a short-lived access token and a longer refresh token, both stored as hashes. A failure is counted by its error code only.",
+      details: [],
+      invariants: [],
+      code: ["backend/app/oauth/store.py::use_code", "backend/app/oauth/store.py::issue_tokens", "backend/app/oauth/provider.py::AlphaDeckAuthProvider.exchange_authorization_code"]
+    },
+    {
+      id: "ROTATE", stage: "S3", kind: "process", x: 560, y: 1230, w: 380, h: 100,
+      kicker: "REFRESH AND REVOKE", title: "Refresh Rotates; Replay Revokes", sub: "rotate_refresh · revoke_grant",
+      summary: "A refresh token works once and names its successor; one presented again revokes the whole grant. New scopes stay inside the grant and the user's current role. Disconnecting the app on the Settings page revokes the grant and every token under it.",
+      details: [],
+      invariants: ["WB#1 Reversibility"],
+      code: ["backend/app/oauth/store.py::rotate_refresh", "backend/app/oauth/store.py::revoke_grant"]
+    },
+    {
+      id: "MCP_EP", stage: "S3", kind: "external", x: 1020, y: 1230, w: 440, h: 100,
+      kicker: "THE HOSTED /mcp ENDPOINT", title: "Bearer Checked by the API's Own Gate", sub: "MeVerifier -> GET /auth/me in-process",
+      summary: "The endpoint accepts a bearer only when the gate does, and an OAuth token only when it was issued for this `/mcp` (its stored resource). A refused bearer is reported by its sha256. Each tool then reads the API with the same bearer (the views-and-decisions chart).",
+      details: [
+      ],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/agent_tools/hosted.py::MeVerifier", "backend/agent_tools/hosted.py::_ReportingBearerBackend"]
+    },
+
+    // STAGE 4
+    {
+      id: "ROLE", stage: "S4", kind: "process", x: 84, y: 1480, w: 400, h: 100,
+      kicker: "TWO ROLES", title: "user or super_admin (the steward)", sub: "app_user.role · set_role",
+      summary: "Set on the Users tab or with the operator's CLI, effective on the next request. Neither path may leave no enabled super admin. Every user, the steward included, sees only their own workspace's cards.",
+      details: [],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/app/auth.py::set_role", "backend/app/auth.py::set_disabled", "backend/pipeline/users.py::set_role"]
+    },
+    {
+      id: "D_STEWARD", stage: "S4", kind: "decision", x: 560, y: 1480, w: 380, h: 100,
+      kicker: "DECISION · require_super_admin", title: "Steward Route: Is the Caller One?", sub: "Admin, /admin/*, /backtest/*, a few Workbench writes",
+      summary: "Reads the caller's role after the bearer's cap, so a steward's read-only token without `steward`, or an OAuth grant of `read` only, is a plain user here.",
+      details: [],
+      invariants: [],
+      code: ["backend/app/auth.py::require_super_admin"]
+    },
+    {
+      id: "FORBID_S", stage: "S4", kind: "skip", x: 1020, y: 1480, w: 440, h: 100,
+      kicker: "403", title: "\"stewards only\"", sub: "the nav hides it; the server enforces it",
+      summary: "The frontend only hides what a role cannot use; every refusal is the backend's.",
+      details: [],
+      invariants: [],
+      code: ["backend/app/auth.py::require_super_admin"]
+    },
+    {
+      id: "STEWARD_OK", stage: "S4", kind: "process", x: 84, y: 1610, w: 400, h: 100,
+      kicker: "THE STEWARD'S SURFACE", title: "Admin Readouts and Shared-Data Writes", sub: "act on the DATA tenant, never the caller's workspace",
+      summary: "Steward routes read and write the shared data tenant. Where a readout names a card from another workspace it shows only `workspace <8 hex> · thesis <8 hex>`, never its name.",
+      details: [],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/app/routers/admin.py::_NameGuard"]
+    },
+    {
+      id: "D_USERS", stage: "S4", kind: "decision", x: 560, y: 1610, w: 380, h: 100,
+      kicker: "DECISION · require_steward_session", title: "Users Tab: A Steward in a Browser?", sub: "/admin/users · /admin/workspaces/{id}/caps",
+      summary: "The account list carries every user's email, so even a steward's full token is refused: only a steward's browser session reads or changes accounts. Each write appends one `account_audit` row.",
+      details: [],
+      invariants: ["WB#1 Reversibility"],
+      code: ["backend/app/auth.py::require_steward_session", "backend/app/routers/admin_users.py::list_users"]
+    },
+    {
+      id: "FORBID_U", stage: "S4", kind: "skip", x: 1020, y: 1610, w: 440, h: 100,
+      kicker: "403", title: "Accounts From a Browser Only", sub: "any bearer, whatever its role",
+      summary: "No agent or script manages accounts; another user's password, tokens and the OAuth clients stay with the operator's CLI.",
+      details: [],
+      invariants: [],
+      code: ["backend/app/auth.py::require_session"]
+    },
+
+    // STAGE 5
+    {
+      id: "WS", stage: "S5", kind: "process", x: 84, y: 1860, w: 400, h: 100,
+      kicker: "THE REQUEST'S WORKSPACE", title: "get_workspace", sub: "the caller's own · the system principal's header",
+      summary: "Any user's request reads and writes the caller's `workspace_id`; a workspace header from a user is ignored. The system principal has none and must name a workspace id in `X-Alphadeck-Workspace` (else 400).",
+      details: [
+        "No user sits on the data tenant: a trigger on `app_user` refuses it."
+      ],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/app/deps.py::get_workspace"]
+    },
+    {
+      id: "OWN", stage: "S5", kind: "decision", x: 560, y: 1860, w: 380, h: 100,
+      kicker: "DECISION · get_thesis_or_404", title: "Thesis in This Workspace?", sub: "thesis_repo.get(workspace=)",
+      summary: "The one ownership choke point for every `/{thesis_id}` route. A promote that names another workspace's thesis id is refused too (`ThesisNotInWorkspace`), leaving the other row untouched.",
+      details: [],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/app/deps.py::get_thesis_or_404", "backend/repositories/thesis_repo.py::ThesisNotInWorkspace"]
+    },
+    {
+      id: "NF", stage: "S5", kind: "skip", x: 1020, y: 1860, w: 440, h: 100,
+      kicker: "404, NEVER 403", title: "\"thesis not found\"", sub: "existence not revealed",
+      summary: "Another workspace's card reads exactly like one that does not exist.",
+      details: [],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/app/deps.py::get_thesis_or_404"]
+    },
+    {
+      id: "SCOPE", stage: "S5", kind: "process", x: 560, y: 1990, w: 380, h: 100,
+      kicker: "domain/scopes.py · THE ONE MAP", title: "Every Read Names One Tenant", sub: "SCOPE_OF · tenants_for · workspace_filter",
+      summary: "Every table with `tenant_id` is in `SCOPE_OF`; `tenants_for` returns the data tenant for a DATA table and the workspace for a WORKSPACE table, never both. The point-in-time view requires its workspace; a card read given `None` raises rather than read every workspace.",
+      details: [
+        "A writer of a DATA table refuses any tenant but the data tenant (`require_write_tenant`).",
+        "The API refuses to boot when the data tenant row is missing (`assert_data_tenant`).",
+        "A table without `tenant_id` is named in `UNSCOPED_TABLES` as platform or user-keyed; a test fails on a table named in neither."
+      ],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/domain/scopes.py::tenants_for", "backend/domain/scopes.py::workspace_filter", "backend/domain/scopes.py::require_write_tenant", "backend/domain/scopes.py::resolve_scopes"]
+    },
+    {
+      id: "DATA", stage: "S5", kind: "store", x: 84, y: 1990, w: 400, h: 100,
+      kicker: "DATA · ONE SHARED TENANT", title: "Platform Data", sub: "DATA_TENANT_ID",
+      summary: "The company master, every ingested fact, splits and ticker history, the platform values (share counts, cash and burn, company catalysts) and their workflow. Written by the machine and the steward; read the same by every workspace.",
+      details: [],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/domain/scopes.py::DATA_TENANT_ID", "backend/domain/scopes.py::SCOPE_OF"]
+    },
+    {
+      id: "WSROWS", stage: "S5", kind: "store", x: 1020, y: 1990, w: 440, h: 100,
+      kicker: "WORKSPACE · ONE PER USER", title: "One User's Rows", sub: "thesis and children · calls · operator_decision · editions · purity",
+      summary: "The cards, their baskets and lists, the call of record, decisions, editions, the card's counting catalysts, term mentions and purity (a user's own judgment). User-keyed tables (sessions, tokens, OAuth rows, allowance counts, value flags) carry no tenant and are keyed by the user.",
+      details: [],
+      invariants: ["#4 Deferential on the thesis", "#12 Two tenant scopes"],
+      code: ["backend/domain/scopes.py::SCOPE_OF", "backend/domain/scopes.py::UNSCOPED_TABLES"]
+    },
+    {
+      id: "ANY", stage: "S5", kind: "process", x: 84, y: 2120, w: 400, h: 100,
+      kicker: "SYSTEM CODE ONLY", title: "WORKSPACE_ANY", sub: "no workspace filter",
+      summary: "The nightly's walk, the editions job, the repair and backfill CLIs and the replay harness read every workspace's cards with this sentinel. A grep test keeps it out of `app/`, `dashboards/` and the route-facing radar modules.",
+      details: [],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/domain/scopes.py::WORKSPACE_ANY"]
+    },
+    {
+      id: "CAPS", stage: "S5", kind: "decision", x: 560, y: 2120, w: 380, h: 100,
+      kicker: "DECISION · workspace_caps.check", title: "Add Past a Workspace Cap?", sub: "live cards · distinct companies · terms per card",
+      summary: "Under a per-workspace lock, a request is refused only when a count would end above its cap and above where it was, so a workspace over a cap can still read, edit and remove. The steward is not exempt; NULL is no cap.",
+      details: [
+        "Checked by both promotes, unarchive, the fund and SPAC attaches and the three term routes."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/app/workspace_caps.py::check", "backend/app/workspace_caps.py::refused"]
+    },
+    {
+      id: "CAPS_NO", stage: "S5", kind: "skip", x: 1020, y: 2120, w: 440, h: 100,
+      kicker: "409 · BEFORE ANY WRITE", title: "A Sentence Naming the Count and the Limit", sub: "nothing written, no name dropped",
+      summary: "The user reads what to archive or remove first.",
+      details: [],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/app/workspace_caps.py::check"]
+    },
+
+    // STAGE 6
+    {
+      id: "FETCH", stage: "S6", kind: "ui", x: 84, y: 2370, w: 400, h: 100,
+      kicker: "A ROUTE THAT STARTS A LIVE FETCH", title: "Spend One Allowance Unit", sub: "Depends(allowance.charge(\"<action>\"))",
+      summary: "Extract and holdings (two GET routes), chain draft and term runs (blueprint, terms, tier recommendations share one count) carry the charge as a dependency, after the own-cards check. A value flag takes its unit in the same transaction as the flag; the fast lane of a promote spends one unit per new name, else the names wait for the onboarding queue.",
+      details: [],
+      invariants: [],
+      code: ["backend/app/allowance.py::charge", "backend/app/routers/workbench.py::require_own_security"]
+    },
+    {
+      id: "D_EXEMPT", stage: "S6", kind: "decision", x: 560, y: 2370, w: 380, h: 100,
+      kicker: "DECISION · allowance.exempt", title: "Steward or System Principal?", sub: "user.is_super_admin or principal == system",
+      summary: "Uses the caller's role after a bearer's cap: a steward signed in through the browser or a full token is not counted; through a bearer without `steward` they are.",
+      details: [],
+      invariants: [],
+      code: ["backend/app/allowance.py::exempt"]
+    },
+    {
+      id: "FREE", stage: "S6", kind: "process", x: 1020, y: 2370, w: 440, h: 100,
+      kicker: "EXEMPT", title: "Not Counted", sub: "the route runs",
+      summary: "Nothing is written to the counts.",
+      details: [],
+      invariants: [],
+      code: ["backend/app/allowance.py::charge"]
+    },
+    {
+      id: "COUNT", stage: "S6", kind: "store", x: 84, y: 2500, w: 400, h: 100,
+      kicker: "USER-KEYED · NO TENANT", title: "user_action_count", sub: "(user, action, market day) -> count",
+      summary: "One upsert that adds the units only while the total stays within the day's limit, so racing requests cannot pass it. It commits before the fetch: a fetch that then fails still spent its unit. A limit of 0 is no limit; the day is today's market date.",
+      details: [
+        "The nightly prune deletes counts of old market days."
+      ],
+      invariants: [],
+      code: ["backend/app/allowance.py::take", "backend/app/allowance.py::consume"]
+    },
+    {
+      id: "D_UNITS", stage: "S6", kind: "decision", x: 560, y: 2500, w: 380, h: 100,
+      kicker: "DECISION · allowance.take", title: "Units Left Today?", sub: "ALPHADECK_ALLOWANCE_<ACTION>_PER_DAY",
+      summary: "The limit per user, action and market day comes from settings; a request for more units than the limit is refused outright.",
+      details: [],
+      invariants: [],
+      code: ["backend/app/allowance.py::take", "backend/app/allowance.py::limit_for"]
+    },
+    {
+      id: "OVER", stage: "S6", kind: "skip", x: 1020, y: 2500, w: 440, h: 100,
+      kicker: "429", title: "\"Daily allowance reached\"", sub: "names the limit and the reset at midnight market time",
+      summary: "Nothing is fetched.",
+      details: [],
+      invariants: [],
+      code: ["backend/app/allowance.py::over_message"]
+    },
+    {
+      id: "ERRORS", stage: "S6", kind: "process", x: 84, y: 2630, w: 400, h: 100,
+      kicker: "THE ERROR CONTRACT", title: "A Fixed Sentence and a Reference", sub: "errors.install · fail · note_caller",
+      summary: "An unhandled failure answers a fixed sentence and an 8-character reference; the exception is logged under it. Only a steward caller also sees the cause. A validation 422 never echoes the input.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/app/errors.py::install", "backend/app/errors.py::fail", "backend/app/errors.py::message"]
+    },
+    {
+      id: "OUTPUT", stage: "S6", kind: "process", x: 560, y: 2630, w: 380, h: 100,
+      kicker: "ONE WORKSPACE PER REPLY", title: "What Keeps a Reply to Its Owner", sub: "the scope map · the cache keys · 404 not 403",
+      summary: "Card reads name the caller's workspace; another workspace's card is a 404; the call cache key carries the card's workspace and the dashboard cache key the caller's; a user's Slack delivery status shows only on their own Settings page.",
+      details: [
+        "Text going out follows its own rule: links typed `HttpUrlOut`, Slack text escaped at one chokepoint (`docs/SECURITY.md`)."
+      ],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/app/deps.py::get_thesis_or_404", "backend/app/call_cache.py::CallCache.get_or_compute", "backend/dashboards/cache.py::cached"]
+    },
+    {
+      id: "MCPOUT", stage: "S6", kind: "process", x: 1020, y: 2630, w: 440, h: 100,
+      kicker: "THE AGENT TOOLS", title: "Each Reply Rides Its Caller's Bearer", sub: "CURRENT_PRINCIPAL · ApiClient",
+      summary: "The hosted server serves many callers, but each request carries its own verified bearer and principal, and every tool GETs the API in-process with that bearer, so a reply is that user's workspace only. An API error passes on only its own short detail; the token is never logged.",
+      details: [],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/agent_tools/principal.py::current", "backend/agent_tools/client.py::ApiClient"]
+    }
+  ],
+  edges: [
+    // Stage 1
+    { id: "e_LOGIN_THR", from: "LOGIN", to: "D_THROTTLE", pts: [[484,130],[560,130]] },
+    { id: "e_THR_NO", from: "D_THROTTLE", to: "THROTTLED", label: "yes", labelPos: [980,118], pts: [[940,130],[1020,130]] },
+    { id: "e_THR_PAIR", from: "D_THROTTLE", to: "D_PAIR", label: "attempt reserved", labelPos: [830,196], pts: [[750,180],[750,210]] },
+    { id: "e_PAIR_BAD", from: "D_PAIR", to: "BADPAIR", label: "no: counted", labelPos: [980,248], pts: [[940,260],[1020,260]] },
+    { id: "e_PAIR_SESSION", from: "D_PAIR", to: "SESSION", label: "yes", labelPos: [522,248], pts: [[560,260],[484,260]] },
+    { id: "e_SESSION_REQ", from: "SESSION", to: "REQ", label: "cookie on the next request", labelPos: [180,380], pts: [[284,310],[284,460]] },
+
+    // Stage 2
+    { id: "e_REQ_COOKIE", from: "REQ", to: "D_COOKIE", pts: [[484,510],[560,510]] },
+    { id: "e_COOKIE_SLIDE", from: "D_COOKIE", to: "SLIDE", label: "yes", labelPos: [980,498], pts: [[940,510],[1020,510]] },
+    { id: "e_COOKIE_BEARER", from: "D_COOKIE", to: "D_BEARER", label: "no", labelPos: [780,576], pts: [[750,560],[750,590]] },
+    { id: "e_BEARER_UNAUTH", from: "D_BEARER", to: "UNAUTH", label: "none", labelPos: [522,628], pts: [[560,640],[484,640]] },
+    { id: "e_BEARER_SYSTEM", from: "D_BEARER", to: "SYSTEM", label: "system token", labelPos: [980,628], pts: [[940,640],[1020,640]] },
+    { id: "e_BEARER_RESTRICT", from: "D_BEARER", to: "D_RESTRICT", label: "personal or OAuth", labelPos: [840,706], pts: [[750,690],[750,720]] },
+    { id: "e_RESTRICT_NO", from: "D_RESTRICT", to: "FORBID_R", label: "no", labelPos: [980,758], pts: [[940,770],[1020,770]] },
+    { id: "e_RESTRICT_CALLER", from: "D_RESTRICT", to: "CALLER", label: "yes", labelPos: [522,758], pts: [[560,770],[484,770]] },
+    { id: "e_SYSTEM_FORBID", from: "SYSTEM", to: "FORBID_R", label: "off its three paths", labelPos: [1340,706], pts: [[1240,690],[1240,720]] },
+    { id: "e_SLIDE_CALLER", from: "SLIDE", to: "CALLER", label: "session user", labelPos: [1300,845], pts: [[1460,540],[1500,540],[1500,845],[284,845],[284,820]] },
+
+    // Stage 3
+    { id: "e_AUTHZ_D", from: "AUTHZ", to: "D_AUTHZ", pts: [[484,1020],[560,1020]] },
+    { id: "e_AUTHZ_NO", from: "D_AUTHZ", to: "AUTHZ_NO", label: "no", labelPos: [980,1008], pts: [[940,1020],[1020,1020]] },
+    { id: "e_AUTHZ_CONSENT", from: "D_AUTHZ", to: "CONSENT", label: "pending consent", labelPos: [830,1086], pts: [[750,1070],[750,1100]] },
+    { id: "e_CONSENT_DENY", from: "CONSENT", to: "DENY", label: "deny", labelPos: [980,1138], pts: [[940,1150],[1020,1150]] },
+    { id: "e_CONSENT_GRANT", from: "CONSENT", to: "GRANT", label: "allow", labelPos: [522,1138], pts: [[560,1150],[484,1150]] },
+    { id: "e_GRANT_TOKEN", from: "GRANT", to: "TOKEN", label: "code + verifier", labelPos: [360,1216], pts: [[284,1200],[284,1230]] },
+    { id: "e_TOKEN_ROTATE", from: "TOKEN", to: "ROTATE", label: "refresh", labelPos: [522,1268], pts: [[484,1280],[560,1280]] },
+    { id: "e_TOKEN_MCP", from: "TOKEN", to: "MCP_EP", label: "access token as bearer", labelPos: [760,1348], pts: [[284,1330],[284,1355],[1240,1355],[1240,1330]] },
+    { id: "e_MCP_BEARER", from: "MCP_EP", to: "D_BEARER", dashed: true, label: "same gate", labelPos: [1470,880], pts: [[1460,1280],[1530,1280],[1530,705],[990,705],[990,675],[940,675]] },
+    { id: "e_CONSENT_SESSION", from: "CONSENT", to: "D_COOKIE", dashed: true, label: "browser session required", labelPos: [880,890], pts: [[940,1185],[965,1185],[965,545],[940,545]] },
+
+    // Stage 4
+    { id: "e_CALLER_ROLE", from: "CALLER", to: "ROLE", label: "role read every request", labelPos: [170,1400], pts: [[84,800],[40,800],[40,1530],[84,1530]] },
+    { id: "e_ROLE_STEWARD", from: "ROLE", to: "D_STEWARD", pts: [[484,1530],[560,1530]] },
+    { id: "e_STEWARD_NO", from: "D_STEWARD", to: "FORBID_S", label: "no", labelPos: [980,1518], pts: [[940,1530],[1020,1530]] },
+    { id: "e_STEWARD_OK", from: "D_STEWARD", to: "STEWARD_OK", label: "yes", labelPos: [500,1600], pts: [[560,1560],[522,1560],[522,1640],[484,1640]] },
+    { id: "e_STEWARD_USERS", from: "D_STEWARD", to: "D_USERS", label: "Users tab", labelPos: [810,1596], pts: [[750,1580],[750,1610]] },
+    { id: "e_USERS_NO", from: "D_USERS", to: "FORBID_U", label: "a bearer", labelPos: [980,1648], pts: [[940,1660],[1020,1660]] },
+    { id: "e_USERS_OK", from: "D_USERS", to: "STEWARD_OK", label: "session", labelPos: [522,1668], pts: [[560,1680],[484,1680]] },
+
+    // Stage 5
+    { id: "e_CALLER_WS", from: "CALLER", to: "WS", label: "workspace_id", labelPos: [130,1880], pts: [[84,780],[26,780],[26,1910],[84,1910]] },
+    { id: "e_SYSTEM_WS", from: "SYSTEM", to: "WS", dashed: true, label: "names one in a header", labelPos: [1300,1772], pts: [[1460,660],[1545,660],[1545,1780],[284,1780],[284,1860]] },
+    { id: "e_WS_OWN", from: "WS", to: "OWN", label: "/{thesis_id}", labelPos: [522,1898], pts: [[484,1910],[560,1910]] },
+    { id: "e_OWN_NF", from: "OWN", to: "NF", label: "no", labelPos: [980,1898], pts: [[940,1910],[1020,1910]] },
+    { id: "e_OWN_SCOPE", from: "OWN", to: "SCOPE", label: "yes", labelPos: [780,1976], pts: [[750,1960],[750,1990]] },
+    { id: "e_SCOPE_DATA", from: "SCOPE", to: "DATA", label: "DATA table", labelPos: [522,2028], pts: [[560,2040],[484,2040]] },
+    { id: "e_SCOPE_WS", from: "SCOPE", to: "WSROWS", label: "WORKSPACE table", labelPos: [980,2028], pts: [[940,2040],[1020,2040]] },
+    { id: "e_SCOPE_ANY", from: "SCOPE", to: "ANY", dashed: true, label: "system code", labelPos: [440,2098], pts: [[620,2090],[620,2105],[284,2105],[284,2120]] },
+    { id: "e_WSROWS_CAPS", from: "WSROWS", to: "CAPS", label: "adding", labelPos: [1100,2098], pts: [[1240,2090],[1240,2105],[860,2105],[860,2120]] },
+    { id: "e_CAPS_NO", from: "CAPS", to: "CAPS_NO", label: "yes", labelPos: [980,2158], pts: [[940,2170],[1020,2170]] },
+
+    // Stage 6
+    { id: "e_FETCH_EXEMPT", from: "FETCH", to: "D_EXEMPT", pts: [[484,2420],[560,2420]] },
+    { id: "e_EXEMPT_FREE", from: "D_EXEMPT", to: "FREE", label: "yes", labelPos: [980,2408], pts: [[940,2420],[1020,2420]] },
+    { id: "e_EXEMPT_UNITS", from: "D_EXEMPT", to: "D_UNITS", label: "no", labelPos: [780,2486], pts: [[750,2470],[750,2500]] },
+    { id: "e_UNITS_OVER", from: "D_UNITS", to: "OVER", label: "no", labelPos: [980,2538], pts: [[940,2550],[1020,2550]] },
+    { id: "e_UNITS_COUNT", from: "D_UNITS", to: "COUNT", label: "yes: one upsert", labelPos: [522,2538], pts: [[560,2550],[484,2550]] },
+    { id: "e_OUTPUT_ERRORS", from: "OUTPUT", to: "ERRORS", dashed: true, label: "a failure", labelPos: [522,2668], pts: [[560,2680],[484,2680]] },
+    { id: "e_OUTPUT_MCP", from: "OUTPUT", to: "MCPOUT", dashed: true, label: "an agent's read", labelPos: [980,2668], pts: [[940,2680],[1020,2680]] }
+  ],
+  scenarios: [
+    {
+      id: "browser_sign_in",
+      name: "A user signs in and opens the Board",
+      tone: "good",
+      dot: "green",
+      summary: "The address is under its limit, so the attempt takes a place; the pair checks out in a free slot and a session row is written with only its hash. The next request carries the cookie: the gate finds the session, slides its deadline at most every five minutes, and the route sees the user's role and workspace.",
+      steps: ["LOGIN","D_THROTTLE","D_PAIR","SESSION","REQ","D_COOKIE","SLIDE","CALLER","WS"],
+      edges: ["e_LOGIN_THR","e_THR_PAIR","e_PAIR_SESSION","e_SESSION_REQ","e_REQ_COOKIE","e_COOKIE_SLIDE","e_SLIDE_CALLER","e_CALLER_WS"]
+    },
+    {
+      id: "wrong_password",
+      name: "Repeated wrong passwords from one address",
+      tone: "drop",
+      dot: "red",
+      summary: "Each wrong pair answers the same 401 and counts against the address. When the failures and attempts in flight reach the limit, the address gets 429 for a short pause, whatever email it types next; the pause is reported once to the steward's issue log.",
+      steps: ["LOGIN","D_THROTTLE","D_PAIR","BADPAIR","THROTTLED"],
+      edges: ["e_LOGIN_THR","e_THR_PAIR","e_PAIR_BAD","e_THR_NO"]
+    },
+    {
+      id: "connect_app",
+      name: "A user connects an AI client through OAuth",
+      tone: "good",
+      dot: "purple",
+      summary: "The client sends the browser to `/authorize`; a pending consent is stored and the user, signed in, sees the consent page. Allow grants `read` (and `steward` only for a super admin) and returns a single-use code; `/token` swaps it for an access and a refresh token. The client calls `/mcp` with the access token, which the endpoint verifies through the API's own gate.",
+      steps: ["AUTHZ","D_AUTHZ","CONSENT","GRANT","TOKEN","MCP_EP","D_BEARER","D_RESTRICT","CALLER"],
+      edges: ["e_AUTHZ_D","e_AUTHZ_CONSENT","e_CONSENT_GRANT","e_GRANT_TOKEN","e_TOKEN_MCP","e_MCP_BEARER","e_BEARER_RESTRICT","e_RESTRICT_CALLER"]
+    },
+    {
+      id: "token_writes",
+      name: "A read-only token tries to write",
+      tone: "drop",
+      dot: "red",
+      summary: "A script posts a decision with a token from the Settings page. The gate finds the token, sees it is restricted and the method is a POST, and answers 403 \"this token can only read\". Nothing runs.",
+      steps: ["REQ","D_COOKIE","D_BEARER","D_RESTRICT","FORBID_R"],
+      edges: ["e_REQ_COOKIE","e_COOKIE_BEARER","e_BEARER_RESTRICT","e_RESTRICT_NO"]
+    },
+    {
+      id: "foreign_card",
+      name: "A user opens another workspace's card",
+      tone: "drop",
+      dot: "gray",
+      summary: "The id is real but belongs to another workspace. `get_thesis_or_404` reads only the caller's workspace and answers 404, exactly as for an unknown id.",
+      steps: ["CALLER","WS","OWN","NF"],
+      edges: ["e_CALLER_WS","e_WS_OWN","e_OWN_NF"]
+    },
+    {
+      id: "cron_warm",
+      name: "The cron warms one workspace's dashboards",
+      tone: "warn",
+      dot: "blue",
+      summary: "The warm-up sends GETs under `/dashboards/` with the system token and a workspace id in the header. The gate accepts the token for those paths only; `get_workspace` answers the header's workspace; the reads then name that workspace like any user's.",
+      steps: ["REQ","D_COOKIE","D_BEARER","SYSTEM","WS"],
+      edges: ["e_REQ_COOKIE","e_COOKIE_BEARER","e_BEARER_SYSTEM","e_SYSTEM_WS"]
+    },
+    {
+      id: "allowance_spent",
+      name: "A plain user runs out of extracts",
+      tone: "warn",
+      dot: "amber",
+      summary: "The own-cards check passes, the user is not exempt, and the day's extract units are spent: the upsert adds nothing and the route answers 429 naming the reset. A steward signed in through the browser would not have been counted.",
+      steps: ["FETCH","D_EXEMPT","D_UNITS","OVER"],
+      edges: ["e_FETCH_EXEMPT","e_EXEMPT_UNITS","e_UNITS_OVER"]
+    }
+  ],
+  dataRows: [
+    { src: "POST /auth/login", raw: "email, password", col: "user_session (token_hash, expires_at); the alphadeck_session cookie", note: "Only the hash is stored.", node: "SESSION" },
+    { src: "A used session", raw: "the cookie", col: "user_session.last_seen_at, expires_at", note: "At most every five minutes.", node: "SLIDE" },
+    { src: "Settings > Agents, the CLI", raw: "a token name", col: "api_token (token_hash, scopes; NULL = full)", note: "Shown once, at creation.", node: "D_BEARER" },
+    { src: "/authorize", raw: "client, redirect URI, PKCE challenge, state, scopes, resource", col: "oauth_consent (pending)", note: "Bounded per address and per hour.", node: "D_AUTHZ" },
+    { src: "Consent Allow", raw: "the decision", col: "oauth_consent decision; oauth_grant scopes; oauth_code (hash)", note: "Scopes capped by role.", node: "GRANT" },
+    { src: "/token", raw: "code and verifier, or a refresh token", col: "oauth_access_token, oauth_refresh_token (hashes, rotated_to)", note: "Replay revokes the grant.", node: "TOKEN" },
+    { src: "A charged route", raw: "the action", col: "user_action_count (user_id, action, market_day, count)", note: "Committed before the fetch.", node: "COUNT" },
+    { src: "A Users tab write", raw: "create, disable, enable, role, caps", col: "account_audit row", note: "Append only.", node: "D_USERS" }
+  ],
+  decisionRows: [
+    { stage: "Sign in", name: "Throttle", cond: "Failures in the window plus attempts in flight reach the limit for the address", out: "429", dial: "ALPHADECK_LOGIN_MAX_FAILURES, _WINDOW_S, _LOCKOUT_S", node: "D_THROTTLE" },
+    { stage: "Sign in", name: "Pair", cond: "Known email, matching password, account enabled", out: "Session and cookie, else 401", dial: "ALPHADECK_PASSWORD_CHECK_CONCURRENCY, _WAIT_S", node: "D_PAIR" },
+    { stage: "Gate", name: "Credential", cond: "Live session cookie; else a personal token, an OAuth token, the system token", out: "A caller, else 401", dial: "ALPHADECK_SESSION_IDLE_DAYS", node: "D_BEARER" },
+    { stage: "Gate", name: "Restricted bearer", cond: "Account route, or a non-safe method without write", out: "403, else continue", dial: "Fixed", node: "D_RESTRICT" },
+    { stage: "Gate", name: "System token", cond: "GET under /dashboards/, /clock or /health", out: "SYSTEM_USER, else 403", dial: "ALPHADECK_SYSTEM_TOKEN", node: "SYSTEM" },
+    { stage: "OAuth", name: "Authorize", cond: "Bounded fields, this /mcp as resource, under both hourly limits", out: "Pending consent, else an error redirect", dial: "ALPHADECK_OAUTH_AUTHORIZE_PER_ADDRESS_HOUR, _PER_HOUR", node: "D_AUTHZ" },
+    { stage: "OAuth", name: "Consent", cond: "A browser session; Allow or Deny", out: "Grant and code (scopes capped by role), or access_denied", dial: "Fixed", node: "CONSENT" },
+    { stage: "Role", name: "Steward route", cond: "Capped role is super_admin", out: "Continue, else 403", dial: "Users tab, CLI set-role", node: "D_STEWARD" },
+    { stage: "Role", name: "Users tab", cond: "A steward in a browser session", out: "Continue, else 403", dial: "Fixed", node: "D_USERS" },
+    { stage: "Workspace", name: "Ownership", cond: "The thesis is in the request's workspace", out: "Continue, else 404", dial: "Fixed", node: "OWN" },
+    { stage: "Workspace", name: "Caps", cond: "A count would end above its cap and above where it was", out: "409 before any write", dial: "tenant.cap_*; ALPHADECK_WORKSPACE_CAP_<CAP>_DEFAULT", node: "CAPS" },
+    { stage: "Allowance", name: "Units", cond: "Not exempt, and the upsert stays within the day's limit", out: "Counted, else 429", dial: "ALPHADECK_ALLOWANCE_<ACTION>_PER_DAY", node: "D_UNITS" }
+  ],
+  codeRows: [
+    { resp: "Sign-in, sign-out, who am I, change password", mod: "backend/app/routers/auth.py", sym: "login, logout, me, change_password", node: "LOGIN" },
+    { resp: "The gate, sessions, tokens, throttles, roles", mod: "backend/app/auth.py", sym: "require_user, require_super_admin, require_steward_session, restricted_may, system_may, capped_role, create_session, begin_attempt", node: "D_BEARER" },
+    { resp: "The sliding cookie", mod: "backend/app/session_cookie.py", sym: "SlidingSessionCookie", node: "SLIDE" },
+    { resp: "The caller's address and the throttles", mod: "backend/app/client_address.py, backend/app/throttle.py", sym: "client_address, FailureLockout, SlidingWindow", node: "D_THROTTLE" },
+    { resp: "Authorization server routes and provider", mod: "backend/app/oauth/server.py, backend/app/oauth/provider.py", sym: "build_oauth_routes, mount_oauth, AlphaDeckAuthProvider", node: "D_AUTHZ" },
+    { resp: "OAuth tables", mod: "backend/app/oauth/store.py", sym: "grantable, decide_consent, upsert_grant, use_code, issue_tokens, rotate_refresh, revoke_grant, gate_lookup", node: "GRANT" },
+    { resp: "The consent page", mod: "backend/app/routers/oauth_consent.py", sym: "get_consent, decide_consent", node: "CONSENT" },
+    { resp: "The hosted endpoint's verifier", mod: "backend/agent_tools/hosted.py", sym: "MeVerifier, build_hosted", node: "MCP_EP" },
+    { resp: "Workspace and ownership", mod: "backend/app/deps.py", sym: "get_workspace, get_thesis_or_404", node: "WS" },
+    { resp: "The two scopes", mod: "backend/domain/scopes.py", sym: "SCOPE_OF, UNSCOPED_TABLES, tenants_for, require_write_tenant, workspace_filter, WORKSPACE_ANY, assert_data_tenant", node: "SCOPE" },
+    { resp: "Workspace caps", mod: "backend/app/workspace_caps.py", sym: "check, refused", node: "CAPS" },
+    { resp: "Daily allowances", mod: "backend/app/allowance.py", sym: "charge, exempt, take, consume, limit_for", node: "D_UNITS" },
+    { resp: "Error contract", mod: "backend/app/errors.py", sym: "install, fail, note_caller, message", node: "ERRORS" },
+    { resp: "Accounts", mod: "backend/app/routers/admin_users.py, backend/pipeline/users.py", sym: "list_users, create_user, set_role", node: "D_USERS" }
+  ],
+  doc: {
+    title: "Sign-in and workspaces flowchart",
+    lead: [
+      "How a request is tied to a person and a workspace, traced from the code: sign-in and the session cookie, the gate every router sits behind and its four principals, the OAuth sign-in that connects an AI client to `/mcp`, the user and steward roles, the request's workspace and the two tenant scopes every read names, the workspace caps, the daily allowances and what spends a unit, and the rules that keep one workspace's data out of another's reply. Read this companion beside the interactive chart, [sign-in-and-workspaces.html](./sign-in-and-workspaces.html); the owning docs are `docs/AUTH.md`, `docs/CONNECTORS.md`, `docs/TENANT_SCOPES.md` and `docs/SECURITY.md`.",
+      "In one line: one gate turns a cookie or a bearer into a caller with a role, scopes and a workspace; every read then names one tenant, the shared data or the caller's own workspace, and another workspace's card is a 404.",
+      "What each screen then reads with that caller is the `views-and-decisions` chart."
+    ],
+    dataColumn: "Stored row or column",
+    access: {
+      head: ["Route, control, or CLI", "Who", "Enforced by"],
+      rows: [
+        ["`POST /auth/login`", "Anyone (open)", "the throttle; `login`"],
+        ["Every other API router", "A signed-in caller", "`require_user` on the router (`app/main.py`)"],
+        ["`/account/*`, `POST /auth/change-password`", "A browser session or a full token", "`restricted_may`; the routes' own check"],
+        ["`GET`, `POST /oauth/consent/{id}`", "A browser session only", "`require_session`"],
+        ["`/authorize`, `/token`, `/revoke`, `/register`", "An OAuth client (self-authenticated)", "the SDK handlers; `AlphaDeckAuthProvider`"],
+        ["Admin, `/admin/*`, `/backtest/*`", "A steward (capped role)", "`require_super_admin`"],
+        ["The Users tab", "A steward's browser session", "`require_steward_session`"],
+        ["`python -m pipeline.users`", "The operator, in the backend container", "the shell"]
+      ]
+    },
+    settings: {
+      head: ["Setting or flag", "Owner", "Read by"],
+      rows: [
+        ["`ALPHADECK_COOKIE_SECURE`, `ALPHADECK_SESSION_IDLE_DAYS`", "Operator, compose env", "`session_cookie_header`, `create_session`, `_session_user`"],
+        ["`ALPHADECK_LOGIN_MAX_FAILURES`, `_WINDOW_S`, `_LOCKOUT_S`", "Operator, compose env", "The sign-in and change-password throttles"],
+        ["`ALPHADECK_PASSWORD_CHECK_CONCURRENCY`, `_WAIT_S`", "Operator, compose env", "`password_check_slot`"],
+        ["`ALPHADECK_SYSTEM_TOKEN`", "Operator, compose env (backend and cron)", "`require_user`; the cron warm-up"],
+        ["`ALPHADECK_PUBLIC_ORIGIN`, `ALPHADECK_OAUTH_DYNAMIC_REGISTRATION`", "Operator, compose env", "Whether `/mcp` and the OAuth server mount; `/register`"],
+        ["`ALPHADECK_OAUTH_AUTHORIZE_PER_ADDRESS_HOUR`, `_PER_HOUR`", "Operator, compose env", "`AlphaDeckAuthProvider.authorize`"],
+        ["`ALPHADECK_ALLOWANCE_<ACTION>_PER_DAY`", "Operator, compose env", "`allowance.limit_for`"],
+        ["`ALPHADECK_WORKSPACE_CAP_<CAP>_DEFAULT`; `tenant.cap_*`", "Operator; the Users tab", "`pipeline.users create`; `workspace_caps.check`"]
+      ]
+    },
+    limits: [
+      "The sign-in throttle and the password-check slots are in-process: they hold for the one API worker the image runs.",
+      "The allowance exemption uses the bearer-capped role: a steward reading through a token without `steward` is counted like a plain user.",
+      "Isolation is the scope map plus tests, not row-level security."
+    ],
+    questions: [
+      "An unknown email and a wrong password: do they answer differently? (No: the same 401, and the unknown email still spends one password verify.)",
+      "Can a read-only token from the Settings page log a decision? (No: it is restricted, and a POST without `write` answers 403 \"this token can only read\".)",
+      "Can an AI client approve its own OAuth request? (No: the consent routes accept a browser session only.)",
+      "A plain user opens another workspace's card by id. What comes back? (404 \"thesis not found\", the same as an unknown id.)",
+      "Which read decides the tenant a table is read under? (`domain.scopes.tenants_for`: the data tenant for a DATA table, the caller's workspace for a WORKSPACE table, never both.)",
+      "Does a steward spend allowance units? (Not in the browser or with a full token; through a bearer without `steward` they count as a plain user.)"
+    ],
+    related: [
+      "- Interactive flowchart: [sign-in-and-workspaces.html](./sign-in-and-workspaces.html)",
+      "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",
+      "- Sibling chart: the `views-and-decisions` chart (what each screen reads with this caller)",
+      "- Owning repo docs: `docs/AUTH.md`, `docs/CONNECTORS.md`, `docs/TENANT_SCOPES.md`, `docs/SECURITY.md`, `docs/AGENT_TOOLS.md`"
+    ]
+  }
+};
+</script>
+<script src="./_assets/stamps.js"></script>
+<script src="./_assets/flowchart.js"></script>
+</body>
+</html>
