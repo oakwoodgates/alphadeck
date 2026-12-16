@@ -1,21 +1,10 @@
-"""Keep the Claude Code skill equal to the prompts: ``python -m agent_tools.skill_sync --check | --write``.
+"""Keep the Claude Code skill equal to the prompts: ``python -m agent_tools.skill_sync``.
 
-A Claude Code session cannot run an MCP prompt (prompts are user-typed ``/mcp__<server>__<prompt>`` commands), so the
-repository's ``alphadeck-agent`` skill carries each READ recipe as a block, embedded verbatim from
-``prompts/<name>.md``::
-
-    <!-- recipe:morning-brief -->
-    ...the prompt file...
-    <!-- /recipe -->
-
-This builds the Claude Code copy of the recipes; a plugin for another harness would generate its own from the same
-``PROMPTS`` table. A steward recipe never enters a copy (a file cannot hold a scope): the server serves it through
-``get_recipe``, scope-gated, to any client.
-
-``--check`` exits 1 with a unified diff when a block differs from its file, a read prompt (``SKILL_PROMPTS``) has no
-block, a block names a steward prompt or a block names no prompt. ``--write`` regenerates the text between the
-markers in place; everything hand-written stays. Pure: stdlib only, no I/O beyond the files named here (no client,
-server, httpx or mcp).
+A Claude Code session cannot run an MCP prompt, so the ``alphadeck-agent`` skill carries each read
+recipe verbatim from ``prompts/<name>.md`` between ``<!-- recipe:<name> -->`` and
+``<!-- /recipe -->`` markers. A steward recipe never enters the skill; the server serves it through
+``get_recipe``. ``--check`` exits 1 with a diff when a block is missing, stale or names a wrong
+prompt; ``--write`` regenerates the text between the markers. Stdlib only.
 """
 
 from __future__ import annotations

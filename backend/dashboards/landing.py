@@ -1,47 +1,8 @@
-"""Price & Volume Landing (``docs/dashboards/landing.md``): where price CLOSED in each window's range, and whether
-volume backed the move, by group across every live card, at the as-of dial. Rows are GROUPS (a link of a card,
-a business type, a sector, or a card); columns are four windows of trading bars (1D · 7D · 30D · 90D), each
-with the group's median range position, its quadrant split and its median up/down-day volume.
-
-PURE: the router reads the cards (``dashboards/baskets.py``, shared with the Rotation Map and the Cross Radar),
-reads each company's price bars once on the public clock and hands the readings in as ``LandingInputs``
-(cached per as-of, ``dashboards/cache.py``); ``landing(...)`` groups them per request. Display only: nothing
-here feeds a call, scores an idea or writes anything (rule 1).
-
-The rules, in one place (per name, per window of N trading bars, off its own bars up to the as-of):
-- **The window** is the company's last N bars (the as-of's own bar is the first); the PRIOR window is the N
-  bars before those (bars N+1..2N back). 1D = the as-of bar alone, its prior window the single bar before.
-- **Range position** = (close - window low) / (window high - window low), the window's highest high and
-  lowest low, as a percent: 0% = closed at the low, 100% = at the high. A close outside its bars' high / low
-  (a vendor inconsistency) reads at the edge. Fewer than N bars, a bar without a high or a low, or a
-  zero-width range = no reading ("—").
-- **Return** = the close vs the close N bars back (the Cockpit's ``trailing_returns`` arithmetic); its sign
-  is read off the two closes exactly, so only an unchanged close is flat.
-- **Volume ratio** = the window's total volume / the prior window's total, rounded to 2 decimals; RISING =
-  that ratio above ``RISING_MULT`` (so 1.20 is not rising, 1.21 is). Fewer than 2N bars, a bar without volume
-  in either window, or a zero prior total = no reading.
-- **Quadrant** = the return's sign x volume rising or not: up + rising = accumulation, up + not = thin rally,
-  down + rising = distribution, down + not = rest; an unchanged close = flat (whatever the volume did); a
-  missing return, or a move without a volume ratio = no reading.
-- **Up/down-day volume** = the volume on the window's up-close days / the volume on its down-close days
-  (each bar against the close before it; an unchanged close is neither). No down days (or no down-day
-  volume), a bar without volume, or too few bars for the first day's prior close = no reading.
-- **Priced** = a close at or before the as-of, the last one no more than ``sma.STALE_GAP_DAYS`` calendar days
-  before it (the Cross Radar's stale-tape tell). Anything else is counted as not priced (``no_tape`` /
-  ``stale_tape``), never dropped, and reads no window.
-- **Per group, per window:** the MEDIAN range position over the names with one (fewer than ``MIN_PRICED`` =
-  "—", the Rotation Map's rule), the quadrant SPLIT as counts (never one label), and the median up/down-day
-  volume (same thin rule).
-- **Who counts / groups:** exactly the Rotation Map's (``dashboards/baskets.py``): Context and Bench left out
-  unless ``include_silent``; in the Link view a company in two links counts in both, elsewhere once per group.
-- **A flagged price history.** A company whose data flags reach its price readings at the as-of
-  (``dashboards.baskets.price_flags``, the reader the Cockpit's grayed price cells come from) is left out of
-  every aggregate: no window's median range position, quadrant split (not even ``unread``) or median
-  up/down-day volume. It still counts in its group's ``names`` (``flagged`` says how many), never priced and
-  never ``not_priced``; its member row reads no window and carries its ``flag``, and the page names it
-  (``flagged``).
-- **Default order:** the 7D median range position, highest first, "—" last, ties by label (the page re-sorts
-  by any window's position or accumulation count).
+"""Price & Volume Landing (``docs/dashboards/landing.md``): where price closed in each window's
+range, and whether volume backed the move, by group across every live card at the as-of. Columns are
+four windows of trading bars (1D, 7D, 30D, 90D), each with the group's median range position,
+quadrant split and median up/down-day volume. A name without a fresh tape is counted as not priced;
+a flagged price history is left out of every aggregate and named. ``landing`` is pure. Display only.
 """
 
 from __future__ import annotations

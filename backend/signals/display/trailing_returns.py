@@ -1,13 +1,8 @@
 """Trailing price returns — the name's EOD close return over 1/7/30/90/252 trading days (1Y).
 
-Display-only tape context: a single subtraction over two closes, never predictive. For each window
-the latest close vs the close N trading BARS back, over ONLY bars dated <= asof (the bitemporal read
-enforces no-lookahead, #1). A window with fewer than N+1 real closes reads an HONEST gap ("—" + the
-why), never a fabricated or zero-filled number (#6/#9).
-
-END-OF-DAY, not intraday: the shortest window is one trading day (the last close vs the PRIOR
-close) — deliberately labeled ``1d``, never ``24h``. This platform has no intraday tape
-(docs/DATA_SOURCES.md), so every window is a trading-day count of EOD closes.
+Display-only tape context. For each window, the latest close vs the close N trading bars back, over
+bars dated <= asof. A window with fewer than N+1 closes is a gap with a note, never a filled number.
+End-of-day only: the shortest window is labeled ``1d``, never ``24h``.
 """
 
 from __future__ import annotations

@@ -1,17 +1,11 @@
 """``python -m backtest.run`` — one immutable, addressable backtest run.
 
-Composes the engine's primitives (export -> replay -> episodes -> score -> metrics) rather than calling
-``replay.run.run()``, which is the pattern ``replay/compare.py`` and ``scoreboard/replay_snapshot.py``
-already follow: each caller needs a different slice of the intermediate state, and this one needs the
-timings and the roster provenance that ``run()`` prints and discards.
+Composes the engine's steps (export, replay, episodes, score, metrics, nulls, ledger) and adds
+identity: a fresh directory per run, a manifest naming the code, dials, clock, pin and rosters, and
+a registry row so trials can be counted.
 
-What it adds over ``python -m replay.run`` is IDENTITY: a fresh directory per run, a manifest that names the
-code, the dials, the clock, the pin and the rosters, and a registry row so trials can be counted.
-
-    python -m backtest.run --start 2025-09-01 --end 2026-09-14
-    python -m backtest.run --start ... --end ... --config overlays/h5-horizon-090.json \\
-        --hypothesis "H5: the exit_by horizon is the timing lever" \\
-        --decision-rule "adopt only on a plateau with sign agreement in 2+ disjoint sub-windows"
+    python -m backtest.run --start <date> --end <date> [--config <overlay.json>] \\
+        --hypothesis "..." --decision-rule "..."
 """
 
 from __future__ import annotations
@@ -57,9 +51,7 @@ from securities import master
 class MirrorClockMismatch(ValueError):
     """A supplied mirror was handed a ``clock`` it does not carry.
 
-    Raised BEFORE the run directory exists, so a refused run leaves nothing behind. The alternative —
-    honoring the argument — would label a run `public` over a record-clock tape, and no reader could
-    catch that by looking at the numbers."""
+    Raised before the run directory exists, so a refused run leaves nothing behind."""
 
 
 @dataclass(frozen=True)
@@ -72,9 +64,8 @@ class RunOutcome:
 
 
 def _write_parquet(path: Path, rows: list[dict], schema: pa.Schema) -> None:
-    """ALWAYS write, schema DECLARED — ``replay/run.py``'s F3 rule, held here too. An empty run must leave
-    an EMPTY file carrying the full schema, never nothing: nothing would leave a previous artifact beside a
-    fresh manifest, and inference on a populated run would make two runs' files disagree on types.
+    """Always write, with the declared schema: an empty run leaves an empty file with the full
+    schema, and two runs' files never disagree on inferred types.
     """
     pq.write_table(pa.Table.from_pylist(rows, schema=schema), path)
 
@@ -86,14 +77,8 @@ def _member_ids(thesis: Thesis) -> list[UUID | None]:
 def _table_counts(tables: dict[str, Any]) -> dict[str, mf.TableCounts]:
     """The mirror manifest's per-table accounting, in the run manifest's vocabulary.
 
-    The two export modes write different shapes and both are honest. The PUBLIC path already reports the
-    four numbers (rows in, rows out, rows the clock could not date, identities lost). The RECORD path
-    reports one — ``rows`` — because it is a straight copy: every row, every version, ``recorded_at``
-    untouched, nothing dropped and nothing collapsed. So ``rows_in == rows_out == rows`` there is an
-    identity of that path, not an assumption about it, and stating it keeps the run manifest equally
-    informative in both modes rather than silent on the common one.
-
-    A table whose entry carries neither shape is skipped rather than guessed at."""
+    An entry with ``rows_in`` is taken as is; one with only ``rows`` (a straight copy) becomes
+    ``rows_in == rows_out == rows``. An entry with neither is skipped rather than guessed at."""
     out: dict[str, mf.TableCounts] = {}
     for table, c in (tables or {}).items():
         if not isinstance(c, dict):
@@ -130,24 +115,13 @@ def execute(
 ) -> RunOutcome:
     """Run one backtest end to end and leave an immutable, registered artifact behind.
 
-    Read-only over Postgres; writes only into this run's own directory. No row of any kind reaches
-    ``calls`` — a simulated call is never the record.
-
-    **THE CLOCK IS A PROPERTY OF THE MIRROR, AND THIS RUN INHERITS IT.** ``clock`` is therefore only an
-    instruction for the export this run performs itself; with a SUPPLIED ``mirror_dir`` the axis is already
-    baked into the Parquet, so passing a disagreeing one raises ``MirrorClockMismatch`` before any work is
-    done and passing the agreeing one is a no-op. ``None`` means "whatever the mirror is" and is what a
-    sweep's points pass — which is what makes "every point of a sweep swept one tape on one clock" true by
-    construction rather than by every caller remembering to repeat itself.
-
-    ``known_at_mode`` is DERIVED from that clock, never accepted as a flag of its own. On the public clock
-    ``recorded_at`` means "when this became public", so the honest transaction cap is the end of each
-    session (``lockstep``) — asking "what was disclosed by the end of day T?". On the record clock the
-    run-wide determinism pin stays (``pin``). Two flags could disagree; one derivation cannot.
+    Writes only into this run's own directory; nothing reaches ``calls``. The clock belongs to the
+    mirror: with a supplied ``mirror_dir``, ``clock=None`` inherits it and a disagreeing ``clock``
+    raises ``MirrorClockMismatch``. ``known_at_mode`` is derived from the clock: ``lockstep`` on
+    public, ``pin`` on record.
     """
     now = now or datetime.now(timezone.utc)
-    # derived ONCE and shared by the ledger's banner and the manifest — two places naming "which dials
-    # moved" from two derivations is two places for them to disagree
+    # derived once and shared by the ledger's banner and the manifest, so the two cannot disagree
     diff = overlay_diff(cfg)
     # Resolved BEFORE the run directory exists: a refused run must leave nothing behind, not an orphan
     # directory that a later `mkdir(exist_ok=False)` would then collide with.
@@ -162,26 +136,18 @@ def execute(
         run_clock: Literal["record", "public"] = supplied
     else:
         run_clock = clock or "record"
-    # DERIVED, never a flag. See the docstring. `run_clock`, never the `clock` PARAMETER, is what every
-    # consumer below reads — the parameter is nullable ("inherit") and passing it on would put a None into
-    # the ledger's banner and the manifest.
+    # Every consumer below reads `run_clock`, never the nullable `clock` parameter.
     known_at_mode: Literal["pin", "lockstep"] = "lockstep" if run_clock == "public" else "pin"
-    # the CLOCK is part of the id: the same grid under the same hypothesis on both axes is two
-    # measurements run back to back, and without it they collide inside the timestamp's one-second
-    # resolution (see backtest/manifest.py::make_run_id)
-    # the WINDOW START joins the id (S1): a tiling pass launches one point's window runs concurrently, so
-    # they differ only by window and would otherwise land in the same second with the same everything else
+    # clock and window start are in the id so runs launched together in one second do not collide
     run_id = mf.make_run_id(
         cfg, hypothesis=hypothesis, now=now, clock=run_clock, window_start=start
     )
     out = store.create_run_dir(run_id, root)  # raises if it somehow already exists
 
     timings: dict[str, float] = {}
-    # ONE FROZEN MIRROR, optionally SHARED (B7). A sweep exports once and points every variant at the same
-    # Parquet files, which is what makes a metric delta attributable to the dial rather than to the tape
-    # moving underneath it -- `replay/compare.py` has held that discipline since the first sweep. The run
-    # directory then holds its outputs but no copy of the facts, and `mirror.hash` in the manifest is what
-    # ties them together: two runs quoting one mirror hash provably swept the same facts.
+    # One frozen mirror, optionally shared: a sweep exports once so a delta is attributable to the
+    # dial, not the tape. A shared mirror's facts are not in the run directory; `mirror.hash` ties
+    # them.
     mirror = Path(mirror_dir) if mirror_dir else out
     t0 = time.perf_counter()
     if mirror_dir is None:
@@ -200,14 +166,8 @@ def execute(
         theses = {t.id: t for t in thesis_repo.list_all(conn, workspace=tenant_id)}
 
         t0 = time.perf_counter()
-        # B5b — the theses are independent, so the sweep fans out by thesis over the SAME frozen
-        # mirror. `workers=1` takes the serial harness untouched; N>1 is byte-identical by test, and the
-        # wall clock is bounded by the LARGEST thesis rather than by N (see backtest/parallel.py).
-        #
-        # `mirror`, NOT `out`. Every worker opens the mirror by PATH (it is a fresh process), so under a
-        # shared mirror (B7) handing it the run directory would point each worker at a directory holding
-        # no facts. The two were the same expression until a sweep could share one export, which is
-        # precisely the kind of silent breakage a textual merge of B5b and B7 cannot see.
+        # Fans out by thesis (backtest/parallel.py). `mirror`, not `out`: each worker opens the
+        # mirror by path, and under a shared mirror the run directory holds no facts.
         result = replay_all_parallel(
             conn,
             mirror,
@@ -241,9 +201,8 @@ def execute(
         )
         timings["metrics_s"] = round(time.perf_counter() - t0, 2)
 
-        # B4 — the two nulls and the pooled view. They run on the SCORED layer (RealizedPrices only, no
-        # point-in-time view is reopened), so K draws per episode cost priced windows rather than replays.
-        # The seed defaults to the run_id, so a run reproduces its own draws and two runs never share them.
+        # The two nulls and the pooled view, priced on the scored layer. The seed defaults to the
+        # run_id, so a run reproduces its own draws and two runs never share them.
         t0 = time.perf_counter()
         seed = null_seed or run_id
         sessions = sorted({s.asof for snaps in result.timelines.values() for s in snaps})
@@ -254,10 +213,8 @@ def execute(
         nulls = draw_nulls(
             episodes,
             realized,
-            # the roster AS OF the entry date. `basket_snapshot` history begins 2026-09-15, so for any
-            # earlier window this is the harness's own documented fallback to today's basket -- the real
-            # arm and its null then draw from the SAME counterfactual roster, which is the symmetric and
-            # honest choice, and is said out loud on the surface rather than only here.
+            # the live basket, whatever the date: the real arm and its null draw from the same
+            # roster
             roster_at=lambda tid, _d, _r=rosters: _r.get(tid, []),
             sessions=sessions,
             seed=seed,
@@ -278,27 +235,17 @@ def execute(
             arrow_schema(Outcome),
         )
         store.write_metrics(out, metrics)
-        # The SERVING copy of the episodes (B6). The Parquet file above is the analytical artifact -- a
-        # reviewer opens it in DuckDB -- but reading it back needs pyarrow, which the LEAN api image
-        # deliberately does not carry (only the sig/fork images bake the `.[replay]` extra). Writing the
-        # same rows as JSON is what lets the `/backtest` route serve a run on ANY tier without importing
-        # the replay stack, exactly as the Scoreboard's (retired) replay panel served ONE JSON artifact. Same
-        # `model_dump(mode="json")` rows, so the two files cannot disagree.
+        # The serving copy of the episodes: the `/backtest` route reads JSON so it needs no pyarrow.
+        # Same `model_dump(mode="json")` rows as the Parquet, so the two cannot disagree.
         store.write_metrics(
             out, {"episodes": [e.model_dump(mode="json") for e in episodes]}, name="episodes.json"
         )
 
-        # B6 — THE LEDGER: the same episodes grouped by thesis, in the Scoreboard's own wire vocabulary,
-        # so the `/backtest` surface renders its drill-down through the SAME components the Scoreboard's
-        # ledger uses instead of a parallel set that could drift. Written here, by the process that holds the DB
-        # connection, because the run is immutable: the tickers a run reports are the ones it resolved,
-        # not whatever the master says the day somebody opens it. See backtest/ledger.py.
+        # The ledger (backtest/ledger.py). Identity is resolved here, by the process that holds the
+        # DB connection, so a run reports the tickers it resolved, not today's.
         t0 = time.perf_counter()
         sids = {ep.security_id for ep in episodes}
-        # ...and every name a TRIGGER fired on, because the ledger's Why cell resolves those to their
-        # own ticker and issuer CIK. On a theme thesis the trigger's security is often not the armed
-        # member, so leaving them out would silently dash the evidence links on exactly the rows that
-        # most need them (#6).
+        # ...and every name a trigger fired on, which may not be the armed member (invariant #6).
         sids |= {
             tr.security_id
             for snaps in result.timelines.values()
@@ -330,16 +277,10 @@ def execute(
             window_end=end,
             pin=pin,
             generated_at=now,
-            # maturity is judged against the DATA edge, not the window end: scoring reads forward
-            # without the pin (the no-lookahead rule binds the DECISION, not the measurement of it), so
-            # an episode whose exit_by has elapsed in market time is judged — the same rule, and the
-            # same market-time definition, the Scoreboard's own snapshot uses.
+            # maturity is judged against today's market date, not the window end: scoring reads
+            # forward without the pin (no-lookahead binds the decision, not its measurement)
             matured_asof=market_today(),
-            # `run_clock`, NOT the `clock` parameter. B6 wrote this line when `clock` was a local constant
-            # and CW turned it into a nullable ARGUMENT meaning "inherit the mirror's"; git merged both
-            # cleanly because the two edits never touched the same line. A sweep point passes no clock, so
-            # the ledger's banner would have read `None` — the same shape as the B5b/B7 `out`/`mirror`
-            # merge, found the same way (auditing every use of the renamed name, not by a conflict marker).
+            # `run_clock`, not the nullable `clock` parameter
             clock=run_clock,
             config_hash=config_hash(cfg),
             code_sha=mf.resolve_code_sha(),
@@ -382,9 +323,8 @@ def execute(
             code_sha=mf.resolve_code_sha(),
             window_start=start,
             window_end=end,
-            # Both read off the MIRROR, never off an argument — see execute()'s docstring. A manifest
-            # that names an axis the Parquet does not carry is the one error nobody could catch by
-            # reading the numbers.
+            # Both derive from the mirror's clock, never from an argument (see execute()'s
+            # docstring).
             clock=run_clock,
             known_at_mode=known_at_mode,
             pin=pin.isoformat(),
@@ -398,13 +338,9 @@ def execute(
             overlay_path=overlay_path,
             workers=workers,
             theses=entries,
-            # `mirror`, not `out`: under a shared mirror (B7) the facts do not live in the run directory,
-            # and hashing an empty directory would make every point of a sweep claim the same vacuous
-            # hash -- destroying the one property that makes a config delta attributable.
-            # ...and the mirror's OWN accounting rides with the hash: WHICH tables were excluded, which
-            # detectors that blinded, and B2's per-table counts (rows in/out, rows the public clock could
-            # not date, identities lost). A run that saw a hole in the tape must say how big it was —
-            # naming the hash alone would leave the reader to go and find the mirror to find out.
+            # `mirror`, not `out`: under a shared mirror the run directory holds no facts to hash.
+            # The mirror's own accounting (excluded tables, blinded detectors, per-table counts)
+            # rides along.
             mirror=mf.MirrorInfo(
                 hash=mf.mirror_hash(mirror),
                 tables=_table_counts(mirror_manifest.tables if mirror_manifest else {}),
@@ -442,15 +378,13 @@ def execute(
                 n_theses=manifest.n_theses,
                 n_episodes=manifest.n_episodes,
                 dials_moved=sorted(manifest.overlay_diff),
-                # ...and the value each moved dial took, so the picker can name this run's arm off the
-                # registry row alone. `overlay_diff` is `{dial: {"default", "run"}}` (config_overlay.py):
-                # the "run" side is what this run threaded, which is what names the arm.
+                # the value each moved dial took (the "run" side of `overlay_diff`)
                 dial_values={k: v["run"] for k, v in manifest.overlay_diff.items()},
             ),
             root,
         )
-        # The roster caveat is said out loud, exactly as `replay.run` says it — silence means every thesis
-        # replayed on a real point-in-time roster.
+        # The roster caveat is printed; silence means every thesis replayed on a point-in-time
+        # roster.
         note = result.note()
         if note:
             print(f"ROSTER: {note}")
@@ -484,11 +418,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--clock",
         choices=("record", "public"),
-        # DEFAULT None, not "record". The default lives in `execute` and nowhere else, which is what makes
-        # --mirror-dir inherit: a parser default of "record" is indistinguishable from the operator
-        # TYPING "record", so it had to be dropped when a mirror was supplied -- and dropping it meant a
-        # --clock that disagreed with the mirror was silently ignored instead of refused, exactly against
-        # what this help text promises.
+        # None, not "record": the default lives in `execute`, so --mirror-dir can inherit and a
+        # typed --clock that disagrees with the mirror is refused.
         default=None,
         help=(
             "which clock the facts enter on -- a property of the MIRROR this run exports. 'record' = "
@@ -595,9 +526,7 @@ def main(argv: list[str] | None = None) -> int:
             pin=pin,
             cfg=cfg,
             overlay_path=args.config,
-            # UNCONDITIONAL. `execute` resolves None as "inherit the mirror's clock, else record", and
-            # refuses a clock that disagrees with a supplied mirror -- which is only reachable if the flag
-            # actually gets there.
+            # passed unconditionally, so `execute` can refuse one that disagrees with the mirror
             clock=args.clock,
             mirror_dir=args.mirror_dir,
             pass_id=args.pass_id,

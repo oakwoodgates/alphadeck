@@ -1,26 +1,9 @@
-"""What a REPAIR may touch in the two platform value tables (V2 W2d), stated once for both repairs.
+"""What a repair may touch in the two platform value tables, stated once for both repairs.
 
-``fact_shares_outstanding`` and ``fact_cash_burn`` hold PLATFORM VALUES (``docs/PLATFORM_VALUES.md``): one value per
-company for everyone, in the data tenant, set by the machine from a clean filing or by the steward. A repair CLI
-(``pipeline.repair_shares_cover_dates``, ``pipeline.repair_filing_dates``) appends versions to fix a stored row's
-date or dating. Three rules keep it from undoing V2:
-
-1. **The data tenant only.** A row under any other tenant is read by nobody (every read of a DATA table names the
-   data tenant), so the repair lists it as ``outside_data_tenant`` and never judges or writes it. Each append
-   calls ``domain.scopes.require_write_tenant`` first.
-2. **The steward's decisions stand.** A fact (one ``source_ref``) any of whose versions a ``platform_value_decision``
-   names (an approve or correct, standing or undone), or whose versions include one set aside
-   (``db.set_aside``), is the steward's: listed as ``steward_decision``, never judged, never written. Restating an
-   undone version would read again the value the steward took back (an appended version is never set aside);
-   restating a standing one would detach the version the decision names from the value shown. The same holds for
-   a share count a STANDING stale-company decision (``stale_company_decision``, migration 0232) was made on while
-   it still applies (no share-count version written after it): a restating version would end that decision
-   silently (``platform_values.stale.applies``).
-3. **The change stamp.** Every company an ``--apply`` appends to is stamped changed (``db.change_stamp.mark_changed``)
-   inside the repair's own transaction, before its commit: a repair holds the repair lock, not the company write
-   lock whose release stamps.
-
-Reads only. The SQL is module constants plus ``db.set_aside``'s registered literal (never caller input).
+A row outside the data tenant is listed as ``outside_data_tenant``, never judged or written: no read
+shows it. A fact the steward decided on is listed as ``steward_decision``, never judged or written:
+a version a ``platform_value_decision`` names (standing or undone), a version set aside, or a share
+count a standing stale-company decision was made on while it applies. Reads only.
 """
 
 from __future__ import annotations

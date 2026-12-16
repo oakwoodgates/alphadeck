@@ -1,26 +1,9 @@
-"""The Admin "Users" tab (``/admin/users``, docs/AUTH.md "The Users tab"): accounts and workspaces, and four writes.
+"""The Admin "Users" tab (docs/AUTH.md, "The Users tab"): accounts and workspaces, and their writes.
 
-What it shows: every account (role, workspace, whether it is disabled, when it was last seen, its live sessions,
-its live personal tokens and connected apps by name and scope, whether it set a webhook, its allowance use today
-and on each earlier market day the table still holds), every workspace (members, the three caps and the counts
-against them, how many of its companies wait in the onboarding queue) and one line of platform totals. What it does: create a user, disable and enable one, change a role, set a workspace's caps.
-Each is the same function ``python -m pipeline.users`` runs (``pipeline/users.py``, ``app/auth.py``), so the CLI
-and the page cannot disagree; reset-password, another user's tokens and the OAuth clients stay CLI-only.
-
-SESSION ONLY, the read included: ``require_steward_session`` sits on the router, so a bearer (a steward's full
-token, a read-only token, a connected app, the system token) answers 403 on every route here. No token and no
-agent reads the users' emails or changes an account.
-
-These are the one kind of Admin write that is NOT a decision on platform data: they act on accounts and on a
-workspace's ``tenant`` row by id, never on "the caller's workspace" (no workspace dependency is used here).
-
-Every write runs in ONE transaction that makes the change and appends one ``account_audit`` row (migration 0223:
-who, what, before and after; never a password or a hash). A refusal raises inside that transaction, so it writes
-neither. A request that changes nothing (disabling a disabled account) writes neither and answers with the row as
-it stands. Nothing here deletes a sign-in row: disable stamps ``disabled_at`` and enable clears it.
-
-No response carries a hash, a token or a webhook URL. The one secret is a new account's generated password, in the
-create reply only (``Cache-Control: no-store``), never stored in the clear and never shown again.
+Browser session only (``require_steward_session`` on the router): every bearer answers 403. The
+writes call the same functions as ``pipeline.users``. Each write is one transaction that also
+appends an ``account_audit`` row (never a password or hash); a no-op writes nothing. No response
+carries a hash, token or webhook URL; a new account's generated password appears once.
 """
 
 from __future__ import annotations

@@ -1,23 +1,10 @@
-"""Fund-ticker resolution — the MUTUAL-FUND/ETF sibling of ``sec_tickers``.
+"""Fund-ticker resolution: the mutual-fund and ETF sibling of ``sec_tickers``.
 
-An ETF ticker (LIT / URA / ARKK) is not an operating company: it names a fund-trust SERIES, so it has no
-row in ``company_tickers_exchange.json`` and no operating CIK. The SEC's ``company_tickers_mf.json`` is
-the fund table: ``{cik, seriesId, classId, symbol}`` rows mapping a fund symbol to its TRUST CIK + the
-series/class ids. The seriesId is the load-bearing half — N-PORT holdings file PER SERIES (LIT and URA
-share trust CIK 1432353; only the seriesId tells them apart).
-
-Deliberately ON-THE-FLY (ETF Sleeve, Slice 2a — a locked decision): the resolved trust CIK is NEVER
-written into the master's ``cik`` column — extraction/companyfacts key on ``cik`` and a trust CIK there
-would mislead them (a sleeve row stays ``cik=None``). Resolution happens at the operator's holdings
-click, nothing is back-filled.
-
-Mirrors ``sec_tickers``'s cache discipline exactly: the RAW payload cached once on disk (one file, one
-GET, cache-first forever); tests pass a fixtures dir; ``CacheMiss`` when uncached with live pulls off.
-Shared property with ``sec_tickers``: a fund launched AFTER the cache was written won't resolve until
-the cache file is refreshed — the weekly company-list refresh (``pipeline.populate_master --live --apply``,
-the cron sidecar's Saturday job) re-pulls it (``refresh``); deleting
-``data/sec_cache/company_tickers_mf.json`` still forces a re-pull on the next resolve.
-"""
+An ETF ticker names a fund-trust series, with no operating CIK. SEC's ``company_tickers_mf.json``
+maps a fund symbol to its trust CIK and series and class ids; the series id tells funds of one trust
+apart (N-PORT files per series). The trust CIK is never written to the master's ``cik``. Cache
+discipline mirrors ``sec_tickers``: the raw payload cached once, ``CacheMiss`` when uncached with
+live pulls off."""
 
 from __future__ import annotations
 
@@ -53,12 +40,9 @@ def resolve(
     allow_live: bool = False,
     user_agent: str | None = None,
 ) -> FundIdentity | None:
-    """Resolve a fund ticker to its ``FundIdentity`` from the SEC MF table. Cache-first.
-
-    Returns ``None`` if the symbol isn't in the (cached) table — the honest "not an SEC-registered
-    fund" answer, never a guess (INVARIANT #11: exact mappings only). Raises ``CacheMiss`` if the table
-    itself isn't cached and live pulls are disabled.
-    """
+    """Resolve a fund ticker to its ``FundIdentity`` from the SEC MF table, cache-first. ``None``
+    when the symbol is not in the table, never a guess (invariant #11). ``CacheMiss`` when the table
+    is not cached and live pulls are off."""
     ticker = ticker.upper()
     cache_dir = cache_dir or _DEFAULT_CACHE
     path = cache_dir / "company_tickers_mf.json"
@@ -85,12 +69,9 @@ def resolve(
 
 
 def refresh(*, cache_dir: Path | None = None, user_agent: str | None = None) -> int:
-    """Replace the cached fund table with SEC's CURRENT ``company_tickers_mf.json`` — ONE live GET, written
-    ATOMICALLY (a temp file renamed over the old copy, so ``resolve`` never reads a half-written file). Returns
-    the payload's row count. The weekly company-list refresh calls it (``pipeline.populate_master --live
-    --apply``), so a fund launched since the last copy resolves at the operator's next holdings click. Writes
-    NOTHING to the master: a fund still enters it only through the surface-ETF flow (the locked on-the-fly
-    decision above). Raises on any HTTP or shape failure; the old copy is kept then."""
+    """Replace the cached fund table with SEC's current ``company_tickers_mf.json``: one live GET,
+    written atomically, so ``resolve`` never reads a half-written file. Returns the row count.
+    Writes nothing to the master. Raises on any HTTP or shape failure, keeping the old copy."""
     raw = _fetch_live(user_agent)
     if not isinstance(raw, dict) or not isinstance(raw.get("fields"), list):
         raise ValueError("SEC company_tickers_mf.json: unexpected shape (no fields list)")

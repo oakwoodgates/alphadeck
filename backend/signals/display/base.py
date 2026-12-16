@@ -1,13 +1,10 @@
 """The display-signal seam: read-only computed indicators, structurally OFF the call path.
 
-A display signal is context the operator reads (price vs its 50/200-day SMA, the 52-week range, …);
-it is NEVER a ``SignalEvent`` — it has no ``role``, cannot fire, arm, veto, or grade, and nothing in
-``pipeline/`` or ``calls/`` consumes this package. The bound is structural (the explain-seam idiom):
-this package never imports the detector seam (``signals.base``/``signals.registry``), the call
-domain (``domain.signal``), a DB driver, or a repository — a member is a pure function of the
-point-in-time view it is handed. Display output is also never persisted: the daily cron's
-``record_if_changed`` canonicalizes the whole domain CallCard, so a day-varying display field there
-would append a call-of-record row every night. See ``docs/DISPLAY_SIGNALS.md``.
+A display signal is context the user reads, never a ``SignalEvent``: it cannot fire, arm or grade.
+This package never imports the detector seam, the call domain, a DB driver or a repository; a
+member is a pure function of the point-in-time view it is handed. Display output is never persisted
+on the recorded CallCard, where a day-varying field would append a row nightly.
+See ``docs/DISPLAY_SIGNALS.md``.
 """
 
 from __future__ import annotations
@@ -143,11 +140,9 @@ DisplayFn = Callable[[DisplayPointInTimeData, UUID, date], DisplaySignal | None]
 class DisplayMember:
     """One registered display member with the read-only contract.
 
-    ``horizons`` is REQUIRED (no default): ``{fact table: max days before asof the member reads, or
-    None = unbounded}`` — a STATIC mapping from the module's own ``LOOKBACK_DAYS``-style dials (the
-    seam cannot import ``CallConfig``). The display point-in-time view's read bound for a table is
-    DERIVED from these declarations, so a member with none fails the registry test, never a
-    truncated read (``signals/horizons.py``)."""
+    ``horizons`` is required: ``{fact table: max days before asof the member reads, or None =
+    unbounded}``, a static mapping from the module's own lookback constants. The display view's read
+    bound per table is derived from these declarations (``signals/horizons.py``)."""
 
     name: str
     compute: DisplayFn

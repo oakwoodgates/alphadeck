@@ -1,66 +1,9 @@
-"""X5 — WHERE A NIGHTLY PASS SPENDS ITS TIME, ITS REQUESTS AND ITS MEMORY: the ``timings`` block on every run
-artifact (``pipeline/cron_run_log.py``) and one summary line in the printed report. MEASUREMENT ONLY — it
-never changes what is ingested, recorded, paged or scored, and nothing reads it back into the pass.
+"""Where a nightly pass spends its time, requests and memory: the ``timings`` block on every run
+artifact and one summary line in the report. Measurement only: nothing reads it back into the pass.
 
-Why it exists: the cron is about to grow (more names, more theses) and move from a laptop to a server, and
-two questions had no answer — where does a pass spend its time and memory, and how does that scale? Before
-X5 the artifact carried the pass's start and finish and a per-thesis EDGAR fetch count, nothing per leg.
-
-THE MODEL. One ``PassTimer`` per pass, made ACTIVE for the pass (``activate`` — a ``ContextVar``, the seam in
-``ingest/instrument.py``), so the call sites need no new parameter and are a no-op wherever no pass runs:
-
-- ``per_thesis(theses)`` wraps the per-thesis loop's iterable: each thesis is a SCOPE, and every leg timed
-  while it is open is that thesis's.
-- ``timed(leg)`` wraps a call: per thesis ``form4`` / ``form8k`` / ``schedule13`` / ``filing_index`` /
-  ``price`` / ``fund_shares`` (``ingest_thesis``, summed over the thesis's names), ``submissions`` (the EDGAR client's
-  submissions-index reads, whichever leg made them), ``company_lock`` (W1 — a deferred company's bounded
-  wait for another writer's per-company lock; absent on the common night), ``fundamentals`` (the Q17
-  refresh), ``call`` (the
-  assemble), ``notify`` (a transition push) and ``record`` (``record_if_changed`` + its commit); per pass
-  ``benchmarks``, ``baselines`` (the previous-artifact reads), ``digest`` (the Q13 newly-armed digest: its
-  re-arm history read + the push, only on a pass with newly armed names), ``split_scan``, ``rename_probe``,
-  ``successor_scan``, ``amendment_sweep`` (R8-B, before the loop), ``amendment_scan`` (R8-A), ``hold_scan``
-  (0082, the held insider rows), ``self_audit``,
-  ``artifact_write``, ``health_page``,
-  ``shell_sweep``, ``spac_radar``, ``fund_radar``.
-- ``note(kind, n)`` counts on the innermost open leg: ``sec_live`` / ``sec_cached`` / ``sec_cached_404``
-  (the EDGAR client's network decisions — the cron's freeze detector ``edgar_fetches`` counts the same
-  ``sec_live`` decisions), ``http:<host>`` / ``http_retry:<host>`` (every attempt of the polite GET: the
-  Yahoo price pulls are ``http:query1.finance.yahoo.com`` / ``query2``), ``rate_wait_s`` (seconds slept by a
-  proactive rate limiter).
-
-EXCLUSIVE TIME. A leg's seconds are its SELF time: a leg timed inside another (a ``submissions`` read inside
-the Form 4 leg) is subtracted from the outer one, so nothing counts twice — a thesis's legs sum to its
-``total_s`` and the pass's legs sum to the pass's ``total_s``. Time no leg claimed is ``other``: per thesis
-the master reads, the tape-edge / delisting reads, the feed-recency judgment and the prior-call read; at the
-pass level everything between the legs.
-
-FAIL-OPEN. Every timer operation runs in its own ``try``: a fault is recorded in ``errors`` (capped) and the
-work runs exactly as it would have. Instrumentation never fails a pass or a thesis.
-
-NEAR-ZERO OVERHEAD. Legs only — one ``perf_counter`` pair per leg per name, never per row or per filing; a
-counter is a dict increment.
-
-CONCURRENT FETCHES (v2, 2026-10-21). The fetch-ahead (``pipeline/fetch_ahead.py``) runs a thesis's vendor
-reads on WORKER threads while the writer thread ingests. A worker never touches this meter: each fetch job
-runs under its own CHILD meter (``in_worker``), and the writer thread ``absorb``s the child when it takes
-the job's result — so the meter itself is only ever used by one thread. What a child carries lands two ways:
-
-- its COUNTS merge into the thesis's counts under the SAME legs the serial walk noted them on (a worker's
-  submissions fetch is ``submissions: sec_live``, its Form 4 documents ``form4: sec_live``, its price pull
-  ``price: http:query1.finance.yahoo.com``) — so every request is counted exactly once, on its usual leg;
-- its SECONDS go to ``concurrent_s`` (per thesis and summed per pass): worker-seconds by leg, which overlap
-  each other and the writer, so they are NOT part of ``legs`` (the exclusive-time sum stays exact). The
-  writer's own wait for a fetch is the ``fetch_wait`` leg. ``concurrent_s`` divided by the thesis's wall time
-  is the concurrency actually achieved.
-
-MEMORY. ``peak_rss_kb`` = ``getrusage(RUSAGE_SELF).ru_maxrss`` (KB on Linux) — the PASS process's peak: the
-sidecar runs each pass as its own ``python -m pipeline.daily``, and the Admin "Run daily now" runs it in a
-spawned child (``pipeline/bounded_pass.py``), so in both cases the process measured IS the pass.
-``peak_rss_children_kb`` is ``RUSAGE_CHILDREN`` (the largest reaped child of the pass process; the pass
-spawns none today). Each thesis records the peak and the CURRENT RSS (``/proc/self/statm``) at its end, so
-growth across the loop is visible. ``resource`` and ``/proc`` do not exist on Windows: those fields are
-``null`` there, never a crash.
+One ``PassTimer`` per pass, active through a ``ContextVar``, so call sites are a no-op outside a
+pass. A leg's seconds are self time, so legs sum to ``total_s``. Worker threads use a child meter
+(``in_worker``) that the writer ``absorb``s. Every operation is fail-open.
 """
 
 from __future__ import annotations
@@ -100,7 +43,7 @@ _log = logging.getLogger("alphadeck.cron")
 
 T = TypeVar("T")
 
-# v2 (2026-10-21): the fetch-ahead's worker time — the `fetch_wait` leg and the `concurrent_s` blocks.
+# v2 added the fetch-ahead's worker time: the `fetch_wait` leg and the `concurrent_s` blocks.
 SCHEMA_VERSION = 2
 OTHER = "other"  # time (and counts) no named leg claimed
 _MAX_ERRORS = 20
@@ -272,10 +215,9 @@ class PassTimer:
         bucket[kind] = bucket.get(kind, 0) + n
 
     def absorb(self, child: PassTimer) -> None:
-        """Fold a WORKER job's child meter (``in_worker``) into the scope open now — the current thesis, else
-        the pass: its counts merge under their own legs (each request counted once, on its usual leg), its
-        seconds into ``concurrent_s`` (overlapping worker time, outside the exclusive ``legs``). Called by the
-        writer thread only, after the job finished — the child is no longer written by anyone."""
+        """Fold a worker job's child meter into the scope open now (the current thesis, else the
+        pass): counts merge under their own legs, seconds into ``concurrent_s``. Writer thread only,
+        after the job finished."""
         frame = self._stack[-1] if self._stack else None
         row = frame.thesis if frame is not None else self._thesis
         child_counts: dict[str, dict[str, float]] = {}
@@ -292,7 +234,7 @@ class PassTimer:
         self.errors.extend(child.errors[: max(0, _MAX_ERRORS - len(self.errors))])
 
     def snapshot(self) -> dict:
-        """The ``timings`` block as of NOW (see the module docstring for every field)."""
+        """The ``timings`` block as of now."""
         total: float | None = None
         if self._t0 is not None:
             try:
@@ -404,11 +346,10 @@ def deactivate(token: Token | None) -> None:
 
 
 def in_worker(fn: Callable[..., T]) -> Callable[..., tuple[T, PassTimer | None]]:
-    """Wrap ``fn`` for a WORKER thread (the fetch-ahead's pool). Decided in the SUBMITTING thread: with a pass
-    meter active there, each call runs inside a fresh ``contextvars.Context`` whose active meter is a new
-    CHILD meter, and returns ``(result, child)`` for the submitter to ``absorb``; with none, ``(result,
-    None)``. The worker never sees the pass meter (it is not thread-safe, and need not be). Exceptions from
-    ``fn`` pass through unchanged (the child's counts are then lost — fail-open, never a failed fetch).
+    """Wrap ``fn`` for a worker thread, decided in the submitting thread: with a pass meter active,
+    each call runs in a fresh context under a new child meter and returns ``(result, child)`` for
+    the submitter to ``absorb``; with none, ``(result, None)``. The worker never sees the pass meter
+    (it is not thread-safe). Exceptions from ``fn`` pass through.
     """
     metered = ACTIVE.get() is not None
 
@@ -439,10 +380,10 @@ def absorb(child: PassTimer | None) -> None:
 
 
 def per_thesis(theses: Iterable[T]) -> Iterator[T]:
-    """Yield every item of ``theses`` unchanged, each inside its own thesis scope on the active meter (one
-    ``id`` + ``name`` per item, read with ``getattr``). The scope closes when the loop asks for the next
-    item, leaves (``continue`` / ``break`` / an exception) or ends — and only then is the thesis's peak RSS
-    read and the checkpoint hook (``on_thesis_end``) fed. With no active meter it is a plain pass-through.
+    """Yield every item of ``theses`` unchanged, each inside its own thesis scope on the active
+    meter. The scope closes when the loop asks for the next item, leaves or ends; only then is the
+    thesis's peak RSS read and ``on_thesis_end`` fed. With no active meter it is a plain
+    pass-through.
     """
     timer = ACTIVE.get()
     if timer is None:

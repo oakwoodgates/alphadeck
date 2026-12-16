@@ -1,27 +1,10 @@
-"""A user's FLAG on a platform value (V2 W5b; ``docs/VALUE_FLAGS.md``): "this shared share count or
-cash/burn looks wrong (or is missing)", told to the steward. A flag never changes a value; only its user and the
-steward ever see it.
+"""A user's flag on a platform value (``docs/VALUE_FLAGS.md``): "this shared share count or
+cash/burn looks wrong (or is missing)", told to the steward. A flag never changes a value; only its
+user and the steward see it.
 
-- ``POST /value-flags`` — raise a flag on one value of a company on one of your own cards (201);
-- ``GET  /value-flags`` — your own flags, open first then the newest closed, paged;
-- ``POST /value-flags/{flag_id}/withdraw`` — withdraw your own open flag (never refunds the allowance).
-
-The order of refusals on a raise: not signed in 401 (the router's gate); the steward 403 (``VALUE_FLAG_STEWARD``:
-the steward corrects on the company page); a request that does not parse 422 (FastAPI, before anything is read: a
-value type other than a share count or cash/burn, a note over ``PROSE_MAX``); a company unknown OR not on any of the
-caller's own cards 404 with ONE body (``NOT_ON_YOUR_CARDS``, read in the caller's workspace only, before any flag
-or allowance read, so it never says whether the company is on anyone else's card); an open flag by this user on
-this value 409 (nothing spent); the day's ``flag`` allowance spent 429 (``allowance.over_message``). The request
-carries only the company, the value type and an optional note: the server records the user and what was current.
-
-The lock, the duplicate check, the charge and the insert run in ONE transaction (``platform_values.flags``), which
-the route commits once; a refusal rolls it back, so a refused request spends nothing and two simultaneous identical
-requests make one row, one unit and one Slack message. The message (``notify.flags``) is built from what the
-transaction read and sent by a background task, after the commit and after the answer; Slack's failure never
-changes the answer.
-
-Mounted with ``_USER`` (``app/main.py``); raise and withdraw refuse the steward. No ``asof``: a flag is about the
-value now. Request models carry the bounded types of ``domain/text_types.py``; response models carry no limits.
+A company not on the caller's own cards is one 404. The checks, the allowance charge and the insert
+share one transaction, so a refusal spends nothing. Slack never changes the answer. Raise and
+withdraw refuse the steward.
 """
 
 from __future__ import annotations

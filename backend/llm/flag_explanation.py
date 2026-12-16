@@ -1,19 +1,10 @@
-"""The FLAG-explanation drafter — one of the six LLM seams (`llm/seams.py`).
+"""The flag-explanation drafter, one of the LLM seams (``llm/seams.py``).
 
-For an extracted **FLAG** candidate, draft a ≤2-sentence plain-English explanation of what the flagged figure
-is composed of, **grounded only in the located passage** the operator can see. It is a reading aid that sits
-*alongside* the raw passage — never the ratify, never a fact.
-
-THE BOUND (INVARIANT #3, decision #1 of the slice): the drafter may name the component figures that appear in
-the passage and the DIRECTION an adjustment implies; it must **not** state the final adjusted value. The
-operator does the arithmetic and types the number. This is enforced two ways:
-- *Structurally* — the returned string is never a field on the ratify request and never reaches ``ingest_*``
-  (the real guarantee; lives at the endpoint/wire).
-- *By prompt* — the system prompt (now in ``prompts/flag_explain.md``; the courtesy + watch-item — pull the
-  Sonnet lever if it slips).
-
-Every failure path (no key, live disabled, timeout, SDK error, ungrounded, malformed) returns
-``("", False)`` — fail-open: the facts panel works exactly as today.
+For an extracted FLAG candidate, draft a short plain-English explanation of what the flagged
+figure is made of, grounded only in the located passage. It is a reading aid beside the passage,
+never a fact. It may name the figures in the passage and the direction an adjustment implies, never
+the final adjusted value (invariant #3); the string never reaches a ratify request. Every failure
+returns ``("", False)``.
 """
 
 from __future__ import annotations

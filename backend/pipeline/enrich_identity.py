@@ -1,38 +1,12 @@
-"""First-class master IDENTITY enrichment — the standing backfill for the submissions-sourced fields.
+"""Re-enrich master identity from EDGAR submissions for a scope of names: the standing backfill.
 
-The submissions-sourced identity columns (``sector`` / ``status`` / ``category`` + the 0028 origin
-ingredients; ``exchange`` fill-if-null) are written only by ``master.enrich``, whose one production caller
-is the draft path — so a row placed before a field existed, or a thesis never re-drafted, never gets the
-field. This CLI productizes the remedy: resolve a scope to per-tenant ``{cik: security_id}`` maps and run
-the EXISTING ``workbench.enrichment.enrich_for_ciks`` over them (per-CIK isolated, commit-per-CIK resumable,
-idempotent UPDATE-in-place). Because ``master.enrich`` writes EVERY submissions-sourced column every run,
-any future field added to ``parse_identity`` + the ``enrich`` UPDATE is backfilled by re-running this same
-command — no bespoke script again (the field-generic checklist, ``docs/DISCOVERY.md`` "Identity enrichment").
+Resolves a scope (``--thesis``, ``--baskets`` (the default) or ``--universe``) to
+``{cik: security_id}`` maps and runs ``workbench.enrichment.enrich_for_ciks`` over them, so a field
+added to the submissions parse is backfilled by re-running this command. ``--live`` allows EDGAR
+fetches; otherwise an uncached CIK counts as skipped. Exit 1 when a ``--live`` run enriched nothing
+while skipping names.
 
-Scopes (bare invocation = ``--baskets``); a full re-enrich of the scope every run — deliberately no
-``--missing-only`` (a per-field "missing" predicate goes stale every time a field is added; a basket-wide
-re-run is ~a minute at the polite rate):
-
-- ``--thesis <id>`` — one thesis's resolved basket.
-- ``--baskets`` — every (non-archived) thesis's resolved members, each under its OWN tenant (theses are
-  tenant-intrinsic — the daily cron's pattern).
-- ``--universe`` — every CIK in the master (the canonical ``is_primary`` row per CIK — identity is
-  company-level, one submissions doc per CIK); takes ``--tenant-id``, defaulting to the data tenant.
-  ~10.6k docs ≈ 20–30 min at the polite rate — an explicit, rare run, never ambient.
-
-Freshness needs NO flag here: ``submissions/*`` is a mutable cache class on the R1 key-classed 12h TTL, so
-under ``--live`` a doc older than 12h re-fetches and a newer one serves (``ingest/edgar/client.py``).
-``--live`` is opt-in (cache-first default, the ``populate_master`` convention); offline, an uncached CIK
-raises ``CacheMiss`` inside the per-CIK try -> counted ``skipped``, visible on the receipt, never a false
-write. Machine-parsed identity only: no fact row, no number, no LLM, never promoted onto a member (#11/#3).
-
-Exit codes: 0 on a normal run; 1 when a ``--live`` run enriched NOTHING while skipping names (the
-``audit_identity`` scriptable-health precedent — that shape is a network/UA fault, not a quiet no-op).
-
-    python -m pipeline.enrich_identity                       # bare = --baskets, cache-first
-    python -m pipeline.enrich_identity --live                # the real backfill (needs ALPHADECK_USER_AGENT)
-    python -m pipeline.enrich_identity --thesis <uuid> --live
-    python -m pipeline.enrich_identity --universe --live [--tenant-id <uuid>]
+    python -m pipeline.enrich_identity --live [--thesis <uuid> | --universe [--tenant-id <uuid>]]
 """
 
 from __future__ import annotations
@@ -77,16 +51,12 @@ class TenantReceipt:
 def resolve_baskets_scope(
     conn: psycopg.Connection, *, thesis_id: UUID | None = None
 ) -> dict[UUID, TenantScope]:
-    """Resolve ``--thesis`` / ``--baskets`` to per-tenant scopes.
+    """Resolve ``--thesis`` / ``--baskets`` to one data-tenant scope keyed on each resolved member's
+    CIK.
 
-    Walks each thesis's RESOLVED basket members (``security_id`` set — an unresolved placement has no
-    exact member to enrich; the ``ingest_thesis`` skip), reads each id through the tenant-scoped master
-    accessor (#11/#12 — ``master.get_many``, never a raw query, never a fresh fuzzy resolve), and keys the
-    map on the row's CIK. A member with no CIK-bearing row under its tenant (an OpenFIGI-era ``resolve()``
-    row, or an ETF sleeve — a fund-trust series has no operating-company CIK) is counted ``unenrichable``:
-    there is no submissions doc to parse, and inventing one is exactly what this layer never does.
-    Archived theses are excluded (the ``list_all`` default — the daily cron's walk); tenants are
-    thesis-intrinsic, so each thesis contributes to its OWN tenant's map."""
+    The master is DATA, so every thesis feeds the data tenant's map. A resolved member with no
+    CIK-bearing master row is counted ``unenrichable``: there is no submissions doc to parse, and
+    none is guessed."""
     if thesis_id is not None:
         one = thesis_repo.get(conn, thesis_id, workspace=WORKSPACE_ANY)
         if one is None:

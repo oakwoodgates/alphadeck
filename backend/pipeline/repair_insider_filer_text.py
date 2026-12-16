@@ -1,56 +1,10 @@
-"""Repair: backfill each stored insider transaction's FILER TEXT (``ownership_nature``, ``txn_footnotes``,
-``filing_natures`` — migration 0055) onto the rows a reader can act on, so an internal transfer stored before the
-capture is screened and a private purchase gets its ledger note.
+"""Repair: backfill stored insider rows' filer text (``ownership_nature``, ``txn_footnotes``,
+``filing_natures``) so the internal-transfer screen and the private-purchase note can read history.
 
-THE DEFECTS. (1) An internal transfer — James J. Kim's AMKR shares "distributed" to his children's Sujoda
-Investments, LP, 869,565 sh @ $21.85 on 2025-02-24 — reads as a buy plus a sale. The read-time screen
-(``domain/insider_internal_transfers.py``) links the two legs on the filings' own statement of whose shares they
-report (``filing_natures``: Susan Y. Kim's purchase filing holds shares "By James J. Kim 2024 GRAT"), which the
-stored rows never carried. (2) The Event Ledger's private-purchase note (``domain/insider_private_purchases.py``)
-locates its passage in the footnotes the transaction cites (``txn_footnotes``), likewise never stored. The ingest
-captures all three on new filings; this tool records them on the history.
-
-WHICH ROWS — and why that set suffices:
-
-1. TRANSFER CANDIDATES — every code-P / code-S row on a (security, date, shares, price) signature that holds a
-   buy AND a sale of DIFFERENT reporting owners (Form 4 rows and 4/A rows alike). The screen's named-holding link
-   reads ``filing_natures`` on exactly those rows; a signature whose buy and sale share ONE owner is linked on
-   identity alone and needs no text. MEASURED on prod 2026-10-21 (read-only): 124 Form 4 rows (P 58 · S 66) and
-   2 rows of two 4/A records.
-2. PRIVATE-PURCHASE CANDIDATES — every code-P row whose OWN footnotes the note's phrase list locates
-   (``private_purchase_note``). Found by re-parsing every code-P row's cached filing (26,573 Form 4 rows + 549 4/A
-   rows on prod); only the rows the note can read are versioned.
-
-THE PLAN, MEASURED 2026-10-21 (this tool's dry run against prod, read-only, over a copy of the cron's forms cache):
-10,613 filings re-parsed -> 203 Form 4 rows (transfer 122, private purchase 86 — 5 both) + 1 4/A record WOULD be
-versioned; 255 referenced filings are not in prod's cache (507 of their candidate rows are 4/A code-P rows, 2 are
-transfer candidates) and stay bare; 0 unparseable, 0 mismatched, 1 whose filing adds nothing.
-
-A version also fills the 0054 ownership evidence (``direct_indirect``, ``shares_owned_after``) where the stored row
-lacks it — the screen's co-report rule reads ``direct_indirect`` — so one version carries all of it. A row whose
-latest version already carries the capture (``filing_natures`` not NULL) is skipped; a candidate whose filing
-gives it nothing new (no nature, no footnote, no indirect holding, evidence already present) is not versioned.
-
-MECHANISM — re-parse the CACHED filing (``forms/<accession>/<doc>``, the immutable cache class; no SEC request)
-with the SAME ``parse_form4`` the ingest uses, matched to each stored row by ``txn_seq`` and VERIFIED on date +
-code + shares (a mismatch is printed and the row left as it is).
-
-- ``fact_insider_txn`` — an append-only NEW VERSION of each target row: every column copied verbatim, only the
-  captured columns set, ``supersedes`` = the old id, ``recorded_at`` = the database ``now()`` (never backdated).
-  The as-of read serves it for any ``known_at`` at/after the run; a replay pinned earlier still reads what the
-  system held then (#1).
-- ``insider_amendment`` — a NEW VERSION of the 4/A record (every column verbatim) whose Table I rows carry the
-  captured keys; the resolver reads the newest version.
-
-RULES (the 0054 tool's, unchanged): NULL-only + idempotent (a re-run appends nothing — count the TABLE, not the
-read); safe on what it cannot do (an uncached / unparseable filing, or a mismatched row, stays bare — and a bare
-row is never screened); keep-not-delete; dry-run by default on a READ-ONLY connection; ``--apply`` writes under
-the call-of-record lock (``pipeline/run_lock.py``; exit 75 if a daily pass or backfill holds it) and verifies the
-appended counts.
-
-    python -m pipeline.repair_insider_filer_text                    # DRY-RUN, the whole tape
-    python -m pipeline.repair_insider_filer_text --ticker AMKR      # DRY-RUN, one member
-    python -m pipeline.repair_insider_filer_text --apply            # write (the operator, after a backup)
+Targets transfer candidates (a buy and a sale of different owners on one signature) and code-P rows
+whose footnotes the note locates. Re-parses each cached filing with ``parse_form4``, matched by
+``txn_seq`` and verified, and appends new versions; never deletes. NULL-only and idempotent. Dry run
+by default; ``--apply`` takes the repair lock.
 """
 
 from __future__ import annotations
@@ -464,7 +418,7 @@ def main(argv: list[str] | None = None) -> None:
             )
             if not args.apply:
                 conn.rollback()
-            else:  # S7 — the data-repair journal: one row per --apply, under the lock
+            else:  # the data-repair journal: one row per --apply, under the lock
                 data_repair_repo.journal(
                     conn,
                     tool="repair_insider_filer_text",

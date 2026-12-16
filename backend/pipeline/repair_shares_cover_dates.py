@@ -1,73 +1,11 @@
-"""``pipeline.repair_shares_cover_dates`` — correct the stored shares counts whose cover date is a filer's typo.
+"""Correct stored share counts whose cover date is a filer's typo (``cover_after_filing``,
+imported).
 
-THE GAP (found 2026-10-29 on the dev copy of prod). ``fact_shares_outstanding`` held ASLE at 52,990,947 shares
-as of 2034-03-05, ``ratified_by='auto'``, citing the 2026-06-30 10-Q (accession 0001104659-26-092710, filed
-2026-08-07). The 10-Q's own cover says "outstanding as of August 3, 2026 was 47,726,763". The 2034 row is
-AerSale's 10-K/A (0001558370-24-004010, filed 2024-03-27): its page says "as of March 5, 2024", but the
-inline-XBRL context behind the count is instant 2034-03-05. companyfacts carries it verbatim, the shares reader
-took the newest ``end``, and get-data's auto-confirm applied it under the 10-Q's URL. The reader now refuses a
-cover row dated after its own filing (``ingest.edgar.extract.cover_after_filing``); this CLI corrects what the
-old reader stored.
-
-WHICH VERSIONS. Every stored version dated after the filing its ``source_ref`` cites (the accession in the URL;
-its filing date and SEC's listed acceptance from the company's submissions index, else from a companyfacts row of
-that accession). The rule is ``cover_after_filing`` — IMPORTED, never re-stated. Such a version is one of two
-things, told apart by the companyfacts cover row it came from (same count, same date):
-
-- **a date typo** (``correct``): that row is dated after its OWN filing — the parser's refusal — or the version is
-  dated after today. ``--apply`` appends the correction;
-- **a later filing's count** (``later_filing``): that row is a genuine cover of a LATER filing than the one cited
-  (the old reader cites the latest 10-Q but takes the newest cover row, so a 10-K filed after it lends its count).
-  The count and its date are that filing's own and were public when stored; only the citation is wrong. NOTHING
-  is written: a correction from the cited filing would replace a current count with an older one.
-
-Also listed, never written: a typo the OPERATOR or a steward ratified (``operator`` — ``ratified_by`` is not
-``auto``: a carried-over ``operator`` row or a steward's email; the dry run names a steward's value as such); a typo
-whose cited filing has no single cover row of its own (``no_correction``); a version whose count matches no
-companyfacts cover row (``origin_unknown``); a fact whose cited filing is not in the documents read (``not_judged``,
-#9).
-
-V2 PLATFORM VALUES (W2d, ``pipeline.platform_repair_guard``). The table is platform data: one value per company, in
-the data tenant. So the repair judges the DATA TENANT's rows only (a row under any other tenant is listed as
-``outside_data_tenant``, never judged, never written), and a fact any of whose versions a steward decision names
-(``platform_value_decision``, standing or undone), or whose versions include a set-aside one, is the steward's:
-listed as ``steward_decision``, never judged, never written — so a value the steward undid never comes back.
-Each append calls ``require_write_tenant`` first, and ``--apply`` stamps every company it corrects changed
-(``mark_changed``) in the same transaction, before the commit.
-
-WHAT IT WRITES — one corrected version per ``correct`` fact, appended, never an UPDATE (the table carries the
-``no_update`` trigger): the value and as-of date of the CITED filing's own cover row in companyfacts (its ``accn``
-is the ``source_ref``'s accession), screened by the same rule — exactly one value on its newest date; ``source`` /
-``source_ref`` / ``ratified_by`` / ADS fields copied from the version it replaces; ``vouched`` NULL;
-``supersedes`` = that version's id; ``recorded_at`` = now (the database instant); a note naming the correction.
-The as-of read keys this table on ``source_ref`` and picks the latest ``recorded_at`` among visible versions, so
-the correction wins at every asof from its own ``valid_from``. The correction carries its count's publication
-(F9: ``filing_accession`` / ``filing_accepted`` — the cited filing's, ``ingest.shares.count_publication``); the
-table's public instant is the running max of each version's publication, else its ``recorded_at``
-(``db.public_clock``), so a history view never reads the correction before the bad version it replaced counted —
-dated 2034, that one was invisible to every view before 2034 anyway.
-
-SAFETY (the ``set_aside_fundamentals`` / ``reingest_fundamentals`` shape):
-
-- **Dry-run is the DEFAULT.** Its connection is READ ONLY and it prints every version dated after its filing:
-  company, accession, filing date, SEC's listed acceptance, stored count and date, where the count came from, the
-  cited filing's own cover line where the document is cached, and what ``--apply`` does.
-- **Cache only by default.** ``--live`` fetches the documents that are not cached (a submissions index for every
-  company, a companyfacts only for a fact dated after its filing) through the polite client and the global SEC
-  budget; nothing cached is re-fetched.
-- **The repair lock.** ``--apply`` holds the REPAIR lock (``pipeline/run_lock.repair_lock_or_exit``: the
-  call-of-record lock, then the fact-writer gate) — exit 75 when a nightly pass, a backfill or a draining company
-  writer holds it — counts the table before and after inside ONE transaction, and commits only when the
-  difference equals the plan.
-- **Idempotent.** A fact whose latest version is not after its filing needs nothing, so a second ``--apply``
-  appends zero (count the table).
-- **Provenance + journal.** ``--apply`` writes one JSON under ``data/repairs/`` (fail-open) and one
-  ``data_repair`` journal row, so the editions cut sees the repair.
-- Run ``--apply`` on prod only after a labeled backup, from the deployed image, outside 21:30-00:00 ET.
-
-    python -m pipeline.repair_shares_cover_dates                  # dry run (read-only, cache only)
-    python -m pipeline.repair_shares_cover_dates --live           # dry run, fetching uncached documents
-    python -m pipeline.repair_shares_cover_dates --apply          # append the corrected versions
+A version dated after the filing it cites is a typo (``correct``: a corrected version from the cited
+filing's own cover row is appended) or a later filing's count (``later_filing``: listed, nothing
+written). Ratified, unmatched and unjudged facts are listed only; data tenant only, steward-decided
+facts untouched. Dry run (default) is read-only and cache-only unless ``--live``; ``--apply`` takes
+the repair lock.
 """
 
 from __future__ import annotations
@@ -121,9 +59,9 @@ ORIGIN_UNKNOWN = "origin_unknown"  # the count matches no companyfacts cover row
 NOT_JUDGED = (
     "not_judged"  # the cited filing is not in the documents read (or the URL names no accession)
 )
-# V2: a steward decision names a version of the fact (or one is set aside): listed, never written
+# a steward decision names a version of the fact (or one is set aside): listed, never written
 STEWARD = guard.STEWARD
-# V2: the row is outside the data tenant: listed, never judged, never written
+# the row is outside the data tenant: listed, never judged, never written
 OUTSIDE = guard.OUTSIDE
 STATUSES = (
     CORRECT,
@@ -173,7 +111,7 @@ class Fact:
     corrected_asof: date | None = None
     cover_line: str | None = None  # the cited filing's own cover sentence (display-only evidence)
     appended_id: UUID | None = None
-    # F9: (accession, acceptance) of the filing whose cover carries the corrected count — stored on the correction
+    # (accession, acceptance) of the filing whose cover carries the corrected count
     publication: tuple[str | None, datetime | None] = (None, None)
 
 
@@ -390,7 +328,7 @@ def _classify(fact: Fact, docs: Docs, cik: int, today: date) -> None:
         else:
             fact.status = CORRECT
             fact.corrected_shares, fact.corrected_asof = got
-            # F9: the corrected count's own publication (the filing whose cover carries it, its acceptance)
+            # the corrected count's own publication (its cover's filing and acceptance)
             fact.publication = count_publication(
                 docs.cover_rows(cik),
                 listings(docs.submissions(cik) or {}),
@@ -407,11 +345,10 @@ def scan(
     client: EdgarClient | None = None,
     today: date | None = None,
 ) -> RepairResult:
-    """Read every stored version and judge each logical fact by the rule. Reads only; the caller owns the
-    connection (a dry run hands in a READ ONLY one). ``client`` = ``--live`` (fetch uncached documents).
-
-    V2: a fact outside the data tenant is listed ``outside_data_tenant``; a fact a steward decision names is
-    listed ``steward_decision`` when it would have been listed (never judged by the rule either way).
+    """Read every stored version and judge each logical fact by the rule. Reads only; the caller
+    owns the connection. ``client`` fetches uncached documents (``--live``). A fact outside the data
+    tenant is listed ``outside_data_tenant``; a steward-decided one ``steward_decision`` when it
+    would be listed.
     """
     docs = Docs(cache_dir or EdgarClient(allow_live=False).cache_dir, client)
     today = today or market_today()
@@ -519,7 +456,7 @@ def apply(conn: psycopg.Connection, result: RepairResult) -> None:
                 "vouched": None,
                 "ads_ratio": old["ads_ratio"],
                 "ads_ratio_status": old["ads_ratio_status"],
-                # W4 (0222): the exact ratio and its change date ride along, or a repair would drop a fraction
+                # the exact ratio and its change date ride along, or a repair would drop a fraction
                 "ads_shares_per_ads": old.get("ads_shares_per_ads"),
                 "ads_ratio_changes_on": old.get("ads_ratio_changes_on"),
                 # 0229: the day the ratio was read and the count's share basis ride along too
@@ -672,7 +609,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     args = p.parse_args(argv)
 
-    # W1 — a writing run excludes the nightly pass AND every company writer (pipeline.run_lock); exit 75 if busy
+    # a writing run excludes the nightly pass and every company writer (run_lock); exit 75 if busy
     lock = repair_lock_or_exit(holder=TOOL) if args.apply else None
     try:
         conn = connect()
@@ -697,7 +634,7 @@ def main(argv: list[str] | None = None) -> None:
             provenance = write_payload(build_payload(result))
             print(f"provenance: {provenance}")
             appended = sum(1 for f in result.facts if f.appended_id)
-            # S7 — the data-repair journal: one row per --apply, under the lock
+            # the data-repair journal: one row per --apply, under the lock
             data_repair_repo.journal(
                 conn,
                 tool=TOOL,

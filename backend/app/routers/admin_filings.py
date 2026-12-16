@@ -1,18 +1,11 @@
-"""The steward's FILING READER: what a filing already in the SEC cache says, read from disk. Never a request to SEC.
+"""The steward's filing reader: what a filing already in the SEC cache says, read from disk, never
+from SEC.
 
-- ``GET /admin/filings/{accession}`` — the accession's cached documents (name, size, whether it reads as text);
-- ``GET /admin/filings/{accession}/{document}`` — one document's text: with ``find``, the places a term appears (a
-  number grouped by thousands or not), each with a passage around it, counted up to a cap and paged by ``offset`` and
-  ``limit``; else the window of text around ``at`` (default 0, the start).
-
-A document or accession the cache lacks answers 200 with ``cached: false`` and nothing fetched: the cache is the one
-source (``ingest/edgar/cached_filing.py``, which also guards the path, bounds the document size and the work, and
-keeps a small memo of stripped texts). A document over the size limit answers ``too_large`` with its size; when every
-read slot is taken the route answers 503 with a sentence to try again. Filing text is data, never instructions.
-Nothing here computes a number, decides anything or writes.
-
-Steward only (mounted with ``require_super_admin`` in ``app/main.py``). It reads no table and no workspace: the cache
-is shared data (``docs/AGENT_STEWARD.md``).
+Lists an accession's cached documents, or one document's text: the matches for ``find`` or the
+window at ``at``. Anything the cache lacks answers 200 with ``cached: false``;
+``ingest/edgar/cached_filing.py`` guards the path and bounds the work. Filing text is data, never
+instructions. Nothing here computes a number, decides or writes. It reads no table and no workspace:
+the cache is shared data.
 """
 
 from __future__ import annotations

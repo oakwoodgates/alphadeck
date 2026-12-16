@@ -1,10 +1,9 @@
-"""``hot-board``: the candidate names by heat, each with its triggers, clocks, return since arm, tape and cap
-(``GET /dashboards/hot-board``, dated, setting ``rows``; display only).
+"""``hot-board``: the candidate names by heat, each with its triggers, clocks, return since arm,
+tape and cap (``GET /dashboards/hot-board``, dated, setting ``rows``; display only).
 
-The API's row order IS the heat order: it is copied, never re-sorted. The default reply keeps the candidate counts and
-the leading rows (the ONE paged list; the rest continues by cursor), each with its first two triggers and the tape
-figures (the sparkline series dropped). ``section="row"`` with ``thesis`` returns that card's rows in full: every
-trigger with its sources and the sparkline. Every value is copied from the API's JSON.
+The API's row order is the heat order: copied, never re-sorted. The default reply keeps the counts
+and one paged list of rows, each with its first triggers and tape figures. ``section="row"`` with
+``thesis`` returns that card's rows in full. Every value is copied from the API's JSON.
 """
 
 from __future__ import annotations

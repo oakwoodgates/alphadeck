@@ -1,15 +1,9 @@
-"""``/oauth/consent`` — the user's Allow / Deny for an app's sign-in request (docs/CONNECTORS.md).
+"""``/oauth/consent``: the user's Allow / Deny for an app's sign-in request (docs/CONNECTORS.md).
 
-``/authorize`` (the MCP SDK's handler over ``app.oauth.provider``) stores a pending consent and sends the browser to
-the SPA's consent page, which reads it here and posts the decision here. Mounted with ``require_user`` on the
-router (``app/main.py``), and BOTH routes accept the browser SESSION principal only: a bearer (a personal token,
-an OAuth token, the system token) can never approve a consent, so no app can approve its own request.
-
-A consent is not bound to a user until it is decided: whoever is signed in decides for THEIR account, and the row
-records who. Allow grants exactly the requested scopes this user's role may grant (never ``steward`` to a plain
-user). Expired (ten minutes), already decided, or a disabled client: 410 on read; a second decision is 409.
-Each of those refusals (and an unknown id) is counted in the steward's issue log by the signed-in user's id and a
-fixed phrase (``access_issues.app_consent_failed``).
+Both routes accept the browser session principal only, so no bearer, and so no app, can approve its
+own request. Whoever is signed in decides for their own account, and Allow grants only the requested
+scopes that user's role may grant. Each refusal is counted in the steward's issue log
+(``access_issues.app_consent_failed``).
 """
 
 from __future__ import annotations

@@ -1,67 +1,13 @@
-"""``pipeline.repair_filing_dates`` — give STORED filings their public date (F7) and share counts theirs (F9).
+"""Give stored filings their public date (SEC acceptance) and share counts their filing's
+acceptance.
 
-THE RULE (``2026-11-filings-dated-by-acceptance``, ``domain/rule_log.py``). A filing counts from when it appeared
-on EDGAR. An 8-K, 13D/G or 10-Q / 10-K submitted after 17:30 ET carries the NEXT business day's ``filingDate``
-(Regulation S-T 13(a)(2)) although EDGAR disseminated it that evening, so the ingest now stores SEC's trusted
-acceptance (``accepted``) and dates the row by its market-time date (``ingest.edgar.acceptance
-.resolve_public_acceptance`` / ``public_date``). This CLI does the same for the rows stored before the rule, and
-gives each stored share count the acceptance of the filing whose cover carries it (``ingest.shares
-.count_publication``, F9). Every judgment is the ingest's own function — IMPORTED, never re-stated.
+Reads the EDGAR cache only and judges with the ingest's own functions; a filing the cache cannot
+place keeps its filing date. ``--apply`` appends versions, never updates: 8-K and 13D/G re-dated
+versions, revenue twins with the old-date versions set aside, and restating share-count versions
+(data tenant only; steward-decided facts untouched). Dry run by default; ``--apply`` takes the
+repair lock.
 
-WHAT IT READS — CACHE ONLY, always: the EDGAR cache on disk (each company's submissions index and its cached older
-pages, a filing's cached header, companyfacts for the share counts). It never makes an SEC request (``--cache-dir``
-points it at another cache, e.g. a copy of a stack's volume). A filing the cache cannot place is listed, never
-guessed — and keeps its filing date (late, never early).
-
-WHAT IT WRITES (``--apply``) — appended VERSIONS, never an UPDATE (every table carries ``no_update``), each
-``recorded_at`` = now:
-
-- **8-K / 13D/G** (``fact_corporate_event`` / ``fact_activist_stake``): per filing whose latest version carries no
-  acceptance and whose trusted acceptance falls on an EARLIER market day than its stored ``valid_from`` — one new
-  version: the latest version's columns, ``accepted`` set, ``valid_from`` = the acceptance's market-time date. The
-  table's public instant is the FACT's newest acceptance (``db.public_clock``), so the older version moves with
-  it. ``--same-day`` also stores the acceptance on a filing whose day does not change (its night is unchanged).
-- **revenue** (``fact_fundamentals``, ``metric_key = 'revenue'``): per FILING (security, period, accession) whose
-  acceptance falls on an earlier day than its stored ``valid_from`` — one TWIN at the acceptance date (the
-  filing's current reading: its latest version not already set aside; ``accepted`` set, ``supersedes`` NULL), and
-  every version of the filing at the old date SET ASIDE (``fundamentals_set_aside``, rule family
-  ``filings-dated-by-acceptance`` — the rows are kept, never deleted; the family-less data-quality reads leave it
-  out; no revoke is offered, because revoking it alone would put the filing back at two dates), so one filing is
-  never read at two dates (a lingering old-date version would sort after the twin and win the latest-filing pick).
-  A same-day acceptance writes nothing (the filing's key cannot carry a second plain version on one date).
-- **share counts** (``fact_shares_outstanding``, F9): per fact whose latest version carries no publication and
-  whose count + date is a companyfacts cover row — one restating version (same count, date, citation,
-  ratification; ``filing_accession`` / ``filing_accepted`` set; ``supersedes`` = the version it restates). The
-  public clock then counts the fact from that filing (the running max over the fact's versions).
-
-V2 PLATFORM VALUES (W2d, ``pipeline.platform_repair_guard``). Share counts are platform data: one value per company,
-in the data tenant. So the share-count scan judges the DATA TENANT's rows only (a row under any other tenant is
-listed as ``outside_data_tenant``, never judged, never written); a fact any of whose versions a steward decision
-names (``platform_value_decision``, standing or undone), or whose versions include a set-aside one, is the
-steward's: listed as ``steward_decision``, never restated — so a value the steward undid never comes back. A
-restatement of a steward-set count (``ratified_by`` an email, no decision: a V1-path confirm) keeps its count, date
-and email and only adds the filing's acceptance; the dry run names every such row. Each share-count append calls
-``require_write_tenant`` first, and ``--apply`` stamps every company it appends to (any table) changed
-(``mark_changed``) in the same transaction, before the commit.
-
-SAFETY (the ``repair_shares_cover_dates`` / ``backfill_accepted`` shape):
-
-- **Dry-run is the DEFAULT.** Its connection is READ ONLY; it prints a summary by table, form and year (``--verbose``
-  prints every row) and, with ``--report-json PATH``, writes every decision.
-- **The repair lock.** ``--apply`` holds the REPAIR lock (``pipeline/run_lock.repair_lock_or_exit``: the
-  call-of-record lock, then the fact-writer gate) — exit 75 when a nightly pass, a backfill or a draining company
-  writer holds it — counts every table it writes before and after inside ONE transaction, and commits only when
-  each difference equals the plan.
-- **Idempotent.** A filing whose latest version carries an acceptance (or a revenue filing any of whose versions
-  does) and a share fact whose latest version carries a publication need nothing, so a second ``--apply`` appends
-  zero (count the tables).
-- **Provenance + journal.** ``--apply`` writes one JSON under ``data/repairs/`` (fail-open) and one ``data_repair``
-  journal row, so the editions cut sees the repair.
-- Run ``--apply`` on prod only after a labeled backup, from the deployed image, outside 21:30-00:00 ET.
-
-    python -m pipeline.repair_filing_dates                         # dry run (read-only, cache only)
-    python -m pipeline.repair_filing_dates --tables 8k,13d         # one or more of 8k,13d,revenue,shares
-    python -m pipeline.repair_filing_dates --apply                 # append the re-dated versions
+    python -m pipeline.repair_filing_dates --tables 8k,13d,revenue,shares
 """
 
 from __future__ import annotations
@@ -146,9 +92,9 @@ NO_COVER = (
 NOT_JUDGED = (
     "not_judged"  # shares: the company's companyfacts is not cached (or no CIK) — listed, unchanged
 )
-# shares (V2): a steward decision names a version of the fact (or one is set aside): listed, never written
+# shares: a steward decision names a version of the fact (or one is set aside): listed, not written
 STEWARD = guard.STEWARD
-# shares (V2): the row is outside the data tenant: listed, never judged, never written
+# shares: the row is outside the data tenant: listed, never judged, never written
 OUTSIDE = guard.OUTSIDE
 WRITES = (MOVE, PUBLISH)
 # listed by the dry run even without --verbose: what a repair leaves to the steward, or cannot see
@@ -396,9 +342,9 @@ def scan_revenue(conn: psycopg.Connection, cache: Cache, result: RepairResult) -
 
 
 def scan_shares(conn: psycopg.Connection, cache: Cache, result: RepairResult) -> None:
-    """Share counts (F9): the latest version of every fact, judged against its company's cover rows. V2: a fact
-    outside the data tenant is listed ``outside_data_tenant``, a fact a steward decision names ``steward_decision``
-    — neither judged nor written."""
+    """Share counts: the latest version of every fact, judged against its company's cover rows. A
+    fact outside the data tenant is listed ``outside_data_tenant``, a fact a steward decision names
+    ``steward_decision`` — neither judged nor written."""
     named = guard.steward_named_ids(conn, TABLE_OF[SHARES])
     versions = _fetch(
         conn,
@@ -493,12 +439,10 @@ def _count(conn: psycopg.Connection, table: str) -> int:
 
 
 def apply(conn: psycopg.Connection, result: RepairResult) -> None:
-    """Append every planned version (and, for revenue, the set-asides) in ONE transaction, counting each table
-    before and after; commit only when every difference equals the plan, else roll back and raise. The caller
-    holds the lock.
-
-    V2: a share-count append is refused outside the data tenant (``require_write_tenant``), and every company
-    appended to is stamped changed (``mark_changed``) in this transaction, before the commit."""
+    """Append every planned version (and, for revenue, the set-asides) in ONE transaction, counting
+    each table before and after; commit only when every difference equals the plan, else roll back
+    and raise. The caller holds the lock. A share-count append outside the data tenant is refused
+    (``require_write_tenant``)."""
     tables = {TABLE_OF[g] for g in result.groups} | (
         {"fundamentals_set_aside"} if REVENUE in result.groups else set()
     )
@@ -762,7 +706,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     args = p.parse_args(argv)
 
-    # W1 — a writing run excludes the nightly pass AND every company writer (pipeline.run_lock); exit 75 if busy
+    # a writing run excludes the nightly pass and every company writer (run_lock); exit 75 if busy
     lock = repair_lock_or_exit(holder=TOOL) if args.apply else None
     try:
         conn = connect()
@@ -795,7 +739,7 @@ def main(argv: list[str] | None = None) -> None:
             print(f"provenance: {provenance}")
             appended = sum(1 for r in result.rows if r.appended_id)
             set_aside = sum(len(r.set_aside_ids) for r in result.rows)
-            # S7 — the data-repair journal: one row per --apply, under the lock
+            # the data-repair journal: one row per --apply, under the lock
             data_repair_repo.journal(
                 conn,
                 tool=TOOL,

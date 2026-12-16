@@ -1,15 +1,10 @@
-"""The BACKGROUND EXTRACTION store (V2 W3a): the attempt record (``platform_extraction_attempt``, migration 0207)
-and the reads the gate needs (the companies on a live card, their stored periodic filings, their recent attempts).
+"""The background extraction store: the attempt record (``platform_extraction_attempt``) and the
+reads the gate needs (companies on a live card, their stored periodic filings, their recent
+attempts).
 
-Every read and write here is the DATA tenant's (``domain.scopes``): an attempt is platform bookkeeping, one record
-per company for everyone. The attempt table is append-only (``no_update``); this module offers no edit and no
-delete, and ``append_attempt`` calls ``require_write_tenant`` before it writes. No commit here: the caller owns
-the transaction. Value-free: it stores and returns rows; the rules live in ``platform_values.extraction``.
-
-``on_card_companies`` reads every workspace's baskets, but answers only company ids and the company's own master
-fields (ticker, CIK, instrument kind): no thesis, workspace, user or link label leaves it. The card count itself is
-computed in ``platform_values/cards.py`` (the one place), never rebuilt here.
-"""
+Every read and write is the DATA tenant's; the attempt table is append-only and ``append_attempt``
+calls ``require_write_tenant`` first. ``on_card_companies`` reads every workspace's baskets but
+returns only company ids and master fields. The caller owns the transaction."""
 
 from __future__ import annotations
 
@@ -45,10 +40,9 @@ def on_card_companies(conn: psycopg.Connection) -> list[dict]:
 def periodic_filings(
     conn: psycopg.Connection, security_ids: Iterable[UUID]
 ) -> dict[UUID, list[dict]]:
-    """``{security_id: [{form, accession, filed, accepted}, ...]}``: every stored 10-Q / 10-K / 20-F / 40-F, and every
-    6-K stored as carrying XBRL (migration 0221, steward W3), in the data tenant's filing index
-    (``fact_filing_index``), one row per accession (its newest version). One query.
-    """
+    """``{security_id: [{form, accession, filed, accepted}, ...]}``: every stored 10-Q / 10-K / 20-F
+    / 40-F, and every 6-K stored as carrying XBRL, in the data tenant's filing index, one row per
+    accession (its newest version). One query."""
     ids = list(dict.fromkeys(security_ids))
     out: dict[UUID, list[dict]] = {sid: [] for sid in ids}
     if not ids:

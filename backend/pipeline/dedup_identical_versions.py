@@ -1,75 +1,11 @@
-"""Repair CLI (B2): delete byte-identical bitemporal re-versions — the seed pile-up.
+"""Repair CLI: delete byte-identical bitemporal re-versions of a fact.
 
-THE GAP: before #314, the demo seed re-ran at every backend boot and re-appended every fixture fact
-(``pipeline.seed`` had no "already stored" guard). Each boot's re-append is a new VERSION of the same
-logical fact whose PAYLOAD is byte-identical to the version immediately before it — the as-of read
-(``db.bitemporal._as_of``) already dedups to the latest version per natural key, so the duplicates are
-invisible to every read, but the table keeps growing underneath: ``fact_price_eod`` measured at 516,828
-rows for ~193k distinct bars on prod (2026-09-03), ~304k of them identical later copies (UNH alone:
-87,297 rows for 561 bars). This tool removes exactly those redundant copies, nothing else.
-
-THE RULE (non-negotiable — what makes the delete unobservable): within each logical fact — partition by
-``(tenant_id, <scope column>, <natural key columns>)``, ordered by ``(recorded_at, id)`` — a row whose
-PAYLOAD (every column except ``id`` and ``recorded_at``) is identical to the row IMMEDIATELY BEFORE it is
-a redundant copy. **Keep the EARLIEST version of every identical run; delete the later copies.** A version
-that differs from its predecessor in ANY payload column (a genuine restatement — the 0037/0040 insider
-backfills, an EDGAR correction) is NEVER touched, because it is never flagged as a duplicate of its
-predecessor in the first place.
-
-WHY EARLIEST-SURVIVES, NOT LATEST: an as-of read pinned at ANY ``known_at`` returns the LATEST version
-whose ``recorded_at <= known_at``. If two adjacent versions carry the same payload, a read pinned between
-them already saw the earlier one's values — deleting the LATER duplicate changes nothing any read could
-ever observe. Deleting the EARLIER one instead would make a read pinned strictly between the two versions
-(``recorded_at`` of v1 <= known_at < recorded_at of v2) return NOTHING where it used to return v1's
-values — an observable regression. So earliest survives, always.
-
-SCOPE: only tables in ``db.bitemporal._FACT_IDENTITY`` (the SAME whitelist ``_as_of`` / ``fact_exists``
-render from — injection-safe, and the only tables this bitemporal discipline applies to). The scope
-column (``security_id`` vs ``thesis_id``) and the payload column list are both DERIVED per table from
-``information_schema.columns`` at runtime, never hardcoded — so a schema change (a new column, a new
-scoped fact table) is picked up automatically rather than silently going stale.
-
-THE SUPERSEDES EXCEPTION: 8 of the 12 whitelisted tables (cash_burn, catalyst, dilution, fundamentals,
-insider_txn, revenue_mix, shares_outstanding, theme_conviction) carry a self-referencing ``supersedes``
-FK — a correction row points ``supersedes`` at the exact version it replaces, and that replaced row can
-itself be one of this tool's identical-copy candidates. Deleting it would raise a real
-``ForeignKeyViolation`` (hit on dev 2026-09-03 mid-run against ``fact_insider_txn``, which has 278,624
-rows referenced by some ``supersedes``). ``self_referencing_fk_columns`` discovers every such FK column
-per table from ``information_schema`` at runtime — never hardcodes ``supersedes`` — and every candidate
-query EXCLUDES a row referenced through one: a referenced identical copy is KEPT, not deleted. Keeping
-a row is always unobservable (the same argument as EARLIEST-SURVIVES below — a read can only ever
-resolve to a row that's still there), so this is a pure precision loss on a handful of rows, never a
-correctness risk. It also fails loud if any OTHER table is ever found to hold an FK onto a fact table
-(today none do) rather than silently mis-deleting.
-
-THE HASH-JOIN FIX: the referenced-id check is a ``LEFT JOIN`` against the DISTINCT set of referenced
-ids, never an ``id IN (SELECT ...)``. Postgres hash/merge-joins a ``LEFT JOIN`` regardless of size
-(spilling to disk past ``work_mem`` if needed), but an ``IN`` subquery too large to fit a hashed subplan
-in ``work_mem`` falls back to re-scanning the whole materialized list PER ROW — an
-``O(rows x references)`` plan. Measured on dev (2026-09-04): 605k ``fact_insider_txn`` rows x 278,585
-non-null ``supersedes`` under the ``IN`` form planned at cost ~7.8 BILLION and hung for 10+ minutes
-before being terminated (nothing written — the query never finished computing candidates). The
-candidate set is also computed EXACTLY ONCE per table per run (``fetch_candidates``, returning a
-``Candidates`` with both the deletable and referenced id lists already partitioned) — the report and
-``apply_table`` both reuse it, so a large table's window query is never paid for twice.
-
-MECHANISM: ``ROW(payload_cols) IS NOT DISTINCT FROM lag(ROW(payload_cols)) OVER (PARTITION BY ... ORDER
-BY recorded_at, id)`` — Postgres composite (record) comparison is NULL-safe field-by-field (unlike plain
-``=`` over rows, which is NULL if any field is NULL), so this is the direct NULL-safe compare the rule
-needs, no cast-to-text/md5 workaround. One DELETE per table, in its own transaction; a non-FULL
-``VACUUM (ANALYZE)`` runs afterward in autocommit mode so planner statistics stay current — it does NOT
-shrink the file on disk (that needs ``VACUUM FULL`` during a maintenance window; only the row count and
-future free-space reuse improve here).
-
-``--verify-asof YYYY-MM-DD`` is the safety net: before touching any table, compute the canonical CallCard
-(``calls_repo._canonical(call_for_thesis(..., record=False))``) for every non-archived thesis at that
-as-of, with ONE ``known_at`` pinned for the whole run. After each table's DELETE (still uncommitted —
-read-your-own-writes on the same connection sees it), recompute the same snapshot and compare; any
-difference rolls back that table's transaction and aborts the run before it can touch anything else.
+A row whose payload equals the version just before it is a copy. The earliest of each run is kept,
+so no as-of read can observe the delete; a row a self-referencing FK points at is kept too.
+``--verify-asof`` rolls back a table whose delete changes any canonical call.
 
     python -m pipeline.dedup_identical_versions                                  # dry-run (default)
-    python -m pipeline.dedup_identical_versions --apply --verify-asof 2026-09-03 # write + safety net
-    python -m pipeline.dedup_identical_versions --tables fact_price_eod --apply  # restrict to one table
+    python -m pipeline.dedup_identical_versions --apply --verify-asof YYYY-MM-DD # write + verify
 """
 
 from __future__ import annotations
@@ -92,9 +28,7 @@ from pipeline.call_for_thesis import call_for_thesis
 from pipeline.run_lock import repair_lock_or_exit
 from repositories import calls_repo, data_repair_repo, thesis_repo
 
-# The two tables the seed pile-up actually hit hard (§3.3 of the perf diagnosis) — the only ones worth
-# the extra top-5-partitions query in the report; the small tables' whole duplicate set is already
-# printable directly.
+# The two large tables, the only ones worth the extra top-5-partitions query in the report.
 _BIG_TABLES = frozenset({"fact_price_eod", "fact_insider_txn"})
 
 # Columns never part of the payload compare: a NEW version always gets a new id, and recorded_at IS the
@@ -147,22 +81,10 @@ def partition_columns(scope_col: str, table: str) -> list[str]:
 
 
 def self_referencing_fk_columns(conn: psycopg.Connection, table: str) -> list[str]:
-    """FK columns on ``table`` whose constraint points back at ``table`` itself — e.g. ``supersedes``
-    (8 of the 12 whitelisted fact tables carry one: cash_burn, catalyst, dilution, fundamentals,
-    insider_txn, revenue_mix, shares_outstanding, theme_conviction). A correction row's ``supersedes``
-    points at the exact version it replaces; when that replaced row is ALSO one of this tool's
-    identical-copy candidates, deleting it would orphan the pointer (a real ``ForeignKeyViolation`` —
-    hit on dev 2026-09-03 deleting ``fact_insider_txn``, where 278,624 rows are referenced by some
-    ``supersedes``). Keeping a referenced row instead is always safe: the rule's unobservability
-    argument doesn't care WHICH later-or-equal row survives, only that no row a read could ever
-    resolve to gets removed — so this is a pure precision loss on a handful of rows, never a
-    correctness risk.
-
-    DERIVED from ``information_schema`` at runtime — never hardcodes ``supersedes`` — so a renamed or
-    newly-added self-referencing FK is picked up automatically. Also FAILS LOUD if any OTHER table is
-    ever found to hold an FK onto ``table`` (today none do: no FK anywhere targets a fact table except
-    a fact table's own self-referencing one) — that case needs the same exclusion treatment and must
-    never be silently ignored.
+    """FK columns on ``table`` that point back at ``table`` itself (``supersedes``), read from
+    ``information_schema``. A row they reference is kept, since deleting it would orphan the
+    pointer. Raises ``ValueError`` if another table holds an FK onto ``table``, which this tool does
+    not handle.
     """
     with conn.cursor() as cur:
         cur.execute(
@@ -222,19 +144,10 @@ def _is_dup_select(
 def _candidates_select(
     conn: psycopg.Connection, table: str, tenant_id: UUID | None
 ) -> tuple[sql.Composed, dict, list[str]]:
-    """The shared per-row flags every query below is built on: ``is_dup`` (payload matches the
-    immediate predecessor in its partition) and ``is_referenced`` (some OTHER row's self-FK column —
-    e.g. ``supersedes`` — points at this row's id, so deleting it would orphan that pointer). Computing
-    both flags in ONE place keeps every reporting/delete query in agreement. Returns
-    ``(select, params, partition_cols)``.
-
-    ``is_referenced`` is a ``LEFT JOIN`` against the DISTINCT set of referenced ids, never an
-    ``IN (SELECT ...)`` — Postgres hash/merge-joins a ``LEFT JOIN`` (spilling to disk past
-    ``work_mem`` if the referenced set is large) but, for an ``IN`` subquery too big to fit a hashed
-    subplan in ``work_mem``, falls back to re-scanning the whole materialized list PER ROW (an
-    ``O(rows x references)`` plan). Measured on dev (2026-09-04): 605k ``fact_insider_txn`` rows x
-    278,585 non-null ``supersedes`` under the ``IN`` form planned at cost ~7.8 BILLION and hung for
-    10+ minutes; the ``LEFT JOIN`` form is the fix.
+    """The per-row flags every query below is built on: ``is_dup`` (payload matches the predecessor
+    in its partition) and ``is_referenced`` (another row's self-FK points at it). Returns ``(select,
+    params, partition_cols)``. ``is_referenced`` is a ``LEFT JOIN``, never ``IN (SELECT ...)``,
+    which can degrade to a per-row scan.
     """
     if table not in _FACT_IDENTITY:
         raise ValueError(f"unknown fact table: {table!r}")
@@ -265,11 +178,8 @@ def _candidates_select(
 
 @dataclass
 class Candidates:
-    """The result of ONE execution of the shared candidates query, already partitioned into the two
-    outcomes every caller needs — computed once per table per run, never re-queried, because the
-    window query itself (a ``lag() OVER (PARTITION BY ...)`` scan of the whole table) is the expensive
-    part on a large table: paying for it twice (once for the report, once for the apply) doubles the
-    cost for nothing."""
+    """One execution of the candidates query, split into deletable and referenced ids. Computed once
+    per table per run, because the whole-table window query is the expensive part."""
 
     table: str
     deletable_ids: list[UUID]  # payload-duplicate AND unreferenced — safe to delete
@@ -526,9 +436,8 @@ def vacuum_analyze(conn: psycopg.Connection, table: str) -> None:
 
 
 def require_database_url() -> str:
-    """``DATABASE_URL`` MUST be set explicitly — no silent dev-default (unlike ``db.session.database_url``,
-    which falls back to the local dev DSN). This is a destructive repair tool; the caller states the
-    target explicitly, every time."""
+    """``DATABASE_URL`` must be set explicitly, with no fallback (``db.session.database_url`` falls
+    back to a default DSN). This is a destructive repair tool."""
     url = os.environ.get("DATABASE_URL")
     if not url:
         raise SystemExit(
@@ -583,8 +492,8 @@ def main(argv: list[str] | None = None) -> None:
     print(f"target DB : {host_and_db(url)}")
     tables = _validate_tables(args.tables.split(",")) if args.tables else sorted(_FACT_IDENTITY)
 
-    # W1 — a writing run excludes the nightly pass AND every company writer (pipeline.run_lock): its window
-    # query reads each table whole and its delete must not race an append; exit 75 if busy
+    # a writing run excludes the nightly pass AND every company writer (pipeline.run_lock): its
+    # window query reads each table whole and its delete must not race an append; exit 75 if busy
     lock = (
         repair_lock_or_exit(holder="dedup_identical_versions", conninfo=url) if args.apply else None
     )
@@ -624,9 +533,8 @@ def main(argv: list[str] | None = None) -> None:
         for table in tables:
             rows_before = row_count(conn, table, tenant_id=args.tenant)
             size_before = table_size(conn, table)
-            # ONE candidates query + the delete — apply_table returns the full Candidates, so the
-            # referenced-kept count below never re-queries (previously a separate
-            # referenced_duplicate_ids call before apply_table, paying for the window query twice).
+            # one candidates query plus the delete; apply_table returns the full Candidates, so the
+            # referenced-kept count below needs no second window query
             candidates = apply_table(conn, table, tenant_id=args.tenant)  # uncommitted
 
             if before_snapshot is not None:
@@ -671,7 +579,7 @@ def main(argv: list[str] | None = None) -> None:
             f"\nSUMMARY: {per_table} total_deleted={total_deleted} "
             f"total_referenced_kept={total_referenced_kept} {verify_line}"
         )
-        # S7 — the data-repair journal: one row per --apply (a DELETE: a trial at an older cut sees it too)
+        # the data-repair journal: one row per --apply (a DELETE: an older cut sees it too)
         data_repair_repo.journal(
             conn,
             tool="dedup_identical_versions",

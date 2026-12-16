@@ -1,48 +1,10 @@
-"""The call-off reader (F10): does one sentence say a split was CALLED OFF? Pure and deterministic: fixed
-patterns over the filing's own words, no model anywhere near it (invariant #3). It reads one sentence; which
-filings and documents count, and what a call-off does to a listed split, are the caller's.
+"""The call-off reader: does one sentence say a split was called off? Fixed patterns, no model
+(invariant #3); which filings count and what a call-off does are the caller's.
 
-**Two kinds**, the stronger first:
-
-- ``decision``: a definite statement that the split will not happen. AIRI's 8-K of 2026-11-19 "announced that
-  it would not be effecting the reverse stock split … at a ratio of 1-for-5" (the listed 1-for-5 it called off);
-  "will not proceed with the proposed share consolidation" (SNDL); "does not intend to effect the reverse stock
-  split" (IPSC); "would no longer be pursuing a reverse stock split" (BNBX); "that authorization has since
-  expired" (ELBM).
-- ``failed_vote``: "The Reverse Stock Split Proposal was not approved." (ATCH).
-
-A cue counts only within ``near`` characters of a split named in the same sentence, and never under one of its
-guards: modal or conditional words before it in its own clause ("may", "if", "unless", "whether", "risk" …: a
-board MAY abandon a split, IF it is not approved), a condition right after it ("will not become effective until
-…"), an object that is ANY split rather than this one (a covenant: "will not effect any reverse split"), an
-object that is shares or another instrument (fractional shares, warrants, notes), for a decision to abandon,
-an object that is no split, meeting, proposal or amendment, and, for a cue whose object need not be the split (a
-meeting, a proposal, an authorization, or none), a split the sentence states as already done: KNWN's “decision to
-cancel the Special Meeting comes after the Company announced a 1 for 40 reverse stock split …, which became
-effective February 19, 2025” calls nothing off, while SENS's “decision to cancel the Special Meeting” for a split
-it then did not do is a call-off.
-
-**Not read.** A POSTPONEMENT or adjournment ("elected to delay the effectiveness of the reverse stock split",
-PBM; "adjourning that meeting indefinitely", WETO), a recorded decision: as a trigger it only added wrong flags
-(5 of 6, postponements to dates already listed). And a call-off that never says "split" ("Proposal 2 was
-withdrawn").
-
-MEASURED 2026-11-28 on prod's cache (37,812 8-K / 6-K accessions, 2024-26,
-``docs/temp/framework-completion-evidence/f10-measure``): the patterns and guards are its ``classify.py``'s,
-which read 26 decision and 4 failed-vote sentences in 23 accessions (13 real call-offs, the rest restated
-history, status lines and contract terms); of 50 random sentences it read as boilerplate, none was a call-off.
-One guard came after it (F10 P1b), ``completed_split``: of those 30 it sets aside KNWN's alone (noise), and of the
-measurement's 9,317 candidate and 7,977 sweep sentences nothing else
-(``docs/temp/framework-completion-evidence/f10-p1b``). Two more after P4's prod-cache replay (F10 P1c):
-``not_yet_done``, a STATUS of a split not yet done ("had not been effected", "was not implemented to date"), on
-the two negation patterns, and ``assumption``, a conditional ("assuming Proposal Five ... are not approved"), on
-the failed votes. Of those 30 they set aside 8 status and table lines (noise), and of the measured sentences
-nothing else (``docs/temp/framework-completion-evidence/f10-p1c``).
-
-**All the wording is in ``WORDING``**, data only (str, int and tuples); the logic below it reads nothing else,
-and ``read_sentence`` takes the wording as a parameter. Changing what is read is an edit to the block, never to
-the logic. It sits beside the split reader, whose patterns are module data too, and not in ``domain/``, which the
-editions engine hashes.
+Two kinds: ``decision`` (the split will not happen) and ``failed_vote`` (the proposal failed). A
+cue counts only near a split named in the same sentence, never under a guard (modal words, a
+following condition, any split, other instruments, a split already done). Postponements are not
+read. All wording lives in ``WORDING``.
 """
 
 from __future__ import annotations

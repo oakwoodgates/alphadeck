@@ -1,43 +1,9 @@
-"""V2 W6a: the counting catalyst entries of a card (``fact_thesis_catalyst``, migration 0212) — the SOLE writer.
+"""The counting catalyst entries of a card (``fact_thesis_catalyst``): the sole writer.
 
-An entry on a card's catalyst list is a calendar item (``catalyst``: label, kind, typed date) and nothing more,
-unless the operator makes it count (the signed rule R2): a grade, a citation, optionally named members and a
-"relevant until" date, and the switch "counts toward the call". Each change of that statement is one appended
-VERSION of this append-only, thesis-scoped WORKSPACE table; nothing is ever updated in place.
-
-**The call reads the store** (V2 W6c, ``signals.thesis_catalyst``, ``docs/CALL_LOGIC.md`` §3c) through the
-point-in-time views (``signals.base.PointInTimeData.thesis_catalyst_facts`` and its mirror twin), never through this
-module's connection functions; it imports only the pure ``counting`` / ``members_of``.
-
-**The one other writer** is the converted theme row (operator decision N4 (a)): migration 0213 converts the old
-``fact_theme_conviction`` row, and the seed writes the same shape on a fresh database
-(``pipeline.seed.seed_nuclear_theme_conviction``). That row carries no entry time and keeps its stated date, a
-shape ``append_version`` deliberately cannot make (``tests/repositories/test_thesis_catalyst_writers.py``).
-
-**When a version counts from (invariant 1, R5).** The PUBLIC instant of an operator version is the moment it was
-SAVED, set by the database: ``recorded_at`` is the column default ``now()`` and ``entered_at`` is the SQL
-``now()`` in the same statement (a CHECK pins them equal). No caller can supply a time: ``append_version`` takes
-none, and the typed calendar date (``catalyst.when_date``) is never read here. ``valid_from`` (the night it counts
-from) is ``entry_night`` of that instant, the existing ``domain.market_time.edgar_night`` (a save between 06:00
-and 22:00 ET on a weekday is that day's night; one before 06:00, the weekday before; a weekend save, Friday's).
-
-**The version rules (the W6 plan's Q2, operator decision N5 (a)).**
-- Turning the switch on, or changing the grade or the members, re-dates the entry: it counts from that save's
-  night.
-- Changing only the label, the citation or the relevant-until date keeps the entry's night (the version carries
-  the previous ``valid_from``).
-- Turning the switch off appends a version with ``counts = false`` from that save's night, the other fields
-  copied from the version it supersedes, so the form re-opens filled and earlier nights still read the counting
-  version.
-- A save that changes nothing appends nothing (store-on-diff); so does switching off an entry that does not
-  count.
-
-The checks every version passes: a known calendar row of this card (``entry_id`` = ``catalyst.id``), a grade of
-``core`` / ``flip``, a non-empty citation and label, members that are on this card (any segment: a silent link is
-accepted and has no vote, W6c), a whole-card entry (no members) graded flip only (N2), and a relevant-until date
-after tonight's night when it is set or changed on a counting version. The database refuses the rest
-(0212's CHECKs). A thesis-scoped workspace table changes no company's stored data, so no ``mark_changed``.
-"""
+An entry counts toward the call only when the operator says so, with a grade and a citation. Each
+change is one appended version, counting from the database's save instant (its night); no caller
+supplies a time. Switching on or changing grade or members re-dates the entry; other edits keep its
+night; switching off appends ``counts = false``; a save that changes nothing appends nothing."""
 
 from __future__ import annotations
 
@@ -150,13 +116,10 @@ def append_version(
     label: str,
     user_id: UUID | None,
 ) -> UUID | None:
-    """Append one version of entry ``entry_id``'s counting statement on card ``thesis_id`` when it changes;
-    return the new row's id, or ``None`` when nothing changed (nothing written). The rules are the module
-    docstring's. Runs in the caller's transaction (a savepoint when one is open), so the version's instant, its
-    night and its row come from ONE database ``now()``. Raises ``UnknownEntry`` / ``CountingEntryError``.
-
-    There is deliberately no time parameter: when a version counts from is the database's business (R5).
-    """
+    """Append one version of entry ``entry_id``'s counting statement on card ``thesis_id`` when it
+    changes; return its id, or ``None`` when nothing changed. The rules are the module docstring's.
+    One database ``now()`` gives the instant and the night; there is no time parameter. Raises
+    ``UnknownEntry`` / ``CountingEntryError``."""
     with conn.transaction(), conn.cursor() as cur:
         tenant = _thesis_tenant(cur, thesis_id)
         cur.execute(
@@ -290,12 +253,9 @@ def versions_asof(
     workspace: UUID,
     clock: Clock = "record",
 ) -> list[dict[str, Any]]:
-    """The live point-in-time read: per entry, the newest version visible to night ``asof`` (``valid_from <=
-    asof``) on ``clock`` at ``known_at`` — the ordinary thesis-scoped as-of read (``db.bitemporal.as_of_thesis``),
-    the workspace's rows only. On the public clock a history view of night N (``known_at`` =
-    ``known_at_for_asof(N)``) sees exactly the versions saved before EDGAR's next open. The mirror twin is
-    ``replay.pit.ReplayPointInTimeData.thesis_catalyst_facts``. The call's live read is the same read
-    (``signals.base.PointInTimeData.thesis_catalyst_facts``)."""
+    """The point-in-time read: per entry, the newest version visible to night ``asof`` on ``clock``
+    at ``known_at`` (``db.bitemporal.as_of_thesis``), the workspace's rows only. The mirror twin is
+    ``replay.pit.ReplayPointInTimeData.thesis_catalyst_facts``."""
     return as_of_thesis(
         conn,
         TABLE,

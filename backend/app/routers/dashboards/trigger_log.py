@@ -1,12 +1,9 @@
-"""The Trigger Log dashboard's API (``docs/dashboards/trigger-log.md``): one GET, every entry trigger and risk
-signal the recorded calls show firing across the cards in a window, at the as-of dial. It READS the cards that
-existed by the as-of with their rosters then (``dashboards/baskets.py``), the ``calls`` log for the window (two
-plain SELECTs: each night's winning row, and the one row in effect before the window opens; never
-``call_for_thesis``), the master's tickers and issuer CIKs, the data flags that reach a price reading and the
-as-traded bars of the names a trigger fired on plus IWM's, all through the request's one ``serve_view(asof)``
-pair, then hands them to the pure compute in ``dashboards/trigger_log.py``. The whole read is computed once per
-(window, role, clock, as-of) in the shared dashboard cache (``dashboards/cache.py``, ``docs/DASHBOARDS.md`` rule 7);
-grouping, filters and sorts are the page's own. Its wire models live here, not in ``app/schemas_api.py`` (rule 8).
+"""The Trigger Log dashboard's API (``docs/dashboards/trigger-log.md``): every entry trigger
+and risk signal the recorded calls show firing across the cards in a window, at the as-of
+dial. It reads the rosters, the window's ``calls`` rows (never the live call), tickers and
+CIKs, and the price flags and bars of the names a trigger fired on plus IWM's, then hands
+them to the pure compute in ``dashboards/trigger_log.py``. The read is cached per (window,
+role, clock, as-of).
 """
 
 from __future__ import annotations

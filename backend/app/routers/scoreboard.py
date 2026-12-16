@@ -262,15 +262,14 @@ def read_scoreboard(
     )
 
 
-# --- editions (S4) -------------------------------------------------------------------------------------
+# --- editions -------------------------------------------------------------------------------------
 
 
 def _default_edition(conn: psycopg.Connection, tenant: UUID) -> editions_repo.Edition | None:
-    """The edition a read with no ``edition`` serves: the NEWEST published edition (operator decision
-    2026-10-23), so the default moves on its own when a new edition is cut; ``None`` = Edition 0, the record,
-    which is also what an empty store serves. ``Settings.scoreboard_default_edition`` is an optional
-    override: 0 pins the record, N >= 1 pins Edition N, and an override naming an edition this tenant has not
-    published falls back to the newest — the default view never 404s."""
+    """The edition a read with no ``edition`` serves: the newest published one; ``None`` is Edition
+    0, the record, also what an empty store serves. ``Settings.scoreboard_default_edition``
+    overrides: 0 pins the record, N >= 1 pins Edition N, and an unpublished N falls back to the
+    newest, so the default never 404s."""
     override = get_settings().scoreboard_default_edition
     if override == 0:
         return None
@@ -562,19 +561,15 @@ def get_price_window(
         raise HTTPException(status_code=404, detail="thesis not found")
     # Resolve edition before caching so an invalid edition number still returns 404 immediately.
     chosen_edition = _resolve_edition(conn, current_tenant, edition)
-    # ONE knowability cap for every event family (Slice B): min(now, end of the asof's night — EDGAR's
-    # next open, F6) — the two-axis no-lookahead every dated overlay read shares (invariant #1).
-    # ``now`` from the DATABASE clock (``db.clock``): for a PAST asof the night cap dominates and
-    # the host clock never binds, but for asof == TODAY ``min(now, night end)`` IS ``now`` — and that
-    # bound is compared against database-stamped ``recorded_at`` values. One clock, per db/clock.py.
-    # WHICH axis it bounds (operator decision 2026-10-21): a PAST asof is a history view, judged on the
-    # PUBLIC clock — an event counts from when it became public (``db.public_clock``), not from when we
-    # ingested it; a live asof stays on the record clock (where the two coincide) — ``serve_view``'s rule.
+    # One knowability cap for every event family: min(now, end of the asof's night), the
+    # no-lookahead every dated overlay read shares (invariant 1). ``now`` comes from the database
+    # clock because for asof == today it is compared against database-stamped ``recorded_at``
+    # values. A past asof is a history view on the public clock; a live asof stays on the record
+    # clock (``serve_view``'s rule).
     now_dt = db_now(conn)
     _, clock = serve_view(asof)
-    # Editions S4: an edition is a history view on the PUBLIC clock end to end, so its drawer reads every
-    # overlay there — a live as-of included (where the two clocks coincide anyway, ``db.public_clock``).
-    # The same shared ``clock="public"`` reads #433 gave a past as-of; no edition-specific clock.
+    # an edition is a history view on the public clock end to end, so its drawer reads every overlay
+    # there, a live as-of included
     if chosen_edition is not None:
         clock = "public"
     # ``start`` is advisory (server owns floor = max(thesis.created_at - 365d, first_bar)), and every
@@ -589,11 +584,10 @@ def get_price_window(
         # cap=asof carries the no-lookahead guarantee on the valid axis; known_at defaults to now (the scorer's
         # transaction-axis config), so the chart matches the bars behind the ledger's numbers.
         reader = PgRealizedPrices(conn, tenant_id=tenant, cap=asof)
-        # R1: the BACKEND owns the relevance floor (it has the thesis) = max(created_at − 365d, first_bar). The
-        # loaded window is [floor, end] REGARDLESS of the requested ``start`` (advisory now — the FE loads the
-        # whole universe and pans to it). Warm-up reads BEHIND the created floor so an SMA at ``floor`` sees its
-        # real prior closes (the same asof-capped ``bars_between`` — never a forked as-of path). The relevance
-        # floor is ADDITIVE to the no-lookahead caps (cap=asof, known_at≤asof), never a replacement.
+        # The backend owns the relevance floor (``universe_floor``); the loaded window is [floor,
+        # end] whatever the requested ``start``. Warm-up reads behind the floor so an SMA at
+        # ``floor`` sees its real prior closes through the same asof-capped read. The floor adds to
+        # the no-lookahead caps, never replaces them.
         created_at = thesis_created_at(conn, thesis.id)
         created_floor = created_at - timedelta(days=UNIVERSE_LOOKBACK_DAYS)
         warmup = reader.bars_between(
@@ -607,7 +601,7 @@ def get_price_window(
         day_lows = {b["d"]: b["low"] for b in warmup if b.get("low") is not None}
         # ...and the EOD high, for the mirror screen above the day's high (an absent high keeps the buy, #9)
         day_highs = {b["d"]: b["high"] for b in warmup if b.get("high") is not None}
-        # S2 — the bars above are the stored tape on the split list's scale (read as of the reader's
+        # the bars above are the stored tape on the split list's scale (read as of the reader's
         # ``known_at``, the scorer's axis) and a Form 4 price is as traded: the screens put it on the tape's
         # scale with the splits the store held at that same instant (``domain.splits.tape_scale``) — the call's
         # own rule

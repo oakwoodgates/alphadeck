@@ -1,39 +1,8 @@
-"""The freeze page's RATIO FLOOR — how many of the companies a pass ingested got FRESH SEC data.
+"""The freeze page's ratio floor: how many of the companies a pass ingested got fresh SEC data.
 
-O5 (#425) made the freeze verdict read COMPLETED EDGAR fetches, but it pages only at EXACTLY zero. The July
-freeze did not look like zero: MEASURED on prod's stored artifacts, eleven live passes made 1–4 EDGAR
-attempts across 255–494 basket names (0.2–1.6%) — a cache served stale, nothing errored, almost no request
-left the box — and neither rule paged them. The operator's decision (2026-10-21): page when FEWER THAN
-``Settings.freeze_completed_floor`` (50%) of the EDGAR-eligible companies a pass ingested got a completed
-SEC fetch. The measured separation: ``git show 8094406a:docs/FEED_LOOP.md`` "Known gaps".
-
-THE RATIO, exactly (``EdgarCoverage``):
-
-- **A company is a CIK** (zero-padded to ten digits, ``cik_key``) — the SEC filer, which is what every EDGAR
-  leg reads (``submissions/CIK<10>.json``). Two share classes of one issuer are one company; a name placed
-  in N segments (N basket rows) is one company.
-- **Denominator — the EDGAR-ELIGIBLE companies**: the distinct CIKs whose EDGAR legs (Form 4 / 8-K / 13D/G)
-  RAN this pass, across the theses the pass PROCESSED (``NameResult.edgar_cik``). Not eligible: a member
-  with no CIK (its legs return before any request), a member missing from the tenant master, and a company
-  another writer held past the W1 wait (``lock_busy`` — its legs did not run here); a thesis a ``--catch-up``
-  SKIPPED (M2) contributes nothing. A CLOSED or acknowledged-unpriceable name is still eligible: T3 / Q8
-  excuse only its PRICE 404, and its EDGAR legs run like any other's. An ETF counts exactly when it has a
-  CIK, because then its legs make the same requests.
-- **Numerator — the companies with FRESH SEC data**: those for which at least one EDGAR fetch COMPLETED (a
-  2xx body, ``EdgarClient.live_completed``) while their legs ran, in ANY thesis of the pass
-  (``NameResult.edgar_completed``). The union across theses is load-bearing: each thesis builds its own
-  client and the recurring TTL is five minutes, so a company another thesis fetched minutes earlier is a
-  cache hit HERE — MEASURED on the 2026-10-19 22:30 ET pass (the X5 counters), a 14-company thesis run right
-  after a 190-company one holding 13 of them made exactly 1 submissions fetch. Per thesis that reads starved
-  (1 of 14); per pass all 14 were fetched minutes apart.
-
-FROZEN when ``fresh < floor × eligible`` (strictly fewer — exactly at the floor does not page) on a LIVE pass,
-beside O5's zero rule; ``eligible == 0`` never pages by the floor (no denominator).
-
-THE RULE A PASS WAS JUDGED UNDER IS ITS OWN (the O5 contract): the coverage AND the floor ride the run
-artifact (``payload``), and the Admin history re-derives from them (``from_payload``) — so a later change of
-the setting never recolors a past night, and an artifact written before this existed (no coverage keys)
-keeps the rule it was paged under.
+A company is a CIK. Eligible: the CIKs whose EDGAR legs ran this pass. Fresh: the eligible ones with
+a completed EDGAR fetch in any thesis of the pass. Starved when ``fresh < floor * eligible``. The
+floor rides the run artifact, so a past pass keeps the floor it was judged under.
 
 Pure: no DB, no network, no clock.
 """
@@ -48,7 +17,7 @@ if TYPE_CHECKING:  # keep the layering one-way (no runtime import of the pass or
     from pipeline.daily import ThesisRunResult
     from pipeline.ingest_thesis import NameResult
 
-# The operator's floor (2026-10-21) — `Settings.freeze_completed_floor` defaults to it (a test pins the two).
+# The operator's floor; `Settings.freeze_completed_floor` defaults to it (a test pins the two).
 DEFAULT_FREEZE_COMPLETED_FLOOR = 0.5
 
 

@@ -1,14 +1,10 @@
-"""The ONE rule for a URL on the wire (security hardening PR 4a).
+"""The one rule for a URL on the wire.
 
-A response that carries a link carries it only when it is a plain ``http``/``https`` URL: it parses, it names a
-host, it carries no ``user:password@``, it holds no whitespace or control character, and it is at most
-``MAX_URL_LENGTH`` characters. Anything else is ``None`` — no link — never the raw value and never an error.
-
-``HttpUrlOut`` applies the rule on a RESPONSE model's field. It never rejects and never rewrites stored data:
-the value in the database is left as it is, and only what goes out on the wire is checked. A request model or
-a write-path domain model keeps its plain ``str``.
-
-The frontend's ``components/ExternalLink.tsx`` applies the same rule before it renders an anchor.
+A response carries a link only when it is a plain ``http``/``https`` URL that parses, names a host,
+carries no ``user:password@``, holds no whitespace or control character and is at most
+``MAX_URL_LENGTH`` characters; anything else is ``None``, never an error. ``HttpUrlOut`` applies the
+rule on a response model's field; stored data is never rewritten. The frontend's
+``components/ExternalLink.tsx`` applies the same rule.
 """
 
 from __future__ import annotations

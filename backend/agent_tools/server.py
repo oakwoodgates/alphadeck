@@ -1,10 +1,10 @@
-"""The data-first Alpha Deck MCP server: nineteen read-only tools (six more for a steward) and fifteen prompts (eight a steward's), over stdio or hosted
+"""The data-first Alpha Deck MCP server: read-only tools and prompts, over stdio or hosted
 (``hosted.py``).
 
-Each tool composes ``client -> resolve -> view -> fit``: it asks ``client_for()`` for the API client of the running
-request (stdio: the one loopback client; hosted: a client carrying the caller's own bearer), GETs the API, resolves a thesis or ticker,
-shapes the API's JSON through a pure view (``views/``) and returns it as compact JSON text plus
-``structuredContent``. Nothing here computes a state, a grade, a date or a number, and nothing writes.
+Each tool composes ``client -> resolve -> view -> fit``: it takes the request's API client from
+``client_for()``, GETs the API, resolves a thesis or ticker, shapes the JSON through a pure view
+(``views/``) and returns compact JSON text plus ``structuredContent``. Nothing here computes a
+state, a grade, a date or a number, and nothing writes.
 """
 
 from __future__ import annotations
@@ -382,12 +382,11 @@ def _with_window_note(result: Any, state: NightlyState) -> Any:
 
 
 class AlphaDeckServer(MCPServer):
-    """``MCPServer`` whose every failure reaches the model as the compact error JSON, never SDK or exception
-    text; ``--trace`` logs one line per call (name, outcome, size, time), never content.
+    """``MCPServer`` whose every failure reaches the model as the compact error JSON.
 
-    The tool registry is scope-gated: ``tools/list`` shows only the tools whose scope (``SCOPES``) the current
-    principal holds, and ``tools/call`` of any other answers ``forbidden``. ``nightly_state`` (set by the hosted
-    build only; a blocking probe, run in a worker thread) marks a reply inside the nightly window hours.
+    ``tools/list`` shows only the tools whose scope the current principal holds;
+    ``tools/call`` of any other answers ``forbidden``. ``nightly_state`` (hosted only) marks a
+    reply inside the nightly window. ``--trace`` logs one line per call, never content.
     """
 
     trace: bool = False

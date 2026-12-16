@@ -1,18 +1,11 @@
-"""Generation-gated in-process LRU + optional disk cache for ``read_call``, ``read_display_signals``,
-and workspace-level reads like ``read_data_flags``.
+"""Generation-gated in-process LRU and optional fail-open disk cache for ``read_call``,
+``read_display_signals`` and workspace-level reads like ``read_data_flags``.
 
-The Board and Cockpit fetch ``GET /theses/calls?asof=``, ``GET /theses/{id}/call?asof=``,
-``GET /theses/{id}/display-signals?asof=``, and ``GET /data-flags?asof=`` repeatedly across page
-navigations, tab switches, and as-of slider scrubs. All of these routes are strictly read-only
-deterministic projections of the thesis spine and bitemporal fact tables at ``(asof, view)``.
-
-To keep ``app/routers/theses.py`` and ``app/routers/data_flags.py`` decoupled from ``dashboards/``
-(``tests/dashboards/test_isolation.py``'s Leaf Rule forbids importing ``dashboards.*`` outside
-``dashboards/`` and ``app/routers/dashboards/``), this module owns a bounded LRU cache with optional
-fail-open disk persistence dedicated to those endpoints. Each lookup validates a fast (<1 ms)
-workspace-level generation token over tiny metadata/log/workspace tables plus the latest cron run
-artifact, so any fact ingest, split, price repair, insider hold/amendment decision, operator
-decision, or roster change invalidates stale entries immediately without scanning fact tables.
+These routes are read-only, deterministic projections at ``(asof, view)``. Each lookup checks a
+workspace-level generation token built from small metadata tables and the latest cron run, so a
+write that changes the answer invalidates stale entries without scanning fact tables. It lives here,
+not in ``dashboards/``, because the Leaf Rule (``tests/dashboards/test_isolation.py``) keeps the
+routers from importing ``dashboards.*``.
 """
 
 from __future__ import annotations

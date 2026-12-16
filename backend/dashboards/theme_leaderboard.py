@@ -1,39 +1,9 @@
-"""Theme Leaderboard (``docs/dashboards/theme-leaderboard.md``): every counted card ranked by a STATED composite of
-its tape, its breadth, its keys, its adoption curve and its insiders, with the five parts beside the score. Follows
-the as-of dial.
-
-PURE: the router reads the cards counted at the as-of (``dashboards/baskets.py``), the ``calls`` log (the recorded
-card in effect per card), each counting name's display-member readings through the point-in-time view
-(``baskets.per_company``), one theme-breadth read per card and the card's term-mention months, and hands them in as
-``CardRead`` + ``CompanyTape``; ``assemble(...)`` builds the payload. Display only: nothing here feeds a call, judges
-a thesis or writes anything (``docs/DASHBOARDS.md`` rule 1); the ranking is a formula the page prints (rule 3), and
-what it ranks is what the data shows about each card's names and record, never whether the idea is good (#4).
-
-The rules, in one place:
-- **Who is a row.** Every card counted at the as-of (``baskets.cards_as_of``), whatever its state; a card with no
-  recorded call keeps its row with the record part blank and is counted. Only the roster's COUNTING names feed the
-  tape parts (Context and Bench never: ``baskets.counted_rows`` with ``include_silent=False``); a name on the
-  flagged-price list (``baskets.price_flags``, rule 5) is left out of every tape reading (tape, 7D, breadth, RS, cap)
-  and counted per card. Its Form 4 count is not a price reading and stays, as the Hot Board and the Peer Table keep it.
-- **The five parts** (higher is better for every one; each is the card's percentile among the cards shown):
-  1. ``tape``: the median 30-day return of the card's priced counting names minus IWM's 30-day return (percentage
-     points). The Rotation Map's median rule: fewer than ``MIN_PRICED`` priced names = no median.
-  2. ``breadth``: the share of the counting names above their 50-day SMA (``theme_breadth.breadth_for``: a name with
-     fewer than its ``MIN_BARS`` is shown-not-counted). The share above the 200-day SMA rides along (``sma_position``).
-  3. ``keys``: the keys the RECORDED card in effect has turned, 0, 1 or 2 (Managing counts as 2); a card with no
-     recorded call has none.
-  4. ``adoption``: the slope of the card's EDGAR term-mention documents (``adoption_slope``): the last three CLOSED
-     calendar months against the three before, summed over the card's current SIGNAL terms. The current partial
-     month never counts; a card whose six closed months are not all stored is "not counted yet" (the part is
-     missing); an earlier three months with no documents has no base to state a percent against (also missing).
-  5. ``insiders``: the distinct open-market buyers in 30 days summed across the counting names
-     (``insider_flow_90d``.``distinct_buyers_30d``); missing only when no name has a Form 4 reading.
-- **Score** (``score``): the mean of the five percentiles x 100. The percentile is the Hot Board's rule (the mid-rank
-  over ``n - 1``: the best of n cards is 1, the worst 0, a tie shares the average of its ranks, a lone card is 0.5),
-  taken among the cards SHOWN that have the part. A card missing any part has no score, sorts after every scored card
-  and is counted. Equal weights (PROPOSED). The page recomputes it for the cards it shows
-  (``frontend/src/dashboards/theme-leaderboard/score.ts`` mirrors this and is tested against the same fixtures); the
-  payload here is in the page's default order (the score among every card counted).
+"""Theme Leaderboard (``docs/dashboards/theme-leaderboard.md``): every counted card ranked by a
+stated composite of five parts (tape, breadth, keys, adoption, insiders), each the card's percentile
+among the cards shown, with the parts beside the score. Score = their equal-weight mean x 100; a
+card missing a part has no score and is counted. It ranks what the data shows, never whether the
+idea is good (invariant #4); the frontend's ``score.ts`` mirrors it. Only counting, unflagged names
+feed the tape parts. Display only.
 """
 
 from __future__ import annotations
@@ -223,12 +193,11 @@ def closed_months(asof: date, count: int = RECENT_MONTHS + PRIOR_MONTHS) -> list
 
 
 def adoption_slope(rows: Iterable[Mapping[str, Any]], terms: Sequence[str], asof: date) -> Adoption:
-    """The adoption part from the card's term-mention rows (``pit.term_mentions``: the newest version per (term,
-    month), as-of) and its current SIGNAL ``terms``. Documents are summed over the terms (a document matching two
-    terms counts twice) for the last ``RECENT_MONTHS`` closed months and the ``PRIOR_MONTHS`` before them. A term
-    counts only when all of those months are stored for it (a term added since the last weekly run is "not counted
-    yet", never read as zero); a removed term's stored months are ignored. No such term: the part is missing, as it
-    is when the earlier months total no documents (nothing to state a percent against)."""
+    """The adoption part from the card's term-mention rows and its current signal ``terms``:
+    documents summed over the terms for the last ``RECENT_MONTHS`` closed months against the
+    ``PRIOR_MONTHS`` before. A term counts only with all those months stored (never read as zero).
+    Missing when no term counts or the earlier months hold no documents.
+    """
     wanted = closed_months(asof)
     prior_months, recent_months = wanted[:PRIOR_MONTHS], wanted[PRIOR_MONTHS:]
     spans = {
@@ -267,10 +236,10 @@ def adoption_slope(rows: Iterable[Mapping[str, Any]], terms: Sequence[str], asof
 
 
 def percentiles(values: Sequence[float | None]) -> list[float | None]:
-    """Each present value's percentile among the present values, higher value = higher percentile, the mid-rank
-    over ``n - 1``: ``(below + (equal - 1) / 2) / (n - 1)`` where ``equal`` counts the value itself. The best of
-    n is 1, the worst 0, a tie shares the average of the ranks it spans, a lone value is 0.5 (nothing to compare
-    it with). ``None`` stays ``None``. The Hot Board's rule, copied so each dashboard deletes cleanly.
+    """Each present value's percentile among the present values, higher value higher: the mid-rank
+    ``(below + (equal - 1) / 2) / (n - 1)``. The best of n is 1, the worst 0, a tie shares its
+    ranks' average, a lone value is 0.5. ``None`` stays ``None``. The Hot Board's rule, copied so
+    each dashboard deletes cleanly.
     """
     present = [v for v in values if v is not None]
     n = len(present)
@@ -313,9 +282,10 @@ class Score:
 
 
 def score(rows: Sequence[ScoreInput]) -> list[Score]:
-    """The score of each card among ``rows`` (the cards shown), in order. Each part's percentile is taken among the
-    cards with that reading (a higher value ranks higher for all five); the score is the mean of the five times 100,
-    and ``None`` for a card missing any part. Equal weights (PROPOSED)."""
+    """The score of each card among ``rows`` (the cards shown), in order. Each part's percentile is
+    taken among the cards with that reading (higher ranks higher for all five); the score is the
+    equal-weight mean of the five times 100, and ``None`` for a card missing any part.
+    """
     cols = [percentiles([getattr(r, part) for r in rows]) for part in PARTS]
     out: list[Score] = []
     for parts in zip(*cols):

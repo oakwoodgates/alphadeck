@@ -1,66 +1,10 @@
-"""Q6 — WHICH security class a Form 25 removed from listing (the tape monitor's "closed" evidence).
+"""Which security class a Form 25 removed from listing: the tape monitor's "closed" evidence.
 
-THE GAP. The tape monitor (``pipeline/tape_health.classify_stop``, T1) reads a Form 25 / 25-NSE filed near
-a stopped tape's last bar as evidence the name CLOSED. But a company files one for ANY of its listed
-classes, and the filing date cannot tell them apart: VerifyMe's 2025-06-23 Form 25-NSE removed its
-WARRANTS ("Warrant expiring 6/23/2025") while the common kept trading. MEASURED 2026-10-17 on prod (the
-basket's cached submissions, each near-window Form 25 fetched through ``EdgarClient``): ACHR, ARBE, BKKT,
-IONQ, KTTA and PDYN each carry a 25-NSE filed in the last 30 days that removed WARRANTS, so any of them
-would have read "closed" the night its tape stopped. The document names the class, so this module reads it.
-
-WHAT IT IS:
-
-- **A fact reader, never a judgment of the tape.** ``class_description`` returns the filing's own words
-  (deterministic text extraction, #3 — never a model's reading); ``class_kind`` maps them to ``EQUITY``
-  (the common / ordinary stock, or an ADS — the security a basket member IS), ``OTHER`` (warrants, units,
-  rights, notes, debentures, preferred), or ``None`` (unknown). The POLICY — only a Form 25 that names
-  ANOTHER class stops counting; an unknown one still counts — is the monitor's (``classify_stop``).
-- **One immutable fetch per filing.** The document sits under ``forms/<accession>/`` in the EDGAR cache,
-  which never expires (``ingest/edgar/client._IMMUTABLE_PREFIXES``), through the polite client (declared
-  User-Agent, rate limit). The monitor asks only for a STALE name whose window holds a Form 25, so the
-  network is touched once, the first night a name goes stale; every later night is a disk read.
-- **Fail-safe toward today's reading.** No CIK, a paper filing, a fetch that fails, a document with no
-  class line, or a description that names no class this module knows → ``None``, which the monitor counts
-  as a delisting exactly as it did before Q6 (``delisted_class_is_other`` prints one line saying so).
-
-THE TWO DOCUMENT SHAPES, both MEASURED on real filings (the exchange-filed 25-NSE and the issuer-filed 25):
-
-1. **XML** (``notificationOfRemoval``, ``primary_doc.xml``, every 25-NSE measured):
-   ``<descriptionClassSecurity>Redeemable Warrants, each whole warrant exercisable for ...</...>``.
-2. **The SEC Form 25 template as HTML or text** (issuer-filed, e.g. ``tm268975d1_25.htm``): the class
-   sits between the address caption ``(Address, including zip code, ... offices)`` and the caption
-   ``(Description of class of securities)`` — "Common Stock - par value $0.01 per share".
-
-HOW A DESCRIPTION IS READ (``class_kind``). A Form 25 description leads with the class it removes and then
-describes it: "Warrants to purchase Class A Common Stock, each ...", "Units, each consisting of one share
-of Class A common stock and one-half of one redeemable warrant", "American Depositary Shares, each
-representing one Ordinary Share". So the LEADING phrase decides, never a keyword anywhere (every warrant
-description above names the common it converts into). The description is split on ``;`` into the classes
-it lists ("Common Stock; Redeemable Warrants ..." — MEASURED, one filing removing two classes), each one
-cut at the first word that starts its explanation (``,`` ``(`` ``each`` ``to purchase`` ``exercisable``
-``representing`` ``consisting`` ``convertible`` ``expiring`` ``and`` ``&`` ...), and the leading phrase is
-matched in a fixed order:
-
-1. a DEPOSITARY phrase (``American Depositary Shares``, ``Dep Shs``) is the ADR's own security, EQUITY —
-   unless its class names preferred stock or notes (``Depositary Shares, each representing 1/20th ...
-   Preferred Stock``, ``Dep Shs Rep Series B ... Pfd Stk`` — XOMA's, MEASURED), which is OTHER;
-2. ``preferred`` / ``pfd`` / ``preference`` → OTHER;
-3. ``note(s)`` / ``debenture(s)`` / ``bond(s)`` → OTHER;
-4. ``warrant(s)`` / ``right(s)`` → OTHER (``Contingent Value Rights`` too);
-5. ``unit(s)`` → OTHER (the SPAC unit), unless the class is a partnership's or a trust's equity
-   (``Limited Partnership Units``, ``Units of beneficial interest``, ``Common Units``) → EQUITY;
-6. ``common`` / ``ordinary`` / ``beneficial interest`` / ``capital stock`` → EQUITY;
-7. anything else → ``None`` (unknown; counted).
-
-ANY listed class that reads EQUITY makes the filing EQUITY (it removed the common, whatever else it
-removed); otherwise any unknown one makes it unknown; only a filing whose every class reads OTHER is
-OTHER. That ordering keeps the one direction that matters safe: reading a COMMON delisting as OTHER would
-keep a genuinely closed name LOUD (visible friction, never a silence); reading a warrant delisting as
-EQUITY or unknown is exactly today's reading. ACCEPTED EDGES, none seen in the measured filings: a
-description that LEADS with another class and lists the common second with a comma ("Warrants, Common
-Stock") reads OTHER — exchanges file one Form 25 per class (XOMA's preferred and common were two
-filings), and a combined one MEASURED so far leads with the common or separates with ``;``; a company
-whose NAME carries a class word ("Preferred Bank Common Stock") reads OTHER — both are the loud direction.
+A company files a Form 25 for any listed class, so the filing date alone cannot tell a warrant
+removal from the common's. ``class_description`` returns the filing's own class words (the 25-NSE
+XML element, else the SEC template's caption); ``class_kind`` maps them to ``EQUITY``, ``OTHER`` or
+``None`` (unknown) by each listed class's leading phrase. The policy is the monitor's
+(``tape_health.classify_stop``); every failure reads ``None``.
 """
 
 from __future__ import annotations
@@ -81,7 +25,7 @@ EQUITY = "equity"  # the common / ordinary stock, or an ADS: the security a bask
 OTHER = "other"  # warrants, units, rights, notes, debentures, preferred: another listed class
 
 # The forms whose document names the class removed — the removal-from-listing pair. The deregistration
-# forms (15-12B / 15-12G) are not read: Q6 scoped the class check to the Form 25.
+# forms (15-12B / 15-12G) are not read.
 FORM_25 = frozenset({"25", "25-NSE"})
 
 _XML_CLASS = re.compile(
@@ -98,11 +42,11 @@ _TEMPLATE_CLASS = re.compile(
 # A description longer than this is not a class line (a template the regex mis-spanned): unknown, never
 # a guess.
 _MAX_DESCRIPTION = 400
-# Template residue BEFORE the class words: an older template's extra caption ("(Zip Code) Common Stock",
-# MEASURED on a 2006 text filing), a stray ")" / ":" / a fill-in rule ("_____ Common stock").
+# Template residue BEFORE the class words: an older template's extra caption
+# ("(Zip Code) Common Stock"), a stray ")" / ":" / a fill-in rule ("_____ Common stock").
 _LEADING_RESIDUE = re.compile(r"^(?:\([^)]*\)|[\s:;)_.\-–—•])+")
 
-# Where a class's EXPLANATION starts — the leading phrase before it names the class (see the module doc).
+# Where a class's EXPLANATION starts: the leading phrase before it names the class.
 _HEAD_CUT = re.compile(
     r",|\(|\s[-&]\s|\s(?:each|every|to\s+purchase|to\s+acquire|exercisable|representing|rep|"
     r"consisting|convertible\s+into|expiring|exp|entitling|which|and|with|par\s+value|until|due)\b",
@@ -163,7 +107,9 @@ def _head(segment: str) -> str:
 
 def _segment_kind(segment: str) -> str | None:
     """One listed class (a ``;``-separated part of the description) → EQUITY / OTHER / None, by its
-    leading phrase in the fixed order the module docstring sets out."""
+    leading phrase in a fixed order: depositary (OTHER when the class names preferred or debt),
+    preferred, debt, warrant or right (OTHER), unit (EQUITY for a partnership's or trust's), then
+    common, ordinary or capital stock (EQUITY)."""
     head = _head(segment)
     if not head:
         return None
@@ -181,7 +127,7 @@ def _segment_kind(segment: str) -> str | None:
 def class_kind(text: str | None) -> str | None:
     """Map a Form 25 class description to ``EQUITY`` / ``OTHER`` / ``None`` (unknown). Pure. ANY listed
     class reading EQUITY → EQUITY; else any unknown → ``None``; only all-OTHER → OTHER (the order that
-    keeps a misread on the loud side — see the module docstring)."""
+    keeps a misread on the loud side)."""
     if not text:
         return None
     kinds = [_segment_kind(s) for s in text.split(";") if s.strip()]
@@ -195,11 +141,9 @@ def class_kind(text: str | None) -> str | None:
 
 
 def fetch_form25_class(client: EdgarClient, filing: DelistingFiling) -> Form25Class:
-    """Read ONE Form 25's class through ``client`` — the cached, immutable ``forms/<accession>/<doc>`` key,
-    so a document is fetched at most once. NEVER raises: this feeds a monitor inside the nightly loop, so
-    every failure (no CIK on the record, a paper filing with no document, a fetch or decode error, a
-    document with no class line) is ``kind=None`` with its ``why`` — which the monitor counts as a
-    delisting, exactly as it did before Q6."""
+    """Read one Form 25's class through ``client`` under the immutable ``forms/<accession>/<doc>``
+    key. Never raises: every failure (no CIK, a paper filing, a fetch or decode error, no class
+    line) is ``kind=None`` with its ``why``, which the monitor counts as a delisting."""
     if filing.form not in FORM_25:
         return Form25Class(text=None, kind=None, why=f"form {filing.form} carries no class to read")
     doc_name = (filing.primary_doc or "").rsplit("/", 1)[-1]
@@ -227,11 +171,9 @@ def fetch_form25_class(client: EdgarClient, filing: DelistingFiling) -> Form25Cl
 
 
 def delisted_class_is_other(client: EdgarClient, label: str, filing: DelistingFiling) -> bool:
-    """The tape monitor's hook (``tape_health.classify_stop``'s ``removes_other_class``): does this Form
-    25 remove a class OTHER than the member's own common / ordinary / ADS? ``True`` only on a positive
-    OTHER reading. An unknown class is ``False`` — the filing still counts as this security's delisting
-    (today's reading, the fail-safe Q6 kept) — and prints ONE line naming the name, the filing and why, so
-    an unknown that silenced a tape is never silent itself."""
+    """The tape monitor's hook: does this Form 25 remove a class other than the member's own common,
+    ordinary or ADS? ``True`` only on a positive OTHER reading. An unknown class is ``False`` (the
+    filing still counts as a delisting) and prints one line naming the filing and why."""
     c = fetch_form25_class(client, filing)
     if c.kind is None:
         print(

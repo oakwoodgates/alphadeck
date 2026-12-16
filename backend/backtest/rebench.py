@@ -1,27 +1,9 @@
-"""RETROACTIVE BENCHMARKING — read a FINISHED run's excess-over-basket again, both ways, without re-running it.
+"""Retroactive benchmarking: recompute a finished run's excess over basket mean and median.
 
-B added the basket's MEDIAN move beside its equal-weight MEAN. Every run before B carries only the mean,
-and re-running a four-hour pass to obtain a statistic that costs nothing new would be absurd: the mirror is
-frozen and content-addressed, the episodes are on disk, and the benchmark is a pure function of the two.
-So this module recomputes both figures from the artifacts and reports them BESIDE the stored ones.
-
-**IT IS A RECOMPUTE, NOT A RE-RUN, AND THE DIFFERENCE IS THE WHOLE POINT.** Nothing here re-opens a
-point-in-time view, re-decides anything, or writes into a run directory. It reads the frozen mirror, prices
-the same windows, and says what the basket did. Three things are therefore checked rather than assumed, and
-a mismatch on any of them means the recompute is NOT describing the run it claims to:
-
-1. **The mirror is the run's own mirror**, proved by `manifest.mirror_hash` and not by its path.
-2. **The roster is still the one the run replayed on.** Every phase-1-era run reads `live_fallback` --
-   `basket_snapshot` history begins 2026-09-15 -- so its benchmark was taken over TODAY's basket as it
-   stood at run time. If a basket has been edited since, that benchmark cannot be rebuilt and the honest
-   answer is to refuse. A manifest written after B carries `member_ids` and needs no database at all; an
-   older one is checked against the live basket by hash.
-3. **The recompute reproduces the stored numbers.** `forward_return` and `exit_date` are re-derived and
-   compared to `outcomes.parquet`, and the recomputed MEAN-based excess is compared to the stored
-   `pooled.json`. The new median figure is only trustworthy to the extent the old one reproduces.
-
-Refusal is the default everywhere: a run whose roster moved, whose mirror is missing, or whose numbers do
-not reproduce is REPORTED and excluded, never quietly folded into the pooled answer.
+A recompute from the run's artifacts, not a re-run: it never reopens a point-in-time view or writes
+into a run directory. A run is excluded and reported, never folded in, unless its mirror matches
+``manifest.mirror_hash``, its roster matches the manifest (``member_ids``, else the live basket by
+hash), and the recompute reproduces the stored forward returns and mean-based excess.
 """
 
 from __future__ import annotations
@@ -60,7 +42,7 @@ class RosterCheck:
     manifest_hash: str
     live_hash: str | None
     #: "unchanged" | "changed" | "gone" | "recorded" -- `recorded` means the manifest carried the roster
-    #: itself (post-B), so nothing had to be asked of a live database
+    #: itself, so nothing had to be asked of a live database
     status: str
 
     @property
@@ -189,19 +171,15 @@ def rebench_run(
 
     con = connect_mirror(mirror)
     try:
-        # The manifest does not record a tenant (the deployment is single-tenant and the run read the
-        # default), so this states that rather than inventing a field to read.
+        # The manifest records no tenant; prices are DATA-scoped.
         realized = RealizedPrices(con, tenant_id=DATA_TENANT_ID)  # the tape is DATA
         bench = _BasketBenchmark(realized, _roster_for(man.theses, live))
         stored = _outcomes(run_dir)
         for ep in _episodes(run_dir):
             if ep.arm_date is None or ep.exit_by is None:
                 continue
-            # THE RUN'S OWN POPULATION RULE, not a new one: `draw_nulls` skips an episode with no
-            # horizon (or a non-positive one), so those episodes have no stored excess to reproduce and
-            # including them here would silently compare two different populations. MEASURED while
-            # building this: 3 such episodes in a 324-episode window moved the recomputed median by
-            # 0.22 pp, which is exactly the kind of drift the reproduction check exists to catch.
+            # The run's own population rule: `draw_nulls` skips an episode with no positive horizon,
+            # so it has no stored excess, and including it would compare two different populations.
             if horizon_days(ep) is None:
                 out.n_no_horizon += 1
                 continue

@@ -1,39 +1,8 @@
-"""What Changed (``docs/dashboards/what-changed.md``): what moved on the live cards between two recorded nights
-(states, keys, names, triggers) and the clocks coming due on the newest one. A "now" view with its own "since"
-selector.
-
-PURE: ``what_changed(names, now, baseline, tickers, latest=..., baseline_on=...)`` takes the two recorded calls
-in effect per card (the router reads them from the ``calls`` log), the live cards' names and the master's
-tickers, and returns the whole payload; ``baseline_date`` turns the "since" choice into the baseline night.
-Display only: nothing here feeds a call, scores an idea or writes anything (``docs/DASHBOARDS.md`` rule 1).
-
-The rules, in one place:
-- The now card is the recorded card in effect at T, the newest night in the log across the live cards; the
-  baseline card is the one in effect at the baseline night. "In effect at D" is the row with the greatest
-  ``(asof, seq)`` where ``asof <= D`` (the router's read): the log appends only on change, so the last row
-  on or before D is what stood that night.
-- The baseline night: "last night" = the previous recorded night (the greatest ``asof < T``); "7d" =
-  T - 7 calendar days; a date = that date, which must lie between the first recorded night and T.
-- A card with no baseline row is one "New card" line and nothing else. A card with no recorded call at all
-  is counted (``unrecorded``), never silently dropped (rule 5).
-- Changes, comparing the two cards: the state (both directions); each key's ``turned`` (on and off); a
-  name newly armed or no longer armed, and a name new on watch (matched by ``security_id``); a trigger
-  newly fired or no longer firing, and a new risk signal.
-- A trigger's and a risk signal's identity = kind, security, event date. The label is NOT part of it: labels
-  carry numbers that move every night (a breakdown's close and 200-day base, a breakout's volume ratio), so
-  a continuing signal would read as new every night. A new or continuing signal shows the NOW card's label;
-  one no longer firing shows the BASELINE card's. Two signals with the same identity on one card are one
-  (the first in list order, and its label).
-- A fired trigger that only moved its event date (EXACTLY one gone and EXACTLY one new with the same kind and
-  security on a card; a breakout re-dates to the newest bar on every new 8-day high) is ONE "re-dated" line
-  with both dates and the now card's label, never a "no longer firing" + "fired" pair; any other count stays
-  separate lines, and risk signals are never re-dated.
-- Clocks, on the now card only (the Decision Queue's "act within Nd"): the entry window (``arm_until``) closing
-  within ``ENTRY_WINDOW_DAYS`` calendar days of the COUNTDOWN origin (F2: the action day, the session after T, on a
-  live view; T itself on a past one; ``domain.market_time.countdown_origin``), and ``exit_by`` reached inside the
-  window (after the baseline night, on or before T: a span of the record, so it stays on T).
-- Order is neutral and computed: sections in a fixed order, cards by name inside a section, and inside a
-  card the change kinds in a fixed order, names and triggers by ticker.
+"""What Changed (``docs/dashboards/what-changed.md``): what moved on the live cards between two
+recorded nights (states, keys, names, triggers) and the clocks coming due on the newest one. A
+card's call in effect at a night is its ``calls`` row with the greatest ``(asof, seq)`` on or before
+it. A trigger's identity is kind, security and event date, never its label, so a continuing signal
+never reads as new. A card with no recorded call is counted. ``what_changed`` is pure. Display only.
 """
 
 from __future__ import annotations
@@ -113,10 +82,11 @@ def parse_since(raw: str) -> Since:
 def baseline_date(
     since: Since, *, latest: date | None, previous: date | None, first: date | None
 ) -> date | None:
-    """The baseline night for ``since``. ``latest`` = T and ``first`` = the first recorded night (both over
-    the live cards; ``None`` = an empty log, which has no baseline), ``previous`` = the greatest recorded
-    night before T (``None`` = T is the record's only night, so "last night" has no baseline). A picked date
-    after T or before ``first`` raises ``SinceOutOfRange``."""
+    """The baseline night for ``since``. ``latest`` = T; ``first``: the first recorded night
+    (``None`` = an empty log, no baseline); ``previous``: the greatest recorded night before T
+    (``None`` = no "last night" baseline). A picked date after T or before ``first`` raises
+    ``SinceOutOfRange``.
+    """
     if latest is None:
         return None
     if since.mode == "last_night":
@@ -168,14 +138,12 @@ class SourceLink:
 
 @dataclass(frozen=True)
 class ChangeItem:
-    """One line. ``security_id`` / ``ticker`` are set for a name or a trigger (``None`` = a card-level line);
-    ``ticker`` is ``None`` when the master has no ticker for it. ``label`` = the key's own label, or the
-    trigger's. ``on`` = the trigger's event date, or the clock's date (``arm_until`` / ``exit_by``);
-    ``previous_on`` = a re-dated trigger's event date on the baseline card (``None`` on every other line);
-    ``days`` = calendar days from the countdown origin to ``arm_until`` (0 = it closes on the origin day).
-    ``source`` = the first provenance on a trigger or risk line (``None`` when none is stored or on other lines).
-    ``reconstructed`` = the card's NOW row was written by
-    ``pipeline.backfill``."""
+    """One line. ``security_id`` / ``ticker``: set for a name or a trigger (``None`` = card-level,
+    or no ticker). ``on``: the trigger's event date or the clock's date; ``previous_on``: a re-dated
+    trigger's baseline event date; ``days``: calendar days from the countdown origin to
+    ``arm_until``. ``source``: a trigger line's first provenance. ``reconstructed``: the now row was
+    written by ``pipeline.backfill``.
+    """
 
     section: Section
     change: Change
@@ -353,7 +321,8 @@ def _card_changes(
             source=_first_source(t, ciks),
         )
 
-    # 5. clocks, on the now card as of T: the entry window counts down from the origin (F2), the exit-by is a span
+    # 5. clocks, on the now card as of T: the entry window counts down from the origin; the exit-by
+    # is a span
     if n.arm_until is not None and 0 <= (days := (n.arm_until - origin).days) <= ENTRY_WINDOW_DAYS:
         add("clocks", "entry_window", on=n.arm_until, days=days)
     if n.exit_by is not None and baseline_on < n.exit_by <= latest:
@@ -389,11 +358,12 @@ def what_changed(
     baseline_on: date | None,
     origin: date | None = None,
 ) -> WhatChanged:
-    """The What Changed payload over the live cards ``names`` (``thesis_id -> name``; the caller excludes
-    archived ones). ``now`` / ``baseline`` = each card's recorded call in effect at ``latest`` (T) and at
-    ``baseline_on``; a card absent from ``now`` has no recorded call yet, one absent from ``baseline`` is new
-    since the baseline night. A row for a card outside ``names`` is ignored. ``origin`` = where the entry-window
-    countdown counts from (F2; ``latest`` when none is given)."""
+    """The What Changed payload over the live cards ``names`` (``thesis_id -> name``). ``now`` /
+    ``baseline``: each card's recorded call in effect at ``latest`` (T) and at ``baseline_on``; a
+    card absent from ``now`` has no recorded call, one absent from ``baseline`` is new. Cards
+    outside ``names`` are ignored. ``origin``: where the entry-window countdown counts from
+    (``latest`` when none).
+    """
     refs = sorted((CardRef(tid, nm) for tid, nm in names.items()), key=_name_key)
     items: list[ChangeItem] = []
     unrecorded: list[CardRef] = []

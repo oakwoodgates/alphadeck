@@ -9,12 +9,9 @@ from scoreboard.prices import PgRealizedPrices
 from scoreboard.schema import EpisodeOperator, OperatorSpan, ScoredEpisode
 
 # The operator track: the append-only decision log joined to the episodes it answered. The stance a
-# span carries is the one FROZEN on the take row at logging time (``call_state``/``call_verdict`` —
-# the record, not a recompute, is attribution's source). No delta/counterfactual math here (parked
-# to v2 with the follow-blindly track): a took row shows the record's return and the operator's own
-# side by side; a pass shows the episode's outcome next to the pass. Prices: a logged fill price
-# always wins; a missing one falls back to the close (flagged ``inferred``, never silent); a
-# thesis-level take (no name) stays UNPRICED — visible, never guessed onto a name.
+# span carries is the one frozen on the take row at logging time (``call_state``/``call_verdict``),
+# not a recompute. No counterfactual math here: a take shows the record's return and the operator's
+# side by side; a pass shows the episode's outcome next to the pass.
 
 _ARMED_STANCES = frozenset({"armed", "managing"})
 
@@ -22,12 +19,10 @@ _ARMED_STANCES = frozenset({"armed", "managing"})
 def spans_and_passes(
     rows: list[dict[str, Any]], asof: date
 ) -> tuple[list[dict], list[dict], dict[str, int], str | None]:
-    """Resolve the raw decision rows (newest-first, as ``decisions_repo.list_for_thesis`` returns
-    them) into take→close SPANS + pass rows, as-of ``asof`` on the valid axis (``decision_date``;
-    the transaction axis stays known_at=now, same posture as prices). Voided rows are excluded from
-    all math and counted. Returns ``(spans, passes, counts, anomaly)`` — ``anomaly`` surfaces a
-    log shape the API should have prevented (take-while-open / close-while-flat), never silently
-    fixed. A span dict: ``{take: row, close: row|None}``."""
+    """Resolve raw decision rows into take→close spans and pass rows as of ``asof`` (on
+    ``decision_date``). Voided rows are excluded and counted. Returns ``(spans, passes, counts,
+    anomaly)``; ``anomaly`` names a take-while-open or close-while-flat, never silently fixed. A
+    span dict: ``{take: row, close: row|None}``."""
     voided = {r["voids"] for r in rows if r["action"] == "void" and r["voids"] is not None}
     live = sorted(
         (
@@ -72,11 +67,9 @@ def _priced(
     price_scale: Callable[[date], float] | None = None,
 ) -> dict[str, Any]:
     """The span's operator-side prices: the logged fill wins; a missing one is the close, flagged
-    ``inferred`` (entry = first close on/after the take — blind-entry parity; exit = last close
-    through the close date, or through ``asof`` while running). Thesis-level (no name): unpriced.
-    ``price_scale`` (``domain.splits.tape_scale``) converts logged as-traded fill prices onto the
-    tape's split-adjusted scale when computing ``operator_return`` while keeping ``entry_price`` and
-    ``exit_price`` on their logged receipt figures."""
+    ``inferred`` (entry = first close on/after the take; exit = last close through the close date,
+    or ``asof`` while running). Thesis-level (no name): unpriced. ``price_scale`` puts logged fills
+    on the tape's split-adjusted scale for ``operator_return`` only."""
     take, close = span["take"], span["close"]
     sid = take["security_id"]
     running = close is None
@@ -134,11 +127,10 @@ def attach_operator_track(
     asof: date,
     price_scales: Mapping[UUID, Callable[[date], float]] | None = None,
 ) -> tuple[list[OperatorSpan], dict[str, int], str | None]:
-    """Join the decision log to the episodes it answered, mutating each episode's ``operator`` slot
-    (the EARLIEST take-span answering the arm wins the slot; a pass fills it only when no take did;
-    an armed episode nobody answered keeps None — the honest capture gap). Spans answering NO
-    episode return as off-record ``OperatorSpan``s carrying the frozen stance — ``override`` when
-    the platform's stance at the take was not armed/managing. Returns (off_record, counts, anomaly).
+    """Join the decision log to the episodes it answered, filling each episode's ``operator`` slot
+    (the earliest take wins; a pass only when no take did; unanswered stays None). Spans answering
+    no episode return as off-record ``OperatorSpan``s, ``override`` when the stance at the take was
+    not armed/managing. Returns (off_record, counts, anomaly).
     """
     spans, passes, counts, anomaly = spans_and_passes(rows, asof)
     off_record: list[OperatorSpan] = []

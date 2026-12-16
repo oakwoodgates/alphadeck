@@ -1,22 +1,10 @@
 """The per-card theme breadth the dashboards share (``docs/DASHBOARDS.md`` rule 7): one
-``signals.display.theme_breadth`` reading per card, with each company's closes read ONCE however many cards hold
-it. Built for the Theme Leaderboard and Forming Quietly, which both show a card's breadth over its counting names.
+``signals.display.theme_breadth`` reading per card over the names the caller hands in, each
+company's closes read once however many cards hold it (``baskets.per_company``, a cached piece
+``CLOSES_PIECE``). A card's reading is ``theme_breadth.compute`` over its names'
+``theme_breadth.member_closes``; a card with no names has none (``None``).
 
-The rules, in one place:
-
-- **The same reading the Cockpit's basket header makes.** A member's series is ``theme_breadth.member_closes``
-  (the one definition ``theme_breadth.breadth_for`` itself builds with), read through the same point-in-time view
-  (``baskets.per_company``: the request's one ``known_at, clock = serve_view(asof)`` pair, invariant #1), and the
-  reading is the pure ``theme_breadth.compute`` over the card's names in the order given. So a card's reading is
-  what ``breadth_for`` returns over a view of just that card's names.
-- **Each company once.** The closes are read per company, not per card: a company on N cards is read once.
-- **Kept per company.** Inside a page compute a company's closes are a piece of the shared dashboard cache
-  (``CLOSES_PIECE``), so a recompute after a basket edit reads no company and one after a company's change stamp
-  reads that company alone. Outside a page compute every company is read and nothing is stored.
-- **The caller picks the names.** Both pages hand in a card's counting names whose price history is not flagged
-  (``baskets.price_flags``); a card with no such name has no reading (``None``).
-
-Display only (rule 1): this module READS (the point-in-time view) and writes nothing.
+Display only: this module reads the point-in-time view and writes nothing.
 """
 
 from __future__ import annotations

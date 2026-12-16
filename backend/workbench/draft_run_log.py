@@ -1,30 +1,9 @@
-"""The DISCOVER stage's run-of-record — one WRITE-ONLY JSON artifact per COMPLETED draft job.
+"""The DISCOVER stage's run-of-record: one write-only JSON artifact per completed draft job.
 
-The draft is response-only and its result lives only in the in-memory job registry: once the operator prunes
-and promotes, what the run actually SURFACED (the universe, the term set as used, the honesty report) is gone —
-there is no way to answer "what did the 2026-07-06 draft see, and under which dials?" after the fact. This is
-the same accountability gap the back half closes with the immutable ``calls`` log, so the front half gets the
-same pattern: an append-only run record, dumped by the JOB layer on every successful draft
-(``draft_jobs._run_job`` → the route's ``on_success`` hook → ``write_draft_run_log``).
-
-INVARIANT-GRADE BOUNDS (a file is not a fact):
-
-- **Write-only ON THE SPINE PATH.** This module WRITES; nothing here auto-loads an artifact into a fact or a
-  placement. A gated, read-only loader (``workbench/run_loader.py``, behind ``ALPHADECK_RUN_LOADER_ENABLED`` —
-  a dev/test cost-saver) MAY read an artifact back to SEED the editable workbench, but that is a NON-SPINE read:
-  it sets FE draft state only. The operator's promote stays the ONLY spine writer, and
-  ``test_draft_endpoint_writes_nothing`` (zero ``fact_*``, zero ``basket_member``) stays the load-bearing proof
-  — the draft endpoint, this writer, and the run-loader read endpoints all touch zero spine rows (this module
-  never opens a DB connection at all).
-- **Fail-open, logged.** An artifact write that fails (disk full, permissions, a pathological payload) is a
-  logged exception and ``None`` — NEVER a failed draft. The record is best-effort by design; the draft the
-  operator is waiting on is not.
-- **Value-free provenance.** The artifact carries the draft as returned (prose, tiers, matched terms, the
-  report) plus the inputs that produced it — it neither adds nor computes a number (#3).
-
-The home mirrors the ingest caches (``ingest/edgar/client.py``): the repo's gitignored ``data/`` locally,
-``/data`` in the container — the compose ``appdata:/data`` volume, so the record survives rebuilds.
-"""
+The draft is response-only, so this keeps what a run surfaced and under which dials, written by the
+job layer's ``on_success`` hook. A file, never a fact: nothing here loads an artifact into a fact or
+placement (the gated ``workbench/run_loader.py`` only seeds the editor), and this module opens no
+database connection. Fail-open: a failed write is logged and ``None``, never a failed draft."""
 
 from __future__ import annotations
 
@@ -112,15 +91,10 @@ def write_build_discovery_run_log(
     decompose_llm: Any = None,
     include_tail_sweep: bool = True,
 ) -> Path | None:
-    """Dump one completed Build Studio v2 discovery run to ``<base>/<thesis_id>/<utc-timestamp>-<job_id>.json``.
-
-    ``dials["llm"]`` records the provider, model and system-prompt hashes of the seams the run used: decompose
-    (the filing-grounding prompt) always, research (the tail-sweep prompt) only when the sweep was requested.
-    The clients are the ones the run used; absent, the provider and model resolve from the settings.
-
-    FAIL-OPEN: any fault (assembly or I/O) is logged with its traceback and swallowed (``None``) —
-    the run record must never fail the discovery job it records.
-    """
+    """Dump one completed Build Studio discovery run to
+    ``<base>/<thesis_id>/<utc-timestamp>-<job_id>.json``. ``dials["llm"]`` records the provider,
+    model and prompt hashes of the seams used (research only when the sweep was requested).
+    Fail-open: any fault is logged and ``None``."""
     try:
         s = get_settings()
         now = datetime.now(timezone.utc)
@@ -179,26 +153,11 @@ def write_draft_run_log(
     research_llm: Any = None,
     decompose_llm: Any = None,
 ) -> Path | None:
-    """Dump one completed draft run to ``<base>/<thesis_id>/<utc-timestamp>-<job_id>.json``; return the path.
-
-    The payload is the run's full accountability record: the thesis identity + narrative, the term set AS
-    STORED (the thesis's full set — term/tier/authored_by/source; under a narrowed ``scope`` the used subset
-    stays unambiguous from scope + tiers), the dials in effect (BOTH per-tier hit caps — SIGNAL deep, BROAD
-    shallow — + the two draft models — the knobs that make one run's universe differ from another's — plus,
-    for a non-default lane, the run's ``scope``; an artifact written before the per-tier split carries only
-    ``discovery_hit_cap``, the single-cap era in which that one number bounded every term), and the draft
-    itself (segments, every placement with its provenance, the honesty report) via
-    ``model_dump(mode="json")``, so the ``draft`` key round-trips ``ChainDraftOut.model_validate``
-    byte-honestly. ``dials["llm"]`` adds, per seam the run is configured to call (decompose: organizer and
-    narrator; research: the tail-sweep, absent for ``seeds_only``), the resolved provider and model of the client
-    the run was given and a SHA-256 per system prompt (``llm/provenance.py``). It records the configuration, not
-    observed calls: a step the run skipped is still listed. An artifact written before it lacks the key.
-    ``draft`` is typed ``Any`` deliberately — this workbench module never imports the ``app`` wire schema (the
-    layering stays one-way); any pydantic model dumps.
-
-    FAIL-OPEN: any fault (assembly or I/O) is logged with its traceback and swallowed (``None``) — the run
-    record must never fail the draft it records.
-    """
+    """Dump one completed draft run to ``<base>/<thesis_id>/<utc-timestamp>-<job_id>.json``; return
+    the path. The payload: the thesis, its term set as stored, the dials in effect (per-tier hit
+    caps, the models, a non-default ``scope``, ``dials["llm"]`` per configured seam) and the draft
+    via ``model_dump(mode="json")``, so it round-trips. ``draft`` is ``Any`` to keep layering
+    one-way. Fail-open: any fault is logged and ``None``."""
     try:
         s = get_settings()
         now = datetime.now(timezone.utc)

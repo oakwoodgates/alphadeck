@@ -1,19 +1,10 @@
 """Private WORKSPACE-scope repository for the durable ``thesis_candidate`` pool.
 
-Key invariants upheld here:
-- **Human decisions are never clobbered**: ``upsert_candidates`` preserves ``voting``, ``silent``,
-  ``excluded``, and ``retired`` states (plus ``decision_reason``, ``retired_source_ref``, and
-  ``seen_by_user``) when re-discovery or the Gardener refreshes evidence, fit summary, ephemeral
-  ``~est`` purity, or lifecycle alerts.
-- **Atomic basket sync**: ``transition_candidate`` enforces ``workspace_caps.check`` before entering
-  ``voting`` / ``silent``, syncs ``basket_member`` + ``basket_snapshot`` through ``thesis_repo.upsert``,
-  dual-writes ``thesis_exclusion`` through ``thesis_repo.set_exclusions`` when entering/leaving
-  ``excluded``, and returns ``added_security_ids`` so the API router can trigger ``start_member_load``.
-- **Historical snapshots untouched**: retiring a member removes it from live ``basket_member`` while
-  preserving every historical ``basket_snapshot`` row.
-
-Callers own the transaction (commit / rollback).
-"""
+``upsert_candidates`` never clobbers a human decision (``voting``, ``silent``, ``excluded``,
+``retired`` and their reasons) when re-discovery refreshes evidence. ``transition_candidate`` checks
+``workspace_caps`` before ``voting`` / ``silent``, syncs the basket through ``thesis_repo.upsert``
+and the exclusions through ``thesis_repo.set_exclusions``, and returns ``added_security_ids``.
+Retiring a member keeps every basket snapshot. Callers own the transaction."""
 
 from __future__ import annotations
 

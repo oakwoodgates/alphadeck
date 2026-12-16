@@ -1,54 +1,9 @@
-"""Held insider rows (``insider_txn_hold``, migration 0082) — how the READ counts them, and the WORDS the operator
-is told them in. Pure: no I/O, no clock.
+"""Held insider rows (``insider_txn_hold``): how the read counts them, the date suggested to the
+steward, and the words they are reported in. Pure: no I/O, no clock.
 
-A Form 4 / Form 4/A row whose transaction date cannot be true is held by the ingest instead of being stored as
-a fact (``ingest.edgar.form4.write_hold``): a year before 1934, a year after the accession's filing year, or —
-since rule ``2026-11-insider-rows-dated-after-filing`` — a date after its own filing. The nightly counts the hold
-table and names each NEW held row once (``pipeline/insider_hold_scan.py``); the wording helpers at the bottom are
-the one place that wording is built, so the health page, the Admin run row and the printed report cannot drift.
-
-THE READ (``resolve_holds``, rule ``2026-11-insider-rows-dated-after-filing``). Every as-of read of
-``fact_insider_txn`` passes through one seam on both engines (``domain.insider_amendments.ResolutionInputs
-.resolve``: ``db.insider_resolution`` on Postgres, ``replay.pit`` on the mirror). After the 4/A resolution and
-BEFORE the joint-report collapse and the internal-transfer screen, each Form 4 hold of the security is resolved:
-
-1. a stored fact row that has a hold (same security, accession, row number; form '4') is never returned at its
-   written date (a row an older ingest stored before the after-filing condition existed);
-2. THE FILING IS WITHDRAWN OR A DUPLICATE, OR THE ROW IS REPLACED: the held row is not returned when a visible
-   amendment state SUPPRESSES its filing and emits nothing for it (a void — applied, or pending, which already
-   suppresses —, a later copy of a duplicates set), or replaces its row (its ``accession#seq`` key in a state's
-   ``suppress_rows``) — exactly the suppression the stored rows of that filing get
-   (``domain.insider_amendments.suppression_of``, one reading for both), so a held row and a stored row of one
-   filing never disagree;
-3. THE FILER'S CORRECTION WINS: when an amendment applied and public at the read EMITS for the hold's filing and
-   carries a row with the same reporting person, transaction code, shares and price, the held row is not
-   returned — the amendment's row already is, so the trade counts once. A correction that emits for the filing
-   but carries no such row does NOT drop the held row. Since rule ``2026-11-amendment-linker-sees-held-rows``
-   the linker sees held rows (``ingest.edgar.form4a.stored_rows_by_accession``): a 4/A that corrects only the
-   held row is a matched replacement NAMING it (step 2), and the filing's other rows stand. A whole correction
-   still names no row, and a link written before the rule may not have seen the held row
-   (``pipeline.relink_amendments`` re-links those), so an unmatched held row is kept rather than risk losing a
-   real trade;
-4. otherwise the newest STANDING steward decision (``insider_txn_hold_decision``, migration 0083) decides:
-   ``approve`` returns the row dated at the ratified date (``date_basis`` 'ratified'), ``dismiss`` does not;
-5. otherwise THE PLACEMENT RULE: a hold with an acceptance and a readable, possible period of report whose
-   acceptance market date is 0..N days after it (``CallConfig.insider_hold_on_time_days``) — an ON-TIME
-   filing — is returned dated at its filing night, ``domain.market_time.edgar_night(accepted)``
-   (``date_basis`` 'filing_night'): the first night anyone could read it;
-6. otherwise it is not returned: a late filing waits for the steward.
-
-A hold's ``accepted`` here is always the RESOLVED acceptance (rule ``2026-11-held-row-reads-its-filings-acceptance``,
-defined once in ``db.public_clock.hold_accepted_sql`` and selected by every loader): the hold's own, else — a Form
-4 hold only — the newest acceptance stored on its filing's ``fact_insider_txn`` rows of the same security, else
-none. A hold is never updated, so one written before its filing's acceptance was backfilled reads it this way;
-a Form 4/A hold keeps its own (an amendment's rows are not stored in ``fact_insider_txn``). This module only
-reads the value it is handed.
-
-A returned row has the keys a resolved fact row has (``INSIDER_TXN_COLUMNS``, as an emitted 4/A row does) plus
-``date_basis``, ``txn_date_as_filed`` and ``hold_id``, and obeys the same ``asof`` / floor gates as an emitted
-amendment row. A security with no Form 4 hold reads exactly as before (the same list is returned). No corrected
-date is invented (#3): a filing night is when the filing became public, never a claimed trade date, and the
-price screens keyed on the trade day skip a filing-night row (``is_filing_night``).
+The read (``resolve_holds``) runs after the 4/A resolution; ``hold_state`` is its one ladder: the
+filer's withdrawal or correction, then a standing steward decision, then the placement rule (an
+on-time filing counts from its filing night), else the row waits for the steward.
 """
 
 from __future__ import annotations
@@ -102,13 +57,9 @@ _EDGAR_ACCESSION = re.compile(r"^\d{10}-(\d{2})-\d{6}$")
 
 
 def accession_filing_year(accession: str) -> int | None:
-    """The filing YEAR encoded in an EDGAR accession (``0001628280-24-010030`` -> 2024), or ``None`` when
-    ``accession`` is not EDGAR-shaped (a seed/test label like ``"acc-planned"``).
-
-    EDGAR's electronic era starts in 1993, so a two-digit ``93``–``99`` is the 1990s and everything else is
-    2000+ (unambiguous through 2092). ``None`` means "no upper anchor" and the caller ABSTAINS from the
-    upper bound rather than guessing — erring toward keeping a row (#9). (Moved here from
-    ``ingest.edgar.form4``, which imports it.)"""
+    """The filing year encoded in an EDGAR accession (a two-digit ``93``–``99`` is the 1990s, else
+    2000+), or ``None`` when ``accession`` is not EDGAR-shaped: the caller then skips the upper year
+    bound (#9)."""
     m = _EDGAR_ACCESSION.match(accession.strip())
     if m is None:
         return None
@@ -211,10 +162,8 @@ def placement_night(hold: Mapping[str, Any], on_time_days: int) -> date | None:
 
 
 def placement_problem(hold: Mapping[str, Any], on_time_days: int) -> str | None:
-    """Why the placement rule does NOT place the held row, in plain words, or ``None`` when it does (exactly when
-    ``placement_night`` is not ``None``): no acceptance time; a period of report that is missing, unreadable or
-    fails the year rule; a period of report after the filing; or a filing made more days after its period of
-    report than the on-time window (both numbers stated)."""
+    """Why the placement rule does not place the held row, in plain words, or ``None`` when it does
+    (exactly when ``placement_night`` is not ``None``)."""
     return _placement(hold, on_time_days)[1]
 
 
@@ -355,11 +304,10 @@ def hold_state(
     standing: Mapping[tuple[str, int], Mapping[str, Any]],
     on_time_days: int,
 ) -> HoldState:
-    """PURE — the ONE decision ladder (the module docstring's steps 2–6) for one hold, given what the read can
-    see: ``sup`` / ``states`` / ``amendments`` = the 4/A resolution's suppression, effective states and newest
-    record per accession; ``standing`` = ``standing_hold_decisions`` over the visible steward decisions.
-    ``resolve_holds`` and the steward's queue (``repositories.insider_hold_repo``) both call this, so the panel
-    can never disagree with the read. A Form 4/A hold is ``amendment_row`` (the read never applies one).
+    """The one decision ladder for one hold (the order in the module docstring), given what the read
+    can see: ``sup`` / ``states`` / ``amendments`` from the 4/A resolution, ``standing`` the
+    steward's standing decisions. ``resolve_holds`` and the steward's queue both call it, so they
+    cannot disagree. A Form 4/A hold is ``amendment_row``.
     """
     if str(hold.get("form") or HOLD_FORM_4) != HOLD_FORM_4:
         return HoldState(BUCKET_AMENDMENT_ROW)
@@ -417,7 +365,7 @@ def hold_states(
     }
 
 
-# --- the suggested date (spec 4.5, rule W3-1) — the filing's own dates and arithmetic, never a model ----------
+# --- the suggested date: the filing's own dates and arithmetic, never a model ---------------------
 #
 # A RECOMMENDATION for the steward's queue only: nothing the read calls reads it (``hold_state``,
 # ``resolve_holds`` and the placement rule never do), and it is applied only when a steward approves it. In order:
@@ -437,7 +385,7 @@ def hold_states(
 # nothing suggests its period of report, agreeing only by the steward's setting. Anything else is WITHHELD: no
 # date, the failed check and the filing's own window in words.
 #
-# 4. PEER FILINGS (W7, ``_with_peers``): the same trade in OTHER insiders' filings of the same issuer — a stored row
+# 4. PEER FILINGS (``_with_peers``): the same trade in OTHER insiders' filings of the same issuer — a stored row
 #    of another accession and another reporting owner, with the same transaction code and the same positive price,
 #    whose filing SEC accepted within ``PEER_FILING_DAYS`` calendar days (market date) of this one and whose date
 #    fits the window above (``peer_matches``). The peers are ONE source however many there are (one plan, one
@@ -493,7 +441,7 @@ _MONTHS = {
     for name in names
 }
 _MONTH_NAMES = "|".join(sorted(_MONTHS, key=len, reverse=True))
-# the three ways a footnote writes a date: "March 23, 2023" (or "Mar. 23, 2023"), "11/21/2017", "2023-03-23"
+# the three ways a footnote writes a date: a month name (or its abbreviation), m/d/yyyy, yyyy-mm-dd
 _FOOTNOTE_DATE = re.compile(
     rf"\b(?P<mon>{_MONTH_NAMES})\.?\s+(?P<d>\d{{1,2}})(?:st|nd|rd|th)?,?\s+(?P<y>\d{{4}})\b"
     r"|\b(?P<m2>\d{1,2})/(?P<d2>\d{1,2})/(?P<y2>\d{4})\b"
@@ -503,12 +451,11 @@ _FOOTNOTE_DATE = re.compile(
 
 
 class Suggestion(NamedTuple):
-    """THE SUGGESTION for one held row (``suggest``). ``date`` = the suggested date (``None`` = withheld or none can
-    be made); ``agrees`` = one click may ratify it; ``basis`` = where it comes from (``SUGGESTION_BASES``; ``None``
-    with no date); ``words`` = the same in plain words, or why no date is offered; ``window_from`` /
-    ``window_to`` = the filing's own range for the row (the later of the period of report and the row its balance
-    follows; the earlier of the row that follows it and the market date), ``None`` when unknown; ``ambiguous`` = the
-    filing itself writes more than one fitting date with the row's month and day (the latest is shown).
+    """The suggestion for one held row (``suggest``). ``date`` = the suggested date (``None`` =
+    withheld or none); ``agrees`` = one click may ratify it; ``words`` = the reason in plain
+    words; ``window_from`` /
+    ``window_to`` = the filing's own range for the row; ``ambiguous`` = the filing writes more than
+    one fitting date (the latest is shown).
     """
 
     date: date | None
@@ -549,10 +496,9 @@ def date_as_filed(hold: Mapping[str, Any]) -> str | None:
 
 
 def suggestion_period_of_report(hold: Mapping[str, Any]) -> date | None:
-    """The period of report THE SUGGESTION reads: the filed text as a date, a year below 100 read as ``20YY`` only
-    when that is the accession's filing year or the year before (``0023-03-23`` on a 2024 accession -> 2023-03-23),
-    and the result possible under the year rule; else ``None``. The placement rule never reads this: a ``00YY``
-    period of report still fails its year check (``_placement``)."""
+    """The period of report the suggestion reads: the filed text as a date, a year below 100 read as
+    ``20YY`` only when that is the accession's filing year or the year before, and the result
+    possible under the year rule; else ``None``. The placement rule never reads this."""
     por = _readable_date(hold.get("period_of_report_as_filed"))
     if por is None:
         return None
@@ -615,12 +561,10 @@ class _Chain(NamedTuple):
 
 
 def _balance_chain(hold: Mapping[str, Any], siblings: Sequence[Mapping[str, Any]]) -> _Chain:
-    """The filing's BALANCE CHAIN around the held row, among the siblings of its own ownership form (``D`` / ``I``)
-    that carry a date and a balance. BEFORE: the one sibling whose ``shares_owned_after`` is the row's opening
-    balance (its balance less its shares when the row acquired, plus them when it disposed; either when the row
-    does not say). AFTER: the one other sibling whose balance differs from the row's by exactly that sibling's
-    shares. A missing value, or more than one match, proves nothing (tolerance: the system's share tolerance,
-    relative)."""
+    """The filing's balance chain around the held row, among siblings of its own ownership form that
+    carry a date and a balance. Before: the one sibling whose ``shares_owned_after`` is the row's
+    opening balance. After: the one other sibling whose balance differs from the row's by exactly
+    that sibling's shares. A missing value or several matches proves nothing."""
     r = _row_of(hold)
     own_after, own_shares = _number(r.get("shares_owned_after")), _number(r.get("shares"))
     form = r.get("direct_indirect")
@@ -685,15 +629,11 @@ def suggest(
     row_count: int | None = None,
     one_row_por_agrees: bool = False,
 ) -> Suggestion:
-    """THE SUGGESTION (spec 4.5, rule W3-1; the section comment states the rule) — a recommendation only, never
-    applied by itself. ``siblings`` = the stored rows of the hold's filing and security (``txn_seq``,
-    ``valid_from``, ``shares``, ``shares_owned_after``, ``direct_indirect``; a row with the hold's own number is
-    ignored); ``peers`` = candidate stored rows of OTHER filings of the hold's security (``accession``,
-    ``txn_seq``, ``valid_from``, ``txn_code``, ``price``, ``rpt_owner_cik``, ``insider_name``, ``accepted``), the
-    caller having left out held and amendment-suppressed rows: ``peer_matches`` picks the peers among them;
-    ``row_count`` = how many rows that filing has for the security, stored and held (``None`` = unknown: never read
-    as a one-row filing); ``one_row_por_agrees`` = the steward's setting for a one-row filing's period of report
-    (``Settings.insider_hold_one_row_por_agrees``, read by the caller: the domain reads no settings).
+    """The suggestion (the section comment states the rule), never applied by itself. ``siblings`` =
+    stored rows of the hold's filing and security; ``peers`` = candidate stored rows of other
+    filings (``peer_matches`` picks among them); ``row_count`` = the filing's rows for the security
+    (``None`` = unknown, never read as one row); ``one_row_por_agrees`` = the steward's setting,
+    read by the caller.
     """
     base = _filing_suggestion(
         hold, siblings, row_count=row_count, one_row_por_agrees=one_row_por_agrees
@@ -704,13 +644,10 @@ def suggest(
 def peer_matches(
     hold: Mapping[str, Any], candidates: Iterable[Mapping[str, Any]], base: Suggestion
 ) -> list[Mapping[str, Any]]:
-    """The candidates that are the SAME TRADE in another insider's filing (the section comment, step 4): another
-    accession, the same issuer (no differing issuer CIK), another reporting owner (``_same_owner``: by CIK when both
-    carry one, else by name), the held row's
-    transaction code, the same positive price (the system's price tolerance), an acceptance whose market date is
-    within ``PEER_FILING_DAYS`` of the held row's filing market date, and a date inside the held row's window
-    (``base``: from its period of report and balance chain to its filing). A held row with no code, no positive
-    price, no filing market date or no window has no peers."""
+    """The candidates that are the same trade in another insider's filing (the section comment, step
+    4): another accession and owner, the same issuer, code and positive price, an acceptance within
+    ``PEER_FILING_DAYS`` of the held row's filing, and a date inside the held row's window
+    (``base``). No code, price, filing date or window: no peers."""
     r = _row_of(hold)
     code = (r.get("txn_code") or "").strip()
     price = _number(r.get("price"))
@@ -1126,10 +1063,8 @@ def page_names(named: Sequence[str], more: int) -> str:
 
 
 def page_bit(named: Sequence[str], more: int) -> str:
-    """The health line for NEW held rows that are NOT COUNTED (``PAGED_BUCKETS``: owed a steward decision, or
-    held in a Form 4/A — a held amendment row's label says so itself); a new row placed by rule or corrected by
-    the filer is a quiet count, never paged. Without its closing note (each surface adds its own: the page says
-    "not a cron error", the Admin run row its benign marker)."""
+    """The health line for new held rows that are not counted (``PAGED_BUCKETS``), without its
+    closing note (each surface adds its own)."""
     n = len(named) + more
     return (
         f"{n} insider row(s) held because the filing's transaction date cannot be true, not counted: "

@@ -1,18 +1,9 @@
-"""Yahoo symbol search — the deterministic lookup that RESOLVES an OTC name's vendor price symbol.
+"""Yahoo symbol search: the raw lookup behind resolving a name's vendor price symbol.
 
-The OTC price-symbol fix's discovery leg: ``security_master.ticker`` is the SEC's canonical ticker (FDCT),
-but Yahoo indexes the full price history under a DIFFERENT vendor symbol (FDCTD). The suffix rule is
-impossible (FDCT->FDCTD, VREOD->VREOF, CURLD->CURLF — different letters), so the symbol must be RESOLVED,
-never guessed. ``search_quotes`` is the raw lookup: Yahoo's ``/v1/finance/search?q=…`` autocomplete, which
-returns candidate quotes (symbol / name / quoteType / exchange). The DETERMINISTIC filtering + selection
-(US-venue + exact-name-match + history confirmation) lives in the PURE ``securities/price_symbol.py`` — this
-module only fetches and caches the payload (#3: no model, no guess — a vendor lookup, the same class as FIGI).
-
-Cache-first, live only behind ``allow_live`` (the ``figi`` / ``eod_loader`` idiom): a resolved query's payload
-is stable enough to cache, and the resolver is operator-triggered + infrequent, so the cache absorbs repeats.
-``force_refresh`` (live only) bypasses a cache hit to re-pull. A cache MISS with live pulls disabled raises
-``CacheMiss`` (the test-transport guard — the suite never hits the network). Polite by construction: a shared
-``RateLimiter`` (~2/s) fronts every live fetch via ``polite_get``'s ``pre`` (429/5xx backoff on top).
+Yahoo can index a name's history under a symbol other than the SEC ticker, with no rule to derive
+it, so the symbol is resolved, never guessed. ``search_quotes`` fetches and caches Yahoo's search
+payload; the filtering and selection live in ``securities/price_symbol.py``. Cache-first, live only
+behind ``allow_live``; ``force_refresh`` re-pulls. Live fetches are rate-limited.
 """
 
 from __future__ import annotations
@@ -35,7 +26,7 @@ _RATE = RateLimiter(2.0)
 
 
 def _cache_key(query: str) -> str:
-    """A filesystem-safe cache filename for a query (a ticker like "FDCT" or a name like "Vireo Growth").
+    """A filesystem-safe cache filename for a query (a ticker or a company name).
     Lower-cased, non-alphanumeric runs collapsed to a single hyphen — a stable, human-readable key.
     """
     slug = re.sub(r"[^a-z0-9]+", "-", query.strip().lower()).strip("-")

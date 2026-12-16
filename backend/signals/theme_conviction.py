@@ -52,10 +52,8 @@ def detect_fact(
 ) -> dict[str, Any] | None:
     """The thesis's live theme conviction as-of (or None when none counts / all have expired).
 
-    V2 W6c (``docs/CALL_LOGIC.md`` §3c): its source is the card's catalyst list. A counting entry that names no
-    member IS the theme conviction (R4, operator decision N1 (a)); ``fact_theme_conviction`` is read by nothing
-    (its one row was converted by migration 0213, keeping its stated date, N4 (a)). Everything below this read is
-    unchanged: the latest live fact, the theme horizon dial with no cap (N3 (a)), the M5b broadcast.
+    Its source is the card's catalyst list: a counting entry that names no member is the theme
+    conviction (``docs/CALL_LOGIC.md``). ``fact_theme_conviction`` is not read.
     """
     entries = thesis_catalyst.counting_entries(pit.thesis_catalyst_facts(thesis_id))
     return strongest_live_fact(thesis_catalyst.whole_card_facts(entries), asof, cfg)
@@ -74,16 +72,9 @@ def broadcast(
 ) -> list[SignalEvent]:
     """Pure: broadcast the theme conviction onto each ELIGIBLE basket member as a Key-1 FALLBACK event.
 
-    The entire M5b eligibility discipline lives here, never in the guarded assembler:
-      - **rule 4** — the member has a LIVE, VOLUME-BACKED confirmation (a confirmation-kind event of
-        grade CORE); momentum-only (flip) breakouts are excluded, and it can't reach outside the basket;
-      - **rule 5 / 7** — the member has NO live OWN-conviction event (own wins; a *lapsed* own conviction,
-        absent from the stream because its detector returned None, falls back here — the floor).
-    The event is emitted at flip (**rule 2** — capped at starter; belief never mints a core); its liveness
-    is the theme's horizon (**rule 3**), so it expires and drives the member's exit_by/runway. From there
-    the assembler treats it as an ordinary conviction event — co-location, ranking, the starter cap, and
-    the risk veto all follow with no assembler changes. ``member_events`` are the per-member detector
-    outputs (each already live), so presence == live — no extra liveness re-check is needed.
+    Eligible: the member has a live CORE-grade confirmation and no live own-conviction event (a
+    lapsed own conviction is absent from the stream, so it falls back here). Emitted at flip, with
+    the theme's horizon as liveness. ``member_events`` are already live, so presence means live.
     """
     if theme_fact is None:
         return []

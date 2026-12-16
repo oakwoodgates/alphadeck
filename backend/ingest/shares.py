@@ -1,11 +1,8 @@
-"""Ingest a shares-outstanding fact — the basis for the Workbench's market-cap figure.
+"""Ingest a shares-outstanding fact (the Workbench's market cap derives from it on read), and date
+when a count became public.
 
-market cap = latest as-of close × latest as-of shares outstanding (derived on read, Option B). This is the
-operator-ratified SOURCED fact behind the shares number (mirroring the catalyst bridge): ``source_ref`` is
-the 10-Q cover / XBRL fact it came from — NEVER a model guess. Append-only; the caller owns the txn.
-
-(Distinct from ``fact_dilution.shares_outstanding``, which the dilution clock reads on its own as-of/identity;
-this is a general per-name source so a name without a convert still carries shares.)
+``source_ref`` is the filing cover or XBRL fact the count came from, never a model guess. Distinct
+from ``fact_dilution.shares_outstanding``. Append-only; the caller owns the transaction.
 """
 
 from __future__ import annotations
@@ -55,16 +52,10 @@ def count_publication(
     as_of: date,
     cache_dir: Path | None = None,
 ) -> tuple[str | None, datetime | None]:
-    """F9 — when a share count became PUBLIC: ``(accession, acceptance)`` of the EARLIEST filing whose
-    companyfacts cover row carries exactly ``shares`` as of exactly ``as_of`` (the cited filing when the
-    citation is right; a LATER filing's count cited under an earlier filing — the old reader's shape — gets the
-    later filing's, so it is never early). The acceptance is the trusted one from the submissions index
-    (``resolve_listed_filing``), else the END of the row's filing date in ET (a filing is accepted on or before
-    the evening of its filing date — never early). ``(None, None)`` when no cover row carries the count: the
-    ratification instant then stands (an operator-typed count counts from when it was made). A cover row dated
-    AFTER its own filing (a filer's typo — ``ingest.edgar.extract.cover_after_filing``, the reader's refusal)
-    never dates a count: it is ``pipeline.repair_shares_cover_dates``' to correct. PURE but for cached header
-    reads."""
+    """``(accession, acceptance)`` of the earliest filing whose companyfacts cover row carries
+    exactly ``shares`` as of exactly ``as_of``, else ``(None, None)``. The acceptance is the trusted
+    listed one, else the end of the filing date in ET, so it is never early. A cover row dated after
+    its own filing never dates a count. Pure but for cached header reads."""
     from ingest.edgar.extract import (
         cover_after_filing,  # local: the extractor's import graph is wide
     )
@@ -116,17 +107,10 @@ def cited_publication(
     shares: float,
     as_of: date,
 ) -> tuple[str | None, datetime | None]:
-    """S13's second basis: ``(accession, acceptance)`` of the CITED filing when its own document states this count
-    on this date, else ``(None, None)``. Read from the EDGAR cache ON DISK only, never a request.
-
-    The document is the one the citation names (``forms/<accession>/<document>``, the immutable file the extractor
-    read). Its inline cover (``inline_xbrl.read_cover``) must be dated exactly ``as_of`` and state exactly
-    ``shares`` as the cover figure, a tagged total or one class's count; a derived count (a weighted, fractional or
-    net-of-treasury figure) matches none and keeps the save time. The citation must be the company's own filing
-    (its CIK, when known), listed in the company's cached submissions index with a filing date the cover is not
-    dated after (``cover_after_filing``). The acceptance is ``count_publication``'s rule: the trusted listed time or
-    the cached header (``resolve_listed_filing``), else the END of the filing date in ET. Never early: the count was
-    in that filing, and the filing was public by then."""
+    """``(accession, acceptance)`` of the cited filing when its inline cover is dated exactly
+    ``as_of`` and states exactly ``shares`` (the cover figure, a tagged total or one class's count),
+    else ``(None, None)``. Reads the EDGAR cache on disk only. The filing must be the company's own
+    and listed in its cached index; the acceptance follows ``count_publication``'s rule."""
     from ingest.edgar import inline_xbrl  # local: the extractor's import graph is wide
     from ingest.edgar.acceptance import filing_date_bound, parse_filing_date
     from ingest.edgar.extract import cover_after_filing
@@ -167,18 +151,11 @@ def cited_text_publication(
     shares: float,
     as_of: date,
 ) -> tuple[str | None, datetime | None]:
-    """S40's third basis: ``(accession, acceptance)`` of the CITED annual filing when its own printed cover states this
-    count on this date, else ``(None, None)``. For the 20-F and 40-F covers no inline XBRL dates (BTQ, BMM and AEC's
-    40-Fs carry none; DRUG's cover context is undefined). Read from the EDGAR cache ON DISK only, never a request.
-
-    The cited document (``forms/<accession>/<document>``) is cleaned and its cover segment cut exactly as the annual
-    reader cuts it (``annual_shares``: after the SEC cover instruction, ``annual_cover_segment_chars`` long). The
-    segment must print exactly ``shares`` as one count, and ``cover_dates.date_cover`` must pair that count with
-    exactly ``as_of`` (a printed date, or "the date of this report" resolved to the filing date). An undated count, an
-    ambiguous sentence or a sum of printed counts matches nothing: the save time stands (late, never early). The
-    citation, the listing and the acceptance follow ``cited_publication``: the company's own filing (its CIK, when
-    known), listed in its cached submissions index with a filing date the cover is not dated after, accepted at the
-    trusted listed time or the cached header (``resolve_listed_filing``), else the END of the filing date in ET.
+    """``(accession, acceptance)`` of the cited annual filing when its printed cover, cut as
+    ``annual_shares`` cuts it, pairs exactly ``shares`` with exactly ``as_of``
+    (``cover_dates.date_cover``), else ``(None, None)``. For 20-F and 40-F covers without usable
+    inline XBRL. Reads the EDGAR cache on disk only; citation, listing and acceptance follow
+    ``cited_publication``.
     """
     from domain.config import DEFAULT_EXTRACTOR_CONFIG  # local: as ``cited_publication``'s imports
     from ingest.edgar import annual_shares as ann
@@ -264,18 +241,10 @@ def shares_publication(
     as_of: date,
     cited: str | None = None,
 ) -> tuple[str | None, datetime | None]:
-    """When a share count became public, from the EDGAR cache ON DISK (never a request — the Workbench's get-data
-    and background extraction just warmed it): the EARLIEST of three bases, each a filing that states exactly this
-    count on this date (so each is never early, and so is the earliest):
-
-    - **A** — ``count_publication``: the earliest filing whose companyfacts cover row carries it;
-    - **B** — ``cited_publication``: the cited filing (``cited``, the value's ``source_ref``), when its own
-      inline cover states it;
-    - **C** — ``cited_text_publication``: the cited annual filing, when its own printed cover prints it beside
-      exactly this date (a 20-F or 40-F with no usable inline cover, S40).
-
-    ``(None, None)`` when none holds (nothing cached, a derived count, another date): the version then counts
-    from when it was written (``db.public_clock``, late and never early)."""
+    """When a share count became public: the earliest of ``count_publication``,
+    ``cited_publication`` and ``cited_text_publication`` (``cited`` is the value's ``source_ref``),
+    from the EDGAR cache on disk. ``(None, None)`` when none holds; the version then counts from
+    when it was written."""
     found = publication_bases(cache_dir, cik, shares, as_of, cited)
     if not found:
         return None, None
@@ -305,29 +274,12 @@ def ingest_shares_outstanding(
     filing_accession: str | None = None,
     filing_accepted: datetime | None = None,
 ) -> UUID:
-    """Append a shares-outstanding fact (append-only; the caller owns the txn — no commit here).
+    """Append a shares-outstanding fact and return its id; the caller commits.
 
-    ``source_ref`` is the 10-Q cover / XBRL fact (provenance + identity); a restatement is a NEW row with a
-    later ``recorded_at`` (latest-version-wins on the as-of read). ``vouched`` is confirm/override PROVENANCE
-    ('confirmed' | 'overridden' | None) — never a scoring input. Returns the new fact id.
-
-    ``ads_ratio`` / ``ads_ratio_status`` (annual-cover names, spec §10): derivation metadata for the
-    market-cap scorer — ``shares`` stays the TRUE ordinary count from the cover; the ratio modulates the
-    derivation, never the fact. None/None (every 10-Q name, every legacy row) = not applicable -> 1:1.
-
-    ``filing_accession`` / ``filing_accepted`` (F9, migration 0072): the filing that states this count on this date
-    and its acceptance (``shares_publication``: a companyfacts cover row, or the cited filing's own inline cover) —
-    the version's public instant on history views (``db.public_clock``). None/None = no filing on file states it:
-    the ratification instant stands, as before.
-
-    W4 (migration 0222): the ratio is stored EXACT in ``ads_shares_per_ads`` and, when it is a whole number >= 1,
-    in 0025's integer ``ads_ratio`` too (``domain.ads.storage``). A caller passes it either way: ``ads_ratio`` (any
-    number, a fraction allowed) or ``ads_shares_per_ads``; both given must agree. ``ads_ratio_changes_on`` = the
-    date of a stated ratio change after the count's date, or of the ADR termination (``domain.ads``).
-
-    Migration 0229: ``ads_ratio_read_on`` = the filing date of the filing that stated the ratio, and
-    ``count_basis_date`` = the day whose share basis the count is stated on (``domain.ads.count_scale``). None/None
-    keeps every reader's rule as before.
+    ``shares`` is the ordinary count; the ADS ratio (``ads_ratio`` or ``ads_shares_per_ads``, which
+    must agree when both are given; None means 1:1) only scales derivations. ``filing_accession`` /
+    ``filing_accepted`` date the count's public instant (``shares_publication``); None keeps the
+    write time. ``vouched`` is provenance, never a scoring input.
     """
     # platform data (V2, domain.scopes): the data tenant only, refused before any write
     require_write_tenant("fact_shares_outstanding", tenant_id)

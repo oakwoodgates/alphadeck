@@ -1,36 +1,10 @@
-"""The nightly fundamentals refresh's FAILURES, made visible (step 1b, ``pipeline.daily._refresh_fundamentals``).
+"""The nightly fundamentals refresh's failures, made visible. Pure: no database, no network.
 
-The refresh is a passenger: a failing company never withholds or fails a call, and the card-wide ``ingest_fresh``
-stamp is not touched. Its failures ride three surfaces, all built from the pass's own results and the run
-artifacts on disk (pure: no database, no network):
-
-- **The run artifact** (``FundamentalsPage.payload``, through ``cron_run_log.build_run_payload``): a live pass
-  writes ``fundamentals_evaluated: true`` and three per-company lists, deduped across theses:
-  ``fundamentals_failures`` (``security_id``, ``ticker``, ``cik``, the error on one bounded line, ``first`` and
-  ``paged``), ``fundamentals_clean`` and ``fundamentals_absent`` (a 404, fresh or cached: the company has no
-  companyfacts, which is not a refresh failure; a predecessor's 404 only means it adds nothing). A lock-busy "not refreshed" result (another writer held the company; a later thesis retries it) is in
-  none of them. A thesis whose whole step raised carries its text on its own entry (``fundamentals_error``).
-- **The health page**, saved on the artifact so Admin re-derives exactly what paged: ``fundamentals_failed_new``
-  (the companies whose failure became TWO evaluated passes running tonight, ``paged``) and
-  ``fundamentals_thesis_errors_new`` (the theses whose whole step raised tonight and not on the previous evaluated
-  pass that covered them; a count, never a name), and ``fundamentals_missing_new`` (companies clean on their
-  previous listed as-of that 404 tonight, once; ids in ``fundamentals_missing_new_ids``).
-- **The data flags** ``fundamentals_refresh_failed`` (``pipeline/data_flags.py``, through ``last_failures``) and
-  ``fundamentals_newly_missing`` (through ``newly_missing``).
-
-THE WALK: per security, over the artifacts newest first, finished live passes that evaluated the refresh only, the
-passes that LIST the security (in any of the three lists) are its history; a pass that lists it in none (it did not
-walk the company: a catch-up that skipped its theses, a lock-busy night) says nothing. The flag reads the newest
-listing pass: failures = flagged; clean or absent = not. The page reads the two newest DISTINCT as-of dates
-(for an as-of several passes listed, the newest decides): a company pages on the pass where it has failed on two
-listed as-ofs running and had not on the one before those, so a one-night blip or a same-night retry never pages,
-a chronic failure pages once, and a flapper pages again only after failing twice running again. A company that
-was clean and now 404s goes on a "companyfacts newly missing" item once (``missing``); it never raises the
-refresh-failed flag. It raises its own flag instead, ``fundamentals_newly_missing`` (``newly_missing``): up while
-the newest listing is a 404 and an older listing in the walk was clean (failures between are passed over), or, with
-no clean listing in the walk, while the company has stored fundamentals rows (the caller reads them), so it stays
-visible for as long as that is true. A company that is a 404 on every listing and has no stored rows (``no_facts``)
-is a fact about the company, never a flag: Admin counts it quietly.
+The refresh never withholds or fails a call. Each live pass's artifact lists, per company, failures,
+clean and absent (no companyfacts: a fact about the company, not a failure). The walk reads a
+company's history from the passes that list it, one per distinct as-of. The page fires once when a
+failure reaches two listed as-ofs running; the data flags read the newest listing
+(``last_failures``, ``newly_missing``).
 """
 
 from __future__ import annotations
@@ -77,11 +51,10 @@ def _no_facts(f: Any) -> bool:
 
 
 def pass_outcomes(results: Sequence[Any]) -> tuple[list[dict], list[str], list[str]]:
-    """``(failures, clean, absent)`` for one pass, deduped by security across theses (thesis order; a later
-    result for the same security replaces an earlier one, which only a lock-busy retry produces and that one is
-    left out). ``results`` are ``pipeline.daily.ThesisRunResult``: each carries ``fundamentals`` (the per-name
-    results of ``pipeline.ingest_fundamentals``) and ``fundamentals_ciks`` (the CIK of every security the step read
-    from the master, no extra query). A failure row's ``first`` is set by ``assess``."""
+    """``(failures, clean, absent)`` for one pass, deduped by security across theses (a later result
+    replaces an earlier one; lock-busy results are left out). ``results`` are
+    ``pipeline.daily.ThesisRunResult``. A failure row's ``first`` and ``paged`` are set by
+    ``assess``."""
     outcome: dict[UUID, Any] = {}
     ciks: dict[UUID, str | None] = {}
     for r in results:
@@ -148,11 +121,9 @@ def _listings(doc: Mapping[str, Any]) -> dict[str, tuple[str, Mapping[str, Any] 
 def histories(
     payloads: Iterable[Mapping[str, Any]], *, depth: int = 2, skip_asof: date | None = None
 ) -> dict[str, list[tuple[str, Mapping[str, Any] | None, date | None]]]:
-    """THE WALK (module docstring): per security id, its listings on its newest ``depth`` DISTINCT as-of dates
-    ``(state, row, as-of)``, newest first, over the evaluated passes in ``payloads`` (NEWEST FIRST,
-    ``cron_run_log.list_run_logs``). For an as-of several passes listed (a retry, a manual pass), the newest
-    decides. ``skip_asof`` leaves out every pass of that as-of (tonight's, whose newest pass is this one).
-    Fail-open per artifact and per row."""
+    """Per security id, its listings ``(state, row, as-of)`` on its newest ``depth`` distinct as-of
+    dates, newest first, over the evaluated passes in ``payloads`` (newest first). For an as-of
+    several passes listed, the newest decides. ``skip_asof`` leaves out every pass of that as-of."""
     out: dict[str, list[tuple[str, Mapping[str, Any] | None, date | None]]] = {}
     for doc in payloads:
         if not isinstance(doc, Mapping) or not evaluated_pass(doc):
@@ -189,11 +160,10 @@ def last_failures(payloads: Iterable[Mapping[str, Any]]) -> dict[UUID, RefreshFa
 
 @dataclass(frozen=True)
 class NewlyMissing:
-    """A company whose newest listing is a 404 (no companyfacts) although it had companyfacts before: ``since`` =
-    the as-of of the first 404 of its current run of 404s, ``last_clean`` = the as-of it last read clean inside the
-    walk. ``beyond_walk`` = no clean listing is inside the walk, but stored fundamentals rows show it had
-    companyfacts before the walk's oldest pass (``since`` is then the oldest 404 of that run the walk holds, and
-    ``last_clean`` is None)."""
+    """A company whose newest listing is a 404 although it had companyfacts before. ``since``: the
+    first 404 of its current run; ``last_clean``: the as-of it last read clean in the walk.
+    ``beyond_walk``: no clean listing in the walk, but stored fundamentals rows show it had
+    companyfacts (``last_clean`` is then None)."""
 
     since: date | None
     last_clean: date | None
@@ -203,10 +173,9 @@ class NewlyMissing:
 def missing_walk(
     payloads: Iterable[Mapping[str, Any]],
 ) -> tuple[dict[UUID, NewlyMissing], dict[UUID, date | None]]:
-    """Per security whose newest listing is ABSENT, over ``payloads`` (newest first): ``(found, unproven)``.
-    ``found`` = a CLEAN listing is older in the walk (FAILED listings between are passed over: clean, failed, 404 is
-    still newly missing). ``unproven`` = no clean listing in the walk: id -> the first 404 of its current run. Only
-    stored rows can say whether an unproven company had companyfacts before the walk (``newly_missing``).
+    """``(found, unproven)`` over securities whose newest listing is ABSENT (``payloads`` newest
+    first). ``found``: a CLEAN listing is older in the walk (FAILED listings between are passed
+    over). ``unproven``: no clean listing in the walk; id -> the first 404 of its current run.
     """
     docs = list(payloads)
     found: dict[UUID, NewlyMissing] = {}
@@ -237,11 +206,9 @@ def missing_walk(
 def newly_missing(
     payloads: Iterable[Mapping[str, Any]], stored: Collection[UUID] = ()
 ) -> dict[UUID, NewlyMissing]:
-    """``security_id -> NewlyMissing`` (the ``fundamentals_newly_missing`` data flag's rule): the newest listing is
-    ABSENT and the company had companyfacts before, either a CLEAN listing older in the walk (``missing_walk``) or,
-    past the walk, stored fundamentals rows (``stored``: the ids with ``fact_fundamentals`` rows, read by the
-    caller). A newest listing that failed is the refresh-failed flag's. A company that is a 404 on every listing
-    and has no stored rows is not listed (``no_facts``)."""
+    """``security_id -> NewlyMissing``, the ``fundamentals_newly_missing`` flag's rule: the newest
+    listing is ABSENT and the company had companyfacts before, by an older CLEAN listing in the walk
+    or by stored fundamentals rows (``stored``, the ids the caller read)."""
     found, unproven = missing_walk(payloads)
     have = set(stored)
     for sid, since in unproven.items():
@@ -338,16 +305,10 @@ def assess(
     asof: date | None = None,
     exclude_started_at: str | None = None,
 ) -> FundamentalsPage:
-    """Tonight's outcome against the earlier artifacts (``payloads`` newest first; this pass's own left out by
-    ``exclude_started_at``). A ``--no-live`` pass evaluates nothing.
-
-    History is by DISTINCT as-of (``histories``): earlier passes of tonight's ``asof`` (a retry, a manual pass)
-    are not history, and what one of them already paged is not paged again. A failure row's ``first`` = the
-    previous as-of that listed the company did not show it failing; ``paged`` = it goes on tonight's page (it
-    failed on the previous listed as-of too, not on the one before, and no earlier pass of tonight's as-of paged
-    it). A company ABSENT tonight whose previous listed as-of was CLEAN goes on the "companyfacts newly missing"
-    item, once; absent after absent, or after a failure, says nothing. No earlier evaluated artifact = nothing
-    pages."""
+    """Tonight's outcome against the earlier artifacts (``payloads`` newest first, minus this pass).
+    A ``--no-live`` pass evaluates nothing. A failure pages when it also failed on the previous
+    listed as-of but not the one before, and no earlier pass of tonight's as-of paged it. A company
+    ABSENT tonight and CLEAN on its previous listed as-of goes on the newly-missing item, once."""
     if not allow_live:
         return FundamentalsPage()
     earlier = [

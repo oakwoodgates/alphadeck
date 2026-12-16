@@ -1,13 +1,9 @@
 """``get_admin_status``: the steward's Admin status (``GET /admin/status``, undated, read live).
 
-The default reply is the verdict and the counts: the cron verdict and its alarms, the record's edge, the newest
-finished pass and any unfinished one, the newest backup, the identity pair, the one-line jobs, the panel counts and the
-standing "Nightly issues" block (null when nothing is true; its company lists page with ``section=nightly_issues``)
-and the quiet count of companies SEC has no fundamentals for (``section=no_sec_facts`` pages them). A
-section pages one panel's rows whole, in the API's order (a never-priced row's Form 15 evidence without its EDGAR
-links, which the Admin panel carries). Every value is copied from the API's JSON; a thesis outside the caller's
-workspace already arrives as ``workspace <8 hex> . thesis <8 hex>`` and is never resolved here. A health readout: it
-never feeds a call. A stale row's Massive.com evidence (``massive_ref``, W6-4) keeps only its stated fields.
+The default reply is the verdict and the counts: the cron verdict and alarms, the record's edge,
+the passes, the newest backup, the jobs, the panel counts and the "Nightly issues" block. A
+``section`` pages one panel's rows in the API's order. Every value is copied from the API's JSON; a
+thesis outside the caller's workspace arrives masked. A health readout: it never feeds a call.
 """
 
 from __future__ import annotations
@@ -74,7 +70,7 @@ PRICE_REPAIR_LISTS = (
     "predecessor_linked",
     "limitations",
 )
-# S28 — the company-list conflicts: the first rows ride the default reply's master_refresh line (cut to these keys)
+# the company-list conflicts: the first rows ride the default reply's master_refresh line
 CONFLICTS_SHOWN = 3
 CONFLICT_KEYS = (
     "kind",
@@ -302,11 +298,11 @@ def _predecessor_owed(row: dict[str, Any]) -> bool:
 
 
 def _predecessor_counts(rows: Any) -> dict[str, int]:
-    """S31 relevance — the predecessor-link rows as separate counts, never one total: ``predecessor`` = OWED (loud:
-    no link, no "No link needed", not quieted by the relevance rules), of which ``predecessor_wrong_direction`` look
-    like the predecessor themselves; ``predecessor_quiet`` = quieted by the rules (an old report, or history already
-    on the company's own CIK); ``predecessor_acknowledged`` = the steward's "No link needed"; ``predecessor_linked_rows``
-    = rows whose link the steward confirmed since the pass. Each row counts once."""
+    """The predecessor-link rows as separate counts, never one total; each row counts once.
+
+    ``predecessor`` is owed (loud), ``predecessor_quiet`` quieted by the relevance rules,
+    ``predecessor_acknowledged`` the steward's "No link needed", ``predecessor_linked_rows`` linked.
+    """
     listed = [r for r in rows or [] if isinstance(r, dict)]
     owed = [r for r in listed if _predecessor_owed(r)]
     rest = [r for r in listed if not _predecessor_owed(r)]
@@ -326,9 +322,9 @@ def _predecessor_counts(rows: Any) -> dict[str, int]:
 
 
 def _deregistered(row: Any) -> Any:
-    """W4-2 — an unpriceable row with its ``deregistered`` block cut to what the steward quotes: the Form 15's
-    form, date and accession, and each 8-K event's form, date, accession and SEC item titles. The EDGAR links
-    and the item codes stay on the Admin panel (the reply budget). Any other row is copied whole."""
+    """An unpriceable row with its ``deregistered`` block cut to what the steward quotes; the EDGAR
+    links and item codes stay on the Admin panel. Any other row is copied whole.
+    """
     d = row.get("deregistered") if isinstance(row, dict) else None
     if not isinstance(d, dict):
         return row
@@ -341,9 +337,9 @@ def _deregistered(row: Any) -> Any:
 
 
 def _massive(row: Any) -> Any:
-    """W6-4 — a stale row with its ``massive_ref`` cut to what Massive.com stated (the reply budget): a null field
-    and a null block are dropped, and so is ``symbol`` when it is the row's own ticker. Any other row is copied
-    whole."""
+    """A stale row with its ``massive_ref`` cut to what Massive.com stated: null fields dropped, and
+    ``symbol`` when it is the row's own ticker. Any other row is copied whole.
+    """
     if not isinstance(row, dict) or "massive_ref" not in row:
         return row
     ref = row["massive_ref"]
@@ -358,9 +354,7 @@ def _massive(row: Any) -> Any:
 
 
 def _conflict_row(row: Any) -> Any:
-    """S28 — a company-list conflict cut to what the default reply quotes: the change, its reading, whether it is
-    owed, whether the steward acknowledged or renamed it (PR 2) and each holder's CIK, ticker and name. The section
-    carries every field."""
+    """A company-list conflict cut to what the default reply quotes; the section has every field."""
     if not isinstance(row, dict):
         return row
     out = _pick(row, CONFLICT_KEYS)
@@ -373,10 +367,11 @@ def _conflict_row(row: Any) -> Any:
 
 
 def _conflict_counts(panel: dict[str, Any]) -> dict[str, Any]:
-    """S28 — the company-list line's conflicts as counts (total, touching a live basket, owed, acknowledged,
-    renamed by the steward, rename offered, by reading) and the first rows, in the API's order (the owed rows
-    first). ``renames_standing`` counts the steward's standing renames (each with its Undo on the card). Read the
-    rest with section=master_refresh."""
+    """The company-list line's conflicts as counts and the first rows, in the API's order.
+
+    ``renames_standing`` counts the steward's standing renames. Read the rest with
+    ``section=master_refresh``.
+    """
     rows = [r for r in panel.get("conflicts") or [] if isinstance(r, dict)]
     by_reading: dict[str, int] = {}
     for r in rows:
@@ -485,7 +480,7 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
         lists = [(k, panel.get(k) or []) for k in PRICE_REPAIR_LISTS]
         lists = [(k, [_massive(_deregistered(r)) for r in rows]) for k, rows in lists]
     elif section == "master_refresh":
-        # S28 — the company-list conflicts, every field, the basket-touching rows first (the API's order)
+        # the company-list conflicts, every field, the basket-touching rows first (the API's order)
         reply.update(
             _scalars(
                 panel,
@@ -499,7 +494,7 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
                 ),
             )
         )
-        # S28 PR 2 — the steward's standing renames page beside them (each with its Undo on the card)
+        # the steward's standing renames page beside them (each with its Undo on the card)
         lists = [
             ("conflicts", panel.get("conflicts") or []),
             ("renames", panel.get("renames") or []),

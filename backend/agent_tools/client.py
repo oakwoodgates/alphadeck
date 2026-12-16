@@ -1,12 +1,9 @@
-"""``ApiClient``: GET-only, loopback-only HTTP to the Alpha Deck API, with every failure mapped to a code.
+"""``ApiClient``: GET-only, loopback-only HTTP to the Alpha Deck API.
 
-``trust_env=False`` (no proxy or netrc from the environment), ``follow_redirects=False``, one timeout for the whole
-request (default 60 s: the cross-card ``/data-flags`` read and a cold dashboard take up to ~35 s MEASURED). The
-client never reads a body into an error message: only the API's own ``detail`` string, cut at 300 characters.
-
-Every API route sits behind a login (docs/AUTH.md). The client sends ``Authorization: Bearer <token>`` when it is
-given one (``server.main`` reads ``ALPHADECK_MCP_TOKEN`` from the environment the stdio server starts in); a 401
-becomes one clear failure naming that variable and the CLI that mints a token. The token is never logged.
+Every failure maps to a code. No proxy or netrc from the environment, no redirects, one timeout for
+the whole request. An error message carries only the API's own ``detail`` string, cut at 300
+characters. The client sends ``Authorization: Bearer <token>`` when given one; a 401 becomes one
+failure naming ``ALPHADECK_MCP_TOKEN``. The token is never logged.
 """
 
 from __future__ import annotations

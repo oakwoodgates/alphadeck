@@ -1,29 +1,10 @@
-"""The Scoreboard EDITIONS store (editions S3, migration 0063) — the one reader and writer of the four tables.
+"""The Scoreboard editions store: the one reader and writer of the edition tables.
 
-Edition 0 is the original record, the ``calls`` log, and is never stored: this repo only ever holds Edition
-1+. Everything here is append-only (the ``no_update`` trigger on every table); ``publish_edition`` writes one
-whole edition (its row, its join dates, its pages, its ``published`` event) inside the CALLER's transaction,
-and REFUSES — before writing a row — when the tenant already has that edition number or an edition at that
-same cut. The unique constraints are the race guard behind that check.
-
-Self-contained on purpose: nothing outside ``editions/`` may import ``editions`` (the import-graph test), and
-the Scoreboard API reads editions through this module with psycopg alone (the lean API image has no
-duckdb). The publisher (``editions.run publish``) hands join dates over as plain dicts in
-``editions.entry.Entry.as_json`` shape.
-
-S5 adds the NIGHTLY side (``editions.nightly``): ``current_edition`` (the newest edition not closed), the
-appends that grow it — ``append_pages`` (``nightly`` / ``catchup`` pages), ``append_entries`` (the join date
-of a company new to the edition), ``append_event`` (the ``paged`` event) — and the INK (migration 0064,
-``edition_outcome``): ``ink_outcomes`` writes an episode's final score once, ``outcomes_for_thesis`` is the
-Scoreboard's read. Every append is ``ON CONFLICT DO NOTHING`` on the table's unique key and returns how many
-rows it actually wrote, so a second run of the same night appends nothing (the tests count the table).
-
-S7 adds the AUTOMATIC CUT's side (``editions.cut``, migration 0065): ``events`` (an edition's life events —
-the ``trial_no_change`` records the cut reads back), ``rerun_pages`` (the pages the rules trial re-tests),
-``frozen_bodies`` (the thesis bodies a publish froze), ``append_causes`` / ``cause_set`` (the changes the cut's
-trial attributed to its event — the "what changed" comparison's ``cause``) and ``cut_notice`` (the quiet line
-the Scoreboard and the Admin show for seven days after a cut).
-"""
+Edition 0 is the ``calls`` log and is never stored. Everything here is append-only;
+``publish_edition`` writes one whole edition in the caller's transaction and refuses a duplicate
+number or cut. The nightly appends are ``ON CONFLICT DO NOTHING`` and return how many rows they
+wrote, so a re-run appends nothing. Self-contained: psycopg only, so the lean API image reads
+editions without duckdb."""
 
 from __future__ import annotations
 
@@ -189,13 +170,11 @@ def publish_edition(
     reason: Mapping[str, Any] | None = None,
     event_detail: Mapping[str, Any] | None = None,
 ) -> UUID:
-    """Append ONE whole edition: the ``edition`` row, its join dates, one ``edition_call`` page per
-    (thesis, night) and its ``published`` event. The caller owns the transaction (commit / rollback), so a
-    failure part-way leaves nothing. ``engine`` = ``editions.fingerprint.engine_fingerprint(cfg)``.
-
-    Refuses with ``EditionExists`` — before any INSERT — when the tenant already has ``number`` or an edition
-    at ``data_known_by`` (a second publish of the same cut). Raises ``ValueError`` on an empty page set, an
-    unknown cause or page kind, or a page whose thesis is not this tenant's."""
+    """Append one whole edition: the ``edition`` row, its join dates, one ``edition_call`` page per
+    (thesis, night) and its ``published`` event. The caller owns the transaction. ``EditionExists``
+    before any insert when the tenant already has ``number`` or an edition at ``data_known_by``;
+    ``ValueError`` on an empty page set, an unknown cause or page kind, or another tenant's thesis.
+    """
     if number < 1:
         raise ValueError(
             "edition numbers start at 1 (Edition 0 is the original record, never stored)"
@@ -308,7 +287,7 @@ def table_counts(conn: psycopg.Connection) -> dict[str, int]:
         return dict(cur.fetchone())
 
 
-# --- the nightly side (S5): the current edition and the appends that grow it ---------------------------------
+# --- the nightly side: the current edition and the appends that grow it ---------------------------
 
 
 def current_edition(conn: psycopg.Connection, *, tenant_id: UUID) -> Edition | None:
@@ -458,7 +437,7 @@ def append_event(
         )
 
 
-# --- the ink (S5, migration 0064): an episode's final score, written once -------------------------------------
+# --- the ink: an episode's final score, written once ----------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -728,7 +707,7 @@ def joins_for_thesis(
         }
 
 
-# --- the automatic cut (S7, migration 0065) -----------------------------------------------------------------
+# --- the automatic cut ----------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -783,9 +762,8 @@ def rerun_nights(conn: psycopg.Connection, edition_id: UUID) -> dict[UUID, list[
 
 
 def frozen_bodies(conn: psycopg.Connection, edition_id: UUID) -> dict[UUID, dict[str, Any]] | None:
-    """The thesis bodies (kill criteria + catalysts, and since 2026-11 the meta index switch) the edition's
-    publish froze, per thesis — ``None`` for an edition published before S7 froze them (its ``published``
-    event carries no ``bodies``)."""
+    """The thesis bodies (kill criteria, catalysts, the meta index switch) the edition's publish
+    froze, per thesis; ``None`` when its ``published`` event carries no ``bodies``."""
     pub = events(conn, edition_id, kind="published")
     if not pub or "bodies" not in pub[0].detail:
         return None
@@ -828,14 +806,10 @@ def append_causes(
 
 @dataclass(frozen=True)
 class CauseSet:
-    """What the cut that published an edition PROVED, for the "what changed" comparison with its parent: the
-    proven company-nights and episodes (``edition_cause``) and the trial's scope (``edition.reason.trial``):
-    whether it ran a rules trial and/or a repair trial, and the nights per thesis the rules trial re-tested.
-    ``night`` / ``episode`` turn one change into its cause, never a guess: a change in the proven set carries
-    the stored cause; any other change carries what the scope implies — ``late_data`` on a night the rules
-    trial re-tested and found unchanged, ``data_repair`` (a repair or late data, which a repair trial cannot
-    separate), ``not_separated`` on a night the rules trial did not re-test (a nightly or catch-up page).
-    """
+    """What the cut that published an edition proved: the proven company-nights and episodes and the
+    trial's scope. ``night`` / ``episode`` give a change its stored cause when proven, else what the
+    scope implies: ``late_data`` on a night the rules trial re-tested, ``data_repair`` under a
+    repair trial, ``not_separated`` otherwise."""
 
     rules: bool
     repair: bool

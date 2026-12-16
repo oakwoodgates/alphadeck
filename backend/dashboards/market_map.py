@@ -1,34 +1,8 @@
-"""Market Map (``docs/dashboards/market-map.md``): a nested treemap heat map of every company on the cards. This
-module is the PURE side: one company's readings (six return windows, the 20-day dollar volume, the approximate market
-cap with its source) and the page's payload (the readings, the memberships with card / link / silent, SPY's and IWM's
-own returns, the companies left out). It ships READINGS, not a layout: the page groups, weighs, colors and lays the
-tiles out itself, so every control switches without a refetch.
-
-The router reads the counted cards and runs the point-in-time reads once per company (``app/routers/dashboards/
-market_map.py``, cached per as-of in ``dashboards/cache.py``), and hands the result in as ``MapInputs``;
-``market_map(...)`` builds the payload per request. Display only (rule 1): every number is a display member's own
-reading or a subtraction over EOD bars on the request's one public-clock view; nothing here feeds a call, scores an
-idea or writes anything.
-
-The rules, in one place:
-- **The windows.** The Cockpit's five trailing returns (``trailing_returns``: 1 / 7 / 30 / 90 / 252 trading BARS, not
-  calendar days) plus ``ytd``: the last close against the last close on or before December 31 of the year before the
-  as-of's year, from the same bars. No such bar (a company listed this year), or no session yet this year, is a stated
-  gap with its reason, never a zero.
-- **Dollar volume 20D.** The mean of close x volume over the last 20 sessions. Fewer than 20 sessions, or a volume
-  missing on any of them, is a stated gap.
-- **Approximate market cap.** The Peer Table's rule (``dashboards.market_cap.cap_cell``): the latest close times the
-  latest Workbench share count (ADS ratio and split list applied). A company with NO Workbench count stands in with
-  the latest share count the nightly stored from its filings' cover pages (``fact_fundamentals``, ``metric_key =
-  'shares_out_cover_xbrl'``), only when the company has at least one QUARTERLY cover count (a 10-Q filer, so no
-  ADS-ratio question) and only when that latest count is recent (filed within ``COVER_MAX_AGE_DAYS`` of the as-of)
-  and a share count (at least ``COVER_MIN_SHARES``); a refused count gets a reason in ``cap_note``. The split list
-  scales it from the cover's own date. ``cap_source`` names which one made the cap (``workbench`` / ``cover``),
-  ``None`` when there is none (the gap reason stays). The rule lives in ``dashboards/market_cap.py``
-  (``pick_shares``), shared with Track Record.
-- **A flagged price history** (``dashboards.baskets.price_flags``) leaves the company off the map and out of every
-  median; it is listed on the payload, never silently gone (rule 5 / invariant #9).
-- **Context and Bench** (``is_silent``) memberships ride the payload marked ``silent``; the page filters them.
+"""Market Map (``docs/dashboards/market-map.md``): a nested treemap heat map of every company on the
+cards. This module is the pure side: each company's readings (six return windows, 20-day dollar
+volume, approximate market cap with its source) and the page's payload. It ships readings, not a
+layout, so every control switches without a refetch. A missing reading is a stated gap, never a
+zero; a flagged price history is listed, never silently gone. Display only.
 """
 
 from __future__ import annotations
@@ -85,10 +59,10 @@ def _closes(bars: Sequence[Mapping[str, Any]]) -> list[tuple[date, float, Any]]:
 
 
 def ytd_return(bars: Sequence[Mapping[str, Any]], asof: date) -> Reading:
-    """Year to date, in percent: the last close against the last close on or before December 31 of the year
-    before the as-of's year, from ``bars`` (ascending or not; the as-of read already stops at the as-of). A gap
-    with its reason when there is no bar, no bar on or before that date (a company listed this year), no session
-    yet in the as-of's year, or a non-positive base close."""
+    """Year to date, in percent: the last close against the last close on or before December 31 of
+    the prior year, from ``bars`` (any order). A gap with its reason when there is no such base bar,
+    no session yet this year, or a non-positive base close.
+    """
     rows = _closes(bars)
     if not rows:
         return Reading(note=NO_BARS)

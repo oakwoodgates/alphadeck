@@ -337,9 +337,9 @@ def _resolve_inbox_security(
 ) -> tuple[UUID | None, str | None, str]:
     """Read-only lookup of the canonical master row for a Radar -> Build Studio inbox write.
 
-    Never creates or mutates ``security_master`` (shared DATA scope). Pre-ticker filings (e.g., an S-1
-    fund launch) legitimately resolve to ``security_id=None`` and land as ``state='unresolved'`` in
-    Build Studio until bound (Invariant #11)."""
+    Never creates or mutates ``security_master`` (shared DATA scope). A filing with no ticker yet
+    resolves to ``security_id=None`` and lands as ``state='unresolved'`` in Build Studio until bound
+    (invariant 11)."""
     company = req.company_name.strip()
     if not company:
         raise HTTPException(status_code=422, detail="company_name must not be blank")

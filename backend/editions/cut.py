@@ -1,54 +1,9 @@
-"""THE AUTOMATIC NEW-EDITION CUT (editions S7) — when the Scoreboard gets a new edition, and why.
+"""The automatic new-edition cut: when the Scoreboard gets a new edition (docs/EDITIONS.md).
 
-An edition is frozen at its cut and then grows one page a night (``editions.nightly``). It is REPLACED by a new
-edition only when one of two things happened since its cut — and late data alone never starts anything:
-
-(a) **the rules changed**: the running engine's fingerprint (``editions.fingerprint``) differs from the last
-    CHECKED one for the current edition E — E's own, or the one the latest ``trial_no_change`` event on E
-    recorded (so a change that moved nothing is tried once, never nightly). A fingerprint made by an earlier
-    fingerprint VERSION counts as a change: it cannot be compared, so the first trial after a version bump runs
-    and records the current one.
-(b) **a data repair ran on purpose**: a ``data_repair`` journal row (migration 0065, written by every repair
-    CLI's ``--apply`` / ``--revoke``) applied after E's cut — or after the last ``trial_no_change`` — that
-    changed at least one row. A run that found nothing to do is journaled, and starts nothing.
-
-No event: no trial, no rows. With an event, THE TRIAL:
-
-- **rules (P)**: the current engine re-runs E's ``rerun`` pages — exactly the nights E's publish computed — at
-  ``known_by = E's own cut``, with E's frozen join dates and E's frozen thesis bodies (the kill criteria and
-  catalysts a card shows, and the meta index switch; an edition published before S7 froze them reads today's
-  kill criteria and catalysts, and its comparison then leaves out the two fields they feed, ``counter_case``
-  and ``catalyst_surface``, and says so, while its switch reads off: it predates the switch). That is the
-  data E was saved from, held fixed: the edition's OWN freeze point, the same ``--known-by`` path that
-  re-computes an earlier cut exactly — not a replay of history on our store clock (invariant #1; nothing else
-  here reads one). P is compared with E's stored pages card by card (canonical equality, money to the cent —
-  ``editions.selfcheck.cards_match``). E's NIGHTLY and CATCH-UP pages are NOT re-tested: each was computed at
-  its own night's cut, so there is no single cut to hold their data at (a named limitation; a change on one of
-  those nights is attributed ``not_separated``).
-- **repair (N)**: N — the new edition itself, below — is compared with E's pages on every night E covers; a
-  repair's rows are stamped after E's cut, so P could never see them. A repair trial cannot separate the
-  repair from data that arrived late; the label says so.
-
-THE DECISION: P differs -> cut (rule change). A repair pending and N differs on a night E covers -> cut (data
-repair). Otherwise -> ``trial_no_change`` on E (the fingerprint, the rule-log ids and the repairs it checked),
-and tonight's page is appended as usual. A DELETING repair (dedup, activist, impossible dates) is visible to P
-too, so when one rides the same trial as a rules change, P's differences are ``not_separated`` and nothing
-pages. At most one cut per market day; never a second edition at the same cut. A cut waits (writes nothing)
-while a member of N's rosters still has history loading (S5's hold, applied to a whole edition).
-
-THE CUT: N = the current engine at ``known_by = now`` over every thesis from each company's join date —
-publish's own machinery (``editions.run.finish_run`` + ``store_edition``): ``rerun`` pages, the join dates E
-froze carried over (an exact snapshot date for a company E never had), the thesis bodies frozen with it. ONE
-transaction stores N (number E+1, parent E, the trial's summary in ``reason.trial``, the proven changes in
-``edition_cause``), appends E's ``closed`` event and inks E (``ink_running_at_close``). E stays viewable; the
-Scoreboard's default (the newest) moves to N on its own. LABELS: "rule change: <declared rule labels>" (the
-rule-log entries in code that E does not carry, ``domain.rule_log``) · "unexplained change" (no declared rule:
-published marked, and ``notify_health`` pages) · "data repair: <summaries>" — each followed by "includes data
-that arrived since Edition E". A quiet Slack line (``Notifier.notify_edition``) says a new edition exists.
-
-Fail-open inside the nightly job (a trial fault is reported and tonight's page still goes on E), under its
-lock (id 4) and its refusal while the call-of-record lock is held (re-probed before the write). DRY-RUN unless
-``apply``. The ``calls`` table is only ever read.
+A trial runs only when the engine fingerprint differs from the last one checked for the current
+edition E, or a ``data_repair`` journal row applied since then. The rules trial re-runs E's
+``rerun`` pages at E's own cut; a repair trial compares the new edition N with E. A difference cuts
+N (E+1) and inks E; otherwise E records ``trial_no_change``. Dry run unless ``apply``.
 """
 
 from __future__ import annotations
@@ -83,11 +38,10 @@ from repositories.data_repair_repo import RepairRow
 from repositories.editions_repo import Edition
 from scoreboard.diff import count, diff_thesis
 
-# the trial re-runs a whole edition (MEASURED on dev 2026-10-23: 659 pages, ~1.2 s a page on one worker); the
-# nightly job runs it on more workers than its own nightly pages need (the box is idle after the pass)
+# the trial re-runs a whole edition, so it gets more workers than the nightly pages need
 TRIAL_WORKERS = 4
-# the two card fields a thesis BODY feeds — left out of a rules comparison against an edition whose bodies
-# were not frozen (published before S7), whose P can only read today's body
+# the two card fields a thesis BODY feeds: left out of a rules comparison against an edition whose
+# bodies were not frozen, whose rules trial can only read today's body
 BODY_FIELDS = ("counter_case", "catalyst_surface")
 _RUNS_DIR = Path(__file__).resolve().parents[2] / "data" / "editions" / "runs"
 
@@ -403,10 +357,8 @@ def rules_trial(
     )
     if not nights:
         return trial
-    # an edition that froze no bodies (published before S7) also predates the meta index switch (2026-11): no
-    # card was one then, so its P holds the switch off (an empty body: ``with_body`` reads it off and keeps
-    # today's kill criteria and catalysts, whose two fields stay left out) — a flip since is a card edit,
-    # never a rule change
+    # an edition that froze no bodies also predates the meta index switch, so its rules trial holds
+    # the switch off (an empty body); a flip since is a card edit, never a rule change
     run_bodies = bodies if bodies is not None else {tid: {} for tid in nights}
     mirror = work_dir / "rules-mirror"
     try:
@@ -746,11 +698,10 @@ def run_cut(
     lock_probe=None,
     engine: dict[str, Any] | None = None,
 ) -> CutResult:
-    """Detect, try, and (with ``apply``) cut or record no change — the module docstring. ``known_by`` = the
-    job's cut (the database instant it started); ``end`` = the night N runs through (``None`` = the latest
-    recorded night). ``lock_probe`` returns the call-of-record lock's holder (or ``None``) and is asked again
-    just before the write. The caller holds the editions lock and owns ``work_dir``. Raises ``CutRefused``
-    when the call-of-record lock is taken at write time (nothing written)."""
+    """Detect, try, and (with ``apply``) cut or record no change. ``known_by`` is the job's cut;
+    ``end`` the night N runs through (``None`` = the latest recorded night). ``lock_probe`` returns
+    the call-of-record lock's holder or ``None`` and is asked before each write; a held lock raises
+    ``CutRefused`` (nothing written). The caller holds the editions lock and owns ``work_dir``."""
     mode = "apply" if apply else "dry_run"
     t0 = time.perf_counter()
     edition = editions_repo.current_edition(conn, tenant_id=tenant_id)

@@ -1,27 +1,10 @@
-"""The filing-index ingest (2026-10-29) — every filing a basket company's EDGAR index lists, stored as a fact.
+"""The filing-index ingest: one ``fact_filing_index`` row per filing a company's EDGAR index lists.
 
-Appends one ``fact_filing_index`` row (migration 0070) per (security, filing) from the SAME submissions JSON the
-Form 4 / 8-K / 13D/G legs already read (``ingest.edgar.submissions.index_filings``: every form in
-``filings.recent``), so the whole index costs ZERO extra SEC requests. DISPLAY data: the research dashboards list
-it (``dashboards/filings.py``); no detector, call or grade reads it.
-
-- **Insert-only.** One SELECT of the accessions already stored for (tenant, security), then the not-yet-stored
-  ones in ONE batched insert. A stored accession is never re-versioned: the first sighting wins. RESIDUAL,
-  named: SEC's listed acceptance times drift (``ingest/edgar/acceptance.py`` — 25-45% of a capture at an hour
-  EDGAR is closed, from 2026-10-23), so re-versioning on a changed listed field would churn the table nightly;
-  the price is that a later correction of a listed field (a form, a primary document) is never picked up.
-- **Per-filing fail-visible.** A row with no accession, no form or an unreadable filing date is SKIPPED and
-  COUNTED with its reason (never silently dropped, never a reason to abort the company). An accession EDGAR lists
-  twice in one index stores once (the first listing) and the repeat is counted.
-- **The acceptance.** ``accepted`` is the listed SEC time only when it is TRUSTED — its ET date is the filing
-  date and its ET time is within EDGAR's hours (``acceptance.trusted_listed``, request-free); otherwise NULL,
-  and the set-aside is counted. Never a header fetch here: an index row's acceptance is display, and the public
-  clock dates the row by ``filed``.
-- **Tagged or not** (migration 0221, steward W3): ``is_xbrl`` is the row's ``isXBRL``, so the extraction gate can
-  tell a 6-K that carries tagged financial statements from a press release without a request. Rows stored before
-  0221 stay NULL (insert-only), and NULL never counts as tagged.
-- **No-lookahead.** ``valid_from = filed`` (the public date); ``recorded_at`` is left to the DB's ``now()``,
-  NEVER backdated (invariant #1).
+Reads the submissions JSON the filing legs already read: no extra request. Insert-only: a stored
+accession is never re-versioned, since listed fields drift. A row missing an accession, a form or
+a readable date is skipped and counted. ``accepted`` is the listed time only when trusted
+(``acceptance.trusted_listed``), else NULL and counted; ``is_xbrl`` is the row's ``isXBRL``
+(NULL never counts as tagged). ``valid_from = filed`` (invariant #1).
 """
 
 from __future__ import annotations
@@ -52,7 +35,7 @@ SKIP_REASONS: tuple[str, ...] = (SKIP_NO_ACCESSION, SKIP_NO_FORM, SKIP_BAD_DATE,
 
 def parse_is_xbrl(raw: object) -> bool | None:
     """The submissions row's ``isXBRL`` (1 / 0, as a number or a string) as a boolean; None when it is missing or
-    unreadable (never guessed: a NULL row never makes a 6-K count as tagged, steward W3)."""
+    unreadable (never guessed: a NULL row never makes a 6-K count as tagged)."""
     text = str(raw if raw is not None else "").strip().lower()
     if text in ("1", "true"):
         return True

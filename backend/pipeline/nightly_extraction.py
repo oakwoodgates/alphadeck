@@ -1,35 +1,11 @@
-"""THE NIGHTLY PASS'S PLATFORM-EXTRACTION LEG (V2 W3c): keep the shared share counts and cash/burn current, LATE
-in the nightly pass (approved B2 (a)), on a budget against the pass's own time limit. Only the steward queue's
-Massive.com share read (``pipeline/vendor_share_evidence.py``) follows it.
+"""The nightly pass's platform-extraction leg: keep shared share counts and cash and burn current.
 
-``docs/PLATFORM_EXTRACTION.md`` ("The nightly step"). ``pipeline.daily._run_daily_pass_locked`` calls
-``run_nightly_extraction`` after EVERYTHING else in the pass: every thesis's call of record is written and committed
-(``run_daily``), the run artifact is finished, the health page is sent and the passenger legs (shell sweep, SPAC
-radar, fund radar) have run. Its summary is then added to the finished artifact as the ``platform_extraction``
-block (``cron_run_log.amend_run_block``), which the Admin page shows as one line.
+``pipeline.daily`` runs it after every call of record is written, so it cannot move a call, and it
+never raises into the pass: a fault is a ``status: error`` block. Budget: ``leg_budget``.
 
-**The call of record cannot move.** Nothing here runs before the last thesis is recorded; nothing it writes
-(platform values, candidates, attempts, the artifact block) is read by the call path (the source check in
-``tests/pipeline/test_daily_platform_extraction.py``); it never raises into the pass (an unexpected fault is a
-``status: error`` block, never a failed pass or a different exit status).
-
-**The budget** (``leg_budget``): the smaller of ``Settings.platform_extraction_budget_s`` and what remains of the
-pass's limit (``Settings.cron_run_timeout_s``, the sidecar's ``RUN_TIMEOUT_S``) after the time the pass has spent,
-minus ``MARGIN_S``. Zero or less: ``no time left`` (the due companies are counted and wait for the next night).
-Inside the run, ``platform_values.extraction.run_extraction`` checks between companies and never starts one the
-slowest so far says it cannot finish; the rest is ``deferred`` and stays due. The margin also covers the first
-company, which has no estimate yet.
-
-**The client** is the other nightly legs': a RECURRING ``EdgarClient`` (``RECURRING_CACHE_TTL_S``), so its
-requests take the recurring lane of the ONE global SEC budget, and the filing gate and negative cache apply. It is
-built only when a company is due.
-
-**By hand** (``python -m pipeline.nightly_extraction``): the same leg outside a pass, for the operator (the fork
-has no cron and no SEC User-Agent). A dry run by default (the work list and the budget; reads only); ``--apply``
-runs it; ``--no-live`` makes the client cache-only (stale copies served, a missing document is an ``error``
-attempt, ``not cached``, and stays due). It refuses inside the nightly window and while a pass holds the
-call-of-record lock, and stops between companies if either begins; it writes its summary to
-``data/extraction_runs/`` (the Admin line reads the newer of that and the nightly block).
+By hand (``python -m pipeline.nightly_extraction``): a dry run by default; ``--apply`` runs it and
+refuses inside the nightly window or while a pass holds the lock. See
+``docs/PLATFORM_EXTRACTION.md``.
 """
 
 from __future__ import annotations
@@ -54,7 +30,7 @@ from platform_values.extraction import ExtractionRun, WorkList, run_extraction, 
 BLOCK_KEY = "platform_extraction"
 RUN_KIND = "nightly"
 # Seconds kept back from the pass's limit: the process start before ``started_at``, the first company (no
-# estimate yet), closing the connection, and the timings amend after the leg. Plan Q5: 600 s.
+# estimate yet), closing the connection, and the timings amend after the leg.
 MARGIN_S = 600.0
 STATUS_NO_LIVE = "skipped: no-live"
 STATUS_NO_TIME = "no time left"
@@ -121,10 +97,10 @@ def _block(
     line: str | None = None,
     live_completed: int | None = None,
 ) -> dict[str, Any]:
-    """``run.to_json()`` plus what the nightly adds: the budget arithmetic, the companies the gate left out (held
-    back until a backfill extracts a company (B4), held for a too-new filing, waiting after repeated failures) and
-    the client's completed requests. ``attention`` (loud on Admin) = a failure tonight, the run itself failing, a
-    company waiting after repeated failures, or a held-back backlog (the backfill is owed)."""
+    """``run.to_json()`` plus the budget arithmetic, the companies the gate left out (held back
+    until a backfill extracts a company, held, waiting after repeated failures) and the client's
+    completed requests. ``attention`` (loud on Admin): the run's own attention, a waiting company or
+    a held-back backlog."""
     doc = run.to_json()
     withheld = wl.withheld_never if wl is not None else 0
     waiting = wl.waiting if wl is not None else 0
@@ -175,13 +151,12 @@ def run_nightly_extraction(
     clock: Callable[[], float] = time.monotonic,
     should_stop: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
-    """Run the step once and return its block (``run.to_json()`` plus the nightly fields). NEVER raises.
+    """Run the step once and return its block (``run.to_json()`` plus the nightly fields). Never
+    raises.
 
-    In order: the kill switch (``platform_extraction_max_names = 0``: ``off``, nothing read or written); the budget
-    (``leg_budget`` from ``pass_started_at``); the work list (``work_list``, B4: never-extracted companies held back
-    until a backfill has extracted a company, and counted); ``no time left`` when the budget is zero (the due count
-    kept); otherwise ``run_extraction`` on a recurring client (built only when a company is due) under the budget
-    and the cap.
+    ``platform_extraction_max_names = 0`` turns it off; a zero budget reports ``no time left`` with
+    the due count kept; otherwise ``run_extraction`` runs the work list under the budget and the
+    cap.
     """
     clock_now = now or _now
     started = clock_now()

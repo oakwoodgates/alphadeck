@@ -1,35 +1,10 @@
-"""The steward's PLATFORM VALUES routes (V2 W2c, ``docs/PLATFORM_VALUES.md``): a company's share count and cash/burn,
-one value per company for everyone, read and decided by the steward.
+"""The steward's platform-values routes (``docs/PLATFORM_VALUES.md``): a company's share count and
+cash/burn, one value per company for everyone, read and decided by the steward.
 
-- ``GET  /admin/platform-values/awaiting`` — the flagged candidates waiting for the steward, newest first;
-- ``GET  /admin/platform-values/queue`` — the same, one row per company, with its card count, in queue order;
-- ``GET  /admin/platform-values/coverage`` — Fact Coverage: every company on a live card, with the state of each
-  of its two values (a read of where the shared facts stand, not a queue);
-- ``GET  /admin/platform-values/vendor-disagrees`` — the companies whose share count shown differs from the
-  vendor's latest stored reading (steward evidence; computed on each read, nothing written);
-- ``GET  /admin/platform-values/{security_id}`` — the company's two values: state, versions, candidates, decisions;
-- ``POST /admin/platform-values/candidates/{candidate_id}/approve`` — apply a flagged candidate's own value;
-- ``POST /admin/platform-values/{security_id}/correct`` — set the value by hand, citing the filing;
-- ``POST /admin/platform-values/candidates/{candidate_id}/dismiss`` — close a candidate with a reason;
-- ``POST /admin/platform-values/decisions/{decision_id}/undo`` — undo an approve, correct or dismiss;
-- ``POST /admin/platform-values/{security_id}/pin`` and ``/unpin`` — review every future filing value by hand;
-- ``POST /admin/platform-values/{security_id}/extract`` — extract now: read the company's latest filings (W4d);
-- ``POST /admin/platform-values/flags/{flag_id}/close`` — close a user's flag as fixed (naming the decision) or kept
-  (with a note the user reads) (W5c);
-- ``POST /admin/platform-values/flags/{flag_id}/reopen`` — the inverse of a close: a new open flag naming it (W5c).
-
-The company read carries the company's users' flags (open ones, and a page of closed ones), each with the flagging
-user's email (decision B4 (a)); the queue lists a company with an open user flag even when no candidate waits, with
-the number of open flags only.
-
-Every write answers the company's new state. The writes are ``platform_values.steward``'s (the company write lock,
-the correction rule, append-only rows, the steward's email); this router only maps its errors to the error
-contract (``app.errors``: a fixed sentence and a reference; the steward also sees the detail, which names the date
-and filing that block a refused value).
-
-Steward only (mounted with ``require_super_admin`` in ``app/main.py``). It acts on the DATA tenant, never on the
-caller's workspace (``tests/app/test_workspace_isolation.py`` greps this file for the workspace dependency). Request models
-carry the bounded types of ``domain/text_types.py``; response models carry no limits.
+Reads: the awaiting candidates, the queue, Fact Coverage, vendor disagreements and one company's
+values with its users' flags. Writes go through ``platform_values.steward`` and answer the
+company's new state; this router maps their errors to ``app.errors``. Steward only, on the DATA
+tenant, never the caller's workspace. Request models carry ``domain/text_types.py``'s bounded types.
 """
 
 from __future__ import annotations
@@ -136,7 +111,7 @@ _QUEUE_SORT_DEFAULT: dict[QueueSort, QueueOrder] = {
 }
 # the queue's pseudo-flag: a newer filing waits beside the value shown (not an extractor flag)
 NEWER_FILING_FLAG = "newer-filing"
-# a share count shown past the age limit (steward W3): listed for review, never dropped
+# a share count shown past the age limit: listed for review, never dropped
 PAST_AGE_LIMIT = "past-age-limit"
 ATTEMPTS_SHOWN = 10  # the company read's recent extraction attempts
 # Fact Coverage: the state filter (a ``ValueState``, or ``pending`` = a newer candidate waits beside the value
@@ -211,13 +186,13 @@ class PlatformCandidateOut(BaseModel):
     statement_currency: str | None = None
     # the investment part inside ``cash_usd`` as the extractor read it (0208); None = no split recorded
     investments_usd: float | None = None
-    # ordinary shares per ADS (a fraction allowed: 0.1, W4) and the date of a stated change after the count or of
-    # the ADR termination (``domain.ads``)
+    # ordinary shares per ADS (a fraction allowed: 0.1) and the date of a stated change after the
+    # count or of the ADR termination (``domain.ads``)
     ads_ratio: float | None = None
     ads_ratio_status: str | None = None
     ads_ratio_changes_on: date | None = None
-    # 0229 (``domain.ads``): the filing date of the filing that stated the ratio, and the day whose share basis the
-    # count is stated on (the cap scales from it, not from the count's date)
+    # (``domain.ads``) the filing date of the filing that stated the ratio, and the day whose share
+    # basis the count is stated on (the cap scales from it, not from the count's date)
     ads_ratio_read_on: date | None = None
     count_basis_date: date | None = None
     filing_accession: str | None = None
@@ -251,13 +226,13 @@ class PlatformAppliedValueOut(BaseModel):
         None  # the burn's year-to-date pace (0209 columns, else the note)
     )
     shares: float | None = None
-    # ordinary shares per ADS (a fraction allowed: 0.1, W4) and the date of a stated change after the count or of
-    # the ADR termination (``domain.ads``)
+    # ordinary shares per ADS (a fraction allowed: 0.1) and the date of a stated change after the
+    # count or of the ADR termination (``domain.ads``)
     ads_ratio: float | None = None
     ads_ratio_status: str | None = None
     ads_ratio_changes_on: date | None = None
-    # 0229 (``domain.ads``): the filing date of the filing that stated the ratio, and the day whose share basis the
-    # count is stated on (the cap scales from it, not from the count's date)
+    # (``domain.ads``) the filing date of the filing that stated the ratio, and the day whose share
+    # basis the count is stated on (the cap scales from it, not from the count's date)
     ads_ratio_read_on: date | None = None
     count_basis_date: date | None = None
     filing_accession: str | None = None
@@ -1183,10 +1158,9 @@ def _flags_out(
     closed_offset: int,
     closed_limit: int,
 ) -> PlatformUserFlagsOut:
-    """The company's flags of ``origin`` (its users' flags, or its audit findings), each resolved to readable fields
-    from the company read already made (its versions, candidates and decisions); a seen candidate or a linked
-    decision older than that read's window is fetched by id, one batch read per kind whatever the number of flags
-    (the company page only, never the queue).
+    """The company's flags of ``origin`` (users' flags or audit findings), resolved to readable
+    fields from the company read already made; a seen candidate or linked decision older than that
+    read's window is fetched by id, one batch read per kind whatever the number of flags.
     """
     cf = flags.for_company(
         conn,
@@ -1483,9 +1457,10 @@ def _queue_value(item: state.AwaitingItem | None) -> PlatformQueueValueOut | Non
 
 @dataclass(frozen=True)
 class _QueueRow:
-    """One company of the queue: its waiting candidates (``awaiting``, None = none waits), its open flags from users
-    (``open_flags``) and its open audit findings (``open_findings``; None = none). ``waiting_since`` is the oldest of
-    them all (the W5 plan's Q6), a finding on a value since replaced only when nothing else waits.
+    """One company of the queue: its waiting candidates (``awaiting``, None = none waits), its open
+    flags from users (``open_flags``), its aged share count (``aged``) and its open audit findings
+    (``open_findings``; None = none). ``waiting_since`` is the oldest of them all, a finding on a
+    value since replaced only when nothing else waits.
     """
 
     security_id: UUID
@@ -1518,12 +1493,10 @@ class _QueueRow:
 
 
 def _queue_rows(conn: psycopg.Connection) -> list[_QueueRow]:
-    """Every company waiting for the steward: a waiting candidate (``state.awaiting_companies``) OR an open flag
-    from a user or an open audit finding (``flags.open_by_company``, one grouped statement), unioned by company. A
-    flag-only company's ticker and name come from ONE master read (made even when there is none, so the statement
-    count never varies). Its audit findings are split by ``flags.audit_findings_by_company`` (one read, then a fixed
-    number when there is any): ``open_findings`` counts those on the share count shown today (and any other value),
-    ``superseded`` lists those on a value since replaced.
+    """Every company waiting for the steward: a waiting candidate, an open flag or audit finding, or
+    a share count past the age limit, unioned by company. Other companies' ticker and name come from
+    one master read. ``open_findings`` counts findings on the value shown; ``superseded`` lists
+    those on a value since replaced.
     """
     companies = {c.security_id: c for c in state.awaiting_companies(conn)}
     open_flags = flags.open_by_company(conn)
@@ -1630,10 +1603,9 @@ def _queue_order(
     order: QueueOrder | None = None,
     caps: Mapping[UUID, CapCell] | None = None,
 ) -> list[tuple[_QueueRow, CardCount, datetime]]:
-    """Order queue rows: pen-only companies last (B5 (a)), then ``sort`` in ``order`` (or the sort's natural
-    default: ``cards`` desc, ``waiting`` desc = longest wait first, ``ticker`` asc, ``name`` asc, ``size`` asc =
-    smallest cap first), then total tie-breakers ending in the security id. A company on no live card counts 0
-    cards, not pen-only; a company not in ``caps`` has an unknown cap.
+    """Order queue rows: pen-only companies last, then ``sort`` in ``order`` (default per sort in
+    ``_QUEUE_SORT_DEFAULT``), then tie-breakers ending in the security id. A company not in ``caps``
+    has an unknown cap.
     """
     resolved = order or _QUEUE_SORT_DEFAULT[sort]
     caps = caps or {}
@@ -2035,12 +2007,9 @@ class _CoverageRow:
 
 
 def _coverage_rows(conn: psycopg.Connection, day: date) -> list[_CoverageRow]:
-    """Every company on at least one live card with both states, in a FIXED number of statements whatever the
-    set's size: the card counts (one, counts only), the master's ticker and name (one), ``read_states`` once per
-    value type for all ids (never a loop over companies), the open flags (one grouped statement) and the open audit
-    findings (``flags.audit_findings_by_company``, the queue's own split: one read, then a fixed number when there is
-    any). ``open_findings`` counts only the findings NOT on a value since replaced (``flags.is_replaced``), as the
-    Audit findings card does.
+    """Every company on at least one live card with both states, in a fixed number of statements
+    whatever the set's size (never a loop over companies). ``open_findings`` counts only the audit
+    findings not on a value since replaced, as the queue does.
     """
     counts = live_card_counts(conn)
     ids = list(counts)
@@ -2459,18 +2428,17 @@ def unpin_value(
     )
 
 
-# --- extract now (W4d) -------------------------------------------------------------------------------------------
+# --- extract now ----------------------------------------------------------------------------------
 
 # Attempts the gate reads to say why the company is (or is not) due: enough for any retry streak.
 _GATE_ATTEMPTS = 20
 
 
 def _work_item(conn: psycopg.Connection, sec: Security, cik: str, kind: str) -> extraction.WorkItem:
-    """The company as ``extract_one`` takes it. ``reason`` / ``note`` are the gate's own answer (``extract_one``
-    reads neither: a steward's click runs whether or not the company is due); a company the gate says is not due
-    carries ``retry`` with the note ``steward click (<the gate's note>)``, since ``WorkItem`` has no steward
-    reason. The inputs key is the stored filing index's, as the work list builds it; ``extract_one`` replaces it
-    with the one the submissions index gives once it has read that."""
+    """The company as ``extract_one`` takes it. ``reason`` / ``note`` are the gate's own answer
+    (a steward's click runs whether or not the company is due); a company not due carries
+    ``retry`` with the note ``steward click (<the gate's note>)``, since ``WorkItem`` has no
+    steward reason."""
     security_id = sec.id
     now = datetime.now(timezone.utc)
     s = get_settings()

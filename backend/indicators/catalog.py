@@ -1,13 +1,9 @@
 """The indicator catalog: one spec per indicator, and ``parse_spec``.
 
-A spec names the indicator, its parameters (default, min, max, whole number or not), the inputs it reads, its
-output lines (unit and decimals), where it draws, its literal guide levels and its warm-up window L. Every
-string here is a literal description of the tape: no verdict, no instruction (invariant 5;
-``tests/indicators/test_wording.py``).
-
-``unit`` is ``"price"`` for a line in the security's price units (it moves by the split factor across a split
-between two as-ofs) and ``None`` for a scale-free line (RSI, ATR%, Bollinger width), so every surface prints
-the same string.
+A spec names the indicator, its parameters, inputs, output lines, guide levels and warm-up window L.
+Every string is a literal description of the tape, never a verdict
+(``tests/indicators/test_wording.py``). ``unit`` is ``"price"`` for a line in price units (it moves
+by the split factor across a split) and ``None`` for a scale-free line.
 """
 
 from __future__ import annotations

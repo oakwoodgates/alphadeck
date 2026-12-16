@@ -1,26 +1,10 @@
-"""Steward decisions per week (``GET /admin/queue-decisions``, docs/ADMIN.md "Contracts"): for each Admin
-queue, how many decisions the steward made and how many were undone in each of the last twelve ISO weeks.
+"""Steward decisions per week (docs/ADMIN.md, "Contracts"): per Admin queue, decisions made and
+undone in each of the last ``WEEKS`` ISO weeks. Read-only.
 
-A count of the APPEND-ONLY decision rows the queues already write, nothing else: no new table, no write, and no
-copy of what a queue owes now (that stays on the Owed card, read from each card's own query).
-
-What is counted, per queue (``_SOURCES``). A row counts when a steward wrote it (never the system: the nightly's
-own resolutions carry a ``system:`` author and are left out), in the week of its own stamp on the market clock:
-
-- ``made``: a decision row that is not an undo, and an undo of a SYSTEM row (the steward overruling the system's
-  resolution is a decision of the steward's);
-- ``undone``: an undo row that names a steward's own decision, counted in the week of the UNDO, not of the decision
-  it reverses. Each table allows at most one undo per decision and no undo of an undo.
-
-A count is rows, so one click that appends two rows (undoing the system's pick of an amendment's original revokes
-its link and its verdict) counts two.
-
-A queue is counted only where its rows carry an honest decided-at and an undo marker. Two are not, and say why
-(``countable: false`` with a ``reason``, no numbers): the split list, whose versions have no row naming the
-version an action reverses, and onboarding, whose Retry updates the queue row in place.
-
-Steward only (mounted with ``require_super_admin`` in ``app/main.py``). It reads the decision logs of the DATA
-tenant and a user-keyed table, never "the caller's workspace" (no workspace dependency is used here).
+Counts the append-only decision rows a steward wrote, in the week of each row's stamp. ``made``
+includes an undo of a system row; ``undone`` is an undo of a steward's decision. A count is rows,
+not clicks. A queue without an honest decided-at and undo marker answers ``countable: false``. Never
+reads a workspace.
 """
 
 from __future__ import annotations

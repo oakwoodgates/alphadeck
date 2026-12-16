@@ -1,31 +1,9 @@
-"""The price leg's all-or-nothing gate for a split's pre-split writes — pure: no I/O, no clock.
+"""The price leg's all-or-nothing gate for a split's pre-split writes. Pure: no I/O, no clock.
 
-RULE ZERO (the operator's): a flag is always better than a wrong value presented as correct. A pass that moves
-part of a company's pre-split history onto a split's scale and leaves the rest on the old one is worse than
-moving none of it: the view puts every stored bar on its day's scale assuming the store carries the split
-(``domain.splits.on_view_scale``), so the bars left behind read a split-factor off on BOTH sides of the split.
-MEASURED on prod, the night of 2026-11-30: a confirmed 1-for-20 whose vendor re-based its own history but served
-five sessions null — 26 bars re-versioned, five stayed raw, an island x26 every view read.
-
-WHEN IT RUNS (``judge``). For a company with a ``Guard`` split (``split_normalize``: its first night, or a store
-that reads RAW at it), whenever the pass writes any bar dated before the guarded first session — the first
-night's own rescale, the vendor's re-base landing through T6/T5, a hole, a correction — and on a first night
-whose store reads RAW even when nothing is written (the split NOT applied is named, not left to the audit alone).
-
-THE GATES, on the tape as it would stand after the pass (the stored newest version per date, overlaid with the
-pass's writes):
-
-- every guarded split of a readable factor (``BOUNDARY_MIN_FACTOR``) no longer reads ``STORE_RAW`` at its first
-  session (``split_normalize.boundary``) — the split is on the tape;
-- when the pass writes pre-split bars: no adjacent step the size of a guarded split anywhere in its pre-split
-  run (``split_normalize._clean_run``: one scale across the WHOLE stored history, beyond the monitor's window);
-  the T4 monitor clean on its window (``pipeline.split_repair.t4_labels``, the repair tool's own gate, strict);
-  no step the size of a split left at a first session or at an edge the pass drew (``k_sized_steps``).
-
-No raw prints are checked (the nightly makes no extra Massive.com read; the factor is the list's confirmed
-ratio) — the provenance says so. Any failure refuses: the price leg then writes NONE of the company's pre-split
-bars tonight (neither its own rescale nor the vendor's re-base), still appends the post-split bars, and names
-the company with the reason and the repair command. The operator's ``pipeline.repair_split_basis`` decides it.
+A partial move is worse than none. For a guarded split (``split_normalize.Guard``), ``judge``
+checks the tape as it would stand: the split reads applied, and when pre-split bars are written,
+no split-sized step remains before it or at an edge the pass drew, and the T4 monitor is clean.
+Any failure writes none of the pre-split bars and names the reason.
 """
 
 from __future__ import annotations

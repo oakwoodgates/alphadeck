@@ -1,48 +1,10 @@
-"""Backfill ``fact_insider_txn.aff_10b5_1`` (the Rule 10b5-1 checkbox) from the EDGAR cache.
+"""Backfill ``fact_insider_txn.aff_10b5_1`` (the Rule 10b5-1 checkbox) from the cached Form 4s.
 
-THE GAP: the checkbox capture landed with #195 (~2026-07-17), and the incremental Form 4 leg skips
-already-stored accessions (``existing_accessions``), so every row ingested BEFORE the capture is frozen
-at NULL — the value was always in the filing; we just failed to read it at ingest. This CLI repairs that
-one column by re-parsing the CACHED filings (``forms/<accession>/<doc>`` — the immutable cache class)
-with the SAME ``parse_form4`` the ingest uses.
-
-MECHANISM — append-only re-version, the table's own correction discipline. ``fact_insider_txn`` carries
-a live ``no_update`` trigger (0001: "a correction inserts a NEW row, never an UPDATE-in-place"), so the
-repair appends a NEW VERSION of each corrected row: every column copied VERBATIM from the row it
-supersedes, ONLY ``aff_10b5_1`` set from the re-parse, ``supersedes`` linking the old row's id, and
-``recorded_at`` left to the DB's ``now()`` — NEVER backdated (transaction-time honesty; the
-demo-rebuild lesson). The shared as-of read (``db.bitemporal._as_of``: latest version per natural key
-by ``recorded_at DESC, id DESC``) therefore returns the corrected flag for any ``known_at`` >= the
-backfill, while a replay pinned EARLIER still honestly sees NULL — exactly what the system knew then.
-
-One filing's corrections can SPAN SECURITIES: the ingest skip (``existing_accessions``) is scoped per
-(tenant, security), so an issuer held as two master rows stores the same Form 4 once per scope — two
-LOGICAL facts, one per security, exactly as the as-of read keys them. A batch's appends share one
-transaction-time ``now()``, so the natural-key constraint must carry ``security_id`` (migration 0037);
-the pre-0037 key omitted it and a two-security filing aborted the prod run mid-batch on 2026-08-17
-(UniqueViolation — two same-instant corrections, one constraint tuple). ``--execute`` therefore
-FAILS LOUD up front on an unmigrated schema instead of collapsing mid-run.
-
-RULES:
-- **NULL-only.** Targets natural keys whose LATEST version has ``aff_10b5_1 IS NULL``. A captured
-  (non-NULL) value is NEVER rewritten — a re-parse disagreement with a stored value is ``--verify``'s
-  job to REPORT, never this tool's to fix.
-- **Unknown stays unknown (#3).** A checkbox-absent filing (the pre-Dec-2022 norm) parses to ``None``
-  and the row STAYS NULL — counted, never coerced to False. An uncached / unparseable filing likewise
-  stays NULL and is counted (the residual the run reports).
-- **Cache-only, structurally.** Filings are read straight off disk under ``<cache-dir>/forms/`` — no
-  ``EdgarClient``, no network capability at all. ``forms/*`` is the immutable cache class (an
-  accession's document never changes), so a disk read IS the filing.
-- **Idempotent (count-the-table).** A corrected key's latest version is non-NULL after the run, so a
-  re-run targets nothing and appends ZERO rows — assert ``count(*)`` before/after, not just the read.
-- **Fail-visible per filing.** One bad cached doc is skipped-and-counted, never aborts the run; batch
-  commits keep partial progress on a crash (a re-run resumes at the remaining NULLs).
-- **Dry-run by default.** ``--execute`` writes; without it the full read+parse runs and reports what
-  WOULD change, touching nothing.
-
-    python -m pipeline.backfill_aff10b5_1                       # dry-run against $DATABASE_URL
-    python -m pipeline.backfill_aff10b5_1 --execute             # write the corrections
-    python -m pipeline.backfill_aff10b5_1 --verify              # independent re-parse cross-check
+Re-parses ``forms/<accession>/<doc>`` off disk with the ingest's ``parse_form4``; no network.
+Targets latest versions whose flag is NULL; a stored value is never rewritten (``--verify`` reports
+disagreements). A filing with no checkbox, or uncached or unparseable, leaves the row NULL and
+counted. Each correction appends a new version (``recorded_at`` never backdated), so a re-run
+appends nothing. Dry-run unless ``--execute``.
 """
 
 from __future__ import annotations
@@ -68,7 +30,7 @@ _DEFAULT_CACHE = Path(__file__).resolve().parents[2] / "data" / "edgar_cache"
 # The latest-version view of the table — the SAME grain the shared as-of read dedups on
 # (db.bitemporal._FACT_IDENTITY['fact_insider_txn'] within its (tenant, security) scope), so "latest
 # is NULL" here == "the as-of read would return NULL" there. Ties on recorded_at break by id DESC,
-# mirroring _as_of exactly. Since 0037 the fact_insider_txn_natural_key constraint carries this same
+# mirroring _as_of exactly. The fact_insider_txn_natural_key constraint carries this same
 # per-security grain, so a batch's same-instant corrections under two securities cannot collide.
 _LATEST = (
     "SELECT DISTINCT ON (tenant_id, security_id, accession, insider_name, valid_from, txn_seq) * "
@@ -179,14 +141,11 @@ _TOLERATED = (ET.ParseError, ValueError, OSError, UnicodeDecodeError)
 
 
 def _require_security_scoped_natural_key(conn: psycopg.Connection) -> None:
-    """FAIL LOUD, before the first write, unless ``fact_insider_txn_natural_key`` carries
-    ``security_id`` (migration 0037).
+    """Raise ``SystemExit`` before the first write unless ``fact_insider_txn_natural_key`` carries
+    ``security_id``.
 
-    One logical insider fact is (tenant, SECURITY, accession, insider, valid_from, txn_seq) — the grain
-    the as-of read keys on and ``_LATEST`` targets. The pre-0037 constraint omitted ``security_id``, so
-    two same-instant corrections of one filing key held under two securities (one issuer, two master
-    rows) collided on ``recorded_at`` — ``now()`` is constant within a batch transaction — and aborted
-    the prod run mid-batch (2026-08-17). Refusing up front turns that crash into an instruction."""
+    ``now()`` is constant within a batch, so without it two corrections of one filing held under two
+    securities would collide mid-batch."""
     with conn.cursor() as cur:
         cur.execute(
             "SELECT a.attname FROM pg_constraint c "
@@ -400,7 +359,8 @@ def main(argv: list[str] | None = None) -> None:
     url = args.database_url or database_url()
     print(f"target DB : {mask_password(url)}")
     print(f"cache dir : {args.cache_dir}")
-    # W1 — a writing run excludes the nightly pass AND every company writer (pipeline.run_lock); exit 75 if busy
+    # A writing run excludes the nightly pass and every company writer (pipeline.run_lock); exit 75
+    # if busy
     lock = (
         repair_lock_or_exit(holder="backfill_aff10b5_1", conninfo=url)
         if args.execute and not args.verify
@@ -421,7 +381,7 @@ def main(argv: list[str] | None = None) -> None:
                 conn, cache_dir=args.cache_dir, execute=args.execute, limit=args.limit
             )
             _print_backfill(bres)
-            if args.execute:  # S7 — the data-repair journal: one row per --execute, under the lock
+            if args.execute:  # the data-repair journal: one row per --execute, under the lock
                 n = bres.rows_to_true + bres.rows_to_false
                 data_repair_repo.journal(
                     conn,

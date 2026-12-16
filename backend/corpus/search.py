@@ -1,14 +1,9 @@
-"""Hybrid SEC Business-Description Corpus search: Postgres FTS + exact cosine RRF.
+"""Hybrid business-description corpus search: Postgres full-text rank fused with exact cosine
+similarity by Reciprocal Rank Fusion, best chunk per ``security_id``.
 
-Combines Postgres ``ts_rank_cd`` full-text search with exact cosine similarity over
-cached float16 ``BYTEA`` chunk embeddings using Reciprocal Rank Fusion (``1 / (60 + rank)``),
-aggregating to the single best-matching chunk per ``security_id``.
-
-Cache discipline: the lazy in-process embedding cache is keyed strictly by a dedicated
-corpus watermark ``(tenant_id, chunk_count, max_extracted_at, model_name)`` read from
-``corpus_repo`` (or ``security_business_chunk`` / ``security_business_profile``) — NEVER
-by ``security_change``. Degrades cleanly to pure FTS mode when embeddings are empty or
-``NoOpEmbedder`` is active.
+The in-process embedding cache is keyed by a corpus watermark (tenant, chunk count, newest
+extraction, model), never by ``security_change``. With no embeddings or a ``NoOpEmbedder`` it runs
+full-text only.
 """
 
 from __future__ import annotations

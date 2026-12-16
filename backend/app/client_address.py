@@ -1,19 +1,10 @@
-"""Who is calling: the ONE place that reads the caller's network address (security PR 5, docs/SECURITY.md).
+"""The one place that reads the caller's network address (docs/SECURITY.md).
 
-Behind nginx every request reaches the backend from the nginx container, so the direct peer (``scope["client"]``)
-is nginx for everyone. nginx overwrites ``X-Real-IP`` with the address it saw (``frontend/nginx.conf``, every
-proxied location), so the header is believed ONLY when the direct peer IS the nginx container: its address comes
-from resolving the compose service name ``frontend``, cached for a minute. Any other peer (a direct hit on the
-published port 8000, the local dev loop, the test client) is keyed on its own address and cannot fake one by
-sending the header. When the name does not resolve (the local dev loop, tests) no header is trusted at all.
-
-It fails toward strict, never toward spoofable: a missing or malformed header from nginx, or a stale lookup, keys
-the request on nginx's own address (every caller then shares one budget, as before this module existed).
-
-An IPv6 address is reduced to its /64 (``2001:db8:1:2::/64``): one subscriber usually holds the whole block, so a
-throttle keyed on the full address would be dodged by changing the low bits. A missing peer is ``"unknown"``.
-
-``tests/app/test_client_address_guard.py`` fails if any other module under ``app/`` reads the address.
+``X-Real-IP`` is believed only when the direct peer is the nginx container (the compose service
+``frontend``, resolved and cached for ``CACHE_S``); any other peer is keyed on its own address. It
+fails toward strict: a missing or malformed header keys the request on the peer. An IPv6 address is
+reduced to its /64, since one subscriber usually holds the block.
+``tests/app/test_client_address_guard.py`` fails if another module under ``app/`` reads the address.
 """
 
 from __future__ import annotations

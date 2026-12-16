@@ -1,37 +1,12 @@
-"""``pipeline.rederive_amendment_matches`` — the R8 re-derivation (2026-10-21): re-record, append-only, the LEGACY
-system decisions that replace a WHOLE original where R8-B's row match replaces only the rows it accounts for.
+"""Re-derive legacy system Form 4/A decisions that replace a whole original, append-only.
 
-WHAT IT REPAIRS. R8-B (#419) applies a resolvable Form 4/A by replacing only the original rows it ACCOUNTS for
-(``domain.insider_amendments.match_rows``), stored on the decision as ``replaced_rows`` (migration 0053); NULL means
-"the WHOLE original". The first live night (2026-10-20) wrote its system applications BEFORE the row match existed,
-so every one carries NULL — and the resolver reads NULL as whole: an original row the amendment never mentions
-leaves the read, and (since #420 composes every applied amendment of one original in SEC acceptance order) a later
-NULL also supersedes every earlier amendment's rows. Rows silently vanish from the read — a recall issue (#9).
+A standing system ``apply`` with ``replaced_rows`` NULL on a matched disposition
+(``is_legacy_whole``) gets its row match computed as at ingest, and is re-recorded (a system revoke
+plus a new apply) only when that match changes the read. An unresolved match is reported, never
+moved; operator-decided amendments are never touched. Dry run by default; ``--apply`` takes the
+repair lock and checks the table count.
 
-WHICH. A standing SYSTEM ``apply`` with ``replaced_rows`` NULL on a MATCHED disposition (partial / consolidation /
-addition / restatement / field change — ``is_legacy_whole``; never a 1:1 correction, a void, a duplicates set or a
-keep). Its row match is computed exactly as R8-B computes it at ingest (``match_for`` against the FULL stored
-originals, with the filer's own words), and it is re-derived only when that match CHANGES the read of an original
-it amends (``rederive_scope``: the whole-history 4/A resolution with the legacy decisions re-derived vs as stored)
-— a legacy decision whose match reads the same is left exactly as it is. An UNRESOLVED match (R8-B would owe it to
-the operator) is reported, never moved; an amendment the operator ever decided is never touched.
-
-HOW — append-only (``repositories.insider_amendment_repo.rederive``): per decision a SYSTEM ``revoke`` (basis
-``system:rederive``) of the legacy decision and the system's ``apply`` carrying the row match (``via`` =
-``rederive``, the basis by its signal effect under the match), both stamped at the re-derivation (``recorded_at =
-now``), so a read pinned before it sees exactly what the system held then (#1).
-
-SAFETY (the ``relink_amendments`` shape):
-- **Dry-run is the DEFAULT** — a READ ONLY connection (it physically cannot write), no lock, prints the plan.
-- ``--apply`` holds the REPAIR lock (W1, ``pipeline/run_lock.acquire_repair_lock``: the call-of-record lock, then
-  the fact-writer gate exclusively — exit 75 if a nightly pass, a backfill or another repair holds the first, or
-  company writers do not drain in time), appends everything in ONE transaction and COUNTS THE TABLE before commit
-  (the decision row count must grow by exactly the planned appends, else it rolls back).
-- **Idempotent** — a re-derived decision carries its row match, so a second run plans nothing.
-- Run ``--apply`` on prod only after a labeled backup, from the deployed image.
-
-    python -m pipeline.rederive_amendment_matches                 # dry run (default): the plan, nothing written
-    python -m pipeline.rederive_amendment_matches --apply         # append the re-derivations
+    python -m pipeline.rederive_amendment_matches --apply
 """
 
 from __future__ import annotations
@@ -211,7 +186,7 @@ def run(*, apply: bool, report_json: Path | None) -> repo.RederiveResult | None:
                 f"decision(s) · skipped (moved since the plan) {len(result.skipped)} · "
                 f"insider_amendment_decision {before} -> {after}"
             )
-            # S7 — the data-repair journal: one row per --apply, under the lock
+            # the data-repair journal: one row per --apply, under the lock
             data_repair_repo.journal(
                 conn,
                 tool="rederive_amendment_matches",
@@ -244,7 +219,7 @@ def main(argv: list[str] | None = None) -> None:
         run(apply=args.apply, report_json=Path(args.report_json) if args.report_json else None)
     except (
         PassAlreadyRunning
-    ) as exc:  # also W1's FactWritersBusy (a subclass): company writers did not drain
+    ) as exc:  # also FactWritersBusy (a subclass): company writers did not drain
         print(
             f"rederive_amendment_matches: ALREADY RUNNING — {exc}. Nothing was written "
             f"(exit {EXIT_ALREADY_RUNNING})"

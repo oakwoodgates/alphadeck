@@ -1,40 +1,12 @@
-"""The scoring-fact FILING-PARSER (Slice hybrid-1) — the three-tier hybrid extractor.
+"""The scoring-fact filing parser: candidate facts from SEC companyfacts and the filing's own text.
 
-Given a company's SEC ``companyfacts`` + its latest 10-Q/10-K text, produce candidate scoring facts
-(``domain.extraction.ExtractedFact``) for the three meters:
+- shares_outstanding: AUTO for one current cover count (judged against the period of report);
+  otherwise FLAG with a label naming the observed condition.
+- cash_burn: AUTO for a clean quarter of burn ending on the cited period, with cash of that date;
+  otherwise FLAG.
+- revenue_mix: always HUMAN, with the segment footnote or Item 1 located.
 
-- **shares_outstanding** (market cap): a single, CURRENT cover-share concept -> ``AUTO`` ("current" is
-  judged against the filing's PERIOD OF REPORT — never the filing date, which every cover predates).
-  Otherwise ``FLAG`` with the label naming the OBSERVED condition: ``dual-class`` (>1 distinct DEI values
-  on the latest cover date, or >=2 per-class counts parsed from the cover — the A+B sum offered),
-  ``stale-cover`` (a single count older than the period — offered, dated by its own as-of date), or
-  ``no-companyfacts`` (nothing observed — located-only). One condition, one label; never a catch-all.
-  A cover row dated after its own filing is refused first (``cover_after_filing``) and named by the
-  ``cover-after-filing`` flag + the note. Given the values filing's RAW document, a FLAG count is then re-read from
-  its own inline XBRL (``ingest.edgar.inline_xbrl``): a multi-class cover offers the per-class sum dated by the
-  cover's own as-of instant, flagged ``class-outside-eps`` when the filing's EPS share base leaves a class out; a
-  single count newer than companyfacts' is offered flagged ``companyfacts-behind``. Either is AUTO when the same
-  filing's EPS share base agrees within ``ExtractorConfig.cover_eps_tolerance`` (A1, ``_cover_applies``).
-- **cash_burn** (runway): cash = cash+equiv + the same-dated short-term investments + long-term MARKETABLE
-  securities (never the generic long-term investments line), the cash read under its most current label (the
-  restricted-cash total says so in the note) and every component named in the note; a clean ~quarter of
-  operating cash flow (read under its most current label, plain or continuing operations) ending on the cited
-  filing's period, with cash of that date -> ``AUTO``; a burn spanning more or less than about a quarter, a burn
-  or cash dated off the cited period, an underivable year-to-date column (or one derived across filings whose
-  fiscal-year starts differ by days), a large one-time reconciliation line (named, with its printed line), or a
-  composition that cannot be established (cash tags that disagree, a combined line that does not
-  reconcile, investments only on a later balance sheet) -> ``FLAG`` (raw + locate). Given the values filing's RAW
-  document, a companyfacts whose newest cash or operating cash flow ends before the cited period is read beside the
-  document's own inline XBRL at the period end (``companyfacts-behind``; AUTO when every check passes on those figures,
-  A2), and a FLAG's note names what the document shows that the reader does not count (``_cash_candidate``).
-- **revenue_mix** (purity): ALWAYS ``HUMAN`` — locate the segment footnote (revenue names) or Item-1
-  (pre-revenue); NEVER auto-valued (purity is the operator's exposure-concentration edge).
-
-Deterministic. The detectors read ``companyfacts``; the located passages are deterministic keyword/section
-retrieval over the filing text (reusing ``clean_filing_text``). Dials live in ``ExtractorConfig`` (no magic
-numbers). **The extractor never DECIDES** — it auto-fills the clean cases and locates+flags the rest; the
-operator ratifies (hybrid-2). companyfacts alone is insufficient (stale/absent dual-class shares, segment
-dimensions, filer-specific marketable-securities tags), so the located passages point INTO the filing.
+Deterministic; dials live in ``ExtractorConfig``.
 """
 
 from __future__ import annotations
@@ -72,9 +44,8 @@ def _rows(facts: dict, tax: str, concept: str, unit: str) -> list[dict]:
 
 
 def _first(facts: dict, candidates: list[tuple[str, str]], unit: str) -> list[dict]:
-    """The first candidate concept that has any rows — the OLD label rule. No reader uses it any more (the
-    revenue readers moved off it 2026-10-20, the cash reader 2026-10-24: ``_newest``); kept because the
-    label-switch regression tests replay the old rule against the new one."""
+    """The first candidate concept that has any rows. Readers use ``_newest``; tests compare the two
+    rules."""
     for tax, concept in candidates:
         r = _rows(facts, tax, concept, unit)
         if r:
@@ -85,14 +56,11 @@ def _first(facts: dict, candidates: list[tuple[str, str]], unit: str) -> list[di
 def _newest(
     facts: dict, candidates: list[tuple[str, str]], unit: str
 ) -> tuple[str, list[dict]] | None:
-    """The candidate concept whose NEWEST row ends latest, with its rows; two concepts whose newest rows end
-    on the same date go to the one listed first. ``None`` when no candidate has a row.
+    """The candidate concept whose NEWEST row ends latest, with its rows; two concepts whose newest
+    rows end on the same date go to the one listed first. ``None`` when no candidate has a row.
 
-    The first-present rule kept a company's FIRST label forever: a filer that moved its cash from
-    ``CashAndCashEquivalentsAtCarryingValue`` to the restricted-cash total (or to plain ``Cash``) read the
-    old label's last balance (MEASURED 2026-10-24 over prod's cached companyfacts: GE's cash stopped at 2017,
-    TNC 2018, PLPC 2022; 2 companies picked an older known label over a current one, 80 were stale under a
-    label the reader didn't know, and 13 left their current marketable securities out under an older one).
+    Why not the first present label: a filer that changes labels would be read at the old label's
+    last row.
     """
     best: tuple[str, str, list[dict]] | None = None
     for tax, concept in candidates:
@@ -111,11 +79,9 @@ def _days(row: dict) -> int:
 
 
 def _pick_instant(facts: dict, candidates: list[tuple[str, str]]) -> tuple[float, str, str] | None:
-    """The latest balance-sheet (value, as-of end date, concept) over the candidate concept that is the most
-    CURRENT (``_newest``; instant fact = no span). The DATE rides along so the cash composer can STATE every
-    input's as-of and detect a lagging companyfacts (the shares ``stale-cover`` rule, applied to cash) — the
-    bare-value version silently composed instants of unknown, possibly mixed dates. The CONCEPT rides along
-    so the note can say what the value includes (the restricted-cash total)."""
+    """The latest balance-sheet (value, as-of end date, concept) from the most current candidate
+    concept (``_newest``), or None. The date lets the cash composer state each input's as-of and
+    catch a lagging companyfacts; the concept lets the note say what the value includes."""
     picked = _newest(facts, candidates, "USD")
     if picked is None:
         return None
@@ -158,24 +124,21 @@ def _locate(
     return None
 
 
-# A FINANCIAL figure — either $-prefixed ("$ 2,350,090") or comma-grouped ("853,070"). Used to RANK candidate
-# segment passages toward the actual revenue TABLE. CRUCIALLY it does NOT match bare integers — years (2024),
-# CIKs (0001921865), or dates — because the filing text carries a huge inline-XBRL context block (dimension
-# members + dates + CIK) that a plain digit-run regex scores as ultra-dense, burying the real table (this is
-# exactly why ASPI declined: all top windows were XBRL noise). A revenue table uses thousands separators / $;
-# the XBRL dump does not — so requiring one of those is the discriminator. Fail-open unchanged: no financial
-# window -> the earliest hit -> the seam honestly declines.
+# A FINANCIAL figure — either $-prefixed ("$ 2,350,090") or comma-grouped ("853,070"). Used to RANK
+# candidate segment passages toward the actual revenue TABLE. CRUCIALLY it does NOT match bare
+# integers — years (2024), CIKs (0001921865), or dates — because the filing text carries a huge
+# inline-XBRL context block (dimension members + dates + CIK) that a plain digit-run regex scores as
+# ultra-dense, burying the real table. A revenue table uses thousands separators / $; the XBRL dump
+# does not — so requiring one of those is the discriminator.
 _SEG_NUM_RE = re.compile(r"\$\s?\d[\d,]*(?:\.\d+)?|\d{1,3}(?:,\d{3})+(?:\.\d+)?")
 
 
 def _segment_passages(
     text: str, source_ref: str, anchors: list[str], window: int, keep: int = 3
 ) -> list[LocatedPassage]:
-    """The segment passages MOST LIKELY to carry the revenue table — windows around segment anchors, RANKED by
-    how many revenue figures each contains (a table is number-dense; the intro's 'segment' mentions are not).
-    Returns up to ``keep`` numeric windows so the grounded purity seam sees the real segment $ / total $, even
-    though 'segment' first appears in boilerplate. FAIL-OPEN: if no window has figures, return the earliest hit
-    (the seam then honestly declines). Deterministic retrieval — never a reading."""
+    """Up to ``keep`` windows around segment anchors, ranked by how many money figures each holds (a
+    revenue table is number-dense; boilerplate mentions are not). When no window has a figure, the
+    earliest hit alone; ``[]`` when no anchor is found."""
     low = text.lower()
     scored: list[tuple[int, int, str, str]] = []
     taken: list[int] = []
@@ -205,8 +168,8 @@ def _segment_passages(
 # ---------------------------------------------------------------------------------------------------------
 
 # a per-class share count on the cover: a 6+ digit number within a short span of "Class X", in either
-# order — "346,105,785 Class A common shares" (SMR) or "18,953,594 shares of the registrant's Class A
-# Common Stock" (LEU). Scoped to the COVER (before "PART I") so financial-statement share figures don't
+# order — "346,105,785 Class A common shares" or "18,953,594 shares of the registrant's Class A
+# Common Stock". Scoped to the COVER (before "PART I") so financial-statement share figures don't
 # leak in. ``[^.\d]`` keeps the match inside one phrase (no crossing a period or another number).
 _COVER_CLASS_RE = re.compile(r"([\d,]{6,})\b[^.\d]{0,40}?\bClass\s+([A-Za-z])\b", re.IGNORECASE)
 
@@ -225,20 +188,20 @@ def _cover_classes(text: str) -> list[class_economics.ShareClass] | None:
     return [class_economics.ShareClass(f"Class {k}", v, letter=k) for k, v in by_class.items()]
 
 
-# THE CLASS-ECONOMICS FLAGS (steward W1, 2026-11-30; docs/SHARE_CLASSES.md). Each names
+# The class-economics flags (docs/SHARE_CLASSES.md). Each names
 # one observed condition of a multi-class share count:
 CLASS_ECONOMICS_UNREAD = (
     "class-economics-unread"  # a class whose share of earnings the filing's words do not state
 )
 CLASS_ECONOMICS_CONFLICT = "class-economics-conflict"  # two readings of one class disagree
-CLASS_WEIGHTED = "class-weighted"  # a fraction or a conversion ratio was applied: never AUTO in W1
-# a class weighted 0 only by a sentence denying it dividends and a liquidation share (2026-12-05): never AUTO
+CLASS_WEIGHTED = "class-weighted"  # a fraction or a conversion ratio was applied: never AUTO
+# a class weighted 0 only by a sentence denying it dividends and a liquidation share: never AUTO
 CLASS_ZERO_BY_DENIAL = "class-zero-by-denial"
 EPS_BASE_DISAGREES = (
     "eps-base-disagrees"  # the weighted count is outside the tolerance of the EPS share base
 )
 EPS_BASE_UNSCALED = (
-    "eps-base-unscaled"  # the EPS share base is tagged without its scale (TEM's 181,311)
+    "eps-base-unscaled"  # the EPS share base is tagged without its scale (181,311 for 181.3M)
 )
 CLASS_WEIGHT_UNCONFIRMED = (
     "class-weight-unconfirmed"  # the base cannot tell the weighting from the raw sum
@@ -247,8 +210,8 @@ CLASS_WEIGHT_UNCONFIRMED = (
 
 @dataclass(frozen=True)
 class ClassTerms:
-    """The company's newest annual report, read as a second source of class terms (steward W1): its cleaned
-    ``text``, its URL (``ref``) and how the note names it (``label``: "10-K 0000320193-25-000079").
+    """The company's newest annual report, read as a second source of class terms: its cleaned
+    ``text``, its URL (``ref``) and how the note names it (``label``, e.g. "10-K <accession>").
     """
 
     text: str
@@ -263,11 +226,10 @@ def _weigh(
     terms: ClassTerms | None,
     **kw: Any,
 ) -> tuple[class_economics.Weighting, list[LocatedPassage], str]:
-    """Weigh the classes by the cited filing's words; when they leave a class unread (never on a conflict), weigh
-    again over the filing's text joined to the newest annual report's (``terms``): a 10-Q rarely restates the class
-    rights its 10-K states. Every weight still comes from a located sentence; one from the annual report cites it (its
-    passage's ``source_ref``, the note names it). Returns (weighting, its passages, the note's sentence on the source).
-    """
+    """Weigh the classes by the cited filing's words; when a class is left unread (never on a
+    conflict), weigh again with the newest annual report's text (``terms``) appended, since a 10-Q
+    rarely restates class rights. Returns (weighting, its passages, the note's sentence on the
+    source); a passage from the annual report cites that report."""
     w = class_economics.weigh(classes, text, **kw)
     if terms is None or w.conflict or not w.unresolved:
         return w, class_economics.passages(w, ref), ""
@@ -301,23 +263,16 @@ def _economics_flags(w: class_economics.Weighting) -> list[str]:
     ]
 
 
-# THE COVER DATE'S BOUND (2026-10-29). The cover "as of" date is the filer's own XBRL context, taken verbatim, and
-# a filer can mistype it: AerSale's 10-K/A (0001558370-24-004010, filed 2024-03-27) says "outstanding as of March
-# 5, 2024 was 52,990,947" on the page, but the inline-XBRL context behind that count is ``As_Of_3_5_2034`` (instant
-# 2034-03-05; ``tests/fixtures/edgar/cover_dates/``). companyfacts carries that row verbatim, the reader took the
-# newest ``end``, and a two-year-old 10-K/A count dated 2034 beat every later cover: get-data auto-applied 52,990,947
-# as of 2034-03-05 under the 2026-06-30 10-Q's URL, whose own cover says 47,726,763 as of August 3, 2026.
+# The cover date's bound. The cover "as of" date is the filer's own XBRL context, taken verbatim,
+# and a filer can mistype it (a year ten years out): left in, such a row is the newest ``end`` and
+# beats every later cover.
 COVER_AFTER_FILING = "cover-after-filing"
 
 
 def cover_after_filing(asof: date, filed: date) -> bool:
-    """THE RULE (one home: the 10-Q and annual cover readers and ``pipeline.repair_shares_cover_dates`` import it):
-    a cover share count dated AFTER its filing's date is refused. A count is never public before its filing, and
-    never dated in the future.
-
-    The bound is the FILING date: SEC accepts a filing on its filing date, or the business evening before for an
-    XBRL filing accepted after 17:30 ET, so a cover dated after the filing date is after the acceptance in every
-    case. companyfacts carries the filing date on every row; it carries no acceptance time."""
+    """True when a cover share count is dated after its filing's date, so it is refused (the one
+    home of the rule). The bound is the filing date because companyfacts carries it on every row and
+    no acceptance time, and a filing is never accepted after its filing date."""
     return asof > filed
 
 
@@ -378,10 +333,10 @@ def _shares(
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
     terms: ClassTerms | None = None,
 ) -> ExtractedFact:
-    """The shares candidate over the cover rows ``screen_cover_rows`` keeps; a refused row rides the candidate as
-    the ``cover-after-filing`` flag and a sentence in its note (visible on the Workbench card, and stored with the
-    fact when it is applied or ratified). With the filing's ``raw`` document a FLAG candidate is re-read from its
-    inline XBRL (``_inline_shares``); without it (or on AUTO) the candidate is exactly the companyfacts one.
+    """The shares candidate over the cover rows ``screen_cover_rows`` keeps; refused rows add the
+    ``cover-after-filing`` flag and a sentence to the note. With the filing's ``raw`` document, a
+    FLAG is re-read from its inline XBRL (``_inline_shares``) and the printed cover date is checked
+    (``_printed_date``).
     """
     rows, refused = screen_cover_rows(
         _rows(facts, "dei", "EntityCommonStockSharesOutstanding", "shares")
@@ -412,12 +367,10 @@ def _with(flags: list[str], flag: str) -> list[str]:
 
 
 def _printed_date(fact: ExtractedFact, raw: str, ref: str, filed: date | None) -> ExtractedFact:
-    """THE PRINTED COVER DATE (steward W3, S10): the cover sentence the passage shows states its own "as of" date, and
-    a filer's inline tag can carry another (JETMF prints November 3, 2026 and tags 2026-11-02; PIII prints November 3
-    and tags 2026-11-04). When the count's tag date and its printed date differ, the printed date is used (what the
-    steward checks against), the candidate is FLAG with ``cover-date-disagrees`` and the note names both. Unchanged
-    when the cover's tag date is not the candidate's, no printed sentence holds the count, it states no single date,
-    or the filing date is unknown; a printed date after the filing is never used."""
+    """When the cover's printed "as of" date differs from its inline tag date, use the printed one,
+    as FLAG with ``cover-date-disagrees`` and both dates in the note. Unchanged when the filing date
+    is unknown, the tag date is not the candidate's, no printed sentence dates the count, or the
+    printed date is after the filing."""
     if filed is None:
         return fact
     cover = inline_xbrl.read_cover(raw)
@@ -457,10 +410,10 @@ def _cited_accession(ref: str) -> str | None:
 
 
 def _cover_text_date(text: str, filed: date | None) -> date | None:
-    """The one date the cover sentences holding the printed class counts state (``cover_dates.date_of_count``, LEU's
-    "As of November 1, 2026"), or None: no filing date to bound it, a count with no printed date of its own, two
-    classes at two dates, or a date after the filing. ``text`` is the cleaned 10-Q; the cover is read up to "Part I",
-    as ``_cover_classes`` reads it."""
+    """The one date the cover sentences holding the printed class counts state
+    (``cover_dates.date_of_count``), or None: no filing date, a count with no printed date, two
+    classes at two dates, or a date after the filing. ``text`` is the cleaned 10-Q, read up to
+    "Part I" as ``_cover_classes`` reads it."""
     if filed is None:
         return None
     cut = text.lower().find("part i")
@@ -480,8 +433,8 @@ def _cover_text_date(text: str, filed: date | None) -> date | None:
     return None if day > filed else day
 
 
-# A companyfacts cover row from another filing than the one the candidate cites (GFUZ, VTGN: a count from one filing
-# under another filing's link)
+# A companyfacts cover row from another filing than the one the candidate cites (a count from one
+# filing under another filing's link)
 COVER_ROW_OTHER_FILING = "cover-row-other-filing"
 
 
@@ -561,8 +514,9 @@ def _shares_candidate_rows(
     # approvable AND inspectable; the UI keeps it collapsed for AUTO, never a black-box value)
     passage = _locate(tenq_text, ref, "cover", ["shares of Class", "Class A", "outstanding"])
     located = [p for p in [passage] if p]
-    # S41: the newest row must come from the cited filing. A row of another filing (a count from one filing under
-    # another's link) is offered as a FLAG naming both; a citation that names no archive document is not checked.
+    # The newest row must come from the cited filing. A row of another filing (a count from one
+    # filing under another's link) is offered as a FLAG naming both; a citation that names no
+    # archive document is not checked.
     cited = _cited_accession(ref)
     newest_accns = sorted({str(r.get("accn")) for r in rows if r["end"] == latest_end})
     other_filing = cited is not None and bool(newest_accns) and cited not in newest_accns
@@ -577,9 +531,8 @@ def _shares_candidate_rows(
     own_row = cited is not None and newest_accns == [cited]
     # AUTO only when the cover concept is single-class AND current. ``period_end`` is the filing's
     # PERIOD OF REPORT: a 10-Q cover is dated "as of the latest practicable date" — AFTER the period
-    # end, BEFORE the filing date — so a current cover always passes this gate. (Comparing against the
-    # FILING date instead made AUTO unreachable on live data: every single-class name fell through and
-    # wore the old catch-all "dual-class" flag. MU: cover 06-17 vs filed 06-25 vs period 05-28.)
+    # end, BEFORE the filing date — so a current cover always passes this gate (against the filing
+    # date, no cover would).
     if (
         latest_end is not None
         and len(vals) == 1
@@ -612,9 +565,8 @@ def _shares_candidate_rows(
             located_passages=located,
             note=f"Cover-page shares outstanding as of {latest_end} (single class).",
         )
-    # FLAG — three DISTINCT observed conditions get three HONEST labels (#6: a flag is evidence, so it
-    # must name what was OBSERVED; the old single catch-all stamped "dual-class" whichever branch fired,
-    # which lied on every single-class name once the date gate broke):
+    # FLAG — three distinct observed conditions get three labels (#6: a flag is evidence, so it
+    # names what was observed):
     classes = _cover_classes(
         tenq_text
     )  # >= 2 per-class counts located on the COVER text, else None
@@ -622,7 +574,7 @@ def _shares_candidate_rows(
         # multiple classes OBSERVED — either >1 distinct DEI values on the latest cover date, or >=2
         # per-class counts parsed from the cover itself. (Dual-class filers usually report DEI per class
         # with dimension members that companyfacts DROPS — so "no dei rows + a class-rich cover" is the
-        # common dual-class shape: LEU/SMR in the golden seed.) Each class counts as the filing's words say
+        # common dual-class shape.) Each class counts as the filing's words say
         # (``class_economics.weigh``); a class they do not decide leaves the candidate without a value.
         on = date.fromisoformat(latest_end) if latest_end else period_end
         if classes is None:
@@ -636,9 +588,9 @@ def _shares_candidate_rows(
             value, flags = w.figure, ["dual-class", *_economics_flags(w)]
             note = f"{class_economics.describe(w)}{said} Confirm against the located cover."
             located = [*located, *said_passages]
-            # S41: the printed classes are dated by their own cover sentence, else by companyfacts' newest row only
-            # when that row is the cited filing's own (LEU's Q3 10-Q: its 2026-11-01 classes were dated 2022-03-01, an
-            # undimensioned row of another filing)
+            # the printed classes are dated by their own cover sentence, else by companyfacts'
+            # newest row only when that row is the cited filing's own (another filing's
+            # undimensioned row can be years old)
             printed = _cover_text_date(tenq_text, filed)
             if printed is not None:
                 on = printed
@@ -694,19 +646,18 @@ def _shares_candidate_rows(
     )
 
 
-# THE FILING'S OWN COVER (W1-1, 2026-11-26; docs/EXTRACTOR.md "Shares on the periodic path"). companyfacts drops
-# the class dimension (every per-class cover count) and misses combined multi-registrant filings for months (CEG's
-# Q3 10-Q: its Q2 count under the Q3 link), while the cited document tags the cover itself. A multi-class cover is
-# weighted by the filing's own words (``class_economics``, steward W1) and checked against the EPS share base; a
-# single count newer than companyfacts' newest cover row is ``companyfacts-behind``.
-# ``class-outside-eps`` is retired for new candidates (steward W1, 2026-11-30): it inferred economics from a count gap
-# that IPOs, buybacks and earn-outs also open (S23). Stored candidates keep it; nothing is rewritten.
+# The filing's own cover (docs/EXTRACTOR.md "Shares on the periodic path"). companyfacts drops the
+# class dimension (every per-class cover count) and can lag combined multi-registrant filings, while
+# the cited document tags the cover itself. ``class-outside-eps`` is not raised on new candidates:
+# it inferred economics from a count gap that IPOs, buybacks and earn-outs also open. Stored
+# candidates keep it.
 CLASS_OUTSIDE_EPS = "class-outside-eps"
 COMPANYFACTS_BEHIND = "companyfacts-behind"
 # The cleaned-text span the cover's counts may occupy for one located passage: a retrieval window, not a cutoff (a
 # cover too wide to locate keeps the old passage).
 _COVER_SPAN = 1500
-# S8: the scales an EPS share base tagged without its ``scale`` attribute can be off by (TEM's 181,311 for 181.3M)
+# the scales an EPS share base tagged without its ``scale`` attribute can be off by (181,311 for
+# 181.3M)
 _EPS_SCALES = (1_000, 1_000_000)
 
 
@@ -721,28 +672,11 @@ def _inline_shares(
     cfg: ExtractorConfig,
     terms: ClassTerms | None = None,
 ) -> ExtractedFact:
-    """A FLAG share-count candidate re-read from the filing's inline XBRL: FLAG unless the A1 rule below applies, and
-    ``fact`` unchanged when the document tags no usable cover, or tags one count no newer than companyfacts'.
-
-    - **multi-class** (two or more classes of common stock on the cover): each class weighted by the filing's own
-      words (``class_economics.weigh``: 0, 1, a fraction or as converted), dated by the cover's own as-of instant, flag
-      ``dual-class``. A class the words do not decide: no value, ``class-economics-unread`` (or
-      ``class-economics-conflict``); a fraction or ratio applied: ``class-weighted``. Then the weighted count against
-      the EPS share base of the cited period: ``eps-base-unscaled`` (the base is the count over 1,000 or 1,000,000,
-      a tag without its scale), ``eps-base-disagrees`` (outside ``cfg.cover_eps_tolerance``), or
-      ``class-weight-unconfirmed`` (a class weighted 0, but the raw sum is as near the base). The note shows every
-      class, its weight and the sentence behind it, and the raw sum beside the weighted count.
-    - **one count** newer than companyfacts' newest cover row (or with no row): that count, dated by its instant,
-      flag ``companyfacts-behind`` (it replaces ``stale-cover`` / ``no-companyfacts``: the offer is no longer the
-      stale or missing one).
-    - **AUTO** (A1, operator decision D4; rule zero): either reading, when ``_cover_applies`` (the EPS share base agrees
-      within ``cfg.cover_eps_tolerance``, plain classes, one as-of date between the period end and the filing date)
-      and, for a multi-class cover, every class is weighted 0 or 1 by the filing's words with no flag above: no flag,
-      the note states both figures. Two readings agree: the cover's weighted count and the company's own EPS base.
-
-    Never a ``dei:LegalEntityAxis`` member (another registrant of a combined filing: EXC's parent count only), an ADR
-    line, a preferred class or warrants (``inline_xbrl.read_cover``). An inline instant after the filing date is
-    refused like a companyfacts row (``cover_after_filing``): the candidate is kept, flagged and named in the note.
+    """A FLAG share-count candidate re-read from the filing's inline XBRL cover: a multi-class cover
+    goes to ``_multi_class``; one count newer than companyfacts' newest cover row is offered as
+    ``companyfacts-behind``, or AUTO when ``_cover_applies``. ``fact`` is returned unchanged when
+    the document tags no usable cover or one count no newer than companyfacts'; an inline date after
+    the filing adds ``cover-after-filing``.
     """
     contexts = inline_xbrl.read_contexts(raw)
     cover = inline_xbrl.read_cover(raw, contexts)
@@ -953,9 +887,10 @@ def _eps_gap(figure: float, eps: inline_xbrl.EpsBase | None) -> float | None:
 
 
 def _eps_scale(figure: float, base: float, tol: float) -> int | None:
-    """S8: the factor (1,000 or 1,000,000) by which an EPS share base tagged without its ``scale`` attribute falls
-    short of the weighted cover count: the base times the factor is within ``tol`` of the count, and the base itself is
-    nowhere near it. None otherwise. Detected and named, never applied: the base is then one reading, not two.
+    """The factor (1,000 or 1,000,000) by which an EPS share base tagged without its ``scale``
+    attribute falls short of the weighted cover count: the base times the factor is within ``tol``
+    of the count, and the base itself is nowhere near it. None otherwise. Detected and named, never
+    applied: the base is then one reading, not two.
     """
     if base <= 0 or abs(figure - base) / base <= 0.5:
         return None
@@ -968,11 +903,9 @@ def _eps_scale(figure: float, base: float, tol: float) -> int | None:
 def _base_confirms(
     w: class_economics.Weighting, base: float, tol: float, cfg: ExtractorConfig
 ) -> bool:
-    """The EPS share base picks out the weighting (rule zero): of every choice of classes counted whole (each 0 or 1),
-    the weighting's is the only one whose sum lies within ``tol`` of the base. A class too small to move the base past
-    the tolerance (SPIR's would, at 3%) cannot be confirmed in or out by it, and two classes of near-equal size (RSI's
-    Class A 114.9M and Class V 115.7M against a base of 115.7M) cannot be told apart by it. Token classes (left out, or
-    at most ``token_class_max_shares``) are not enumerated: they cannot move the sum. Ratio weights never get here.
+    """True when the EPS share base picks out the weighting: of every choice of classes counted
+    whole (each 0 or 1), the weighting's is the only one whose sum lies within ``tol`` of the base.
+    Classes at most ``token_class_max_shares``, token classes and ratio weights are not enumerated.
     """
     if w.figure is None:
         return False
@@ -1009,7 +942,7 @@ def _eps_equal(
     raw: str,
     contexts: dict[str, inline_xbrl.Context],
 ) -> class_economics.Evidence | None:
-    """Weight-1 evidence from the filing's per-class basic EPS (operator 2026-11-30): every counted class has its own
+    """Weight-1 evidence from the filing's per-class basic EPS: every counted class has its own
     fact for the EPS share base's period, with only the class dimension, and the values are equal exactly as reported.
     One class with a per-class EPS and another without is not evidence. None otherwise."""
     if eps is None:
@@ -1042,13 +975,10 @@ def _cover_applies(
     filed: date | None,
     tol: float | None,
 ) -> bool:
-    """THE A1 RULE (operator decision D4, 2026-11-26): an inline cover reading is AUTO when the cover tags its counts at
-    ONE as-of date, on or after the period end and not after the filing date; every count is a plain class of common
-    stock (``CoverReading.plain``: no ADR line, preferred class, warrants, total beside its parts or class-less member
-    beside classes; another registrant's count set aside is fine); and the figure is within ``tol`` of the same
-    filing's EPS share base for the cited period (the independent reading: the cover and its printed text are one).
-    ``tol`` None (the dial off) or no filing date: never. A multi-class cover also needs every class weighted 0 or 1 by
-    the filing's words (``_multi_class``)."""
+    """True when an inline cover reading may be AUTO: one as-of date between the period end and the
+    filing date, plain classes of common stock (``CoverReading.plain``), and the figure within
+    ``tol`` of the same filing's EPS share base (the independent second reading). Never with ``tol``
+    None or no filing date. ``_multi_class`` adds its own class-weight conditions."""
     if tol is None or gap is None or filed is None:
         return False
     if not cover.plain or len(cover.instants) != 1:
@@ -1095,10 +1025,9 @@ def _outside_note(
     cover: inline_xbrl.CoverReading,
     tol: float | None = None,
 ) -> str:
-    """The count comparison kept as a hint beside the words (it once raised ``class-outside-eps``): which part of the
-    cover the EPS share base is nearest. Never a weight. A base that is the raw sum of the classes over 1,000 or
-    1,000,000 (``_eps_scale``) is a base printed without its scale, not a sliver of the cover (VPG's 13,320 beside
-    13,320,430): named so, never read as a part."""
+    """A note-only hint: which part of the cover the EPS share base is nearest, never a weight. A
+    base that is the raw sum over 1,000 or 1,000,000 (``_eps_scale``) is named as printed without
+    its scale, not as a part."""
     if eps is None or eps.figure is None:
         return ""
     scale = _eps_scale(cover.figure, eps.figure, tol) if tol is not None else None
@@ -1130,10 +1059,10 @@ def _shown_re(shown: str) -> re.Pattern[str]:
 def _inline_cover_passage(
     text: str, ref: str, cover: inline_xbrl.CoverReading
 ) -> LocatedPassage | None:
-    """The cover passage: the first place in the cleaned text (the visible text: ``converts.visible_text``, never the
-    hidden inline-XBRL header, S12) where the cover's counts, as printed, appear in
-    document order within ``_COVER_SPAN`` (``_locate``'s first anchor hit was not the cover in 7 of 8 checked
-    filings: a convertible-notes or SAFE note). None when they are not found together."""
+    """The cover passage: the first place in the visible text (``converts.visible_text``, never the
+    hidden inline-XBRL header) where the cover's counts, as printed, appear in document order within
+    ``_COVER_SPAN``. None when they are not found together. Why not ``_locate``: its first anchor
+    hit is often another note."""
     counts = sorted(
         [*cover.counted, *([cover.total] if cover.total else [])], key=lambda c: c.offset
     )
@@ -1167,24 +1096,19 @@ def _inline_cover_passage(
 _CASH = [
     ("us-gaap", "CashAndCashEquivalentsAtCarryingValue"),
     ("us-gaap", "CashAndCashEquivalentsAtCarryingValueIncludingDiscontinuedOperations"),
-    # 2026-10-24 — two labels current cash sits under that the reader didn't know. MEASURED over 937 basket
-    # companies with US-GAAP data: 120 had their current cash only under these (80 read an older label's stale
-    # balance, 40 read none); the new rule reads 61 from the restricted-cash total, 60 from plain ``Cash``. ``Cash``
-    # is a balance-sheet line; the restricted-cash total is the cash-flow statement's, so it is LAST and the
-    # note says it includes restricted cash (``_RESTRICTED``).
+    # ``Cash`` is a balance-sheet line; the restricted-cash total is the cash-flow statement's, so
+    # it is LAST and the note says it includes restricted cash (``_RESTRICTED``).
     ("us-gaap", "Cash"),
     ("us-gaap", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"),
 ]
 # The cash concept whose value INCLUDES restricted cash — stated in the note whenever it is the source.
 _RESTRICTED = "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"
-# THE CASH COMPOSITION (V2 extractor correctness PR 1, operator decisions D1 + D2, 2026-11-15). The written rule
-# (``docs/EXTRACTOR.md``, "The uniform cash rule") is cash + equivalents + ALL marketable securities, current
-# and noncurrent. The investment lists below are NOT read through ``_pick_instant``: every tag is read AT the cash
-# date (a balance sheet is one date), and among the tags present there the LARGEST value is taken, never the sum,
-# because they often restate one another (an AFS tag can equal ``ShortTermInvestments``). Every tag seen is named.
-# Short-term investments (current). The first three are the old list; the rest held 1.3bn at RBRK and 362M at
-# LMAT that the old reader left out while its note claimed "marketable securities ($0.0M)" (the 2026-11-15 audit:
-# 37 companies with more than half their cash in uncounted investments).
+# The cash composition (``docs/EXTRACTOR.md``, "The uniform cash rule"): cash + equivalents + ALL
+# marketable securities, current and noncurrent. The investment lists below are NOT read through
+# ``_pick_instant``: every tag is read AT the cash date (a balance sheet is one date), and among the
+# tags present there the LARGEST value is taken, never the sum, because they often restate one
+# another (an AFS tag can equal ``ShortTermInvestments``). Every tag seen is named. Short-term
+# investments (current).
 _STI = [
     ("us-gaap", "ShortTermInvestments"),
     ("us-gaap", "MarketableSecuritiesCurrent"),
@@ -1195,37 +1119,38 @@ _STI = [
     ("us-gaap", "OtherShortTermInvestments"),
     ("us-gaap", "CertificatesOfDepositAtCarryingValue"),
     ("us-gaap", "TimeDepositsAtCarryingValue"),
-    # A3 (operator decision D4, 2026-11-26): a balance-sheet line of debt securities, current (NVDA's 34,143M of
-    # marketable securities). ``ExtractorConfig.debt_securities_counted`` off leaves it out (``_counted``).
+    # a balance-sheet line of debt securities, current. ``ExtractorConfig.debt_securities_counted``
+    # off leaves it out (``_counted``).
     ("us-gaap", "DebtSecuritiesCurrent"),
 ]
 # Long-term MARKETABLE securities: noncurrent lines that are explicitly debt securities, which the written rule
-# counts (D2 keeps them: CRSP's long-dated Treasuries).
+# counts (long-dated Treasuries, for example).
 _LT_MARKETABLE = [
     ("us-gaap", "MarketableSecuritiesNoncurrent"),
     ("us-gaap", "AvailableForSaleSecuritiesNoncurrent"),
     ("us-gaap", "AvailableForSaleSecuritiesDebtSecuritiesNoncurrent"),
-    # the noncurrent sibling of the short-term ex-accrued-interest tag (the 2026-11-16 re-audit: CRUS's 324.4M)
+    # the noncurrent sibling of the short-term ex-accrued-interest tag
     ("us-gaap", "DebtSecuritiesAvailableForSaleExcludingAccruedInterestNoncurrent"),
     ("us-gaap", "HeldToMaturitySecuritiesNoncurrent"),
-    ("us-gaap", "DebtSecuritiesNoncurrent"),  # A3, its noncurrent sibling
+    ("us-gaap", "DebtSecuritiesNoncurrent"),  # the noncurrent debt-securities line
 ]
-# The A3 tags: counted only while ``ExtractorConfig.debt_securities_counted`` is on, else named in a FLAG's note.
+# The debt-securities tags: counted only while ``ExtractorConfig.debt_securities_counted`` is on,
+# else named in a FLAG's note.
 _DEBT_SECURITIES = ("DebtSecuritiesCurrent", "DebtSecuritiesNoncurrent")
 
 
 def _counted(tags: list[tuple[str, str]], cfg: ExtractorConfig) -> list[tuple[str, str]]:
-    """An investment list as the composition reads it: the A3 tags only while their dial is on."""
+    """An investment list as the composition reads it: the debt-securities tags only while their
+    dial is on."""
     return (
         tags if cfg.debt_securities_counted else [t for t in tags if t[1] not in _DEBT_SECURITIES]
     )
 
 
-# THE COMPOSITION GUARDS (2026-11-26; the fork audit of the 18 AUTO-applied cash values found two wrong, both through a
-# cash-like tag on a line that is not a cash-like investment). Equity securities are never counted; their balances are
-# also the evidence that an investment tag of EQUAL value on the same date is that equity line under a cash-like tag
-# (``investments_equity_guard``; CNP's "Investment in equity securities", AT&T, Charter and WBD stock, tagged both
-# ``MarketableSecuritiesCurrent`` and ``EquitySecuritiesFvNiCurrentAndNoncurrent`` at 425M).
+# The composition guards: a cash-like tag can sit on a line that is not a cash-like investment.
+# Equity securities are never counted; their balances are also the evidence that an investment tag
+# of EQUAL value on the same date is that equity line under a cash-like tag
+# (``investments_equity_guard``).
 _EQUITY_SECURITIES = (
     "EquitySecuritiesFvNi",
     "EquitySecuritiesFvNiCurrent",
@@ -1239,13 +1164,12 @@ _EQUITY_SECURITIES = (
     "MarketableSecuritiesEquitySecurities",
     "TradingSecuritiesEquity",
 )
-# The statement tables (``investments_statement_guard``): a table of the raw document holding the registrant's own cash
-# fact, or one of these balance-sheet totals, on the cash date. A counted investment tagged on that date outside them
-# and only in a DEFERRED-TAX table (one holding a ``_DEFERRED_TAX`` fact) is a tax-note line, never a balance (LEXX:
-# ``MarketableSecuritiesNoncurrent`` 349,120 on the "Marketable securities" deferred-tax row). Narrowed from "anywhere
-# outside the statements": on the fork's applied population that also moved 18 of 100 replayed values (13 to FLAG),
-# mostly debt securities a filer tags only in its investments note or in prose, the balance sheet printing them inside
-# a broader line.
+# The statement tables (``investments_statement_guard``): a table of the raw document holding the
+# registrant's own cash fact, or one of these balance-sheet totals, on the cash date. A counted
+# investment tagged on that date outside them and only in a DEFERRED-TAX table (one holding a
+# ``_DEFERRED_TAX`` fact) is a tax-note line, never a balance. Not "anywhere outside the
+# statements": filers tag real debt securities only in an investments note or in prose, the balance
+# sheet printing them inside a broader line.
 _STATEMENT_TOTALS = frozenset(
     {"Assets", "AssetsCurrent", "AssetsNoncurrent", "LiabilitiesAndStockholdersEquity"}
 )
@@ -1254,19 +1178,15 @@ _DEFERRED_TAX = ("DeferredTax", "DeferredIncomeTax")
 _UNCONFIRMED = "investments-unconfirmed"
 
 
-# UNSPLIT debt-security TOTALS (the 2026-11-16 re-audit: GKOS keeps 174.4M of short-term investments only under
-# ``AvailableForSaleSecuritiesDebtSecurities``), each mapped to its own (current, noncurrent) parts. Debt only:
-# ``AvailableForSaleSecurities`` and ``MarketableSecurities`` can hold equity stakes and are never read. A total
-# is not a plain addend: it may restate parts already read, and filers often tag securities classed as CASH
-# EQUIVALENTS into it (GM's and NTSK's totals hold amounts already inside cash) or restricted holdings (NHC).
-# So (``_compose``): beside its own parts it is only a CHECK (parts above it -> ``investments-unreconciled``; a
-# total above them leaves the excess uncounted, named); beside other investment tags it is named, not counted;
-# ALONE on the cash date it is counted only when the same-dated combined line confirms cash + it (AUTO).
-# Otherwise it is QUOTED, NOT ADDED, and FLAGGED ``investments-unreconciled`` (the third re-audit, operator
-# decision: of 17 such offers 10 were overstated — NVDA's 46.9bn total already holds cash equivalents, EHC's,
-# NHC's and TPC's securities are restricted — and a steward's approve stores the offered number, so the offer
-# is the conservative one; tags alone cannot tell it apart from cash equivalents: BMRN's same-shaped tag is not
-# an addable amount).
+# UNSPLIT debt-security TOTALS, each mapped to its own (current, noncurrent) parts. Debt only:
+# ``AvailableForSaleSecurities`` and ``MarketableSecurities`` can hold equity stakes and are never
+# read. A total is not a plain addend: it may restate parts already read, and filers often tag
+# securities classed as CASH EQUIVALENTS into it, or restricted holdings. So (``_compose``): beside
+# its own parts it is only a CHECK (parts above it -> ``investments-unreconciled``; a total above
+# them leaves the excess uncounted, named); beside other investment tags it is named, not counted;
+# ALONE on the cash date it is counted only when the same-dated combined line confirms cash + it
+# (AUTO). Otherwise it is QUOTED, NOT ADDED, and FLAGGED ``investments-unreconciled``: a steward's
+# approve stores the offered number, so the offer is the conservative one.
 _DEBT_TOTALS: dict[str, tuple[str, str]] = {
     "AvailableForSaleSecuritiesDebtSecurities": (
         "AvailableForSaleSecuritiesDebtSecuritiesCurrent",
@@ -1277,9 +1197,9 @@ _DEBT_TOTALS: dict[str, tuple[str, str]] = {
         "DebtSecuritiesAvailableForSaleExcludingAccruedInterestNoncurrent",
     ),
 }
-# NEVER cash (D2): the generic long-term investments line and its kin, often stakes in other companies (DIS stored
-# 12.8bn against 5.2bn of cash, KMI 8.8bn against 0.9bn). Read only to NAME a same-dated one in the note as not
-# counted. Equity securities and restricted investments are never read at all.
+# NEVER cash: the generic long-term investments line and its kin, often stakes in other companies.
+# Read only to NAME a same-dated one in the note as not counted. Equity securities and restricted
+# investments are never read at all.
 _NOT_CASH = [
     ("us-gaap", "LongTermInvestments"),
     ("us-gaap", "EquityMethodInvestments"),
@@ -1289,8 +1209,8 @@ _NOT_CASH = [
 # The combined line: never an addend, only the check that cash + short-term investments reconcile to it.
 _COMBINED = "CashCashEquivalentsAndShortTermInvestments"
 # Balance-sheet nesting (narrower, wider): on one date the narrower line can never exceed the wider one. ``Cash``
-# below cash-and-equivalents is its cash part (OKLO: 15.6M beside 1,594.1M), consistent; ``Cash`` ABOVE it is a
-# contradiction (SOAR: cash-and-equivalents 0 beside ``Cash`` 8.4M) -> ``cash-tags-disagree``.
+# below cash-and-equivalents is its cash part, consistent; ``Cash`` ABOVE it is a contradiction
+# -> ``cash-tags-disagree``.
 _CASH_NESTING = (
     ("Cash", "CashAndCashEquivalentsAtCarryingValue"),
     ("Cash", "CashAndCashEquivalentsAtCarryingValueIncludingDiscontinuedOperations"),
@@ -1301,17 +1221,17 @@ _CASH_NESTING = (
     ),
     ("CashAndCashEquivalentsAtCarryingValue", _RESTRICTED),
 )
-# Operating cash flow, read like cash under its most CURRENT label (``_newest``; V2 extractor correctness PR 2,
-# 2026-11-15). The 2026-11-15 audit found 8 of 460 auto-applied burns stale (EHC's from 2023; QXL's and T's from
-# 2025): those filers moved their operating total to the continuing-operations tag, which the reader did not
-# know, so it kept the plain tag's last period. When both tags reach the same newest period, the plain tag (the
-# statement's total, continuing plus discontinued) is listed first and wins the tie. The note names the tag.
+# Operating cash flow, read like cash under its most CURRENT label (``_newest``): a filer can move
+# its operating total to the continuing-operations tag. When both tags reach the same newest period,
+# the plain tag (the statement's total, continuing plus discontinued) is listed first and wins the
+# tie. The note names the tag.
 _OCF = "NetCashProvidedByUsedInOperatingActivities"
 _OCF_CONTINUING = "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"
 _OCF_TAGS = [("us-gaap", _OCF), ("us-gaap", _OCF_CONTINUING)]
-# routine working-capital changes — NORMAL operations, never a one-time item (inventory swings, trade
-# receivables/payables, deferred revenue, prepaids, leases). These can be LARGE relative to a small burn
-# (LEU's inventory swing is 139% of its op-cash-use) yet are not one-time — excluded by CATEGORY, not size.
+# routine working-capital changes — NORMAL operations, never a one-time item (inventory swings,
+# trade receivables/payables, deferred revenue, prepaids, leases). These can be LARGE relative to a
+# small burn (an inventory swing can exceed the whole op-cash-use) yet are not one-time — excluded
+# by CATEGORY, not size.
 _ROUTINE_WC = (
     "inventor",
     "receivable",
@@ -1321,8 +1241,8 @@ _ROUTINE_WC = (
     "otheroperatingcapital",
     "operatinglease",
     "accountspayable",
-    # A6 (operator decision D4, 2026-11-26): the AGGREGATE working-capital line, a sum of routine lines and not a line
-    # item (FEIM's "Net changes in operating assets and liabilities"); routine only while
+    # the AGGREGATE working-capital line, a sum of routine lines and not a line item ("Net changes
+    # in operating assets and liabilities"); routine only while
     # ``ExtractorConfig.operating_capital_routine`` is on
     "increasedecreaseinoperatingcapital",
 )
@@ -1334,7 +1254,7 @@ _LINE_PREFIX = "IncreaseDecreaseIn"
 def _is_routine_wc(concept: str, cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG) -> bool:
     c = concept.lower()
     if "accrued" in c or "settlement" in c or "milestone" in c:
-        return False  # an accrued/settlement line can carry a one-time obligation (SMR's ENTRA1)
+        return False  # an accrued/settlement line can carry a one-time obligation
     return any(
         s in c for s in _ROUTINE_WC if s != _OPERATING_CAPITAL or cfg.operating_capital_routine
     )
@@ -1343,17 +1263,17 @@ def _is_routine_wc(concept: str, cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG
 def _is_one_time_candidate(concept: str, cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG) -> bool:
     """A NON-ROUTINE operating-activities reconciliation line — an accrued/settlement change, not routine
     working capital and not a non-cash add-back (SBC/D&A don't start with ``IncreaseDecreaseIn``). This is
-    where a one-time settlement PAYMENT lands (SMR's ENTRA1 in AccountsPayableAndAccruedLiabilities).
+    where a one-time settlement PAYMENT lands.
     """
     return concept.startswith(_LINE_PREFIX) and not _is_routine_wc(concept, cfg)
 
 
-# A QUARTER DERIVED ACROSS FILINGS (W1-4, 2026-11-26; docs/EXTRACTOR.md "The burn"). Two filings can date one fiscal
-# year's start days apart (a 52/53-week year: FUBO's 10-K from 2025-09-28, its 10-Qs from 2025-10-01), so no earlier
-# year to date has the same start. One of the same tag starting at most ``ExtractorConfig.ytd_start_slack_days`` away
-# is subtracted and the quarter offered flagged, never AUTO (operator decision A5, 2026-11-26).
+# A QUARTER DERIVED ACROSS FILINGS (docs/EXTRACTOR.md "The burn"). Two filings can date one fiscal
+# year's start days apart (a 52/53-week year), so no earlier year to date has the same start. One of
+# the same tag starting at most ``ExtractorConfig.ytd_start_slack_days`` away is subtracted and the
+# quarter offered flagged, never AUTO.
 YTD_DERIVED_ACROSS_FILINGS = "ytd-derived-across-filings"
-# A QUARTER DERIVED ACROSS THE TWO OPERATING-CASH TAGS (W6, steward platform plan 2026-11-30). A filer that moves its
+# A QUARTER DERIVED ACROSS THE TWO OPERATING-CASH TAGS. A filer that moves its
 # year to date from the plain total to the continuing-operations tag mid-year leaves no same-tag prior. The two tags
 # measure the same thing only when no discontinued component exists, so the subtraction is offered only when
 # ``_across_tags_prior`` proves it, and then always flagged, never AUTO (Rule zero).
@@ -1366,11 +1286,9 @@ _ACROSS_TAGS_LOOKBACK_DAYS = 400
 class _Quarter:
     """The latest ~quarter of operating cash flow, with what it covers and where it came from.
 
-    ``start`` is the native column's start, or the subtracted prior year to date's END for a derived quarter (what
-    the note prints, ``burn over start → end``); ``days`` is the span between the two, the figure the
-    ``quarterly_span_*_days`` window judges (a calendar quarter reads 90 native, 91 or 92 derived). A derived quarter's
-    ``ytd_start`` is the year to date's own start; derived across filings, ``prior_start`` and ``prior_accn`` are the
-    subtracted one's.
+    ``start`` is the native column's start, or the subtracted prior year to date's END for a derived
+    quarter; ``days`` is the span the ``quarterly_span_*_days`` window judges. A derived quarter's
+    ``ytd_start`` is the year to date's own start; ``prior_*`` describe the subtracted year to date.
     """
 
     value: float
@@ -1392,22 +1310,11 @@ class _Quarter:
 
 
 def _quarter(facts: dict, cfg: ExtractorConfig) -> _Quarter | None:
-    """The latest ~quarter of operating cash flow, read under the most current operating-cash-flow label
-    (``_OCF_TAGS``). ``basis`` names what the value IS — one condition, one label (the runway audit: the old
-    bool lumped "derived" together with "couldn't derive", so a RAW year-to-date figure went out wearing the
-    ytd-derived label and a passage claiming a derivation that never happened — runway would read ~3-4x too
-    short):
-
-    - ``"quarter"`` — a native quarterly column (span <= quarterly_span_max_days).
-    - ``"derived"`` — the quarter computed as YTD − the prior same-start YTD.
-    - ``"ytd-derived-across-filings"`` — no same-start prior, but an earlier YTD of the same tag starting within
-      ``cfg.ytd_start_slack_days`` (``_near_start_prior``): YTD − that one, always flagged.
-    - ``"ytd-raw"`` — a long-span column with NO prior to subtract: the value IS the raw YTD, not a quarter.
-
-    The derivation subtracts within ONE tag: a total minus a continuing-operations part is not a quarter of
-    anything. Whether the result covers about one quarter is judged by the caller (``burn-span``): when the
-    prior same-start YTD is missing, the latest earlier one is subtracted (URI: nine months minus the first
-    quarter, 183 days), and that value is offered flagged, never AUTO.
+    """The latest ~quarter of operating cash flow under the most current label (``_OCF_TAGS``), or
+    None. ``basis`` names what the value is: ``quarter`` (a native column), ``derived`` (YTD minus
+    the prior same-start YTD), ``ytd-derived-across-filings`` (``_near_start_prior``),
+    ``ytd-derived-across-tags`` (``_across_tags_prior``), or ``ytd-raw`` (nothing to subtract: the
+    raw YTD). The caller judges the span.
     """
     picked = _newest(facts, _OCF_TAGS, "USD")
     if picked is None:
@@ -1470,9 +1377,9 @@ def _start_gap(a: str, b: str) -> int:
 
 
 def _near_start_prior(durations: list[dict], row: dict, slack: int) -> dict | None:
-    """The latest-ending earlier year to date of ``row``'s tag whose start lies 1 to ``slack`` days from ``row``'s (on a
-    tie: the nearest start, then the earliest filed), or None. Never a start further off: AMSC's six months tagged
-    from January 1, 90 days before its fiscal year's April start, cannot be told from a real one.
+    """The latest-ending earlier year to date of ``row``'s tag whose start lies 1 to ``slack`` days
+    from ``row``'s (on a tie: the nearest start, then the earliest filed), or None. Never a start
+    further off: a mistagged start cannot be told from a real one.
     """
     near = [
         r
@@ -1490,20 +1397,10 @@ def _near_start_prior(durations: list[dict], row: dict, slack: int) -> dict | No
 
 
 def _across_tags_prior(facts: dict, concept: str, row: dict) -> dict | None:
-    """The plain-total year to date to subtract from ``row`` (a continuing-operations year to date with no same-tag
-    prior), or None: every guard below must hold, else the caller keeps ``ytd-raw`` (Rule zero: a flag beats a value
-    marked right that is wrong).
-
-    - Only continuing -> plain. A plain current tag stays ``ytd-raw`` (the plain total is the statement's total).
-    - The plain row starts on EXACTLY ``row``'s start and ends inside (start, end): same fiscal year to date.
-    - No discontinued component anywhere near the period: any concept in any taxonomy named ``*DiscontinuedOperations*``
-      or ``*DisposalGroup*`` with a row ending since ``_ACROSS_TAGS_LOOKBACK_DAYS`` before the start refuses. A plain total
-      includes discontinued cash flow and a continuing one excludes it, so the difference would mix two measures
-      (KULR: H1 2026 plain, nine months continuing, Auto-Vibe discontinued).
-    - The two tags AGREE: they share at least one (start, end) period since the lookback and every shared period
-      carries the same set of values under both. A recast prior period (KULR's 2025 nine months, -31.0M plain
-      against -22.6M continuing) refuses; no shared period at all is no proof, so it refuses.
-    - USD only (companyfacts of one CIK: one filer).
+    """The plain-total year to date to subtract from ``row``, a continuing-operations year to date
+    with no same-tag prior, or None. It requires: no discontinued-operations or disposal-group
+    concept within the lookback, the two tags agreeing on every period they share (and sharing one),
+    and one plain value starting on ``row``'s start and ending inside it.
     """
     if concept != _OCF_CONTINUING:
         return None
@@ -1568,14 +1465,10 @@ def _across_sentence(q: _Quarter) -> str:
 
 
 def _ytd_pace(facts: dict, q: _Quarter, cfg: ExtractorConfig) -> YtdPace | None:
-    """The year to date behind a quarter's burn, for the PACE CHECK (V2 extractor correctness PR 3, plan Q5): the
-    operating-cash-flow row of the quarter's own tag that ends on the quarter's end and has the LONGEST span, when
-    that span covers more than one quarter (above ``quarterly_span_max_days``: a first fiscal quarter has no separate
-    pace) and no more than a fiscal year (``pace_ytd_max_days``: never an inception-to-date column). Only a burn
-    that passed the quarter window gets a pace (a ``burn-span`` or ``ytd-raw`` value is not a quarter to compare).
-
-    No lookahead: among rows for that one period, the EARLIEST filed is read, the figure as first published; a later
-    filing's restated comparative column was not public on the cited filing."""
+    """The year to date behind a quarter's burn, for the pace check: the longest row of the
+    quarter's tag ending on its end, longer than a quarter and at most ``pace_ytd_max_days``. None
+    unless the burn passed the quarter window. The earliest filed row is read (no lookahead: a later
+    restatement was not public then)."""
     if q.basis == "ytd-raw" or not (
         cfg.quarterly_span_min_days <= q.days <= cfg.quarterly_span_max_days
     ):
@@ -1596,10 +1489,9 @@ def _ytd_pace(facts: dict, q: _Quarter, cfg: ExtractorConfig) -> YtdPace | None:
     return YtdPace(burn_usd=-float(first["val"]), start=first["start"], end=first["end"])
 
 
-# NAMING WHAT TRIPPED IT (W1-4, 2026-11-26): the flag used to locate the first place a bare figure appeared and name
-# no line, and the steward review misread two of them (FEIM's working-capital aggregate as a financing item, COHR's
-# accrued compensation as an inventory build). Lines named at most (the note counts the rest); how far back a printed
-# line's words are read; the scale word a sentence prints after its figure.
+# Naming what tripped ``possible-one-time``: a bare figure with no line name is easy to misread.
+# Lines named at most (the note counts the rest); how far back a printed line's words are read; the
+# scale word a sentence prints after its figure.
 _ONE_TIME_NAMED = 3
 _LINE_SPAN = 120
 _LINE_WORDS_RE = re.compile(r"[A-Za-z][^\d]*$")  # the words after the last figure before this one
@@ -1628,17 +1520,10 @@ def _detect_one_time(
     raw: str | None = None,
     ytd_start: str | None = None,
 ) -> _OneTime | None:
-    """A NON-ROUTINE operating line whose magnitude is a large fraction of |op-cash-use| is anomalous ->
-    flag. Generic (never branches on a specific item); the filing text supplies the located passage — the flagged
-    AMOUNT in the cash-flow statement (or a one-time keyword). The operator decides whether to back it out.
-
-    It names what tripped it (W1-4): every such line, largest first, by tag and figure in the note, and a passage on
-    each as printed, anchored by its words and figure ("Net changes in operating assets and liabilities (4,102)").
-    Given the ``raw`` document, the passage sits on the tagged figure itself; else on its first whole-number print.
-
-    ``ytd_start`` (A2: a derived quarter read beside a lagging companyfacts): each line's quarter is derived like the
-    quarter's own, its year to date ``ytd_start`` → ``end`` minus its year to date ``ytd_start`` → ``start`` (a side
-    not tagged counts 0), and the passage sits on the year to date's printed line.
+    """The ``possible-one-time`` finding, or None: non-routine operating lines at least
+    ``one_time_line_fraction`` of |op-cash-use|, the largest named in the note with a passage on
+    each printed line (the tagged figure given ``raw``). With ``ytd_start``, each line's quarter is
+    derived like a derived quarter's. A person decides whether to back a line out.
     """
     threshold = cfg.one_time_line_fraction * abs(op_cash_use)
     lines: list[tuple[str, float]] = []
@@ -1697,11 +1582,10 @@ def _detect_one_time(
 def _cash_positive_quarter(
     text: str, ref: str, raw: str | None, concept: str, burn: float, ytd: YtdPace
 ) -> _OneTime:
-    """F7 (R1, ``cfg.one_time_cash_positive_quarter``, off by default): the quarter generated cash (``burn`` <= 0)
-    while its year to date burned. An inflow booked in net income (a milestone in revenue, a tax credit in other
-    income) moves no reconciliation line, so ``_detect_one_time`` cannot see it; the figures already read can. The
-    passage sits on the year to date's operating-cash-flow line as printed (on its tagged fact, given ``raw``), else on
-    the first mention of operating activities.
+    """The ``possible-one-time`` finding for a quarter that generated cash while its year to date
+    burned: an inflow booked in net income moves no reconciliation line, so ``_detect_one_time``
+    cannot see it. The passage sits on the year to date's printed operating-cash-flow line when
+    found.
     """
     ocf = -ytd.burn_usd  # the year to date's operating cash flow as tagged (negative when burning)
     contexts = inline_xbrl.read_contexts(raw) if raw else None
@@ -1756,8 +1640,9 @@ def _lines_tagged(facts: dict, start: str, end: str) -> bool:
 
 
 def _one_time_runs(facts: dict, q: _Quarter) -> bool:
-    """Whether the one-time check has lines to read for the offered quarter (A2): a native quarter's own lines; a
-    derived quarter's on both years to date it is derived from. Never on any other basis (they are FLAGs already).
+    """Whether the one-time check has lines to read for the offered quarter: a native quarter's own
+    lines; a derived quarter's on both years to date it is derived from. Never on any other basis
+    (they are FLAGs already).
     """
     if q.basis == "quarter":
         return _lines_tagged(facts, q.start, q.end)
@@ -1820,11 +1705,10 @@ def _line_passage(text: str, ref: str, at: int, shown: str) -> LocatedPassage:
 
 
 def _printed_line(text: str, at: int, shown: str) -> str:
-    """The figure printed at ``at`` with its line's words (those since the previous figure) and its parentheses,
-    "$" and scale word as printed: "Net changes in operating assets and liabilities (4,102)", "we recognized $4.0
-    million". Words ending a parenthetical that prints figures of its own are replaced by the words before it
-    (SMCI: "Accrued liabilities (including changes in related party balances of $(65) and $554 ..., respectively)
-    445,557" reads "Accrued liabilities (…) 445,557"). The figure alone when no words precede it."""
+    """The figure printed at ``at`` with its line's words (those since the previous figure) and its
+    parentheses, "$" and scale word as printed: "we recognized $4.0 million". A parenthetical that
+    prints figures of its own is shortened to "(…)" ("Accrued liabilities (…) 445,557"). The figure
+    alone when no words precede it."""
     lo = max(0, at - _LINE_SPAN)
     m = _LINE_WORDS_RE.search(text, lo, at)
     start = at if m is None else m.start()
@@ -1951,7 +1835,7 @@ class _Composition:
     @property
     def quoted_unsplit(self) -> list[tuple[str, float]]:
         """A lone total nothing confirms: QUOTED in the note, never added (it may already be inside cash
-        equivalents, NVDA, or restricted, EHC/NHC/TPC); the steward adds the eligible part."""
+        equivalents, or restricted); the steward adds the eligible part."""
         return [] if self.counted_unsplit else self.unsplit
 
     @property
@@ -1984,14 +1868,11 @@ def _compose(
     cfg: ExtractorConfig,
     outside: frozenset[str] = frozenset(),
 ) -> _Composition:
-    """The cash composition on ONE balance-sheet date (``end``, the cash instant's): the investments read AT that
-    date (the largest per role, never a sum of overlapping tags), the never-cash lines named, the cash tags'
-    nesting checked, and the combined line used only as a reconciliation.
-
-    The guards leave out a non-zero investment tag whose value equals a same-dated equity-securities balance
-    (``investments_equity_guard``) or that the raw document tags outside its statement tables and only in a
-    deferred-tax table (``outside``, ``_outside_statements``); each is named in the note, and the second sets
-    ``unconfirmed`` when it lowers a role's figure."""
+    """The cash composition on ONE balance-sheet date (``end``): investments read at that date (the
+    largest per role, never a sum of overlapping tags), never-cash lines named, cash-tag nesting
+    checked, the combined line only a reconciliation. The guards leave out an investment equal to a
+    same-dated equity balance, or one in ``outside``; the latter sets ``unconfirmed`` when it lowers
+    a figure."""
 
     def seen(lst: list[tuple[str, str]]) -> list[tuple[str, float]]:
         out = [(c, _at(facts, c, end)) for _, c in lst]
@@ -2091,8 +1972,8 @@ def _compose(
 
 
 def _composition_note(c: _Composition, cash_label: str) -> str:
-    """The note's cash part: every component with its amount, a missing one SAID missing (the old note printed
-    "marketable securities ($0.0M)" for tags it never read), the never-cash lines named as not counted.
+    """The note's cash part: every component with its amount, a missing one said missing (never a
+    $0.0M), the never-cash lines named as not counted.
     """
 
     def tags(seen: list[tuple[str, float]]) -> str:
@@ -2197,49 +2078,18 @@ def _cash_burn(
     behind: str | None = None,
     raw: str | None = None,
 ) -> ExtractedFact:
-    """Cash + quarterly burn. A FLAG marks an EXCEPTION needing judgment (the re-tier — honest loudness:
-    ``ytd-derived`` fired on ~3 of 4 filings [GAAP 10-Q cash-flow statements are YTD] and
-    ``verify-marketable-securities`` on ~every real filer, so AUTO was structurally empty and the flags
-    carried no information): a raw YTD that COULDN'T be derived is ``ytd-raw`` (never claimed derived);
-    an anomalous line is ``possible-one-time``; an instant older than the filing period is ``stale-cash``;
-    a missing input is its own flag with a **None** value — never a fake $0 cash or a fake $0 burn (which
-    ratified into a fake "cash-generative"). COMPOSITION is provenance, not an alarm: a cleanly-derived
-    quarter (YTD − prior YTD — reproducible arithmetic on two filed columns, the market-cap trust class)
-    and the investment basis (same-dated included / an older off-date tag excluded, which errs CONSERVATIVE —
-    understated cash reads runway shorter) ride the NOTE and stay AUTO. Every input's as-of rides the note.
-    A composition the extractor cannot establish is a FLAG (``_compose``: ``cash-tags-disagree``,
-    ``investments-unreconciled``, ``investments-off-date``), never a silent AUTO.
-
-    The cash reads its most CURRENT label (``_pick_instant``), so a filer that moved its cash to plain
-    ``Cash`` or the restricted-cash total is read where it reports today; the note names a non-default cash
-    tag and says when the value includes restricted cash. The investments are read AT the cash date, every
-    known tag (``_STI``, ``_LT_MARKETABLE``), the largest per role; ``investments_usd`` carries their part.
-    ``source`` is the cited form's provenance kind (``10-q``, or ``10-k`` when the values filing is a 10-K).
-
-    THE PERIOD AND CITATION RULE (V2 extractor correctness PR 2, 2026-11-15): operating cash flow is read under
-    its most current label (``_OCF_TAGS``: plain or continuing operations), and the burn is AUTO only when it
-    spans ``quarterly_span_min_days``-``quarterly_span_max_days`` (``burn-span``), ends on the cited filing's
-    period of report (``burn-off-period``), and the cash is dated that period (older: ``stale-cash``; newer:
-    ``cash-after-period``). A failure offers the value as found with its flag; it never turns a flag into AUTO.
-    The note states the burn's start, end, days and tag, and the filing it is cited to.
-
-    ``behind`` (``_cash_candidate``, W1-2): ``facts`` carries the cited filing's own rows beside a lagging
-    companyfacts, and this sentence says so; it flags ``companyfacts-behind`` and rides the note. With
-    ``cfg.cash_auto_companyfacts_behind`` (A2) it is AUTO instead when no other flag stands and the one-time check
-    had the offered quarter's own lines to read (``_one_time_runs``; a derived quarter's lines derived like it).
-    ``raw`` (W1-4): the values filing's raw document, where a one-time line's passage is found by its tagged fact,
-    and where a counted investment tagged only in a deferred-tax table is found (``_outside_statements``,
-    ``investments-unconfirmed``). ``cfg.one_time_cash_positive_quarter`` (F7, off): a quarter that generated cash
-    against a burning year-to-date pace is ``possible-one-time`` too (``_cash_positive_quarter``).
+    """The cash and quarterly-burn candidate, AUTO only when no flag stands (a burn of about a
+    quarter ending on the cited period, cash of that date, an established composition, no one-time
+    line). A missing input is its own flag with a None value, never a fake $0. ``behind``: the
+    note's sentence when ``facts`` carries the cited filing's own rows.
     """
     cash_pick = _pick_instant(facts, _CASH)
     cash_at = None if cash_pick is None else (cash_pick[0], cash_pick[1])
     restricted = cash_pick is not None and cash_pick[2] == _RESTRICTED
     q = _quarter(facts, cfg)
 
-    # nothing observed anywhere -> a located-only FLAG (the shares no-companyfacts treatment). The old
-    # `or 0.0` coercions sent a no-data filer out AUTO / $0 cash / $0 burn / "Clean quarter" — a
-    # confirmable fake zero, one tier WORSE than the shares bug because AUTO invites confirm-as-is.
+    # nothing observed anywhere -> a located-only FLAG (the shares no-companyfacts treatment), never
+    # a confirmable fake zero.
     if cash_at is None and q is None:
         locs = [
             _locate(
@@ -2266,11 +2116,10 @@ def _cash_burn(
 
     flags: list[str] = []
     passages: list[LocatedPassage] = []
-    # A balance sheet is ONE date: investments join the sum ONLY when tagged on the SAME date as cash. An
-    # off-date instant is not "stale, confirm it" — it's a DIFFERENT balance sheet (usually a discontinued tag:
-    # MU's AvailableForSaleSecurities* last reported 2018 — the old bare-value composer silently added those
-    # eight-year-old balances into current cash). An OLDER one is excluded + named, never summed (conservative:
-    # runway reads shorter); one only on a NEWER balance sheet means the composition at one date is not
+    # A balance sheet is ONE date: investments join the sum ONLY when tagged on the SAME date as
+    # cash. An off-date instant is not "stale, confirm it" — it's a DIFFERENT balance sheet (usually
+    # a discontinued tag). An OLDER one is excluded + named, never summed (conservative: runway
+    # reads shorter); one only on a NEWER balance sheet means the composition at one date is not
     # established — ``investments-off-date``.
     outside = (
         _outside_statements(raw, cash_at[1], cash_pick[2], cfg)
@@ -2283,7 +2132,7 @@ def _cash_burn(
     asofs: list[str] = []
     if cash_pick is not None:
         # the label is named whenever it is not the plain balance-sheet cash line (show the work: which tag
-        # the number came from — the reader now follows a filer that switched labels)
+        # the number came from, since the reader follows a filer that switched labels)
         tag = "" if cash_pick[2] == _CASH[0][1] else f" (tagged {cash_pick[2]})"
         asofs.append(f"cash as of {cash_pick[1]}{tag}")
     if cash_at and investments is not None:
@@ -2301,16 +2150,16 @@ def _cash_burn(
 
     burn: float | None = None
     ytd: YtdPace | None = (
-        None  # the year-to-date pace behind the burn (PR 3); None = no separate year to date
+        None  # the year-to-date pace behind the burn; None = no separate year to date
     )
-    caveat: str | None = None  # the pace caveat, only when the quarter is far off that pace (D3)
+    caveat: str | None = None  # the pace caveat, only when the quarter is far off that pace
     checks: list[str] = []  # each period/citation flag's own sentence, stated in the note
     basis_suffix = (
         ""  # the derivation basis, stated in the note (composition = provenance, not a flag)
     )
     if q is None:
-        # cash present but NO operating-cash-flow column: burn=0 here used to ratify straight into a
-        # fake "cash-generative" (top-pip runway) on zero evidence — burn stays None, its own flag.
+        # cash present but NO operating-cash-flow column: a burn of 0 would ratify into a fake
+        # "cash-generative" on zero evidence — burn stays None, its own flag.
         flags.append("no-cashflow-column")
         cf = _locate(tenq_text, ref, "cash-flow", ["operating activities", "cash flows"])
         if cf:
@@ -2321,19 +2170,20 @@ def _cash_burn(
         # the burn's period, its length and its tag, always (show the work: which column, over which days)
         asofs.append(f"burn over {start} → {end} ({q.days} days, tagged {q.concept})")
         if basis == "derived":
-            # a clean derivation (both YTD columns on file, quarter = YTD − prior YTD) is reproducible
-            # arithmetic, not a judgment fork — stated, never alarmed. As a FLAG it fired on ~3 of 4
-            # filings (GAAP 10-Qs report cash flow YTD), marking the RULE instead of the exception.
+            # a clean derivation (both YTD columns on file, quarter = YTD − prior YTD) is
+            # reproducible arithmetic, not a judgment fork — stated, never alarmed (GAAP 10-Qs
+            # report cash flow YTD, so a flag here would mark the rule instead of the exception).
             basis_suffix = ", derived (YTD − prior YTD)"
         elif basis == YTD_DERIVED_ACROSS_FILINGS:
-            # FLAG-only (W1-4): the quarter subtracts a year to date read from a start days apart; offered, flagged
+            # FLAG-only: the quarter subtracts a year to date read from a start days apart; offered,
+            # flagged
             flags.append(YTD_DERIVED_ACROSS_FILINGS)
             basis_suffix = (
                 ", derived across filings (YTD − the previous filing's YTD, see the flag)"
             )
             checks.append(_across_sentence(q))
         elif basis == YTD_DERIVED_ACROSS_TAGS:
-            # FLAG-only (W6): same start, the two tags proven to measure the same thing; never AUTO
+            # FLAG-only: same start, the two tags proven to measure the same thing; never AUTO
             flags.append(YTD_DERIVED_ACROSS_TAGS)
             basis_suffix = ", derived across tags (YTD − the plain-total YTD, see the flag)"
             checks.append(_across_tags_sentence(q))
@@ -2350,12 +2200,11 @@ def _cash_burn(
                     "quarter. Derive the quarter manually (or enter the YTD basis deliberately) …",
                 )
             )
-        # THE PERIOD RULE (V2 extractor correctness PR 2): AUTO only when the burn covers about one quarter
-        # (``quarterly_span_min_days``-``quarterly_span_max_days``, native or derived) AND ends on the cited
-        # filing's period of report. The audit's 460: 7 "quarters" spanned 6-9 months (a missing prior year to
-        # date: URI stored two quarters as one), 2 under 80 days, 14 ended off the cited period (a stale tag or a
-        # 20-F's numbers under an old 10-Q). The value is still offered, as found, with the flag and its span.
-        # A raw year to date already says it is not a quarter (``ytd-raw``): one condition, one label.
+        # THE PERIOD RULE: AUTO only when the burn covers about one quarter
+        # (``quarterly_span_min_days``-``quarterly_span_max_days``, native or derived) AND ends on
+        # the cited filing's period of report. The value is still offered, as found, with the flag
+        # and its span. A raw year to date already says it is not a quarter (``ytd-raw``): one
+        # condition, one label.
         if basis != "ytd-raw" and not (
             cfg.quarterly_span_min_days <= q.days <= cfg.quarterly_span_max_days
         ):
@@ -2369,7 +2218,8 @@ def _cash_burn(
             checks.append(
                 f"the burn ends {end}, not on the cited filing's period of report {period_end.isoformat()}"
             )
-        # A2: a derived quarter read beside a lagging companyfacts checks its own lines, derived like the quarter
+        # a derived quarter read beside a lagging companyfacts checks its own lines, derived like
+        # the quarter
         derive = behind is not None and cfg.cash_auto_companyfacts_behind and basis == "derived"
         ot = _detect_one_time(
             facts, tenq_text, ref, start, end, qval, cfg, raw, q.ytd_start if derive else None
@@ -2378,15 +2228,15 @@ def _cash_burn(
             flags.append("possible-one-time")
             passages.extend(ot.passages)
             checks.append(ot.stated)
-        # THE PACE CHECK (V2 extractor correctness PR 3, operator decision D3): the year-to-date quarterly pace
+        # THE PACE CHECK: the year-to-date quarterly pace
         # rides the fact and the note, and a quarter far off it carries a CAVEAT. Never a flag, never the tier.
         ytd = _ytd_pace(facts, q, cfg)
         if ytd is not None:
             asofs.append(pace_segment(ytd))
             caveat = pace_caveat(cash_usd, burn, ytd.quarterly_burn_usd, cfg)
-            # F7 (R1): a quarter that generated cash against a burning year to date is possible-one-time too, ahead of
-            # A2 below (which reads ``flags``). The dial ships OFF, so D3 holds until the user turns it on; the caveat
-            # above is the same either way.
+            # a quarter that generated cash against a burning year to date is possible-one-time too,
+            # ahead of the companyfacts-behind check below (which reads ``flags``); the caveat above
+            # is the same either way.
             if cfg.one_time_cash_positive_quarter and burn <= 0 < ytd.quarterly_burn_usd:
                 cp = _cash_positive_quarter(tenq_text, ref, raw, q.concept, burn, ytd)
                 if "possible-one-time" not in flags:
@@ -2407,16 +2257,15 @@ def _cash_burn(
     # cash — included marketable share cash's date by construction)
     if cash_at and date.fromisoformat(cash_at[1]) < period_end:
         flags.append("stale-cash")
-    # ... and the other direction (V2 extractor correctness PR 2): cash dated AFTER the cited filing's period
-    # is a later balance sheet than the filing cited (the audit: RMIX +31 days, EXYN the filing day, and every
-    # 20-F number read under an old 10-Q) — the old check passed it silently.
+    # ... and the other direction: cash dated AFTER the cited filing's period
+    # is a later balance sheet than the filing cited.
     if cash_at and date.fromisoformat(cash_at[1]) > period_end:
         flags.append("cash-after-period")
         checks.append(
             f"cash is dated {cash_at[1]}, after the cited filing's period of report "
             f"{period_end.isoformat()}"
         )
-    # NO flag for the ordinary composition (the re-tier): same-dated inclusion is the textbook liquidity
+    # NO flag for the ordinary composition: same-dated inclusion is the textbook liquidity
     # composition and an older off-date exclusion errs conservative (cash understated -> runway reads SHORTER)
     # — both are stated in the note. A composition the extractor CANNOT establish is a flag, never a silent
     # AUTO: cash tags of one date that contradict each other, cash + short-term investments that miss the
@@ -2431,8 +2280,8 @@ def _cash_burn(
         if comp.unconfirmed:
             flags.append(_UNCONFIRMED)
     if behind is not None:
-        # A2 (operator decision D4): AUTO when no other flag stands and the one-time check had lines to read for the
-        # offered quarter; else W1-2's flag
+        # with the dial on, AUTO when no other flag stands and the one-time check had lines to read
+        # for the offered quarter; else ``companyfacts-behind``
         auto = (
             cfg.cash_auto_companyfacts_behind
             and not flags
@@ -2501,7 +2350,7 @@ def _cash_burn(
         if burn is not None
         else "burn: NOT FOUND (no operating-cash-flow column)"
     )
-    # the filing the value is cited to, then each period/citation flag's sentence (V2 extractor correctness PR 2)
+    # the filing the value is cited to, then each period/citation flag's sentence
     cited = (
         f"cited filing: the {source.upper()} for the period ending {period_end.isoformat()} ({ref})"
     )
@@ -2516,7 +2365,7 @@ def _cash_burn(
             else "No attention flags."
         )
     )
-    # the value's OWN as-of (the #132 event-date rule): the burn period end, else the cash instant's end
+    # the value's OWN as-of: the burn period end, else the cash instant's end
     evt = (
         date.fromisoformat(q.end)
         if q is not None
@@ -2529,7 +2378,7 @@ def _cash_burn(
         quarterly_burn_usd=burn,
         # every figure on this value was read from companyfacts' USD unit (``_pick_instant``, ``_compose``,
         # ``_quarter`` and ``_ytd_pace`` read no other unit; ``_filing_cash`` adds only the filing's USD facts), so
-        # the value says so explicitly (D4); the nothing-read return above claims no currency
+        # the value says so explicitly; the nothing-read return above claims no currency
         statement_currency="USD",
         investments_usd=investments,
         ytd_quarterly_burn_usd=None if ytd is None else round(ytd.quarterly_burn_usd),
@@ -2544,11 +2393,11 @@ def _cash_burn(
     )
 
 
-# THE FILING'S OWN CASH (W1-2, 2026-11-26; docs/EXTRACTOR.md "The burn"). companyfacts misses combined multi-registrant
-# filings for months (CEG's Q3 10-Q: its Q2 cash and burn under the Q3 link; 17 of the 27 waiting stale-cash or
-# burn-off-period candidates on 2026-11-25), while the cited document tags its own statements. What is read from it:
-# the concepts the reader reads from companyfacts, the registrant's own facts only (undimensioned, in USD), at the
-# period end. Never another registrant of a combined filing (``dei:LegalEntityAxis``), never a subsidiary's.
+# THE FILING'S OWN CASH (docs/EXTRACTOR.md "The burn"). companyfacts can lag combined
+# multi-registrant filings, while the cited document tags its own statements. What is read from it:
+# the concepts the reader reads from companyfacts, the registrant's own facts only (undimensioned,
+# in USD), at the period end. Never another registrant of a combined filing
+# (``dei:LegalEntityAxis``), never a subsidiary's.
 def _filing_instants(cfg: ExtractorConfig) -> frozenset[str]:
     return frozenset(
         [c for _, c in _CASH + _counted(_STI, cfg) + _counted(_LT_MARKETABLE, cfg) + _NOT_CASH]
@@ -2558,13 +2407,14 @@ def _filing_instants(cfg: ExtractorConfig) -> frozenset[str]:
 
 
 _FILING_DURATIONS = frozenset(c for _, c in _OCF_TAGS)
-# The reconciliation lines a document tags (A2 reads the registrant's own beside its cash, for the one-time check).
+# The reconciliation lines a document tags (the registrant's own are read beside its cash, for the
+# one-time check).
 _LINE_TAG_RE = re.compile(r"name=\"us-gaap:(IncreaseDecreaseIn\w+)\"")
-# Debt securities under tags the composition does not count while ``debt_securities_counted`` (A3) is off (NVDA:
-# 34,143M of ``DebtSecuritiesCurrent`` beside 22,443M of cash): a FLAG's note names them, never adds them.
+# Debt securities under tags the composition does not count while ``debt_securities_counted`` is
+# off: a FLAG's note names them, never adds them.
 _DEBT_UNCOUNTED = _DEBT_SECURITIES
-# A quoted lone debt total EQUAL to the same-dated cash-equivalents fair value sits inside cash already (AMGN: 12,621M
-# both; operator decision A4, 2026-11-26: note evidence only). Only equality: a larger disclosure is no evidence (EBAY).
+# A quoted lone debt total EQUAL to the same-dated cash-equivalents fair value sits inside cash
+# already: note evidence only. Only equality: a larger disclosure is no evidence.
 _CE_FAIR_VALUE = "CashAndCashEquivalentsFairValueDisclosure"
 _USD = "iso4217:usd"
 
@@ -2589,11 +2439,10 @@ def _own(f: inline_xbrl.InlineFact) -> bool:
 def _outside_statements(
     raw: str, end: str, cash_concept: str, cfg: ExtractorConfig
 ) -> frozenset[str]:
-    """The counted investment tags the raw document tags on the cash date (``end``) outside its statement tables (a
-    table holding the registrant's own ``cash_concept`` fact or a ``_STATEMENT_TOTALS`` fact on that date) and only in
-    deferred-tax tables (``_DEFERRED_TAX``). Empty when the guard cannot run: no table holds the cash fact (statements
-    laid out without tables, or a cash date the document does not tag). A tag the document never tags on that date, or
-    tags in prose or another note, is not judged."""
+    """The counted investment tags the raw document tags on the cash date (``end``) only in
+    deferred-tax tables, never in a statement table (one holding the registrant's own
+    ``cash_concept`` or a ``_STATEMENT_TOTALS`` fact on that date). Empty when no table holds the
+    cash fact or no deferred-tax table exists."""
     on = date.fromisoformat(end)
     tags = {c for _, c in _counted(_STI, cfg) + _counted(_LT_MARKETABLE, cfg)}
     spans = inline_xbrl.table_spans(raw)
@@ -2642,8 +2491,9 @@ class _FilingCash:
 
 @dataclass(frozen=True)
 class PriorFiling:
-    """The previous 10-Q of a values filing whose companyfacts is two quarters behind (A2): its document URL, raw
-    document and period of report. ``extract_for_security`` reads it only when the quarter needs it.
+    """The previous 10-Q of a values filing whose companyfacts is two quarters behind: its document
+    URL, raw document and period of report. ``extract_for_security`` reads it only when the quarter
+    needs it.
     """
 
     ref: str
@@ -2661,18 +2511,11 @@ def _filing_cash(
     cfg: ExtractorConfig,
     prior: PriorFiling | None = None,
 ) -> _FilingCash | None:
-    """``late`` (companyfacts is behind the cited period): the cited document's own cash, investment and
-    operating-cash-flow rows at the period end, added beside companyfacts' (a concept and period companyfacts carries
-    is never replaced; one concept and period tagged with two values is not read). None when the document tags
-    neither a cash instant nor an operating cash flow of its own at the period end: today's candidate stands.
-
-    ``_cash_burn`` then runs unchanged on the result: the year to date minus companyfacts' same-start prior is a
-    derived quarter (one quarter behind: CEG); with that prior missing the latest earlier one is subtracted and the
-    span is flagged ``burn-span`` (two behind: DUK, FE).
-
-    With ``cfg.cash_auto_companyfacts_behind`` (A2) the document's own reconciliation lines (``IncreaseDecreaseIn*``)
-    at the period end are read too (the one-time check's), and the ``prior`` 10-Q's own operating cash flow and lines
-    of the same year-to-date start at its period end (two behind: the quarter is then the year to date minus that).
+    """companyfacts' facts with the cited document's own cash, investment and operating-cash-flow
+    rows at the period end added beside them (``_add_rows``), for a companyfacts ``late`` on the
+    cited period. None when the document tags neither cash nor operating cash flow there. With
+    ``cash_auto_companyfacts_behind``, also the reconciliation lines and the ``prior`` 10-Q's
+    same-start year to date.
     """
     pe = period_end.isoformat()
     a2 = cfg.cash_auto_companyfacts_behind
@@ -2766,7 +2609,7 @@ def _prior_durations(
     prior: PriorFiling, starts: set[str]
 ) -> dict[tuple[str, str | None], set[float]]:
     """The previous 10-Q's own (undimensioned, USD) operating cash flow and reconciliation lines ending at its period
-    end and starting on one of ``starts`` (the cited year to date's start): the prior year to date (A2).
+    end and starting on one of ``starts`` (the cited year to date's start): the prior year to date.
     """
     concepts = _FILING_DURATIONS | frozenset(_LINE_TAG_RE.findall(prior.raw))
     found: dict[tuple[str, str | None], set[float]] = {}
@@ -2778,7 +2621,7 @@ def _prior_durations(
 
 
 def _needs_previous_quarter(facts: dict, raw: str, period_end: date, cfg: ExtractorConfig) -> bool:
-    """A2's one more document: whether the values filing's quarter can be derived only with the previous 10-Q's own
+    """Whether the values filing's quarter can be derived only with the previous 10-Q's own
     year to date (companyfacts behind by two quarters: the cited year to date minus companyfacts' latest same-start
     one is not about a quarter, or there is none). Pure; ``extract_for_security`` then reads that 10-Q.
     """
@@ -2800,10 +2643,10 @@ def _needs_previous_quarter(facts: dict, raw: str, period_end: date, cfg: Extrac
 def _cash_evidence(
     facts: dict, raw: str, contexts: dict[str, inline_xbrl.Context], cfg: ExtractorConfig
 ) -> str:
-    """A FLAG note's evidence from the filing's own inline XBRL on the cash date, never a figure: the debt securities
-    under a tag the composition does not count (``_DEBT_UNCOUNTED``: NVDA), and a quoted lone debt total equal to
-    the same-dated cash-equivalents fair value (``_CE_FAIR_VALUE``, any dimension but another registrant's: AMGN).
-    The empty string when there is none."""
+    """A FLAG note's evidence from the filing's own inline XBRL on the cash date, never a figure:
+    the debt securities under a tag the composition does not count (``_DEBT_UNCOUNTED``), and a
+    quoted lone debt total equal to the same-dated cash-equivalents fair value (``_CE_FAIR_VALUE``,
+    any dimension but another registrant's). The empty string when there is none."""
     cash = _pick_instant(facts, _CASH)
     if cash is None:
         return ""
@@ -2858,11 +2701,9 @@ def _cash_candidate(
     filed: date | None,
     prior: PriorFiling | None = None,
 ) -> ExtractedFact:
-    """The cash candidate (W1-2): ``_cash_burn`` over companyfacts; given the values filing's ``raw`` document, over
-    companyfacts plus the document's own rows when companyfacts is behind the cited period (``_filing_cash``,
-    ``companyfacts-behind``; AUTO when every check passes on them, A2; ``prior``: the previous 10-Q, two quarters
-    behind), and a FLAG's note carries ``_cash_evidence``. An AUTO candidate of companyfacts is never re-read, and no
-    figure, flag or tier comes from the evidence.
+    """The cash candidate: ``_cash_burn`` over companyfacts, plus the ``raw`` document's own rows
+    when companyfacts is behind the cited period (``_filing_cash``). A FLAG's note adds
+    ``_cash_evidence``, which never sets a figure, flag or tier.
     """
     if raw is None:
         return _cash_burn(facts, tenq_text, ref, period_end, cfg, source)
@@ -2900,26 +2741,27 @@ _REVENUE = [
     ("us-gaap", "Revenues"),
     ("us-gaap", "RevenueFromContractWithCustomerExcludingAssessedTax"),
     ("us-gaap", "RevenueFromContractWithCustomerIncludingAssessedTax"),
-    # 2026-10-20 — the TOTAL-revenue tags of two industries the three above miss, appended AFTER them so the
-    # order-based tie fallback is unchanged for everyone else. Utilities: total operating revenue (XEL, DTE,
-    # TVE report it and none of the above). Banks: total net revenue = net interest income + noninterest
-    # income (HAPN). Deliberately NOT ``RevenuesExcludingInterestAndDividends`` (a bank's noninterest income —
-    # one component) nor broker-dealer lines (``PrincipalTransactionsRevenue``, ``BrokerageCommissionsRevenue``,
+    # the TOTAL-revenue tags of two industries the three above miss, appended AFTER them so the
+    # order-based tie fallback is unchanged for everyone else. Utilities: total operating revenue.
+    # Banks: total net revenue = net interest income + noninterest income. Deliberately NOT
+    # ``RevenuesExcludingInterestAndDividends`` (a bank's noninterest income — one component) nor
+    # broker-dealer lines (``PrincipalTransactionsRevenue``, ``BrokerageCommissionsRevenue``,
     # ``SalesCommissionsAndFees``): parts of revenue, never the total.
     ("us-gaap", "RegulatedAndUnregulatedOperatingRevenue"),
     ("us-gaap", "RevenuesNetOfInterestExpense"),
 ]
 
-# Public alias: the §2.2 fundamentals ingest (``ingest.fundamentals``) reads the SAME revenue concepts so
-# "which companyfacts tag IS revenue" has ONE source of truth and can never drift between the Workbench and
-# the quarterly-series backfill. Neither reader takes the FIRST present tag any more (2026-10-20): most filers
-# moved from ``Revenues`` to a ``RevenueFromContractWithCustomer*`` tag around ASC 606, so the first present
-# tag is often a dead series. The ingest picks the CURRENT tag (``ingest.fundamentals.select_revenue``); the
-# purity branch below asks whether ANY tag reports annual revenue. The ORDER here is the last tie-break: two
-# tags whose newest quarter ends on the same date go to the one with more quarters, then to the earlier tag.
+# Public alias: the fundamentals ingest (``ingest.fundamentals``) reads the SAME revenue concepts so
+# "which companyfacts tag IS revenue" has ONE source of truth and can never drift between the
+# Workbench and the quarterly-series backfill. Neither reader takes the FIRST present tag: most
+# filers moved from ``Revenues`` to a ``RevenueFromContractWithCustomer*`` tag around ASC 606, so
+# the first present tag is often a dead series. The ingest picks the CURRENT tag
+# (``ingest.fundamentals.select_revenue``); the purity branch below asks whether ANY tag reports
+# annual revenue. The ORDER here is the last tie-break: two tags whose newest quarter ends on the
+# same date go to the one with more quarters, then to the earlier tag.
 REVENUE_CONCEPTS = _REVENUE
 
-# The purity passage is WIDE (vs the default ±110): the grounded purity-estimate seam (SURFACE 1b) proposes a %
+# The purity passage is WIDE (vs the default ±110): the grounded purity-estimate seam proposes a %
 # ONLY from segment $ / total $ figures in the passage, so the located window must be big enough to carry the
 # segment revenue TABLE, not just the heading. A retrieval window (not a scoring cutoff); a too-narrow window
 # just means the seam can't ground it and honestly declines (fail-open to HUMAN) — never a wrong number.
@@ -2927,10 +2769,9 @@ _PURITY_WINDOW = 1500
 
 
 def _has_annual_revenue(facts: dict) -> bool:
-    """Does the company report positive annual revenue under ANY revenue tag? (It used ``_first``, so a
-    company whose first-present tag is a dead or odd-span series — a ``Revenues`` node with no annual row,
-    the current tag carrying it — read as pre-revenue and got the Item-1 passage instead of its segment
-    table.) Only which passage the HUMAN purity candidate locates depends on this; never a value."""
+    """Whether the company reports positive annual revenue under ANY revenue tag (not only the first
+    present one, which can be a dead series). It picks only which passage the purity candidate
+    locates; never a value."""
     return any(
         r.get("start") and _days(r) > 300 and float(r["val"]) > 0
         for tax, concept in _REVENUE
@@ -2999,20 +2840,13 @@ def extract_facts(
     tenq_prior: PriorFiling | None = None,
     class_terms: ClassTerms | None = None,
 ) -> list[ExtractedFact]:
-    """Pure, deterministic: (companyfacts + the two filing texts) -> the three candidate facts. Testable
-    offline against cached fixtures (the form4-parser precedent — the caller owns fetching).
+    """Pure, deterministic: companyfacts and the two filing texts -> the purity, shares and cash
+    candidates.
 
-    ``values_form`` is the form of the VALUES filing (the ``tenq_*`` arguments, which since B1 can be a 10-K):
-    the cash candidate's stored provenance kind names it (``10-k`` for a 10-K; it said ``10-q`` for every
-    value, the 18 audited 10-K citations included).
-
-    ``tenq_raw`` is the values filing's RAW document (the one ``tenq_text`` was cleaned from) and ``tenq_filed`` its
-    filing date: a FLAG share count is re-read from its inline XBRL (``_inline_shares``), and so are cash and burn
-    when companyfacts is behind, a FLAG's note naming what it shows uncounted (``_cash_candidate``). None (a
-    text-only caller): the candidates are exactly the companyfacts-and-text ones. ``tenq_prior`` is the previous
-    10-Q (``PriorFiling``), passed only when ``_needs_previous_quarter`` (A2, two quarters behind).
-    ``class_terms``: the newest annual report's text, read for share-class terms the values filing does not state
-    (``_weigh``).
+    The ``tenq_*`` arguments are the VALUES filing, a 10-Q or a 10-K (``values_form``). ``tenq_raw``
+    is its raw document and ``tenq_filed`` its filing date; without them the candidates come from
+    companyfacts and text only. ``tenq_prior``: the previous 10-Q. ``class_terms``: the newest
+    annual report (``_weigh``).
     """
     facts = companyfacts["facts"]
     cash_source = "10-k" if values_form == "10-K" else "10-q"
@@ -3071,10 +2905,9 @@ def _read_document(client: EdgarClient, cik: int, f: dict[str, str]) -> _Documen
     url = _doc_url(cik, f["accession"], f["primary_doc"])
     raw = client.get_text(url, f"forms/{f['accession']}/{f['primary_doc'].rsplit('/', 1)[-1]}")
     # The date threaded to the extractors is the PERIOD OF REPORT (quarter/year end), NOT the filing
-    # date — their staleness gates and event_date stamps are period semantics. Threading the filing
-    # date here made the shares AUTO gate unreachable live (a cover's "as of" date is always BEFORE
-    # the filing date), mis-flagging every single-class name "dual-class". Falls back to the filing
-    # date only when a submissions row carries no reportDate.
+    # date — their staleness gates and event_date stamps are period semantics (a cover's "as of"
+    # date is always BEFORE the filing date). Falls back to the filing date only when a submissions
+    # row carries no reportDate.
     return _Document(
         url,
         raw,
@@ -3096,10 +2929,9 @@ def _latest_filing(client: EdgarClient, cik: int, form: str) -> tuple[str, str, 
 
 
 def _public_at(f: dict[str, str]) -> datetime:
-    """When a 10-Q / 10-K / 20-F / 40-F became PUBLIC (CLAUDE.md invariant #1; the F7 rule for forms whose
-    filing date rolls): its listed acceptance when ``resolve_public_acceptance`` trusts it, else the END of its
-    filing date in ET — late, never early. Request-free (no header read). Orders the latest 10-Q against the latest 10-K (``_newer``) and
-    the four periodic forms against one another (``_takes_annual_path``).
+    """When a periodic filing became public (invariant #1): its listed acceptance when
+    ``resolve_public_acceptance`` trusts it, else the end of its filing date in ET (late, never
+    early); ``datetime.min`` with no readable filing date. Request-free.
     """
     accepted = resolve_public_acceptance(f.get("accepted"), f.get("filed")).at
     if accepted is not None:
@@ -3111,22 +2943,16 @@ def _public_at(f: dict[str, str]) -> datetime:
     )
 
 
-# The forms the router weighs (V2 extractor correctness PR 2): the periodic path's and the annual path's. Exact
+# The forms the router weighs: the periodic path's and the annual path's. Exact
 # match, as everywhere: an amendment or a current report (8-K, 6-K) never decides the path.
 _PERIODIC_FORMS = ("10-Q", "10-K")
 _ANNUAL_FORMS = ("20-F", "40-F")
 
 
 def _takes_annual_path(subs: dict[str, Any]) -> bool:
-    """Whether a company goes down the annual (20-F/40-F) path: its NEWEST periodic filing — the latest 10-Q,
-    10-K, 20-F and 40-F compared by when each became public (``_public_at``; no lookahead, never by period of
-    report) — is a 20-F or 40-F, or it has no 10-Q/10-K at all (unchanged).
-
-    Before 2026-11-15 any company that had EVER filed a 10-Q or 10-K took the quarterly path. The audit's five
-    form switchers (EUDA, CURR, SCNI, CHR, BTCT) now file 20-F/6-K: the quarterly path read the 20-F's numbers
-    from companyfacts and cited the old 10-Q, AUTO. A company that filed a 20-F years ago and files 10-Qs now
-    stays quarterly. A tie on public time keeps the quarterly path (the earlier-listed form; the quarterly path's
-    own period checks still flag numbers that are not the cited filing's)."""
+    """Whether a company goes down the annual (20-F/40-F) path: its newest periodic filing, by when
+    each became public (``_public_at``, never by period of report), is a 20-F or 40-F, or it has no
+    periodic filing at all. A tie on public time keeps the quarterly path."""
     newest: tuple[datetime, str] | None = None
     for form in _PERIODIC_FORMS + _ANNUAL_FORMS:
         row = next(iter(filings_of(subs, form)), None)
@@ -3139,8 +2965,8 @@ def _takes_annual_path(subs: dict[str, Any]) -> bool:
 
 
 def _newer(tenq: dict[str, str] | None, tenk: dict[str, str] | None) -> dict[str, str] | None:
-    """The values filing (operator decision B1, 2026-11-14): the NEWER of the latest 10-Q and the latest 10-K by
-    when each became public — never by period of report. A tie keeps the 10-Q (the old preference).
+    """The values filing: the NEWER of the latest 10-Q and the latest 10-K by when each became
+    public, never by period of report. A tie keeps the 10-Q.
     """
     if tenq is None or tenk is None:
         return tenq or tenk
@@ -3154,28 +2980,10 @@ def extract_for_security(
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
     values_only: bool = False,
 ) -> list[ExtractedFact]:
-    """Live (cache-first) wrapper: CIK -> companyfacts + the latest 10-Q and/or 10-K -> candidates.
-    An EXPLICIT operator action (the extract endpoint), never auto-fired on a render.
-
-    COVERAGE: an empty list means the issuer has NO 10-K/10-Q at all (a foreign private issuer files
-    20-F/6-K instead). The extract ROUTE no longer stops there — ``extract_with_annual_fallback``
-    (below) routes those names through the annual-cover shares path (``annual_shares.py``, Slice 1)
-    with an honest, distinct empty reason when even that has nothing to read. THIS function stays
-    10-Q/10-K-only (the auto-confirm path keys off it — annual candidates are FLAG, never applied).
-
-    WHICH FILING EACH ROLE CITES (operator decision B1, 2026-11-14). The share count and cash/burn cite the
-    NEWER of the latest 10-Q and the latest 10-K, by when each became PUBLIC (``_newer``): their numbers are
-    companyfacts' newest rows, which after a 10-K are the 10-K's, so the link, the period of report and the
-    located passages must be the 10-K's too (before B1 they cited the older 10-Q: a 10-K's number under a
-    10-Q's link, and the machine writer skipped it as already on file). Purity keeps preferring the 10-K
-    (the segment note), falling back to the 10-Q. Each role falls back to whichever form exists. An annual
-    cash-flow column stays honest: a derivable quarter is stated as derived in the note (reproducible
-    arithmetic — AUTO, the re-tier); an underivable one FLAGs ``ytd-raw`` rather than mislabel a clean quarter.
-
-    FETCHES. Each document is read at most once, and only when a role needs it: the values filing, plus the
-    purity filing when it is a different one. ``values_only=True`` (the platform-value runs, whose machine
-    writer ignores purity) never reads a second document: the purity candidate is then built from the values
-    filing."""
+    """Live (cache-first) wrapper: CIK -> companyfacts + the latest 10-Q and/or 10-K -> candidates;
+    an empty list when the issuer has no 10-Q or 10-K. Shares and cash cite the newer filing
+    (``_newer``); purity prefers the 10-K (``values_only``: the values filing). Each document is
+    read at most once, and only when a candidate needs it."""
     cik = int(cik)
     cf = client.get_json(
         companyfacts_url(cik),
@@ -3218,9 +3026,10 @@ def extract_for_security(
         )
 
     facts = run()
-    # THE ANNUAL REPORT AS A SECOND SOURCE OF CLASS TERMS (steward W1): a 10-Q rarely restates the class rights its
-    # 10-K states. Only when the share count leaves a class unread and the newest 10-K is another filing: one more
-    # document (cache-first, ``forms/`` cached forever; already read when it is the purity filing).
+    # THE ANNUAL REPORT AS A SECOND SOURCE OF CLASS TERMS: a 10-Q rarely restates the class rights
+    # its 10-K states. Only when the share count leaves a class unread and the newest 10-K is
+    # another filing: one more document (cache-first, ``forms/`` cached forever; already read when
+    # it is the purity filing).
     shares = next((f for f in facts if getattr(f, "fact_type", None) == "shares_outstanding"), None)
     if (
         shares is None
@@ -3247,8 +3056,9 @@ def _previous_quarter(
     v: _Document,
     cfg: ExtractorConfig,
 ) -> PriorFiling | None:
-    """A2's one more document (cache-first, like every document): the newest 10-Q whose period of report precedes the
-    values filing's, read only when ``_needs_previous_quarter``; None otherwise or when there is none.
+    """One more document (cache-first, like every document): the newest 10-Q whose period of report
+    precedes the values filing's, read only when ``_needs_previous_quarter``; None otherwise or when
+    there is none.
     """
     if not _needs_previous_quarter(facts, v.raw, v.period_end, cfg):
         return None
@@ -3270,27 +3080,15 @@ def extract_with_annual_fallback(
     values_only: bool = False,
     today: date | None = None,
 ) -> ExtractionResult:
-    """The extract ROUTE's entry (Retrieval Slices 1 + A): the 10-Q/10-K path when the company's newest
-    periodic filing is a 10-Q or 10-K, else the annual path (20-F/40-F, FLAG-only): the cover SHARES candidate
-    (Slice 1) plus the statements CASH/RUNWAY candidate or its honest ``runway_empty_reason`` (Slice A), with
-    the DISTINCT empty reasons on ``ExtractionResult``. The decision is ``_takes_annual_path`` (V2 extractor
-    correctness PR 2): a company that moved from 10-Q to 20-F goes annual even though it once filed 10-Qs.
-
-    The dark-name trigger (no 10-Q AND no 10-K, or a newer 20-F/40-F) is checked FIRST from submissions because
-    the periodic path fetches companyfacts up front and fails loudly for the no-companyfacts names (GLAS/CRLBF/TRSG — data.sec.gov serves 404 there) that
-    the annual path must still serve cover-only.
-
-    ``values_only`` is handed to the periodic path (``extract_for_security``: no second document for purity).
-    The annual path already reads one document for both value types, so it has nothing to skip.
-
-    ``today`` is handed to both the periodic path's share-count age limit and the annual path, which ages its counts
-    and statements by it; None (every production caller) is today's market date there. The verify kit
-    (``platform_values.verify``) pins it so two snapshots of one day read alike.
+    """The extract route's entry: the periodic path (``extract_for_security``, with the share-count
+    age limit) unless ``_takes_annual_path``, else the annual 20-F/40-F path. The path is chosen
+    from submissions first, because the periodic path fetches companyfacts, which some annual filers
+    lack. ``today`` None means the market date.
     """
     cik = int(cik)
     subs = fetch_submissions(client, cik)
     if not _takes_annual_path(subs):
-        # the age limit (steward W3, S20): a share count older than the limit is not offered
+        # the age limit: a share count older than the limit is not offered
         day = today or market_today()
         return ExtractionResult(
             facts=[
@@ -3308,7 +3106,7 @@ def extract_with_annual_fallback(
     return annual_facts_for_security(client, cik, cfg=cfg, today=today)
 
 
-# --- S31 PR 2: a successor issuer's CIK lineage ------------------------------------------------------------------
+# --- a successor issuer's CIK lineage ----------------------------------------------------------
 #
 # A successor issuer (8-K12B / 8-K12G3) keeps its ticker under a NEW CIK; until it files its own periodic report, its
 # newest 10-Q / 10-K / 20-F / 40-F sits under a confirmed PREDECESSOR's CIK (``securities/cik_lineage.py``). The
@@ -3326,15 +3124,10 @@ def _has_periodic(subs: dict[str, Any]) -> bool:
 
 
 def lineage_filer(client: EdgarClient, ciks: list[str] | tuple[str, ...]) -> int:
-    """WHICH CIK of a lineage (``cik_lineage.lineage``: the current CIK first) the extractor reads (S31 PR 2):
-
-    - the CURRENT CIK whenever its submissions list any 10-Q, 10-K, 20-F or 40-F (exact form). Its own filings are
-      the listed company's: a predecessor that keeps filing as a subsidiary (registered debt) never displaces it;
-    - otherwise the predecessor whose newest such filing is newest by public time (``_public_at``; a tie keeps the
-      lineage order);
-    - the current CIK when no CIK of the lineage lists one (the extractor's own empty reasons then apply).
-
-    One submissions read per CIK (cache-first, the filing legs keep them cached); a lineage of one reads nothing.
+    """Which CIK of a lineage (the current CIK first) the extractor reads: the current CIK whenever
+    it lists any 10-Q, 10-K, 20-F or 40-F, else the predecessor whose newest such filing is newest
+    by public time (a tie keeps lineage order), else the current CIK. A lineage of one reads
+    nothing.
     """
     current = int(ciks[0])
     if len(ciks) < 2 or _has_periodic(fetch_submissions(client, current)):
@@ -3352,10 +3145,10 @@ def lineage_filer(client: EdgarClient, ciks: list[str] | tuple[str, ...]) -> int
 
 
 def from_predecessor(result: ExtractionResult, filer: int, current: int) -> ExtractionResult:
-    """``result`` as read from ``filer``'s filings, for the company now on ``current`` (S31 PR 2). Unchanged when they
-    are the same CIK. Otherwise every candidate carries ``PREDECESSOR_FILING`` and says so in its note, and any
-    AUTO one is FLAG: a predecessor's number is never applied without the steward (rule zero), and its share count
-    may sit on another basis (a reorganization's exchange ratio is not always 1:1)."""
+    """``result`` as read from ``filer``'s filings, for the company now on ``current``; unchanged
+    when they are the same CIK. Otherwise every candidate carries ``PREDECESSOR_FILING`` and a note,
+    and AUTO becomes FLAG: a predecessor's share count may sit on another basis (an exchange ratio).
+    """
     if int(filer) == int(current):
         return result
     why = (
@@ -3487,16 +3280,10 @@ def _annual_purity_for_subs(
 def extract_purity_for_security(
     client: EdgarClient, cik: str | int, *, include_annual: bool = False
 ) -> ExtractionResult:
-    """A plain user's extract (W7a): the purity candidate ALONE, fetching only what it needs.
-
-    A share count and cash/burn are platform values (``docs/PLATFORM_VALUES.md``): extracted in the background,
-    decided by the steward, and never shown to a plain user unverified. With ``include_annual=False`` (the
-    legacy default) this entry never reads the values filing, an annual (20-F/40-F) document or an exhibit:
-    for a company whose newest periodic filing is a 20-F or 40-F (``_takes_annual_path``) it stops after
-    submissions with ``purity-not-covered`` (or ``no-annual-filing`` when there is no periodic or annual filing
-    at all). With ``include_annual=True`` (Build Studio / ``extract_annual_purity_for_security``), 20-F/40-F
-    filers also locate Item 4 and segment passages from their cached annual document (and EX-99 exhibit fallback
-    for 40-F wrappers), always at ``Tier.HUMAN`` with ``value=None``.
+    """A plain user's extract: the purity candidate alone (share count and cash are steward-decided
+    platform values). An annual-path company gets ``no-annual-filing`` with no 20-F/40-F, else
+    ``purity-not-covered`` unless ``include_annual``, which locates passages in its annual document
+    (``_annual_purity_for_subs``).
     """
     cik = int(cik)
     subs = fetch_submissions(client, cik)

@@ -1,47 +1,10 @@
-"""THE EDITIONS ENGINE (S2) — re-assemble every (thesis, night) with TODAY's rules over history.
+"""The editions engine: re-assemble every (thesis, night) with today's rules over history.
 
-ONE ENGINE, ONE CLOCK. It is the replay engine — the Parquet mirror read by ``ReplayPointInTimeData`` and
-assembled by the SAME ``pipeline.core.assemble_from_pit`` the live call uses — over a ``clock="public"``
-mirror (``replay.export``), the ONE public-clock definition every history view shares (``db.public_clock``,
-the operator's 2026-10-21 rule, ``docs/INVARIANTS.md`` §1): each fact version counts from when it became
-PUBLIC (an SEC acceptance, a filing date, a bar's settle; a correction from its own publication), never from
-when this system happened to ingest it. There is no edition-specific clock and no per-table timing rule.
-
-WHAT IS EDITION-SPECIFIC (and only this):
-
-- **the freeze ceiling** (``known_by``): an edition is frozen at its CUT — the mirror holds only rows
-  recorded by then (``replay.export``'s ``known_by``, applied in SQL before any rewrite), so the same cut
-  reproduces the same edition later on the append-only store. It is the edition's freeze, not a history
-  gate: on every night the public instant still decides what is visible;
-- **one consistent snapshot**: the export, the join dates, the thesis bodies and every night's position are
-  all read inside ONE ``REPEATABLE READ`` read-only transaction, so a write landing mid-run cannot give an
-  edition from two moments;
-- **the identity aux** (``security_identity``): main's mirror answers ``None`` for ``security_name`` /
-  ``security_cik``; the edition must read what the Postgres call reads;
-- **the roster by join date** (``editions.entry``): before a company's join date it is not in the basket;
-- **the position**: the operator-decisions log at each night's cap (an operator decision counts from when
-  it was logged — exactly ``pipeline.call_for_thesis.load_call_inputs``);
-- **parallel per-thesis sweeps**: every input is read in the parent, so a worker is a pure function of the
-  mirror and its job (no database), and the output never depends on the worker count.
-
-WHAT IT READS PER NIGHT ``T`` (no lookahead, #1). The cap is ``known_at_for_asof(T, now=known_by)`` — the end
-of T's night (EDGAR's next open, 06:00 ET the next weekday, F6), never later than the cut — exactly the cap the Postgres past-asof card
-(``/theses/{id}/call?asof=T``) reads with:
-
-- the facts: the public mirror at that cap (``recorded_at`` there IS the public instant);
-- the roster: the latest ``basket_snapshot`` taken by the cap; before the first one, the 0043 seed's members
-  whose JOIN DATE is on/before T; nothing for a thesis that had no roster yet;
-- the position: the decisions log at the same cap;
-- the thesis body (narrative, kill criteria, the catalyst list): today's, as every recompute reads it — unless
-  the caller hands in a FROZEN body (``bodies``, S7): the two parts of the body a card reads (the kill
-  criteria -> ``counter_case``, the catalysts -> ``catalyst_surface``) as an edition stored them at its cut, so
-  the automatic cut's rules trial holds them fixed like every other input (``editions.cut``).
-
-S7 also lets a caller pin the JOIN DATES (``frozen``: an edition's own ``edition_entry`` rows win over the rule's
-output, so a new edition carries its parent's join dates over) and narrow a thesis to exact NIGHTS (``nights``:
-the rules trial re-runs only the previous edition's re-run nights).
-
-It writes NOTHING to Postgres. Nothing on the call-of-record path imports it (a test pins the import graph).
+It is the replay engine (``ReplayPointInTimeData`` plus ``pipeline.core.assemble_from_pit``) over a
+``clock="public"`` mirror (invariant #1). Each night ``T`` reads at ``night_cap``: the facts, the
+roster by join date (``editions.entry``) and the decisions-log position. Every input is read in one
+``REPEATABLE READ`` snapshot in the parent, so workers are pure and the output never depends on the
+worker count. It writes nothing to Postgres.
 """
 
 from __future__ import annotations
@@ -88,12 +51,10 @@ class MirrorCut:
 
 @contextmanager
 def consistent_snapshot(conn: psycopg.Connection) -> Iterator[datetime]:
-    """ONE consistent read of Postgres (G10): a ``REPEATABLE READ`` read-only transaction for the body of the
-    ``with``; yields the snapshot's own start instant (``now()``). A caller's idle-or-open transaction is
-    committed first (the engine only reads); the connection's settings are restored after. Named limitation:
-    a writer transaction that began before the snapshot and committed after it carries a ``recorded_at``
-    below the snapshot instant yet is invisible to it — the job runs when nothing writes (never 22:20-23:00
-    ET, the nightly's window)."""
+    """A ``REPEATABLE READ`` read-only transaction for the ``with`` body; yields its start instant.
+    A caller's open transaction is committed first; the connection's settings are restored after.
+    Limitation: a writer that began before the snapshot and committed after it is invisible to it,
+    so run it when nothing writes."""
     if conn.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
         conn.commit()
     prior_iso, prior_ro = conn.isolation_level, conn.read_only
@@ -119,7 +80,7 @@ def open_mirror(path: str | Path):
 
 
 def night_cap(night: date, known_by: datetime) -> datetime:
-    """The cap every read for ``night`` is bounded by: the end of the night (F6), never past the cut."""
+    """The cap every read for ``night`` is bounded by: the end of the night, never past the cut."""
     return known_at_for_asof(night, known_by)
 
 
@@ -134,7 +95,8 @@ def _sid(member: dict[str, Any]) -> UUID | None:
 def _joined(entries: dict[UUID, Entry], sid: UUID | None, night: date) -> bool:
     """A member is in the basket on ``night`` once its join date has come. An unresolved member (no
     security) carries nothing to call and is kept as stored; a resolved member with no join date (cannot
-    happen for a roster the entries were derived from) is KEPT rather than silently dropped (#9)."""
+    happen for a roster the entries were derived from) is KEPT rather than silently dropped
+    (invariant #9)."""
     if sid is None:
         return True
     e = entries.get(sid)
@@ -248,9 +210,8 @@ class ThesisJob:
 
 
 def thesis_body(thesis: Thesis) -> dict[str, Any]:
-    """The parts of a thesis body a card reads — the kill criteria (``counter_case``), the catalysts
-    (``catalyst_surface``) and the meta index switch (which names vote at all) — as JSON, the form an edition
-    freezes them in (S7). A card edit is never credited to a rule change: flipping the switch is one.
+    """The parts of a thesis body a card reads (kill criteria, catalysts, the meta index switch) as
+    JSON, the form an edition freezes them in.
     """
     return {
         "kill_criteria": [k.model_dump(mode="json") for k in thesis.kill_criteria],
@@ -262,9 +223,8 @@ def thesis_body(thesis: Thesis) -> dict[str, Any]:
 def with_body(thesis: Thesis, body: dict[str, Any] | None) -> Thesis:
     """``thesis`` with a frozen body (``thesis_body``'s form) in place of today's; ``None`` = today's.
 
-    A body frozen before the meta index switch existed (2026-11) has no ``meta_index`` key: no card could be a
-    meta index card then, so it reads off. A body without the kill criteria / catalysts keys (the meta-only
-    body ``editions.cut`` gives an edition that froze no bodies) keeps today's for those two."""
+    A missing ``meta_index`` key reads off; a missing kill criteria or catalysts key keeps
+    today's."""
     if body is None:
         return thesis
     update: dict[str, Any] = {"meta_index": bool(body.get("meta_index", False))}
@@ -287,12 +247,10 @@ def build_job(
     nights: set[date] | None = None,
     body: dict[str, Any] | None = None,
 ) -> ThesisJob | None:
-    """One thesis's job: every real trading session (on the union of its rosters, the harness rule — bar dates
-    intersected with the session calendar, so a market holiday has no page even when a vendor stored a bar
-    for it, F5) from its first join date to ``end``, each with its roster and its
-    position at the night's cap. A night with no resolved member has no page. ``start`` / ``nights`` narrow
-    the sweep (a diagnostic; S7's rules trial). ``body`` = a frozen thesis body (``thesis_body``'s form) in
-    place of today's. ``None`` = nothing to re-run."""
+    """One thesis's job: every trading session of its rosters (``replay.harness.trading_sessions``)
+    from its first join date to ``end``, each with its roster and its position at the night's cap. A
+    night with no resolved member has no page. ``start`` and ``nights`` narrow the sweep; ``body``
+    is a frozen thesis body. ``None`` = nothing to re-run."""
     window = thesis_window(roster, entries, end)
     if window is None:
         return None
@@ -429,7 +387,7 @@ def latest_recorded_night(
     conn: psycopg.Connection, *, known_by: datetime, tenant_id: UUID
 ) -> date | None:
     """The newest as-of with an HONEST (non-reconstructed) call-of-record row recorded by the cut, in THIS
-    workspace's record (``calls.tenant_id``) — never another workspace's night (V2 W8a). ``None`` = the
+    workspace's record (``calls.tenant_id``), never another workspace's night. ``None`` = the
     workspace has no night on record yet (an edition has nothing to run through)."""
     with conn.cursor() as cur:
         cur.execute(
@@ -454,14 +412,11 @@ def prepare(
     nights: dict[UUID, set[date]] | None = None,
     bodies: dict[UUID, dict[str, Any]] | None = None,
 ) -> Prepared:
-    """Read EVERYTHING an edition needs inside ONE consistent snapshot: the public-clock mirror (with the
-    identity aux) cut at ``known_by`` (default: the snapshot's own instant), the join dates as known at that
-    cut, and every thesis's job. ``end`` defaults to the latest recorded night. ``only`` / ``start`` narrow
-    the run (a diagnostic). Writes only ``out_dir``.
-
-    S7 (``editions.cut``): ``frozen`` = join dates that WIN over the rule's (an edition's own, carried over;
-    a company it never had keeps the rule's exact date); ``nights`` = per thesis, the only nights to run (a
-    thesis absent from it is not run); ``bodies`` = per thesis, a frozen thesis body (``thesis_body``).
+    """Read everything an edition needs inside one consistent snapshot: the public-clock mirror cut
+    at ``known_by`` (default: the snapshot's instant), the join dates and every thesis's job.
+    ``end`` defaults to the latest recorded night. ``frozen`` join dates win over the rule's;
+    ``nights`` limits each thesis to those nights (an absent thesis is not run); ``bodies`` are
+    frozen bodies.
     """
     with consistent_snapshot(conn) as snapshot_at:
         kb = known_by or snapshot_at

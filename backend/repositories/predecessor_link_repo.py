@@ -1,25 +1,10 @@
-"""The predecessor-CIK link log (migration 0225, S31) — the steward's confirmed link from a security to the CIK
-of the company it succeeded, with an EXACT inverse (WB#1). The T7 CIK change log (``cik_change_repo.py``) is
-the template; this one never touches the master row.
+"""The predecessor-CIK link log: the steward's confirmed link from a security to the CIK of the
+company it succeeded, with an exact inverse (WB#1). It never touches the master row.
 
-One append-only table, one pair of verbs:
-
-- ``link`` — record that ``predecessor_cik``'s filings are this security's history. The filing legs read the
-  lineage (``securities/cik_lineage.py``) from the next pass on; nothing is fetched or written here.
-- ``undo`` — append an ``undo`` row naming the link. The filings the link brought in stay stored (facts are
-  append-only) and leave every reader through the lineage.
-
-RULES:
-
-1. Every write locks the master row ``FOR UPDATE`` first, so two clicks on one name serialize.
-2. A link refuses (``RepairConflict``) when the predecessor is the security's own current CIK, when the master's
-   CIK is no longer the ``expected_successor`` the detector saw, or when the same predecessor already stands
-   for the security (a standing link or a standing T7 adopt's prior CIK).
-3. An undo applies only to a link no undo reverses; a second undo refuses.
-
-Value-free by design: it stores decisions and judges nothing (which CIK is a predecessor is the detector's
-recommendation and the steward's decision). The caller owns the transaction.
-"""
+``link`` records that ``predecessor_cik``'s filings are this security's history (read through
+``securities/cik_lineage.py``); ``undo`` appends a row naming it. Every write locks the master row
+``FOR UPDATE``. A link refuses (``RepairConflict``) for the security's own CIK, a moved master, or a
+predecessor already standing. The caller owns the transaction."""
 
 from __future__ import annotations
 

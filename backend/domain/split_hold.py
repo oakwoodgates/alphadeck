@@ -1,29 +1,10 @@
-"""The split-night HOLD's pure rules (split plan S5, operator-approved 2026-10-22; ``docs/CALL_LOGIC.md`` §2b).
+"""The split-night hold's pure rules (``docs/CALL_LOGIC.md``): a vendor's first post-split bar can
+arrive on a new price scale before stored history, so a split reads as a breakout or a crash.
 
-THE PROBLEM. A vendor's first post-split bar can arrive on the new price scale while the stored history is
-still on the old one (or the reverse: a session early). Read across that step, a 1-for-16 reverse split is a
-+1,500% "breakout" and a forward split is a crash. MEASURED (Q10, 2026-10-18): 17 honest armed rows rested on
-such fake breakouts (GAME 10, NXL 5, MDCX 1, VRME 1), and the T4 monitor can judge a lone cliff only from bar 3.
-
-THE RULE (this module is the WHOLE of it; ``signals/split_hold.py`` reads the point-in-time view and applies
-it, one implementation for the nightly, the serve path and every history view):
-
-1. **A split-shaped step** — two consecutive STORED bars whose close moves by at least ``STEP_MIN`` (x3) up
-   or down (to 1/3 or less), with the volume moving the OTHER way: ``beta = -ln(volume ratio) / ln(price
-   step)`` in ``(0, BETA_MAX]``. A split multiplies the price by k and divides the share volume by k (the
-   dollar volume carries straight through); a genuine big move comes on a volume surge in the SAME direction
-   (JAGX 2026-09-22: x12.9 on x383 volume -> beta < 0). Both closes at or above the tick floor
-   (``MIN_CLOSE``, T4's). The volume is read bar to bar, not as T4's flank-median level: MEASURED by S4
-   (``domain.splits`` TAPE_* constants), a single bar's volume is too noisy for T4's BETA_MIN of 0.5 (CMND's
-   real 1-for-8 day read beta 0.041) — so any move against the price counts, up to S4's physical bound.
-2. **Held** when the step's first new-scale bar falls in the last ``HOLD_SESSIONS`` (3) sessions through the
-   call's asof (the step day = session 1) and no split IN FORCE on the asof (``domain.splits.is_applicable``:
-   confirmed, or announced once its first session arrived) has its first session in the step's window
-   (``covers``). BOTH directions (operator-approved): an unadjusted forward split looks like a crash.
-3. **Released** after those sessions. A step no list row ever named then goes to the operator (Admin ->
-   Splits, "is this real?", ``unlisted``) — never a page (#7).
-
-Pure: no clock, no I/O, no settings. Rows arrive as plain mappings (a Postgres dict, a replay-mirror dict).
+1. A split-shaped step: consecutive stored bars whose close moves at least ``STEP_MIN`` either way,
+   the volume moving the other way (``0 < beta <= BETA_MAX``).
+2. Held within ``HOLD_SESSIONS`` of the asof, unless a split in force covers it.
+3. Then an unlisted step goes to the operator.
 """
 
 from __future__ import annotations
@@ -45,27 +26,24 @@ from domain.splits import (
     session_distance,
 )
 
-# --- the dials (operator-approved 2026-10-22; each pinned by ``tests/domain/test_split_hold.py``) ---------
-# STEP_MIN — the price step a hold needs: x3 up or to 1/3 down. MEASURED (plan section 16): no real split-day
-# move across 96 measurable split days was split-sized (+26% .. -37%), so a x3 step on split night was always
-# the artifact; and the null (S4): 0.0063% of non-split bar pairs step x3-ish with the volume falling.
+# --- the dials (each pinned by ``tests/domain/test_split_hold.py``) -----------------------------
+# STEP_MIN — the price step a hold needs: x3 up or to 1/3 down.
 STEP_MIN = 3.0
-# BETA_MAX — S4's ``TAPE_BETA_MAX``: a volume move wildly out of scale with the price step (a flash crash on a
-# x100 volume spike) is not a split's inverse volume.
+# BETA_MAX — ``domain.splits.TAPE_BETA_MAX``: a volume move wildly out of scale with the price step
+# (a flash crash on a x100 volume spike) is not a split's inverse volume.
 BETA_MAX = 3.0
-# HOLD_SESSIONS — how long a step holds: its first new-scale bar is on the asof's session or one of the two
-# before it (market sessions, ``domain.splits.session_distance``; a holiday is not one, F5). Three, not "the newest bar": the vendor
-# serves the re-scaled bar late (MDCX's 10-08 close arrived re-scaled on the 10-09 night) or early (NXL's
-# 08-28 bar arrived on the 1-for-30 scale a session before the 08-31 split, so its 09-01 card read the step on
-# the third-newest bar). Sessions, not bar positions: a missing bar (GAME's 08-24) or a stopped feed never
-# stretches a hold. After it, an unlisted step goes to the operator.
+# HOLD_SESSIONS — how long a step holds: its first new-scale bar is on the asof's session or one of
+# the two before it (market sessions, ``domain.splits.session_distance``). Several sessions, not the
+# newest bar: a vendor can serve the re-scaled bar a session late or early. Sessions, not bar
+# positions: a missing bar or a stopped feed never stretches a hold. After it, an unlisted step goes
+# to the operator.
 HOLD_SESSIONS = 3
 # MIN_CLOSE — the tick floor (``pipeline.split_basis.MIN_CLOSE``, T4's; pinned equal by test): below two cents
 # one quote increment is itself a x1.5..x2 move. Compared with T4's float32 allowance.
 MIN_CLOSE = 0.02
-# COVER_SESSIONS — how far a listed split's first session may sit outside the step's (prior bar, step bar]
-# window and still be the split that caused it: S1's ``SESSION_TOLERANCE`` (a legal effective date vs the first
-# session; a vendor that re-scales a session or two early or late — NXL 08-28 vs 08-31, MDCX 10-08 vs 10-12).
+# COVER_SESSIONS — how far a listed split's first session may sit outside the step's (prior bar,
+# step bar] window and still be the split that caused it (``SESSION_TOLERANCE``: a vendor can
+# re-scale a session or two early or late).
 COVER_SESSIONS = SESSION_TOLERANCE
 
 
@@ -174,9 +152,8 @@ def nearby(step: SplitStep, split_rows: Iterable[Mapping[str, Any]]) -> list[Map
 
 
 def covers(step: SplitStep, split_rows: Iterable[Mapping[str, Any]], *, on: date) -> bool:
-    """Is the step explained by a split IN FORCE on ``on`` (``domain.splits.is_applicable``: confirmed, or
-    announced once its first session arrived)? Then it is not held: the price leg (S2) applies that split, and a
-    history view puts the bars on one scale (``domain.splits.on_view_scale``)."""
+    """Is the step explained by a split in force on ``on`` (``domain.splits.is_applicable``)? Then
+    it is not held."""
     for r in nearby(step, split_rows):
         s = listed_from_row(r)
         if is_applicable(s.status, s.effective_date, on=on):
@@ -204,10 +181,9 @@ def hold_for(
     *,
     asof: date,
 ) -> Hold | None:
-    """Rule 2 for one company: the OLDEST split-shaped step inside the hold window that no split in force on
-    ``asof`` covers, with its reason — or None. The oldest, so a two-bar island (a step and its reversal) is
-    cut before both. ``bars`` = the view's tape through ``asof``; ``split_rows`` = the split list as the view
-    knows it (``PointInTimeData.split_events``). Pure."""
+    """Rule 2 for one company: the oldest split-shaped step inside the hold window that no split in
+    force on ``asof`` covers, with its reason, or None. The oldest, so a step and its reversal are
+    cut before both. ``split_rows`` = the split list as the view knows it."""
     for step in find_steps(bars):
         if in_hold_window(step, asof) and not covers(step, split_rows, on=asof):
             return Hold(step=step, reason=reason(step, split_rows))
@@ -215,13 +191,8 @@ def hold_for(
 
 
 def reason(step: SplitStep, split_rows: Sequence[Mapping[str, Any]]) -> str:
-    """Why the triggers are held, naming the list's own row when one sits near the step (a needs-review or a
-    not-yet-in-force announced split, else a set-aside one), else the step itself:
-
-    - "possible unconfirmed 1-for-16 reverse split (SEC 8-K filed 10-09; waiting for a second source)"
-    - "possible unconfirmed split (the price stepped x15.8 on 10-15 against the volume; no split filing found
-      yet)"
-    """
+    """Why the triggers are held: names the list's own row near the step (a needs-review or a
+    not-yet-in-force announced split, else a set-aside one), else the step itself."""
     rows = nearby(step, split_rows)
     live = [r for r in rows if r.get("status") in (STATUS_NEEDS_REVIEW, STATUS_ANNOUNCED)]
     aside = [r for r in rows if r.get("status") in SET_ASIDE]
@@ -275,7 +246,8 @@ def join(names: Sequence[str]) -> str:
 
 
 def note(triggers: Sequence[str], ticker: str, why: str) -> str:
-    """The ``missing[]`` line: "Breakout on BTOC held: possible unconfirmed 1-for-16 reverse split (...)"."""
+    """The ``missing[]`` line: "Breakout on <ticker> held: possible unconfirmed 1-for-16 reverse
+    split"."""
     return f"{join(triggers)} on {ticker} held: {why}"
 
 

@@ -1,16 +1,10 @@
-"""Text sent to Slack goes through here (security hardening PR 4a).
+"""Text sent to Slack goes through here.
 
-Slack reads ``<!channel>``, ``<!here>``, ``<@U123>`` and ``<https://x|label>`` as control syntax in a message's
-``text``. Its documented escaping is to replace ``&``, ``<`` and ``>`` with ``&amp;``, ``&lt;`` and ``&gt;``;
-the text then shows as typed and pings or links nobody.
-
-How the pushes use it. No push template uses angle-bracket markup on purpose (the deliberate formatting is the
-line break between a push's lines and literal emoji), so the markup is escaped ONCE, at the chokepoint every
-POST passes (``notify.post_text`` and ``notify.page``'s fallback POST, via ``slack_message``), which no future
-template can bypass. The line breaks ARE deliberate, so the chokepoint keeps them; each template therefore
-flattens every value it interpolates with ``one_line``, so a newline inside a thesis or company name cannot
-forge a line of its own. The log notifier flattens its lines the same way (log injection).
-"""
+Slack reads ``<!channel>``, ``<@U123>`` and ``<https://x|label>`` as control syntax; its documented
+escaping replaces ``&``, ``<`` and ``>`` with entities, so the text shows as typed and pings or
+links nobody. The markup is escaped once, at the chokepoint every POST passes (``slack_message``).
+That keeps the line breaks, so each template flattens every value it interpolates with ``one_line``
+and a newline in a name cannot forge a line."""
 
 from __future__ import annotations
 
@@ -95,11 +89,9 @@ def _safe_cut(escaped: str, keep: int) -> str:
 
 
 def slack_message(text: str) -> str:
-    """A whole push made inert at the chokepoint: each line escaped with ``slack_escape`` (so every other control
-    character is a space), the template's line breaks kept, then capped to ``MAX_MESSAGE_LENGTH`` AS SENT. A message
-    that had to be cut ends with ``SHORTENED``, and the cut never falls inside an entity; after the escaping no
-    ``<...>`` token is left to cut into.
-    """
+    """A whole push made inert at the chokepoint: each line escaped with ``slack_escape``, the
+    template's line breaks kept, then capped to ``MAX_MESSAGE_LENGTH`` as sent. A cut message ends
+    with ``SHORTENED``, and the cut never falls inside an entity."""
     # escaping only grows a line and a dropped "\r" halves at most, so twice the cap of raw text always fills the
     # cap: the work stays bounded however long the input
     raw = text[: 2 * MAX_MESSAGE_LENGTH]

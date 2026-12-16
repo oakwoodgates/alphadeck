@@ -1,35 +1,10 @@
-"""A foreign filer's newer share count, from the financial statements a 6-K tags (steward W3, S22).
+"""A foreign filer's newer share count, from the financial statements a 6-K tags.
 
-A 20-F filer's only share count used to be its year-end cover, up to a year old: LAES's 20-F says 191,525,129
-ordinary shares at 2025-12-31, while its half-year statements, filed as 6-K Exhibit 99.1 (0001213900-26-099476,
-2026-09-14), say "Issued and outstanding - 223,430,764" at 2026-06-30. This module finds such a 6-K and reads its
-tagged counts. What it offers is only ever a candidate (FLAG), held to the same class and treasury rules as a 20-F by
-the caller; nothing here sets a tier or weighs a class.
-
-WHICH 6-K (``newest_tagged_6k``, no request: the submissions JSON already fetched). A 6-K whose submissions row says
-``isXBRL`` carries tagged financial statements; a press release is never tagged (LAES: one of about 60 6-Ks in a year
-is, the half-year report). Its ``reportDate`` is the statements' period end, which must be after the date of the count
-it would replace. An untagged 6-K is never read: its counts sit under a column header, with no date of their own in
-the row (rule zero), so those filers keep their year-end count, visibly stale.
-
-WHAT IS READ (``read_interim``). Only tagged statement facts: the outstanding and issued counts
-(``CommonStockSharesOutstanding`` / ``NumberOfSharesOutstanding``, ``...Issued``) at the document's own period end
-(``dei:DocumentPeriodEndDate``), undimensioned or one class member each, each with the place it is printed. Never a
-narrative number, never a hidden fact (one inside ``ix:header``), never a comparative column (another instant), never
-an equity-statement column (another axis). A class with an issued count and no outstanding one is ``interim-issued-only``
-(issued can include treasury); a class tagged with two figures is ``statement-count-conflict``; a period end after the
-6-K's filing date is ``interim-after-filing``. The caller offers no value while any of these stands.
-
-COST (``fetch_interim``). The index headers (one request: which documents the filing holds), then its EX-99 exhibits
-and the 6-K document in that order, at most ``ExtractorConfig.interim_scan_max`` (2), stopping at the first that tags
-a count. Every document of an accession is cached for good (``forms/``), so a 6-K is fetched once.
-
-THE CANDIDATE (``interim_fact``). The classes are weighed by the filing's own words (steward W1,
-``class_economics.weigh``, over the 6-K's text and the 20-F's), so LAES's F shares count five times; a single tagged
-total beside a 20-F whose classes do not weigh 1 each is ``interim-classes-differ``. The candidate is ``Tier.FLAG``,
-source ``interim-6k``, dated by the statements' period end, and names the 20-F reading it is newer than. Pure and
-deterministic apart from ``fetch_interim``: regular expressions and the inline facts, no model (invariant 3), every
-figure with its passage (invariant 6).
+A 20-F filer's cover count can be up to a year old. ``newest_tagged_6k`` picks a 6-K flagged
+``isXBRL`` whose period end is newer than the count it would replace; an untagged 6-K is never
+read: its counts carry no date. ``read_interim`` reads the tagged statement
+counts at the period end; ``fetch_interim`` fetches at most ``interim_scan_max`` documents.
+``interim_fact`` builds a ``Tier.FLAG`` candidate. No model (invariant #3).
 """
 
 from __future__ import annotations
@@ -64,7 +39,8 @@ INTERIM_ISSUED_ONLY = "interim-issued-only"
 INTERIM_AFTER_FILING = "interim-after-filing"
 INTERIM_COUNT_UNLOCATED = "interim-count-unlocated"
 INTERIM_CLASSES_DIFFER = "interim-classes-differ"
-# 0229: the 6-K's own text states an ADS ratio that is not the 20-F's (or one it cannot read): the row is UNREAD
+# the 6-K's own text states an ADS ratio that is not the 20-F's (or one it cannot read): the row is
+# UNREAD
 ADS_RATIO_STALE = "ads-ratio-stale"
 INTERIM_UNREAD = (
     "interim-unread"  # rides the 20-F candidate when a newer tagged 6-K could not be read
@@ -197,11 +173,10 @@ def document_candidates(header: str, primary_doc: str) -> list[str]:
 
 
 def read_interim(raw: str, filing: TaggedSixK, source_ref: str) -> InterimReading | None:
-    """The tagged counts of one 6-K document at its period end (the module docstring), or None when it tags no
-    outstanding or issued count there. The period end is the document's own ``dei:DocumentPeriodEndDate``, else the
-    submissions ``reportDate``. The counts are steward W2's statement reader's
-    (``cover_statements.read_statement_counts``), run on the document without its ``ix:hidden`` block, so a hidden
-    fact is never read even where its digits appear in the hidden dump."""
+    """The tagged counts of one 6-K document at its period end (``dei:DocumentPeriodEndDate``, else
+    ``reportDate``), or None when it tags none there. Counts come from
+    ``cover_statements.read_statement_counts`` with the ``ix:hidden`` block removed, so a hidden
+    fact is never read. Any flag beside ``interim-6k`` means the caller offers no value."""
     ctx = ix.read_contexts(raw)
     period = ix.document_period_end(raw, ctx) or filing.report_date
     counts = cs.read_statement_counts(_IX_HIDDEN_RE.sub(" ", raw), period, source_ref)
@@ -309,16 +284,10 @@ def interim_fact(
     ads_at: AdsReading | None = None,
     ads_own: AdsReading | None = None,
 ) -> ExtractedFact:
-    """The share-count candidate from a readable 6-K (``reading.readable``), newer than the 20-F's ``annual``
-    candidate: always ``Tier.FLAG``, source ``interim-6k``, dated by the statements' period end. Two or more classes
-    are weighed by the filing's own words (the 6-K's text, then the 20-F's); a class the words do not decide, or a
-    tagged total that cannot be split like the 20-F's classes, leaves no value.
-
-    THE RATIO'S DAY (0229): the ratio is the 20-F's, read on the 20-F's filing date (``ads_ratio_read_on``), so a
-    ratio change listed after it and on or before the 6-K's date withholds the cap (``domain.ads.ads_divisor``).
-    ``ads_own`` is the ratio the 6-K's OWN text states (``annual_shares.ads_reading_in``): the same ratio re-dates
-    the reading to the 6-K's filing date; a different one, or one it cannot read, makes the row ``unread``, flagged
-    ``ads-ratio-stale`` (never silently one or the other)."""
+    """The ``Tier.FLAG`` share-count candidate from a readable 6-K, dated by the statements' period
+    end. Classes are weighed by the 6-K's and 20-F's words. The ADS ratio is the 20-F's.
+    ``ads_own``, the 6-K's own stated ratio: the same one re-dates the read to the 6-K's filing
+    date; a different or unreadable one makes it unread, flagged ``ads-ratio-stale``."""
     flags = [INTERIM_6K]
     counts, why = _classes(reading, annual)
     value: float | None = None
@@ -372,8 +341,8 @@ def interim_fact(
         f" Newer than the {annual.source} candidate ({annual_value} as of {annual.event_date.isoformat()}, "
         "not offered). A 6-K count is always the steward's to confirm: it has no cover beside it."
     )
-    # the ADS ratio comes from the 20-F (W4): ``ads_at`` = its reading AT THE 6-K'S PERIOD END, a ratio change between
-    # the two dates included; without it (a caller that read none) the 20-F candidate's own reading, unchanged
+    # the ADS ratio comes from the 20-F: ``ads_at`` = its reading AT THE 6-K'S PERIOD END, a ratio
+    # change between the two dates included; without it, the 20-F candidate's own reading, unchanged
     if ads_at is not None:
         status, changes_on = ads_at.status, ads_at.changes_on
         ratio_int, ratio_exact = ads.storage(ads_at.ratio)

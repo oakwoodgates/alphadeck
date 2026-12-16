@@ -1,26 +1,10 @@
-"""The SPAC shell sweep — facts-only blank-check enrichment for the master's un-enriched SPAC-
-structured names.
+"""The SPAC shell sweep: facts-only blank-check enrichment for the master's un-enriched
+SPAC-structured names.
 
-The coverage gap it closes: the triage TYPE=blank-check flag and the SPAC Radar both classify via
-``sector == 'Blank Checks'`` (SIC 6770's verbatim EDGAR ``sicDescription``, exact-string), but a
-SPAC-structured CIK that is in the master with a NULL ``sector`` never flags and never joins the
-radar's known-shell set — so its 8-K/proxy/25 events are dropped (8-K is a KNOWN-ONLY form; the
-radar's lazy accretion only resolves merger-specific filers). The sweep pulls those CIKs' SEC SIC
-so the genuinely-6770 ones flag correctly, on a recurring, bounded, incremental basis.
-
-THE GOVERNING INVARIANT (#3, facts-only): the units-``U`` / "Acquisition Corp" pattern is used
-ONLY to select which CIKs to fetch — the SEC ``sicDescription`` is the SOLE authority for
-shell-or-not. The sweep enriches (stores the SEC SIC verbatim, via the existing
-``enrich_for_ciks`` -> ``master.enrich`` writer); the existing exact-string ``spacClass``
-classifier does the flagging. Nothing name/units-derived is ever stored or surfaced as a
-classification: a 6770 candidate flags; an operating "...Acquisition Corp" (the FACT II shape,
-SIC 3728) enriches to its real sector and correctly never flags. Liberal selector (#9 recall —
-a false-positive candidate costs one submissions fetch, never a wrong fact), factual gate.
-
-Deterministic end-to-end: no LLM anywhere. Fail-visible: a per-CIK fetch/parse/write fault is
-recorded in the result's ``errors`` and the CIK stays un-enriched (re-selected next run), never
-silently dropped (#9). Never imports ``calls/`` — identity is display/selection context, not a
-trigger (the AST guard in ``tests/radar/test_shell_sweep.py`` pins this structurally).
+A CIK with a NULL ``sector`` never flags as a blank check and its radar events drop, so the sweep
+stores its SEC SIC through ``enrich_for_ciks``. The name pattern only selects which CIKs to fetch;
+SEC's ``sicDescription`` is the sole authority (invariant #3). No LLM. A per-CIK fault goes on
+``errors`` and the CIK is re-selected next run (invariant #9). Never imports ``calls/``.
 """
 
 from __future__ import annotations
@@ -77,15 +61,12 @@ class ShellSweepResult:
 def select_unenriched_candidates(
     conn: psycopg.Connection, *, tenant_id: UUID = DATA_TENANT_ID
 ) -> list[str]:
-    """CIKs that are SPAC-STRUCTURED (a units-``U`` ticker sibling, or a name matching
-    "acquisition corp") and UN-ENRICHED (no non-NULL ``sector`` on ANY of the CIK's rows) — the
-    fetch selector, never a classifier. Liberal by design (#9): precision comes from the SEC SIC
-    downstream. Incremental by construction: once a CIK is enriched (to 6770 or anything else) it
-    drops out, so the first run does the catch-up and steady state is a handful a night. Ordered
-    by CIK so the cap defers a deterministic tail.
+    """CIKs that look SPAC-structured (a units ``U`` ticker sibling or an "acquisition corp" name)
+    with no non-NULL ``sector`` on any row: the fetch selector, never a classifier.
 
-    (No ``valid_to`` filter, deliberately: nothing ever sets it on the master — identity rows
-    UPDATE in place, and every sibling master read omits it too.)"""
+    Liberal by design (invariant #9); the SEC SIC decides. Enriched CIKs drop out. Ordered by CIK so
+    the cap defers a deterministic tail. No ``valid_to`` filter: identity rows update in place.
+    """
     with conn.cursor() as cur:
         cur.execute(
             """WITH cur AS (
@@ -111,11 +92,10 @@ def select_unenriched_candidates(
 def select_known_shells_lru(
     conn: psycopg.Connection, *, tenant_id: UUID = DATA_TENANT_ID
 ) -> list[str]:
-    """The re-enrich pool: every CIK currently enriched ``Blank Checks`` (the radar's known-shell
-    set), LEAST-RECENTLY-ENRICHED FIRST. The ordering is load-bearing: re-enrich is NOT
-    incremental (a re-confirmed shell stays a candidate), so a capped pass ordered any other way
-    would redo the same first-N forever and starve the tail — LRU makes a capped weekly re-sweep
-    round-robin the set instead. ``NULLS FIRST`` re-checks seeded-but-never-enriched rows soonest.
+    """The re-enrich pool: every CIK enriched ``Blank Checks``, least recently enriched first.
+
+    The order is load-bearing: re-enrich is not incremental, so a capped pass in any other order
+    would redo the same first rows forever. ``NULLS FIRST`` re-checks never-enriched rows soonest.
     """
     with conn.cursor() as cur:
         cur.execute(
@@ -140,27 +120,18 @@ def run_shell_sweep(
     edgar_client: EdgarClient | None = None,
     tenant_id: UUID = DATA_TENANT_ID,
 ) -> ShellSweepResult:
-    """One sweep pass: select -> enrich (the existing ``enrich_for_ciks`` writer, per-CIK
-    isolated) -> classify the outcome for the receipt. ``reenrich=True`` ADDS the current
-    known-shell set (LRU-first) after the un-enriched candidates — the un-enriched coverage gap
-    is never starved behind re-checks — so a de-SPAC'd shell's SIC flip is caught and it stops
-    flagging. ``cap`` bounds the run (the cost thread: bounded, shrinking, logged — a capped run
-    reports ``remaining`` and self-continues next run, since enriched CIKs drop out of the
-    selector and the re-enrich pool rotates by ``enriched_at``).
+    """One sweep pass: select, enrich through ``enrich_for_ciks`` (per CIK), and classify the
+    outcome for the receipt.
 
-    Commits per CIK (inside ``enrich_for_ciks``) — a crashed catch-up keeps its progress, and a
-    same-night consumer (the radar's ``known_shell_ciks`` read) sees completed enrichments. The
-    caller may pass its own ``edgar_client`` (tests: a fixture-cache client with
-    ``allow_live=False``). Idempotent: ``master.enrich`` UPDATEs in place, so a re-run grows no
-    table (count-the-table safe)."""
-    # G1 — THE RECURRING TTL (five minutes): a RECURRING pass never reads a DAYTIME-warm mutable key (no
-    # exceptions on the nightly path; the full rationale, including why five minutes rather than zero — the
-    # same-pass re-read of one key must stay free — lives at ``ingest.edgar.client.RECURRING_CACHE_TTL_S``).
-    # This leg's whole job is to read a CIK's CURRENT ``submissions/CIK<10>.json`` identity — that is
-    # where the SEC ``sicDescription`` lives — so a warm index is precisely the failure: a daytime read
-    # made the night's enrichment a silent no-op, and a de-SPAC'd shell's SIC flip stayed invisible for
-    # another day. The selector already bounds the cost (``cap``; enriched CIKs drop out), this leg reads
-    # each candidate's index once, and the re-pull is the fetch this pass intended to make.
+    ``reenrich=True`` adds the known-shell set after the un-enriched candidates, so a de-SPAC'd
+    shell's SIC flip is caught. ``cap`` bounds the run; a capped run reports ``remaining`` and
+    continues next run. Commits per CIK, so a crash keeps its progress. Idempotent:
+    ``master.enrich`` updates in place.
+    """
+    # The recurring TTL: a recurring pass never reads a daytime-warm mutable key (rationale at
+    # ``ingest.edgar.client.RECURRING_CACHE_TTL_S``). This leg reads a CIK's current
+    # ``submissions/CIK<10>.json`` for its ``sicDescription``, so a warm index would hide a
+    # de-SPAC'd shell's SIC flip. The selector bounds the cost (``cap``; enriched CIKs drop out).
     client = edgar_client or EdgarClient(
         allow_live=allow_live, user_agent=user_agent, cache_ttl_s=RECURRING_CACHE_TTL_S
     )

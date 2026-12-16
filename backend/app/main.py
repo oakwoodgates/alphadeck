@@ -58,14 +58,14 @@ async def lifespan(app: FastAPI):
     # when the env asks for it. Env-driven scaling only — a hand-typed CLI `--workers 2` is invisible here;
     # the Dockerfile CMD's explicit `--workers 1` is the production mitigation.
     assert_single_worker(os.environ)
-    # Boot-visibility guard: surface a missing SEC User-Agent LOUDLY at boot (an ERROR log + a /health
-    # `degraded` flag), rather than 11 filings deep at the first EDGAR call. Fail-open by default; opt into
-    # a hard boot failure with ALPHADECK_REQUIRE_UA=true. See app/health.py.
+    # Boot-visibility guard: surface a missing SEC User-Agent at boot, not at the first EDGAR call.
+    # Fail-open by default; ALPHADECK_REQUIRE_UA=true refuses boot. See app/health.py.
     _settings = get_settings()
     enforce_boot_visibility(_settings.user_agent, require_ua=_settings.require_ua)
-    # The two tenant scopes (docs/TENANT_SCOPES.md): every feed write and DATA read names the data tenant, so
-    # refuse to boot — loudly, never a silent default — when its row is missing or not `kind='data'` (0076).
-    # Imported here so this guard stays inside the lifespan body (the module's imports are untouched).
+    # The two tenant scopes (docs/TENANT_SCOPES.md): every feed write and DATA read names the data
+    # tenant, so refuse to boot, never a silent default, when its row is missing or not
+    # `kind='data'`. Imported here so this guard stays inside the lifespan body (the module's
+    # imports are untouched).
     from db.session import connect as _connect
     from domain.scopes import assert_data_tenant
 
@@ -86,10 +86,10 @@ async def lifespan(app: FastAPI):
             yield
 
 
-# W0/S5: no secret URL in any log. httpx logs each request line (the full webhook URL) at INFO, so hold it at
-# WARNING for good, whoever configures the root logger later; the backend sets no basicConfig today. The redaction
-# sits in the log record factory: at this import uvicorn has configured only its own loggers and the root logger has
-# no handler, so a handler filter would attach to nothing (`notify/logsafe.py`).
+# No secret URL in any log. httpx logs each request line (the full webhook URL) at INFO, so hold it
+# at WARNING, whoever configures the root logger later. The redaction sits in the log record
+# factory: at this import the root logger has no handler, so a handler filter would attach to
+# nothing (`notify/logsafe.py`).
 quiet_http_loggers()
 install_redaction()
 
@@ -121,48 +121,49 @@ app.include_router(account.router, dependencies=_USER)
 # the OAuth consent page's read + decision (docs/CONNECTORS.md): the browser session only, checked per route
 app.include_router(oauth_consent.router, dependencies=_USER)
 app.include_router(theses.router, dependencies=_USER)
-# F1 — the server's current night / action day / today: the app's default as-of, never the browser's date
+# the server's current night / action day / today: the app's default as-of, never the browser's date
 app.include_router(clock.router, dependencies=_USER)
 app.include_router(workbench.router, dependencies=_USER)
 app.include_router(build_studio.router, dependencies=_USER)
 app.include_router(playbooks.router, dependencies=_USER)
 app.include_router(scoreboard.router, dependencies=_USER)
-app.include_router(record.router, dependencies=_USER)  # V2 W8a: the workspace's record start
+app.include_router(record.router, dependencies=_USER)  # the workspace's record start
 app.include_router(admin.router, dependencies=_STEWARD)
-# T2 + Q8 — the operator's price-feed repairs (Adopt / Set / Acknowledge, each with its exact inverse)
+# the steward's price-feed repairs (Adopt / Set / Acknowledge, each with its exact inverse)
 app.include_router(admin_price_feed.router, dependencies=_STEWARD)
-# S28 PR 2 — the company-list conflicts' Acknowledge / Revoke and the steward rename with its Undo
+# the company-list conflicts' Acknowledge / Revoke and the steward rename with its Undo
 app.include_router(admin_company_list.router, dependencies=_STEWARD)
-app.include_router(admin_insider_amendments.router, dependencies=_STEWARD)  # R8-A
-# bad dates step 3 — the held insider rows' queue (approve / dismiss, each with its Undo)
+app.include_router(admin_insider_amendments.router, dependencies=_STEWARD)
+# the held insider rows' queue (approve / dismiss, each with its Undo)
 app.include_router(admin_insider_holds.router, dependencies=_STEWARD)
 # the steward's insider history data flag (a tracking-stock issuer's mixed Form 4 history; set / Undo)
 app.include_router(admin_insider_history.router, dependencies=_STEWARD)
-# split plan S1 — the split list's review panel
+# the split list's review panel
 app.include_router(admin_splits.router, dependencies=_STEWARD)
-# X1 — the staged cold-ingest queue
+# the staged cold-ingest queue
 app.include_router(admin_onboarding.router, dependencies=_STEWARD)
-# V2 W2c — the platform values (share count, cash/burn): the steward's queue, company read and six actions
+# the platform values (share count, cash/burn): the steward's queue, company read and actions
 app.include_router(admin_platform_values.router, dependencies=_STEWARD)
 # share-count research: what a filing already in the SEC cache says (read from disk, never a request to SEC)
 app.include_router(admin_filings.router, dependencies=_STEWARD)
-# stale companies: why a share count is old or missing, and keep / withhold / successor / reopen (migration 0232)
+# stale companies: why a share count is old or missing, and keep / withhold / successor / reopen
 app.include_router(admin_stale_companies.router, dependencies=_STEWARD)
 # the Users tab: accounts and workspace caps; a steward's browser session only (the router's own dependency)
 app.include_router(admin_users.router, dependencies=_STEWARD)
 # steward decisions per week, counted from the queues' append-only decision rows (read-only)
 app.include_router(admin_queues.router, dependencies=_STEWARD)
-# model routing: which provider and model each LLM seam runs on; append-only, each switch with its clear (0237)
+# model routing: which provider and model each LLM seam runs on; append-only, each switch with its
+# clear
 app.include_router(admin_llm.router, dependencies=_STEWARD)
 # the Issues tab: what the platform noticed went wrong, open now and the last days (read-only, never owed)
 app.include_router(admin_issues.router, dependencies=_STEWARD)
 # the share-count audit's stored run (what the nightly audit found) and "Raise as findings" from its rows
 app.include_router(admin_share_audit.router, dependencies=_STEWARD)
-# V2 W5a — the user's read of the platform values (state, words, the caller's own flag); any signed-in user
+# the user's read of the platform values (state, words, the caller's own flag); any signed-in user
 app.include_router(platform_values.router, dependencies=_USER)
-# V2 W5b — a user's flag on a platform value (/value-flags: raise, list your own, withdraw); plain users
+# a user's flag on a platform value (/value-flags: raise, list your own, withdraw)
 app.include_router(value_flags.router, dependencies=_USER)
-# split plan S3 — the shared "is this real?" data flags (compute-on-read, display-only)
+# the shared "is this real?" data flags (compute-on-read, display-only)
 app.include_router(data_flags.router, dependencies=_USER)
 app.include_router(radar.router, dependencies=_USER)
 # the fund launch radar display (docs/FUND_RADAR.md)
@@ -204,10 +205,9 @@ def redoc_docs(request: Request) -> HTMLResponse:
 
 
 def _mount_hosted() -> None:
-    """ALPHADECK_PUBLIC_ORIGIN set = the agent tools server answers at /mcp (plus its RFC 9728 document) and our own
-    OAuth authorization server answers at /authorize, /token, /revoke (and /register, only when dynamic registration is on) and its RFC 8414 document, all
-    appended AFTER every route above (docs/AGENT_TOOLS.md §Hosted endpoint, docs/CONNECTORS.md). Unset = nothing
-    is imported or mounted. The imports are lazy: with the origin set and the `mcp` package missing, boot FAILS
+    """With ALPHADECK_PUBLIC_ORIGIN set, mount the hosted agent tools at /mcp and the OAuth
+    authorization server after every route above (docs/AGENT_TOOLS.md, docs/CONNECTORS.md); unset,
+    nothing is imported or mounted. With the origin set and the `mcp` package missing, boot fails
     with one clear line.
     """
     settings = get_settings()
@@ -228,7 +228,7 @@ def _mount_hosted() -> None:
     from db.session import connect_request
     from pipeline import nightly_probe
 
-    # the nightly-window note's two read-only probes (W0/M12) and the refused-bearer report (the issue log);
+    # the nightly-window note's two read-only probes and the refused-bearer report (the issue log);
     # agent_tools may not import the database layer
     mount_hosted(
         app,

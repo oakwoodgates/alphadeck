@@ -1,33 +1,9 @@
-"""Workspace caps (V2 W7c, docs/AUTH.md §Workspace caps): the ONE rule for "may this workspace add this?".
+"""Workspace caps (docs/AUTH.md, Workspace caps): the one rule for "may this workspace add this?".
 
-A workspace is a platform cost: the platform ingests data for every company on any live card, and the discovery
-loop reads every term on a card. Three caps on ``tenant`` (migration 0203) bound it, each NULL = no cap:
-
-- ``cap_live_cards``     — live (non-archived) cards in the workspace;
-- ``cap_companies``      — DISTINCT companies (``security_id``) over every ``basket_member`` row of the workspace's
-  live cards: silent links (Context, ETFs, Bench) and the Discovered pen included, a company on two cards counted
-  once;
-- ``cap_terms_per_card`` — search terms (``thesis.term_set`` entries) on one card.
-
-New workspaces get the ``Settings.workspace_cap_*_default`` values (``pipeline.users``); the steward changes one
-workspace's caps with ``python -m pipeline.users caps`` or on the Admin page's Users tab
-(``POST /admin/workspaces/{id}/caps``, the same ``pipeline.users.set_caps``).
-
-THE RULE (``refused``): a request is refused only when a count would end ABOVE its cap AND above the count before the
-request. So a workspace already over a cap (the founding workspace has far more than the defaults, and keeps NULL caps
-unless the operator sets them) still reads, edits, removes, archives and re-promotes; a save that keeps or shrinks a
-card's basket or terms is never refused. Only a request that ADDS past a cap is.
-
-ONE LOCK: ``check`` takes a per-workspace advisory TRANSACTION lock before it counts, and the route writes and commits
-in that same transaction, so two racing adds cannot both pass the last slot (the second one waits, then counts the
-first one's committed row). The lock is released by the commit or the rollback.
-
-A refusal is a 409 whose ``detail`` is one plain sentence naming the cap, the count and the limit; it is raised BEFORE
-any write, so nothing is written and nothing is dropped: the whole request is refused (recall is sacred, invariant
-#9). The steward is not exempt: caps belong to a workspace, not a caller (the steward's own workspace keeps NULL caps).
-
-Not in ``domain/``: this module reads the database and is no call input, and ``app/`` is outside the editions engine
-fingerprint.
+Three caps on ``tenant`` (NULL: no cap): live cards, distinct companies on them, and terms per card.
+``refused`` refuses only a count ending above its cap and above where it was. ``check`` locks the
+workspace before counting, so racing adds cannot both pass. A refusal is a 409 before any write, so
+nothing is silently dropped (invariant 9). The steward is not exempt.
 """
 
 from __future__ import annotations
@@ -200,13 +176,12 @@ def check(
     terms_after: int | None = None,
     at_least: bool = False,
 ) -> None:
-    """Take the workspace's caps lock, then refuse (409, a plain sentence) when this request would raise a count
-    past its cap. The caller writes and commits in THIS transaction afterwards (the lock holds until then).
+    """Take the workspace's caps lock, then raise 409 when this request would push a count past its
+    cap. The caller writes and commits in this same transaction.
 
-    ``thesis_id`` is the card being written (a new card's id is not stored yet). ``live_after``: whether the card
-    is live after the write (None = as it is now: a promote of an existing card never changes it). ``company_ids_after``:
-    the card's companies after the write (None = unchanged). ``terms_after``: the card's term count after the write
-    (None = terms untouched); ``at_least`` words a lower bound (``POST .../terms`` before its model runs).
+    ``thesis_id`` is the card being written. ``live_after``, ``company_ids_after`` and
+    ``terms_after`` describe the card after the write; None means unchanged. ``at_least`` words
+    ``terms_after`` as a lower bound.
     """
     lock(conn, workspace)
     caps = read_caps(conn, workspace)

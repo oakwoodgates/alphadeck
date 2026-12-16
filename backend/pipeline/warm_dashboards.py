@@ -1,62 +1,10 @@
-"""THE POST-NIGHTLY DASHBOARD CACHE WARM-UP — read each heavy dashboard's DEFAULT view once, so the first visit is a hit.
+"""Read each heavy dashboard's default view once after the nightly pass, so the first visit hits.
 
-The dashboards' in-process cache (``dashboards/cache.py``, ``docs/DASHBOARDS.md`` rule 7) is cleared by a new
-generation: every cron run moves its token, so the night's pass empties it, and the operator's first visit used to
-pay each heavy page's cold compute (measured on a prod copy before this job, per the 2026-10-30 handoff: the Theme
-Leaderboard 69 to 96 s, the Peer Table's all-cards scope 69 s, Insider Buying 37 s, the Trigger Log 33 s, the Hot
-Board 20 s, the Track Record 17 s, Forming Quietly 12 s, Entry Windows 7 s; this job's own effect is unmeasured
-until it runs on a prod copy). This job runs right after the nightly pass (``scripts/daily_cron.sh``,
-``warm_dashboards``, after the backup and the editions page) and requests each page's default read once::
-
-    python -m pipeline.warm_dashboards --dry-run                  # the plan: every request, no network
-    python -m pipeline.warm_dashboards --night 2026-10-30         # as the cron fires it after that night's pass
-    python -m pipeline.warm_dashboards --pages hot-board,trigger-log --asof 2026-10-30   # a hand-run subset
-
-READ-ONLY, DISPLAY ONLY. It issues GETs to the running API (``<base>/dashboards/...``) and nothing else: no
-write, no fact, no call. The one thing it reads from the database is the WORKSPACE LIST
-(``SELECT id FROM tenant WHERE kind = 'workspace'``; it runs in the cron container, which has the database URL).
-The cache it fills lives in the API process, so it must go through HTTP; it imports nothing from ``dashboards``
-or the API (the dashboards leaf scan, ``tests/dashboards/test_isolation.py``).
-
-PER WORKSPACE (docs/DASHBOARDS.md rule 7). A dashboard read is a workspace read (the cache keys on the workspace), so the
-job walks every workspace in turn and sends ``X-Alphadeck-Workspace: <id>`` beside the system token on each GET;
-the API honors that header for the system principal only. The whole walk runs under the ONE ``--budget-s``: each
-workspace gets what the earlier ones left, and a request the budget never reached is listed skipped.
-``--workspace <id>`` scopes a hand run to one workspace (no database read).
-
-THE AS-OF IS THE NIGHT ITSELF (F1, 2026-10-30). The frontend's dial opens on the server's CURRENT NIGHT
-(``GET /clock`` -> ``domain.market_time.current_night``: the night the nightly pass last recorded), never the
-browser's date; the cache keys a read on ``(slug, params, asof)`` (``dashboards/cache.py``). From the pass that
-records night N until the next scheduled pass time, the current night is N — the next morning, the weekend after
-a Friday, a holiday Monday's daytime — so the one key every visit in that stretch asks for is N, and ``visit_asofs``
-returns exactly that: one as-of, the night. (Before F1 the dial read the browser's date and this job warmed
-N + 1, plus the Monday after a weekend.) The night is a LIVE read on the record clock (``serve_view``: an as-of on
-or after the current night is ``(None, "record")``), so the key warmed tonight is the key the morning's visit
-reads. The cron passes ``--night`` = the last expected night, which is the current night once its pass has run;
-without ``--night`` the job reads ``current_night()`` itself. Every dashboard computes from the as-of it is given,
-never the wall clock (the two that read ``market_today()``, the Catalyst Calendar and the Idea Timeline, are not in
-``PAGES``).
-
-THE QUERIES. ``PAGES`` is a hand-maintained mirror of what each page's hook sends on its default view
-(``frontend/src/dashboards/<slug>/use*.ts`` and the page's initial state). Only the defaults are warmed: a page's
-other views (another window, the Context/Bench toggle) compute on first use as before, and a page with a card picker
-(Filing Stream, Chain Map, Evidence Ledger, Fundamentals Multiples, Narrative Adoption, Chain Wave) warms its picker
-read only, never every card. When a page's default query changes, change its entry here and the table in
-``tests/pipeline/test_warm_dashboards.py`` (the cache-hit proof reads both).
-
-THE PEER TABLE opens on a scope the SCOPES read names (``default_scope`` / ``default_key``; ``resolveScope`` in
-``peer-table/tableView.ts``), so the job reads the scopes, then that scope, and the ``all`` scope too (the heavy one).
-
-BOUNDED AND FAIL-OPEN. One request at a time (the API is one process), each under ``--timeout-s`` (300 s), the whole
-run under ``--budget-s`` (20 min; a request already in flight finishes first, and a request the budget never
-reached is listed ``skipped``). A page that fails is one logged line and the loop goes on; the exit code is 0
-whatever a page did. Kill switch: ``ALPHADECK_WARM_DASHBOARDS=0`` skips the whole step. Each real run writes
-``data/warm_dashboards/<started>.json`` (per request: status, cache, compute_ms, wall_ms, error).
-
-THE CREDENTIAL (the login door, docs/AUTH.md). Every route sits behind a login, so every GET carries
-``Authorization: Bearer $ALPHADECK_SYSTEM_TOKEN`` — the system token, which can only read ``/dashboards/*``,
-``/clock`` and ``/health``. Unset, a real run prints ONE loud line naming the fix and exits 1 before any request:
-never a loop of silent 401s that looks like a warm-up.
+Read-only GETs to the running API with the system token, once per workspace, at the current night.
+The cache lives in the API process, so this goes through HTTP and imports nothing from the API.
+``PAGES`` mirrors each page's default query. Fail-open: a failed page is one line and the exit code
+stays 0. With no system token it exits 1 before any
+request.
 """
 
 from __future__ import annotations
@@ -152,7 +100,8 @@ BUDGET_SKIP = "the run's budget was spent before this request"
 
 
 def slug_of(path: str) -> str:
-    """The dashboard a path belongs to (``peer-table/scopes`` -> ``peer-table``): what ``--pages`` names."""
+    """The dashboard a path belongs to (``peer-table/scopes`` -> ``peer-table``): what ``--pages``
+    names."""
     return path.split("/", 1)[0]
 
 
@@ -168,8 +117,9 @@ def known_slugs() -> tuple[str, ...]:
 
 
 def list_workspaces() -> list[UUID]:
-    """Every ``kind='workspace'`` tenant, in a stable order: the one database read this job makes (the lazy
-    import keeps the module importable, and the dry-run runnable, without a database driver loaded).
+    """Every ``kind='workspace'`` tenant, in a stable order: the one database read this job makes
+    (the lazy import keeps the module importable, and the dry-run runnable, without a database
+    driver loaded).
     """
     from db.session import connect
 
@@ -186,9 +136,10 @@ def list_workspaces() -> list[UUID]:
 
 
 def visit_asofs(night: date) -> list[date]:
-    """The as-of(s) the visits after ``night``'s pass send: the night itself, one key. The app's default as-of is
-    the current night (``GET /clock``), which stays ``night`` until the next scheduled pass time — the next
-    morning, and the whole weekend after a Friday. Pure over its argument; see the module docstring.
+    """The as-of(s) the visits after ``night``'s pass send: the night itself, one key. The app's
+    default as-of is the current night (``GET /clock``), which stays ``night`` until the next
+    scheduled pass time — the next morning, and the whole weekend after a Friday. Pure over its
+    argument.
     """
     return [night]
 
@@ -224,7 +175,8 @@ def _wire(value: Param) -> str:
 
 
 def build_request(asof: date, path: str, params: Params) -> Request:
-    """The request for one page at one as-of: the ``asof`` first, then the page's default params in order."""
+    """The request for one page at one as-of: the ``asof`` first, then the page's default params in
+    order."""
     return Request(
         asof=asof,
         path=path,
@@ -233,7 +185,8 @@ def build_request(asof: date, path: str, params: Params) -> Request:
 
 
 def select_pages(only: Sequence[str] | None) -> tuple[tuple[str, Params], ...]:
-    """``PAGES`` narrowed to the dashboards named (by slug); ``None`` = all. An unknown slug is an error."""
+    """``PAGES`` narrowed to the dashboards named (by slug); ``None`` = all. An unknown slug is an
+    error."""
     if not only:
         return PAGES
     unknown = sorted(set(only) - set(known_slugs()))
@@ -243,17 +196,19 @@ def select_pages(only: Sequence[str] | None) -> tuple[tuple[str, Params], ...]:
 
 
 def plan(asofs: Sequence[date], pages: Sequence[tuple[str, Params]]) -> list[Request]:
-    """Every request a run starts with, in order: each as-of in turn (the first visit's date first, so a budget
-    that runs out costs the later date), each page in ``PAGES`` order. The Peer Table's default scope and its
-    ``all`` scope are NOT here: they are read off the scopes reply at run time (``_peer_table_follow_ups``).
+    """Every request a run starts with, in order: each as-of in turn (the first visit's date first,
+    so a budget that runs out costs the later date), each page in ``PAGES`` order. The Peer Table's
+    default scope and its ``all`` scope are NOT here: they are read off the scopes reply at run time
+    (``_peer_table_follow_ups``).
     """
     return [build_request(a, path, params) for a in asofs for path, params in pages]
 
 
 def _peer_table_follow_ups(asof: date, scopes: Mapping[str, Any]) -> list[Request]:
-    """The Peer Table reads that follow its scopes read: the scope the page opens on (``resolveScope``: the
-    scopes' own default leaf, else ``all`` when any company is counted, else nothing to read) and the ``all``
-    scope, the heaviest one (deduplicated when the default is ``all``)."""
+    """The Peer Table reads that follow its scopes read: the scope the page opens on
+    (``resolveScope``: the scopes' own default leaf, else ``all`` when any company is counted, else
+    nothing to read) and the ``all`` scope, the heaviest one (deduplicated when the default is
+    ``all``)."""
     out: list[Request] = []
     scope, key = scopes.get("default_scope"), scopes.get("default_key")
     if scope and key:
@@ -282,9 +237,10 @@ class FetchError(Exception):
 def http_fetch(
     url: str, timeout_s: float, *, token: str | None = None, workspace: str | None = None
 ) -> Response:
-    """One GET with the stdlib, carrying ``Authorization: Bearer <token>`` when a token is given and the
-    ``X-Alphadeck-Workspace`` header when a workspace is named. An HTTP error status is a ``Response`` (the
-    status and its body); a request that got no reply raises ``FetchError`` with a short reason."""
+    """One GET with the stdlib, carrying ``Authorization: Bearer <token>`` when a token is given and
+    the ``X-Alphadeck-Workspace`` header when a workspace is named. An HTTP error status is a
+    ``Response`` (the status and its body); a request that got no reply raises ``FetchError`` with a
+    short reason."""
     headers = {"Accept": "application/json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -486,10 +442,10 @@ def run(
     emit: Callable[[str], None] = lambda line: print(line, flush=True),
     workspace: str | None = None,
 ) -> WarmRun:
-    """Issue ``plan(asofs, pages)`` one request at a time and return what happened. Never raises for a page: a
-    non-2xx status, a timeout and a transport bug are each one result and one logged line, and the loop goes on.
-    The budget is checked BEFORE each request (a request in flight finishes); the requests it never reached are
-    listed as skipped. The Peer Table's follow-up reads run right after its scopes read."""
+    """Issue ``plan(asofs, pages)`` one request at a time and return what happened. A failed page is
+    one result and one line, and the loop goes on. The budget is checked before each request; the
+    requests it never reached are listed as skipped. The Peer Table's follow-up reads run right
+    after its scopes read."""
     started_at = datetime.now(timezone.utc)
     t0 = clock()
     results: list[PageResult] = []
@@ -538,8 +494,9 @@ def run(
 
 
 def write_warm_run(payload: dict[str, Any], *, base_dir: Path | None = None) -> Path | None:
-    """Write one run artifact atomically (``tmp`` + ``os.replace``), named by the started-at instant. Fail-open:
-    ``None`` (logged) when the write fails — the record is best-effort, the warm-up it describes is not a fact.
+    """Write one run artifact atomically (``tmp`` + ``os.replace``), named by the started-at
+    instant. Fail-open: ``None`` (logged) when the write fails — the record is best-effort, the
+    warm-up it describes is not a fact.
     """
     run_dir = base_dir or WARM_RUNS_DIR
     try:
@@ -561,7 +518,8 @@ def write_warm_run(payload: dict[str, Any], *, base_dir: Path | None = None) -> 
 
 
 def switched_off(env: Mapping[str, str] | None = None) -> bool:
-    """``ALPHADECK_WARM_DASHBOARDS`` set to 0 / false / off / no: the whole step is skipped. Unset or empty = on."""
+    """``ALPHADECK_WARM_DASHBOARDS`` set to 0 / false / off / no: the whole step is skipped. Unset
+    or empty = on."""
     value = (env if env is not None else os.environ).get(KILL_SWITCH_ENV, "")
     return value.strip().lower() in {"0", "false", "off", "no"}
 
@@ -628,8 +586,8 @@ def main(
     emit: Callable[[str], None] = lambda line: print(line, flush=True),
     workspaces: Callable[[], Sequence[UUID]] | None = None,
 ) -> int:
-    """The CLI. Exit 0 whatever a page did (usage errors exit 2, argparse's own); exit 1 when a real run has no
-    system token (one loud line, no request)."""
+    """The CLI. Exit 0 whatever a page did (usage errors exit 2, argparse's own); exit 1 when a real
+    run has no system token (one loud line, no request)."""
     args = _build_parser().parse_args(argv)
     environ = env if env is not None else os.environ
     if switched_off(environ):

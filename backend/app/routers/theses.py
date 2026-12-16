@@ -279,19 +279,14 @@ def get_call(
     refetch / as-of-slider scrub / poll writes nothing. The accountability ``calls`` log is written
     by the batch ``pipeline.run`` (the official call of record), never by this GET.
     """
-    # The thesis (loaded by get_thesis_or_404) carries its own tenant — call_for_thesis re-loads it and
-    # threads that tenant into every fact read; we reuse thesis.tenant_id for the ticker/CIK resolution below.
-    # ``known_at`` + ``clock`` (invariant #1, judged on the PUBLIC clock — operator decision 2026-10-21): a
-    # scrubbed-back ``asof`` is a HISTORY view — each fact counts from when it became PUBLIC (its filing /
-    # acceptance, its settled session; a correction from its own publication) up to the end of that night
-    # (EDGAR's next open, 06:00 ET on the next weekday), so the recompute shows how today's rules judge what
-    # was public then — a filing published after the
-    # as-of is as invisible as a fact DATED after it, and a fact we happened to ingest late (an outage, a
-    # name onboarded later) is not hidden for it. A live ``asof`` threads ``(None, "record")`` (the unchanged
-    # live read). See ``domain.market_time.serve_view`` / ``db.public_clock``. LIVE = on or after the current
-    # night (F1): the default view is the night the pass last recorded, read live — and on that view the
-    # operator's decisions read up to the ACTION day, so a fill logged this morning shows before tonight's pass
-    # (``serve_decisions_asof``; decisions only, the facts follow the night). One clock read for both halves.
+    # The thesis (loaded by get_thesis_or_404) carries its own tenant — call_for_thesis re-loads it
+    # and threads that tenant into every fact read; we reuse thesis.tenant_id for the ticker/CIK
+    # resolution below. A past ``asof`` is a history view on the public clock (invariant 1): each
+    # fact counts from when it became public, up to the end of that night, so a fact ingested late
+    # is not hidden for it. A live ``asof`` (on or after the current night) reads the record clock,
+    # and the user's decisions read up to the action day, so a fill logged this morning shows before
+    # tonight's pass (``serve_decisions_asof``). See ``domain.market_time.serve_view``. One clock
+    # read for both halves.
     return read_call(conn, thesis, asof, mclock=market_clock())
 
 

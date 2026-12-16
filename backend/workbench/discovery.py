@@ -1,28 +1,10 @@
-"""The EDGAR-first discovery orchestrator (Slice 4a; term-set-driven since T3) — the deterministic universe
-behind the chain draft.
+"""The EDGAR-first discovery orchestrator: the deterministic universe behind the chain draft.
 
-One call, two FREE deterministic steps over the thesis's PERSISTED term set, end to end:
-
-1. **read the term set** — the thesis's stored SIGNAL (operator seeds) + BROAD terms (``thesis.term_set``,
-   produced by ``POST .../terms``). The "is this term discriminating?" decision is OFF the model and OFF the
-   draft path — discovery just READS what the operator ratified. No term set -> ``DiscoveryNoTerms`` (the draft
-   503s "produce the term set first"); the LLM is no longer called here.
-2. **EFTS enumerate** (FREE, deterministic, Slice 1) — ``discover`` unions the distinct CIKs across the terms
-   under PER-TIER hit caps (SIGNAL deep / BROAD shallow; a term in both tiers enumerates deep); the keyword
-   tiers stay attached for ``classify``.
-3. **CIK -> placeable** (FREE, deterministic) — ``master.ids_for_ciks`` resolves each CIK to an EXACT in-master
-   member (INVARIANT #11, the cleanest form), then ``classify`` splits PLACED (>=1 SIGNAL seed) vs VERIFY
-   (broad-only, lower-confidence) and omits the not-in-master tail (the LLM tail-sweep's job).
-
-The OUTPUT is a ``DiscoveredUniverse``: the placeable CIKs as ``security_id``s by tier, plus the raw ``Filer``
-map (name / ticker / keyword overlap) the chain reconciler matches the organizer's layout back against. This
-layer OWNS COMPLETENESS — it deterministically finds the universe; the downstream organizer owns only LAYOUT,
-and a per-CIK reconciliation guarantees no discovered name is ever silently dropped (``workbench.chain_draft``).
-
-It sources NO number (#3) and only PROPOSES (#11 — exact CIK membership decides). **Completeness-or-fail:** an
-empty term set -> ``DiscoveryNoTerms``; keywords-but-nothing-placeable -> ``DiscoveryEmpty``; an EFTS enumerate
-fault -> ``DiscoveryDegraded`` — all surface as 503, never a silent recall fallback.
-"""
+Over the thesis's persisted term set (no LLM call here): EFTS enumerates the distinct CIKs per term
+under per-tier hit caps (SIGNAL deep, BROAD shallow), ``master.ids_for_ciks`` resolves each to an
+exact master member (invariant #11), and ``classify`` splits PLACED from VERIFY. The output is a
+``DiscoveredUniverse``. It sources no number. Completeness-or-fail: no term set, nothing placeable
+or an EFTS fault raises, never a silent recall fallback."""
 
 from __future__ import annotations
 
@@ -50,21 +32,18 @@ _log = logging.getLogger("alphadeck.discovery")
 
 
 class DiscoveryNoTerms(DiscoveryUnavailable):
-    """The thesis has no produced term set — discovery has nothing to read. The draft FAILS VISIBLY (503,
-    "produce the term set first") instead of silently degrading to model recall: an empty term set is the
-    not-ready state (the operator hasn't run ``POST .../terms`` yet), NOT an empty theme. A wiped set is
-    indistinguishable from never-produced, so this is also the wipe-trap's last line of defense."""
+    """The thesis has no produced term set, so discovery has nothing to read. The draft fails
+    visibly (503) instead of degrading to model recall; a wiped set reads the same as one never
+    produced."""
 
     def __init__(self) -> None:
         super().__init__("no term set produced for this thesis — run POST .../terms first")
 
 
 class DiscoveryNoSeeds(DiscoveryUnavailable):
-    """A seeds-only draft was asked for but the term set holds ZERO SIGNAL entries — the fast lane has
-    nothing to enumerate. Raised by ``execute_draft``'s scope filter BEFORE discovery runs (never from in
-    here), so a run that cannot place a name costs zero EFTS fetches. The message is OPERATOR-FACING and
-    travels to the failed job VERBATIM (no generic "discovery unavailable" wrapper): it names both ways
-    out — seed terms, or the full draft."""
+    """A seeds-only draft was asked for but the term set holds no SIGNAL entry. Raised by
+    ``execute_draft``'s scope filter before discovery runs, so it costs no EFTS fetch. The message
+    is operator-facing and reaches the failed job verbatim."""
 
     def __init__(self) -> None:
         super().__init__("no SIGNAL seeds — seed terms in the drawer, or run a full draft")
@@ -84,13 +63,10 @@ class DiscoveryEmpty(DiscoveryUnavailable):
 
 @dataclass
 class DiscoveredUniverse:
-    """The EDGAR-first discovered universe for a thesis. ``placed`` / ``verify`` are ``cik -> security_id`` (the
-    placeable, in-master names, by confidence tier); ``filers`` is the enumerated set (``cik -> Filer``) the
-    chain reconciler needs for the organizer name/ticker match-back and the 'Discovered' fallback labels —
-    BIND-THEN-LABEL: a placeable CIK's Filer carries the identity of the MASTER row it binds to (never the
-    EFTS display string), so shown ≡ bound for every row that carries a ``security_id``; the un-placeable
-    tail keeps its EFTS display label (it never binds). ``signal`` / ``broad`` are the keyword tiers used
-    (carried for visibility / debugging)."""
+    """The EDGAR-first discovered universe for a thesis: ``placed`` / ``verify`` map ``cik ->
+    security_id`` by confidence tier; ``filers`` is the enumerated set (``cik -> Filer``), a
+    placeable CIK's Filer labeled from the master row it binds to; ``signal`` / ``broad`` are the
+    keyword tiers used."""
 
     placed: dict[str, UUID] = field(default_factory=dict)
     verify: dict[str, UUID] = field(default_factory=dict)
@@ -123,14 +99,9 @@ def discovered_names(universe: DiscoveredUniverse) -> list[str]:
 
 
 def discovery_context(universe: DiscoveredUniverse, tail_sweep: str | None = None) -> str | None:
-    """Render the research-context block the organizer decompose arranges: the EDGAR-found US-listed names
-    (name + ticker, the deterministic spine) followed by the tail-sweep synthesis (the foreign/brand-new tail).
-    Returns ``None`` when BOTH are empty (the decompose then runs recall-only).
-
-    The names are listed with their MASTER ticker (bind-then-label — the identity of the row each CIK binds
-    to) so the organizer emits a ticker the reconciler can match back to the discovered CIK; a single-BROAD
-    verify name is tagged so the organizer keeps it but the operator sees its lower confidence. No number is
-    emitted (#3 — names + tickers + tags only)."""
+    """Render the research-context block the organizer arranges: the EDGAR-found names with their
+    master ticker (so the reconciler can match them back), verify names tagged, then the tail-sweep
+    synthesis. ``None`` when both are empty. No number is emitted."""
     lines: list[str] = []
     for cik in (*universe.placed, *universe.verify):
         f = universe.filers.get(cik)
@@ -156,15 +127,10 @@ def _relabel_placeable(
     *,
     tenant_id: UUID,
 ) -> dict[str, Filer]:
-    """BIND-THEN-LABEL: relabel every placeable CIK's Filer with the identity of the MASTER row its
-    ``security_id`` binds to (ticker + name) — the master is canonical; the EFTS display string is a
-    filing-era artifact ("KLA TENCOR CORP") and, on a joint filing, can wear the COUNTERPARTY's identity
-    outright (the KLAC↔LRCX / SIMO↔MXL misbind). Relabeling at the source makes shown ≡ bound STRUCTURAL:
-    the organizer context lines, the reconciler's match-back keys, and the 'Discovered' fallback labels all
-    read these filers, so a label can never disagree with the id it rides with — even if a future parse bug
-    recurs upstream. The un-placeable tail (no master row) keeps its EFTS label: display-only, never binds.
-    New Filer objects (the raw map is not mutated); ``keywords`` — the #9 provenance tell — carry over; a
-    master gap falls back to the EFTS label (never blank a name that had one)."""
+    """Relabel every placeable CIK's Filer with the ticker and name of the master row its
+    ``security_id`` binds to, so a shown label never disagrees with its id (an EFTS display string
+    can carry a counterparty's identity on a joint filing). The unplaceable tail, and a master gap,
+    keep the EFTS label. New Filer objects; ``keywords`` carry over."""
     secs = master.get_many(conn, resolved.values(), tenant_id=tenant_id)
     out = dict(filers)
     for cik, sid in resolved.items():
@@ -189,20 +155,11 @@ def run_discovery(
     hit_cap: int | None = None,
     broad_hit_cap: int | None = None,
 ) -> DiscoveredUniverse:
-    """Run the EDGAR-first discovery off the thesis's PERSISTED term set: read SIGNAL/BROAD -> EFTS enumerate ->
-    CIK-resolve -> classify. The LLM is NOT called here (the term set was produced out-of-band by ``.../terms``).
-
-    THE HIT CAPS ARE PER TIER: SIGNAL terms enumerate DEEP (``hit_cap``, default ``settings.discovery_hit_cap``)
-    and BROAD terms SHALLOW (``broad_hit_cap``, default ``settings.discovery_broad_hit_cap``) — a seed is
-    discriminating and its hit PLACES a name, a broad term is collision-prone and only corroborates. A term
-    stored in BOTH tiers enumerates DEEP (recall-first: the shallow cap never touches a seed). ``None`` for
-    either cap reads the Settings dial; hitting either cap flags the term in ``capped_terms``.
-
-    Returns a ``DiscoveredUniverse`` (placeable CIKs by tier + the raw filer map). COMPLETENESS-OR-FAIL: an empty
-    term set -> ``DiscoveryNoTerms`` (the operator hasn't produced one); nothing placeable -> ``DiscoveryEmpty``;
-    an EFTS enumerate fault -> ``DiscoveryDegraded`` — all surface (the draft 503s), never a silent recall
-    fallback. ``edgar`` needs a ``get_json(url, cache_key)`` method (the real ``EdgarClient`` or a fake).
-    """
+    """Run the EDGAR-first discovery off the thesis's persisted term set: EFTS enumerate,
+    CIK-resolve, classify; no LLM call. SIGNAL terms enumerate to ``hit_cap``, BROAD-only terms to
+    ``broad_hit_cap`` (``None`` reads the Settings dial); a capped term lands in ``capped_terms``.
+    Raises ``DiscoveryNoTerms``, ``DiscoveryEmpty`` or ``DiscoveryDegraded``, never a silent
+    fallback. ``edgar`` needs ``get_json``."""
     signal = [e.term for e in term_set if e.tier is TermTier.SIGNAL]
     broad = [e.term for e in term_set if e.tier is TermTier.BROAD]
     if not signal and not broad:

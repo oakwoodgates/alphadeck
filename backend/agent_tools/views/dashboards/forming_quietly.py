@@ -1,11 +1,9 @@
-"""``forming-quietly``: the warming and incubating cards: where each stands, its names with triggers, its missing
-conditions, risks and the quiet tape (``GET /dashboards/forming-quietly``, dated; display only).
+"""``forming-quietly``: the warming and incubating cards, their names with triggers, missing
+conditions, risks and quiet tape (``GET /dashboards/forming-quietly``, dated; display only).
 
-A row is about 38K on the wire, so the default reply keeps only each card's counts, its first eight tickers, the heads of
-its first two missing conditions and the quiet-tape counts; the leading rows are the ONE paged list. Each ``section``
-(``names``, ``risks``, ``missing``, ``watch``, ``quiet``, ``adoption``) needs ``thesis`` and returns that card's part
-in full, paged where it is a list. Every value is copied from the API's JSON; entries are only counted and strings cut
-(with their full length).
+A row is large, so the default reply keeps each card's counts, its first tickers and the heads of
+its first missing conditions; the rows are the one paged list. Each ``section`` needs ``thesis``
+and returns that card's part in full. Every value is copied from the API's JSON.
 """
 
 from __future__ import annotations

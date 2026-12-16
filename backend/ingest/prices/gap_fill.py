@@ -1,38 +1,9 @@
-"""Fill a session the price vendor served no close for, from Massive.com's raw bar (W6-3b, the SNDK fix).
+"""Fill a session the price vendor served no close for, from Massive.com's raw bar.
 
-THE DEFECT. Yahoo serves a NULL close for sessions around a split (MEASURED 2026-11-25: every post-split session
-of SNDK's 8-for-1 of 11-20, SCNI's 1-for-4 of 11-19 and SOS; the first post-split session of DFSC, EMBJ, SGRX,
-COSM, KALA, PARA). ``parse_yahoo_chart`` drops a null close, the price leg stores only what the vendor serves,
-and nothing else prices the name: the tape stops, every price detector on it goes dark and the stale monitor
-advises a rename that cannot help. Massive.com's raw (as-traded) bar for the same session is one read away: the
-nightly's grouped day holds tonight's session (W6-3a, no request); an older one costs one per-ticker range read.
-
-THE RULE (``plan_fill``, PURE: no I/O, no clock). A session ``s`` is filled only when ALL hold:
-
-1. ``s`` is a candidate session (``sessions``: scheduled days up to tonight's SETTLED session — D2, never a bar
-   whose session has not closed and settled; ``settled_session``), after the tape's first bar (a hole, not the
-   tape's start);
-2. the vendor's settled pull has no bar for ``s`` and the store has none — a vendor bar ALWAYS wins (GNS's
-   zero-volume halt placeholders stay) and a stored bar is NEVER overwritten;
-3. Massive.com has a bar for ``s`` with volume > 0 (a traded session; absent or 0 = no trade);
-4. ``s`` is on or after the NEWEST split in force's first session ``f`` (``domain.splits.applicable``; none in
-   force = any ``s``): there the raw bar is already on the split list's scale (``domain.splits.scale_after`` is 1,
-   computed and recorded as ``factor``), so nothing is rescaled. A hole BEFORE ``f`` is never filled (listed);
-5. never on or after the first session of a PENDING split (``domain.splits.pending``: needs review, or announced
-   and not yet in force): a split the operator has not settled is applied to nothing, and a raw post-split bar
-   beside an unsettled scale would mix the tape (DFSC and EMBJ on prod wait for the steward);
-6. under ``scope = "split"`` (the default, decision W6-b): a split is in force and ``s`` is within
-   ``split_window`` sessions of ``f`` (``f`` itself the first), OR the vendor has served no bar at all on or after
-   ``f`` (SNDK while Yahoo keeps nulling, however long). ``"all"`` drops this clause (every traded gap, the OTC
-   late closes included); ``"off"`` fills nothing.
-
-A refused gap is listed with its reason (``FillPlan.refused``: the CLI prints them as "not fillable by rule"),
-never silent. A filled bar is stored like any vendor bar (``ingest_security``), its provenance recorded in
-``price_bar_fill`` (migration 0217), and it is never split evidence (``pipeline.detect_splits.tape_at``).
-
-``GapSource`` is the pass's context: the grouped day fetched once before the per-thesis loop, the source for
-the range reads, the dials, and the per-night cap on range reads (``max_names``: past it a name is DEFERRED and
-counted; tonight's session still fills from the grouped day). Its reads go through the injected source only.
+``plan_fill`` (pure) fills session ``s`` when: (1) ``s`` is settled, after the first bar; (2) no
+vendor or stored bar; (3) Massive.com traded it; (4) ``s`` is on/after the newest in-force split's
+first session ``f`` (no rescale); (5) no pending split starts by ``s``; (6) under scope ``split``,
+``s`` is within ``split_window`` of ``f`` or the vendor is silent since ``f``. Refusals are listed.
 """
 
 from __future__ import annotations
@@ -152,7 +123,7 @@ class FillPlan:
 
 def settled_session(now: datetime) -> date:
     """The newest session whose bar is a settled close at ``now`` (AWARE): tonight's once the settle time has
-    passed (D2), else the session before."""
+    passed, else the session before."""
     d = now.astimezone(market_tz()).date()
     while not (is_scheduled_day(d) and is_settled(d, now=now)):
         d -= timedelta(days=1)
@@ -340,10 +311,9 @@ class MassiveRead:
 
 
 class GapSource:
-    """The pass's fill context (built once, before the per-thesis loop): ``tonight`` = the grouped day W6-3a
-    fetched (its session costs no request), ``source`` = the range reads for older sessions, at most
-    ``max_names`` a pass (past it a name is deferred: ``deferred`` names them). ``since`` (the CLI) widens the
-    candidate sessions from the newest ``split_sessions`` to every session since that day."""
+    """The pass's fill context: ``tonight`` is the grouped day already fetched; ``source`` serves
+    range reads for older sessions, at most ``max_names`` a pass (past it a name is listed in
+    ``deferred``). ``since`` widens the candidate sessions to every session since that day."""
 
     def __init__(
         self,

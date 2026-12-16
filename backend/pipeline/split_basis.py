@@ -1,82 +1,9 @@
-"""T4 — the SPLIT-BASIS defect monitor: "does a stored price tape mix two split bases?"
+"""The split-basis defect monitor: does a stored price tape mix two split bases?
 
-THE DEFECT (MEASURED 2026-10-16, read-only on prod). The price leg had no corporate-action handling of its
-own (``ingest/prices/source.py`` — no ``get_splits``): it trusted the vendor to re-base the whole history on
-every split, and its re-version pass (``ingest/prices/ingest_security.py``) mirrored whatever the vendor
-served, bar for bar. (Since S2, 2026-10-20, the leg reads the split LIST and keeps the stored tape on its
-scale — ``ingest/prices/split_normalize.py`` — and ``pipeline.repair_split_basis`` repairs the history; this
-monitor stays the backstop for a split that is not on the list.) When the vendor serves a HALF-adjusted tape, or flips a bar between the adjusted and
-the unadjusted basis from one pull to the next, the stored latest-version tape inherits it:
-
-- VWAV did a 1-for-20 reverse split around 2026-09-17. The tape carries 09-15 = 0.532 on 4.5M shares and
-  09-16 = 0.377 on 12.7M shares UNADJUSTED, between adjusted bars (9.06 on 09-14, 7.32 on 09-17) — a
-  two-bar ISLAND that has persisted for weeks.
-- GGRP / VRME / OPTT / CPOP / LRHC / BURU carry one-to-two-bar islands at a ×6..×40 factor, most of them
-  starting 2026-07-29.
-- MPU / SEGG / BURU FLAP: the same bar re-versions ×20 one night and ×0.05 a few nights later.
-- A basis cliff reads as a +1,800% "breakout": ``technical_breakout`` triggers with close/base_high >= 3 on
-  17 tickers are in the record.
-
-WHAT THIS MODULE IS, AND IS NOT (the ``tape_health`` discipline):
-
-- **A MONITOR, not a signal and not a repair.** It imports nothing from ``calls/`` or ``signals/`` (one
-  exception, read lazily: ``view_lookback_days`` reads the readers' DECLARED price horizons off the
-  ``signals.horizons`` registry — a number, never a detector) and neither imports it; nothing it finds
-  reaches a detector, a CallCard or a stored bar. Plan Q10 (should a
-  price detector ABSTAIN on a flagged name) closed as superseded: the split list repairs the stored bars
-  (S2), and a split's first nights before it is listed are the split-night hold's (S5,
-  ``domain/split_hold.py`` — its own bar-to-bar step test, never this monitor's flag). Its output rides
-  the run artifact, the cron's printed report, the R4 health page and ``/admin/status`` — evidence for the
-  operator (#3/#6), never a call input (#4). Since split plan S3 the Cockpit's data flag runs the pure
-  detectors below on read over a name's whole stored tape (``pipeline/data_flags.py`` — the
-  ``mixed_scale_history`` kind, display-only), and settles a flapping bar whose newest version sits on the
-  split list's scale.
-- **Deterministic and pure at the core.** ``tape_findings`` / ``flap_findings`` are pure functions of the
-  bars (no I/O, no clock — the window bound is a parameter). ``scan_split_defects`` is the one READ: two
-  windowed queries over the active basket union, then the pure detectors.
-- **Read-only.** The scan's connection is ``read_only``; it writes no row. The settle check is a third
-  SELECT on the same connection, for the flagged flap names only.
-
-THE THREE KINDS. All work on ADJACENT-BAR close ratios (a "candidate boundary" is a pair of consecutive
-bars whose close moves by at least ``K_MIN`` either way, both closes at or above ``MIN_CLOSE``), and the two
-tape kinds additionally demand the INVERSE VOLUME move, which is what separates a basis change from a real
-move: a split multiplies the price by k AND divides the share volume by k, so the DOLLAR volume carries
-straight through it, while a genuine big move almost always comes on a volume SPIKE in the same direction.
-
-1. **island** — a candidate boundary followed, within ``ISLAND_MAX_BARS`` bars, by an inverse boundary of
-   about the same factor (the two factors agree within ``PAIR_TOL``), so the bars between sit on another
-   basis than both their neighbors. The island's price level differs from its flanks' by ``K >= K_MIN``
-   and its volume level moves the OTHER way by ``V = K ** -beta`` with ``BETA_MIN <= beta <= BETA_MAX``.
-   This is the half-adjusted shape (VWAV), the highest-confidence kind.
-2. **cliff** — a lone UP boundary (no inverse partner) after which the price level stays up by ``K`` and
-   the volume level stays down by ``K ** -beta``: a reverse split the vendor never applied to the history
-   before it. ONLY UP, deliberately: a lone DOWN boundary with rising volume is exactly what a genuine
-   crash on heavy volume looks like (an offering, a delisting notice — common in this universe: MEASURED
-   2026-10-16, allowing lone down cliffs would have flagged 19 more steps, essentially all genuine crashes),
-   so an unadjusted FORWARD split cannot be told from one on the tape alone. That is a named residual, not
-   an oversight; the flap check still catches a vendor that keeps changing its mind.
-3. **flap** — from the version history: one stored bar whose consecutive versions moved by at least
-   ``K_MIN`` in BOTH directions (a basis change and then a change back), the latest of them recorded (UTC
-   date) on or after ``flap_since``. A SINGLE re-base (every old bar re-versioned once by the split factor)
-   is the honest re-version the ingest is built to make (source-strategy Option A) and never flags.
-
-Three gates keep a genuine move or a thin print from reading as a basis, each load-bearing on the measured
-set (removing it adds a row judged false): a LEVEL is the median of at least ``MIN_LEVEL_BARS`` bars that
-never cross another boundary, a side may not move by ``K`` or more within itself (a pump-and-fade whose
-own swing exceeds its "step" is a move), and both levels must trade at least ``MIN_DOLLAR_VOLUME`` a day.
-
-SETTLED FLAPS (2026-10-23). A flap is a fact about our STORED versions, not about what any reader saw: when
-the vendor re-based a name's whole history at once (and back), each night's view still sat on one basis. So
-a flap stays a DEFECT only if some reader actually saw two bases — (a) the newest-version tape (what the live
-call reads) carries a basis break in the window (an island / cliff, or a flapping bar a basis away from both
-neighbors), or (b) on some night in the window the HISTORY view on the public clock (``db.public_clock`` — the
-same SQL every history view runs) read a lookback whose bars sit on two bases. Otherwise it is SETTLED: named
-on the artifact and on Admin as one quiet line, never paged, never an alarm (``settle_flap``). Only the names
-the detectors above already flag get the per-night check (``settle_split_defects``). Islands and cliffs are
-findings ON the newest tape, so they never settle.
-
-The thresholds, and the measured set they were checked against, are documented at each constant below;
-``docs/FEED_MONITORS.md`` carries the rule; the precision table: ``git show 8094406a:docs/FEED_LOOP.md``.
+A monitor: nothing it finds reaches a detector, a CallCard or a stored bar. Three kinds: an
+**island** (bars between two inverse boundaries), a **cliff** (a lone up boundary with an inverse
+volume move), a **flap** (a stored bar whose versions moved both ways). A flap no reader saw on two
+bases is settled (``settle_flap``). Rule: ``docs/FEED_MONITORS.md``.
 """
 
 from __future__ import annotations
@@ -107,23 +34,21 @@ KINDS = (ISLAND, CLIFF, FLAP)
 # --- thresholds -----------------------------------------------------------------------------------------
 # K_MIN — the smallest factor a candidate boundary moves by. 1.8, not 2: a 1-for-2 basis change on a day the
 # name genuinely fell 10% reads 1.8. Smaller factors (3:2, 5:4) are not covered: on these names a 50% day is
-# ordinary, so a 1.5 boundary is not evidence of anything (MEASURED 2026-10-16: the defects flagged were
-# x5.7..x95, and the basket's clean single re-bases x3..x160 — no 3:2-class basis change anywhere).
+# ordinary, so a 1.5 boundary is not evidence of anything.
 K_MIN = 1.8
-# MIN_CLOSE — the TICK floor: both closes of a boundary must be at least two cents. Below that a single
-# one-cent quote increment is itself a x1.5..x2 move (MMTIF trades 0.01 <-> 0.02; CNBX / HCMC / RWAX /
-# ENDV print 0.0001 <-> 0.0002 every few days), so a "factor" there is tick noise, not a basis. Compared
-# with a float32 allowance (``_above_floor``): the vendor's closes are float32, so 0.02 is stored as
-# 0.0199999995 and must still read as two cents.
+# MIN_CLOSE — the TICK floor: both closes of a boundary must be at least two cents. Below that a
+# single one-cent quote increment is itself a x1.5..x2 move, so a "factor" there is tick noise, not
+# a basis. Compared with a float32 allowance (``_above_floor``): the vendor's closes are float32, so
+# 0.02 is stored as 0.0199999995 and must still read as two cents.
 MIN_CLOSE = 0.02
-# ISLAND_MAX_BARS — the farthest the inverse boundary may sit from the first (the island's maximum length).
-# The measured islands are 1-2 bars; 30 bars (~six weeks of sessions) is generous headroom for a vendor
-# that leaves a longer stretch on the old basis, while keeping a genuine move and its unrelated reversal
-# months later from pairing up.
+# ISLAND_MAX_BARS — the farthest the inverse boundary may sit from the first (the island's maximum
+# length). 30 bars (~six weeks of sessions) is headroom for a vendor that leaves a longer stretch on
+# the old basis, while keeping a genuine move and its unrelated reversal months later from pairing
+# up.
 ISLAND_MAX_BARS = 30
-# PAIR_TOL — how closely the island's two boundary factors must agree (multiplicatively): the second must
-# undo the first to within x1.5 either way. MEASURED on the 2026-10-16 islands: products 0.87..1.14 (the
-# genuine moves on the two boundary days are what keep it from being exactly 1).
+# PAIR_TOL — how closely the island's two boundary factors must agree (multiplicatively): the second
+# must undo the first to within x1.5 either way (the genuine moves on the two boundary days keep the
+# product from being exactly 1).
 PAIR_TOL = 1.5
 # FLANK_BARS — how many bars on each side form a level (median) for the volume test. Five sessions is a
 # week: enough that one spike day cannot decide the median, short enough to stay on one basis. A flank
@@ -133,11 +58,9 @@ PAIR_TOL = 1.5
 # level beside it, so its boundaries are not judged.
 FLANK_BARS = 5
 MIN_LEVEL_BARS = 3
-# MIN_DOLLAR_VOLUME — the liquidity floor: both levels (median close x median volume) must trade at least
-# $1,000 a day. A name that changes hands for tens of dollars a day (MVNC: 2..362 shares at ~$0.30) prints
-# at whatever price the one order takes, so its "level" is noise and its volume cannot carry a basis.
-# MEASURED margin on 2026-10-16: the thinnest TRUE finding traded $6.6K a day (DUKR, outside level), the
-# rejected thin island $21.
+# MIN_DOLLAR_VOLUME — the liquidity floor: both levels (median close x median volume) must trade at
+# least $1,000 a day. A name that changes hands for tens of dollars a day prints at whatever price
+# the one order takes, so its "level" is noise and its volume cannot carry a basis.
 MIN_DOLLAR_VOLUME = 1_000.0
 # BETA — the inverse-volume test. ``beta = -log(V) / log(K)``: 1.0 = the volume level moved by exactly the
 # inverse of the price factor (the textbook split), 0 = volume did not move, negative = volume moved WITH
@@ -145,16 +68,13 @@ MIN_DOLLAR_VOLUME = 1_000.0
 # volume move be at least half the price factor in log terms, so a doubling on flat-to-slightly-lower volume
 # (a squeeze's continuation day) cannot pass; BETA_MAX = 3.0 refuses a volume move wildly out of scale with
 # the price factor (a one-day flash crash on a x100 volume spike). Both are judged on the FLANK-MEDIAN
-# levels, never on single bars. MEASURED 2026-10-16: the true findings' beta ran 0.53..1.56; BETA_MAX
-# changed nothing that night (kept as a physical-plausibility bound), and BETA_MIN cost two true EVENTS on
-# names flagged anyway (BURU 09-02, LRHC 08-11 — post-split volume fell by less than half the factor).
+# levels, never on single bars.
 BETA_MIN = 0.5
 BETA_MAX = 3.0
-# FLAP_RECENT_DAYS — a flap stays flagged while its latest basis change is at most this old. The vendor
-# flips SLOWLY: MEASURED on MPU, a bar went x20 on 09-16, back on 09-18 and x20 again on 10-15 — 27 days
-# between flips. 90 days is three such gaps, so a slow flapper stays ONE standing row instead of dropping
-# out between flips and re-paging as "new" every month; a vendor that has held one basis for a quarter of
-# nightly pulls has, for now, stopped (the row ages out, and pages again as new if it ever resumes).
+# FLAP_RECENT_DAYS — a flap stays flagged while its latest basis change is at most this old. The
+# vendor can flip weeks apart, so a long window keeps a slow flapper ONE standing row instead of
+# dropping out between flips and re-paging as "new"; a vendor that has held one basis for a quarter
+# has stopped (the row ages out, and pages again as new if it ever resumes).
 FLAP_RECENT_DAYS = 90
 # DATES_CAP — at most this many of a defect's affected dates ride the artifact (the most recent ones — the
 # bars the detectors read first); ``events`` always carries the full count, so a cut is visible.
@@ -162,12 +82,9 @@ DATES_CAP = 12
 
 
 def window_days(cfg: CallConfig | None = None) -> int:
-    """The scan's CALENDAR window: the widest price lookback any call-path detector reads tonight — the
-    52-week breakout, the 200-day SMA / laggard reads and the core breakdown all pull ~430 calendar days,
-    the volume breakout 120. A basis defect anywhere inside that span can distort a detector tonight (a
-    fake breakout, a poisoned 52-week high, a 200-day SMA averaged over two bases); one older than every
-    lookback cannot touch the call. Read off the config (never a second copy of the numbers), so widening a
-    lookback widens the monitor with it."""
+    """The scan's CALENDAR window: the widest price lookback any call-path detector reads, off the
+    config, so widening a lookback widens the monitor with it. A defect older than every lookback
+    cannot touch the call."""
     from domain.config import DEFAULT_CONFIG
 
     c = cfg or DEFAULT_CONFIG
@@ -180,13 +97,9 @@ def window_days(cfg: CallConfig | None = None) -> int:
 
 
 def view_lookback_days(cfg: CallConfig | None = None) -> int:
-    """The longest price lookback ANY reader takes on one night — what the settle check reads behind each
-    night: the max DECLARED ``fact_price_eod`` horizon over every registered reader, the call path's (the
-    52-week high, the 200-day average, the 8-day high, the 10-day return: ``window_days``) and the display
-    columns' (the SMA-position history reads further back) alike. Read off the horizon registry
-    (``signals.horizons``), never a second copy of the numbers, and never shorter than ``window_days``. A
-    lazy import: the registry is the one thing this monitor reads from ``signals/`` (a declaration, not a
-    detector)."""
+    """The longest price lookback any reader takes on one night, which the settle check reads behind
+    each night: the max declared ``fact_price_eod`` horizon over the call and display readers
+    (``signals.horizons``, imported lazily), never shorter than ``window_days``."""
     from domain.config import DEFAULT_CONFIG
     from signals.horizons import call_horizons, display_horizons
 
@@ -221,12 +134,10 @@ class Finding:
 
 @dataclass(frozen=True)
 class SplitDefect:
-    """One flagged (security, kind): every finding of that kind on the name folded into one row. ``key``
-    (``kind:security_id``) is the cross-run diff key — never the ticker (a ticker-less name must still page,
-    and a ticker can change under a name). ``dates`` holds at most ``DATES_CAP`` of the most recent affected
-    dates; ``events`` is the full count, so a cut is visible. ``factor`` is the median step over the
-    findings, rounded to two decimals. ``evidence`` (a flap the settle check KEPT) says which reader saw two
-    bases — the night and the two bases its view mixed, or the newest tape's own break; ``None`` otherwise.
+    """One flagged (security, kind), every finding of that kind folded into one row. ``key`` is the
+    cross-run diff key, never the ticker (a ticker can change). ``dates`` holds at most
+    ``DATES_CAP`` recent dates, ``events`` the full count; ``factor`` is the median step.
+    ``evidence`` says which reader saw two bases for a flap the settle check kept, else ``None``.
     """
 
     security_id: UUID
@@ -334,14 +245,10 @@ def _range(side: Sequence[TapeBar]) -> float:
 def _inverse_volume(
     inside: Sequence[TapeBar], outside: Sequence[TapeBar], *, ranged: Sequence[Sequence[TapeBar]]
 ) -> tuple[float, float] | None:
-    """The level test shared by islands and cliffs: ``(K, beta)`` when ``inside``'s median close differs
-    from ``outside``'s by ``K >= K_MIN``, its median volume moved the OTHER way by
-    ``beta in [BETA_MIN, BETA_MAX]``, both levels trade at least ``MIN_DOLLAR_VOLUME`` a day, and every
-    side in ``ranged`` moved by less than ``K`` within itself (a basis step DOMINATES the genuine movement
-    around it; a pump-and-fade whose own swing exceeds its "step" is a move, not a basis). Else None — and
-    missing closes or volumes on either side are None too: without both levels the inverse-volume evidence
-    does not exist, and a flag needs it. Levels are medians over the bars that carry the field (a
-    zero-volume day is no volume level, not a level of zero)."""
+    """The level test shared by islands and cliffs: ``(K, beta)`` when the median closes differ by
+    ``K >= K_MIN``, the median volume moved the other way with ``beta`` in ``[BETA_MIN, BETA_MAX]``,
+    both levels trade at least ``MIN_DOLLAR_VOLUME`` a day, and every side in ``ranged`` moved by
+    less than ``K`` within itself. Else ``None``, also when either side lacks a level."""
     c_in, c_out = _level(inside, "close"), _level(outside, "close")
     v_in, v_out = _level(inside, "volume"), _level(outside, "volume")
     if not (c_in and c_out and v_in and v_out):
@@ -363,14 +270,9 @@ def _inverse_volume(
 def tape_findings(bars: Sequence[TapeBar]) -> list[Finding]:
     """The ISLAND and CLIFF findings on one security's latest-version tape (ascending by date). Pure.
 
-    1. Every adjacent pair is tested as a candidate boundary (``_is_boundary``).
-    2. Each boundary, in date order, looks for the NEAREST later boundary within ``ISLAND_MAX_BARS`` that
-       moves the other way by about the same factor (``PAIR_TOL``). A pair is an island candidate: the bars
-       between are tested against their flanks (``FLANK_BARS`` each side, never crossing another boundary)
-       and flag only on the inverse-volume level test. A pair that FAILS it is a genuine spike and
-       reversal — neither boundary is then judged as a lone cliff.
-    3. A boundary with no partner is judged as a lone cliff — only an UP boundary (see the module
-       docstring), by the same level test over ``FLANK_BARS`` before vs ``FLANK_BARS`` from it.
+    A boundary paired with a later inverse one is judged only as an island; a pair that fails the
+    level test is a genuine spike and reversal. A lone DOWN boundary is never flagged: it looks like
+    a crash.
     """
     bars = [b for b in bars if b.close is not None and b.close > 0]
     cut = {i for i in range(1, len(bars)) if _is_boundary(bars[i - 1], bars[i])}
@@ -432,11 +334,9 @@ def flap_findings(
 ) -> list[Finding]:
     """The FLAP finding on one security's version history (``d`` -> its versions, any order). Pure.
 
-    A bar FLAPS when its consecutive versions (ordered by ``recorded_at``) carry a basis change of at least
-    ``K_MIN`` in BOTH directions — the vendor changed the basis and then changed it back — and the latest
-    such change was recorded on or after ``flap_since`` (the market date of ``recorded_at``). One finding
-    per security folds every flapping bar: ``dates`` are the bars, ``factor`` the median step. A bar
-    re-based ONCE (the honest split re-version) never flags."""
+    A bar flaps when its consecutive versions moved by at least ``K_MIN`` in both directions, the
+    latest such change recorded on or after ``flap_since``. One finding folds every flapping bar. A
+    bar re-based once (the honest split re-version) never flags."""
     dates: list[date] = []
     ks: list[float] = []
     for d, versions in history.items():
@@ -489,7 +389,7 @@ def fold(security_id: UUID, ticker: str | None, findings: Iterable[Finding]) -> 
     return out
 
 
-# --- SETTLED: a flap no reader saw on two bases (the module note; 2026-10-23) ---------------------------
+# --- SETTLED: a flap no reader saw on two bases ---------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -507,11 +407,10 @@ class PublicVersion:
 
 @dataclass(frozen=True)
 class MixedView:
-    """The first night a history view read TWO bases: on ``night`` its lookback held ``events`` bar(s) (the
-    most recent ``dates``) at ``other`` x the newest-version tape while the rest sat at ``majority`` x it.
-    ``nights`` = how many nights in the window read a mixed lookback. ``example`` = one off-basis bar as
-    ``(d, the close the view read, the newest close)``, both put on that night's scale
-    (``domain.splits.on_view_scale``)."""
+    """The first night a history view read two bases: ``events`` bar(s) at ``other`` x the newest
+    tape beside the rest at ``majority`` x it. ``nights`` counts the mixed nights in the window;
+    ``example`` is one off-basis bar as ``(d, the close the view read, the newest close)`` on that
+    night's scale."""
 
     night: date
     majority: float
@@ -554,17 +453,15 @@ class Settle:
     mixed: MixedView | None = None
 
 
-# "every night" = each night's HISTORY view as the platform reads it (the public clock, the operator's rule
-# for judging history, 2026-10-21) — not the record-clock call logged that night, which is bookkeeping
+# "every night" = each night's HISTORY view on the public clock (invariant #1), not the record-clock
+# call logged that night, which is bookkeeping
 SETTLED_REASON = (
     "the stored history changed basis and back, but every night's view reads a single basis"
 )
 
 
 def view_known_at(night: date) -> datetime:
-    """The ``known_at`` a HISTORY view of ``night`` reads with — the night cap the serve recomputes, the
-    Scoreboard drawer and the backfill share (``domain.market_time.known_at_for_asof``): what was public
-    by the end of that night (EDGAR's next open, F6)."""
+    """The ``known_at`` a history view of ``night`` reads with (``known_at_for_asof``)."""
     from domain.market_time import known_at_for_asof
 
     return known_at_for_asof(night)
@@ -581,31 +478,11 @@ def settle_flap(
     store_through: date | None = None,
     known_at: Callable[[date], datetime] | None = None,
 ) -> Settle:
-    """Did any READER see this flapping name's tape on two bases? Pure over its inputs.
+    """Did any reader see this flapping name's tape on two bases? Pure over its inputs.
 
-    ``versions`` = every stored version of every bar a view in the window can read (``d`` from
-    ``asof - window - lookback`` through ``asof``), each with its public instant; ``split_rows`` = the split
-    list's current reading and ``store_through`` the scale the stored values are on (``on_view_scale``'s
-    inputs, used for the evidence only — see 3). A flap stays a DEFECT when:
-
-    1. the NEWEST-version tape in the window (what the live call reads) carries an island or a cliff
-       (``tape_findings``); or a flapping bar's newest close sits ``K_MIN`` or more from BOTH neighboring
-       bars' newest closes (a basis step at the bar itself the level gates might not judge — the data flag's
-       own S2 rule); or
-    2. on some NIGHT in ``[asof - window, asof]`` (every calendar day: a view can be read for any as-of), the
-       history view — each bar's newest version public by ``known_at(night)``, the view's own pick — read a
-       ``lookback``-day lookback with a bar on another basis than the rest: its close over the newest
-       version's close differs from the night's median such ratio by ``K_MIN`` or more. The newest tape is
-       one basis (1 failed), so a night whose ratios agree read one basis, whatever that basis was (a
-       wholesale re-base reads x0.1 on every bar — one basis). Bars under the tick floor are not judged
-       (``MIN_CLOSE``, the detectors' rule).
-    3. Why the RAW ratio is the view's: ``domain.splits.on_view_scale`` multiplies a bar's every version by
-       the same factor (it depends only on the bar's date, the store's scale and the view's day), so the
-       ratio of two versions of one bar is the same on the view's scale — the listed splits act on the
-       verdict through the public instants alone (a bar before a listed split reads its NEWEST version on
-       every night, ``db.public_clock``). ``on_view_scale`` puts the evidence on the night's scale.
-
-    Otherwise SETTLED. The reason names the night and the two bases (2), or the newest tape's break (1).
+    A defect when the newest tape in the window breaks, or when some night's history view read a bar
+    whose ratio to its newest version is ``K_MIN`` or more off that night's median ratio. Else
+    settled. ``split_rows`` and ``store_through`` only scale the evidence.
     """
     ka = known_at or view_known_at
     days = sorted(d for d, vs in versions.items() if vs)
@@ -768,14 +645,10 @@ def scan_split_defects(
     window: int | None = None,
     flap_recent_days: int = FLAP_RECENT_DAYS,
 ) -> tuple[SplitDefect, ...]:
-    """Every split-basis defect on the active basket union's tapes, as of ``asof``. TWO windowed queries
-    (the latest-version tape, and the version history of recently re-versioned bars) — never a per-name
-    walk — then the pure detectors per security. SELECTs only; transaction control is the caller's
-    (``run_split_scan`` opens its own ``read_only`` connection). Ordered by ticker (then id), kinds in
-    KINDS order.
-
-    ``window`` (calendar days, default ``window_days()``) bounds both reads; ``flap_recent_days`` bounds
-    how old a flap's latest change back may be."""
+    """Every split-basis defect on the active basket union's tapes, as of ``asof``: two windowed
+    SELECTs, never a per-name walk, then the pure detectors. The caller owns the transaction.
+    Ordered by ticker, kinds in KINDS order. ``window`` is calendar days (default
+    ``window_days()``)."""
     span = window if window is not None else window_days()
     since = asof - timedelta(days=span)
     flap_since = asof - timedelta(days=flap_recent_days)
@@ -821,10 +694,9 @@ def read_public_tapes(
     asof: date,
     since: date,
 ) -> dict[UUID, PublicTape]:
-    """Every stored version of every bar dated ``since..asof`` for ``security_ids``, each with its PUBLIC
-    instant — ``db.public_clock.public_versions_sql``, the ONE builder every history view and the backtest's
-    public mirror run (a bar before a listed split has every version public at its session settle; any
-    other re-version from its own ``recorded_at``). ONE SELECT; an entry for every id that has a bar.
+    """Every stored version of every bar dated ``since..asof`` for ``security_ids``, each with its
+    public instant (``db.public_clock.public_versions_sql``, as the history views read). One SELECT;
+    an entry for every id that has a bar.
     """
     from psycopg import sql
 
@@ -875,11 +747,10 @@ def settle_split_defects(
     lookback: int | None = None,
     flap_recent_days: int = FLAP_RECENT_DAYS,
 ) -> tuple[tuple[SplitDefect, ...], tuple[SettledDefect, ...]]:
-    """Split the scan's rows into the ones some reader saw (``kept``, order preserved — a kept flap carries
-    its ``evidence``) and the SETTLED flaps (``settle_flap``). Islands and cliffs are kept as they are (they
-    are findings on the newest tape). The cost is bounded by the detectors: only the flagged FLAP names are
-    read — two SELECTs (their public-clock versions, the split list) — and a name the read finds no bar for
-    stays a defect (nothing to judge on is never "settled"). SELECTs only; the caller owns the transaction.
+    """Split the scan's rows into ``kept`` (order preserved; a kept flap carries its ``evidence``)
+    and the settled flaps (``settle_flap``). Islands and cliffs are always kept. Only flagged flap
+    names are read; one the read finds no bar for stays a defect. SELECTs only; the caller owns the
+    transaction.
     """
     from repositories import split_repo
 
@@ -942,17 +813,10 @@ def settle_split_defects(
 
 @dataclass
 class SplitScan:
-    """One pass's split-basis monitor outcome — what rides the artifact (``payload``), the printed report
-    (``report_lines``) and the R4 page. ``evaluated`` = the scan RAN (a live pass whose read succeeded);
-    ``error`` = why it did not, on a live pass (a broken monitor is reported, never silently absent — the
-    self-audit fails on it). ``new`` are the defects whose key was absent from the previous evaluated pass
-    (``previous_split_defects``) — what PAGES, once; ``known`` counts the rest (one quiet line).
-
-    ``defects`` are the rows some reader saw (``settle_split_defects``' kept rows); ``settled`` the flaps no
-    reader saw on two bases — named on the artifact and Admin, never paged, never in the diff baseline (so a
-    settled flap that later turns into a real defect pages then, once). ``settle_error`` = the settle check
-    could not run: every flap then stays a defect (today's loud behavior), never silently settled.
-    ``settle_duration_s`` is the check's share of ``duration_s``."""
+    """One pass's split-basis monitor outcome. ``evaluated``: the scan ran; ``error``: why it did
+    not on a live pass. ``new``: defects absent from the previous evaluated pass (what pages, once).
+    ``settled``: flaps no reader saw on two bases, never paged and never in the diff baseline.
+    ``settle_error``: the settle check could not run, so every flap stays a defect."""
 
     evaluated: bool = False
     defects: tuple[SplitDefect, ...] = ()
@@ -973,10 +837,8 @@ class SplitScan:
         return tuple(d.label for d in self.new)
 
     def payload(self) -> dict:
-        """The run artifact's split keys (FLAT, beside ``tape_stale_new`` / ``name_errors_new``). Every
-        reader uses ``.get``: an artifact written before T4 lacks them and reads as "not evaluated", never
-        as an alarm and never as an unparseable row (one written before the settle check lacks
-        ``split_settled``: nothing settled)."""
+        """The run artifact's split keys (flat). Readers use ``.get``: an artifact without them
+        reads as "not evaluated", never as an alarm."""
         return {
             "split_evaluated": self.evaluated,
             "split_error": self.error,
@@ -1028,13 +890,10 @@ def run_split_scan(
     previous: Callable[[], set[str] | None],
     clock: Callable[[], float],
 ) -> SplitScan:
-    """The nightly unit: scan (its own connection, ``read_only``), settle the flaps no reader saw
-    (``settle_split_defects``, same connection), then diff the KEPT rows against the previous evaluated
-    pass. FAIL-OPEN for the pass, LOUD for the operator: a scan that raises returns ``evaluated=False``
-    with the ``error`` (the self-audit fails on it and pages), never an exception into the cron; a settle
-    check that raises keeps EVERY row a defect (``settle_error``) — it can only ever quiet a row it judged.
-    A ``--no-live`` pass does not scan (it never re-pulled the tapes, and it must never become the diff
-    baseline). ``previous`` is called only after a successful scan (a failed one diffs nothing)."""
+    """The nightly unit: scan on a ``read_only`` connection, settle the flaps, then diff the kept
+    rows against the previous evaluated pass. Fail-open for the pass, loud for the operator: a scan
+    that raises returns ``evaluated=False`` with the ``error``; a settle check that raises keeps
+    every row a defect. A ``--no-live`` pass does not scan."""
     span = window_days()
     if not allow_live:
         return SplitScan(window_days=span)

@@ -1,13 +1,9 @@
-"""New IPOs Radar reader — display-only, pull-only, ZERO live SEC fetches.
+"""New IPOs Radar reader: display-only, pull-only, no live SEC fetches.
 
-Reads stored ``S-1`` / ``S-1/A`` / ``F-1`` / ``F-1/A`` filings from ``fact_filing_index`` and
-``security_business_profile`` (under ``DATA_TENANT_ID``), suppresses secondary offerings by
-established filers (any issuer with a prior ``10-K`` / ``20-F`` / ``40-F`` / ``10-Q`` strictly
-before the S-1/F-1 filing date), excludes blank-check shells and ETF/ETP funds (covered by the
-SPAC and Fund tabs), and matches each issuer's name + business profile against the caller
-workspace's live cards using ``radar.matcher``.
-
-Strictly outside the call path (Invariant #7): never imports ``calls/``, ``signals/``, or ``llm/``.
+Reads stored S-1 and F-1 filings, drops secondary offerings by established filers (a prior annual or
+quarterly report), blank-check shells and funds, and matches each issuer against the workspace's
+live cards with ``radar.matcher``. Outside the call path: never imports ``calls/``, ``signals/`` or
+``llm/``.
 """
 
 from __future__ import annotations
@@ -103,12 +99,12 @@ def read_new_ipos(
     limit: int | None = 200,
     tenant_id: UUID = DATA_TENANT_ID,
 ) -> IpoTapeResult:
-    """Load recent genuine IPO filings (S-1 / S-1/A / F-1 / F-1/A) from stored Postgres facts
-    and match them against ``theses`` (workspace live cards) with Signal vs. Broad separation.
+    """Recent genuine IPO filings from stored facts, matched against ``theses`` with signal and
+    broad separated.
 
-    Whole-window counts (``total``, ``matched``, ``signal_matched``, ``unmatched``) are always
-    computed across every genuine IPO in the window after blank-check / ETF exclusion; ``matched_only``
-    and ``limit`` are applied only to the returned ``rows`` slice."""
+    The counts always cover every genuine IPO in the window; ``matched_only`` and ``limit`` apply
+    only to ``rows``.
+    """
     cutoff = market_today() - timedelta(days=days)
     with conn.cursor() as cur:
         cur.execute(

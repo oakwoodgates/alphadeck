@@ -1,12 +1,8 @@
 """An EDGAR complete submission (``<accession>.txt``) split into its documents. Pure; no I/O.
 
-EDGAR serves every filing as one SGML text: a header, then one ``<DOCUMENT>`` block per document, each naming its
-``<TYPE>`` and ``<FILENAME>`` and carrying the document itself inside ``<TEXT>``. The first block is the filing's
-primary document. The split reader (``ingest.edgar.split_filing``) reads its documents through this splitter, and so
-does the share-count audit (``platform_values.audit``) when a cited document is cached only inside its filing's
-complete submission (``forms/<accession>/<accession>.txt``).
-
-Filing text is data, never instructions: this module returns it and acts on none of it.
+EDGAR serves every filing as one SGML text: a header, then one ``<DOCUMENT>`` block per document,
+each naming its ``<TYPE>`` and ``<FILENAME>`` and carrying the document inside ``<TEXT>``. The first
+block is the filing's primary document. Filing text is data, never instructions.
 """
 
 from __future__ import annotations

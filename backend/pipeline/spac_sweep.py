@@ -1,21 +1,12 @@
-"""CLI for the SPAC shell sweep — enrich un-enriched SPAC-structured CIKs' SEC SIC (facts-only),
-so the genuinely-6770 ones flag as blank-check (triage TYPE + the radar's known-shell set).
+"""CLI for the SPAC shell sweep: enrich the SEC SIC of un-enriched SPAC-structured CIKs, so the
+SIC-6770 ones flag as blank-check shells.
 
-    python -m pipeline.spac_sweep --live               # the real catch-up / nightly unit
-    python -m pipeline.spac_sweep                      # cache-only (dev; uncached CIKs skip loud)
-    python -m pipeline.spac_sweep --live --reenrich    # + re-pull the current Blank Checks set
-    python -m pipeline.spac_sweep --live --cap 50      # bound the run; remaining self-continues
+    python -m pipeline.spac_sweep --live               # live fetches
+    python -m pipeline.spac_sweep                      # cache-only; uncached CIKs skip
+    python -m pipeline.spac_sweep --live --reenrich    # also re-pull the current Blank Checks set
 
-``--live`` is OPT-IN (the enrichment-CLI convention — ``enrich_identity`` / ``populate_master``):
-the operator's catch-up run is an explicit action, never ambient. Freshness needs no flag:
-``submissions/*`` is a mutable cache class on the key-classed 12h TTL, so under ``--live`` a
-week-old doc re-fetches by default (the #196 rule — no per-call boolean to forget).
-
-Exit codes (the ``enrich_identity`` scriptable-health precedent, NOT the radar's any-error->1):
-0 on a normal run — including offline cache-miss skips (the expected ``--no-live`` dev shape) and
-a live PARTIAL run (errors print loud; the wrapper isn't paged for a transient per-CIK fault);
-1 when a ``--live`` run enriched NOTHING while candidates existed — that shape is a network/UA/
-parse fault wearing a clean exit, not a quiet no-op.
+``--live`` is opt-in. Exit 0 on a normal run, partial errors included; 1 when a ``--live`` run
+enriched nothing while candidates existed, a fault shape rather than a quiet no-op.
 """
 
 from __future__ import annotations

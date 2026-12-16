@@ -1,21 +1,10 @@
-"""The operator-decisions log (decision capture) — the append-only writer + the derived-position read.
+"""The operator-decisions log: the append-only writer and the derived-position read.
 
-The log is the SOURCE OF TRUTH for a thesis's position: ``derived_position`` nets the non-voided
-take/close events as-of BOTH time axes (``decision_date`` = valid time, ``recorded_at`` = transaction
-time — the #1 discipline: a replayed past call never sees a later-logged fill), and
-``effective_position`` applies the precedence rule — ANY decision rows make the log authoritative
-(including "net closed → None"); a thesis with no rows falls back to the seed-era
-``thesis.position_*`` columns (the HIMS demo). Rationale for the log-over-columns design: the promote
-upsert overwrites those columns from a request that never carries them (a narrative edit would
-silently close a stored position), and a position open/close is temporal — never UPDATE-in-place.
-
-One open position per thesis (gate-1 v1): the position is the LATEST non-voided take/close event —
-a take opens, a close closes; the API layer enforces take-only-when-flat / close-only-when-open.
-
-ONE CLOCK on the transaction axis: ``recorded_at`` is stamped by Postgres, so an unpinned read takes
-its ``recorded_at <=`` bound from Postgres too (``clock_timestamp()``), never ``datetime.now()`` on
-the app host — see ``derived_position`` for the two-clock trap that rule closes.
-"""
+The log is the source of truth for a thesis's position: ``derived_position`` nets the non-voided
+take/close events on both time axes (invariant #1), and ``effective_position`` makes any decision
+row authoritative, falling back to the ``thesis.position_*`` columns only for a thesis with none.
+One open position per thesis. An unpinned read bounds ``recorded_at`` by the database clock, never
+the app host's."""
 
 from __future__ import annotations
 
@@ -122,33 +111,11 @@ def derived_position(
     known_at: datetime | None = None,
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> tuple[Position | None, bool]:
-    """The log-derived position as-of: ``(position, any_rows)``.
-
-    Nets the non-voided take/close events with ``decision_date <= asof`` AND ``recorded_at <=
-    known_at`` (both axes — no lookahead): the latest such event decides — a take → an open
-    ``Position(entry_price=price, opened_on=decision_date, security_id=row's name — None on a
-    thesis-level take)``; a close → ``None``. ``any_rows`` is
-    True when the thesis has ANY decision row at all (regardless of the as-of window) — the
-    precedence signal ``effective_position`` uses, so a logged-then-closed position does NOT fall
-    back to the stale seed columns. Voids recorded after ``known_at`` do not yet apply (a replay
-    sees the log exactly as it stood).
-
-    ONE CLOCK FOR THE TRANSACTION AXIS (the two-clock trap — a fixed flake, do not re-introduce).
-    ``known_at=None`` means "the log as it stands", and that bound is supplied by the DATABASE
-    (``clock_timestamp()``), never by ``datetime.now()`` on the app host. ``recorded_at`` is stamped
-    by the Postgres clock (``DEFAULT now()``, migration 0019), so defaulting the bound to the HOST
-    clock compared two independent clocks: when the DB clock ran fractionally ahead, a row appended
-    milliseconds earlier read as *not yet recorded* and vanished from its own log. That is not
-    hypothetical — measured on the dev box, the DB clock ran ~0.2-0.6 ms ahead of the host while the
-    whole append-then-read window was only ~0.5-1.5 ms, and the filter is exact to the microsecond;
-    it surfaced once as a full-suite-only flake in the pinned-``known_at`` decisions test, and it
-    would have bitten ``POST /decisions`` the same way (a close 422-ing "no open position to close"
-    because the take it should see is invisible). ``clock_timestamp()`` (the statement instant), NOT
-    ``now()`` (the TRANSACTION-start instant): any row this statement's snapshot can see was
-    committed before the statement ran, so its ``recorded_at`` is necessarily <=
-    ``clock_timestamp()`` — a read in a long-open transaction can't lose a concurrently-committed
-    append. An explicitly PASSED ``known_at`` is untouched: replay still pins the transaction axis
-    exactly where the caller says."""
+    """The log-derived position as-of: ``(position, any_rows)``. The latest non-voided take/close
+    with ``decision_date <= asof`` and ``recorded_at <= known_at`` decides: a take is an open
+    ``Position``, a close ``None``. ``any_rows`` is whether the thesis has any decision row at all.
+    ``known_at=None`` is bounded by the database's ``clock_timestamp()``, never the host clock, so a
+    row just appended is never invisible."""
     with conn.cursor() as cur:
         cur.execute(
             "SELECT * FROM operator_decision WHERE thesis_id = %s AND tenant_id = %s "

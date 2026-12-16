@@ -1,19 +1,9 @@
-"""The age limit on a share count (steward W3, S20): an old count is shown as old, never offered as current.
+"""The age limit on a share count: an old count is shown as old, never offered as current.
 
-ATEYY's newest SEC count was its 20-F cover as of 2015-03-31 (174,546,476), and the extractor offered it in 2026 as a
-candidate a steward could approve. The operator's default (2026-11-30): a count older than 18 months
-(``ExtractorConfig.shares_max_age_days``, 548 days) is not offered; the company shows "no current SEC count".
-
-Two sides, one limit (rule zero: a flag, never a silent drop):
-
-- **Offering** (``apply_age_limit``, the extractor's last step): a share-count candidate dated past the limit keeps
-  its note and located passage (the steward sees the old count and where it was read) but carries no value, is
-  ``Tier.FLAG`` and wears ``no-current-sec-count``. A value-less candidate cannot be approved; the steward enters a
-  value by hand or dismisses it.
-- **Showing** (``past_age_limit``): a value already shown (applied or approved) that ages past the limit stays shown
-  and is listed for the steward as ``past-age-limit`` (the read side, in ``platform_values``).
-
-Pure: time is a parameter (``today``, the market date), never an ambient clock.
+A share-count candidate dated past ``ExtractorConfig.shares_max_age_days`` keeps its note and
+located passage but carries no value, is ``Tier.FLAG`` and wears ``no-current-sec-count``
+(``apply_age_limit``): a flag, never a silent drop. ``past_age_limit`` is the one test of the
+limit. Pure: ``today`` is a parameter, never an ambient clock.
 """
 
 from __future__ import annotations

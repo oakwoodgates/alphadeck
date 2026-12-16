@@ -1,9 +1,8 @@
-"""The What Changed dashboard's API (``docs/dashboards/what-changed.md``): one GET, a "now" view of what moved
-on the live cards between two recorded nights. It READS the live cards (``thesis_repo.list_all``, archived
-excluded by its default), the ``calls`` log (T, the baseline night, and the one row in effect per card on each
-of the two nights) and the master's tickers, then hands them to the pure compute in
-``dashboards/what_changed.py``, where every diff rule lives. Its wire models live here, not in
-``app/schemas_api.py`` (``docs/DASHBOARDS.md`` rule 8), so cutting the dashboard deletes cleanly."""
+"""The What Changed dashboard's API (``docs/dashboards/what-changed.md``): one GET, a live
+view of what moved on the live cards between two recorded nights. It reads the live cards,
+the ``calls`` log (the latest and baseline nights, and the row in effect per card on each)
+and the tickers, then hands them to the pure compute in ``dashboards/what_changed.py``,
+where every diff rule lives."""
 
 from __future__ import annotations
 
@@ -187,8 +186,9 @@ def what_changed(
 
     now = _in_effect(conn, ids, latest) if latest is not None else {}
     baseline = _in_effect(conn, ids, baseline_on) if baseline_on is not None else {}
-    # F2: a "now" view is always live, so the entry-window countdown counts from the action day (the session after
-    # the current night). `latest` can trail the night when a night recorded no change: the page is live all the same.
+    # this view is always live, so the entry-window countdown counts from the action day (the
+    # session after the current night). `latest` can trail the night when a night recorded no
+    # change: the page is live all the same.
     mclock = market_clock()
     origin = countdown_origin(mclock.night, mclock)
     sids = security_ids([*now.values(), *baseline.values()])

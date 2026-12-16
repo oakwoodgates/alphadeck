@@ -1,25 +1,11 @@
-"""The steward's "No link needed" on a predecessor-link row (migration 0234, S31 relevance) — the one writer of
-``predecessor_link_ack`` and its reads. ``company_list_repo``'s acknowledgment is the template; the master-row lock
-is ``predecessor_link_repo``'s.
+"""The steward's "No link needed" on a predecessor-link row: the one writer of
+``predecessor_link_ack`` and its reads.
 
-One append-only table, one pair of verbs, each with an exact inverse (WB#1):
-
-- ``acknowledge`` — "seen, no link needed", with the steward's REQUIRED reason. A FLAG, never a fix: it writes
-  this table only (no master column, no lineage, no fact; no call input moves). It names the row by
-  ``(security_id, member_cik, succession_accession)``, so a NEW succession report (a new accession) or a
-  re-pointed CIK is a new key and the row is owed again by itself.
-- ``revoke`` — append a ``revoke`` row naming the acknowledgment.
-
-RULES:
-
-1. Every write locks the master row ``FOR UPDATE`` first (the predecessor-link writes' lock), so two clicks on one
-   name serialize, and a link and an acknowledgment of one name never interleave.
-2. An acknowledgment refuses (``RepairConflict``) when the master's CIK is no longer the ``member_cik`` the pass
-   saw. Idempotent: an active acknowledgment of the same key comes back unchanged.
-3. A revoke applies only to an acknowledgment no revoke names; a second revoke refuses.
-
-The caller owns the transaction (commit after a successful write; roll back on an exception).
-"""
+``acknowledge`` (a required reason; writes this table only) names the row by ``(security_id,
+member_cik, succession_accession)``, so a new succession report or a re-pointed CIK is owed again.
+``revoke`` appends a row naming it (WB#1). Every write locks the master row ``FOR UPDATE``; an
+acknowledgment refuses (``RepairConflict``) when the master's CIK moved, and is idempotent. The
+caller owns the transaction."""
 
 from __future__ import annotations
 

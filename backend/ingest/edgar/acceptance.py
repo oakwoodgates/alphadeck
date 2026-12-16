@@ -1,69 +1,11 @@
-"""THE ACCEPTANCE CLOCK — which instant to store as a Form 4 / 4/A's SEC acceptance, so the filing lands on the
-right night and never early.
+"""The acceptance clock: which instant to store as a filing's SEC acceptance, on the right night
+and never early.
 
-WHY IT MATTERS. Since the public-clock rule (operator decision 2026-10-21, ``db/public_clock.py``) the stored
-``accepted`` IS the public instant of an insider fact on every history view (the Scoreboard editions, the
-drawer, a past-asof recompute, the backtest mirror) and of a 4/A record and its system decisions. A night ends
-at EDGAR's next open, 06:00 ET the next weekday (``domain.market_time.known_at_for_asof``; midnight until F6,
-2026-10-31), so a time EARLY on the right date is harmless, a LATE time past that open moves the filing to the
-next night, and an early one into the night before is a lookahead. The live nightly still reads the
-record clock for which rows are visible, but since F8 (2026-10-31) an insider cluster's own clock reads
-``accepted`` (``docs/CALL_LOGIC.md``), so a wrong time here moves a live card too.
-
-WHAT WENT WRONG (MEASURED on prod 2026-10-24, read-only). The time comes from SEC's submissions JSON
-(``acceptanceDateTime``), and from about 2026-10-23 04:00 ET that list became inconsistent PER FILING: every
-capture since (onboarding loads, the 10-23 nightly) stored 25-45% of accessions at an hour EDGAR is closed
-(before 06:00 or after 22:00 ET), mostly +4 h / +5 h late; the captures of 10-20..10-22 were clean. Checked
-against SEC's own filing header (``ACCEPTANCE-DATETIME`` in ``<accession>-index-headers.html``, ET wall
-clock): 0000902664-25-005199 was filed 2025-12-04, its header says 19:00:20 ET, and today's list says
-2025-12-05T05:00:20Z = 00:00:20 ET the NEXT day — a night late. 5,776 stored accessions sit a night late.
-
-THE RULE (``resolve_acceptance``):
-
-1. TRUST the listed time when its ET date equals the listed ``filingDate`` AND its ET time is within EDGAR's
-   hours, 06:00-22:00 inclusive (``listed_is_trusted``). A Form 3/4/5 accepted up to 22:00 is filed that
-   business day (Regulation S-T 13(a)(4)), so a true Form 4 acceptance always passes.
-2. Otherwise READ THE FILING'S OWN HEADER (``read_header_acceptance``): one small, immutable document through
-   the ``EdgarClient`` — the global SEC budget, cached forever under ``forms/<accession>/`` (the immutable key
-   class, the same key ``statement_sources`` reads), ET -> UTC with zoneinfo (EST and EDT both right).
-3. Header unreadable (a cache miss without live pulls, a 404, no parseable field): the END of the filing date
-   in ET (23:59:59 ET as UTC, ``filing_date_bound``). Never early — an acceptance is on or before its filing
-   date — and always on the right night. Never NULL for this case: a NULL makes the public clock fall back to
-   ``min(recorded_at)``, which for a cold-walked old filing is today.
-
-Two degenerate inputs keep their old behavior, with no header read: NO listed time -> ``None`` (the row stays
-NULL and visible, #9 — the NULL backfill, ``pipeline.backfill_accepted``, is its repair), and a listed time
-with no filing date to judge it by -> the listed time, unchecked. EDGAR lists both on every row (the 0.66% of
-NULL insider facts on prod predate the capture, migration 0040); these are fixture shapes.
-
-THE REQUEST-FREE READS (never a header fetch):
-
-- ``trusted_listed`` — the listed time only when trusted, else ``None``: the 4/A linker's order map of the
-  ORIGINALS (``ingest.edgar.form4a.accepted_times``). An untrusted original is left out, so the order test
-  falls back to the filing dates (unknown = keep the candidate, #9) instead of being refused on a late time.
-- ``request_free_acceptance`` — the companyfacts gate (``ingest/edgar/companyfacts_gate.py``), which reads the
-  index from disk by design: the earlier of the listed time and the filing-date bound (a trusted time is
-  already the earlier). See that function for why the earlier, not the bound alone.
-
-Pure except ``read_header_acceptance`` (one client read). One home: every leg that stores a listed acceptance
-and the repair (``pipeline/backfill_accepted.py --drift``) call it, so they cannot drift.
-
-THE PUBLIC DATE OF A FILING (F7, rule ``2026-11-filings-dated-by-acceptance``) — 8-K, 13D/G, 10-Q / 10-K.
-``resolve_public_acceptance`` adapts the rule above to the forms whose filing date ROLLS: Regulation S-T Rule
-13(a)(2) deems a filing submitted after 17:30 ET filed on the NEXT business day, though EDGAR disseminates it
-that evening (13(a)(4) gives Forms 3/4/5 — and, since 2024, Schedules 13D/G — a 22:00 cutoff instead). So:
-
-1. TRUST the listed time when it passes the test above, OR when its ET date is the business day BEFORE the
-   filing date and its ET time is 17:30-22:00 (``listed_is_trusted_rolled``; no holiday calendar exists for
-   SEC business days, so at most one weekday may sit between the two dates — a holiday — and none on a weekend).
-2. Otherwise the filing's own header — from the CACHE only (``cached_header_acceptance``), never a request:
-   the 8-K tape is built from the submissions index alone, and this rule adds no SEC traffic. A header time
-   must pass the same test.
-3. Otherwise NO acceptance (``None``, ``SOURCE_FILED``): the filing date stands, exactly as before F7 — late,
-   never early. (Unlike a Form 4 there is no bound to store: these tables fall back to the filing date.)
-
-``public_date`` turns a trusted acceptance into the row's ``valid_from``: its NIGHT (F6,
-``domain.market_time.edgar_night`` — for a trusted time, its date in MARKET time), else the filing date.
+SEC's listed ``acceptanceDateTime`` can disagree with its filing date. ``resolve_acceptance``
+(Forms 4 and 4/A) trusts the listed time, else reads the filing's header, else stores the end of
+the filing date in ET. ``resolve_public_acceptance`` (forms whose filing date rolls after 17:30
+ET) trusts the listed or cached header time, else stores none.
+``public_date`` turns an acceptance into a row's ``valid_from``.
 """
 
 from __future__ import annotations
@@ -101,10 +43,10 @@ SOURCE_BOUND = "bound"  # the end of the filing date, ET (rejected, and the head
 SOURCE_UNCHECKED = "unchecked"  # a listed time with no filing date to judge it by — kept as given
 SOURCE_MISSING = "missing"  # no listed time and no filing date: nothing to store (NULL)
 SOURCE_FILED = (
-    "filed"  # F7: no trusted time (listed or cached header) — the filing date stands (NULL stored)
+    "filed"  # no trusted time (listed or cached header): the filing date stands and NULL is stored
 )
 
-# Regulation S-T Rule 13(a)(2): submitted after 17:30 ET -> deemed filed the next business day (F7)
+# Regulation S-T Rule 13(a)(2): submitted after 17:30 ET -> deemed filed the next business day
 FILING_DATE_ROLL = time(17, 30)
 
 _HEADER_FIELD = re.compile(r"ACCEPTANCE-DATETIME(?:>|&gt;)\s*(\d{14})")
@@ -151,7 +93,8 @@ def _as_instant(listed: str | datetime | None) -> datetime | None:
 
 
 def parse_filing_date(filed: str | date | None) -> date | None:
-    """EDGAR's ``filingDate`` ("2025-12-04") as a date; ``None`` when absent or unreadable."""
+    """EDGAR's ``filingDate`` (an ISO date string, or a date) as a date; ``None`` when absent or
+    unreadable."""
     if isinstance(filed, datetime):
         return filed.date()
     if isinstance(filed, date):
@@ -207,10 +150,9 @@ def header_cache_key(accession: str) -> str:
 
 
 def _unreadable(e: Exception) -> bool:
-    """Is ``e`` one header's fetch/parse failure (fall back to the filing-date bound) rather than a systemic
-    fault? A cache miss with live pulls off, SEC's 2xx error reply (``InvalidBody``), a garbled body, a missing
-    file, or a fetch that still fails after the polite retries (a 404 included). A missing User-Agent, a DB
-    fault, anything else is not one filing's and still raises."""
+    """Is ``e`` one header's fetch or parse failure rather than a systemic fault? A cache miss,
+    SEC's 2xx error reply (``InvalidBody``), a garbled body, a missing file or an HTTP error count;
+    anything else still raises."""
     if isinstance(e, (CacheMiss, InvalidBody, json.JSONDecodeError, UnicodeDecodeError, OSError)):
         return True
     try:
@@ -239,8 +181,9 @@ def resolve_acceptance(
     filed: str | date | None,
     header: Callable[[], datetime | None] | None,
 ) -> Acceptance:
-    """THE RULE (module docstring): the listed time when trusted; else the filing's header (``header()``, called
-    only then — ``None`` means no reader); else the end of the filing date in ET."""
+    """The listed time when trusted; else the filing's header (``header()``, called only then;
+    ``None`` means no reader); else the end of the filing date in ET. No listed time stores none;
+    no filing date keeps the listed time unchecked."""
     at = _as_instant(listed)
     if at is None:
         return Acceptance(None, SOURCE_MISSING, None)  # no listed time: NULL, as before (#9)
@@ -277,7 +220,7 @@ def resolve_filing_acceptance(
 
 
 def trusted_listed(listed: str | datetime | None, filed: str | date | None) -> datetime | None:
-    """The listed time when TRUSTED, else ``None`` — request-free (see the module docstring's linker note)."""
+    """The listed time when trusted, else ``None``; never a request."""
     at = _as_instant(listed)
     return at if listed_is_trusted(at, parse_filing_date(filed)) else None
 
@@ -285,17 +228,11 @@ def trusted_listed(listed: str | datetime | None, filed: str | date | None) -> d
 def request_free_acceptance(
     listed: str | datetime | None, filed: str | date | None
 ) -> datetime | None:
-    """The companyfacts gate's acceptance, with NO request: the EARLIER of the listed time and the end of the
-    filing date in ET (whichever is known; ``None`` when neither is).
+    """The companyfacts gate's acceptance with no request: the earlier of the listed time and the
+    end of the filing date in ET (whichever is known; ``None`` when neither is).
 
-    A trusted listed time is always the earlier, so this is "the date-consistent value or the filing-date
-    bound" wherever the two disagree in the drift's direction (a listed time pushed past its filing date's
-    end: the bound wins). It keeps the listed time where the listed time is EARLIER than the bound but on
-    another date — an XBRL filing accepted after 17:30 ET carries the NEXT business day's filing date (unlike
-    a Form 4), so its correct acceptance is the evening before; bounding it to the end of that next day would
-    keep its companyfacts DUE for up to three more nightly passes (the 24 h grace), each a needless re-pull.
-    The gate only needs an instant that is never EARLIER than the truth; both inputs are bounded below by it
-    under the measured drift (+4 h / +5 h late), and the 24 h grace absorbs hours either way."""
+    The earlier, not the bound alone: a filing accepted after 17:30 ET carries the next business
+    day's filing date, so its true acceptance is the evening before."""
     at = _as_instant(listed)
     day = parse_filing_date(filed)
     bound = filing_date_bound(day) if day is not None else None
@@ -306,7 +243,7 @@ def request_free_acceptance(
     return min(at, bound)
 
 
-# --- F7: the public date of an 8-K / 13D/G / 10-Q / 10-K (the module docstring's second rule) --------------
+# --- the public date of a filing whose filing date rolls (8-K, 13D/G, 10-Q, 10-K) -----------------
 
 
 def _rolls_to(acc_day: date, filed: date) -> bool:
@@ -321,9 +258,9 @@ def _rolls_to(acc_day: date, filed: date) -> bool:
 
 
 def listed_is_trusted_rolled(listed: datetime | None, filed: date | None) -> bool:
-    """THE F7 TRUST TEST: ``listed_is_trusted`` (the ET date is the filing date, within EDGAR's hours), OR the
-    filing-date roll — the ET date is the business day BEFORE the filing date and the ET time is 17:30-22:00
-    (both ends inclusive), the evening an after-17:30 filing was disseminated."""
+    """``listed_is_trusted``, or the filing-date roll: the ET date is the business day before the
+    filing date and the ET time is 17:30-22:00 inclusive, the evening an after-17:30 filing was
+    disseminated."""
     if listed is None or filed is None:
         return False
     if listed_is_trusted(listed, filed):
@@ -351,9 +288,9 @@ def resolve_public_acceptance(
     filed: str | date | None,
     header: Callable[[], datetime | None] | None = None,
 ) -> Acceptance:
-    """THE F7 RULE (module docstring): the listed time when ``listed_is_trusted_rolled``; else the header
-    (``header()`` — a cache read; called only then) when it passes the same test; else ``None`` with
-    ``SOURCE_FILED`` — the filing date stands, as before (never early)."""
+    """The listed time when ``listed_is_trusted_rolled``; else ``header()`` (called only then)
+    when it passes the same test; else no acceptance with ``SOURCE_FILED``, so the filing date
+    stands (late, never early)."""
     at = _as_instant(listed)
     day = parse_filing_date(filed)
     if day is None:
@@ -367,10 +304,8 @@ def resolve_public_acceptance(
 
 
 def public_date(accepted: datetime | None, filed: date) -> date:
-    """A filing row's ``valid_from`` (F7): the NIGHT of its trusted acceptance (``domain.market_time.edgar_night``,
-    F6 — the night whose history read first holds it), else its filing date. A trusted time is inside EDGAR's
-    06:00-22:00 on a weekday, so its night IS its market-time date; the one definition keeps the date and the
-    F6 cap from ever disagreeing."""
+    """A filing row's ``valid_from``: the night of its trusted acceptance
+    (``domain.market_time.edgar_night``), else its filing date."""
     if accepted is None:
         return filed
     return edgar_night(accepted)

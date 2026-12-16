@@ -1,39 +1,10 @@
-"""WHAT CHANGED between two Scoreboard editions (editions S6) — computed on read, never stored.
+"""What changed between two Scoreboard editions: computed on read, never stored.
 
-Two editions are compared thesis by thesis, on the nights BOTH cover, through the comparison's last night
-(the earlier edition's last night — exactly that whenever the later edition has reached it, which is the
-designed case; ``edition_diff`` takes the earlier of the two last nights, so a later edition that has not
-reached the earlier one's last night yet is never charged with nights it has no page for). Two readings come
-out of it, and both are substance only (state, the armed set, verdict, grades, exit-by), never card text:
-
-- **per company-night** — on each compared night, is the company ARMED in each edition, and on a night both
-  arm it, do the verdict, entry grade, conviction grade or exit-by differ? A night with no page reads that
-  edition's last page before it: the Scoreboard's own rule (the record last spoke on the prior row), so a cron
-  gap in the record is never a change. Only changed company-nights are listed.
-- **per episode** — each edition's arm episodes (``replay.episodes.derive_episodes``, the Scoreboard's own
-  derivation) paired on (thesis, company, arm date): ``matched`` (the same arm date; listed only when the run
-  differs — its de-arm, exit-by, verdict, grades or score), ``moved`` (no same-date partner, but the same
-  company armed in both editions over overlapping windows; paired nearest arm date first), ``appeared`` /
-  ``vanished`` (only in the later / earlier edition). An unpaired run lying WHOLLY on nights the other edition
-  does not cover (before it began for that thesis, or after its last page) is ``outside``: counted, never called
-  a change — the other edition could not have made that call; one that armed before the compared nights but runs
-  into them is a change, flagged ``armed_before_window``. Every episode carries its score (``forward_return``,
-  arm -> exit-by on realized closes through the last night); a paired one carries the delta.
-
-``cause`` exists on every change. It is filled (S7) only when the later edition was published by the
-AUTOMATIC CUT and the earlier one is the edition it replaced (its parent): ``editions_repo.cause_set`` reads
-what that cut's trial PROVED (the ``edition_cause`` rows) and its scope, and each change gets — ``rule_change``
-/ ``unexplained`` (the rules trial proved it; declared or not), ``not_separated`` (proved by a trial that also
-carried a deleting repair, or on a night the rules trial did not re-test), ``late_data`` (a night the rules
-trial re-tested and found unchanged: the data arrived after the earlier edition's cut), ``data_repair`` (a
-repair trial, which cannot separate a repair from late data). Any other pair of editions has no single trial,
-so ``cause`` stays ``None`` — a cause is never guessed. A run of nights (``NightRun``) only folds nights with
-the same cause.
-
-Pure core (``diff_thesis``, ``count``) over ascending ``CallSnapshot`` lists and a scorer; the one database
-seam is ``edition_diff``. Read-only end to end: nothing here writes, and an edition is read through
-``scoreboard.record``'s timeline sources (Edition 0 through its HONEST default read — reconstructed rows never,
-late rows under the server's default policy — the same read the Scoreboard scores).
+Per thesis, on the nights both editions cover: changed company-nights (armed in one only, or a
+differing verdict, grade or exit-by) and arm episodes paired as matched, moved, appeared or
+vanished, each scored. A change's ``cause`` is filled only when the later edition was cut from the
+earlier (``editions_repo.cause_set``); otherwise it stays ``None``. Pure core: ``diff_thesis`` and
+``count``; the database seam is ``edition_diff``. Read-only.
 """
 
 from __future__ import annotations
@@ -370,10 +341,9 @@ def diff_thesis(
     score: Scorer,
     causes: CauseSet | None = None,
 ) -> ThesisDiff:
-    """One thesis's differences between the BEFORE (earlier) and AFTER (later) edition's timelines, every page
-    after ``through`` ignored. ``causes`` (S7: the cut's trial for this pair, ``editions_repo.cause_set``)
-    fills each change's ``cause``; ``None`` leaves it ``None``. Pure: the scorer and the cause set are the only
-    reach outside the arguments."""
+    """One thesis's differences between the earlier (``before``) and later (``after``) timelines,
+    every page after ``through`` ignored. ``causes`` fills each change's ``cause``; ``None`` leaves
+    it ``None``. Pure apart from the scorer."""
     b_snaps = sorted((s for s in before if s.asof <= through), key=lambda s: s.asof)
     a_snaps = sorted((s for s in after if s.asof <= through), key=lambda s: s.asof)
     b_dates = [s.asof for s in b_snaps]
@@ -565,12 +535,9 @@ def count(theses: Sequence[ThesisDiff]) -> DiffCounts:
 
 
 class MemoPrices:
-    """``PgRealizedPrices`` with each security's tape read ONCE: the first touch loads every bar the reader
-    can see (``d <= cap``, ``recorded_at <= known_at``, the latest version per day, null closes skipped —
-    the reader's own ``bars_between`` over the whole tape), and every method answers from that list with
-    the same date filter the per-call query applies. Same rows, same answers (a test pins the parity); it
-    exists because a comparison scores hundreds of episodes over a few hundred names, and the per-call
-    reader would issue several queries per episode (MEASURED on dev: 815 score calls, 3.7 s)."""
+    """``PgRealizedPrices`` with each security's tape read once: the first touch loads the reader's
+    ``bars_between`` over the whole tape, and every method answers from that list with the same date
+    filter as the per-call query, so the answers match (a test pins the parity)."""
 
     def __init__(self, inner: PgRealizedPrices) -> None:
         self.inner = inner
@@ -608,7 +575,7 @@ class EditionDiff(BaseModel):
     counts: DiffCounts = DiffCounts()
     theses: list[ThesisDiff] = []
     causes: bool = (
-        False  # S7: the later edition was cut from the earlier one, so every change has a cause
+        False  # the later edition was cut from the earlier one, so every change has a cause
     )
 
 
@@ -666,7 +633,7 @@ def edition_diff(
     if through is None:
         return result
     src_b, src_a = _source(before), _source(after)
-    # S7 — what the automatic cut's trial proved, when ``after`` was cut from ``before`` (else None: no cause)
+    # what the automatic cut's trial proved, when ``after`` was cut from ``before`` (else None)
     causes = editions_repo.cause_set(conn, before=before, after=after) if after else None
     result.causes = causes is not None
     theses = thesis_repo.list_all(conn, workspace=workspace, include_archived=True)
@@ -677,7 +644,7 @@ def edition_diff(
     raw_b = _batch_raw_pages(conn, src_b, thesis_ids, through)
     raw_a = _batch_raw_pages(conn, src_a, thesis_ids, through)
 
-    # Phase 1: parse snapshots per thesis under fault isolation and collect all armed security_ids
+    # parse snapshots per thesis under fault isolation and collect all armed security_ids
     tenant = DATA_TENANT_ID  # the price tape is DATA (domain.scopes)
     parsed: dict[UUID, tuple[list[CallSnapshot], list[CallSnapshot]]] = {}
     errors: dict[UUID, ThesisDiff] = {}
@@ -702,7 +669,7 @@ def edition_diff(
                 thesis_id=thesis.id, error=f"{type(e).__name__}: {e}", **ident
             )
 
-    # Phase 2: batch-prefetch all armed securities' price tapes in ONE query, then diff every thesis
+    # prefetch all armed securities' price tapes in one query, then diff every thesis
     prices = PgRealizedPrices(conn, tenant_id=tenant, cap=through)
     prices.prefetch(armed_sids)
     for thesis in theses:

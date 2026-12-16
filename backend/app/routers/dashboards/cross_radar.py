@@ -1,11 +1,8 @@
-"""The Cross Radar dashboard's API (``docs/dashboards/cross-radar.md``): one GET over every live card, at the as-of
-dial. It READS the cards and their rosters as of the as-of (``dashboards/baskets.py``, the Rotation Map's own
-read), walks each company's price history once on the public clock (with its ``sma_position`` and
-``relative_strength`` display members), reads which companies' data flags reach their price readings
-(``dashboards.baskets.price_flags``, on the same view), and hands the result to the pure grouping in
-``dashboards/cross_radar.py``. The heavy read is cached per as-of in the shared dashboard cache
-(``dashboards/cache.py``, ``docs/DASHBOARDS.md`` rule 7), so one cold compute serves every grouping and
-toggle. Its wire models live here, not in ``app/schemas_api.py`` (rule 8)."""
+"""The Cross Radar dashboard's API (``docs/dashboards/cross-radar.md``): one GET over every
+live card, at the as-of dial. It reads the cards and their rosters as of the as-of, each
+company's price readings and the price flags, and hands the result to the pure grouping in
+``dashboards/cross_radar.py``. The heavy read is cached per as-of (``docs/DASHBOARDS.md``
+rule 7), so one cold compute serves every grouping and toggle."""
 
 from __future__ import annotations
 

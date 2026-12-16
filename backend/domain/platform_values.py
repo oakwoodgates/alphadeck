@@ -1,29 +1,10 @@
-"""PLATFORM VALUES (V2 W2a) — the pure rules for a company's share count and cash/burn: the ONE pick, who set a
-value, the value's state, the correction rule and the machine's AUTO rule. No database, no I/O, no clock: every
+"""Pure rules for a company's platform values (share count, cash and burn): the one pick, who set a
+value, its state, the correction rule and the machine's AUTO rule. No database, I/O or clock; every
 date is a parameter (``docs/PLATFORM_VALUES.md``).
 
-A platform value is one value per company for everyone (V2): it lives in the data tenant (``domain.scopes``), set
-by the machine from a clean filing (``ratified_by='auto'``) or by the steward (``ratified_by=<email>``); a V1 row
-carried over says ``operator``. Migration 0206 fixes that vocabulary on every new row.
-
-THE ONE PICK (approved decision D1 (a)). The as-of read returns one row per filing (``source_ref``; the newest
-version of each). ``pick_current`` chooses the value shown among them: the latest ``valid_from`` wins; on a date
-tie the newest WRITE wins (``recorded_at``, then ``id``); a row dated after ``not_after`` is never picked. Every
-reader of ``fact_shares_outstanding`` / ``fact_cash_burn`` that shows "the value" calls it
-(``tests/dashboards/test_one_pick.py`` fails on a reader with its own rule). Before V2 each reader kept the first
-row on a date tie, and rows arrive sorted by ``source_ref``, so the alphabetically first URL won.
-
-THE ANNUAL SHARE-COUNT RULE (``annual_shares_auto_eligible``, the extractor plan's PR 5): an annual foreign filer's
-cover count that its financial statements confirm (``statements-agree``, steward W2) and whose other flags are the
-annual ones, within the age cap, is applied by the machine like an AUTO value.
-
-THE STATE (``derive_state``): no value yet (with the reason) / from the filing / awaiting the steward / verified,
-plus a newer candidate awaiting the steward beside a shown value (``pending``). A candidate is NEVER the value:
-``DerivedState.meter_value`` is the picked fact or None, so "awaiting the steward" can never reach a meter. The flag
-that waits is ``open_flag``'s: the newest flag while no decision closes it, and a newer empty read never hides it.
-
-Display only: neither table feeds a signal or the call (``signals/base.py``'s detector protocol has no accessor
-for them), so nothing here can move a call, a verdict or a grade.
+Every reader that shows "the value" picks with ``pick_current``. A candidate is never the value:
+``DerivedState.meter_value`` is the picked fact or None. Display only: the detector protocol
+(``signals/base.py``) has no accessor for these tables, so nothing here moves a call.
 """
 
 from __future__ import annotations
@@ -52,7 +33,7 @@ TABLE_OF: dict[FactType, str] = {
 
 
 class ValueState(StrEnum):
-    """The state of one platform value (the W2 plan's Q1 table)."""
+    """The state of one platform value."""
 
     NO_VALUE = "no_value"  # nothing to show; ``reason`` says why
     FROM_FILING = "from_filing"  # the machine applied a clean filing value (``auto`` / NULL)
@@ -110,12 +91,11 @@ def ratifier_kind(ratified_by: str | None) -> Ratifier:
 
 
 def pick_key(row: Mapping[str, Any]) -> tuple:
-    """The pick's sort key (D1 (a)): ``(valid_from, the write instant, id)``.
+    """The pick's sort key: ``(valid_from, the write instant, id)``.
 
-    The write instant is the store's own: ``ingested_at`` on a public-clock row (the history read rewrites
-    ``recorded_at`` to the public instant and keeps the write there), else ``recorded_at``. A row that does not
-    carry a column sorts below one that does (a reader that keeps only the columns it shows still picks by date).
-    The id compares as its canonical text, which orders UUIDs the way Postgres does."""
+    The write instant is ``ingested_at`` when present (a public-clock row), else ``recorded_at``. A
+    row without the column sorts below one with it. The id compares as text, which orders UUIDs the
+    way Postgres does."""
     written = row.get("ingested_at") or row.get("recorded_at")
     rid = row.get("id")
     return (
@@ -128,12 +108,10 @@ def pick_key(row: Mapping[str, Any]) -> tuple:
 def pick_current(
     rows: Iterable[Mapping[str, Any]], *, not_after: date | None = None
 ) -> Mapping[str, Any] | None:
-    """THE value shown among a company's per-filing rows (D1 (a)), or None for no rows.
+    """The value shown among a company's per-filing rows, or None when none is eligible.
 
-    The latest ``valid_from`` wins; on a date tie the newest write wins (``recorded_at``, then ``id``:
-    ``pick_key``). With ``not_after`` (today's market date for a live read), a row dated after it is never picked.
-    The rows are the as-of read's (one per ``source_ref``, set-aside versions already skipped). Returns the row
-    itself (identity kept), never a copy."""
+    Picks the max of ``pick_key``; a row dated after ``not_after`` is never picked. Returns the row
+    itself, never a copy."""
     eligible = [r for r in rows if not_after is None or r["valid_from"] <= not_after]
     if not eligible:
         return None
@@ -147,13 +125,10 @@ def pick_current(
 class DerivedState:
     """One platform value's state (``derive_state``).
 
-    ``value`` is the picked fact (or None); ``ratifier`` who set it (None with no value). ``awaiting`` is the
-    flagged candidate waiting for the steward when there is no value; ``pending`` a NEWER undecided flagged
-    candidate beside a shown value. ``reason`` is set only for ``no_value``. ``pinned``: the steward asked to
-    review every future filing value of this company. ``withheld``: the steward withheld this old share count on the
-    Stale companies tab (``platform_values.state`` sets it): ``value`` is still the picked fact, for the writers and
-    the steward's screens, but no ``meter_value`` carries it. Readers that pick over the point-in-time view
-    themselves ask the same rule (``platform_values.stale.withholds``) on a live view (``docs/STALE_COMPANIES.md``).
+    ``value`` is the picked fact (or None). ``awaiting`` is the flagged candidate waiting when there
+    is no value; ``pending`` a newer flagged candidate beside a shown value. ``reason`` is set only
+    for ``no_value``. ``pinned``: the steward reviews every future filing value. ``withheld``: the
+    steward withheld this old count, so ``meter_value`` is None.
     """
 
     state: ValueState
@@ -185,10 +160,9 @@ def write_key(row: Mapping[str, Any]) -> tuple:
 
 
 def settles(settled: Mapping[str, Any], flag: Mapping[str, Any]) -> bool:
-    """Does a "nothing" with a settled reason (``SETTLED_NOTHING_REASONS``) close ``flag``? Only when it was written
-    after the flag (``write_key``) AND is for a period at least as new as the flag's (its own ``event_date`` on or
-    after the flag's): a settled read of an OLDER period, written later, never hides a flag on a newer one. A settled
-    "nothing" that carries no date closes nothing."""
+    """Does a "nothing" with a settled reason (``SETTLED_NOTHING_REASONS``) close ``flag``? Only
+    when written after the flag (``write_key``) and dated on or after the flag's ``event_date``. A
+    "nothing" without a date closes nothing."""
     return (
         settled.get("reason") in SETTLED_NOTHING_REASONS
         and settled.get("event_date") is not None
@@ -204,14 +178,11 @@ def open_flag(
     flag_decision: str | None,
     newest_settled: Mapping[str, Any] | None,
 ) -> Mapping[str, Any] | None:
-    """THE FLAG THAT WAITS for the steward (company and type), or None. A newer empty read never hides a flag.
+    """The flag that waits for the steward (one company and type), or None.
 
-    ``newest_flag`` = the newest ``flag`` candidate (``write_key``): a newer flag supersedes an older one, decided or
-    not; ``flag_decision`` = the action of its STANDING decision, or None (never decided, or its decision undone);
-    ``newest_settled`` = a "nothing" candidate with a settled reason (``SETTLED_NOTHING_REASONS``) that may close it,
-    or None. The flag waits while no standing decision closes it and that "nothing" does not ``settles`` it; a
-    "nothing" from a failed read (a rescan, a retry, Extract now that found nothing) never closes it.
-    ``platform_value_repo.awaiting`` and ``flag_and_settled_candidates`` are the same rule in SQL.
+    ``flag_decision`` is the action of the newest flag's standing decision, or None. The flag waits
+    while no closing action stands and ``newest_settled`` does not ``settles`` it.
+    ``platform_value_repo.awaiting`` is the same rule in SQL.
     """
     if newest_flag is None or flag_decision in CLOSING_ACTIONS:
         return None
@@ -233,22 +204,13 @@ def derive_state(
     pinned: bool,
     waiting: Mapping[str, Any] | None = _FROM_NEWEST,
 ) -> DerivedState:
-    """The state of one value (the W2 plan's Q1 table).
+    """The state of one value.
 
-    ``picked`` = ``pick_current`` over the data tenant's per-filing rows (what the meters show); ``candidate`` =
-    the NEWEST candidate for the company and type (``outcome`` / ``reason`` / ``event_date``), or None;
-    ``candidate_decision`` = the action of the STANDING decision that names it (``approve`` / ``correct`` /
-    ``dismiss``), or None when it is undecided (never decided, or its decision was undone); ``pinned`` = the
-    newest pin event is ``pin``; ``waiting`` = the flag that waits (``open_flag``), which may be OLDER than
-    ``candidate`` when a newer "nothing" is a failed read. Left out, it is ``candidate`` when that is an undecided
-    flag (a caller that holds only the newest candidate); the state read (``platform_values.state``) always passes it.
-
-    - a value: ``from_filing`` (``auto`` / NULL) or ``verified`` (``operator`` = carried, an email = steward); plus
-      ``pending`` = the waiting flag when it is dated after the value's ``valid_from``;
-    - no value, a waiting flag: ``awaiting_steward`` (whatever "nothing" came after it);
-    - no value, no candidate: ``no_value`` / ``not-extracted``;
-    - no value, a "nothing" candidate: ``no_value`` / its own reason;
-    - no value, a dismissed flag: ``no_value`` / ``dismissed``."""
+    ``picked`` is ``pick_current``'s row; ``candidate`` the newest candidate; ``candidate_decision``
+    the action of its standing decision, or None. ``waiting`` is ``open_flag``'s result (default: an
+    undecided flag ``candidate``). A value gives ``from_filing`` or ``verified``, with ``pending``
+    when the waiting flag is dated after it; else a waiting flag gives ``awaiting_steward``; else
+    ``no_value``."""
     if waiting is _FROM_NEWEST:
         waiting = (
             candidate
@@ -276,7 +238,7 @@ def derive_state(
     return DerivedState(ValueState.NO_VALUE, reason, None, None, None, None, pinned)
 
 
-# --- THE CORRECTION RULE (Q4, D1 (a)) ---------------------------------------------------------------------------
+# --- THE CORRECTION RULE --------------------------------------------------------------------------
 
 
 class CorrectionVerdict(NamedTuple):
@@ -293,11 +255,9 @@ def correction_wins(
 ) -> CorrectionVerdict:
     """Would ``new_row`` (``source_ref`` + ``valid_from``) be the value shown once written?
 
-    ``winners`` = the per-filing rows the meter reads now (record clock, as of ``today``). The new row is the
-    NEWEST write (under the company lock no other writer runs), so it replaces the winner of its own filing and,
-    by ``pick_current``'s key, is picked exactly when its date is on or after every OTHER filing's date (a date
-    tie goes to the newer write: D1 (a)). A date after ``today`` is never shown (``after_today``). This is the
-    same key every meter picks with, so a correction that passes cannot be silently ignored."""
+    ``winners`` are the per-filing rows the meter reads as of ``today``. The new row is the newest
+    write, so it wins when its date is on or after every other filing's date and not after
+    ``today``."""
     if new_row["valid_from"] > today:
         return CorrectionVerdict(False, None, "after_today")
     others = [w for w in winners if w.get("source_ref") != new_row.get("source_ref")]
@@ -307,7 +267,7 @@ def correction_wins(
     return CorrectionVerdict(True, None, "wins")
 
 
-# --- THE MACHINE'S AUTO RULE (Q6, D3 (a)) -----------------------------------------------------------------------
+# --- THE MACHINE'S AUTO RULE ----------------------------------------------------------------------
 
 
 class MachineDecision(NamedTuple):
@@ -330,20 +290,11 @@ def machine_action(
     pinned: bool,
     today: date,
 ) -> MachineDecision:
-    """The AUTO rule (the W2 plan's Q6; D3 (a)), in order:
-
-    1. a value dated after ``today`` is never written (it could never be shown): skip ``after_today``;
-    2. a pinned company: a flagged candidate with flag ``pinned``, never a fact;
-    3. a filing with ANY stored version (``stored_refs`` includes set-aside versions, so a filing whose approve the
-       steward undid is never re-applied): skip ``already_on_file``. The same filing is matched by its accession too
-       (``domain.filing_refs.filing_on_file``), so a steward's Fix citing it under another URL form counts;
-    4. a date on or before the shown value's (``shown`` = ``pick_current``'s row): skip ``older_than_on_file`` —
-       except THE SAME-DAY ANNUAL TIE (``annual_cover_replaces``): an ``annual-cover`` count dated the SAME day as
-       a shown value the MACHINE wrote from the quarterly cover (``10-q-cover``) is applied, so a form switcher's
-       mislabeled count takes the annual path (PR D1);
-    5. otherwise apply, whoever set the shown value (a strictly newer filing replaces a verified one: D3 (a)).
-
-    ``source`` is the value's provenance kind (``ExtractedFact.source``).
+    """The AUTO rule, in order: skip a date after ``today``; a pinned company gets a candidate; skip
+    a filing with any stored version, set-aside ones included (``stored_refs``, matched by
+    ``filing_on_file``); skip a date on or before the shown value's unless
+    ``annual_cover_replaces``; otherwise apply, whoever set the shown value. ``source`` is
+    ``ExtractedFact.source``.
     """
     if event_date > today:
         return MachineDecision("skip", "after_today", ())
@@ -358,14 +309,11 @@ def machine_action(
 
 
 def annual_cover_replaces(*, source: str, event_date: date, shown: Mapping[str, Any]) -> bool:
-    """THE SAME-DAY ANNUAL TIE (PR D1): does an annual cover count replace the shown value of its own date?
+    """Does an annual cover count replace a same-day shown value?
 
-    True only when the new value is an ``annual-cover`` count dated EXACTLY the shown value's ``valid_from`` and
-    the shown row was written by the machine (``auto`` / NULL: ``ratifier_kind`` ``machine``) from the quarterly
-    cover (``source`` ``10-q-cover``) — a form switcher's count written on the quarterly path before the router
-    fix. Never over a steward's value, a carried V1 value (``operator``), an annual row already shown, another
-    source or an earlier date. Dates and provenance only: the new row keeps its own ``valid_from`` and filing
-    acceptance, so nothing becomes public earlier (invariant 1); the pick then shows it as the newest write.
+    True only when the new value is an ``annual-cover`` count dated exactly the shown ``valid_from``
+    and the shown row is a machine-written quarterly cover count: a form switcher's mislabeled
+    count. Never over a steward's or carried value.
     """
     return (
         source == ANNUAL_COVER_SOURCE
@@ -375,7 +323,7 @@ def annual_cover_replaces(*, source: str, event_date: date, shown: Mapping[str, 
     )
 
 
-# --- THE ANNUAL SHARE-COUNT RULE (the extractor plan's PR 5, Q7) ---------------------------------------------------
+# --- THE ANNUAL SHARE-COUNT RULE ------------------------------------------------------------------
 
 # The source an annual foreign filer's cover count carries (``ingest.edgar.annual_shares``: a 20-F or 40-F cover).
 ANNUAL_COVER_SOURCE = "annual-cover"
@@ -386,7 +334,7 @@ QUARTERLY_COVER_SOURCE = "10-q-cover"
 # carries no detected risk; any other flag (multi-value-cover, dual-class, ads-ratio-unread, source-disagreement,
 # implausible-count, cover-after-filing, pinned, or one not named yet) still queues.
 ANNUAL_ONLY_FLAGS: frozenset[str] = frozenset({"annual-cover", "stale-cover"})
-# The second source rule zero asks for (steward W2, 2026-11-30): the filing's financial statements agree with the cover
+# The second source: the filing's financial statements agree with the cover
 # (``ingest.edgar.cover_statements``). A cover alone is never applied; this flag must be present.
 STATEMENTS_AGREE_FLAG = "statements-agree"
 # The ADS-ratio states an applied count may carry: read from the filing, or no ADR evidence (1:1).
@@ -394,16 +342,12 @@ _APPLIABLE_ADS_STATUS: frozenset[str | None] = frozenset({"known", None})
 
 
 def annual_shares_auto_eligible(fact: ExtractedFact, today: date, max_age_days: int) -> bool:
-    """Does the machine apply this FLAG share count as if it were AUTO? (the annual share-count rule)
+    """Does the machine apply this flagged share count as if it were AUTO?
 
-    True only for an annual foreign filer's cover count (``source`` ``annual-cover``, a share count with a finite
-    number) that the filing's financial statements confirm (``STATEMENTS_AGREE_FLAG``; rule zero: the cover alone is
-    never applied), whose other flags are all annual ones (``ANNUAL_ONLY_FLAGS``), whose ADS ratio was read (or there is no ADR
-    evidence), and whose OWN as-of date (``event_date``, the period of report or a fresher companyfacts date) is
-    between 0 and ``max_age_days`` days before ``today`` (the market date; the caller's
-    ``ExtractorConfig.annual_shares_auto_max_age_days``). A count dated after today is not eligible. Cash and burn,
-    a quarterly cover's ``stale-cover`` and every other flag are never eligible: they wait for the steward. An
-    eligible count then meets ``machine_action`` like any AUTO value (pin, already on file, older than shown).
+    True only for a finite ``annual-cover`` count carrying ``STATEMENTS_AGREE_FLAG``, with no flag
+    outside ``ANNUAL_ONLY_FLAGS``, an ADS ratio read as at least 1 (or no ADR evidence), and an
+    ``event_date`` 0 to ``max_age_days`` days before ``today``. An eligible count then meets
+    ``machine_action``.
     """
     if fact.fact_type != "shares_outstanding" or fact.source != ANNUAL_COVER_SOURCE:
         return False

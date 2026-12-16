@@ -1,40 +1,9 @@
-"""Rotation Quadrant (``docs/dashboards/rotation-quadrant.md``): each group's strength vs SPY and that strength's
-momentum, with an 8-week tail, so a group turning up shows before it leads. Rows are GROUPS (a link of a card, a
-business type, a sector, or a card), plotted as one dot each in four quadrants: leading, weakening, lagging,
-improving. Follows the as-of dial.
-
-PURE: the router reads the counted cards' rosters as of the as-of (``dashboards/baskets.py``), every company's
-closes and SPY's through the point-in-time view, the master's business types and sectors and the price flags,
-and hands them to ``quadrant_inputs(...)``, which builds every group's line and measures for all four groupings
-ONCE (cached per as-of, ``dashboards/cache.py``). ``rotation_quadrant(...)`` then picks one grouping per
-request. Display only: nothing here feeds a call, scores an idea or writes anything (rule 1).
-
-The rules, in one place. These are our own simple measures, stated here and on the page; not a published
-methodology.
-- **The line.** Each group's equal-weighted line over the shared sessions ending at the as-of, through the
-  shared line math (``dashboards/series.py``: the Narrative Index's calendar and chain), over a year of
-  sessions (``READ_SESSIONS``; the measures need ``MEASURE_SPAN``). SPY's line runs through the same chain (one
-  member). Who counts and the groups are ``dashboards/baskets.py``'s: Context and Bench left out unless
-  ``include_silent``; in the Link view a company in two links of a card counts in both; in the Business type,
-  Sector and Card views each company counts ONCE per group.
-- **RS ratio** = the group's line ÷ SPY's line, from the later of the two lines' starts (the session before the
-  first one any member contributed a daily return to): before that the group's line is only carried flat.
-- **x = RS level** = 100 × today's RS ratio ÷ its own trailing ``LEVEL_SESSIONS``-session average (the
-  ``LEVEL_SESSIONS`` sessions ending today, today included). 100 = at its 13-week average.
-- **y = RS momentum** = 100 × today's x ÷ x ``MOMENTUM_SESSIONS`` sessions ago. 100 = flat.
-- **Quadrants** (on the values as shown, rounded to 2 decimals): leading (x > 100, y > 100), weakening
-  (x > 100, y <= 100), lagging (x <= 100, y <= 100), improving (x <= 100, y > 100).
-- **The tail** = x / y every ``TAIL_STEP`` sessions back, ``TAIL_POINTS`` points (8 weeks), oldest first. "4 weeks
-  ago" = ``AGO_SESSIONS`` sessions back (a tail point).
-- **Priced** = a name with a daily return into one of the last ``PRICED_SESSIONS`` sessions (the 13 weeks x
-  averages over). A group needs ``MIN_PRICED`` priced names to be measured; fewer = "too small", listed with
-  "—", never dropped. A group without the history for today's x or y = "not enough history" (counted).
-- **A flagged price history.** A company whose data flags reach its price readings at the as-of
-  (``dashboards.baskets.price_flags``) is left out of every group's line: its bars are never read (neither the
-  line nor the session calendar). It still counts in ``names``, never in ``priced``, and each group lists it
-  (``flagged``: its ticker and the flags' labels). The Narrative Index's rule.
-- **Default order:** quadrant (improving, leading, weakening, lagging), then x highest first; groups without a
-  quadrant last, ties by label.
+"""Rotation Quadrant (``docs/dashboards/rotation-quadrant.md``): each group's strength against the
+benchmark and that strength's momentum, with an 8-week tail, so a group turning up shows before it
+leads; one dot per group in four quadrants (leading, weakening, lagging, improving). Our own simple
+measures, not a published method. ``quadrant_inputs`` builds every grouping's lines once per as-of;
+``rotation_quadrant`` picks one per request. A thin group is listed, never dropped; a flagged price
+history is never read. Display only.
 """
 
 from __future__ import annotations

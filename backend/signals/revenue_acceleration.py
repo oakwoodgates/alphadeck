@@ -1,41 +1,10 @@
-"""§2.2 — the revenue/earnings ACCELERATION inflection detector: the structural CONVICTION behind the
-5–10x "breakout" event (the NVDA-Jan-2024 tell). A Key-1 conviction (it WARMS; arming still needs a
-co-located confirmation), core-grade.
+"""Revenue acceleration inflection: a Key-1 conviction (warms; arming needs a confirmation).
 
-Rule (R6/R7/R8, ratified):
-  * YoY growth       g_q  = rev_q / rev_{q-4} − 1        (same fiscal quarter a year prior)
-  * acceleration     a_q  = g_q − g_{q-1}                (quarter-over-quarter change in YoY growth)
-  * FIRE when ``a_q`` flips strictly > 0 after being <= 0, with (a) a MAGNITUDE floor
-    ``a_q >= revenue_accel_min_accel`` (a sub-threshold tick isn't a re-acceleration) and (b) a LEVEL
-    floor ``g_q >= revenue_accel_min_yoy``.
-  * role=entry_trigger · kind=CATALYST · type=EARNINGS (R7 — REUSE, no new Kind, so no OpenAPI change) ·
-    grade=CORE (R6 — a fundamental inflection earns core) · liveness 180d, grade-decoupled (R8).
-  * RULE (c) (operator sign-off 2026-10-22): the CITED quarter must be fresh at knowability — its period ended
-    at most ``revenue_accel_max_quarter_age_days`` (135) before ``knowable_from``. A restated year-old
-    comparative stays stored, shown and a comparison base, but is never the quarter the trigger fires on.
-
-A SEPARATE detector, NOT folded into ``catalyst_conviction``: that one reads *ratified* ``fact_catalyst``
-with the grade ON the fact (invariant #3); a COMPUTED inflection has no ratified grade, so its grade is a
-detector rule here (core), and its number is a DETERMINISTIC companyfacts parse — the LLM never sources it
-(#3). Provenance = the inflection quarter's 10-Q/10-K accession (#6). Fire-date-anchored at that quarter's
-``filed`` date (not the period end) — the honest knowability (#1).
-
-``filed`` is the quarter's FIRST knowability (D3a, ``db.bitemporal.first_knowable_versions``): the date the
-as-of read's ``knowable_from`` gives — the earliest filing in the trailing run of value-identical versions —
-NOT the picked version's ``valid_from``. Each 10-Q re-reports the year-ago quarter as its comparative, so
-the latest version of an old quarter is dated at the NEXT year's filing; anchoring on that re-fired a
-year-old inflection as fresh for another 180 days (GEV: Q1-2025 revenue $8,032M, first filed 2025-04-23,
-re-reported 2026-04-22 — the 2026-10-01 card cited Q1-2025 dated 2026-04-22). The event date, the liveness
-anchor and the provenance accession all come from the first-knowable version. A genuinely restated value is
-new knowledge at its own filing and still fires from there. When several live inflections share one filing
-date, the NEWEST ``period_end`` is the one cited (D3a tie-break (d)).
-
-Honesty (#9/#3): a missing quarter, a non-positive YoY base, or a gap in the series -> the detector DECLINES
-(returns None), never fabricates. It reads ``fundamentals_facts`` via the point-in-time view, so it runs
-identically live and in replay (A.1).
-
-§2.4 DEFERRED (margin / FCF crossover): the same shape over the same ``fact_fundamentals`` family under new
-metric keys — built here for that, but only revenue-acceleration ships now.
+YoY growth ``g_q = rev_q / rev_{q-4} - 1``; acceleration ``a_q = g_q - g_{q-1}``. Fires when ``a_q``
+flips from <= 0 to > 0 with ``a_q >= revenue_accel_min_accel`` and ``g_q >= revenue_accel_min_yoy``,
+on a quarter whose period ended at most ``revenue_accel_max_quarter_age_days`` before it first
+became knowable. Grade ``revenue_accel_grade``. Dated at the quarter's first knowability, so a
+re-reported comparative never re-fires. A gap in the series declines.
 """
 
 from __future__ import annotations
@@ -54,19 +23,14 @@ from signals.common import entry_signal_is_live, fired_signal, source_provenance
 from signals.registry import register_detector
 
 DETECTOR_NAME = "revenue_acceleration"
-# A fundamental inflection reads as strong conviction (mirrors a core catalyst's inline calibration; the
-# magic-number guard is on the assembler). R6 fixed the grade at CORE inline; that choice now lives on the
-# config as `revenue_accel_grade` (DORMANT, default CORE — byte-identical) so the backtest can ASK whether a
-# computed screen should supply a CORE Key 1, instead of the question needing a code edit.
-#
-# The score follows the grade through the SAME pair `catalyst_conviction` uses — which is not a coincidence
-# to be tidied away: the comment above already says this detector mirrors a core catalyst's calibration, so
-# borrowing its flip score too is the consistent reading rather than a new invented number.
+# A fundamental inflection reads as strong conviction (mirrors a core catalyst's calibration). The
+# grade lives on the config as `revenue_accel_grade` so the backtest can vary it without a code
+# edit; the score follows the grade through the same pair `catalyst_conviction` uses.
 _CORE_SCORE = 0.9
 _FLIP_SCORE = 0.5
 
 # The fact_fundamentals metric_key the ingest writes (ingest.fundamentals.REVENUE_METRIC) — kept a literal
-# here so the pure detector needs no ingest import. §2.4's margin/FCF variants will gate on their own keys.
+# here so the pure detector needs no ingest import.
 _REVENUE_METRIC = "revenue"
 
 # Series-matching windows (period_end proximity — the detector reads period_end, the data column, and never
@@ -95,13 +59,9 @@ class _Q:
 
 
 def _quarters(rows: list[dict[str, Any]]) -> list[_Q]:
-    """The revenue points from the as-of fundamentals rows, sorted by period_end. Non-revenue metric keys
-    (a future §2.4 margin/FCF row) and any row missing value/period_end are skipped.
-
-    ``knowable_from`` / ``knowable_accession`` are READ STRICTLY (a KeyError, never a fallback to
-    ``valid_from``): the as-of reader always sets them, so a row without them came from a reader that skipped
-    the first-knowability walk — the exact path that re-dated stale comparatives — and must fail loud rather
-    than quietly date a re-reported quarter at its latest filing."""
+    """The revenue points from the as-of fundamentals rows, sorted by period_end; other metric keys
+    and rows missing value or period_end are skipped. The first-knowability keys are read strictly
+    (a KeyError, never a fallback to ``valid_from``), so a reader that skipped them fails loud."""
     out: list[_Q] = []
     for r in rows:
         if r.get("metric_key") != _REVENUE_METRIC:
@@ -184,8 +144,8 @@ def _inflection(quarters: list[_Q], q: _Q, cfg: CallConfig) -> _Inflection | Non
     if not (a_prev <= 0 < a_q):  # the flip: acceleration crosses from <= 0 to strictly > 0
         return None
     if a_q < cfg.revenue_accel_min_accel:
-        # MAGNITUDE floor: a sub-threshold tick isn't a re-acceleration (UNH's real +0.07pp / "+12% up
-        # from +12%" fire). Gates the CHANGE (a_q); the YoY floor below gates the LEVEL (g_q).
+        # MAGNITUDE floor: a sub-threshold tick isn't a re-acceleration. Gates the CHANGE (a_q); the
+        # YoY floor below gates the LEVEL (g_q).
         return None
     if (
         g_q < cfg.revenue_accel_min_yoy
@@ -195,12 +155,9 @@ def _inflection(quarters: list[_Q], q: _Q, cfg: CallConfig) -> _Inflection | Non
 
 
 def _fresh_at_knowability(q: _Q, cfg: CallConfig) -> bool:
-    """RULE (c) (operator sign-off 2026-10-22): may ``q`` be the CITED quarter? Only when its period ended at
-    most ``revenue_accel_max_quarter_age_days`` before its number first became knowable (``q.filed`` = the
-    read's ``knowable_from``, D3a). A restated year-old comparative is new knowledge at the later filing (exact
-    equality, rule (a)) but not a fresh quarter — one restated a year later (403 d) fired as if it
-    were. The quarter stays in ``quarters`` (a YoY base and a prior quarter for the others); this gates only
-    which quarter may fire. Both engines run this one function (the detector is shared). ``None`` = no cap.
+    """May ``q`` be the cited quarter? Only when its period ended at most
+    ``revenue_accel_max_quarter_age_days`` before ``q.filed``; ``None`` = no cap. A stale quarter
+    still serves as a YoY base or prior quarter.
     """
     cap = cfg.revenue_accel_max_quarter_age_days
     return cap is None or (q.filed - q.period_end).days <= cap
@@ -221,7 +178,7 @@ def score(
     hits: list[tuple[_Q, _Inflection]] = []
     for q in quarters:
         if not _fresh_at_knowability(q, cfg):
-            continue  # rule (c): a stale quarter can never be the one the trigger fires on
+            continue  # a stale quarter can never be the one the trigger fires on
         infl = _inflection(quarters, q, cfg)
         if infl is None:
             continue
@@ -233,7 +190,7 @@ def score(
     if not hits:
         return None
     # the most recent live inflection; when several share one filing date, the NEWEST period is the one that
-    # filing reported (D3a tie-break (d) — ``max`` on ``filed`` alone kept the first, i.e. OLDEST, period)
+    # filing reported
     q, infl = max(hits, key=lambda h: (h[0].filed, h[0].period_end))
     label = (
         f"Revenue growth re-accelerated — YoY {infl.g_q:+.0%} (up from {infl.g_prev:+.0%}); "

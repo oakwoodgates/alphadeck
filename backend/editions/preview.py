@@ -1,16 +1,9 @@
-"""THE PREVIEW — how an edition's re-run differs from the original record (Edition 0), before it is published.
+"""The preview: how an edition's re-run differs from the original record (Edition 0) before publish.
 
-Compares, per thesis and in total:
-
-- **calls (arm episodes)** over the RECORD's own span (from its first honest night), matched on
-  ``(company, arm date)`` — how many the record made, how many the re-run makes, how many are the same call;
-- **thesis-nights** both have, and on how many the ARMED SET differs;
-- **scores** — finished episodes (window ended by ``end``) on each side and their median forward return, on
-  today's stored prices.
-
-Edition 0 is read exactly as the Scoreboard reads it today (``scoreboard.record.thesis_timeline``, the
-default reconstructed / annotated / late policies). Every scored episode is listed too, so a reader can slice
-it (market-cap tier, horizon, benchmark). Read-only; no LLM.
+Per thesis and in total: arm episodes matched on ``(company, arm date)`` over the record's own
+span, the thesis-nights whose armed set differs, and finished episodes' median forward return on
+each side. Edition 0 is read through ``scoreboard.record.thesis_timeline``. Every scored episode
+is listed so a reader can slice it. Read-only.
 """
 
 from __future__ import annotations

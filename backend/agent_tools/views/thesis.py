@@ -1,14 +1,9 @@
 """``get_thesis``: the thesis spine from ``GET /theses/{id}`` (current metadata, not dated).
 
-Members are grouped under their link (a member's ``segment`` is its link label), in the thesis's link order: every
-real link in ``segments`` order, then any label not in ``segments`` (the Discovered pen, in first-seen order), then
-the three silent links (Context, ETFs, Bench, read from ``domain.thesis``) whose names never count toward the call.
-``cursor`` counts members across the links in that order, so a long basket continues where the reply stopped;
-each link states ``member_count`` (all of its members, on this page or not). ``counts`` (members, voting, silent,
-not_signed_off, system_drafted, no_conviction, no_context_role, exclusions) counts every member, never just the page.
-
-Naming guard: a member's ``context_role`` is the operator's tag for the company's part on this card; the member's
-free-text ``role`` prose is not shown (and neither is ever called "role" alone).
+Members are grouped under their link in the thesis's link order: the real links, then any other
+label, then the silent links (``SILENT_LABELS``), whose names never count toward the call.
+``cursor`` counts members across the links in that order. ``counts`` counts every member, never
+just the page. A member's free-text ``role`` prose is not shown; ``context_role`` is.
 """
 
 from __future__ import annotations

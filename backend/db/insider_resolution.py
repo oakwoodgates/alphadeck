@@ -1,21 +1,10 @@
-"""The Postgres side of the insider-amendment RESOLUTION (R8-A): load what an as-of read of ``fact_insider_txn``
-can see of the 4/A tables and hand it to the ONE pure resolver (``domain.insider_amendments``) — the twin of
-``replay.pit``'s DuckDB loader, so the two engines resolve identically (the D3a precedent).
+"""The Postgres side of the insider-amendment resolution: load what an as-of read of
+``fact_insider_txn`` can see of the 4/A tables for the pure resolver
+(``domain.insider_amendments``), the twin of ``replay.pit``'s DuckDB loader.
 
-Every input is gated on its OWN transaction time, exactly like the fact read it resolves: an amendment, a link
-or an operator decision counts iff ``recorded_at <= known_at`` — so a read pinned before tonight's link sees
-the original exactly as it was stored, and a replay pinned before a ratification sees the pending state the
-system actually held (#1). The CIK set (the other-issuer screen) is IDENTITY — the security's CIK lineage
-(``securities.cik_lineage``: ``security_master.cik``, the prior CIK of each STANDING T7 adopt and each standing
-predecessor link), never as-of (the ``security_cik`` precedent: the master is identity, a CIK is stable).
-
-**On the PUBLIC clock** (``clock="public"`` — a history view; operator decision 2026-10-21) each input is
-gated on its PUBLIC instant instead (``db.public_clock.aux_public_sql``): the 4/A record and the system's link
-from the amendment's SEC acceptance, a SYSTEM decision from that same publication (the system's reading of a
-public filing under today's rules), an OPERATOR decision from when the operator made it. The order the
-resolver reads (newest link / newest standing decision) stays the honest ``recorded_at`` — so a re-link or a
-re-derivation resolves to today's reading, and an operator verdict still overrules a system decision.
-"""
+Every input is gated on its own transaction time (``recorded_at <= known_at``), or on the public
+clock on its public instant (``db.public_clock.aux_public_sql``). The CIK set is identity
+(``securities.cik_lineage``), never as-of. The resolver's order stays ``recorded_at``."""
 
 from __future__ import annotations
 
@@ -50,11 +39,9 @@ def load_inputs(
     tenant_id: UUID | Sequence[UUID],
     clock: Clock = "record",
 ) -> ResolutionInputs:
-    """Every 4/A record, link and decision of ``security_ids`` recorded at/before ``known_at`` (public by
-    ``known_at`` on the public clock), plus each security's CIK lineage (its current CIK and its standing
-    predecessors), every Form 4 hold and every steward decision about one. Six small reads (the tables hold
-    ~one row per amendment / held row). Every table read here is DATA (``domain.scopes``): ``tenant_id`` is
-    the data tenant (one id, or a list — ``tenant_id = ANY(...)``, the as-of read's shape)."""
+    """Every 4/A record, link and decision of ``security_ids`` visible at ``known_at`` on ``clock``,
+    plus each security's CIK lineage, every Form 4 hold and every steward decision about one. Every
+    table read here is DATA: ``tenant_id`` is the data tenant (one id or a list)."""
     ids = list(dict.fromkeys(security_ids))
     if not ids:
         return ResolutionInputs()
@@ -94,9 +81,10 @@ def load_inputs(
         cur.execute(
             "SELECT id AS security_id, cik FROM security_master "
             "WHERE tenant_id = ANY(%(t)s) AND id = ANY(%(ids)s) AND cik IS NOT NULL "
-            # S31 — the standing predecessors: the prior CIK of a T7 adopt and a confirmed predecessor link,
-            # each only while no undo reverses it (an undone adopt's or link's filings leave the read; the
-            # rows stay stored). Rule 2026-12-undone-cik-adopt-leaves-insider-read
+            # the standing predecessors: the prior CIK of a successor-CIK adopt and a confirmed
+            # predecessor link, each only while no undo reverses it (an undone adopt's or link's
+            # filings leave the read; the rows stay stored). Rule
+            # 2026-12-undone-cik-adopt-leaves-insider-read
             "UNION SELECT l.security_id, l.cik FROM (" + STANDING_PREDECESSOR_SQL + ") l "
             "WHERE l.tenant_id = ANY(%(t)s) AND l.security_id = ANY(%(ids)s)",
             p,

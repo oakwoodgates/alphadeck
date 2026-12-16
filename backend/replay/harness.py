@@ -27,13 +27,9 @@ def trading_sessions(
     end: date,
     tenant_id: UUID,
 ) -> list[date]:
-    """The real EOD sessions to sweep — the union of ``fact_price_eod.d`` over the given securities within
-    ``[start, end]`` (so we step on actual trading days, not weekends/holidays with a stale tape),
-    INTERSECTED with the session calendar (``domain.trading_days.is_scheduled_day``, F5): a bar dated a day
-    with no session never makes that day a page. MEASURED on dev: the vendor stored 10 flat OTC bars dated
-    Labor Day 2026-09-07, and Edition 1 holds 4 pages dated that day because this union saw them. The
-    editions (``editions.engine`` / ``editions.nightly``) and the backtest's timing null
-    (``backtest.slice_nulls``) page through here, so none of them pages a closure.
+    """The EOD sessions to sweep: the dates of ``fact_price_eod`` bars for ``security_ids`` within
+    ``[start, end]``, kept only when ``domain.trading_days.is_scheduled_day`` says the market was
+    open, so a stray bar dated a closure never becomes a session.
     """
     if not security_ids:
         return []
@@ -47,61 +43,25 @@ def trading_sessions(
     return [r[0] for r in rows if is_scheduled_day(r[0])]
 
 
-# --- the roster clock (F4) -----------------------------------------------------------------------------
-# WHICH NAMES WERE IN THE BASKET AT T. Until now the harness replayed every T on the LIVE roster: it was
-# handed a Thesis loaded by `thesis_repo.list_all` (a plain `SELECT * FROM basket_member`, no time axis) and
-# reused it for the whole sweep. Harmless while baskets are static, and a real lookahead vector the moment
-# one changes over the window — a member added after T was still replayed at T, which is exactly the shape
-# the record's own F12 fix closed for serve / cron / backfill. `basket_snapshot` (migration 0043) and
-# `thesis_repo.get_asof` already existed; this was a WIRING gap, not an absent capability.
+# --- The roster clock -----------------------------------------------------------------------------
+# Which names were in the basket at T. The roster is resolved per session, not once per run, at
 #
-# THE CLOCK IS PER-T, NOT PER-RUN, and that is the whole decision (operator, reading B). The harness pins
-# ONE `known_at` for the sweep — the determinism pin — so the obvious wiring ("resolve the roster at the
-# pin") would resolve it ONCE and, for a caller that pins `now` (the retired replay-panel CLI did), return
-# today's roster: byte-identical to the bug. The roster is therefore resolved at
+#     known_at_for_asof(T, pin)      (the end of T's night, never later than the run's pin)
 #
-#     known_at = min(pin, known_at_for_asof(T))      == known_at_for_asof(T, now=pin)
-#
-# the SAME night cap the serve path adopted for its scrub-back (`domain.market_time`, INVARIANTS #1):
-# the end of T's night (EDGAR's next open, 06:00 ET the next weekday, F6), never later than the run's own
-# pin. One definition of "what was knowable by the end of that night", shared with `serve_known_at`
-# rather than re-derived here.
-#
-# THE ASYMMETRY IS DELIBERATE AND CONSERVATIVE: the ROSTER is capped at T while the FACTS stay capped at the
-# run's single pin (the determinism pin, usually "everything we know now"). So the replay can know a fact
-# sooner than it knows a membership. That is the safe direction — it can never invent a member the thesis
-# did not have — and it is temporary: the backtest's public-clock mode will move the FACT axis onto the same
-# per-T clock, at which point the two axes are lockstep and this comment's caveat disappears. F4 lays that
-# rail; it does not change the fact axis today.
-#
-# THE HONEST RESIDUAL, which no wiring can fix: `basket_snapshot` history begins 2026-09-15, so every T
-# before that has no qualifying snapshot and falls back to the live roster. The fallback is the right
-# behavior (#9 — never replay a thesis with an empty basket because we lack its history) but it MUST be
-# said out loud, which is what `RosterSource` carries to the run output and the panel banner.
+# so a member added after T is never replayed at T (invariant #1). With ``known_at_mode="pin"`` the
+# facts stay capped at the run's pin, so a fact can be known sooner than a membership; that
+# direction never invents a member. A session with no basket snapshot falls back to the live roster,
+# and ``RosterSource`` says so in the run output.
 
 
 @dataclass(frozen=True)
 class RosterSource:
-    """Where one thesis's roster came from across the sweep — the label behind every replayed episode.
+    """Where one thesis's roster came from across the sweep.
 
-    THREE values, because "we read a point-in-time roster" and "there was nothing to read" are different
-    answers and collapsing them lies:
-
-    - ``"snapshot"`` — the thesis replayed at least one session and EVERY one of them resolved a real
-      point-in-time roster. One fallback day demotes the whole thesis, because a timeline stitched from
-      both is a counterfactual on membership and rounding that up would be the silent half-truth this
-      field exists to prevent.
-    - ``"live_fallback"`` — at least one replayed session had no qualifying snapshot, so the live roster
-      stood in for it.
-    - ``"no_sessions"`` — the thesis replayed NOTHING (``total_days == 0``): an empty basket, or no bars
-      in the window. It made no roster claim either way, so it must not be counted as evidence for one.
-      MEASURED on the staged dev artifact (window 2026-06-15 → 07-09): two theses with no basket members
-      swept zero sessions, so ``fallback_days == 0`` read as ``"snapshot"`` and the banner announced "10
-      of 12" when no snapshot existed in June and every thesis that actually replayed had fallen back.
-      A vacuous zero is not a clean run.
-
-    The day counts keep it quantitative rather than binary: a thesis whose window is 2 fallback days out
-    of 300 is a very different artifact from one that is 300 out of 300, and the banner can say which.
+    - ``"snapshot"``: at least one session replayed and every one resolved a point-in-time roster.
+    - ``"live_fallback"``: at least one session used the live roster (always, when no ``conn``).
+    - ``"no_sessions"``: nothing replayed (an empty basket or no bars), so no roster claim either
+      way.
     """
 
     source: str  # "snapshot" | "live_fallback" | "no_sessions"
@@ -127,22 +87,13 @@ class ReplayResult:
 
     @property
     def replayed_theses(self) -> int:
-        """How many theses actually swept a session — the only honest denominator for the note.
-
-        A thesis with an empty basket (or no bars in the window) replays nothing and asserts nothing about
-        rosters, so counting it would understate the fallback: the staged dev artifact read "10 of 12" when
-        all 10 theses that replayed had fallen back and the other 2 had simply not run."""
+        """How many theses swept at least one session: the denominator for ``note``."""
         return sum(1 for r in self.roster_sources.values() if r.source != "no_sessions")
 
     def note(self) -> str | None:
-        """The one-line roster caption for a run report / the panel banner, or ``None`` when every thesis
-        that replayed did so on a real point-in-time roster. Backend-authored copy, one authority (the
-        ``ingest_note`` precedent), in the F11 voice: this says the recompute is a recompute, never that it
-        is the record.
-
-        Both halves of the ratio count only theses WITH sessions. "all M" rather than "M of M" when every
-        replayed thesis fell back — which is today's production shape, since snapshot history begins
-        2026-09-15 and any earlier window has none."""
+        """The one-line roster caption for a run report, or ``None`` when every thesis that replayed
+        did so on a point-in-time roster. Both halves of the ratio count only theses with
+        sessions."""
         n, m = self.fallback_theses, self.replayed_theses
         if not n:
             return None
@@ -169,11 +120,8 @@ def replay_thesis(
     known_at_mode: str = "pin",
     data_tenant: UUID = DATA_TENANT_ID,
 ) -> list[CallSnapshot]:
-    """One thesis's call timeline across its real trading sessions in the window — the TIMELINE-ONLY view.
-
-    Unchanged contract: callers that hold a thesis and want its snapshots get exactly that. Pass ``conn``
-    to get the F4 per-T roster read; ``replay_thesis_with_roster`` is the same sweep when you also need to
-    know WHERE the roster came from."""
+    """One thesis's call timeline over the window: ``replay_thesis_with_roster`` without the roster
+    source. Pass ``conn`` for the per-session roster read."""
     return replay_thesis_with_roster(
         con,
         thesis,
@@ -201,32 +149,19 @@ def replay_thesis_with_roster(
     known_at_mode: str = "pin",
     data_tenant: UUID = DATA_TENANT_ID,
 ) -> tuple[list[CallSnapshot], RosterSource]:
-    """Sweep one thesis's call across its real trading sessions in the window, running the REAL pipeline
-    (``assemble_from_pit``) over a replay pit capped at each ``(T, known_at)``. ZERO forward knowledge —
-    the loop only records snapshots; scoring is a separate pass (``replay.scoring``).
+    """Sweep one thesis's call across the window's sessions through ``assemble_from_pit``, recording
+    snapshots only; scoring is a separate pass.
 
-    ``conn`` (the operational SoR) enables the F4 per-T ROSTER read: at each T the basket is re-resolved
-    through ``thesis_repo.get_asof`` at ``known_at_for_asof(T, now=known_at)`` — see the block comment
-    above for why the clock is per-T and why the fact axis deliberately is not (yet). ``conn=None`` keeps
-    the pre-F4 behavior (the passed thesis's live roster, every day) for the callers that already hold a
-    thesis and only want a timeline; it reports ``live_fallback`` for every session rather than claiming a
-    point-in-time roster it never read.
-
-    The sessions are resolved ONCE from the passed thesis's roster: which days the window contains is a
-    property of the tape, and re-deriving it per T from a shifting roster would make the sweep's own step
-    depend on its output. Only WHICH NAMES the call sees moves with T.
-
-    The two tenant scopes (``domain.scopes``): ``tenant_id`` is the thesis's WORKSPACE, ``data_tenant`` the
-    shared DATA tenant — the replay PIT reads each table for ``tenants_for(table, ...)``, and the session
-    calendar reads the price tape (DATA)."""
+    With ``conn`` the basket is re-resolved per session through ``thesis_repo.get_asof``; without it
+    the passed thesis's roster serves every day and reports ``live_fallback``. Sessions come once
+    from the passed roster. ``known_at_mode="lockstep"`` caps the facts per session too."""
     sids = [m.security_id for m in thesis.basket if m.security_id is not None]
     sessions = trading_sessions(con, sids, start, end, data_tenant)  # the tape is DATA
     snapshots: list[CallSnapshot] = []
     fallback_days = 0
-    # B5a — the PIT's registry-derived read bounds, from the SAME cfg the assembler runs with (the live
-    # path's rule, `pipeline/call_for_thesis.py:80`). Derived ONCE per sweep, not per session: it iterates
-    # every registered detector. Deriving it from `cfg` rather than `DEFAULT_CONFIG` is load-bearing — a
-    # dial sweep that widens a lookback must widen the floor with it, or the read silently truncates.
+    # The pit's read bounds, from the same cfg the assembler runs with, so a dial sweep that widens
+    # a lookback widens the read with it. Derived once per sweep: it iterates every registered
+    # detector.
     bounds = call_bounds(cfg)
     for t in sessions:
         roster = thesis
@@ -239,14 +174,9 @@ def replay_thesis_with_roster(
                 )
             else:
                 fallback_days += 1  # no snapshot that far back — the live roster stands in, LOUDLY
-        # B5a — the prefetch scope is the roster AS RESOLVED AT T, never the passed thesis's live basket:
-        # the batch must not reach for a member the call at T cannot see (F4's per-T roster clock).
-        # B2 — THE FACT AXIS. "pin" keeps the run-wide determinism pin (the record-clock default,
-        # unchanged). "lockstep" caps the facts at the SAME per-T instant F4 already gave the roster, so
-        # both axes move together: on the public clock `recorded_at` means "when this became public", and
-        # a lockstep run therefore asks "what was disclosed by the end of day T?" rather than "what is
-        # disclosed now?". Reusing `roster_known_at` rather than recomputing keeps ONE definition of the
-        # day's end per session, so the two axes cannot drift apart by construction.
+        # The prefetch scope is the roster as resolved at T, so the batch never reads a member the
+        # call at T cannot see. "pin" caps the facts at the run-wide pin; "lockstep" caps them at
+        # the same per-session instant as the roster ("what was disclosed by the end of day T?").
         pit = ReplayPointInTimeData(
             con,
             asof=t,
@@ -287,13 +217,11 @@ def replay_all(
     known_at_mode: str = "pin",
     data_tenant: UUID = DATA_TENANT_ID,
 ) -> ReplayResult:
-    """Replay every thesis over the window, resolving each one's ROSTER point-in-time at every session
-    (F4 — see the block comment above). Returns the per-thesis timelines PLUS the roster provenance.
-    ``cfg`` is a parameter so the recalibration pass (step 2) can sweep the dials.
+    """Replay every thesis in the workspace over the window, resolving each roster per session.
+    Returns the per-thesis timelines and roster sources. ``cfg`` lets a caller sweep the dials.
 
-    The counting catalysts are a mirrored fact table (``fact_thesis_catalyst``) and replay point-in-time.
-    The rest of the thesis DEFINITION (narrative, ``Thesis.catalysts``, kill criteria) is still read from
-    the current SoR, as is ``security_master`` (``docs/REPLAY.md`` "Known limitation").
+    Beyond the basket and the mirrored ``fact_thesis_catalyst``, the thesis definition (narrative,
+    kill criteria) is read from the current database (``docs/REPLAY.md``, "Known limitation").
     """
     timelines: dict[UUID, list[CallSnapshot]] = {}
     roster_sources: dict[UUID, RosterSource] = {}

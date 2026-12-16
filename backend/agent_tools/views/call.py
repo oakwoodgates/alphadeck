@@ -1,11 +1,10 @@
-"""``get_call``: the platform's call recomputed live at the as-of (``GET /theses/{id}/call``, read-only).
+"""``get_call``: the platform's call recomputed live at the as-of (``GET /theses/{id}/call``).
 
-The default reply is the decision: state, verdict, grades, the two keys, the horizons, the armed name, every fired
-trigger with its sources (each source's ``detail``, the computation, is left to ``section="triggers"``), the
-missing conditions and short heads of the long prose. ``detail="brief"`` is the decision alone (each trigger
-without its sources, only their count; the prose only as lengths) for a pass over many cards. ``section`` returns
-the header plus ONE part in full.
-Every value is copied from the API's JSON; ``risk_signals.by_kind`` and ``trigger_count`` only count entries.
+The default reply is the decision: state, verdict, grades, keys, horizons, the armed name, every
+fired trigger with its sources (each source's ``detail`` is left to ``section="triggers"``), the
+missing conditions and short heads of the long prose. ``detail="brief"`` is the decision alone.
+``section`` returns the header plus one part in full. Every value is copied from the API's JSON;
+the view only counts.
 """
 
 from __future__ import annotations

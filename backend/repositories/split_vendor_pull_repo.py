@@ -1,11 +1,9 @@
-"""Which Massive.com pulls listed each split (migration 0236): the record the vendor-withdrawal test reads.
+"""Which Massive.com pulls listed each split: the record the vendor-withdrawal test reads.
 
-One row per (listed split, complete vendor FETCH that covered its first session): ``present`` = the split's Massive.com
-row was in that pull. The nightly detector writes them (``pipeline.detect_splits``) only for a pull that finished
-whole, and only from the pass whose as-of is the fetch day, so a failed or partial pull, or a catch-up pass reading
-today's vendor state for a past date, is never read as an absence. Append-only; a second write for the same fetch day
-is a no-op (the unique key). DATA scope. Value-free: what counts as withdrawn is ``withdrawn_on``'s rule.
-"""
+One row per (listed split, complete vendor fetch that covered its first session): ``present`` = the
+split's row was in that pull. The nightly detector writes them only for a whole pull from the pass
+whose as-of is the fetch day, so a partial pull or a catch-up is never read as an absence.
+Append-only; a repeat for one fetch day is a no-op. DATA scope."""
 
 from __future__ import annotations
 

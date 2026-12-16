@@ -16,12 +16,8 @@ from scoreboard.schema import ReplaySnapshot, ReplayThesisHistory, ScoredEpisode
 # without the .[replay] extra), and this module must keep importing in the lean prod image (the lean-import
 # test pins it).
 #
-# Its one caller today is the BACKTEST ledger (``backtest/ledger.py`` / ``backtest/run.py``): `/backtest`
-# renders its drill-down through the Scoreboard's components, so its rows are built here. The Scoreboard's
-# own replay-alongside panel — and the CLI that wrote its artifact, ``python -m scoreboard.replay_snapshot``
-# — were retired by editions S8 (2026-10-23): a stored edition (a frozen public-clock re-run of today's rules)
-# replaced it. The window rule the panel used (end at record_began - 1, an overlap marked loud) lives on in
-# ``window_overlaps_record`` for whoever builds a snapshot.
+# Its caller is the backtest ledger (``backtest/ledger.py``): `/backtest` renders its drill-down
+# through the Scoreboard's components, so its rows are built here.
 
 
 class _Realized(Protocol):  # what compute_metrics' withheld leg needs — duck-typed like the scorer
@@ -68,14 +64,11 @@ def build_snapshot(
     config_hash: str | None = None,
     code_sha: str | None = None,
 ) -> ReplaySnapshot:
-    """Flatten a replay run into the artifact — pure (no DB, no duckdb, no clock).
+    """Flatten a replay run into the artifact. Pure (no DB, no duckdb, no clock).
 
-    The honesty flags mirror the forward record exactly: ``censored_start`` = already armed on the
-    window's FIRST replayed day (true arm date unknowable); ``matured`` = the episode's own exit_by
-    elapsed by ``matured_asof`` (the snapshot's generation date — replay scores with unbounded
-    forward reads, so maturity is against the data edge, not the window end); metrics judge only
-    matured + non-censored episodes (the SAME eligibility rule as the live summary, so the two
-    strips are comparable); the withheld metric's timeline is censor-trimmed the same way."""
+    ``censored_start`` = armed on the thesis's first replayed day; ``matured`` = ``exit_by`` on or
+    before ``matured_asof`` (replay reads forward without bound, so maturity is judged at the data
+    edge). Metrics judge only matured, non-censored episodes, the live summary's rule."""
     by_thesis: dict[UUID, list[tuple[Episode, Outcome]]] = {}
     for ep, out in scored:
         by_thesis.setdefault(ep.thesis_id, []).append((ep, out))
@@ -122,28 +115,10 @@ def build_snapshot(
         single_name_security=single_name_security,
     )
     overlaps = record_began is not None and window_end >= record_began
-    # THE BANNER SAYS WHAT THIS PANEL IS, in two clauses that answer two different questions.
-    #
-    # F2 — WHICH DIALS it reflects. The snapshot CLI used to take DEFAULT_CONFIG implicitly, so "today's
-    # code + dials" was a claim the artifact could not back. Shortened HERE, server-side, through
-    # `domain.config.short_hash` — the one slicing point in the codebase — so the frontend renders the
-    # sentence and computes nothing.
-    #
-    # F4 — WHICH ROSTER it ran on, and this clause REPLACED the blanket "Baskets are not versioned
-    # (REPLAY.md known limitation)". They ARE versioned now (`basket_snapshot`, read per session), so the
-    # permanent caveat had become false; what remains true is per-run and quantitative — which theses fell
-    # back to today's basket, and for how many sessions. Silence means every thesis replayed on a real
-    # point-in-time roster, which the blanket sentence could never say. `roster_source_note` is
-    # backend-authored (one authority, the `ingest_note` precedent) and speaks in the F11 voice: a
-    # recompute, never the recorded call.
-    #
-    # ORDER IS POLICY THEN ROSTER: the dials are the stronger claim about what the numbers mean, and the
-    # roster qualifies whose numbers they are.
-    #
-    # BOTH clauses are sentence-cased, because both follow a full stop. The roster note is composed
-    # lowercase (it also rides a run-report line mid-sentence) and is cased on its FIRST CHARACTER ONLY —
-    # NOT `str.capitalize()`, which lowercases the rest and would turn "TODAY's basket" into "today's
-    # basket", destroying the emphasis that is the whole point of the word.
+    # The banner names which dials (the policy hash, shortened here by `domain.config.short_hash` so
+    # the frontend computes nothing) and which roster the run used. Policy comes first: it is the
+    # stronger claim about what the numbers mean. The roster note is composed lowercase and is cased
+    # on its first character only: `str.capitalize()` would lowercase the rest of it.
     policy_label = f"policy {short_hash(config_hash)}" if config_hash else None
     policy = f" {policy_label.capitalize()}." if policy_label else ""
     roster_clause = (

@@ -1,34 +1,10 @@
-"""Massive.com's grouped RAW daily bars — the one read a night behind the tape cross-check (W6-3a).
+"""Massive.com raw (as-traded) daily bars: the grouped day behind the tape cross-check, and the
+per-ticker range the price leg uses to fill sessions another vendor left without a close.
 
-``GET {polygon_base}/v2/aggs/grouped/locale/us/market/stocks/{session}?adjusted=false&include_otc=true`` returns
-every US stock's bar for one session, AS TRADED (no split adjustment), OTC included: ``{T, o, h, l, c, v, vw, n,
-t}`` per row, plus ``otc: true`` on an OTC row. MEASURED 2026-11-25 (a read-only probe of the free key, sessions
-11-18..11-25): 16,760-17,271 rows a session (~1.9 MB), a Saturday 200 with 0 rows; the free key served the
-session that had just closed by 21:17 ET (``status`` ``DELAYED``; older days ``OK``), and a session not yet
-served is an HTTP 403 ``NOT_AUTHORIZED`` "Attempted to request today's data before end of day" — never an
-empty list. Massive.com writes a class share with a dot (``BRK.B``; the master and Yahoo write ``BRK-B``).
-
-- **The key's ABSENCE is the off switch.** ``default_bar_source`` returns ``None`` with no ``MASSIVE_API_KEY``
-  and the caller does nothing — never a keyless request.
-- **Politeness.** The free tier is ~5 requests/min: every live read waits on the SAME module-shared limiter
-  as the split reference and the fund-shares adapter (``ingest.funds.polygon.LIMITER``, >= 13 s apart), and a
-  429 waits the minute out before the retry — the ``ingest/polygon_splits.py`` read exactly.
-- **The key never leaks.** URLs are built and cached key-stripped; the key is appended only at the socket,
-  every raised message is scrubbed (an httpx error embeds the full request URL) and raised ``from None``.
-- **Not served yet is a status.** The 403 "before end of day" raises ``NotServedYet``, which is NOT a
-  ``MassiveBarsError``: the caller records it and judges nothing. It is never cached.
-- **Cache.** One file per session under ``data/polygon_cache/grouped/`` (``<session>.json``: the session
-  names it, never the key or the URL), a COMPACT re-serialization (``T -> [o, h, l, c, v, otc]``), not the
-  vendor body; files of sessions more than ``CACHE_KEEP_DAYS`` old are pruned on write.
-- **Never a guess.** Values parse as exact decimals (``parse_float=Decimal``); a row missing its ticker,
-  close or volume, or carrying a non-numeric or negative value, is skipped and COUNTED, never patched.
-
-**The per-ticker range (W6-3b, the price leg's fill).** ``GET {polygon_base}/v2/aggs/ticker/{T}/range/1/day/{start}/
-{end}?adjusted=false&sort=asc&limit=5000`` returns one symbol's raw bars for a span of sessions (MEASURED 2026-11-25
-on prod's host and on ``api.massive.com``: the same bodies; each row's ``t`` is the session's midnight, market time).
-``MassiveBarSource.bars`` reads it for the sessions a vendor served no close for (older than tonight's, which the
-grouped day already holds): the same limiter, key handling and errors as the grouped read, cached per (symbol,
-start, end, market day) under ``data/polygon_cache/range/`` (a compact form), pruned on write like the days.
+No ``MASSIVE_API_KEY`` means no source. Live reads share the Massive.com limiter; the key never
+reaches a cached or raised URL. A session not served yet raises ``NotServedYet``, a status, never
+cached. Values parse as exact decimals; an unreadable row is skipped and counted. Cache files are
+pruned after ``CACHE_KEEP_DAYS``.
 """
 
 from __future__ import annotations
@@ -62,7 +38,7 @@ LIMITER = _funds_polygon.LIMITER
 RETRY_WAIT_S = _funds_polygon.RETRY_WAIT_S
 _SLEEP = time.sleep  # the 429-wait sleeper (``polite_get``'s ``sleep=`` seam)
 
-# the words of the 403 Massive.com answers for a session it has not served yet (measured 2026-11-25 21:24 ET)
+# the words of the 403 Massive.com answers for a session it has not served yet
 _NOT_SERVED = "before end of day"
 _STATUS_HINTS = {
     401: " — bad MASSIVE_API_KEY",
@@ -130,8 +106,9 @@ def range_url(symbol: str, start: date, end: date) -> str:
 
 
 def massive_symbol(symbol: str | None) -> str | None:
-    """The vendor symbol as Massive.com writes it: a class share's dash becomes a dot (``BRK-B`` -> ``BRK.B``,
-    measured); anything else is unchanged (upper-cased). ``None`` for a blank symbol (nothing to look up).
+    """The vendor symbol as Massive.com writes it: a class share's dash becomes a dot (``XXX-B`` ->
+    ``XXX.B``); anything else is unchanged (upper-cased). ``None`` for a blank symbol (nothing to
+    look up).
     """
     if symbol is None or not symbol.strip():
         return None
@@ -373,7 +350,7 @@ class MassiveBarSource:
     def bars(
         self, symbol: str, start: date, end: date, *, allow_live: bool
     ) -> dict[date, MassiveBar]:
-        """One symbol's raw bars ``start..end`` (W6-3b) — cache-first per (symbol, start, end, market day): a
+        """One symbol's raw bars ``start..end``, cache-first per (symbol, start, end, market day): a
         re-read the same day makes no request, the next day reads again (a ``DELAYED`` day may be revised).
         Raises ``CacheMiss`` (cache-only and not cached), ``NotServedYet`` or ``MassiveBarsError``; ``ValueError``
         for a symbol that cannot name a cache file (never a request)."""

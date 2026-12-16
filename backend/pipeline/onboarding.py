@@ -1,73 +1,10 @@
-"""X1 — THE STAGED COLD-INGEST JOB: onboarding many new companies never runs inside the nightly window.
+"""The staged cold-ingest job: load new companies' history outside the nightly window.
 
-THE PROBLEM (MEASURED). A COLD name — one whose facts were never loaded — costs 300-600 s on its first ingest
-(MEASURED 2026-10-21: median 396 s, n=10; prod's X5 average was ~110 s): the whole Form 4 history, one document
-fetch per filing; every 13D/G filer identity; the 4/As. A warm one costs ~3.5 s. The 2026-09-01 pass that onboarded many names took 21,632 s; the bounded pass now stops at
-5,400 s, so a big onboarding inside the 22:30 pass would time the night out, and more than ~360 new names in one
-pass crosses the market open. Until X1 a cold name got its history from the Workbench's on-promote job (#308) or,
-failing that, from the nightly itself.
-
-THE SHAPE — four parts, one state table (``security_onboarding``, migration 0059):
-
-1. **The queue.** A Workbench promote that adds COLD names (no row here yet, and no other live basket holds them —
-   the nightly walks every live basket member every night, so such a name is already loaded) ENQUEUES them
-   (``enqueue_cold``). One row per (tenant, security): onboarding is about a company's facts, shared by every
-   thesis that holds it. An enqueue is ``INSERT ... ON CONFLICT DO NOTHING``: a re-enqueue never duplicates, and
-   never resets a ``done`` row. A small promote still takes the FAST LANE (``plan_promote``): at most
-   ``Settings.onboard_fast_lane_max`` cold names ingest at once in the background exactly as before X1, and the
-   rows are marked from that run's results (``mark_from_results``) — so the job only ever resumes what the fast
-   lane could not finish.
-
-2. **The job** (``run_batch``; ``python -m pipeline.onboarding``; the cron sidecar fires it every
-   ``ONBOARD_EVERY_S``). It walks the not-done rows whose security sits in a live basket (a name the operator
-   has since removed is PARKED — never loaded for nothing, the cost thread), oldest first, a resumed
-   ``in_progress`` one before any ``queued`` one. Per name, under that company's W1 write lock
-   (``db/write_lock.py``; a held company is skipped this run, never waited for), it runs the legs NOT yet in
-   ``legs_done`` — the per-name CHECKPOINT, written after each leg commits, so a crash mid-batch resumes at the
-   next leg and the incremental, append-if-changed legs never append a fact twice (the tests COUNT THE TABLES).
-   The HISTORY legs (Form 4 incl. 4/A, 8-K, 13D/G) decide ``done``; the TAIL legs (the filing index, price,
-   fund shares, fundamentals) run for completeness and never block it (they cost the same cold or warm, and the
-   nightly runs them every night; the filing index is display data, migration 0070, read off the same cached
-   submissions). A history-leg failure re-queues the name; ``Settings.onboard_max_attempts`` failures mark it
-   ``failed`` (loud on Admin; Retry re-queues it).
-
-3. **The window.** The job REFUSES to start inside the nightly window (``Settings.onboard_window_before_min``
-   before RUN_AT to ``onboard_window_after_min`` after it, market time — 21:30-23:30 ET by default) and STOPS
-   between names and between legs when it enters it, when a pass holds the call-of-record lock (it reads
-   ``pg_locks``, never takes the lock — a probe that took it could make the nightly exit 75), when its batch
-   budget (names / wall time) or the daily cap is spent. A yield is not a failure: the name stays
-   ``in_progress`` with its checkpoint, and the next run resumes it. LOCKS: an onboarding-job lock (one batch at
-   a time) then, per name, gate(shared)+company — and it never waits for the call-of-record lock, so the order
-   call-of-record -> gate -> company holds and nothing can deadlock against the nightly.
-
-4. **The nightly's treatment of a not-yet-warm name** (``pending_status`` -> ``pipeline.daily``): it is walked
-   like any other, but its per-filing legs read only the filings filed within
-   ``Settings.onboard_nightly_window_days`` of the as-of (``domain.onboarding.OnboardingWindow``) and its 4/A leg
-   waits for the full load — about a warm name's cost, never the 300-600 s history walk; its thesis's row is stamped
-   ``ingest_fresh=false`` and the name is listed as onboarding on the artifact and the report — visible, never
-   dropped (#9).
-
-NEW COMPANIES' PLATFORM VALUES (V2 W3e, ``_extraction_step``). AFTER the queue's batch, under the job's lock with
-every company lock released, the job extracts the share count and cash/burn of each NEVER-extracted company on a
-live card (fast-laned promotes and companies from another card included). Fail-open; it never changes the batch's
-own result or the queue. ``docs/PLATFORM_EXTRACTION.md`` ("The onboarding job's step").
-
-THE SEC BUDGET. Every EDGAR read the job makes goes through ONE client built by ``_edgar_client``: the
-recurring dial, which also places it in the global SEC budget's ``recurring`` lane (X2) — a bulk background
-consumer, so the Workbench's interactive lane keeps its fair share against it. The job walks its names SERIALLY
-(one leg at a time, its own legs — not ``ingest_thesis``, so #432's fetch-ahead and its
-``ingest_fetch_concurrency`` workers do not apply): a background load has no deadline to buy down.
-
-THE RUN RECORD. A run that did work writes ``data/onboard_runs/<started>.json`` (``pass_kind: "onboard"``,
-``run_kind`` cron/manual, ``status`` running -> finished / crashed, why it stopped, one row per name, the X5
-timings with a scope per name) — a SEPARATE directory from the nightly's ``cron_runs``, so no nightly reader
-(the catch-up guard, the baselines, the Admin run history) can ever mistake it for a pass. A refusal (the window,
-a running pass, another batch) or an idle run (nothing queued) writes nothing: one printed line.
-
-    python -m pipeline.onboarding                        # one batch now (refuses inside the nightly window)
-    python -m pipeline.onboarding --status               # the queue, read-only
-    python -m pipeline.onboarding --enqueue-thesis <id>  # queue a thesis's cold members (a seed / CLI path)
-    python -m pipeline.onboarding --retry-failed         # re-queue every failed name
+A promote queues its cold names (``plan_promote``; a small one takes the fast lane). ``run_batch``
+runs each queued name's legs under its company lock, checkpointing ``legs_done`` after each, so a
+crash resumes at the next leg; the history legs decide ``done``. The job refuses inside the nightly
+window and yields when it enters it, when a pass holds the call-of-record lock, or when its budget
+is spent.
 """
 
 from __future__ import annotations
@@ -223,19 +160,10 @@ def cold_ids(
     tenant_id: UUID,
     thesis_id: UUID | None,
 ) -> set[UUID]:
-    """The ids among ``security_ids`` whose history is NOT loaded — what a promote must onboard:
-
-    - a PENDING row (queued / in progress / failed) -> cold (and already queued);
-    - a ``done`` row -> warm;
-    - NO row: warm when another LIVE thesis's basket holds it (the nightly walks every live basket member every
-      night, so its history is loaded — the legacy names, and a name re-arranged between theses), else cold.
-
-    ``thesis_id`` is the promoting thesis, excluded from "another" (its new members are in its basket already
-    by the time the promote asks). Read-only.
-
-    The two tenant scopes (``domain.scopes``): the queue is DATA (``tenant_id`` is the data tenant — one history
-    load per company platform-wide), while "another live basket" is ANY workspace's: the nightly walks every
-    workspace's live baskets, so a name one workspace holds is loaded for all. Only a boolean crosses workspaces.
+    """The ids among ``security_ids`` whose history is not loaded: a pending row is cold, a ``done``
+    row is warm, and with no row a name is warm only when another live thesis's basket (any
+    workspace's) holds it. ``thesis_id``, the promoting thesis, is excluded from "another". The
+    queue is DATA (``tenant_id`` is the data tenant). Read-only.
     """
     ids = list({s for s in security_ids if s is not None})
     if not ids:
@@ -309,11 +237,9 @@ def rows(
 
 
 def waiting_by_workspace(conn: psycopg.Connection) -> dict[UUID, int]:
-    """``{workspace id: n}``: how many DISTINCT companies on a workspace's live cards are still waiting in the
-    queue (queued or in progress; a failed name is loud on its own and is not counted). A workspace with none is
-    absent. COUNTS ONLY: the join and the count run inside the database, and nothing of a card (its id, its name,
-    a ticker) comes back, so the steward's Users tab can say "3 companies loading" per workspace without reading
-    any workspace's basket. The queue is DATA (one row per company platform-wide). One statement. Read-only.
+    """``{workspace id: n}``: distinct companies on a workspace's live cards still queued or in
+    progress (failed names are not counted); a workspace with none is absent. Counts only: nothing
+    of a card comes back. Read-only.
     """
     with conn.cursor() as cur:
         cur.execute(
@@ -459,13 +385,11 @@ def mark_from_results(
     tenant_id: UUID,
     security_ids: Collection[UUID],
 ) -> dict[UUID, str]:
-    """THE FAST LANE's bookkeeping: after ``ingest_thesis`` walked a promote's new names in FULL (no window), mark
-    each PENDING row among ``security_ids`` from its ``NameResult``: the history legs that did not fail are
-    checkpointed; a name with no history-leg failure is ``done``. A name another writer held (``lock_busy``) or
-    whose history leg failed is left PENDING — the staged job resumes it (a fast-lane failure is never counted
-    as an attempt: the job's own run decides that). Returns ``security_id -> status`` for the rows it touched.
-    Commits. ``tenant_id`` is the caller's workspace and scopes nothing here: the queue is DATA
-    (``domain.scopes``), read under ``DATA_TENANT_ID``."""
+    """The fast lane's bookkeeping: after ``ingest_thesis`` walked a promote's new names in full,
+    mark each pending row among ``security_ids`` from its results. Legs that did not fail are
+    checkpointed; a name with no history-leg failure is finished. A lock-busy name or a failed
+    history leg stays pending for the staged job. Returns ``security_id -> status`` of touched rows.
+    Commits."""
     wanted = set(security_ids)
     by_id: dict[UUID, list[Any]] = {}
     for r in results:
@@ -519,10 +443,9 @@ def mark_from_results(
 
 @dataclass(frozen=True)
 class PromotePlan:
-    """How a Workbench promote's new names get their history: ``cold`` = the ones that need onboarding (queued
-    now, or already pending); ``fast`` = ingest the promote's new names at once in the background (the pre-X1
-    on-promote job — at most ``Settings.onboard_fast_lane_max`` cold names, outside the nightly window), else
-    they wait for the staged job and ``reason`` says why."""
+    """How a promote's new names get their history: ``cold`` = the ones that need onboarding;
+    ``fast`` = ingest them at once in the background, else they wait for the staged job and
+    ``reason`` says why."""
 
     cold: frozenset[UUID]
     fast: bool
@@ -537,13 +460,9 @@ def plan_promote(
     thesis_id: UUID,
     now: datetime | None = None,
 ) -> PromotePlan:
-    """THE PROMOTE'S LANE DECISION: queue the new names that are cold (``enqueue_cold``), then take the FAST LANE
-    when there are at most ``Settings.onboard_fast_lane_max`` of them and the promote is outside the nightly
-    window; otherwise the staged job loads them. No cold name at all (every new name is already loaded
-    elsewhere) is the fast lane too — exactly the pre-X1 on-promote ingest. The caller commits.
-
-    ``tenant_id`` is the promoting WORKSPACE; the queue itself is DATA (``domain.scopes``), so the names are
-    queued under ``DATA_TENANT_ID`` — a company a second workspace promotes is the same queue row.
+    """The promote's lane decision: queue the cold new names under ``DATA_TENANT_ID``, then take the
+    fast lane when there are at most ``Settings.onboard_fast_lane_max`` of them and the promote is
+    outside the nightly window (no cold name at all is the fast lane too). The caller commits.
     """
     s = get_settings()
     cold = enqueue_cold(
@@ -738,10 +657,9 @@ def onboard_one(
     max_attempts: int,
     clock: Callable[[], float] = monotonic,
 ) -> NameOutcome:
-    """Onboard ONE name: under its company's W1 lock (tried once — a held company is skipped this run), re-read
-    its row (another runner — the Workbench fast lane — may have finished it since the work list was read), run
-    the legs not yet checkpointed, committing each leg and then its checkpoint; check ``should_stop`` before
-    every leg (a stop leaves the name ``in_progress`` with its checkpoint, never a failure); then ``finish``.
+    """Onboard one name: under its company lock (tried once; a held company is skipped), re-read its
+    row, run the legs not yet checkpointed, committing each leg and then its checkpoint, and check
+    ``should_stop`` before every leg (a stop leaves the name ``in_progress``); then ``finish``.
     """
     t0 = clock()
     _end_transaction(conn)  # never take or wait for a lock "idle in transaction"
@@ -876,12 +794,8 @@ class BatchOutcome:
 
 
 def _edgar_client() -> EdgarClient:
-    """THE SEC BUDGET SEAM: the job's ONE EDGAR client. Built on the RECURRING dial (``RECURRING_CACHE_TTL_S`` —
-    a scheduled job never serves a stale index), which is also what puts it in the global SEC budget's
-    ``recurring`` LANE (X2, ``ingest/sec_budget.py``: ``EdgarClient`` picks the lane from ``recurring``): the job
-    is a BULK BACKGROUND consumer, so a Workbench discovery run (the ``interactive`` lane) keeps its fair half
-    of the budget against it, and the job never runs beside the nightly (the window), the other recurring
-    consumer. Every request also passes the client's own per-process cap (``Settings.edgar_rate_per_sec``).
+    """The job's one EDGAR client, on the recurring dial: a scheduled job never serves a stale
+    index, and its requests take the recurring lane of the global SEC budget.
     """
     return EdgarClient(allow_live=True, cache_ttl_s=RECURRING_CACHE_TTL_S)
 
@@ -944,24 +858,12 @@ def _extraction_step(
     now: Callable[[], datetime],
     clock: Callable[[], float],
 ) -> None:
-    """THE NEW-COMPANY EXTRACTION STEP (V2 W3e, approved B5 (a); ``docs/PLATFORM_EXTRACTION.md``, "The
-    onboarding job's step"): AFTER the queue's batch has finished and released every company lock, extract the platform
-    values of the companies on a live card that were NEVER extracted, wherever they came from: a cold name this
-    batch (or an earlier one) loaded, a FAST-LANED promote (marked done without the job running a leg for it), or
-    a company that joined from another card. A company already extracted (a new filing, a retry) is the nightly's:
-    this step takes only ``never``.
+    """Extract the platform values of never-extracted companies on a live card, after the batch has
+    released every company lock (``docs/PLATFORM_EXTRACTION.md``, "The onboarding job's step").
 
-    The job's rules: it runs under the job's lock (the caller holds it), stops between companies on the nightly
-    window or a running pass (``should_stop``), gets only what is left of the batch's time budget
-    (``budget_left``), takes at most ``platform_extraction_onboard_max_names`` companies, is off under the kill
-    switch, and obeys B4 (until a backfill has extracted a company, never-extracted companies are counted, not
-    fetched).
-    It fetches through the batch's ONE recurring client (the SEC budget's recurring lane) on its own connection,
-    with the company free (``extract_one``: fetch, then the machine writer takes the lock).
-
-    FAIL-OPEN: its outcome rides ``outcome.platform_extraction`` (+ one line); a fault is captured there, rolled
-    back and logged. It never changes the batch's names, counts, stop reason or artifact, the onboarding queue, or
-    a thesis. A run that attempted a company (or failed) writes ``data/extraction_runs/`` (``extraction_run_log``).
+    Stops on ``should_stop``, gets what is left of the batch's budget, and takes only ``never``
+    items. Fail-open: its outcome rides ``outcome.platform_extraction``; it never changes the
+    batch's names, counts, stop reason or the queue.
     """
     try:
         from pipeline import extraction_run_log
@@ -1020,8 +922,8 @@ def _extraction_step(
 
 
 def _extraction_line(run: Any, withheld_never: int) -> str:
-    """The step's one line: the run's Admin line under the step's own head, or a quiet idle line, plus the
-    never-extracted companies B4 holds back until a backfill extracts a company."""
+    """The step's one line: the run's Admin line under the step's own head, or a quiet idle line,
+    plus the never-extracted companies held back until a backfill extracts a company."""
     held = (
         f" · {withheld_never} held back until a backfill extracts a company (decision B4)"
         if withheld_never
@@ -1132,18 +1034,11 @@ def run_batch(
     runs_dir: Path | None = None,
     split_source: Any = _DEFAULT_SPLIT_SOURCE,
 ) -> BatchOutcome:
-    """ONE run of the staged cold-ingest job (see the module docstring). Never raises for a name (each is
-    captured); a crash escaping the batch marks its artifact ``crashed`` and re-raises. ``now`` is the AWARE
-    market clock the window is judged on; ``clock`` the monotonic one the time budget is.
+    """One run of the staged cold-ingest job. Never raises for a name; a crash escaping the batch
+    marks its artifact ``crashed`` and re-raises. ``now`` is the aware market clock.
 
-    Before the queue, every run fills the SPLIT HISTORY of any company that joined a live basket without one
-    (``pipeline/split_history.py`` — fast-lane promotes included, so it runs when nothing is queued too);
-    ``split_source`` is its Massive.com split reference (default: ``default_split_source()``, ``None`` = off).
-
-    AFTER the queue's batch (whatever it did, ``nothing_queued`` and ``daily_cap`` included), still under the job's
-    lock, the NEW-COMPANY EXTRACTION step (``_extraction_step``, V2 W3e) runs with what is left of ``budget_s``.
-    It is fail-open and never changes the returned batch's own fields; a refusal before the queue (the window,
-    another batch, a running pass) skips it too.
+    Before the queue it fills the split history of companies on a live basket without one
+    (``split_source``, ``None`` = off); after the queue, ``_extraction_step``. A refusal skips both.
     """
     s = get_settings()
     t_start = clock()
@@ -1417,12 +1312,9 @@ def readout(
     now: datetime | None = None,
     done_limit: int = 20,
 ) -> Readout:
-    """The queue readout. ``security_ids`` scopes it to those names; ``thesis_id`` (the Workbench's per-thesis
-    progress) further keeps only the rows still PENDING or enqueued BY that thesis, so a name loaded long ago
-    for another thesis does not inflate this promote's "loaded" count. Read-only.
-
-    The queue is DATA (``domain.scopes``): a caller's ``tenant_id`` (its workspace, or the deployment tenant)
-    scopes the readout to the DATA tenant's queue — the one every workspace shares. ``None`` = every row.
+    """The queue readout. ``security_ids`` scopes it to those names; ``thesis_id`` keeps only the
+    rows still pending or enqueued by that thesis. A ``tenant_id`` scopes it to the DATA tenant's
+    shared queue; ``None`` = every row. Read-only.
     """
     s = get_settings()
     queue_tenant = DATA_TENANT_ID if tenant_id is not None else None

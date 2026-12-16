@@ -1,29 +1,10 @@
-"""Cost-safety for the narrative→chain RESEARCH pass: a single-process IN-FLIGHT guard + a TTL cache around the
-(slow, expensive) Opus web-search call.
+"""Cost-safety for the narrative-to-chain research pass: an in-flight guard and a TTL cache around
+the slow, expensive web-search call.
 
-The first live test of the research drafter cost $8.29 and returned nothing — a 120s timeout fell into a stack of
-retries that re-launched the call ~5-9x. The timeout is fixed elsewhere (the dials + proxies); THIS module makes a
-re-launch impossible and a re-draft free:
-
-- **In-flight guard** — at most one research pass per thesis at a time. A second concurrent draft for the same
-  thesis raises ``ResearchInFlight`` (the endpoint -> HTTP 409). Two correctness properties, both tested:
-  - the check-and-claim is **ATOMIC** (ONE lock acquisition), so two threads can't both pass the check before
-    either claims and thereby launch two Opus calls;
-  - the key is released in a **``finally``**, so a timeout/raise frees it — a failed draft never strands a thesis
-    permanently in-flight (a "bricked" thesis that 409s forever).
-- **TTL cache** — the research synthesis, keyed by ``(thesis_id, narrative-hash)``, so a re-open / re-draft of the
-  SAME narrative doesn't re-spend. ``ttl_s == 0`` disables it (always fresh — the convergence gate-2 mode). Only a
-  NON-None result is cached, so a failed/empty research isn't stranded on recall-only for the whole TTL.
-
-Single-process is authoritative: uvicorn runs ONE worker (the ``Dockerfile`` CMD pins an explicit ``--workers 1``)
-and the draft endpoint is a sync ``def`` (Starlette threadpool), so concurrent drafts are THREADS in one process —
-a module-level registry + a ``threading.Lock`` is correct. The assumption is GUARDED at startup:
-``draft_jobs.assert_single_worker`` (the app lifespan) refuses env-driven ``WEB_CONCURRENCY``/``UVICORN_WORKERS``
-scaling. (If >1 worker is ever truly needed, this needs a shared store.)
-
-The cached text is discovery CONTEXT, not a fact or signal — it never enters the spine, is never scored, and
-re-derives after the TTL. It is NOT the read-serving signal/score cache that Option B forbids.
-"""
+At most one research pass per thesis: the check-and-claim is atomic and the key is released in a
+``finally``, so a failure never strands a thesis. The synthesis is cached by ``(thesis_id, narrative
+hash)``; ``ttl_s == 0`` disables it, and only a non-None result is cached. Single-process, guarded
+by ``draft_jobs.assert_single_worker``. The cached text is discovery context, never a fact."""
 
 from __future__ import annotations
 
@@ -65,14 +46,10 @@ def run_research(
     run: Callable[[], str | None],
     should_cache: Callable[[], bool] | None = None,
 ) -> str | None:
-    """Run the research pass for ``thesis_id`` behind the in-flight guard + the TTL cache.
-
-    Returns the synthesis (cached or freshly produced by ``run``), or ``None`` if ``run`` produced none. Raises
-    ``ResearchInFlight`` if a pass for this thesis is already running. ``run`` (the slow Opus call) executes
-    OUTSIDE the lock. ``should_cache`` (asked after ``run`` returns) can refuse the cache for a result that is
-    not whole: a TRUNCATED synthesis is returned but never cached, so a cache hit is always a complete prior run
-    (#9).
-    """
+    """Run the research pass for ``thesis_id`` behind the in-flight guard and the TTL cache; return
+    the synthesis or ``None``. ``ResearchInFlight`` when a pass for this thesis runs. ``run``
+    executes outside the lock. ``should_cache`` can refuse the cache for a result that is not whole,
+    so a cache hit is always complete."""
     tid = str(thesis_id)
     ckey = (tid, _narrative_hash(narrative))
 

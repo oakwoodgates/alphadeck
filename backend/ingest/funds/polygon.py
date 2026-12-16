@@ -1,30 +1,9 @@
-"""Massive.com fund shares-outstanding — the PRIMARY source when a key is present (ETF net flow).
+"""Massive.com fund shares outstanding: the primary source when a key is present (ETF net flow).
 
-``GET {polygon_base}/v3/reference/tickers/{TICKER}?date={YYYY-MM-DD}&apiKey={KEY}`` returns the fund's
-reference row *as of the queried date*: ``results.share_class_shares_outstanding`` (an integer) and
-``results.type`` (``'ETF'`` for funds). Measured live 2026-07-26: URA 138,771,666 @ date=2026-07-26 and
-127,841,666 @ date=2026-01-15 — the count VARIES with ``date``, which is what buys the backfill real
-history (the one thing the scraper pair cannot give).
-
-- **``d`` = the QUERIED date.** The wire carries no effective-date field (``last_updated_utc`` is
-  null), so the sample is stamped under the date asked for — the forward path asks for today, the
-  backfill for each historical date. The ingest leg's same-``(d, shares_out)`` skip dedups an intra-day
-  re-pull; unchanged-count days are honest Δ=0 flow.
-- **Gaps are misses, never zeros.** An occasional date returns ``share_class_shares_outstanding: null``
-  (URA 2026-06-15, measured) — that parses to ``None``: no sample, so the forward composite falls back
-  to the scrapers and the backfill skips-and-counts the date (#9: nothing fabricated). A non-``ETF``
-  ``type`` and an unknown ticker (404) are the same honest ``None``.
-- **Politeness.** Free tier = 5 requests/min: a module-shared limiter spaces LIVE calls >=13s apart
-  (cache hits never spend a slot), and a 429 waits ~61s — past the minute window — before the retry
-  (``polite_get`` with a per-minute backoff). 401 (bad key) / 403 (plan) surface as a clear
-  ``PolygonError``.
-- **The key never leaks.** ``source_ref`` and the cache identity are the key-STRIPPED URL; every raised
-  message is scrubbed (an httpx error message embeds the full request URL, apiKey included — the cause
-  chain is severed deliberately so no traceback re-leaks it).
-
-Freshness is the PRICES mechanism (cache-first under ``data/fund_cache/``; the recurring path passes
-``force_refresh``) — and the cache file is keyed by (ticker, queried date), so a NEW day is
-*structurally* a miss: the daily forward sample can never be served yesterday's response.
+The reference-ticker endpoint returns the share count as of the queried date, so the backfill gets
+real history. ``d`` is the queried date (the wire states no effective date). A null count, a
+non-ETF type or a 404 is a miss (``None``), never a zero. The key never leaks: ``source_ref``, the
+cache key and every error use the stripped URL.
 """
 
 from __future__ import annotations
@@ -92,7 +71,7 @@ def parse_polygon(text: str) -> float | None:
         )
     count = results.get("share_class_shares_outstanding")
     if isinstance(count, bool) or not isinstance(count, (int, float)):
-        return None  # the measured null-gap shape (URA 2026-06-15) — skip the date, never fake a 0
+        return None  # a null-count gap date — skip the date, never fake a 0
     return float(count)
 
 

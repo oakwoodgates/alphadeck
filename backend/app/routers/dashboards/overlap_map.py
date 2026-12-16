@@ -1,10 +1,9 @@
-"""The Overlap Map dashboard's API (``docs/dashboards/overlap-map.md``): one GET over the cards counted at the
-as-of dial, the companies they share, and the bubble layout. It READS the counted cards with their rosters then
-(``dashboards.baskets.cards_as_of``) and the master's identity (``securities.master.identity_for``), and hands
-both to the pure compute in ``dashboards/overlap_map.py``. The whole payload, layout included, is held in the
-shared dashboard cache (``dashboards/cache.py``, ``docs/DASHBOARDS.md`` rule 7) per (clock, Context / ETFs /
-Bench toggle, as-of). Cards are referenced by index inside ``companies`` and ``pairs``. Its wire models live
-here, not in ``app/schemas_api.py`` (rule 8)."""
+"""The Overlap Map dashboard's API (``docs/dashboards/overlap-map.md``): one GET over the cards
+counted at the as-of dial, the companies they share, and the bubble layout. It reads the
+counted cards with their rosters and the master's identity, and hands both to the pure
+compute in ``dashboards/overlap_map.py``. The payload, layout included, is cached per (clock,
+Context / ETFs / Bench toggle, as-of) (``docs/DASHBOARDS.md`` rule 7). Cards are referenced
+by index inside ``companies`` and ``pairs``."""
 
 from __future__ import annotations
 

@@ -1,28 +1,9 @@
-"""``python -m backtest.sweep`` — one dial (or a grid) across a range, as a CURVE.
+"""``python -m backtest.sweep``: one dial (or a grid) across a range, reported as a curve.
 
-**Plateau, not argmax, and the code refuses to name a winner.** With roughly one year of one regime and
-episodes that are not independent (82% armed alongside a co-member), the best-scoring point of a sweep is
-mostly noise: pick it and you have fitted the tape. What survives is a PLATEAU — a contiguous run of
-values that all behave, so the choice inside it barely matters — and a SIGN that holds up when the window
-is cut in half. So the report carries a curve, a plateau band and a per-point sign agreement, and a test
-asserts it has no `best` / `winner` / `optimal` key. Someone reading this file should not be able to ask
-it for an answer it cannot honestly give.
-
-**Sub-period sign agreement.** Each point's delta against the baseline is recomputed on each of N disjoint
-sub-windows, and the point `agrees` only when every sub-window moves the same way. This is the cheap
-stand-in for a hold-out at this n: a dial that helps in the first half and hurts in the second has not
-found anything, however good its pooled number looks.
-
-**ONE frozen mirror for the whole sweep.** Exported once, shared by every variant, so the only difference
-between two points is `cfg` -- `replay/compare.py`'s discipline, and the reason `mirror.hash` matching
-across the runs is worth checking.
-
-**The read window widens WITH the dial.** `call_bounds(cfg)` is derived from the run's own cfg (B5a), so
-sweeping a liveness dial widens the PIT floor with it. That is not incidental: without it a sweep over
-`insider_core_alpha_liveness_days` would silently truncate the very window it is measuring, and the curve
-would flatten for a reason that had nothing to do with the dial. B5a also measured that one liveness dial
-moves BOTH bounded tables' floors (180 -> 900 moved the price floor 460 -> 960), so a sweep is never
-touching only the one table it names. A test pins that the floor moves.
+The report carries a curve, a plateau band and per-point agreement across disjoint windows, and
+never a best point: with one regime and correlated episodes, the argmax is noise. Every point sweeps
+one frozen mirror, so a delta is attributable to the dial. The point-in-time read bounds come from
+each point's own cfg (``call_bounds``), so a liveness dial widens its own read window.
 """
 
 from __future__ import annotations
@@ -65,31 +46,16 @@ STATUS_MARK = {"moved_up": "up", "moved_down": "dn", "unchanged": "==", "unmeasu
 
 #: What one window did to a point, named rather than inferred from a signed number.
 #:
-#: ``unchanged`` and ``unmeasurable`` are the two the pre-registered agreement rule cannot tell apart, and
-#: the difference matters: ``unchanged`` means the dial was ABLE to move this window and did not,
-#: ``unmeasurable`` means the window held no episode the dial could touch, so it was INCAPABLE of
-#: disagreeing. MEASURED on phase 1: on a `key1_source=ratified_catalyst` slice, two of the nine windows
-#: hold no catalyst-keyed episode at all, so a sweep could report "agrees in 9 of 9" with two windows that
-#: could not have disagreed.
+#: ``unchanged`` means the window had episodes on both sides and the median did not move;
+#: ``unmeasurable`` means either side had no episode in the window, so it could not have disagreed.
 WindowStatus = Literal["moved_up", "moved_down", "unchanged", "unmeasurable"]
 
-#: Which agreement field the plateau band is keyed on. A PARAMETER rather than a constant because
-#: the rule changed: `strict_sign_agreement` is the rule for every pass registered from 2026-09-18
-#: on, and `sign_agreement` is what the first pre-registered pass was read under. Re-reading an old
-#: curve under its own rule must stay possible, and the report says which one its band used.
-#: A THIRD rule, and the one a SLICED pass needs (A2b). Strict-over-all is unsatisfiable by construction
-#: on any small family: two of phase 1's nine windows hold no catalyst-keyed episode at all, so no point on
-#: a catalyst-sliced curve can ever agree across ALL windows and the band is empty before any data arrives.
-#: A criterion that cannot be met is not a criterion. This one asks the question of the windows that could
-#: answer it -- every MEASURABLE window strictly the same non-zero direction, at least two of them -- and
-#: reports `n_unmeasurable` beside it so the reader always knows how much of the pass was silent.
-#:
-#: The distinction it keeps is the one that matters: an UNCHANGED window (episodes existed, the dial did not
-#: move them) still withholds agreement, because the dial had its chance. An UNMEASURABLE window (nothing in
-#: play) is excluded and counted, because there was nothing to ask.
+#: Which agreement field the plateau band is keyed on, a parameter so an old curve can be re-read
+#: under the rule it was registered with. `strict_measurable_agreement` is for sliced curves, where
+#: some windows hold no episode: it excludes and counts unmeasurable windows, while an unchanged
+#: window still withholds agreement.
 PlateauRule = Literal["strict_sign_agreement", "strict_measurable_agreement", "sign_agreement"]
-#: Unchanged until the operator rules on the variant above. A pass may pre-register a different rule in its
-#: own text, which is legitimate BEFORE launch and never after.
+#: A pass may pre-register a different rule before launch, never after.
 DEFAULT_PLATEAU_RULE: PlateauRule = "strict_sign_agreement"
 
 
@@ -97,8 +63,7 @@ class SweepPoint(BaseModel):
     """One dial setting, its run, and how it behaved — never a rank."""
 
     dials: dict[str, Any] = Field(default_factory=dict)
-    # ONE PER WINDOW (S1). A point is no longer one run: the unit of work is a sub-window, so a point is
-    # the POOLED read across its window runs and every one of them is addressable.
+    # One run per window; a point is the pooled read across them.
     run_ids: list[str] = Field(default_factory=list)
     config_short: str
     n_episodes: int = 0
@@ -107,25 +72,18 @@ class SweepPoint(BaseModel):
         None  # the pooled median forward return at this point, across all windows
     )
     delta_vs_baseline: float | None = None
-    # the same delta recomputed on each WINDOW, in order — these replaced the old sub-window split of one
-    # long run, and they are a stronger question: the windows are separate measurements, not slices of one
+    # the same delta recomputed on each window, in order
     window_deltas: list[float | None] = Field(default_factory=list)
-    # True only when EVERY window moved the same way. A pooled number that cannot survive being recomputed
-    # on each window separately has not found anything.
-    #
-    # THE PRE-REGISTERED FIELD, and its semantics are deliberately UNTOUCHED: `all(d >= 0) or all(d <= 0)`,
-    # so a window whose delta is exactly 0.0 satisfies both tests and counts as agreeing. Passes already
-    # run keep reading the way they were read. `strict_sign_agreement` below is the proposed alternative
-    # and is reported beside it; the plateau still keys on THIS field until the operator rules.
+    # Every window has a delta, at least two, and `all(d >= 0) or all(d <= 0)`: a window whose delta
+    # is exactly 0.0 counts as agreeing. The band keys on it only under
+    # `plateau_rule="sign_agreement"`.
     sign_agreement: bool = False
-    #: PROPOSED RULE, reported as a diagnostic: every window strictly the same NON-ZERO direction, and no
-    #: window unmeasurable. MEASURED consequence on phase 1 — `activist_13d` at 365 d agrees under the
-    #: pre-registered rule with one window unchanged, and the two inert dials agree across their whole
-    #: ladder on nine unchanged windows each.
+    #: every window strictly the same non-zero direction (none unchanged or unmeasurable), at least
+    #: two; the default plateau rule
     strict_sign_agreement: bool = False
-    #: PROPOSED RULE, the sliced-pass variant (A2b): every MEASURABLE window strictly the same non-zero
-    #: direction, with at least two measurable. An unchanged window still withholds it; an unmeasurable
-    #: one is excluded and counted in `n_unmeasurable`. Never read without that count.
+    #: the sliced-pass variant: every measurable window strictly the same non-zero direction, at
+    #: least two measurable. An unchanged window withholds it; an unmeasurable one is excluded and
+    #: counted in `n_unmeasurable`. Never read without that count.
     strict_measurable_agreement: bool = False
     #: how many windows held nothing this point could be measured on. Rides beside the two strict fields
     #: because "agrees across the 7 windows that had episodes" and "agrees across 9" are different claims.
@@ -138,11 +96,9 @@ class SweepPoint(BaseModel):
     # the production default. Stated so a shared point is not read as an independent confirmation.
     runs_shared: bool = False
 
-    # --- PAIRED against the baseline (C). A point's `delta_vs_baseline` answers two questions at once:
-    # moving a liveness dial re-times the episodes the baseline also armed, AND changes which episodes arm
-    # at all. These separate them by pairing on the episode's own identity (thesis, security, arm_date).
-    # A REPORTED DIAGNOSTIC, not part of the decision rule -- the rule still keys on the pooled delta and
-    # its cross-window sign agreement until the operator says otherwise.
+    # --- Paired against the baseline on (thesis, security, arm_date), separating re-timed episodes
+    # from a changed episode set (see `backtest.pair`). A diagnostic; the plateau keys on the pooled
+    # delta.
     #: median of the PER-EPISODE differences over the episodes both settings armed
     paired_delta_vs_baseline: float | None = None
     #: the same, recomputed per window, in the report's window order
@@ -150,11 +106,8 @@ class SweepPoint(BaseModel):
     n_shared: int = 0
     n_only_point: int = 0
     n_only_baseline: int = 0
-    #: HOW MANY shared episodes the dial actually moved, and the median change among those. Without them
-    #: `paired_delta_vs_baseline` is a trap: a dial that moves a MINORITY of the shared episodes has a
-    #: paired median of exactly 0.0 because the untouched majority decides it, which reads as "it did
-    #: nothing" when the truth can be "it did a great deal to a third of them". MEASURED on phase 1:
-    #: revenue_accel at 60 d moved 561 of 1931 shared episodes by a median +8.35%, at a paired median of 0.
+    #: how many shared episodes the dial moved, and the median change among those: a dial that moves
+    #: a minority of them has a paired median of 0.0 however much it moved them
     n_changed: int = 0
     median_change_when_changed: float | None = None
     #: what the dropped and the added episodes were worth — the composition side of the same delta
@@ -170,8 +123,8 @@ class SweepReport(BaseModel):
     # the PASS span: the first window's start and the last window's end
     window_start: date
     window_end: date
-    # the disjoint windows every point was run over, in order (S1). A point's `window_deltas` line up with
-    # these index for index.
+    # the disjoint windows every point was run over, in order; a point's `window_deltas` align with
+    # these
     windows: list[tuple[date, date]] = Field(default_factory=list)
     # how many window jobs ran at once — recorded because a saturated box measures contention as well as
     # dials, and a reader comparing two passes should be able to see if they ran under different load
@@ -185,21 +138,18 @@ class SweepReport(BaseModel):
     #: WHICH agreement field `plateau` was keyed on. On the artifact because a band is meaningless
     #: without it, and because two curves read under two rules must not look alike.
     plateau_rule: PlateauRule = DEFAULT_PLATEAU_RULE
-    #: ``"key1_source=ratified_catalyst"`` when this curve was read on one algorithm slice, else empty.
+    #: ``"<attr>=<value>"`` when this curve was read on one algorithm slice, else empty.
     #: Every figure on a sliced curve — the metric, the deltas, the paired block — is over that slice, and
     #: the point's ``n_episodes``/``n_scored`` are the slice's, so no figure is ever read against the pool.
     metric_slice: str = ""
-    #: This curve's own pre-registration. It lives on the CURVE and not only on the runs because a pass
-    #: shares runs between ladders — the production baseline most of all — and a shared run cannot carry
-    #: six different hypotheses. The runs carry the PASS's text; each curve carries its own.
+    #: This curve's own pre-registration. Runs are shared between ladders and carry the pass's text;
+    #: each curve carries its own.
     hypothesis: str = ""
     decision_rule: str = ""
     #: every curve in this pass, by dial — so a reader holding one curve knows the others exist and that
     #: they were measured against the same baseline over the same tape
     pass_curves: list[str] = Field(default_factory=list)
-    # WHICH AXIS the one shared mirror carries. On the curve it is not decoration: a record-clock sweep and
-    # a public-clock sweep of the same dial are two different experiments and must never be read as one
-    # series, and the run ids below are the only other place that could be checked.
+    # Which clock the shared mirror carries: a record and a public sweep are never one series.
     clock: Literal["record", "public"] = "record"
     mirror_hash: str = ""
     #: the short hash of the baseline every delta is measured against -- the point ACTUALLY used
@@ -209,8 +159,7 @@ class SweepReport(BaseModel):
     #: a different claim and must not be read as "better than production".
     baseline_is_default: bool = True
     points: list[SweepPoint] = Field(default_factory=list)
-    # the widest contiguous run of points whose sign agrees with the best-behaving one, as INDICES into
-    # `points`. A band, not a pick: if it is one point wide, the sweep found nothing worth adopting.
+    # the plateau band as indices into `points` (see `_plateau`); a one-wide band found nothing
     plateau: list[int] = Field(default_factory=list)
     banner: str = ""
 
@@ -230,30 +179,19 @@ class MissingRunArtifacts(FileNotFoundError):
 
 
 class MetricSliceError(ValueError):
-    """A curve was asked to be read on something that is not an ALGORITHM dimension.
+    """A curve was asked to be read on something outside ``pooled.SLICE_KEYS``, or cannot be sliced.
 
-    This is invariant #4 enforced structurally rather than by convention. `episodes.parquet` carries
-    `thesis_id`, so an unchecked slice field would let a sweep report "this dial is worth +4 pp" on ONE
-    thesis -- a per-thesis ranking wearing a dial's clothes, which is exactly what `backtest.pooled`
-    refuses to build. The allowed set is `pooled.SLICE_KEYS`, the same one the pooled report slices on,
-    so there is one definition of what an algorithm dimension IS.
-
-    A typo is the quieter failure and is refused by the same check: `key1_sources` (plural, a real field)
-    would match no episode and hand back a curve of unmeasurable windows that reads like a null result.
+    Slicing by thesis would rank theses (invariant #4), and a typo would read as a null result.
     """
 
 
 def _pooled(
     run_ids: Sequence[str], root: Path, *, slice_on: tuple[str, str] | None = None
 ) -> _Scored:
-    """The pooled outcomes for ONE point — its window runs, read and concatenated.
+    """The pooled outcomes for one point: its window runs, read and concatenated.
 
-    **A missing run is a corrupted store, and it RAISES.** Every launched run is registered under the
-    index lock before this reads anything, so a run id on the curve with no directory behind it means the
-    store lost something. Tolerating it would be the worse failure: the point would silently pool over
-    FEWER windows, and its metric, its n_episodes and its per-window deltas would all just be quietly
-    smaller with nothing on the curve to say so. A pass that stops is recoverable; a curve that under-reports
-    by an unknown amount is not."""
+    Raises ``MissingRunArtifacts`` when a cited run has no readable outcomes, rather than silently
+    pooling the point over fewer windows."""
     dirs: list[Path] = []
     for rid in run_ids:
         d = store.run_dir(rid, root)
@@ -271,10 +209,8 @@ def _pooled(
 def _episode_slice(run_dir: Path, attr: str, value: str) -> set[PairKey]:
     """The keys of the episodes in this run whose ``attr`` equals ``value``.
 
-    Read from ``episodes.parquet`` because that is where the algorithm attributes live (B3's breadth
-    fields): the outcomes carry the returns, the episodes carry what the arm WAS. A run written before an
-    attribute existed simply matches nothing for it, which reads as an unmeasurable slice rather than as a
-    silent whole-pool answer."""
+    Read from ``episodes.parquet``, which carries the algorithm attributes. A run written before an
+    attribute existed matches nothing, which reads as an unmeasurable slice."""
     import pyarrow.parquet as pq
 
     src = run_dir / "episodes.parquet"
@@ -297,12 +233,10 @@ def _episode_slice(run_dir: Path, attr: str, value: str) -> set[PairKey]:
 def _read_scored(
     run_dirs: Path | Sequence[Path], *, slice_on: tuple[str, str] | None = None
 ) -> _Scored:
-    """Read outcomes back off the runs' own Parquet and POOL them — the artifacts are the source of truth,
-    so a point on the curve is derived from the same bytes a reviewer can open.
+    """Read outcomes back off the runs' own Parquet and pool them, optionally on one slice.
 
-    Takes N directories because a point is N window runs (S1). Pooling is a concatenation and nothing more:
-    the windows are disjoint, so no episode can appear twice, and each run's rows carry their own arm dates
-    — which is what lets the same pooled set be re-filtered per window for the deltas without re-reading.
+    Pooling is a concatenation: the windows are disjoint, and each row keeps its arm date so the
+    pooled set can be re-filtered per window.
     """
     import pyarrow.parquet as pq
 
@@ -356,10 +290,8 @@ def _window_status(
 ) -> WindowStatus:
     """What one window did to one point.
 
-    UNMEASURABLE beats every other answer: if either side has no episode in the window there was nothing to
-    compare, and calling that 0.0 would let a window that COULD NOT disagree count as agreement. That is not
-    hypothetical -- on a `key1_source=ratified_catalyst` slice of phase 1, two of the nine windows hold no
-    catalyst-keyed episode at all."""
+    Unmeasurable wins when either side has no episode in the window or the delta is ``None``, so a
+    window that could not disagree never counts as agreement."""
     here = any(lo <= d <= hi for d, _ in scored.values)
     there = any(lo <= d <= hi for d, _ in (baseline.values if baseline else []))
     if not here or not there or delta is None:
@@ -372,39 +304,12 @@ def _window_status(
 
 
 def _plateau(points: list[SweepPoint], *, rule: PlateauRule = DEFAULT_PLATEAU_RULE) -> list[int]:
-    """The widest CONTIGUOUS run of points that both agree across WINDOWS and move the same way as the
-    strongest agreeing point. A band rather than a pick; a one-wide band means nothing was found.
+    """The widest contiguous run of points that pass ``rule`` with the pooled-delta sign of the
+    agreeing point with the largest ``|delta|``. A band, not a pick.
 
-    WHICH AGREEMENT is a parameter, and the default changed on 2026-09-18: the band keys on
-    `strict_sign_agreement` -- every window moved the same way, none unchanged and none unmeasurable.
-    The old `all(d >= 0) or all(d <= 0)` rule let a window that could not have disagreed count as
-    agreement, which on a sliced curve is most of the question (two of nine windows on a phase-1 catalyst
-    slice hold no catalyst episode at all). The pre-registered field stays on every point and a finished
-    pass can still be re-read under it -- `rule="sign_agreement"` -- but nothing is ever rewritten to
-    claim it was registered under a rule it was not.
-
-    THE BASELINE DOES NOT COUNT AS AGREEING under the strict default, and that is not a
-    workaround but a consequence of the rule: the baseline is measured against itself, so
-    its window deltas are all 0.0 (or None where a window held no episode). Every window is
-    `unchanged` or `unmeasurable`, never `moved_up`/`moved_down`, so `strict_sign_agreement`
-    is False and the baseline never enters `agreeing` below. One consequence is worth stating:
-    a SYMMETRIC two-sided improvement -- points that beat the baseline on BOTH sides of it --
-    does not surface as a single band, because the baseline sits between the two improving arms
-    and breaks the contiguous run, so the wider arm is returned alone (the earlier one on a
-    tie). Nothing is lost but the band's SHAPE: every point still carries its `window_deltas`
-    and all three agreement fields, so the two-sided lift stays readable point by point. Under
-    the old `sign_agreement` rule (see above) the baseline's all-zero deltas DID agree, which
-    is what the previous wording described; that reading survives only under
-    `rule="sign_agreement"`.
-
-    A POINT CAN AGREE ACROSS WINDOWS AND STILL FALL OUTSIDE THE BAND, and the first real sweep hit
-    exactly that: at 365 days both halves moved +0.15% and +0.11% while the POOLED delta was -0.03%.
-    That is not a bug in either number -- widening a liveness dial admits more episodes (n went 369 -> 391
-    -> 442 across the three points), so the pooled median is taken over a different MIX than each half is.
-    It is a Simpson's-paradox shape, and it is precisely the thing a single pooled figure would have
-    hidden. The band keys on the pooled sign because that is the quantity a promotion would cite; the
-    per-point `window_deltas` are reported beside it so a reader can see the disagreement rather than
-    inherit a silent choice about which to believe."""
+    Under the strict rules the baseline never agrees, so gains on both sides of it form two runs and
+    only the wider (the earlier on a tie) is returned.
+    """
     agreeing = [
         i for i, p in enumerate(points) if getattr(p, rule) and p.delta_vs_baseline is not None
     ]
@@ -440,22 +345,16 @@ def variants(grid: dict[str, list[Any]]) -> list[dict[str, Any]]:
 
 @dataclass(frozen=True)
 class Ladder:
-    """ONE CURVE in a pass: a dial swept across its values, with its own pre-registration.
+    """One curve in a pass: its dials' variants, with its own pre-registration.
 
-    Distinct from a ``grid``, which is a cartesian variant SET producing a single curve (H3's on/off/scope
-    comparison). A pass is N ladders — six dials, six curves — sharing one mirror, one pass id and one
-    baseline."""
+    A pass is N ladders sharing one mirror, one pass id and one baseline."""
 
     dial_names: list[str]
     variants: list[dict[str, Any]]
     hypothesis: str
     decision_rule: str
-    #: read this curve on ONE algorithm slice, e.g. ``("key1_source", "ratified_catalyst")``. A dial that
-    #: touches a small family cannot move a median over the whole pool: MEASURED on phase 1, the 46
-    #: catalyst-keyed episodes of 2614 can shift the pooled median by at most 0.995 pp however far they
-    #: move, and 2 theme-keyed episodes by at most 0.073 pp. Slicing asks the question the dial can answer.
-    #: A SLICED CURVE IS A NEW PRE-REGISTERED HYPOTHESIS, never a re-read of an old one — the slice is
-    #: named on the report and the pass's hypothesis text has to say so.
+    #: read this curve on one algorithm slice, ``(attr, value)``: a dial that touches a small family
+    #: barely moves the pooled median. A sliced curve is its own pre-registered hypothesis.
     metric_slice: tuple[str, str] | None = None
 
     def __post_init__(self) -> None:
@@ -473,7 +372,7 @@ class Ladder:
 
     @property
     def slice_label(self) -> str:
-        """``key1_source=ratified_catalyst``, or empty. What the report and the kept filename carry."""
+        """``<attr>=<value>``, or empty. What the report and the kept filename carry."""
         return "=".join(self.metric_slice) if self.metric_slice else ""
 
 
@@ -527,20 +426,15 @@ def run_sweep(
 class MirrorReuseError(ValueError):
     """A pass was pointed at a tape it cannot honestly sweep.
 
-    Three refusals in one family, and each prevents a result that would LOOK fine: a directory that is not
-    a frozen mirror (the pass would export into it and call the export a reuse), a supplied mirror whose
-    clock disagrees with `--clock` (two fact axes under one curve), and a fresh pass about to overwrite an
-    existing mirror (`MirrorExists`)."""
+    Raised for a directory that is not a frozen mirror, a mirror whose clock disagrees with
+    ``--clock``, and (as ``MirrorExists``) a fresh pass about to overwrite an existing mirror."""
 
 
 class MirrorExists(MirrorReuseError):
     """A fresh pass would have overwritten a mirror another pass's artifacts cite.
 
-    The mirror path is derived from `(pin, window, clock)`, so two passes registered on the same
-    experiment resolve to the SAME directory — and the second silently re-exported over the first.
-    Nothing about the second pass would look wrong; the damage lands on the FIRST, whose run manifests
-    then cite a hash the directory no longer has, making its numbers un-rederivable and its runs
-    unrebenchable. Caught the day before phase 1b would have done exactly this to phase 1."""
+    The mirror path is derived from ``(pin, window, clock)``, so two passes can resolve to one
+    directory; re-exporting would leave the first pass's manifests citing a hash the mirror lost."""
 
 
 class ResumeMismatch(ValueError):
@@ -564,11 +458,8 @@ class _ResumeState:
 def _resume_state(pass_id: str, root: Path) -> _ResumeState:
     """What this pass has already measured.
 
-    Read from the REGISTRY rather than by walking directories, because the registry is the thing that says
-    a run finished: ``execute`` registers under the index lock as its last act. A row whose outcomes are
-    not readable does not count as DONE — a job killed mid-write leaves a directory and can leave a row,
-    and reusing it would pool a point over a truncated run — but it still counts as EVIDENCE of what the
-    pass was running, which is what the consistency guards read."""
+    Read from the registry, which ``execute`` writes last. A row without readable outcomes is not
+    done, but still counts in ``rows`` as evidence of what the pass ran under."""
     rows = [r for r in store.list_runs(root) if r.pass_id == pass_id]
     done: dict[tuple[str, str, str], str] = {}
     for r in rows:
@@ -588,11 +479,7 @@ def _check_resume_shape(
 ) -> None:
     """Refuse a resume whose WINDOWS or CLOCK are not the ones the pass ran under.
 
-    Nothing about the pass id says what it measured. Without this, a ``--resume`` with a different
-    ``--start``/``--end``/``--window-days`` finds no matching pairs, runs EVERYTHING under the old id with
-    the new windows, and the two halves share a pass id while measuring different spans — and a different
-    ``--clock`` is worse, because the completed half and the re-run half would sit on different fact axes
-    inside one curve."""
+    Otherwise one pass id would cover two spans, or two fact axes, inside one curve."""
     wanted = {(lo.isoformat(), hi.isoformat()) for lo, hi in windows}
     stray = sorted({(r.window_start, r.window_end) for r in state.rows} - wanted)
     if stray:
@@ -610,20 +497,12 @@ def _check_resume_shape(
 
 
 def _resume_mirror(state: _ResumeState, *, pass_id: str, mirror: Path, root: Path) -> str | None:
-    """The mirror a resumed pass must sweep — or ``None`` when it has to be exported fresh.
+    """The hash of the mirror a resumed pass must sweep, or ``None`` when it has to be exported
+    fresh.
 
-    **A resume must NOT re-export.** A second export is a second snapshot of a database a human may well
-    have touched in between — and resume is precisely the moment that is likely — so the re-run jobs would
-    sweep a different tape from the completed ones while the curve reported a single ``mirror_hash``. That
-    is the exact failure the shared mirror exists to prevent.
-
-    Three cases, and each refuses rather than guesses:
-
-    * the mirror is THERE — reuse it, and refuse if any completed run cites a different hash;
-    * the mirror is GONE but the pass has completed runs — refuse, because there is nothing left to re-run
-      them against and a fresh export would not be their tape;
-    * the mirror is gone and nothing completed — export. That is a fresh pass wearing an old id, and the
-      caller is told so.
+    A resume never re-exports. Mirror present: reuse it, refusing if a completed run cites another
+    hash. Mirror gone with completed runs: refuse. Mirror gone with nothing completed: ``None``
+    (export).
     """
     if read_mirror_manifest(mirror) is None:
         if state.done:
@@ -665,40 +544,12 @@ def run_pass(
     mirror_dir: str | Path | None = None,
     workspace: UUID = DEFAULT_TENANT_ID,
 ) -> list[SweepReport]:
-    """Export ONE mirror, run every distinct (config x WINDOW) over it once, and report a curve per ladder.
+    """Export one mirror, run every distinct (config x window) over it once, and report a curve per
+    ladder.
 
-    **THE UNIT OF WORK IS A WINDOW, and a curve point is the POOLED read across its windows.** The reason
-    is the ANALYSIS, not throughput: the windows are separate measurements, so a point's delta being
-    recomputed on each asks whether a dial helps consistently rather than on average. A year-long run is
-    also not a unit of work on this box — MEASURED, one did not produce a registry row in 3h40m before it
-    was killed — and a window job that dies costs ~90 s rather than an hour. See ``backtest/windows.py``.
-
-    It costs nothing in fidelity. ``export_snapshot`` takes no date bound, so the mirror is the whole tape
-    whatever window reads it — ONE export serves every window of every point of every LADDER, which is
-    also what keeps a delta attributable to the dial rather than to a second snapshot of a moving
-    database. Every job inherits that mirror's clock (CW).
-
-    **THE BASELINE IS RUN ONCE FOR THE WHOLE PASS.** Variants are deduplicated by ``config_hash`` ACROSS
-    ladders, so the production default — which every ladder contains — is measured once per window and
-    shared by all six curves. MEASURED cost of not doing this: six separate sweeps re-ran their own
-    baseline, 45 redundant runs and five redundant exports, about 1.1 h of a 6.5 h pass. Points that share
-    runs are marked ``runs_shared``, so a shared point is never read as an independent confirmation.
-
-    **PRE-REGISTRATION.** The runs carry the PASS's hypothesis and decision rule, and they have to: the
-    baseline run belongs to six curves at once and cannot carry six different texts. Each CURVE carries
-    its own on the report, which is the artifact a reader quotes a dial's result from.
-
-    **``resume``** takes a pass id and skips any ``(config, window)`` whose run is already registered under
-    it with readable outcomes, re-running only the rest and assembling the curve from the union. The seed
-    is preserved by construction, because the seed IS the pass id — so a resumed pass draws the same nulls
-    as the one it continues. A dead pass's completed runs still count as trials in the registry; resume
-    does not mint new ones, which is precisely why it is the cheaper recovery.
-
-    **A resume does NOT re-export, and it refuses rather than guesses.** The windows and the clock must be
-    the ones the pass ran under; the existing mirror is reused and every completed run's manifest must
-    cite it. Each of those is a silent failure if unchecked — one pass id over two spans, two fact axes
-    inside one curve, or two snapshots of a database a human touched between the halves — and resume is
-    exactly when that last one is likely. See ``_check_resume_shape`` and ``_resume_mirror``.
+    A point is the pooled read across its windows. Variants are deduplicated by ``config_hash``
+    across ladders (shared points are ``runs_shared``). ``resume`` takes a pass id and skips
+    finished runs; it refuses another window set, clock or mirror.
     """
     if not windows:
         raise ValueError("a pass needs at least one window")
@@ -710,10 +561,8 @@ def run_pass(
     now = now or datetime.now(timezone.utc)
     supplied = Path(mirror_dir) if mirror_dir is not None else None
 
-    # THE CLOCK BELONGS TO THE MIRROR (CW), so `clock=None` means "inherit it" and an EXPLICIT clock that
-    # disagrees is refused rather than quietly honored on one side. `None` rather than a "record" default
-    # because the two are otherwise indistinguishable here — the S1 bug, where `--clock public` was
-    # silently dropped because the parser had already turned it into the same value a default would.
+    # The clock belongs to the mirror: `clock=None` inherits it, and an explicit clock that
+    # disagrees is refused.
     if supplied is not None:
         have = mirror_clock(supplied)
         if clock is not None and clock != have:
@@ -737,9 +586,7 @@ def run_pass(
     if resume:
         _check_resume_shape(state, pass_id=pass_id, windows=windows, clock=clock)
     if supplied is not None:
-        # SWEEP AN EXISTING TAPE — one frozen mirror, many passes. Phase 1b runs on phase 1's exact bytes
-        # rather than on a second snapshot of a database that may have moved since, which also makes the
-        # two passes comparable at the ARTIFACT level rather than only at the pin.
+        # Sweep an existing tape, so passes compare on the same bytes rather than on two snapshots.
         if read_mirror_manifest(supplied) is None:
             raise MirrorReuseError(
                 f"--mirror-dir {supplied} holds no mirror manifest, so it is not a frozen mirror. "
@@ -759,9 +606,8 @@ def run_pass(
         )
     mirror.mkdir(parents=True, exist_ok=True)
     if reuse_hash is None:
-        # ONE workspace's cards over the shared DATA (auth PR 2): ``workspace`` reaches BOTH legs, the export
-        # here and every window job's ``execute`` (``_Job.workspace``), so the curve's episodes are that
-        # workspace's and nothing else's. The CLI passes ``--workspace`` (default: the founding workspace).
+        # One workspace's cards over the shared DATA: ``workspace`` reaches both the export here and
+        # every window job's ``execute`` (``_Job.workspace``).
         export_snapshot(conn, mirror, data_tenant=DATA_TENANT_ID, workspace=workspace, clock=clock)
 
     # every variant of every ladder, resolved to a config -- then ONE job per distinct config_hash
@@ -792,11 +638,8 @@ def run_pass(
                     cfg_json=cfg.model_dump_json(),
                     workers=workers,
                     null_draws=null_draws,
-                    # ONE seed for the whole pass, so the same episode draws the SAME counterfactuals in
-                    # every point it appears in. The seed otherwise defaults to the run_id, which differs
-                    # per run by construction -- and then two points' null distributions would differ by
-                    # the seed as well as by the dial, which is noise in exactly the comparison the curve
-                    # exists to make. It is also what makes a RESUMED pass draw identically.
+                    # One seed for the whole pass, so an episode draws the same nulls in every point
+                    # and a resumed pass draws identically.
                     null_seed=pass_id,
                     hypothesis=hypothesis,
                     decision_rule=decision_rule,
@@ -1017,7 +860,7 @@ def _run_window(job: _Job) -> str:
             end=date.fromisoformat(job.end),
             pin=datetime.fromisoformat(job.pin),
             cfg=CallConfig.model_validate_json(job.cfg_json),
-            mirror_dir=job.mirror,  # inherits the mirror's clock (CW); a disagreeing one is refused
+            mirror_dir=job.mirror,  # inherits the mirror's clock; a disagreeing one is refused
             workers=job.workers,
             null_draws=job.null_draws,
             null_seed=job.null_seed,
@@ -1034,31 +877,11 @@ def _run_window(job: _Job) -> str:
 
 
 def _launch(jobs: list[_Job], concurrency: int) -> list[str]:
-    """Run the window jobs, at most ``concurrency`` at a time, and return their run ids IN ORDER.
+    """Run the window jobs, at most ``concurrency`` at a time, and return their run ids in order.
 
-    ``concurrency <= 1`` runs them in this process, in order — the proven path, not a one-worker special
-    case of a new one (the same rule `replay_all_parallel` holds). Above that, a process pool: separate
-    processes are the point, because each job's null phase is serial within itself.
-
-    Order is preserved because the caller zips these back onto ``(config, window)`` keys. A job that
-    raises is allowed to take the pass down rather than being swallowed: a curve missing a point it
-    believes it measured is worse than a pass that stopped.
-
-    **ONE VENV FOR A WHOLE PASS.** Every window job must run from the same interpreter, because the
-    Parquet writer stamps its own build into the file (`created_by`), so two venvs with different pyarrow
-    versions produce artifacts that differ byte for byte while being identical row for row — and the
-    mirror hash, which is a hash of those bytes, differs with them. MEASURED while verifying M1: two runs
-    of the same window on the same data differed in exactly that string and nothing else. The jobs inherit
-    this process's interpreter, so a pass launched from one place is safe by construction; it is running
-    PART of a pass from a second checkout that breaks it.
-
-    **CONCURRENCY IS NO LONGER THE POINT IT WAS.** The split was designed when the null phase was serial
-    and 96% of a run; after the tape memo the nulls are ~7 s and the REPLAY dominates, and the replay
-    already fans out over its own workers. Two concurrent jobs still help — one job's wall clock is its
-    LARGEST thesis, so its workers idle near the end and a second job fills that tail — but the box is
-    ~2.8 usable cores either way, so expect a fraction, not a factor. The split's durable value is the
-    analysis (cross-window agreement between separate measurements) and blast radius (a job that dies
-    costs ~90 s, not an hour), not throughput."""
+    ``concurrency <= 1`` runs them in this process. A job that raises takes the pass down. Every job
+    must use one interpreter: the Parquet writer stamps its pyarrow build into the file, so a second
+    venv changes the bytes and the mirror hash."""
     if concurrency <= 1:
         return [_run_window(job) for job in jobs]
     with ProcessPoolExecutor(max_workers=concurrency) as pool:
@@ -1421,12 +1244,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def write_curve(report: SweepReport, root: Path) -> Path:
-    """Keep one curve where the next pass cannot overwrite it.
-
-    `sweep.json` is latest-only -- a known gap, and one a multi-curve pass leans on much harder: without
-    this the only record of which runs formed which curve would be a file the next sweep replaces. (The
-    runs themselves also carry `pass_id`, so the grouping survives even if every curve file is lost.)
-    """
+    """Keep one curve under ``sweeps/``, named by pass, dials and slice, where the next pass cannot
+    overwrite it (``sweep.json`` is latest-only)."""
     # The slice is part of the NAME because a pass can legitimately carry the same dial twice -- once
     # pooled and once sliced -- and those are two different measurements that must not overwrite each
     # other. Sanitized rather than trusted: the label reaches the filesystem.
@@ -1444,10 +1263,9 @@ def write_curve(report: SweepReport, root: Path) -> Path:
 def _ladders_from_args(args: argparse.Namespace) -> list[Ladder]:
     """The pass's curves, from either front door.
 
-    ``--ladder`` is N curves, one per dial; ``--overlay-ladder`` is one more curve per FILE, for dials that
-    move together (F4's unit + session count), and both may share one pass. ``--dial``/``--grid`` is ONE
-    curve over a cartesian variant set, which is what H3 needs (its three arms live on two dials). Unknown
-    dials fail HERE, before the mirror export, because a typo should not cost a minute of Parquet.
+    ``--ladder`` is one curve per dial and ``--overlay-ladder`` one per file; both may share a pass.
+    ``--dial``/``--grid`` is one curve over a cartesian variant set. Unknown dials fail here, before
+    the mirror export.
     """
     overrides = {
         "hypothesis": dict(

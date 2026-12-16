@@ -1,44 +1,9 @@
-"""X2 — THE GLOBAL SEC BUDGET: one request budget shared by every process that talks to SEC.
+"""One SEC request budget shared by every process on the same database.
 
-THE GAP. SEC's fair-access ceiling is 10 requests/second per egress IP, and EDGAR etiquette is a correctness
-requirement here (``docs/DATA_SOURCES.md`` §EDGAR etiquette). Each ``EdgarClient`` used to carry only its own
-in-process 8 req/s ``RateLimiter``: the cron's nightly pass, the backend's Workbench discovery fan-out and any
-CLI each ran a separate 8/s, so two of them at once could exceed 10/s. The nightly now fetches concurrently
-(``pipeline/fetch_ahead.py``), so the overlap is no longer hypothetical.
-
-THE MECHANISM — the simplest that GUARANTEES the cap: ONE Postgres row (``sec_request_budget``, migration
-0058) holding ``next_slot``, the earliest instant the next SEC request may start. Every live SEC request
-reserves its own slot with ONE atomic upsert (``GREATEST(next_slot, now()) + 1/rate``, returning the slot),
-then sleeps until it, outside the database. The row lock orders concurrent reservations, so ANY two reserved
-slots are at least ``1/rate`` apart whichever processes took them: the cap holds by construction, with no
-agreement needed between processes. One round trip (~1 ms) per SEC request; ~9 a second at most.
-
-Considered and rejected:
-- A STATIC SPLIT (e.g. cron 5/s + backend 4/s, documented). No coordination, but it guarantees nothing the
-  moment a third process talks to SEC — a CLI ingest, the Admin "Run daily now" child, a second web worker —
-  and it idles half the budget at 22:30, when the Workbench is quiet.
-- A FILE lock on the shared ``/data`` volume. It does not reach a host-side CLI, and advisory file locks are
-  unreliable across Docker Desktop's Windows bind mounts. Postgres is the one thing every writer already shares
-  (W1's company locks live there too).
-
-THE FAIR SHARE. Reservation is FIFO, so on its own a lane with more threads (discovery fans out 10) would take
-proportionally more slots. Each process LANE — ``recurring`` (a recurring-dial client: the nightly pass, the
-SPAC radar, the shell sweep, the successor scan) and ``interactive`` (everything else: the Workbench, discovery,
-the on-promote ingest, a CLI) — may hold at most ``LANE_DEPTH`` reservations that are not yet due (a
-process-local semaphore held from the reservation until its slot arrives). With both lanes busy the FIFO then
-holds at most ``LANE_DEPTH`` slots of each and they alternate: each lane gets half the budget. A lane alone
-takes all of it (its next reservation is made as its previous slot arrives, one interval later). Neither lane
-can starve the other: a newcomer waits at most ``LANE_DEPTH`` intervals (~0.24 s) behind the other's queue.
-The share is per (process, lane) — one process per lane in practice (the cron's pass, the backend).
-
-FAIL-SAFE, toward politeness. If Postgres cannot be reached (or the statement times out), the request still
-goes, behind a process-local limiter at HALF the global rate (the fair share assuming one other process),
-logged once per outage and counted on the pass meter (``sec_budget_fallback``); the database is re-tried
-after ``FALLBACK_RETRY_S``. A budget fault never fails a fetch.
-
-RESIDUAL (documented, accepted): the budget is per DATABASE. The dev stack (``alphadeck_dev``) and prod run on
-one host today and share its IP but not a database, so a dev discovery during the prod nightly can still push
-the IP past 10/s; the VPS move (X10) gives prod its own IP. Forks never go live to SEC.
+One Postgres row holds ``next_slot``. Each live request reserves its slot with one atomic upsert,
+then sleeps outside the database, so any two slots are at least ``1/rate`` apart. Each (process,
+lane) holds at most ``LANE_DEPTH`` not-yet-due reservations, so busy lanes split the budget. With
+the database down, a local limiter paces at half rate; a budget fault never fails a fetch.
 """
 
 from __future__ import annotations
@@ -191,7 +156,7 @@ class SecBudget:
             slot, db_now = reserved
             wait = (slot - db_now).total_seconds()
             if wait > 0:
-                note("rate_wait_s", wait)  # X5 — the budget's share of the leg's time
+                note("rate_wait_s", wait)  # the budget's share of the leg's time
                 self._sleep(wait)
             return slot
 

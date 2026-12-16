@@ -1,179 +1,10 @@
-"""Form 4/A amendments (R8-A) — the PURE rules: link an amendment to its original, classify what it changed,
-and RESOLVE a security's insider rows against the amendments, links and operator decisions a read can see.
+"""Form 4/A amendments: the pure rules that link an amendment to its original (``link_amendment``),
+classify what it changed (``classify``) and resolve a security's insider rows against the
+amendments, links and decisions a read can see (``resolve_insider_rows``).
 
-WHY. The Form 4 leg matched the form type exactly (``filings_of(subs, "4")``), so a Form 4/A was never
-ingested: an amended-away buy kept firing (FLS — a director buy the broker CANCELLED inside the settlement
-window stayed a CORE trigger) and a corrected one never did (ATCH — five 4/As recoding ``A`` -> ``P``). Widening
-the match alone would be wrong: ``accession`` is in the insider natural key (0037), so a 4/A's rows would land
-BESIDE the original's — a clerical amendment double-counts, and a zero-row void removes nothing. So the 4/A is
-stored AS FILED in its own table (migration 0050), linked to its original by an append-only link, and every
-as-of read of ``fact_insider_txn`` passes through ``resolve_insider_rows`` below.
-
-ONE resolver, shared by BOTH engines (the D3a ``first_knowable_versions`` precedent): the Postgres as-of read
-(``db.insider_resolution``) and the DuckDB replay mirror (``replay.pit``) feed it the SAME visible inputs and
-it decides — so replay parity holds by construction, and nothing here touches a database, a clock or the
-network.
-
-THE DISPOSITIONS (``classify`` / ``link_amendment``), each deterministic over Table I (the non-derivative
-rows — what ``fact_insider_txn`` stores) on the fields the detectors read: code, date, shares, price.
-
-==================  ==========================================  =========================================
-disposition         when                                        effect (see ``effect_of``)
-==================  ==========================================  =========================================
-``no_rows``         no Table I rows on either side              none (inert)
-``clerical``        Table I identical and no signal row         none (inert) — never double-counts
-                    changes in any other field
-``field_change``    Table I identical, but a field a call       APPLIED BY THE SYSTEM (R8-B): the
-                    signal reads changed on a signal row (the   amendment's rows replace — FRHC's CFO ->
-                    owner's role or name, the 10b5-1 flag)      "Special Advisor to CEO"
-``unlinked``        no stored original found                    none (inert, listed)
-``correction``      same row count, every changed row pairs     APPLIED: the amendment's rows replace the
-                    1:1 (same date+code, else date, else           original's, as of the link's
-                    code+shares) — shares / price / code /         ``recorded_at`` (with or without the
-                    date corrections                               system's decision row)
-``void``            zero rows, the original has rows            SETTLED BY THE FILER'S WORDS (THE VOIDS
-                                                                below): retraction words + a single
-                                                                P/S original -> APPLIED (it is
-                                                                hidden); no retraction words -> KEPT
-                                                                as filed; retraction against several
-                                                                trades -> HELD for the operator.
-                                                                SUPPRESSES while pending (unswept)
-``duplicates``      the cascade found several originals with    APPLIED BY THE SYSTEM: SUPPRESSES the
-                    IDENTICAL Table I (filing-agent duplicates  later duplicates, keeps the earliest
-                    — TDG)                                      (1->N void; also while pending)
-``partial``         fewer rows, some original (date, code)      APPLIED BY THE SYSTEM: rows replace (no
-                    missing from the amendment                  provisional effect while pending)
-``consolidation``   fewer rows, same (date, code) set (N->1 —   APPLIED BY THE SYSTEM (as partial)
-                    BHVN)
-``addition``        more rows than the original                 APPLIED BY THE SYSTEM (as partial)
-``restatement``     same row count, rows that do not pair 1:1   APPLIED BY THE SYSTEM (as partial)
-``ambiguous``       several candidate originals that differ,    NONE — it cannot target a specific
-                    and the row tie-break does not settle them  original (unless rule 2b — THE SYSTEM'S
-                                                                PICK below — links it); OWED the operator
-                                                                when it touches a signal row a live call
-                                                                or an edition page reads, else
-                                                                "unresolved — historical"
-==================  ==========================================  =========================================
-
-"Applied by the system" = an ``apply`` verdict the system writes under its own basis instead of waiting for the
-operator. What an applied partial / consolidation / addition / restatement / field change does to the rows is
-the ROW MATCH below — it replaces only the original rows it accounts for.
-
-THE ROW MATCH (R8-B, operator decision 2026-10-21, revised the same day — ``match_rows``): a correction removes
-a buy or sale ONLY when it ACCOUNTS for that row; an amendment that merely ADDS an omitted line is not retracting
-the sales it does not mention (MRCY 0001049521-26-000071 adds a grant and re-reports none of its original's two
-sales). Accounting is EXACT SHAPE only, owner first: identical; same date + code + shares (a price fix); same
-date + shares, another code (a recode — BAH's ``S`` -> ``F``); same code + shares, another date (a date fix); a
-SUM on the same date + code (a consolidation — BHVN; one sale split into lots — BETR); then same date + code +
-price (a share fix). A bare "same date + same code" never matches (IBKR's 4/A adds an omitted 09-19 sale beside
-two real 09-19 sales). LEFTOVERS — an unaccounted original and an unmatched amendment row of the same owner AND
-code — are settled by the FILER'S OWN WORDS (remarks + footnotes, ``filer_text``; the deterministic phrase lists
-below): FIX words -> the amendment's rows replace those leftovers (MRAM, BKSY, IEHC); ADD words -> every original
-stays and the amendment's rows are added (IBKR); NEITHER -> UNRESOLVED (YYAI): the system does not apply it, it
-is owed to the operator inside the review horizon (historical outside), and the original stands meanwhile; BOTH
--> FIX when, in every leftover group, the amendment re-reports at least as many rows as the original (its rows
-restate them all — IEHC), else unresolved. An unaccounted original that no leftover settles STANDS; an unmatched
-amendment row is an addition. The match is computed once, against the full stored rows, when the ``apply``
-decision is written, and STORED on it (``replaced_rows``, migration 0053): the original row keys it replaces
-(``[]`` = it replaces nothing — an Add); NULL (every pre-R8-B decision, and the operator's "Use the correction")
-replaces the whole original. The SYSTEM's own NULL applications on a matched disposition — written on the first
-live night, before the row match existed — are re-derived forward, append-only, wherever their row match changes
-the read (``is_legacy_whole`` / ``rederive_scope``; ``pipeline.rederive_amendment_matches``).
-
-THE VOIDS (R8-B, operator decision 2026-10-21 — ``void_reading``): a zero-row 4/A retracts its original ONLY when
-BOTH the filer's text carries explicit retraction language (``RETRACTION_PHRASES``) AND the original holds exactly
-ONE transaction, a code-P/S one — the words can then mean only that trade (FLS, AVEX, MNKD, DVLT: APPLIED, the
-original hidden). No retraction language -> the system KEEPS the original as filed (a ``keep``, basis
-``system:no-retraction`` — a holdings / Table II / power-of-attorney fix: SMR, AZTA, VWAV; quiet, listed as
-resolved automatically). Retraction language against several transactions -> HELD (a ``keep``, basis
-``system:held``): owed inside the review horizon (historical outside), the original standing meanwhile (FIGR:
-"did not in fact occur" beside a $7.43M sale). Words are never mapped to codes (FLS's text says "sale" for a
-code-P buy). A duplicates set keeps its own handling (the later duplicates suppressed, the earliest standing).
-
-THE FILER'S OWN CORRECTION IS APPLIED BY DEFAULT (R8-B, operator decision 2026-10-20). Every amendment the
-linker resolves to a DEFINITE original — a correction, void, duplicates set, partial, consolidation, addition,
-restatement or field change (``RESOLVED_DISPOSITIONS``) — is RESOLVED BY THE SYSTEM (``system_resolution``): an
-append-only decision whose basis names why — an ``apply`` carrying its row match (``system:no-signal-effect``
-when its effect changes no row a call signal reads — the 2026-10-18 rule, kept — else
-``system:filer-correction``), or, for a void its words do not retract, a ``keep`` (``system:no-retraction`` /
-``system:held`` — THE VOIDS above); an UNRESOLVED row match gets no decision at all. A 4/A is the insider's OWN
-legal correction of their own filing, filed under penalty — deterministic data, not a model's recommendation —
-so applying it is data handling, never a decision taken from the operator (#3 / #10 untouched), and every one
-keeps its exact Undo: an operator verdict stands OVER a system decision without revoking it, and undoing that
-verdict restores the system's resolution. The ingest records the decision in the SAME transaction as the link
-(one ``recorded_at``: there is never a pending window for a new 4/A); the amendments a pre-R8-B ingest left
-pending are resolved by the idempotent nightly SWEEP (``sweep_resolution`` —
-``repositories.insider_amendment_repo.sweep``), each decision stamped ``recorded_at = now``, so a replay pinned
-before the sweep still reads the state the system held then (pending; a void suppressing) — no rewrite of the
-past (#1). The sweep acts only on an amendment with NO decision at all: anything the operator did (a verdict,
-a link, an Undo) stays the operator's.
-
-ONLY WHAT THE SYSTEM CANNOT RESOLVE IS OWED THE OPERATOR (``review_bucket``) — an AMBIGUOUS link (several
-differing candidate originals: the system cannot know which filing it amends), an UNRESOLVED row match, or a
-HELD void — and only when it MATTERS: it would change a row a call signal reads AND one of those rows can be read
-by a LIVE call or an EDITION page (``ReviewLine`` — operator decision 2026-10-24, narrowed from the old 940-day
-backtest horizon): a buy dated on/after (the earliest edition night − the buy read window), a sale on/after (the
-earliest edition night − the sale read window), and anything inside today's windows (``review_line``; the read
-windows are the detectors' own, ``signals.horizons.insider_signal_codes``; the dial
-``insider_amendment_review_horizon_days`` still pins a flat window instead). Any of them outside that is
-"unresolved — historical": no live call or edition page reads those rows (a backtest might), the originals
-stand, it never pages, and the operator can still decide it. MEASURED 2026-10-24 (prod, read-only, asof
-2026-10-23, the earliest edition night 2026-06-10): of the 5 owed under the old horizon, AAOI
-0001683168-24-008605, ZS 0001713683-24-000130 and SEI 0001415889-25-007591 move to historical; BCYC
-0002119908-26-000013 and CODI 0001193125-26-355927 stay owed; all 59 historical stay historical.
-
-THE SYSTEM'S PICK (rule "2b", operator decision 2026-10-24 — ``sole_match`` / ``system_pick``). An AMBIGUOUS link
-the row tie-break leaves unsettled is settled when EVERY Table I row of the 4/A matches, one-to-one, a row of
-exactly ONE candidate by shares + price (same reporting owner) — the system then LINKS it to that candidate as a
-SYSTEM decision (``link``, basis ``system:sole-match``) and records its own resolution against it, both
-append-only and undone together by the operator's "Undo the system's pick" (the amendment is ambiguous again,
-every candidate still linkable). Written at ingest (one ``recorded_at`` with the link) and, for a stored ambiguous
-link nothing was ever decided on, by the nightly sweep. MEASURED 2026-10-24 (prod, read-only): it agrees with
-both of the operator's hand picks (CVNA 0001690820-25-000275 -> -000271, 28/28 rows; HROW 0001641172-25-010338 ->
-0001493152-25-011028) and with all 25 system tie-break picks it decides (21 no pick); over 3,359 definite links
-(every stored Form 4 of the owner made public no later than the 4/A as the pool) it disagrees with the linker on
-0.7%. It would pick SEI 0001415889-25-007591 -> 0001415889-25-007343.
-
-THE SIGNAL-EFFECT TEST (operator-approved 2026-10-18; since R8-B it picks the system's BASIS and the ambiguous
-owed test, never whether a resolvable amendment applies). Decided by CONTENT: the "signal rows" are the rows
-whose transaction code a registered call detector reads (``signal_codes`` — derived from each detector's
-declared ``txn_codes``, ``signals.horizons.insider_signal_codes``; today ``P`` and ``S``), compared on code,
-date, shares, price, the 10b5-1 flag (as the screens read it — only an explicit ``True`` is planned) AND the
-reporting owner's role and name (seniority reads the role).
-
-What the PENDING state still means (a pre-R8-B link not yet swept, an operator-linked amendment awaiting the
-operator's verdict, or one the operator took back with an Undo): a void / duplicates SUPPRESSES its target
-meanwhile (the operator's condition — a canceled buy never fires); a partial / consolidation / addition /
-restatement / field change carries NO provisional effect (MEASURED on the 85 non-zero partials of 2026-10-17:
-every one of the seven that omits an original ``P`` row says why in its own text and none is a cancellation),
-so suppressing the rows it omits would silence real buys while it waits.
-
-THE OPERATOR'S DECISIONS (append-only, ``insider_amendment_decision``) — three verdicts, each with its exact
-Undo: USE THE CORRECTION (``apply`` with no ``replaced_rows`` — for a void/duplicates: the suppression;
-otherwise a FULL replace, the amendment's rows replacing the whole original), KEEP THE ORIGINAL (``keep`` — the
-original stands; the amendment changes nothing), ADD TO THE ORIGINAL (``apply`` with ``replaced_rows = []`` and
-basis ``operator:add`` — every original row stands and the amendment's rows are added; only for an amendment
-that has rows); plus ``link`` (an AMBIGUOUS amendment: the operator picks the original; the disposition against
-it is computed at decision time and STORED on the decision, so a read never recomputes it from a windowed row
-set) and ``revoke`` (the Undo of any of them). A decision counts at a read iff it was recorded at/before the
-read's ``known_at`` and no revoke recorded at/before ``known_at`` names it — so a replay pinned before a
-ratification sees the pending state it actually held. The NEWEST standing verdict wins, which is how an operator
-verdict overrules a standing SYSTEM decision (R8-B) without erasing it: revoke the operator's verdict and the
-system's resolution is the newest standing verdict again — the exact inverse pair (WB#1).
-
-PIT. Every input is gated by the caller on ITS OWN clock: on the record clock (the live read) its
-``recorded_at <= known_at``, so a read pinned before the link's ``recorded_at`` sees the original exactly as it
-was stored; on the PUBLIC clock (a history view, operator decision 2026-10-21) its public instant — the 4/A's
-SEC ``accepted`` for the record, the link and a system decision (``db.public_clock.aux_public_sql``). This pure
-module only ORDERS by ``accepted`` (the linker's ``made_public_after``); it never gates on it.
-
-THE OTHER-ISSUER SCREEN. A Form 4 on a member's tape whose ISSUER (from the XML) is not the member is not that
-security's insider flow — the member was the REPORTING OWNER of another company's stock (Novartis selling
-Aileron, Honeywell buying Garrett Motion). New ones are no longer stored (the ingest screens them); the rows
-already stored are KEPT and screened here, at read (the ADR keep-and-screen precedent). ``own_ciks`` is the
-security's CIK lineage (``securities.cik_lineage``: the master's CIK, the prior CIK of each standing T7 adopt
-and each standing predecessor link), so a successor-CIK re-point never screens the predecessor's own history
-and an undone one screens what it brought in. An empty ``own_ciks`` or a NULL ``issuer_cik`` keeps the row (#9).
+The system applies every amendment linked to a definite original; only what it cannot resolve is
+owed to the operator (``review_bucket``). The Postgres as-of read and the replay export share this
+resolver, so nothing here touches a database, a clock or the network.
 """
 
 from __future__ import annotations
@@ -223,21 +54,20 @@ DISPOSITIONS: tuple[str, ...] = (
 INERT_DISPOSITIONS = frozenset({NO_ROWS, CLERICAL, UNLINKED})
 # applied by the LINK itself — a clean 1:1 correction (the operator may still `keep` the original)
 AUTO_DISPOSITIONS = frozenset({CORRECTION})
-# applied by a decision (the system's since R8-B); a CANCELLATION suppresses its target while pending too
+# applied by a decision; a cancellation suppresses its target while pending too
 SUPPRESS_WHILE_PENDING = frozenset({VOID, DUPLICATES})
-# applied by a decision (the system's since R8-B); nothing changes while one is pending
+# applied by a decision; nothing changes while one is pending
 ROUTED_NO_PROVISIONAL = frozenset({PARTIAL, CONSOLIDATION, ADDITION, RESTATEMENT, FIELD_CHANGE})
 ROUTED_DISPOSITIONS = SUPPRESS_WHILE_PENDING | ROUTED_NO_PROVISIONAL
-# R8-B — every disposition the linker resolves to a DEFINITE original: the system applies each one
+# every disposition the linker resolves to a definite original: the system applies each one
 RESOLVED_DISPOSITIONS = AUTO_DISPOSITIONS | ROUTED_DISPOSITIONS
-# R8-B — the dispositions whose application REPLACES rows: applied by ``match_rows`` — an original row is
-# replaced only when the amendment accounts for it (a correction already pairs every changed row 1:1; a void /
-# duplicates removes, it does not replace)
+# the dispositions whose application replaces rows, by ``match_rows`` (a correction already pairs
+# every changed row 1:1; a void / duplicates removes rows, it does not replace them)
 MATCHED_DISPOSITIONS = ROUTED_NO_PROVISIONAL
 
-# the authors of a SYSTEM application (an ``apply`` decision). ``system:no-signal-effect`` = its effect changes
-# no row a call signal reads (the 2026-10-18 rule); ``system:filer-correction`` = every other amendment resolved
-# to a definite original (R8-B, 2026-10-20 — the filer's own legal correction, applied by default)
+# the bases of a system ``apply``: ``system:no-signal-effect`` when its effect changes no row a call
+# signal reads; ``system:filer-correction`` for every other amendment resolved to a definite
+# original
 BASIS_NO_SIGNAL_EFFECT = "system:no-signal-effect"
 BASIS_FILER_CORRECTION = "system:filer-correction"
 # the SYSTEM's resolutions that KEEP the original (a ``keep`` decision) — a zero-row 4/A (a void) whose filer's
@@ -252,10 +82,9 @@ SYSTEM_BASES: tuple[str, ...] = (
     BASIS_NO_RETRACTION,
     BASIS_HELD,
 )
-# the R8 linker fix (2026-10-21) — the basis of the SYSTEM's ``revoke`` of its own earlier decision when it
-# RE-LINKS an amendment it had linked to the wrong original (``relink_rule``): the decision was computed
-# against that wrong original, so it is taken back — append-only, stamped at the re-link — and the decision
-# against the new original (if any) is recorded beside it. Never written over anything the operator did.
+# the basis of the system's ``revoke`` of its own earlier decision when it re-links an amendment to
+# another original (``relink_rule``); the decision against the new original is recorded beside it.
+# Never written over anything the operator did.
 BASIS_RELINK = "system:relink"
 # the two re-link rules: the old link's original was SEC-accepted after the amendment; the old link was
 # ambiguous and exactly one candidate holds a row the amendment accounts for
@@ -264,16 +93,12 @@ RELINK_TIE_BREAK = "row-tie-break"
 # rule ``2026-11-amendment-linker-sees-held-rows`` — the third re-link rule: the old link was computed without the
 # original's HELD rows (``insider_txn_hold``), and seeing them changes the link or the rows it replaces
 RELINK_HELD = "sees-held-rows"
-# the R8 re-derivation (2026-10-21) — the basis of the SYSTEM's ``revoke`` of its own LEGACY decision: an ``apply``
-# written before the row match existed (``replaced_rows`` NULL = the WHOLE original replaced) on a MATCHED
-# disposition, taken back and re-recorded with its row match (``match_rows``) when the row match changes the
-# read (``rederive_scope``) — append-only, stamped at the re-derivation. Never written over anything the
-# operator did.
+# the basis of the system's ``revoke`` of its own legacy ``apply`` (``replaced_rows`` NULL on a
+# matched disposition), re-recorded with its row match when that changes the read
+# (``rederive_scope``). Never written over anything the operator did.
 BASIS_REDERIVE = "system:rederive"
-# rule "2b" (operator decision 2026-10-24) — the basis of the SYSTEM's ``link`` of an AMBIGUOUS amendment to the
-# ONE candidate holding a match (shares + price, same owner) for EVERY row the amendment reports (``sole_match``).
-# Its resolution against that candidate rides beside it under the usual system bases; the operator's "Undo the
-# system's pick" revokes both.
+# the basis of the system's ``link`` of an ambiguous amendment to the one candidate that matches
+# every row it reports by shares + price, same owner (``sole_match``)
 BASIS_SOLE_MATCH = "system:sole-match"
 _SYSTEM_PREFIX = "system:"
 # the operator's three verdicts on an owed amendment: Use the correction (``apply`` — the whole original replaced),
@@ -282,12 +107,12 @@ _SYSTEM_PREFIX = "system:"
 ACTION_ADD = "add"
 BASIS_OPERATOR_ADD = "operator:add"
 
-# R8-B — where an amendment sits in the operator's review (``review_bucket``):
+# where an amendment sits in the operator's review (``review_bucket``):
 # owed       — only the operator can resolve it, and a call can read the rows it touches
 # auto       — resolved automatically (a standing system apply or no-retraction keep, or a correction applied
 #              by its link)
 # decided    — a standing OPERATOR verdict (including one over a system decision)
-# queued     — resolvable, no decision yet: the next pass's sweep resolves it (a pre-R8-B link)
+# queued     — resolvable, no decision yet: the next pass's sweep resolves it
 # historical — unresolvable (ambiguous, an unresolved row match, or a held void), but no call reads the rows it
 #              touches: the originals stand
 # inert      — nothing to apply
@@ -313,9 +138,8 @@ def is_system_basis(basis: object) -> bool:
 
 
 def system_basis(disposition: str, signal_effect: bool) -> str | None:
-    """R8-B — the basis the SYSTEM applies an amendment of ``disposition`` with, or ``None`` when it cannot (an
-    ambiguous link has no definite original; an inert one has nothing to apply). ``signal_effect`` only picks
-    the basis — a resolved amendment is applied either way."""
+    """The basis the system applies an amendment of ``disposition`` with, or ``None`` when it cannot
+    (an ambiguous or inert one). ``signal_effect`` only picks the basis."""
     if disposition not in RESOLVED_DISPOSITIONS:
         return None
     return BASIS_FILER_CORRECTION if signal_effect else BASIS_NO_SIGNAL_EFFECT
@@ -391,11 +215,10 @@ INSIDER_TXN_COLUMNS: tuple[str, ...] = (
 
 
 def status_for(disposition: str, signal_effect: bool = True) -> str:
-    """The status the SYSTEM gives a link of ``disposition`` (before any operator decision). R8-B: every
-    disposition resolved to a definite original is APPLIED (the ingest records the system's ``apply`` decision
-    in the link's transaction — ``system_basis``); an ambiguous one is pending (it has no target to apply); the
-    rest are inert. ``signal_effect`` no longer changes the status (it picks the system's basis)."""
-    del signal_effect  # kept in the signature: callers pass it, the status no longer depends on it
+    """The status the system gives a link of ``disposition`` before any decision: applied when
+    resolved to a definite original, pending when ambiguous, else inert. ``signal_effect`` does not
+    change it."""
+    del signal_effect  # kept in the signature: callers pass it; the status does not depend on it
     if disposition in RESOLVED_DISPOSITIONS:
         return STATUS_APPLIED
     if disposition == AMBIGUOUS:
@@ -404,17 +227,17 @@ def status_for(disposition: str, signal_effect: bool = True) -> str:
 
 
 def auto_resolves(disposition: str, signal_effect: bool) -> bool:
-    """Does the system apply this amendment itself? R8-B: every disposition resolved to a definite original."""
+    """Does the system apply this amendment itself (every disposition resolved to a definite
+    original)?"""
     return system_basis(disposition, signal_effect) is not None
 
 
 def within_review_horizon(
     changed: Iterable[Mapping[str, Any]], asof: date, days: int | None
 ) -> bool:
-    """R8-B — does any CHANGED signal row sit inside a FLAT review horizon at ``asof`` (dated on/after ``asof -
-    days``; ``None`` = unbounded)? The flat form of the line — what the dial ``insider_amendment_review_horizon_days``
-    pins when set; the default line is the derived, per-code ``ReviewLine`` (``review_line``). A row dated after
-    ``asof`` is inside (over-include: tomorrow's call reads it). Empty ``changed`` = no signal effect = outside.
+    """Does any changed signal row sit inside a flat review horizon at ``asof`` (dated on/after
+    ``asof - days``; ``None`` = unbounded)? A row dated after ``asof`` is inside; an empty
+    ``changed`` is outside.
     """
     rows = [r for r in changed if _row_date(r) is not None]
     if not rows:
@@ -427,14 +250,10 @@ def within_review_horizon(
 
 @dataclass(frozen=True)
 class ReviewLine:
-    """Where an unresolvable Form 4/A stops being OWED the operator (operator decision 2026-10-24): it is owed
-    only when a buy/sell row it changes can be read by a LIVE call or an EDITION page. ``edges`` = per signal
-    code, the OLDEST row date a call can read (``None`` = any date: that code's read is unbounded); a row dated
-    on/after its code's edge is inside — so is one dated after ``asof`` (tomorrow's call reads it), an undated
-    one and one of a code with no edge (never provable as unread: over-include, #9). ``anchor`` = the earliest
-    edition night the edges were derived from (``None`` = no edition published: today's windows alone).
-    ``pinned_days`` = the dial ``insider_amendment_review_horizon_days`` when it pins a FLAT window instead (every
-    code, ``asof - days``); ``unbounded`` = nothing is ever outside (the sweep's time-free plan)."""
+    """Where an unresolvable Form 4/A stops being owed the operator: when no changed buy/sell row
+    can be read by a live call or an edition page. ``edges`` = per signal code, the oldest row date
+    a call reads (``None`` = unbounded); an undated row is inside (#9). ``pinned_days`` = one flat
+    window for every code."""
 
     asof: date
     edges: Mapping[str, date | None] = field(default_factory=dict)
@@ -475,13 +294,10 @@ def review_line(
     first_edition_night: date | None,
     pinned_days: int | None = None,
 ) -> ReviewLine:
-    """PURE — the review line in force at ``asof`` (operator decision 2026-10-24). DERIVED: per signal code ``c``
-    (``horizons`` = ``{code: read days}`` — the detectors' own declarations, ``signals.horizons
-    .insider_signal_codes``; today ``P`` 210, ``S`` 120) the edge is ``min(asof, first_edition_night) -
-    horizons[c]``: the earliest edition night's own read window, which also covers every live call since (today's
-    windows start later). With no edition published, ``asof - horizons[c]`` (today's windows alone). A code read
-    unbounded (``None``) has no edge. ``pinned_days`` (the dial, when set) pins a FLAT window instead — every code
-    ``asof - days``, a negative value reading as 0."""
+    """The review line in force at ``asof``. Per signal code ``c`` (``horizons`` = ``{code: read
+    days}``) the edge is ``min(asof, first_edition_night) - horizons[c]``, or ``asof - horizons[c]``
+    when no edition is published; a code read unbounded (``None``) has no edge. ``pinned_days`` pins
+    a flat window for every code instead, a negative value reading as 0."""
     if pinned_days is not None:
         return ReviewLine.flat(asof, pinned_days)
     base = min(asof, first_edition_night) if first_edition_night is not None else asof
@@ -500,25 +316,12 @@ def review_bucket(
     unresolved: bool = False,
     system_link: bool = False,
 ) -> str:
-    """R8-B — PURE: where one amendment sits in the operator's review, from its effective state.
+    """Where one amendment sits in the operator's review (``REVIEWS``), from its effective state.
 
-    - ``inert`` — nothing to apply.
-    - a standing verdict -> ``auto`` when the SYSTEM wrote it, else ``decided`` (the operator's — including a
-      keep over a system application). A correction with no verdict is applied by its link -> ``auto``.
-    - PENDING: an ambiguous link the operator has not linked is ``owed`` when ``in_review`` (it changes a
-      signal row dated inside the review horizon — ``within_review_horizon``), else ``historical`` (no call
-      reads those rows; the originals stand). An operator-linked one awaiting its verdict, and one whose
-      decision the operator UNDID (``ever_decided`` — an OPERATOR decision ever recorded; the system's own
-      ``system:relink`` revoke is not one — with nothing standing), are ``owed`` — the operator took it. An ``unresolved`` row match (``match_rows`` — a buy/sell whose date AND share count both changed)
-      is the ambiguous link's twin: ``owed`` when ``in_review``, else ``historical``; the original stands. A
-      resolvable one with no decision at all is ``queued``: a pre-R8-B link the next pass's sweep applies (a
-      void suppresses meanwhile, as pending always did). A void the system HELD (``system:held`` — retraction
-      language, several trades on the original) is ``owed`` / ``historical`` the same way, its original
-      standing.
-    - ``system_link`` (rule 2b — the standing link decision is the SYSTEM's pick, ``system:sole-match``): the
-      pick is a resolution, so an inert disposition against the picked original reads ``auto`` (listed with its
-      Undo, never lost among the inert ones), and the pick alone never makes it owed — an unresolved match
-      against it is owed / historical by the review line like any other."""
+    These are ``owed`` when ``in_review``, else ``historical``: an ambiguous link with no link
+    decision, an ``unresolved`` row match, a ``system:held`` keep. An operator link awaiting its
+    verdict, or one ``ever_decided`` with nothing standing, is ``owed``. With ``system_link`` (the
+    system's pick) an inert one reads ``auto``."""
     if eff.status == STATUS_INERT:
         return REVIEW_AUTO if system_link else REVIEW_INERT
     if eff.verdict is not None:
@@ -554,15 +357,10 @@ def system_resolution(
     match: RowMatch | None = None,
     void: VoidReading | None = None,
 ) -> SystemResolution | None:
-    """R8-B (revised 2026-10-21) — PURE: the system's resolution of one amendment, or ``None`` when it has none
-    (an ambiguous link, an unresolved row match, an inert disposition — the operator's, or nothing to do).
-
-    - a correction / duplicates set -> ``apply`` (a correction pairs 1:1; a duplicate is an exact copy);
-    - a void -> by ``void_reading``: a retraction of a single-trade original -> ``apply`` (it is hidden); no
-      retraction language -> ``keep`` (``system:no-retraction`` — the original stands, quietly); retraction
-      language against several trades -> ``keep`` (``system:held`` — the original stands, owed);
-    - a partial / consolidation / addition / restatement / field change -> ``apply`` carrying its row match
-      (``match_rows``) — unless the match is unresolved."""
+    """The system's resolution of one amendment, or ``None`` (ambiguous, inert, or an unresolved row
+    match). A void follows ``void_reading``: a retraction applies, no retraction keeps
+    (``system:no-retraction``), a retraction against several trades keeps (``system:held``). A
+    matched disposition applies with its row match; every other resolved one applies."""
     if disposition not in RESOLVED_DISPOSITIONS:
         return None
     basis = system_basis(disposition, signal_effect) or BASIS_FILER_CORRECTION
@@ -585,9 +383,8 @@ def system_resolution(
 def sweep_resolution(
     eff: Effective, *, ever_decided: bool, resolution: SystemResolution | None
 ) -> SystemResolution | None:
-    """R8-B — what the nightly SWEEP records for one amendment, or ``None`` to leave it alone. It acts ONLY on an
-    amendment with no decision at all (``ever_decided`` False — anything the operator did, or an earlier system
-    resolution, stays as it is: re-running appends nothing)."""
+    """What the nightly sweep records for one amendment, or ``None`` to leave it alone. It acts only
+    on an amendment with no decision at all, so a re-run appends nothing."""
     if ever_decided or eff.verdict is not None or eff.link_decision_id is not None:
         return None
     return resolution
@@ -666,11 +463,11 @@ def before_after(
     amend_rows: Sequence[Mapping[str, Any]],
     replaced: Collection[str] | None = None,
 ) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
-    """``(the stored rows the amendment acts on, the rows it would leave in their place)`` — a void/duplicates
-    removes its targets, every other disposition replaces its originals with the amendment's rows (an
-    ambiguous one with every candidate, its target being unknown). R8-B: with ``replaced`` (the original row
-    keys a MATCHED disposition accounts for — ``match_rows``), only those are replaced; every other original row
-    stays on the after side too."""
+    """``(the stored rows the amendment acts on, the rows it would leave in their place)``. A void
+    or duplicates removes its targets; an ambiguous one acts on every candidate; every other
+    disposition replaces its originals with the amendment's rows, only the ``replaced`` row keys
+    when a matched disposition carries them.
+    """
     if disposition == DUPLICATES:
         return [r for a in voided_accessions for r in stored.get(a, ())], []
     if disposition == AMBIGUOUS:
@@ -694,9 +491,10 @@ def row_key(row: Mapping[str, Any]) -> str:
 
 # --- the linker's view of an original: its stored rows AND its held rows -----------------------------------
 
-# rule ``2026-11-amendment-linker-sees-held-rows`` (2026-11-12). The marker on a linker row that comes from a
-# HELD Form 4 row (``insider_txn_hold``, form '4'): its date as written cannot be true, so it carries no date
-# (``valid_from`` None) and the filing's own text rides in ``txn_date_as_filed`` (evidence, never compared).
+# rule ``2026-11-amendment-linker-sees-held-rows``: the marker on a linker row that comes from a
+# held Form 4 row (``insider_txn_hold``, form '4'). Its written date cannot be true, so it carries
+# none (``valid_from`` None); the filing's own text rides in ``txn_date_as_filed`` (evidence, never
+# compared).
 HELD_ROW = "held"
 _HOLD_FORM_4 = "4"
 _LINKER_FIELDS = (
@@ -717,11 +515,10 @@ def is_held_row(row: Mapping[str, Any]) -> bool:
 
 
 def held_linker_row(hold: Mapping[str, Any]) -> dict[str, Any]:
-    """One HELD Form 4 row (an ``insider_txn_hold`` row) as the linker reads an original's row: the hold's parsed
-    values (person, role, code, shares, price, the 10b5-1 flag, the owner's CIK), its filing's accession and its
-    position (``txn_seq`` — the row key ``accession#seq``), the filing's acceptance, NO date (``valid_from``
-    None: the written date cannot be true, so it never matches or ranks a row by date), the date as filed
-    (``txn_date_as_filed``) and the ``held`` marker."""
+    """One held Form 4 row (an ``insider_txn_hold`` row) as the linker reads an original's row: its
+    parsed values, accession, position (``txn_seq``) and acceptance, no date (the written one cannot
+    be true, so it never matches or ranks by date), the date as filed (``txn_date_as_filed``) and
+    the ``held`` marker."""
     raw = hold.get("row") or {}
     r: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
     out: dict[str, Any] = {k: r.get(k) for k in _LINKER_FIELDS}
@@ -741,12 +538,9 @@ def held_linker_row(hold: Mapping[str, Any]) -> dict[str, Any]:
 def with_held_rows(
     stored: Mapping[str, Sequence[Mapping[str, Any]]], holds: Iterable[Mapping[str, Any]]
 ) -> dict[str, list[Mapping[str, Any]]]:
-    """PURE — the linker's view of a security's Form 4 filings: ``stored`` (accession -> its stored rows) with each
-    HELD Form 4 row (``holds`` — ``insider_txn_hold`` rows; a Form 4/A hold is ignored) added to its filing as one
-    of that filing's rows (``held_linker_row``). A stored row that also has a hold (an older ingest stored it at
-    its written date before the hold rule existed) is ONE row: the held one, never two. A filing whose every row
-    is held appears with its held rows alone, so a 4/A correcting it still finds it as an original. Rows are in
-    filing order (``txn_seq``). No hold -> the same rows, unchanged."""
+    """The linker's view of a security's Form 4 filings: ``stored`` (accession -> rows) with each
+    held Form 4 row added to its filing (a Form 4/A hold is ignored). A stored row that also has a
+    hold appears once, as the held one; a filing whose every row is held still appears."""
     by_acc: dict[str, dict[int, Mapping[str, Any]]] = {}
     for h in holds:
         if str(h.get("form") or _HOLD_FORM_4) != _HOLD_FORM_4:
@@ -769,21 +563,16 @@ def _same_owner(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
     return _norm_text(a.get("insider_name")) == _norm_text(b.get("insider_name"))
 
 
-# --- R8-B: what the filer's OWN words say (deterministic phrase lists — a located passage, never a model) ---
-# Kept small and explicit; each is matched case-insensitively against the 4/A's remarks + footnotes
-# (``filer_text``). Documented in ``docs/FILINGS.md`` §The filer's words.
+# --- what the filer's own words say (deterministic phrase lists: a located passage, never a model)
+# Each is matched case-insensitively against the 4/A's remarks + footnotes (``filer_text``).
 _TXN_NOUN = r"(?:sale|purchase|acquisition|disposition|transaction|grant)s?"
-# "cancel" counts only beside a TRADE (the same sentence, within 60 characters, either order): FLS's "previously
-# reported sale … was cancelled", CZR's "cancellation of such transaction" — never "options … cancelled in
-# exchange" or a merger's "each share … was canceled and converted" (an option / share cancellation, not a
-# retraction). ``\b`` after the noun, so "granted" is no "grant".
+# "cancel" counts only beside a trade (the same sentence, within 60 characters, either order), never
+# an option or share cancellation. ``\b`` after the noun, so "granted" is no "grant".
 _CANCEL = r"\bcancel(?:l?ed|lation|l?ing)?\b"
 _CANCEL_CONTEXT = rf"\b(?:{_TXN_NOUN}|trades?|orders?)\b"
-# a zero-row 4/A RETRACTS a trade only in these words (``void_reading``). Tightened 2026-10-21 (coordinator
-# review): boilerplate-prone phrases removed or narrowed so a future filing's ownership / joint-filer / option
-# boilerplate can never quietly hide a single real trade — "attributable to him" dropped (ownership boilerplate);
-# "duplicate" only as a duplicate FILING (never joint-filer "may be duplicative of the shares reported by X");
-# "cancel" only beside a trade (above).
+# a zero-row 4/A retracts a trade only in these words (``void_reading``). Narrow on purpose, so
+# ownership, joint-filer or option boilerplate never hides a real trade: "duplicate" only as a
+# duplicate filing, "cancel" only beside a trade (above).
 RETRACTION_PHRASES: tuple[str, ...] = (
     rf"{_CANCEL}[^.;]{{0,60}}?{_CANCEL_CONTEXT}",
     rf"{_CANCEL_CONTEXT}[^.;]{{0,60}}?{_CANCEL}",
@@ -809,10 +598,7 @@ FIX_PHRASES: tuple[str, ...] = (
     r"\bcorrect(?:s|ed|ing)?\b[^.;]{0,120}?\b(?:dates?|prices?|number of shares (?:sold|purchased|acquired|"
     r"disposed)|amounts? of (?:shares|securities) (?:sold|purchased|acquired|disposed)|transaction codes?)\b",
     r"\bincorrectly reported\b[^.;]{0,60}?\b(?:dates?|prices?|details|transactions?|sales?|purchases?)\b",
-    # 2026-10-21 (coordinator, measured): "to correct a miscalculation in the number of shares … deemed to be
-    # beneficially owned" — ASTH 0001553350-18-000259 re-computing its merger-day lines. MEASURED on prod
-    # (read-only): of the 2,988 stored 4/As it changes exactly that one reading (add -> fix); the 24 others that
-    # say "miscalculation" change no match.
+    # a corrected miscalculation of the shares owned counts as a fix
     r"\bcorrect(?:s|ed|ing)?\s+(?:a|an|the)\s+miscalculation\b",
 )
 # the filer ADDS a trade it left out (every original is kept; the amendment's rows are additions)
@@ -822,11 +608,10 @@ ADD_PHRASES: tuple[str, ...] = (
     r"\bto report an? (?:additional|omitted)\b",
     r"\badditional (?:shares|sales?|purchases?|transactions?)\b",
 )
-# the filer SUPERSEDES an earlier AMENDMENT of the same original (the composition, ``compose_statements``): its
-# rows replace that amendment's rows ENTIRELY — ONTO 0001407682-20-000102, "This amendment supersedes the
-# amendment filed on February 11, 2020". The OBJECT must be an amendment (a 4/A): "supersedes the previously
-# filed Form 4" names the ORIGINAL (not this rule's — the row match settles an original), "superseded by this
-# amendment" is passive (TDG's duplicates), "does not replace" is a negation (OPCH) — none of them match.
+# the filer supersedes an earlier amendment of the same original (``compose_statements``): its rows
+# replace that amendment's rows entirely. The object must be an amendment (a 4/A): "supersedes the
+# previously filed Form 4" names the original, "superseded by this amendment" is passive, "does not
+# replace" is a negation; none match.
 _AMENDMENT_NOUN = (
     r"(?:amendments?|forms?\s+4\s*[/-]?\s*a|amended\s+forms?\s+4|form\s+4\s+amendments?)\b"
 )
@@ -867,8 +652,8 @@ _RX_DATE = re.compile(
 
 
 def _dates_in(text: str) -> set[date]:
-    """Every calendar date written in ``text`` ("February 11, 2020", "2020-02-11", "2/11/2020"); an impossible
-    one is skipped."""
+    """Every calendar date written in ``text`` (month-name, ISO or m/d/yyyy form); an impossible one
+    is skipped."""
     out: set[date] = set()
     for m in _RX_DATE.finditer(text):
         try:
@@ -886,11 +671,10 @@ def _dates_in(text: str) -> set[date]:
 
 
 def superseded_amendments(text: str, earlier: Iterable[Mapping[str, Any]]) -> frozenset[str]:
-    """PURE — which EARLIER amendments (records of the same original) a 4/A's own words SUPERSEDE
-    (``SUPERSEDE_PHRASES``): when the sentence names a filing date ("supersedes the amendment filed on February
-    11, 2020"), the earlier amendments filed (or SEC-accepted) that day — none if no earlier one was (the
-    filer's date names nothing here: every row stands, #9); with no date, every earlier amendment. Empty when
-    the words supersede no amendment."""
+    """Which earlier amendments of the same original a 4/A's own words supersede
+    (``SUPERSEDE_PHRASES``): when the sentence names a date, those filed or SEC-accepted that day
+    (none if no earlier one was); with no date, every earlier one. Empty when the words supersede no
+    amendment."""
     earlier = list(earlier)
     named: set[date] = set()
     hit = False
@@ -930,7 +714,7 @@ def _passage(text: str, patterns: Sequence[re.Pattern[str]]) -> str | None:
     return None
 
 
-# R8-B — the readings
+# how ``match_rows`` and ``void_reading`` read an amendment
 READ_EXACT = "exact"  # every leftover is accounted for by shape (or nothing conflicts)
 READ_FIX = "fix"  # the filer's words FIX the trade: leftover originals replaced
 READ_ADD = "add"  # the filer's words ADD a trade: every original kept, the amendment's rows added
@@ -951,12 +735,10 @@ class VoidReading:
 def void_reading(
     text: str, original_rows: Sequence[Mapping[str, Any]], signal_codes: Collection[str]
 ) -> VoidReading:
-    """PURE — R8-B (operator-approved 2026-10-21): does a zero-row amendment RETRACT its original? Only when BOTH
-    hold — the filer's own text carries explicit retraction language (``RETRACTION_PHRASES``) AND the original
-    holds exactly ONE transaction, a code-P/S one (so the words can only mean that trade: FLS's text says "sale"
-    for a code-P buy, so words are never mapped to codes). No retraction language -> the original stands (a
-    holdings / Table II / power-of-attorney fix: SMR, AZTA, VWAV). Retraction language against several trades
-    -> held for the operator (FIGR: "shares withheld … did not in fact occur" beside a $7.4M sale).
+    """Does a zero-row amendment retract its original? Only when the filer's text carries retraction
+    language (``RETRACTION_PHRASES``) and the original holds exactly one transaction, of a signal
+    code; words are never mapped to codes. No retraction language: the original stands. Retraction
+    against several trades: held for the operator.
     """
     passage = _passage(text, _RX_RETRACTION)
     if passage is None:
@@ -968,14 +750,10 @@ def void_reading(
 
 @dataclass(frozen=True)
 class RowMatch:
-    """What an amendment ACCOUNTS for among its originals' rows (``match_rows``).
-
-    ``replaced`` = the original row keys it replaces when applied; ``kept`` = the original row keys it does not
-    (they STAND); ``added`` = how many amendment rows match no original row (additions); ``reading`` = how the
-    leftovers were settled (``exact`` / ``fix`` / ``add`` / ``unresolved``) and ``passage`` the filer's words that
-    settled them; ``conflicts`` = the rows behind an UNRESOLVED match (an unaccounted original buy/sell and an
-    unmatched amendment row of the same owner and code, the filer's words deciding neither way): owed to the
-    operator, the original standing meanwhile."""
+    """What an amendment accounts for among its originals' rows (``match_rows``). ``replaced`` /
+    ``kept`` = the original row keys it replaces / leaves standing; ``added`` = amendment rows
+    matching no original; ``reading`` = how leftovers were settled, ``passage`` the words that
+    settled them; ``conflicts`` = the rows behind an unresolved match (owed to the operator)."""
 
     replaced: tuple[str, ...] = ()
     kept: tuple[str, ...] = ()
@@ -1020,34 +798,10 @@ def match_rows(
     signal_codes: Collection[str],
     text: str = "",
 ) -> RowMatch:
-    """PURE — R8-B (operator-approved 2026-10-21): which of the originals' rows does the amendment ACCOUNT for? A
-    correction removes a buy or sale only when it accounts for that row — an amendment that merely ADDS an
-    omitted line is not retracting the sales it does not mention. Owner first, then:
-
-    1. EXACT SHAPE, one-to-one, in this order: identical; same date + code + shares (a price fix); same date +
-       shares, another code (a recode — BAH's ``S`` -> ``F``); same code + shares, another date (a date fix).
-    2. SUMS, same owner + date + code: an amendment row whose shares equal the sum of two or more originals (a
-       consolidation — BHVN's 25,000 + 3,400 restated as 28,400; the trust lots it does not mention stand), or an
-       original whose shares equal the sum of two or more amendment rows (one sale split into lots — BETR). The
-       smallest such subset, in date order.
-    3. Then same date + code + price (a share fix) — after the sums, so equal-priced lots consolidate by their
-       sum rather than pairing one-to-one. A bare "same date + same code" never matches (IBKR's 4/A adds an
-       omitted 09-19 sale beside two real 09-19 sales).
-    4. LEFTOVERS — an unaccounted original and an unmatched amendment row of the same owner AND code — are
-       settled by the FILER'S WORDS (``text``, the remarks + footnotes): FIX language (``FIX_PHRASES``) -> the
-       amendment's rows replace those leftovers (MRAM, BKSY); ADD language (``ADD_PHRASES``) -> every original is
-       kept, the amendment's rows are additions (IBKR); BOTH -> FIX when, in every leftover group, the amendment
-       re-reports at least as many rows as the original (its rows restate all of them — IEHC), else unresolved;
-       NEITHER -> unresolved (YYAI) when a buy/sell is among them (owed, the original standing); a non-signal
-       leftover with no decisive words is simply kept beside the addition.
-
-    Every other unaccounted original row STANDS; every other unmatched amendment row is an addition.
-
-    A HELD original row (``is_held_row`` — rule ``2026-11-amendment-linker-sees-held-rows``) carries no date: it
-    is paired FIRST, before every shape above — same owner + code + shares + price, then same owner + code +
-    shares — and never by a rule that needs a date (the sums and the share fix included). Within a pass the
-    originals go in date order (a held row first: it has none) then filing position, each taking the first
-    unused amendment row in date order.
+    """Which of the originals' rows does the amendment account for (same owner always)? Held
+    originals pair first; then exact shapes, sums of lots and a share fix. Leftovers of one owner
+    and code are settled by the filer's words: FIX replaces, ADD keeps, both is FIX only when the
+    amendment restates every row, neither is unresolved for a signal code.
     """
 
     def _key_order(r: Mapping[str, Any]) -> tuple[Any, ...]:
@@ -1232,7 +986,7 @@ def _pairs_one_to_one(
     amend: Sequence[Mapping[str, Any]], orig: Sequence[Mapping[str, Any]]
 ) -> bool:
     """Do the rows that DIFFER pair 1:1 — each amended row to one original row, by same (date, code), else
-    same date, else same (code, shares) — with none left over? (The 2026-10-17 classification's rule.)
+    same date, else same (code, shares) — with none left over?
     """
     sa = Counter(signature(r) for r in amend)
     so = Counter(signature(r) for r in orig)
@@ -1297,7 +1051,8 @@ class AmendmentFacts:
     filed: date | None
     accepted: datetime | None
     rows: tuple[Mapping[str, Any], ...]
-    # R8-B — the filer's own words (remarks + footnotes, ``filer_text``): what settles a void and a leftover
+    # the filer's own words (remarks + footnotes, ``filer_text``): what settles a void and a
+    # leftover
     text: str = ""
 
 
@@ -1313,28 +1068,27 @@ class LinkResult:
     candidate_accessions: tuple[str, ...] = ()
     owner_ciks: tuple[str, ...] = ()
     why: str = ""
-    # the R8 linker fix (2026-10-21) — the owner's stored Form 4s the cascade would have matched but REFUSED
-    # because SEC accepted them AFTER the amendment (an original is always public before its amendment —
-    # ``made_public_after``), and whether an ambiguous candidate set was settled by the ROW tie-break
-    # (``row_tie_break`` — exactly one candidate holds a row the amendment accounts for)
+    # the owner's stored Form 4s the cascade refused because SEC accepted them after the amendment
+    # (``made_public_after``), and whether the row tie-break settled an ambiguous set
+    # (``row_tie_break``)
     excluded_later: tuple[str, ...] = ()
     tie_break: bool = False
-    # does its effect change a row a call signal reads; does the SYSTEM apply it (R8-B: every disposition
-    # resolved to a definite original), and under which basis (``system_basis`` — the ingest records it)
+    # does its effect change a row a call signal reads; does the system apply it, and under which
+    # basis (``system_basis``)
     signal_effect: bool = True
     auto_resolved: bool = False
     basis: str | None = None
-    # R8-B — a MATCHED disposition's row match (``match_rows``): the original row keys it replaces when
-    # applied (``None`` for a disposition that does not match rows); ``unresolved`` = owed to the operator
+    # a matched disposition's row match (``match_rows``): the original row keys it replaces when
+    # applied (``None`` for a disposition that does not match rows); ``unresolved`` = owed to the
+    # operator
     replaced_rows: tuple[str, ...] | None = None
     unresolved: bool = False
-    # R8-B — the SYSTEM decision the ingest records (``apply`` / ``keep``; ``None`` = none — the operator's or
-    # nothing to do), and a void's reading (``void_reading``)
+    # the system decision the ingest records (``apply`` / ``keep``; ``None`` = none), and a void's
+    # reading (``void_reading``)
     system_action: str | None = None
     void_kind: str | None = None
-    # rule 2b (2026-10-24) — an AMBIGUOUS link's SYSTEM pick (``system_pick``): the one candidate every row of the
-    # amendment matches by shares + price, and the system's resolution against it; ``None`` = no pick (the
-    # operator's, or nothing to pick). The link itself stays ambiguous; the pick is recorded as decisions.
+    # an ambiguous link's system pick (``system_pick``); ``None`` = no pick. The link itself stays
+    # ambiguous; the pick is recorded as decisions.
     pick: SystemPick | None = None
 
 
@@ -1375,9 +1129,9 @@ def void_for(
 
 
 def status_of(disposition: str, res: SystemResolution | None, *, unresolved: bool) -> str:
-    """The status the SYSTEM gives a link (R8-B revised): applied when it applies it; inert when it keeps the
-    original of a void that retracts nothing; pending when it holds it for the operator, when the match is
-    unresolved, or when the link is ambiguous; else the disposition's own (inert)."""
+    """The status the system gives a link: applied when it applies it; inert when it keeps a void
+    that retracts nothing; pending when it holds it, when the match is unresolved, or when the link
+    is ambiguous; else the disposition's own."""
     if res is None:
         if unresolved or disposition == AMBIGUOUS:
             return STATUS_PENDING
@@ -1418,20 +1172,10 @@ def made_public_after(
     filed_by_accession: Mapping[str, date],
     accepted_by_accession: Mapping[str, datetime] | None = None,
 ) -> bool:
-    """PURE — the R8 linker fix (2026-10-21): was this stored Form 4 made public AFTER the amendment? Then it
-    cannot be the filing the amendment amends — an amendment names a filing that already exists. Judged by the
-    SEC acceptance instants when both are known, else by the EDGAR filing dates (a later filing date is later);
-    unknown either way = not after (keep the candidate — over-include, #9).
-
-    ONE SOURCE, ONE CLOCK: the candidate's instant and date come from the SAME submissions index the amendment's
-    own ``accepted`` / ``filed`` come from (``accepted_by_accession`` / ``filed_by_accession`` — the index's
-    ``acceptanceDateTime`` / ``filingDate``), never from the stored rows' ``accepted`` column: MEASURED on prod
-    (read-only, 2026-10-21) that column disagrees with the index by -4 h / -5 h / -8 h on ~72k of ~116k stored
-    filings (another writer's clock), while every stored 4/A's ``accepted`` equals the index's exactly.
-
-    WHY. IEHC 0001174947-26-000336 states ``dateOfOriginalSubmission`` 2026-03-10 — its OWN filing date (its
-    footnote names the real original: "filed on July 1, 2025"). The owner's only Form 4 filed that day,
-    ``-000338`` (two March 2026 sales), was accepted 49 seconds AFTER the 4/A, and step 1 linked to it.
+    """Was this stored Form 4 made public after the amendment? Then it cannot be the filing the
+    amendment amends. Judged by SEC acceptance instants when both are known, else by EDGAR filing
+    dates; unknown = not after (#9). The candidate's instant and date come from the same submissions
+    index as the amendment's, never from the stored rows' ``accepted`` column.
     """
     cand = accepted_by_accession.get(accession) if accepted_by_accession else None
     if cand is not None and amendment.accepted is not None:
@@ -1449,15 +1193,9 @@ def row_tie_break(
     stored: Mapping[str, Sequence[Mapping[str, Any]]],
     signal_codes: Collection[str],
 ) -> str | None:
-    """PURE — the tie-break for an AMBIGUOUS candidate set (coordinator, 2026-10-21): the ONE candidate that
-    holds a row the amendment ACCOUNTS FOR under R8-B's exact-shape rules (``match_rows`` with no filer words —
-    owner first; identical, a price fix, a recode, a date fix, a sum, a share fix), when every other candidate
-    holds none. ``None`` (it stays ambiguous) when no candidate, or several, hold such a row — and always for a
-    zero-row amendment (it accounts for nothing).
-
-    SKYT 0001856680-26-000016 re-reports a sale on 2026-03-16 at $27.8398 with 9,708 fewer shares ("overstated
-    by 9,708 shares"): ``-000013`` holds that sale (same owner, date, code and price — a share fix), ``-000010``
-    holds only a tax withholding (code ``F``) the amendment does not account for -> ``-000013``."""
+    """The tie-break for an ambiguous candidate set: the one candidate holding a row the amendment
+    accounts for by exact shape (``match_rows`` with no filer words) when every other holds none.
+    ``None`` when none or several do, and always for a zero-row amendment."""
     if not amend_rows:
         return None
     hits = [
@@ -1468,8 +1206,8 @@ def row_tie_break(
     return hits[0] if len(hits) == 1 else None
 
 
-# rule 2b's equality, exactly as MEASURED (2026-10-24): shares within 1e-6, price within 1e-4 (absolute), a value
-# missing on both sides equal, missing on one side not
+# ``sole_match``'s equality: shares within 1e-6, price within 1e-4 (absolute); a value missing on
+# both sides is equal, missing on one side is not
 _SOLE_SHARES_TOL = 1e-6
 _SOLE_PRICE_TOL = 1e-4
 
@@ -1487,9 +1225,9 @@ def _same_value(a: object, b: object, tol: float) -> bool:
 def sole_match_coverage(
     amend_rows: Sequence[Mapping[str, Any]], candidate_rows: Sequence[Mapping[str, Any]]
 ) -> int:
-    """How many of the amendment's rows match a row of ONE candidate, one-to-one, by shares + price and the same
-    reporting owner (``_same_owner``) — rule 2b's count. Greedy in filing order (the amendment's rows by
-    ``txn_seq``, each taking the candidate's first unused equal row), exactly as measured."""
+    """How many of the amendment's rows match a row of one candidate, one-to-one, by shares + price
+    and the same reporting owner. Greedy in ``txn_seq`` order, each taking the candidate's first
+    unused equal row."""
     pool = sorted(candidate_rows, key=lambda r: int(r.get("txn_seq") or 0))
     hit = 0
     for r in sorted(amend_rows, key=lambda r: int(r.get("txn_seq") or 0)):
@@ -1510,15 +1248,10 @@ def sole_match(
     candidates: Sequence[str],
     stored: Mapping[str, Sequence[Mapping[str, Any]]],
 ) -> str | None:
-    """PURE — rule 2b (operator decision 2026-10-24): the ONE candidate that holds a match (shares + price, same
-    owner — ``sole_match_coverage``) for EVERY row the amendment reports; ``None`` when no candidate, or several,
-    covers them all — and always for a zero-row amendment (it reports nothing to match).
-
-    Why beside the row tie-break (``row_tie_break``): that rule settles a set when exactly one candidate holds ANY
-    row the amendment accounts for, so it fails when the loser also accounts for one by coincidence — CVNA's
-    96-share line equals ``-000273``'s two 48-share lines (a SUM), HROW's sale sits on ``-000741`` at another
-    price (a price-fix shape). Full coverage by one candidate is the stricter test, and it settles both the way
-    the operator did (``-000271``, 28/28; ``0001493152-25-011028``)."""
+    """The one candidate that matches every row the amendment reports (shares + price, same owner:
+    ``sole_match_coverage``); ``None`` when none or several do, and always for a zero-row amendment.
+    Stricter than ``row_tie_break``, which fails when a losing candidate accounts for one row by
+    coincidence."""
     if not amend_rows:
         return None
     n = len(amend_rows)
@@ -1528,11 +1261,10 @@ def sole_match(
 
 @dataclass(frozen=True)
 class SystemPick:
-    """Rule 2b's pick for one AMBIGUOUS amendment: the candidate it links to (``target``), the disposition
-    against it (``classify`` — what the link decision stores), how many of the amendment's ``rows`` each
-    candidate matches (``coverage``), and the system's resolution against the target (``system_resolution`` —
-    ``None`` when the row match against it is unresolved: the pick still stands, the verdict is the
-    operator's)."""
+    """The system's pick for one ambiguous amendment: the candidate it links to (``target``), the
+    disposition against it, each candidate's coverage of the amendment's ``rows``, and the system's
+    resolution against the target (``None`` when the row match is unresolved: the pick stands, the
+    verdict is the operator's)."""
 
     target: str
     disposition: str
@@ -1554,9 +1286,9 @@ def system_pick(
     signal_codes: Collection[str],
     text: str = "",
 ) -> SystemPick | None:
-    """PURE — rule 2b for an AMBIGUOUS amendment: the pick (``sole_match``) and, against it, exactly what the
-    linker computes for a definite link (``link_amendment``): the disposition, the row match with the filer's
-    words, the signal effect and the system's resolution. ``None`` when ``sole_match`` picks nothing.
+    """The system's pick for an ambiguous amendment (``sole_match``) and, against it, what the
+    linker computes for a definite link: the disposition, the row match with the filer's words, the
+    signal effect and the system's resolution. ``None`` when ``sole_match`` picks nothing.
     """
     pool = {acc: rows for acc, rows in stored.items() if rows}
     target = sole_match(amend_rows, candidates, pool)
@@ -1595,13 +1327,10 @@ def link_amendment(
     signal_codes: Collection[str],
     accepted_by_accession: Mapping[str, datetime] | None = None,
 ) -> LinkResult:
-    """PURE — link the 4/A (``_cascade``), then judge it: a MATCHED disposition's rows are matched against its
-    original's (``match_rows`` — R8-B: only the rows it accounts for are replaced); ``signal_effect`` = its
-    effect changes a row a call signal reads (``signal_codes``). A disposition resolved to a definite original
-    is applied by the system (``auto_resolved``, status ``applied``, ``basis`` = ``system_basis``) unless its
-    row match is UNRESOLVED (then pending — the operator's); an ambiguous one is pending.
-    ``accepted_by_accession`` = each stored Form 4's SEC acceptance from the submissions index (the R8 linker
-    fix's order test — ``made_public_after``)."""
+    """Link the 4/A (``_cascade``), then judge it: a matched disposition's row match, the signal
+    effect and the system's resolution. A disposition resolved to a definite original is applied by
+    the system unless its row match is unresolved; an ambiguous one may carry the system's pick.
+    ``accepted_by_accession`` = each stored Form 4's SEC acceptance (``made_public_after``)."""
     base = _cascade(amendment, stored, filed_by_accession, signal_codes, accepted_by_accession)
     pool = {acc: rows for acc, rows in stored.items() if acc != amendment.accession and rows}
     match = match_for(
@@ -1653,29 +1382,11 @@ def _cascade(
     signal_codes: Collection[str],
     accepted_by_accession: Mapping[str, datetime] | None = None,
 ) -> LinkResult:
-    """PURE — find the 4/A's original among the security's STORED Form 4 rows and classify the change.
+    """Find the 4/A's original among the security's stored Form 4 rows and classify the change.
 
-    ``stored`` maps each stored Form 4 accession of this security to its rows (latest versions, every row);
-    ``filed_by_accession`` maps a Form 4 accession to its EDGAR filing date (the submissions index — what
-    ``dateOfOriginalSubmission`` names; acceptance after 17:30 ET files the next business day, so the
-    acceptance instant is not a substitute).
-
-    The cascade (MEASURED 2026-10-17 on 553 4/As: 422 linked uniquely by step 1, 18 more by step 2, 4
-    ambiguous): (1) a stored accession FILED on ``dateOfOriginalSubmission`` whose rows belong to one of the
-    amendment's reporting owners — exactly one links; several with IDENTICAL Table I are filing-agent
-    DUPLICATES (keep the earliest, void the rest — TDG); several that differ are AMBIGUOUS. (2) Else, an
-    accession of the same owner sharing transaction dates with it — the one with the most shared rows links; a
-    tie is AMBIGUOUS. (3) Else UNLINKED (or NO_ROWS when the amendment has no Table I rows: nothing to apply
-    either way).
-
-    THE R8 LINKER FIX (2026-10-21). (a) A candidate SEC made public AFTER the amendment is never its original
-    (``made_public_after`` — both steps; refused candidates ride on ``excluded_later``): IEHC's 4/A states its
-    own filing date as the original's, and step 1 linked it to a sale filed 49 seconds later. With that
-    candidate refused, step 2 finds the owner's July 2025 Form 4 — the original the footnote names, Table I
-    identical (clerical). (b) An AMBIGUOUS set (either step) is settled when exactly ONE candidate holds a row
-    the amendment accounts for by exact shape (``row_tie_break``; ``tie_break``); otherwise it stays the
-    operator's. Nothing else is guessed: no step reaches past the owner's own filings, and none falls back to
-    the nearest filing in time."""
+    (1) The owner's Form 4s filed on ``dateOfOriginalSubmission``: one links, several identical are
+    duplicates, several different are ambiguous. (2) Else the owner's Form 4 sharing the most
+    transaction dates. (3) Else unlinked. A candidate made public after the amendment is refused."""
     ciks, names = _owner_keys(amendment.owners)
     owner_ciks = tuple(sorted(ciks))
     amend_rows = list(amendment.rows)
@@ -1888,15 +1599,11 @@ def relink_rule(
     blind: LinkResult | None = None,
     standing: tuple[Mapping[str, Any] | None, Mapping[str, Any] | None] = (None, None),
 ) -> str | None:
-    """PURE — the re-link of a STORED link: ``RELINK_ORDER`` when the fresh cascade refuses an original /
-    candidate the stored link names as made public after the amendment (IEHC), ``RELINK_TIE_BREAK`` when it
-    settles a stored AMBIGUOUS link by the row tie-break (SKYT), ``RELINK_HELD`` (rule
-    ``2026-11-amendment-linker-sees-held-rows``) when ``blind`` — the same cascade over the stored rows ALONE,
-    without the held rows (the view every link was computed on before the rule) — says what the stored link says
-    and seeing the held rows changes the link, the system's pick or the rows its decision replaces (``standing``
-    = the stored link's standing ``(link decision, verdict)``); ``None`` when the fresh link says the same thing,
-    or differs for any OTHER reason (drift — rows or filing dates stored since; never re-linked by this rule,
-    only reported). Only these three rules move a stored link."""
+    """Which rule re-links a stored link, or ``None``: ``RELINK_ORDER`` when the fresh cascade
+    refuses a filing the stored link names as made public after the amendment; ``RELINK_TIE_BREAK``
+    when the row tie-break settles a stored ambiguous link among its own candidates; ``RELINK_HELD``
+    when ``blind`` (the cascade without held rows) agrees with the stored link but the held rows
+    change its effect."""
     if link_identity(stored) != link_identity(fresh):
         named = (
             set(_list(stored.get("original_accessions")))
@@ -1925,10 +1632,9 @@ def link_to_candidate(
     target_rows: Sequence[Mapping[str, Any]],
     signal_codes: Collection[str],
 ) -> tuple[str, tuple[str, ...]]:
-    """The operator's ``link`` of an AMBIGUOUS amendment to ``target``: ``(disposition, originals)`` computed
-    against the target's stored rows — stored on the decision, so the read applies it without recomputing.
-    An operator-linked amendment then waits for the operator's verdict (never resolved by the system: the
-    operator is already deciding it)."""
+    """An ambiguous amendment linked to ``target`` (the operator's link or the system's pick):
+    ``(disposition, originals)`` computed against the target's stored rows, stored on the decision
+    so the read never recomputes it."""
     return classify(amend_rows, target_rows, signal_codes), (target,)
 
 
@@ -1966,8 +1672,8 @@ class Effective:
     suppress: tuple[str, ...] = ()
     # the originals whose rows the amendment's rows replace (non-empty = emit)
     emit_for: tuple[str, ...] = ()
-    # R8-B — the individual original rows (``row_key``) an applied MATCHED amendment replaces; with these the
-    # rest of the original stands (``suppress`` stays empty for it)
+    # the individual original rows (``row_key``) an applied matched amendment replaces; the rest of
+    # the original stands (``suppress`` stays empty for it)
     suppress_rows: tuple[str, ...] = ()
 
 
@@ -1998,11 +1704,9 @@ def effect_of(
     link_decision: Mapping[str, Any] | None,
     verdict: Mapping[str, Any] | None,
 ) -> Effective:
-    """PURE — the effective state of one amendment from its newest visible system link, its standing
-    operator link (an ambiguous amendment's pick) and its standing verdict. See the module table. An applied
-    MATCHED disposition whose verdict carries ``replaced_rows`` (R8-B — the rows its match accounts for,
-    stored when the decision was written) replaces exactly those rows; one whose verdict carries none (every
-    pre-R8-B decision, and an operator's apply of an unresolved match) replaces its whole original.
+    """The effective state of one amendment from its newest visible link, its standing link decision
+    and its standing verdict. An applied matched disposition whose verdict carries ``replaced_rows``
+    replaces exactly those rows; one with none replaces its whole original.
     """
     src = link_decision if link_decision is not None else link
     disp = str(src["disposition"])
@@ -2034,7 +1738,7 @@ def effect_of(
             emit_for = originals
             rows = verdict.get("replaced_rows") if verdict is not None else None
             if rows is None:
-                suppress = originals  # the whole original (R8-A semantics)
+                suppress = originals  # the whole original
             else:
                 suppress_rows = _list(rows)
         else:
@@ -2044,7 +1748,7 @@ def effect_of(
         v = None
     if link_decision is None:
         method = str(link["method"])
-    else:  # a link DECISION: the operator's pick, or the system's (rule 2b, ``system:sole-match``)
+    else:  # a link DECISION: the operator's pick, or the system's (``system:sole-match``)
         method = "system" if is_system_basis(link_decision.get("basis")) else "operator"
     return Effective(
         accession=str(link["amendment_accession"]),
@@ -2095,9 +1799,9 @@ _MIN_INSTANT = datetime.min.replace(tzinfo=timezone.utc)
 
 
 def statement_order(amendment: Mapping[str, Any]) -> tuple[Any, ...]:
-    """The order in which one original's applied amendments are COMPOSED (``compose_statements``): the SEC
-    acceptance instant (the 4/A record's ``accepted`` — the submissions index's clock, the R8 linker fix's),
-    else its EDGAR filing date, else its accession. An unknown instant sorts after every known one.
+    """The order in which one original's applied amendments are composed (``compose_statements``):
+    SEC acceptance, else EDGAR filing date, else accession. An unknown instant sorts after every
+    known one.
     """
     accepted = amendment.get("accepted")
     filed = _as_date(amendment.get("filed"))
@@ -2113,36 +1817,10 @@ def statement_order(amendment: Mapping[str, Any]) -> tuple[Any, ...]:
 def compose_statements(
     chain: Sequence[tuple[Mapping[str, Any], frozenset[str] | None]],
 ) -> list[tuple[Mapping[str, Any], Mapping[str, Any]]]:
-    """PURE — the rows that STAND for one original after every applied amendment of it, as ``(amendment, row)``
-    pairs. ``chain`` = the applied amendments emitting for that original, ``(amendment record, replaced)``, in
-    ``statement_order``; ``replaced`` = the original's rows (``row_key``) it replaces — ``None`` when it replaces
-    the WHOLE original (its decision carries no ``replaced_rows``: a 1:1 correction, every pre-row-match
-    decision, the operator's Use the correction).
-
-    THE COMPOSITION (2026-10-21 — before it, only the NEWEST applied statement emitted, so an OLDER row-level
-    amendment's ``replaced_rows`` still suppressed its originals while its own rows were dropped: COIN's corrected
-    2024 withholding, AVAV's 2023 sale restated as 2,100 shares, AIR's 2018 sale). Each amendment, in order:
-
-    - a WHOLE one supersedes the original AND every earlier amendment of it: what stands is its rows alone (the
-      latest complete statement of that filing is the truth — the operator's "Use the correction");
-    - a ROW-LEVEL one, in its own words, SUPERSEDES an earlier AMENDMENT (``superseded_amendments`` —
-      ``SUPERSEDE_PHRASES``; ONTO 0001407682-20-000102, "This amendment supersedes the amendment filed on February
-      11, 2020"): that amendment's rows leave ENTIRELY (2026-10-21, the coordinator's rule);
-    - a ROW-LEVEL one re-reports the SAME trade as an earlier amendment when they replace a common original row
-      (an earlier WHOLE one replaced them all): it then replaces the rows of that earlier amendment it ACCOUNTS
-      for under R8-B's own rules against that amendment's STANDING rows (``match_rows`` with the filer's words:
-      the exact shapes, the sums — one line restated as lots that add up to it — and FIX / ADD words on the
-      leftovers) — a second correction of the same trade replaces the first, never stacks (LFST: a 10,000-share
-      sale restated as 5,000, then back to 10,000). Amendments of DIFFERENT trades of one original never touch
-      each other's rows (AMSC: one re-dates two buys, a later one re-reports a third — all stand; without this
-      scoping the share-fix shape would pair the 80,000-share line with a 34,000-share one at the same date and
-      price). There is no looser owner + date + code rule (the IBKR-class error: an added trade on the same day
-      never consumes a different one), so a genuine pure addition never consumes an earlier amendment's rows.
-      Its own rows join the ones that stand; the original rows it replaces are its stored ``replaced_rows``
-      (the caller suppresses them).
-
-    Computed over the amendment records' FULL rows and their filer's words (remarks + footnotes — never a
-    windowed read), so both engines compose identically."""
+    """The ``(amendment, row)`` pairs that stand for one original after every applied amendment.
+    ``chain`` = ``(amendment record, replaced)`` in ``statement_order``; ``replaced`` None = the
+    whole original, which supersedes every earlier amendment. A row-level one drops the earlier
+    amendments its words supersede and the same-trade rows it accounts for (``match_rows``)."""
     live: list[tuple[Mapping[str, Any], Mapping[str, Any], frozenset[str] | None]] = []
     for am, replaced in chain:
         rows = sorted(am.get("rows") or [], key=lambda x: x.get("txn_seq") or 0)
@@ -2227,14 +1905,11 @@ def is_other_issuer(row: Mapping[str, Any], own_ciks: frozenset[str]) -> bool:
 
 @dataclass(frozen=True)
 class Suppression:
-    """What the visible amendment states take out of a read — THE ONE reading, shared by the stored rows
-    (``resolve_insider_rows``) and the held rows (``domain.insider_holds.resolve_holds``), so a stored row and a
-    held row of the same filing can never disagree.
-
-    ``accessions`` — every accession a state suppresses (a whole replacement, a void — pending or applied —, the
-    later copies of a duplicates set); ``rows`` — the single original rows (``row_key``) an applied matched
-    amendment replaces; ``withdrawn`` — the suppressed accessions NO state emits rows for in their place (a
-    void, a duplicate copy): the filing's trades are gone, not restated."""
+    """What the visible amendment states take out of a read, shared by the stored rows
+    (``resolve_insider_rows``) and the held rows (``domain.insider_holds.resolve_holds``).
+    ``accessions`` = every suppressed accession; ``rows`` = single original rows an applied matched
+    amendment replaces; ``withdrawn`` = suppressed accessions no state emits rows for (a void, a
+    duplicate copy)."""
 
     accessions: frozenset[str]
     rows: frozenset[str]
@@ -2263,28 +1938,12 @@ def resolve_insider_rows(
     asof: date,
     lower: date | None = None,
 ) -> list[dict[str, Any]]:
-    """PURE — ONE security's as-of insider rows, resolved against what the read can see.
+    """One security's as-of insider rows, resolved against what the read can see.
 
-    ``rows`` are the as-of ``fact_insider_txn`` rows (the latest version per natural key, already gated on
-    ``valid_from <= asof`` / ``recorded_at <= known_at``, and on the event-time floor when the caller applied
-    one); ``amendments`` / ``links`` / ``decisions`` are every version of those tables for this security with
-    ``recorded_at <= known_at`` (the caller's gate — the resolver picks the newest itself); ``own_ciks`` the
-    security's CIK lineage; ``lower`` the floor the caller applied to ``rows``, applied here to the
-    emitted rows too (``asof`` likewise), so a corrected date outside the window stays outside it.
-
-    1. Each amendment's effective state (``effective_states``) — the original accessions it SUPPRESSES and
-       the ones whose rows it REPLACES.
-    2. A suppressed accession's rows leave the read, and so does each single original row an applied MATCHED
-       amendment replaces (``suppress_rows`` — R8-B: the rest of that original stands). The applied amendments
-       of one original are COMPOSED in SEC-acceptance order (``compose_statements``): a whole replacement
-       supersedes the original and every earlier amendment; a row-level one replaces the earlier amendments'
-       rows it accounts for and adds its own — so no applied amendment's rows are silently dropped, and a second
-       correction of the same trade replaces the first instead of stacking.
-    3. The other-issuer screen drops a row whose issuer is not this security.
-
-    The kept rows keep their input ORDER (the engines' own natural-key order), and the emitted rows follow,
-    ordered by amendment accession then ``txn_seq`` — so a read with nothing to resolve is returned
-    UNCHANGED (the same list), and the call goldens cannot move on a security no amendment touches.
+    ``rows`` come gated by the caller; ``amendments`` / ``links`` / ``decisions`` = every visible
+    version; ``own_ciks`` = the security's CIK lineage; ``lower`` / ``asof`` bound the emitted rows
+    too. Suppressed and replaced rows leave, applied amendments are composed and other-issuer rows
+    drop. Nothing to resolve returns ``rows`` unchanged.
     """
     own = frozenset(c for c in (norm_cik(x) for x in own_ciks) if c)
     links = list(links)
@@ -2298,7 +1957,7 @@ def resolve_insider_rows(
     suppressed: set[str] = set(sup.accessions)
     suppressed_rows: set[str] = set(
         sup.rows
-    )  # R8-B — single original rows a matched amendment replaces
+    )  # the single original rows that one matched amendment replaces
     # original -> its applied emitting amendments: (order, amendment record, the original rows it replaces —
     # None = the whole original)
     chains: dict[str, list[tuple[tuple[Any, ...], Mapping[str, Any], frozenset[str] | None]]] = {}
@@ -2359,14 +2018,10 @@ class ResolutionInputs:
     def resolve(
         self, sid: Any, rows: Sequence[dict[str, Any]], *, asof: date, lower: date | None
     ) -> list[dict[str, Any]]:
-        """The 4/A resolution, THEN the held rows (``domain.insider_holds.resolve_holds``: a held Form 4 row of an
-        on-time filing counts from its filing night, a steward's decision is honored, a trade is never counted
-        twice), THEN the joint-report collapse (``domain.insider_joint_reports``) on the resolved rows, THEN the
-        internal-transfer screen (``domain.insider_internal_transfers`` — it TAGS a buy and a sale between linked
-        filers, never drops them; the pre-collapse rows are its evidence) — the one seam every as-of read of
-        ``fact_insider_txn`` passes through (both engines), so a trade several persons reported counts once, and
-        a transfer within a filer group counts for nothing, for every reader. Nothing to resolve, collapse or
-        screen -> unchanged.
+        """The one seam every as-of read of ``fact_insider_txn`` passes through: the 4/A resolution,
+        then the held rows (``resolve_holds``), then the joint-report collapse, then the
+        internal-transfer screen (it tags a buy and a sale between linked filers, never drops them).
+        Nothing to do -> unchanged.
         """
         from domain.insider_holds import resolve_holds  # it imports this module (no cycle at load)
 
@@ -2396,11 +2051,9 @@ class ResolutionInputs:
 
 
 def is_legacy_whole(eff: Effective, verdict: Mapping[str, Any] | None) -> bool:
-    """The R8 re-derivation's target (2026-10-21): a standing SYSTEM ``apply`` on a MATCHED disposition that
-    carries NO row match (``replaced_rows`` NULL — it replaces the WHOLE original). The first live night
-    (2026-10-20) wrote these before the row match existed; R8-B writes a row match on every one. Never an
-    operator verdict, a correction (1:1 by construction — whole is its meaning), a void / duplicates set, or a
-    keep."""
+    """A standing system ``apply`` on an applied matched disposition that carries no row match
+    (``replaced_rows`` NULL: it replaces the whole original); the target of the re-derivation. Never
+    an operator verdict, a correction, a void / duplicates set, or a keep."""
     return (
         verdict is not None
         and verdict.get("action") == ACTION_APPLY
@@ -2448,19 +2101,10 @@ def rederive_scope(
     originals_of: Mapping[str, Sequence[str]],
     own_ciks: Iterable[str] = (),
 ) -> tuple[frozenset[str], list[dict[str, Any]], list[dict[str, Any]]]:
-    """PURE — the R8 re-derivation's scope for ONE security: which legacy whole-original decisions to re-derive,
-    and what that does to the read. Returns ``(decision ids, rows the read gains, rows it loses)``.
-
-    ``rows`` = the security's stored insider rows (the latest version of each, full history); ``amendments`` /
-    ``links`` / ``decisions`` = every version a read now sees; ``replaced`` = each legacy decision's row match
-    (``str(id) -> row keys`` — what R8-B stores); ``originals_of`` = the originals each one amends.
-
-    Compared over the 4/A resolution (``resolve_insider_rows``, every row — never a windowed read): the read with
-    every legacy decision re-derived vs the read as stored. An ORIGINAL whose read changes has EVERY legacy
-    decision that amends it re-derived (so its chain reads as R8-B composes it); a legacy decision whose
-    originals read the same is left exactly as it is (no churn). If re-deriving only those does not reproduce the
-    fully re-derived read (one amendment spanning originals), every legacy decision of the security is
-    re-derived. So after an apply the read IS the fully re-derived one, and a re-run plans nothing.
+    """Which legacy whole-original decisions of one security to re-derive, and what that does to the
+    read: ``(decision ids, rows the read gains, rows it loses)``, compared over the full 4/A
+    resolution. Every legacy decision amending an original whose read changes is picked; if those
+    alone do not reproduce the fully re-derived read, every one is.
     """
     own = tuple(own_ciks)
 

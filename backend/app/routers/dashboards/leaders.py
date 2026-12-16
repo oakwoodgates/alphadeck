@@ -1,10 +1,8 @@
-"""The Leaders dashboard's API (``docs/dashboards/leaders.md``): one GET over every live card, at the as-of dial.
-It READS the cards and their rosters as of the as-of (``dashboards/baskets.py``, the Rotation Map's own read),
-runs seven display members once per company on the public clock, reads which companies' data flags reach
-their price readings (``dashboards.baskets.price_flags``, on the same view), and hands the readings to the pure
-lists in ``dashboards/leaders.py``. The heavy read is cached per as-of in the shared dashboard cache
-(``dashboards/cache.py``, ``docs/DASHBOARDS.md`` rule 7), so one cold compute serves every grouping and toggle.
-Its wire models live here, not in ``app/schemas_api.py`` (rule 8)."""
+"""The Leaders dashboard's API (``docs/dashboards/leaders.md``): one GET over every live card,
+at the as-of dial. It reads the cards and rosters as of the as-of, runs the display members
+once per company, reads the price flags, and hands the readings to the pure lists in
+``dashboards/leaders.py``. The heavy read is cached per as-of (``docs/DASHBOARDS.md`` rule 7),
+so one cold compute serves every grouping and toggle."""
 
 from __future__ import annotations
 

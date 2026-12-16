@@ -1,23 +1,10 @@
-"""The ONE backend rule for the currency a stored cash/burn figure is printed in (operator decision D4; the extractor
-correctness follow-up's GAP 3, with the operator-approved rule for a missing currency).
+"""The one backend rule for the currency a stored cash/burn figure is printed in.
 
-A cash/burn value's ``cash_usd`` / ``quarterly_burn_usd`` / ``investments_usd`` / ``ytd_quarterly_burn_usd`` hold its
-statement's own currency (an annual foreign filer reports in CNY, JPY, CAD, ...): the column names are historical
-(D4 (a)). Nothing is ever converted; only the LABEL names the currency. The runway in months is a ratio and needs none.
-
-``currency_symbol`` is the rule every backend printer calls (the Filing Stream row, the pace caveat on the scored
-meter, the Peer Table cell and the steward page):
-
-- a stored ISO code -> its symbol (``CN¥``, ``¥``, ``C$``, ``NT$``, ...); a code without a known symbol prints as
-  the code itself (``MXN``), never a ``$``; ``USD`` -> ``$``;
-- NO currency -> ``?`` ONLY when the value came from the annual statements (its ``source`` is
-  ``annual-statements``, or a candidate's flags say ``annual-statements`` / ``currency-unread``): its currency was
-  never established, so it is never shown as dollars;
-- NO currency otherwise (a quarterly 10-Q/10-K value stored before the currency was recorded, a V1 row) -> ``$``:
-  the periodic path reads companyfacts' USD unit.
-
-The front end's twin is ``frontend/src/components/currency.ts`` (``labelCurrency`` / ``storedCurrency`` /
-``cashSymbol``): the same map and the same rule. Display only: never a call input.
+A cash/burn value's ``*_usd`` columns hold its statement's own currency; nothing is converted.
+``currency_symbol`` is the rule every backend printer calls: a stored ISO code prints its symbol (or
+the code itself, never a bare ``$``); no currency prints ``?`` for an annual-statements value and
+``$`` otherwise. The front end's twin is ``frontend/src/components/currency.ts``. Display only:
+never a call input.
 """
 
 from __future__ import annotations

@@ -1,52 +1,9 @@
 """``python -m editions.run`` — the editions CLI.
 
-    python -m editions.run trial [--out DIR] [--end YYYY-MM-DD] [--known-by ISO] [--workers N]
-
-``trial`` (S2) runs the whole re-run on the PUBLIC clock and writes ONLY a run directory — never Postgres:
-
-    DIR/mirror/              the public-clock Parquet mirror it read, cut at the watermark (rebuildable)
-    DIR/entries.json         every join date it used
-    DIR/cards/<thesis>.json  every night's card, per thesis
-    DIR/selfcheck.json       the live edge: the engine at the latest recorded night vs that night's record
-    DIR/run.json             the cut, engine fingerprint, timings, counts
-    DIR/preview.json + .txt  the comparison with the original record (``editions.preview``)
-
-``--end`` defaults to the latest recorded night; ``--known-by`` (a cut at or before now) re-computes an
-earlier cut exactly.
-
-    python -m editions.run publish [--apply] [--out DIR] [--end YYYY-MM-DD] [--known-by ISO] [--workers N]
-
-``publish`` (S3) publishes EDITION 1 — the initial edition, label "first re-run", cause ``initial``. It runs
-exactly the ``trial`` above at the cut (the same run directory, kept as the edition's evidence), then stores
-it through ``repositories.editions_repo``: the edition row (number, label, causes, engine fingerprint,
-config hash, code sha, the cut as ``data_known_by``, the first night), every join date as ``edition_entry``,
-one ``edition_call`` page per thesis-night (``page_kind = rerun``) and a ``published`` event. DRY-RUN by
-default: the run directory is written and the plan printed, and the connection stays READ-ONLY throughout.
-``--apply`` writes, in one transaction. A tenant that already holds Edition 1 (or an edition at the same
-cut) is REFUSED before anything runs, and again inside the write transaction — a second publish appends
-nothing. The ``calls`` log is only read, and the counts printed before and after the write prove it.
-
-    python -m editions.run nightly [--apply] [--end YYYY-MM-DD] [--workers N] [--max-nights N] [--keep-mirror]
-
-``nightly`` (S5) appends tonight's page (and any missed session's catch-up page) to the CURRENT edition, inks
-the episodes whose signal window ended, and runs the live-edge self-check — ``editions.nightly`` has the whole
-contract. The cron sidecar runs it with ``--apply`` after the nightly backup; it runs only when the newest
-run artifact is a finished nightly pass (``--end`` bypasses that gate for a manual run) and refuses with exit
-75 while a pass holds the call-of-record lock or another editions job runs. DRY-RUN by default (read-only, no
-page, a ``dry_run`` artifact the Admin ignores). Since S7 it first runs the AUTOMATIC CUT (``editions.cut``):
-when the rules changed or a data repair ran since the current edition's cut, the trial — and either a
-``trial_no_change`` event or a new edition (``--trial-workers``, default 4).
-
-    python -m editions.run cut [--apply] [--end YYYY-MM-DD] [--workers N] [--keep-mirror]
-
-``cut`` (S7) is that automatic cut by hand — e.g. right after a repair, instead of waiting for the night:
-the events, the trial, and with ``--apply`` the ``trial_no_change`` event or the new edition (Edition N+1, its
-parent closed and inked). No event = nothing runs. DRY-RUN by default (read-only). Same locks and exit 75 as
-``nightly``; at most one new edition per market day.
-
-Edition 1's publish and every later cut store an edition through ONE path (``store_edition``): the edition row,
-its join dates, its ``rerun`` pages, the ``published`` event (with the thesis bodies the run read), the
-trial's proven changes, and the closing of the edition it replaces — one transaction.
+``trial`` writes a run directory only, never Postgres. ``publish`` stores Edition 1 from such a
+run. ``nightly`` pages the current edition (``editions.nightly``). ``cut`` runs the automatic cut
+by hand (``editions.cut``). Every write command is a dry run unless ``--apply``; publish and every
+cut store an edition through ``store_edition`` in one transaction. The ``calls`` log is only read.
 """
 
 from __future__ import annotations
@@ -90,9 +47,8 @@ def run_trial(
     frozen: dict[UUID, dict[UUID, Entry]] | None = None,
     keep_mirror: bool = True,
 ) -> dict[str, Any]:
-    """The whole re-run into ``out`` (see the module docstring). Returns the ``run.json`` content.
-    ``frozen`` = join dates that win over the rule's (S7: a new edition carries its parent's over);
-    ``keep_mirror=False`` removes the mirror once the run is done (the cut is reproducible from its instant).
+    """The whole re-run into ``out``. Returns the ``run.json`` content. ``frozen`` = join dates that
+    win over the rule's; ``keep_mirror=False`` removes the mirror once the run is done.
     """
     out.mkdir(parents=True, exist_ok=False)
     t0 = time.perf_counter()
@@ -139,8 +95,8 @@ def finish_run(
         json.dumps([e.as_json() for es in prep.entries.values() for e in es.values()], indent=1),
         encoding="utf-8",
     )
-    # S7 — the thesis bodies the run read (the kill criteria and catalysts a card shows, and the meta index
-    # switch), frozen with the edition so a later rules trial holds them fixed
+    # the thesis bodies the run read, frozen with the edition so a later rules trial holds them
+    # fixed
     (out / "bodies.json").write_text(
         json.dumps({str(j.thesis_id): thesis_body(j.base) for j in prep.jobs}, indent=1),
         encoding="utf-8",
@@ -217,7 +173,7 @@ def load_run(path: Path) -> tuple[dict[str, Any], dict[UUID, list[CallCard]], li
 
 
 def load_bodies(path: Path) -> dict[str, Any]:
-    """The thesis bodies a run read (``bodies.json``; ``{}`` for a run directory from before S7)."""
+    """The thesis bodies a run read (``bodies.json``; ``{}`` when the file is absent)."""
     p = path / "bodies.json"
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
 
@@ -226,7 +182,7 @@ def _default_out(kind: str) -> Path:
     return Path("data/editions/runs") / f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{kind}"
 
 
-# --- publish (S3) -----------------------------------------------------------------------------------------
+# --- publish --------------------------------------------------------------------------------------
 
 INITIAL_NUMBER = 1
 INITIAL_LABEL = "first re-run"
@@ -238,7 +194,7 @@ class PublishRefused(Exception):
     re-run yet); nothing ran and nothing was written. The CLI prints the sentence and exits 2."""
 
 
-# V2 W8a: the two honest refusals of a workspace's FIRST publish (the rule: docs/EDITIONS.md)
+# the two refusals of a workspace's first publish (the rule: docs/EDITIONS.md)
 NO_LIVE_CARDS = "REFUSED: this workspace has no live cards; there is nothing to re-run. Nothing was run or written."
 NO_RECORDED_NIGHT = (
     "REFUSED: this workspace has no nightly call on record yet; publish Edition 1 after its first nightly "
@@ -249,10 +205,9 @@ NO_RECORDED_NIGHT = (
 def _nothing_to_run(
     conn: psycopg.Connection, tenant_id: UUID, known_by: datetime | None, end: date | None
 ) -> str | None:
-    """Why a publish has nothing to re-run, or ``None``. Checked BEFORE the engine runs, so an empty workspace
-    is a sentence, never a traceback: no non-archived card in the workspace; or, when no ``end`` names the last
-    night, no honest night on the workspace's OWN record by the cut (``latest_recorded_night``, per workspace).
-    An explicit ``end`` is the steward naming the last night by hand and is not second-guessed here.
+    """Why a publish has nothing to re-run, or ``None``: no non-archived card in the workspace, or
+    (when ``end`` is not given) no recorded night on the workspace's own record by the cut. Checked
+    before the engine runs, so an empty workspace gets a sentence, never a traceback.
     """
     with conn.cursor() as cur:
         cur.execute(
@@ -362,14 +317,10 @@ def store_edition(
     cause_rows: Sequence[Mapping[str, Any]] = (),
     close: Edition | None = None,
 ) -> UUID:
-    """THE ONE WRITE of a new edition — Edition 1's publish and every later cut (``editions.cut``) — in ONE
-    transaction: the edition row (its ``reason`` carries the engine, the run, the rule-log ids it was cut with
-    and anything ``reason_extra`` adds), every join date, one ``rerun`` page per thesis-night, the
-    ``published`` event (its detail carries the counts and the frozen thesis BODIES the run read), the
-    trial's ``cause_rows`` (``edition_cause``), and — when ``close`` is the edition it replaces — that
-    edition's ``closed`` event plus the ink of every episode it never inked (``ink_running_at_close``). Commits;
-    rolls back and re-raises on any fault (nothing is left half-written). Refuses (``EditionExists``) a number
-    or a cut the tenant already holds."""
+    """The one write of a new edition, in one transaction: the edition row, its join dates and
+    ``rerun`` pages, the ``published`` event with the frozen bodies, ``cause_rows``, and when
+    ``close`` is given that edition's ``closed`` event and ink. Commits; rolls back and re-raises on
+    any fault. A number or cut the tenant already holds raises ``EditionExists``."""
     cut = datetime.fromisoformat(str(meta["known_by"]))
     try:
         edition_id = editions_repo.publish_edition(
@@ -433,11 +384,9 @@ def run_publish(
     workers: int = 1,
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> dict[str, Any]:
-    """Publish Edition 1 (see the module docstring). Returns a summary: the plan's counts, and with
-    ``apply`` the new edition's id plus the table counts before and after the write. Raises
-    ``PublishRefused`` when the tenant already holds it — before the engine runs, and again inside the write
-    transaction (the unique constraints are the last guard) — and, before the engine runs, when the workspace
-    has no live card or (with no ``end``) no night on its own record yet (``_nothing_to_run``)."""
+    """Publish Edition 1. Returns the plan's counts, and with ``apply`` the new edition's id and the
+    table counts before and after. Raises ``PublishRefused`` when the tenant already holds it
+    (checked before the run and again at write time) or when ``_nothing_to_run`` gives a reason."""
     refused = _refusal(conn, tenant_id, known_by) or _nothing_to_run(conn, tenant_id, known_by, end)
     conn.commit()
     if refused:
@@ -575,11 +524,9 @@ def _main_nightly(args: argparse.Namespace) -> None:
 
 
 def _main_cut(args: argparse.Namespace) -> None:
-    """The ``cut`` subcommand (S7): the automatic cut by hand — detect the events since the current edition's
-    cut (or its last no-change trial), run the trial, and with ``--apply`` record ``trial_no_change`` or cut
-    the new edition. DRY-RUN by default (read-only connection; the run directory goes to a scratch folder and
-    is removed). Takes the editions lock (id 4) and refuses (exit 75) while it or the call-of-record lock is
-    held; the call-of-record probe runs again before the write. Exit 0 = ran (or nothing to try)."""
+    """The ``cut`` subcommand: ``editions.cut.run_cut`` by hand, once per workspace. Dry run by
+    default (read-only connection). Takes the editions lock and exits 75 while it or the
+    call-of-record lock is held. Exit 0 = ran (or nothing to try)."""
     from editions import cut
     from pipeline.run_lock import EXIT_ALREADY_RUNNING, EditionsJobRunning, acquire_editions_lock
 
@@ -659,7 +606,7 @@ def _workspaces(conn, named: UUID | None) -> list[UUID]:
 
 
 def main(argv: list[str] | None = None) -> None:
-    # W0/S5: the nightly page and the cut's line go out from this process; no log line may carry a webhook URL
+    # notifications go out from this process; no log line may carry a webhook URL
     quiet_http_loggers()
     install_redaction()
     ap = argparse.ArgumentParser(prog="python -m editions.run", description=__doc__.split("\n")[0])

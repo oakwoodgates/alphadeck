@@ -1,13 +1,9 @@
-"""The Peer Table dashboard's API (``docs/dashboards/peer-table.md``): the names across the cards counted at the
-as-of side by side, one scope at a time (a business type, a supersector, one card, or every card). It READS the cards
-that existed by the as-of with their rosters then (``dashboards/baskets.py``), the master identity of the companies on
-them, and, for the companies in the picked scope only, each one's facts and display-member readings through the same
-point-in-time view the Cockpit builds (``baskets.per_company``: the request's one ``serve_view(asof)`` pair is
-threaded into every read), SPY's trailing returns and which companies have a data flag that reaches their price
-readings (``dashboards.baskets.price_flags``), and hands everything to the pure compute in
-``dashboards/peer_table.py``. The scope lists are computed once per (clock, as-of) and each scope's table once per
-(scope, key, clock, as-of) in the shared dashboard cache (``dashboards/cache.py``, ``docs/DASHBOARDS.md`` rule 7); sort
-and filters are the page's. Its wire models live here, not in ``app/schemas_api.py`` (rule 8).
+"""The Peer Table dashboard's API (``docs/dashboards/peer-table.md``): the names across the
+counted cards side by side, one scope at a time (a business type, a supersector, one card, or
+every card). It reads the rosters, the companies' identity, and for the picked scope's
+companies their facts, display readings and price flags, plus SPY's trailing returns. The
+pure compute is ``dashboards/peer_table.py``. The scope lists are cached per (clock, as-of)
+and each table per (scope, key, clock, as-of).
 """
 
 from __future__ import annotations

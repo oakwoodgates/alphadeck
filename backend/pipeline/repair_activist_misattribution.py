@@ -1,35 +1,11 @@
-"""One-time repair: delete the SELF-FILED rows the pre-fix ingest fanned onto the wrong subject.
+"""One-time repair: delete the self-filed 13D/G rows the ingest once stored under the wrong subject.
 
-THE DEFECT (root-caused + fixed at ingest in ``ingest/edgar/schedule13.py``): EDGAR indexes a 13D/G
-under BOTH the filer's and the subject's submissions feed, so the per-SUBJECT enumeration also picked
-up the schedules a basket member FILED **about other companies** — its OUTBOUND stakes — and stored
-them under the member as if it were the subject. The self-evidently-wrong residue on the tape is the
-**self-filed** shape: ``filer_cik`` == the SUBJECT security's own cik (a company is never its own 13D
-subject). It is the SAME shape ``signals/activist_stake._is_misattributed`` screens out of the FIRE;
-this CLI removes it from the TAPE so the screen is no longer load-bearing for it.
+A ``(security, accession)`` whose latest version has ``filer_cik`` equal to the subject's own CIK is
+a mis-routed filing (a company is never its own 13D subject); all its versions are deleted. A row
+whose filer is not the subject is untouched. Delete, not re-version, because the row never belonged
+on this subject. Run ``--apply`` on prod only after a backup.
 
-WHAT IT DELETES — only the self-filed logical facts. A ``(security, accession)`` whose LATEST version
-resolves ``filer_cik`` == the subject's cik is a mis-attributed filing; ALL its versions are deleted
-(the resolved self-filed row AND any earlier NULL-identity version of the same wrong filing — a
-complete removal, no lingering wrong-subject row). A row whose filer is NOT the subject is left
-untouched — including a **correctly-attributed sub-5%** row (a real filing about a real subject that the
-fire-side screen drops on the pct rule, e.g. GameStop's 13D correctly on eBay's tape at 0.01%): that is
-a real stake on the right subject, never deleted here.
-
-WHY DELETE, not re-version. The bitemporal tables correct by APPENDING a new version (the ``no_update``
-guard); but a self-filed row is not a fact that was true-then-corrected — it never belonged on this
-subject at all (a mis-ROUTED write, not a mis-VALUED one). The true subject's own feed carries the
-filing correctly. So the honest repair is removal; ``fact_activist_stake`` carries no delete guard, and
-the operator takes a labeled backup first (the recovery point — restore, never re-ingest, per the
-bitemporal no-backfill lesson). Idempotent by construction: after ``--apply`` no self-filed group
-remains, so a re-run deletes zero (count the table, not the read).
-
-    python -m pipeline.repair_activist_misattribution              # DRY-RUN (default): count + list
-    python -m pipeline.repair_activist_misattribution --apply      # execute the deletes (own txn)
-
-DO NOT run ``--apply`` against prod from a build — the main loop runs it on prod AFTER a backup, and a
-data repair is reviewed against the LIVE constraint first (the 0037 lesson). The build validates it on
-the auto-derived test DB only.
+    python -m pipeline.repair_activist_misattribution --apply
 """
 
 from __future__ import annotations
@@ -171,7 +147,7 @@ def main(argv: list[str] | None = None) -> None:
 
     url = args.database_url or database_url()
     print(f"target DB : {mask_password(url)}")
-    # W1 — a writing run excludes the nightly pass AND every company writer (pipeline.run_lock); exit 75 if busy
+    # a writing run excludes the nightly pass and every company writer (run_lock); exit 75 if busy
     lock = (
         repair_lock_or_exit(holder="repair_activist_misattribution", conninfo=url)
         if args.apply
@@ -186,7 +162,7 @@ def main(argv: list[str] | None = None) -> None:
         _print(res)
         if not args.apply:
             conn.rollback()  # a dry-run writes nothing
-        else:  # S7 — the data-repair journal: one row per --apply (a DELETE), under the lock
+        else:  # the data-repair journal: one row per --apply (a DELETE), under the lock
             data_repair_repo.journal(
                 conn,
                 tool="repair_activist_misattribution",

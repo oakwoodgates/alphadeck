@@ -1,23 +1,11 @@
-"""The LITE term-set producer — the operator's SEEDS are the only SIGNAL; keyword-gen contributes BREADTH.
+"""The term-set producer: the operator's seeds are the only SIGNAL; keyword generation contributes
+breadth.
 
-The discovery precision bug was keyword-gen putting generic/regulatory/disease terms and short collision
-abbreviations into the SIGNAL tier, so the "≥1 signal → PLACED" rule placed ~370 junk names (utilities on
-"substance use disorder", Verisign on "MDMA"). Demoting the obvious junk helped but left the LLM still
-*half-owning* SIGNAL — it kept promoting broad psychedelic PHRASES (neuroplastogen, hallucinogen, dissociative
-anesthetic) the auto-guard couldn't tell from ``psilocybin`` without overfitting, and PLACED swung 75–150
-run-to-run because keyword-gen is non-deterministic.
-
-The fix removes the LAST place the LLM decides what's discriminating: **SIGNAL is reserved for operator
-SEEDS** (anchored canonical compounds — the recall guarantor, deterministic run-to-run). Every keyword-gen
-proposal is therefore only ever **BROAD** (it contributes to the ≥2-distinct corroboration net, never places a
-company alone) or **DROPPED** (generic/regulatory noise + short collision abbreviations that would ≥2-combine
-into junk). The LLM keeps the role it's good at — proposing breadth — and loses the authority it shouldn't
-have. The guard collapses to a denylist; no per-thesis tuning of "is this term signal?".
-
-The result is persisted on the thesis (``thesis_repo.set_term_set``); discovery READS it. The DROP denylist is
-genuine, named constant DATA (not buried in branching) so the future operator-edit UI can read/present/extend
-it — the guard sets the DEFAULT, the operator overrides (``authored_by`` carries it).
-"""
+An LLM-proposed term is BROAD (it only corroborates, never places a company alone) or dropped (the
+``_DROP_TERMS`` denylist and short collision abbreviations), so no model output decides what is
+discriminating. The denylist is data, the overridable default; ``authored_by`` carries the
+operator's edits. The result is persisted on the thesis (``thesis_repo.set_term_set``); discovery
+reads it."""
 
 from __future__ import annotations
 
@@ -174,12 +162,8 @@ _SHORT_ABBREV_RE = re.compile(r"^[A-Za-z0-9]{2,5}$")
 
 
 def assign_tier(term: str) -> TermTier | None:
-    """Tier ONE keyword-gen-PROPOSED term — ``None`` means DROP. SIGNAL is reserved for operator SEEDS, so an
-    LLM proposal is never SIGNAL: it is **DROPPED** (generic/regulatory noise in the denylist, or a short
-    collision abbreviation that would ≥2-combine into a junk placement) or, by default, **BROAD** (it counts
-    only toward the ≥2-distinct corroboration net and never places a company alone). The denylist is the
-    OVERRIDABLE default; the operator-edit UI later re-tiers any term (which is why ``authored_by`` exists).
-    """
+    """Tier one keyword-gen-proposed term; ``None`` means drop. Never SIGNAL: dropped when in the
+    denylist or a short collision abbreviation, else BROAD."""
     raw = term.strip()
     norm = raw.lower()
     if not norm:
@@ -196,12 +180,9 @@ TermRunReason = Literal["model_unavailable", "blank_narrative"]
 
 @dataclass(frozen=True)
 class TermRun:
-    """What one term run did with the model-drafted tier, beside the entries (#9: a failed re-roll is loud).
-
-    ``redrafted`` is True when keyword generation answered and the ``system_drafted`` tier was re-rolled. When
-    it did not, ``kept`` counts the prior drafted entries carried over VERBATIM and ``reason`` says why the
-    model produced nothing (``model_unavailable``: no key, timeout, error, a cut-off or empty reply;
-    ``blank_narrative``: there was nothing to draft from)."""
+    """What one term run did with the model-drafted tier (invariant #9: a failed re-roll is loud).
+    ``redrafted`` is True when the ``system_drafted`` tier was re-rolled; otherwise ``kept`` counts
+    the prior drafted entries carried over and ``reason`` says why the model produced nothing."""
 
     redrafted: bool
     kept: int = 0
@@ -216,28 +197,10 @@ def produce_term_set(
     operator_terms: list[TermSetEntry] | None = None,
     prior_drafted: list[TermSetEntry] | None = None,
 ) -> tuple[list[TermSetEntry], TermRun]:
-    """Produce the thesis's tiered term set: keyword-gen PROPOSES candidates (the LLM brainstorm — its OWN
-    signal/broad split is discarded), the deterministic ``assign_tier`` guard sets each DEFAULT tier, dropped
-    terms are removed, and the survivors become ``system_drafted`` ``TermSetEntry``s. PURE (the LLM via the
-    passed client; no DB). Fail-open: no candidates (no key / blank narrative) → ``[]``.
-
-    Three sources, three authorities, in PRECEDENCE order (first wins the case-insensitive dedup):
-
-    1. ``operator_terms`` — EXISTING operator-authored entries (``operator_set`` seeds AND ``operator_edited``
-       promotions/demotions), preserved **VERBATIM** (term, tier, AND authorship). This is the regenerate-PRESERVE
-       guarantee: a re-roll re-generates ONLY the ``system_drafted`` keyword-gen terms; every operator decision
-       survives — including a SIGNAL→BROAD demotion, which must come back BROAD, NOT silently re-promoted to
-       SIGNAL by a same-term seed below.
-    2. ``seeds`` — the OPERATOR-anchored canonical compounds NEW this call (the recall guarantor — keyword-gen is
-       non-deterministic, so a compound it fails to propose is simply never discovered; seeds make the SIGNAL set
-       COMPLETE + deterministic). Each becomes SIGNAL / ``OPERATOR_SET``.
-    3. keyword-gen proposals — guard-tiered (BROAD or DROP), ``system_drafted`` (re-rollable). When keyword
-       generation FAILS (``None``: no key, timeout, any error, a cut-off reply), the ``prior_drafted`` entries
-       (the stored ``system_drafted`` terms) are carried over VERBATIM instead (same tier and authorship, no
-       re-run of ``assign_tier``), through the same dedup, so a failed re-roll never deletes a drafted term
-       (#9). One that now collides with an operator term or a new seed is skipped, as on any run.
-
-    Returns the entries and a ``TermRun`` saying whether the drafted tier was re-rolled or kept, and why.
+    """Produce the thesis's tiered term set from three sources, first winning the case-insensitive
+    dedup: ``operator_terms`` kept verbatim; new ``seeds`` as SIGNAL / ``OPERATOR_SET``; keyword-gen
+    proposals tiered by ``assign_tier`` as ``system_drafted``. When keyword generation fails,
+    ``prior_drafted`` is carried over verbatim instead. Pure. Returns the entries and a ``TermRun``.
     """
     out: list[TermSetEntry] = []
     seen: set[str] = set()
@@ -305,28 +268,11 @@ def produce_term_set(
 def stamp_edited_term_set(
     stored: list[TermSetEntry], edits: list[tuple[str, TermTier]]
 ) -> list[TermSetEntry]:
-    """Stamp authorship on an operator's MANUALLY-edited term set (the ``PUT .../terms/edit`` save path) by
-    diffing the submitted ``edits`` (term + tier only) against the ``stored`` set. PURE (no DB, no LLM) — the
-    LLM stays OUT of the save path, same principle as LLM-out-of-promote.
-
-    Authorship is the SERVER's to assign, never the body's (a naive client must not be able to mark a term
-    ``operator_edited`` and freeze it against regenerate). The load-bearing rule is the UNCHANGED-tier branch:
-    an untouched ``system_drafted`` keyword-gen term keeps its authorship, so a later regenerate can re-roll it —
-    only operator-TOUCHED entries become operator-authored:
-
-    - not in ``stored`` (operator ADDED) → ``operator_set``, ``source="operator"`` (a net-new term is an
-      explicit operator choice regardless of tier; it is then preserved across regenerate).
-    - in ``stored``, tier UNCHANGED → carry the stored ``authored_by`` + ``source`` VERBATIM.
-    - in ``stored``, tier CHANGED (promote/demote) → ``operator_edited``, preserve the stored ``source``
-      (honest origin provenance — a promoted keyword-gen term keeps ``source="keyword_gen"``).
-    - removed (in ``stored``, absent from ``edits``) → simply not emitted (a visible operator choice, #9).
-
-    Matching is by normalized key (``strip().lower()``); the operator's submitted casing is persisted (EFTS is
-    case-insensitive, so a casing-only change is cosmetic → treated as unchanged-tier). Raises ``ValueError`` on
-    an empty term or a case-insensitive duplicate within the submitted list (the router maps it to a 422). Digits
-    are allowed — terms legitimately contain them (``5-MeO-DMT``, ``5-HT2A``); #3 bans a numeric FACT, not a
-    keyword. An empty ``edits`` returns ``[]`` (the operator cleared the set — a visible, deliberate state).
-    """
+    """Stamp authorship on an operator's edited term set by diffing ``edits`` against ``stored``;
+    the server assigns authorship, never the body. A new term is ``operator_set``; an unchanged tier
+    keeps the stored authorship and source; a changed tier is ``operator_edited`` with the stored
+    source; a removed term is not emitted. Keys match case-insensitively. ``ValueError`` on an empty
+    or duplicate term. Pure."""
     by_key = {e.term.strip().lower(): e for e in stored}
     out: list[TermSetEntry] = []
     seen: set[str] = set()

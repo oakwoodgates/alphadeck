@@ -22,12 +22,9 @@ _DEFAULT_CACHE = Path(__file__).resolve().parents[2] / "data" / "sec_cache"
 # (the resolved security_id, the shown ticker, the price cache, the position MONITOR tracks) anchors to it, so
 # the pick must be CORRECT and STABLE, never arbitrary.
 #
-# THE EMPIRICAL GATE (2026-07-07, all 1,476 multi-row CIKs in the live file): "SEC file order is primary-first"
-# is usually-right, NOT the rule — 51 violations, including the exact dangerous class (DEVSF/OTC listed before
-# DEVS/Nasdaq; ORISF before ORIS; SNBRQ before SNBR), units/warrants listed first on the same venue
-# (GPATU→GPAT, OABIW→OABI, BAYAU→BAYA), preferred lines first (ICR-PA, ATH-PA), and 44 all-OTC foreign pairs
-# with the F-ordinary before the Y-ADR. So the rank is a COMPOSITE, with the SEC's order only the final
-# semantic tiebreak:
+# "SEC file order is primary-first" is usually right, NOT the rule: derivative, preferred,
+# bankruptcy and F-ordinary lines are sometimes listed first. So the rank is a COMPOSITE, with the
+# SEC's order only the final semantic tiebreak:
 #
 #   1. instrument CLASS   — common (0) over preferred `-P…` (1) over derivative (2: a ticker that extends a
 #                           SIBLING's ticker with a warrant/unit/right suffix). Identity-correct even when it
@@ -69,13 +66,10 @@ def _strip(ticker: str) -> str:
 
 
 def line_form(ticker: str, sibling_tickers: Iterable[str]) -> LineForm:
-    """What the ticker FORM says a line is, among its CIK's other lines: ``preferred`` (the SEC's ``-P…`` form),
-    ``warrant`` / ``unit`` / ``right`` (a ticker that extends a SIBLING's ticker with a derivative suffix),
-    ``class`` (the SEC's dash-letter share-class form, XMPL-B), else ``plain``. The suffix check is
-    SIBLING-RELATIVE, so a plain ticker that merely ends in W is never read as a warrant unless its base actually
-    exists. ``plain`` is not "common": a Nasdaq-style class, a tracking stock, a foreign ordinary
-    and a plain-ticker preferred or note all read plain. The canonical-primary rank and the chain drafter's
-    pick-list labels (``workbench.pick_list``) read this one function."""
+    """What the ticker form says a line is among its CIK's other lines: ``preferred`` (``-P...``),
+    ``warrant`` / ``unit`` / ``right`` (a sibling's ticker plus a derivative suffix, so a ticker
+    merely ending in W is not a warrant), ``class`` (the dash-letter class form), else ``plain``.
+    ``plain`` is not "common"."""
     if _PREFERRED_RE.search(ticker):
         return "preferred"
     t = _strip(ticker)
@@ -148,9 +142,9 @@ def _cache_path(cache_dir: Path | None) -> Path:
 
 
 def rows_from_raw(raw: dict) -> list[dict[str, str | None]]:
-    """The SEC ``company_tickers_exchange.json`` payload (``{fields, data}``) as normalized row dicts
-    (``cik``/``ticker``/``name``/``exchange``), IN FILE ORDER (the rank's final tiebreak). Rows missing a CIK
-    or a ticker are skipped (exact mappings only — never a fuzzy guess, INVARIANT #11). Pure."""
+    """The SEC ``company_tickers_exchange.json`` payload as normalized row dicts
+    (``cik``/``ticker``/``name``/``exchange``) in file order (the rank's final tiebreak). Rows
+    missing a CIK or a ticker are skipped (invariant #11). Pure."""
     idx = {f: i for i, f in enumerate(raw["fields"])}
     out: list[dict[str, str | None]] = []
     for r in raw["data"]:
@@ -217,11 +211,9 @@ def store_raw(raw: dict, cache_dir: Path | None = None) -> Path:
 def _load_rows(
     cache_dir: Path | None, allow_live: bool, user_agent: str | None
 ) -> list[dict[str, str | None]]:
-    """The SEC ``company_tickers_exchange.json`` table as normalized row dicts (``cik``/``ticker``/``name``/
-    ``exchange``), IN FILE ORDER (the rank's final tiebreak). Cache-first — the RAW payload is cached; one
-    file, one GET; raises ``CacheMiss`` if it isn't cached and live pulls are disabled. This reader never
-    re-fetches a cached copy: the company-list refresh (``python -m pipeline.populate_master --live --apply``,
-    weekly in the cron sidecar) is what replaces it (``store_raw``)."""
+    """The SEC ticker table as ``rows_from_raw`` rows. Cache-first: the raw payload is cached once
+    and never re-fetched here (``store_raw`` replaces it); ``CacheMiss`` when uncached and live
+    pulls are off."""
     path = _cache_path(cache_dir)
     if path.exists():
         raw = json.loads(path.read_text(encoding="utf-8"))
@@ -239,11 +231,9 @@ _BY_CIK_MEMO: dict[tuple[str, int], dict[str, tuple[str, ...]]] = {}
 
 
 def cached_tickers_by_cik(cache_dir: Path | None = None) -> dict[str, tuple[str, ...]] | None:
-    """SEC's ticker map from the CACHED file, by CIK: ``{10-digit cik: (ticker, ...)}`` in file order —
-    ``None`` when no copy is cached (or it cannot be read). CACHE-ONLY, never the network, memoized per file
-    version (path + mtime), so the nightly's per-name read costs one parse a pass. The stale-tape
-    classifier's second source for "is this company listed under another symbol now?"
-    (``pipeline/tape_health.classify_stop``)."""
+    """SEC's ticker map from the cached file, ``{10-digit cik: (ticker, ...)}`` in file order;
+    ``None`` when no copy is cached or it cannot be read. Cache-only, memoized per file version
+    (path + mtime)."""
     path = _cache_path(cache_dir)
     try:
         key = (str(path), path.stat().st_mtime_ns)
@@ -303,14 +293,9 @@ def load_all(
     allow_live: bool = False,
     user_agent: str | None = None,
 ) -> list[tuple[str, str, str | None, str | None]]:
-    """The FULL SEC universe as ``(cik, ticker, name, exchange)`` quadruples, IN FILE ORDER — the broadener's
-    input (``populate_universe`` flags the per-CIK canonical primary via ``flag_primaries``).
-
-    ``cik`` zero-padded to 10 digits, ``ticker`` upper-cased, ``exchange`` the SEC's PER-INSTRUMENT venue
-    (Nasdaq/NYSE/CBOE/OTC/None — the discriminator the ADR/foreign-ordinary pair needs). Same cache-first +
-    ``ALPHADECK_USER_AGENT`` fetch as ``cik_for`` — ONE GET for the whole ~10k-row file. Rows missing a ticker
-    or CIK are skipped (exact mappings only — INVARIANT #11). A CIK may appear under several tickers
-    (dual-class / ADR pairs / derivatives), preserved here."""
+    """The full SEC universe as ``(cik, ticker, name, exchange)`` quadruples in file order: the
+    broadener's input. ``exchange`` is the SEC's per-instrument venue; a CIK may appear under
+    several tickers. Cache-first; rows missing a ticker or CIK are skipped (invariant #11)."""
     return [
         (r["cik"], r["ticker"], r["name"], r["exchange"])
         for r in _load_rows(cache_dir, allow_live, user_agent)

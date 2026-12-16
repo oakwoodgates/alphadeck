@@ -1,13 +1,11 @@
-"""CLI for the SPAC Radar pass (slices 1+2) — scan the EDGAR daily index, persist transition
-events, and match DA-class filings against every thesis's term set.
+"""CLI for the SPAC Radar pass: scan the EDGAR daily index, persist transition events, and match
+DA-class filings against every thesis's term set.
 
-    python -m pipeline.spac_radar --days 10          # backfill/scan the last 10 days (live)
-    python -m pipeline.spac_radar --until 2026-08-01 --days 5
-    python -m pipeline.spac_radar --no-live          # cache-only (dev; skips uncached days)
+    python -m pipeline.spac_radar --days 10          # scan the last 10 days (live)
+    python -m pipeline.spac_radar --no-live          # cache-only; skips uncached days
     python -m pipeline.spac_radar --no-match         # events only (skip the term matching)
 
-Also runs nightly as the daily cron's universe-level leg (pipeline/daily.py — fail-open, its own
-accounting, never touches the per-thesis freeze counters)."""
+The nightly runs the same pass as a fail-open leg of ``pipeline/daily.py``."""
 
 from __future__ import annotations
 
