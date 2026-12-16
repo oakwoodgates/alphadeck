@@ -40,6 +40,14 @@ they differ, a source is wrong, and that source is what gets fixed.
    before changing the text.
 6. Tell the operator the settled answer in plain words first, then what was wrong and where.
 
+### As a flow's acceptance test
+
+A flowchart keeps its questions in its data (`doc.questions`, three to six, each with a start and an end).
+Both readers answer every question: the docs reader from the chart's `.md` and `.html` only, the code reader
+from the code only. The flow passes when every answer agrees and the code confirms it; then stamp the chart
+(`python scripts/flowcharts.py --stamp <slug>`, `docs/flowcharts/README.md`). A disagreement is fixed first,
+in the chart's data. Never stamp a chart whose questions the readers answered differently.
+
 ## Checks
 
 - Each reader's report says how many claims or steps it covered out of how many exist.
