@@ -309,7 +309,7 @@ window.FLOWCHART_DATA = {
     {
       id: "ST_CALLS", stage: "S5", kind: "store", x: 1072, y: 1280, w: 220, h: 80, chart: "record-and-push",
       kicker: "WORKSPACE", title: "The calls log", sub: "append-only, never deleted",
-      summary: "The record: one row per changed call. Nothing deletes from it."
+      summary: "The record: one row per changed call. Only the nightly pass appends to it (a steward's Run Now included), besides the operator's `pipeline.run` and `pipeline.backfill` CLIs; no screen a user opens writes it. Nothing deletes from it."
     },
     {
       id: "PUSH", stage: "S5", kind: "event", x: 1324, y: 1280, w: 220, h: 80, chart: "record-and-push",
@@ -357,7 +357,7 @@ window.FLOWCHART_DATA = {
     {
       id: "EXTRACT", stage: "S7", kind: "process", x: 316, y: 1648, w: 220, h: 80, chart: "platform-values",
       kicker: "THE NIGHTLY · LATE", title: "Extract platform values", sub: "after every call is recorded",
-      summary: "Late in the pass, after every call of record is committed, the extractor runs on the companies whose filings changed.",
+      summary: "Late in the pass, after every call of record is committed and after the monitors, the self-audit and the radars, the extractor runs on the companies whose filings changed. The edition cut comes after the pass exits.",
       code: ["backend/pipeline/nightly_extraction.py::run_nightly_extraction"]
     },
     {
@@ -387,7 +387,7 @@ window.FLOWCHART_DATA = {
     {
       id: "CARD", stage: "S8", kind: "ui", x: 316, y: 1832, w: 220, h: 80, chart: "views-and-decisions",
       kicker: "USER OPENS", title: "A card's call", sub: "live, cached or the record",
-      summary: "Tonight's call is assembled live (cached); a past night reads the record in effect. The member panel and data flags sit beside it.",
+      summary: "Tonight's call is assembled live (cached); a past night reads the record in effect. The read writes nothing, so a card made today shows a live call from whatever its members have loaded, before any row is in the `calls` log. The member panel and data flags sit beside it.",
       code: ["backend/app/routers/theses.py::get_call"]
     },
     {
@@ -472,7 +472,7 @@ window.FLOWCHART_DATA = {
     {
       id: "MASTER", stage: "S11", kind: "external", x: 316, y: 2384, w: 220, h: 80, chart: "sec-ticker-files",
       kicker: "CRON · WEEKLY", title: "Company list refresh", sub: "SEC ticker files",
-      summary: "SEC's company files onto the master each week; a rename updates the company's row in place.",
+      summary: "SEC's company files onto the master each week (Saturday morning by default, never inside the nightly window); a rename updates the company's row in place.",
       code: ["backend/pipeline/populate_master.py::main"]
     },
     {
@@ -592,6 +592,14 @@ window.FLOWCHART_DATA = {
     limits: [
       "The nightly loop runs per card, not per company: each card refreshes its own companies, then assembles its call, before the next card starts. A company on two cards is walked once a night when its first walk was clean (`pipeline/walk_memo.py`), and both cards read the result.",
       "Stage 8 runs any time, not after stage 7: the Board and a card read the latest record and assemble tonight's call live."
+    ],
+    questions: [
+      "Which chart owns how a basket add loads a new company's filings and prices, and what does that stage write, in which scope?",
+      "What starts discovery, and what does it write, in which scope?",
+      "In what order does one night refresh a card's facts, assemble and record its call, run the post-loop monitors, run the share-count and cash extractor, and cut the edition?",
+      "A user adds names to a new card's basket in the afternoon. Before that night's pass runs, can they see a call on the card, and is anything written to the calls log?",
+      "Which chart do you open to learn how SEC's company list reaches the company master, and how often does that refresh run?",
+      "Is the editions store shared between users or one per workspace, and what starts the job that writes it?"
     ],
     related: [
       "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",

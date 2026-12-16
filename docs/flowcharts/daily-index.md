@@ -70,7 +70,7 @@ End-to-end processing of the EDGAR daily master filing index (`daily-index/YYYY/
 | Fund public date rule | `private_to_public` flag set vs normal `ACCEPTANCE-DATETIME` vs absent acceptance | Use header first-line `released_on` (raise if missing), else `edgar_night(accepted_at)`, else `filing_date` | `FUND_HDR` |
 | Corpus diff, embed & --apply check | `no_filing`, identical `(filing_accession, extract_status)`, or `--apply` omitted | Skip unchanged/`no_filing` before embedding; embed changed chunks; skip DB write without `--apply` | `D_CORP_WR` |
 | SPAC DA-class match & announced push | Form in `DA_MATCH_FORMS` or `8-K` item 1.01; `deal_state` transitions into `announced` AND matches live card | Fetch `full.txt`, write `fact_spac_match` (WORKSPACE), push 1 Slack alert per `(CIK, workspace)` | `D_SPAC_DA` |
-| Fund private-to-public & arrival rule | `private_to_public=true` or symbol `night <= first_stored` | Hold private filings out of matching unless `include_private=true`; symbol counts as activity only when `night > first_stored` | `FUND_STAGE` |
+| Fund private-to-public & arrival rule | `private_to_public=true` or symbol `night <= first_stored` (`first_stored`: the market date the series' `kind='new'` row was first stored) | Hold private filings out of matching unless `include_private=true`; symbol counts as activity only when `night > first_stored` | `FUND_STAGE` |
 | Fund attach role boundary | Caller is plain user vs steward (`user.is_super_admin`) | Plain user: 404 unless already `instrument_kind='etf'` in `security_master`; steward: `resolve_etf` may create master row | `UI_ACT` |
 
 ## Scenarios
@@ -134,6 +134,15 @@ End-to-end processing of the EDGAR daily master filing index (`daily-index/YYYY/
 - Name-only 1933 Act ETP rows (`S-1`/`F-1` without a `<SERIES>` block) carry `series_id=NULL`, so symbol legs cannot track them automatically to `ticker` or `listed` stages; they surface as `filed` and queue to Build Studio Inbox as `unresolved`.
 - `pipeline.business_corpus --daily` is an operator CLI and does not run automatically inside `daily_cron.sh`; off-master CIKs in the daily index are ignored by `--daily` because `security_business_profile` requires a canonical `security_master` foreign key.
 - A DA full-submission document exceeding `_MAX_RAW` or `_MAX_TEXT` is truncated before regex matching (marked `truncated=true` on `fact_spac_match` so the cap is visible).
+
+## Acceptance questions
+
+1. SEC posts a new daily index each business day. Which parts of Alpha Deck read it, and which of them run on their own each session night rather than only when someone runs a command?
+2. On a session night, which days' index files do the SPAC and fund radars read, and what happens to a weekend or market-holiday date in that window?
+3. A day's index was cached at 23:00 ET that same evening. Is that copy fetched again later, and from what moment is a cached day's index never fetched again?
+4. A SPAC shell files an 8-K announcing a merger agreement (item 1.01). What does the radar store, in which tenant scope, and who gets a Slack message?
+5. A company the platform has never seen as a SPAC shell files an 8-K. Does the SPAC radar pick it up, and what would make it pick that company up?
+6. A new ETF series registers and, weeks later, shows up with a ticker in SEC's fund ticker file. What date does the fund radar give that ticker, and why that date?
 
 ## Related
 
