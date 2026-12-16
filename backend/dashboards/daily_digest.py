@@ -1,49 +1,8 @@
-"""Daily Digest (``docs/dashboards/daily-digest.md``): the morning page. Six sections, each a CUT of a page that
-already exists, read by THAT page's own pure function on the digest's reads: what last night's pass changed, the
-Managing cards' positions, what is due this week, the insider buys just filed, the armed names' last session and what
-is forming. Follows the as-of dial.
-
-PURE: the router reads the counted cards at the as-of (``dashboards/baskets.py``), the ``calls`` log (the two nights
-and the card in effect on each), the thesis children (catalysts, kill criteria) and the operator's position, the
-Form 4 filings through the shared reader, the closes of the names on a row and IWM's, and the data flags, on the
-request's one ``serve_view(asof)`` pair; ``daily_digest(...)`` builds the whole payload. Display only: nothing here
-feeds a call, scores an idea or writes anything (``docs/DASHBOARDS.md`` rule 1), and NOTHING here re-derives a rule a
-source page owns (a source page's rule change changes the digest with it). It aggregates no outcome (rule 6): the
-only numbers across rows are counts, and the five largest rises and falls are a list cut, never an average move.
-
-The rules, in one place:
-- **The night pair.** N = the newest recorded night across the counted cards with ``asof <= `` the as-of; P = the
-  newest recorded night before N across the same cards (What Changed's "last night", at an as-of). The ``calls`` log
-  appends only on change, so a card with no row on N is carried from its last row. The as-of can lie after N (a
-  weekend, or the morning before the 22:30 pass): the payload says so (``Nights.days_after_night``).
-- **Last night** is What Changed's own diff (``what_changed.what_changed``) over the card in effect at N and the one in
-  effect at P, regrouped by card. A card whose change touches Armed or Managing (it is, or was, one of them) comes
-  first, then a Warming card, then an Incubating one last (inverse loudness, #7). Inside a card, What Changed's own
-  order. A card's state move (or "new card") is its headline; the other lines follow. With no P there is no baseline
-  and no line (``no_baseline``): the record's first night has nothing to compare.
-- **Loudness** is decided here, once: ``tone`` is ``accent`` on two lines (a card that entered Armed, a name
-  newly armed) and ``warm`` on three (a card that left Armed, an entry window closing within the Armed window of
-  ``what_changed.ENTRY_WINDOW_DAYS`` days, an exit-by reached); every other line has none.
-- **Positions** are the Managing cards (the recorded state in effect at the as-of), each with the operator's effective
-  position as the as-of thesis read carries it. The since-fill return runs from the LOGGED price when there is one (and
-  no listed split lies between the fill and the as-of: the bars are on the view's scale, the logged price is not), else
-  from the first close on or after the fill date; the end is the last close on or before the as-of. IWM is read over
-  the same two dates. Shares times price shows only when both were logged.
-- **Due this week** is the Catalyst Calendar's ``this_week`` bucket (``catalyst_calendar.catalyst_calendar`` with
-  ``today = `` the countdown origin and each card's latest call = the card in effect at the as-of), an item dated the
-  origin marked ``today``, plus how many catalysts PASSED after P and are not yet pruned. The origin is the ACTION
-  day on a live view (F2: Monday night's page reads a Tuesday catalyst as "today"), the as-of on a past one.
-  ``days_after_night`` is an age of the record and stays on the as-of.
-- **Insider buys** are Insider Buying's rows (``insider_tracker.purchase_of`` on the shared reader's Form 4 rows),
-  cut to the FILING dates in (P, N]: the cluster rule (``insider_tracker.clusters``) sees the filings from P less
-  ``CLUSTER_WINDOW_DAYS`` through N (the lead-in; nothing filed after N, so the page reads as of the night), and "became
-  a trigger" is ``insider_tracker.trigger_hits`` over the recorded nights in (P, N].
-- **The tape** is the Hot Board's ``armed`` rows (``hot_board.candidates``, ``arm_nights``, ``clocks``,
-  ``since_arm``) on CLOSES only: no display member runs. The last session is the calendar's last two sessions
-  (``series.session_calendar``): a name needs a close on both; anything else says why and keeps its row. The five
-  largest rises and falls are cut over the distinct priced NAMES (a name on two cards is two rows, one name): rises are
-  the positive returns, falls the negative ones, ties by ticker.
-- **Forming** is counts only: the Warming cards, of which the ones whose key turned last night, and the Incubating cards.
+"""Daily Digest (``docs/dashboards/daily-digest.md``): the morning page. Six sections, each a cut of
+an existing page read by that page's own pure function: what last night's pass changed, the Managing
+cards' positions, what is due this week, the insider buys just filed, the armed names' last session
+and what is forming. ``daily_digest`` is pure and re-derives no rule a source page owns. Loudness is
+decided once (``tone_of``). The only cross-row numbers are counts. Display only.
 """
 
 from __future__ import annotations
@@ -162,13 +121,11 @@ class NameTape:
 
 @dataclass(frozen=True)
 class DigestInputs:
-    """Everything the router read. ``now`` / ``baseline`` = each counted card's row in effect at N / P; ``positions``
-    = the held position per Managing card (absent = none logged by the as-of); ``filings`` = each voting name's reader
-    rows dated from ``P - CLUSTER_WINDOW_DAYS`` through the as-of; ``nights`` = each counted card's recorded nights in
-    (P, N]; ``runs`` = the log rows the arm-night walk reads; ``tapes`` = the closes of the names on a row;
-    ``iwm_bars`` = IWM's closes; ``flagged`` = ``security -> reason`` for the names on a row. ``origin`` = the day the
-    COUNTDOWNS (an entry window closing, a catalyst coming due) count from: the action day on a live view, the as-of
-    on a past one (``domain.market_time.countdown_origin``). The AGES (``days_after_night``) stay on the as-of.
+    """Everything the router read. ``now`` / ``baseline``: each counted card's row in effect at
+    night N / P; ``positions``: the held position per Managing card (absent = none logged by the
+    as-of); ``filings``: each voting name's rows from ``P - CLUSTER_WINDOW_DAYS`` through the as-of;
+    ``origin``: the day countdowns count from (``domain.market_time.countdown_origin``). Ages stay
+    on the as-of.
     """
 
     asof: date
@@ -195,7 +152,7 @@ class DigestInputs:
     ciks: Mapping[UUID, str | None] = field(
         default_factory=dict
     )  # the issuer CIKs a source link is built from
-    origin: date | None = None  # where the countdowns count from (F2); the as-of when None
+    origin: date | None = None  # where the countdowns count from; the as-of when None
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -205,9 +162,9 @@ class DigestInputs:
 
 @dataclass(frozen=True)
 class Nights:
-    """``latest`` = N and ``previous`` = P (``None`` = no recorded night / no earlier one). ``sessions_between`` =
-    the sessions strictly after P through N (Mon-Fri minus the NYSE's market holidays: the call path's count). ``days_after_night`` = the calendar days
-    from N to the as-of (0 = the as-of IS the night; more = a weekend, a holiday or the morning before the pass).
+    """``latest`` = N and ``previous`` = P (``None`` = no such night). ``sessions_between``: the
+    sessions strictly after P through N. ``days_after_night``: calendar days from N to the as-of (0
+    = the as-of is the night).
     """
 
     asof: date
@@ -282,10 +239,9 @@ class LastNight:
 
 
 def tone_of(item: ChangeItem) -> Tone | None:
-    """The page's one loud rule (#7). ``accent`` (the Board's Armed color) on a card that entered Armed (a state move
-    to Armed, or a new card born Armed) and a name newly armed; ``warm`` on a card that LEFT Armed (a move into
-    Managing is a position held, not a retreat), an entry window closing within ``what_changed.ENTRY_WINDOW_DAYS``
-    (matching Board, Cockpit, Entry Windows, and Hot Board), and an exit-by reached. Nothing else.
+    """The page's one loud rule (invariant #7). ``accent`` on a card that entered Armed and on a
+    name newly armed; ``warm`` on a card that left Armed (a move into Managing is not a retreat), an
+    entry window closing and an exit-by reached. Nothing else.
     """
     if item.change in ("state", "new_card"):
         if item.to_state == State.ARMED:
@@ -472,11 +428,10 @@ def last_session(
 
 @dataclass(frozen=True)
 class SinceFill:
-    """The held name's as-traded return from the fill to the last close on or before the as-of. ``basis`` says which
-    start was used: ``logged_price`` (the operator's logged fill price) or ``first_close`` (the first close on or
-    after the fill date, on the view's scale). ``note`` says why the logged price was not used when it was logged.
-    IWM runs over the same dates. ``status``: ``priced``; ``unpriced`` (``reason``); ``flagged`` (a flagged price
-    history, never priced); ``no_name`` (the position names no company); ``no_fill`` (no price and no date logged).
+    """The held name's as-traded return from the fill to the last close on or before the as-of.
+    ``basis``: ``logged_price`` or ``first_close`` (the first close on or after the fill date);
+    ``note`` says why a logged price was not used. ``status``: ``priced``, ``unpriced``
+    (``reason``), ``flagged`` (never priced), ``no_name`` or ``no_fill``.
     """
 
     status: FillStatus
@@ -575,11 +530,10 @@ def since_fill(
 
 @dataclass(frozen=True)
 class HoldClock:
-    """The card's exit-by (the signal-validity horizon, not an order) as sessions: ``sessions_left`` = the sessions (Mon-Fri
-    minus the NYSE's market holidays) strictly after the as-of through ``exit_by`` while the horizon is open (the Hot Board's rule,
-    ``window_open``: the first session after the as-of is on or before it, F3 — at least 1), or
-    ``passed_sessions`` = the calendar's sessions strictly after ``exit_by`` through the as-of (``0`` until a
-    session after it has printed)."""
+    """The card's exit-by (the signal-validity horizon, not an order) as sessions: ``sessions_left``
+    through ``exit_by`` while the horizon is open (``window_open``), else ``passed_sessions``, the
+    calendar's sessions strictly after ``exit_by`` through the as-of.
+    """
 
     exit_by: date | None
     sessions_left: int | None
@@ -596,11 +550,11 @@ def hold_clock(exit_by: date | None, asof: date, calendar: Sequence[date]) -> Ho
 
 @dataclass(frozen=True)
 class PositionRow:
-    """One Managing card. ``has_position`` is false when the as-of thesis read carries no position (a fill logged
-    after the as-of is none then): the card keeps its line with its clocks and risks. ``fill_usd`` = shares times the
-    logged price, only when BOTH were logged. ``risk_signals`` = the card's distinct risk signals (kind, security,
-    event date), ``risk_new`` = how many of them section 1 carries as new last night. ``kill_criteria`` = the
-    operator's own words, verbatim."""
+    """One Managing card. ``has_position`` is false when the as-of thesis read carries no position;
+    the card keeps its line. ``fill_usd``: shares times the logged price, only when both were
+    logged. ``risk_new``: how many of its distinct risk signals are new last night.
+    ``kill_criteria``: the operator's own words, verbatim.
+    """
 
     thesis_id: UUID
     thesis_name: str
@@ -782,12 +736,10 @@ class BuyCard:
 
 @dataclass(frozen=True)
 class BuyRow:
-    """One Form 4 (or applied 4/A) holding an open-market purchase filed in (P, N]. ``filed`` = the filing date (the
-    public clock); ``filed_days_after`` = the days from the earliest purchase's trade date to the filing when the filing
-    is later; ``filer`` / ``role`` = the first reporting owner and the filing's own role words (``None`` = not stated);
-    ``shares`` / ``price`` / ``usd`` = the code-P lines' total, shares-weighted price and dollars (the reader's own
-    summary, never re-parsed here); ``cluster`` = two or more distinct buyers within 30 days; ``triggers`` = the
-    recorded insider triggers carrying this accession (empty = "not a trigger", which says nothing about why).
+    """One Form 4 (or applied 4/A) holding an open-market purchase filed in (P, N].
+    ``filed_days_after``: days from the earliest trade date to the filing; ``shares`` / ``price`` /
+    ``usd``: the reader's own code-P summary, never re-parsed; ``triggers``: recorded insider
+    triggers carrying this accession (empty = not a trigger, which says nothing about why).
     """
 
     key: str

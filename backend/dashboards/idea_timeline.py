@@ -1,28 +1,8 @@
-"""Idea Timeline (``docs/dashboards/idea-timeline.md``): each live card's RECORDED state over time (the ``calls``
-log as runs of one state on a shared date axis), with its dated catalysts, the operator's logged decisions and
-the latest call's two clocks. A "now" view: the time axis IS the history.
-
-PURE: ``idea_timeline(theses, calls, decisions, clocks, today=...)`` takes the rows as read and
-returns the whole payload; the router only reads and calls it. ``today`` is a parameter (the router passes
-``domain.market_time.market_today()``), never an ambient clock. Display only: nothing here feeds a call,
-scores an idea or writes anything (``docs/DASHBOARDS.md`` rule 1).
-
-The reading rules, in one place:
-- Each completed nightly pass writes a card's first row at a new night, and a re-run that night appends only
-  when the card changed (``calls_repo.record_if_changed``). A night with several rows reads its LAST one
-  (highest ``seq``); the night keeps its row count for the hover.
-- A state HOLDS from its night until the card's next recorded night; the current run holds until ``today``.
-  A night with no row carries the previous state through it.
-- A segment is one run of the same recorded state. Its days are calendar days, ``end - start``, with ``end``
-  the next run's first night or ``today`` for the current run.
-- ``reconstructed`` (a missed night rebuilt by ``pipeline.backfill``) is read off each night's winning row
-  and drawn as a hatch over the span that night holds.
-- Times armed = the number of armed runs, each one an entry into armed (the first recorded night included).
-- Catalysts: a dated one is a marker (past = before ``today``); undated ones are counted. Decisions: take /
-  close / pass at their ``decision_date``; a row a later ``void`` names stays, marked voided; a void row
-  draws nothing of its own.
-- The axis: the earliest recorded night to ``today``, then on to the latest future marker it shows, capped at
-  ``today + FUTURE_CAP_DAYS`` (a marker past the cap never stretches it; the page counts it on its row).
+"""Idea Timeline (``docs/dashboards/idea-timeline.md``): each live card's recorded state over time
+(the ``calls`` log as runs of one state on a shared date axis), with its dated catalysts, the
+operator's logged decisions and the latest call's two clocks. A night with several rows reads its
+last one (highest ``seq``); a state holds until the card's next recorded night. ``idea_timeline`` is
+pure: ``today`` is a parameter, never an ambient clock. Display only.
 """
 
 from __future__ import annotations

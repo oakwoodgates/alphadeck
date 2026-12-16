@@ -1,37 +1,9 @@
-"""Forming Quietly (``docs/dashboards/forming-quietly.md``): the cards whose RECORD shows a key turned (Warming) or
-that are Incubating with a quiet signal on their roster, at the lowest energy the app has, with what each still
-needs. Follows the as-of dial. Invariant #7 (inverse loudness) is this page's design brief: nothing on it is Armed,
-it ranks nothing by promise (#4) and says nothing about timing.
-
-PURE: the router reads the cards counted at the as-of (``dashboards/baskets.py``), the ``calls`` log (the recorded
-card in effect per card, and the rows the run walk reads), the master's tickers and issuer CIKs, then for the names on
-a row the display members' readings (``baskets.per_company``), one ``breadth_for`` read per card and the card's
-EDGAR term-mention months; ``forming(...)`` builds the payload from them. Display only: nothing here feeds a call,
-judges an idea or writes anything (``docs/DASHBOARDS.md`` rule 1).
-
-The rules, in one place:
-- **Who is a row.** From each counted card's RECORDED call in effect at the as-of (the greatest ``(asof, seq)`` with
-  ``asof <=`` the as-of: the What Changed read). Every WARMING card is a row; every INCUBATING card is a row with a
-  ``lit`` flag (the page shows it by default only when it is lit, or when the operator asks for every Incubating
-  card). An ARMED or MANAGING card is never a row (the Hot Board and Entry Windows have them) and is counted; a card
-  with no recorded call at the as-of is counted ("no call yet").
-- **A quiet signal is lit** by one of four readings of the card's counting roster (Context and Bench never count):
-  insider buying (``insider_flow_90d``: at least ``INSIDER_MIN_BUYS`` open-market buys in 30 days; a name is a CLUSTER
-  at ``CLUSTER_MIN_BUYERS`` distinct buyers, the Leaders rule), coiling (``vcp``'s headline key ``coiling``), leading
-  (``relative_strength``'s headline key ``leading``) and the theme-breadth member's own ``thrust`` headline. The
-  breadth count itself and the adoption slope are shown wherever they exist and never light a card alone (no
-  threshold for either is specified).
-- **A flagged price history is left out of every reading** (``baskets.price_flags``): the name is counted and listed,
-  never read (Leaders' rule, insider buying included: the insider screen reads the price tape too).
-- **The run walk** (``run_start``): the first night of the card's CURRENT recorded run. Walk the log rows back from the
-  night in effect, one winning row per night (the highest ``seq``, the Idea Timeline's rule), while the night's state
-  is the card's; the earliest night of that unbroken streak. A reconstructed first night is marked.
-- **The adoption slope** (``adoption_slope``): documents summed over the card's SIGNAL terms for the last three CLOSED
-  calendar months against the three before. A month is closed when its last day is before the as-of, so the as-of's
-  own month never counts. A term counts only with all six closed months stored (like for like); a card with no such
-  term reads "not counted yet". A zero prior span has no percent (the two counts are shown).
-- **Default order** (``default_order``): Warming rows by the run's first night, newest first; then Incubating rows with
-  a slope percent, largest first; then the rest by card name.
+"""Forming Quietly (``docs/dashboards/forming-quietly.md``): the cards whose recorded call is
+Warming, or Incubating with a quiet signal lit on its counting roster (insider buying, coiling,
+leading, breadth thrust), with what each still needs. Inverse loudness (invariant #7) is the brief:
+nothing here is Armed, ranks by promise (invariant #4) or speaks to timing. Armed and Managing cards
+are counted, never rows. A flagged price history is counted, never read. ``forming`` is pure.
+Display only.
 """
 
 from __future__ import annotations
@@ -53,7 +25,7 @@ SLUG = "forming-quietly"
 
 # the display members run once per name (by registered name; a renamed member fails loud in
 # ``baskets.display_members``); ``theme_breadth`` is a thesis-level reader, read once per card. ``sma_position``
-# is the 200-day breadth's source (operator decision 2026-11-04: lifts the plan's "three members only")
+# is the 200-day breadth's source
 MEMBERS: tuple[str, ...] = (
     insider_flow.MEMBER_NAME,
     vcp.MEMBER_NAME,
@@ -383,11 +355,11 @@ def breadth_of(sig: DisplaySignal | None) -> Breadth | None:
 
 @dataclass(frozen=True)
 class Quiet:
-    """One card's quiet signals over its counting roster. ``names`` = the counting names (Context and Bench left
-    out), ``read`` = those actually read (a flagged price history is counted in ``flagged``, never read),
-    ``unresolved`` = roster rows with no resolved security. ``no_form4`` / ``coiling_no_reading`` /
-    ``leading_no_reading`` count the read names a member gave no reading for. ``lit`` = at least one signal that
-    lights a card is on (insider buying, coiling, leading, breadth thrust)."""
+    """One card's quiet signals over its counting roster. ``names``: the counting names; ``read``:
+    those read (a flagged one counts in ``flagged``); ``unresolved``: rows with no security.
+    ``no_form4`` / ``coiling_no_reading`` / ``leading_no_reading``: read names a member gave no
+    reading. ``lit``: at least one lighting signal is on.
+    """
 
     names: int
     read: int
@@ -402,7 +374,7 @@ class Quiet:
     breadth: Breadth | None
     lit: bool
     above_200: int = (
-        0  # read names above their 200-day average (operator decision 2026-11-04; display only)
+        0  # read names above their 200-day average; a display reading only, never a call input
     )
     n_200: int = 0  # read names with a 200-day reading
     no_200: int = 0  # read names with none: counted apart, never as below the line
@@ -499,12 +471,11 @@ def closed_months(asof: date, n: int = ADOPTION_SPAN * 2) -> list[date]:
 
 @dataclass(frozen=True)
 class Adoption:
-    """A card's EDGAR term-mention slope: ``recent`` documents (the last three closed months, ``recent_from`` to
-    ``recent_to`` as first days) against ``prior`` (the three before), summed over the SIGNAL terms that have all six
-    closed months stored (``terms_counted`` of ``terms_signal``; ``terms_partial`` have some, ``terms_unstored``
-    none). ``percent`` is ``None`` without a nonzero prior span. ``months_stored`` = the six closed months any
-    signal term has a row for. ``latest_partial`` = a counted term's latest closed month was read on or before its
-    last day (a weekly run had not yet re-read it after it closed)."""
+    """A card's EDGAR term-mention slope: ``recent`` documents (the last three closed months)
+    against ``prior`` (the three before), summed over the signal terms with all six months stored
+    (``terms_counted``). ``percent`` is ``None`` without a nonzero prior. ``latest_partial``: a
+    counted term's latest month was read before it closed.
+    """
 
     counted: bool
     percent: float | None
@@ -596,11 +567,11 @@ def adoption_slope(
 
 @dataclass(frozen=True)
 class FormingRow:
-    """One card the record shows Warming or Incubating. ``recorded_on`` = the night of the recorded call in effect;
-    ``run_start`` = the first night of its current run of that state (``days_in_state`` = the calendar days from
-    there to the as-of; ``run_reconstructed`` = that night was rebuilt by ``pipeline.backfill``); the keys are the
-    call's own words; ``names`` = the names behind the keys that turned; ``missing`` = the call's ``missing[]`` lines
-    verbatim."""
+    """One card the record shows Warming or Incubating. ``recorded_on``: the night of the recorded
+    call in effect; ``run_start``: the first night of its current run of that state
+    (``run_reconstructed``: rebuilt by ``pipeline.backfill``); ``names``: the names behind the keys
+    that turned; ``missing``: the call's ``missing[]`` lines verbatim.
+    """
 
     key: str  # the thesis id
     thesis_id: UUID

@@ -1,41 +1,9 @@
-"""Narrative Index (``docs/dashboards/narrative-index.md``): each card's basket as ONE equal-weighted line against
-SPY and IWM, with the day the card was created marked. It answers "is the market agreeing with my idea yet, and
-since when?". Follows the as-of dial.
-
-PURE: the router reads each counted card's roster as of the as-of (``dashboards/baskets.py``), every company's
-closes and the two benchmarks' through the point-in-time view, and hands them to ``index_inputs(...)``, which
-builds every card's 1Y series ONCE (cached per as-of, ``dashboards/cache.py``). ``narrative_index(...)`` then
-slices and rebases that series per request for the chosen window. The line math (the session calendar, the
-alignment, the chain) lives in ``dashboards/series.py``, shared with the Rotation Quadrant. Display only: nothing
-here feeds a call, scores an idea or writes anything (rule 1).
-
-The rules, in one place:
-- **The basket.** Each counted card's roster AS OF the as-of, looking back (not the basket as it stood on each
-  past day). Context and Bench are left out unless ``include_silent``. Each company counts ONCE per card (by
-  ``security_id``); a basket row with no resolved security is counted as a name, never priced.
-- **A flagged price history.** A company whose data flags reach its price readings at the as-of
-  (``dashboards.baskets.price_flags``: the reader the Cockpit's grayed price cells come from) is left out of
-  every card's line for the WHOLE 1Y read, so every window: its bars are never read (neither the line nor the
-  session calendar), it never contributes a daily return. It still counts in ``names``, never in ``priced``,
-  and each card lists it (``flagged``: its ticker and the flags' labels). A bad bar is never chained.
-- **The sessions.** One calendar for every card: the dates the SPY / IWM tapes have a bar on, ending at the
-  as-of, plus any company bar dated after the benchmarks' last bar (a late benchmark never cuts the lines
-  short). With no benchmark tape at all, the union of the counted companies' bar dates. The 1Y window is the
-  last ``WINDOWS["1y"]`` sessions (that many daily returns, one more point).
-- **The index.** Equal weight, rebalanced daily, from ``BASE`` at the window start: on each session ``t``,
-  ``index_t = index_{t-1} × (1 + mean of the daily close-to-close returns of the members with a bar on both
-  t-1 and t)``. A member joins once it has two consecutive bars; a gap breaks only its own contribution. A
-  session no member can contribute to carries the index flat and is counted. A non-positive close is not a
-  bar. The bars are the point-in-time view's, on its split scale (``PointInTimeData.price_history``).
-- **The windows.** 1Y (default), 90D, 30D in sessions. A shorter window is the tail of the 1Y series rebased
-  to ``BASE``: each daily step depends only on the two sessions it spans, so rebasing IS recomputing from
-  ``BASE`` at the window start.
-- **The benchmarks.** SPY and IWM through the same chain (one member each), so a benchmark gap carries flat
-  exactly as a card's does. A benchmark with no bar in the 1Y sessions is absent, with its reason.
-- **Per card.** The window return; it minus SPY's; the return since the card was created, from the close of
-  the last session on or before its creation day (market time), only when that day falls inside the window;
-  names priced (contributed at least one daily return in the window) / in the basket; sessions carried flat.
-  A card with no priced name in the window shows no return ("—"), never a flat 0%.
+"""Narrative Index (``docs/dashboards/narrative-index.md``): each card's basket as one
+equal-weighted, daily-rebalanced line against the benchmarks, with the card's creation day marked:
+is the market agreeing with the idea yet, and since when? ``index_inputs`` builds every card's 1Y
+series once on one session calendar; ``narrative_index`` rebases a window per request. A flagged
+price history is never read, counted and listed. A card with no priced name shows no return, never a
+flat 0%. Display only.
 """
 
 from __future__ import annotations
@@ -154,11 +122,10 @@ def index_inputs(
     roster_fallback_cards: int,
     flagged: Mapping[UUID, str] | None = None,
 ) -> IndexInputs:
-    """Every counted card's 1Y series and the benchmarks', over one shared calendar. ``cards`` = the counted
-    cards ``(id, name)``; ``closes`` = each company's ``{day: close}`` up to the as-of; ``benchmarks`` = each
-    benchmark symbol's (an empty mapping = no tape); ``created`` = each card's creation day (market time);
-    ``flagged`` = the companies whose data flags reach their price readings, each with its reason
-    (``dashboards.baskets.price_flags``): their closes are never read.
+    """Every counted card's 1Y series and the benchmarks', over one shared calendar. ``closes``:
+    each company's ``{day: close}`` up to the as-of; ``benchmarks``: each benchmark symbol's (empty
+    = no tape); ``created``: each card's creation day (market time); ``flagged``: companies whose
+    data flags reach their price readings, with the reason, never read.
     """
     flags = dict(flagged or {})
     rows_by_card: dict[UUID, list[Membership]] = {tid: [] for tid, _ in cards}

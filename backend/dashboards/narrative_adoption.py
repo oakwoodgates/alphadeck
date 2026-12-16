@@ -1,50 +1,9 @@
-"""Narrative Adoption Curve (``docs/dashboards/narrative-adoption.md``): how many filings mention ONE card's
-SIGNAL terms each month, over three years, split by who files them, with the card's basket line against SPY
-on the same axis. It shows which forms carry the card's terms and whether the filer count is widening; it
-never says "early" or "crowded" (the reading is the operator's). Follows the as-of dial.
-
-PURE: the router reads the card, its stored term counts (``PointInTimeData.term_mentions``: migration 0071,
-written by ``pipeline.term_mentions``), the roster's closes and SPY's through the point-in-time view, and
-hands them to ``narrative_adoption(...)``. Display only: nothing here feeds a call, scores an idea or writes
-anything (rule 1). The only imports from the pipeline are its pure helpers (``signal_terms``, ``month_window``,
-``month_last_day``) and its run-artifact reader's shape; no writer is called.
-
-The rules, in one place:
-- **The axis.** The ``MONTHS`` (36) calendar months ending with the as-of's month, each as its first day.
-  A month is on the axis whether or not it was counted: a month with no stored count for any of the card's
-  terms is ABSENT (``counted`` false, every number ``None``), never a zero. The as-of's own month has not
-  closed (the job stores a month under ``valid_from`` = its last day), so at a past as-of the curve ends at
-  the last month that had closed by then.
-- **The terms.** The card's CURRENT SIGNAL terms (``pipeline.term_mentions.signal_terms``: tier ``signal``,
-  stripped, de-duplicated case-insensitively). BROAD terms are collision-prone and never counted (counted
-  here as left out). A stored term that is no longer in the card's term set is ignored by the curve and
-  counted (``retired_terms``): history is never deleted, and the page shows the card's current terms. A
-  stored row is matched to a term by its exact spelling, the job's own rule (an edited spelling is a new term
-  to the job, so it reads "not counted yet" until the next weekly run).
-- **The stacking.** Per month, documents and each form group (reports, events, issuance, other) are SUMMED
-  over the terms that have a stored row that month. A document matching two terms counts twice (the page
-  says so); ``terms_counted`` says how many terms the month's sums rest on, so a month where fewer than every
-  term was stored reads as a floor. ``top_terms`` = the three terms with the most documents that month.
-- **The filers.** Per month, distinct CIKs SUMMED over terms (a company filing under two terms counts
-  twice). ``filers_sampled`` ("at least") when any contributing term-month was sampled. ``new_filers`` = the
-  sum of the terms' own ``new_filers`` (the job's: CIKs no earlier stored month of that term had); a term's
-  first stored month has none (NULL), and a month where no term has one is ``None``, not 0. The new-filers
-  line takes the filers line's mark.
-- **A month read before it closed.** ``read_early`` = some contributing row was read (``fetched_at``, market
-  time) on or before the month's last day: the weekly job re-reads a month after it closes, so until then
-  the count is partial.
-- **The term table.** One row per current SIGNAL term: its documents in the page's last counted month, the
-  last three and the last twelve (calendar months ending there; the sum is over the months stored, with how
-  many of them), its filers in the last month, and the month it first had a document in the stored window
-  (``first_at_start``: that is the earliest stored month, so it may be older). Each term is counted alone (no
-  double count). Sorted by last-month documents, a term with none last; a term with no stored month is
-  ``counted`` false ("not counted yet"), never zero, and sorts after a counted term with none in the last
-  month.
-- **The overlay.** The card's basket as of the as-of, looking back, as ONE equal-weighted, daily-rebalanced
-  line against SPY (``dashboards/series.py``, the Narrative Index's own math), from the last session before
-  the axis starts. Context and Bench names are left out (the Narrative Index's default), a name with a
-  flagged price history is left out and named, a row with no resolved security is counted and never priced.
-  Both lines are rebased to 100 at ONE common session: the later of the two lines' first real step.
+"""Narrative Adoption Curve (``docs/dashboards/narrative-adoption.md``): how many filings mention
+one card's signal terms each month over ``MONTHS`` months, split by form group and filer, with the
+card's basket line against the benchmark on the same axis. It never says "early" or "crowded": the
+reading is the operator's. A month with no stored count is absent, never zero; broad terms and
+retired terms are counted as left out. ``narrative_adoption`` is pure and calls no pipeline writer.
+Display only.
 """
 
 from __future__ import annotations

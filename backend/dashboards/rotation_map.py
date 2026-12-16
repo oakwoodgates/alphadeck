@@ -1,35 +1,9 @@
-"""Rotation Map (``docs/dashboards/rotation-map.md``): which value-chain links, business types and sectors have
-price moving, across every live card. Rows are GROUPS (a link of a card, a business type, a sector, or a
-card); columns are the group's median trailing returns with "x/n up", the share above the 50-day SMA, the
-median 20-day RVOL, recent golden / death crosses and RS leaders. Follows the as-of dial.
-
-PURE: the router reads the cards, runs the four display members once per company and hands the result in
-as ``RotationInputs`` (cached per as-of, ``dashboards/cache.py``); ``rotation_map(...)`` groups it per
-request. Display only: every number here comes from a display member's own reading
-(``signals/display/``), nothing here feeds a call, scores an idea or writes anything (rule 1).
-
-The rules, in one place:
-- **Median, "x/n up", thin groups.** A window's median is over the group's names priced for that window
-  (a name with too little tape is left out of that window and shows in its ``n``). Fewer than
-  ``MIN_PRICED`` priced names = no median ("—"), the Cockpit's link-header rule
-  (``frontend/src/cockpit/groupAggregate.ts``).
-- **Who counts.** Context and Bench memberships (``is_silent``) are left out unless ``include_silent``;
-  then the Link view shows them as their own rows and the other views include their companies. In the Link
-  view a company in two links of a card counts in both; in the Business type, Sector and Card views each
-  company counts ONCE per group (by ``security_id``). A row with no link groups as "Unsegmented" (``None``);
-  a company with no business type / sector as "Unclassified" (``None``). A basket row with no resolved
-  security is counted on the quiet line, never dropped (rule 5 / invariant #9). These rules live in
-  ``dashboards/baskets.py``, shared with the Cross Radar.
-- **A flagged price history.** A company whose data flags reach its price readings at the as-of
-  (``dashboards.baskets.price_flags``, the reader the Cockpit's grayed price cells come from) is left out of
-  every aggregate: no window's median, "x/n up" or "above SPY", no above-50d share, RVOL median, cross or RS
-  count. It still counts in its group's ``names`` (``flagged`` says how many), never in ``priced_companies``;
-  its member row carries no reading and its ``flag``, and the page names it (``flagged``).
-- **Color only the unusual.** A return median is toned ``pos`` / ``neg`` only when it sits in the top /
-  bottom ``TONE_SHARE`` of the groups in view with a value in that column (cross-sectional, ties included,
-  ``len // 10`` groups each side, so a view of fewer than 10 groups colors nothing). The vs-SPY view
-  subtracts one number per column, so it never changes a rank or a tone.
-- **Sort.** Default: the 7d median, highest first, "—" last; ties by label. Neutral wording only.
+"""Rotation Map (``docs/dashboards/rotation-map.md``): which value-chain links, business types and
+sectors have price moving across every live card. Rows are groups (``dashboards/baskets.py``'s
+rules); columns are the group's median trailing returns with "x/n up", the share above the 50-day
+SMA, the median 20-day RVOL, recent crosses and RS leaders. Every number comes from a display
+member's own reading. A group with fewer than ``MIN_PRICED`` priced names has no median; a flagged
+price history is left out and named. Display only.
 """
 
 from __future__ import annotations

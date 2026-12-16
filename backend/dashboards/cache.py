@@ -1,68 +1,10 @@
-"""The ONE shared dashboard cache (``docs/DASHBOARDS.md`` rule 7): in-process, used only by dashboards, and
-cleared by "something new happened", never by a clock.
+"""The one shared dashboard cache (``docs/DASHBOARDS.md`` rule 7), in-process. ``cached`` keys an
+entry by ``(workspace, slug, params, asof)``; the workspace is required, so one workspace's page is
+never served to another. Entries clear when the generation token moves (``Generation``), never by a
+clock. Bounded (``MAX_ENTRIES``), single-flight per key; a value computed while the generation moved
+is returned but not stored. Pieces are per-company values shared across page computes.
 
-How a dashboard uses it (its router, after ``serve_view(asof)``)::
-
-    from dashboards.cache import cached
-
-    got = cached(
-        conn, "rotation-map", (), asof, lambda: read_heavy_inputs(conn, asof, known_at, clock),
-        workspace=workspace,  # the caller's (app.deps.get_workspace): part of the key, never optional
-    )
-    got.value        # the computed value (shared between requests: treat it as read-only)
-    got.status       # "hit" | "computed"
-    got.compute_ms   # how long the compute took when it ran (a hit carries the stored figure)
-
-The key is ``(workspace, dashboard slug, params tuple, asof)``: the WORKSPACE is the caller's (``app.deps.
-get_workspace``) and is REQUIRED, so a page computed for one workspace's cards can never be served to another
-(auth PR 2, docs/TENANT_SCOPES.md). ``params`` holds whatever else the cached value depends on besides the as-of,
-and must be hashable. Cache the expensive READ, then derive the cheap views from it per
-request, so one cold compute serves every grouping and toggle.
-
-The rules it keeps:
-
-- **Generation, not a clock — in two levels.** Every lookup first reads a cheap generation token
-  (``Generation``), and each part clears only what its event can have changed:
-  - HARD (clears page entries AND every piece): the newest cron run artifact's identity (``started_at`` /
-    ``status`` / ``finished_at``, so a pass both starting and finishing moves it) and the newest
-    ``data_repair`` journal row (every repair CLI's ``--apply`` / ``--revoke`` appends one);
-  - SOFT (clears page entries only; pieces survive, since no company's data changed): the newest basket
-    snapshot (``max(taken_at)``, which moves on every roster edit) and the live (unarchived) cards' ids,
-    names and meta index switch (archiving, restoring, creating, renaming or flipping a card moves it);
-  - the STAMPS (clears page entries and the pieces of exactly the companies that changed): the fingerprint
-    of the per-company change log (``db.change_stamp``, an append-only log, one aggregate read; a prune moves
-    it too, and a pruned company reads as gone). When it moves, the stamp map (each company's newest seq) is
-    read and compared with the one the cache remembers; every piece (all groups, kinds and workspaces) of a
-    company whose stamp is new, different or gone is dropped, and every piece when one of them is a
-    benchmark (each company's relative strength is priced against the benchmarks). Every state change
-    reaches the stamp through a known event: the company write lock's release (every fact ingest) and the
-    narrow writers outside that lock, which call ``db.change_stamp.mark_changed`` themselves.
-  There is no TTL, no timer and no polling: the run schedule will grow (market open, close, nightly,
-  pre-market) and each new run is its own generation.
-- **Bounded.** At most ``MAX_ENTRIES`` entries, least recently used evicted first.
-- **Single-flight.** A per-key lock: two simultaneous cold requests for one key compute once; the second
-  waits and is served the first one's value. The app runs one worker (``assert_single_worker`` in
-  ``app/main.py``), so in-process is the whole cache.
-- **Never stores across a generation.** The token is read again after a compute; a value computed while
-  either level moved (a run started or finished, a roster edit, a company's stamp) is returned to its caller
-  but never stored, and neither is any piece it staged.
-
-**Pieces: one company's result, shared by every page.** Many pages read the same per-company inputs (a
-company's price-reaching data flags, a display member's reading). A piece is one such value, keyed by
-``(workspace, kind, security_id, asof, clock, known_at)``; ``kind`` names the input (``"price_flags"``,
-``"member:<name>"``, or ``"page:<name>"``: a page's own per-company result, ``baskets.per_company(piece=)``),
-``known_at`` is the caller's (``None`` on the live view), and a stored ``None`` is a
-real value. Pieces are only read and written while a page's compute runs inside ``get`` (a piece session,
-held in a context variable, so code run outside ``cached()`` computes exactly as before and stores
-nothing); the session's workspace is the page's own, so two workspaces never share one. A compute's new
-pieces are staged and stored only where its page entry would be: a compute that raised, or one during
-which the generation moved, stores none of them. Pieces clear on a hard move and on ``clear()``; a company's
-pieces drop when its stamp moves (above); a soft move keeps them. At most ``MAX_PIECE_GROUPS`` groups of
-``(workspace, asof, clock, known_at)`` are kept, the least recently used group evicted whole. The pieces' readers live in ``dashboards.baskets``.
-
-Display only (rule 1): this module READS the run artifacts, ``data_repair``, ``basket_snapshot``, ``thesis``,
-``security_change`` and (for the benchmark ids) ``security_master``; it writes nothing to the database (only
-its own in-memory store and optional fail-open disk cache for top-level page entries).
+Writes nothing to the database.
 """
 
 from __future__ import annotations
@@ -192,14 +134,12 @@ def benchmark_security_ids(conn: psycopg.Connection) -> frozenset[UUID]:
 
 
 class Generation(NamedTuple):
-    """The generation token, in two levels (the module docstring):
-
-    - ``hard`` — the newest cron run's identity and the newest data repair: a move clears page entries AND
-      every piece;
-    - ``soft`` — the newest basket snapshot and the live cards: a move clears page entries only;
-    - ``stamps`` — the per-company change stamp's fingerprint (``db.change_stamp``): a move clears page
-      entries and drops the pieces of exactly the companies whose stamp changed (every piece when one of them
-      is a benchmark). ``None`` = no stamp read (an injected test token)."""
+    """The generation token. ``hard`` (newest cron run, newest data repair) clears page entries and
+    every piece. ``soft`` (newest basket snapshot, live cards, newest term mentions) clears page
+    entries only. ``stamps`` (``db.change_stamp`` fingerprint) clears page entries and the pieces of
+    the companies whose stamp changed, every piece when one is a benchmark. ``None`` = no stamp
+    read.
+    """
 
     hard: Hashable
     soft: Hashable = None

@@ -1,24 +1,10 @@
-"""The equal-weighted line math the price dashboards share (``docs/DASHBOARDS.md``): one session calendar, a
-company's closes aligned on it, and the chain that turns a set of members' closes into one equal-weighted,
-daily-rebalanced line from ``BASE``. Built with the Narrative Index, shared since the Rotation Quadrant, so both
-draw a basket's line the same way (never a second copy of the rule). ``dashboards.narrative_index`` re-exports
-these under their old names.
+"""The equal-weighted line math the price dashboards share (``docs/DASHBOARDS.md``): one session
+calendar, a company's closes aligned on it, and the chain that turns members' closes into one
+equal-weighted, daily-rebalanced line from ``BASE``. A non-positive close is not a bar; a member
+joins once it has two consecutive bars, and a session no member contributes to carries the line
+flat. ``line_start`` marks where real history begins.
 
-The rules, in one place:
-- **The sessions.** The benchmarks' bar dates ending at the as-of, plus any company bar dated after the
-  benchmarks' last bar (a late benchmark never cuts the lines short). With no benchmark tape at all, the union
-  of the companies' bar dates. The last ``sessions + 1`` dates (``sessions`` daily returns, one more point).
-- **A bar.** A non-positive close is not a bar.
-- **The line.** Equal weight, rebalanced daily, from ``BASE`` at session 0: on each session ``t``,
-  ``level_t = level_{t-1} × (1 + mean of the daily close-to-close returns of the members with a bar on both
-  t-1 and t)``. A member joins once it has two consecutive bars; a gap breaks only its own contribution. A
-  session no member can contribute to carries the line flat (``contributors`` 0 there).
-- **The line's start** (``line_start``): the session before the first one any member contributed a daily
-  return to. Before it the line is only carried flat, which is not history. Moved here from the Rotation
-  Quadrant (which re-exports it) when the Chain Wave needed it too.
-
-PURE: no reads, no clock; the callers hand in the point-in-time bars (``PointInTimeData.price_history`` /
-``benchmark_prices``, read with ``serve_view(asof)``). Display only (rule 1).
+Pure: no reads and no clock; callers hand in the point-in-time bars.
 """
 
 from __future__ import annotations
@@ -149,10 +135,11 @@ class Series:
 
 @dataclass(frozen=True)
 class SinceMove:
-    """The name's as-traded return from the entry bar to the end bar, with IWM on the same two dates. ``status``
-    ``priced`` = both bars exist; ``unpriced`` = no bar from the recorded night to the as-of; ``flagged`` = the
-    name's price history is on the flagged-price list (``reason``), never priced. ``bench_ret`` is ``None``
-    when IWM has no bar on one of those two dates."""
+    """The name's as-traded return from the entry bar to the end bar, with the benchmark on the same
+    two dates. ``status``: ``priced`` (both bars exist), ``unpriced`` (no bar from the recorded
+    night to the as-of) or ``flagged`` (``reason``; never priced). ``bench_ret`` is ``None`` when
+    the benchmark lacks either bar.
+    """
 
     status: SinceStatus
     reason: str | None = None

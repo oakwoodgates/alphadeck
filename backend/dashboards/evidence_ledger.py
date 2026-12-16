@@ -1,36 +1,8 @@
-"""Evidence Ledger (``docs/dashboards/evidence-ledger.md``): ONE card's provenance as one dated list. Everything the
-card's recorded call and its stored facts rest on, each row marked by WHO put it there. Follows the as-of dial.
-
-PURE: the router reads the card's roster as of the as-of, the recorded call in effect from the ``calls`` log, the
-Filing Stream's shared reader (``dashboards/filings.py``) for the ratified and catalyst facts, and the roster
-snapshots that date a context role; ``ledger_base(...)`` builds the heavy part ONCE per (card, clock, as-of) (the
-shared dashboard cache, ``dashboards/cache.py``) and ``evidence_ledger(...)`` adds the card's own entries, which
-load live, and sorts and tallies per request. Display only: nothing here feeds a call, judges the evidence or
-writes anything (rule 1).
-
-The rules, in one place. This is our own simple listing, stated here and on the page.
-- **The rows.** Four sources. (1) The recorded card's fired triggers and risk signals, one row per ``TriggerRef``,
-  each ``Provenance`` a source of it. (2) The ratified and stored facts the shared filing reader holds (kinds
-  ``ratified`` and ``catalyst``). (3) The card's own entries: catalysts, kill criteria, evidence links.
-  (4) Each context role set on the roster, dated by the roster snapshot that first carried it.
-- **The authority class** is a label of WHO put the row there, never a judgment of it. ``operator`` = you ratified
-  or set it (your own purity, a context role); ``steward`` = the steward verified it (a shared share count or
-  cash value, or a company catalyst a person ratified; a value verified in V1 and carried over counts here too, its
-  ``by`` says ``carried``); ``system`` = a computation on public data (a trigger, a risk signal); ``automatic`` =
-  an ingest leg or the machine stored it, nobody ratified it; ``card`` = an entry the operator maintains on the
-  card. One rule per source, in one place: ``fact_authority``. ``by`` is a kind, never an email (V2 W5d).
-- **The recorded card** is the row of the ``calls`` log in effect at the as-of (the greatest ``(asof, seq)`` with
-  ``asof <=`` the as-of; the What Changed dashboard's rule). A call recorded for a later night is never read. A
-  reconstructed night is marked on its rows, "reported, never scored".
-- **Dates.** A trigger counts under its event date, a fact under the public date the shared reader gives it, a
-  dated catalyst under its date, a role under the day of the first roster snapshot that carried it. A row with no
-  date (a kill criterion, an undated catalyst, an evidence link, a role no snapshot dates) sits in the standing
-  section, above the dated list; a date is never guessed.
-- **Card entries load live.** Catalysts, kill criteria and evidence links are not snapshotted: they are the card's
-  today, whatever the as-of. The triggers, facts and roster are as of the as-of.
-- **Nothing is hidden from the counts.** The tallies cover every row; the page's filters are client side. A
-  roster row with no resolved security can carry no fact: counted and listed (invariant #9).
-- **Not evidence:** display signals, thesis-fit prose (a drafted description) and located passages (not stored).
+"""Evidence Ledger (``docs/dashboards/evidence-ledger.md``): one card's provenance as one dated
+list, each row marked by who put it there (a label, never a judgment). Four sources: the recorded
+call's triggers and risk signals, the ratified and stored facts, the card's own entries (loaded
+live, whatever the as-of) and each context role, dated by its first roster snapshot. A row with no
+date is standing; a date is never guessed. The tallies cover every row. Display only.
 """
 
 from __future__ import annotations
@@ -121,13 +93,12 @@ class Source:
 
 @dataclass(frozen=True)
 class LedgerRow:
-    """One piece of evidence. ``date`` = the day it counts under (``None`` = standing). ``form`` = what kind of
-    thing it is in the row's own words (a signal's kind, a filing's form, a catalyst's kind). ``silent`` =
-    "Context" / "Bench" when the company sits there (it never counts toward the call). ``by`` / ``on`` = who
-    ratified or set it and the day, on an operator or steward row: a kind (``you``, ``steward``, ``carried``; a
-    role's ``operator``), never an email. ``edgar`` = a source of the row links to EDGAR.
-    ``reconstructed`` = the row comes from a night ``pipeline.backfill`` wrote. ``key`` is unique within one
-    response."""
+    """One piece of evidence. ``date``: the day it counts under (``None`` = standing). ``form``:
+    what it is, in the row's own words. ``silent``: "Context" / "Bench" when the company sits there.
+    ``by`` / ``on``: who ratified or set it and the day, as a kind, never an email.
+    ``reconstructed``: from a night ``pipeline.backfill`` wrote. ``key`` is unique within one
+    response.
+    """
 
     authority: Authority
     kind: LedgerKind
@@ -369,10 +340,9 @@ class RosterSnapshot(NamedTuple):
 
 
 def role_starts(snapshots: Iterable[RosterSnapshot]) -> dict[str, tuple[str, date]]:
-    """``{security_id: (role, day)}`` for each company whose role is carried by an unbroken run of snapshots
-    ending at the LAST one given: the market-time day of the first snapshot of that run. ``snapshots`` come
-    oldest first and were taken by the as-of (the router's SELECT); a role dropped or changed in between starts
-    its run again, so the date is when the CURRENT role was first carried, never an earlier different one.
+    """``{security_id: (role, day)}`` for each company whose role is carried by an unbroken run of
+    snapshots ending at the last one given: the market-time day of that run's first snapshot.
+    ``snapshots`` come oldest first; a role dropped or changed in between restarts the run.
     """
     runs: dict[str, tuple[str, datetime]] = {}
     for snap in snapshots:
@@ -573,10 +543,10 @@ class CountBy:
 
 @dataclass(frozen=True)
 class Tallies:
-    """What the ledger holds, every row (the page's filters hide nothing from these). ``trace_*`` = how the
-    fired signals (triggers and risk signals) trace: an EDGAR accession, a price reference only, another source,
-    or no source stated. ``facts_ratified`` / ``facts_verified`` / ``facts_stored`` = the fact rows you ratified (your
-    purity) / the steward verified (a shared value or a company catalyst, carried V1 values included) / nobody did.
+    """What the ledger holds over every row. ``trace_*``: how the fired triggers and risk signals
+    trace (an EDGAR accession, a price reference only, another source, none). ``facts_ratified`` /
+    ``facts_verified`` / ``facts_stored``: fact rows the operator ratified, the steward verified
+    (carried values included), or nobody did.
     """
 
     rows: int

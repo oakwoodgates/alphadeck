@@ -1,24 +1,9 @@
-"""The shared approximate-market-cap cell and the pieces the dashboards read it through (``docs/DASHBOARDS.md``
-rule 7): ``CompanyReads`` (one company's raw readings), ``CapCell`` + ``cap_cell`` (the Workbench's market-cap
-rule, copied here, not imported: ``workbench/scoring`` pulls the call config), ``Gap`` (why a cell is blank) and
-``metric_of``. Built with the Peer Table, shared by the Hot Board, Ticker Lookup, Market Map, Theme Leaderboard,
-Track Record and Insider Tracker. The rule itself (``cap_of``, ``CapCell``, ``Gap``, ``workbench_shares``,
-``live_caps``) lives in ``platform_values/market_cap.py``, re-exported here, so the steward's queue shares it. The
-cap BANDS stay in ``domain/market_cap.py`` (``CapTier``, ``cap_tier``). A
-cap tier is a slicing dimension, never a call input or sizing (#4); display only (rule 1).
-
-**Approximate market cap** = the latest close times the latest shares fact: an ``ads_ratio_status`` of ``known``
-divides the ordinary count by the ratio, ``unread`` WITHHOLDS the cap, NULL means 1:1 (a domestic name); a split
-in force between the count's date and the close's puts the count on the close's scale
-(``domain.splits.scale_after``, "never mix a split-adjusted price with a pre-split count"). Labeled approximate
-everywhere.
-
-**Which share count** (moved here from ``dashboards/market_map.py`` on 2026-11-04, unchanged, so the pages that use
-it cannot drift apart): the latest Workbench count (ratified), else the latest count the nightly stored from the
-company's filing covers (``cover_shares``: a 10-Q filer only, filed within ``COVER_MAX_AGE_DAYS`` and at least
-``COVER_MIN_SHARES``), else none. ``pick_shares`` judges it at an as-of (the Market Map); ``shares_at_event``
-judges it at an event's date, from the counts PUBLIC before it (Track Record). ``CapSource`` names which one made
-the cap.
+"""The shared approximate-market-cap cell the dashboards read (``docs/DASHBOARDS.md`` rule 7):
+``cap_cell`` and the share-count picks behind it. The cap rule itself lives in
+``platform_values/market_cap.py``, re-exported here; the bands live in ``domain/market_cap.py``.
+Approximate cap = the latest close times the latest share count, on the same split scale. The share
+count is the Workbench count, else a recent 10-Q cover count (``cover_shares``); ``shares_at_event``
+uses only counts public before an event. A cap tier is never a call input (invariant #4).
 """
 
 from __future__ import annotations
@@ -102,11 +87,9 @@ def cap_cell(reads: CompanyReads) -> CapCell:
 # periods that make a company a 10-Q filer ("Q1" / "Q2" / "Q3"; a 10-K's cover reads "FY")
 COVER_METRIC = "shares_out_cover_xbrl"
 QUARTERLY: frozenset[str] = frozenset({"Q1", "Q2", "Q3"})
-# the cover count stands in only when it was filed within this many calendar days on or before the AS-OF (a
-# company that stopped tagging the dei cover count keeps its last, old value: Visa's and Mastercard's are from
-# 2010), and only when it is at least this many shares (a few tag a placeholder of 1). MEASURED on a prod copy
-# (2026-10-30): with both rules the cover count is within 5% of the Workbench count for 807 of 855 companies
-# that have both, within 25% for 34 more, further off for 14 (a split between the two dates or new shares).
+# the cover count stands in only when it was filed within this many calendar days on or before the
+# AS-OF (a company that stopped tagging the dei cover count keeps its last, old value), and only
+# when it is at least this many shares (a few tag a placeholder of 1)
 COVER_MAX_AGE_DAYS = 200
 COVER_MIN_SHARES = 10_000
 
@@ -123,18 +106,10 @@ class CoverPick(NamedTuple):
 
 
 def cover_shares(rows: Iterable[Mapping[str, Any]], asof: date) -> CoverPick:
-    """The cover-page share count that stands in for a Workbench one, or none.
-
-    Only for a company with at least one QUARTERLY cover count among the rows (``fiscal_period`` Q1 / Q2 / Q3: a
-    10-Q filer). The latest cover row by its filing date (``valid_from``), then its period end, is the only
-    candidate, and it stands in only when it is (a) recent: filed within ``COVER_MAX_AGE_DAYS`` calendar days on or
-    before the AS-OF (so a past as-of judges the same rule against its own day, never today), and (b) a share count:
-    at least ``COVER_MIN_SHARES`` (a company that stopped tagging the cover count keeps its last old value, and
-    some tag a placeholder of 1). A refused row yields no stand-in and a short reason for the info box, never an
-    older row (older is staler). Its date is the cover's own (``period_end``), never later than the filing's, so
-    the split list scales it from the day the count was true. ADS fields are left unset: a 10-Q filer has no
-    ADS-ratio question. Its ``filing_accepted`` is the cover row's public instant, so a cover count dated before a
-    split and filed after it is withheld (``basis_unsettled``) exactly as a Workbench fact would be.
+    """The cover-page share count that stands in for a Workbench one, or none with a short reason.
+    Only for a 10-Q filer, and only the latest cover row by filing date, filed within
+    ``COVER_MAX_AGE_DAYS`` of the as-of and at least ``COVER_MIN_SHARES``. Dated by its period end;
+    its ``filing_accepted`` (``cover_public_at``) lets a split in between withhold it.
     """
     cover = [
         r
@@ -187,7 +162,7 @@ def pick_shares(
     stands in for it (the Market Map).
     """
     if workbench_facts:
-        best = pick_current(workbench_facts)  # THE one pick (domain.platform_values, D1 a)
+        best = pick_current(workbench_facts)  # THE one pick (domain.platform_values)
         shares = {k: best.get(k) for k in ads.SHARE_KEYS}
         return SharesPick(shares, "workbench")
     cover = cover_shares(fundamentals_rows, asof)
@@ -205,9 +180,8 @@ NOT_A_10Q_FILER = "the filing cover's count is not used: not a 10-Q filer"
 
 
 def share_public_at(fact: Mapping[str, Any]) -> datetime | None:
-    """When a Workbench share fact became PUBLIC (F9): the acceptance of the filing whose cover carries its count
-    (``filing_accepted``), else its ``recorded_at`` — the ratification instant on a live read, the public instant
-    itself on a history read (``db.public_clock``). ``None`` when neither is on the row (never guessed).
+    """When a Workbench share fact became public: its ``filing_accepted``, else its ``recorded_at``
+    (the public instant on a history read). ``None`` when neither is on the row.
     """
     for key in ("filing_accepted", "recorded_at"):
         v = fact.get(key)
@@ -217,13 +191,10 @@ def share_public_at(fact: Mapping[str, Any]) -> datetime | None:
 
 
 def cover_public_at(row: Mapping[str, Any]) -> datetime | None:
-    """When a filing-cover row (a ``fact_fundamentals`` version) became PUBLIC: its own SEC acceptance
-    (``accepted``), else 06:00 market time on its filing date (``valid_from``), the first instant of that date's
-    night. That is ``db.public_clock``'s rule for ``fact_fundamentals`` (``PUBLIC_TIME``: kind ``dated``,
-    ``accepted`` else ``_start_of_day(valid_from)``), which exists only as SQL; this is its Python twin on the
-    same constants (``EDGAR_OPEN``, the market zone), and a test pins the registry entry it mirrors. It reads the
-    row itself, so a live read and a history read give the same instant. ``None`` when the row carries neither
-    (never guessed)."""
+    """When a filing-cover row became public: its SEC acceptance, else EDGAR's open in market time
+    on its filing date. The Python twin of ``db.public_clock``'s SQL rule for ``fact_fundamentals``.
+    ``None`` when the row carries neither.
+    """
     accepted = row.get("accepted")
     if isinstance(accepted, datetime):
         return accepted
@@ -238,18 +209,11 @@ def shares_at_event(
     cover_rows: Iterable[Mapping[str, Any]],
     event_date: date,
 ) -> SharesPick:
-    """The share count a cap AT AN EVENT rests on, from counts PUBLIC before ``event_date`` only.
-
-    (a) The newest Workbench fact (by cover date, ``valid_from``) dated before the event and public before it (F9,
-        ``share_public_at``) on a night before the event (``edgar_night``: an instant between midnight and EDGAR's
-        06:00 open belongs to the night before, a weekend one to Friday's). Source ``workbench``.
-    (b) Else the filing cover's count by the Market Map's rule (``cover_shares``, unchanged) over the cover rows
-        public on a night before the event (``cover_public_at``), judged AT the event's date: the 200-day limit
-        counts back from the event, never from today. Source ``cover``.
-    (c) Else none, with the reason when a cover count was refused: ``cover_shares``' own words, or
-        ``NOT_A_10Q_FILER`` when cover rows were public before the event but none is a 10-Q's.
-
-    A count filed on or after the event is never used, even when its cover date is earlier."""
+    """The share count a cap at an event rests on, from counts public on a night before
+    ``event_date`` only (``edgar_night``): the current Workbench fact (``pick_current``), else
+    ``cover_shares`` judged at the event's date, else none with the reason (``NOT_A_10Q_FILER`` when
+    cover rows exist but none is a 10-Q's). A count filed on or after the event is never used.
+    """
     known = [
         f
         for f in workbench_facts
