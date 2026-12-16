@@ -132,7 +132,8 @@ cited heading or DASHBOARDS rule number matches; report only where noted below),
 `python scripts/skills_index.py --write` regenerates `.claude/skills/INDEX.md`; CI runs its `--check`.
 `python scripts/flowcharts.py --write` regenerates each `docs/flowcharts/<slug>.md` from the data block of its
 `.html`; CI runs its `--check`, which also fails when a chart names a backend module or symbol that does not exist
-(known misses: `scripts/flowchart_symbol_baseline.json`). Edit a chart's data, never its `.md`.
+(known misses: `scripts/flowchart_symbol_baseline.json`) and when a chart's shown stamp state no longer matches
+the code it cites (`docs/flowcharts/README.md`, "The verified stamp"). Edit a chart's data, never its `.md`.
 `python scripts/check_docstrings.py` checks docstrings and comments under `backend/` (rule 21); CI runs it in the
 same job. `--list <path>` prints a path's findings and `--same-code <ref>` proves a cleanup changed no code.
 

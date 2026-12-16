@@ -11,6 +11,71 @@
 <body>
 <script>
 window.FLOWCHART_DATA = {
+  verified: {
+    date: "2026-12-16",
+    fingerprint: "f2b463b5811c3cc5",
+    files: {
+      "backend/app/routers/admin_price_feed.py": "284fa3452f6a",
+      "backend/app/routers/admin_splits.py": "4cac06e3cfdf",
+      "backend/calls/assembler.py": "13c37d59e279",
+      "backend/calls/confidence.py": "6e01537aeed2",
+      "backend/dashboards/filings.py": "ca12f7fd64ad",
+      "backend/db/bitemporal.py": "db8d7726283c",
+      "backend/db/migrations/0004_dilution.sql": "1614052f10f3",
+      "backend/db/migrations/0038_fact_corporate_event.sql": "d4ce311036a9",
+      "backend/db/migrations/0052_security_split.sql": "e503ee0bc092",
+      "backend/db/migrations/0061_security_split_detect.sql": "55523f0afcd9",
+      "backend/db/migrations/0072_filing_acceptance_dates.sql": "37524a88bc8e",
+      "backend/db/migrations/0225_security_predecessor.sql": "cfc6e2e31685",
+      "backend/db/migrations/0234_predecessor_link_ack.sql": "1e2556ea8ccc",
+      "backend/db/migrations/0236_split_demote_and_vendor_pull.sql": "58ecdcf25902",
+      "backend/db/public_clock.py": "9d27ac7d49cd",
+      "backend/domain/config.py": "4ea5c50669fd",
+      "backend/domain/edgar_forms.py": "bff7acf28266",
+      "backend/domain/enums.py": "17f7332e87be",
+      "backend/domain/split_calloffs.py": "352bc326a475",
+      "backend/domain/splits.py": "4025ad10d40d",
+      "backend/gardener/detectors.py": "5815aec8c911",
+      "backend/ingest/edgar/acceptance.py": "0b75eeb6b019",
+      "backend/ingest/edgar/client.py": "295e18489286",
+      "backend/ingest/edgar/converts.py": "b439138f7617",
+      "backend/ingest/edgar/form8k.py": "b7c5a870d2da",
+      "backend/ingest/edgar/split_calloff.py": "c108af603166",
+      "backend/ingest/edgar/split_filing.py": "12d80468c08c",
+      "backend/ingest/edgar/submission.py": "c6e510931437",
+      "backend/ingest/edgar/submissions.py": "8524ab7726fc",
+      "backend/ingest/edgar/succession.py": "2580ef02f002",
+      "backend/ingest/polygon_splits.py": "8fa3891e7f38",
+      "backend/notify/__init__.py": "524338a235c6",
+      "backend/pipeline/backfill_predecessor_filings.py": "634cc0ed0fe6",
+      "backend/pipeline/backfill_splits.py": "b4e8eb86e624",
+      "backend/pipeline/detect_splits.py": "1021694a5ead",
+      "backend/pipeline/fetch_ahead.py": "981c7df5d5dd",
+      "backend/pipeline/ingest_thesis.py": "791e6ccb0b3d",
+      "backend/pipeline/onboarding.py": "e6dc8958f5b2",
+      "backend/pipeline/rename_probe.py": "8a1fef44a48f",
+      "backend/pipeline/repair_filing_dates.py": "00f478d94774",
+      "backend/pipeline/seed.py": "2aca706b368b",
+      "backend/pipeline/split_history.py": "82d74548ce64",
+      "backend/pipeline/split_unplaced.py": "53c426704753",
+      "backend/pipeline/successor_cik.py": "0dca40388979",
+      "backend/pipeline/tape_health.py": "e99bd2035003",
+      "backend/radar/lifecycle.py": "cdcc76621dd1",
+      "backend/radar/spac.py": "a698a4d95662",
+      "backend/replay/export.py": "6ed8405d7b93",
+      "backend/replay/key1.py": "4acf9b20e9b0",
+      "backend/replay/run.py": "ad187c20f50e",
+      "backend/repositories/predecessor_link_repo.py": "03e01c85fdd0",
+      "backend/repositories/split_repo.py": "2f77672c481c",
+      "backend/scoreboard/overlays.py": "ad5d3cd6b89b",
+      "backend/securities/cik_lineage.py": "cfe27837ce39",
+      "backend/signals/common.py": "3791dab9f4ab",
+      "backend/signals/corporate_catalyst.py": "a9aca158e510",
+      "backend/signals/corporate_events.py": "5410dbfbd7b6",
+      "backend/signals/corporate_risk.py": "ff523c66ec36",
+      "backend/signals/dilution_clock.py": "c68378306240",
+    }
+  },
   meta: {
     badge: "SEC · 8-K FAMILY",
     title: "Form 8-K Family Processing Flowchart",
@@ -758,6 +823,7 @@ window.FLOWCHART_DATA = {
   }
 };
 </script>
+<script src="./_assets/stamps.js"></script>
 <script src="./_assets/flowchart.js"></script>
 </body>
 </html>

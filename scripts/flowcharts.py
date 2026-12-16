@@ -1,18 +1,26 @@
 #!/usr/bin/env python3
-"""Generate and check the Markdown companions of the flowcharts in ``docs/flowcharts/``.
+"""Generate and check the Markdown companions of the flowcharts in ``docs/flowcharts/``, and their verified stamps.
 
 Stdlib only: no project imports, no database, no network. Each ``docs/flowcharts/<slug>.html`` holds its chart as
 ``window.FLOWCHART_DATA = { ... };``, a JavaScript object literal. That block is the one source: the page renders
-it, and this script renders the same data as ``<slug>.md`` for agents and code review. The ``doc`` key holds the
-text only the Markdown shows (title, lead, access and settings tables, known limits, related links); the page
-ignores it. Never edit a companion by hand: edit the data, then run ``--write``.
+it, and this script renders the same data as ``<slug>.md``, a short overview for agents. The ``doc`` key holds the
+text only the Markdown shows (title, lead, access and settings tables, known limits, acceptance questions, related
+links); the page ignores it. Never edit a companion by hand: edit the data, then run ``--write``.
+
+The stamp: a chart's ``verified`` key records the day it was last checked against the code and a hash of each
+backend file it cites (a node's ``code`` path, a ``codeRows`` module; a cited folder counts only its files that
+define a symbol the row names). The hash drops docstrings, comments and whitespace, so a reformat or a comment
+edit leaves it alone. ``--write`` renders the state (verified, or code changed since the check) into the ``.md``
+and into ``_assets/stamps.js``, which the pages read; ``--check`` fails when either disagrees with the code.
 
 The symbol check reads every module path and symbol a chart names (a node's ``code`` list, a ``codeRows`` entry,
 a ``.py`` or ``.sql`` path in backticks anywhere) and looks for it in the tree. Known misses are listed in
 ``scripts/flowchart_symbol_baseline.json``; a new miss fails, and so does a baseline entry that now resolves.
 
-``python scripts/flowcharts.py --check``           exit 1 when a companion is out of date or the symbol check fails
-``python scripts/flowcharts.py --write``           regenerate every companion
+``python scripts/flowcharts.py --check``           exit 1 when a companion or a stamp state is out of date, or the
+                                                   symbol check fails
+``python scripts/flowcharts.py --write``           regenerate every companion and ``_assets/stamps.js``
+``python scripts/flowcharts.py --stamp SLUG ...``  record SLUG (or ``all``) as verified against the code today
 ``python scripts/flowcharts.py --symbols``         list every symbol miss, baseline or not
 ``python scripts/flowcharts.py --write-baseline``  rewrite the symbol baseline from the current misses
 """
@@ -20,15 +28,22 @@ a ``.py`` or ``.sql`` path in backticks anywhere) and looks for it in the tree. 
 from __future__ import annotations
 
 import argparse
+import ast
+import datetime
 import difflib
 import fnmatch
+import hashlib
+import io
 import json
 import re
 import sys
+import tokenize
 from pathlib import Path
 
 CHART_DIR = Path("docs") / "flowcharts"
 BASELINE = Path("scripts") / "flowchart_symbol_baseline.json"
+STAMPS_JS = CHART_DIR / "_assets" / "stamps.js"
+STAMPS_TAG = '<script src="./_assets/stamps.js"></script>'
 DATA_RE = re.compile(r"window\.FLOWCHART_DATA\s*=\s*")
 SKIP_HTML = frozenset({"index.html"})
 
@@ -229,49 +244,6 @@ def table(head: list[str], rows: list[list[str]]) -> list[str]:
     return out
 
 
-def mermaid_label(text: object) -> str:
-    text = str(text or "").replace("`", "")
-    for ch, entity in (('"', "#quot;"), ("<", "#lt;"), (">", "#gt;"), ("|", "#124;")):
-        text = text.replace(ch, entity)
-    return text
-
-
-SHAPES = {
-    "decision": ('{"', '"}'),
-    "store": ('[("', '")]'),
-    "external": ('[["', '"]]'),
-    "trigger": ('(["', '"])'),
-    "event": ('(["', '"])'),
-    "ui": ('[/"', '"/]'),
-    "skip": ('("', '")'),
-}
-
-
-def node_label(node: dict) -> str:
-    title, sub = node.get("title", ""), node.get("sub", "")
-    return mermaid_label(f"{title}: {sub}" if sub else title)
-
-
-def mermaid(data: dict) -> list[str]:
-    out = ["```mermaid", "flowchart TD"]
-    by_stage: dict[str, list[dict]] = {}
-    for node in data["nodes"]:
-        by_stage.setdefault(node["stage"], []).append(node)
-    for stage in data["stages"]:
-        out.append(f'    subgraph {stage["id"]}["{mermaid_label(stage["label"])}"]')
-        for node in by_stage.get(stage["id"], []):
-            left, right = SHAPES.get(node.get("kind", ""), ('["', '"]'))
-            out.append(f"        {node['id']}{left}{node_label(node)}{right}")
-        out.append("    end")
-    out.append("")
-    for edge in data["edges"]:
-        arrow = "-.->" if edge.get("dashed") else "-->"
-        label = f'|"{mermaid_label(edge["label"])}"|' if edge.get("label") else ""
-        out.append(f"    {edge['from']} {arrow}{label} {edge['to']}")
-    out.append("```")
-    return out
-
-
 def scenario_path(data: dict, scenario: dict) -> str:
     """The scenario's steps, each branching step followed by the label of the branch the scenario takes."""
     edges = {e["id"]: e for e in data["edges"]}
@@ -284,17 +256,53 @@ def scenario_path(data: dict, scenario: dict) -> str:
     return code(" -> ".join(steps))
 
 
-def render(slug: str, data: dict) -> str:
-    """The Markdown companion of one chart."""
+STEP_WORDS = 18  # a step's line in the companion; the page holds the rest
+SENTENCE_END_RE = re.compile(r"(?<=[.!?:])\s+(?=[A-Z`(])")
+
+
+def first_sentence(text: str, cap: int = STEP_WORDS) -> str:
+    """The first sentence of ``text``, cut at ``cap`` words; a stop or a space inside a code span does not count."""
+    masked = CODE_SPAN_RE.sub(lambda m: "x" * len(m.group(0)), text)
+    match = SENTENCE_END_RE.search(masked)
+    end = match.start() if match else len(text)
+    words = list(re.finditer(r"\S+", masked[:end]))
+    if len(words) > cap:
+        return text[: words[cap - 1].end()].rstrip(",;:") + " ..."
+    return text[:end]
+
+
+def stamp_lines(slug: str, state: dict) -> list[str]:
+    """The stamp, stated in the first lines of the companion."""
+    if state["state"] == "verified":
+        return [
+            f"> **Verified against code, {state['date']}.** The {state['count']} backend files this chart cites are "
+            "unchanged since that check (docstrings, comments and whitespace aside)."
+        ]
+    if state["state"] == "unstamped":
+        return ["> **Not verified.** This chart has no stamp: check it against the code before trusting it."]
+    changed = ", ".join(code(f) for f in state["changed"])
+    return [
+        f"> **Code changed since last check** (verified {state['date']}). Changed since then: {changed}. Re-check "
+        f"this chart against the code before trusting it (`docs/flowcharts/README.md`, \"Re-verify a chart\")."
+    ]
+
+
+def render(slug: str, data: dict, state: dict) -> str:
+    """The Markdown companion of one chart: a short, complete overview. Every node's full text, the extracted
+    fields and the edges stay in the page."""
     doc = data.get("doc") or {}
     meta, overview = data["meta"], data.get("overview", {})
     nodes = {n["id"]: n for n in data["nodes"]}
-    out = [f"# {doc.get('title') or meta['title']}", ""]
+    missing = sorted(({e["from"] for e in data["edges"]} | {e["to"] for e in data["edges"]}) - set(nodes))
+    if missing:
+        raise JsLiteralError(f"{slug}: edges name unknown nodes {missing}")
+    out = [f"# {doc.get('title') or meta['title']}", ""] + stamp_lines(slug, state) + [""]
     for para in doc.get("lead", []):
         out += [md(para), ""]
     out += [
-        f"Generated from the data block of [{slug}.html](./{slug}.html) by `python scripts/flowcharts.py "
-        "--write`: edit the data, never this file. CI runs `--check`.",
+        f"This is the overview. Each step's full detail, the fields extracted and every branch are in the interactive "
+        f"chart, [{slug}.html](./{slug}.html) (its inspector, Data Extracted and Decisions tabs). Generated from that "
+        "page's data block by `python scripts/flowcharts.py --write`: edit the data, never this file.",
         "",
         "## Overview",
         "",
@@ -305,6 +313,24 @@ def render(slug: str, data: dict) -> str:
     out += [f"- {md(s['label'])}: {md(s['value'])}" for s in data.get("stats", [])]
     if overview.get("invariants"):
         out.append("- Invariants: " + ", ".join(md(i) for i in overview["invariants"]))
+    out += ["", "## Path", ""]
+    for stage in data["stages"]:
+        sub = f" ({md(stage['sub'])})" if stage.get("sub") else ""
+        out.append(f"- **{md(stage['label'])}**{sub}")
+        for node in (n for n in data["nodes"] if n["stage"] == stage["id"]):
+            title = md(node.get("title", ""))
+            line = f"  - {code(node['id'])} {title}"
+            if node.get("summary"):
+                line += f": {md(first_sentence(str(node['summary'])))}"
+            out.append(line)
+    out += ["", "## Decisions and guards", ""]
+    out += table(
+        ["Decision or guard", "Condition", "Outcome", "Node"],
+        [[cell(r["name"]), cell(r["cond"]), cell(r["out"]), code(r.get("node"))] for r in data.get("decisionRows", [])],
+    )
+    out += ["", "## Scenarios", ""]
+    for i, sc in enumerate(data.get("scenarios", []), start=1):
+        out.append(f"{i}. {md(sc['name'])}: {scenario_path(data, sc)}")
     out += ["", "## Code", ""]
     out += table(
         ["Piece", "Modules", "Symbols", "Node"],
@@ -313,49 +339,6 @@ def render(slug: str, data: dict) -> str:
             for r in data.get("codeRows", [])
         ],
     )
-    out += ["", "## Flowchart", ""] + mermaid(data)
-    out += ["", "## Steps", ""]
-    for stage in data["stages"]:
-        out += [f"### {md(stage['label'])}", ""]
-        if stage.get("sub"):
-            out += [f"Stage {code(stage['id'])}: {md(stage['sub'])}", ""]
-        for node in (n for n in data["nodes"] if n["stage"] == stage["id"]):
-            sub = f" ({md(node['sub'])})" if node.get("sub") else ""
-            out.append(f"- {code(node['id'])} {md(node.get('title', ''))}{sub}, {node.get('kind', '')}.")
-            if node.get("summary"):
-                out.append(f"  {md(node['summary'])}")
-            out += [f"  - {md(d)}" for d in node.get("details", [])]
-            if node.get("code"):
-                out.append("  - Code: " + ", ".join(code(c) for c in node["code"]))
-            if node.get("invariants"):
-                out.append("  - Invariants: " + ", ".join(md(i) for i in node["invariants"]))
-        out.append("")
-    out += ["## Data extracted", ""]
-    out += table(
-        ["Source", "Raw field", doc.get("dataColumn", "Stored column or target"), "Rules and notes", "Node"],
-        [
-            [
-                cell(r["src"]),
-                cell(r["raw"]),
-                cell(r["col"]),
-                cell(("Ignored. " if r.get("ignored") else "") + str(r["note"])),
-                code(r.get("node")),
-            ]
-            for r in data.get("dataRows", [])
-        ],
-    )
-    out += ["", "## Decisions and guards", ""]
-    out += table(
-        ["Stage", "Decision or guard", "Condition", "Outcome", "Config knob", "Node"],
-        [
-            [cell(r["stage"]), cell(r["name"]), cell(r["cond"]), cell(r["out"]), cell(r["dial"]), code(r.get("node"))]
-            for r in data.get("decisionRows", [])
-        ],
-    )
-    out += ["", "## Trace scenarios", ""]
-    for i, sc in enumerate(data.get("scenarios", []), start=1):
-        out.append(f"{i}. {md(sc['name'])} ({sc.get('tone', '')}): {md(sc.get('summary', ''))}")
-        out.append(f"   Path: {scenario_path(data, sc)}")
     for section, key in (("Who can do what", "access"), ("Settings", "settings")):
         block = doc.get(key)
         if block:
@@ -363,11 +346,10 @@ def render(slug: str, data: dict) -> str:
             out += table(block["head"], [[cell(c) for c in row] for row in block["rows"]])
     if doc.get("limits"):
         out += ["", "## Known limits", ""] + [f"- {md(x)}" for x in doc["limits"]]
+    if doc.get("questions"):
+        out += ["", "## Acceptance questions", ""] + [f"{i}. {md(q)}" for i, q in enumerate(doc["questions"], 1)]
     out += ["", "## Related", ""]
     out += doc.get("related") or [f"- Interactive flowchart: [{slug}.html](./{slug}.html)"]
-    missing = sorted(({e["from"] for e in data["edges"]} | {e["to"] for e in data["edges"]}) - set(nodes))
-    if missing:
-        raise JsLiteralError(f"{slug}: edges name unknown nodes {missing}")
     return "\n".join(out).rstrip() + "\n"
 
 
@@ -416,6 +398,11 @@ class Tree:
     def resolve(self, item: str, base: str | None) -> tuple[list[str], str]:
         """``item`` as written in a chart (repo-relative, backend-relative, or relative to the folder of the
         path before it): the files it names, and the folder the next relative item is read against."""
+        found, folder, _ = self.resolve_ref(item, base)
+        return found, folder
+
+    def resolve_ref(self, item: str, base: str | None) -> tuple[list[str], str, bool]:
+        """``resolve``, and whether ``item`` named a whole folder."""
         item = item.strip().rstrip("/")
         if item.startswith(("backend/", "frontend/")):
             candidates = [item]
@@ -428,9 +415,10 @@ class Tree:
         for rel in candidates:
             found = self.match(rel)
             if found:
+                is_folder = rel in self.dirs and rel not in self.file_set
                 folder = rel if rel in self.dirs else rel.rpartition("/")[0]
-                return found, folder
-        return [], ""
+                return found, folder, is_folder
+        return [], "", False
 
     def defines(self, files: list[str], symbol: str) -> bool:
         """Some file defines every dotted part of ``symbol`` (a def, a class, an assignment or an import)."""
@@ -532,6 +520,181 @@ def symbol_misses(tree: Tree, data: dict) -> set[str]:
     return misses
 
 
+# --- the verified stamp --------------------------------------------------------------------------------
+
+VERIFIED_RE = re.compile(r"(?m)^  verified:\s*")
+
+
+def _python_code(src: str) -> str:
+    """``src`` without its docstrings and comments. Positions come from ``ast`` and ``tokenize`` and the text is
+    cut from the source, so the result does not depend on the Python version (``ast.dump`` does)."""
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return src
+    lines = src.splitlines(keepends=True)
+    cuts: list[tuple[int, int, int, int]] = []  # (start line, start col, end line, end col), chars, 1-based lines
+
+    def char_col(line_no: int, byte_col: int) -> int:
+        return len(lines[line_no - 1].encode("utf-8")[:byte_col].decode("utf-8", errors="replace"))
+
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        body = node.body
+        if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
+            expr = body[0]
+            if isinstance(expr.value.value, str) and expr.end_lineno is not None and expr.end_col_offset is not None:
+                cuts.append(
+                    (
+                        expr.lineno,
+                        char_col(expr.lineno, expr.col_offset),
+                        expr.end_lineno,
+                        char_col(expr.end_lineno, expr.end_col_offset),
+                    )
+                )
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(src).readline):
+            if tok.type == tokenize.COMMENT:
+                cuts.append((tok.start[0], tok.start[1], tok.end[0], tok.end[1]))
+    except (tokenize.TokenError, SyntaxError):
+        pass
+    out = list(lines)
+    for start_line, start_col, end_line, end_col in sorted(cuts, reverse=True):
+        if start_line == end_line:
+            line = out[start_line - 1]
+            out[start_line - 1] = line[:start_col] + line[end_col:]
+        else:
+            out[start_line - 1] = out[start_line - 1][:start_col]
+            for i in range(start_line, end_line - 1):
+                out[i] = ""
+            out[end_line - 1] = out[end_line - 1][end_col:]
+    return "".join(out)
+
+
+def code_hash(rel: str, text: str) -> str:
+    """A short hash of one file's code: docstrings, comments and all whitespace dropped."""
+    text = _norm(text)
+    if rel.endswith(".py"):
+        text = _python_code(text)
+    elif rel.endswith(".sql"):
+        text = re.sub(r"(?s)/\*.*?\*/|--[^\n]*", "", text)
+    elif rel.endswith(".sh"):
+        text = re.sub(r"(?m)^\s*#[^\n]*", "", text)
+    return hashlib.sha256(re.sub(r"\s+", "", text).encode("utf-8")).hexdigest()[:12]
+
+
+def fingerprint(files: dict[str, str]) -> str:
+    """One hash over the cited files and their code hashes."""
+    blob = "".join(f"{rel}:{files[rel]}\n" for rel in sorted(files))
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+
+
+def _narrowed(tree: Tree, item: str, base: str | None, symbols: list[str]) -> tuple[list[str], str]:
+    """The files ``item`` names; a cited folder counts only its files that define or quote one of ``symbols``."""
+    found, folder, is_folder = tree.resolve_ref(item, base)
+    if is_folder:
+        found = [f for f in found if any(tree.defines([f], s) or tree.quoted([f], s) for s in symbols)]
+    return found, folder
+
+
+def cited_files(tree: Tree, data: dict) -> list[str]:
+    """The backend files a chart describes: each node's ``code`` path and each ``codeRows`` module."""
+    out: set[str] = set()
+    for node in data["nodes"]:
+        for ref in node.get("code", []):
+            path, _, sym = ref.partition("::")
+            found, _ = _narrowed(tree, path, None, [sym] if sym else [])
+            out.update(found)
+    for row in data.get("codeRows", []):
+        symbols = [s for s in _split_items(row.get("sym", "")) if IDENT_RE.fullmatch(s)]
+        base = None
+        folders = []
+        for item in _split_items(row["mod"]):
+            found, folder = _narrowed(tree, item, base, symbols)
+            out.update(found)
+            if folder:
+                folders.append(folder)
+                base = folder
+        for item in _split_items(row.get("sym", "")):
+            if PATH_IN_TEXT_RE.fullmatch(item):
+                for folder in folders:
+                    found, _ = tree.resolve(item, folder)
+                    if found:
+                        out.update(found)
+                        break
+    return sorted(f for f in out if f.startswith("backend/"))
+
+
+def code_files(tree: Tree, data: dict) -> dict[str, str]:
+    """Each cited file's code hash."""
+    return {rel: code_hash(rel, (tree.root / rel).read_text(encoding="utf-8")) for rel in cited_files(tree, data)}
+
+
+def stamp_state(data: dict, current: dict[str, str]) -> dict:
+    """``verified`` when every cited file hashes as it did at the stamp, ``stale`` (with what changed) when not,
+    ``unstamped`` when the chart has no stamp. A stamp whose fingerprint does not match its own file hashes
+    counts as stale: it was edited by hand."""
+    stamp = data.get("verified")
+    if not isinstance(stamp, dict) or not stamp.get("date"):
+        return {"state": "unstamped", "date": None, "count": len(current), "changed": []}
+    recorded = stamp.get("files") or {}
+    changed = sorted(
+        {rel for rel in current if recorded.get(rel) != current[rel]} | {rel for rel in recorded if rel not in current}
+    )
+    if not changed and stamp.get("fingerprint") != fingerprint(recorded):
+        changed = ["(the stamp's fingerprint does not match its file hashes)"]
+    return {"state": "stale" if changed else "verified", "date": stamp["date"], "count": len(current), "changed": changed}
+
+
+def stamp_block(date: str, files: dict[str, str]) -> str:
+    """The ``verified`` key as it is written into a chart's data block."""
+    rows = "".join(f'      "{rel}": "{files[rel]}",\n' for rel in sorted(files))
+    return (
+        "  verified: {\n"
+        f'    date: "{date}",\n'
+        f'    fingerprint: "{fingerprint(files)}",\n'
+        "    files: {\n"
+        f"{rows}"
+        "    }\n"
+        "  },\n"
+    )
+
+
+def write_stamp(page: Path, date: str, files: dict[str, str]) -> None:
+    """Replace (or add, first in the data block) the chart's ``verified`` key."""
+    html = _norm(page.read_text(encoding="utf-8"))
+    block = stamp_block(date, files)
+    match = VERIFIED_RE.search(html)
+    if match:
+        parser = _JsParser(html, match.end())
+        parser.value()
+        parser.skip()
+        end = parser.pos + 1 if html[parser.pos : parser.pos + 1] == "," else parser.pos
+        end = end + 1 if html[end : end + 1] == "\n" else end
+        html = html[: match.start()] + block + html[end:]
+    else:
+        start = DATA_RE.search(html)
+        if not start:
+            raise JsLiteralError("no window.FLOWCHART_DATA block")
+        brace = html.index("{", start.end()) + 1
+        newline = html.index("\n", brace) + 1
+        html = html[:newline] + block + html[newline:]
+    page.write_text(html, encoding="utf-8", newline="\n")
+
+
+def stamps_js(states: dict[str, dict]) -> str:
+    """``_assets/stamps.js``: each chart's state, for the chart pages and the index."""
+    payload = {
+        slug: {k: state[k] for k in ("state", "date", "count", "changed")} for slug, state in sorted(states.items())
+    }
+    return (
+        "// Generated by `python scripts/flowcharts.py --write` from each chart's `verified` stamp and the code it\n"
+        "// cites. Never edit by hand. CI runs `--check`.\n"
+        f"window.FLOWCHART_STAMPS = {json.dumps(payload, indent=2)};\n"
+    )
+
+
 # --- the command ---------------------------------------------------------------------------------------
 
 
@@ -539,42 +702,80 @@ def charts(root: Path) -> list[Path]:
     return sorted(p for p in (root / CHART_DIR).glob("*.html") if p.name not in SKIP_HTML)
 
 
+def _sync(target: Path, want: str, write: bool, root: Path) -> bool:
+    """Write ``target`` (``write``) or compare it; True when it was out of date under ``--check``."""
+    have = _norm(target.read_text(encoding="utf-8")) if target.exists() else ""
+    if have == want:
+        return False
+    rel = target.relative_to(root).as_posix()
+    if write:
+        target.write_text(want, encoding="utf-8", newline="\n")
+        print(f"wrote {rel}")
+        return False
+    print(f"FAIL: {rel} does not match its data and the code; run --write")
+    diff = difflib.unified_diff(have.splitlines(), want.splitlines(), "committed", "generated", lineterm="")
+    print("\n".join(list(diff)[:40]))
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--check", action="store_true", help="fail on a stale companion or a symbol miss")
-    mode.add_argument("--write", action="store_true", help="regenerate every companion")
+    mode.add_argument("--check", action="store_true", help="fail on a stale companion or stamp state, or a symbol miss")
+    mode.add_argument("--write", action="store_true", help="regenerate every companion and the stamp states")
+    mode.add_argument("--stamp", nargs="+", metavar="SLUG", help="stamp these charts (or 'all') as verified today")
     mode.add_argument("--symbols", action="store_true", help="list every symbol miss")
     mode.add_argument("--write-baseline", action="store_true", help="rewrite the symbol baseline")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
     args = parser.parse_args(argv)
     root: Path = args.root
+    tree = Tree(root)
+    pages = {page.stem: page for page in charts(root)}
+
+    if args.stamp:
+        slugs = sorted(pages) if args.stamp == ["all"] else args.stamp
+        unknown = sorted(set(slugs) - set(pages))
+        if unknown:
+            print(f"FAIL: no chart named {', '.join(unknown)}")
+            return 1
+        today = datetime.date.today().isoformat()
+        for slug in slugs:
+            files = code_files(tree, load_chart(_norm(pages[slug].read_text(encoding="utf-8"))))
+            write_stamp(pages[slug], today, files)
+            print(f"stamped {slug}: verified {today}, {len(files)} files")
+        args.write = True
 
     failed = False
     loaded: dict[str, dict] = {}
-    for page in charts(root):
-        slug = page.stem
+    states: dict[str, dict] = {}
+    for slug, page in pages.items():
         try:
             loaded[slug] = load_chart(_norm(page.read_text(encoding="utf-8")))
-            want = render(slug, loaded[slug])
+            states[slug] = stamp_state(loaded[slug], code_files(tree, loaded[slug]))
+            want = render(slug, loaded[slug], states[slug])
         except JsLiteralError as exc:
             print(f"FAIL: {page.relative_to(root).as_posix()}: {exc}")
             failed = True
             continue
-        target = page.with_suffix(".md")
-        have = _norm(target.read_text(encoding="utf-8")) if target.exists() else ""
-        if args.write and have != want:
-            target.write_text(want, encoding="utf-8", newline="\n")
-            print(f"wrote {target.relative_to(root).as_posix()}")
-        elif args.check and have != want:
+        if args.write or args.check:
+            failed |= _sync(page.with_suffix(".md"), want, args.write, root)
+        if args.check and STAMPS_TAG not in page.read_text(encoding="utf-8"):
             failed = True
-            print(f"FAIL: {target.relative_to(root).as_posix()} does not match its data; run --write")
-            diff = difflib.unified_diff(have.splitlines(), want.splitlines(), "committed", "generated", lineterm="")
-            print("\n".join(list(diff)[:40]))
+            print(f"FAIL: {page.relative_to(root).as_posix()} does not load _assets/stamps.js")
+    if args.check:
+        index = (root / CHART_DIR / "index.html").read_text(encoding="utf-8")
+        for slug in pages:
+            if f'slug: "{slug}"' not in index or STAMPS_TAG not in index:
+                failed = True
+                print(f"FAIL: docs/flowcharts/index.html does not list {slug} with its stamp")
+    if args.write or args.check:
+        failed |= _sync(root / STAMPS_JS, stamps_js(states), args.write, root)
     if args.write:
+        for slug, state in states.items():
+            if state["state"] != "verified":
+                print(f"note: {slug} is {state['state']}: {', '.join(state['changed']) or 'no stamp'}")
         return 1 if failed else 0
 
-    tree = Tree(root)
     found = {slug: sorted(symbol_misses(tree, data)) for slug, data in loaded.items()}
     if args.symbols:
         for slug, misses in found.items():
@@ -599,8 +800,17 @@ def main(argv: list[str] | None = None) -> int:
             failed = True
             print(f"FAIL: {slug}: baseline entry {miss!r} now resolves; run --write-baseline")
     if failed:
+        print(
+            "A code change under a chart: re-check the chart against the code and run --stamp <slug>, or run --write "
+            "to show it as 'Code changed since last check' (docs/flowcharts/README.md)."
+        )
         return 1
-    print(f"OK: {len(loaded)} flowchart companions match their data; symbol misses within the baseline")
+    counts = {name: sum(1 for st in states.values() if st["state"] == name) for name in ("verified", "stale", "unstamped")}
+    print(
+        f"OK: {len(loaded)} flowchart companions match their data and the code "
+        f"({counts['verified']} verified, {counts['stale']} code changed since the check, "
+        f"{counts['unstamped']} unstamped); symbol misses within the baseline"
+    )
     return 0
 
 
