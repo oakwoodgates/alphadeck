@@ -1,0 +1,666 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Record and Push — Alpha Deck Flowchart</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./_assets/flowchart.css">
+</head>
+<body>
+<script>
+window.FLOWCHART_DATA = {
+  verified: {
+    date: "2026-12-16",
+    fingerprint: "59a795a7e27f315b",
+    files: {
+      "backend/app/call_cache.py": "e722dbd66a86",
+      "backend/app/routers/theses.py": "66ff24e4d508",
+      "backend/domain/market_time.py": "2b36874ba8c3",
+      "backend/notify/__init__.py": "524338a235c6",
+      "backend/notify/policy.py": "fb943fe8701c",
+      "backend/pipeline/call_for_thesis.py": "51e2e51e173d",
+      "backend/pipeline/cron_run_log.py": "87d466cb7ffb",
+      "backend/pipeline/daily.py": "7d8f0829b1d2",
+      "backend/pipeline/night_coverage.py": "9ba6cc09bb88",
+      "backend/pipeline/push_policy.py": "1a93bd14c468",
+      "backend/repositories/calls_repo.py": "df306e0be381",
+      "backend/repositories/decisions_repo.py": "1092c321f29c",
+      "backend/repositories/user_meta_repo.py": "047e7bf96856",
+    }
+  },
+  meta: {
+    badge: "CALL · Record and Push",
+    title: "Record and Push Flowchart",
+    subtitle: "Assembled CallCard -> recording gate -> record_if_changed -> transition and push policy -> destination -> live read, record read and the decision log (pipeline/daily.py · repositories/calls_repo.py · pipeline/push_policy.py · notify/ · app/routers/theses.py)",
+    mdHref: "./record-and-push.md",
+    worldWidth: 1560,
+    worldHeight: 2940
+  },
+  overview: {
+    description: "What happens to a `CallCard` once it is assembled. The nightly pass (`pipeline.daily`) decides whether a night runs at all and whether a thesis's ingest was healthy enough to record; it assembles the card without writing, reads the latest call of record at or before the night as the baseline, and appends to the immutable `calls` log only when that night holds no row yet or the card differs in substance from the night's latest row. After the commit, a state or verdict move against the baseline becomes a `TransitionEvent` that the pure push policy sorts into loud (into Armed, or an armed upgrade), quiet (another armed-to-armed move) or record-only (every move to a non-Armed state); names newly armed inside a card that stayed Armed go into one quiet digest per workspace at the end of the pass. Each workspace's pushes go to its users' own Slack webhooks, else the operator's channel when the workspace holds a super admin, else the log. Separately, `GET /theses/{id}/call` recomputes the card live and writes nothing, the Board's record view reads the row in effect, and a user's take, pass, close or void (a take on a card that is not Armed is the gate override) appends to the decision log, which the next read turns into a position.",
+    invariants: [
+      "#1 No lookahead",
+      "#5 Advisory only",
+      "#6 Explainability",
+      "#7 Inverse loudness",
+      "#12 Two tenant scopes",
+      "#13 Pure assembler"
+    ],
+    outputs: [
+      "The `calls` log of record: one appended row per thesis per recorded night (more only when a same-night re-run changes the card), with `ingest_fresh`, `ingest_errors`, `config_hash`, `code_sha` and `run_kind` stamped beside the card.",
+      "Pushes: a `TransitionEvent` per state or verdict move (loud `armed` / `upgrade`, quiet `downgrade` / `mixed` / `changed`, never-sent `record_only`), and one quiet pass-end digest per workspace of names newly armed in already-Armed cards.",
+      "The decision log (`operator_decision`): append-only take, pass, close and void rows, each carrying the latest recorded state and verdict at logging time."
+    ]
+  },
+  stats: [
+    { label: "When a night records", value: "A session night, not refused, not a catch-up no-op; per thesis, not skipped by a catch-up and not withheld (`--no-live`, or an ingest that raised or errored on every name)" },
+    { label: "What \"changed\" means", value: "No row yet for (thesis, as-of), or `_canonical(card)` differs from that night's latest row; the provenance stamps are never compared" },
+    { label: "Loud", value: "Into Armed from any state, or Armed to Armed with grade or armed-name count up and nothing down, and only when the state or verdict moved" },
+    { label: "Never sent", value: "Any move to a non-Armed state (a de-arm, a lapse, Armed to Managing), a first-ever call, a withheld or no-live pass, a backfill" }
+  ],
+  stages: [
+    { id: "S1", shortLabel: "1. Which Nights", label: "1. Which Nights and Theses Run", sub: "pipeline/daily.py::main · _catch_up_is_noop · cron_run_log.already_ran_live · night_coverage.on_time_theses", x: 56, y: 20, w: 1428, h: 450 },
+    { id: "S2", shortLabel: "2. Gate and Card", label: "2. Recording Gate, Card and Baseline", sub: "pipeline/daily.py::_run_daily_loop · call_for_thesis(record=False) · calls_repo.latest_at_or_before", x: 56, y: 520, w: 1428, h: 330 },
+    { id: "S3", shortLabel: "3. Record", label: "3. Record If Changed", sub: "repositories/calls_repo.py::record_if_changed · _canonical · append", x: 56, y: 910, w: 1428, h: 460 },
+    { id: "S4", shortLabel: "4. Push Policy", label: "4. Transition, Push Policy and Digest", sub: "pipeline/push_policy.py · notify/policy.py::classify · notify/__init__.py::TransitionEvent", x: 56, y: 1420, w: 1428, h: 580 },
+    { id: "S5", shortLabel: "5. Destination", label: "5. Where a Push Goes", sub: "notify/__init__.py::notifier_for_workspace · SlackNotifier · LogNotifier · user_meta_repo.webhooks_by_workspace", x: 56, y: 2060, w: 1428, h: 310 },
+    { id: "S6", shortLabel: "6. Reads and Decisions", label: "6. Live Read, Record Read and the Decision Log", sub: "app/routers/theses.py::get_call · list_theses · post_decision · repositories/decisions_repo.py", x: 56, y: 2420, w: 1428, h: 480 }
+  ],
+  nodes: [
+    // STAGE 1
+    {
+      id: "IN_PASS", stage: "S1", kind: "external", x: 84, y: 80, w: 400, h: 90,
+      kicker: "ENTRY · pipeline.daily", title: "A Pass for Night D", sub: "the sidecar's scheduled run, a catch-up, or a hand run",
+      summary: "The cron sidecar runs `python -m pipeline.daily --run-kind cron --late-ok` for the night it slept toward, and `--catch-up` at boot and after a long sleep. Anything else (a hand-typed run, the Admin button) is `run_kind` `manual`. The as-of defaults to `market_today()`.",
+      details: [
+        "`run_kind` is a flag, never an env var: the sidecar and a person type the same command, so only the flag tells them apart; it is stamped on every row the pass appends.",
+        "Only prod runs the nightly; every other stack has the cron off."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/pipeline/daily.py::main", "backend/pipeline/daily.py::run_daily"]
+    },
+    {
+      id: "D_ASOF", stage: "S1", kind: "decision", x: 560, y: 80, w: 380, h: 90,
+      kicker: "DECISION · BEFORE ANYTHING RUNS", title: "Past or Non-Session As-Of?", sub: "past_asof_refusal · non_session_refusal",
+      summary: "A hand-typed `--asof` older than the last expected night is refused (exit 2), because the pass would assemble that night with today's knowledge and append a scored row. An as-of that is not a market session is refused too, or, for the sidecar's own invocations, a loud no-op (exit 4).",
+      details: [
+        "`--catch-up`, `--late-ok` and `--no-live` skip the past-as-of refusal; `--no-live` and `--allow-non-session` skip the session check.",
+        "The tool for a missed night is `pipeline.backfill` (public clock, rows marked `reconstructed`, never pushed), not a past `--asof`."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/pipeline/daily.py::past_asof_refusal", "backend/pipeline/daily.py::non_session_refusal", "backend/pipeline/daily.py::EXIT_NOT_A_SESSION"]
+    },
+    {
+      id: "REFUSED", stage: "S1", kind: "skip", x: 1020, y: 80, w: 440, h: 90,
+      kicker: "REFUSED · NOTHING WRITTEN", title: "No Lock, No Artifact, No Row", sub: "exit 2 (argparse) or exit 4 (not a session)",
+      summary: "The pass never starts: no call of record, no run artifact, no push. A non-session sidecar run leaves one small fact for the Admin page (`nightly_issues.record_non_session`).",
+      details: [],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/pipeline/daily.py::main"]
+    },
+    {
+      id: "D_CATCHUP", stage: "S1", kind: "decision", x: 560, y: 210, w: 380, h: 90,
+      kicker: "DECISION · CATCH-UP GUARD AND LOCK", title: "Night Already Run, or Pass Busy?", sub: "_catch_up_is_noop · acquire_pass_lock",
+      summary: "A `--catch-up` is a no-op when a finished live pass for the night, started at or after that night's `RUN_AT`, already recorded for some thesis. With `--retry-partial` it is a no-op only when that pass left no thesis missing. The guard runs again under the cross-process lock; a second pass that finds the lock held writes nothing and exits 75.",
+      details: [
+        "A running or crashed artifact never counts, nor does a pass started before `RUN_AT` (it lacks the night's close).",
+        "An unreadable artifact errs toward running."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/pipeline/daily.py::_catch_up_is_noop", "backend/pipeline/cron_run_log.py::already_ran_live", "backend/pipeline/cron_run_log.py::night_fully_recorded"]
+    },
+    {
+      id: "NOOP", stage: "S1", kind: "skip", x: 1020, y: 210, w: 440, h: 90,
+      kicker: "NO-OP", title: "Catch-Up Not Needed or Pass Already Running", sub: "one printed line; exit 0 or 75",
+      summary: "The night's record stands as the earlier pass wrote it. Nothing re-records and nothing re-pushes.",
+      details: [],
+      invariants: [],
+      code: ["backend/pipeline/daily.py::main"]
+    },
+    {
+      id: "D_ONTIME", stage: "S1", kind: "decision", x: 560, y: 340, w: 380, h: 90,
+      kicker: "DECISION · PER THESIS (CATCH-UP ONLY)", title: "Thesis Already Holds an On-Time Row?", sub: "_catch_up_skip_set · night_coverage.on_time_theses",
+      summary: "Read once before the loop: a thesis with a non-reconstructed row for the night recorded inside its on-time window (from `RUN_AT` to EDGAR's next open, 06:00 market time on the next weekday) is skipped outright on a catch-up: no ingest, no card, no row, no push.",
+      details: [
+        "A scheduled run or a hand run never skips: it re-ingests and re-assembles every non-archived thesis in every workspace (`thesis_repo.list_all`).",
+        "A failed read returns an empty skip set, so the catch-up processes every thesis rather than skip one with no record."
+      ],
+      invariants: ["#1 No lookahead", "#12 Two tenant scopes"],
+      code: ["backend/pipeline/daily.py::_catch_up_skip_set", "backend/pipeline/night_coverage.py::on_time_theses", "backend/pipeline/night_coverage.py::read_on_time_theses"]
+    },
+    {
+      id: "SKIPPED", stage: "S1", kind: "skip", x: 1020, y: 340, w: 440, h: 90,
+      kicker: "SKIPPED · ON-TIME ROW STANDS", title: "Thesis Left Alone", sub: "ThesisRunResult.skipped",
+      summary: "The honest on-time row stays the night's record; nothing later may supersede it. Counts as recorded for the exit code.",
+      details: [],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/pipeline/daily.py::_run_daily_loop"]
+    },
+
+    // STAGE 2
+    {
+      id: "D_GATE", stage: "S2", kind: "decision", x: 560, y: 580, w: 380, h: 90,
+      kicker: "DECISION · THE RECORDING GATE", title: "Ingest Good Enough to Record?", sub: "withheld_reason: no-live · total ingest failure",
+      summary: "After the thesis's ingest, the gate withholds the night for this thesis when the pass is `--no-live`, when the ingest raised, or when names existed and every one errored. A withheld thesis skips assembly, the push and the record. A partial failure (some names errored) still records.",
+      details: [
+        "\"Appended zero facts\" is not a failure: a current thesis appends nothing on a healthy night and must still record.",
+        "A fundamentals fault is a passenger (`fundamentals_error`) and never withholds."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/pipeline/daily.py::_run_daily_loop"]
+    },
+    {
+      id: "WITHHELD", stage: "S2", kind: "skip", x: 1020, y: 580, w: 440, h: 90,
+      kicker: "WITHHELD · NO CARD, NO ROW, NO PUSH", title: "Night Not Recorded for This Thesis", sub: "exit 1 if no thesis recorded; exit 3 for a new partial night",
+      summary: "A thesis withheld for a real reason is missing from the night. When no thesis recorded the pass exits 1 and the sidecar retries; when some did, a partial night new since the last one exits 3 and the sidecar fires one `--catch-up --retry-partial`. A `--no-live` pass withholds by design and exits 0.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/pipeline/daily.py::_failed_to_record", "backend/pipeline/daily.py::_partial_night", "backend/pipeline/daily.py::partial_exit_code"]
+    },
+    {
+      id: "CARD", stage: "S2", kind: "external", x: 84, y: 580, w: 400, h: 90,
+      kicker: "UPSTREAM · CALL-ASSEMBLY CHART", title: "Assembled CallCard for Night D", sub: "call_for_thesis(record=False, known_at=now)",
+      summary: "The card is assembled without writing, by the same `assemble_from_pit` every read uses; the `call-assembly` chart covers everything up to here. Its position comes from the decision log, read as of the night.",
+      details: [
+        "The nightly reads the record clock (`known_at` now).",
+        "`call_for_thesis` defaults to `record=True`, a plain `calls_repo.append` with no change compare, no ingest stamps and no push. Only the `pipeline.run` CLI uses it, outside the pass lock; the nightly and `pipeline.backfill` go through `record_if_changed`."
+      ],
+      invariants: ["#13 Pure assembler"],
+      code: ["backend/pipeline/call_for_thesis.py::call_for_thesis", "backend/pipeline/call_for_thesis.py::_position"]
+    },
+    {
+      id: "PRIOR", stage: "S2", kind: "process", x: 560, y: 720, w: 380, h: 90,
+      kicker: "THE BASELINE", title: "Latest Record At or Before D", sub: "calls_repo.latest_at_or_before(thesis, D)",
+      summary: "One read serves both the transition check and the record compare: the newest row with `asof <= D` (by as-of, then `seq`), reconstructed rows included. `<=`, never `<`, so a second pass on the same night compares with the first pass's row and never re-announces its move.",
+      details: [
+        "It is handed to `record_if_changed` only when it sits on D; a row from an earlier night means the thesis holds none for D yet.",
+        "A catch-up for a past night compares with that night's own row, never a later one."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/repositories/calls_repo.py::latest_at_or_before", "backend/pipeline/daily.py::_run_daily_loop"]
+    },
+    {
+      id: "STAMPS", stage: "S2", kind: "process", x: 1020, y: 720, w: 440, h: 90,
+      kicker: "PROVENANCE BESIDE THE CARD", title: "Ingest Health and Run Identity", sub: "ingest_fresh · ingest_errors · config_hash · code_sha · run_kind",
+      summary: "`ingest_fresh` is true only when no name errored, none was held past another writer's company lock and none is still onboarding; `ingest_errors` counts the errored names. `config_hash` is the pass's one `CallConfig`, `code_sha` the image's `ALPHADECK_IMAGE_SHA` (null when unknown), `run_kind` the flag.",
+      details: [
+        "They are written as columns beside the card, never inside it, so `_canonical` never sees them: a deploy or a dial edit alone never re-records an unchanged card, and the stamps stay those of the run that first recorded the card."
+      ],
+      invariants: ["#6 Explainability", "#13 Pure assembler"],
+      code: ["backend/pipeline/daily.py::_run_daily_loop", "backend/repositories/calls_repo.py::append"]
+    },
+
+    // STAGE 3
+    {
+      id: "D_SAMEASOF", stage: "S3", kind: "decision", x: 560, y: 970, w: 380, h: 90,
+      kicker: "DECISION · record_if_changed", title: "A Row for (Thesis, D) Already?", sub: "prior.asof == card.asof",
+      summary: "The first pass of a night always appends: the change compare runs only against a row for the same as-of. So every recorded night gets one row per thesis even when the card is identical to the night before.",
+      details: [
+        "A supplied prior dated another night raises `ValueError`; the nightly hands over `None` in that case."
+      ],
+      invariants: ["#13 Pure assembler"],
+      code: ["backend/repositories/calls_repo.py::record_if_changed"]
+    },
+    {
+      id: "D_CANON", stage: "S3", kind: "decision", x: 560, y: 1100, w: 380, h: 90,
+      kicker: "DECISION · SUBSTANCE COMPARE", title: "Card Differs in Substance?", sub: "_canonical(prior) != _canonical(card)",
+      summary: "Both cards are dumped to JSON with dict keys sorted, every list's elements sorted and floats rounded to 9 places, then compared as strings. A reorder or a jsonb float round trip is not a change; any changed field, trigger, label or wording is.",
+      details: [
+        "The prior row is parsed through the current model first, so a new field reads as its default on an old row and only cards where it is not the default re-record."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/repositories/calls_repo.py::_canonical"]
+    },
+    {
+      id: "NOROW", stage: "S3", kind: "skip", x: 84, y: 1100, w: 400, h: 90,
+      kicker: "UNCHANGED · NO ROW, NO PUSH", title: "Same-Night Re-Run, Same Card", sub: "record_if_changed returns False",
+      summary: "Nothing is appended. The baseline is the same row, so no state or verdict moved and nothing is pushed: \"unchanged card, no row\" and \"unchanged card, no page\" are one rule.",
+      details: [],
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/repositories/calls_repo.py::record_if_changed"]
+    },
+    {
+      id: "APPEND", stage: "S3", kind: "process", x: 560, y: 1240, w: 380, h: 90,
+      kicker: "APPEND, THEN COMMIT", title: "Insert One calls Row and Commit", sub: "calls_repo.append · conn.commit()",
+      summary: "One `INSERT` of the card (jsonb) with its state, verdict and the stamps, then the thesis's own commit. A fault anywhere in the call step rolls the row back and lands on the thesis's `error`; it never stops the loop.",
+      details: [
+        "The transition event was built before the insert (inside the same transaction, its identity read in a savepoint) but is sent only after this commit returns."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability"],
+      code: ["backend/repositories/calls_repo.py::append", "backend/pipeline/daily.py::_run_daily_loop"]
+    },
+    {
+      id: "CALLS_LOG", stage: "S3", kind: "store", x: 1020, y: 1240, w: 440, h: 90,
+      kicker: "THE CALL OF RECORD (APPEND ONLY)", title: "calls", sub: "no_update trigger · (thesis_id, asof) not unique · seq orders appends",
+      summary: "The accountability log under the thesis's workspace. A row is never updated; the night's call of record is the newest row for (thesis, as-of). It is read by the Board's record view, the Scoreboard, editions, the catch-up guards and the decision log's stance, never by the live card.",
+      details: [
+        "`recorded_at` is bookkeeping, never a replay axis; a row recorded after the night's on-time window is late (`night_coverage.is_late`) and the Scoreboard sets it aside.",
+        "Writing a row advances the call cache's workspace token, so the next live read recomputes."
+      ],
+      invariants: ["#1 No lookahead", "#12 Two tenant scopes", "#13 Pure assembler"],
+      code: ["backend/repositories/calls_repo.py::append", "backend/pipeline/night_coverage.py::is_late"]
+    },
+
+    // STAGE 4
+    {
+      id: "D_MOVE", stage: "S4", kind: "decision", x: 560, y: 1480, w: 380, h: 90,
+      kicker: "DECISION · TRANSITION", title: "State or Verdict Moved vs the Baseline?", sub: "prior.state is not card.state or prior.verdict is not card.verdict",
+      summary: "A transition exists only when there is a baseline and the state or the verdict differs from it. A grade change, an armed-name change or any other field change with the same state and verdict is recorded but builds no event.",
+      details: [
+        "First-ever call: no baseline, no event, whatever the card's state.",
+        "The event carries the grade (`entry_grade`) and the count of distinct armed names on both cards, the armed names when the new card is Armed, and, on an armed-to-armed move, the reasons: each name no longer armed with the breakdown label the new card carries for it, and the confirmation detail when that grade moved.",
+        "The identity read that names companies sits in a savepoint and fails open: the event goes out thesis-only rather than cost the record."
+      ],
+      invariants: ["#6 Explainability", "#7 Inverse loudness"],
+      code: ["backend/pipeline/daily.py::_run_daily_loop", "backend/pipeline/push_policy.py::transition_event", "backend/pipeline/push_policy.py::armed_ids", "backend/pipeline/push_policy.py::_reasons"]
+    },
+    {
+      id: "NOPUSH", stage: "S4", kind: "skip", x: 84, y: 1480, w: 400, h: 90,
+      kicker: "NO TRANSITION", title: "Recorded, Nothing Sent", sub: "no event, no log line",
+      summary: "The row (if any) is the only trace. A new name arming inside a card that stayed Armed still reaches the digest below.",
+      details: [],
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/pipeline/daily.py::_run_daily_loop"]
+    },
+    {
+      id: "D_CLASS", stage: "S4", kind: "decision", x: 560, y: 1610, w: 380, h: 90,
+      kicker: "DECISION · notify.policy.classify (PURE)", title: "Which Push Class?", sub: "to_state · from_state · grade direction · names direction",
+      summary: "Not into Armed: `record_only`. Into Armed from any other state: `armed`. Armed to Armed: grade (flip 1 < core 2) or name count up with nothing down is `upgrade`; down with nothing up `downgrade`; one of each `mixed`; neither `changed`.",
+      details: [
+        "`LOUD_KINDS` is `armed` and `upgrade`; nothing else earns the loud header.",
+        "Managing to Armed classifies as `armed` (a Managing card's held name is not an arm)."
+      ],
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/notify/policy.py::classify", "backend/notify/policy.py::LOUD_KINDS", "backend/notify/policy.py::grade_rank"]
+    },
+    {
+      id: "RECORD_ONLY", stage: "S4", kind: "skip", x: 84, y: 1610, w: 400, h: 90,
+      kicker: "record_only · LOGGED, NEVER POSTED", title: "Any Move to a Non-Armed State", sub: "Armed -> Warming, Warming -> Incubating, Armed -> Managing, ...",
+      summary: "The notifier writes one `TRANSITION` log line and posts nothing. So a card leaving Armed (a lapse, a withhold, the de-arm of its last armed name) and a logged take moving it to Managing are silent; they show on the card and in the record.",
+      details: [],
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/notify/__init__.py::SlackNotifier.notify", "backend/notify/__init__.py::LogNotifier.notify"]
+    },
+    {
+      id: "LOUD", stage: "S4", kind: "event", x: 1020, y: 1610, w: 440, h: 90,
+      kicker: "LOUD · armed / upgrade", title: "Red Header, Every Armed Name", sub: "\"ARMED (warming -> armed)\" or \"ARMED ↑ now core / +N names\"",
+      summary: "The compact company-level push: the thesis header, every armed name (ticker, else company name, else security id), then each name's trigger kinds and grade. A past or late night says so in the header. With no names (the identity read failed) it falls back to the header alone.",
+      details: [
+        "A loud push that listed names marks the thesis covered, so the digest does not repeat them (`covers_names`)."
+      ],
+      invariants: ["#6 Explainability", "#7 Inverse loudness"],
+      code: ["backend/notify/__init__.py::SlackNotifier._format", "backend/notify/__init__.py::TransitionEvent", "backend/pipeline/push_policy.py::covers_names"]
+    },
+    {
+      id: "QUIET", stage: "S4", kind: "event", x: 1020, y: 1740, w: 440, h: 90,
+      kicker: "QUIET · downgrade / mixed / changed", title: "Still Armed, Weaker or Mixed", sub: "no emoji, no red header",
+      summary: "Line 1 states what moved (\"flip -> core\", \"3 -> 2 names\"), the verdict arrow and any timing note; line 2 the card-carried reasons: each name no longer armed with its breakdown label, and the confirmation detail when that grade moved.",
+      details: [
+        "Every dropped name is listed, never collapsed into a count. A name whose arm lapsed carries no breakdown label, so only the name is given."
+      ],
+      invariants: ["#6 Explainability", "#7 Inverse loudness"],
+      code: ["backend/notify/__init__.py::SlackNotifier._format_quiet", "backend/pipeline/push_policy.py::_dearm_reason"]
+    },
+    {
+      id: "DIGEST", stage: "S4", kind: "event", x: 84, y: 1740, w: 400, h: 90,
+      kicker: "AFTER THE COMMIT · EVERY RECORDED THESIS", title: "Newly Armed Inside an Armed Card", sub: "push_policy.digest_entry · newly_armed",
+      summary: "When the baseline and the new card are both Armed, the names armed now that were not armed on the baseline become this thesis's digest line, in card rank order, unless a loud push already listed them. A card entering Armed is the transition's news, not the digest's.",
+      details: [
+        "Runs whether or not a transition was built, so a name added with the verdict unchanged reaches the user only here.",
+        "Never raises: a failed identity read lists the names by security id."
+      ],
+      invariants: ["#7 Inverse loudness", "#9 Recall is sacred"],
+      code: ["backend/pipeline/push_policy.py::digest_entry", "backend/pipeline/push_policy.py::newly_armed"]
+    },
+    {
+      id: "SEND_DIGEST", stage: "S4", kind: "process", x: 84, y: 1870, w: 400, h: 90,
+      kicker: "PASS END · ONE PER WORKSPACE", title: "The Quiet Digest", sub: "push_policy.send_digest · ever_armed · split_rearms",
+      summary: "After the loop, each workspace with any lines gets one quiet digest. One read finds which names were armed on an earlier honest row of the same thesis: those are re-arms, marked \"(re-arm)\" and listed after the first-time arms. No lines, no digest: never a \"nothing new\" ping.",
+      details: [
+        "If the re-arm read fails, every name reads first-time and the failure is logged.",
+        "Names past the message cap are summed as \"+N more\", never silently cut."
+      ],
+      invariants: ["#7 Inverse loudness", "#9 Recall is sacred"],
+      code: ["backend/pipeline/push_policy.py::send_digest", "backend/pipeline/push_policy.py::ever_armed", "backend/pipeline/push_policy.py::split_rearms", "backend/notify/__init__.py::SlackNotifier._format_digest"]
+    },
+
+    // STAGE 5
+    {
+      id: "DEST", stage: "S5", kind: "process", x: 560, y: 2120, w: 380, h: 90,
+      kicker: "PER WORKSPACE, READ ONCE PER PASS", title: "The Workspace's Notifier", sub: "_WorkspaceNotifiers · notifier_for_workspace",
+      summary: "Read once before the loop: every enabled user's own Slack webhook from the Settings page, deduplicated; else the operator's `SLACK_WEBHOOK_URL`, only when the workspace holds an enabled super admin; else the log only. A plain user's workspace never reaches the operator's channel.",
+      details: [
+        "A failed lookup leaves every workspace on the log: no push goes to an unconfirmed destination.",
+        "The transition is sent outside any open transaction, after the commit; a push that fails is logged and never touches the record. A process that dies between the commit and the send loses that push: the record and the Board are the truth."
+      ],
+      invariants: ["#7 Inverse loudness", "#12 Two tenant scopes"],
+      code: ["backend/pipeline/daily.py::_WorkspaceNotifiers", "backend/pipeline/daily.py::_send_transition", "backend/notify/__init__.py::notifier_for_workspace", "backend/repositories/user_meta_repo.py::webhooks_by_workspace"]
+    },
+    {
+      id: "SLACK", stage: "S5", kind: "external", x: 1020, y: 2120, w: 440, h: 90,
+      kicker: "SLACK INCOMING WEBHOOK", title: "One POST per URL", sub: "notify.deliver · at most one retry on 429 or 5xx",
+      summary: "Every push the class allows is posted once to each of the workspace's URLs; one bad URL never starves the next. Text is made inert at the one chokepoint. Delivery never raises.",
+      details: [
+        "A failed post to the operator's channel files one fixed phrase in the steward's issue log, never the URL or the text."
+      ],
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/notify/__init__.py::deliver", "backend/notify/__init__.py::SlackNotifier._post"]
+    },
+    {
+      id: "LOGLINE", stage: "S5", kind: "store", x: 560, y: 2260, w: 380, h: 90,
+      kicker: "ALWAYS FIRST", title: "The Log Record", sub: "TRANSITION ... / DIGEST ... (one line each)",
+      summary: "Every transition and every digest is logged once, before any push decision, whatever the class and however many URLs. A `LogNotifier` workspace gets only this.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/notify/__init__.py::LogNotifier"]
+    },
+    {
+      id: "DELIV", stage: "S5", kind: "store", x: 1020, y: 2260, w: 440, h: 90,
+      kicker: "LAST DELIVERY (USER WEBHOOKS ONLY)", title: "user_meta.slack_last_*", sub: "kind armed_call or digest",
+      summary: "After each armed-call push (loud or quiet) or digest POST to a user's own webhook, the pass records the outcome for every enabled user who saved that URL, in its own short commit and only when the connection is idle. Shown on the Settings page.",
+      details: [
+        "Not recorded: the operator's channel, the SPAC page, the health, crash and editions pages."
+      ],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/pipeline/daily.py::_delivery_recorder", "backend/repositories/user_meta_repo.py::record_slack_delivery"]
+    },
+
+    // STAGE 6
+    {
+      id: "LIVE", stage: "S6", kind: "ui", x: 84, y: 2480, w: 400, h: 100,
+      kicker: "GET /theses/{id}/call · WRITES NOTHING", title: "The Live Card", sub: "read_call -> call_for_thesis(record=False) · call cache",
+      summary: "Recomputed from the facts on every read (cached per workspace token). A live as-of (on or after the current night) reads the record clock with today's knowledge, so it can include facts a daytime run stored after the nightly; a past as-of is a history view on the public clock. Decisions are read up to the action day, so a fill logged this morning shows before tonight's pass.",
+      details: [
+        "It is never the record: it can differ from the night's `calls` row in both directions (newer facts, a fresh decision, a code change).",
+        "The cache key carries the as-of, the clock, `known_at`, the decisions bound and a workspace token that moves with the `calls` log, the decision log and the fact tables."
+      ],
+      invariants: ["#1 No lookahead", "#13 Pure assembler"],
+      code: ["backend/app/routers/theses.py::get_call", "backend/app/routers/theses.py::read_call", "backend/domain/market_time.py::serve_view", "backend/domain/market_time.py::serve_decisions_asof", "backend/app/call_cache.py::CallCache.get_or_compute"]
+    },
+    {
+      id: "RECREAD", stage: "S6", kind: "ui", x: 560, y: 2480, w: 380, h: 100,
+      kicker: "GET /theses?with_call=true&asof=D", title: "The Record in Effect", sub: "calls_repo.in_effect_for",
+      summary: "The nightly call of record in effect at D for each thesis: the row with the greatest (asof, seq) on or before D, one query, never recomputed. Its `record_asof` is earlier than D when no row was written for D.",
+      details: [],
+      invariants: ["#1 No lookahead", "#6 Explainability"],
+      code: ["backend/app/routers/theses.py::list_theses", "backend/repositories/calls_repo.py::in_effect_for"]
+    },
+    {
+      id: "DECIDE", stage: "S6", kind: "ui", x: 1020, y: 2480, w: 440, h: 100,
+      kicker: "POST /theses/{id}/decisions · THE USER'S OWN WORKSPACE", title: "Log a Take, Pass, Close or Void", sub: "post_decision · DecisionIn",
+      summary: "Logs a decision the user made elsewhere; nothing routes or blocks. Refused: a future date, a take while a position is open, a close with none open, a void with no target, of a void, or of a row already voided.",
+      details: [
+        "One open position per thesis. A mistake is undone by appending a void, never a delete; a voided row stays and grays."
+      ],
+      invariants: ["#5 Advisory only", "WB#1 Reversibility"],
+      code: ["backend/app/routers/theses.py::post_decision", "backend/app/routers/theses.py::list_decisions"]
+    },
+    {
+      id: "D_OVERRIDE", stage: "S6", kind: "decision", x: 1020, y: 2630, w: 440, h: 90,
+      kicker: "DECISION · THE GATE (UI)", title: "A Take While the Card Is Not Armed?", sub: "\"Override — log an early entry\"",
+      summary: "The server has no override action and never checks the state: a take is accepted in any state. The gate is the UI's friction copy on a not-Armed card, and the override is the ordinary take row with the platform's stance riding it.",
+      details: [
+        "The UI offers \"Act\" and \"Pass\" on an Armed card, \"Log exit\" and \"Note a pass\" on a Managing one (`frontend/src/components/DecisionActions.tsx`)."
+      ],
+      invariants: ["#5 Advisory only"],
+      code: ["backend/app/routers/theses.py::post_decision"]
+    },
+    {
+      id: "OVERRIDE", stage: "S6", kind: "event", x: 560, y: 2630, w: 380, h: 90,
+      kicker: "THE LOGGED OVERRIDE", title: "Take with a Not-Armed Stance", sub: "call_state · call_verdict on the row",
+      summary: "The row stores the state and verdict of the latest call of record at logging time (newest as-of, reconstructed rows included), not the live card the user was looking at. The disagreement is written down, never enforced.",
+      details: [
+        "The stance is display only; attribution re-derives it from the `calls` log."
+      ],
+      invariants: ["#5 Advisory only", "#6 Explainability"],
+      code: ["backend/repositories/calls_repo.py::latest_for_thesis", "backend/app/routers/theses.py::post_decision"]
+    },
+    {
+      id: "DLOG", stage: "S6", kind: "store", x: 560, y: 2760, w: 380, h: 90,
+      kicker: "APPEND ONLY · no_update TRIGGER", title: "operator_decision", sub: "decisions_repo.append",
+      summary: "One row per decision under the thesis's workspace: action, `decision_date` (valid time), security, shares, price, reason, `voids`, the stance and `recorded_at`. Never updated or deleted.",
+      details: [],
+      invariants: ["#1 No lookahead", "#5 Advisory only", "#12 Two tenant scopes"],
+      code: ["backend/repositories/decisions_repo.py::append", "backend/repositories/decisions_repo.py::list_for_thesis"]
+    },
+    {
+      id: "POSITION", stage: "S6", kind: "process", x: 84, y: 2760, w: 400, h: 90,
+      kicker: "READ BACK AS A POSITION", title: "Open Position -> Managing", sub: "decisions_repo.effective_position · derived_position",
+      summary: "The latest non-voided take or close with `decision_date <= asof` and `recorded_at <= known_at` decides: a take is an open position, a close none. The next live read, and the next nightly, assemble Managing for an open take.",
+      details: [
+        "A thesis with no decision row falls back to the stored `thesis.position_*` columns.",
+        "Armed to Managing is `record_only`: the nightly records it and pushes nothing."
+      ],
+      invariants: ["#1 No lookahead", "#5 Advisory only"],
+      code: ["backend/repositories/decisions_repo.py::effective_position", "backend/repositories/decisions_repo.py::derived_position", "backend/pipeline/call_for_thesis.py::_position"]
+    }
+  ],
+  edges: [
+    // Stage 1
+    { id: "e_PASS_ASOF", from: "IN_PASS", to: "D_ASOF", pts: [[484,125],[560,125]] },
+    { id: "e_ASOF_REFUSED", from: "D_ASOF", to: "REFUSED", label: "refused", labelPos: [980,115], pts: [[940,125],[1020,125]] },
+    { id: "e_ASOF_CATCHUP", from: "D_ASOF", to: "D_CATCHUP", label: "allowed", labelPos: [790,192], pts: [[750,170],[750,210]] },
+    { id: "e_CATCHUP_NOOP", from: "D_CATCHUP", to: "NOOP", label: "no-op", labelPos: [980,245], pts: [[940,255],[1020,255]] },
+    { id: "e_CATCHUP_ONTIME", from: "D_CATCHUP", to: "D_ONTIME", label: "run, lock held", labelPos: [820,322], pts: [[750,300],[750,340]] },
+    { id: "e_ONTIME_SKIP", from: "D_ONTIME", to: "SKIPPED", label: "yes", labelPos: [980,375], pts: [[940,385],[1020,385]] },
+    { id: "e_ONTIME_GATE", from: "D_ONTIME", to: "D_GATE", label: "no: ingest the thesis", labelPos: [850,500], pts: [[750,430],[750,580]] },
+
+    // Stage 2
+    { id: "e_GATE_WITHHELD", from: "D_GATE", to: "WITHHELD", label: "withhold", labelPos: [980,615], pts: [[940,625],[1020,625]] },
+    { id: "e_GATE_CARD", from: "D_GATE", to: "CARD", label: "record", labelPos: [522,615], pts: [[560,625],[484,625]] },
+    { id: "e_GATE_STAMPS", from: "D_GATE", to: "STAMPS", dashed: true, label: "health counted", labelPos: [1060,700], pts: [[940,655],[980,655],[980,765],[1020,765]] },
+    { id: "e_CARD_PRIOR", from: "CARD", to: "PRIOR", pts: [[484,655],[520,655],[520,765],[560,765]] },
+    { id: "e_PRIOR_SAME", from: "PRIOR", to: "D_SAMEASOF", pts: [[750,810],[750,970]] },
+    { id: "e_STAMPS_CALLS", from: "STAMPS", to: "CALLS_LOG", dashed: true, label: "beside the card, never compared", labelPos: [1340,1030], pts: [[1240,810],[1240,1240]] },
+
+    // Stage 3
+    { id: "e_SAME_CANON", from: "D_SAMEASOF", to: "D_CANON", label: "row for D exists", labelPos: [830,1082], pts: [[750,1060],[750,1100]] },
+    { id: "e_SAME_APPEND", from: "D_SAMEASOF", to: "APPEND", label: "none for D", labelPos: [1010,1120], pts: [[940,1015],[990,1015],[990,1215],[860,1215],[860,1240]] },
+    { id: "e_CANON_NOROW", from: "D_CANON", to: "NOROW", label: "identical", labelPos: [522,1135], pts: [[560,1145],[484,1145]] },
+    { id: "e_CANON_APPEND", from: "D_CANON", to: "APPEND", label: "differs", labelPos: [710,1218], pts: [[750,1190],[750,1240]] },
+    { id: "e_APPEND_CALLS", from: "APPEND", to: "CALLS_LOG", pts: [[940,1285],[1020,1285]] },
+
+    // Stage 4
+    { id: "e_APPEND_MOVE", from: "APPEND", to: "D_MOVE", label: "committed", labelPos: [800,1400], pts: [[750,1330],[750,1480]] },
+    { id: "e_APPEND_DIGEST", from: "APPEND", to: "DIGEST", dashed: true, label: "after the commit", labelPos: [300,1300], pts: [[560,1310],[46,1310],[46,1785],[84,1785]] },
+    { id: "e_MOVE_NOPUSH", from: "D_MOVE", to: "NOPUSH", label: "no move, or no baseline", labelPos: [522,1510], pts: [[560,1525],[484,1525]] },
+    { id: "e_MOVE_CLASS", from: "D_MOVE", to: "D_CLASS", label: "moved", labelPos: [790,1592], pts: [[750,1570],[750,1610]] },
+    { id: "e_CLASS_RECORDONLY", from: "D_CLASS", to: "RECORD_ONLY", label: "record_only", labelPos: [522,1645], pts: [[560,1655],[484,1655]] },
+    { id: "e_CLASS_LOUD", from: "D_CLASS", to: "LOUD", label: "armed / upgrade", labelPos: [980,1628], pts: [[940,1640],[1020,1640]] },
+    { id: "e_CLASS_QUIET", from: "D_CLASS", to: "QUIET", label: "downgrade / mixed / changed", labelPos: [880,1725], pts: [[940,1680],[980,1680],[980,1785],[1020,1785]] },
+    { id: "e_DIGEST_SEND", from: "DIGEST", to: "SEND_DIGEST", label: "pass end", labelPos: [330,1852], pts: [[284,1830],[284,1870]] },
+
+    // Stage 4 -> Stage 5
+    { id: "e_LOUD_DEST", from: "LOUD", to: "DEST", pts: [[1460,1655],[1500,1655],[1500,2035],[820,2035],[820,2120]] },
+    { id: "e_QUIET_DEST", from: "QUIET", to: "DEST", pts: [[1240,1830],[1240,2015],[780,2015],[780,2120]] },
+    { id: "e_RECORDONLY_DEST", from: "RECORD_ONLY", to: "DEST", dashed: true, label: "logged, never posted", labelPos: [600,1700], pts: [[484,1690],[510,1690],[510,2165],[560,2165]] },
+    { id: "e_SEND_DEST", from: "SEND_DIGEST", to: "DEST", pts: [[284,1960],[284,2190],[560,2190]] },
+
+    // Stage 5
+    { id: "e_DEST_SLACK", from: "DEST", to: "SLACK", label: "a webhook", labelPos: [980,2155], pts: [[940,2165],[1020,2165]] },
+    { id: "e_DEST_LOG", from: "DEST", to: "LOGLINE", label: "always", labelPos: [790,2242], pts: [[750,2210],[750,2260]] },
+    { id: "e_SLACK_DELIV", from: "SLACK", to: "DELIV", label: "a user's own URL", labelPos: [1320,2242], pts: [[1240,2210],[1240,2260]] },
+
+    // Stage 6
+    { id: "e_CALLS_RECREAD", from: "CALLS_LOG", to: "RECREAD", dashed: true, label: "row in effect at D", labelPos: [1100,2440], pts: [[1460,1285],[1520,1285],[1520,2450],[750,2450],[750,2480]] },
+    { id: "e_CARD_LIVE", from: "CARD", to: "LIVE", dashed: true, label: "same assembly, record=False", labelPos: [150,2460], pts: [[84,640],[30,640],[30,2530],[84,2530]] },
+    { id: "e_DECIDE_OVR", from: "DECIDE", to: "D_OVERRIDE", pts: [[1240,2580],[1240,2630]] },
+    { id: "e_OVR_YES", from: "D_OVERRIDE", to: "OVERRIDE", label: "yes", labelPos: [980,2665], pts: [[1020,2675],[940,2675]] },
+    { id: "e_OVR_NO", from: "D_OVERRIDE", to: "DLOG", label: "no: act, pass, exit, void", labelPos: [1120,2790], pts: [[1240,2720],[1240,2805],[940,2805]] },
+    { id: "e_OVERRIDE_DLOG", from: "OVERRIDE", to: "DLOG", pts: [[750,2720],[750,2760]] },
+    { id: "e_DLOG_POS", from: "DLOG", to: "POSITION", pts: [[560,2805],[484,2805]] },
+    { id: "e_POS_LIVE", from: "POSITION", to: "LIVE", label: "next read", labelPos: [330,2670], pts: [[284,2760],[284,2580]] }
+  ],
+  scenarios: [
+    {
+      id: "into_armed",
+      name: "A card moves into Armed on tonight's pass",
+      tone: "good",
+      dot: "green",
+      summary: "Last night's row says Warming. Tonight's scheduled pass ingests cleanly, the card assembles Armed, and the thesis holds no row for tonight, so one row appends with `ingest_fresh` true and `run_kind` `cron`. After the commit the state move classifies `armed`: a loud push naming every armed name goes to each user's own webhook in the workspace (or the operator's channel for a workspace with a super admin and no user webhook), the log line is written first, and the delivery outcome is stored on each user's Settings page.",
+      steps: ["IN_PASS","D_ASOF","D_CATCHUP","D_ONTIME","D_GATE","CARD","PRIOR","D_SAMEASOF","APPEND","CALLS_LOG","D_MOVE","D_CLASS","LOUD","DEST","SLACK","LOGLINE","DELIV"],
+      edges: ["e_PASS_ASOF","e_ASOF_CATCHUP","e_CATCHUP_ONTIME","e_ONTIME_GATE","e_GATE_CARD","e_CARD_PRIOR","e_PRIOR_SAME","e_SAME_APPEND","e_APPEND_CALLS","e_APPEND_MOVE","e_MOVE_CLASS","e_CLASS_LOUD","e_LOUD_DEST","e_DEST_SLACK","e_DEST_LOG","e_SLACK_DELIV"]
+    },
+    {
+      id: "same_night_rerun",
+      name: "A second pass the same night, card unchanged",
+      tone: "warn",
+      dot: "gray",
+      summary: "The operator presses \"Run daily now\" after the nightly. The baseline is tonight's own row; the card is identical under `_canonical`, so nothing appends and, since the baseline is the same row, nothing moves and nothing is pushed. Had a late filing changed a trigger, one more row would append for the night, and only a state or verdict change would push.",
+      steps: ["IN_PASS","D_ASOF","D_CATCHUP","D_ONTIME","D_GATE","CARD","PRIOR","D_SAMEASOF","D_CANON","NOROW"],
+      edges: ["e_PASS_ASOF","e_ASOF_CATCHUP","e_CATCHUP_ONTIME","e_ONTIME_GATE","e_GATE_CARD","e_CARD_PRIOR","e_PRIOR_SAME","e_SAME_CANON","e_CANON_NOROW"]
+    },
+    {
+      id: "leaves_armed",
+      name: "The last armed name de-arms",
+      tone: "drop",
+      dot: "red",
+      summary: "A breakdown de-arms the card's only armed name and the card falls to Warming. The row appends; the move classifies `record_only` because its target is not Armed, so the notifier writes the log line and posts nothing. The user sees it on the card and in the record.",
+      steps: ["IN_PASS","D_ASOF","D_CATCHUP","D_ONTIME","D_GATE","CARD","PRIOR","D_SAMEASOF","APPEND","CALLS_LOG","D_MOVE","D_CLASS","RECORD_ONLY","DEST","LOGLINE"],
+      edges: ["e_PASS_ASOF","e_ASOF_CATCHUP","e_CATCHUP_ONTIME","e_ONTIME_GATE","e_GATE_CARD","e_CARD_PRIOR","e_PRIOR_SAME","e_SAME_APPEND","e_APPEND_CALLS","e_APPEND_MOVE","e_MOVE_CLASS","e_CLASS_RECORDONLY","e_RECORDONLY_DEST","e_DEST_LOG"]
+    },
+    {
+      id: "second_name_arms",
+      name: "A second name arms, verdict unchanged",
+      tone: "warn",
+      dot: "amber",
+      summary: "An Armed card gains a second armed name; the headline and its verdict stay the same. No state or verdict moved, so no transition is built and no loud upgrade is sent. After the commit the new name becomes this thesis's digest line; at the end of the pass the workspace gets one quiet digest, the name marked \"(re-arm)\" if an earlier honest row of the thesis had it armed.",
+      steps: ["IN_PASS","D_ASOF","D_CATCHUP","D_ONTIME","D_GATE","CARD","PRIOR","D_SAMEASOF","APPEND","CALLS_LOG","D_MOVE","NOPUSH","DIGEST","SEND_DIGEST","DEST","SLACK"],
+      edges: ["e_PASS_ASOF","e_ASOF_CATCHUP","e_CATCHUP_ONTIME","e_ONTIME_GATE","e_GATE_CARD","e_CARD_PRIOR","e_PRIOR_SAME","e_SAME_APPEND","e_APPEND_CALLS","e_APPEND_MOVE","e_MOVE_NOPUSH","e_APPEND_DIGEST","e_DIGEST_SEND","e_SEND_DEST","e_DEST_SLACK"]
+    },
+    {
+      id: "no_live_withheld",
+      name: "A cache-only run on a dev stack",
+      tone: "drop",
+      dot: "gray",
+      summary: "`--no-live` reads only the cache. Every thesis is withheld at the recording gate: no card, no row, no push, and the pass exits 0 because the withhold is by design. A thesis whose ingest raised, or whose every name errored, is withheld the same way but counts as missing.",
+      steps: ["IN_PASS","D_ASOF","D_CATCHUP","D_ONTIME","D_GATE","WITHHELD"],
+      edges: ["e_PASS_ASOF","e_ASOF_CATCHUP","e_CATCHUP_ONTIME","e_ONTIME_GATE","e_GATE_WITHHELD"]
+    },
+    {
+      id: "catch_up",
+      name: "A catch-up after the host was off",
+      tone: "warn",
+      dot: "purple",
+      summary: "The machine was asleep at `RUN_AT`; the sidecar wakes and runs `--catch-up` for the night. No finished live pass for it exists, so it runs under the lock. Theses holding an on-time row are skipped; the rest are ingested and recorded. A row written after 06:00 on the next weekday is late: the Scoreboard sets it aside, and any push for it says \"(asof D, recorded late)\".",
+      steps: ["IN_PASS","D_ASOF","D_CATCHUP","D_ONTIME","SKIPPED"],
+      edges: ["e_PASS_ASOF","e_ASOF_CATCHUP","e_CATCHUP_ONTIME","e_ONTIME_SKIP"]
+    },
+    {
+      id: "early_entry",
+      name: "The user logs an early entry on a Warming card",
+      tone: "warn",
+      dot: "amber",
+      summary: "The card is Warming. The user presses \"Override — log an early entry\" and posts a take. The server accepts it like any take; the row carries the latest recorded state and verdict (Warming, `not_yet`). The next live read sees an open position and assembles Managing; the next nightly records Managing and, since Managing is not Armed, pushes nothing.",
+      steps: ["DECIDE","D_OVERRIDE","OVERRIDE","DLOG","POSITION","LIVE"],
+      edges: ["e_DECIDE_OVR","e_OVR_YES","e_OVERRIDE_DLOG","e_DLOG_POS","e_POS_LIVE"]
+    },
+    {
+      id: "live_vs_record",
+      name: "The live card and the record disagree",
+      tone: "warn",
+      dot: "gray",
+      summary: "The morning after a night, the Board's record view shows the row in effect for the night. A daytime manual run then stores a new filing. `GET /theses/{id}/call` for the same night reads the record clock with today's knowledge and can show a different state; the record does not change until a pass appends.",
+      steps: ["CARD","LIVE","CALLS_LOG","RECREAD"],
+      edges: ["e_CARD_LIVE","e_CALLS_RECREAD"]
+    }
+  ],
+  dataRows: [
+    { src: "CallCard (assembled)", raw: "the whole card", col: "calls.card (jsonb), calls.state, calls.verdict, calls.asof, calls.thesis_id", note: "Appended only when no row exists for (thesis, as-of) or `_canonical` differs.", node: "APPEND" },
+    { src: "ThesisRunResult.ingested", raw: "per-name error, lock_busy, onboarding", col: "calls.ingest_fresh, calls.ingest_errors", note: "Fresh only with no errored, lock-held or onboarding name; errors = errored names.", node: "STAMPS" },
+    { src: "CallConfig, Settings.image_sha, --run-kind", raw: "dials, image SHA, flag", col: "calls.config_hash, calls.code_sha, calls.run_kind", note: "Outside the compare; `code_sha` null when unknown.", node: "STAMPS" },
+    { src: "baseline card and new card", raw: "state, verdict, entry_grade, armed_members, risk_signals", col: "TransitionEvent (from/to state, verdict, grade, armed count, armed names, reasons, timing)", note: "Built only on a state or verdict move; never stored.", node: "D_MOVE" },
+    { src: "calls (earlier honest armed rows)", raw: "card.armed_members", col: "DigestThesis.names / rearms", note: "Re-arm split, one read per pass.", node: "SEND_DIGEST" },
+    { src: "Slack POST outcome", raw: "HTTP status or exception", col: "user_meta.slack_last_* (kind armed_call or digest)", note: "User webhooks only.", node: "DELIV" },
+    { src: "POST /theses/{id}/decisions", raw: "action, decision_date, security_id, shares, price, reason, voids", col: "operator_decision row", note: "Append only; a void points at the row it undoes.", node: "DLOG" },
+    { src: "calls (newest row)", raw: "state, verdict", col: "operator_decision.call_state, call_verdict", note: "The recorded stance at logging time, not the live card's.", node: "OVERRIDE" },
+    { src: "Not written", raw: "the live card from GET /theses/{id}/call", col: "(none)", note: "Cached in memory and on disk per workspace token; never appended to `calls`.", node: "LIVE", ignored: true }
+  ],
+  decisionRows: [
+    { stage: "Pass", name: "As-of allowed", cond: "Not older than the last expected night (unless --catch-up, --late-ok or --no-live); a market session (unless --no-live or --allow-non-session)", out: "Run, or refuse (exit 2) / sidecar no-op (exit 4)", dial: "--late-ok, --allow-non-session, ALPHADECK_CRON_AT", node: "D_ASOF" },
+    { stage: "Pass", name: "Catch-up guard", cond: "A finished live pass for D started at or after RUN_AT recorded for some thesis (and, with --retry-partial, missed none)", out: "No-op, else run under the lock", dial: "--catch-up, --retry-partial", node: "D_CATCHUP" },
+    { stage: "Thesis", name: "Catch-up skip", cond: "A non-reconstructed row for D recorded inside its on-time window", out: "Skip the thesis entirely", dial: "ALPHADECK_CRON_AT, the market zone", node: "D_ONTIME" },
+    { stage: "Thesis", name: "Recording gate", cond: "--no-live; the ingest raised; every name errored", out: "Withheld: no card, row or push", dial: "--no-live", node: "D_GATE" },
+    { stage: "Record", name: "Record if changed", cond: "No row for (thesis, D), or `_canonical` differs from the newest one", out: "Append one row; else nothing", dial: "Fixed", node: "D_SAMEASOF" },
+    { stage: "Push", name: "Transition", cond: "A baseline exists and its state or verdict differs", out: "TransitionEvent, sent after the commit", dial: "Fixed", node: "D_MOVE" },
+    { stage: "Push", name: "Push class", cond: "Target state; grade and armed-name directions on an armed-to-armed move", out: "record_only, armed, upgrade, downgrade, mixed, changed", dial: "Fixed (`notify/policy.py`)", node: "D_CLASS" },
+    { stage: "Push", name: "Digest line", cond: "Baseline and card both Armed; a name armed now and not on the baseline; not already listed by a loud push", out: "One name on the workspace's pass-end digest", dial: "Fixed", node: "DIGEST" },
+    { stage: "Push", name: "Destination", cond: "Users' own webhooks; else the operator's URL if the workspace has an enabled super admin; else none", out: "Slack adapter or log only", dial: "user_meta.slack_webhook_url, SLACK_WEBHOOK_URL", node: "DEST" },
+    { stage: "Decision", name: "Decision validity", cond: "Date not in the future; take needs flat, close needs open; void needs a real, unvoided, non-void target", out: "Row appended, else 422", dial: "Fixed", node: "DECIDE" }
+  ],
+  codeRows: [
+    { resp: "Pass entry, refusals, catch-up guard, lock", mod: "backend/pipeline/daily.py", sym: "main, past_asof_refusal, non_session_refusal, _catch_up_is_noop, EXIT_NOT_A_SESSION", node: "D_ASOF" },
+    { resp: "On-time window and the night's runs", mod: "backend/pipeline/night_coverage.py, backend/pipeline/cron_run_log.py", sym: "on_time_theses, read_on_time_theses, night_timing, is_late, already_ran_live, night_fully_recorded", node: "D_ONTIME" },
+    { resp: "Per-thesis loop: gate, assemble, baseline, record, push, digest", mod: "backend/pipeline/daily.py", sym: "_run_daily_loop, _catch_up_skip_set, _WorkspaceNotifiers, _send_transition, _push_timing, _delivery_recorder, _failed_to_record, _partial_night", node: "D_GATE" },
+    { resp: "Assembly without writing", mod: "backend/pipeline/call_for_thesis.py", sym: "call_for_thesis, _position", node: "CARD" },
+    { resp: "The call of record", mod: "backend/repositories/calls_repo.py", sym: "record_if_changed, _canonical, append, latest_at_or_before, latest_for_thesis, in_effect_for", node: "D_SAMEASOF" },
+    { resp: "Transition enrichment and the digest", mod: "backend/pipeline/push_policy.py", sym: "transition_event, armed_ids, covers_names, newly_armed, digest_entry, ever_armed, split_rearms, send_digest", node: "D_MOVE" },
+    { resp: "Push class", mod: "backend/notify/policy.py", sym: "classify, LOUD_KINDS, grade_rank", node: "D_CLASS" },
+    { resp: "Events, notifiers, delivery", mod: "backend/notify/__init__.py", sym: "TransitionEvent, DigestEvent, SlackNotifier, LogNotifier, notifier_for_workspace, deliver", node: "DEST" },
+    { resp: "Destinations and last delivery", mod: "backend/repositories/user_meta_repo.py", sym: "webhooks_by_workspace, record_slack_delivery", node: "DELIV" },
+    { resp: "Live read, record read, decisions", mod: "backend/app/routers/theses.py", sym: "get_call, read_call, list_theses, post_decision, list_decisions", node: "LIVE" },
+    { resp: "Serve clock", mod: "backend/domain/market_time.py", sym: "serve_view, serve_decisions_asof, market_clock", node: "LIVE" },
+    { resp: "Decision log and position", mod: "backend/repositories/decisions_repo.py", sym: "append, list_for_thesis, derived_position, effective_position", node: "DLOG" }
+  ],
+  doc: {
+    title: "Record and push flowchart",
+    lead: [
+      "What happens to an assembled call, traced from the code: which nights and theses a pass records, the recording gate, what `calls_repo.record_if_changed` counts as a change, how a state or verdict move becomes a loud, quiet or never-sent push, the pass-end digest, where each workspace's pushes go, and how the live card, the record and the user's decision log relate. Read this companion beside the interactive chart, [record-and-push.html](./record-and-push.html); the owning docs are `docs/FEED_LOOP.md` and `docs/BOARD.md`.",
+      "In one line: a healthy night appends one row per thesis (a same-night re-run appends only when the card changed); a push follows only a state or verdict move, after the commit, and only a move into Armed or an armed upgrade is loud; every move to a non-Armed state is logged and never sent.",
+      "Upstream, the `call-assembly` chart covers everything before the `CallCard`; [breakout-to-call.md](./breakout-to-call.md) follows one signal family through to the card."
+    ],
+    dataColumn: "Stored column or event field",
+    access: {
+      head: ["Route, control, or CLI", "Who", "Enforced by"],
+      rows: [
+        ["The nightly record and push (`pipeline.daily`)", "Machine (cron sidecar, prod only); a manual run by the operator", "`_run_daily_loop`; `calls_repo.record_if_changed`; `notify.policy`"],
+        ["`GET /theses/{id}/call` (live card)", "The card's user, own workspace", "`get_thesis_or_404`; writes nothing"],
+        ["`GET /theses?with_call=true&asof=` (record in effect)", "The user, own workspace", "`calls_repo.in_effect_for`"],
+        ["`POST /theses/{id}/decisions` (take, pass, close, void; the override)", "The card's user, own workspace", "`post_decision`; append only"],
+        ["Own Slack webhook", "Each user, Settings page", "`user_meta.slack_webhook_url`; `notifier_for_workspace`"],
+        ["Operator's channel (`SLACK_WEBHOOK_URL`)", "Operator, by env; reached only by a workspace with an enabled super admin", "`notifier_for_workspace`"]
+      ]
+    },
+    settings: {
+      head: ["Setting or flag", "Owner", "Read by"],
+      rows: [
+        ["`ALPHADECK_CRON_AT` (`Settings.cron_run_at`)", "Operator, compose env", "Past-as-of refusal, catch-up guard, on-time window"],
+        ["`SLACK_WEBHOOK_URL` (`Settings.slack_webhook_url`)", "Operator, compose env", "`notifier_for_workspace`, `get_notifier`"],
+        ["`ALPHADECK_IMAGE_SHA` (`Settings.image_sha`)", "Image build", "`calls.code_sha`"],
+        ["`user_meta.slack_webhook_url`", "Each user, Settings page", "`webhooks_by_workspace`"],
+        ["`--run-kind`, `--catch-up`, `--retry-partial`, `--late-ok`, `--allow-non-session`, `--no-live`", "Cron sidecar or the operator", "`pipeline.daily.main`"],
+        ["`DEFAULT_CONFIG` (`domain/config.py`)", "Operator, by PR with a rule-log entry", "The pass's one `cfg` and `calls.config_hash`"]
+      ]
+    },
+    limits: [
+      "A transition needs a state or verdict move. An armed card whose grade or armed-name count changes with the same verdict builds no event: a new name reaches the user only through the digest, and a name dropped while the headline verdict holds is not pushed at all.",
+      "A thesis's first-ever call has no baseline, so it is never pushed, even when it is Armed.",
+      "Every move to a non-Armed state is record-only, including Armed to Managing after a logged take and the de-arm of a card's last armed name.",
+      "A push is sent after its record commits; a process that dies in between loses that push, and the next pass does not resend it (the baseline is the committed row).",
+      "The decision row's stance is the newest recorded row, which can lag the live card the user acted on until the next pass.",
+      "The server has no override action and never checks the state on a take; the gate is the UI's friction copy plus the stance on the row.",
+      "The live card is never the record: it reads today's knowledge for a live as-of and can differ from the night's row."
+    ],
+    questions: [
+      "The card was Warming last night and is identical tonight. Does tonight's scheduled pass write a row? (Yes: no row exists for tonight, so the first pass appends; only a same-night re-run with an identical card writes nothing.)",
+      "An Armed card gains a second armed name and its verdict stays `core_entry`. What is sent? (No transition push; one quiet pass-end digest line for the new name, marked \"(re-arm)\" if it was armed on an earlier honest row.)",
+      "A card goes from Armed to Warming after a breakdown. Is anyone told? (Only the log: the move classifies `record_only` and is never posted.)",
+      "A workspace has no user webhook and no super admin. Where does its loud push go? (The log only; the operator's channel is reached only by a workspace with an enabled super admin.)",
+      "A user logs a take on a Warming card. What is stored, and what changes? (One `operator_decision` take row with the latest recorded state and verdict; the next read assembles Managing, and the nightly records it without a push.)",
+      "Does `GET /theses/{id}/call` ever write to `calls`? (No: it recomputes with `record=False`; `pipeline.daily` and `pipeline.backfill` append through `record_if_changed`, and the `pipeline.run` CLI appends without the compare.)"
+    ],
+    related: [
+      "- Interactive flowchart: [record-and-push.html](./record-and-push.html)",
+      "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",
+      "- Upstream: the `call-assembly` chart (everything before the `CallCard`); [breakout-to-call.md](./breakout-to-call.md)",
+      "- Owning repo docs: `docs/FEED_LOOP.md`, `docs/BOARD.md`, `docs/CRON_SIDECAR.md`, `docs/SCOREBOARD.md`, `docs/INVARIANTS.md`"
+    ]
+  }
+};
+</script>
+<script src="./_assets/stamps.js"></script>
+<script src="./_assets/flowchart.js"></script>
+</body>
+</html>

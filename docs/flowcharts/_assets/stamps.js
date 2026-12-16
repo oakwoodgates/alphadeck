@@ -55,6 +55,12 @@ window.FLOWCHART_STAMPS = {
     "count": 51,
     "changed": []
   },
+  "record-and-push": {
+    "state": "verified",
+    "date": "2026-12-16",
+    "count": 13,
+    "changed": []
+  },
   "schedule-13d-13g": {
     "state": "verified",
     "date": "2026-12-16",
