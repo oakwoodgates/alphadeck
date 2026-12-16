@@ -1,31 +1,9 @@
-"""Annual-cover shares for the DARK names (Retrieval Slice 1) — 20-F/40-F, FLAG-only by construction.
+"""Shares outstanding from a 20-F or 40-F cover, for a foreign private issuer with no 10-K/10-Q.
 
-A basket name with NO 10-K/10-Q (a foreign private issuer) gets an honest, current shares-outstanding
-count — and therefore a market cap — from the cover of its latest annual foreign filing (20-F or 40-F),
-at tier FLAG, carrying its located cover passage and its age. Roughly a fifth of a real basket was dark
-this way. The rules below are canon in ``docs/EXTRACTOR_ANNUAL.md`` ("The annual-cover path"); the
-dated measurement that established them is PR #221, and the values are pinned in
-``tests/ingest/test_annual_shares.py`` + its fixtures — the tests are the oracle, not a prose doc.
-
-THE STRUCTURAL BOUND — why this is its own module, not a branch inside ``extract_facts``: the periodic
-extractor's confirm-and-go gate (``extract.py::_shares``) passes when the cover as-of >= the period end,
-which is TRUE BY SEC FORM INSTRUCTION on every annual cover ("…as of the close of the period covered by
-the annual report") while the value is a fiscal year or more old (measured 204-569 days; PR #221). An annual filer routed
-through it would pre-fill a year-old count at the lowest-friction tier. This module is structurally
-unable to do that: the pre-fill tier's token appears NOWHERE in this file (a source-scan test asserts
-it — the display-signals idiom), and every emitted fact is ``Tier.FLAG`` — the operator ratifies, always.
-
-FAIL CLOSED: no cover-instruction match (PRIMARY or SECONDARY) -> NO value. Never a looser pattern, and
-never companyfacts alone — a fact without its located passage would break the no-passage-no-fact contract
-the operator chose (Option B). Two STRICT instructions, tried in order: the class-enumeration primary and
-the direct-count secondary (PBM). PBM is the discriminator: its cue-lookalike is an EPS note ~400k chars
-deep ("number of outstanding shares - basic and diluted", which lacks "the issuer's" and so matches
-NEITHER instruction), while its real cover ("The number of the issuer's outstanding common shares … was
-2,293,277") is read by the secondary — the deep lookalike must stay unmatched. THE INLINE EXCEPTION
-(decision D5): when the cover's own inline XBRL tags its count per class of common stock (NVO's A and B
-shares), two or more such classes, each printed on the cover, are offered as their SUM, still flagged
-``multi-value-cover`` so the steward ratifies (``_inline_classes``). Deterministic parse only
-(#3): no LLM anywhere on this path.
+Every fact is ``Tier.FLAG`` and carries its located cover passage: a cover count can be a year or
+more old, so it is never pre-filled. No match of the SEC cover instruction means no value, never
+companyfacts alone. The ADS ratio is read where stated, else the cap is withheld. Deterministic
+parse, no model (invariant #3). Rules: ``docs/EXTRACTOR_ANNUAL.md``.
 """
 
 from __future__ import annotations
@@ -64,32 +42,29 @@ from ingest.edgar.share_age import apply_age_limit
 from ingest.edgar.submissions import fetch_submissions, filings_of
 
 # The SEC form instruction ITSELF — the discriminator between a real annual cover and a footnote
-# lookalike. VALIDATED against all 48 dark names (spec §4 / answer key §6); every arm is load-bearing:
-# - `issuer` OR `registrant`: a 40-F cover reads "of the Registrant's classes" (OGI, CRLBF, DRUG)
-#   where a 20-F reads "of the issuer's classes" — a draft matching only `issuer` silently dropped
-#   three real names, invisibly (#9).
-# - `each of` is OPTIONAL: OGI and DRUG omit it; CRLBF and the 20-Fs include it.
+# lookalike. Every arm is load-bearing:
+# - `issuer` OR `registrant`: a 40-F cover reads "of the Registrant's classes" where a 20-F reads
+#   "of the issuer's classes"; matching only `issuer` silently drops names (invariant #9).
+# - `each of` is OPTIONAL: some covers omit it.
 # - `\W{0,3}s` for the possessive: the apostrophe survives tag-stripping as `'`, `’`, or a space, and
-#   EHVVF renders `issuer&rsquo;s` — only ``clean_filing_text``'s html.unescape normalizes it.
-# Run it against ``clean_filing_text`` output ONLY, and do not narrow it: a "simplified" version
-# silently dropped four real names during validation.
+#   `issuer&rsquo;s` is normalized only by ``clean_filing_text``'s html.unescape.
+# Run it against ``clean_filing_text`` output ONLY, and do not narrow it: a narrower version drops
+# real names silently.
 _COVER_INSTRUCTION_RE = re.compile(
     r"outstanding shares of (?:each of )?the (?:issuer|registrant)\W{0,3}s classes", re.IGNORECASE
 )
 # The SECONDARY cover instruction — the DIRECT-COUNT phrasing some FPIs use instead of enumerating
-# classes: "The number of the issuer's outstanding common shares as of March 31, 2026 was 2,293,277"
-# (PBM). Tried ONLY when the primary fails (the `or` short-circuits, so the primary names are untouched),
-# and just as strict/fail-closed: it requires "the issuer's|registrant's outstanding … shares", so PBM's
-# deep EPS lookalike ("number of outstanding shares - basic and diluted", which lacks "the issuer's") does
-# NOT match. Validated live across all 48 dark names: recovers PBM and nothing else (43 primary + PBM =
-# 44/44 annual filings; no dark name matches BOTH, so the fallback order can never mis-pick).
+# classes: "The number of the issuer's outstanding common shares as of March 31, 2026 was
+# 2,293,277". Tried ONLY when the primary fails, and just as strict: it requires "the
+# issuer's|registrant's outstanding … shares", so an EPS note's "number of outstanding shares -
+# basic and diluted" does NOT match.
 _COVER_INSTRUCTION_ALT_RE = re.compile(
     r"number of the (?:issuer|registrant)\W{0,3}s outstanding (?:common |ordinary )?shares",
     re.IGNORECASE,
 )
 
-# A share count with grouped thousands — BOTH separators: `385,417,665` and NVS's European-convention
-# `1 908 151 679` (answer key Finding C). The leading `\b` keeps a match from starting mid-number,
+# A share count with grouped thousands — BOTH separators: `385,417,665` and the European-convention
+# `1 908 151 679`. The leading `\b` keeps a match from starting mid-number,
 # which also keeps 4-digit years inert ("December 31, 2025" cannot match: `\d{1,3}` never spans the
 # year and no digit triplet follows its separator).
 _COUNT_RE = re.compile(r"\b\d{1,3}(?:[,\s ]\d{3})+\b")
@@ -101,18 +76,18 @@ _EXCERPT_PRE_CHARS = 60
 _EXCERPT_TAIL_CHARS = 140
 
 # ---------------------------------------------------------------------------------------------------------
-# the ADS ratio (spec §10) — apply where READ, SUPPRESS where not
+# the ADS ratio — apply where READ, SUPPRESS where not
 # ---------------------------------------------------------------------------------------------------------
 # The cover states ORDINARY shares; the price feed carries the ADS price. Ratios measured from the
-# filings' own words run 1:1 up to 120:1 — a raw shares×price overstates the cap N-fold, and the mid-size
-# errors (2x, 5x) are exactly the ones the operator's market-cap intuition does NOT catch. Detection can
-# never be proven complete, so the rule is fail-closed one layer down from the cover cue: a READ ratio is
-# applied; ADR evidence WITHOUT a defensible ratio (missing / fractional / CONFLICTING statements)
-# suppresses the cap; no evidence at all computes 1:1 with the assumption recorded. Better detection later
-# moves a name from suppressed→correct, never from wrong→right.
+# filings' own words vary widely — a raw shares×price overstates the cap N-fold, and the mid-size
+# errors (2x, 5x) are the ones market-cap intuition does NOT catch. Detection can never be proven
+# complete, so the rule is fail-closed: a READ ratio is applied; ADR evidence WITHOUT a defensible
+# ratio (missing, unreadable or CONFLICTING statements) suppresses the cap; no evidence at all
+# computes 1:1 with the assumption recorded. Better detection moves a name from suppressed to
+# correct, never from wrong to right.
 
 # Word numbers, compounds ("four hundred", "thirty two thousand and five hundred") and fractions ("one-tenth of
-# one") are read by ``ingest/edgar/ads_ratio.parse_ratio_phrase`` (W4), exactly.
+# one") are read by ``ingest/edgar/ads_ratio.parse_ratio_phrase``, exactly.
 
 # the number-phrase chunk each arm captures: lazily up to the word "share(s)"
 _NP = r"(.{1,40}?)\s*(?:new\s+)?(?:ordinary|common|equity|Ordinary|Common)?\s*[Ss]hares?\b"
@@ -172,9 +147,9 @@ def ads_reading_at(
     has_f6_filing: bool,
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
 ) -> AdsReading | None:
-    """The annual filing's ADS reading for a count dated ``at`` (``_detect_ads_ratio``): W3's 6-K count takes the
-    20-F's ratio IN FORCE ON THE 6-K'S DATE, a change between the two dates included. ``None`` when the cover
-    instruction is not located (no registration block to read)."""
+    """The annual filing's ADS reading for a count dated ``at`` (``_detect_ads_ratio``), so a later
+    6-K count takes the ratio in force on its own date. ``None`` when the cover instruction is not
+    located (no registration block to read)."""
     m = _COVER_INSTRUCTION_RE.search(annual_text) or _COVER_INSTRUCTION_ALT_RE.search(annual_text)
     if m is None:
         return None
@@ -190,13 +165,14 @@ def ads_reading_in(
     return _detect_ads_ratio(text, 0, False, cfg, at)
 
 
-# --- the share basis a cover count is stated on (migration 0229, ``domain.ads.count_scale``) ----------------------
+# --- the share basis a cover count is stated on (``domain.ads.count_scale``) ---------------------
 #
-# A filing made after a split often states a count DATED before the split already on the post-split basis (SMX's
-# 20-F cover: "On December 31, 2025, the issuer had 1,795,943 Ordinary Shares … (post-4.8828125:1 reverse stock
-# split effective February 17, 2026)"). The extractor sets ``count_basis_date`` only when the count's own located
-# cover passage says post-split AND names the split's date; post-split wording with no readable date is flagged
-# ``count-basis-unread`` and sets nothing (the cap then stays withheld until the steward settles it).
+# A filing made after a split often states a count DATED before the split already on the post-split
+# basis ("On December 31, 2025, the issuer had 1,795,943 Ordinary Shares … (post-4.8828125:1 reverse
+# stock split effective February 17, 2026)"). The extractor sets ``count_basis_date`` only when the
+# count's own located cover passage says post-split AND names the split's date; post-split wording
+# with no readable date is flagged ``count-basis-unread`` and sets nothing (the cap then stays
+# withheld until the steward settles it).
 COUNT_BASIS_UNREAD = "count-basis-unread"
 _POST_SPLIT_RE = re.compile(
     r"\bpost[-\s]+(?:[\d.,]+\s*(?::|-?\s*for\s*-?|to)\s*[\d.,]+\s+)?(?:(?:reverse|forward)\s+)?"
@@ -239,19 +215,10 @@ def _detect_ads_ratio(
     cfg: ExtractorConfig,
     count_date: date,
 ) -> AdsReading:
-    """The ADS reading of the CLEANED annual text for a count dated ``count_date`` (``AdsReading``).
-
-    Evidence = any ratio-shaped phrase, an ADS/ADR mention inside the cover's securities-registered block, or an
-    F-6-family filing on record (a POSITIVE signal only: its absence never implies "not an ADR").
-
-    THE RATIO IN FORCE ON THE COUNT'S DATE (W4, S17): every cap path divides the count by the ratio and then by the
-    listed splits between the count's date and the close (``domain.ads.ads_divisor``), and the split list carries
-    an ADS ratio change as the ADS's own split. So a readable change (``ads_ratio.read_changes``) on or before the
-    count's date sets the ratio (its NEW side: LGHL's 32,500 of 2025-11-26 over its stale registration row's 1);
-    one after it leaves its OLD side in force and records its date (BWAY: 2 on 2025-12-31, changing 2026-03-03).
-    A plain statement equal to a side of a stated change is history (explained); any other distinct value is a
-    conflict. A ratio above ``annual_ads_ratio_max`` needs its words and digits both stated and agreeing, and never
-    exceeds ``annual_ads_ratio_ceiling``; one below ``annual_ads_ratio_floor`` is unread.
+    """The ADS reading of the cleaned text for a count dated ``count_date``. Evidence: a ratio
+    phrase, an ADS mention in the cover's registration block, or an F-6 on file. The ratio in force
+    on that date wins (a later change leaves the old side); another distinct value is a conflict;
+    one out of bounds is unread.
     """
     sr = text.lower().find(_SR_ANCHOR)
     if 0 <= sr < cue_start and cue_start - sr <= _SR_MAX_SPAN:
@@ -327,9 +294,10 @@ def _detect_ads_ratio(
             hits,
         )
     if changes.loose and not changes.changes:
-        # a ratio change the reader can neither order nor date, and no readable change beside it: the ratio in
-        # force on the count's date is unknown (the issue log's cut LGHL quote: "from one (1) ADS representing one (1)
-        # Class A ordinary shares to one (1) ADS representing thirty two thousand and five hundred (32,500)")
+        # a ratio change the reader can neither order nor date, and no readable change beside it:
+        # the ratio in force on the count's date is unknown ("from one (1) ADS representing one (1)
+        # Class A ordinary shares to one (1) ADS representing thirty two thousand and five hundred
+        # (32,500)", with no date)
         return _unread(
             f'a ratio-change sentence cannot be read with its date ("{changes.loose[0][3][:160]}")',
             hits,
@@ -442,7 +410,7 @@ def _detect_ads_ratio(
 
 
 # The cover's class axes: a us-gaap filer tags a cover count per StatementClassOfStockAxis member, an IFRS
-# filer per ClassesOfShareCapitalAxis member (NVO's A and B shares, AZN's ordinary and preference shares).
+# filer per ClassesOfShareCapitalAxis member (A and B shares, or ordinary and preference shares).
 _CLASS_AXES = frozenset({"StatementClassOfStockAxis", "ClassesOfShareCapitalAxis"})
 
 
@@ -460,14 +428,10 @@ class _InlineClasses:
 
 
 def _inline_classes(raw: str, report_date: date, printed: list[float]) -> _InlineClasses | None:
-    """THE INLINE PER-CLASS COVER (decision D5): the annual document's own
-    ``dei:EntityCommonStockSharesOutstanding`` facts at the period of report, one per member of a class axis
-    (``_CLASS_AXES``). Counted: each class of common stock. Set aside, never summed: a preferred class, an ADR
-    line, warrants, a fully diluted figure, exchangeable units (``inline_xbrl.set_aside_reason``; AZN's 50,000
-    redeemable preference shares). ``None``, so the printed reading stands, unless two or more classes are
-    counted and each counted figure is printed in the cover segment (``printed``: the passage shows what is
-    summed); also ``None`` when a class is tagged twice with two figures, a fact sits on another axis, or an
-    undimensioned count beside the classes is not their total."""
+    """The per-class cover counts the inline XBRL tags at ``report_date``: classes of common stock
+    counted, others set aside (``inline_xbrl.set_aside_reason``). ``None`` unless two or more
+    classes are counted, each in ``printed``; also ``None`` for a class tagged with two figures, a
+    fact on another axis, or an undimensioned count that is not their total."""
     ctx = ix.read_contexts(raw)
     facts = [
         f
@@ -500,10 +464,11 @@ def _inline_classes(raw: str, report_date: date, printed: list[float]) -> _Inlin
     return classes
 
 
-# THE PRINTED CLASSES (steward W1, 2026-11-30): a cover that prints each class beside its own count ("191,525,129
-# Ordinary Shares and 1,499,800 Class F Shares", LAES; "426,129,798 Class A Shares 261,425,110 Class B Shares", GRFS)
-# names its classes in words, whatever its inline XBRL calls them (GRFS tags its Class B as
-# ``ifrs-full:PreferenceSharesMember``). The words after a count, up to "shares" or "stock", name its class.
+# THE PRINTED CLASSES: a cover that prints each class beside its own count ("191,525,129 Ordinary
+# Shares and 1,499,800 Class F Shares"; "426,129,798 Class A Shares 261,425,110 Class B Shares")
+# names its classes in words, whatever its inline XBRL calls them (a Class B can be tagged
+# ``ifrs-full:PreferenceSharesMember``). The words after a count, up to "shares" or "stock", name
+# its class.
 _PRINTED_CLASS_RE = re.compile(
     r"^\s*(?:shares of (?:the (?:issuer|registrant)['’]s )?)?((?:[A-Za-z][\w’'-]*[\s,]+(?:and\s+)?){0,7}?)"
     r"(shares?|stock)\b",
@@ -526,12 +491,10 @@ class _Printed:
 
 
 def _printed_classes(segment: str) -> _Printed | None:
-    """The classes the cover prints, each beside its own count, or None unless it prints two or more distinct classes
-    of common stock and names no class twice (a class printed at two dates is a dating question, not a class one).
-
-    A printed count equal, exactly, to the sum of all the others is their total ("156,145,167 ordinary shares ...
-    being the sum of 129,146,306 Class B ordinary shares ... and 26,998,861 Class A ordinary shares", HSAI): never a
-    class of its own, never added to its parts; it is kept beside them as a check (``_Printed.total``).
+    """The classes the cover prints, each beside its own count, or None unless it prints two or more
+    distinct classes of common stock and names no class twice. With three or more counts, one equal
+    to the sum of the others is their total ("... being the sum of ..."): never a class, kept as
+    ``_Printed.total``.
     """
     found = _printed_found(segment)
     total = next(
@@ -546,9 +509,8 @@ def _printed_classes(segment: str) -> _Printed | None:
 
 
 def _printed_letter(segment: str) -> str | None:
-    """The one class letter every count the cover prints is named by, or None. DCX prints "19,560,823 class A ordinary
-    shares issued and 19,560,821 class A ordinary shares outstanding": one class, so its count pairs with the
-    statements' Class A, never with all their classes summed (steward W2)."""
+    """The one class letter every count the cover prints is named by, or None: such a count pairs
+    with the statements' class of that letter, never with all their classes summed."""
     found = _printed_found(segment)
     letters = {c.letter for c in found}
     if not found or len(letters) != 1 or None in letters:
@@ -564,8 +526,9 @@ def _printed_found(segment: str) -> list[ce.ShareClass]:
     found: list[ce.ShareClass] = []
     for n in _COUNT_RE.finditer(seg):
         if _INCLUDED_COUNT_RE.search(seg[max(0, n.start() - 30) : n.start()]):
-            # a count the cover says the one before includes is a part of it, never a class (steward W2: TOYO's
-            # "including 1,046,957 unvested restricted shares", LZM's "includes 1,725,000 ... held in escrow")
+            # a count the cover says the one before includes is a part of it, never a class
+            # ("including 1,046,957 unvested restricted shares", "includes 1,725,000 ... held in
+            # escrow")
             continue
         m = _PRINTED_CLASS_RE.match(seg[n.end() : n.end() + 120])
         if m is None:
@@ -596,7 +559,7 @@ def _economics(
 
 @dataclass(frozen=True)
 class _StatementsCheck:
-    """The cover checked against the filing's own financial statements (steward W2, ``cover_statements``): the
+    """The cover checked against the filing's own financial statements (``cover_statements``): the
     verdict, and the value it offers (the cover's, the statements' outstanding count weighed like the cover, or
     None)."""
 
@@ -611,14 +574,10 @@ def _w2_cover(
     cover_value: float | None,
     printed_letter: str | None = None,
 ) -> tuple[list[cs.CoverClass], list[str] | None, float | None]:
-    """The cover's counts to pair with the statements, keyed like the statements' tags: through the cover's own
-    inline members (GRFS prints "Class A Shares" but tags ``ifrs-full:OrdinarySharesMember``, as its statements do).
-    With W1's classes: each class matched to the one inline cover count of the same value, and ``keys`` gives each
-    class's key in W1's order; a class with no single match leaves the classes compared as one total (``keys`` None),
-    and when the cover's own tags sum to another figure, that figure is returned third (the classes read from the
-    printed cover are not what the cover tags). Without: the one count, or the inline classes that sum to it; a
-    single count the cover's words name as one lettered class (``printed_letter``, DCX's Class A) is that class.
-    ``report_date`` here is the date the cover's own counts are tagged at (``_cover_instant``).
+    """(cover classes, ``keys``, tagged total) to pair with the statements, keyed through the
+    cover's inline members (tagged at ``report_date``). With ``classes``: each matched to the one
+    inline count of its value, else one total and the inline sum when it differs. Without: the
+    inline classes summing to ``cover_value``, the ``printed_letter`` class, or one count.
     """
     inline = cs.read_cover_classes(raw, report_date) if raw is not None else None
     if classes is not None:
@@ -644,9 +603,9 @@ def _w2_cover(
 
 
 def _cover_instant(raw: str | None, report_date: date) -> date:
-    """The date the cover's own counts are tagged at: the period of report when the cover tags a count there, else
-    the one later date it tags them at (XNDU's 20-F for 2025 tags its post-listing classes at 2026-04-02, when its
-    statements show the shell's single share). The statements are read at the same date, never another.
+    """The date the cover's own counts are tagged at: the period of report when the cover tags a
+    count there, else the one other date it tags them at (a cover can tag post-listing classes after
+    the period end). The statements are read at the same date, never another.
     """
     if raw is None:
         return report_date
@@ -674,12 +633,11 @@ def _statements_check(
     weighting: ce.Weighting | None = None,
     at: date | None = None,
 ) -> _StatementsCheck | None:
-    """Pair the cover with the statements' outstanding and issued counts, read the cover's own wording, and decide
-    (``cover_statements.decide``). A reconciled cover offers the statements' outstanding count per class, weighed by
-    the same words as the cover (``class_economics.weigh``): a class the words do not decide leaves no value. A class
-    the weighing leaves out (weight 0, or a token class) is not compared: it is not in the count (WSHP's trust-held
-    Class B, which its balance sheet shows as nil). ``at``: the date of the count offered (steward W3: the date its
-    own sentence prints, or the cover tags' date for a bare count); the statements are read there and nowhere else.
+    """Pair the cover with the statements' counts and decide (``cover_statements.decide``). A
+    reconciled cover offers the statements' outstanding count per class, weighed like the cover; two
+    or more unweighed classes leave no value. A class the weighing leaves out is not compared.
+    ``at``: the offered count's date (default: the cover tags' date); the statements are read there
+    only.
     """
     at = at if at is not None else _cover_instant(raw, report_date)
     cover, keys, tagged = _w2_cover(raw, at, classes, cover_value, _printed_letter(segment))
@@ -695,8 +653,8 @@ def _statements_check(
         else:
             left_out = []
     if tagged is not None:
-        # PRE prints "16,874,089 ordinary shares ..., being the sum of 15,293,117 Class A ... 1,580,972 Class B":
-        # a total beside its parts reads as three classes. The cover's own tags say otherwise: no value.
+        # a printed total beside its parts can read as extra classes; the cover's own tags say
+        # otherwise: no value.
         note = (
             f"The classes read from the printed cover sum to {cover[0].value:,.0f}, but the cover's own inline XBRL "
             f"tags {tagged:,.0f}; no value is offered."
@@ -710,7 +668,7 @@ def _statements_check(
     crossed = cs.cross_check(cover, counts)
     if left_out:
         # a class the weighing leaves out is still the cover's: the statements counting it is not a class missing
-        # from the cover (AGMH's Class B, weighted 0 by its Item 10 words)
+        # from the cover (a Class B weighted 0 by its Item 10 words)
         kept = {c.key for c in left_out}
         crossed = replace(crossed, extra=tuple(s for s in crossed.extra if s.key not in kept))
     check = cs.by_companyfacts(crossed, cs.companyfacts_outstanding(companyfacts, at, accession))
@@ -759,12 +717,10 @@ def _dating_words(
     value: float | None,
     asof: date,
 ) -> tuple[str, list[str]]:
-    """The note sentences and flags of the cover's dating (steward W3): the date the offered count's own sentence
-    states (``date-from-filing-day`` for "the day of the filing"), the older readings beside it; a cover whose counts
-    cannot be paired with their dates (``count-date-ambiguous``) or are dated after the filing; a bare count dated by
-    the statements, or flagged ``count-undated`` with ``asof`` (the cover tags' date, else the period end) as a
-    provisional date; and companyfacts dating a count the cover prints at another date (``cover-date-disagrees``,
-    SCAG)."""
+    """(note text, flags) for the cover's dating: the offered count's own date and the older
+    readings; counts that cannot be paired with dates or are dated after the filing; a bare count
+    dated by the statements or flagged ``count-undated`` with ``asof`` provisional; and
+    ``cover-date-disagrees`` when companyfacts dates a printed count differently."""
     flags: list[str] = []
     parts: list[str] = []
     if newest is not None:
@@ -843,10 +799,9 @@ def _dei_cover_rows(companyfacts: dict[str, Any] | None) -> list[dict[str, Any]]
 
 def _latest_dei_cover(companyfacts: dict[str, Any] | None) -> tuple[float, date] | None:
     """The latest ``dei:EntityCommonStockSharesOutstanding`` (value, as-of end date) among the rows
-    ``screen_cover_rows`` keeps (a row dated after its own filing is refused — it would win the
-    later-as-of rule below forever). ``dei`` is taxonomy-independent, so it is present for US-GAAP and
-    IFRS filers alike; ``None`` when companyfacts is absent or carries no cover concept (GLAS/CRLBF/TRSG
-    have none at all — the cover-only path must work)."""
+    ``screen_cover_rows`` keeps (a row dated after its own filing would win the later-as-of rule
+    forever); at the same date the latest filed. ``None`` when companyfacts is absent or carries no
+    cover concept, which some filers never do."""
     rows, _refused = screen_cover_rows(_dei_cover_rows(companyfacts))
     if not rows:
         return None
@@ -871,33 +826,14 @@ def extract_annual_shares(
     annual_accession: str | None = None,
     filed: date | None = None,
 ) -> list[ExtractedFact]:
-    """Pure + deterministic: (companyfacts-or-None + the CLEANED annual filing text) -> the one
-    shares_outstanding FLAG candidate, or ``[]`` when the cover cannot be read (FAIL CLOSED — the
-    caller stamps the honest empty reason). ``report_date`` is the filing's PERIOD OF REPORT — what
-    the SEC instruction dates the cover count to; ``today`` ages the chosen count for the staleness
-    flag + the note (time is a parameter, never an implicit now). ``has_f6_filing`` = an F-6-family
-    registration exists on EDGAR for this issuer — POSITIVE ADR evidence for the ratio detector
-    (spec §10; its absence proves nothing and is never used as a negative). ``raw``: the same
-    document's raw text, whose inline XBRL may tag the cover per class (``_inline_classes``); None reads
-    the cleaned text alone. ``notes_text``: more of the same filing's cleaned text to read class economics from (a
-    40-F's financial-statements exhibit, already fetched for the runway path, at ``notes_ref``); never a count.
-    ``annual_accession``: the filing's accession, which picks companyfacts' outstanding row from this filing when the
-    document tags none (``cover_statements.by_companyfacts``). ``filed``: the filing date, what "as of the day of the
-    filing" means and the bound no cover date may pass (``today`` when omitted).
-
-    THE DATED READING (steward W3, ``cover_dates``): every count is paired with the date its own sentence states, and
-    the newest reading is offered at that date (SHMD's filing-day count, XNDU's April 2). A cover that prints no date
-    is read at the period of report and dated only if the statements agree there, else ``count-undated``.
-
-    THE STATEMENTS CHECK (steward W2, ``cover_statements``): the cover is checked against the same filing's
-    financial statements. Agreement adds ``statements-agree``, which the annual share-count rule requires; a cover
-    the statements show to be issued offers their outstanding count (``statement-net-offered``); a gap they do not
-    explain, or cover wording that includes shares not outstanding, offers no value; no statement figure keeps the
-    cover, flagged ``cover-unconfirmed``. A later companyfacts cover count has no statements behind it: it is offered
-    flagged ``cover-unconfirmed``.
+    """Companyfacts (or None) and the cleaned annual text -> the one shares_outstanding FLAG
+    candidate, or ``[]`` when the cover cannot be read. ``raw`` carries the inline XBRL;
+    ``notes_text`` is read for class economics, never a count; ``filed`` (default ``today``) bounds
+    cover dates. The later-dated of cover and companyfacts wins; a cover count is checked against
+    the statements.
     """
-    # primary (class-enumeration) instruction, then the secondary (direct-count) phrasing. The primary
-    # short-circuits, so the 43 primary names keep their exact behavior; PBM is read by the secondary.
+    # primary (class-enumeration) instruction, then the secondary (direct-count) phrasing; the
+    # primary short-circuits.
     m = _COVER_INSTRUCTION_RE.search(annual_text) or _COVER_INSTRUCTION_ALT_RE.search(annual_text)
     if m is None:
         return (
@@ -908,17 +844,19 @@ def extract_annual_shares(
     if not nums:
         return (
             []
-        )  # cue but no parseable count (measured empty across all 48) — same fail-closed reason
-    # FIRST number, NEVER a sum of printed numbers: CAJPY's second number is an ADS *subset* of the first
-    # ("1,015,513,368 shares of common stock, including 17,371,450 ADSs"), so summing overstates. (Deliberately NOT
-    # the 10-Q cover-class behavior: a different form with a different cover convention.) The exception (steward W1,
-    # replacing D5's plain sum): a cover that names two or more classes of common stock, printed beside their counts
-    # (``_printed_classes``) or tagged per class in its inline XBRL (``_inline_classes``, NVO), offers the classes
-    # weighted by the filing's own words (``class_economics.weigh``), still multi-value; a class the words do not
-    # decide leaves no value (never the first count: LAES's Class F and GRFS's Class B were left out that way).
-    # THE DATED READING (steward W3, S18): each count is paired with the date its own sentence states
-    # (``cover_dates``), and the NEWEST reading is the one offered, dated by its own date. A cover that prints no date
-    # beside its counts is read as before, at the period of report, dated only if the statements agree (below).
+        )  # cue but no parseable count — the same fail-closed reason, never a looser pattern
+    # FIRST number, NEVER a sum of printed numbers: a second number can be an ADS *subset* of the
+    # first ("1,015,513,368 shares of common stock, including 17,371,450 ADSs"), so summing
+    # overstates. (Deliberately NOT the 10-Q cover-class behavior: a different form with a different
+    # cover convention.) The exception: a cover that names two or more classes of common stock,
+    # printed beside their counts (``_printed_classes``) or tagged per class in its inline XBRL
+    # (``_inline_classes``), offers the classes weighted by the filing's own words
+    # (``class_economics.weigh``), still multi-value; a class the words do not decide leaves no
+    # value (never the first count, which would leave a class out).
+    # THE DATED READING: each count is paired with the date its own sentence states
+    # (``cover_dates``), and the NEWEST reading is the one offered, dated by its own date. A cover
+    # that prints no date beside its counts is read at the cover tags' date (else the period of
+    # report), dated only if the statements agree (below).
     dating = cd.date_cover(segment, filed or today)
     newest = dating.newest
     unreadable = newest is None and (bool(dating.ambiguous) or bool(dating.after_filing))
@@ -929,13 +867,14 @@ def extract_annual_shares(
     else:
         read_seg = segment
         printed = [float(re.sub(r"[,\s]", "", n.group(0))) for n in nums]
-        # no date printed beside the counts: the cover's own inline tags date them when they sit at one later date
-        # (XNDU-like, W2's ``_cover_instant``), else the period of report, provisional until the statements agree
+        # no date printed beside the counts: the cover's own inline tags date them when they sit at
+        # one other date (``_cover_instant``), else the period of report, provisional until the
+        # statements agree
         cover_asof = _cover_instant(raw, report_date)
     first_value = printed[0]
     cover_value: float | None = None if unreadable else first_value
-    # W1's printed classes, read on the offered reading's own sentences only (a class printed at two dates is two
-    # readings, never two classes)
+    # the printed classes, read on the offered reading's own sentences only (a class printed at two
+    # dates is two readings, never two classes)
     printed_cover = _printed_classes(read_seg) if len(printed) > 1 and not unreadable else None
     classes = printed_cover.classes if printed_cover is not None else None
     inline = None
@@ -951,10 +890,8 @@ def extract_annual_shares(
         cover_value = weighting.figure
 
     cf = _latest_dei_cover(companyfacts)
-    # THE RULE IS LATER-AS-OF-WINS, not prefer-the-document (spec §3.4): companyfacts sometimes LAGS
-    # the filing (NVMI: cf 29,278,401 @2024-12-31 vs cover 31,780,111 @2025-12-31) and is sometimes
-    # FRESHER (CMND: cf 158,076 @2026-01-19 beats the 2025-10-31 cover). A tie prefers the cover —
-    # it is the value the located passage shows.
+    # THE RULE IS LATER-AS-OF-WINS, not prefer-the-document: companyfacts sometimes LAGS the filing
+    # and is sometimes FRESHER. A tie prefers the cover — it is the value the located passage shows.
     value: float | None
     statements: _StatementsCheck | None = None
     if cf is not None and cf[1] > cover_asof:
@@ -998,8 +935,8 @@ def extract_annual_shares(
     )
     flags.extend(dated_flags)
     if value is not None and value < cfg.annual_implausible_floor_shares:
-        # emitted anyway — recall #9: a suppressed value is worse than a flagged one. The floor is the
-        # backstop for garbage being the LATER value (companyfacts `dei` can carry nonsense: QNTM = 12).
+        # emitted anyway — invariant #9: a suppressed value is worse than a flagged one. The floor
+        # is the backstop for garbage being the LATER value (companyfacts `dei` can carry nonsense).
         flags.append("implausible-count")
 
     # the note: the chosen count, its as-of, its AGE IN DAYS, the form — and BOTH values on disagreement
@@ -1073,7 +1010,7 @@ def extract_annual_shares(
         flags.append(COVER_AFTER_FILING)
         note += f" {refused_cover_note(refused)}"
 
-    # the ADS ratio (spec §10, W4) — the count stays the true ORDINARY count; the ratio IN FORCE ON THE COUNT'S
+    # the ADS ratio — the count stays the true ORDINARY count; the ratio IN FORCE ON THE COUNT'S
     # DATE rides as derivation metadata for the market cap (apply where read, suppress where not).
     reading = _detect_ads_ratio(annual_text, m.start(), has_f6_filing, cfg, asof)
     ads_status, ads_hits = reading.status, reading.hits
@@ -1092,11 +1029,12 @@ def extract_annual_shares(
         note += " No ADS/ADR evidence on the cover — the count prices 1:1 against the listed line."
     ads_int, ads_exact = ads.storage(reading.ratio)
     ads_exact_f = None if ads_exact is None else float(ads_exact)
-    # 0229: the ratio was read from THIS filing, on its filing date (``domain.ads.ads_divisor``: a live split after it
-    # and on or before a later count's date withholds the ratio on that count)
+    # the ratio was read from THIS filing, on its filing date (``domain.ads.ads_divisor``: a live
+    # split after it and on or before a later count's date withholds the ratio on that count)
     ads_read_on = filed if ads_status == "known" else None
 
-    # 0229: the share basis the COVER's own count is stated on — only when the cover's count is the one offered
+    # the share basis the COVER's own count is stated on — only when the cover's count is the one
+    # offered
     basis: date | None = None
     if winner == "cover" and (statements is None or statements.verdict.offer == "cover"):
         own = segment[
@@ -1133,9 +1071,10 @@ def extract_annual_shares(
     ]
     best: tuple[str, int] | None = reading.evidence
     if best is None and ads_hits:
-        # the ratio's OWN evidence rides too (#6): the first parsed statement (the one that set the
-        # value), else the first ratio-shaped hit — so the operator ratifies the division against the
-        # filing's words, not a bare number. F-6-only evidence has no text site; the note carries it.
+        # the ratio's OWN evidence rides too (invariant #6): the first parsed statement (the one
+        # that set the value), else the first ratio-shaped hit — so the operator ratifies the
+        # division against the filing's words, not a bare number. F-6-only evidence has no text
+        # site; the note carries it.
         h = next((h for h in ads_hits if h[2] is not None), ads_hits[0])
         best = (h[0], h[1])
     if best is not None:
@@ -1188,15 +1127,10 @@ def extract_annual_shares(
 def _latest_annual_filing(
     client: EdgarClient, cik: int, *, subs: dict[str, Any] | None = None
 ) -> tuple[str, str, str, date, str] | None:
-    """(doc_url, raw, CLEANED text, report_date, form) of the latest annual foreign filing across 20-F AND
-    40-F — selected from submissions METADATA first, then ONE document fetched (these run 0.2-25 MB;
-    fetching both to compare would double the spend the cost thread bounds).
-
-    Never prefer a form: ``filings_of('20-F') or filings_of('40-F')`` short-circuits — CRDL files
-    both, and its non-empty 20-F list (2023) hid a newer 2025 40-F (the answer-key probe's own bug).
-    Compare report dates; a tie keeps the 20-F (iteration order — date-identical either way).
-    ``subs``: an already-fetched submissions JSON (the wrapper shares one read across selection and
-    the F-6 scan); fetched here when omitted.
+    """(doc_url, raw, cleaned text, report_date, form) of the latest annual foreign filing across
+    20-F and 40-F, chosen from submissions metadata, then one document fetched (they are large).
+    Report dates are compared, never a form preferred (a filer can file both); a tie keeps the 20-F.
+    ``subs``: an already-fetched submissions JSON, fetched here when omitted.
     """
     subs = subs if subs is not None else fetch_submissions(client, cik)
     best: tuple[date, str, dict[str, str]] | None = None
@@ -1218,7 +1152,7 @@ def _latest_annual_filing(
 
 def _companyfacts_or_none(client: EdgarClient, cik: int) -> dict[str, Any] | None:
     """companyfacts, tolerating ONLY the genuinely-absent case: some real filers have none at all
-    (GLAS, CRLBF, TRSG — the cover-only path must work), which data.sec.gov serves as HTTP 404.
+    (the cover-only path must work), which data.sec.gov serves as HTTP 404.
     Anything else (network fault, 5xx after retries) stays fail-visible — a transient error must not
     silently degrade the later-as-of comparison to cover-only."""
     try:
@@ -1236,16 +1170,10 @@ def annual_shares_for_security(
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
     today: date | None = None,
 ) -> ExtractionResult:
-    """Live (cache-first) wrapper for a DARK name: CIK -> the latest 20-F/40-F cover + companyfacts ->
-    the one FLAG shares candidate, or an honest, DISTINCT empty reason (the three empty states):
-
-    - ``no-annual-filing``  — no 20-F/40-F either: genuinely nothing on EDGAR to read (SKHY, AGNPF).
-    - ``cover-not-located`` — an annual filing exists but NEITHER cover instruction matched, or one
-      matched with no parseable count: the name is UNREAD, not empty. companyfacts is deliberately NOT
-      served alone here (no passage -> no fact). No current dark name trips this — PBM, once the sole
-      case, is now read by the secondary instruction — but a future unrecognized cover still can.
-
-    An EXPLICIT operator action via the extract endpoint, never fired on a render (the cost thread).
+    """CIK -> the latest 20-F or 40-F cover and companyfacts (cache-first) -> the shares candidate,
+    after ``with_interim`` and the age limit, or a distinct empty reason: ``no-annual-filing`` (no
+    20-F or 40-F) or ``cover-not-located`` (the cover was not read; companyfacts is never served
+    alone, no passage -> no fact).
     """
     cik = int(cik)
     subs = fetch_submissions(client, cik)
@@ -1254,8 +1182,7 @@ def annual_shares_for_security(
         return ExtractionResult(facts=[], empty_reason="no-annual-filing")
     url, raw, text, report_dt, form = filing
     # F-6-family registrations (F-6, F-6/A, F-6EF, F-6 POS) = POSITIVE ADR evidence for the ratio
-    # detector. Positive only — a real 5:1 name with no recent F-6 was measured, so absence proves
-    # nothing (spec §10).
+    # detector. Positive only — a real ADR can have no recent F-6, so absence proves nothing.
     forms = subs.get("filings", {}).get("recent", {}).get("form", [])
     has_f6 = any(str(f).startswith("F-6") for f in forms)
     row = filings_of(subs, form)[
@@ -1292,10 +1219,9 @@ def with_interim(
     today: date,
     has_f6_filing: bool = False,
 ) -> list[ExtractedFact]:
-    """THE 6-K READER (steward W3, S22, ``interim_6k``): the annual share-count candidate, replaced by the newest tagged
-    6-K's count when one is dated after it (always FLAG, the 20-F reading named in its note), or flagged
-    ``interim-unread`` when that 6-K cannot be read. No tagged 6-K newer than the candidate: unchanged, no request.
-    Cost: the 6-K's index headers and up to ``cfg.interim_scan_max`` documents, cached for good."""
+    """The annual share-count candidate, replaced by the newest tagged 6-K's count dated after it
+    (``interim_6k``), or flagged ``interim-unread`` when that 6-K cannot be read. No newer tagged
+    6-K, or not exactly one shares candidate: ``facts`` unchanged, no request."""
     shares = [f for f in facts if f.fact_type == "shares_outstanding"]
     if len(shares) != 1:
         return facts
@@ -1311,11 +1237,13 @@ def with_interim(
         if reading is None or not reading.readable:
             newer = i6.interim_unread(annual, filing, why, reading)
         else:
-            # W4: the 20-F's ADS ratio in force on the 6-K's own period end (a change between the two dates included)
+            # the 20-F's ADS ratio in force on the 6-K's own period end (a change between the two
+            # dates included)
             ads_at = ads_reading_at(
                 annual_text, reading.period_end, has_f6_filing=has_f6_filing, cfg=cfg
             )
-            # 0229: the ratio the 6-K's own text states, if any; one that differs from the 20-F's makes it unread
+            # the ratio the 6-K's own text states, if any; one that differs from the 20-F's makes it
+            # unread
             ads_own = ads_reading_in(reading.text, reading.period_end, cfg=cfg)
             newer = i6.interim_fact(
                 annual,

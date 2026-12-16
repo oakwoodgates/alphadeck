@@ -1,25 +1,11 @@
-"""The ADS ratio's words (steward platform plan W4: S16, S17, S4) — pure readers over a filing's text.
+"""The ADS ratio's words: pure readers over a filing's text, shared by the annual-cover path and
+the split list's ADR-termination rule.
 
-Three readings the annual-cover path (``ingest/edgar/annual_shares``) and the split list's ADR-termination rule
-(``pipeline/backfill_splits``) share. Each returns the filing's own words beside what it read, and reads nothing it
-cannot place: a phrase it cannot parse is ``None`` (the caller then withholds), never a default.
-
-- ``parse_ratio_phrase``: the number phrase of one statement ("five (5)", "one-tenth of one", "thirty two thousand
-  and five hundred (32,500)") as an EXACT ``Fraction`` of ordinary shares per ADS. A fraction word it does not know
-  ("one-seventh"?) is ``None``, never the whole number before it: Genmab's "one-tenth of one ordinary share" read as
-  1 until W4 (``_FRACTION_WORD``).
-- ``read_changes``: the sentences stating an ADS RATIO CHANGE ("Effective from November 26, 2025, the ratio ...
-  changed from one (1) ADS representing one (1) Class A ordinary shares to one (1) ADS representing thirty two
-  thousand and five hundred (32,500) ..."), each read as old -> new with its one date. The amounts are read by the
-  split reader's own grammar (``split_filing._ADS_FIRST`` / ``_SHARES_FIRST`` / ``_shares_per_ads``), imported and
-  never changed, so the split list's readings stay byte-identical. A change sentence it cannot order or date is
-  LOOSE: its amounts still count as plain statements (and a value no change explains then conflicts: unread).
-- ``read_terminations``: a dated, past-tense sentence ending the ADR program ("the American Depositary Receipt
-  (ADR) programme was terminated on February 2, 2026", AZN's 20-F). Modal or conditional wording never counts, so
-  the deposit agreement's "the depositary may terminate" boilerplate in every ADR filing reads nothing.
-- ``stated_magnitudes``: the ADS-to-share ratios a filing states, as exact ratios and as the unordered pair of an
-  "on a two-for-one basis" (AZN's 6-K of 2026-01-20). Evidence for the split list's termination rule only
-  (``domain.splits.adr_termination_reason``), which needs the magnitude to equal Massive.com's, never a direction.
+Each returns the filing's own words beside what it read; a phrase it cannot parse is ``None`` (the
+caller withholds), never a default. ``parse_ratio_phrase`` reads one number phrase as an exact
+``Fraction``; ``read_changes`` reads ratio-change sentences as old -> new with one date;
+``read_terminations`` reads dated past-tense ADR terminations; ``stated_magnitudes`` collects
+stated ratios as evidence.
 """
 
 from __future__ import annotations
@@ -59,7 +45,7 @@ _DENOMINATORS = {
     "thousandth": 1000, "thousandths": 1000,
 }  # fmt: skip
 # ANY ordinal-shaped word after a number: a fraction this module does not read must never leave the number before
-# it standing as a whole ratio (the S16 bug: "one-tenth" read as "one")
+# it standing as a whole ratio ("one-tenth" must never read as "one")
 _FRACTION_WORD = re.compile(
     r"^(?:half|halves|thirds?|quarters?|(?:four|fif|six|seven|eigh|nin|ten|eleven|twelf|\w+teen|\w+tie|hundred|"
     r"thousand|million)ths?)$"
@@ -97,10 +83,10 @@ def _paren_value(s: str) -> Fraction | None:
 
 
 def parse_ratio_phrase(chunk: str) -> Parsed | None:
-    """The ordinary shares one ADS represents, from the number phrase of one statement, EXACT: ``'five (5)'`` 5 ·
-    ``'20'`` 20 · ``'four hundred ( 400 )'`` 400 · ``'one hundred and twenty'`` 120 · ``'thirty two thousand and
-    five hundred (32,500)'`` 32500 · ``'one-tenth of one'`` 1/10 · ``'1/10th of one'`` 1/10. ``None`` (never a
-    guess) for junk, a fraction word it does not know, or digits that disagree with the words."""
+    """The ordinary shares one ADS represents, exactly, from one statement's number phrase:
+    ``'five (5)'`` 5, ``'one hundred and twenty'`` 120, ``'one-tenth of one'`` 1/10,
+    ``'1/10th of one'`` 1/10. ``None`` (never a guess) for junk, an unknown fraction word, or
+    digits that disagree with the words."""
     f = _FRACTION.match(chunk)
     if f and f.group("den").lower() in _DENOMINATORS:
         num = f.group("num").lower()
@@ -175,16 +161,11 @@ def _with_paren(rest: str, value: Fraction, *, words: bool) -> Parsed | None:
 
 @dataclass(frozen=True)
 class AdsReading:
-    """What the ADS reader made of one annual filing (``annual_shares._detect_ads_ratio``).
-
-    ``status``: ``known`` (one defensible ratio IN FORCE ON THE COUNT'S DATE) · ``unread`` (ADR evidence but no
-    defensible ratio: none, an unknown fraction, a non-terminating one, a conflict, an unreadable change) ·
-    ``terminated`` (a dated sentence ends the ADR program and the cover lists no ADS) · ``None`` (no ADR evidence:
-    1:1). ``ratio`` = ordinary shares per ADS, exact (``known`` only). ``changes_on`` = the effective date of a
-    change the filing states after the count's date (``known``) or of the termination (``terminated``). ``flags``
-    are the ADS flags the candidate carries (each keeps it from the machine: ``domain.platform_values``); ``why``
-    the note's sentence; ``hits`` every statement read (text, offset, value or None); ``evidence`` = the (text,
-    offset) that set the reading, shown as its located passage."""
+    """What the ADS reader made of one annual filing. ``status``: ``known`` (one ratio in force on
+    the count's date), ``unread`` (ADR evidence, no defensible ratio), ``terminated`` (a dated
+    sentence ends the program and the cover lists no ADS) or ``None`` (no ADR evidence: 1:1).
+    ``ratio`` is ordinary shares per ADS (``known`` only); ``changes_on`` a later change or the
+    termination date."""
 
     status: str | None
     ratio: Fraction | None
@@ -245,8 +226,8 @@ class ChangeRead:
 
 
 _RATIO_WORD = re.compile(r"\bratio\b", re.IGNORECASE)
-# a conditional or hypothetical sentence never dates a change: "may" only in lower case ("On May 16, 2024, we
-# effected the change ..." is PDC's dated change, which split_filing's case-blind ``_CONDITIONAL`` read as the modal)
+# a conditional or hypothetical sentence never dates a change: "may" only in lower case, so the
+# month in "On May 16, 2024, we effected the change ..." is never read as the modal
 _CONDITIONAL = re.compile(
     r"\b(?:if|might|could|whether|in\s+the\s+event)\b|(?-i:\bmay\b)", re.IGNORECASE
 )
@@ -255,8 +236,8 @@ _TO = re.compile(r"\bto\b", re.IGNORECASE)
 # the NEW ratio alone: an amount right after "to" ("adjusting it to one (1) ADS representing ...", "to a new ratio of")
 _TO_NEW = re.compile(r"\bto\s+(?:(?:a|the)\s+(?:new\s+)?ratio\s+of\s+)?$", re.IGNORECASE)
 # an announcement or a plan dates the news, never the change's effect ("On February 17, 2026, the Company announced
-# that its Board of Directors approved a change in the ratio ...", BWAY's 20-F): its amounts are loose. An approval
-# alone is not one ("... effected ... upon the approval of our shareholders", ATHM's 20-F)
+# that its Board of Directors approved a change in the ratio ..."): its amounts are loose. An
+# approval alone is not one ("... effected ... upon the approval of our shareholders")
 _ANNOUNCED = re.compile(
     r"\b(?:announc\w*|intend\w*|plans?|planned|propos\w*|expect\w*)\b", re.IGNORECASE
 )
@@ -318,10 +299,10 @@ def _month_end(sentence: str) -> date | None:
 
 
 def read_changes(text: str) -> ChangeRead:
-    """Every ADS ratio-change sentence of ``text`` (module docstring). A sentence counts when it names an ADS, the
-    word "ratio" and a change verb. Readable when it states exactly two distinct amounts in "from" OLD "to" NEW order
-    (never "instead of" / "rather than", which put the new one first), or one amount after a "to" with no "from"
-    before it (the new one alone), is not conditional, and carries exactly ONE date. Anything else is loose.
+    """Every ADS ratio-change sentence of ``text``: one naming an ADS, the word "ratio" and a change
+    verb. Readable when it states two distinct amounts in "from" old "to" new order, or one amount
+    after a "to" with no "from", is neither conditional nor an announcement, and carries exactly one
+    date (a lone month and year counts). Anything else is loose.
     """
     spans: list[tuple[int, int]] = []
     changes: list[RatioChange] = []
@@ -433,9 +414,8 @@ _ITS_DATE = re.compile(
 
 def _termination_date(sentence: str, verb_end: int) -> date | None:
     """The termination's OWN date: the date right after its verb ("was terminated on February 2, 2026",
-    "terminated effective ..."), else the sentence's only date. ``None`` when neither (two dates and none attached:
-    AZN's "The delisting became effective on January 30, 2026, and the ... programme was terminated on February 2,
-    2026" reads the second, the one its verb names)."""
+    "terminated effective ..."), else the sentence's only date. ``None`` when neither (two dates,
+    none attached to the verb)."""
     lead = _ITS_DATE.match(sentence, verb_end)
     if lead is not None:
         m = _DATE.match(sentence, lead.end())

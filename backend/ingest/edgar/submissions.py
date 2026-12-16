@@ -23,31 +23,11 @@ def submissions_url(cik: str | int) -> str:
 
 
 def parse_identity(submissions: dict[str, Any]) -> SecurityIdentity:
-    """Parse descriptive IDENTITY from a submissions JSON: sector (``sicDescription``), exchange (the first of
-    ``exchanges``), a listing-presence ``status``, the SEC filer ``category`` (a maturity/size tell, e.g. "Large
-    accelerated filer" vs "Smaller reporting company"), and ``formerNames`` (parsed for the later identity bridge).
-
-    ``status`` is a HEURISTIC, not a delisting feed: a filer with a current ticker AND a current exchange reads
-    ``"active"``; otherwise ``"inactive"`` (no current listing found in EDGAR). It must never be surfaced as a
-    hard "delisted" verdict — the operator-facing label stays a hedged guess. ``category`` is EDGAR's own
-    filing-status string surfaced verbatim (identity, never a number #3) — ``None`` when the filer omits it.
-
-    ORIGIN ingredients (migration 0028) — four raw locators for the derive-on-read origin chip
-    (``securities/origin.py``): ``incorporation`` (``stateOfIncorporationDescription`` — "Cayman Islands", or
-    a US state abbrev like "CA"), ``business_city`` / ``business_country`` (``addresses.business`` — the SEC
-    quirk: for US entities ``stateOrCountryDescription`` holds the US STATE abbreviation, not "United States",
-    and for the China-ADR class it is often null while ``city`` ("SHANGHAI") is the only populated locator),
-    and ``files_foreign_forms`` (a 20-F or 40-F in ``filings.recent.form``). Blank/missing → None.
-
-    FILER-FORM ingredients (migration 0031) — for the derive-on-read foreign-filer explainability tell
-    (``securities/filer_coverage.py``): ``recent_foreign_form`` (the newer of a 20-F vs 40-F in
-    ``filings.recent.form`` — "20-F" FPI · "40-F" Canadian-MJDS; the two regimes are mutually exclusive, so
-    single-form is the common case, and ``filed`` breaks the rare both-present tie) and
-    ``files_domestic_forms`` (a 10-K or 10-Q present — the domestic veto that kills the legacy-foreign-form
-    false positive, e.g. Energy Fuels' stale 40-F). Neither present → None/False (the tell abstains).
-
-    Pure (no I/O) — feed it the dict from ``fetch_submissions``. Machine-parsed identity, never a fact (#3).
-    Tolerates a sparse/old submissions (missing keys) without raising.
+    """Parse descriptive IDENTITY from a submissions JSON (pure, tolerant of missing keys): sector,
+    exchange, ``status``, the SEC filer ``category`` (verbatim, markup stripped), former names,
+    origin locators and foreign/domestic filer-form tells. ``status`` is a HEURISTIC ("active" = a
+    current ticker AND exchange), never a hard "delisted" verdict. Machine-parsed identity, never a
+    fact (invariant #3).
     """
     sector = (submissions.get("sicDescription") or "").strip() or None
     exchanges = [str(e).strip() for e in (submissions.get("exchanges") or []) if e]
@@ -68,7 +48,7 @@ def parse_identity(submissions: dict[str, Any]) -> SecurityIdentity:
     incorporation = (submissions.get("stateOfIncorporationDescription") or "").strip() or None
     business_city = (business.get("city") or "").strip() or None
     business_country = (business.get("stateOrCountryDescription") or "").strip() or None
-    # Foreign-form filings (each list newest-first): reused for both the 0028 bool and the 0031 form string.
+    # Foreign-form filings (each list newest-first): reused for both the bool and the form string.
     f20 = filings_of(submissions, "20-F")
     f40 = filings_of(submissions, "40-F")
     files_foreign_forms = bool(f20 or f40)
@@ -84,7 +64,7 @@ def parse_identity(submissions: dict[str, Any]) -> SecurityIdentity:
     else:
         recent_foreign_form = None
     # files_domestic_forms — the domestic veto: a recent 10-K/10-Q means the issuer DOES file Form 4, so the
-    # foreign-filer tell must abstain even with a stale foreign form on file (the Energy-Fuels/UUUU case).
+    # foreign-filer tell must abstain even with a stale foreign form on file.
     files_domestic_forms = bool(filings_of(submissions, "10-K") or filings_of(submissions, "10-Q"))
     return SecurityIdentity(
         sector=sector,
@@ -108,16 +88,8 @@ def fetch_submissions(client: EdgarClient, cik: str | int) -> dict[str, Any]:
 def filings_of(submissions: dict[str, Any], form: str) -> list[dict[str, str]]:
     """List a company's filings of one ``form`` type (newest first) from a submissions JSON:
     ``{accession, primary_doc, filed, report_date, accepted}``. ``filed`` is the FILING date;
-    ``report_date`` is the PERIOD OF REPORT (the quarter/year end the filing covers) — two different
-    dates ~a month apart on a 10-Q, and the distinction is load-bearing: the shares extractor's
-    staleness gate compares a cover "as of" date (which falls BETWEEN period end and filing date)
-    against the period end, so threading ``filed`` where the period belongs made that gate unreachable
-    live (every single-class name mis-flagged "dual-class"). ``accepted`` is the raw SEC
-    ``acceptanceDateTime`` string (the moment the filing became public — the real "disclosed" clock;
-    ``""`` when the row lacks one) — free here (a parallel array we already have; the insider leg finally
-    reads it instead of discarding it). The submissions ``recent`` arrays are parallel + reverse-chrono,
-    so the first match is the latest (e.g. ``filings_of(subs, "10-Q")[0]`` = the most recent 10-Q).
-    ``report_date`` is "" when the row lacks one (defensive — some form types omit it).
+    ``report_date`` is the PERIOD OF REPORT, a different date. ``accepted`` is the raw SEC
+    ``acceptanceDateTime``. Both are ``""`` when the row lacks one.
     """
     recent = submissions.get("filings", {}).get("recent", {})
     forms = recent.get("form", [])
@@ -140,15 +112,11 @@ def filings_of(submissions: dict[str, Any], form: str) -> list[dict[str, str]]:
 
 
 def index_filings(submissions: dict[str, Any]) -> list[dict[str, str]]:
-    """EVERY row of the submissions ``filings.recent`` arrays, ALL forms, in EDGAR's (reverse-chrono) order:
-    ``{form, accession, primary_doc, filed, accepted_raw, is_xbrl}`` — the filing index the Filing Stream lists
-    (``pipeline.ingest_thesis._filing_index_leg``). Raw strings, never judged here: a blank or malformed field is
-    handed on as ``""`` so the leg can COUNT the row it cannot store (never silently dropped, #9).
-
-    ``recent`` ONLY — EDGAR's ``filings.files[]`` pages hold the older history, and reading them would cost extra
-    SEC requests; ``recent`` reaches back at least a year or 1,000 filings, whichever is further. Defensive on
-    short parallel arrays (a missing entry reads ``""``), like ``filings_of``. ``is_xbrl`` is the row's ``isXBRL`` as
-    given ("1", "0" or ""): a tagged 6-K carries financial statements (steward W3, ``ingest.edgar.interim_6k``). Pure.
+    """EVERY row of the submissions ``filings.recent`` arrays, ALL forms, in EDGAR's
+    (reverse-chrono) order: ``{form, accession, primary_doc, filed, accepted_raw, is_xbrl}``. Raw
+    strings, never judged here: a missing entry reads ``""`` so the caller can COUNT a row it cannot
+    store. ``recent`` only (the older pages would cost extra requests). ``is_xbrl`` is the row's
+    ``isXBRL`` as given. Pure.
     """
     recent = submissions.get("filings", {}).get("recent", {})
     forms = recent.get("form", []) or []
@@ -177,18 +145,15 @@ def index_filings(submissions: dict[str, Any]) -> list[dict[str, str]]:
 
 
 def form4_filings(submissions: dict[str, Any]) -> list[dict[str, str]]:
-    """List Form 4 filings from a submissions JSON: ``{accession, primary_doc, filed, accepted}``
-    (``accepted`` = the raw SEC ``acceptanceDateTime`` — the Form 4 leg stores it in the fact's ``accepted``
-    column, the public instant on history views, once ``ingest.edgar.acceptance`` has checked it against
-    ``filed``)."""
+    """List Form 4 filings from a submissions JSON (``filings_of``'s rows; ``accepted`` = the raw
+    SEC ``acceptanceDateTime``)."""
     return filings_of(submissions, "4")
 
 
 def filed_on_or_after(filings: list[dict[str, Any]], since: date | None) -> list[dict[str, Any]]:
-    """X1 — the windowed read for a name whose history is still ONBOARDING (``pipeline/onboarding.py``): keep
-    the filings FILED on/after ``since`` (``None`` = every filing, the normal walk). A filing whose ``filed``
-    date cannot be read is KEPT — the window may cost a fetch, never a filing (#9). Pure; the nightly's
-    per-filing legs and the fetch-ahead apply it through the same callers, so they cannot drift."""
+    """The windowed read for a name whose history is still onboarding: keep the filings FILED on
+    or after ``since`` (``None`` = every filing). A filing whose ``filed`` date cannot be read is
+    KEPT: the window may cost a fetch, never a filing (invariant #9). Pure."""
     if since is None:
         return filings
     out = []
@@ -203,33 +168,23 @@ def filed_on_or_after(filings: list[dict[str, Any]], since: date | None) -> list
     return out
 
 
-# The SEC DELISTING forms — the deterministic EVIDENCE a stopped tape may be a close (#3, never an LLM,
-# never a guess). Form 25 / 25-NSE = notification of REMOVAL FROM LISTING (the exchange or issuer files it
-# around the delisting); Form 15-12B (exchange-listed) / 15-12G (OTC/other) = DEREGISTRATION / suspension of
-# the reporting duty, filed after. MEASURED in the 2026-09-11 stale-tape triage, and again on 2026-10-16
-# across the 8 genuine closes on prod: one of these landed within [-7, +13] days of every real tape end.
+# The SEC DELISTING forms: the deterministic EVIDENCE a stopped tape may be a close (invariant #3).
+# Form 25 / 25-NSE = notification of removal from listing; Form 15-12B / 15-12G = deregistration or
+# suspension of the reporting duty, filed after.
 #
-# A form ON FILE is not, by itself, a close (T1, 2026-10-16). A company files these for ANY of its listed
-# classes, at any point in its life: VerifyMe (VRME) carried a 2025-06-23 Form 25-NSE that removed its
-# WARRANTS, then kept trading its common stock for 15 more months. 192 of the 675 still-trading names among
-# prod's 688 basket members carry one, so "any form ever filed" would have silenced any of them the night
-# its tape stopped. That is why this module only REPORTS the filings (``delisting_filings``)
-# and the judgment — is one filed near the tape's last bar, and does EDGAR still list our symbol? — lives
-# in ``pipeline/tape_health.py`` beside the edge it needs.
+# A form ON FILE is not, by itself, a close: a company files these for ANY of its listed classes (a
+# warrant delisting while the common keeps trading). So this module only REPORTS the filings
+# (``delisting_filings``); the judgment, whether one was filed near the tape's last bar, lives in
+# ``pipeline/tape_health.py``.
 DELISTING_FORMS = frozenset({"25-NSE", "25", "15-12B", "15-12G"})
 
 
 @dataclass(frozen=True)
 class DelistingFiling:
-    """One SEC delisting-form filing (a member of ``DELISTING_FORMS``): the form type, its FILING date
-    (valid-time straight from EDGAR, #1), the accession, the primary document, and the company's CIK.
-
-    ``accession`` + ``primary_doc`` + ``cik`` ride along so the filing stays citable (#6 — a "closed" row
-    can name the exact document behind it) and so the record can open its own document: the Archives URL
-    needs the company CIK (``form4_doc_url``). The Form 25 names the security CLASS being removed (common
-    stock vs warrants vs a preferred series), the one thing the filing date cannot tell apart — Q6 reads it
-    (``ingest/edgar/form25.py``) for the tape monitor. ``cik`` is ``""`` when the submissions doc carries
-    none (the record then cannot open its document, and the class reads unknown)."""
+    """One SEC delisting-form filing (a member of ``DELISTING_FORMS``): the form type, its FILING
+    date, the accession, the primary document and the company's CIK. The last three keep the
+    filing citable (invariant #6) and let a reader open its document (``form4_doc_url``) to learn
+    which security class it removes. ``cik`` is ``""`` when the submissions doc carries none."""
 
     form: str
     filed: date
@@ -239,27 +194,17 @@ class DelistingFiling:
 
 
 def delisting_filings(submissions: dict[str, Any]) -> tuple[DelistingFiling, ...]:
-    """EVERY SEC delisting-form filing in a submissions JSON, newest first — ``()`` when there are none.
-
-    Deterministic (#3): the evidence is the SEC form itself (``DELISTING_FORMS``), never a model's reading,
-    the master's ``status`` heuristic, or a guess. This function deliberately does NOT pick one: which
-    filing (if any) explains a stopped tape depends on the tape's LAST BAR, which only the monitor has
-    (``pipeline.tape_health.classify_stop`` keeps the one nearest the edge, inside a window). Returning a
-    single "most recent ever" date is exactly how a 2025 warrant delisting came to label a common stock that
-    stopped in 2026 as "closed" (VRME).
-
-    Reads the SAME ``filings.recent`` arrays every other leg walks, so during a daily pass it costs ZERO
-    extra fetches: the Form 4 leg has already cached the submissions doc. ONE walk in EDGAR's own
-    (reverse-chrono) row order, then a stable sort on the filing date, so the result is newest first and a
-    same-day tie keeps EDGAR's order whatever the form. Tolerates a sparse/old doc: missing keys read as no
-    filings, and a row with a blank or malformed date is SKIPPED, never guessed and never a crash.
+    """EVERY SEC delisting-form filing in a submissions JSON, newest first (a same-day tie keeps
+    EDGAR's order); ``()`` when there are none. Deliberately does NOT pick one: which filing
+    explains a stopped tape depends on the tape's last bar, which only the monitor has. A row with a
+    blank or malformed date is skipped, never guessed.
     """
     recent = submissions.get("filings", {}).get("recent", {})
     forms = recent.get("form", [])
     accns = recent.get("accessionNumber", [])
     docs = recent.get("primaryDocument", [])
     dates = recent.get("filingDate", [])
-    cik = str(submissions.get("cik") or "").strip()  # Q6 — so the record can open its own document
+    cik = str(submissions.get("cik") or "").strip()  # so the record can open its own document
     out: list[DelistingFiling] = []
     for i, form in enumerate(forms):
         if form not in DELISTING_FORMS:
@@ -284,9 +229,10 @@ def delisting_filings(submissions: dict[str, Any]) -> tuple[DelistingFiling, ...
     return tuple(out)
 
 
-# W4-2 — the DEREGISTRATION forms: a Form 15 ends (or suspends) the duty to report under section 12(b), 12(g) or
-# 15(d); the 15F variants are a foreign private issuer's. Kept HERE, beside ``DELISTING_FORMS``, and not in
-# ``domain/edgar_forms.py``: it is evidence for the price-feed panel, never an input to a call.
+# The DEREGISTRATION forms: a Form 15 ends (or suspends) the duty to report under section 12(b),
+# 12(g) or 15(d); the 15F variants are a foreign private issuer's. Kept HERE, beside
+# ``DELISTING_FORMS``, and not in ``domain/edgar_forms.py``: it is evidence for the price-feed
+# panel, never an input to a call.
 DEREGISTRATION_FORMS = frozenset({"15-12B", "15-12G", "15-15D", "15F-12B", "15F-12G", "15F-15D"})
 
 # The 8-K items that say what happened to the equity before a Form 15, with SEC's own item titles (Form 8-K).
@@ -348,8 +294,8 @@ class Deregistration:
     events: tuple[DeregistrationEvent, ...] = ()
 
     def describe(self) -> str:
-        """``"15-12G filed 2026-06-10; 8-K 2026-06-04: Completion of ..., Changes in Control of Registrant"``
-        — the form, its date and each event with SEC's item titles (the nightly report's words)."""
+        """``"<form> filed <date>; <event form> <date>: <SEC item titles>"``: the form, its date
+        and each event with SEC's item titles (the nightly report's words)."""
         parts = [f"{self.form} filed {self.filed.isoformat()}"]
         for e in self.events:
             titles = ", ".join(e.item_titles)
@@ -414,15 +360,11 @@ def _iso_date(v: object) -> date | None:
 
 
 def deregistration(submissions: dict[str, Any]) -> Deregistration | None:
-    """The company's NEWEST Form 15 (``DEREGISTRATION_FORMS``, by filing date; a same-day tie keeps EDGAR's
-    order) with the 8-K-family filings (``CORPORATE_EVENT_FORMS``, the set ``form8k_filings`` walks) filed in
-    the ``DEREGISTRATION_EVENT_DAYS`` up to it that carry item 1.03, 2.01, 3.03 or 5.01 or are an 8-K15D5;
-    ``None`` when the doc carries no Form 15.
-
-    Judges nothing: whether a ROW carries it is the tape monitor's call (a never-priced name EDGAR lists no
-    symbol for). Pure, over the SAME ``filings.recent`` arrays every other leg walks, so a pass that already
-    holds the doc pays no fetch. Defensive like ``index_filings``: a short array reads ``""``, and a row with
-    a blank or malformed date is skipped, never guessed and never a raise."""
+    """The company's NEWEST Form 15 (``DEREGISTRATION_FORMS``, by filing date; a same-day tie
+    keeps EDGAR's order) with the 8-K-family filings (``CORPORATE_EVENT_FORMS``, the set
+    ``form8k_filings`` walks) filed in the ``DEREGISTRATION_EVENT_DAYS`` up to it that carry an
+    evidence item or are an 8-K15D5; ``None`` when the doc carries no Form 15. Pure. A row with a
+    blank or malformed date is skipped."""
     recent = submissions.get("filings", {}).get("recent", {}) or {}
     forms = recent.get("form", []) or []
     accns = recent.get("accessionNumber", []) or []
@@ -468,15 +410,12 @@ def deregistration(submissions: dict[str, Any]) -> Deregistration | None:
 
 
 def edgar_tickers(submissions: dict[str, Any]) -> tuple[str, ...]:
-    """The company's CURRENT trading symbols as EDGAR lists them (the submissions ``tickers`` array),
-    stripped and upper-cased, in EDGAR's order — ``()`` when EDGAR lists none (or the key is absent).
+    """The company's CURRENT trading symbols as EDGAR lists them (the submissions ``tickers``
+    array), stripped and upper-cased, in EDGAR's order — ``()`` when EDGAR lists none (or the key is
+    absent).
 
-    Identity, never a fact (#3 governs numbers). The tape monitor's RENAME guard reads it as MEMBERSHIP
-    (does the list hold our ``ticker`` or our ``price_symbol``?), never ``tickers[0]``: EDGAR lists every
-    current class side by side (``['KYOCF', 'KYOAY']``, ``['ABLZF', 'ABBNY']``, ``['WELPP', 'WELPM']``), so
-    a first-element read mis-flags a name priced under its second symbol. ``()`` is honest absence: a
-    delisted / deregistered company typically lists none (7 of the 8 genuine closes measured on prod
-    2026-10-16), so an empty list is never read as a rename."""
+    Read it as MEMBERSHIP, never ``tickers[0]``: EDGAR lists every current class side by side.
+    ``()`` is honest absence (a delisted company typically lists none), never a rename."""
     return tuple(t for t in (str(x).strip().upper() for x in submissions.get("tickers") or []) if t)
 
 
@@ -503,16 +442,13 @@ class NameChangeFiling:
 
 def entity_name(submissions: dict[str, Any]) -> str | None:
     """The company's CURRENT registered name as EDGAR states it (``name``), stripped; ``None`` when absent.
-    Identity, never a fact — the rename recommender shows it beside the symbol EDGAR now lists ("SDCO — SDR
-    Drone, Inc."), and an operator Adopt may refresh the master's display name from it."""
+    Identity, never a fact."""
     return (str(submissions.get("name") or "")).strip() or None
 
 
 def former_names(submissions: dict[str, Any]) -> tuple[FormerName, ...]:
-    """EDGAR's ``formerNames`` in its own order (most recent first), blank names skipped — the rename
-    recommender's evidence that the company it lists under a new symbol is the SAME filer that used to be
-    our name (HLLK: "HALLMARK VENTURE GROUP, INC." until 2026-06-16, now "SDR Drone, Inc."). Tolerates a
-    sparse doc (no key -> ``()``)."""
+    """EDGAR's ``formerNames`` in its own order (most recent first), blank names skipped:
+    evidence that a company listed under a new symbol is the SAME filer. No key -> ``()``."""
     out: list[FormerName] = []
     for fn in submissions.get("formerNames") or []:
         name = str((fn or {}).get("name") or "").strip()
@@ -528,14 +464,10 @@ def former_names(submissions: dict[str, Any]) -> tuple[FormerName, ...]:
 
 
 def name_change_filings(submissions: dict[str, Any]) -> tuple[NameChangeFiling, ...]:
-    """Every 8-K / 8-K/A in the ``recent`` window that carries item 5.03, newest first — the filing a name
-    change is reported under. EVIDENCE for a rename recommendation (display only); deterministic from the
-    SAME arrays every other leg walks, so it costs nothing on a pass that already cached the doc. A row with
-    a malformed date is skipped, never guessed.
-
-    ORDINARY 8-Ks only (``ORDINARY_8K_FORMS``): ``form8k_filings`` also walks the succession reports
-    (8-K12B / 8-K12G3 / 8-K15D5) since 2026-10-17, whose 5.03 is the successor's new charter, not a rename —
-    so this evidence set is unchanged by that widening."""
+    """Every ordinary 8-K / 8-K/A (``ORDINARY_8K_FORMS``) in the ``recent`` window that carries
+    item 5.03, newest first: the filing a name change is reported under. Evidence for a rename
+    recommendation (display only). Succession reports are excluded: their 5.03 is the successor's
+    new charter, not a rename. A row with a malformed date is skipped."""
     out: list[NameChangeFiling] = []
     for f in form8k_filings(submissions):
         if f["form"] not in ORDINARY_8K_FORMS:
@@ -570,11 +502,8 @@ def _acceptance_map(arrays: dict[str, Any]) -> dict[str, str]:
 def acceptance_times(submissions: dict[str, Any]) -> dict[str, str]:
     """Map every accession in a submissions JSON's ``recent`` window to its raw ``acceptanceDateTime``.
 
-    The ``backfill_accepted`` source: ``filings.recent`` carries ``acceptanceDateTime`` as a parallel
-    array beside ``accessionNumber``, so ONE walk maps accession -> acceptance for the whole tape (the
-    ownership *document* the forms cache holds does NOT carry it — the enumeration is the only source).
-    Depth is ``recent``'s: >= 1 year / 1,000 filings. Older accessions roll into paginated
-    ``filings.files[]`` — ``acceptance_times_deep`` walks those.
+    The ownership document does not carry acceptance, so the enumeration is the only source. Older
+    accessions roll into paginated ``filings.files[]``; ``acceptance_times_deep`` walks those.
     """
     return _acceptance_map(submissions.get("filings", {}).get("recent", {}))
 
@@ -610,10 +539,8 @@ def submissions_page_url(name: str) -> str:
 def fetch_submissions_page(client: EdgarClient, name: str) -> dict[str, Any]:
     """One older submissions page, through the SAME polite/cached client as every other EDGAR read.
 
-    The cache key sits beside the company's own document (``submissions/<name>``), so the key-classed
-    freshness policy treats it as mutable like the rest of that prefix — correct and safe-by-default: an
-    older page is effectively closed, so a refresh costs only bandwidth, and nothing here threads a
-    per-call freshness flag (``docs/DATA_SOURCES.md`` §Cache freshness).
+    The cache key sits beside the company's own document (``submissions/<name>``), so the client
+    treats it as mutable like the rest of that prefix: a refresh costs only bandwidth.
     """
     if not _PAGE_NAME.match(
         name
@@ -627,13 +554,9 @@ def acceptance_times_deep(
 ) -> tuple[dict[str, str], int, int]:
     """``acceptance_times`` PLUS every paginated older page — the full accession -> acceptance map.
 
-    Returns ``(map, pages_read, pages_failed)``. The ``recent`` window is bounded per CIK by FILING COUNT,
-    so the heaviest-filing names lose acceptance coverage first; this is the walk that reaches the rest.
-
-    Cost is one extra fetch per older page (cache-first, rate-limited, declared User-Agent — EDGAR
-    etiquette is a correctness requirement, not a courtesy). A page that cannot be read is COUNTED and the
-    walk continues: its accessions stay unresolved and therefore NULL and visible (#9), never dropped and
-    never guessed. ``recent`` wins a key collision, since it is the freshest statement of the same value.
+    Returns ``(map, pages_read, pages_failed)``. One extra fetch per older page. A page that cannot
+    be read is COUNTED and the walk continues: its accessions stay unresolved, never guessed.
+    ``recent`` wins a key collision.
     """
     return _walk_deep(client, submissions, _acceptance_map)
 
@@ -694,20 +617,10 @@ def listings_deep(
 
 
 def _tolerable_page_error(e: Exception) -> bool:
-    """Is ``e`` ONE older page's fetch/parse failure rather than a systemic one? An uncached page under
-    ``--no-live`` (``CacheMiss``), a truncated/garbled document (``json.JSONDecodeError``), a fetch that
-    still fails after the polite retries (``httpx.HTTPError``), or a 2xx that was SEC's error reply rather
-    than the page (``InvalidBody`` — the client never caches one; it is a failed fetch, not a fault here).
-    A missing User-Agent or any other systemic fault is NOT one page's fault and must still abort.
-
-    NARROWED to ``json.JSONDecodeError`` rather than the bare ``ValueError`` its sibling
-    ``pipeline.ingest_thesis._tolerable_filing_error`` tolerates — and the two SHOULD differ. That one
-    parses XML documents where a malformed value inside an otherwise-readable filing genuinely raises a
-    plain ``ValueError``; this path's only parse is ``client.get_json``, so the sole legitimate
-    ``ValueError`` here is a JSON decode failure. The other ``ValueError`` reachable on this path is
-    ``fetch_submissions_page``'s belt-and-suspenders page-name guard, which ``submissions_page_names`` has
-    already made unreachable — and if it ever DID fire it would mean a programming fault, which must abort
-    loudly rather than be absorbed into a per-page tally (the skip-counter lesson)."""
+    """Is ``e`` ONE older page's fetch/parse failure rather than a systemic one? ``CacheMiss``,
+    ``json.JSONDecodeError``, ``InvalidBody`` or ``httpx.HTTPError``; anything else (a missing
+    User-Agent) must abort. Narrowed to ``JSONDecodeError``, not bare ``ValueError``: the
+    page-name guard's ``ValueError`` would mean a programming fault, which must abort loudly."""
     if isinstance(e, (CacheMiss, json.JSONDecodeError, InvalidBody)):
         return True
     try:
@@ -718,20 +631,13 @@ def _tolerable_page_error(e: Exception) -> bool:
 
 
 def parse_acceptance(raw: str | None) -> datetime | None:
-    """Parse an EDGAR ``acceptanceDateTime`` ("2025-09-27T18:30:41.000Z") into a tz-aware UTC datetime.
+    """Parse an EDGAR ``acceptanceDateTime`` ("2025-09-27T18:30:41.000Z") into a tz-aware UTC
+    datetime.
 
-    ``None``/empty -> ``None`` (recall-safe: an unresolved acceptance stays NULL, never a guess — #9).
-    Tolerates a trailing ``Z`` and fractional seconds; a value with no offset is assumed UTC. A genuinely
-    unparseable value -> ``None`` (never raises inside the ingest / backfill loop — the row simply stays
-    NULL and is counted). The type matches the timestamptz ``accepted`` column and ``recorded_at``, so the
-    disclosure-lag metric's ``COALESCE(accepted, recorded_at)`` (``scoreboard/provenance.py``) needs no
-    coercion.
-
-    A PARSE, not a judgment: since the public-clock rule (2026-10-21) the stored ``accepted`` IS an insider
-    fact's public instant on every history view (``db/public_clock.py``; the live read still gates on
-    ``recorded_at``), and SEC's listed time is not always right (MEASURED 2026-10-24: from ~10-23 the list
-    pushed 25-45% of times past EDGAR's hours, some past midnight). A leg that STORES one goes through
-    ``ingest.edgar.acceptance.resolve_acceptance``, which checks it against the filing date first.
+    Empty or unparseable -> ``None``, never a raise or a guess. Tolerates a trailing ``Z`` and
+    fractional seconds; a value with no offset is assumed UTC. A PARSE, not a judgment: SEC's listed
+    time is not always right, so a leg that stores one checks it first
+    (``ingest.edgar.acceptance``).
     """
     if not raw:
         return None
@@ -748,31 +654,17 @@ def parse_acceptance(raw: str | None) -> datetime | None:
 def parse_item_codes(raw: str | None) -> list[str] | None:
     """Parse EDGAR's comma-joined 8-K ``items`` string ("1.01,9.01") into item codes, or ``None``.
 
-    ``None`` = UNKNOWN — the submissions JSON has not resolved the filing's items yet (or the entry
-    is blank); an empty string parses to ``None`` too, never ``[]``, so "unresolved" and "no items"
-    can't silently conflate. The ONE items parser — the SPAC radar (``radar/spac.py::_items_for``)
-    and the 8-K corporate-event ingest (``ingest/edgar/form8k.py``) both call this.
+    ``None`` = UNKNOWN (absent or blank entry), never ``[]``, so "unresolved" and "no items" cannot
+    conflate. The one items parser.
     """
     return [s.strip() for s in (raw or "").split(",") if s.strip()] or None
 
 
 def form8k_filings(submissions: dict[str, Any]) -> list[dict[str, Any]]:
-    """List a company's 8-K-family filings (newest first) from a submissions JSON, WITH their item
-    codes: ``{accession, form, filed, items, accepted}`` (``items``: ``list[str] | None`` — None = the parallel
-    ``items`` entry is absent/blank, i.e. not yet resolved).
-
-    The forms are ``domain.edgar_forms.CORPORATE_EVENT_FORMS``: the ordinary ``8-K`` / ``8-K/A`` AND,
-    since 2026-10-17, a successor issuer's 8-K12B / 8-K12G3 / 8-K15D5 (+ amendments). ``form`` rides
-    verbatim, so the stored row says which kind it is: the succession reports are STORED (#9) and the
-    event detectors skip them by form (``signals/corporate_events.event_facts`` — their items describe
-    the reorganization itself, see ``domain/edgar_forms.py``).
-
-    The submissions ``recent`` arrays are parallel + reverse-chrono; the ``items`` array parallels
-    ``accessionNumber``, so ONE walk captures the whole tape — no per-filing document fetch. Same
-    accepted depth as ``form4_filings``: ``recent`` covers >= 1 year / 1,000 filings (the deferred
-    cadence-baseline slice may need the paginated older pages; this slice does not). Tolerates a
-    submissions doc with no ``items`` array (every row reads unresolved), so an old/sparse doc
-    degrades honestly rather than raising.
+    """List a company's 8-K-family filings (``CORPORATE_EVENT_FORMS``, newest first) from a
+    submissions JSON: ``{accession, form, filed, items, accepted}``. ``items`` is ``None`` when
+    unresolved (no ``items`` array reads as unresolved). ``form`` rides verbatim, so succession
+    reports are stored and a reader can skip them by form. ``recent`` window only.
     """
     recent = submissions.get("filings", {}).get("recent", {})
     forms = recent.get("form", [])
@@ -786,7 +678,7 @@ def form8k_filings(submissions: dict[str, Any]) -> list[dict[str, Any]]:
             "form": f,
             "filed": dates[i],
             "items": parse_item_codes(items[i] if i < len(items) else None),
-            # F7: SEC's raw acceptanceDateTime ("" when absent) — the ingest stores it only when trusted
+            # SEC's raw acceptanceDateTime ("" when absent); the ingest stores it only when trusted
             # (``ingest.edgar.acceptance.resolve_public_acceptance``)
             "accepted": accepts[i] if i < len(accepts) else "",
         }
@@ -795,11 +687,9 @@ def form8k_filings(submissions: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-# The 13D/G form-type universe, BOTH naming eras (the S5 rename trap): EDGAR renamed the form type
-# from the classic "SC 13D" strings to "SCHEDULE 13D" when the structured-XML requirement landed
-# (cutover ~2024-12-18 — measured on real subjects: the same issuer's tape flips SC 13G ->
-# SCHEDULE 13G between 2024-11-14 and 2025-02-05). An SC-only match silently drops every 2025+
-# filing (#9); the D/G split is the detector's fire boundary (13D = intent, 13G = passive).
+# The 13D/G form-type universe, BOTH naming eras: EDGAR renamed "SC 13D" to "SCHEDULE 13D" when the
+# structured-XML requirement landed, so an SC-only match would silently drop every newer filing. The
+# D/G split is the detector's fire boundary (13D = intent, 13G = passive).
 SCHEDULE13_D_FORMS = frozenset({"SC 13D", "SC 13D/A", "SCHEDULE 13D", "SCHEDULE 13D/A"})
 SCHEDULE13_G_FORMS = frozenset({"SC 13G", "SC 13G/A", "SCHEDULE 13G", "SCHEDULE 13G/A"})
 SCHEDULE13_FORMS = SCHEDULE13_D_FORMS | SCHEDULE13_G_FORMS
@@ -809,14 +699,9 @@ def schedule13_filings(submissions: dict[str, Any]) -> list[dict[str, Any]]:
     """List the 13D/G-family filings a company is the SUBJECT of (newest first) from ITS OWN
     submissions JSON: ``{accession, form, filed, primary_doc, accepted}``.
 
-    The S5-verified enumeration path (a): EDGAR indexes an ownership schedule under BOTH the filer
-    and the subject, so the SUBJECT's submissions JSON lists every 13D/G filed about it — the same
-    document the Form 4 / 8-K legs already fetch, zero extra enumeration fetches. Matches ALL EIGHT
-    form strings across both naming eras (``SCHEDULE13_FORMS`` above). ``primary_doc`` rides along
-    because the structured era's raw XML (filer identity + %-owned evidence) is addressed from it.
-    Same accepted depth as ``form4_filings``: ``recent`` covers >= 1 year / 1,000 filings — full
-    history for the measured microcap subjects, and the detector's months-scale liveness never
-    needs deeper.
+    EDGAR indexes an ownership schedule under both the filer and the subject, so the subject's own
+    submissions lists every 13D/G filed about it. Matches ``SCHEDULE13_FORMS`` (both naming eras).
+    ``primary_doc`` addresses the raw XML. ``recent`` window only.
     """
     recent = submissions.get("filings", {}).get("recent", {})
     forms = recent.get("form", [])
@@ -830,7 +715,7 @@ def schedule13_filings(submissions: dict[str, Any]) -> list[dict[str, Any]]:
             "form": f,
             "filed": dates[i],
             "primary_doc": docs[i] if i < len(docs) else "",
-            # F7: SEC's raw acceptanceDateTime ("" when absent), stored only when trusted
+            # SEC's raw acceptanceDateTime ("" when absent), stored only when trusted
             "accepted": accepts[i] if i < len(accepts) else "",
         }
         for i, f in enumerate(forms)
@@ -843,8 +728,7 @@ def form4_doc_url(cik: str | int, accession: str, primary_doc: str) -> str:
 
     ``primary_doc`` from submissions is the XSL-rendered path (e.g. ``xslF345X06/wk-form4_*.xml``,
     ``xslSCHEDULE_13D_X01/primary_doc.xml``); the parseable raw document is the same filename in the
-    accession root, so we drop the ``xsl.../`` dir. The logic is form-agnostic — the Form 4 leg and
-    the S5 13D/G identity fetch (``ingest/edgar/schedule13.py``) share this one implementation.
+    accession root, so we drop the ``xsl.../`` dir. Form-agnostic.
     """
     doc = primary_doc.rsplit("/", 1)[-1]
     return f"{get_settings().sec_archives_base}/{int(cik)}/{accession.replace('-', '')}/{doc}"

@@ -1,11 +1,9 @@
 """Deterministic convertible-note term extraction from EDGAR 8-Ks (the dilution overhang's facts).
 
-The platform READS the filing — it never takes a number from a model (invariant #3 / CALL_LOGIC §8).
-Convertible-note offering/closing 8-Ks and their pricing press releases use regular, boilerplate
-phrasing ("$X aggregate principal amount of Y% convertible senior notes due ZZZZ", "initial conversion
-rate of N shares per $1,000", "conversion price of approximately $P", ...), so the terms come out via
-plain regex. This is the FIRST BRICK of the SEC filing-intelligence capability — tuned to this filing
-class; generalizing across every dilution flavor/name is deferred.
+The platform reads the filing and never takes a number from a model (invariant #3). Convert 8-Ks
+and their pricing releases use boilerplate phrasing ("$X aggregate principal amount of Y%
+convertible senior notes", "initial conversion rate of N shares per $1,000"), so the terms come
+out by plain regex, tuned to this filing class only.
 """
 
 from __future__ import annotations
@@ -72,12 +70,12 @@ _RE_CONV_PREMIUM = r"conversion price represents a premium of approximately ([\d
 _RE_REF_PRICE = r"last reported sale price of \$([\d.]+) per share"  # pricing
 
 
-# The stripper's three steps, each the same as one plain ``re.sub`` but LINEAR in the input. The plain subs
-# (``(?is)<(script|style).*?</\1>``, ``<[^>]+>``, ``(?is)<ix:header\b.*?</ix:header\s*>``) rescan to the end of the
-# text from every opening that has no close after it, so a document of unclosed ``<style`` or stray ``<`` took
-# minutes (2 MB: 48 to 68 s). Each step below gives byte-identical output (``tests/ingest/test_strip_linear.py``
-# compares them with the plain subs on every recorded fixture and on generated inputs): an opening with no close
-# after it can never match, and neither can any later opening of that kind, so the scan stops trying there.
+# The stripper's three steps, each the same as one plain ``re.sub`` but LINEAR in the input. The
+# plain subs (``(?is)<(script|style).*?</\1>``, ``<[^>]+>``,
+# ``(?is)<ix:header\b.*?</ix:header\s*>``) rescan to the end of the text from every opening that has
+# no close after it, so a document of unclosed ``<style`` or stray ``<`` goes quadratic. Each step
+# gives byte-identical output (``tests/ingest/test_strip_linear.py`` compares them): an opening
+# with no close after it can never match, nor can any later opening of that kind.
 _SCRIPT_STYLE_OPEN = re.compile(r"(?i)<(script|style)")
 _SCRIPT_STYLE_RE = re.compile(r"(?is)<(script|style).*?</\1>")
 _TAG_RE = re.compile(r"<[^>]+>")
@@ -147,9 +145,8 @@ def clean_filing_text(html: str) -> str:
 
 
 def visible_text(html: str) -> str:
-    """``clean_filing_text`` of what the printed page shows: the inline-XBRL header (hidden facts, contexts) dropped.
-    A located passage is cut from this text, so it quotes the page a person can check, never the hidden dump (VPG's
-    cover passage was "12,297,543 12,256,197 ... 1,022,887", its hidden facts, steward issue S12).
+    """``clean_filing_text`` of what the printed page shows: the inline-XBRL header (hidden facts,
+    contexts) dropped, so a located passage quotes the page a person can check.
     """
     return clean_filing_text(_drop_ix_header(html))
 
@@ -253,12 +250,9 @@ def _is_convert_issuance(text: str) -> bool:
 
 
 class ConvertScanDegraded(RuntimeError):
-    """Every 8-K a convert scan fetched FAILED (after ``polite_get``'s retries) — a SYSTEMATIC fault (EDGAR
-    unreachable / throttled out), NOT "this company issued no convertibles". Returning ``None`` here would
-    masquerade a fetch outage as a clean "no convert found" — the exact skip-and-count masking the Form 4
-    tz-offset drop taught: a nonzero (or invisible) skip count is not proof the skips are benign. So the scan
-    RAISES instead, and the caller sees the fault rather than a false-empty dilution read. (Mirrors
-    ``ingest.edgar.fulltext.DiscoveryDegraded`` — degradation is LOUD, INVARIANT #9 rule 3/5.)
+    """Every 8-K a convert scan fetched failed: a systemic fault (EDGAR unreachable or throttled),
+    not "this company issued no convertibles". Raised instead of returning ``None`` so a fetch
+    outage never reads as a clean empty result (invariant #9).
     """
 
     def __init__(self, cik: str | int, failed: int, scanned: int) -> None:
@@ -269,14 +263,10 @@ class ConvertScanDegraded(RuntimeError):
 
 
 def _tolerable_fetch_error(e: Exception) -> bool:
-    """Is ``e`` ONE filing's fetch failure (skip-and-count) rather than a SYSTEMIC fault?
+    """Is ``e`` one filing's fetch failure (skip and count) rather than a systemic fault?
 
-    Tolerated: a single unreadable document — a live fetch that still failed after ``polite_get``'s 429/5xx
-    retries (an ancient accession 404s, a transient network error) → ``httpx.HTTPError``. NOT tolerated
-    (re-raised loud): ``CacheMiss`` (live disabled + not cached — hits every doc, not one), a missing
-    User-Agent (``RuntimeError``), DB errors, anything unexpected. Mirrors the fetch half of
-    ``pipeline.ingest_thesis._tolerable_filing_error``; the parse errors it also tolerates can't fire here —
-    the filing is parsed OUTSIDE the fetch ``try`` and a malformed match is meant to propagate.
+    Only ``httpx.HTTPError`` (a live fetch that still failed after retries) is tolerated;
+    ``CacheMiss``, a missing User-Agent, database errors and anything else re-raise.
     """
     try:
         import httpx  # lazy, mirroring the clients — the package imports without it
@@ -288,18 +278,12 @@ def _tolerable_fetch_error(e: Exception) -> bool:
 def discover_convert_issuance(
     client, cik: str | int, *, max_scan: int = 40
 ) -> tuple[ConvertTerms, str] | None:
-    """Autonomously find a company's convertible-note ISSUANCE 8-K from just its CIK, and parse it.
+    """Find a company's convertible-note issuance 8-K from its CIK alone, and parse it.
 
-    Scans recent 8-Ks (newest first) via the submissions API and returns (ConvertTerms, accession) for
-    the first convert issuance found, else None. The platform finds the filing itself — no accession is
-    handed in. Live/network (cache-first). The pricing-release enrichment (conversion premium +
-    reference price) lives in a separate exhibit and is left to the seed/fixtures for now.
-
-    FAIL-VISIBLE, never false-empty: one unreadable 8-K (``_tolerable_fetch_error``) is skipped-and-COUNTED
-    with a warning, so a single bad filing can't abort the scan; a SYSTEMIC fault (``CacheMiss`` / missing
-    UA / DB) re-raises immediately; and if EVERY fetched 8-K failed the scan raises ``ConvertScanDegraded``
-    rather than returning ``None`` — a fetch outage must not read as "no convert issued" (the Form 4
-    skip-and-count masking lesson; INVARIANT #9 rule 3/5).
+    Scans up to ``max_scan`` recent 8-Ks, newest first, cache-first; returns (terms, accession) for
+    the first issuance, else None. The pricing-release fields are not read here. One unreadable 8-K
+    is skipped and counted; a systemic fault re-raises; if every fetched 8-K failed, raises
+    ``ConvertScanDegraded``.
     """
     from ingest.edgar.submissions import fetch_submissions
 
