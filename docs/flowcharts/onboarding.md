@@ -2,7 +2,7 @@
 
 > **Verified against code, 2026-12-16.** The 29 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
-What happens between a write that adds companies to a card and those companies having their history loaded, traced from the code. Every basket writer calls `start_member_load`. Cold names (no other live card holds them, or their load is still pending) are queued; a few, outside the nightly window, load at once in a background fast lane, and the rest wait for the staged onboarding job the cron sidecar fires every 30 minutes outside the window. A name is ready when its row is `done`: its Form 4 and 4/A, 8-K and 13D/G legs all succeeded. Until then the nightly reads only its recent filings and marks its cards' call rows `ingest_fresh=false`.
+What happens between a write that adds companies to a card and those companies having their history loaded, traced from the code. Every basket writer calls `start_member_load`. Cold names (no other live card holds them, or their load is still pending) are queued; a few, outside the nightly window, load at once in a background fast lane, and the rest wait for the staged onboarding job, which the cron sidecar fires 30 minutes after its previous run ends and which refuses inside the window. A name is ready when its row is `done`: its Form 4 and 4/A, 8-K and 13D/G legs all succeeded. Until then the nightly reads only its last 30 days of Form 4 and 13D/G filings (no 4/A), runs its 8-K tape, filing index and price leg as for any name, and marks its cards' call rows `ingest_fresh=false`.
 
 Where this reaches a call: it does not gate one. The call is assembled every night from whatever is stored, so a partly loaded name can still fire on recent filings and prices; `ingest_fresh=false` is the only mark, and the editions nightly holds the card. The price leg, split detection and gap fill have their own chart (`price-data`), as do the nightly's steps (`nightly-pass`) and the recording gate (`record-and-push`). Read this companion beside the interactive chart, [onboarding.html](./onboarding.html), and the owning docs (`docs/INGEST.md`, `docs/WORKBENCH.md`, `docs/ADMIN.md`, `docs/AUTH.md`).
 
@@ -10,13 +10,13 @@ This is the overview. Each step's full detail, the fields extracted and every br
 
 ## Overview
 
-What happens between a write that adds companies to a card and those companies having their filing history loaded. Every basket writer calls `start_member_load` after its commit. A name no other live card holds is cold and gets a `security_onboarding` row. A few cold names, outside the nightly window, with room under the global ingest cap and (for a plain user) enough of today's allowance, take the fast lane: a background, cache-first `ingest_thesis` scoped to the new names. Otherwise the cold names wait for the staged onboarding job, which the cron sidecar fires every 30 minutes outside the nightly window: it fills split history, then runs each queued name's legs with a checkpoint after each. A name is `done` when its three history legs (Form 4 and 4/A, 8-K, 13D/G) succeed; price, filing index, fund shares and fundamentals are tail legs that never block it. Until then the nightly reads only the name's last 30 days of Form 4 and 13D/G filings and records its cards with `ingest_fresh=false`.
+What happens between a write that adds companies to a card and those companies having their filing history loaded. Every basket writer calls `start_member_load` after its commit. A name no other live card holds is cold and gets a `security_onboarding` row. A few cold names, outside the nightly window, with room under the global ingest cap and (for a plain user) enough of today's allowance, take the fast lane: a background, cache-first `ingest_thesis` scoped to the new names. Otherwise the cold names wait for the staged onboarding job, which the cron sidecar fires 30 minutes after its previous run ends, refusing inside the nightly window: it fills split history, then runs each queued name's legs with a checkpoint after each. A name is `done` when its three history legs (Form 4 and 4/A, 8-K, 13D/G) succeed; price, filing index, fund shares and fundamentals are tail legs that never block it. Until then the nightly reads only the name's last 30 days of Form 4 and 13D/G filings and records its cards with `ingest_fresh=false`.
 
 - `security_onboarding` (DATA, operational state updated in place): one row per company, `queued`, `in_progress`, `done` or `failed`, with `legs_done`, `attempts` and `last_error`.
 - The facts the legs append (`fact_insider_txn`, `fact_corporate_event`, `fact_activist_stake`, `fact_filing_index`, `fact_price_eod`, `fact_fundamentals`, fund shares) and the split list (`security_split`, `security_split_history`), all DATA and append-only.
 - Run records: the job's artifact under `data/onboard_runs/`, the fast-lane job's in-memory poll result, and `ingest_fresh=false` on the call rows of cards holding a name not yet `done`.
 - Fast lane: At most `onboard_fast_lane_max` (5) cold names, outside the nightly window, under `ingest_jobs_max_running` (4), one `price_pull` unit per new name for a plain user
-- Staged job: Every `ONBOARD_EVERY_S` (1800 s) after the last run ends; 50 names or 1500 s a run, 200 names attempted a market day; refuses 21:30 to 23:30 market time by default
+- Staged job: Every `ONBOARD_EVERY_S` (1800 s) after the last run ends; 50 names or 1500 s a run, 200 names attempted a day (counted from midnight market time); refuses 21:30 to 23:30 market time by default
 - Done when: Form 4 (and 4/A), 8-K and 13D/G legs all succeeded; a failure re-queues, three failed runs mark `failed`
 - Meanwhile: The nightly windows Form 4 and 13D/G to 30 days, skips 4/A, caps the treatment at 300 names, and records `ingest_fresh=false`
 - Invariants: #1 No lookahead, #7 Inverse loudness, #9 Recall is sacred, #12 Two tenant scopes, WB#1 Reversibility, WB#3 Honest loudness
@@ -33,13 +33,13 @@ What happens between a write that adds companies to a card and those companies h
 - **2. The fast lane: a background ingest now** (workbench/ingest_jobs.py · pipeline/ingest_thesis.py · onboarding.mark_from_results)
   - `FJOB` The Fast-Lane Job: A daemon thread in the backend runs the job on its own connection (the job timeouts, named `alphadeck-writer:workbench-ingest`).
   - `FWALK` Scoped ingest_thesis: The nightly's per-card unit, scoped to the new names, each under its company lock:
-  - `FMARK` History Legs Clean?: For each new name with a pending row: legs that did not fail are checkpointed; when Form 4 ...
+  - `FMARK` History Legs Clean?: Inside the job, as soon as the ingest returns (not when the user polls), for each new name ...
   - `FRES` The Job's Result: Done: a summary of rows appended per leg.
   - `FSKIP` What the Fast Lane Skips: No split detection before the price leg, no gap fill (no gap source), no forced Yahoo re-pull, no ...
   - `FPEND` Not Finished Here: The row stays `queued` with whatever legs were checkpointed.
 - **3. The staged onboarding job** (scripts/daily_cron.sh::onboard_loop · pipeline/onboarding.py::run_batch · pipeline/split_history.py)
   - `CRON` The Sidecar's Onboarding Loop: In the cron sidecar's background, started after its boot block: one run, then a wait of `ONBOARD_EVERY_S` (1800 ...
-  - `GUARD` Outside the Window, Alone?: Refuses inside the nightly window (`onboard_window_before_min` to `onboard_window_after_min` around `RUN_AT`, 21:30 to 23:30 market time by default), when ...
+  - `GUARD` Outside the Window, Alone?: Refuses inside the nightly window (`onboard_window_before_min` before to `onboard_window_after_min` after `RUN_AT`, which is `cron_run_at`, 22:30 market time by ...
   - `SPLITH` Split History for Joining Names: Before the queue, every run: each live basket member with no `security_split_history` row (or an incomplete one with ...
   - `WORK` Queued Names a Live Card Holds: Queued and in-progress rows whose company a live card holds, a resumed row first, then the oldest.
   - `REFUSE` Refused: The run ends at once with one printed line.
@@ -58,7 +58,7 @@ What happens between a write that adds companies to a card and those companies h
   - `MONEX` Not Judged Yet: Missing closes excludes a name still onboarding (windowed or deferred).
   - `EDHOLD` Editions Hold the Card: The editions nightly builds no page for a card with any member whose row is not `done` (failed ...
 - **5. Where it shows, and when it is ready** (Workbench notes · Admin Onboarding · the next full walk)
-  - `UNOTE` The Onboarding Note: Shown when the write's response carried `onboarding`.
+  - `UNOTE` The Onboarding Note: Shown only when the write's response carried `onboarding`, which a write gets only when its names did not ...
   - `ADMIN` Admin Onboarding Panel: Counts by status, the nightly window, the latest run and why it stopped; each pending name with its ...
   - `FAILED` Failed After Three Runs: The job stops trying.
   - `READY` History Loaded: From the next nightly the name is walked like any member (incremental, with 4/A), its cards can record ...
@@ -81,10 +81,10 @@ What happens between a write that adds companies to a card and those companies h
 
 ## Scenarios
 
-1. A User Adds Three New Names at Midday: `ADD [new ids] -> PLAN [cold] -> QUEUE -> LANE [kick the job] -> FJOB -> FWALK [results] -> FMARK [poll] -> FRES -> READY -> HAND`
-2. Forty New Names Go to the Staged Job: `ADD [new ids] -> PLAN [cold] -> QUEUE [queued rows] -> WAITQ -> CRON -> GUARD [runs] -> SPLITH -> WORK [per name] -> ONE -> LEGH [then] -> LEGT -> FINISH [done] -> READY -> HAND`
+1. A User Adds Three New Names at Midday: `ADD [new ids] -> PLAN [cold] -> QUEUE -> LANE [kick the job] -> FJOB -> FWALK [results] -> FMARK [job ends] -> FRES -> READY -> HAND`
+2. Forty New Names Go to the Staged Job: `ADD [new ids] -> PLAN [cold] -> QUEUE [queued rows] -> WAITQ [next job run] -> CRON -> GUARD [runs] -> SPLITH -> WORK [per name] -> ONE -> LEGH [then] -> LEGT -> FINISH [done] -> READY -> HAND`
 3. The Nightly Reaches a Name Still Loading: `ADD [new ids] -> PLAN [cold] -> QUEUE -> WAITQ [the nightly reads the queue] -> PEND [first 300] -> WIN [monitors] -> MONEX -> RGATE [records] -> CALLROW -> EDHOLD`
-4. A Plain User's Daily Limit Is Spent: `ADD [new ids] -> PLAN [cold] -> QUEUE -> LANE [no room] -> WAITQ -> UNOTE`
+4. A Plain User's Daily Limit Is Spent: `ADD [new ids] -> PLAN [cold] -> QUEUE -> LANE [no room] -> WAITQ`
 5. A History Leg Fails Three Runs: `WORK [per name] -> ONE -> LEGH [then] -> LEGT -> FINISH [3 failed runs] -> FAILED [Retry] -> ADMIN -> UNOTE`
 6. The Job Runs Into the Nightly Window: `CRON -> GUARD [runs] -> SPLITH -> WORK [per name] -> ONE [stop or busy] -> YIELD -> REFUSE`
 
