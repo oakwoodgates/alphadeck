@@ -142,6 +142,15 @@ Structured XBRL fact archive served by SEC EDGAR at `data.sec.gov/api/xbrl/compa
 - `shares_publication` dates a platform share count by the earliest of three disk-only bases (the companyfacts cover row through `count_publication`, the cited filing's inline cover, the cited annual filing's printed cover), so the date can come from a filing other than the companyfacts row this chart reads.
 - `companyfacts_due` scans `filings.recent` only; a newly introduced XBRL form outside `XBRL_FORMS` waits up to `BACKSTOP_S` (6.5 days) to trigger a re-pull.
 
+## Acceptance questions
+
+1. A company's 10-Q is accepted by SEC this afternoon. On tonight's live pass, can its revenue change tonight's call, and what if SEC has not yet added the quarter to companyfacts?
+2. A revenue quarter is stored from companyfacts. From what date does it count on the public clock: the period end, the filing date or SEC's acceptance?
+3. A later 10-Q reports a different revenue figure for a quarter already stored. What is written, which figure does the detector read, and from what date?
+4. A successor company's companyfacts is merged with a predecessor CIK whose share basis cannot be proven one-for-one. Which predecessor rows are stored and which are held out?
+5. SEC answers a company's companyfacts request with a 404 on a recurring pass. What do the next nights do, and does it count as a refresh failure?
+6. Which numbers read from companyfacts can change a call, and which reach only the screen?
+
 ## Related
 
 - Interactive flowchart: [companyfacts-xbrl.html](./companyfacts-xbrl.html)

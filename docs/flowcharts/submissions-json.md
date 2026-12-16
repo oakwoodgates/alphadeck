@@ -135,6 +135,15 @@ Per-CIK EDGAR filing index (`submissions/CIK<10>.json`) fetched once per company
 - `_stop_facts` inspects only the security's current CIK by design, never predecessor CIKs, so a predecessor's deregistration is never misread as a stop on the successor's tape.
 - `fetch_submissions` calls `EdgarClient.get_json` with `validate=None`, so a syntactically valid 2xx JSON payload without `"errorType"` and without `"filings"` parses as an empty `filings.recent`, and a non-JSON 2xx payload without `"errorType"` (such as an HTML page) is written to disk and bumps `live_completed` before `json.loads` raises `JSONDecodeError`.
 
+## Acceptance questions
+
+1. A company files an 8-K at 5 PM. When tonight's pass reads its submissions index, is it fetched from SEC again or served from a copy cached earlier that day?
+2. A filing appears in a company's submissions index. What row is stored for it, from what date does that row count, and can it change a call?
+3. SEC later changes a stored filing's listed form or primary document in the submissions index. What happens to the stored row?
+4. SEC answers a submissions request with HTTP 200 but an error body. Is it written to the cache or counted as a completed fetch, and what happens next?
+5. A filing scrolled out of the newest entries in `filings.recent` before any leg read it. Does a nightly leg ever see it, and what can?
+6. SEC stops answering mid-night and most companies' submissions fetches fail. How does the pass notice, and where does it say so?
+
 ## Related
 
 - Interactive flowchart: [submissions-json.html](./submissions-json.html)
