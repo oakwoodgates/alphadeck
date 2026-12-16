@@ -157,6 +157,15 @@ Section 16 insider filings (`Form 4` originals and `Form 4/A` amendments) for ev
 - A co-reporter collapsed into a joint survivor keeps its role in `joint_roles` for seniority, but `activist_stake.holder_screen` reads only the surviving row's `rpt_owner_cik`.
 - The buy detector's CORE size test compares the cluster total with `insider_strong_single_usd`; the dial's comment in `domain/config.py` describes a single buy.
 
+## Acceptance questions
+
+1. An insider buys on Monday and the Form 4 is accepted by EDGAR at 21:30 ET on Wednesday. What date does the stored row carry as `valid_from`, and from which point does the buy count for the call?
+2. A Form 4 row carries a transaction date that cannot be true (a year after the filing). What happens to that row and to the filing's other rows, and how can the row still reach the detectors?
+3. A Form 4/A amends an original buy. Where is it stored, when does it change what the buy detector sees, and when does it wait on the steward?
+4. Can a cluster of insider open-market sells withhold an arm on a member's call?
+5. A cluster of insider open-market buys clears the dollar floor. Does that alone arm the member, and what grade can it carry?
+6. A Form 4 is listed in the company's submissions JSON only on an older `filings.files[]` page, past the newest filings. Is it read?
+
 ## Related
 
 - Interactive flowchart: [form-4-and-4a.html](./form-4-and-4a.html)

@@ -30,7 +30,7 @@ End-to-end processing of SEC periodic and annual reports (`10-Q`, `10-K`, `20-F`
   - `D_PATH` Domestic Periodic or Annual Path?: Compares the newest `10-Q`, `10-K`, `20-F`, and `40-F` strictly by when each became public (`_public_at`, never by period ...
 - **2. Fetch & Share-Count Extraction** (forms/ cache · extract.py · annual_shares.py · interim_6k.py · shares_publication)
   - `F_DOM` Fetch 10-Q / 10-K & companyfacts: Fetches `companyfacts/CIK{10}.json` (filing-gated on recurring passes via `companyfacts_gate.py`) and the newer of the latest `10-Q` and `10-K` (`_newer` ...
-  - `F_ANN` Fetch 20-F / 40-F, EX-99 & Tagged 6-K: Selects the newest `20-F` or `40-F` by period of report (fetched ONCE into `forms/`), reads `companyfacts` tolerating HTTP ...
+  - `F_ANN` Fetch 20-F / 40-F, EX-99 & Tagged 6-K: Once `D_PATH` has chosen the annual path by public time, picks between the newest `20-F` and the newest ...
   - `SH_DOM` Domestic Shares: Cover, Inline XBRL & Classes: Reads `dei:EntityCommonStockSharesOutstanding` cross-checked against the raw filing's inline XBRL cover, share-class economics, basic EPS share base, and printed ...
   - `SH_ANN` Annual & 6-K Shares (FLAG-Only): Structurally `Tier.FLAG`-only reader (no `AUTO` token in module): parses strict SEC cover instructions, pairs per-sentence dates, cross-checks statements ...
   - `SH_GUARD` Share Age Limit & Publication Clock: Applies the universal share-count age limit on every path and resolves when a share count became public using ...
@@ -136,6 +136,15 @@ End-to-end processing of SEC periodic and annual reports (`10-Q`, `10-K`, `20-F`
 - `cached_filing.py` refuses documents larger than `MAX_DOCUMENT_BYTES` and serves only already-cached files under `forms/` without issuing live SEC requests.
 - `audit_submissions` warms complete submissions (`forms/<accession>/<accession>.txt`) behind steward-set standing share counts only when both the cited doc and complete submission are absent from disk cache, skipping bodies past `SUBMISSION_BOUND_MULTIPLE * MAX_DOCUMENT_BYTES` (`too_large_accessions`) and rejecting truncated bodies not ending `</SEC-DOCUMENT>` (`InvalidBody`, uncached).
 - Admin company and cash pages distinguish why a market cap is missing (`unknown` when no price or share count is available vs. `withheld` when the platform withholds the count).
+
+## Acceptance questions
+
+1. Can a share count or a cash and burn value read from a 10-Q change a call?
+2. A 10-Q is accepted by EDGAR today. When is the company first extracted, and from when does its share count count on the public clock?
+3. A company files a 10-Q/A amending last quarter. Does the amendment trigger a new extraction?
+4. A foreign filer files a 20-F, then a 6-K tagged as inline XBRL. Which of their values can apply without a steward?
+5. A split takes effect after the date of the share count a 10-Q reports. What happens to that reading?
+6. A steward fixed a company's share count; a newer 10-Q then arrives and the machine reads it cleanly. Does the machine replace the steward's value?
 
 ## Related
 

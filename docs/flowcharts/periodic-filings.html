@@ -209,7 +209,7 @@ window.FLOWCHART_DATA = {
     {
       id: "F_ANN", stage: "S2", kind: "external", x: 880, y: 478, w: 560, h: 84,
       kicker: "SEC FETCH · FOREIGN ANNUAL & 6-K", title: "Fetch 20-F / 40-F, EX-99 & Tagged 6-K", sub: "fetch-once forms/ · 404 cover-only · statement_sources",
-      summary: "Selects the newest `20-F` or `40-F` by period of report (fetched ONCE into `forms/`), reads `companyfacts` tolerating HTTP 404 (`_companyfacts_or_none`), resolves statement exhibits, and checks for a newer tagged `6-K`.",
+      summary: "Once `D_PATH` has chosen the annual path by public time, picks between the newest `20-F` and the newest `40-F` by period of report, a tie keeping the 20-F (`_latest_annual_filing`; fetched ONCE into `forms/`), reads `companyfacts` tolerating HTTP 404 (`_companyfacts_or_none`), resolves statement exhibits, and checks for a newer tagged `6-K`.",
       details: [
         "No `20-F` or `40-F` -> returns `empty_reason='no-annual-filing'` immediately.",
         "`statement_sources.resolve_statements`: checks primary document first (0 extra fetches) for both cash + OCF row signatures; for `40-F`/MJDS wrappers, scans `EX-99` `.htm` exhibits (unknown-size then largest first, capped at `exhibit_scan_max`).",
@@ -314,7 +314,7 @@ window.FLOWCHART_DATA = {
     // STAGE 4
     {
       id: "D_TIER", stage: "S4", kind: "decision", x: 540, y: 1442, w: 440, h: 84,
-      kicker: "DECISION · PLAN TIER", title: "Plan Tier & Annual Auto Rule", sub: "machine.plan() · annual_shares_auto_eligible (pre-lock)",
+      kicker: "DECISION · PLAN TIER", title: "Plan Tier & Annual Auto Rule", sub: "machine.plan() · annual_shares_auto_eligible (before the lock; the split settle runs at D_ACT)",
       summary: "Maps each value type (shares, cash/burn) to `auto`, `flag`, or `nothing` before taking the company write lock. Under the company lock, split-basis `settle()` runs on every share-count reading, FLAG included, before the flag/auto branch; `flag` and `nothing` then go to the candidate queue, and `auto` enters the action gate.",
       details: [
         "Ignores any LLM `estimate_source` (invariant #3; `machine.py` imports nothing from `llm`).",
@@ -340,7 +340,7 @@ window.FLOWCHART_DATA = {
       kicker: "DECISION · UNDER COMPANY LOCK", title: "Split-Basis Settle & Action Gate", sub: "acquire_company_lock · settle() · machine_action()",
       summary: "Fetches and `plan()` finish BEFORE taking `acquire_company_lock`; under the lock, `_decide_and_write` runs split-basis `settle()`, re-reads current state, per-fact-type pin status, and stored filings in one transaction to decide apply vs queue vs skip.",
       details: [
-        "Split-basis settle (`settle` + `platform_values/basis.py`): normalizes legal split dates to first trading session; holds (`count-basis-open` / `count-basis-unread`) whenever an unsettled split sits after the count date or ahead of today.",
+        "Split-basis settle (`settle` + `platform_values/basis.py`), for a share count after its count date: when the filing names a split basis, a named split already in force stores that split's first session as the basis; a named split not yet in force, or a named date no live split matches, holds as `count-basis-unread`. When the count names no basis, a split after its date that was already listed when the filing was accepted, or one not yet in force, or (no acceptance on file) any listed split after its date holds as `count-basis-open`. A split listed only after the filing was accepted and already in force holds nothing.",
         "1. `event_date > today` -> skip (`after_today`).",
         "2. `(security_id, fact_type)` is `pinned` (`steward_pin`, scoped per fact type — shares and cash/burn pin independently) -> queue as `flag` candidate (`pinned`).",
         "3. Filing has any stored version -> skip (`already_on_file`), unless active stored count lacks a share basis (`_on_file_without_basis` -> queues one `count-basis-open` candidate).",
@@ -355,7 +355,7 @@ window.FLOWCHART_DATA = {
       kicker: "REVIEW QUEUE TABLE", title: "Extraction Candidate Queue", sub: "extraction_candidate · flag / nothing · never meters",
       summary: "Stores `flag` and `nothing` outcomes in `extraction_candidate` outside every fact table. Deduplicates against the newest candidate and against any previously decided `flag` (approve/correct/dismiss).",
       details: [
-        "`DerivedState.meter_value` returns ONLY picked facts, never candidates: an awaiting or pending candidate can never reach a meter or call.",
+        "`DerivedState.meter_value` returns ONLY picked facts, never candidates: an awaiting or pending candidate can never reach a meter (no platform value reaches a call at all).",
         "A newer failed `nothing` read never hides an older open `flag` (`open_flag`).",
         "An undone decision (`undo`) stops closing its candidate so it re-queues cleanly (WB#1)."
       ],
@@ -704,6 +704,14 @@ window.FLOWCHART_DATA = {
       "`cached_filing.py` refuses documents larger than `MAX_DOCUMENT_BYTES` and serves only already-cached files under `forms/` without issuing live SEC requests.",
       "`audit_submissions` warms complete submissions (`forms/<accession>/<accession>.txt`) behind steward-set standing share counts only when both the cited doc and complete submission are absent from disk cache, skipping bodies past `SUBMISSION_BOUND_MULTIPLE * MAX_DOCUMENT_BYTES` (`too_large_accessions`) and rejecting truncated bodies not ending `</SEC-DOCUMENT>` (`InvalidBody`, uncached).",
       "Admin company and cash pages distinguish why a market cap is missing (`unknown` when no price or share count is available vs. `withheld` when the platform withholds the count)."
+    ],
+    questions: [
+      "Can a share count or a cash and burn value read from a 10-Q change a call?",
+      "A 10-Q is accepted by EDGAR today. When is the company first extracted, and from when does its share count count on the public clock?",
+      "A company files a 10-Q/A amending last quarter. Does the amendment trigger a new extraction?",
+      "A foreign filer files a 20-F, then a 6-K tagged as inline XBRL. Which of their values can apply without a steward?",
+      "A split takes effect after the date of the share count a 10-Q reports. What happens to that reading?",
+      "A steward fixed a company's share count; a newer 10-Q then arrives and the machine reads it cleanly. Does the machine replace the steward's value?"
     ],
     related: [
       "- Interactive flowchart: [periodic-filings.html](./periodic-filings.html)",
