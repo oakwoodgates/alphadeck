@@ -34,6 +34,8 @@
     <button class="filter-pill" data-filter="Fundamentals & Extractor">Fundamentals &amp; Extractor</button>
     <button class="filter-pill" data-filter="Radar & Master">Radar, Master &amp; Discovery</button>
     <button class="filter-pill" data-filter="Prices & Calls">Prices &amp; Calls</button>
+    <button class="filter-pill" data-filter="Thesis & Basket">Thesis &amp; Basket</button>
+    <button class="filter-pill" data-filter="Score">Score</button>
   </div>
 
   <p class="doc-meta" id="hubStamps"></p>
@@ -162,6 +164,42 @@
       forms: "Every nightly step, in order",
       tables: "The run artifact, cron run log",
       summary: "What a night does in order: what starts it, the lock, every step of the pass, which steps fail open, where a failure shows, and what the cron runs after the pass."
+    },
+    {
+      slug: "discovery-to-basket",
+      title: "Discovery to basket",
+      category: "Thesis & Basket",
+      status: "ready",
+      forms: "A thesis, its links and terms",
+      tables: "thesis, thesis_term, thesis_candidate",
+      summary: "How a thesis becomes a placed basket: the Blueprint and commit, the five discovery nets, where a name can be dropped, the Inbox tiers, the per-name reads and every triage transition."
+    },
+    {
+      slug: "onboarding",
+      title: "Onboarding new members",
+      category: "Thesis & Basket",
+      status: "ready",
+      forms: "A basket add",
+      tables: "security_onboarding and the nightly's fact tables",
+      summary: "What happens between adding a company and it having enough history for a call: the fast lane or the staged job, what each stage loads and skips, and how the nightly treats a member not yet loaded."
+    },
+    {
+      slug: "scoreboard",
+      title: "Scoreboard and Track Record",
+      category: "Score",
+      status: "ready",
+      forms: "The calls log or an edition",
+      tables: "Computed when read; no tables of its own",
+      summary: "What the Scoreboard computes when read: which rows count, arm episodes, forward returns, the seven metrics and the n >= 5 gate, decisions and overrides, and the Track Record by cap tier."
+    },
+    {
+      slug: "editions",
+      title: "Editions",
+      category: "Score",
+      status: "ready",
+      forms: "The engine and the calls log",
+      tables: "edition, edition_event, edition_reset, edition_purge",
+      summary: "What an edition is and how one is cut: the fingerprint, the nightly trial, the substance comparison, what a cut writes, and the operator's reset and purge."
     },
     {
       slug: "daily-index",

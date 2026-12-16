@@ -25,6 +25,18 @@ window.FLOWCHART_STAMPS = {
     "count": 32,
     "changed": []
   },
+  "discovery-to-basket": {
+    "state": "verified",
+    "date": "2026-12-16",
+    "count": 27,
+    "changed": []
+  },
+  "editions": {
+    "state": "verified",
+    "date": "2026-12-16",
+    "count": 20,
+    "changed": []
+  },
   "form-25-and-15": {
     "state": "verified",
     "date": "2026-12-16",
@@ -55,6 +67,12 @@ window.FLOWCHART_STAMPS = {
     "count": 57,
     "changed": []
   },
+  "onboarding": {
+    "state": "verified",
+    "date": "2026-12-16",
+    "count": 29,
+    "changed": []
+  },
   "periodic-filings": {
     "state": "verified",
     "date": "2026-12-16",
@@ -77,6 +95,12 @@ window.FLOWCHART_STAMPS = {
     "state": "verified",
     "date": "2026-12-16",
     "count": 34,
+    "changed": []
+  },
+  "scoreboard": {
+    "state": "verified",
+    "date": "2026-12-16",
+    "count": 21,
     "changed": []
   },
   "sec-efts": {
