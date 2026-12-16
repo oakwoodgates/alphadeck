@@ -1,9 +1,9 @@
 """The Scoreboard editions store: the one reader and writer of the edition tables.
 
 Edition 0 is the ``calls`` log and is never stored. Everything here is append-only;
-``publish_edition`` writes one whole edition in the caller's transaction and refuses a duplicate
-number or cut. The nightly appends are ``ON CONFLICT DO NOTHING`` and return how many rows they
-wrote, so a re-run appends nothing. Self-contained: psycopg only, so the lean API image reads
+``publish_edition`` refuses a duplicate number or cut, and the nightly appends are
+``ON CONFLICT DO NOTHING``. Every read names the workspace's current generation (0242), so a
+reset retires older editions without deleting a row. Psycopg only, so the lean API image reads
 editions without duckdb."""
 
 from __future__ import annotations
@@ -61,6 +61,7 @@ class Edition:
     n_entries: int = 0
     n_entries_estimated: int = 0
     closed_at: datetime | None = None
+    generation: int = 0
 
 
 @dataclass(frozen=True)
@@ -77,7 +78,7 @@ class JoinDate:
 
 _EDITION_SELECT = """
 SELECT e.id, e.tenant_id, e.number, e.parent_id, e.label, e.causes, e.reason, e.engine_fingerprint,
-       e.config_hash, e.code_sha, e.data_known_by, e.first_night, e.created_at,
+       e.config_hash, e.code_sha, e.data_known_by, e.first_night, e.created_at, e.generation,
        (SELECT max(c.asof) FROM edition_call c WHERE c.edition_id = e.id) AS last_night,
        (SELECT count(*) FROM edition_call c WHERE c.edition_id = e.id) AS n_pages,
        (SELECT count(DISTINCT c.thesis_id) FROM edition_call c WHERE c.edition_id = e.id) AS n_theses,
@@ -88,6 +89,13 @@ SELECT e.id, e.tenant_id, e.number, e.parent_id, e.label, e.causes, e.reason, e.
            AS closed_at
   FROM edition e
 """
+
+# the workspace's current generation (0242): its newest reset's, 0 before any. ``e`` is the edition row.
+CURRENT_GENERATION_SQL = (
+    "(SELECT coalesce(max(r.generation), 0) FROM edition_reset r WHERE r.tenant_id = e.tenant_id)"
+)
+# appended to every ``_EDITION_SELECT ... WHERE``: a retired edition is never read
+_CURRENT = " AND e.generation = " + CURRENT_GENERATION_SQL
 
 
 def _edition(r: Mapping[str, Any]) -> Edition:
@@ -111,20 +119,26 @@ def _edition(r: Mapping[str, Any]) -> Edition:
         n_entries=r["n_entries"],
         n_entries_estimated=r["n_entries_estimated"],
         closed_at=r["closed_at"],
+        generation=r["generation"],
     )
 
 
 def list_editions(conn: psycopg.Connection, *, tenant_id: UUID) -> list[Edition]:
-    """Every stored edition of the tenant, ascending by number (Edition 0 is virtual and never listed)."""
+    """Every current stored edition of the tenant, ascending by number (Edition 0 is virtual and never
+    listed; a retired one is not current)."""
     with conn.cursor() as cur:
-        cur.execute(_EDITION_SELECT + " WHERE e.tenant_id = %s ORDER BY e.number", (tenant_id,))
+        cur.execute(
+            _EDITION_SELECT + " WHERE e.tenant_id = %s" + _CURRENT + " ORDER BY e.number",
+            (tenant_id,),
+        )
         return [_edition(r) for r in cur.fetchall()]
 
 
 def get_by_number(conn: psycopg.Connection, *, tenant_id: UUID, number: int) -> Edition | None:
     with conn.cursor() as cur:
         cur.execute(
-            _EDITION_SELECT + " WHERE e.tenant_id = %s AND e.number = %s", (tenant_id, number)
+            _EDITION_SELECT + " WHERE e.tenant_id = %s AND e.number = %s" + _CURRENT,
+            (tenant_id, number),
         )
         r = cur.fetchone()
     return _edition(r) if r else None
@@ -135,7 +149,11 @@ def newest(conn: psycopg.Connection, *, tenant_id: UUID) -> Edition | None:
     nothing is published (the record, Edition 0, is then the only edition)."""
     with conn.cursor() as cur:
         cur.execute(
-            _EDITION_SELECT + " WHERE e.tenant_id = %s ORDER BY e.number DESC LIMIT 1", (tenant_id,)
+            _EDITION_SELECT
+            + " WHERE e.tenant_id = %s"
+            + _CURRENT
+            + " ORDER BY e.number DESC LIMIT 1",
+            (tenant_id,),
         )
         r = cur.fetchone()
     return _edition(r) if r else None
@@ -146,7 +164,7 @@ def get_by_cut(
 ) -> Edition | None:
     with conn.cursor() as cur:
         cur.execute(
-            _EDITION_SELECT + " WHERE e.tenant_id = %s AND e.data_known_by = %s",
+            _EDITION_SELECT + " WHERE e.tenant_id = %s AND e.data_known_by = %s" + _CURRENT,
             (tenant_id, data_known_by),
         )
         r = cur.fetchone()
@@ -201,12 +219,13 @@ def publish_edition(
             raise ValueError(f"pages for theses outside this tenant: {sorted(map(str, foreign))}")
         cur.execute(
             """INSERT INTO edition
-                   (tenant_id, number, parent_id, label, causes, reason, engine_fingerprint,
-                    config_hash, code_sha, data_known_by, first_night)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                   (tenant_id, generation, number, parent_id, label, causes, reason,
+                    engine_fingerprint, config_hash, code_sha, data_known_by, first_night)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                RETURNING id""",
             (
                 tenant_id,
+                current_generation(conn, tenant_id=tenant_id),
                 number,
                 parent_id,
                 label,
@@ -281,6 +300,7 @@ def table_counts(conn: psycopg.Connection) -> dict[str, int]:
             "(SELECT count(*) FROM edition_call) AS edition_call, "
             "(SELECT count(*) FROM edition_outcome) AS edition_outcome, "
             "(SELECT count(*) FROM edition_cause) AS edition_cause, "
+            "(SELECT count(*) FROM edition_reset) AS edition_reset, "
             "(SELECT count(*) FROM data_repair) AS data_repair, "
             "(SELECT count(*) FROM calls) AS calls"
         )
@@ -926,3 +946,77 @@ def cut_notice(
         n_pages_changed=int(trial.get("n_pages_changed") or 0),
         unexplained=bool(trial.get("unexplained")),
     )
+
+
+# --- the reset: retire a workspace's editions, deleting nothing (0242) ----------------------------
+
+
+@dataclass(frozen=True)
+class Reset:
+    """One stored reset (``edition_reset``): it started ``generation`` and retired the editions of
+    ``generation - 1``, listed in ``detail['retired']``."""
+
+    tenant_id: UUID
+    generation: int
+    at: datetime
+    detail: dict[str, Any]
+
+
+def current_generation(conn: psycopg.Connection, *, tenant_id: UUID) -> int:
+    """The workspace's current generation: its newest reset's, 0 before any. Only this generation's
+    editions are read; every older one is retired."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT coalesce(max(generation), 0) AS g FROM edition_reset WHERE tenant_id = %s",
+            (tenant_id,),
+        )
+        return int(cur.fetchone()["g"])
+
+
+def resets(conn: psycopg.Connection, *, tenant_id: UUID) -> list[Reset]:
+    """Every reset of the workspace, oldest first."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT tenant_id, generation, at, detail FROM edition_reset WHERE tenant_id = %s "
+            "ORDER BY generation",
+            (tenant_id,),
+        )
+        return [
+            Reset(r["tenant_id"], r["generation"], r["at"], dict(r["detail"] or {}))
+            for r in cur.fetchall()
+        ]
+
+
+def last_reset(conn: psycopg.Connection, *, tenant_id: UUID) -> Reset | None:
+    """The workspace's newest reset (what the Admin page can show as "last reset"), or ``None``."""
+    got = resets(conn, tenant_id=tenant_id)
+    return got[-1] if got else None
+
+
+def reset_workspace(
+    conn: psycopg.Connection, *, tenant_id: UUID, detail: Mapping[str, Any] | None = None
+) -> Reset | None:
+    """Retire every current edition of ONE workspace: append one ``edition_reset`` row that starts the
+    next generation. No row of any edition table is updated or deleted, and ``calls`` is not touched.
+    ``None`` (nothing written) when the workspace holds no current edition. The caller owns the
+    transaction; the row lock on the tenant serializes two resets of the same workspace."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT id FROM tenant WHERE id = %s FOR NO KEY UPDATE", (tenant_id,))
+        if cur.fetchone() is None:
+            raise ValueError(f"no tenant {tenant_id}")
+    retired = list_editions(conn, tenant_id=tenant_id)
+    if not retired:
+        return None
+    generation = current_generation(conn, tenant_id=tenant_id) + 1
+    body = {
+        **dict(detail or {}),
+        "retired": [{"id": str(e.id), "number": e.number, "label": e.label} for e in retired],
+    }
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO edition_reset (tenant_id, generation, detail) VALUES (%s, %s, %s) "
+            "RETURNING tenant_id, generation, at, detail",
+            (tenant_id, generation, Json(body)),
+        )
+        r = cur.fetchone()
+    return Reset(r["tenant_id"], r["generation"], r["at"], dict(r["detail"] or {}))

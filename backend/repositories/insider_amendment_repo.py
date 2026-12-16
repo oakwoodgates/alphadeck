@@ -93,6 +93,7 @@ from ingest.edgar.form4a import (
     write_link,
     write_pick,
 )
+from repositories import editions_repo
 
 
 class AmendmentConflict(Exception):
@@ -738,13 +739,15 @@ def pinned_review_days() -> int | None:
 def earliest_edition_night(
     conn: psycopg.Connection, *, tenant_id: UUID | None = None
 ) -> date | None:
-    """The earliest night any published Scoreboard edition re-ran (``edition.first_night``, the minimum over the
-    editions of ``tenant_id``'s workspace, or of every workspace when none is named) — the oldest night an
+    """The earliest night any current Scoreboard edition re-ran (``edition.first_night``, the minimum over the
+    unretired editions of ``tenant_id``'s workspace, or of every workspace when none is named) — the oldest night an
     edition PAGE reads; ``None`` when no edition is published. A read, never cached: a new edition with an
     earlier first night moves the line with it."""
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT min(first_night) AS n FROM edition WHERE (%(t)s::uuid IS NULL OR tenant_id = %(t)s)",
+            "SELECT min(e.first_night) AS n FROM edition e "
+            "WHERE (%(t)s::uuid IS NULL OR e.tenant_id = %(t)s) AND e.generation = "
+            + editions_repo.CURRENT_GENERATION_SQL,
             {"t": tenant_id},
         )
         row = cur.fetchone()

@@ -12,7 +12,8 @@ this doc before you change `backend/editions/`, the editions store, `domain/rule
 
 | Piece | Module |
 |---|---|
-| CLI (`trial`, `publish`, `nightly`, `cut`) and the one store path, `store_edition` | `editions/run.py` |
+| CLI (`trial`, `publish`, `nightly`, `cut`, `reset`) and the one store path, `store_edition` | `editions/run.py` |
+| The reset: a workspace back to Edition 0 | `editions/reset.py` |
 | The engine: replay's public-clock mirror and the live assembly | `editions/engine.py` |
 | Join dates | `editions/entry.py` |
 | The nightly page job | `editions/nightly.py` |
@@ -66,6 +67,24 @@ page's header switcher and `?edition=` URL parameter pick another edition. A re-
 and cut day; its label, which can run to a paragraph, shows once, on a line under the switcher that clamps a
 long label to two lines behind a "show all" toggle, and leads the button's hover. The banner names the edition
 by number only.
+
+### Resetting a workspace to Edition 0
+
+`editions.run reset --workspace <id>` retires every stored edition of the one workspace it names; it never
+runs for every workspace. It deletes nothing: it appends one `edition_reset` row (migration 0242) that starts
+the workspace's next generation, and every edition row keeps the generation it was published in. Every read of
+the store (`repositories/editions_repo.py`) serves only the current generation, so after a reset:
+
+- The Scoreboard, the Track Record and the editions list read Edition 0, as with nothing published.
+- A retired edition by number is a 404, and the nightly and the automatic cut find no current edition, so
+  they neither grow nor compare against one.
+- The next `editions.run publish` stores Edition 1 again; the number is unique per generation.
+
+The operator resets as often as they like. Each `edition_reset` row names its generation, its time and the
+editions it retired, so each retired set stays distinguishable (`editions_repo.resets`, `last_reset`). A
+reset with no current edition writes nothing. It is the operator's, dry run first and after a backup; it takes
+the editions lock (exit 75 while held), and exits 2 for an unknown tenant. Tests:
+`tests/app/test_editions_reset.py`.
 
 ### Join dates
 
@@ -220,14 +239,14 @@ These rules hold when the operator runs `editions.run cut` or `publish` on produ
 ## Contracts
 
 - Tables: `edition`, `edition_event`, `edition_entry`, `edition_call` (migration 0063), `edition_outcome`
-  (0064), `data_repair` and `edition_cause` (0065). The edition tables are WORKSPACE scope and `data_repair`
+  (0064), `data_repair` and `edition_cause` (0065), `edition_reset` and `edition.generation` (0242). The edition tables are WORKSPACE scope and `data_repair`
   DATA scope (`domain/scopes.py`). All are append-only (`no_update` triggers), and nothing deletes from the
   editions store (invariant 12).
 - Never `calls`: an edition only reads the log, and `pipeline/daily.py`, `pipeline/daily_job.py` and `calls/`
   import nothing from `editions/` (`tests/editions/test_import_graph.py`).
-- Lock: `LOCK_ID_EDITIONS` in `pipeline/run_lock.py`, held by `nightly` and `cut`; `publish` takes none and
+- Lock: `LOCK_ID_EDITIONS` in `pipeline/run_lock.py`, held by `nightly`, `cut` and `reset`; `publish` takes none and
   refuses a duplicate inside its write transaction.
-- Exit codes: 0 done (including deferred and nothing to do), 2 a publish refusal, 75 a lock held.
+- Exit codes: 0 done (including deferred and nothing to do), 2 a publish or reset refusal, 75 a lock held.
 - Every edition and page carries its engine fingerprint. Contract text on the recorded card is code, so a
   change to it moves the fingerprint.
 - The cron image carries the replay extra (`PIP_EXTRAS` in `docker-compose.yml`); the API reads stored
@@ -242,6 +261,7 @@ These rules hold when the operator runs `editions.run cut` or `publish` on produ
 | The header switcher and the "what changed" drawer | the viewer | page state |
 | `editions.run nightly --apply` | machine: the cron sidecar, after the nightly backup | `daily_cron.sh` and `EDITIONS_NIGHTLY`; the locks |
 | `editions.run cut`, `editions.run publish` (with `--apply`) | operator, in the cron container | dry run by default; the locks; the publish refusals |
+| `editions.run reset --workspace <id>` (with `--apply`) | operator, after a backup | dry run by default; one named workspace; the editions lock |
 | `editions.run trial`, `editions.entry --report` | operator or developer; no database row written | read-only by construction |
 | The `editions_nightly` and `editions_cut` lines on the Admin page | steward | `require_super_admin` |
 | A new `domain/rule_log.py` entry | developer, in the PR that changes call logic | review; an undeclared change publishes marked and pages |
@@ -266,6 +286,8 @@ trial.
 - An edition published before thesis bodies were frozen reads today's kill criteria and catalysts in a rules
   trial, and leaves `counter_case` and `catalyst_surface` out of the comparison.
 - `scripts/deploy.sh` does not check the editions lock.
+- The Admin page does not show a workspace's last reset yet; the record is there to read
+  (`editions_repo.last_reset`).
 - A trial re-runs a whole edition, so its time grows with the edition; `EDITIONS_TIMEOUT_S` bounds the
   nightly, and a timed-out night catches up on the next.
 

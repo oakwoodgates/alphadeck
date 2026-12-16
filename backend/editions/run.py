@@ -2,8 +2,9 @@
 
 ``trial`` writes a run directory only, never Postgres. ``publish`` stores Edition 1 from such a
 run. ``nightly`` pages the current edition (``editions.nightly``). ``cut`` runs the automatic cut
-by hand (``editions.cut``). Every write command is a dry run unless ``--apply``; publish and every
-cut store an edition through ``store_edition`` in one transaction. The ``calls`` log is only read.
+by hand (``editions.cut``). ``reset`` retires one workspace's editions (``editions.reset``). Every
+write command is a dry run unless ``--apply``; publish and every cut store an edition through
+``store_edition`` in one transaction. The ``calls`` log is only read.
 """
 
 from __future__ import annotations
@@ -596,6 +597,32 @@ def _main_cut(args: argparse.Namespace) -> None:
             )
 
 
+def _main_reset(args: argparse.Namespace) -> None:
+    """The ``reset`` subcommand: ``editions.reset.run_reset`` for the one named workspace. Dry run by default
+    (read-only connection). Takes the editions lock so no nightly or cut runs beside it; exits 75 while it is
+    held, 2 when no such tenant exists."""
+    from editions import reset
+    from pipeline.run_lock import EXIT_ALREADY_RUNNING, EditionsJobRunning, acquire_editions_lock
+
+    try:
+        lock = acquire_editions_lock(holder="editions reset")
+    except EditionsJobRunning as exc:
+        print(f"editions reset: REFUSED — {exc}. Nothing was written (exit {EXIT_ALREADY_RUNNING})")
+        raise SystemExit(EXIT_ALREADY_RUNNING) from None
+    conn = connect()
+    try:
+        if not args.apply:
+            conn.read_only = True
+        summary = reset.run_reset(conn, tenant_id=args.workspace, apply=args.apply)
+    except reset.ResetRefused as exc:
+        print(f"editions reset: REFUSED — {exc}")
+        raise SystemExit(2) from None
+    finally:
+        conn.close()
+        lock.release()
+    reset.print_reset(summary)
+
+
 def _workspaces(conn, named: UUID | None) -> list[UUID]:
     """The workspaces a per-workspace job runs for: ``--workspace`` when named, else every ``kind='workspace'``
     tenant (``repositories.tenant_repo.workspaces``). Never the data tenant, never a hard-coded default.
@@ -690,6 +717,18 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="keep a new edition's mirror in its run directory (default: removed)",
     )
+    rs = sub.add_parser(
+        "reset",
+        help="retire every edition of ONE workspace, back to Edition 0, deleting nothing "
+        "(dry-run unless --apply)",
+    )
+    rs.add_argument("--apply", action="store_true", help="write the reset (default: dry-run)")
+    rs.add_argument(
+        "--workspace",
+        type=UUID,
+        required=True,
+        help="the workspace (tenant id) to reset; required, never every workspace",
+    )
     for one in (tr, pb, nt, ct):
         one.add_argument(
             "--workspace",
@@ -710,6 +749,10 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.cmd == "cut":
         _main_cut(args)
+        return
+
+    if args.cmd == "reset":
+        _main_reset(args)
         return
 
     if args.cmd == "publish":

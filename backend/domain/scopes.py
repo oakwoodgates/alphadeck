@@ -85,6 +85,7 @@ SCOPE_OF: dict[str, Scope] = {
     "edition_call": Scope.WORKSPACE,
     "edition_outcome": Scope.WORKSPACE,
     "edition_cause": Scope.WORKSPACE,
+    "edition_reset": Scope.WORKSPACE,
     "fact_theme_conviction": Scope.WORKSPACE,
     "fact_term_mentions": Scope.WORKSPACE,
     "fact_spac_match": Scope.WORKSPACE,
