@@ -127,6 +127,12 @@ window.FLOWCHART_STAMPS = {
     "count": 35,
     "changed": []
   },
+  "side-flows": {
+    "state": "verified",
+    "date": "2026-12-16",
+    "count": 44,
+    "changed": []
+  },
   "sign-in-and-workspaces": {
     "state": "verified",
     "date": "2026-12-16",
