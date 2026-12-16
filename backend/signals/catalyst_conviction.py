@@ -84,8 +84,7 @@ def score(
 
 
 def _is_entry(fact: dict[str, Any]) -> bool:
-    """A card's own counting entry (``signals.thesis_catalyst``), not a platform company catalyst.
-    """
+    """A card's own counting entry (``signals.thesis_catalyst``), not a platform company catalyst."""
     return fact["source"] == thesis_catalyst.OPERATOR_SOURCE
 
 

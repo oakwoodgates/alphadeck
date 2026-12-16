@@ -323,8 +323,7 @@ def _result_line(r: PageResult) -> str:
 
 
 def _params_of(req: Request) -> dict[str, str]:
-    """The request's query without ``asof`` (which is its own column in the log and the artifact).
-    """
+    """The request's query without ``asof`` (which is its own column in the log and the artifact)."""
     return {k: v for k, v in req.params if k != "asof"}
 
 

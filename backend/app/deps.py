@@ -77,8 +77,7 @@ def get_research_client() -> LLMClient:
 
 
 def get_edgar_client() -> EdgarClient:
-    """The live EDGAR client for EDGAR-first discovery; overridden in tests with a fake EFTS client.
-    """
+    """The live EDGAR client for EDGAR-first discovery; overridden in tests with a fake EFTS client."""
     return EdgarClient(allow_live=True)
 
 

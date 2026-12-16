@@ -96,8 +96,7 @@ def _metric(sig: DisplaySignal | None, key: str) -> float | None:
 
 
 def _note_date(sig: DisplaySignal | None, key: str) -> date | None:
-    """A level metric's print date, off its note ("on <ISO date>"); ``None`` without a parsable one.
-    """
+    """A level metric's print date, off its note ("on <ISO date>"); ``None`` without a parsable one."""
     note = next((m.note for m in (sig.metrics if sig else []) if m.key == key), None)
     if not note or not note.startswith("on "):
         return None

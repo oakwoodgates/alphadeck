@@ -466,9 +466,7 @@ class NightlyResult:
     finished_at: datetime | None = None
     reason: str | None = None
     artifact_path: str | None = None
-    cut: dict[str, Any] = field(
-        default_factory=dict
-    )  # the automatic cut's result (``CutResult``)
+    cut: dict[str, Any] = field(default_factory=dict)  # the automatic cut's result (``CutResult``)
     tenant_id: UUID | None = None
     batch_id: str | None = None
 

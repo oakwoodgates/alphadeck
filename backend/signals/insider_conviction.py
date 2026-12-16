@@ -318,9 +318,7 @@ def score(
         if not is_other_security(t)
         and _is_open_market_buy(t, lows, cfg, price_scale)
         and not _is_issuer_self(t, issuer_name)
-        and not _is_foreign_ordinary(
-            t
-        )  # a home-market ordinary row filed on the ADR's tape
+        and not _is_foreign_ordinary(t)  # a home-market ordinary row filed on the ADR's tape
         and not (w == 0.0 and t.get("aff_10b5_1") is True)
     ]
     # priced above the day's own high by more than the dial: set aside, NAMED in the label below (#6)
