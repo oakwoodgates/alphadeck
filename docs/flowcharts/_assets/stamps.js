@@ -7,6 +7,12 @@ window.FLOWCHART_STAMPS = {
     "count": 33,
     "changed": []
   },
+  "call-assembly": {
+    "state": "verified",
+    "date": "2026-12-16",
+    "count": 34,
+    "changed": []
+  },
   "companyfacts-xbrl": {
     "state": "verified",
     "date": "2026-12-16",
@@ -43,6 +49,12 @@ window.FLOWCHART_STAMPS = {
     "count": 19,
     "changed": []
   },
+  "nightly-pass": {
+    "state": "verified",
+    "date": "2026-12-16",
+    "count": 57,
+    "changed": []
+  },
   "periodic-filings": {
     "state": "verified",
     "date": "2026-12-16",
@@ -53,6 +65,12 @@ window.FLOWCHART_STAMPS = {
     "state": "verified",
     "date": "2026-12-16",
     "count": 51,
+    "changed": []
+  },
+  "record-and-push": {
+    "state": "verified",
+    "date": "2026-12-16",
+    "count": 13,
     "changed": []
   },
   "schedule-13d-13g": {

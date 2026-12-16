@@ -26,6 +26,9 @@ Owning subsystem docs live in `docs/FILINGS.md`, `docs/INGEST.md`, `docs/DATA_SO
 | SEC EFTS | Discovery | [sec-efts.html](./sec-efts.html) | [sec-efts.md](./sec-efts.md) | `thesis_candidate`, `thesis_term`, `fact_term_mentions`, `vendor_share_filing_search` |
 | Price data | Prices | [price-data.html](./price-data.html) | [price-data.md](./price-data.md) | `fact_price_eod`, `security_split`; ends where a detector reads settled bars |
 | Breakout to call | Call logic | [breakout-to-call.html](./breakout-to-call.html) | [breakout-to-call.md](./breakout-to-call.md) | The two keys, grades, `exit_by`, the risk veto, the card's state |
+| Call assembly | Call logic | [call-assembly.html](./call-assembly.html) | [call-assembly.md](./call-assembly.md) | Every detector and risk, the grades, confidence, the counter-case, the gate; ends at the `CallCard` |
+| Record and push | Call logic | [record-and-push.html](./record-and-push.html) | [record-and-push.md](./record-and-push.md) | The recording gate, the `calls` log, notifications, logged decisions |
+| The nightly pass | Nightly | [nightly-pass.html](./nightly-pass.html) | [nightly-pass.md](./nightly-pass.md) | Every step of a night in order, what fails open, where a failure shows |
 
 ## Directory layout and portability
 
