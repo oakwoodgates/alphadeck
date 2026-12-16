@@ -291,6 +291,9 @@ container's are not visible from the API (its step files cover a failed job).
   `data-repair` skill).
 - An `--apply` of `editions.run reset` on prod is the operator's too, after a backup. It retires one named
   workspace's editions and deletes nothing ([EDITIONS](EDITIONS.md#resetting-a-workspace-to-edition-0)).
+- An `--apply` of `editions.run purge` is the operator's alone, after a backup; an agent never runs it outside the
+  test suite. It deletes one named workspace's retired editions, the one delete the editions store allows
+  ([EDITIONS](EDITIONS.md#purging-retired-editions)).
 
 ## Contracts
 

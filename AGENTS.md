@@ -1,14 +1,14 @@
 # Alpha Deck: agent rules
 
 Alpha Deck is decision support for a discretionary trader who reads narratives early and times entries badly: opinionated about timing, deferential about the thesis. It is advisory only; the firm's order, sizing and risk systems own the trade. Platform data is shared and curated by a steward; theses, baskets, decisions and calls are private to each user's workspace.
-Read `README.md` first (what it is, the six stages, the docs table). This file is how to build it safely. `backend/AGENTS.md` and `frontend/AGENTS.md` hold the rules for those folders: read the one for a folder before you work there (see Harness notes). Where this file and the owning doc disagree on a detail, the doc wins: say so.
+Read `README.md` first. This file is how to build it safely. `backend/AGENTS.md` and `frontend/AGENTS.md` hold the rules for those folders: read the one for a folder before you work there (see Harness notes). Where this file and the owning doc disagree on a detail, the doc wins: say so.
 Prod runs as the local Compose stack on the operator's machine. V2 is live on `main`. The editions nightly is on.
 
 ## Safety rules
 
 Stop and ask if one of these blocks you.
 
-- **No database connection outside pytest.** `backend/db/session.py` defaults `DATABASE_URL` to the PROD database (`localhost:5544/alphadeck`; dev is 5545). A CLI, script or REPL run with it unset reads and writes prod. The one exception is a read-only query through `bash scripts/prod-sql.sh "SELECT …"` (`--stack=dev` for dev): it signs in as `alphadeck_ro`, a login the database stops from writing. Never reach a real database any other way (no `psql` as the app's user, no `DATABASE_URL`), and never paste a result that holds a user's workspace into a PR, a commit or a tracked doc (`docs/OPERATIONS.md`, "The read-only login").
+- **No database connection outside pytest.** `backend/db/session.py` defaults `DATABASE_URL` to the PROD database (`localhost:5544/alphadeck`; dev is 5545). A CLI, script or REPL run with it unset reads and writes prod. The exception: a read-only query through `bash scripts/prod-sql.sh "SELECT …"` (`--stack=dev` for dev): it signs in as `alphadeck_ro`, a login the database stops from writing. Never reach a real database any other way (no `psql` as the app's user, no `DATABASE_URL`), and never paste a result that holds a user's workspace into a PR, a commit or a tracked doc (`docs/OPERATIONS.md`, "The read-only login").
 - **Tests run on their own database.** pytest picks a per-worktree `alphadeck_test_<hash>` (hook in `backend/tests/conftest.py`, derivation and guard in `backend/db/testdb.py`) and refuses any other name. Never point `DATABASE_URL` at a real database to make tests run. Pin `ALPHADECK_TEST_DB` only for a serial run, never with `-n`.
 - **Skipped is not passed.** Database tests skip when Postgres is unreachable. A "tests pass" claim quotes the summary line and shows them executed (`test-verify` skill).
 - **One venv per checkout.** Run `bash scripts/ensure-venv.sh` (or `make venv`) in every worktree. Never borrow a sibling's or the main checkout's venv.
@@ -16,7 +16,7 @@ Stop and ask if one of these blocks you.
 - **Only prod runs the nightly.** Every other stack has the cron off, and all stacks share one outbound address and SEC's per-host limit.
 - **A deploy, a restore and any `--apply` of a repair or backfill CLI on prod are the operator's**, each after a backup (skills `deploy`, `backup-restore`, `data-repair`). The `alphadeck-prod` MCP server is the operator's record: read-only. The `pipeline.v2_cutover` CLI is the operator's too; an agent never runs it outside the test suite.
 - **Recover lost history by restoring a backup, never by re-ingesting.**
-- **Nothing deletes from the `calls` log or the editions store.** No migration, repair or cutover path may.
+- **Nothing deletes from the `calls` log or the editions store,** save the operator's `editions.run purge` of one named workspace's retired editions, after a backup. No other path may.
 - **Never renumber or rename a migration.** `db/migrate.py` records applied file names, so a renamed file runs again. A new one is numbered after the highest file in `backend/db/migrations/`.
 - **A Setting reaches a container only through the `environment:` list of its service in the compose files.**
 
@@ -35,7 +35,7 @@ Full text, reasons and enforcing tests: `docs/INVARIANTS.md`. Code cites them as
 9. **Recall is sacred.** Discovery over-includes; a silently dropped name is a system failure. A change to discovery, classification, filters, caps or term tiers re-scores the answer key (`recall-rescore` skill).
 10. **The model recommends; a person decides.** A recommendation is visible and pending, and changes nothing until a person confirms it.
 11. **Entity resolution is an exact allowlist.** Fuzzy search may discover; it never decides a mapping. An unknown entity is dropped, never guessed.
-12. **Two tenant scopes; every read names its scope** (`domain/scopes.py`: DATA is shared, WORKSPACE is one per user). Never build a destructive reset path or assume a single tenant.
+12. **Two tenant scopes; every read names its scope** (`domain/scopes.py`: DATA is shared, WORKSPACE is one per user). Never build a destructive reset path (that purge is the one exception) or assume a single tenant.
 13. **The call assembler is pure and deterministic.** No database, network or ambient clock inside it; "today" comes from `domain/market_time`.
 14. **Behavior keys on the property that drives it** (grade, horizon, the weaker key), never on a signal kind.
 
@@ -131,5 +131,5 @@ Ports (app / API / Postgres): prod 8080 / 8000 / 5544 with the cron on; dev 8081
 
 True of one harness only; the rules above bind every agent.
 
-- **Claude Code** loads `backend/AGENTS.md` and `frontend/AGENTS.md` on demand (through the `CLAUDE.md` stub beside each), lists the skills in `.claude/skills/` automatically, and names the prod MCP server's tools `mcp__alphadeck-prod__*`.
+- **Claude Code** loads `backend/AGENTS.md` and `frontend/AGENTS.md` on demand, lists the skills in `.claude/skills/` automatically, and names the prod MCP server's tools `mcp__alphadeck-prod__*`.
 - **Any harness that does not load skills:** read `.claude/skills/INDEX.md` to find the runbook for a task, then that skill's `SKILL.md`.

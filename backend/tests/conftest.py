@@ -170,11 +170,12 @@ def db(_migrated):
         # `data_repair` (0065, the repair journal) references only the tenant, so it is named too, and so is
         # `security_change` (0081, the dashboards' change log: no foreign key to the master by design), and
         # `company_list_conflict_ack` (0227: it names a conflict by key, not a master row), and `ops_issue` (0240,
-        # the steward's issue log: its rows need not name a company or a user), and `edition_reset` (0242: it
-        # references only the tenant)
+        # the steward's issue log: its rows need not name a company or a user), and `edition_reset` (0242) and
+        # `edition_purge` (0243: both reference only the tenant)
         cur.execute(
             "TRUNCATE thesis, fact_insider_txn, fact_price_eod, security_master, edition, "
-            "data_repair, security_change, company_list_conflict_ack, ops_issue, edition_reset CASCADE"
+            "data_repair, security_change, company_list_conflict_ack, ops_issue, edition_reset, "
+            "edition_purge CASCADE"
         )
     conn.commit()
     from app import call_cache

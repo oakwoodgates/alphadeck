@@ -139,8 +139,9 @@ def test_every_action_names_a_mapped_table():
     assert C.CUTOVER_ACTION["fact_cash_burn"] == "move→data"
     assert C.CUTOVER_ACTION["fact_revenue_mix"] == "move→founding"
     # V1's history is KEPT (operator decision 2026-11-19, "keep the history"): no table is reset
-    # (`edition_reset`, 0242, is newer than the cutover: it takes the default `keep`)
-    v1_editions = tuple(t for t in SCOPE_OF if t.startswith("edition") and t != "edition_reset")
+    # (`edition_reset`, 0242, and `edition_purge`, 0243, are newer than the cutover: they take the default `keep`)
+    newer = ("edition_reset", "edition_purge")
+    v1_editions = tuple(t for t in SCOPE_OF if t.startswith("edition") and t not in newer)
     for t in ("calls", "call_annotation") + v1_editions:
         assert (
             C.CUTOVER_ACTION[t]

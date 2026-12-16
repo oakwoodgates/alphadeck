@@ -2,8 +2,9 @@
 
 ``trial`` writes a run directory only, never Postgres. ``publish`` stores Edition 1 from such a
 run. ``nightly`` pages the current edition (``editions.nightly``). ``cut`` runs the automatic cut
-by hand (``editions.cut``). ``reset`` retires one workspace's editions (``editions.reset``). Every
-write command is a dry run unless ``--apply``; publish and every cut store an edition through
+by hand (``editions.cut``). ``reset`` retires one workspace's editions (``editions.reset``);
+``purge`` deletes its retired ones (``editions.purge``). Every write command is a dry run unless
+``--apply``; publish and every cut store an edition through
 ``store_edition`` in one transaction. The ``calls`` log is only read.
 """
 
@@ -623,6 +624,40 @@ def _main_reset(args: argparse.Namespace) -> None:
     reset.print_reset(summary)
 
 
+def _main_purge(args: argparse.Namespace) -> None:
+    """The ``purge`` subcommand: ``editions.purge.run_purge`` for the one named workspace. Dry run by
+    default (read-only connection); ``--apply`` also needs ``--confirm-workspace`` naming it again.
+    Takes the editions lock; exits 75 while it is held, 2 on a refusal."""
+    from editions import purge
+    from pipeline.run_lock import EXIT_ALREADY_RUNNING, EditionsJobRunning, acquire_editions_lock
+
+    if args.apply and args.confirm_workspace != args.workspace:
+        print(
+            "editions purge: REFUSED — --apply needs --confirm-workspace naming the same workspace. "
+            "Nothing was written"
+        )
+        raise SystemExit(2)
+    try:
+        lock = acquire_editions_lock(holder="editions purge")
+    except EditionsJobRunning as exc:
+        print(f"editions purge: REFUSED — {exc}. Nothing was written (exit {EXIT_ALREADY_RUNNING})")
+        raise SystemExit(EXIT_ALREADY_RUNNING) from None
+    conn = connect()
+    try:
+        if not args.apply:
+            conn.read_only = True
+        summary = purge.run_purge(
+            conn, tenant_id=args.workspace, apply=args.apply, confirm=args.confirm_workspace
+        )
+    except purge.PurgeRefused as exc:
+        print(f"editions purge: REFUSED — {exc}")
+        raise SystemExit(2) from None
+    finally:
+        conn.close()
+        lock.release()
+    purge.print_purge(summary)
+
+
 def _workspaces(conn, named: UUID | None) -> list[UUID]:
     """The workspaces a per-workspace job runs for: ``--workspace`` when named, else every ``kind='workspace'``
     tenant (``repositories.tenant_repo.workspaces``). Never the data tenant, never a hard-coded default.
@@ -729,6 +764,24 @@ def main(argv: list[str] | None = None) -> None:
         required=True,
         help="the workspace (tenant id) to reset; required, never every workspace",
     )
+    pg = sub.add_parser(
+        "purge",
+        help="DELETE the retired editions of ONE workspace (dry-run unless --apply "
+        "--confirm-workspace; the operator's, after a backup)",
+    )
+    pg.add_argument("--apply", action="store_true", help="delete them (default: dry-run)")
+    pg.add_argument(
+        "--workspace",
+        type=UUID,
+        required=True,
+        help="the workspace (tenant id) to purge; required, never every workspace",
+    )
+    pg.add_argument(
+        "--confirm-workspace",
+        type=UUID,
+        default=None,
+        help="the same workspace id again; --apply refuses without it",
+    )
     for one in (tr, pb, nt, ct):
         one.add_argument(
             "--workspace",
@@ -753,6 +806,10 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.cmd == "reset":
         _main_reset(args)
+        return
+
+    if args.cmd == "purge":
+        _main_purge(args)
         return
 
     if args.cmd == "publish":

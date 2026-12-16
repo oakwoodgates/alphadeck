@@ -599,7 +599,12 @@ def test_a_deleted_v1_call_fails_v8(db, cut, capsys):
 def test_a_deleted_v1_edition_fails_v8(db, cut, capsys):
     kept = _kept_edition(db)
     assert kept is not None
-    _exec(db, "DELETE FROM edition WHERE id = %s", (kept,))  # its children cascade
+    # a rogue delete: the 0243 guard refuses any delete outside the purge, so the simulation lifts it
+    _exec(db, "ALTER TABLE edition DISABLE TRIGGER purge_only")
+    try:
+        _exec(db, "DELETE FROM edition WHERE id = %s", (kept,))  # its children cascade
+    finally:
+        _exec(db, "ALTER TABLE edition ENABLE TRIGGER purge_only")
     code, out = _run(cut, capsys)
     line = _ticker_line(out, "V8 history")
     assert code == V.EXIT_FAILED and "edition 1 -> 0" in line and str(kept) in line

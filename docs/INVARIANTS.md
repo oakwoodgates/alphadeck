@@ -238,7 +238,8 @@ of record, the decisions, the editions store and purity. Nothing else hard-codes
    `dashboards/` or the route-facing radar.
 5. The dashboard cache key carries the workspace.
 
-Seeds are idempotent and additive. Never build a destructive reset path or assume a single global tenant.
+Seeds are idempotent and additive. Never build a destructive reset path or assume a single global tenant. The
+one exception is below.
 
 Why: isolation is discipline plus the poison-row test. The `security_id` key carries no tenant, so nothing in
 the database forces a read to pass the right one.
@@ -249,8 +250,21 @@ the poison-row proof `tests/db/test_tenant_isolation.py`; the two-user suite `te
 
 ### The one exception
 
-Closed: nothing deletes from the `calls` log or the editions store (`call_annotation` and the `edition*` tables).
-The V2 cutover (`pipeline/v2_reset.py`), the one code path once allowed to, kept every row of them
+Nothing deletes from the `calls` log or the editions store (`call_annotation` and the `edition*` tables), with
+one exception the operator approved: the operator's purge command (`python -m editions.run purge`), one named
+workspace at a time, retired editions only, after a backup. No other path may delete from the store.
+
+- Retired means a generation below the workspace's current one: what a reset (`editions.run reset`) retired.
+  A current edition, another workspace, the data tenant and `calls` are never touched.
+- It writes only with `--apply` and `--confirm-workspace` naming the workspace again, takes the editions lock and
+  appends one `edition_purge` row (0243) that is never updated or deleted.
+- An agent never runs it outside the test suite.
+
+Enforced by: the 0243 `purge_only` trigger, which refuses deleting an `edition` row unless the transaction names
+its workspace and the row is retired; `tests/app/test_editions_purge.py`, which counts the tables for each limit
+and fails when any other shipped module issues a `DELETE` or `TRUNCATE` against an edition table or `calls`.
+
+The V2 cutover (`pipeline/v2_reset.py`), the one code path once allowed to delete, kept every row of them
 (`HISTORY_KEPT` in `pipeline/v2_cutover.py`; `tests/pipeline/test_v2_reset.py`). Its only delete is unratified
 orphan purity rows in `fact_revenue_mix`, and only with `--orphan-purity delete`.
 
@@ -327,5 +341,6 @@ model-sourced numbers" (now 3). Applied migrations keep their old cites; they ar
   are now. No surface may present a past recompute as what the platform said: the calls log is the record.
 - Tenant isolation has no database backstop, and row-level security is not planned; a raw query that names the
   wrong tenant would leak.
-- The database refuses `UPDATE` on `calls`, `call_annotation` and the `edition*` tables but not `DELETE`; that
-  nothing deletes from them rests on review and the cutover's history checks.
+- The database refuses `UPDATE` on `calls`, `call_annotation` and the `edition*` tables, and `DELETE` only on an
+  `edition` row outside the purge (0243). That nothing else deletes from them rests on review, the source scan in
+  `tests/app/test_editions_purge.py` and the cutover's history checks.

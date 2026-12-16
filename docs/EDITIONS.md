@@ -83,8 +83,29 @@ the store (`repositories/editions_repo.py`) serves only the current generation, 
 The operator resets as often as they like. Each `edition_reset` row names its generation, its time and the
 editions it retired, so each retired set stays distinguishable (`editions_repo.resets`, `last_reset`). A
 reset with no current edition writes nothing. It is the operator's, dry run first and after a backup; it takes
-the editions lock (exit 75 while held), and exits 2 for an unknown tenant. Tests:
-`tests/app/test_editions_reset.py`.
+the editions lock (exit 75 while held), and exits 2 for an unknown tenant or one that is not a user workspace
+(the data tenant). Tests: `tests/app/test_editions_reset.py`.
+
+### Purging retired editions
+
+`editions.run purge --workspace <id>` deletes what a reset retired: the editions of the named workspace whose
+generation is below its current one, with their events, join dates, pages, ink and causes (the child rows
+cascade). It is the one path that deletes from the editions store (invariant 12, "The one exception"): the
+operator's, one named workspace at a time, retired editions only, after a backup. An agent never runs it
+outside the test suite.
+
+- The dry run, the default, lists each edition it would delete (generation, number, label, pages) and the rows
+  per table. It opens a read-only connection.
+- A write needs `--apply` and `--confirm-workspace <the same id>`; without the match it exits 2 with nothing
+  written.
+- It never touches a current edition, another workspace or `calls`, and refuses the data tenant. The 0243
+  `purge_only` trigger refuses deleting any `edition` row unless the transaction names its workspace and the
+  row is retired.
+- It takes the editions lock (exit 75 while held) and appends one `edition_purge` row: the generation, the time,
+  the editions deleted and the counts before and after. That row is never updated or deleted.
+- It refuses, with nothing written, when a current edition names a retired one as its parent.
+
+Tests: `tests/app/test_editions_purge.py`.
 
 ### Join dates
 
@@ -239,14 +260,15 @@ These rules hold when the operator runs `editions.run cut` or `publish` on produ
 ## Contracts
 
 - Tables: `edition`, `edition_event`, `edition_entry`, `edition_call` (migration 0063), `edition_outcome`
-  (0064), `data_repair` and `edition_cause` (0065), `edition_reset` and `edition.generation` (0242). The edition tables are WORKSPACE scope and `data_repair`
-  DATA scope (`domain/scopes.py`). All are append-only (`no_update` triggers), and nothing deletes from the
-  editions store (invariant 12).
+  (0064), `data_repair` and `edition_cause` (0065), `edition_reset` and `edition.generation` (0242),
+  `edition_purge` (0243). The edition tables are WORKSPACE scope and `data_repair` DATA scope
+  (`domain/scopes.py`). All are append-only (`no_update` triggers), and nothing deletes from the editions store
+  but the operator's purge of retired editions (invariant 12).
 - Never `calls`: an edition only reads the log, and `pipeline/daily.py`, `pipeline/daily_job.py` and `calls/`
   import nothing from `editions/` (`tests/editions/test_import_graph.py`).
-- Lock: `LOCK_ID_EDITIONS` in `pipeline/run_lock.py`, held by `nightly`, `cut` and `reset`; `publish` takes none and
+- Lock: `LOCK_ID_EDITIONS` in `pipeline/run_lock.py`, held by `nightly`, `cut`, `reset` and `purge`; `publish` takes none and
   refuses a duplicate inside its write transaction.
-- Exit codes: 0 done (including deferred and nothing to do), 2 a publish or reset refusal, 75 a lock held.
+- Exit codes: 0 done (including deferred and nothing to do), 2 a publish, reset or purge refusal, 75 a lock held.
 - Every edition and page carries its engine fingerprint. Contract text on the recorded card is code, so a
   change to it moves the fingerprint.
 - The cron image carries the replay extra (`PIP_EXTRAS` in `docker-compose.yml`); the API reads stored
@@ -262,6 +284,7 @@ These rules hold when the operator runs `editions.run cut` or `publish` on produ
 | `editions.run nightly --apply` | machine: the cron sidecar, after the nightly backup | `daily_cron.sh` and `EDITIONS_NIGHTLY`; the locks |
 | `editions.run cut`, `editions.run publish` (with `--apply`) | operator, in the cron container | dry run by default; the locks; the publish refusals |
 | `editions.run reset --workspace <id>` (with `--apply`) | operator, after a backup | dry run by default; one named workspace; the editions lock |
+| `editions.run purge --workspace <id>` (with `--apply --confirm-workspace <id>`) | operator, after a backup; never an agent outside the test suite | dry run by default; the confirmation; one named workspace; the editions lock; the 0243 trigger |
 | `editions.run trial`, `editions.entry --report` | operator or developer; no database row written | read-only by construction |
 | The `editions_nightly` and `editions_cut` lines on the Admin page | steward | `require_super_admin` |
 | A new `domain/rule_log.py` entry | developer, in the PR that changes call logic | review; an undeclared change publishes marked and pages |
