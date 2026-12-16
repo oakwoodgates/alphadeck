@@ -63,8 +63,8 @@ NAME = "extract-values"
 RUN_KIND = "backfill"
 EXIT_FAILED = 1
 EXIT_USAGE = 2
-# ``--rescan`` modes: ``awaiting`` = the steward's queue (W1-R); ``annual`` = every annual-path company, share count
-# only (steward W3: the dated covers and the tagged 6-Ks, the 42 year-end approvals rechecked).
+# ``--rescan`` modes: ``awaiting`` = the steward's queue; ``annual`` = every annual-path company,
+# share count only (the dated covers and the tagged 6-Ks).
 RESCAN_MODES: tuple[str, ...] = ("awaiting", "annual")
 # Companies the rescan's dry run names as left out for a standing decision (the rest are counted).
 _NAMED_MAX = 30
@@ -305,7 +305,7 @@ def plan_company(item: WorkItem, *, cache_dir: Path, now: datetime) -> CompanyPl
     base.docs.append(_doc_plan(cache_dir, subs, form, row))
     base.docs.append(_companyfacts_plan(cache_dir, cik, subs, now_ts))
     base.extra_max = exhibit_bound()
-    # a tagged 6-K newer than the annual filing's period (steward W3, ``ingest.edgar.interim_6k``): its index headers,
+    # a tagged 6-K newer than the annual filing's period (``ingest.edgar.interim_6k``): its index headers,
     # then up to ``interim_scan_max`` documents (an upper bound: a later-dated cover count can make it unneeded)
     try:
         period = date.fromisoformat(row.get("report_date") or row["filed"])
@@ -435,7 +435,7 @@ def _print_plan(
     out(f"{NAME}: CANNOT KNOW without fetching: " + "; ".join(CANNOT_KNOW) + ".")
 
 
-# --- the B4 line ---------------------------------------------------------------------------------------------------
+# --- the backfill-unlock line ---------------------------------------------------------------------
 
 
 def _b4_before(applied: bool) -> str:

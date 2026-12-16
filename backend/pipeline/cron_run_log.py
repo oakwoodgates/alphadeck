@@ -375,9 +375,9 @@ def build_run_payload(
         "audit": [a.to_json() for a in audit],
         # T4 — the split-basis monitor: the inventory + the new-defect diff (flag only, never a call input)
         **(split or SplitScan()).payload(),
-        # S2 — the split list's reads PER NAME, deduped across theses (``ingest_thesis.split_reads_of``): the
+        # The split list's reads PER NAME, deduped across theses (``ingest_thesis.split_reads_of``): the
         # baseline the next pass reads (``previous_split_reads``) so a standing divide-back is not re-announced
-        # nightly (the re-review's N2). Readers use `.get` (an older artifact lacks it).
+        # nightly. Readers use `.get` (an older artifact lacks it).
         "split_reads": _split_reads(results),
         # W6-3b — the sessions the vendor served no close for that Massive.com's raw bar FILLED this pass, per name
         # (``ingest_thesis.fills_of``: ``{security_id: {ticker, dates, split, deferred, error}}``; a name whose range
@@ -389,13 +389,13 @@ def build_run_payload(
         **(successor or SuccessorScan()).payload(),
         # Q18 — the skipped-filing inventory + its diff (known ones counted, new ones named)
         **(skips or SkipDiff()).payload(),
-        # R8-A — the Form 4/A inventory owed an operator decision + what paged (pending; never applied)
+        # The Form 4/A inventory owed an operator decision + what paged (pending; never applied)
         **(amendments or AmendmentScan()).payload(),
         # 0082 — the held insider rows (a filing's impossible transaction date): the count + the NEW ones
         **(holds or HoldScan()).payload(),
-        # S4 — the nightly split detection (``pipeline/detect_splits.SplitDetection``): the new split-list rows,
+        # The nightly split detection (``pipeline/detect_splits.SplitDetection``): the new split-list rows,
         # the filings it could not place, the Massive.com source's status; absent = not run (readers use ``.get``).
-        # F10 — its call-off check rides the same block (``called_off*``; absent = not checked, never a baseline)
+        # Its call-off check rides the same block (``called_off*``; absent = not checked, never a baseline)
         **(split_detect.payload() if split_detect is not None else {}),
         # MISSING CLOSES (``pipeline/missing_closes.MissingCloses.payload``) — one block: ``evaluated``,
         # ``error``, ``session``, ``is_session``, ``benchmarks``, ``judged``, ``excluded``, ``missing`` (the
@@ -428,12 +428,12 @@ def build_run_payload(
                 "freeze_completed_floor": None,
             }
         ),
-        # G4 — the shared-input refresh leg (SPY/IWM, feeding benchmark_rs): individual pulls that failed,
+        # The shared-input refresh leg (SPY/IWM, feeding benchmark_rs): individual pulls that failed,
         # and whether the leg itself died before producing any result. Run-LEVEL, like edgar_fetches: the
         # leg runs once per pass on its own connection, outside the per-thesis loop.
         "benchmark_errors": benchmark_errors,
         "benchmark_leg_failed": benchmark_leg_failed,
-        # G5a/F1 — the feed-recency monitor. `tape_evaluated` = this pass looked at all (live + at least
+        # The feed-recency monitor. `tape_evaluated` = this pass looked at all (live + at least
         # one feed's monitor enabled); `tape_stale_new` = the names that became stale since the previous
         # EVALUATED live pass, as {kind, label} entries (the label being the ticker, or the security id
         # when ticker-less — never dropped, #9). The pair, not a bare string, so the Admin history can
@@ -441,7 +441,7 @@ def build_run_payload(
         # a price entry (`_admin_run_out`).
         "tape_evaluated": tape_evaluated,
         "tape_stale_new": [{"kind": s.kind, "label": s.label} for s in tape_stale_new],
-        # F6 — the THRESHOLDS this pass judged under, one per feed. The Admin panel renders an inventory
+        # The THRESHOLDS this pass judged under, one per feed. The Admin panel renders an inventory
         # and states the number it was computed with; reading that number live instead would misdescribe
         # the list whenever the setting changed between the pass and the read. 0 is a REAL value (that
         # feed's monitor was disabled), so the reader checks presence, never truthiness.
@@ -456,7 +456,7 @@ def build_run_payload(
             "theses": len(results),
             "appended": recorded,
             "unchanged": sum(1 for r in results if r.recorded is False),
-            # R2a — calls WITHHELD (no-live / total ingest failure); R4 pages on this
+            # calls WITHHELD (no-live / total ingest failure); the health page alerts on this
             "withheld": sum(1 for r in results if r.withheld_reason),
             "errored": sum(1 for r in results if r.error),
             "transitions": sum(1 for r in results if r.transition),
@@ -512,9 +512,9 @@ def build_run_payload(
                 # Q11 / T5 — older restated bars HELD this pass (a vendor revert awaiting a second
                 # agreeing pull); 0 on a normal night. Readers use `.get` (an older artifact lacks it).
                 "price_bars_held": sum(x.price_bars_held for x in r.ingested),
-                # S2 — bars READ onto the split list's scale this pass, per reason (vendor_raw / vendor_doubled
+                # Bars READ onto the split list's scale this pass, per reason (vendor_raw / vendor_doubled
                 # / mis_factored / first_night; most write nothing) and the splits applied to stored history
-                # for the first time — the B1 review's "never silent". `{}` / `[]` on a normal night; readers
+                # for the first time, never silent. `{}` / `[]` on a normal night; readers
                 # use `.get` (an older artifact lacks both).
                 "price_bars_split_normalized": _sum_reasons(
                     getattr(x, "price_bars_split_normalized", None) or {} for x in r.ingested
@@ -544,7 +544,7 @@ def build_run_payload(
                     }
                 ),
                 "form4_skipped": sum(x.form4_skipped for x in r.ingested),
-                # the ETF sleeves' fund-shares samples (net flow F2) — 0 on an all-equity thesis
+                # the ETF sleeves' fund-shares samples (net flow) — 0 on an all-equity thesis
                 "fund_shares_appended": sum(x.fund_shares_appended for x in r.ingested),
                 # the filing index (migration 0070, display only): filings stored for the first time tonight,
                 # and the companies whose leg FAILED (a passenger: not a name error, `ingest_fresh` untouched),
@@ -563,14 +563,14 @@ def build_run_payload(
                         if getattr(x, "filing_index_error", None)
                     }.values()
                 ),
-                # G5a/F1 — this thesis's STALE feeds: the durable inventory the Admin panel renders and the
+                # This thesis's STALE feeds: the durable inventory the Admin panel renders and the
                 # next run's diff keys on. `edge` is the latest stored date for that feed (null = none at
                 # all); `kind` says WHICH feed stopped, because the two are repaired differently. A row
-                # without `kind` is a pre-F1 artifact's row and reads as `price` (`feed_kind`).
-                # G5b — `closed_at` is the delisting-form filing date when this stopped tape belongs to a
+                # without `kind` is an older artifact's row and reads as `price` (`feed_kind`).
+                # `closed_at` is the delisting-form filing date when this stopped tape belongs to a
                 # name that CLOSED (delisted / acquired / deregistered), else null (a feed gap to repair).
                 # The panel reads it to render the row quietly as "closed" instead of loud "stale — repair"
-                # (`_tape_out`); a pre-G5b artifact's row lacks the key and reads null (`.get`, never a raise).
+                # (`_tape_out`); an older artifact's row lacks the key and reads null (`.get`, never a raise).
                 "tape_stale": [
                     {
                         "security_id": str(s.security_id),
@@ -608,7 +608,7 @@ def build_run_payload(
                 "expected_price_misses": [
                     m.to_json() for m in getattr(r, "expected_price_misses", ()) or ()
                 ],
-                # W1 — the per-company write lock (`db/write_lock.py`): one row per name this thesis's
+                # The per-company write lock (`db/write_lock.py`): one row per name this thesis's
                 # ingest had to WAIT for because another writer (a Workbench ingest, a CLI run) held the
                 # company. `ingested` false = still held after the bounded wait, so this pass did not run
                 # its legs (not an error; the thesis recorded with `ingest_fresh=false`); `holder` names

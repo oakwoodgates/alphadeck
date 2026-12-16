@@ -139,7 +139,7 @@ def ingest_fundamentals_for_securities(
             p, (perr, _absent) = pred_failed
             results.append(NameResult(sec.ticker, sec.id, error=f"predecessor CIK {p}: {perr}"))
             continue
-        # W1 — the per-company write lock (`db/write_lock.py`): the store is a read-compare-append on this
+        # The per-company write lock (`db/write_lock.py`): the store is a read-compare-append on this
         # security's `fact_fundamentals` versions, so it runs only while this connection holds the company —
         # a concurrent writer (a hand-run CLI vs the nightly) can never interleave with it. A company still
         # held after the bounded wait is reported as this name's error (visible, never silent, never cached
@@ -485,7 +485,7 @@ def main(argv: list[str] | None = None) -> None:
     args = p.parse_args(argv)
 
     conn = connect()
-    # W1 — how a writer waiting for one of this run's companies names it
+    # How a writer waiting for one of this run's companies names it
     name_session(conn, "alphadeck-writer:cli-fundamentals")
     try:
         results = ingest_fundamentals(

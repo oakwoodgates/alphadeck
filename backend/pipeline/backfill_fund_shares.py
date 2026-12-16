@@ -122,7 +122,7 @@ def backfill_thesis(
         conn.commit()  # end the master read before any lock wait (never wait "idle in transaction")
         for d in dates:
             res.dates_queried += 1
-            # W1 — the per-company write lock (`db/write_lock.py`), taken PER DATE: each date's write is its
+            # The per-company write lock (`db/write_lock.py`), taken PER DATE: each date's write is its
             # own read-compare-append on `fact_fund_shares`, so the nightly (which samples this sleeve too) can
             # interleave between dates instead of waiting out a paced, minutes-long walk. A sleeve still held
             # after the bounded wait stops here VISIBLY (the dates done so far are kept, like any error).

@@ -119,7 +119,7 @@ def ingest_benchmarks(
     src = source or YahooPriceSource(range_=range_)
     results: list[BenchmarkResult] = []
     for ticker, sid in ids.items():
-        # W1 — the per-company write lock (`db/write_lock.py`): SPY / IWM are ordinary securities (a thesis can
+        # The per-company write lock (`db/write_lock.py`): SPY / IWM are ordinary securities (a thesis can
         # hold one as an ETF sleeve, so a Workbench ingest can write the same tape), and this leg is a
         # read-compare-append on their `fact_price_eod` rows, so it runs only while this connection holds the
         # company. A benchmark still held after the bounded wait is this benchmark's captured error (visible on

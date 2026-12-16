@@ -534,7 +534,7 @@ def main(argv: list[str] | None = None) -> None:
         _write_report(args.report_json, plan)
         return
 
-    # W1 — the write excludes the nightly pass AND every company writer (pipeline.run_lock); exit 75 if busy
+    # The write excludes the nightly pass AND every company writer (pipeline.run_lock); exit 75 if busy
     lock = repair_lock_or_exit(holder=TOOL)
     try:
         conn = connect()
@@ -543,7 +543,7 @@ def main(argv: list[str] | None = None) -> None:
             written = apply_plan(conn, tenant, plan.planned)
             conn.commit()
             report(plan, applied=True, written=written)
-            # S7 — the data-repair journal: one row per --apply, under the lock (nothing is deleted)
+            # The data-repair journal: one row per --apply, under the lock (nothing is deleted)
             data_repair_repo.journal(
                 conn,
                 tool=TOOL,

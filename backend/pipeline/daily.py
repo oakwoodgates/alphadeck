@@ -164,7 +164,7 @@ def _pass_connect() -> psycopg.Connection:
     except BaseException:
         conn.close()
         raise
-    # W1 — the name another writer sees when it finds a company this pass holds (fail-open, cosmetic)
+    # The name another writer sees when it finds a company this pass holds (fail-open, cosmetic)
     name_session(conn, "alphadeck-writer:daily-pass")
     return conn
 
@@ -265,11 +265,11 @@ class ThesisRunResult:
     # run, Source A) or "total ingest failure" (the ingest raised, or EVERY name errored, Source C). A healthy
     # OR partial run still records (the partial one marked via the calls ingest_fresh column, R2b).
     withheld_reason: str | None = None
-    # G5a/F1 — this thesis's names whose monitored FEED has gone stale (judged below against this run's
+    # This thesis's names whose monitored FEED has gone stale (judged below against this run's
     # asof): price tapes and ETF fund-shares samples together, each row carrying its `kind`. A MONITOR
     # field: it rides on the run result and the run-of-record artifact and NEVER on the CallCard —
     # a day-varying card field would flap record_if_changed's substance compare and break the cron's
-    # idempotency. Empty on a --no-live pass (not evaluated) and on a healthy universe. G5b — a price row
+    # idempotency. Empty on a --no-live pass (not evaluated) and on a healthy universe. A price row
     # whose name has a SEC delisting form carries `closed_at`: it stays in this inventory (never dropped,
     # #9) but renders quietly as "closed" and is skipped from the loud newly-stale page (#7/WB#3).
     tape_stale: tuple[StaleTape, ...] = ()
@@ -315,8 +315,8 @@ def _refresh_fundamentals(
         if n.security_id in memo.securities:
             continue
         if getattr(n, "lock_busy", None) or getattr(n, "onboarding_deferred", False):
-            # W1 — the ingest did not walk it (another writer held the company past the wait): it is not
-            # refreshed here either, rather than waiting out the same holder a second time. X1 — nor is a name
+            # The ingest did not walk it (another writer held the company past the wait): it is not
+            # refreshed here either, rather than waiting out the same holder a second time. Nor is a name
             # the pass DEFERRED past its onboarding cap (the job loads its fundamentals with its history)
             continue
         # the master and the fundamentals are DATA (domain.scopes): read + written under the data tenant
@@ -832,7 +832,7 @@ def _run_daily_loop(
                     # X1 — the not-yet-warm names, windowed (passed only when there are any: the common night
                     # calls the unit exactly as before X1)
                     **({"onboarding": onboarding_windows} if onboarding_windows else {}),
-                    # S4 — the pass's split detector (each company checked once, before its price leg)
+                    # The pass's split detector (each company checked once, before its price leg)
                     **({"split_detector": split_detector} if split_detector is not None else {}),
                     # W6-3b — the pass's price gap fill (Massive.com's raw bar for a close the vendor lacks)
                     **({"gap_source": gap_source} if gap_source is not None else {}),
@@ -881,7 +881,7 @@ def _run_daily_loop(
         res.edgar_fetches_completed = edgar_client.live_completed  # O5 — what the freeze page reads
         # the ratio floor's per-company facts (a thesis whose ingest raised walked nothing: two empty sets)
         res.edgar_ciks, res.edgar_ciks_fresh = company_sets(res.ingested)
-        # G5a/F1 — THE FEED-RECENCY JUDGMENT, both feeds. `ingest_thesis` reported each name's EDGES (facts:
+        # THE FEED-RECENCY JUDGMENT, both feeds. `ingest_thesis` reported each name's EDGES (facts:
         # the latest stored price bar, and for an ETF sleeve the latest stored shares sample); the judgment
         # belongs HERE because this is the layer that holds the run's `asof` — time stays a parameter, never
         # an ambient clock inside the ingest unit. Gated on `allow_live`: a cache-only pass must not reset
@@ -941,10 +941,10 @@ def _run_daily_loop(
         #     errored. NOT "appended 0" — a current thesis appends 0 on a HEALTHY run and MUST still record.
         # A partial failure (some errored, some clean) DOES record, marked via ingest_fresh (R2b).
         ingest_errors = sum(1 for x in res.ingested if x.error)
-        # W1 — names whose company another writer (a Workbench ingest, a CLI run) held past the bounded wait:
+        # Names whose company another writer (a Workbench ingest, a CLI run) held past the bounded wait:
         # their legs did not run in THIS pass. NOT errors — they never count toward the recording gate below,
         # so a Workbench ingest can never withhold (or fail) a night — but the call does rest on a name this
-        # pass did not refresh, so the row is stamped `ingest_fresh=false` (R2b's meaning, exactly).
+        # pass did not refresh, so the row is stamped `ingest_fresh=false`.
         lock_busy = sum(1 for x in res.ingested if getattr(x, "lock_busy", None))
         # X1 — names whose history is still loading in the onboarding job: walked with the per-filing legs
         # windowed, so the call rests on a name this pass did not fully load — `ingest_fresh=false` (R2b's
@@ -1176,9 +1176,9 @@ class DailyPassOutcome:
     catch_up: bool = False
     benchmark_errors: int = 0
     benchmark_leg_failed: bool = False
-    # G5a/F1: did this pass EVALUATE feed recency (live + at least one monitor enabled), and which names
+    # Did this pass EVALUATE feed recency (live + at least one monitor enabled), and which names
     # became stale since the previous evaluated live pass — (kind, label) pairs, the label being the ticker
-    # or the security id when ticker-less. The THRESHOLDS each feed was judged under ride here too (F6):
+    # or the security id when ticker-less. The THRESHOLDS each feed was judged under ride here too:
     # the Admin panel describes an inventory, and describing it with a number the pass did not use — because
     # the setting changed between the pass and the read — would misstate what is on screen. 0 is a real
     # value (that feed's monitor was off), so readers must check for presence, never truthiness.
@@ -1213,7 +1213,7 @@ class DailyPassOutcome:
     # X5 — where the pass spent its time, requests and memory (`pipeline/pass_timings.py`): the snapshot the
     # artifact was first written with, replaced by the FINAL block once the post-artifact legs ran
     timings: dict | None = None
-    # R8-A — the Form 4/A inventory owed an operator decision (``pipeline/insider_amendment_scan.py``),
+    # The Form 4/A inventory owed an operator decision (``pipeline/insider_amendment_scan.py``),
     # computed ONCE in the pass so the artifact, the printed report and the page agree
     amendments: AmendmentScan = field(default_factory=AmendmentScan)
     # 0082 — the held insider rows (``pipeline/insider_hold_scan.py``): the count by reason and the rows NEW
@@ -1224,14 +1224,14 @@ class DailyPassOutcome:
     # and the floor it was judged under, computed ONCE so the artifact, the Admin poll payload and the page
     # agree. None = not measured (the pass processed no thesis).
     edgar_coverage: EdgarCoverage | None = None
-    # S2 — the LAST live pass's per-name split reads (``cron_run_log.previous_split_reads``, read BEFORE this
-    # pass's artifact exists): the printed report announces a divide-back only when it changed (N2). Not an
+    # The LAST live pass's per-name split reads (``cron_run_log.previous_split_reads``, read BEFORE this
+    # pass's artifact exists): the printed report announces a divide-back only when it changed. Not an
     # artifact field — the artifact carries THIS pass's reads (``split_reads``).
     split_reads_prev: dict | None = None
-    # S4 — the nightly split detection (``pipeline/detect_splits.py``): the new split-list rows, the filings it
+    # The nightly split detection (``pipeline/detect_splits.py``): the new split-list rows, the filings it
     # could not place, the Massive.com source's status — computed in the pass, so the artifact and the poll agree
     split_detect: SplitDetection = field(default_factory=SplitDetection)
-    # S5 — the split-night hold's escalation (``pipeline/split_jumps.py``): released split-shaped jumps no source
+    # The split-night hold's escalation (``pipeline/split_jumps.py``): released split-shaped jumps no source
     # listed, for one quiet report line (the Admin Splits panel reads them live). Not an artifact field.
     jumps: JumpScan = field(default_factory=JumpScan)
     # MISSING CLOSES (``pipeline/missing_closes.py``): the companies with no close for the night's
@@ -1481,11 +1481,11 @@ def _run_daily_pass_locked(
     final write finalizes that same file; ``None`` stamps it here.
     """
     started_at = started_at or datetime.now(timezone.utc)
-    # G4 — the benchmark leg's outcome, initialized CLEAN so a --no-live pass (which skips the leg) reports
+    # The benchmark leg's outcome, initialized CLEAN so a --no-live pass (which skips the leg) reports
     # nothing to page. `benchmark_errors` counts individual benchmark pulls that failed; the separate
     # `benchmark_leg_failed` marks the leg raising before it produced any per-benchmark result, because "1
     # of 2 benchmarks is stale" and "nothing refreshed at all" are different news and a single count cannot
-    # say which. The fundamentals refresh runs per thesis inside `run_daily` (Q17) and reports below.
+    # say which. The fundamentals refresh runs per thesis inside `run_daily` and reports below.
     benchmark_errors = 0
     benchmark_leg_failed = False
     # Band-02 shared-input refresh — run BEFORE run_daily so the per-thesis calls read FRESH data: the
@@ -1512,8 +1512,8 @@ def _run_daily_pass_locked(
                 bench_conn.close()
             bench_bars = sum(r.bars_appended for r in bench_results)
             bench_errs = [r.error for r in bench_results if r.error]
-            benchmark_errors = len(bench_errs)  # G4 — carried to the artifact + the health page
-            # D1/D2 — in-window restatements and unsettled (today's in-progress) bars, only when nonzero
+            benchmark_errors = len(bench_errs)  # carried to the artifact + the health page
+            # In-window restatements and unsettled (today's in-progress) bars, only when nonzero
             bench_rs = sum(r.bars_restated for r in bench_results)
             bench_wh = sum(r.bars_withheld for r in bench_results)
             bench_cd = sum(r.bars_closed_day for r in bench_results)  # F5 — no-session dates
@@ -1544,11 +1544,11 @@ def _run_daily_pass_locked(
     # it is finalized after the last reader).
     runs = RunLogs()
     prior_skips = timed("baselines")(previous_ingest_skips)(runs=runs)
-    # S2 — the split reads' baseline, read for the same reason (before this pass's artifact exists): fail-open
+    # The split reads' baseline, read for the same reason (before this pass's artifact exists): fail-open
     # by construction, and it changes only what is PRINTED
     prior_split_reads = previous_split_reads(runs=runs)
-    # R8-B — THE FORM 4/A SWEEP (`pipeline/insider_amendment_scan.run_amendment_sweep`): apply every Form 4/A
-    # resolved to a definite original that a pre-R8-B ingest left without a decision (one SYSTEM `apply` each,
+    # THE FORM 4/A SWEEP (`pipeline/insider_amendment_scan.run_amendment_sweep`): apply every Form 4/A
+    # resolved to a definite original that an older ingest left without a decision (one SYSTEM `apply` each,
     # `recorded_at = now` — a replay pinned before tonight still reads the pending state it held). BEFORE the
     # per-thesis loop, so tonight's calls read the applied state (new 4/As are applied at ingest, inside the
     # loop). Idempotent (an amendment with any decision is never touched — the operator's stay the operator's);
@@ -1558,7 +1558,7 @@ def _run_daily_pass_locked(
     )
     if amendment_sweep.error:
         print(f"WARNING: Form 4/A sweep failed: {amendment_sweep.error}")
-    # S4 — THE SPLIT DETECTION (`pipeline/detect_splits.py`): the pass's ONE Massive.com split-reference request
+    # THE SPLIT DETECTION (`pipeline/detect_splits.py`): the pass's ONE Massive.com split-reference request
     # here (fail-open: off / failed / uncached is a status on the outcome), then each company is checked inside
     # its ingest, after its 8-K leg and before its price leg. Its outcome rides the artifact + one report line.
     split_detector = timed("split_detect_start")(SplitDetector.start)(
@@ -1683,7 +1683,7 @@ def _run_daily_pass_locked(
         previous=partial(previous_split_defects, runs=runs),
         clock=perf_counter,
     )
-    # F10 — THE SPLIT CALL-OFFS (`pipeline/detect_splits.check_called_off`): the filings tonight's split detection
+    # THE SPLIT CALL-OFFS (`pipeline/detect_splits.check_called_off`): the filings tonight's split detection
     # read with call-off wording, matched against the list's newest versions by the one matcher under the
     # `split_calloff_*` settings. Each match is one report line; a NEW one (absent from `previous_called_off`, which
     # never reads a catch-up) pages once, benign-class (display only: nothing decides on it). AFTER `run_daily`
@@ -1742,7 +1742,7 @@ def _run_daily_pass_locked(
         grouped=grouped,
         payloads=lambda: runs,
     )
-    # S5 — THE SPLIT-NIGHT HOLD's ESCALATION (`pipeline/split_jumps.py`): a split-shaped jump the hold has
+    # THE SPLIT-NIGHT HOLD's ESCALATION (`pipeline/split_jumps.py`): a split-shaped jump the hold has
     # released (three sessions on) that no source ever listed goes to the operator — one quiet report line,
     # never a page (#7). The hold itself is on tonight's cards. Its own read-only connection; fail-open.
     jumps = timed("split_jumps")(run_jump_scan)(
@@ -1777,11 +1777,11 @@ def _run_daily_pass_locked(
     rename_probe = timed("rename_auto_adopt")(run_auto_adopt)(
         rename_probe, results=results, allow_live=allow_live, connect=_pass_connect
     )
-    # T7 — THE SUCCESSOR-CIK DETECTOR (`pipeline/successor_cik.py`): for EVERY ingested member (fresh tapes
+    # THE SUCCESSOR-CIK DETECTOR (`pipeline/successor_cik.py`): for EVERY ingested member (fresh tapes
     # too), a stored CIK whose submissions list no tickers + SEC's ticker map assigning our symbol to another
     # CIK = the company now files under a successor issuer, and our filing legs read the dead CIK. A pending
     # RECOMMENDATION (the operator's Adopt applies it); BEFORE the artifact, so its own rows are never the
-    # baseline it diffs against. Fail-open for the pass (a fault rides `successor.error`). S31 relevance: each
+    # baseline it diffs against. Fail-open for the pass (a fault rides `successor.error`). Relevance: each
     # predecessor-link row is judged on THIS pass's asof (never the wall clock, #1); only an owed row pages.
     successor = timed("successor_scan")(run_successor_scan)(
         results=results,
@@ -1791,8 +1791,8 @@ def _run_daily_pass_locked(
         clock=perf_counter,
         asof=asof,
     )
-    # R8-A / R8-B — THE FORM 4/A INVENTORY (`pipeline/insider_amendment_scan.py`): every stored 4/A of the
-    # active basket union OWED the operator's decision (since R8-B only what the system cannot resolve — an
+    # THE FORM 4/A INVENTORY (`pipeline/insider_amendment_scan.py`): every stored 4/A of the
+    # active basket union OWED the operator's decision (only what the system cannot resolve: an
     # ambiguous link touching a signal row inside the review horizon), read whole from the amendment tables and
     # diffed against the last evaluated pass so a NEW one pages once; plus the count of SYSTEM applications
     # recorded since this pass started (the sweep above + tonight's ingest — one quiet report line, never a
@@ -1897,19 +1897,19 @@ def _run_daily_pass_locked(
         massive_reference=massive_reference,
         fundamentals=fundamentals,
     )
-    # R3 — the cron's run-of-record, so the next freeze is noticed by the platform, not by eye. Written
+    # The cron's run-of-record, so the next freeze is noticed by the platform, not by eye. Written
     # AFTER the run from the collected results (write-only, no DB); fail-open, so it never fails the cron.
-    # M1 — the path is the started-at instant, so this FINALIZES the start artifact (status "finished").
+    # The path is the started-at instant, so this FINALIZES the start artifact (status "finished").
     outcome.log_path = timed("artifact_write")(write_cron_run_log)(
         results, **outcome.payload_kwargs()
     )
-    # R4 — the DURABLE page: a freeze / withheld / errored run alerts through the notifier (Slack when
-    # configured, else a loud log line). Healthy runs are silent. This is what makes the platform notice its
-    # own blindness — the gap that let R1 hide 11+ days. Fail-open (notify_health never raises). O5: the
-    # FREEZE predicate reads COMPLETED fetches over the theses the pass processed — a catch-up's M2-skipped
-    # theses are out of it and the rest are judged like any pass (`catch_up` matters only when re-deriving
-    # a pre-O5 artifact). G4: the benchmark leg's counts page here too, and they are on the artifact above
-    # so the admin history re-derives the SAME verdict this run paged (never a green row over a night that
+    # The DURABLE page: a freeze / withheld / errored run alerts through the notifier (Slack when
+    # configured, else a loud log line). Healthy runs are silent. This is what makes the platform
+    # notice its own blindness. Fail-open (notify_health never raises). The FREEZE predicate reads
+    # COMPLETED fetches over the theses the pass processed: a catch-up's skipped theses are out of
+    # it and the rest are judged like any pass (`catch_up` matters only when re-deriving an older
+    # artifact). The benchmark leg's counts page here too, and they are on the artifact above so the
+    # admin history re-derives the SAME verdict this run paged (never a green row over a night that
     # alerted).
     health = assess_health(
         results,
@@ -1924,7 +1924,7 @@ def _run_daily_pass_locked(
         audit_failed=failed_labels(audit),
         # T4 — the NEW split-basis defects page once (benign-class: a vendor tape defect, flag only)
         split_defects_new=split.new_labels,
-        # F10 — the listed splits a filing NEWLY calls off page once (benign-class: display only)
+        # The listed splits a filing NEWLY calls off page once (benign-class: display only)
         split_called_off_new=split_detector.result.called_off_new_labels,
         # the fundamentals refresh: companies failing two passes running, theses whose step newly raised (benign)
         fundamentals_failed_new=fundamentals.paged,
@@ -1932,7 +1932,7 @@ def _run_daily_pass_locked(
         fundamentals_missing_new=fundamentals.missing,
         # T7 — the NEW successor-CIK rows page once (benign-class: a data gap the operator's Adopt repairs)
         successor_cik_new=successor.new_labels,
-        # R8-A — the NEW Form 4/A amendments owed a decision page once (benign-class)
+        # The NEW Form 4/A amendments owed a decision page once (benign-class)
         insider_amendments_new=amendments.new_labels,
         insider_amendments_more=amendments.new_more,
         # 0082 — the NEW held insider rows page once (benign-class: a filer's impossible date, held)
@@ -1952,7 +1952,7 @@ def _run_daily_pass_locked(
     # session adds the de-SPAC re-enrich (reenrich=True re-pulls the current Blank Checks set, least-
     # recently-enriched first) so a completed merger's SIC flip stops the flag within a week — the gate
     # must be a SESSION because the cron fires on sessions only (pipeline/schedule.py), and it is the
-    # first session rather than Monday because a Monday holiday has no pass since F5 (the Tuesday after
+    # first session rather than Monday because a Monday holiday has no pass (the Tuesday after
     # it carries the week's re-enrich). Skipped on --no-live
     # (the recording-gate philosophy; `python -m pipeline.spac_sweep --live` is the manual path).
     # Each leg below that raises, or reports per-item errors, is recorded in `passengers` for the artifact.
@@ -2042,7 +2042,7 @@ def _run_daily_pass_locked(
     _note_passenger(
         passengers, "audit_submissions", errors=submission_errors, raised=submissions_failed
     )
-    # V2 W3c — THE PLATFORM-EXTRACTION STEP, after everything above (approved B2 (a)): every thesis's call of
+    # THE PLATFORM-EXTRACTION STEP, after everything above: every thesis's call of
     # record was written and committed in `run_daily` above, the artifact is finished, the health page sent, the
     # passenger legs done.
     # Nothing it writes is read by the call path; it never raises; its block is added to the finished artifact.
@@ -2390,18 +2390,18 @@ def _report(
         print("TRANSITIONS:")
         for t in transitions:
             print(f"  {t}")
-    # W1 — the per-company write lock (`db/write_lock.py`), deduped ACROSS theses per security
+    # The per-company write lock (`db/write_lock.py`), deduped ACROSS theses per security
     print_lock_waits(results)
     # X1 — the names whose history is still loading in the staged onboarding job (one quiet line)
     print_onboarding(results)
-    # G5a/F1 — the stale-feed inventory, deduped ACROSS theses per (kind, security) — one dead feed, not one
+    # The stale-feed inventory, deduped ACROSS theses per (kind, security) — one dead feed, not one
     # per holder — and printed only when there is one (loudness marks the exception). ONE BLOCK PER FEED
     # KIND, each headed with that feed's own noun and repair advice from `domain/feed_kinds`, because the
     # two are not the same problem and a merged list would give half the rows the wrong instruction. stdout
     # is the first place an operator looks at a cron run; the durable copies are the run-log artifact and
     # the Admin freshness panel.
     #
-    # G5b — CLOSED tapes (a name that delisted / was acquired / deregistered) are split OUT of the loud
+    # CLOSED tapes (a name that delisted / was acquired / deregistered) are split OUT of the loud
     # STALE-repair blocks and printed in their own QUIET block: they need no repair, so listing them under
     # "set the vendor price symbol" would give the wrong instruction, and shouting an expected event is
     # noise (#7). Quiet by casing: the STALE headers are UPPERCASE (loud), the closed header is lowercase.
@@ -2503,7 +2503,7 @@ def _report(
     if successor is not None:
         for line in successor_report_lines(successor):
             print(line)
-    # R8-A / R8-B — the Form 4/A block: NEW owed items loud, a failed sweep/scan loud, ONE quiet count line
+    # The Form 4/A block: NEW owed items loud, a failed sweep/scan loud, ONE quiet count line
     # (system applications this pass + the owed inventory)
     if amendments is not None:
         for line in amendment_report_lines(amendments):
@@ -2528,15 +2528,15 @@ def _report(
     if skips is not None:
         for line in skips.report_lines():
             print(line)
-    # D2 — names whose in-progress bar was withheld (session not yet settled): ONE quiet line, deduped
+    # Names whose in-progress bar was withheld (session not yet settled): ONE quiet line, deduped
     print_withheld_line(x for r in results for x in r.ingested)
-    # F5 — fresh bars dated a day with no session (the vendor's holiday OTC carries), not stored: ONE quiet
+    # Fresh bars dated a day with no session (the vendor's holiday OTC carries), not stored: ONE quiet
     # line, deduped across theses
     print_closed_day_line(x for r in results for x in r.ingested)
     # Q11 / T5 — names whose older restated bars were held (a vendor revert awaiting a second pull): one
     # quiet line each, deduped across theses
     print_held_lines(x for r in results for x in r.ingested)
-    # S2 — the split list's reads (one quiet totals line; a line per divide-back that CHANGED since the last
+    # The split list's reads (one quiet totals line; a line per divide-back that CHANGED since the last
     # live pass, and per first night), deduped
     print_split_lines((x for r in results for x in r.ingested), previous=split_reads_prev)
     # W6-3b — the sessions Massive.com's raw bar filled where the vendor served no close (ONE quiet line, deduped
@@ -2693,7 +2693,7 @@ def non_session_refusal(asof: date) -> str | None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    # W0/S5: this process sends the pushes and pages; no log line may carry a webhook URL (`notify/logsafe.py`)
+    # This process sends the pushes and pages; no log line may carry a webhook URL (`notify/logsafe.py`)
     quiet_http_loggers()
     install_redaction()
     p = argparse.ArgumentParser(
@@ -2802,14 +2802,14 @@ def main(argv: list[str] | None = None) -> None:
             p.error(non_session_refusal(asof))
     notifier = get_notifier()
 
-    # R6 — catch-up guard: a `--catch-up` invocation is a no-op when a LIVE pass for this asof that STARTED
-    # at/after that night's RUN_AT already ran. The sidecar fires `--catch-up` on boot for the last expected
-    # night (Flag 6: a rebuild at 23:00 re-anchored to tomorrow and silently skipped tonight; the Sep 9 2026
-    # host-off-at-22:30 case, back at 13:47 the next day) and on a late wake for the nights a long sleep
-    # skipped. The mode-filtered run log (R3) is the memory that answers "did the night run"; a --no-live dev
-    # run never satisfies it, and neither does a pre-open Admin "Run daily now" for the same asof (it ran on
-    # the prior session's bars — it lacks the night's close), so neither can suppress the real catch-up. The
-    # guard is pure; the config it needs (RUN_AT + the market zone) is supplied HERE, never read inside it.
+    # Catch-up guard: a `--catch-up` invocation is a no-op when a LIVE pass for this asof that
+    # STARTED at/after that night's RUN_AT already ran. The sidecar fires `--catch-up` on boot for
+    # the last expected night (a rebuild after RUN_AT, or a host that was off at RUN_AT) and on a
+    # late wake for the nights a long sleep skipped. The mode-filtered run log is the memory that
+    # answers "did the night run"; a --no-live dev run never satisfies it, and neither does a
+    # pre-open Admin "Run daily now" for the same asof (it ran on the prior session's bars and lacks
+    # the night's close), so neither can suppress the real catch-up. The guard is pure; the config
+    # it needs (RUN_AT + the market zone) is supplied HERE, never read inside it.
     if args.catch_up and _catch_up_is_noop(asof, retry_partial=args.retry_partial):
         return
 
@@ -2857,7 +2857,7 @@ def main(argv: list[str] | None = None) -> None:
         split_reads_prev=outcome.split_reads_prev,
         holds=outcome.holds,
     )  # the per-thesis summary + the errored count, printed either way
-    # S4 — one quiet line (+ Massive.com off / faults); F10 — each listed split a filing calls off: NEW loud, the
+    # One quiet line (+ Massive.com off / faults); each listed split a filing calls off: NEW loud, the
     # known ones one quiet line
     for line in outcome.split_detect.report_lines():
         print(line)
@@ -2885,13 +2885,12 @@ def main(argv: list[str] | None = None) -> None:
     timings_line = pass_timings.summary_line(outcome.timings)
     if timings_line:
         print(timings_line)
-    # F4 — WHAT EXIT 1 MEANS TO A WRAPPER: this night has NO call-of-record at all (the pass crashed, or
-    # every thesis was withheld/errored for a real reason). It no longer means "some thesis errored": the
-    # sidecar retries on this code, and a 20-minute pause plus a guard no-op bought nothing for a night that
-    # recorded 11 of 12 while the log read "run FAILED". A partial failure still prints per thesis and still
-    # pages through R4 (assess_health -> HealthEvent.errored), and exits 3 (below), never 1. Two deliberate
-    # exemptions, both exit 0: a pass over NO theses (nothing to record) and a `--no-live` pass (it withholds
-    # by design). See _failed_to_record.
+    # WHAT EXIT 1 MEANS TO A WRAPPER: this night has NO call-of-record at all (the pass crashed, or
+    # every thesis was withheld/errored for a real reason). The sidecar retries on this code, so a
+    # partial failure never uses it: it still prints per thesis, still pages (assess_health ->
+    # HealthEvent.errored), and exits 3 (below). Two deliberate exemptions, both exit 0: a pass over
+    # NO theses (nothing to record) and a `--no-live` pass (it withholds by design). See
+    # _failed_to_record.
     if _failed_to_record(outcome.results):
         raise SystemExit(1)
     # PARTIAL (audit 2026-12): the night has a record, but some thesis that should have recorded did not. Exit
