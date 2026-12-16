@@ -615,6 +615,42 @@ svg#flowSvg {
   gap: 8px;
 }
 .nav-link-btn:hover { border-color: var(--leader); background: var(--panel-3); }
+a.nav-link-btn { text-decoration: none; }
+
+/* A map node's link to the chart that owns its detail */
+.node-chart-link { cursor: pointer; }
+.node-chart-link-hit { fill: transparent; }
+.node-chart-link:hover .node-chart-link-hit { fill: rgba(138, 180, 255, 0.14); }
+.node-chart-link-text {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  fill: #8ab4ff;
+}
+.node-chart-link:hover .node-chart-link-text { fill: #eef1f6; text-decoration: underline; }
+
+/* The index's map panel */
+.hub-map {
+  margin: 18px 0 8px;
+  background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--leader) 45%, var(--line));
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.hub-map h2 { margin: 0; font-size: 17px; }
+.hub-map p { margin: 0; font-size: 12.5px; color: var(--txt-2); line-height: 1.5; }
+.hub-map-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.hub-map-frame {
+  width: 100%;
+  height: 620px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.hub-list-h { margin: 22px 0 0; font-size: 15px; }
 .nav-edge-tag {
   font-family: var(--mono);
   font-size: 10px;

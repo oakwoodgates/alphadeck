@@ -2,6 +2,8 @@
  * Each page sets `window.FLOWCHART_DATA = { meta, overview, stats, stages, nodes, edges, scenarios, dataRows, decisionRows, codeRows, doc }`
  * (`doc` holds the Markdown-only text; this renderer ignores it, and `scripts/flowcharts.py` writes `<slug>.md` from the whole block)
  * and loads this script via `<script src="./_assets/flowchart.js"></script>`.
+ * Optional keys a map uses: a node's `chart` (the slug of the chart that owns its detail; the box gets a link to it)
+ * and a stage's `trigger`, `reads` and `writes` (shown on the band when the stage has no `sub`).
  */
 (function () {
   "use strict";
@@ -41,6 +43,20 @@
 
   function formatInlineCode(s) {
     return escapeHtml(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+  }
+
+  // A stage's trigger and stores as one line (backticks dropped: SVG text shows them raw).
+  function stageWho(s) {
+    const parts = [];
+    if (s.trigger) parts.push(`Starts: ${s.trigger}`);
+    if (s.reads) parts.push(`Reads: ${s.reads}`);
+    if (s.writes) parts.push(`Writes: ${s.writes}`);
+    return parts.join(" · ").replace(/`/g, "");
+  }
+
+  // The page of the chart that owns a node's detail.
+  function chartHref(slug, ext) {
+    return `./${encodeURIComponent(slug)}.${ext || "html"}`;
   }
 
   function el(tag, attrs, parent) {
@@ -281,9 +297,10 @@
     el("rect", { class: "stage-bg", x: s.x, y: s.y, width: s.w, height: s.h }, g);
     const t = el("text", { class: "stage-label", x: s.x + 16, y: s.y + 22 }, g);
     t.textContent = s.label;
-    if (s.sub) {
+    const stageSub = s.sub || stageWho(s);
+    if (stageSub) {
       const sub = el("text", { class: "stage-sub", x: s.x + s.w - 16, y: s.y + 22, "text-anchor": "end" }, g);
-      sub.textContent = s.sub;
+      sub.textContent = stageSub;
     }
   }
 
@@ -340,6 +357,16 @@
     const sub = el("text", { class: "node-sub", x: 12, y: 56 }, g);
     const maxChars = Math.floor((n.w - 20) / 6.1);
     sub.textContent = n.sub.length > maxChars ? n.sub.slice(0, maxChars - 3) + "..." : n.sub;
+
+    if (n.chart) {
+      const a = el("a", { class: "node-chart-link", href: chartHref(n.chart), target: "_top" }, g);
+      el("rect", { class: "node-chart-link-hit", x: n.w - 60, y: 2, width: 58, height: 24, rx: 5 }, a);
+      const t = el("text", { class: "node-chart-link-text", x: n.w - 10, y: 18, "text-anchor": "end" }, a);
+      t.textContent = "open →";
+      const tip = el("title", null, a);
+      tip.textContent = `Open the ${n.chart} chart`;
+      a.addEventListener("click", (ev) => ev.stopPropagation());
+    }
 
     g.addEventListener("click", (ev) => {
       ev.stopPropagation();
@@ -493,6 +520,7 @@
           <li><b>Pick a Trace Scenario</b> along the top strip to animate a real filing path and step through it node by node.</li>
           <li><b>Scroll to zoom, drag to pan</b>, or use the top-left Stage pills to jump directly to a phase.</li>
           <li><b>Click legend swatches</b> at bottom-right to isolate Decisions, SEC Fetches, Storage writes, or Drops.</li>
+          ${nodes.some((n) => n.chart) ? `<li><b>Click "open &rarr;"</b> on a box to go to the chart that owns its detail.</li>` : ""}
         </ul>
       </div>
       ${
@@ -536,6 +564,17 @@
         <p class="insp-p">${formatInlineCode(n.summary)}</p>
       </div>
     `;
+    if (n.chart) {
+      html += `
+        <div>
+          <div class="insp-sec-h">Detail Chart</div>
+          <div class="nav-links">
+            <a class="nav-link-btn" href="${chartHref(n.chart)}" target="_top"><span>Open ${escapeHtml(n.chart)} &rarr;</span></a>
+            <a class="nav-link-btn" href="${chartHref(n.chart, "md")}" target="_top"><span>${escapeHtml(n.chart)}.md (agent overview)</span></a>
+          </div>
+        </div>
+      `;
+    }
     if (n.details && n.details.length) {
       html += `
         <div>
@@ -877,7 +916,10 @@
       if (rect.width && rect.height) svg.setAttribute("viewBox", `0 0 ${rect.width} ${rect.height}`);
     }
   }
+  // A reference tab with no rows (a map has none) is hidden.
+  const rowsByView = { data: dataRows, decisions: decisionRows, code: codeRows };
   document.querySelectorAll(".view-tab").forEach((t) => {
+    if (rowsByView[t.dataset.view] && !rowsByView[t.dataset.view].length) t.style.display = "none";
     t.addEventListener("click", () => switchView(t.dataset.view));
   });
 

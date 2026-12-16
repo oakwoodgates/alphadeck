@@ -1,18 +1,17 @@
-# SEC document processing flowcharts
+# Alpha Deck flowcharts
 
-Portable reference set tracing every SEC document family Alpha Deck fetches, parses, stores, and turns
-into signals or operational evidence. Each document ships as a pair: an interactive browser flowchart
-(`<slug>.html`) for people and a Markdown companion (`<slug>.md`), a short overview for agents. The data block in
-the `.html` is the one source; `scripts/flowcharts.py` generates the `.md` from it, so the two cannot drift. The
-code is the truth: each chart carries a stamp saying whether it still matches the code it was checked against.
-Open [index.html](./index.html) in any browser (works directly over `file://` or HTTP with no build step).
-Owning subsystem docs live in `docs/FILINGS.md`, `docs/INGEST.md`, `docs/DATA_SOURCES.md`,
-`docs/DETECTORS.md`, `docs/EXTRACTOR.md`, and `docs/EXTRACTOR_ANNUAL.md`.
+How the product works, traced from the code. Read the map first, [product-map.md](./product-map.md): the whole
+product in the order data moves, each box naming the chart that owns it. Then that stage's chart, then a filing
+type's chart. Each chart pairs an interactive page (`<slug>.html`, the one source) with a generated overview for
+agents (`<slug>.md`) and carries a stamp saying whether it still matches the code it was checked against. Open
+[index.html](./index.html) in any browser, over `file://` or HTTP. Owning docs: `docs/FEED_LOOP.md`,
+`docs/FILINGS.md`, `docs/INGEST.md`, `docs/CALL_LOGIC.md`, `docs/EXTRACTOR.md`.
 
 ## Inventory
 
-| Document family | Role | Interactive HTML | Agent Markdown | Primary storage / output |
+| Chart | Role | Interactive HTML | Agent Markdown | Primary storage / output |
 |---|---|---|---|---|
+| Product map | Map, read first | [product-map.html](./product-map.html) | [product-map.md](./product-map.md) | Every stage, who starts it, the stores it reads and writes |
 | Schedule 13D and 13G | Ingest leg | [schedule-13d-13g.html](./schedule-13d-13g.html) | [schedule-13d-13g.md](./schedule-13d-13g.md) | `fact_activist_stake`, `activist_stake` detector |
 | Submissions JSON | Ingest hub | [submissions-json.html](./submissions-json.html) | [submissions-json.md](./submissions-json.md) | `fact_filing_index`; feeds Form 4, 8-K, 13D/G, companyfacts filing check |
 | Form 4 and Form 4/A | Ingest leg | [form-4-and-4a.html](./form-4-and-4a.html) | [form-4-and-4a.md](./form-4-and-4a.md) | `fact_insider_txn`, `insider_txn_hold`, `insider_amendment*` |
@@ -42,7 +41,8 @@ Owning subsystem docs live in `docs/FILINGS.md`, `docs/INGEST.md`, `docs/DATA_SO
 
 ```text
 flowcharts/
-  index.html              # Interactive hub (relative links only)
+  index.html              # The hub: the map first, then every chart
+  product-map.html        # The map: the whole product, each box linked to its chart
   README.md               # This file (agent entry point and template guide)
   _assets/
     flowchart.css         # Shared Alpha Deck dark-theme styling
@@ -52,10 +52,8 @@ flowcharts/
   <slug>.md               # Generated overview: lead, path, decisions, scenarios, code, settings, limits
 ```
 
-All internal links use `./` relative paths, and all JS/CSS loads via classic `<link>` and `<script>` tags
-so the folder can be opened directly from disk or hosted over HTTP without changing any path. Markdown
-files cite owning repo docs by repo-relative path in backticks (for example `docs/FILINGS.md`) and follow
-`docs/DOCS_STANDARD.md` (`python scripts/check_docs.py`).
+Links are `./` relative and assets load through plain `<link>` and `<script>` tags, so the folder works from
+disk or over HTTP. The `.md` files follow `docs/DOCS_STANDARD.md` (`python scripts/check_docs.py`).
 
 ## Editing a chart
 
@@ -71,8 +69,10 @@ The page reads `meta`, `overview`, `stats`, `stages`, `nodes`, `edges`, `scenari
 Data extracted table and the edges, and cuts each step to its first sentence (at most 18 words); those stay in
 the page. The `doc` key holds the text only the `.md` shows, and the page ignores it: `title`, `lead`
 (paragraphs), `dataColumn` (the third header of the page's Data extracted table), `access` and `settings`
-(tables as `head` and `rows`), `limits` and `related` (Markdown bullet lines) and `questions` (the chart's
-acceptance questions). `verified` is the stamp; only `--stamp` writes it.
+(tables as `head` and `rows`), `limits` and `related` (Markdown bullet lines), `intro` (replaces the line naming the page) and `questions` (the chart's
+acceptance questions). `verified` is the stamp; only `--stamp` writes it. The map adds a node's `chart` (the
+chart that owns its detail; `--check` fails when no other chart has that slug) and a stage's `trigger`, `reads`
+and `writes`; a reference tab with no rows is hidden.
 
 `--check` also looks up every module path and symbol a chart names: each node's `code` entries
 (`backend/x.py::name`), each `codeRows` module and symbol, and every `.py`, `.sql`, `.sh` or `.ts` path in

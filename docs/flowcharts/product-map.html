@@ -1,0 +1,606 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Product Map — Alpha Deck Flowchart</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./_assets/flowchart.css">
+</head>
+<body>
+<script>
+window.FLOWCHART_DATA = {
+  verified: {
+    date: "2026-12-16",
+    fingerprint: "54d50f74470ece9c",
+    files: {
+      "backend/app/allowance.py": "735240807424",
+      "backend/app/auth.py": "48792ed50fcb",
+      "backend/app/deps.py": "1a3014d214d2",
+      "backend/app/routers/admin_platform_values.py": "7d7ef83cdb08",
+      "backend/app/routers/build_studio.py": "b539313d0660",
+      "backend/app/routers/scoreboard.py": "99d4bf03dde3",
+      "backend/app/routers/theses.py": "66ff24e4d508",
+      "backend/app/routers/workbench.py": "a8e5abd1647f",
+      "backend/calls/assembler.py": "13c37d59e279",
+      "backend/dashboards/cache.py": "17ef95e3e39c",
+      "backend/domain/platform_values.py": "dbcbba8ff21b",
+      "backend/domain/scopes.py": "3e18c4f2d4ab",
+      "backend/editions/nightly.py": "8299dd52a913",
+      "backend/ingest/edgar/form4.py": "1d6db5980437",
+      "backend/ingest/edgar/form8k.py": "b7c5a870d2da",
+      "backend/ingest/edgar/schedule13.py": "5817a5cfeca1",
+      "backend/ingest/edgar/submissions.py": "8524ab7726fc",
+      "backend/ingest/prices/ingest_security.py": "bb00ee4294e8",
+      "backend/llm/blueprint.py": "b785ddfc3ee2",
+      "backend/pipeline/call_for_thesis.py": "51e2e51e173d",
+      "backend/pipeline/daily.py": "7d8f0829b1d2",
+      "backend/pipeline/gardener.py": "75b62c3d5e27",
+      "backend/pipeline/ingest_fundamentals.py": "ca109c8e2153",
+      "backend/pipeline/ingest_thesis.py": "791e6ccb0b3d",
+      "backend/pipeline/nightly_extraction.py": "f381a0e2b8b9",
+      "backend/pipeline/nightly_issues.py": "40031dec8220",
+      "backend/pipeline/onboarding.py": "e6dc8958f5b2",
+      "backend/pipeline/populate_master.py": "1a448f3329aa",
+      "backend/pipeline/push_policy.py": "1a93bd14c468",
+      "backend/pipeline/self_audit.py": "4356ef4c75a3",
+      "backend/pipeline/split_basis.py": "55b14068dd31",
+      "backend/pipeline/tape_health.py": "e99bd2035003",
+      "backend/pipeline/term_mentions.py": "0cb72835c441",
+      "backend/radar/funds.py": "c48f9bc159ac",
+      "backend/radar/spac.py": "a698a4d95662",
+      "backend/repositories/calls_repo.py": "df306e0be381",
+      "backend/repositories/candidate_repo.py": "a425eaa6b5a4",
+      "backend/scoreboard/assemble.py": "01f1b4573aa2",
+      "backend/workbench/discovery_v2.py": "486bf51fb4a2",
+      "backend/workbench/term_probe.py": "d29a9528c59b",
+    }
+  },
+  meta: {
+    badge: "MAP · THE WHOLE PRODUCT",
+    title: "Product Map",
+    subtitle: "The product end to end, in the order data moves; every box opens the chart that owns its detail",
+    mdHref: "./product-map.md",
+    worldWidth: 1608,
+    worldHeight: 2516
+  },
+  overview: {
+    description: "Alpha Deck end to end. A user seeds a thesis and runs discovery; the names it finds land in the Inbox, where the user triages them into a basket. A basket add starts loading each new company's history. Every session night the nightly pass refreshes each card's companies from SEC and Massive.com, assembles the card's call from the stored facts, appends it to the `calls` log when it changed and pushes the move. After the loop the monitors raise data problems to Admin, and late in the night the extractor reads share counts and cash and burn for the steward to curate: display only, no call reads them. The user reads the Board, a card and the dashboards and logs decisions; the Scoreboard computes from the `calls` log or an edition, which the cron cuts after the pass. Sign-in and the two tenant scopes sit under all of it. Each band below is one stage, top to bottom in that order; its header says who starts it and which stores it reads and writes, and each box's \"open\" link goes to the chart that owns its detail.",
+    invariants: [
+      "#1 No lookahead",
+      "#3 Deterministic triggers",
+      "#5 Advisory only",
+      "#7 Inverse loudness",
+      "#9 Recall is sacred",
+      "#10 Model recommends; person decides",
+      "#11 Exact allowlist",
+      "#12 Two tenant scopes"
+    ],
+    outputs: [
+      "DATA (shared, the feed writes it): `security_master`, every `fact_*` table, the split list, `security_onboarding`, the platform values.",
+      "WORKSPACE (one per user): the card and its terms, `thesis_candidate`, the basket, the append-only `calls` log, `operator_decision`, the editions store."
+    ]
+  },
+  stages: [
+    { id: "S1", shortLabel: "1. Seed", label: "1. Seed a thesis", trigger: "user click (Build Studio)", reads: "`security_master`, SEC full-text search", writes: "the card, its links, `thesis_term` (WORKSPACE)", x: 40, y: 20, w: 1528, h: 144 },
+    { id: "S2", shortLabel: "2. Discover", label: "2. Discover: the five nets", trigger: "user click, then a background job", reads: "SEC, stored filing text, N-PORT, radar matches, `security_master`", writes: "`thesis_candidate` (WORKSPACE)", x: 40, y: 204, w: 1528, h: 264 },
+    { id: "S3", shortLabel: "3. Triage", label: "3. Surface and triage", trigger: "user click", reads: "`thesis_candidate`, DATA facts", writes: "`basket_member`, `thesis_exclusion` (WORKSPACE)", x: 40, y: 508, w: 1528, h: 144 },
+    { id: "S4", shortLabel: "4. Onboard", label: "4. Onboard new members", trigger: "the basket add; the cron's job every 30 min", reads: "SEC filings, price bars", writes: "`security_onboarding`, `fact_*` (DATA)", x: 40, y: 692, w: 1528, h: 264 },
+    { id: "S5", shortLabel: "5. Nightly", label: "5. The nightly pass", trigger: "the nightly (cron sidecar, session nights)", reads: "SEC, Massive.com, every card", writes: "`fact_*` (DATA), `calls` (WORKSPACE)", x: 40, y: 996, w: 1528, h: 384 },
+    { id: "S6", shortLabel: "6. Monitors", label: "6. After the loop: monitors", trigger: "the nightly, after the last card", reads: "stored facts, Massive.com", writes: "the run artifact; Admin reads it", x: 40, y: 1420, w: 1528, h: 144 },
+    { id: "S7", shortLabel: "7. Values", label: "7. Late: platform values", trigger: "the nightly's late steps; a steward click", reads: "cached periodic filings", writes: "`fact_shares_outstanding`, `fact_cash_burn` (DATA)", x: 40, y: 1604, w: 1528, h: 144 },
+    { id: "S8", shortLabel: "8. Read", label: "8. Read and decide", trigger: "user click, any time", reads: "`calls`, live assembly, DATA facts", writes: "`operator_decision` (WORKSPACE)", x: 40, y: 1788, w: 1528, h: 144 },
+    { id: "S9", shortLabel: "9. Score", label: "9. Score", trigger: "the cron after the pass; user opens the Scoreboard", reads: "`calls`, `operator_decision`, prices", writes: "the editions store (WORKSPACE)", x: 40, y: 1972, w: 1528, h: 144 },
+    { id: "S10", shortLabel: "Sign-in", label: "Under it all: sign-in and scopes", trigger: "every request", reads: "users, sessions, tokens", writes: "sessions, allowance use", x: 40, y: 2156, w: 1528, h: 144 },
+    { id: "S11", shortLabel: "Side flows", label: "Beside it: side flows", trigger: "weekly cron jobs, the nightly, user and operator", reads: "SEC ticker files, daily index, full-text search", writes: "`security_master`, radar facts", x: 40, y: 2340, w: 1528, h: 144 }
+  ],
+  nodes: [
+    // ---- S1 Seed ----
+    {
+      id: "BLUEPRINT", stage: "S1", kind: "trigger", x: 64, y: 64, w: 220, h: 80, chart: "discovery-to-basket",
+      kicker: "USER CLICK", title: "Draft a Blueprint", sub: "narrative, anchors -> draft",
+      summary: "The user gives a narrative, anchor tickers and ETFs; a model drafts the value-chain links and terms, which the user edits. Nothing is written until the commit.",
+      invariants: ["#10 Model recommends; person decides"],
+      code: ["backend/app/routers/build_studio.py::generate_blueprint"]
+    },
+    {
+      id: "PROBE", stage: "S1", kind: "external", x: 316, y: 64, w: 220, h: 80, chart: "sec-efts",
+      kicker: "SEC FULL-TEXT SEARCH", title: "Probe each term", sub: "hits, operating share",
+      summary: "Each term is probed once against SEC full-text search, so the user keeps, demotes or drops it on evidence.",
+      code: ["backend/workbench/term_probe.py::probe_terms"]
+    },
+    {
+      id: "COMMIT", stage: "S1", kind: "process", x: 568, y: 64, w: 220, h: 80, chart: "discovery-to-basket",
+      kicker: "USER CLICK", title: "Commit the card", sub: "one transaction",
+      summary: "The edited Blueprint is written in one transaction. Anchors bind by exact ticker against `security_master`; an anchor with no master row is skipped.",
+      invariants: ["#11 Exact allowlist"],
+      code: ["backend/app/routers/build_studio.py::commit_blueprint"]
+    },
+    {
+      id: "ST_SEED", stage: "S1", kind: "store", x: 1324, y: 64, w: 220, h: 80, chart: "discovery-to-basket",
+      kicker: "WORKSPACE", title: "The card and its terms", sub: "thesis, links, thesis_term",
+      summary: "The card, its value-chain links, its term set and the anchors as first members, in the user's workspace."
+    },
+    // ---- S2 Discover ----
+    {
+      id: "DISC", stage: "S2", kind: "trigger", x: 64, y: 248, w: 220, h: 80, chart: "discovery-to-basket",
+      kicker: "USER CLICK", title: "Start a discovery run", sub: "background job, one per card",
+      summary: "The user starts discovery over the card's terms; it runs as a background job under a slot check and the daily allowance.",
+      code: ["backend/app/routers/build_studio.py::start_discovery"]
+    },
+    {
+      id: "NETS", stage: "S2", kind: "process", x: 316, y: 248, w: 220, h: 80, chart: "discovery-to-basket",
+      kicker: "THE JOB", title: "Run the five nets", sub: "search, corpus, ETFs, radars",
+      summary: "Five nets over-include: full-text search over every term, a search of stored business text per link, the card's ETF holdings, SPAC and fund-launch radar matches, and a model's tail-sweep for missing names.",
+      details: ["Net 2 searches the business text the periodic-filings extractor and the daily index store.", "Net 5 is a web-search model pass; its names bind like any other."],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/workbench/discovery_v2.py::run_multinet_discovery"]
+    },
+    {
+      id: "BIND", stage: "S2", kind: "decision", x: 568, y: 248, w: 220, h: 80, chart: "discovery-to-basket",
+      kicker: "ENTITY RESOLUTION", title: "Exact bind to the master", sub: "by CIK or ticker, never fuzzy",
+      summary: "Every name binds by exact CIK or ticker to a `security_master` row, or it does not bind. An unbound holding or sweep line is kept as `unresolved`; an unbound full-text filer is dropped.",
+      invariants: ["#9 Recall is sacred", "#11 Exact allowlist"]
+    },
+    {
+      id: "SCREEN", stage: "S2", kind: "decision", x: 820, y: 248, w: 220, h: 80, chart: "discovery-to-basket",
+      kicker: "TIERS AND THE MODEL", title: "Tier and screen", sub: "tiers 1a to 3c, model screen",
+      summary: "Each bound name gets a tier from its identity, and a model screens the top names against their filings. The model's verdict is a recommendation shown in the Inbox; it removes nothing.",
+      invariants: ["#10 Model recommends; person decides"],
+      code: ["backend/llm/blueprint.py::ground_candidates"]
+    },
+    {
+      id: "ST_CAND", stage: "S2", kind: "store", x: 1324, y: 248, w: 220, h: 80, chart: "discovery-to-basket",
+      kicker: "WORKSPACE", title: "Candidates", sub: "thesis_candidate",
+      summary: "One row per name the run found for the card: `inbox` when bound, `unresolved` when not.",
+      code: ["backend/repositories/candidate_repo.py::upsert_candidates"]
+    },
+    {
+      id: "EFTS", stage: "S2", kind: "external", x: 316, y: 368, w: 220, h: 80, chart: "sec-efts",
+      kicker: "NET 1 · SEC", title: "Full-text search", sub: "every term, capped hits",
+      summary: "SEC full-text search over every term of the card; each filer binds by its CIK."
+    },
+    {
+      id: "NPORT", stage: "S2", kind: "external", x: 568, y: 368, w: 220, h: 80, chart: "form-nport",
+      kicker: "NET 3 · SEC N-PORT", title: "The card's ETF holdings", sub: "latest N-PORT per ETF",
+      summary: "For each ETF on the card, its latest N-PORT holdings, mapped to the master by CUSIP."
+    },
+    {
+      id: "RADARS", stage: "S2", kind: "external", x: 820, y: 368, w: 220, h: 80, chart: "daily-index",
+      kicker: "NET 4 · SEC DAILY INDEX", title: "SPAC and fund radars", sub: "matches already stored",
+      summary: "SPAC deal matches and fund launches the radars already stored from SEC's daily index, bound by exact CIK or ticker."
+    },
+    // ---- S3 Triage ----
+    {
+      id: "INBOX", stage: "S3", kind: "ui", x: 64, y: 552, w: 220, h: 80, chart: "discovery-to-basket",
+      kicker: "USER OPENS", title: "The Inbox", sub: "candidates by tier",
+      summary: "Every candidate joined to its identity, price, liquidity, shares, cash and the model's screen, grouped by tier.",
+      code: ["backend/app/routers/build_studio.py::get_build_studio"]
+    },
+    {
+      id: "READS", stage: "S3", kind: "ui", x: 316, y: 552, w: 220, h: 80, chart: "discovery-to-basket",
+      kicker: "USER CLICK", title: "Per-name reads", sub: "purity, business type, Gardener",
+      summary: "Reads on one name before placing it: revenue purity from its filing (a fact only when the user confirms it), business type, and the Gardener's check of the card.",
+      details: ["Ticker Lookup answers the same question for any company from the dashboards (`views-and-decisions`)."],
+      code: ["backend/app/routers/build_studio.py::extract_candidate_purity", "backend/pipeline/gardener.py::run_gardener"]
+    },
+    {
+      id: "TRIAGE", stage: "S3", kind: "decision", x: 568, y: 552, w: 220, h: 80, chart: "discovery-to-basket",
+      kicker: "USER CLICK", title: "Triage each name", sub: "voting, silent, excluded, retired",
+      summary: "The user moves each name: `voting` or `silent` places it on the basket, `excluded` and `retired` keep it visible off the basket.",
+      invariants: ["#4 Deferential on the thesis", "WB#2 Keep it visible"],
+      code: ["backend/repositories/candidate_repo.py::transition_candidate"]
+    },
+    {
+      id: "ST_BASKET", stage: "S3", kind: "store", x: 1324, y: 552, w: 220, h: 80, chart: "discovery-to-basket",
+      kicker: "WORKSPACE", title: "The basket", sub: "basket_member, exclusions",
+      summary: "The card's members and exclusions, written in the same transaction as the candidate's move."
+    },
+    // ---- S4 Onboard ----
+    {
+      id: "ADD", stage: "S4", kind: "trigger", x: 64, y: 736, w: 220, h: 80, chart: "onboarding",
+      kicker: "ON A BASKET ADD", title: "Start the member load", sub: "every basket writer calls it",
+      summary: "Every write that adds companies to a card hands the new ids to the member load after its own commit.",
+      code: ["backend/app/routers/workbench.py::start_member_load"]
+    },
+    {
+      id: "LANE", stage: "S4", kind: "decision", x: 316, y: 736, w: 220, h: 80, chart: "onboarding",
+      kicker: "WHICH LANE", title: "Fast lane or the job?", sub: "a few cold names, off-window",
+      summary: "Names no other live card holds are queued. A few, outside the nightly window and under the ingest cap, load at once; the rest wait for the staged job.",
+      code: ["backend/pipeline/onboarding.py::plan_promote"]
+    },
+    {
+      id: "FAST", stage: "S4", kind: "process", x: 568, y: 736, w: 220, h: 80, chart: "onboarding",
+      kicker: "BACKGROUND, NOW", title: "Fast lane ingest", sub: "scoped to the new names",
+      summary: "A background ingest of just the new names, cache first, marking each name done when its filing legs succeed.",
+      code: ["backend/pipeline/ingest_thesis.py::ingest_thesis"]
+    },
+    {
+      id: "JOB", stage: "S4", kind: "process", x: 568, y: 856, w: 220, h: 80, chart: "onboarding",
+      kicker: "CRON · EVERY 30 MIN", title: "Staged onboarding job", sub: "split history, then each leg",
+      summary: "The cron sidecar's job, outside the nightly window: split history first, then each queued name's legs with a checkpoint after each.",
+      code: ["backend/pipeline/onboarding.py::run_batch"]
+    },
+    {
+      id: "ST_ONB", stage: "S4", kind: "store", x: 1324, y: 736, w: 220, h: 80, chart: "onboarding",
+      kicker: "DATA", title: "Load state and history", sub: "security_onboarding, fact_*",
+      summary: "One load row per company (`queued` to `done`) and the facts its legs append. Until a name is done, the nightly reads only its recent filings."
+    },
+    // ---- S5 Nightly ----
+    {
+      id: "NIGHT", stage: "S5", kind: "trigger", x: 64, y: 1040, w: 220, h: 80, chart: "nightly-pass",
+      kicker: "THE NIGHTLY", title: "A night starts", sub: "session check, lock, artifact",
+      summary: "The cron sidecar starts the pass at its run time on each session night (a steward's Run Now runs the same pass); it takes the call-of-record lock and writes a start artifact.",
+      invariants: ["#1 No lookahead"],
+      code: ["backend/pipeline/daily.py::main"]
+    },
+    {
+      id: "PRE", stage: "S5", kind: "process", x: 316, y: 1040, w: 220, h: 80, chart: "nightly-pass",
+      kicker: "BEFORE THE LOOP", title: "Shared inputs", sub: "benchmarks, 4/A sweep, splits",
+      summary: "Once per night before any card: the benchmark tape, the Form 4/A sweep, the split-reference read and tonight's grouped bars."
+    },
+    {
+      id: "LOOP", stage: "S5", kind: "process", x: 568, y: 1040, w: 220, h: 80, chart: "nightly-pass",
+      kicker: "EACH CARD, EVERY WORKSPACE", title: "Ingest, then the call", sub: "one card at a time",
+      summary: "For each card: refresh its companies' facts, then assemble, record and push its call. One card's failure never stops the rest.",
+      code: ["backend/pipeline/daily.py::run_daily"]
+    },
+    {
+      id: "PRICE", stage: "S5", kind: "external", x: 64, y: 1160, w: 220, h: 80, chart: "price-data",
+      kicker: "MASSIVE.COM", title: "Price bars", sub: "settled, split-adjusted",
+      summary: "End-of-day bars, fetched, settled and split-adjusted per company.",
+      code: ["backend/ingest/prices/ingest_security.py::ingest_bars_for_security"]
+    },
+    {
+      id: "SUBS", stage: "S5", kind: "external", x: 316, y: 1160, w: 220, h: 80, chart: "submissions-json",
+      kicker: "SEC", title: "Submissions JSON", sub: "each company's filing index",
+      summary: "Each company's filing index, read once per pass; the filing legs below read their filings from it.",
+      code: ["backend/ingest/edgar/submissions.py::fetch_submissions"]
+    },
+    {
+      id: "F4", stage: "S5", kind: "external", x: 568, y: 1160, w: 220, h: 80, chart: "form-4-and-4a",
+      kicker: "SEC", title: "Form 4 and 4/A", sub: "insider transactions",
+      summary: "Insider transactions, amendments linked to their originals.",
+      code: ["backend/ingest/edgar/form4.py::ingest_form4"]
+    },
+    {
+      id: "F8K", stage: "S5", kind: "external", x: 820, y: 1160, w: 220, h: 80, chart: "form-8k",
+      kicker: "SEC", title: "Form 8-K", sub: "corporate events, splits",
+      summary: "Corporate events by item code, and splits from the filing text.",
+      code: ["backend/ingest/edgar/form8k.py::ingest_form8k"]
+    },
+    {
+      id: "F13", stage: "S5", kind: "external", x: 1072, y: 1160, w: 220, h: 80, chart: "schedule-13d-13g",
+      kicker: "SEC", title: "Schedule 13D and 13G", sub: "activist stakes",
+      summary: "Beneficial-ownership stakes, dated on the public clock.",
+      code: ["backend/ingest/edgar/schedule13.py::ingest_schedule13"]
+    },
+    {
+      id: "XBRL", stage: "S5", kind: "external", x: 1324, y: 1160, w: 220, h: 80, chart: "companyfacts-xbrl",
+      kicker: "SEC", title: "Companyfacts XBRL", sub: "fundamentals, when filed",
+      summary: "Fundamentals, refreshed after the card's ingest only for companies with a new filing.",
+      code: ["backend/pipeline/ingest_fundamentals.py::ingest_fundamentals_for_securities"]
+    },
+    {
+      id: "ST_FACTS", stage: "S5", kind: "store", x: 64, y: 1280, w: 220, h: 80, chart: "nightly-pass",
+      kicker: "DATA", title: "Shared facts", sub: "fact_*, security_split",
+      summary: "Every leg appends; nothing is updated in place. Every workspace reads the same facts."
+    },
+    {
+      id: "CALL", stage: "S5", kind: "process", x: 316, y: 1280, w: 220, h: 80, chart: "call-assembly",
+      kicker: "PER CARD", title: "Assemble the call", sub: "every detector, point in time",
+      summary: "The card's facts as of tonight run through every registered detector; a pure assembler composes them into the card's call.",
+      invariants: ["#3 Deterministic triggers", "#13 Pure assembler"],
+      code: ["backend/pipeline/call_for_thesis.py::call_for_thesis"]
+    },
+    {
+      id: "KEYS", stage: "S5", kind: "decision", x: 568, y: 1280, w: 220, h: 80, chart: "breakout-to-call",
+      kicker: "THE TWO KEYS", title: "Verdict, grades, exit_by", sub: "conviction + confirmation",
+      summary: "A name arms when a conviction key and a confirmation key agree and no risk vetoes it; grades and `exit_by` follow.",
+      code: ["backend/calls/assembler.py::assemble_call"]
+    },
+    {
+      id: "RECORD", stage: "S5", kind: "decision", x: 820, y: 1280, w: 220, h: 80, chart: "record-and-push",
+      kicker: "RECORDING GATE", title: "Record if changed", sub: "compare with the last row",
+      summary: "The call is appended only when it differs in substance from the latest call of record.",
+      code: ["backend/repositories/calls_repo.py::record_if_changed"]
+    },
+    {
+      id: "ST_CALLS", stage: "S5", kind: "store", x: 1072, y: 1280, w: 220, h: 80, chart: "record-and-push",
+      kicker: "WORKSPACE", title: "The calls log", sub: "append-only, never deleted",
+      summary: "The record: one row per changed call. Nothing deletes from it."
+    },
+    {
+      id: "PUSH", stage: "S5", kind: "event", x: 1324, y: 1280, w: 220, h: 80, chart: "record-and-push",
+      kicker: "AFTER THE COMMIT", title: "Push the move", sub: "loud only for Armed",
+      summary: "The move goes to the card's workspace destinations; loud only when a name arms.",
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/pipeline/push_policy.py::transition_event"]
+    },
+    // ---- S6 Monitors ----
+    {
+      id: "TAPE", stage: "S6", kind: "external", x: 64, y: 1464, w: 220, h: 80, chart: "form-25-and-15",
+      kicker: "SEC FORM 25 AND 15", title: "Why a tape stopped", sub: "delisting, deregistration",
+      summary: "Delisting and deregistration notices from the cached filing index classify a stopped price tape. They feed no detector.",
+      code: ["backend/pipeline/tape_health.py::classify_stop"]
+    },
+    {
+      id: "MON", stage: "S6", kind: "process", x: 316, y: 1464, w: 220, h: 80, chart: "monitors-to-admin",
+      kicker: "THE NIGHTLY · FAIL-OPEN", title: "Post-loop scans", sub: "splits, closes, identity, insider",
+      summary: "Scans over the stored data: split basis, missing closes, the tape cross-check, renames and successor CIKs, held insider rows. Each fails open.",
+      code: ["backend/pipeline/split_basis.py::run_split_scan"]
+    },
+    {
+      id: "AUDIT", stage: "S6", kind: "process", x: 568, y: 1464, w: 220, h: 80, chart: "monitors-to-admin",
+      kicker: "THE NIGHTLY", title: "Self-audit", sub: "the pass checks its own work",
+      summary: "The pass checks its own work through a read-only connection, then finishes the run artifact and pages on a problem.",
+      code: ["backend/pipeline/self_audit.py::run_audit"]
+    },
+    {
+      id: "ST_RUN", stage: "S6", kind: "store", x: 820, y: 1464, w: 220, h: 80, chart: "nightly-pass",
+      kicker: "FILES AND THE ISSUE LOG", title: "Run artifact", sub: "data/cron_runs, issue log",
+      summary: "The night's artifact with every card's result, the monitors and the audit; Admin derives its issues from it."
+    },
+    {
+      id: "ADMIN", stage: "S6", kind: "ui", x: 1072, y: 1464, w: 220, h: 80, chart: "monitors-to-admin",
+      kicker: "STEWARD CLICK", title: "Admin blocks", sub: "repair, acknowledge, adopt",
+      summary: "Each finding shows in an Admin block; the steward's click repairs or acknowledges it, and it clears when the next pass no longer finds it.",
+      code: ["backend/pipeline/nightly_issues.py::passenger_issues"]
+    },
+    // ---- S7 Platform values ----
+    {
+      id: "PERIODIC", stage: "S7", kind: "external", x: 64, y: 1648, w: 220, h: 80, chart: "periodic-filings",
+      kicker: "SEC 10-Q, 10-K, 20-F, 6-K", title: "Periodic filings", sub: "share counts, cash and burn",
+      summary: "The deterministic extractor reads share counts, cash and burn from the periodic filings."
+    },
+    {
+      id: "EXTRACT", stage: "S7", kind: "process", x: 316, y: 1648, w: 220, h: 80, chart: "platform-values",
+      kicker: "THE NIGHTLY · LATE", title: "Extract platform values", sub: "after every call is recorded",
+      summary: "Late in the pass, after every call of record is committed, the extractor runs on the companies whose filings changed.",
+      code: ["backend/pipeline/nightly_extraction.py::run_nightly_extraction"]
+    },
+    {
+      id: "SETTLE", stage: "S7", kind: "decision", x: 568, y: 1648, w: 220, h: 80, chart: "platform-values",
+      kicker: "THE MACHINE", title: "Settle or queue", sub: "clean auto, else the steward",
+      summary: "A clean value is applied as `auto`; a flagged reading, a held basis or a pinned company becomes a candidate for the steward.",
+      code: ["backend/domain/platform_values.py::machine_action"]
+    },
+    {
+      id: "STEWARD", stage: "S7", kind: "ui", x: 820, y: 1648, w: 220, h: 80, chart: "platform-values",
+      kicker: "STEWARD CLICK", title: "Curate the queue", sub: "approve, fix, dismiss, pin",
+      summary: "The steward works a queue of candidates, users' value flags and audit findings; each click appends a row.",
+      code: ["backend/app/routers/admin_platform_values.py::list_queue"]
+    },
+    {
+      id: "ST_VALUES", stage: "S7", kind: "store", x: 1324, y: 1648, w: 220, h: 80, chart: "platform-values",
+      kicker: "DATA · DISPLAY ONLY", title: "Platform values", sub: "shares, cash and burn",
+      summary: "One shown share count and cash-and-burn per company, for everyone. Shown on screens; no call input reads them."
+    },
+    // ---- S8 Read and decide ----
+    {
+      id: "BOARD", stage: "S8", kind: "ui", x: 64, y: 1832, w: 220, h: 80, chart: "views-and-decisions",
+      kicker: "USER OPENS", title: "The Board", sub: "every card in its column",
+      summary: "The workspace's cards, each placed by its call.",
+      code: ["backend/app/routers/theses.py::list_theses"]
+    },
+    {
+      id: "CARD", stage: "S8", kind: "ui", x: 316, y: 1832, w: 220, h: 80, chart: "views-and-decisions",
+      kicker: "USER OPENS", title: "A card's call", sub: "live, cached or the record",
+      summary: "Tonight's call is assembled live (cached); a past night reads the record in effect. The member panel and data flags sit beside it.",
+      code: ["backend/app/routers/theses.py::get_call"]
+    },
+    {
+      id: "DECIDE", stage: "S8", kind: "trigger", x: 568, y: 1832, w: 220, h: 80, chart: "views-and-decisions",
+      kicker: "USER CLICK", title: "Log a decision", sub: "an override is logged",
+      summary: "The user logs what they did with the call. The gate withholds the go-signal but never blocks; an override is logged.",
+      invariants: ["#5 Advisory only"],
+      code: ["backend/app/routers/theses.py::post_decision"]
+    },
+    {
+      id: "ST_DEC", stage: "S8", kind: "store", x: 820, y: 1832, w: 220, h: 80, chart: "views-and-decisions",
+      kicker: "WORKSPACE", title: "Decisions", sub: "operator_decision",
+      summary: "The user's decision log, beside the calls it answered."
+    },
+    {
+      id: "DASH", stage: "S8", kind: "ui", x: 1072, y: 1832, w: 220, h: 80, chart: "views-and-decisions",
+      kicker: "USER OPENS", title: "Dashboards, Ticker Lookup", sub: "computed over the record",
+      summary: "Cross-card dashboards computed over the record and cached per workspace; Ticker Lookup reads any one company.",
+      code: ["backend/dashboards/cache.py::cached"]
+    },
+    {
+      id: "MCP", stage: "S8", kind: "ui", x: 1324, y: 1832, w: 220, h: 80, chart: "views-and-decisions",
+      kicker: "AN AGENT", title: "MCP agent tools", sub: "read the same routes",
+      summary: "The agent tools read the same routes the screens do, as the signed-in user, read-only."
+    },
+    // ---- S9 Score ----
+    {
+      id: "EDITION", stage: "S9", kind: "trigger", x: 64, y: 2016, w: 220, h: 80, chart: "editions",
+      kicker: "CRON · AFTER THE PASS", title: "Editions nightly", sub: "page, ink, cut on change",
+      summary: "After a finished live pass and the backup, the job appends tonight's page to the current edition and cuts a new one when the rules changed the record's substance.",
+      code: ["backend/editions/nightly.py::run_nightly"]
+    },
+    {
+      id: "ST_ED", stage: "S9", kind: "store", x: 316, y: 2016, w: 220, h: 80, chart: "editions",
+      kicker: "WORKSPACE · APPEND-ONLY", title: "The editions store", sub: "edition, pages, ink",
+      summary: "Frozen re-runs of the call rules over the workspace's history. Nothing deletes from it but the operator's purge of retired editions."
+    },
+    {
+      id: "SB", stage: "S9", kind: "ui", x: 568, y: 2016, w: 220, h: 80, chart: "scoreboard",
+      kicker: "USER OPENS", title: "The Scoreboard", sub: "Edition 0 or a stored edition",
+      summary: "Computed on every read, never stored: from the `calls` log (Edition 0) or a stored edition.",
+      code: ["backend/app/routers/scoreboard.py::get_scoreboard"]
+    },
+    {
+      id: "SB_CALC", stage: "S9", kind: "process", x: 820, y: 2016, w: 220, h: 80, chart: "scoreboard",
+      kicker: "ON READ", title: "Episodes and metrics", sub: "n >= 5 gate, cap tiers",
+      summary: "Arm episodes scored to `exit_by`, seven metrics each gated at n >= 5, decisions beside them, the Track Record by cap tier.",
+      code: ["backend/scoreboard/assemble.py::assemble_scoreboard"]
+    },
+    // ---- S10 Sign-in ----
+    {
+      id: "SIGNIN", stage: "S10", kind: "trigger", x: 64, y: 2200, w: 220, h: 80, chart: "sign-in-and-workspaces",
+      kicker: "EVERY REQUEST", title: "Sign-in and the gate", sub: "session, token, OAuth",
+      summary: "Every request is tied to one person by a session, a personal token, an OAuth token or the system token.",
+      code: ["backend/app/auth.py::require_user"]
+    },
+    {
+      id: "WS", stage: "S10", kind: "decision", x: 316, y: 2200, w: 220, h: 80, chart: "sign-in-and-workspaces",
+      kicker: "WHOSE DATA", title: "The caller's workspace", sub: "another's answers not found",
+      summary: "Every workspace read names the caller's workspace; another workspace's card answers like an unknown id.",
+      code: ["backend/app/deps.py::get_workspace"]
+    },
+    {
+      id: "SCOPES", stage: "S10", kind: "process", x: 568, y: 2200, w: 220, h: 80, chart: "sign-in-and-workspaces",
+      kicker: "TWO TENANT SCOPES", title: "DATA and WORKSPACE", sub: "shared feed, private cards",
+      summary: "DATA is the one shared tenant the feed writes; WORKSPACE is one per user. Every read names its scope.",
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/domain/scopes.py::tenants_for"]
+    },
+    {
+      id: "ALLOW", stage: "S10", kind: "process", x: 820, y: 2200, w: 220, h: 80, chart: "sign-in-and-workspaces",
+      kicker: "ROLES", title: "Roles and allowances", sub: "user, steward; daily caps",
+      summary: "A plain user and the steward; costly actions spend a daily allowance the steward is exempt from.",
+      code: ["backend/app/allowance.py::consume"]
+    },
+    // ---- S11 Side flows ----
+    {
+      id: "SIDE", stage: "S11", kind: "process", x: 64, y: 2384, w: 220, h: 80, chart: "side-flows",
+      kicker: "OFF THE MAIN PATH", title: "Side flows", sub: "radars, Gardener, Playbooks",
+      summary: "Everything beside the main path: the radars, the Gardener, the weekly jobs, Playbooks and backtests."
+    },
+    {
+      id: "MASTER", stage: "S11", kind: "external", x: 316, y: 2384, w: 220, h: 80, chart: "sec-ticker-files",
+      kicker: "CRON · WEEKLY", title: "Company list refresh", sub: "SEC ticker files",
+      summary: "SEC's company files onto the master each week; a rename updates the company's row in place.",
+      code: ["backend/pipeline/populate_master.py::main"]
+    },
+    {
+      id: "ST_MASTER", stage: "S11", kind: "store", x: 568, y: 2384, w: 220, h: 80, chart: "sec-ticker-files",
+      kicker: "DATA", title: "The company master", sub: "security_master, tickers",
+      summary: "The exact allowlist every bind reads: anchors, discovery and triage resolve against it."
+    },
+    {
+      id: "RADARS_NIGHT", stage: "S11", kind: "external", x: 820, y: 2384, w: 220, h: 80, chart: "daily-index",
+      kicker: "THE NIGHTLY · LATE", title: "SPAC and fund radars", sub: "SEC daily index",
+      summary: "Late steps of the nightly scan SEC's daily index for SPAC events and fund launches; discovery's Net 4 reads what they store.",
+      code: ["backend/radar/spac.py::run_spac_radar", "backend/radar/funds.py::run_fund_radar"]
+    },
+    {
+      id: "TERMWEEK", stage: "S11", kind: "external", x: 1072, y: 2384, w: 220, h: 80, chart: "sec-efts",
+      kicker: "CRON · WEEKLY", title: "Term-mentions count", sub: "SEC full-text search",
+      summary: "One full-text count per card signal term each week, for the card's term trend.",
+      code: ["backend/pipeline/term_mentions.py::main"]
+    }
+  ],
+  edges: [
+    { id: "e_BP_PROBE", from: "BLUEPRINT", to: "PROBE", pts: [[284,104],[316,104]] },
+    { id: "e_PROBE_COMMIT", from: "PROBE", to: "COMMIT", pts: [[536,104],[568,104]] },
+    { id: "e_COMMIT_SEED", from: "COMMIT", to: "ST_SEED", label: "one transaction", labelPos: [1056,104], pts: [[788,104],[1324,104]] },
+    { id: "h_SEED_DISC", from: "ST_SEED", to: "DISC", label: "the card and its terms", labelPos: [800,184], pts: [[1434,144],[1434,184],[174,184],[174,248]] },
+
+    { id: "e_DISC_NETS", from: "DISC", to: "NETS", pts: [[284,288],[316,288]] },
+    { id: "e_NETS_BIND", from: "NETS", to: "BIND", pts: [[536,288],[568,288]] },
+    { id: "e_BIND_SCREEN", from: "BIND", to: "SCREEN", pts: [[788,288],[820,288]] },
+    { id: "e_SCREEN_CAND", from: "SCREEN", to: "ST_CAND", label: "inbox or unresolved", labelPos: [1182,288], pts: [[1040,288],[1324,288]] },
+    { id: "e_EFTS_NETS", from: "EFTS", to: "NETS", dashed: true, pts: [[426,368],[426,328]] },
+    { id: "e_NPORT_NETS", from: "NPORT", to: "NETS", dashed: true, pts: [[678,368],[678,348],[470,348],[470,328]] },
+    { id: "e_RADARS_NETS", from: "RADARS", to: "NETS", dashed: true, pts: [[930,368],[930,348],[500,348],[500,328]] },
+    { id: "h_CAND_INBOX", from: "ST_CAND", to: "INBOX", label: "candidates", labelPos: [800,488], pts: [[1434,328],[1434,488],[174,488],[174,552]] },
+
+    { id: "e_INBOX_READS", from: "INBOX", to: "READS", pts: [[284,592],[316,592]] },
+    { id: "e_READS_TRIAGE", from: "READS", to: "TRIAGE", pts: [[536,592],[568,592]] },
+    { id: "e_TRIAGE_BASKET", from: "TRIAGE", to: "ST_BASKET", label: "voting or silent", labelPos: [1056,592], pts: [[788,592],[1324,592]] },
+    { id: "h_BASKET_ADD", from: "ST_BASKET", to: "ADD", label: "a basket add", labelPos: [800,672], pts: [[1434,632],[1434,672],[174,672],[174,736]] },
+
+    { id: "e_ADD_LANE", from: "ADD", to: "LANE", pts: [[284,776],[316,776]] },
+    { id: "e_LANE_FAST", from: "LANE", to: "FAST", pts: [[536,776],[568,776]] },
+    { id: "e_LANE_JOB", from: "LANE", to: "JOB", label: "the rest", labelPos: [426,846], pts: [[426,816],[426,896],[568,896]] },
+    { id: "e_FAST_ONB", from: "FAST", to: "ST_ONB", label: "legs done", labelPos: [1056,776], pts: [[788,776],[1324,776]] },
+    { id: "e_JOB_ONB", from: "JOB", to: "ST_ONB", label: "legs done", labelPos: [1056,896], pts: [[788,896],[1400,896],[1400,816]] },
+    { id: "h_ONB_LOOP", from: "ST_ONB", to: "LOOP", dashed: true, label: "the card's members, next night", labelPos: [1074,976], pts: [[1470,816],[1470,976],[678,976],[678,1040]] },
+
+    { id: "e_NIGHT_PRE", from: "NIGHT", to: "PRE", pts: [[284,1080],[316,1080]] },
+    { id: "e_PRE_LOOP", from: "PRE", to: "LOOP", pts: [[536,1080],[568,1080]] },
+    { id: "e_LOOP_SUBS", from: "LOOP", to: "SUBS", pts: [[678,1120],[678,1140],[426,1140],[426,1160]] },
+    { id: "e_LOOP_PRICE", from: "LOOP", to: "PRICE", label: "per company", labelPos: [300,1140], pts: [[678,1120],[678,1140],[174,1140],[174,1160]] },
+    { id: "e_SUBS_F4", from: "SUBS", to: "F4", label: "filing index", labelPos: [552,1260], pts: [[426,1240],[426,1260],[678,1260],[678,1240]] },
+    { id: "e_SUBS_F8K", from: "SUBS", to: "F8K", pts: [[426,1240],[426,1260],[930,1260],[930,1240]] },
+    { id: "e_SUBS_F13", from: "SUBS", to: "F13", pts: [[426,1240],[426,1260],[1182,1260],[1182,1240]] },
+    { id: "e_SUBS_XBRL", from: "SUBS", to: "XBRL", pts: [[426,1240],[426,1260],[1434,1260],[1434,1240]] },
+    { id: "e_PRICE_FACTS", from: "PRICE", to: "ST_FACTS", label: "every leg appends", labelPos: [174,1260], pts: [[174,1240],[174,1280]] },
+    { id: "e_FACTS_CALL", from: "ST_FACTS", to: "CALL", pts: [[284,1320],[316,1320]] },
+    { id: "e_CALL_KEYS", from: "CALL", to: "KEYS", pts: [[536,1320],[568,1320]] },
+    { id: "e_KEYS_RECORD", from: "KEYS", to: "RECORD", pts: [[788,1320],[820,1320]] },
+    { id: "e_RECORD_CALLS", from: "RECORD", to: "ST_CALLS", pts: [[1040,1320],[1072,1320]] },
+    { id: "e_CALLS_PUSH", from: "ST_CALLS", to: "PUSH", pts: [[1292,1320],[1324,1320]] },
+    { id: "h_PUSH_MON", from: "PUSH", to: "MON", label: "after the last card", labelPos: [930,1400], pts: [[1434,1360],[1434,1400],[426,1400],[426,1464]] },
+
+    { id: "e_TAPE_MON", from: "TAPE", to: "MON", dashed: true, pts: [[284,1504],[316,1504]] },
+    { id: "e_MON_AUDIT", from: "MON", to: "AUDIT", pts: [[536,1504],[568,1504]] },
+    { id: "e_AUDIT_RUN", from: "AUDIT", to: "ST_RUN", pts: [[788,1504],[820,1504]] },
+    { id: "e_RUN_ADMIN", from: "ST_RUN", to: "ADMIN", pts: [[1040,1504],[1072,1504]] },
+    { id: "h_RUN_EXTRACT", from: "ST_RUN", to: "EXTRACT", label: "late steps", labelPos: [678,1584], pts: [[930,1544],[930,1584],[426,1584],[426,1648]] },
+
+    { id: "e_PERIODIC_EXTRACT", from: "PERIODIC", to: "EXTRACT", pts: [[284,1688],[316,1688]] },
+    { id: "e_EXTRACT_SETTLE", from: "EXTRACT", to: "SETTLE", pts: [[536,1688],[568,1688]] },
+    { id: "e_SETTLE_STEWARD", from: "SETTLE", to: "STEWARD", pts: [[788,1688],[820,1688]] },
+    { id: "e_STEWARD_VALUES", from: "STEWARD", to: "ST_VALUES", label: "approve or fix", labelPos: [1182,1688], pts: [[1040,1688],[1324,1688]] },
+    { id: "e_SETTLE_VALUES", from: "SETTLE", to: "ST_VALUES", label: "auto", labelPos: [1182,1738], pts: [[678,1728],[678,1738],[1400,1738],[1400,1728]] },
+    { id: "h_VALUES_CARD", from: "ST_VALUES", to: "CARD", dashed: true, label: "shown, display only", labelPos: [930,1768], pts: [[1470,1728],[1470,1768],[426,1768],[426,1832]] },
+
+    { id: "e_BOARD_CARD", from: "BOARD", to: "CARD", pts: [[284,1872],[316,1872]] },
+    { id: "e_CARD_DECIDE", from: "CARD", to: "DECIDE", pts: [[536,1872],[568,1872]] },
+    { id: "e_DECIDE_DEC", from: "DECIDE", to: "ST_DEC", pts: [[788,1872],[820,1872]] },
+    { id: "h_DEC_SB", from: "ST_DEC", to: "SB", label: "decisions", labelPos: [804,1952], pts: [[930,1912],[930,1952],[678,1952],[678,2016]] },
+
+    { id: "e_EDITION_ED", from: "EDITION", to: "ST_ED", pts: [[284,2056],[316,2056]] },
+    { id: "e_ED_SB", from: "ST_ED", to: "SB", pts: [[536,2056],[568,2056]] },
+    { id: "e_SB_CALC", from: "SB", to: "SB_CALC", pts: [[788,2056],[820,2056]] },
+
+    { id: "e_SIGNIN_WS", from: "SIGNIN", to: "WS", pts: [[284,2240],[316,2240]] },
+    { id: "e_WS_SCOPES", from: "WS", to: "SCOPES", pts: [[536,2240],[568,2240]] },
+
+    { id: "e_MASTER_ST", from: "MASTER", to: "ST_MASTER", pts: [[536,2424],[568,2424]] }
+  ],
+  scenarios: [
+    {
+      id: "name_to_call",
+      name: "A Name From Discovery to Its First Call",
+      tone: "good",
+      dot: "green",
+      summary: "A user seeds a card and runs discovery; a name the full-text net found binds to the master, lands in the Inbox and is placed `voting`. The add loads its history; the next night refreshes its facts, assembles the card's call, records it and pushes the move. The user reads the card, logs a decision, and the Scoreboard scores it on read.",
+      steps: ["BLUEPRINT","PROBE","COMMIT","ST_SEED","DISC","EFTS","NETS","BIND","SCREEN","ST_CAND","INBOX","READS","TRIAGE","ST_BASKET","ADD","LANE","FAST","ST_ONB","LOOP","SUBS","F4","PRICE","ST_FACTS","CALL","KEYS","RECORD","ST_CALLS","PUSH","BOARD","CARD","DECIDE","ST_DEC","SB","SB_CALC"],
+      edges: ["e_BP_PROBE","e_PROBE_COMMIT","e_COMMIT_SEED","h_SEED_DISC","e_EFTS_NETS","e_DISC_NETS","e_NETS_BIND","e_BIND_SCREEN","e_SCREEN_CAND","h_CAND_INBOX","e_INBOX_READS","e_READS_TRIAGE","e_TRIAGE_BASKET","h_BASKET_ADD","e_ADD_LANE","e_LANE_FAST","e_FAST_ONB","h_ONB_LOOP","e_LOOP_SUBS","e_SUBS_F4","e_LOOP_PRICE","e_PRICE_FACTS","e_FACTS_CALL","e_CALL_KEYS","e_KEYS_RECORD","e_RECORD_CALLS","e_CALLS_PUSH","e_BOARD_CARD","e_CARD_DECIDE","e_DECIDE_DEC","h_DEC_SB","e_SB_CALC"]
+    },
+    {
+      id: "one_night",
+      name: "One Night, End to End",
+      tone: "good",
+      dot: "green",
+      summary: "The cron starts the pass. Each card's companies are refreshed and its call assembled, recorded and pushed; the monitors and the self-audit write the run artifact; the late steps extract platform values; after the pass and the backup the editions job pages tonight.",
+      steps: ["NIGHT","PRE","LOOP","PRICE","SUBS","F4","F8K","F13","XBRL","ST_FACTS","CALL","KEYS","RECORD","ST_CALLS","PUSH","MON","AUDIT","ST_RUN","ADMIN","EXTRACT","SETTLE","ST_VALUES","EDITION","ST_ED"],
+      edges: ["e_NIGHT_PRE","e_PRE_LOOP","e_LOOP_PRICE","e_LOOP_SUBS","e_SUBS_F4","e_SUBS_F8K","e_SUBS_F13","e_SUBS_XBRL","e_PRICE_FACTS","e_FACTS_CALL","e_CALL_KEYS","e_KEYS_RECORD","e_RECORD_CALLS","e_CALLS_PUSH","h_PUSH_MON","e_MON_AUDIT","e_AUDIT_RUN","e_RUN_ADMIN","h_RUN_EXTRACT","e_EXTRACT_SETTLE","e_SETTLE_VALUES","e_EDITION_ED"]
+    }
+  ],
+  doc: {
+    title: "Product map",
+    lead: [
+      "Read this first. It is the whole product in the order data moves, one line per box, each naming the chart that owns its detail. Read the map, then the stage chart a box names, then a filing type's chart. Each stage says who starts it and which stores it reads and writes. The interactive map is [product-map.html](./product-map.html); the hub is [index.html](./index.html)."
+    ],
+    intro: "Generated from the data block in [product-map.html](./product-map.html): edit the data, never this file (README, \"Editing a chart\").",
+    limits: [
+      "The nightly loop runs per card, not per company: each card refreshes its own companies, then assembles its call, before the next card starts. A company on two cards is walked once a night when its first walk was clean (`pipeline/walk_memo.py`), and both cards read the result.",
+      "Stage 8 runs any time, not after stage 7: the Board and a card read the latest record and assemble tonight's call live."
+    ],
+    related: [
+      "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",
+      "- Owning repo docs: `README.md` (Core concepts), `docs/FEED_LOOP.md`, `docs/CALL_LOGIC.md`, `docs/TENANT_SCOPES.md`"
+    ]
+  }
+};
+</script>
+<script src="./_assets/stamps.js"></script>
+<script src="./_assets/flowchart.js"></script>
+</body>
+</html>
