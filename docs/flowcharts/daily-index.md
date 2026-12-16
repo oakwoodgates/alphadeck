@@ -1,6 +1,8 @@
 # SEC daily index processing flowchart
 
-End-to-end processing of the EDGAR daily master filing index (`daily-index/YYYY/QTR#/master.YYYYMMDD.idx`) from scheduled and CLI triggers through finished-day cache freshness rules, stateless pipe parsing, and fan-out across all three codebase consumers: the SPAC Radar (`radar/spac.py`), the Fund Launch Radar (`radar/funds.py`), and the Business-Description Corpus daily delta (`pipeline/business_corpus.py --daily`). One HTTP fetch enumerates every filing accepted across the market on a posted day without touching EFTS full-text search, keeping whole-market radar scans decoupled from recall-sacred discovery (invariant #9). The machine runs the SPAC shell sweep, SPAC Radar, and Fund Launch Radar as fail-open passenger legs at the end of each live nightly pass (also triggered by steward "Run daily now" or manual live `pipeline.daily`); the operator runs backfill and corpus CLIs; signed-in users read `/radar` and the Cockpit line and trigger reversible attach or Build Studio inbox actions. Every output here is display or discovery only and never feeds a call detector or LLM decision (invariants #3, #4, #10). Read this companion alongside [daily-index.html](./daily-index.html) and the owning docs (`docs/FUND_RADAR.md`, `docs/DATA_SOURCES.md`, `docs/FEED_LOOP.md`, `docs/CRON_SIDECAR.md`, `docs/FILINGS.md`).
+End-to-end processing of the EDGAR daily master filing index (`daily-index/YYYY/QTR#/master.YYYYMMDD.idx`) from scheduled and CLI triggers through finished-day cache freshness rules, stateless pipe parsing, and fan-out across all three codebase consumers: the SPAC Radar (`radar/spac.py`), the Fund Launch Radar (`radar/funds.py`), and the Business-Description Corpus daily delta (`pipeline/business_corpus.py --daily`). One HTTP fetch enumerates every filing accepted across the market on a posted day without touching EFTS full-text search, keeping whole-market radar scans decoupled from recall-sacred discovery (invariant #9). The machine runs the SPAC shell sweep (which reads no index), SPAC Radar, and Fund Launch Radar as fail-open passenger legs at the end of each live nightly pass (also triggered by steward "Run daily now" or manual live `pipeline.daily`); the operator runs the radar backfills and the corpus `--daily` CLI, which nothing schedules; signed-in users read `/radar` and the Cockpit line and trigger reversible attach or Build Studio inbox actions. Every output here is display or discovery only and never feeds a call detector or LLM decision (invariants #3, #4, #10).
+
+Downstream work this index triggers: per-company submissions reads (`_resolve_shell`, `_items_for`, `enrich_for_ciks`, the corpus extractor), full-submission and header fetches under `forms/`, the fund ticker file read, the corpus that Build Studio Discovery Net 2 and the New IPOs tab read, and the radar matches that Discovery Net 4 and the Thesis Gardener read. The charts that own those reads are under Related. Read this companion alongside [daily-index.html](./daily-index.html) and the owning docs (`docs/FUND_RADAR.md`, `docs/DATA_SOURCES.md`, `docs/FEED_LOOP.md`, `docs/FEED_MONITORS.md`, `docs/BUILD_STUDIO.md`).
 
 Generated from the data block of [daily-index.html](./daily-index.html) by `python scripts/flowcharts.py --write`: edit the data, never this file. CI runs `--check`.
 
@@ -14,7 +16,7 @@ End-to-end processing of the EDGAR daily master filing index (`daily-index/YYYY/
 - Index Source & Key: `{sec_daily_index_base}/{YYYY}/QTR{1..4}/master.{YYYYMMDD}.idx` · Cache: `daily-index/master.{YYYYMMDD}.idx`
 - Finished-Day Cache Rule: Immutable forever once `day < market_today()` (ET, never UTC) AND file `mtime >= 06:00 ET` next day
 - Three Index Consumers: SPAC Radar (`WATCH_FORMS`) · Fund Launch Radar (`FUND_FORMS` + ETP `S-1/F-1`) · Corpus (`CORPUS_FORMS`)
-- Call-Path Isolation: 0 imports of `calls/`, `signals/`, or `llm/` (subprocess & AST-guarded); `Kind.ETF_LAUNCH` reserved & unused
+- Call-Path Isolation: 0 imports of `calls/`, `signals/`, or `llm/`: the radar modules are subprocess-guarded, the shell sweep AST-guarded, the corpus leg unguarded; `Kind.ETF_LAUNCH` reserved & unused
 - Invariants: #1 No lookahead, #3 Deterministic triggers, #4 Opinionated on timing, #6 Explainability, #7 Inverse loudness, #9 Recall is sacred, #10 Person decides, #11 Exact membership, #12 Two tenant scopes, WB#1 Reversibility
 
 ## Code
@@ -121,10 +123,11 @@ flowchart TD
 Stage `S1`: daily.py passengers · CLIs · shell_sweep · EdgarClient (_DATED_INDEX) · dailyindex.py
 
 - `T1` Triggers & Schedule (Nightly passengers | Operator CLIs), trigger.
-  Daily-index scans run automatically as fail-open passenger legs inside the live nightly pass (`pipeline/daily.py`) and on demand via three operator CLIs.
-  - Nightly pass (`pipeline/daily.py`, live passes only — run by cron, steward `POST /admin/run-daily`, or operator live CLI — after calls commit and health page sends): runs `shell_sweep`, then `spac_radar` (`days=3`, `WORKSPACE_ANY`, per-workspace `notifier_for`), then `fund_radar` (`days=3`), followed by `audit_submissions`, `platform_extraction`, and `vendor_share_evidence`, each on its own DB connection (`_pass_connect`), timed and fail-open so a passenger fault never fails the call cron or touches per-thesis freeze counters. Failures record into `passenger_failures`, and two consecutive live passes with a failing leg post an ops alert via `SLACK_WEBHOOK_URL` (`_record_passengers`).
-  - Operator CLIs: `python -m pipeline.spac_sweep` (`--live` opt-in, `--reenrich`, `--cap`), `python -m pipeline.spac_radar` (`--days`, `--until`, `--no-live`, `--no-match`, no notifier), `python -m pipeline.fund_radar` (`--days`, `--until`, `--since` weekday backfill, `--no-live`, read-only `--report`), and `python -m pipeline.business_corpus --daily` (dry-run by default; `--apply` writes; not in `daily_cron.sh`).
-  - None of the three CLIs acquire advisory locks 1..7 on their own; during `run_daily_pass`, they run while Lock ID 1 (`LOCK_ID_CALL_OF_RECORD`) is still held (released in `finally:` after all passenger legs finish).
+  Two of the three index readers (the SPAC and fund radars) run automatically as fail-open passenger legs inside the live nightly pass (`pipeline/daily.py`); every reader also runs by hand through an operator CLI. The business corpus's `--daily` mode runs only by hand.
+  - Nightly pass (`pipeline/daily.py`, live passes only — run by cron, steward `POST /admin/run-daily`, or operator live CLI — after calls commit and the health page sends): runs `shell_sweep`, then `spac_radar` (`until=asof`, `days=3`, `WORKSPACE_ANY`, per-workspace `notifier_for`), then `fund_radar` (`until=asof`, `days=3`), each on its own DB connection (`_pass_connect`), timed and fail-open so a passenger fault never fails the call cron or touches per-thesis freeze counters. The pass then runs `audit_submissions`, `platform_extraction` and `vendor_share_evidence`, which read no daily index.
+  - Leg failures (a raise, or per-item errors) go on the finished artifact's `passenger_failures` block (`_record_passengers`; `vendor_share_evidence` is not in it). A leg that raised on this pass and on the previous finished live pass posts one plain line to `SLACK_WEBHOOK_URL`, once; per-item errors never page.
+  - Operator CLIs: `python -m pipeline.spac_sweep` (`--live` opt-in, `--reenrich`, `--cap`), `python -m pipeline.spac_radar` (`--days`, `--until`, `--no-live`, `--no-match`, no notifier), `python -m pipeline.fund_radar` (`--days`, `--until`, `--since` weekday backfill, `--no-live`, read-only `--report`), and `python -m pipeline.business_corpus --daily` (dry-run by default; `--apply` writes; not in `daily_cron.sh` or the nightly pass).
+  - None of the four CLIs takes an advisory lock, so a hand run can overlap the nightly legs. Inside `run_daily_pass` the legs run while the pass still holds lock 1 (`LOCK_ID_CALL_OF_RECORD`, released in `finally:` after the late legs).
   - Code: `backend/pipeline/daily.py::run_daily_pass`, `backend/pipeline/spac_radar.py`, `backend/pipeline/fund_radar.py`, `backend/pipeline/spac_sweep.py`, `backend/pipeline/business_corpus.py`
   - Invariants: #3 Deterministic triggers, #4 Opinionated on timing
 - `D_CACHE` Dated-Index Cache Fresh? (_DATED_INDEX · day < ET & mtime >= 06:00), decision.
@@ -156,7 +159,7 @@ Stage `S1`: daily.py passengers · CLIs · shell_sweep · EdgarClient (_DATED_IN
   - Splits each line on `|` expecting 5 fields (`CIK|Company Name|Form Type|Date Filed|Filename`), rejecting header banners, dashed dividers, non-digit CIKs, blank filenames, and invalid ISO dates naturally so preamble quirks never desync the parser.
   - Normalizes `cik = str(int(cik))` (leading zeros stripped; downstream consumers pad with `.zfill(10)` for `security_master` and submissions keys).
   - Extracts dashed `accession` from `filename` (`rsplit('/', 1)[-1].removesuffix('.txt')`).
-  - Each consumer walks its `days` window oldest-to-newest (`range(max(1, days) - 1, -1, -1)`): SPAC and Fund radars deduplicate accessions (`seen_accessions`), while `business_corpus._collect_daily_ciks` deduplicates zero-padded CIKs (`set[str]`).
+  - Each consumer walks its `days` window oldest-to-newest, ending at `until` (the radars: `range(days - 1, -1, -1)`, so `days=0` scans nothing; the corpus: `range(max(1, days) - 1, -1, -1)`). SPAC and Fund radars deduplicate accessions (`seen_accessions`), while `business_corpus._collect_daily_ciks` deduplicates zero-padded CIKs (`set[str]`).
   - Code: `backend/ingest/edgar/dailyindex.py::parse_master_idx`, `backend/ingest/edgar/dailyindex.py::IndexFiling`
   - Invariants: #3 Deterministic triggers, #6 Explainability
 - `SKIP_DAY` No-Index Skip / Error (403/404 weekend skip | CacheMiss | errors[]), skip.
@@ -196,7 +199,7 @@ Stage `S2`: radar/spac.py · radar/funds.py · radar/fund_header.py · corpus/ex
   Resolves unknown merger-form filers via cached `submissions/CIK<10>.json`, durably enriches confirmed shells in `security_master`, and resolves 8-K item codes.
   - `_resolve_shell`: fetches `submissions/CIK<10>.json` (memoized per CIK for the run); if `parse_identity(subs).sector == 'Blank Checks'`, admits CIK to `shells` and durably enriches its canonical `security_master` row via `enrich_for_ciks`.
   - Non-6770 fallback: if SIC is not `Blank Checks` but `is_spac_name` matches the company or submissions name (`Acquisition Corp/Holdings/Company` or `SPAC`), tracks the CIK for events without mutating `security_master.sector`.
-  - `_items_for`: for every collected `8-K`/`8-K/A`, reads the parallel `items` array from `submissions` (`parse_item_codes`); returns `None` if not yet listed (contributes nothing to state until next scan re-versions it).
+  - `_items_for`: for every collected `8-K`/`8-K/A`, reads the parallel `items` array from `submissions` (`parse_item_codes`); returns `None` if the accession is not listed yet or the submissions read failed (that failure is swallowed, not put on `errors`). `None` contributes nothing to state; only a re-scan while the filing is still inside the `days` window re-versions it.
   - Canonical master join (`master.ids_for_ciks`): sets `security_id` when present, `NULL` for off-master shells (never dropped, invariant #9).
   - Code: `backend/radar/spac.py::_resolve_shell`, `backend/radar/spac.py::is_spac_name`, `backend/radar/spac.py::_items_for`, `backend/workbench/enrichment.py::enrich_for_ciks`
   - Invariants: #3 Deterministic triggers, #9 Recall is sacred, #11 Exact membership
@@ -261,8 +264,9 @@ Stage `S3`: fact_spac_event · fact_fund_* · security_business_profile/chunk ·
   - Code: `backend/db/migrations/0220_build_studio.sql`, `backend/pipeline/business_corpus.py::_persist_profile_and_chunks`, `backend/repositories/corpus_repo.py`
   - Invariants: #6 Explainability, #12 Two tenant scopes
 - `SKIP_CORP` Dry-Run / Same (no DB write), skip.
-  Leaves Postgres untouched when `--apply` is omitted (default dry-run), when the issuer has `no_filing`, or when `(filing_accession, extract_status)` is unchanged.
-  - Counts `profiles_unchanged`, `profiles_no_filing`, `profiles_section_not_found`, and `skipped_cache_miss` in `CorpusRunResult.summary`.
+  Leaves Postgres untouched when `--apply` is omitted (default dry-run), when the issuer has `no_filing`, when its documents are not cached on a `--no-live` run, or when `(filing_accession, extract_status)` is unchanged.
+  - Counts `profiles_unchanged`, `profiles_no_filing` and `skipped_cache_miss` in `CorpusRunResult.summary`. A `section_not_found` profile is not skipped: it is counted (`profiles_section_not_found`) and, with `--apply`, written like any other changed profile.
+  - A dry run still embeds every new or changed profile's chunks (the embedder is called before the `--apply` check).
   - Code: `backend/pipeline/business_corpus.py::CorpusRunResult`, `backend/pipeline/business_corpus.py::run_corpus_ingest`
 
 ### 4. Match, Derive & Notify
@@ -279,7 +283,7 @@ Stage `S4`: fact_spac_match (WORKSPACE) · announced push · fund_stage/match ·
 - `NOTIFY_SPAC` Announced-Only Workspace Push (deal_state -> announced + match · per-WS (invariant #7)), process.
   After commits finish (nightly only), emits ONE Slack page per `(CIK, workspace)` ONLY when the shell transitioned INTO `announced` this run AND matched a live card in that workspace.
   - Compares `deal_state(prior_by_cik)` against `deal_state(merged_new)` (`radar/state.py`): re-scans over stored events see `prior == new` and page nothing (naturally idempotent).
-  - `announcements(transitioned, matches)` collapses multiple DA filings per `(CIK, thesis)` to the richest hit and groups by `thesis.tenant_id`; never leaks another workspace's cards and never sends to the ops channel (uses `_WorkspaceNotifiers.for_workspace`).
+  - `announcements(transitioned, matches)` collapses multiple DA filings per `(CIK, thesis)` to the richest hit and groups by `thesis.tenant_id`; a page names only its own workspace's cards. The destination is that workspace's own (`_WorkspaceNotifiers.for_workspace`): its users' saved webhooks, else the env `SLACK_WEBHOOK_URL` only for a workspace holding an enabled super admin, else the log.
   - Terminated, completed, searching, and unmatched transitions stay silent (invariant #7). Enrichment reads commit before any HTTP POST; faults are redacted and appended to `result.errors` (fail-open).
   - Code: `backend/radar/spac.py::_notify_announced`, `backend/radar/spac.py::announcements`, `backend/radar/state.py::deal_state`
   - Invariants: #3 Deterministic triggers, #7 Inverse loudness, #12 Two tenant scopes
@@ -294,7 +298,7 @@ Stage `S4`: fact_spac_match (WORKSPACE) · announced push · fund_stage/match ·
   Pure deterministic matching of each launch's fund name against a workspace's live cards (`fund_cards.py`) with two change-token in-process caches (`_FACTS`, `_TAPES`).
   - Theme read: matches fund name against card `term_set` via `radar.matcher` word-boundary rules; any SIGNAL or BROAD hit matches (`tier='signal'` if any SIGNAL hit, else `'broad'`).
   - Name read (single-stock wrappers like `2X Long <TICKER>`): matches card non-ETF company members; 3+ char tickers match alone (case-sensitive), 1-2 char tickers require a wrapper word (`fund_wrapper_words.txt`), distinctive cleaned company names match as phrases excluding `fund_name_stopwords.txt` and trademark marks.
-  - Private-to-public filings are stored and counted (`private_held_back_*`) but excluded from matching unless `include_private=true`.
+  - Private-to-public filings are stored and counted (`private_held_back_*`) but excluded from matching on the tape unless `include_private=true`; the Cockpit line (`read_fund_launches`) always leaves them out.
   - In-process caches `_FACTS` and `_TAPES` invalidate on DB change tokens (`max(recorded_at)`, card/candidate timestamps, market day) — never on a wall clock.
   - Code: `backend/radar/fund_match.py::match_launches`, `backend/radar/fund_cards.py::card_inputs`, `backend/app/routers/fund_radar.py::_facts`, `backend/app/routers/fund_radar.py::_tape`
   - Invariants: #3 Deterministic triggers, #6 Explainability, #9 Recall is sacred
@@ -305,8 +309,8 @@ Stage `S4`: fact_spac_match (WORKSPACE) · announced push · fund_stage/match ·
   - Code: `backend/db/migrations/0220_build_studio.sql`, `backend/corpus/search.py::hybrid_search`, `backend/repositories/corpus_repo.py`
   - Invariants: #9 Recall is sacred, #12 Two tenant scopes
 - `IPO_READ` New IPOs Read-Time Filter (radar/ipos.py · S-1/F-1 · no prior periodic), process.
-  Pull-only, zero-SEC-fetch reader joining `security_business_profile` and `fact_filing_index` to surface genuine recent `S-1`/`F-1` IPOs matched against the caller workspace's live cards.
-  - Suppresses secondary offerings (`NOT EXISTS` prior `10-K`/`20-F`/`40-F`/`10-Q` strictly before `filed`), blank-check shells (`sector == 'Blank Checks'` or `is_spac_name`), and ETF/ETP funds (`instrument_kind == 'etf'` or `is_fund_or_etp_name`).
+  Pull-only, zero-SEC-fetch reader over the union of `S-1`/`F-1` rows in `security_business_profile` (the corpus this index feeds) and `fact_filing_index` (the per-company submissions ingest, not this index), newest per company, to surface genuine recent IPOs matched against the caller workspace's live cards.
+  - Only companies with a `security_master` row. Suppresses secondary offerings (`NOT EXISTS` a prior `10-K`/`20-F`/`40-F`/`10-Q`, amendments included, in either table strictly before `filed`), blank-check shells (`sector == 'Blank Checks'` or `is_spac_name`), and ETF/ETP funds (`instrument_kind == 'etf'` or `is_fund_or_etp_name`).
   - Matches company name, sector, `item1_text`, and `segment_text` against workspace live cards via `radar.matcher.match_term_set`, returning whole-window counts even when `matched_only=true`.
   - Code: `backend/radar/ipos.py::read_new_ipos`, `backend/app/routers/radar.py::ipo_tape`
   - Invariants: #3 Deterministic triggers, #9 Recall is sacred
@@ -333,6 +337,7 @@ Stage `S5`: /radar tabs · Cockpit line · reversible attach/inbox · Discovery 
   The daily-index, corpus, and radar legs of Build Studio Discovery and Thesis Gardener read persisted facts purely from Postgres (zero extra SEC fetches on these legs, fail-open; other Gardener/Discovery steps fetch EDGAR separately) to populate `thesis_candidate`.
   - `workbench/discovery_v2.py`: Net 2 (`_run_corpus_net`, via `corpus/search.py`) queries `security_business_profile`/`security_business_chunk`; Net 4 (`_run_radar_nets`) reads `fact_spac_match` (caller workspace) and `fund_repo.series_views`/`symbol_rows` (`DATA`, skipping `private_to_public` launches), binding strictly by exact CIK/ticker against `security_master` (invariant #11).
   - `pipeline/gardener.py`: scans recent `security_business_profile`, `fact_spac_event`, `fact_spac_match`, and `fund_stage.derive_launches` / `fund_match.match_launches` across workspaces to populate Build Studio Inbox candidates without mutating live baskets or touching the call path.
+  - Neither runs on the nightly pass. Discovery runs as a job a user starts from Build Studio (`POST /build/theses/{thesis_id}/discover`); the Gardener runs by hand (`python -m pipeline.gardener`, dry-run by default) or per card from Build Studio (`POST /build/theses/{thesis_id}/gardener-check`, cache-only, writes).
   - Code: `backend/workbench/discovery_v2.py`, `backend/pipeline/gardener.py`
   - Invariants: #4 Opinionated on timing, #9 Recall is sacred, #11 Exact membership, #12 Two tenant scopes
 
@@ -341,7 +346,7 @@ Stage `S5`: /radar tabs · Cockpit line · reversible attach/inbox · Discovery 
 | Source | Raw field | Stored column or target | Rules and notes | Node |
 |---|---|---|---|---|
 | daily-index/.../master.YYYYMMDD.idx | CIK \| Company Name \| Form Type \| Date Filed \| Filename | IndexFiling(cik, company, form, filed, filename, accession) | Stateless 5-field pipe parser (`parse_master_idx`); normalizes `cik` (stripped leading zeros; callers pad to 10 digits). | `PARSE` |
-| submissions/CIK<10>.json (SPAC) | sicDescription, name, filings.recent.items[] | security_master.sector, fact_spac_event.items | `sicDescription == 'Blank Checks'` is sole shell authority; `items` NULL when unclassified (re-versioned next scan). | `SPAC_ACC` |
+| submissions/CIK<10>.json (SPAC) | sicDescription, name, filings.recent.items[] | security_master.sector, fact_spac_event.items | `sicDescription == 'Blank Checks'` is the sole authority for `security_master.sector`; `items` NULL when the accession is not listed yet or the read failed (re-versioned only by a re-scan inside the `days` window). | `SPAC_ACC` |
 | SPAC transition filing (index + subs) | cik, company_name, form, items, filed, accession | fact_spac_event (DATA, no_update, valid_from=filed) | Facts only (`security_id` nullable for off-master shells); `deal_state` derived on read (`radar/state.py`). | `DB_SPAC_EV` |
 | DA full submission (forms/{acc}/full.txt) | Cleaned text (<= 6 MB raw / 2 MB clean) vs thesis.term_set | fact_spac_match (WORKSPACE, no_update, matched_signal/broad, truncated) | Deterministic word-boundary regex (`radar/matcher.py`); `truncated=true` persisted whenever capped. | `SPAC_MATCH` |
 | Fund filing header (forms/{acc}/hdr.sgml) | ACCESSION-NUMBER, TYPE, ACCEPTANCE-DATETIME, FILING/EFFECTIVENESS-DATE, PRIVATE-TO-PUBLIC, first-line release date, FILER | fact_fund_filing (DATA, no_update, valid_from=public_date) | Private-to-public uses release date; else `edgar_night(accepted_at)`; else filing date (invariant #1). | `DB_FUND_FIL` |
@@ -410,8 +415,9 @@ Stage `S5`: /radar tabs · Cockpit line · reversible attach/inbox · Discovery 
 
 ## Known limits
 
-- An 8-K from a never-seen SPAC shell whose CIK is neither `Blank Checks` in `security_master` nor already in `fact_spac_event` is skipped on demand (whole-market 8-K volume prevents per-8-K submissions lookups); the pre-radar shell sweep and merger-specific `ACCRETE_FORMS` close this gap.
-- `fact_spac_match` captures matched terms at scan time (a later card term-set edit does not retroactively re-match stored filings without re-running `pipeline.spac_radar`).
+- An 8-K from a never-seen SPAC shell whose CIK is neither `Blank Checks` in `security_master` nor already in `fact_spac_event` is skipped (whole-market 8-K volume prevents per-8-K submissions lookups). The pre-radar shell sweep (only companies already in `security_master` with a units ticker or an acquisition-company name) and merger-specific `ACCRETE_FORMS` narrow this gap; they do not close it.
+- An 8-K whose item codes were unknown when scanned (not yet listed in the filer's submissions, or the read failed silently) keeps `items` NULL once it leaves the 3-day window, so a 1.01, 1.02 or 2.01 on it never moves `deal_state`.
+- `fact_spac_match` captures matched terms at scan time (a later card term-set edit re-matches stored filings only when `pipeline.spac_radar` is re-run with a `--days` window that covers them).
 - Neither `company_tickers_mf.json` nor the Nasdaq Trader symbol directories carry historical dates, so `fact_fund_symbol` dates each symbol to the night first observed and a `--since` backfill marks symbols once on the night it runs.
 - Nasdaq listing sightings match only symbols already discovered via SEC's ticker file or a filing header, so an out-of-order backfill can date an older listing to the night its ticker first appeared.
 - Name-only 1933 Act ETP rows (`S-1`/`F-1` without a `<SERIES>` block) carry `series_id=NULL`, so symbol legs cannot track them automatically to `ticker` or `listed` stages; they surface as `filed` and queue to Build Studio Inbox as `unresolved`.
@@ -422,4 +428,5 @@ Stage `S5`: /radar tabs · Cockpit line · reversible attach/inbox · Discovery 
 
 - Interactive flowchart: [daily-index.html](./daily-index.html)
 - Flowchart hub: [README.md](./README.md) · [index.html](./index.html)
-- Owning repo docs: `docs/FUND_RADAR.md`, `docs/DATA_SOURCES.md`, `docs/FEED_LOOP.md`, `docs/CRON_SIDECAR.md`, `docs/FILINGS.md`, `docs/INVARIANTS.md`
+- Downstream charts: [submissions-json.md](./submissions-json.md) (the submissions reads behind shell accretion, 8-K item codes and identity enrichment), [form-8k.md](./form-8k.md) (the 8-K item codes the SPAC deal state reads), [sec-ticker-files.md](./sec-ticker-files.md) (`company_tickers_mf.json`, the fund symbol leg), [periodic-filings.md](./periodic-filings.md) (the business corpus extractor), [sec-efts.md](./sec-efts.md) (Discovery Net 1, the full-text path this index stays out of)
+- Owning repo docs: `docs/FUND_RADAR.md`, `docs/DATA_SOURCES.md` ("Cache freshness"), `docs/FEED_LOOP.md`, `docs/FEED_MONITORS.md`, `docs/BUILD_STUDIO.md`, `docs/CLI.md`, `docs/INVARIANTS.md`
