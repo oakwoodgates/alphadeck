@@ -97,7 +97,8 @@ jobs:
       - name: Skills index
         run: python scripts/skills_index.py --check
       # Each flowchart's .md is generated from the data block of its .html; the check also looks up every module
-      # and symbol a chart names. Known misses: scripts/flowchart_symbol_baseline.json.
+      # and symbol a chart names (known misses: scripts/flowchart_symbol_baseline.json) and fails when a chart's
+      # shown stamp state (verified, or code changed since the check) is not true of the code it cites.
       - name: Flowcharts
         run: python scripts/flowcharts.py --check
       # Docstrings and comments in backend/ stay short and free of history (backend/AGENTS.md). A file may not
