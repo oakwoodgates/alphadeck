@@ -69,10 +69,12 @@ export function EditionChanges({
                   {t.name}
                   {t.archived && <span className="wc-tag">archived</span>}
                 </h3>
-                <div className="wc-line">{thesisLine(t)}</div>
+                <div className="wc-line">{thesisLine(t, names)}</div>
                 {outside && <div className="wc-line wc-quiet">{outside}</div>}
                 {t.error && <div className="wc-line wc-quiet">could not compare: {t.error}</div>}
-                {!t.error && t.first_night && companies.length === 0 && t.n_state_nights === 0 && (
+                {!t.error && t.first_night && companies.length === 0 &&
+                  t.n_state_nights === 0 &&
+                  !t.n_verdict_nights && (
                   <div className="wc-line wc-quiet">no change</div>
                 )}
                 {companies.map((c) => (

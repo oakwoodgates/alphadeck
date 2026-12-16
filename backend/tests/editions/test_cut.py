@@ -272,6 +272,60 @@ def test_a_rules_change_that_moves_only_the_thesis_state_cuts(
     assert _counts(db)["edition_cause"] == 0
 
 
+def test_a_rules_change_that_moves_only_the_watch_list_cuts(db, security_id, tmp_path, monkeypatch):
+    """A company put on the watch list (``CallCard.watch_members``) and armed nowhere is substance: it cuts,
+    and each changed company-night is a proven cause."""
+    from domain.call import MemberCall
+
+    _published(db, security_id, monkeypatch, tmp_path)
+    _new_fingerprint(monkeypatch)
+    real = engine.assemble_from_pit
+
+    def watched(pit, thesis, night, cfg):
+        card = real(pit, thesis, night, cfg)
+        member = MemberCall(security_id=security_id)
+        return card.model_copy(update={"watch_members": [member]})
+
+    monkeypatch.setattr(engine, "assemble_from_pit", watched)
+    r = _nightly(db, tmp_path)
+    assert r.cut["status"] == "cut", r.cut
+    assert r.cut["rules_trial"]["counts"]["n_company_nights_changed"] > 0
+    assert _counts(db)["edition_cause"] > 0
+
+
+def test_a_rules_change_that_moves_only_the_card_verdict_cuts(
+    db, security_id, tmp_path, monkeypatch
+):
+    """The card-level verdict is substance: a rule that moves only it cuts (no company row to store)."""
+    from domain.enums import Verdict
+
+    _published(db, security_id, monkeypatch, tmp_path)
+    _new_fingerprint(monkeypatch)
+    real = engine.assemble_from_pit
+
+    def reworded_verdict(pit, thesis, night, cfg):
+        card = real(pit, thesis, night, cfg)
+        other = Verdict.WATCHING if card.verdict != Verdict.WATCHING else Verdict.NOT_YET
+        return card.model_copy(update={"verdict": other})
+
+    monkeypatch.setattr(engine, "assemble_from_pit", reworded_verdict)
+    r = _nightly(db, tmp_path)
+    assert r.cut["status"] == "cut", r.cut
+    counts = r.cut["rules_trial"]["counts"]
+    assert counts["n_verdict_nights"] > 0 and counts["n_state_nights"] == 0
+    assert _counts(db)["edition_cause"] == 0
+
+
+def test_a_rules_run_that_lacks_a_thesis_cuts(db, security_id, tmp_path, monkeypatch):
+    """The re-run produces no card for a thesis the edition holds: a change (``lost``), never "no change"."""
+    _published(db, security_id, monkeypatch, tmp_path)
+    _new_fingerprint(monkeypatch)
+    monkeypatch.setattr(cut, "run_jobs", lambda *a, **k: {})
+    r = _nightly(db, tmp_path)
+    assert r.cut["status"] == "cut", r.cut
+    assert r.cut["rules_trial"]["counts"]["n_theses_lost"] == 1
+
+
 def test_an_older_fingerprint_version_counts_as_a_change_and_is_tried_once(
     db, security_id, tmp_path, monkeypatch
 ):

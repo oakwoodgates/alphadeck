@@ -1937,9 +1937,10 @@ export interface paths {
          *     neither could disagree about is never a change. Edition 0 is read the way the default Scoreboard reads
          *     it: reconstructed rows never, late rows under the server's default policy.
          *
-         *     Per company-night: armed or not in each edition, and — on a night both arm the company — its verdict,
-         *     entry grade, conviction grade and exit-by; a night with no page reads that edition's last page before
-         *     it. Per episode, paired on (thesis, company, arm date): matched (listed only when the run differs),
+         *     Per thesis-night: its state and its card verdict. Per company-night: armed or not in each edition, on
+         *     the watch list or not when neither arms it, and — on a night both arm the company — its verdict, entry
+         *     grade, conviction grade and exit-by; a night with no page reads that edition's last page before it. A
+         *     thesis the earlier edition holds and the later one has no page for is a change (``lost``). Per episode, paired on (thesis, company, arm date): matched (listed only when the run differs),
          *     moved (the same company armed in both over overlapping windows), appeared, vanished — each scored
          *     arm -> exit-by on realized closes through the last night, with the delta on a pair. Pages only one
          *     edition holds are reported as spans; a run lying wholly on them is counted, never compared, while one
@@ -14607,8 +14608,9 @@ export interface components {
         };
         /**
          * EditionCompanyNightOut
-         * @description One changed company-night: ``changed`` = ``["armed"]`` when exactly one edition arms the company, else
-         *     the fields that differ on a night both arm it. ``cause`` (S7) is set only when the later edition was cut
+         * @description One changed company-night: ``changed`` = ``["armed"]`` when exactly one edition arms the company,
+         *     ``["watch"]`` when neither arms it and exactly one has it on the watch list, else the fields that differ
+         *     on a night both arm it. ``cause`` (S7) is set only when the later edition was cut
          *     by the automatic cut from the earlier one: ``rule_change`` / ``unexplained`` (its rules trial proved it,
          *     with or without a declared rule), ``late_data`` (a night the rules trial re-tested and found unchanged),
          *     ``data_repair`` (a repair trial: a repair or data that arrived late, not separable), ``not_separated``
@@ -14694,6 +14696,16 @@ export interface components {
              */
             n_state_nights: number;
             /**
+             * N Verdict Nights
+             * @default 0
+             */
+            n_verdict_nights: number;
+            /**
+             * N Theses Lost
+             * @default 0
+             */
+            n_theses_lost: number;
+            /**
              * N Company Nights Changed
              * @default 0
              */
@@ -14708,6 +14720,16 @@ export interface components {
              * @default 0
              */
             n_armed_after_only: number;
+            /**
+             * N Watch Before Only
+             * @default 0
+             */
+            n_watch_before_only: number;
+            /**
+             * N Watch After Only
+             * @default 0
+             */
+            n_watch_after_only: number;
             /**
              * N Fields Changed
              * @default 0
@@ -14842,8 +14864,9 @@ export interface components {
         /**
          * EditionNightReadOut
          * @description One company's read on one night in one edition: ``page`` = the page it comes from (the night itself,
-         *     or that edition's last page before it — the Scoreboard's own carry rule), ``armed``, and — only on an
-         *     armed night — the call's verdict, entry grade, conviction grade and exit-by.
+         *     or that edition's last page before it — the Scoreboard's own carry rule), ``armed``, ``watch`` (on the
+         *     watch list, not armed), and — only on an armed night — the call's verdict, entry grade, conviction grade
+         *     and exit-by.
          */
         EditionNightReadOut: {
             /**
@@ -14853,6 +14876,11 @@ export interface components {
             page: string;
             /** Armed */
             armed: boolean;
+            /**
+             * Watch
+             * @default false
+             */
+            watch: boolean;
             /** Verdict */
             verdict?: string | null;
             /** Entry Grade */
@@ -14913,8 +14941,10 @@ export interface components {
          * EditionThesisDiffOut
          * @description One thesis: the nights compared (``first_night`` -> ``last_night``, the ones BOTH editions cover; null
          *     when they share none), the pages only one edition holds (``before_only`` / ``after_only`` spans, with
-         *     ``n_outside`` unpaired runs lying wholly there — counted, never compared), the nights its own state differs,
-         *     the matched-episode count, the armed companies with nothing to list, and the companies that changed.
+         *     ``n_outside`` unpaired runs lying wholly there — counted, never compared), the nights its own state differs
+         *     (``n_state_nights``) and its card verdict differs (``n_verdict_nights``), ``lost`` (the earlier edition
+         *     has pages for the thesis and the later one has none: a change), the matched-episode count, the armed
+         *     companies with nothing to list, and the companies that changed.
          */
         EditionThesisDiffOut: {
             /**
@@ -14943,6 +14973,16 @@ export interface components {
              * @default 0
              */
             n_state_nights: number;
+            /**
+             * N Verdict Nights
+             * @default 0
+             */
+            n_verdict_nights: number;
+            /**
+             * Lost
+             * @default false
+             */
+            lost: boolean;
             /**
              * Before Only
              * @default []
@@ -24523,8 +24563,9 @@ export interface components {
          * ScoreboardEditionDiffResponse
          * @description What changed from the EARLIER edition (``before``) to the LATER one (``after``), computed on read:
          *     grouped thesis -> company, compared through ``through`` (the earlier of the two editions' last nights)
-         *     from ``first_night``, with the headline ``counts``. Substance only — state, the armed set, verdict,
-         *     grades, exit-by and each episode's score — never card text. ``causes`` (S7) = the later edition was cut
+         *     from ``first_night``, with the headline ``counts``. Substance only — the thesis state and card verdict,
+         *     the armed set and the watch list, an armed company's verdict, grades and exit-by, each episode's score,
+         *     and a thesis the later edition lacks — never card text. ``causes`` (S7) = the later edition was cut
          *     from the earlier one by the automatic cut, so every change carries a ``cause``.
          */
         ScoreboardEditionDiffResponse: {

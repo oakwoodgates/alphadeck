@@ -287,8 +287,46 @@ def test_every_page_after_through_is_ignored():
     assert [e.change for e in _company(out2, C).episodes] == ["appeared"]
 
 
-def test_a_watch_row_is_not_an_arm():
+def test_a_watch_row_is_not_an_arm_but_leaving_the_watch_list_is_a_change():
+    """A watch row is never an arm (no armed company, no episode), but a company on the watch list in one
+    edition only is a change of its own (``["watch"]``), counted apart from the armed set."""
     before = [page(0, watch(A)), page(1, watch(A))]
     after = [page(0), page(1)]
     out = diff_thesis(TID, before, after, through=d(1), score=scorer())
-    assert out.companies == [] and out.n_companies_unchanged == 0
+    assert out.n_companies_unchanged == 0
+    (co,) = out.companies
+    assert co.episodes == [] and [n.changed for n in co.nights] == [["watch"], ["watch"]]
+    assert [(n.before.watch, n.after.watch) for n in co.nights] == [(True, False)] * 2
+    assert len(co.runs) == 1  # one line, not two
+    c = count([out])
+    assert (c.n_theses_changed, c.n_watch_before_only, c.n_watch_after_only) == (1, 2, 0)
+    assert (c.n_armed_before_only, c.n_armed_after_only, c.n_fields_changed) == (0, 0, 0)
+
+
+def test_the_same_watch_list_is_no_change():
+    """Its call details are not compared: the same company on both watch lists with a different verdict is
+    no change."""
+    other = MemberRow(security_id=A, tier="watch", verdict=Verdict.NOT_YET)
+    out = diff_thesis(TID, [page(0, watch(A))], [page(0, other)], through=d(0), score=scorer())
+    assert out.companies == [] and count([out]).n_theses_changed == 0
+
+
+def test_the_card_verdict_alone_is_a_change():
+    """The card-level verdict differs on a night, nothing else does: the thesis changed."""
+    b = page(0)
+    a = b.model_copy(update={"verdict": Verdict.WATCHING})
+    out = diff_thesis(TID, [b], [a], through=d(0), score=scorer())
+    assert out.companies == [] and out.n_state_nights == 0 and out.n_verdict_nights == 1
+    c = count([out])
+    assert (c.n_theses_changed, c.n_verdict_nights) == (1, 1)
+
+
+def test_a_thesis_the_later_edition_lacks_entirely_is_a_change():
+    """The earlier edition has pages, the later one none: ``lost``, a change, never "no change". The
+    reverse (a thesis only the later edition holds) is not one."""
+    out = diff_thesis(TID, [page(0), page(1)], [], through=d(1), score=scorer())
+    assert out.lost and out.first_night is None
+    c = count([out])
+    assert (c.n_theses_changed, c.n_theses_lost) == (1, 1)
+    gained = diff_thesis(TID, [], [page(0)], through=d(0), score=scorer())
+    assert not gained.lost and count([gained]).n_theses_changed == 0

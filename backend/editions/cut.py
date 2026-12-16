@@ -3,8 +3,8 @@
 A trial runs only when the engine fingerprint differs from the last one checked for the current
 edition E, or a ``data_repair`` journal row applied since then. The rules trial re-runs E's
 ``rerun`` pages at E's own cut; a repair trial compares the new edition N with E. A change of substance
-(``scoreboard.diff.diff_thesis``: a thesis state, a company armed or not, its verdict, grades or exit-by,
-an arm episode) cuts N (E+1) and inks E; otherwise, a text-only difference included, E records
+(``scoreboard.diff``: a thesis's state or card verdict, a company armed or not or on the watch list or
+not, an armed company's verdict, grades or exit-by, an arm episode, a thesis the run lacks) cuts N (E+1) and inks E; otherwise, a text-only difference included, E records
 ``trial_no_change``. Dry run unless ``apply``.
 """
 
@@ -306,7 +306,9 @@ def proven_changes(
 def _counts(c: DiffCounts) -> dict[str, int]:
     return {
         "n_theses_changed": c.n_theses_changed,
+        "n_theses_lost": c.n_theses_lost,
         "n_state_nights": c.n_state_nights,
+        "n_verdict_nights": c.n_verdict_nights,
         "n_company_nights_changed": c.n_company_nights_changed,
         "n_companies_changed": c.n_companies_changed,
         "n_episodes_appeared": c.n_episodes_appeared,

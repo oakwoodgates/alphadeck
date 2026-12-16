@@ -94,6 +94,9 @@ describe("what changed — which edition, and the words", () => {
     expect(nightChange(["entry_grade", "exit_by"], on, flip, NAMES)).toBe(
       "entry grade core → flip · exit-by Nov 6 → Nov 9",
     );
+    const watched = { ...off, watch: true };
+    expect(nightChange(["watch"], off, watched, NAMES)).toBe("on the watch list in Edition 1 only");
+    expect(nightChange(["watch"], watched, off, NAMES)).toBe("on the watch list in Edition 0 only");
   });
 
   it("an episode change, in a sentence, with each side's score and the difference", () => {
@@ -151,6 +154,8 @@ describe("what changed — which edition, and the words", () => {
       last_night: "2026-10-21",
       n_nights: 70,
       n_state_nights: 1,
+      n_verdict_nights: 0,
+      lost: false,
       before_only: [{ first: "2026-10-20", last: "2026-10-21", n_nights: 2 }],
       after_only: [{ first: "2026-06-10", last: "2026-07-09", n_nights: 20 }],
       n_outside: 0,
@@ -166,6 +171,12 @@ describe("what changed — which edition, and the words", () => {
       "Edition 0 alone covers Oct 20 – Oct 21 · 2 nights · Edition 1 alone covers Jun 10 – Jul 9 · 20 nights",
     );
     expect(thesisLine({ ...t, first_night: null, last_night: null })).toBe("no night both editions cover");
+    expect(thesisLine({ ...t, n_state_nights: 0, n_verdict_nights: 2, n_matched: 0, n_companies_unchanged: 0 })).toBe(
+      "compared Jul 10 – Oct 21 · 70 nights · card verdict differs on 2 nights",
+    );
+    expect(thesisLine({ ...t, first_night: null, last_night: null, lost: true }, NAMES)).toBe(
+      "Edition 1 has no page for this thesis",
+    );
     expect(outsideLine({ ...t, before_only: [], after_only: [] }, NAMES)).toBeNull();
   });
 

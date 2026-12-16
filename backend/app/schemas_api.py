@@ -1774,11 +1774,13 @@ class ScoreboardEditionsResponse(BaseModel):
 
 class EditionNightReadOut(BaseModel):
     """One company's read on one night in one edition: ``page`` = the page it comes from (the night itself,
-    or that edition's last page before it — the Scoreboard's own carry rule), ``armed``, and — only on an
-    armed night — the call's verdict, entry grade, conviction grade and exit-by."""
+    or that edition's last page before it — the Scoreboard's own carry rule), ``armed``, ``watch`` (on the
+    watch list, not armed), and — only on an armed night — the call's verdict, entry grade, conviction grade
+    and exit-by."""
 
     page: date
     armed: bool
+    watch: bool = False
     verdict: str | None = None
     entry_grade: str | None = None
     conviction_grade: str | None = None
@@ -1786,8 +1788,9 @@ class EditionNightReadOut(BaseModel):
 
 
 class EditionCompanyNightOut(BaseModel):
-    """One changed company-night: ``changed`` = ``["armed"]`` when exactly one edition arms the company, else
-    the fields that differ on a night both arm it. ``cause`` (S7) is set only when the later edition was cut
+    """One changed company-night: ``changed`` = ``["armed"]`` when exactly one edition arms the company,
+    ``["watch"]`` when neither arms it and exactly one has it on the watch list, else the fields that differ
+    on a night both arm it. ``cause`` (S7) is set only when the later edition was cut
     by the automatic cut from the earlier one: ``rule_change`` / ``unexplained`` (its rules trial proved it,
     with or without a declared rule), ``late_data`` (a night the rules trial re-tested and found unchanged),
     ``data_repair`` (a repair trial: a repair or data that arrived late, not separable), ``not_separated``
@@ -1874,8 +1877,10 @@ class EditionNightSpanOut(BaseModel):
 class EditionThesisDiffOut(BaseModel):
     """One thesis: the nights compared (``first_night`` -> ``last_night``, the ones BOTH editions cover; null
     when they share none), the pages only one edition holds (``before_only`` / ``after_only`` spans, with
-    ``n_outside`` unpaired runs lying wholly there — counted, never compared), the nights its own state differs,
-    the matched-episode count, the armed companies with nothing to list, and the companies that changed.
+    ``n_outside`` unpaired runs lying wholly there — counted, never compared), the nights its own state differs
+    (``n_state_nights``) and its card verdict differs (``n_verdict_nights``), ``lost`` (the earlier edition
+    has pages for the thesis and the later one has none: a change), the matched-episode count, the armed
+    companies with nothing to list, and the companies that changed.
     """
 
     thesis_id: UUID
@@ -1885,6 +1890,8 @@ class EditionThesisDiffOut(BaseModel):
     last_night: date | None = None
     n_nights: int = 0
     n_state_nights: int = 0
+    n_verdict_nights: int = 0
+    lost: bool = False
     before_only: list[EditionNightSpanOut] = []
     after_only: list[EditionNightSpanOut] = []
     n_outside: int = 0
@@ -1902,9 +1909,13 @@ class EditionDiffCountsOut(BaseModel):
     n_companies_changed: int = 0
     n_thesis_nights: int = 0
     n_state_nights: int = 0
+    n_verdict_nights: int = 0
+    n_theses_lost: int = 0
     n_company_nights_changed: int = 0
     n_armed_before_only: int = 0
     n_armed_after_only: int = 0
+    n_watch_before_only: int = 0
+    n_watch_after_only: int = 0
     n_fields_changed: int = 0
     n_episodes_matched: int = 0
     n_episodes_matched_changed: int = 0
@@ -1917,8 +1928,9 @@ class EditionDiffCountsOut(BaseModel):
 class ScoreboardEditionDiffResponse(BaseModel):
     """What changed from the EARLIER edition (``before``) to the LATER one (``after``), computed on read:
     grouped thesis -> company, compared through ``through`` (the earlier of the two editions' last nights)
-    from ``first_night``, with the headline ``counts``. Substance only — state, the armed set, verdict,
-    grades, exit-by and each episode's score — never card text. ``causes`` (S7) = the later edition was cut
+    from ``first_night``, with the headline ``counts``. Substance only — the thesis state and card verdict,
+    the armed set and the watch list, an armed company's verdict, grades and exit-by, each episode's score,
+    and a thesis the later edition lacks — never card text. ``causes`` (S7) = the later edition was cut
     from the earlier one by the automatic cut, so every change carries a ``cause``."""
 
     before: ScoreboardEditionOut
