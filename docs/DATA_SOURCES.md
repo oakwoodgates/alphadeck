@@ -97,9 +97,10 @@ minutes; `git grep RECURRING_CACHE_TTL_S` lists them. The dial is also the marke
 at or below it, which switches on the companyfacts gate, the 404 marker and the recurring budget lane. A daytime
 "Run daily now" therefore never blinds the nightly pass.
 
-**Five minutes, not zero.** Within one pass three filing legs read the same `submissions/CIK<10>.json` key
-milliseconds apart; at zero each read refetches, tripling the per-company cost for no freshness. Five minutes
-keeps those re-reads free and still closes the daytime gap, since EDGAR accepts filings only 06:00-22:00 market
+**Five minutes, not zero.** Within one pass the four filing legs, the split check and the stop facts read the
+same `submissions/CIK<10>.json` key moments apart; at zero each read refetches, multiplying the per-company
+cost for no freshness. A read more than five minutes after the fetch refetches. Five minutes keeps those
+re-reads free and still closes the daytime gap, since EDGAR accepts filings only 06:00-22:00 market
 time and the pass starts after that.
 
 **Offline** (`allow_live` off: tests, `--no-live`), a stale cached copy is served.
