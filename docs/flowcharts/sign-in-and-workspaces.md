@@ -20,13 +20,13 @@ How a request is tied to a person and a workspace. A browser signs in with an em
 - Four principals: A browser session, a personal token (full or read-only), an OAuth access token, the system token; else 401
 - Restricted bearer: A read-only personal token or any OAuth token: GET, HEAD and OPTIONS only, never the account routes
 - Two scopes: DATA (one shared tenant) and WORKSPACE (one per user); every read names exactly one
-- Spends a unit: Extract, holdings, chain draft, term runs, a value flag, and each new name the fast lane loads; the steward and the system principal never
-- Invariants: #5 Advisory only, #6 Explainability, #9 Recall is sacred, #12 Two tenant scopes, WB#1 Reversibility
+- Spends a unit: Extract, holdings, chain draft, term runs, a value flag, and each new name the fast lane loads; never the system principal, nor a steward in a browser or with a full token (a steward's bearer without `steward` is counted)
+- Invariants: #4 Deferential on the thesis, #5 Advisory only, #6 Explainability, #9 Recall is sacred, #12 Two tenant scopes, WB#1 Reversibility
 
 ## Path
 
 - **1. Signing In** (app/routers/auth.py::login · app/auth.py::begin_attempt · verify_password · create_session)
-  - `LOGIN` Email and Password: One of the two open routes (with `GET /health`).
+  - `LOGIN` Email and Password: One of the two open API routes (with `GET /health`); the OAuth server's routes are outside the gate too ...
   - `D_THROTTLE` Address Paused or at Its Limit?: Failed sign-ins are counted per client address (an IPv6 caller by its /64), whatever email is typed.
   - `THROTTLED` Too Many Sign-In Attempts: The pause that a failure starts is reported once to the steward's issue log by the account's id ...
   - `D_PAIR` Right Pair, Account Enabled?: The email is matched case-insensitively.
@@ -38,7 +38,7 @@ How a request is tied to a person and a workspace. A browser signs in with an em
   - `SLIDE` The Idle Deadline Slides: A used session's `last_seen_at` and expiry move forward; the middleware re-issues the identical cookie with the fresh lifetime ...
   - `UNAUTH` Sign In Required: No cookie and no bearer, or a bearer that matches nothing.
   - `D_BEARER` Which Bearer Is It?: In order: a live personal `api_token` (by hash), a live OAuth access token (token, grant, user and client ...
-  - `SYSTEM` The System Principal: A fixed nil id with a plain user's role and no workspace of its own.
+  - `SYSTEM` The System Principal: A `CurrentUser` like any caller (`SYSTEM_USER`, principal `system`): a fixed nil id with a plain user's role and ...
   - `CALLER` CurrentUser: A session or a full token holds its role's scopes (`read`, plus `steward` for a super admin).
   - `D_RESTRICT` May This Bearer Do This?: Every OAuth token and every read-only personal token (all Settings tokens, the CLI's default) is restricted: never `/account/*` ...
   - `FORBID_R` Not for This Bearer: The bearer is known but the request is outside what it may do; nothing runs.
@@ -51,10 +51,10 @@ How a request is tied to a person and a workspace. A browser signs in with an em
   - `GRANT` One Grant, One Single-Use Code: One live grant per user and app; a later consent replaces its scopes, and a narrower one revokes ...
   - `TOKEN` The Code for Tokens: The SDK checks the client and the PKCE verifier; the code is used under a row lock.
   - `ROTATE` Refresh Rotates; Replay Revokes: A refresh token works once and names its successor; one presented again revokes the whole grant.
-  - `MCP_EP` Bearer Checked by the API's Own Gate: The endpoint accepts a bearer only when the gate does, and an OAuth token only when it was ...
+  - `MCP_EP` Bearer Checked by the API's Own Gate: `/mcp` is mounted outside the routers' gate; its verifier asks that gate in-process, so the endpoint accepts a ...
 - **4. Roles: User and Steward** (app/auth.py::require_super_admin · require_steward_session · app/main.py)
   - `ROLE` user or super_admin (the steward): Set on the Users tab or with the operator's CLI, effective on the next request.
-  - `D_STEWARD` Steward Route: Is the Caller One?: Reads the caller's role after the bearer's cap, so a steward's read-only token without `steward`, or an OAuth ...
+  - `D_STEWARD` Steward Route: Is the Caller One?: Asked only on a steward route; any other route goes on to the workspace.
   - `FORBID_S` "stewards only": The frontend only hides what a role cannot use; every refusal is the backend's.
   - `STEWARD_OK` Admin Readouts and Shared-Data Writes: Steward routes read and write the shared data tenant.
   - `D_USERS` Users Tab: A Steward in a Browser?: The account list carries every user's email, so even a steward's full token is refused: only a steward's ...
@@ -74,7 +74,7 @@ How a request is tied to a person and a workspace. A browser signs in with an em
   - `D_EXEMPT` Steward or System Principal?: Uses the caller's role after a bearer's cap: a steward signed in through the browser or a full ...
   - `FREE` Not Counted: Nothing is written to the counts.
   - `COUNT` user_action_count: One upsert that adds the units only while the total stays within the day's limit, so racing requests ...
-  - `D_UNITS` Units Left Today?: The limit per user, action and market day comes from settings; a request for more units than the ...
+  - `D_UNITS` Units Left Today?: The check is the upsert itself (`take`): the limit per user, action and market day comes from settings ...
   - `OVER` "Daily allowance reached": Nothing is fetched.
   - `ERRORS` A Fixed Sentence and a Reference: An unhandled failure answers a fixed sentence and an 8-character reference; the exception is logged under it.
   - `OUTPUT` What Keeps a Reply to Its Owner: Card reads name the caller's workspace; another workspace's card is a 404; the call cache key carries the ...
@@ -86,8 +86,8 @@ How a request is tied to a person and a workspace. A browser signs in with an em
 |---|---|---|---|
 | Throttle | Failures in the window plus attempts in flight reach the limit for the address | 429 | `D_THROTTLE` |
 | Pair | Known email, matching password, account enabled | Session and cookie, else 401 | `D_PAIR` |
-| Credential | Live session cookie; else a personal token, an OAuth token, the system token | A caller, else 401 | `D_BEARER` |
-| Restricted bearer | Account route, or a non-safe method without write | 403, else continue | `D_RESTRICT` |
+| Credential | Live session cookie; else a personal token, an OAuth token, the system token | A caller, else 401 | `D_COOKIE` |
+| Restricted bearer | Account route, or any method but GET, HEAD or OPTIONS | 403, else continue | `D_RESTRICT` |
 | System token | GET under /dashboards/, /clock or /health | SYSTEM_USER, else 403 | `SYSTEM` |
 | Authorize | Bounded fields, this /mcp as resource, under both hourly limits | Pending consent, else an error redirect | `D_AUTHZ` |
 | Consent | A browser session; Allow or Deny | Grant and code (scopes capped by role), or access_denied | `CONSENT` |
@@ -101,8 +101,8 @@ How a request is tied to a person and a workspace. A browser signs in with an em
 
 1. A user signs in and opens the Board: `LOGIN -> D_THROTTLE [attempt reserved] -> D_PAIR [yes] -> SESSION [cookie on the next request] -> REQ -> D_COOKIE [yes] -> SLIDE [session user] -> CALLER [workspace_id] -> WS`
 2. Repeated wrong passwords from one address: `LOGIN -> D_THROTTLE [attempt reserved] -> D_PAIR [no: counted] -> BADPAIR -> THROTTLED`
-3. A user connects an AI client through OAuth: `AUTHZ -> D_AUTHZ [pending consent] -> CONSENT [allow] -> GRANT [code + verifier] -> TOKEN [access token as bearer] -> MCP_EP [same gate] -> D_BEARER [personal or OAuth] -> D_RESTRICT [yes] -> CALLER`
-4. A read-only token tries to write: `REQ -> D_COOKIE [no] -> D_BEARER [personal or OAuth] -> D_RESTRICT [no] -> FORBID_R`
+3. A user connects an AI client through OAuth: `AUTHZ -> D_AUTHZ [pending consent] -> CONSENT [allow] -> GRANT [code + verifier] -> TOKEN [access token as bearer] -> MCP_EP [same gate] -> D_BEARER [personal or OAuth (a full token passes)] -> D_RESTRICT [yes] -> CALLER`
+4. A read-only token tries to write: `REQ -> D_COOKIE [no] -> D_BEARER [personal or OAuth (a full token passes)] -> D_RESTRICT [no] -> FORBID_R`
 5. A user opens another workspace's card: `CALLER [workspace_id] -> WS [/{thesis_id}] -> OWN [no] -> NF`
 6. The cron warms one workspace's dashboards: `REQ -> D_COOKIE [no] -> D_BEARER [system token] -> SYSTEM [names one in a header] -> WS`
 7. A plain user runs out of extracts: `FETCH -> D_EXEMPT [no] -> D_UNITS [no] -> OVER`
@@ -131,6 +131,7 @@ How a request is tied to a person and a workspace. A browser signs in with an em
 | Route, control, or CLI | Who | Enforced by |
 |---|---|---|
 | `POST /auth/login` | Anyone (open) | the throttle; `login` |
+| `GET /health` | Anyone (open) | mounted on the app, outside the routers' gate |
 | Every other API router | A signed-in caller | `require_user` on the router (`app/main.py`) |
 | `/account/*`, `POST /auth/change-password` | A browser session or a full token | `restricted_may`; the routes' own check |
 | `GET`, `POST /oauth/consent/{id}` | A browser session only | `require_session` |
