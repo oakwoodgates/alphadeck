@@ -10,7 +10,7 @@
     },
     {
       "question": "Four eligible episodes have matured. What does the page show for the arm-timing metric?",
-      "answer": "Its n and the countdown, not the statistic: n < 5 sets `insufficient_n`."
+      "answer": "No number: n < 5 sets `insufficient_n`; the strip folds every gated metric into one line (\"N of 7 metrics await n ≥ 5\"), beside the eligible count and the countdown."
     },
     {
       "question": "A user logs a take on a Warming card and no episode covers that date. How is it scored?",
@@ -22,7 +22,7 @@
     },
     {
       "question": "What does a Track Record cell compare a micro-cap arm's 20-session return against?",
-      "answer": "IWM's return over the same entry and end dates by default, or SPY or raw; no null baseline. With fewer than ten episodes the cell shows n only."
+      "answer": "IWM's return over the same entry and end dates by default (next-session entry), or SPY or raw; no null baseline. An episode with no benchmark bar on either date is counted in `no_comparison`. With fewer than ten episodes the cell shows n only."
     }
   ]
 }

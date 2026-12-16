@@ -12,7 +12,7 @@ This is the overview. Each step's full detail, the fields extracted and every br
 
 The parts of the product beside the nightly call path that no other chart draws end to end. Each row reads left to right: what starts it, what it reads or decides, what it writes and in which tenant scope, and where a person sees the result. Four things start them: the nightly pass (only the two radar legs), the cron sidecar's Saturday loops (three jobs), a user's click, and the operator at a shell. The Gardener, the business corpus, the backtests and the repair CLIs are started by a person or not at all: nothing schedules them. None of these flows writes the `calls` log or feeds a call.
 
-- Workspace rows a user's click writes: basket members (attach), `thesis_candidate` Inbox rows and alerts (Send to Inbox, the Gardener), `thesis_playbook` and `thesis_playbook_card` (Playbooks), `fact_term_mentions`.
+- Workspace rows a user's click writes: basket members (attach), `thesis_candidate` Inbox rows and alerts (Send to Inbox, the Gardener), `thesis_playbook` and `thesis_playbook_card` (Playbooks). `fact_term_mentions` is a workspace table too, but the Saturday job writes it, not a click.
 - Shared data rows: `fact_security_lifecycle` (the Gardener), `security_business_profile` and `security_business_chunk` (the corpus), the company list, `vendor_share_reading`, and whatever a repair CLI rewrites, journaled in `data_repair`.
 - Files outside the database: the backtest store, the master-refresh, term-mentions and vendor-sweep run records, the repair provenance under `data/repairs`.
 - Run by themselves: The two radar legs (nightly) and the three Saturday jobs; nothing else here is scheduled
@@ -84,7 +84,7 @@ The parts of the product beside the nightly call path that no other chart draws 
 - **7. Backtests and the repair and backfill CLIs** (backtest/run.py · app/routers/backtest.py · pipeline/run_lock.py · repositories/data_repair_repo.py)
   - `BT_START` Run a Backtest: The operator or a developer runs it with the `.[replay]` extra; a moved dial needs a stated hypothesis ...
   - `BT_READ` Export, Then Replay: Exports the facts from the database `DATABASE_URL` names into a frozen point-in-time mirror, then replays the call logic ...
-  - `BT_WRITE` The Backtest Store: A new directory per run (manifest, episodes, outcomes, metrics, the mirror) and a registry row.
+  - `BT_WRITE` The Backtest Store: A new directory per run (manifest, episodes, outcomes, metrics, the mirror) and a summary row in the registry ...
   - `BT_SEEN` Runs and Sweep Curves: The steward's `/backtest` page reads the store's JSON only and writes nothing.
   - `RP_START` A Repair or Backfill: The operator runs one by hand, after a backup, to rewrite rows stored before a fix or fill ...
   - `RP_LOCK` Dry Run, Then the Repair Lock: A dry run by default; the write option takes the call-of-record lock, then the fact-writer gate.
@@ -158,7 +158,7 @@ The parts of the product beside the nightly call path that no other chart draws 
 ## Known limits
 
 - Nothing schedules the Gardener: a card is gardened only when someone presses Check Gardener (cache-only) or the operator runs `pipeline.gardener`.
-- Nothing schedules the corpus: `pipeline.business_corpus --daily` is hand-run, so the corpus that discovery, the Gardener and the New IPOs tab read is as old as its last run.
+- Nothing schedules the corpus: `pipeline.business_corpus --daily` is hand-run, so the corpus that discovery (its corpus net and estimated purity), the Gardener and the New IPOs tab read is as old as its last run.
 - The Gardener button lets any signed-in user append shared `fact_security_lifecycle` rows, which every workspace holding the company then sees on its Lifecycle tab.
 - A Gardener lifecycle alert lands only on a basket member that already has a `thesis_candidate` row; for a member with none the shared event is stored and the alert is not.
 - `pipeline.term_mentions --weekly` skips a workspace with no stored rows, so a new workspace's cards are never counted until the operator backfills that workspace.

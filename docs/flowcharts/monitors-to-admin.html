@@ -52,7 +52,7 @@ window.FLOWCHART_DATA = {
     worldHeight: 2580
   },
   overview: {
-    description: "After the per-thesis loop, the nightly pass runs its scans (the order is the `nightly-pass` chart's). Each row here is one scan: what it looks for and writes, the Admin block that shows it, what the steward can click and what that writes, when the item clears, and whether it reaches a user's screen. Two scans change data by themselves (the pinned-rename auto-adopt and the shell sweep); every other one only raises something for a person. Findings leave by three roads: the run artifact (read by the next pass and by most Admin blocks), the health page (new items, once) and the Admin panels that re-read their own tables on every request.",
+    description: "After the per-thesis loop, the nightly pass runs its scans (the order is the `nightly-pass` chart's). Each row here is one scan: what it looks for and writes, the Admin block that shows it, what the steward can click and what that writes, when the item clears, and whether it reaches a user's screen. Two scans after the loop change data by themselves (the pinned-rename auto-adopt and the shell sweep); every other one only raises something for a person. Before the loop, the Form 4/A sweep also writes with no click: system decision rows (the `form-4-and-4a` chart). Findings leave by three roads: the run artifact (read by the next pass and by most Admin blocks), the health page (new items, once) and the Admin panels that re-read their own tables on every request.",
     invariants: [
       "#1 No lookahead",
       "#3 Deterministic triggers",
@@ -71,9 +71,9 @@ window.FLOWCHART_DATA = {
   },
   stats: [
     { label: "Scans", value: "13: split basis, call-offs, jumps, missing closes, tape cross-check, Massive.com reference, rename probe, auto-adopt, successor CIK, Form 4/A, held rows, self-audit, shell sweep" },
-    { label: "Change data by themselves", value: "Auto-adopt (`price_symbol`) and the shell sweep (`security_master` sector); the rest only raise" },
-    { label: "Steward clicks", value: "Every one an append-only row with its own Undo or Revoke" },
-    { label: "Shown on no page", value: "The tape cross-check; Massive.com's word on plain stopped tapes; a failed auto-adopt and several scan faults" }
+    { label: "Change data by themselves", value: "After the loop: auto-adopt (`price_symbol`) and the shell sweep (`security_master.sector`, SEC's SIC description); the rest only raise. Before the loop: the Form 4/A sweep's system rows" },
+    { label: "Steward clicks", value: "Each appends a row with its own Undo or Revoke; Adopt, Set and Adopt CIK also change `security_master` in place" },
+    { label: "Shown on no Admin page", value: "The tape cross-check; Massive.com's word on plain and closed stopped tapes; a failed auto-adopt and several scan faults" }
   ],
   stages: [
     { id: "S1", shortLabel: "1. Where it goes", label: "1. Where a finding goes: the artifact, the page, the Admin read", sub: "pipeline/daily.py · pipeline/cron_run_log.py · app/routers/admin.py", x: 56, y: 20, w: 1428, h: 172 },
@@ -135,11 +135,12 @@ window.FLOWCHART_DATA = {
       kicker: "EVENT · HEALTH PAGE",
       title: "Health Page",
       sub: "assess_health",
-      summary: "New items page once, benign class: split-basis defects, call-offs, successor rows and owed predecessor links, owed Form 4/As, held insider rows.",
+      summary: "New items page once, benign class: newly stale price tapes, split-basis defects, call-offs, successor rows and owed predecessor links, owed Form 4/As, held insider rows.",
       details: [
         "A failed self-audit check is an alarm: it pages on every pass it fails and turns the cron verdict unhealthy.",
         "Never paged: missing closes, the tape cross-check, the Massive.com reference, unlisted jumps, the rename probe and the auto-adopt.",
-        "The shell sweep runs after this page: its failure never pages here."
+        "The shell sweep runs after this page: its failure never reaches the health page (a repeat failure sends its own Slack line).",
+        "Any item on the page marks that night's run row not healthy; only an alarm turns the cron verdict unhealthy."
       ],
       invariants: ["#7 Inverse loudness"],
       code: ["backend/pipeline/daily.py::assess_health"]
@@ -178,7 +179,7 @@ window.FLOWCHART_DATA = {
       details: [
         "A flap (a bar whose versions moved both ways) that no reader saw on two bases is settled and listed apart, never a defect.",
         "Writes nothing (`conn.read_only`). Rides the artifact as `split_defects`, `split_defects_new`, `split_settled`, `split_error`.",
-        "A defect absent from the previous evaluated pass pages once. A scan fault is `split_error`, and the self-audit's `split_defects_flagged` check then fails and pages."
+        "A defect absent from the previous evaluated pass pages once. A scan fault is `split_error`, and the self-audit's `split_defects_flagged` check (the split scan ran) then fails and pages."
       ],
       invariants: ["#3 Deterministic triggers"],
       code: ["backend/pipeline/split_basis.py::run_split_scan", "backend/pipeline/split_basis.py::settle_split_defects"]
@@ -215,7 +216,7 @@ window.FLOWCHART_DATA = {
       sub: "Splits panel · repair_split_basis",
       summary: "The block has no button. The repair is to put the split on the list (Splits: confirm or add) and run the split repair CLI on the stored tape, the operator's.",
       details: [
-        "Clears when the next scan no longer finds it: the tape repaired, or a flap whose latest basis change is older than `FLAP_RECENT_DAYS`."
+        "The Admin row clears when the next scan no longer finds it: the tape repaired, the island older than the scan's window (`window_days`), or a flap whose latest basis change is older than `FLAP_RECENT_DAYS`."
       ],
       invariants: [],
       code: ["backend/pipeline/split_basis.py::FLAP_RECENT_DAYS", "backend/pipeline/repair_split_basis.py"]
@@ -233,7 +234,7 @@ window.FLOWCHART_DATA = {
       sub: "mixed_scale_flag",
       summary: "Yes: the card's mixed-scale flag (in doubt: the number grayed, the reason on hover) on each Cockpit cell that reads those bars.",
       details: [
-        "Computed on read from the same pure rules over the view's tape, not from the artifact, so it can differ from the Admin row by a night.",
+        "Computed on read from the same pure rules over the view's tape, not from the artifact: it clears on the first read after the repair, while the Admin row waits for the next scan.",
         "Never a call input. Clears with the repair, or once a flapping vendor settles."
       ],
       invariants: ["#1 No lookahead", "#6 Explainability"],
@@ -317,7 +318,7 @@ window.FLOWCHART_DATA = {
       title: "Split-review Flag",
       sub: "review_flags",
       summary: "Indirect: a split in Needs review (a demote, or one source that cannot settle it) puts the split-review flag on the card; the check itself shows a user nothing.",
-      details: ["Clears when the steward confirms or rejects the split."],
+      details: ["Clears when the steward confirms (Splits, `POST /admin/splits/{id}/confirm`) or rejects the split."],
       invariants: ["#6 Explainability"],
       code: ["backend/pipeline/data_flags.py::review_flags"]
     },
@@ -477,7 +478,8 @@ window.FLOWCHART_DATA = {
       summary: "Tonight's stored close for each company the missing-close check judged, against Massive.com's raw grouped day: disagree, vendor gap, no trade, unmapped.",
       details: [
         "Also each open stale price row whose symbol traded tonight: a vendor gap, not a rename.",
-        "Writes no bar; never paged, never a call input. Rides the artifact as `tape_crosscheck`; off, not served yet, uncached or failed is a status."
+        "Writes no bar; never paged, never a call input. Rides the artifact as `tape_crosscheck`, plus a quiet cron-log line and one `disagrees:` line; off, not served yet, uncached or failed is a status.",
+        "The status read returns it only inside an evaluated missing-closes block, so a missing-closes fault hides it from that read too."
       ],
       invariants: ["#3 Deterministic triggers"],
       code: ["backend/pipeline/tape_crosscheck.py::run_tape_crosscheck", "backend/pipeline/tape_crosscheck.py::judge"]
@@ -583,7 +585,7 @@ window.FLOWCHART_DATA = {
       kicker: "NO CLICK OF ITS OWN",
       title: "Evidence for the Row's Repair",
       sub: "Adopt · Set · Acknowledge",
-      summary: "It informs the row's own repair (row 4 of this chart). It stays while the row stays on the stale list.",
+      summary: "It informs the renamed or never-priced row's own repair (stage 4: Adopt, Set, Acknowledge). It stays while the row stays on the stale list.",
       details: [],
       invariants: [],
       code: []
@@ -618,7 +620,7 @@ window.FLOWCHART_DATA = {
       summary: "For each stopped tape classified renamed, one vendor fetch per symbol EDGAR now lists, spliced against the stored tape; for each never-priced name, the other symbols EDGAR lists, marked by class.",
       details: [
         "Verified: at least `VERIFY_MIN_OVERLAP` shared dates and a median ratio within `VERIFY_MAX_DEVIATION` of 1.",
-        "Writes nothing: a pending recommendation in the artifact's `rename_probe` block. It never pages; the stopped tape paged once when it went stale.",
+        "Writes nothing: a pending recommendation in the artifact's `rename_probe` block. It never pages; the stopped tape paged once, benign, when it went stale (the health page).",
         "A fault is `rename_probe.error`, loud on the panel. Nothing to probe opens no connection."
       ],
       invariants: ["#10 Model recommends; person decides"],
@@ -682,7 +684,7 @@ window.FLOWCHART_DATA = {
       kicker: "USER · WITHHELD NUMBER",
       title: "Stopped-feed Flag",
       sub: "stopped_flag",
-      summary: "Yes: the stopped-feed flag is known wrong, so the price, volume and market-cap cells show a dash with the reason (renamed, the symbols EDGAR now lists).",
+      summary: "Yes: the stopped-feed flag marks the numbers known wrong, so the price, volume and market-cap cells show a dash with the reason (renamed, the symbols EDGAR now lists).",
       details: ["An acknowledged never-priced name shows no flag."],
       invariants: ["#6 Explainability"],
       code: ["backend/pipeline/data_flags.py::stopped_flag"]
@@ -701,7 +703,7 @@ window.FLOWCHART_DATA = {
       summary: "Changes data by itself: a renamed name the company-list refresh pinned to its old ticker is adopted onto SEC's new ticker when the probe verifies it under the strict rule.",
       details: [
         "The strict rule: at least `AUTO_ADOPT_MIN_OVERLAP` shared bars and a ratio reading x1.000.",
-        "Writes through the Adopt path: a `price_symbol_change` row (basis `system:auto-adopt`) and the master's `price_symbol`, one commit per name. An undone name is never re-adopted.",
+        "Writes through the Adopt path: a `price_symbol_change` row (basis `system:auto-adopt`) and the master's `price_symbol`, one commit per name. A name with any earlier auto-adopt row is never auto-adopted again, so an Undo sticks.",
         "No page. A fault is `rename_probe.auto_adopt_error` or a per-name error, in the artifact and the cron log only."
       ],
       invariants: ["WB#1 Reversibility"],
@@ -956,8 +958,8 @@ window.FLOWCHART_DATA = {
       h: 88,
       kicker: "STEWARD · HELD ROW",
       title: "Approve, Dismiss, Undo",
-      sub: "approve · dismiss · revoke",
-      summary: "Approve ratifies a date; Dismiss (reason required) says it is not a trade. Each is an append-only `insider_txn_hold_decision` row counted from when it was made; Revoke undoes it.",
+      sub: "approve · dismiss · undo (a revoke row)",
+      summary: "Approve ratifies a date (suggested or typed); Dismiss (reason required) says it is not a trade. Each appends one `insider_txn_hold_decision` row counted from when it was made; Undo appends a `revoke` row naming the decision it undoes.",
       details: [
         "Clears when the steward decides or the filer's own Form 4/A corrects it.",
         "A held Form 4/A row takes no decision (409): it pages and stays listed."
@@ -999,7 +1001,8 @@ window.FLOWCHART_DATA = {
       summary: "Six read-only checks of the record the pass left: on-time rows, code sha known, every thesis finished, split scan ran, no unsettled bars, splits applied to the stored tape.",
       details: [
         "Results ride the artifact as `audit`. A failed check pages on every pass it fails; an audit that cannot start is a failed check.",
-        "`splits_applied` names a repair command per name, the operator's to run."
+        "The six by name: `on_time_rows`, `code_sha_known`, `every_thesis_finished`, `split_defects_flagged`, `no_unsettled_bars`, `splits_applied`.",
+        "`splits_applied` fails on a split in force whose first session is at most `SPLIT_APPLIED_RECENT_SESSIONS` (5) sessions back, or a confirmed one that never stepped; it names a repair command per name, the operator's to run."
       ],
       invariants: ["#1 No lookahead", "#6 Explainability"],
       code: [
@@ -1036,7 +1039,7 @@ window.FLOWCHART_DATA = {
       title: "Fixed Outside Admin",
       sub: "the newest finished pass",
       summary: "Clears when the newest finished pass's audit passes the check. The repair (a split repair, a rebuild with `GIT_SHA`, a re-run) is outside Admin.",
-      details: [],
+      details: ["An unapplied recent split also stops failing `splits_applied` by itself once it is more than five sessions old: it moves to the passing check's backlog line, unrepaired."],
       invariants: [],
       code: []
     },
@@ -1070,7 +1073,7 @@ window.FLOWCHART_DATA = {
       summary: "Changes data by itself: the master's un-enriched blank-check-shaped names (and, on the week's first session, the known shells) get SEC's SIC stored on `security_master`.",
       details: [
         "The name pattern only selects; SEC's `sicDescription` decides. No person, no recommendation.",
-        "A raise or per-item errors go on the artifact's `passenger_failures`, never the health page. Raising on two finished live passes running sends one Slack line."
+        "A raise or per-item errors go on the artifact's `passenger_failures`, never the health page. Raising on two finished live passes running sends one Slack line of its own, not a health page."
       ],
       invariants: ["#3 Deterministic triggers"],
       code: ["backend/radar/shell_sweep.py::run_shell_sweep", "backend/pipeline/daily.py::_note_passenger"]
@@ -1179,7 +1182,7 @@ window.FLOWCHART_DATA = {
       y: 2436,
       w: 300,
       h: 88,
-      kicker: "GAP · SHOWN ON NO PAGE",
+      kicker: "GAP · ON NO ADMIN PAGE",
       title: "Detected, Not Shown",
       sub: "cron log and artifact only",
       summary: "The tape cross-check's findings; Massive.com's word on plain and closed stopped tapes; a failed auto-adopt; faults of the call-off, jump, Form 4/A, held-row and reference reads.",
@@ -1196,6 +1199,7 @@ window.FLOWCHART_DATA = {
     { id: "e_ENTRY_MC", from: "ENTRY", to: "MC_SCAN", dashed: true, pts: [[84, 124], [30, 124], [30, 824], [84, 824]] },
     { id: "e_ENTRY_RP", from: "ENTRY", to: "RP_SCAN", dashed: true, pts: [[84, 124], [30, 124], [30, 1302], [84, 1302]] },
     { id: "e_ENTRY_AM", from: "ENTRY", to: "AM_SCAN", dashed: true, pts: [[84, 124], [30, 124], [30, 1780], [84, 1780]] },
+    { id: "e_ENTRY_HO", from: "ENTRY", to: "HO_SCAN", dashed: true, pts: [[84, 124], [30, 124], [30, 1908], [84, 1908]] },
     { id: "e_ENTRY_AU", from: "ENTRY", to: "AU_SCAN", dashed: true, pts: [[84, 124], [30, 124], [30, 2130], [84, 2130]] },
 
     { id: "e_SB_A", from: "SB_SCAN", to: "SB_ADMIN", pts: [[384, 346], [440, 346]] },
@@ -1244,7 +1248,7 @@ window.FLOWCHART_DATA = {
     { id: "e_SW_U", from: "SW_CLICK", to: "SW_USER", pts: [[1096, 2258], [1152, 2258]] },
 
     { id: "e_SBUSER_FLAGS", from: "SB_USER", to: "FLAGS", dashed: true, label: "data flags", labelPos: [700, 2340], pts: [[1452, 346], [1500, 346], [1500, 2346], [234, 2346], [234, 2436]] },
-    { id: "e_XCUSER_NOPAGE", from: "XC_USER", to: "NOPAGE", dashed: true, label: "no page", labelPos: [1400, 2372], pts: [[1452, 952], [1520, 952], [1520, 2362], [1302, 2362], [1302, 2436]] }
+    { id: "e_XCUSER_NOPAGE", from: "XC_USER", to: "NOPAGE", dashed: true, label: "no Admin block", labelPos: [1400, 2372], pts: [[1452, 952], [1520, 952], [1520, 2362], [1302, 2362], [1302, 2436]] }
   ],
   scenarios: [
     {
@@ -1261,9 +1265,9 @@ window.FLOWCHART_DATA = {
       name: "A Form 4 Row Is Held for an Impossible Date",
       tone: "warn",
       dot: "amber",
-      summary: "The ingest held a Form 4 row whose transaction date cannot be true. The hold scan sees a new owed row and the health page names it once. The Insiders tab lists it loud with a date suggested from the filing; the card's insider counts leave it out and the insider cells carry the held-rows flag. The steward approves the suggested date: one append-only decision row, counted from now; the row goes quiet and the flag clears.",
-      steps: ["ENTRY", "ART", "HEALTH", "HO_SCAN", "HO_ADMIN", "HO_CLICK", "HO_USER"],
-      edges: ["e_ENTRY_ART", "e_ART_HEALTH", "e_HO_A", "e_HO_C", "e_HO_U"]
+      summary: "The ingest held a Form 4 row whose transaction date cannot be true. The hold scan sees a new owed row and the health page names it once. The Insiders tab lists it loud with a date suggested from the filing; the card's insider counts leave it out and the insider cells carry the held-rows flag. The steward approves the suggested date: one append-only decision row, counted from now; the row goes quiet and the flag clears. Undo appends a `revoke` row naming that decision.",
+      steps: ["ENTRY", "HO_SCAN", "ART", "HEALTH", "HO_ADMIN", "HO_CLICK", "HO_USER"],
+      edges: ["e_ENTRY_HO", "e_ENTRY_ART", "e_ART_HEALTH", "e_HO_A", "e_HO_C", "e_HO_U"]
     },
     {
       id: "auto_adopt",
@@ -1301,12 +1305,12 @@ window.FLOWCHART_DATA = {
     { src: "Tape cross-check", raw: "per company: kind, stored and vendor close; stale rows that traded", col: "`tape_crosscheck`", note: "No Admin component draws it.", node: "XC_SCAN" },
     { src: "Massive.com reference", raw: "listed, active, type, delisted date, traded on", col: "`massive_ref` on each stale row", note: "Later passes carry the read.", node: "MR_SCAN" },
     { src: "Rename probe", raw: "candidates with overlap and ratio, the recommended symbol, class marks", col: "`rename_probe.rows`, `rename_probe.unpriced`", note: "A recommendation only.", node: "RP_SCAN" },
-    { src: "Auto-adopt", raw: "from and to symbol, overlap, ratio", col: "`price_symbol_change`, `security_master.price_symbol`; `rename_probe.auto_adopted`", note: "The only database write among the monitors.", node: "AA_SCAN" },
+    { src: "Auto-adopt", raw: "from and to symbol, overlap, ratio", col: "`price_symbol_change`, `security_master.price_symbol`; `rename_probe.auto_adopted`", note: "One of the two database writes after the loop; the shell sweep is the other.", node: "AA_SCAN" },
     { src: "Successor scan", raw: "stored CIK, candidate CIKs, recommended; link rows with relevance", col: "`successor_cik` (rows, links, new)", note: "Carried per thesis for Admin and the diff.", node: "SC_SCAN" },
     { src: "Form 4/A inventory", raw: "owed key, disposition, what it suppresses, in window", col: "`insider_amendments` block", note: "The panel reads the tables live.", node: "AM_SCAN" },
     { src: "Held rows", raw: "counts by reason and bucket, new keys", col: "`insider_holds` block", note: "The panel reads the table live.", node: "HO_SCAN" },
     { src: "Self-audit", raw: "check, ok, detail", col: "`audit`", note: "Re-read by the run row and the cron verdict.", node: "AU_SCAN" },
-    { src: "Shell sweep", raw: "admitted, flipped, errors", col: "`security_master` sector; `passenger_failures` on a failure", note: "Writes the master directly.", node: "SW_SCAN" }
+    { src: "Shell sweep", raw: "admitted, flipped, errors", col: "`security_master.sector` (SEC's SIC description); `passenger_failures` on a failure", note: "Writes the master directly.", node: "SW_SCAN" }
   ],
   decisionRows: [
     { stage: "Splits", name: "New split-basis defect", cond: "Its kind and security absent from the previous evaluated pass", out: "One benign page; loud on the Overview until the scan stops finding it", dial: "None", node: "SB_SCAN" },
@@ -1315,7 +1319,7 @@ window.FLOWCHART_DATA = {
     { stage: "Closes", name: "Missing close loud", cond: "Still missing after a pass for a later session", out: "Loud on the Overview; never paged", dial: "None", node: "MC_SCAN" },
     { stage: "Closes", name: "Cross-check disagree", cond: "Log ratio past the tolerance and a gap of more than a cent", out: "A `disagree` row; on no page", dial: "tape_crosscheck, tape_crosscheck_tolerance", node: "XC_SCAN" },
     { stage: "Identity", name: "Rename verified", cond: "Enough shared dates, median ratio near 1", out: "Recommended on Price feed repairs", dial: "VERIFY_MIN_OVERLAP, VERIFY_MAX_DEVIATION (fixed)", node: "RP_SCAN" },
-    { stage: "Identity", name: "Auto-adopt", cond: "Pinned by the refresh, 20 or more shared bars at x1.000, never auto-adopted before", out: "Adopted, undoable, no page", dial: "AUTO_ADOPT_MIN_OVERLAP (fixed)", node: "AA_SCAN" },
+    { stage: "Identity", name: "Auto-adopt", cond: "Pinned by the refresh, 20 or more shared bars at x1.000, no earlier auto-adopt row for the name", out: "Adopted, undoable, no page", dial: "AUTO_ADOPT_MIN_OVERLAP (fixed)", node: "AA_SCAN" },
     { stage: "Identity", name: "Owed link row", cond: "No link, no acknowledgment, not quiet by report age or own history", out: "Loud; a new one pages once", dial: "predecessor_link_relevance_days", node: "SC_SCAN" },
     { stage: "Insiders", name: "Owed Form 4/A", cond: "The system cannot resolve it and a call can read it", out: "Loud; a new one pages once, named", dial: "The review line in force", node: "AM_SCAN" },
     { stage: "Insiders", name: "Held row paged", cond: "New, and owed or a held Form 4/A row", out: "One page, named; the rest a quiet count", dial: "None", node: "HO_SCAN" },
@@ -1336,7 +1340,7 @@ window.FLOWCHART_DATA = {
     title: "Monitors to Admin flowchart",
     lead: [
       "How the platform notices a data problem after the nightly loop and where it shows it, traced from the code: for each scan in `backend/pipeline/daily.py` after the per-thesis loop (and the shell sweep, a late step), what it looks for and writes, whether it changes data by itself or only raises something for a person, the Admin block that shows it, what the steward can click and what that click writes, when the item clears, and whether it reaches a user's screen.",
-      "The order the scans run in is the [nightly-pass](./nightly-pass.md) chart's; split detection and the price leg are the [price-data](./price-data.md) chart's. Two findings are detected and shown on no Admin page (Known limits): the operator's rule is that every detected issue stays visible on an Admin page while it is true."
+      "The order the scans run in is the [nightly-pass](./nightly-pass.md) chart's; split detection and the price leg are the [price-data](./price-data.md) chart's. Several findings are detected and shown on no Admin page (Known limits): the operator's rule is that every detected issue stays visible on an Admin page while it is true."
     ],
     dataColumn: "Where it lands",
     access: {
@@ -1367,6 +1371,7 @@ window.FLOWCHART_DATA = {
       "A failed auto-adopt (`rename_probe.auto_adopt_error`, or a per-name error) is in the artifact and the cron log only; the renamed row stays loud, so the name is still visible, but not the failure.",
       "Faults of the called-off check, the jump scan, the Form 4/A scan, the held-row scan and the Massive.com reference read reach the cron log (and some the artifact) only. Their items stay visible because those panels read live; the failed check is not.",
       "A held Form 4/A row pages once when new but takes no decision on Admin (409): it stays listed, quiet, with no click (not built).",
+      "An unapplied recent split fails `splits_applied` for five sessions, then moves to the passing check's backlog line: the alarm stops without a repair.",
       "A close the vendor never serves while later bars keep arriving stays a loud missing close indefinitely; no click closes it.",
       "Artifact-read blocks look at the newest 20 run artifacts (`list_run_logs(limit=20)`); an item older than that window drops from them."
     ],

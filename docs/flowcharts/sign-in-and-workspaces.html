@@ -52,6 +52,7 @@ window.FLOWCHART_DATA = {
   overview: {
     description: "How a request is tied to a person and a workspace. A browser signs in with an email and password and gets a server-side session behind an HttpOnly cookie; a script or an AI client carries a bearer: a personal token, an OAuth access token minted through the connector's consent page, or the operator's system token. One gate on every router (`require_user`) turns the credential into a caller with a role, its scopes and its workspace, refusing anything a read-only bearer may not do. Every read then names one tenant: DATA, the one shared platform tenant, or WORKSPACE, the caller's own. Another workspace's card is a 404, never a 403. Steward routes add the role, the Users tab a browser session too. A route that starts a live fetch spends a unit of the caller's daily allowance, and adding a card, company or term is held to the workspace's caps. Errors, caches and the agent tools' replies each carry one workspace's data only.",
     invariants: [
+      "#4 Deferential on the thesis",
       "#5 Advisory only",
       "#6 Explainability",
       "#9 Recall is sacred",
@@ -68,7 +69,7 @@ window.FLOWCHART_DATA = {
     { label: "Four principals", value: "A browser session, a personal token (full or read-only), an OAuth access token, the system token; else 401" },
     { label: "Restricted bearer", value: "A read-only personal token or any OAuth token: GET, HEAD and OPTIONS only, never the account routes" },
     { label: "Two scopes", value: "DATA (one shared tenant) and WORKSPACE (one per user); every read names exactly one" },
-    { label: "Spends a unit", value: "Extract, holdings, chain draft, term runs, a value flag, and each new name the fast lane loads; the steward and the system principal never" }
+    { label: "Spends a unit", value: "Extract, holdings, chain draft, term runs, a value flag, and each new name the fast lane loads; never the system principal, nor a steward in a browser or with a full token (a steward's bearer without `steward` is counted)" }
   ],
   stages: [
     { id: "S1", shortLabel: "1. Sign In", label: "1. Signing In", sub: "app/routers/auth.py::login · app/auth.py::begin_attempt · verify_password · create_session", x: 56, y: 20, w: 1428, h: 330 },
@@ -83,7 +84,7 @@ window.FLOWCHART_DATA = {
     {
       id: "LOGIN", stage: "S1", kind: "ui", x: 84, y: 80, w: 400, h: 100,
       kicker: "OPEN ROUTE · POST /auth/login", title: "Email and Password", sub: "frontend/src/auth/LoginPage.tsx -> login",
-      summary: "One of the two open routes (with `GET /health`). The request model checks the email and password limits before any hash is computed. There is no sign-up page: an account is made on the Users tab or with the operator's CLI.",
+      summary: "One of the two open API routes (with `GET /health`); the OAuth server's routes are outside the gate too and check the client themselves. The request model checks the email and password limits before any hash is computed. There is no sign-up page: an account is made on the Users tab or with the operator's CLI.",
       details: [
         "The caller's address comes only from `app/client_address.py`, which trusts the forwarded header only from the nginx container."
       ],
@@ -185,7 +186,7 @@ window.FLOWCHART_DATA = {
     {
       id: "SYSTEM", stage: "S2", kind: "process", x: 1020, y: 590, w: 440, h: 100,
       kicker: "THE SERVER'S OWN READER", title: "The System Principal", sub: "SYSTEM_USER · system_may",
-      summary: "A fixed nil id with a plain user's role and no workspace of its own. It may GET under `/dashboards/`, `/clock` and `/health` only; it names one workspace per request in a header (stage 5). The cron's dashboard warm-up uses it.",
+      summary: "A `CurrentUser` like any caller (`SYSTEM_USER`, principal `system`): a fixed nil id with a plain user's role and no workspace of its own. It may GET under `/dashboards/`, `/clock` and `/health` only; it names one workspace per request in a header (stage 5). The cron's dashboard warm-up uses it.",
       details: [
         "It has no expiry; it changes only when the operator changes the env value."
       ],
@@ -207,7 +208,7 @@ window.FLOWCHART_DATA = {
     {
       id: "D_RESTRICT", stage: "S2", kind: "decision", x: 560, y: 720, w: 380, h: 100,
       kicker: "DECISION · A RESTRICTED BEARER", title: "May This Bearer Do This?", sub: "restricted_may",
-      summary: "Every OAuth token and every read-only personal token (all Settings tokens, the CLI's default) is restricted: never `/account/*` or `/auth/change-password`, and any method but GET, HEAD or OPTIONS needs `write`, which no bearer carries. A full token (CLI `--write`) is not restricted.",
+      summary: "Every OAuth token and every read-only personal token (all Settings tokens, the CLI's default) is restricted: never `/account/*` or `/auth/change-password`, and any method but GET, HEAD or OPTIONS needs a `write` scope, which no restricted bearer can hold, so it is refused. A full token (CLI `--write`, stored scopes NULL) is not restricted and passes this check untouched.",
       details: [],
       invariants: ["#5 Advisory only"],
       code: ["backend/app/auth.py::restricted_may"]
@@ -293,7 +294,7 @@ window.FLOWCHART_DATA = {
     {
       id: "MCP_EP", stage: "S3", kind: "external", x: 1020, y: 1230, w: 440, h: 100,
       kicker: "THE HOSTED /mcp ENDPOINT", title: "Bearer Checked by the API's Own Gate", sub: "MeVerifier -> GET /auth/me in-process",
-      summary: "The endpoint accepts a bearer only when the gate does, and an OAuth token only when it was issued for this `/mcp` (its stored resource). A refused bearer is reported by its sha256. Each tool then reads the API with the same bearer (the views-and-decisions chart).",
+      summary: "`/mcp` is mounted outside the routers' gate; its verifier asks that gate in-process, so the endpoint accepts a bearer only when the gate does, and an OAuth token only when it was issued for this `/mcp` (its stored resource). A refused bearer is reported by its sha256. Each tool then reads the API with the same bearer (the views-and-decisions chart).",
       details: [
       ],
       invariants: ["#12 Two tenant scopes"],
@@ -312,7 +313,7 @@ window.FLOWCHART_DATA = {
     {
       id: "D_STEWARD", stage: "S4", kind: "decision", x: 560, y: 1480, w: 380, h: 100,
       kicker: "DECISION · require_super_admin", title: "Steward Route: Is the Caller One?", sub: "Admin, /admin/*, /backtest/*, a few Workbench writes",
-      summary: "Reads the caller's role after the bearer's cap, so a steward's read-only token without `steward`, or an OAuth grant of `read` only, is a plain user here.",
+      summary: "Asked only on a steward route; any other route goes on to the workspace. Reads the caller's role after the bearer's cap, so a steward's read-only token without `steward`, or an OAuth grant of `read` only, is a plain user here.",
       details: [],
       invariants: [],
       code: ["backend/app/auth.py::require_super_admin"]
@@ -436,7 +437,7 @@ window.FLOWCHART_DATA = {
     {
       id: "FETCH", stage: "S6", kind: "ui", x: 84, y: 2370, w: 400, h: 100,
       kicker: "A ROUTE THAT STARTS A LIVE FETCH", title: "Spend One Allowance Unit", sub: "Depends(allowance.charge(\"<action>\"))",
-      summary: "Extract and holdings (two GET routes), chain draft and term runs (blueprint, terms, tier recommendations share one count) carry the charge as a dependency, after the own-cards check. A value flag takes its unit in the same transaction as the flag; the fast lane of a promote spends one unit per new name, else the names wait for the onboarding queue.",
+      summary: "Extract and holdings (two GET routes), chain draft and term runs (blueprint, terms, tier recommendations share one count) carry the charge as a dependency, after the own-cards check (`require_own_security`: the company is on one of the caller's cards). A value flag takes its unit in the same transaction as the flag; the fast lane of a promote spends one unit per new name, else the names wait for the onboarding queue.",
       details: [],
       invariants: [],
       code: ["backend/app/allowance.py::charge", "backend/app/routers/workbench.py::require_own_security"]
@@ -470,7 +471,7 @@ window.FLOWCHART_DATA = {
     {
       id: "D_UNITS", stage: "S6", kind: "decision", x: 560, y: 2500, w: 380, h: 100,
       kicker: "DECISION · allowance.take", title: "Units Left Today?", sub: "ALPHADECK_ALLOWANCE_<ACTION>_PER_DAY",
-      summary: "The limit per user, action and market day comes from settings; a request for more units than the limit is refused outright.",
+      summary: "The check is the upsert itself (`take`): the limit per user, action and market day comes from settings; a limit of 0 takes nothing and passes; a request for more units than a non-zero limit is refused without a write.",
       details: [],
       invariants: [],
       code: ["backend/app/allowance.py::take", "backend/app/allowance.py::limit_for"]
@@ -486,7 +487,7 @@ window.FLOWCHART_DATA = {
     {
       id: "ERRORS", stage: "S6", kind: "process", x: 84, y: 2630, w: 400, h: 100,
       kicker: "THE ERROR CONTRACT", title: "A Fixed Sentence and a Reference", sub: "errors.install · fail · note_caller",
-      summary: "An unhandled failure answers a fixed sentence and an 8-character reference; the exception is logged under it. Only a steward caller also sees the cause. A validation 422 never echoes the input.",
+      summary: "An unhandled failure answers a fixed sentence and an 8-character reference; the exception is logged under it. Only a steward caller (the role after the bearer's cap) also sees the cause. A validation 422 never echoes the input.",
       details: [],
       invariants: ["#6 Explainability"],
       code: ["backend/app/errors.py::install", "backend/app/errors.py::fail", "backend/app/errors.py::message"]
@@ -525,7 +526,7 @@ window.FLOWCHART_DATA = {
     { id: "e_COOKIE_BEARER", from: "D_COOKIE", to: "D_BEARER", label: "no", labelPos: [780,576], pts: [[750,560],[750,590]] },
     { id: "e_BEARER_UNAUTH", from: "D_BEARER", to: "UNAUTH", label: "none", labelPos: [522,628], pts: [[560,640],[484,640]] },
     { id: "e_BEARER_SYSTEM", from: "D_BEARER", to: "SYSTEM", label: "system token", labelPos: [980,628], pts: [[940,640],[1020,640]] },
-    { id: "e_BEARER_RESTRICT", from: "D_BEARER", to: "D_RESTRICT", label: "personal or OAuth", labelPos: [840,706], pts: [[750,690],[750,720]] },
+    { id: "e_BEARER_RESTRICT", from: "D_BEARER", to: "D_RESTRICT", label: "personal or OAuth (a full token passes)", labelPos: [840,706], pts: [[750,690],[750,720]] },
     { id: "e_RESTRICT_NO", from: "D_RESTRICT", to: "FORBID_R", label: "no", labelPos: [980,758], pts: [[940,770],[1020,770]] },
     { id: "e_RESTRICT_CALLER", from: "D_RESTRICT", to: "CALLER", label: "yes", labelPos: [522,758], pts: [[560,770],[484,770]] },
     { id: "e_SYSTEM_FORBID", from: "SYSTEM", to: "FORBID_R", label: "off its three paths", labelPos: [1340,706], pts: [[1240,690],[1240,720]] },
@@ -633,7 +634,7 @@ window.FLOWCHART_DATA = {
       name: "A plain user runs out of extracts",
       tone: "warn",
       dot: "amber",
-      summary: "The own-cards check passes, the user is not exempt, and the day's extract units are spent: the upsert adds nothing and the route answers 429 naming the reset. A steward signed in through the browser would not have been counted.",
+      summary: "The own-cards check passes, the user is not exempt, and the day's extract units are spent: the upsert in `take` adds nothing and the route answers 429 naming the reset. A steward signed in through the browser would not have been counted.",
       steps: ["FETCH","D_EXEMPT","D_UNITS","OVER"],
       edges: ["e_FETCH_EXEMPT","e_EXEMPT_UNITS","e_UNITS_OVER"]
     }
@@ -651,8 +652,8 @@ window.FLOWCHART_DATA = {
   decisionRows: [
     { stage: "Sign in", name: "Throttle", cond: "Failures in the window plus attempts in flight reach the limit for the address", out: "429", dial: "ALPHADECK_LOGIN_MAX_FAILURES, _WINDOW_S, _LOCKOUT_S", node: "D_THROTTLE" },
     { stage: "Sign in", name: "Pair", cond: "Known email, matching password, account enabled", out: "Session and cookie, else 401", dial: "ALPHADECK_PASSWORD_CHECK_CONCURRENCY, _WAIT_S", node: "D_PAIR" },
-    { stage: "Gate", name: "Credential", cond: "Live session cookie; else a personal token, an OAuth token, the system token", out: "A caller, else 401", dial: "ALPHADECK_SESSION_IDLE_DAYS", node: "D_BEARER" },
-    { stage: "Gate", name: "Restricted bearer", cond: "Account route, or a non-safe method without write", out: "403, else continue", dial: "Fixed", node: "D_RESTRICT" },
+    { stage: "Gate", name: "Credential", cond: "Live session cookie; else a personal token, an OAuth token, the system token", out: "A caller, else 401", dial: "ALPHADECK_SESSION_IDLE_DAYS (the session)", node: "D_COOKIE" },
+    { stage: "Gate", name: "Restricted bearer", cond: "Account route, or any method but GET, HEAD or OPTIONS", out: "403, else continue", dial: "Fixed", node: "D_RESTRICT" },
     { stage: "Gate", name: "System token", cond: "GET under /dashboards/, /clock or /health", out: "SYSTEM_USER, else 403", dial: "ALPHADECK_SYSTEM_TOKEN", node: "SYSTEM" },
     { stage: "OAuth", name: "Authorize", cond: "Bounded fields, this /mcp as resource, under both hourly limits", out: "Pending consent, else an error redirect", dial: "ALPHADECK_OAUTH_AUTHORIZE_PER_ADDRESS_HOUR, _PER_HOUR", node: "D_AUTHZ" },
     { stage: "OAuth", name: "Consent", cond: "A browser session; Allow or Deny", out: "Grant and code (scopes capped by role), or access_denied", dial: "Fixed", node: "CONSENT" },
@@ -690,6 +691,7 @@ window.FLOWCHART_DATA = {
       head: ["Route, control, or CLI", "Who", "Enforced by"],
       rows: [
         ["`POST /auth/login`", "Anyone (open)", "the throttle; `login`"],
+        ["`GET /health`", "Anyone (open)", "mounted on the app, outside the routers' gate"],
         ["Every other API router", "A signed-in caller", "`require_user` on the router (`app/main.py`)"],
         ["`/account/*`, `POST /auth/change-password`", "A browser session or a full token", "`restricted_may`; the routes' own check"],
         ["`GET`, `POST /oauth/consent/{id}`", "A browser session only", "`require_session`"],

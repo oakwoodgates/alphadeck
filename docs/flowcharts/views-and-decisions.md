@@ -4,7 +4,7 @@
 
 What each screen a user reads is built from and when, traced from the code: the request and its workspace, the Board and a card's live call against the record, the call cache and what moves it, the member panel, display signals and data flags, how a dashboard registers, computes, caches and is warmed, the MCP tools' reads, and what a user writes back from these screens. Read this companion beside the interactive chart, [views-and-decisions.html](./views-and-decisions.html); the owning docs are `docs/BOARD.md`, `docs/DASHBOARDS.md` and `docs/AGENT_TOOLS.md`.
 
-In one line: the Board and the Cockpit show a live call recomputed on read and cached until something it depends on changes; the record, read by `with_call`, the Scoreboard and the dashboards, is only what the nightly wrote; every read and every write names the caller's workspace.
+In one line: the Board and the Cockpit show a live call recomputed on read and cached until something it depends on changes; the record, read by `with_call`, the Scoreboard, Playbooks and the dashboards, is only what the nightly wrote; every read names the caller's workspace, and every write lands in it (a value flag is keyed by its user).
 
 Sign-in, scopes and allowances are the `sign-in-and-workspaces` chart; the assembly itself is the `call-assembly` chart; the record and the decision log are [record-and-push.md](./record-and-push.md); the Scoreboard is [scoreboard.md](./scoreboard.md).
 
@@ -12,14 +12,14 @@ This is the overview. Each step's full detail, the fields extracted and every br
 
 ## Overview
 
-What each screen a user reads is built from, and when. Every screen (the Board, the Cockpit, the company drawer, each dashboard, Ticker Lookup) and every MCP tool reads the same API behind the same gate, scoped to the caller's workspace. The Board and the Cockpit show the LIVE call: `GET /theses/{id}/call` recomputes the card on every read with `record=False` and writes nothing; a per-process call cache keyed by the card, the as-of, the clock and a workspace generation token makes a repeat read cheap, and any write that changes the answer moves the token. The record (`calls`, written only by the nightly) is what `GET /theses?with_call=true`, the Scoreboard and every cross-card dashboard read. Dashboards register themselves by module, compute from the record and the shared facts, and sit in their own generation-gated cache that the nightly warm-up and an in-process coordinator fill. What a user writes from these screens (a decision, the override, card edits, a flag on a shared value) goes to the workspace's own append-only or replace-only tables and reaches the next read through the cache token.
+What each screen a user reads is built from, and when. Every screen (the Board, the Cockpit, the company drawer, each dashboard, Ticker Lookup) and every MCP tool reads the same API behind the same gate, scoped to the caller's workspace. The Board and the Cockpit show the LIVE call: `GET /theses/{id}/call` recomputes the card on every read with `record=False` and writes nothing; a per-process call cache keyed by the card, the as-of, the clock and a workspace token makes a repeat read cheap, and any write that changes the answer moves the token. The record (`calls`, written only by the nightly) is what `GET /theses?with_call=true`, the Scoreboard, Playbooks and every cross-card dashboard read for a card's state. Dashboards register themselves by module, compute from the record and the shared facts, and sit in their own generation-gated cache that the nightly warm-up and an in-process coordinator fill. What a user writes from these screens (a decision, the override, card edits, a flag on a shared value) goes to the workspace's own append-only or replace-only tables (a value flag is keyed by its user) and reaches the next read through the call-cache key or token.
 
 - Read-only replies: the live `CallCardResponse`, the record in effect, the member panel, display signals, data flags, each dashboard's page and Ticker Lookup, each for one workspace.
 - Two in-process caches with optional disk copies: the call cache (`app/call_cache.py`) and the dashboard cache (`dashboards/cache.py`); neither writes to the database.
 - The user's writes: `operator_decision` rows (take, pass, close, void; the override is a take), card edits (archive, meta index, catalysts and their counting entries, kill criteria, exclusions) and a `value_flag` on a shared value.
 - The live call: Recomputed per read with `record=False`; cached until the workspace token or the card itself changes; never the record
-- The record: The `calls` row with the greatest (asof, seq) on or before the as-of; read by `with_call`, the Scoreboard and the dashboards
-- Cache clears: On events, never a clock: a cron run, a data repair, a change stamp, a roster or card change, a decision, a calls row
+- The record: The `calls` row with the greatest (asof, seq) on or before the as-of; read by `with_call`, the Scoreboard, Playbooks and the dashboards
+- Cache clears: On events, never a clock. Call cache: a cron run, a data repair, a change stamp, a roster or card change, a decision, a calls row. Dashboard cache: a cron run or data repair (everything); a change stamp, a roster snapshot, a live-card change or new term mentions (pages)
 - What a screen writes: A decision (the override is a take), card edits, a flag on a shared value; nothing a dashboard route does writes
 - Invariants: #1 No lookahead, #4 Deferential on the thesis, #5 Advisory only, #6 Explainability, #12 Two tenant scopes, #13 Pure assembler, WB#1 Reversibility
 
@@ -35,7 +35,7 @@ What each screen a user reads is built from, and when. Every screen (the Board, 
   - `D_WARM` Call Already in the Cache?: One read of the workspace token for the batch, then a cache lookup per live card at the ...
   - `WARMHIT` Warm Cards Paint Together: Each warm card is seeded into the browser's query cache under the same key the single read uses ...
   - `CALL` Read the Card's Live Call: The Board, the Cockpit's call rail and the member panel all come here.
-  - `D_VIEW` Live or Past As-Of?: On or after the current night: `(None, "record")`, today's knowledge.
+  - `D_VIEW` Live or Past As-Of?: On or after the current night: `(None, "record")`, today's knowledge (the clock is named `record`; it is not the ...
   - `RECORD` The Record in Effect: The nightly call of record in effect at D for every card: one query, never recomputed, tickers resolved ...
   - `CACHE` The Call Cache: Keyed by kind, thesis id, its workspace, the whole thesis as JSON (so any card edit is a ...
   - `ASSEMBLE` Assemble Without Writing: The same pure assembly the nightly uses, on the owned thesis's workspace; the `call-assembly` chart covers it.
@@ -65,7 +65,7 @@ What each screen a user reads is built from, and when. Every screen (the Board, 
 - **6. What a User Writes From These Screens** (theses.py::post_decision · archive · catalysts · kill-criteria · exclusions · app/routers/value_flags.py)
   - `DECIDE` Log a Take, Pass, Close or Void: Logs a decision the user made elsewhere; nothing routes or blocks.
   - `D_OVERRIDE` A Take on a Card Not Armed?: The server never checks the state; a take is accepted on any card.
-  - `OVERRIDE` Latest Recorded State and Verdict: The row stores the newest recorded call's state and verdict at logging time, not the live card the ...
+  - `OVERRIDE` Latest Recorded State and Verdict: Every decision row (not only an override) stores the newest recorded call's state and verdict at logging time ...
   - `POSITION` The Position, Then Managing: The latest non-voided take or close decides the position.
   - `DLOG` operator_decision: One row per decision under the card's workspace; a mistake is undone by a void row, never a ...
   - `EDITS` Card Edits: Archive (never delete) and restore; the meta index switch; the catalyst list (full replace, a counting row cannot ...
@@ -79,8 +79,8 @@ What each screen a user reads is built from, and when. Every screen (the Board, 
 |---|---|---|---|
 | Ownership | The thesis id is in the caller's workspace | Continue, else 404 | `D_OWN` |
 | Warm batch | A cache entry exists for the card at the view's key and the current token | Return it, else list it in missing_ids | `D_WARM` |
-| View clock | As-of on or after the current night | Record clock, today's knowledge; else the public clock | `D_VIEW` |
-| Call cache | Same card JSON, as-of, clock, decisions bound and workspace token | Hit, else assemble with record=False | `CACHE` |
+| View clock | As-of on or after the current night | The clock named `record` (today's knowledge); else the public clock | `D_VIEW` |
+| Call cache | Same kind, card (its JSON and workspace), as-of, known_at, clock, decisions bound, function and workspace token | Hit, else assemble with record=False | `CACHE` |
 | Page cache | Same workspace, slug, params, as-of and generation | Hit, else compute and store | `D_GEN` |
 | Auto warm | Not disabled, no pass running, not debounced, not already warm for the generation | Warm the current night in the background | `WARM_IN` |
 | Bearer | /auth/me accepts it; an OAuth token's resource is this /mcp | Verified, else 401 | `MCP_VERIFY` |
@@ -93,10 +93,10 @@ What each screen a user reads is built from, and when. Every screen (the Board, 
 1. The Board the morning after a night: `SCREEN -> GATE [list reads: the workspace filter] -> BOARD -> D_WARM [warm] -> WARMHIT -> CALL -> D_VIEW [key + token] -> CACHE [miss] -> ASSEMBLE`
 2. The user scrubs the dial to a past night: `CALL -> D_VIEW [key + token] -> CACHE [miss] -> ASSEMBLE`
 3. A thesis id from another workspace: `SCREEN -> GATE [/{thesis_id}] -> D_OWN [another workspace] -> NOTFOUND`
-4. A dashboard after tonight's pass: `WARM_CRON [system token + workspace header] -> DASH -> D_GEN [miss] -> COMPUTE -> DCACHE`
+4. A dashboard after tonight's pass: `WARM_CRON [system token + workspace header] -> DASH -> D_GEN [miss] -> COMPUTE [store] -> DCACHE`
 5. Ticker Lookup for a company on no card: `TICKER [heavy read] -> DCACHE -> LIVE`
-6. An AI client reads a card's call: `MCP_IN -> MCP_VERIFY [verified] -> MCP_SCOPE [held] -> MCP_GET -> MCP_REPLY`
-7. The user logs an early entry on a Warming card: `DECIDE -> D_OVERRIDE [yes] -> OVERRIDE [stance] -> DLOG -> POSITION -> INVALIDATE`
+6. An AI client reads a card's call: `MCP_IN -> MCP_VERIFY [verified] -> MCP_SCOPE [held] -> MCP_GET [same gate, same workspace] -> GATE -> MCP_REPLY`
+7. The user logs an early entry on a Warming card: `DECIDE -> D_OVERRIDE [yes] -> OVERRIDE [stance] -> DLOG -> POSITION [next live read: Managing] -> INVALIDATE -> CALL`
 
 ## Code
 
@@ -135,7 +135,7 @@ What each screen a user reads is built from, and when. Every screen (the Board, 
 |---|---|---|
 | `ALPHADECK_CRON_AT` | Operator, compose env | `market_clock` (the current night, the live boundary) |
 | `ALPHADECK_DASHBOARD_DISK_CACHE` | Operator, env | Both caches' disk copies |
-| `ALPHADECK_AUTO_WARM`, `ALPHADECK_WARM_DASHBOARDS` | Operator, env | The warm coordinator; the cron warm-up (the second) |
+| `ALPHADECK_AUTO_WARM`, `ALPHADECK_WARM_DASHBOARDS` | Operator, env | The warm coordinator reads both (the second stops all warming); the cron warm-up reads only the second |
 | `ALPHADECK_SYSTEM_TOKEN` | Operator, compose env (backend and cron) | The cron warm-up's bearer |
 | `ALPHADECK_PUBLIC_ORIGIN` | Operator, compose env | Whether `/mcp` is mounted |
 | `ALPHADECK_MCP_TOKEN`, `ALPHADECK_MCP_BACKEND_BASE` | Each user, the MCP client's env | The stdio server |
@@ -149,6 +149,7 @@ What each screen a user reads is built from, and when. Every screen (the Board, 
 - The dashboards' soft generation reads every workspace's live cards, so a rename or an archive in one workspace clears every workspace's cached pages (never their data).
 - A decision's `security_id` is stored as sent; the server does not check it is on the card.
 - `GET /workbench/securities/{id}/extract` and `/etf-holdings` spend an allowance unit on a GET, so the MCP `get_extract` tool spends one too.
+- Every MCP dashboard tool labels its reply `source: "live"` (`agent_tools/views/dashboards/common.py`), though most dashboard pages read the `calls` record.
 
 ## Acceptance questions
 
