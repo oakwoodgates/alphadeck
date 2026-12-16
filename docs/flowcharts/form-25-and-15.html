@@ -248,7 +248,7 @@ window.FLOWCHART_DATA = {
     {
       id: "F15_COUNT", stage: "S3", kind: "process", x: 84, y: 1080, w: 296, h: 74,
       kicker: "DEREGISTRATION DIRECT MATCH", title: "Form 15 Counts Directly", sub: "15-12B / 15-12G · 0 document fetches",
-      summary: "A Form `15-12B` or `15-12G` inside the proximity window closes the tape without fetching a document, setting `closed_at = f.filed`.",
+      summary: "A Form `15-12B` or `15-12G` inside the proximity window closes the tape without fetching a document, setting `closed_at = f.filed`. No class check runs on a Form 15, so one that deregisters only another class still closes the tape.",
       details: [
         "Only `15-12B` and `15-12G` are members of `DELISTING_FORMS` for `classify_stop` (`15-15D` and `15F-*` are in `DEREGISTRATION_FORMS` for unpriceable evidence and secondary consumers)."
       ],
@@ -271,7 +271,7 @@ window.FLOWCHART_DATA = {
     {
       id: "D_CLASS", stage: "S3", kind: "decision", x: 560, y: 1362, w: 380, h: 76,
       kicker: "DECISION · SECURITY CLASS POLICY", title: "Form 25 Class Reading?", sub: "delisted_class_is_other(): EQUITY | OTHER | Unknown",
-      summary: "Applies the asymmetric fail-safe policy: only a positive `OTHER` reading skips the Form 25; both `EQUITY` and `None` (unknown) count as this security's delisting.",
+      summary: "Applies the asymmetric fail-safe policy: only a positive `OTHER` reading skips the Form 25; both `EQUITY` and `None` (unknown) count as this security's delisting. So an unreadable Form 25 closes the tape quietly with one warn line, while a misread toward `OTHER` leaves it a loud gap.",
       details: [
         "`EQUITY`: removed the common, ordinary, or ADS equity -> counts as closed.",
         "`OTHER`: removed only warrants, units, rights, notes, debentures, or preferred shares -> `delisted_class_is_other` returns `True`, skipping this Form 25 and trying the next-nearest window filing.",
@@ -303,7 +303,7 @@ window.FLOWCHART_DATA = {
     {
       id: "OUT_CLOSED", stage: "S3", kind: "event", x: 560, y: 1502, w: 380, h: 74,
       kicker: "CLASSIFICATION · EXPECTED STOP", title: "Classify: CLOSED (Stopped Trading)", sub: "closed_at = f.filed · StaleTape.closed=True",
-      summary: "Marks the stopped price tape as legitimately closed on the qualifying filing's `filed` date. Kept in the monitor inventory forever (#9) but treated as expected and quiet (#7, WB#3).",
+      summary: "Marks the stopped price tape as legitimately closed on the qualifying filing's `filed` date. Listed in each night's run-artifact inventory for as long as the tape stays stopped (#9), but treated as expected and quiet (#7, WB#3).",
       details: [
         "Derive-on-read only: nothing persisted to a database table. If a ticker relists or resumes pricing, bars arrive, `is_tape_stale` turns `False`, and the closed classification clears on its own."
       ],
