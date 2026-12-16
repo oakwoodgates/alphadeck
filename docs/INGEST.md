@@ -32,7 +32,7 @@ Each member's legs run in this order, under its company lock:
 | Leg | Writes | Incremental by | A failure |
 |---|---|---|---|
 | Form 4, then its 4/A leg | `fact_insider_txn`; `insider_amendment`, `insider_amendment_link`; held rows in `insider_txn_hold` | Accessions already stored or held (`form4.existing_accessions`) | One unfetchable or unparseable filing is skipped and counted (`form4_skipped`), never stored, so it is retried; anything else fails the leg |
-| 8-K items | `fact_corporate_event` | Stored accessions | Fails the leg |
+| 8-K items | `fact_corporate_event` | Append-if-changed: an accession whose form, items and filing date match its latest stored version appends nothing | Fails the leg |
 | 13D/G | `fact_activist_stake` | Stored accessions | Fails the leg; a filing for another subject or an unresolved filer is skipped and counted |
 | Filing index (display only) | `fact_filing_index` | Insert-only by accession | Recorded on `filing_index_error`, never a name error |
 | Split detection (nightly only) | `security_split` | One check per company per pass | The detector's fault, never a name error |
