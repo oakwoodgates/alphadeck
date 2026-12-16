@@ -20,7 +20,7 @@ window.FLOWCHART_DATA = {
     worldHeight: 2472
   },
   overview: {
-    description: "Structured XBRL fact archive served by SEC EDGAR at `data.sec.gov/api/xbrl/companyfacts/CIK<10>.json`. One document carries a registrant's full multi-year reported revenue, share-count, cash, and operating-cash-flow history, each fact stamped with its own `filed` date and `accn`. Alpha Deck filing-gates pulls on recurring passes, merges predecessor CIK lineages with 1:1 share-basis verification, stores append-only quarterly series in `fact_fundamentals`, and cross-checks platform values and cover share publication dates.",
+    description: "Structured XBRL fact archive served by SEC EDGAR at `data.sec.gov/api/xbrl/companyfacts/CIK<10>.json`. One document carries a registrant's full multi-year reported revenue, share-count, cash, and operating-cash-flow history, each fact stamped with its own `filed` date and `accn`. Alpha Deck filing-gates pulls on recurring passes, merges predecessor CIK lineages with 1:1 share-basis verification, stores append-only quarterly series in `fact_fundamentals`, and cross-checks platform values and cover share publication dates. The share counts and cash shown on screen (`fact_shares_outstanding`, `fact_cash_burn`) come from a different path, `./periodic-filings.html`, and are not call inputs; the XBRL numbers that do reach calls are the `fact_fundamentals` rows this chart stores.",
     invariants: [
       "#1 No lookahead",
       "#3 Deterministic triggers",
@@ -53,7 +53,7 @@ window.FLOWCHART_DATA = {
     {
       id: "T_NIGHT", stage: "S1", kind: "trigger", x: 90, y: 74, w: 280, h: 76,
       kicker: "NIGHTLY STEP 1B", title: "Nightly Fundamentals Refresh", sub: "daily.py::_refresh_fundamentals",
-      summary: "Runs per thesis on live nightly passes immediately AFTER `ingest_thesis` re-pulled tonight's submissions indexes and BEFORE call assembly, so a quarter accepted today reaches tonight's call with zero lag.",
+      summary: "Runs per thesis on live nightly passes immediately AFTER `ingest_thesis` re-pulled tonight's submissions indexes and BEFORE call assembly, so a quarter accepted today can change tonight's call if SEC has already added it to companyfacts (otherwise a later pass picks it up).",
       details: [
         "Skipped on `--no-live` passes and for companies whose `ingest_thesis` walk hit `lock_busy` or `onboarding_deferred`.",
         "Fail-open passenger: commits and rolls back per company; live passes write `fundamentals_evaluated: true`, `fundamentals_failures`, `fundamentals_clean`, and `fundamentals_absent` onto the run artifact (`pipeline/fundamentals_failures.py`, omitting lock-busy `'not refreshed: '` rows), page once on the 2nd consecutive evaluated failing as-of (`fundamentals_failed_new`, `fundamentals_thesis_errors_new`, `fundamentals_missing_new`), and never withhold or fail the call.",
@@ -289,7 +289,7 @@ window.FLOWCHART_DATA = {
       summary: "Applies rule `2026-11-filings-dated-by-acceptance` to new revenue filings from cached submissions/headers, preserves stored dating on existing filings, and computes minimal append-only versions.",
       details: [
         "`dated_points`: dates new revenue rows via `resolve_listed_filing` over `lineage_listings` (0 network requests) -> `accepted`, `valid_from = public_date(accepted, filed)`. Share rows keep `valid_from = filed`. Existing filings retain stored dating (`carry_stored_acceptance`).",
-        "`plan_versions`: collapses duplicate `(metric_key, period_end, valid_from)` to the latest filing, skips unchanged held versions (idempotent), and for revenue label switches appends a `supersedes` re-parse version naming the prior row id (unless the held value also appears on a later filing of the current label)."
+        "`plan_versions`: collapses duplicate `(metric_key, period_end, valid_from)` to the latest filing, skips unchanged held versions (idempotent), and for revenue label switches appends a `supersedes` re-parse version naming the prior row id (unless the held value also appears on a later filing of the current label). A share filing already held with a different value is skipped, never superseded."
       ],
       invariants: ["#1 No lookahead", "#6 Explainability"],
       code: ["backend/ingest/fundamentals.py::dated_points", "backend/ingest/fundamentals.py::plan_versions", "backend/ingest/edgar/acceptance.py::resolve_listed_filing"]
@@ -441,13 +441,14 @@ window.FLOWCHART_DATA = {
     // Stage 1
     { id: "e_TN_DPREF", from: "T_NIGHT", to: "D_PREF", pts: [[230,150],[230,206]] },
     { id: "e_PREF_YES", from: "D_PREF", to: "PREF_PLAN", label: "Yes (pool)", labelPos: [470,242], pts: [[370,242],[570,242]] },
-    { id: "e_PREF_SER", from: "PREF_PLAN", to: "PASS_SERIAL", label: "outcomes", labelPos: [990,242], pts: [[890,242],[1090,242]] },
+    { id: "e_PREF_SER", from: "PREF_PLAN", to: "PASS_SERIAL", label: "outcomes; not due", labelPos: [990,242], pts: [[890,242],[1090,242]] },
     { id: "e_PREF_NO", from: "D_PREF", to: "PASS_SERIAL", label: "No (serial)", labelPos: [620,308], pts: [[230,278],[230,308],[1140,308],[1140,278]] },
     { id: "e_ONB_SER", from: "T_ONB", to: "PASS_SERIAL", label: "fundamentals (workers=1)", labelPos: [1040,178], pts: [[820,150],[820,178],[1260,178],[1260,206]] },
     { id: "e_ONB_MODE", from: "T_ONB", to: "D_MODE", dashed: true, label: "extract_one", labelPos: [1000,118], pts: [[930,118],[1054,118],[1054,320],[720,320],[720,416]] },
 
     // Stage 1 -> Stage 2 (routed in gutter y=294..364)
-    { id: "e_SER_MODE", from: "PASS_SERIAL", to: "D_MODE", label: "recurring", labelPos: [1010,332], pts: [[1260,278],[1260,332],[760,332],[760,416]] },
+    { id: "e_PREF_MODE", from: "PREF_PLAN", to: "D_MODE", label: "pool read (due)", labelPos: [560,392], pts: [[640,278],[640,416]] },
+    { id: "e_SER_MODE", from: "PASS_SERIAL", to: "D_MODE", label: "cache-only if pooled, else recurring", labelPos: [1010,332], pts: [[1260,278],[1260,332],[760,332],[760,416]] },
     { id: "e_WB_MODE", from: "T_WB", to: "D_MODE", label: "interactive", labelPos: [1370,348], pts: [[1480,150],[1480,348],[830,348],[830,416]] },
 
     // Stage 2
@@ -473,8 +474,8 @@ window.FLOWCHART_DATA = {
 
     // Stage 3
     { id: "e_LIN_REV", from: "LIN_MERGE", to: "PARSE_REV", label: "USD revenue", labelPos: [490,1134], pts: [[680,1102],[680,1134],[320,1134],[320,1166]] },
-    { id: "e_LIN_SH", from: "LIN_MERGE", to: "PARSE_SH", label: "shares (if 1:1 proven)", labelPos: [800,1134], pts: [[800,1102],[800,1166]] },
-    { id: "e_LIN_UI", from: "LIN_MERGE", to: "UI_OUT", dashed: true, label: "share-basis flag", labelPos: [280,1064], pts: [[560,1064],[40,1064],[40,2315],[96,2315]] },
+    { id: "e_LIN_SH", from: "LIN_MERGE", to: "PARSE_SH", label: "current shares; predecessor's if 1:1 proven", labelPos: [800,1134], pts: [[800,1102],[800,1166]] },
+    { id: "e_LIN_UI", from: "LIN_MERGE", to: "UI_OUT", dashed: true, label: "held_out (flag on read)", labelPos: [280,1064], pts: [[560,1064],[40,1064],[40,2315],[96,2315]] },
     { id: "e_REV_CLK", from: "PARSE_REV", to: "DATE_CLK", label: "rev points", labelPos: [320,1282], pts: [[320,1244],[320,1320]] },
     { id: "e_SH_CLK", from: "PARSE_SH", to: "DATE_CLK", label: "share points", labelPos: [640,1282], pts: [[800,1244],[800,1282],[440,1282],[440,1320]] },
     { id: "e_CLK_DB", from: "DATE_CLK", to: "DB_FUND", pts: [[520,1363],[660,1363]] },
@@ -511,9 +512,9 @@ window.FLOWCHART_DATA = {
       name: "Nightly 10-Q -> Rev Accel Fires",
       tone: "good",
       dot: "green",
-      summary: "A company files a 10-Q tonight (`XBRL_FORMS`). Step 1b prefetches the due companyfacts on the pool, dates the revenue row by trusted SEC acceptance, appends to `fact_fundamentals`, and `revenue_acceleration` emits a Key-1 `Kind.CATALYST` signal.",
-      steps: ["T_NIGHT","D_PREF","PREF_PLAN","PASS_SERIAL","D_MODE","GATE","SEC_FETCH","D_HTTP","WRITE_CACHE","LIN_MERGE","PARSE_REV","DATE_CLK","DB_FUND","PIT_FK","DET_REV","SIG_REV","ASM","UI_OUT"],
-      edges: ["e_TN_DPREF","e_PREF_YES","e_PREF_SER","e_SER_MODE","e_MODE_GATE","e_GATE_FETCH","e_FETCH_HTTP","e_HTTP_OK","e_W_LIN","e_LIN_REV","e_REV_CLK","e_CLK_DB","e_DB_PIT","e_PIT_REV","e_REV_YES","e_SIGR_ASM","e_ASM_UI"]
+      summary: "A company files a 10-Q tonight (`XBRL_FORMS`). Step 1b's pool runs the gate and pulls the due companyfacts first; the serial writer then reads that copy through a cache-only client, dates the revenue row by trusted SEC acceptance, appends to `fact_fundamentals`, and `revenue_acceleration` emits a Key-1 `Kind.CATALYST` signal.",
+      steps: ["T_NIGHT","D_PREF","PREF_PLAN","D_MODE","GATE","SEC_FETCH","D_HTTP","WRITE_CACHE","PASS_SERIAL","INTER_TTL","CACHE_HIT","LIN_MERGE","PARSE_REV","DATE_CLK","DB_FUND","PIT_FK","DET_REV","SIG_REV","ASM","UI_OUT"],
+      edges: ["e_TN_DPREF","e_PREF_YES","e_PREF_MODE","e_MODE_GATE","e_GATE_FETCH","e_FETCH_HTTP","e_HTTP_OK","e_PREF_SER","e_SER_MODE","e_MODE_INT","e_INT_HIT","e_HIT_LIN","e_LIN_REV","e_REV_CLK","e_CLK_DB","e_DB_PIT","e_PIT_REV","e_REV_YES","e_SIGR_ASM","e_ASM_UI"]
     },
     {
       id: "quiet_cache_creep",
@@ -547,7 +548,7 @@ window.FLOWCHART_DATA = {
       name: "Successor CIK -> Share Basis Held Out",
       tone: "warn",
       dot: "purple",
-      summary: "A reorganized issuer merges its confirmed predecessor CIK. `share_basis` is `differs` or `unproven`, so predecessor USD revenue still joins into `fact_fundamentals` while predecessor share rows are held out and `predecessor_share_basis` flags on `UI_OUT`.",
+      summary: "A reorganized issuer merges its confirmed predecessor CIK. `share_basis` is `differs` or `unproven`, so predecessor USD revenue still joins into `fact_fundamentals` while predecessor share rows are held out (`held_out`); `UI_OUT` shows the `predecessor_share_basis` flag, derived on read.",
       steps: ["T_ONB","PASS_SERIAL","D_MODE","GATE","CACHE_HIT","LIN_MERGE","PARSE_REV","DATE_CLK","DB_FUND","UI_OUT"],
       edges: ["e_ONB_SER","e_SER_MODE","e_MODE_GATE","e_GATE_HIT","e_HIT_LIN","e_LIN_REV","e_LIN_UI","e_REV_CLK","e_CLK_DB","e_DB_DIRECT"]
     },
@@ -565,7 +566,7 @@ window.FLOWCHART_DATA = {
       name: "Cache-Only Repair & Honest Decline",
       tone: "warn",
       dot: "gray",
-      summary: "Operator runs `repair_filing_dates --apply` (appending earlier-day revenue twins + setting aside old-date versions on `DB_FUND` and dating `fact_shares_outstanding` via `SH_PUB`), while `first_knowable_versions` ensures restated comparatives or split spikes honestly decline at `NOOP_DET`.",
+      summary: "Operator runs `repair_filing_dates --apply` (appending earlier-day revenue twins + setting aside old-date versions on `DB_FUND` and dating `fact_shares_outstanding` via `SH_PUB`), while `first_knowable_versions` keeps restated year-old comparatives from firing `revenue_acceleration`, which declines at `NOOP_DET` (a split spike is `share_creep`'s ceiling case, not this detector's).",
       steps: ["REPAIR","DB_FUND","SH_PUB","PV_STORE","PIT_FK","DET_REV","NOOP_DET"],
       edges: ["e_REP_DB","e_REP_SHPUB","e_SHPUB_PVS","e_DB_PIT","e_PIT_REV","e_REV_NO"]
     }
@@ -587,17 +588,18 @@ window.FLOWCHART_DATA = {
     { stage: "Fetch", name: "Recurring filing-gated class", cond: "`cache_ttl_s <= RECURRING_CACHE_TTL_S` AND key starts with `companyfacts/`", out: "Uses `companyfacts_due` + `.404` negative cache (`LANE_RECURRING`); interactive clients use 12h TTL (`LANE_INTERACTIVE`)", dial: "RECURRING_CACHE_TTL_S (client dial)", node: "D_MODE" },
     { stage: "Fetch", name: "Disk-only filing gate", cond: "Age >= 6.5d OR missing/unreadable submissions index OR any `XBRL_FORMS` row accepted > `fetched_at - 24h` (or undatable)", out: "DUE -> live SEC fetch; else serves cached JSON or raises `CachedNotFound` from `.404`", dial: "BACKSTOP_S, ACCEPTANCE_GRACE_S, XBRL_FORMS", node: "GATE" },
     { stage: "Fetch", name: "HTTP 404 & InvalidBody guard", cond: "SEC returns 404 OR 2xx JSON containing `errorType`", out: "404 writes `<key>.404`, records as `absent` (never a failure; clears `fundamentals_refresh_failed`), and raises; `InvalidBody` raises without caching or counting `live_completed`", dial: "—", node: "D_HTTP" },
-    { stage: "Nightly", name: "Refresh failure tracking & newly missing 404s", cond: "Step 1b failure on 2nd consecutive evaluated as-of, OR previously clean/stored company returns 404", out: "Records artifact lists (omitting lock-busy), pages once on 2nd failing night, raises `fundamentals_refresh_failed` or `fundamentals_newly_missing` (suppressed under permanent Stale decision), surfaces on Admin Nightly issues & steward MCP status", dial: "Fixed (fundamentals_failures.py, nightly_issues.py)", node: "ERR_HTTP" },
-    { stage: "Merge", name: "Predecessor 1:1 share basis & 404 isolation", cond: "Independent current-CIK filing agrees on `(concept, end)` across 3 `BASIS_CONCEPTS` with zero disagreements; or predecessor 404s", out: "`proven` joins share rows; `differs`/`unproven` holds predecessor share rows out (USD still joins) and raises `predecessor_share_basis`; successor CIK whose predecessor 404s still refreshes", dial: "Fixed (#9)", node: "LIN_MERGE" },
+    { stage: "Nightly", name: "Refresh failure tracking & newly missing 404s", cond: "Live step 1b failure, OR previously clean/stored company returns 404", out: "Records artifact lists (omitting lock-busy); `fundamentals_refresh_failed` goes up on the first failing night (`last_failures`); the Slack page waits for the 2nd consecutive failing as-of and goes out once (`assess`); a 404 raises `fundamentals_newly_missing` (suppressed under permanent Stale decision); surfaces on Admin Nightly issues & steward MCP status", dial: "Fixed (fundamentals_failures.py, nightly_issues.py)", node: "T_NIGHT" },
+    { stage: "Nightly", name: "When a new filing can first change a call", cond: "Live pass; the thesis's ingest re-pulled its members' submissions indexes", out: "Step 1b refreshes companyfacts per thesis right after that re-pull and before the thesis's call is assembled, so a new 10-Q can change that night's call if SEC has already added it to companyfacts; otherwise a later pass picks it up", dial: "—", node: "T_NIGHT" },
+    { stage: "Merge", name: "Predecessor 1:1 share basis & 404 isolation", cond: "Independent current-CIK filing agrees on `(concept, end)` across 3 `BASIS_CONCEPTS` with zero disagreements; or predecessor 404s", out: "Current CIK share rows always join; `proven` joins the predecessor's share rows; `differs`/`unproven` holds them out (USD still joins) and returns them in `held_out`, raising nothing; `predecessor_share_basis` is derived on read (`pipeline.predecessor_basis.read_bases`); successor CIK whose predecessor 404s still refreshes", dial: "Fixed (#9)", node: "LIN_MERGE" },
     { stage: "Parse", name: "Revenue label & 3 quality screens", cond: "Multiple `REVENUE_CONCEPTS` present OR quarter matches FY total / annual Q4-as-year / restated FY-9mo mismatch", out: "Picks ONE current non-dominated label; screens bad rows into `ScreenedRow` (never stored)", dial: "REVENUE_CONCEPTS, _SAME_TOTAL_TOL", node: "PARSE_REV" },
     { stage: "Store", name: "Idempotency & label-switch re-parse", cond: "Same `(metric, period_end, valid_from)` held with same value vs different revenue value", out: "Identical skips (0 rows); different revenue appends `supersedes` link unless held value appears later under current label", dial: "—", node: "DATE_CLK" },
     { stage: "Detect", name: "Revenue acceleration inflection", cond: "Fresh quarter (`<= max_quarter_age_days`), consecutive QoQ + YoY, `a_prev <= 0 < a_q`, clears min accel & YoY floors, live window", out: "Emits `ENTRY_TRIGGER` (`Kind.CATALYST`, `EARNINGS`); else declines (`None`)", dial: "CallConfig.revenue_accel_*", node: "DET_REV" },
     { stage: "Detect", name: "Share-count creep master switch & drip", cond: "`share_creep_enabled`, first fresh ladder concept, all pairs `> 0` and `< pair_ceiling_pct`, cumulative `>= cum_min_pct`", out: "Emits `RISK_SIGNAL` (`Kind.DILUTION_RISK`, ungraded sub-veto); else declines (`None`)", dial: "CallConfig.share_creep_*", node: "DET_CREEP" },
     { stage: "Values", name: "Cover share publication & hold window", cond: "Exact `(shares, as_of)` cover match (not `cover_after_filing`); `new_filing` held for `platform_extraction_hold_h` hours", out: "Stamps `filing_accession`/`filing_accepted` on `fact_shares_outstanding`; waits before background extraction", dial: "Settings.platform_extraction_hold_h", node: "PV_STORE" },
-    { stage: "Call", name: "Computed Key-1 & collapsed risk haircut", cond: "`revenue_acceleration` live; `share_creep` co-live with `dilution_clock`", out: "Key-1 WARMS/ARMS (optional `revenue_accel_key` / core confirmation dial); ONE haircut per `Kind.DILUTION_RISK`", dial: "CallConfig.revenue_accel_key, computed_conviction_requires_core_confirmation", node: "ASM" }
+    { stage: "Call", name: "Computed Key-1 & collapsed risk haircut", cond: "`revenue_acceleration` live; `share_creep` co-live with `dilution_clock`", out: "Key-1 conviction WARMS alone and ARMS with a Key-2 breakout (`revenue_accel_key` and the core-confirmation dial can change that; both off by default); confidence takes ONE haircut per `Kind.DILUTION_RISK` (the max score)", dial: "CallConfig.revenue_accel_key, computed_conviction_requires_core_confirmation", node: "ASM" }
   ],
   codeRows: [
-    { resp: "Nightly step 1b, failure tracking & Admin Nightly issues", mod: "backend/pipeline/daily.py, fundamentals_failures.py, nightly_issues.py, agent_tools/views/admin/status.py", sym: "_refresh_fundamentals, PassMemo, record_on_artifact, consecutive_failures, EVALUATED_KEY", node: "T_NIGHT" },
+    { resp: "Nightly step 1b, failure tracking & Admin Nightly issues", mod: "backend/pipeline/daily.py, fundamentals_failures.py, nightly_issues.py, agent_tools/views/admin/status.py", sym: "_refresh_fundamentals, PassMemo, pass_outcomes, assess, histories, last_failures, newly_missing, no_facts, FundamentalsPage, EVALUATED_KEY", node: "T_NIGHT" },
     { resp: "Concurrent prefetch pool, PassMemo, serial writer & CLI", mod: "backend/pipeline/ingest_fundamentals.py", sym: "ingest_fundamentals_for_securities, _prefetch_companyfacts, _readers, _Settled", node: "PREF_PLAN" },
     { resp: "Onboarding tail, nightly extraction, backfill CLI & Workbench", mod: "backend/pipeline/onboarding.py, nightly_extraction.py, extract_values.py, app/deps.py, app/routers/workbench.py", sym: "TAIL_LEGS, run_nightly_extraction, get_platform_sec_client, extract_scoring_facts", node: "T_ONB" },
     { resp: "Filing-gated cache client, .404 negative cache, SEC budget", mod: "backend/ingest/edgar/client.py, ingest/sec_budget.py", sym: "EdgarClient, _FILING_GATED_PREFIXES, CachedNotFound, InvalidBody, would_fetch", node: "D_MODE" },
