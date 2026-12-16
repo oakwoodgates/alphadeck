@@ -1,27 +1,10 @@
-"""§2.5 (core) + §3.3 (flip) — the grade-aware structural DE-ARM (R10/R11/R12).
+"""The grade-aware structural de-arm: two RISK detectors emitting ``Kind.BREAKDOWN``.
 
-The exit half ``CALL_LOGIC`` §2 spec'd but never had a detector: *"a genuine breakdown de-arms only via a
-``breakdown`` risk-signal detector (M4a) — price-signal logic stays in detectors, never in the pure
-assembler."* Two RISK detectors, one per grade of arm:
-
-  * **core (R10)** — a close below the **200-day SMA** (the long base) de-arms a CORE hold. NEVER the first
-    pullback: the 200d level is exactly what separates a shallow dip (a ~20% pullback that HOLDS the 200d)
-    from a structural break, and a regime gate (the last price-vs-200d cross was DOWNWARD) keeps a chronic
-    downtrend that was never above its 200d from firing (honest loudness / #7).
-  * **flip (R11)** — a close back below the **8-day breakout base** the flip entry cleared de-arms a FLIP
-    entry. The mirror of ``volume_breakout``: it reads the SAME 8-day base (and freshness window) the arm
-    cleared, so it only fires while there is a live flip breakout to fall back from.
-
-Each emits ``role=risk_signal, kind=Kind.BREAKDOWN`` carrying **which grade it de-arms** on the
-``SignalEvent.dearm_grade`` PROPERTY (core-breakdown -> CORE, flip-breakdown -> FLIP). The assembler reads
-that property to make its veto grade-aware (a flip-style fast breakdown can never shake a core hold; a core
-structural break de-arms the core hold even inside its ``arm_until`` window) — no per-kind branch (the
-through-line). The de-arm reads as a **signal-validity** event (advisory), never a sell instruction (#4/#5).
-
-Pure bar math over the point-in-time price view, so it runs identically live and in replay (no new fact
-table — the same ``fact_price_eod`` ``volume_breakout`` / ``breakout_52w`` / ``sma_position`` already read).
-The break is a STATE (close below the level), not a one-day cross event, so a de-armed hold stays de-armed
-while price is below the base rather than silently re-arming the moment a cross event decays.
+Core: a close below the 200-day SMA, reached by a downward cross, de-arms a CORE hold (a chronic
+downtrend never above the line does not fire). Flip: a close back below the 8-day base a recent
+``volume_breakout``-style breakout cleared de-arms a FLIP entry. Each states the grade it de-arms on
+``SignalEvent.dearm_grade``, which the assembler reads (invariant #14). A de-arm is never a sell
+instruction.
 """
 
 from __future__ import annotations
@@ -58,14 +41,9 @@ def _sma_series(closes: list[float], window: int) -> list[float | None]:
 def _last_downcross_date(
     dates: list[date], closes: list[float], sma: list[float | None]
 ) -> date | None:
-    """The DATE of the most recent price-vs-SMA cross, IF that cross was DOWNWARD (above -> below) and has
-    not since been reclaimed — else None. This is the structural BREAK's own event date (like a breakout's
-    bar date), so the de-arm can be anchored to WHEN the base broke, not to the query ``asof``.
-
-    None-SMA bars and exact touches (close ON the line) are skipped. Returns None when price never crossed
-    (a chronic downtrend never above its 200d — #7 honest loudness) or when the last cross was UPWARD (price
-    reclaimed the line — no live break). The returned date is what lets the assembler enforce that a break
-    POST-DATES the arm (a give-back after the entry), never a break already true at the arming bar.
+    """The date of the most recent price-vs-SMA cross if it was DOWNWARD, else None (never crossed,
+    or the last cross was upward). None-SMA bars and exact touches are skipped. The date anchors the
+    de-arm to when the base broke, so the assembler can require the break to post-date the arm.
     """
     prev = 0
     last: tuple[date, int] | None = None  # (cross date, sign after the cross)
@@ -90,13 +68,9 @@ def core_score(
     asof: date,
     cfg: CallConfig = DEFAULT_CONFIG,
 ) -> SignalEvent | None:
-    """Pure CORE breakdown over ascending EOD bars (last bar = the asof bar), or None.
-
-    Fires when the latest close is below the 200-day SMA (the structural break) AND the name reached that
-    state by crossing DOWN from above (a genuine break, not a chronic downtrend). The event is fire-dated at
-    the DOWNWARD-CROSS bar (when the base actually broke), NOT the query ``asof`` — so the assembler can
-    enforce that a break POST-DATES the arm (a give-back after the entry, never a condition already true at
-    the arming bar). Declines (returns None, #9) rather than fabricate a 200d SMA on less than ~a year of tape.
+    """Pure CORE breakdown over ascending EOD bars, or None: the latest close is below the SMA and
+    got there by a downward cross. Dated at the cross bar, not ``asof``. Returns None with fewer
+    than ``cfg.breakdown_core_min_bars`` bars rather than fabricate an SMA.
     """
     bars = [b for b in bars if b.get("close") is not None]
     if len(bars) < cfg.breakdown_core_min_bars:  # can't honestly compute a 200d SMA (#9)
@@ -145,12 +119,9 @@ def core_score(
 def _recent_flip_base(
     bars: list[dict[str, Any]], closes: list[float], asof: date, cfg: CallConfig
 ) -> tuple[float, date] | None:
-    """The 8-day base high of the most recent ``volume_breakout``-style breakout still inside the flip
-    liveness window, plus that breakout's bar date — the base the live flip arm cleared (R11). None when no
-    such breakout is in the window (so there is no live flip to de-arm). Reads the SAME 8-day base +
-    freshness dials the breakout cleared, so the breakdown is exactly its mirror — including the breakout's
-    window UNIT (F4's dormant ``breakout_alpha_liveness_unit``): ``breakout_window`` is the one resolver both
-    read, so a breakdown can never count on another clock than the breakout it watches."""
+    """``(base_high, breakout_date)`` for the most recent breakout still inside the flip liveness
+    window, or None. Uses the breakout's own dials and ``breakout_window`` so the breakdown counts
+    on the same clock as the breakout it watches."""
     earliest = max(cfg.breakout_base_window, cfg.breakout_return_days)
     window = breakout_window(cfg)
     for i in range(len(bars) - 1, earliest - 1, -1):
@@ -172,11 +143,8 @@ def flip_score(
     asof: date,
     cfg: CallConfig = DEFAULT_CONFIG,
 ) -> SignalEvent | None:
-    """Pure FLIP breakdown over ascending EOD bars (last bar = the asof bar), or None.
-
-    Fires when a recent 8-day breakout (still inside its flip liveness window) has been given back — the
-    latest close has fallen back below the base high that breakout cleared (R11). No recent breakout, or
-    price still above the base it cleared, -> None.
+    """Pure FLIP breakdown over ascending EOD bars, or None: a recent breakout still inside its
+    liveness window has been given back (the latest close is below the base high it cleared).
     """
     bars = [b for b in bars if b.get("close") is not None]
     need = max(cfg.breakout_base_window, cfg.breakout_return_days, cfg.breakout_min_base_bars) + 1
@@ -224,14 +192,8 @@ def detect_core(
     asof: date,
     cfg: CallConfig = DEFAULT_CONFIG,
 ) -> SignalEvent | None:
-    """Core structural de-arm (200d SMA break). Reads EOD bars via the point-in-time view; the assembler's
-    grade-aware veto applies it only to a CORE hold (R12).
-
-    MASTER SWITCH (``breakdown_dearm_enabled``) — **DEFAULT ON since the operator's "go honest" flip,
-    2026-08-15** (shipped OFF; measured on the lab first — see the dial's comment in ``domain/config.py``).
-    Explicitly OFF it still no-ops (nothing enters the stream / counter-case / de-arm path), which is what
-    the goldens recorded pre-flip. Stays REGISTERED either way (the registry-list tests expect it). The
-    pure ``core_score`` is UNGATED (the math is testable independent of the switch)."""
+    """Core structural de-arm from the point-in-time view. No-ops when
+    ``cfg.breakdown_dearm_enabled`` is False; ``core_score`` is ungated."""
     if not cfg.breakdown_dearm_enabled:
         return None
     bars = pit.price_history(security_id, lookback_days=cfg.breakdown_core_lookback_days)
@@ -244,19 +206,10 @@ def detect_flip(
     asof: date,
     cfg: CallConfig = DEFAULT_CONFIG,
 ) -> SignalEvent | None:
-    """Fast flip de-arm (8-day breakout-base break). Reads EOD bars via the point-in-time view; the
-    assembler's grade-aware veto applies it only to a FLIP entry (R12).
-
-    MASTER SWITCH (``breakdown_dearm_enabled``) — **DEFAULT ON since 2026-08-15** (the same gate as
-    ``detect_core`` — see it); explicitly OFF it no-ops and the live app emits no flip-breakdown. The
-    pure ``flip_score`` is UNGATED.
-
-    SCOPE (``breakdown_dearm_scope``, DORMANT — default ``"all"``, byte-identical): ``"core_only"`` keeps
-    the structural 200d de-arm and no-ops THIS one, so H3 can measure the fast flip de-arm's contribution
-    on its own. The gate sits HERE, beside the master switch, for the master switch's own reason: a
-    suppressed breakdown never enters the event stream, so it leaves no counter-case and no confidence
-    haircut either. Suppressing it in the assembler instead would de-arm nothing while still darkening the
-    card — a third behavior nobody asked to measure."""
+    """Fast flip de-arm from the point-in-time view. No-ops when ``cfg.breakdown_dearm_enabled`` is
+    False or ``cfg.breakdown_dearm_scope`` is ``"core_only"``; gating here keeps a suppressed
+    breakdown out of the event stream, so it leaves no counter-case either. ``flip_score`` is
+    ungated."""
     if not cfg.breakdown_dearm_enabled or cfg.breakdown_dearm_scope == "core_only":
         return None
     bars = pit.price_history(security_id, lookback_days=cfg.breakout_lookback_days)
@@ -274,7 +227,7 @@ def horizons_flip(cfg: CallConfig) -> dict[str, int | None]:
     return {"fact_price_eod": cfg.breakout_lookback_days}
 
 
-# S5 — both are price-path triggers, held on split night (an unadjusted forward split reads as a crash)
+# Both are price-path triggers, held on split night (an unadjusted forward split reads as a crash)
 DETECTOR_CORE = register_detector(
     Detector(
         name=DETECTOR_CORE_NAME,

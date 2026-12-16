@@ -1,12 +1,10 @@
-"""The replay / backtest harness (Phase 1, the trust instrument).
+"""The replay / backtest harness.
 
-Sweeps an as-of date across history, runs the REAL call pipeline (the same detectors + ``assemble_call``
-that serve live, via ``pipeline.core.assemble_from_pit``) over the bitemporal facts known as-of, records the
-per-thesis call timeline, then — in a STRICTLY SEPARATE pass — scores the recorded calls against realized
-forward prices. The fact source is the only thing that differs from live: a ``ReplayPointInTimeData`` reads a
-Parquet mirror (rebuildable, non-authoritative) through DuckDB, parity-tested against ``db.bitemporal.as_of``.
+Sweeps an as-of date across history and runs the live call pipeline
+(``pipeline.core.assemble_from_pit``) over the facts known as-of, then scores the recorded calls
+against realized forward prices in a separate pass. Facts come from ``ReplayPointInTimeData``, which
+reads a Parquet mirror through DuckDB.
 
-The lookahead boundary is structural: the replay pit is as-of-capped (constructor-bound), the scorer's
-``RealizedPrices`` is forward-windowed, and the two are disjoint reader types that never share a read path.
-See ``docs/REPLAY.md``.
+Lookahead is kept out by type: the replay pit is capped at its as-of, the scorer's
+``RealizedPrices`` reads only forward, and the two never share a read path. See ``docs/REPLAY.md``.
 """

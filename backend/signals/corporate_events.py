@@ -1,20 +1,10 @@
-"""Shared helpers for the 8-K item-code family (Band 03 S3) — used by BOTH corporate detectors.
+"""Shared helpers for the 8-K item-code tape, used by ``corporate_catalyst`` and ``corporate_risk``.
 
-``corporate_catalyst`` (trigger side) and ``corporate_risk`` (risk side) read the same
-``fact_corporate_event`` tape through the same policy map (``CallConfig.corporate_event_items``);
-this module holds the one item-matching walk and the display labels so the two sides cannot drift.
-(Unlike the insider buy/sell pair — which deliberately duplicate-with-pointer because they must not
-couple — these two ship as one family over one table; sharing is the point.)
-
-SUCCESSION REPORTS ARE STORED, NEVER READ (operator decision, 2026-10-17). The tape also stores a
-successor issuer's 8-K12B / 8-K12G3 / 8-K15D5 (``domain/edgar_forms.SUCCESSION_8K_FORMS``, #9), whose
-items describe the reorganization itself (3.01 = the listing transfer, 5.02 = the carried-over officers).
-``event_facts`` drops them by FORM — never by item — and every detector over this tape reads through it
-(``live_policy_items`` does, so both sides do), on the live and the replay engine alike (they share these
-functions; only the row source differs). A future reader of this tape (the deferred cadence counter)
-must read through ``event_facts`` too.
-
-Deterministic throughout (#3): form / item-code set membership + date arithmetic, nothing else.
+Both sides read ``fact_corporate_event`` through ``CallConfig.corporate_event_items``; this module
+holds the one item-matching walk and the display labels so the sides cannot drift. Succession
+reports (8-K12B / 8-K12G3 / 8-K15D5) stay stored but are never read: their items describe the
+reorganization itself. ``event_facts`` drops them by form, and every reader of this tape must go
+through it. Deterministic (invariant #3).
 """
 
 from __future__ import annotations
@@ -31,7 +21,7 @@ from signals.common import entry_signal_is_live
 # never policy: firing/grading/scoring read only the policy map. Codes outside this dict label as
 # the bare code (honest, never a guess).
 ITEM_LABELS: dict[str, str] = {
-    "1.01": "material definitive agreement",  # still a valid tape item (display name kept); no longer fires
+    "1.01": "material definitive agreement",  # a stored tape item; not in the default policy map
     "5.02": "officer/director departure or appointment",
     "3.01": "listing-deficiency notice",
     "3.02": "unregistered equity sales (dilution)",
@@ -46,10 +36,9 @@ def item_label(item: str) -> str:
 
 
 def filed_date(fact: dict[str, Any]) -> date:
-    """The date a card's "(filed …)" words show for a filing fact (8-K, 13D/G): SEC's FILING date, the stored
-    ``filed`` column — never the re-dated ``valid_from`` (F7 dates the fire by the acceptance's market day, so an
-    evening filing fires the night before its filing date; the label keeps saying what SEC says). A row with no
-    ``filed`` (a raw-row test input) falls back to ``valid_from`` — identical before F7."""
+    """The date a card's "(filed …)" words show for a filing fact: SEC's filing date (the ``filed``
+    column), never ``valid_from``, which is the acceptance's market day. Falls back to
+    ``valid_from`` when ``filed`` is absent."""
     return fact.get("filed") or fact["valid_from"]
 
 
@@ -66,17 +55,10 @@ def live_policy_items(
     cfg: CallConfig,
     role: Role,
 ) -> list[tuple[dict[str, Any], str, CorporateEventItemPolicy]]:
-    """The as-of-LIVE (fact, item, policy) triples for one side of the policy map.
-
-    A fact contributes one triple per policy-mapped item it carries whose per-item liveness window
-    (anchored on the PUBLIC date — ``valid_from``: since F7 the acceptance's market day, else ``filed``)
-    still covers ``asof``; unmapped items and
-    NULL (unresolved) items contribute nothing — they stay on the tape (#9), the cut just doesn't
-    read them. A succession report (8-K12B / 8-K12G3 / 8-K15D5) contributes nothing either, whatever
-    its items (``event_facts``). ``valid_from <= asof`` is already guaranteed by the as-of read;
-    re-checked here so a caller feeding raw rows (the pure ``score`` tests) gets the same honesty.
-    Output order is the input fact order (the as-of read's); callers pick deterministically via
-    explicit sort keys.
+    """The live (fact, item, policy) triples for ``role``: one per policy-mapped item whose liveness
+    window, anchored on ``valid_from``, covers ``asof``. Unmapped items and succession reports
+    contribute nothing. ``valid_from <= asof`` is re-checked for callers passing raw rows. Output
+    keeps the input fact order.
     """
     out: list[tuple[dict[str, Any], str, CorporateEventItemPolicy]] = []
     for f in event_facts(facts):

@@ -1,28 +1,8 @@
-"""The run's own episode LEDGER — the per-thesis drill-down, in the Scoreboard's exact vocabulary.
+"""A run's episode ledger: the per-thesis rows behind its pooled numbers, in Scoreboard models.
 
-A pooled report answers "does the algorithm behave sensibly"; it deliberately carries no thesis
-identifier at all. The question it cannot answer is "show me the rows behind that number", and that
-question has to be answerable or the pooled view is unfalsifiable. So a run also writes a LEDGER: the
-same episodes, grouped by thesis, scored, with the WHY at the arm.
-
-**It reuses the Scoreboard's models rather than inventing parallel ones.** ``ReplaySnapshot`` /
-``ReplayThesisHistory`` / ``ScoredEpisode`` already describe exactly this — replayed episodes with the
-record-honesty flags — and ``scoreboard.replay_snapshot.build_snapshot`` already composes them (the
-censoring rule, the maturity rule, the triggers-at-arm join). Re-deriving those rules here is precisely
-how two surfaces come to disagree about which episodes are eligible, so this module calls that function
-and adds only what a backtest has and a replay snapshot does not: its own banner, and the security
-identity resolved AT RUN TIME.
-
-**Identity is baked in, not resolved at serve time.** The Scoreboard's replay route joins its artifact
-to today's ``security_master`` for tickers. A backtest run is immutable and addressable — a run id in a
-PR description means one set of numbers forever — so the names it reports are resolved once, by the
-writer that holds the DB connection, and travel with the artifact. The serving route then needs no
-database at all, which is what keeps it a pure artifact reader.
-
-**This is a DRILL-DOWN, never a ranking.** Grouping by thesis is how a reader checks a pooled number
-against its rows. Ordering theses by outcome would turn the same grouping into a leaderboard, which
-tests the IDEA rather than the timing and is an invariant #4 violation. The rows are therefore ordered
-by name, the banner says so, and a test pins it.
+Built by ``scoreboard.replay_snapshot.build_snapshot`` so both surfaces share one eligibility rule;
+this adds a banner and security identity resolved at run time, so the served artifact needs no
+database. A drill-down, never a ranking: theses are never ordered by outcome (invariant #4).
 """
 
 from __future__ import annotations

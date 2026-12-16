@@ -1,32 +1,10 @@
-"""JOIN DATES (editions S1) — the night each company is taken to have entered each thesis's basket.
+"""Join dates: the night each company is taken to have entered each thesis's basket.
 
-An edition re-runs a thesis only over the nights a company was actually in it. ``basket_member`` has no
-time axis (full-replace on promote), so the join date is DERIVED, never stored on the member:
-
-- **Exact** — the ``taken_at`` of the first ``basket_snapshot`` (migration 0043) that contains the company.
-  That covers every company added by a promote after the 0043 deploy, including the whole first roster of
-  a thesis created after it.
-- **Estimated** — only the members of a 0043 DEPLOY-SEED snapshot (the roster as it stood when the
-  snapshot table was created) predate the snapshot record, so their join date is unknowable and is
-  estimated by the operator's rule (option A, 2026-10-19): the night we first pulled that company's data,
-  never earlier than the thesis's creation. Then two refinements the operator signed off (2026-10-20):
-
-  * **own batch** — a company pulled earlier for ANOTHER thesis would otherwise collapse onto this
-    thesis's creation date, which can sit weeks before this thesis's own companies arrived. It takes the
-    date this thesis's own companies (those first pulled on/after its creation) first arrived instead.
-  * **card proof** — a recorded call-of-record card naming the company on this thesis is proof it was
-    there that night, so the estimate never sits AFTER the first card that names it.
-
-  And one cap: a seed member was demonstrably in the basket when the seed snapshot was taken, so its
-  estimate is never later than that.
-
-NO LOOKAHEAD (#1): every input is read as known at ``known_by`` (a system-time watermark — the edition's
-cut): snapshots taken, facts recorded and cards recorded after it are invisible, so an edition's join dates
-are fixed at its cut and reproducible later (the store is append-only).
-
-``first_pull`` reads PRICE and INSIDER rows only. A price row stamped before its own bar date + 1 day is the
-one-shot historical backfill's backdated stamp, not a pull, and is skipped; fundamentals are skipped
-entirely (their ``recorded_at`` is backdated to ``valid_from``, D3a). Read-only throughout.
+``basket_member`` has no time axis, so the join date is derived. Exact: the first
+``basket_snapshot`` holding the company. Estimated (a seed member, or no snapshot): the first price
+or insider pull, or the thesis's own batch when pulled before the thesis existed; never after the
+first card naming it or the seed snapshot, never before the thesis's creation. Inputs are read as
+known at ``known_by``.
 """
 
 from __future__ import annotations
@@ -80,8 +58,8 @@ class ThesisRoster:
 
 @dataclass(frozen=True)
 class Entry:
-    """One company's join date on one thesis. ``estimated`` = derived by the option-A rule (a seed
-    member); ``method`` names the rule that produced the date; ``evidence`` the inputs it read."""
+    """One company's join date on one thesis. ``estimated`` = not from a snapshot; ``method`` names
+    the rule that produced the date; ``evidence`` the inputs it read."""
 
     thesis_id: UUID
     security_id: UUID
@@ -330,9 +308,8 @@ def derive_all(
 
 
 def report(conn: psycopg.Connection, *, known_by: datetime) -> str:
-    """The operator-facing list: per thesis, how many join dates are exact / estimated, by which rule, the
-    span, and whether today's basket equals the latest snapshot (G1's sanity check: "no basket changed
-    since the seed" must be a fact, not a broken snapshot writer)."""
+    """The operator-facing list: per thesis, how many join dates are exact or estimated, by which
+    rule, the span, and whether today's basket equals the latest snapshot."""
     rosters, entries = derive_all(conn, known_by=known_by)
     with conn.cursor() as cur:
         cur.execute("SELECT id, name FROM thesis")

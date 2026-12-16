@@ -1,9 +1,9 @@
 """RSI(14): Wilder's relative strength index of the close, and its last crossings of the two guide levels.
 
-Display-only tape context, read off the indicator kernel (``indicators``) so this chip, the Ticker Lookup tape
-figure and the per-name indicator read print the same number for the same bar. The number is a literal reading of
-the tape and the events are worded literally ("RSI(14) crossed below 30"), stamped with the bar they printed on.
-No headline: a headline is hoisted into the name panel's top strip, and this reading stays quiet (invariant 7).
+Display-only tape context, read off the indicator kernel (``indicators``) so every surface that
+reads RSI prints the same number for the same bar. Events are worded literally ("RSI(14) crossed
+below 30") and stamped with the bar they printed on. No headline: the reading stays quiet
+(invariant 7).
 """
 
 from __future__ import annotations

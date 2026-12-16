@@ -1,26 +1,8 @@
-"""POOLED analysis — the algorithm as the unit, never the thesis.
+"""Pooled analysis: the timing algorithm as the unit, never the thesis.
 
-The operator's reframe, and it is the safer frame as well as the truer one: the question is "globally, does
-the timing algorithm behave sensibly", not "does it behave on this thesis". Pooling episodes across every
-thesis tests the ALGORITHM. Slicing outcomes by thesis tests the THESIS, which is the leaderboard trap and
-a #4 violation — the platform is opinionated about timing and deferential about the idea, and a screen that
-ranked theses by realized return would quietly stop being deferential.
-
-So Q4 is enforced STRUCTURALLY here rather than by convention: `PooledReport` has no thesis field, the
-slices are by ALGORITHM only (Key-1 source x confirmation grade x co-arm bucket x close reason), and a test
-walks the serialized payload looking for any thesis identifier. A per-thesis view is reachable only as a
-single-thesis drill-down on the surface, from the run's own ledger — never from this report.
-
-Two further honesty rules carried from the spec:
-
-- **Every metric reports its two nulls beside it.** An absolute number on a hindsight universe is not
-  evidence; the same number against random timing and random names on the same universe is.
-- **Every metric reports its n and an `insufficient_n` flag**, and effective n is far below the episode
-  count because 82% of episodes armed alongside a co-member. The co-arm slice is what makes that visible
-  rather than assumed.
-
-FIRING DIAGNOSTICS carry no outcome at all — counts, arm density, trigger mix, close reasons. They are the
-half of this report that has no hindsight risk, and they are what catches a broken detector.
+Slicing outcomes by thesis would rank theses (invariant #4), so ``PooledReport`` carries no thesis
+field and slices only by algorithm dimensions (``SLICE_KEYS``). Every metric reports its n, an
+``insufficient_n`` flag and its two nulls beside it. Firing diagnostics carry no outcome at all.
 """
 
 from __future__ import annotations
@@ -40,12 +22,8 @@ SLICE_KEYS: tuple[str, ...] = ("key1_source", "confirmation_grade", "co_arm_buck
 #: WHICH excess-over-basket is the headline — ONE place, and the report carries the answer so the surface
 #: reads it rather than deciding for itself.
 #:
-#: The median, since B: the mean is what an equal-weight basket POSITION earned, and one moonshot in a
-#: twenty-name basket moves it by a twentieth of its own move while leaving the typical member where it
-#: was. "The algorithm beat the basket" off the mean can therefore mean "the algorithm missed the one name
-#: that carried the theme". The median asks what the algorithm beat the TYPICAL name by, which is the same
-#: question the name-selection null asks and is the one a timing platform has to answer. Both are always
-#: reported; only the order and the emphasis change.
+#: The median: one outlier member moves the basket mean but not the typical member, and the median
+#: asks the same question as the name-selection null. Both are always reported.
 HeadlineExcess = Literal["median", "mean"]
 HEADLINE_EXCESS: HeadlineExcess = "median"
 
@@ -82,11 +60,9 @@ class MetricWithNulls(BaseModel):
     claim: str
     actual: Stat
     #: against the basket's equal-weight MEAN move — what an equal-weight basket position earned.
-    #: UNCHANGED by B: same population, same arithmetic, same number.
     excess: Stat
-    #: against the basket's MEDIAN move — what the TYPICAL member did. The headline since B; see
-    #: `HEADLINE_EXCESS`. Empty on a report written before B, which is honest: those reports had no
-    #: median to quote.
+    #: against the basket's MEDIAN move — what the TYPICAL member did; see `HEADLINE_EXCESS`. Empty
+    #: on a report written before this field existed.
     excess_vs_basket_median: Stat = Field(default_factory=Stat)
     vs_timing: Stat
     vs_name: Stat
@@ -138,9 +114,8 @@ class PooledReport(BaseModel):
     null_draws: int = 0
     null_seed: str = ""
     min_n: int = MIN_N
-    #: which excess-over-basket this report is to be READ on. On the artifact rather than in the surface's
-    #: head, so a stored report says how it was meant to be read; a report written before B carries no
-    #: field and the surface falls back to "mean", which is what those reports were read under.
+    #: which excess-over-basket this report is to be READ on, stored so a report says how it was
+    #: meant to be read.
     headline_excess: HeadlineExcess = HEADLINE_EXCESS
     banner: str = ""
     metrics: list[MetricWithNulls] = Field(default_factory=list)

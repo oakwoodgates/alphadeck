@@ -1,30 +1,10 @@
-"""V2 W6c: a card's own counting catalyst entries, read into ITS call (the signed rule, ``docs/CALL_LOGIC.md`` §3c).
+"""A card's own counting catalyst entries, read into its call (``docs/CALL_LOGIC.md``).
 
-An entry on a card's catalyst list counts toward that card's call only when the operator switched it on with a grade
-and a citation (``fact_thesis_catalyst``, written only by ``repositories.thesis_catalyst_repo``). This module is the
-PURE read side: no connection, no clock, no network. Time is the point-in-time view's ``asof`` / ``known_at``: the
-as-of read already returns, per entry, the newest version saved by the night it shows (invariant 1, R5), and
-``counting_entries`` keeps the ones whose switch is on.
-
-How an entry reaches the call, without a new detector or a new detector signature:
-
-- **Naming members (R3).** ``pipeline.core.assemble_from_pit`` wraps the card's point-in-time view ONCE in
-  ``ThesisCatalystView`` (the ``signals.split_hold.HeldPriceView`` pattern). Its ``catalyst_facts(security_id)``
-  returns the platform's company catalysts unchanged and first, plus one fact per entry naming that security,
-  shaped like a ``fact_catalyst`` row. The catalyst detector (``signals.catalyst_conviction``) then reads the
-  entry exactly as it reads a platform catalyst: the same ``Kind.CATALYST`` event, the same core / flip scores and
-  the same liveness. Each card builds its view from its OWN id, so an entry can never reach another card, even one
-  holding the same company; another workspace's rows are never read (``domain.scopes``).
-- **Naming no member (R4, operator decision N1 (a)).** ``whole_card_facts`` hands the card's whole-card entries to
-  the theme conviction (``signals.theme_conviction``), whose eligibility and FLIP cap are unchanged: it reaches only
-  a voting member with a live volume-backed confirmation and no conviction of its own. It never reaches a
-  per-member read.
-- **Silent links and a meta index card (R10)** need nothing here: ``voting_thesis`` has already removed the rows the
-  call must not hear before any member is asked for, so an entry naming a silent member is never read.
-
-The source an operator entry carries is ``thesis_catalyst`` (its citation as the ref, the entry id and the night it
-counts from in the detail): the recorded card shows where the trigger came from in its existing provenance and
-gains no field (operator decision N8 (a)).
+Pure read side of ``fact_thesis_catalyst``: no connection, clock or network. An entry naming
+members reaches the catalyst detector through ``ThesisCatalystView``, shaped like a
+``fact_catalyst`` row; an entry naming none becomes a theme-conviction fact (``whole_card_facts``).
+Each card builds its view from its own entries, so an entry never reaches another card. Provenance
+source is ``thesis_catalyst``, with the citation as the ref.
 """
 
 from __future__ import annotations
@@ -74,8 +54,7 @@ def member_fact(entry: dict[str, Any]) -> dict[str, Any]:
 
 def whole_card_facts(entries: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     """The whole-card entries (no member named) as theme-conviction facts, the shape the theme broadcast has always
-    read: ``valid_from``, ``horizon_end``, ``grade``, ``label``, ``source``, ``source_ref``. The one converted
-    theme row (migration 0213) reads back exactly the dict its old table gave (``source`` ``ratified``).
+    read: ``valid_from``, ``horizon_end``, ``grade``, ``label``, ``source``, ``source_ref``.
     """
     return [
         {

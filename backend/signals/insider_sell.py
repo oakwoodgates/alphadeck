@@ -1,64 +1,11 @@
-"""Insider-selling cluster risk (Band 03, Slice S1) — the risk-side mirror of ``insider_conviction``.
+"""Insider-selling cluster risk: the risk-side mirror of ``insider_conviction``.
 
-A RISK signal (never an entry trigger): clustered DISCRETIONARY open-market sales (Form 4 code ``S``)
-by insiders feed the counter-case and a setup-strength haircut — and nothing else. Per the
-literature's asymmetry (people sell for many reasons — diversification, taxes, a house — while they
-buy for one), sales are weak predictors: the score is CAPPED at ``insider_sell_max_score``, strictly
-below ``risk_block_severity``, so a sell cluster can NEVER withhold an arm in v1 (operator decision 1,
-2026-08-16). Grade-blind like dilution (``grade=None``, no ``dearm_grade`` — this is not a de-arm).
-
-Screens (each one recall-safe on the CALL only — every row STAYS in ``fact_insider_txn`` and the raw
-display tape, ``signals/display/insider_flow.py``, which shows sells unscreened; #9):
-
-- **10b5-1 planned sales** (``aff_10b5_1 is True``) are near-noise and are screened OUT of the
-  cluster, with the excluded count + $ NAMED in the label/provenance (#6). ``None`` (unknown — the
-  pre-Dec-2022 norm) is KEPT: absence must never assert "planned" *or* "discretionary", and on the
-  risk side keeping unknowns errs cautious (a louder counter-case). This is the first reader of the
-  tri-state flag migration 0022 captured; the BUY detector still does not read it.
-- **Non-common securities** (a sale of the issuer's preferred, notes, warrants or rights, named so by the
-  row's own ``security_title``: ``domain.insider_instrument``, rule ``2026-12-insider-non-common-and-above-high``)
-  are not supply of the common line: screened out, named in the label and detail only when present. A NULL
-  title is kept. The SAME predicate the buy side and the display flow read (one shared domain module).
-- **Issuer self-filings** (the company transacting its own stock — buyback/treasury/ADR mechanics)
-  are never personal insider supply; same identity screen as the buy side.
-- **Foreign/ordinary rows mis-filed on an ADR's tape** (a dual-listed issuer's home-market ordinary
-  sale — 2330.TW under the TSM ADR) are the WRONG instrument, screened out the same way as the buy
-  side (``_is_foreign_ordinary``, S2c). Positive + keep-when-ambiguous: only a title that names the
-  declared foreign symbol is screened; a depositary title / no foreign symbol / NULL title is KEPT.
-- **Below-day's-low sales** are discounted registered secondaries — real supply, but a *different*
-  risk family (the dilution tape's future job), not open-market selling pressure; set aside, named.
-  No above-high screen (the buy side's forward-split rationale, mirrored).
-- **Implausible rows** (> ``insider_max_plausible_txn_usd``) are bad source data (#3).
-- **Internal transfers** — a sale matched to a buy between LINKED filers (the read's ``INTERNAL_TRANSFER`` tag,
-  ``domain.insider_internal_transfers``: James Kim's AMKR shares "distributed" to his children's Sujoda
-  Investments, and Agnes Kim's "By Spouse" report of it) are never insider supply; screened out and NAMED
-  ("; 2 internal-transfer txns ($37,999,990) screened"). A private sale to an unrelated buyer is not tagged.
-
-**Joint reports arrive already counted once.** A sale several persons reported in separate filings (a fund and
-its partner, a spouse "By Spouse") is collapsed at READ, before this detector sees it
-(``domain.insider_joint_reports``, inside the shared resolver seam): one row, one seller, one $ amount. The
-survivor carries its co-reporters' roles (``roles_of`` — seniority unchanged) and filings (cited in the
-provenance), and the label names it ("counted once: A / B (joint report)").
-
-Freshness is DETECTOR-ENFORCED: the assembler never ages risk signals (``active_risk`` has no
-liveness filter), and a sell cluster is the first event-shaped risk needing an explicit window — a
-cluster whose anchor is older than ``insider_sell_liveness_days`` drops out of the re-derived stream
-(``entry_signal_is_live``, the shared inclusive helper), so replay stays honest.
-
-MASTER SWITCH (``insider_sell_enabled``) — **DEFAULT ON since the operator flip of 2026-08-19**, on
-the sig-lab pass (shipped OFF as operator decision 2). Measured safe on real prod data before the
-flip: 58 fires across 5 theses, ZERO arm-withholdings, ZERO de-arms — and "cannot withhold" is
-guaranteed BY CONSTRUCTION anyway (the score ceiling above sits strictly below
-``risk_block_severity``). The existing seeded goldens are additionally safe structurally: the
-committed seed Form 4s carry no code-S rows at all. ``detect`` remains GATED — set the dial False
-and it no-ops (registered either way); the pure ``score`` is UNGATED (the math stays testable), and
-``replay.run``'s ``--insider-sell`` / ``ALPHADECK_INSIDER_SELL`` set it explicitly for the backtest.
-
-The ``_is_senior`` / ``_norm_entity`` / ``_is_issuer_self`` / ``_is_foreign_ordinary`` (+ its
-``_norm_title`` / ``_ADR_TITLE_TOKENS``) helpers DUPLICATE the buy side
-(``signals/insider_conviction.py``) with this pointer rather than extracting a shared module: this
-slice explicitly does not touch the buy detector's OWN calibration decisions — the display seam's
-documented duplicate-with-pointer pattern. If the buy side's screens recalibrate, re-sync these by hand.
+A risk signal, never an entry trigger: clustered discretionary code-S sales feed the counter-case
+and a setup-strength haircut. The score is capped at ``insider_sell_max_score``, below
+``risk_block_severity``, so a sell cluster never withholds an arm. Only rows ``_screen`` keeps
+cluster. Freshness is enforced here, since the
+assembler never ages risks. ``detect`` is gated by ``insider_sell_enabled``; ``score`` is not. The
+identity and foreign-line helpers duplicate the buy side's; re-sync them by hand.
 """
 
 from __future__ import annotations
@@ -82,8 +29,8 @@ from signals.common import entry_signal_is_live, fired_signal, source_provenance
 from signals.registry import register_detector
 
 DETECTOR_NAME = "insider_sell"
-# the Form 4 codes this detector reads (open-market sales) — declared on the Detector so the R8-A amendment
-# classifier's signal code set is DERIVED from it (signals.horizons.insider_signal_codes)
+# the Form 4 codes this detector reads (open-market sales) — declared on the Detector so the
+# amendment classifier's signal code set is DERIVED from it (signals.horizons.insider_signal_codes)
 TXN_CODES: frozenset[str] = frozenset({"S"})
 
 # The screen buckets a code-S row can land in (exactly one each — deterministic attribution). Only
@@ -94,7 +41,7 @@ _PLANNED = "planned"  # aff_10b5_1 is True — a pre-planned 10b5-1 sale (near-n
 _SELF = "self"  # the issuer filing on itself — never personal insider supply
 _BELOW_LOW = "below_low"  # below the day's tape — a discounted secondary, a different risk family
 _IMPLAUSIBLE = "implausible"  # physically-impossible $ — bad source data (#3)
-_FOREIGN = "foreign"  # a home-market ordinary line mis-filed on the ADR's tape — the wrong instrument (S2c)
+_FOREIGN = "foreign"  # a home-market ordinary line filed on the ADR's tape — the wrong instrument
 # a sale of a NON-COMMON security of the issuer (preferred, notes, warrants, rights) by its own title
 # (domain.insider_instrument) — not supply of the common line. Its wire value is the bucket verbatim.
 _OTHER = OTHER_SECURITY
@@ -133,9 +80,8 @@ def _norm_entity(name: str | None) -> str:
 
 
 def _is_issuer_self(txn: dict[str, Any], issuer_name: str | None) -> bool:
-    # duplicated from insider_conviction._is_issuer_self (see module docstring): CIK equality is
-    # canonical (migration 0024); the name fallback covers rows ingested before the CIK capture. A
-    # missing CIK / name mismatch KEEPS the row (the one-directional failure mode, #9).
+    # duplicated from insider_conviction._is_issuer_self (see module docstring): CIK equality first;
+    # the name fallback covers rows without the CIK. A missing CIK / name mismatch KEEPS the row.
     oc, ic = txn.get("rpt_owner_cik"), txn.get("issuer_cik")
     if oc and ic and str(oc).strip().lstrip("0") == str(ic).strip().lstrip("0"):
         return True
@@ -157,12 +103,9 @@ def _norm_title(s: str | None) -> str:
 
 
 def _is_foreign_ordinary(txn: dict[str, Any]) -> bool:
-    """duplicated from insider_conviction._is_foreign_ordinary (see that docstring — the full derivation).
-
-    Is this SALE in the issuer's foreign/ordinary home-market line, mis-filed on its US ADR's tape? Screen
-    ONLY when the issuer declares a foreign trading symbol AND the title positively names it (a depositary
-    title, or no declared symbol / a NULL title, is KEPT — keep-when-ambiguous, #9). A pure per-row
-    predicate; the excluded sale STAYS on the tape + the display flow, only the CALL's cluster skips it.
+    """Duplicated from ``insider_conviction._is_foreign_ordinary``: is this sale in the issuer's
+    home-market ordinary line, filed on its US ADR's tape? A depositary title, no declared symbol or
+    no title is kept (#9).
     """
     fsym = txn.get("issuer_foreign_symbol")
     title = _norm_title(txn.get("security_title"))
@@ -180,19 +123,13 @@ def _screen(
     cfg: CallConfig,
     price_scale: Callable[[date], float] | None = None,
 ) -> str:
-    """Which bucket does this code-S row land in? Ordered most-structural first (implausible data, then
-    the wrong-INSTRUMENT foreign line, then a non-common security by its own title, then identity — the
-    issuer itself, then a transfer to a linked filer —
-    then price, then the plan flag) so a row tripping
-    several screens has ONE deterministic attribution. Absent price context only disables the below-low
-    screen — a sale with no day low is KEPT (recall-safe, #9: we cannot prove it was off-market). Note the
-    direction of error is inverted vs the buy side: over-screening SELLS makes the platform MORE bullish,
-    which is exactly why every set-aside is counted and named (#6). ``price_scale`` puts the as-traded
-    price on the tape's split scale first (S2, the buy side's ``_is_open_market_buy`` rule; absent = 1.0).
+    """The one bucket of this code-S row, by the first screen it trips: data, instrument, identity,
+    linked-filer transfer, price, then the plan flag. No day low or a filing-night row skips the
+    price screen. Over-screening sales reads more bullish, so every set-aside is named (#6).
     """
     if float(txn.get("usd") or 0.0) > cfg.insider_max_plausible_txn_usd:
         return _IMPLAUSIBLE
-    if _is_foreign_ordinary(txn):  # S2c: a home-market ordinary sale mis-filed on the ADR's tape
+    if _is_foreign_ordinary(txn):  # a home-market ordinary sale filed on the ADR's tape
         return _FOREIGN
     if is_other_security(txn):  # preferred / notes / warrants / rights by the row's own title
         return _OTHER
@@ -205,7 +142,7 @@ def _screen(
     price = txn.get("price")
     low = day_lows.get(txn.get("valid_from"))
     # a held row counted from its FILING NIGHT (domain.insider_holds) sits on a day that is not its trade day:
-    # the below-low screen cannot judge it and is skipped (rule 2026-11-insider-rows-dated-after-filing)
+    # the below-low screen cannot judge it and is skipped
     if price is not None and low is not None and not is_filing_night(txn):
         scale = price_scale(txn["valid_from"]) if price_scale is not None else 1.0
         if float(price) * scale < low * (1.0 - cfg.insider_offmarket_below_low_frac):
@@ -218,8 +155,8 @@ def _screen(
 def _score(n_distinct: int, total_usd: float, senior: bool, cfg: CallConfig) -> float:
     # Conservative, bounded — the buy-side _score idiom with the RISK CEILING as the clamp: a base
     # plus breadth (distinct sellers), a seniority bump, and dollar-total scaling, clamped to
-    # insider_sell_max_score (< risk_block_severity — operator decision 1: a sell cluster haircuts
-    # setup strength and feeds the counter-case; it can never withhold an arm in v1). The uncapped
+    # insider_sell_max_score (< risk_block_severity: a sell cluster haircuts setup strength and
+    # feeds the counter-case; it can never withhold an arm). The uncapped
     # sum tops out above the ceiling on purpose, so the clamp genuinely BINDS under an extreme
     # cluster (the ceiling test proves it) and lifting the ceiling later is a visible config diff.
     s = 0.25
@@ -240,27 +177,9 @@ def score(
 ) -> SignalEvent | None:
     """Pure: score a clustered discretionary open-market sell episode into a RISK SignalEvent (or None).
 
-    Reads only sales (code 'S'); never fires on buys. The screens (see ``_screen``) are supplied by
-    ``detect`` from the same point-in-time view the buy side uses; absent ``day_lows``/``issuer_name``
-    only disables that one screen (nothing over-excluded).
-
-    **Anchor selection (the walk — the buy side's mechanics, mirrored).** An episode is an anchor date
-    plus the kept sales inside ``[anchor - insider_sell_cluster_window_days, anchor]``. Every distinct
-    KEPT-sale date is a CANDIDATE anchor, walked newest → oldest; a candidate QUALIFIES iff its anchor
-    is inside the freshness window AND the episode clears every floor (total $, distinct sellers,
-    senior-required). The MOST RECENT qualifying episode fires — there is no grade axis on a risk, so
-    unlike the buy side there is nothing to prefer over recency. Freshness here is grade-INDEPENDENT,
-    so once a candidate anchor fails it every older one is staler and the walk stops.
-
-    Anchoring unconditionally on the single most-recent kept sale (the shape before this) let one lone
-    late sale RE-ANCHOR the episode onto itself, fail ``insider_sell_min_distinct``, and silence a
-    still-live multi-seller cluster — i.e. MORE insider selling read MORE bullish, the risk-side
-    mirror of the buy side's shadowed-CORE bug.
-
-    The event's ``asof`` is the chosen anchor (so the card's event_date and the freshness clock agree),
-    and the screened counts named in the label/provenance are framed on the CHOSEN episode's window
-    (planned/self/below-low/implausible rows falling inside ``[anchor - window, anchor]``) — the work
-    behind THIS cluster, not all history. UNGATED by the master switch (``detect`` holds the gate).
+    Code S only. Every kept-sale date is a candidate anchor, walked newest to oldest; the first that
+    is fresh and clears the $, distinct-seller and senior floors fires, dated at its anchor.
+    Screened counts are framed on that episode's window. Ungated by ``insider_sell_enabled``.
     """
     lows = day_lows or {}
     rows = [
@@ -379,7 +298,7 @@ def score(
         "self_filings_screened": len(self_w),
         "below_low_set_aside": len(below_low_w),
         "implausible_dropped": len(implausible_w),
-        "foreign_ordinary_screened": len(foreign_w),  # S2c: wrong-instrument rows off the ADR tape
+        "foreign_ordinary_screened": len(foreign_w),  # wrong-instrument rows off the ADR tape
     }
     if joint:  # only when present — a card without a joint report keeps its exact detail (no churn)
         detail["joint_reports_counted_once"] = sum(1 for t in cluster if t.get(JOINT_REPORTERS))
@@ -420,14 +339,9 @@ def detect(
     asof: date,
     cfg: CallConfig = DEFAULT_CONFIG,
 ) -> SignalEvent | None:
-    """Risk signal — clustered discretionary insider selling. Reads Form 4 sales via the
-    point-in-time view; from the SAME as-of view (no lookahead) it builds the below-low price screen
-    and the issuer-self identity screen, exactly like the buy side's ``detect``.
-
-    MASTER SWITCH — **DEFAULT ON since the operator flip of 2026-08-19** (shipped OFF as operator
-    decision 2): no-ops when ``cfg.insider_sell_enabled`` is off, so an explicit False still keeps
-    every sell event out of the stream / counter-case / setup strength. Stays REGISTERED either way
-    (the registry-list test expects it). The pure ``score`` is UNGATED."""
+    """Risk signal, clustered insider selling: Form 4 rows plus the day-low map, the security's name
+    and its split scale for ``score``'s screens. Returns ``None`` when ``insider_sell_enabled`` is
+    off; registered either way."""
     if not cfg.insider_sell_enabled:
         return None
     day_lows = {
@@ -447,14 +361,8 @@ def detect(
 def horizons(cfg: CallConfig) -> dict[str, int | None]:
     """The READ-HORIZON declaration (``signals/horizons.py``), from the SAME dials ``score`` runs with.
 
-    - ``fact_insider_txn`` — the anchor walk breaks at the first candidate older than
-      ``insider_sell_liveness_days`` (grade-independent, so every older one is staler) and an episode
-      gathers sales inside ``[anchor - insider_sell_cluster_window_days, anchor]``; the screened-bucket
-      counts are framed on that SAME window. The oldest row that can matter is therefore
-      ``asof - (liveness + cluster window)``.
-    - ``fact_price_eod`` — the SAME horizon, deliberately (the buy side's rule mirrored): the bars feed
-      ONLY the below-day-low screen, and a sale outside the walk is never scored, so its day-low is
-      never needed.
+    Both tables: ``insider_sell_liveness_days + insider_sell_cluster_window_days``, the oldest row
+    an episode can hold. The bars feed only the below-day-low screen.
     """
     days = cfg.insider_sell_liveness_days + cfg.insider_sell_cluster_window_days
     return {"fact_insider_txn": days, "fact_price_eod": days}

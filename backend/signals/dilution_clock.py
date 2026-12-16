@@ -1,10 +1,9 @@
-"""Dilution risk signal — convertible-note overhang (M4a-i).
+"""Dilution risk signal: the convertible-note overhang, computed once here (invariant #8).
 
-A RISK signal (never an entry trigger): it feeds the counter-case and a confidence haircut, and a
-*severe* overhang would withhold the Armed call on TIMING (the risk-veto) — but it never vetoes the
-thesis. HIMS's converts are a mid-single-digit % overhang, largely offset by a capped call -> a LOW
-score, non-blocking. Reads structured convert terms (deterministically parsed from the real 8-K) from
-fact_dilution via the point-in-time view; the score scales with the gross overhang vs a config knob.
+A RISK signal, never an entry trigger: it feeds the counter-case and a confidence haircut, and a
+severe overhang withholds the Armed call on timing, never the thesis. Reads parsed convert terms
+from ``fact_dilution``; the score scales with the gross overhang against
+``cfg.dilution_overhang_severe_pct``.
 """
 
 from __future__ import annotations
@@ -27,14 +26,9 @@ DETECTOR_NAME = "dilution_clock"
 def _live_converts(
     facts: list[dict[str, Any]], asof: date
 ) -> tuple[list[tuple[ConvertTerms, str]], float] | None:
-    """The as-of-LIVE convertible-note terms (matured ones dropped) + the shares-outstanding basis, or
-    ``None`` if there are no live converts or no shares. The single parse that BOTH the overhang number and
-    the risk-signal label/provenance read from — one read of ``fact_dilution``, one source of truth.
-
-    A name can have several live offerings, each carrying the shares basis known when that offering was
-    recorded. Use the latest available basis by fact effective date (accession breaks same-day ties), never
-    whichever row the storage engine happened to return last. The returned terms are ordered by that same
-    deterministic key so live Postgres and replay DuckDB produce byte-identical labels/provenance.
+    """The live (unmatured) convert terms with their accessions, plus the shares basis, or ``None``
+    when there are no live converts or no shares. The basis is the latest non-empty one by effective
+    date (accession breaks ties); terms come in that same order so live and replay output match.
     """
     parsed: list[tuple[date, str, ConvertTerms, float | None]] = []
     for f in facts:
@@ -70,10 +64,9 @@ def _pct(terms: list[tuple[ConvertTerms, str]], shares_out: float) -> float | No
 
 
 def overhang_pct(facts: list[dict[str, Any]], asof: date) -> float | None:
-    """The RAW convert-overhang % — the SINGLE source of overhang, shared by the dilution risk-veto
-    (``score`` below) and the Workbench dilution meter. The meter buckets on this real number, NEVER backed
-    out of the clamped/normalized risk ``severity`` (which saturates at the severe threshold). ``None`` when
-    there are no live converts / no shares — the meter renders that as "—", never a 0 (no fake zeros).
+    """The raw convert-overhang %, the one source shared by the risk veto and the Workbench dilution
+    meter (invariant #8); never backed out of the clamped risk score. ``None`` when there are no
+    live converts or no shares, never a fake zero.
     """
     live = _live_converts(facts, asof)
     return _pct(*live) if live is not None else None
@@ -94,11 +87,8 @@ def score(
     if pct is None:
         return None
 
-    # Scale the overhang against the DEDICATED dilution severity dial, not the veto threshold: a
-    # >= severe overhang scores to cfg.dilution_severe_score (above risk_block_severity, so it clears
-    # the gate WITH MARGIN), and retuning the veto dial no longer rescales this score. The gate
-    # comparison itself (score >= risk_block_severity, in the assembler) is unchanged — only the
-    # score's own scale is decoupled.
+    # Scale against the dedicated dilution severity dial, not the veto threshold, so retuning the
+    # veto dial does not rescale this score; a severe overhang scores cfg.dilution_severe_score.
     severity = min(pct / cfg.dilution_overhang_severe_pct, 1.0) * cfg.dilution_severe_score
     signal_score = round(min(severity, 0.95), 4)
     risk_read = (

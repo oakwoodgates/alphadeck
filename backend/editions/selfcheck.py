@@ -1,26 +1,9 @@
-"""THE LIVE-EDGE SELF-CHECK — the engine at the latest recorded night vs that night's call of record.
+"""The live-edge self-check: the engine at the latest recorded night vs that night's call of record.
 
-The calls log is the answer key at its LIVE EDGE only. On the night the cron records, the record clock and the
-public clock coincide (everything public by then and held by then is the same set — ``db.public_clock``), so
-the engine's card for that night, on today's rules, must equal the card the cron recorded for it — canonical
-full-card equality (``calls_repo._canonical``, the comparison ``record_if_changed`` itself uses). History
-before the edge is judged on the PUBLIC clock (the operator's 2026-10-21 rule); this module never replays a
-recorded row on the record clock.
-
-A mismatch is reported, never hidden, with what can explain it: the row was recorded under another policy
-(``config_hash``) or by another image (``code_sha``) than the engine running now — on a deploy day a
-difference is expected, not drift — or a fact that became public by the end of that night was stored after
-the cron's pass. The calls log is only ever READ here.
-
-MONEY IS COMPARED TO THE CENT (S5). A provenance money total (``total_usd``, ``planned_screened_usd``, any key
-``usd`` / ``*_usd``) is a float SUM rounded to cents by the detector (``round(sum, 2)``). Summing the same
-transactions in another order moves the last bits, and a sum sitting on a half cent then rounds to a value one
-cent away — MEASURED on the Edition 1 publish (2026-10-23): AI Memory & Storage read ``risk_signals`` as its
-only difference, COHR's insider-sell ``total_usd`` 2371494.57 in the engine's card against 2371494.58 in the
-recorded one, on every source of that risk (the 10-21 page against that night's recorded row, read on a dev
-copy of prod). So when the canonical cards differ, they are compared again with money values equal within one
-cent (``cards_match``); every other value still compares exactly as ``_canonical`` does. This is the
-COMPARISON only: what the cron records, ``calls_repo._canonical`` and every CallCard field are untouched.
+On the night the cron records, the record and public clocks coincide, so the engine's card must
+equal the recorded one under ``calls_repo._canonical``. A mismatch is reported with what can explain
+it (another ``config_hash`` or ``code_sha``). Money values (``*_usd``) may differ by one cent: a
+float sum in another order can round a half cent the other way, so ``cards_match`` allows it.
 """
 
 from __future__ import annotations
@@ -49,7 +32,7 @@ class EdgeResult:
     same_policy: bool | None = None
     same_image: bool | None = None  # None when either side has no image sha (a dev venv)
     differs: list[str] = field(default_factory=list)
-    # a match that needed the one-cent money tolerance (the module header) — said, never silent
+    # a match that needed the one-cent money tolerance: said, never silent
     money_within_cent: bool = False
 
     def as_json(self) -> dict[str, Any]:

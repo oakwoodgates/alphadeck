@@ -1,26 +1,10 @@
-"""L1 — the late-row reading: a call-of-record recorded AFTER its night closed never defines an episode.
+"""The late-row reading: a call-of-record recorded after its night closed never defines an episode.
 
-THE RULE (operator decision Q5 = A, 2026-10-16). A **late** row is a non-reconstructed ``calls`` row whose
-``recorded_at`` is at or after the END of its night's on-time window — the next weekday's 06:00 ET EDGAR open
-(``pipeline.night_coverage.is_late``, the helper M1/M2 already share, so "late" has ONE definition). Such a
-row can have read a filing SEC accepted after the night it claims to describe: MEASURED on 2026-10-12, the
-22:30 pass died after 4 theses, and the next day's boot catch-up recorded 9 theses ~18 h late (10-13
-17:04-17:13), three of them citing Form 4s SEC accepted on 10-13; for 4 theses the late row superseded an
-honest on-time row in the per-as-of dedup (AI Memory & Storage: seq 1334 at 22:42 -> seq 1367 at 17:04).
-
-Under the policy (``Settings.scoreboard_exclude_late``, default on; ``GET /scoreboard?include_late=``
-overrides it per request) every Scoreboard record read drops late rows BEFORE the per-as-of dedup — at the
-same place and the same way as the reconstructed (0042) filter, across all three
-winning-row peer reads (timeline, ingest health, run identity). So an on-time row for the same
-night WINS over a later late one, and a night whose only rows are late reads exactly like a cron gap (the
-record last spoke on the prior honest row). Nothing is deleted or marked: lateness is DERIVED on read from
-``recorded_at`` (no migration), so flipping the policy re-scores the record exactly as before L1.
-
-This module is the judge + the reads it needs: the ids to drop for one thesis (``late_call_ids``), the
-banner's per-(thesis, night) list (``late_nights``), and the Admin readout's LATE-ONLY subset of that list
-(``late_only_nights`` — the banner's GAP nights: a late row and nothing this reading scores, which Admin's
-coverage still counts as recorded). ``calls_repo`` stays value-free (it drops the ids it is given); the
-market timezone is deploy config, read here.
+A late row is a non-reconstructed ``calls`` row recorded at or after its night's on-time window
+closed (``pipeline.night_coverage.is_late``); it may have read a filing accepted after that night.
+Under ``Settings.scoreboard_exclude_late`` Scoreboard reads drop late rows before the per-as-of
+dedup, so an on-time row wins and a late-only night reads like a cron gap. Lateness is derived on
+read; nothing is deleted or marked.
 """
 
 from __future__ import annotations
@@ -40,7 +24,7 @@ from scoreboard.schema import LateNight
 
 
 def resolve_exclude_late(exclude_late: bool | None = None) -> bool:
-    """The Scoreboard's late-night read policy for ONE read (L1): an explicit bool wins (the request's
+    """The Scoreboard's late-night read policy for one read: an explicit bool wins (the request's
     ``include_late`` override, inverted by the router), ``None`` = the configured
     ``Settings.scoreboard_exclude_late``. One resolution per
     request, threaded down, so every read in that request applies the same policy."""
@@ -135,20 +119,10 @@ def late_nights(
 
 
 def judge_late_only_nights(stamps: Iterable[Mapping], *, tz: tzinfo) -> list[LateNight]:
-    """PURE: the LATE-ONLY nights — the entries of ``judge_late_nights`` (same entries, same order) that read
-    as a GAP under the late-excluding reading: ``earlier_recorded_at is None``, i.e. the night holds a late
-    row and NO row this reading would score (no non-late, non-reconstructed row). L1's own gap marker, so
-    "late" and "a gap on the Scoreboard" each keep one definition.
-
-    The Admin readout's list (operator decision 2026-10-17). Admin's per-(thesis, night) coverage counts a
-    late row as COVERING the night (the pass did record it), while the Scoreboard sets that row aside — so
-    with nothing else to score, Admin reads "covered" where the Scoreboard shows a gap. Exactly those nights:
-    - late only → listed;
-    - late + reconstructed → listed (a reconstruction is never scored either, so both are set aside — a
-      gap). A reconstructed-only night has no late row and is never listed (it is its own marker,
-      ``reconstructed_nights``);
-    - late + on-time, or late + a DAYTIME (pre-``RUN_AT``) row → NOT listed: the Scoreboard scores that
-      honest row instead, so there is no gap to name (honest loudness)."""
+    """PURE: the entries of ``judge_late_nights`` with ``earlier_recorded_at is None``: a late row
+    and no row the late-excluding reading would score. Admin coverage counts such a night as
+    recorded while the Scoreboard shows a gap, so the Admin readout lists them. A night with any
+    non-late, non-reconstructed row is not listed."""
     return [n for n in judge_late_nights(stamps, tz=tz) if n.earlier_recorded_at is None]
 
 

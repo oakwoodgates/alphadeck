@@ -1,22 +1,10 @@
-"""Laggard rotation (§1.2) — a cross-member sympathy CONFIRMATION at the thesis level.
+"""Laggard rotation: a cross-member sympathy confirmation at the thesis level.
 
-When a basket LEADER breaks out (a live ``volume_breakout`` in the assembled member stream), a
-co-basket name that is LAGGING the basket's move but still in a structural uptrend is the sympathy
-catch-up candidate. This detector emits a flip-grade ``Kind.LAGGARD`` confirmation on each such
-laggard; because ``LAGGARD`` is a ``confirmation_kind`` (``domain/config.py``), the assembler's
-existing co-location (conv ∩ conf) ARMS a laggard that carries an OWN conviction but hasn't broken
-out itself (R3/R4). It never fires or arms on its own — it is a Key-2 confirmation exactly like
-``volume_breakout``; arming stays the assembler's job.
-
-Thesis-level, run AFTER the per-member loop (``pipeline/core.py``) because leader detection reads the
-assembled member event stream — the same seam ``theme_conviction.broadcast`` runs on. Pure:
-``f(pit, thesis, member_events, asof, cfg) -> list[SignalEvent]``; reuses the EOD bars + the member
-stream, adds NO ingest, NO new fact table, NO new ``Kind``.
-
-Deferential on thesis, opinionated on timing (#4): it only times a sympathy entry on a name the
-operator already curated into the basket, never judges whether the idea is good, and cannot reach
-outside the basket. #9: a member with too little history to assess is simply not fired on (a call
-trigger declines without evidence) — never dropped from any universe.
+While a basket member has a live breakout, each other member lagging the basket median return but
+above its trend SMA gets a flip-grade ``Kind.LAGGARD`` confirmation. It never arms on its own: the
+assembler arms a laggard that also carries its own conviction. Runs after the per-member loop
+because it reads the assembled member events. A member too thin to assess is not fired on
+(invariant 9).
 """
 
 from __future__ import annotations
@@ -82,7 +70,7 @@ def detect(
     cfg: CallConfig = DEFAULT_CONFIG,
 ) -> list[SignalEvent]:
     """Emit a flip ``Kind.LAGGARD`` confirmation for each lagging-but-uptrend basket member while a
-    DIFFERENT member has a live breakout (R3). Pure over the point-in-time view + the assembled member
+    DIFFERENT member has a live breakout. Pure over the point-in-time view + the assembled member
     stream."""
     # Leaders = members with a live volume_breakout in the stream. A present, fired breakout event is
     # already live: ``volume_breakout`` only reports a breakout still inside its alpha-liveness window,
@@ -142,15 +130,14 @@ def _event(
         security_id=sid,
         role=Role.ENTRY_TRIGGER,
         kind=Kind.LAGGARD,
-        grade=Grade.FLIP,  # a fast sympathy confirmation — never a core (R4)
+        grade=Grade.FLIP,  # a fast sympathy confirmation — never a core
         score=_score(ret, med, cfg),
         label=(
             f"Laggard rotation: {ret * 100:.0f}% over {cfg.laggard_return_days}d trails the basket "
             f"median {med * 100:.0f}% by ≥{cfg.laggard_lag_pts * 100:.0f}pts, uptrend intact "
             f"(≥{cfg.laggard_trend_sma_window}d SMA) — a co-basket leader's breakout is the cue"
         ),
-        # calendar days today; under F4's dormant dial, the session window as its calendar span from the
-        # leader's breakout date (``signals.common.BarWindow``)
+        # the window's calendar span from the leader's breakout date (``signals.common.BarWindow``)
         alpha_liveness_days=laggard_window(cfg).span_days(leader_date),
         provenance=[
             source_provenance(

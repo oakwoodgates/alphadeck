@@ -71,10 +71,8 @@ def key1_source(triggers: list[TriggerRef]) -> str | None:
 
 
 def co_arm_bucket(newly_armed_that_session: int) -> str:
-    """The §4.3 breadth bucket, keyed on the SIZE OF THE GROUP that armed together — not on the co-arm
-    count excluding self. The distinction matters and is easy to get backwards: ``"alone"`` is a group of
-    one, so ``"2-3"`` begins at a group of two (one co-arm), which is why the published buckets are
-    contiguous with no gap at a single co-arm."""
+    """The breadth bucket, keyed on the size of the group that armed together, self included:
+    ``"alone"`` is a group of one, so ``"2-3"`` begins at one co-arm."""
     n = max(newly_armed_that_session, 1)
     if n == 1:
         return "alone"

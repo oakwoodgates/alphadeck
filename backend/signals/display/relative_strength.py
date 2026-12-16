@@ -1,33 +1,10 @@
-"""Benchmark relative strength — is the name LEADING the market, and which theme leads (Signals §2.1/§1.3).
+"""Benchmark relative strength: is the name leading the market, and which theme leads.
 
-Relative strength (RS) = the member's close divided by a benchmark's close, aligned by date. The
-leadership tell (R5, ratified): the RS line making a fresh **13-week high** — the member pulling ahead
-of the market, not just rising with it. Benchmarks are **SPY** (the broad market) and **IWM**
-(small-caps); RS is computed against each.
-
-Display-only tape context, structurally OFF the call path (#4/#6): no ``role``, it cannot fire / arm /
-veto / grade, and it never feeds the call. It is the "leading the market" HALF of the breakout read,
-surfaced beside the call as a Cockpit column (like ``rvol``) — promoting RS to a breakout-SCORE input
-is a later, separately-signed step (it would widen ``SignalPointInTimeData`` + ``ReplayPointInTimeData``;
-v0 is display-only).
-
-Two shapes share the pure RS math:
-
-* **§2.1 — the per-name column** (registered display member ``relative_strength``): RS vs SPY and vs
-  IWM, each with the 13-week-high leadership tell. Reads the benchmark tape via the sanctioned
-  ``pit.benchmark_prices`` widening (``DISPLAY_SIGNALS.md``); honestly ABSENT (returns ``None``) when no
-  benchmark tape overlaps the member — exactly like ``etf_flow`` with no samples, never a fabricated ratio.
-* **§1.3 — the supersector rollup** (``sector_rs_for``, thesis-level like ``theme_breadth``): group the
-  resolved members by their ``BusinessSupersector`` and count how many LEAD (RS at a 13-week high vs the
-  broad market, SPY) — rotation's "which theme is leading". The router resolves each member's supersector
-  (identity, off the seam) and passes it in as an opaque grouping label, so this module never touches the
-  master or the db.
-
-#9: a member with too little overlapping tape to call a 13-week high is SHOWN-not-counted (an honest
-"thin" gap, its ratio still reported), never fabricated as a false "at high". Dials are named module
-constants in ``basis.params`` (the display-seam convention), never ``CallConfig`` dials — RS is
-display-first. ``BENCHMARKS`` is hand-kept equal to ``securities.benchmarks.BENCHMARKS`` (the seam cannot
-import ``securities``); ``test_relative_strength`` drift-guards the two.
+RS is the member's close over a benchmark's close, aligned by date; leadership is the RS line at a
+fresh 13-week high. Display-only. Two shapes share the math: the per-name member (RS vs each of
+``BENCHMARKS``) and the thesis-level ``sector_rs_for`` rollup by supersector. A member too thin to
+call a 13-week high is shown, not counted (invariant 9). ``BENCHMARKS`` is hand-kept equal to
+``securities.benchmarks.BENCHMARKS`` (drift-tested).
 """
 
 from __future__ import annotations
@@ -62,7 +39,7 @@ _EPS = (
     1e-9  # a fresh high must clear the prior high beyond float-repr noise (a flat RS never "leads")
 )
 
-# the supersector rollup (§1.3) prices leadership against the BROAD market — "is this theme leading THE
+# the supersector rollup prices leadership against the BROAD market — "is this theme leading THE
 # MARKET" — so it reads one benchmark, SPY, not both (the per-name column keeps both).
 _ROLLUP_BENCHMARK = "SPY"
 
@@ -93,12 +70,9 @@ def _aligned_rs(
 def _leadership(rs: list[tuple[date, float]]) -> tuple[float | None, bool | None, int, date | None]:
     """(current RS, at_fresh_13w_high, aligned bars, last aligned date) over the RS series.
 
-    ``at_fresh_high`` is:
-      * ``None``  — fewer than ``MIN_BARS`` aligned bars: a 13-week high is not yet callable (thin, #9);
-      * ``True``  — the last RS strictly exceeds every prior RS in the window (a genuine fresh high —
-        a flat RS that merely equals a prior high does NOT lead, hence strict + ``_EPS``);
-      * ``False`` — enough history, but the RS is below its 13-week high.
-    Returns ``(None, None, 0, None)`` when the RS series is empty (no benchmark overlap)."""
+    ``at_fresh_high`` is ``None`` under ``MIN_BARS`` aligned bars, ``True`` when the last RS
+    strictly exceeds every prior RS (beyond ``_EPS``), else ``False``. ``(None, None, 0, None)``
+    when the RS series is empty."""
     if not rs:
         return (None, None, 0, None)
     last_d, current = rs[-1]
@@ -216,7 +190,7 @@ def display(pit: DisplayPointInTimeData, security_id: UUID, asof: date) -> Displ
     return compute(member_bars, benches, asof)
 
 
-# --- §1.3 — the supersector rollup (thesis-level, like theme_breadth; NOT a per-name registry member) ---
+# --- the supersector rollup (thesis-level, like theme_breadth; NOT a per-name registry member) ---
 
 KIND_SECTOR = "sector_rs"
 LABEL_SECTOR = "Sector RS leadership (vs SPY)"
@@ -233,15 +207,11 @@ def sector_rs_for(
     *,
     benchmark: str = _ROLLUP_BENCHMARK,
 ) -> DisplaySignal | None:
-    """Rotation's "which theme is leading" (§1.3): group the resolved members by ``BusinessSupersector``
-    and count how many LEAD the broad market (RS vs SPY at a fresh 13-week high). A THESIS-level DISPLAY
-    reading over the same as-of bitemporal prices — never a ``SignalEvent`` / call input (#4).
+    """Which theme is leading: group members by supersector and count how many have RS vs
+    ``benchmark`` at a fresh 13-week high. Display-only, never a call input.
 
-    ``supersector_by_sid`` is the router-resolved ``{security_id: supersector-string | None}`` (identity,
-    resolved OFF the seam — the display module never reads the master); an unclassified member is grouped
-    under "unclassified", shown-not-dropped (#9). Returns ``None`` when there are no resolved members, or
-    when no benchmark tape is available at all (RS is uncomputable — an honest absence, matching the
-    per-name column; the benchmark bars must be ingested first)."""
+    ``supersector_by_sid`` comes resolved from the caller; a member with ``None`` groups under
+    "unclassified". ``None`` when there are no members or no benchmark tape."""
     if not security_ids:
         return None
     bench_bars = pit.benchmark_prices(benchmark, lookback_days=LOOKBACK_DAYS)

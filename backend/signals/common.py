@@ -13,16 +13,9 @@ from domain.trading_days import next_scheduled_day, nth_scheduled_day_after
 
 
 def window_end(fire_date: date, alpha_liveness_days: int, *, sessions: int | None = None) -> date:
-    """THE last day of a trigger's window — the ONE place it is computed (F4).
-
-    Calendar (``sessions is None``, every window today): ``fire_date + alpha_liveness_days`` calendar days.
-    Sessions (a bar-driven family whose dormant F4 dial says so): the ``sessions``-th market session after
-    ``fire_date`` on the one session calendar (``domain.trading_days.nth_scheduled_day_after``), so the window
-    gives the same number of sessions whatever weekday it fired on and whatever holiday falls inside.
-
-    Every reader goes through here: ``entry_signal_is_live`` (F3's next-session test, shared by the detectors
-    and the assembler's ``_live``), the assembler's ``_clock`` (``exit_by`` / ``arm_until``) and ``BarWindow``
-    (which hands a session window to the fired event as its calendar span). Pure: no clock.
+    """The last day of a trigger's window, the one place it is computed. With ``sessions`` None:
+    ``fire_date + alpha_liveness_days`` calendar days; otherwise the ``sessions``-th market session
+    after ``fire_date`` (``domain.trading_days.nth_scheduled_day_after``). Pure: no clock.
     """
     if sessions is None:
         return fire_date + timedelta(days=alpha_liveness_days)
@@ -30,34 +23,19 @@ def window_end(fire_date: date, alpha_liveness_days: int, *, sessions: int | Non
 
 
 def entry_signal_is_live(fire_date: date, alpha_liveness_days: int, asof: date) -> bool:
-    """Is a trigger live on night ``asof``? Shared by every detector and the call assembler (CALL_LOGIC §2/§6).
-
-    F3 (operator rule 2026-10-30, rule log ``2026-11-entry-window-next-session``): a trigger counts on night N
-    only while the FIRST SESSION AFTER N (``domain.trading_days.next_scheduled_day``) is on or before its
-    window end. The call is recorded after N's close, so the operator can act no earlier than that session; a
-    night whose next session falls outside the window would show an arm (or a warm-up, or a risk) nobody can
-    act on. Before F3 the test was ``asof <= window end``, which kept a trigger live through the window's last
-    night with no session of it left. No window is stretched: the end date is unchanged, only the last
-    unusable night (or, for a window ending on a weekend or holiday, the nights after its last session) drops.
+    """Is a trigger live on night ``asof``? True while the first session after ``asof`` is on or
+    before the window end: the call is recorded after the close, so no one can act before that
+    session. Shared by every detector and the call assembler (docs/CALL_LOGIC.md).
     """
     return next_scheduled_day(asof) <= window_end(fire_date, alpha_liveness_days)
 
 
 @dataclass(frozen=True)
 class BarWindow:
-    """A BAR-DRIVEN family's entry window (F4): its calendar dial, plus its session count when the family's
-    dormant unit dial says ``"sessions"``.
-
-    **How a session window reaches every reader unchanged.** An event carries its window as
-    ``alpha_liveness_days`` and every reader adds that to the fire date (F3's ``entry_signal_is_live``, the
-    assembler's ``_clock``). So a session window is handed to the event as its CALENDAR SPAN — the days from
-    the fire date to the ``sessions``-th session after it (``span_days``) — and nothing downstream needs to
-    know which unit produced it: ``arm_until``, the next-session test and "sessions left" all read the same
-    end. Under ``"calendar"`` the span IS the dial, byte-identically.
-
-    **Why a detector asks per bar.** A session window's span depends on the fire date (7 sessions span 9
-    days from a Monday fire and 11 from a Friday one, more across a holiday), so a detector scanning for its
-    latest live bar asks ``is_live`` of each candidate's own date, never of one span computed once.
+    """A bar-driven family's entry window: its calendar days, plus a session count when its unit
+    dial says ``"sessions"``. A session window reaches the event as its calendar span from the fire
+    date (``span_days``), so downstream readers need not know the unit. The span depends on the fire
+    date, so a detector asks ``is_live`` per candidate bar.
     """
 
     days: int
@@ -73,7 +51,7 @@ class BarWindow:
         return (self.end(fire_date) - fire_date).days
 
     def is_live(self, fire_date: date, asof: date) -> bool:
-        """F3's rule, unchanged: live while the first session after ``asof`` is on or before the end."""
+        """Live while the first session after ``asof`` is on or before the end."""
         return entry_signal_is_live(fire_date, self.span_days(fire_date), asof)
 
 

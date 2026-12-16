@@ -109,47 +109,32 @@ class ScoredEpisode(BaseModel):
     status: Literal["open", "closed"]
     matured: bool
     censored_start: bool
-    # Record-provenance (2d) — the ingest-honesty flags, composed AFTER scoring (never an input):
-    arm_ingest_fresh: bool | None = None  # the arm-date run's R2b stamp, raw (None = legacy)
-    freeze_era: bool = False  # armed inside the 2026-07 EDGAR freeze window (B1)
-    thaw_lag_days: int | None = None  # max ingest lag of the arm's cited form4 facts (B2)
+    # Record provenance: the ingest-honesty flags, composed after scoring (never an input):
+    arm_ingest_fresh: bool | None = None  # the arm-date run's ingest stamp, raw (None = legacy)
+    freeze_era: bool = False  # armed inside the EDGAR cache-freeze window
+    thaw_lag_days: int | None = None  # max disclosure lag of the arm's cited form4 facts
     ingest_flagged: bool = False  # the rollup: badge + excluded from aggregate metrics
     ingest_note: str | None = None  # the composed human "why" — None when clean
-    # Run identity (F1 / migration 0044) — WHICH POLICY AND WHICH CODE wrote the arm-date row, read from
-    # the same winning row as the ingest stamps above. Pure caption: it flags nothing, excludes nothing
-    # from the metrics, and a legacy row (all None) renders no line at all. Defaulted like the Slice-C
-    # fields below, so an artifact written before this change still parses. The replay path leaves them
-    # None — a replay is a recompute, not a recorded run, and must never claim a run identity it has not
-    # got (F2 stamps the SNAPSHOT's own identity instead, at the artifact level).
+    # Run identity: which policy and code wrote the arm-date row. A caption only: it flags and
+    # excludes nothing. Defaulted so older artifacts still parse; the replay path leaves it None,
+    # since a recompute must never claim a recorded run's identity.
     arm_config_hash: str | None = None
     arm_code_sha: str | None = None
     arm_run_kind: str | None = None  # 'cron' | 'manual' | 'backfill'
     run_identity_note: str | None = None  # backend-authored copy; the FE renders, never composes
     triggers_at_arm: list[TriggerRef] = []  # the WHY, from the arm-date card (invariant #6)
-    # Slice C — the run's own record detail, each field composed from the recorded cards (#6) and
-    # DEFAULTED on the replay path (CallSnapshot deliberately drops risk_signals/missing — do not
-    # widen it; an old artifact parses to these defaults):
-    # - ``dearm_detail``: the composed WHY behind a ``dearmed_other`` close — the ONE opaque token
-    #   (the other four self-explain, #7). Backend-authored copy, one authority (the ``ingest_note``
-    #   precedent). None when another token closed the run, or the de-arm-day card says nothing.
+    # The run's own record detail, composed from the recorded cards (invariant #6) and defaulted on
+    # the replay path:
+    # - ``dearm_detail``: why a ``dearmed_other`` close happened (``record._dearm_detail``).
     dearm_detail: str | None = None
-    # - ``risk_events``: the member's fired risk signals over ``[arm_date, dearm_date or the record
-    #   edge]`` (both ends inclusive — a risk live AT arm haircut the arm's own setup strength, and
-    #   the de-arm-day risk is what ended the run), deduped by ``(kind, event_date)`` since a live
-    #   risk re-fires on every daily card. A ``None`` event_date is stamped with the FIRST card-asof
-    #   it appeared on — a recorded fact (when the record first said it), NOT the market event date.
+    # - ``risk_events``: the member's risk signals over the run (``record._risk_events``).
     risk_events: list[TriggerRef] = []
-    # - ``transitions`` (C3): the member's intra-run verdict/grade changes, diffed consecutive-card
-    #   over ``[arm_date, last_armed_date]`` — the finer calls-log record the chip families can't
-    #   carry (the numbered ledger stays chip-events-only; these render as the quiet un-numbered
-    #   "record trail"). Empty on the replay path.
+    # - ``transitions``: the member's intra-run verdict/grade changes (``record._transitions``).
     transitions: list[Transition] = []
     operator: EpisodeOperator | None = None  # None = no decision logged: the honest capture gap
-    # Editions S4 — the company's join date in the edition being read; None on Edition 0 (the record)
+    # the company's join date in the edition being read; None on Edition 0 (the record)
     edition_join: EditionJoin | None = None
-    # Editions S5 — the INK this episode's ``outcome`` came from (``matured`` / ``running_at_close``, migration
-    # 0064); None = scored on read (every Edition 0 episode, and an edition episode not inked or not yet final
-    # at this as-of). Internal: no wire field reads it yet.
+    # the ink this episode's ``outcome`` came from; None = scored on read
     inked: Literal["matured", "running_at_close"] | None = None
 
 
@@ -205,25 +190,18 @@ class ReplaySnapshot(BaseModel):
     known_at_pin: str
     record_began: date | None = None
     window_overlaps_record: bool = False  # end pushed past the record: loud, never silent
-    # F4 — the ROSTER provenance of this run: how many theses replayed on TODAY's basket because no
-    # `basket_snapshot` reached that far back, and the backend-authored sentence saying so. Defaulted, so
-    # an artifact written before F4 still validates (and reads as "nothing to report", which is the honest
-    # value for a run that could not have known). `roster_fallback_theses == 0` with a None note is the
-    # clean case: every thesis replayed on a real point-in-time roster.
+    # The run's roster provenance: how many theses replayed on today's basket because no
+    # `basket_snapshot` reached that far back, and the sentence saying so. 0 with a None note =
+    # every thesis replayed on a point-in-time roster. Defaulted so older artifacts still validate.
     roster_fallback_theses: int = 0
     roster_source_note: str | None = None
-    # F2 — WHICH POLICY AND WHICH CODE this panel reflects. The snapshot CLI used to call replay_all with
-    # no `cfg` at all, so it silently took DEFAULT_CONFIG and the artifact recorded neither the dials nor
-    # the code that produced it: the panel could not say what it was showing. `config_hash` is the same
-    # fingerprint the `calls` rows carry (`domain.config.config_hash`), so a replayed episode and a
-    # recorded night are comparable on policy for the first time. Defaulted, so an artifact written before
-    # this change still validates — a stored ledger that fails to validate is served as "no ledger"
-    # (``backtest.artifact.read_ledger``), and that must mean "no artifact", never "a schema moved".
+    # Which policy and code this run reflects. `config_hash` is the fingerprint the `calls` rows
+    # carry (`domain.config.config_hash`). Defaulted: a stored ledger that fails to validate is
+    # served as "no ledger" (``backtest.artifact.read_ledger``), so an older artifact must still
+    # validate.
     config_hash: str | None = None
     code_sha: str | None = None
-    # ...and the display form, composed HERE so the hash is shortened in exactly one place in the codebase
-    # (`domain.config.short_hash`) and the frontend renders a sentence rather than computing one — the
-    # `ingest_note` / `run_identity_note` precedent. `None` on an artifact that carries no fingerprint.
+    # the display form, shortened here by `domain.config.short_hash`; `None` without a fingerprint
     policy_label: str | None = None
     banner: str
     min_n: int
@@ -270,21 +248,17 @@ class ScoreboardSummary(BaseModel):
     n_eligible: int = 0
     record_began: date | None = None
     metrics: list[MetricResult] = []
-    # 2e — the maturity horizon (all derived from episodes' exit_by vs asof):
+    # the maturity horizon (all derived from episodes' exit_by vs asof):
     next_maturity: date | None = None  # min FUTURE exit_by, ledger-wide (flagged/censored too)
     n_maturing_30d: int = 0  # future maturities within asof + 30d
     # when the ELIGIBLE pool could reach min_n — None = already cleared, or not reachable
     projected_min_n_date: date | None = None
-    # the nights the record path has NOTHING honest for (``calls.reconstructed``, 0042): as-ofs <= asof
-    # whose EVERY row is reconstructed, ledger-wide, ascending. A night that also carries an honest
-    # row is scored from it and is NOT listed. Reported once, quietly — never per row (with the filter
-    # in place a reconstructed row produces no ledger row). Empty = every night has an honest row.
+    # the nights the record path has nothing honest for: as-ofs <= asof whose every row is
+    # reconstructed, ledger-wide, ascending. A night with an honest row is scored and not listed.
     reconstructed_nights: list[date] = []
-    # L1 — the late-night READ POLICY this summary was computed under, and the nights it concerns.
-    # "excluded" = rows recorded after their night's on-time window closed were dropped before the per-as-of
-    # dedup (an on-time row for the night wins; a late-only night reads like a cron gap); "included" = they
-    # were scored, exactly as before L1. Listed the same in both readings (as-ofs <= asof, ledger-wide).
-    # Editions S4: "n/a" on an edition >= 1 — every page is computed the same way, none is late
+    # the late-night read policy this summary was computed under, and the nights it concerns:
+    # "excluded" = late rows dropped before the per-as-of dedup; "included" = scored; "n/a" on an
+    # edition >= 1, which has no late rows. The nights are listed the same under every reading.
     late_policy: Literal["excluded", "included", "n/a"] = "excluded"
     late_nights: list[LateNight] = []
 
@@ -294,9 +268,9 @@ class ScoreboardResult(BaseModel):
     (``assemble_scoreboard``) — the bare record walk leaves it None."""
 
     asof: date
-    # L1 — the late-night policy every record read in this result ran under (resolved once)
+    # the late-night policy every record read in this result ran under (resolved once)
     exclude_late: bool = True
-    # Editions S4 — which edition this result read: 0 = the original record (the calls log)
+    # which edition this result read: 0 = the original record (the calls log)
     edition_number: int = 0
     theses: list[ThesisRecord] = []
     n_theses: int = 0
@@ -305,8 +279,8 @@ class ScoreboardResult(BaseModel):
     n_open: int = 0
     n_matured: int = 0
     n_censored: int = 0
-    n_ingest_flagged: int = 0  # provenance rollup (2d): ledger-visible, out of the aggregates
-    n_takes: int = 0  # the operator track (SB3): non-voided decisions <= asof
+    n_ingest_flagged: int = 0  # provenance rollup: ledger-visible, out of the aggregates
+    n_takes: int = 0  # the operator track: non-voided decisions <= asof
     n_passes: int = 0
     n_overrides: int = 0  # off-record takes against a not-armed stance
     n_voided: int = 0  # decisions later voided (excluded from all math, still counted)
