@@ -31,7 +31,10 @@ MODULE_WORDS = 80
 DEF_WORDS = 60
 
 # history: a calendar date, a PR or issue number, or a measured-result marker.
-HISTORY = re.compile(r"\b20\d\d-\d\d-\d\d\b|\bPR ?#?\d+\b|(?<![\w/#])#\d{2,5}\b|\bMEASURED\b")
+# "invariant #11" is a stable id (docs/INVARIANTS.md), not an issue number.
+HISTORY = re.compile(
+    r"\b20\d\d-\d\d-\d\d\b|\bPR ?#?\d+\b|(?<![\w/#])(?<!invariant )(?<!invariants )#\d{2,5}\b|\bMEASURED\b"
+)
 # plan ids: slice, band, phase and decision labels from old plans (S1, F12, R8-B, W2, D3 (a), Band 03, Slice 1).
 PLAN_ID = re.compile(r"\b[SFRWGDB]\d{1,2}(?:-[A-Z])?\b(?!-)|\bBand \d+\b|\bSlice \d+\b|\bPhase \d+\b")
 
@@ -84,6 +87,8 @@ def findings(path: Path) -> list[tuple[int, str, str]]:
             continue
         if HISTORY.search(stripped):
             out.append((number, "history", "comment: a date, a PR number or a measured result"))
+        if PLAN_ID.search(stripped):
+            out.append((number, "plan-id", "comment: a slice, phase or decision label"))
     return out
 
 
