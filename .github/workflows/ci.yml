@@ -96,3 +96,7 @@ jobs:
       # The skills index (.claude/skills/INDEX.md) is generated from each skill's front matter.
       - name: Skills index
         run: python scripts/skills_index.py --check
+      # Docstrings and comments in backend/ stay short and free of history (backend/AGENTS.md). A file may not
+      # exceed its count in scripts/docstring_baseline.json; a cleaned file drops out of the baseline.
+      - name: Docstring checker
+        run: python scripts/check_docstrings.py --check
