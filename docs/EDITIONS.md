@@ -161,11 +161,17 @@ With an event, the trial runs:
 - The repair trial compares the new run N (today's engine at now, from every join date) with every page E
   holds. A repair's rows are stamped after E's cut, so only N sees them, and N cannot separate a repair from
   data that arrived late; the label says so.
-- The decision: P differs, or a repair is pending and N differs on a night E covers, cuts a new edition.
-  Otherwise a `trial_no_change` event on E records the fingerprint, rule ids and repairs checked, so the same
-  change is never tried again, and tonight's page goes on E.
+- The decision reads substance, the comparison "What changed" makes (`scoreboard/diff.py`, `diff_thesis`):
+  a thesis state, a company armed or not, its verdict, entry and conviction grades and exit-by, and an arm
+  episode appearing, moving or vanishing. P changes one on a re-run night, or a repair is pending and N
+  changes one on a night E covers: a new edition is cut. Otherwise, a page that differs only in its words or
+  evidence included, a `trial_no_change` event on E records the fingerprint, rule ids and repairs checked,
+  and `text_only` the pages whose text differed in each trial, so the same change is never tried again, and
+  tonight's page goes on E. The Admin line then says "changed no call (text differed on N pages)".
 - The cut stores N (number E+1, parent E, the proven causes in `edition_cause`), closes E and inks E's
-  running episodes, in one transaction. E stays readable; the default moves to N.
+  running episodes, in one transaction. Only the rules trial stores causes, one row per changed company-night
+  or episode: a repair cut and a change of thesis state alone store none, and "What changed" fills their
+  cause from the trial's scope. E stays readable; the default moves to N.
 - Labels: "rule change" with the rule-log entries E does not carry; "unexplained change" when none is
   declared (published marked, and it pages through `notify_health`); "data repair" with the summaries; each
   noting the data that arrived since E. A deleting repair riding a rules change makes the rules trial's

@@ -2,10 +2,11 @@
 
 Only two things start a trial: the rules changed (the engine fingerprint differs from the last one checked for
 the current edition) or a data repair was journaled since its cut. No event: no trial, no rows. A rules trial
-re-runs the edition's re-run nights at its own cut (the data held fixed): equal output records
-``trial_no_change`` once (never re-tried nightly); different output cuts a new edition labeled by the declared
-rule — or "unexplained change", published marked, with a page. A repair trial compares the new edition N with
-every page the edition holds. A cut closes the old edition (frozen, inked ``running_at_close``), and the
+re-runs the edition's re-run nights at its own cut (the data held fixed): output equal in substance (a text-only
+difference included) records ``trial_no_change`` once (never re-tried nightly); a change of substance (a company
+armed or not, its verdict, grades or exit-by, an episode, the thesis state) cuts a new edition labeled by the
+declared rule — or "unexplained change", published marked, with a page. A repair trial compares the new edition N
+with every page the edition holds, on the same substance. A cut closes the old edition (frozen, inked ``running_at_close``), and the
 default view moves to the newest on its own. At most one cut per night.
 
 Every run here uses ONE worker (``trial_workers=1``): the trial then runs in-process, where a test's stand-in
@@ -84,8 +85,13 @@ def _new_fingerprint(monkeypatch, tag: str = "rules") -> dict:
     return changed
 
 
-def _change_the_output(monkeypatch) -> None:
-    """A rule change that moves every card: the counter-case gains a sentence."""
+def _change_the_output(monkeypatch, security_id) -> None:
+    """A rule change that moves the calls: it arms the company from 06-22 on."""
+    _arms_from_06_22(monkeypatch, security_id)
+
+
+def _change_the_text(monkeypatch) -> None:
+    """A change that moves every card's TEXT and no call: the counter-case gains a sentence."""
     real = engine.assemble_from_pit
 
     def changed(pit, thesis, night, cfg):
@@ -204,6 +210,68 @@ def test_a_fingerprint_change_with_the_same_output_records_no_change_once(
     assert len(_events(db, ed.id, "trial_no_change")) == 1
 
 
+def test_a_rules_change_that_moves_only_text_records_no_change_once_and_says_so(
+    db, security_id, tmp_path, monkeypatch
+):
+    """Every re-run page differs in its words (the counter-case gains a sentence) and no call moves: no edition,
+    one ``trial_no_change`` saying text differed and on how many pages, tonight's page on Edition 1, and the
+    next night tries nothing."""
+    monkeypatch.setattr(rule_log, "RULE_LOG", ())
+    _, _, _, ed = _published(db, security_id, monkeypatch, tmp_path)
+    _new_fingerprint(monkeypatch)
+    _change_the_text(monkeypatch)
+    trials = _spy_trials(monkeypatch)
+    before = _counts(db)
+    rerun = _pages_of(db, ed.id, "rerun")
+    nightly_before = _pages_of(db, ed.id, "nightly")
+    r = _nightly(db, tmp_path)
+    assert r.cut["status"] == "no_change", r.cut
+    assert trials == ["rules"]  # no substance: N never runs
+    assert r.cut["rules_trial"]["pages"]["pages_changed"] == rerun > 0  # the text did differ
+    assert r.cut["rules_trial"]["changed"] is False
+    assert r.cut["rules_trial"]["counts"]["n_theses_changed"] == 0
+    assert r.cut["text_only"] == {"rules": rerun}
+    after = _counts(db)
+    assert after["edition"] == before["edition"] == 1
+    assert after["edition_cause"] == before["edition_cause"] == 0
+    (ev,) = _events(db, ed.id, "trial_no_change")
+    assert ev.detail["text_only"] == {"rules": rerun}
+    # tonight's page went on the current edition
+    assert r.n_pages == 3 and _pages_of(db, ed.id, "nightly") > nightly_before
+    plural = "s" if rerun != 1 else ""
+    assert (
+        f"trial: the rules changed no call (text differed on {rerun} page{plural}) — no new edition"
+        in r.admin_line()
+    )
+    again = _nightly(db, tmp_path)
+    assert again.cut["status"] == "no_event" and trials == ["rules"]
+    assert len(_events(db, ed.id, "trial_no_change")) == 1
+
+
+def test_a_rules_change_that_moves_only_the_thesis_state_cuts(
+    db, security_id, tmp_path, monkeypatch
+):
+    """The thesis state is substance: a rule that moves only the card's state (no company arms) cuts. The
+    ``edition_cause`` table keys on a company, so such a cut stores no cause row (counted, not assumed).
+    """
+    from domain.enums import State
+
+    _published(db, security_id, monkeypatch, tmp_path)
+    _new_fingerprint(monkeypatch)
+    real = engine.assemble_from_pit
+
+    def managing(pit, thesis, night, cfg):
+        card = real(pit, thesis, night, cfg)
+        return card.model_copy(update={"state": State.MANAGING})
+
+    monkeypatch.setattr(engine, "assemble_from_pit", managing)
+    r = _nightly(db, tmp_path)
+    assert r.cut["status"] == "cut", r.cut
+    assert r.cut["rules_trial"]["counts"]["n_state_nights"] > 0
+    assert r.cut["rules_trial"]["counts"]["n_company_nights_changed"] == 0
+    assert _counts(db)["edition_cause"] == 0
+
+
 def test_an_older_fingerprint_version_counts_as_a_change_and_is_tried_once(
     db, security_id, tmp_path, monkeypatch
 ):
@@ -286,7 +354,7 @@ def test_a_declared_rule_that_moves_history_cuts_a_labeled_edition_and_closes_th
 ):
     thesis, _, _, ed = _published(db, security_id, monkeypatch, tmp_path)
     _new_fingerprint(monkeypatch)
-    _change_the_output(monkeypatch)
+    _change_the_output(monkeypatch, security_id)
     monkeypatch.setattr(rule_log, "RULE_LOG", (RULE,))
     pager = _Pager()
     old_pages = _pages_of(db, ed.id)
@@ -393,7 +461,7 @@ def test_an_undeclared_change_is_published_marked_unexplained_and_pages(
 ):
     _published(db, security_id, monkeypatch, tmp_path)
     _new_fingerprint(monkeypatch)
-    _change_the_output(monkeypatch)
+    _change_the_output(monkeypatch, security_id)
     pager = _Pager()
     r = _nightly(db, tmp_path, notifier=pager)
     assert r.cut["status"] == "cut" and r.cut["unexplained"] is True
@@ -410,11 +478,13 @@ def test_an_undeclared_change_is_published_marked_unexplained_and_pages(
 # --- a data repair --------------------------------------------------------------------------------------------
 
 
-def test_an_appended_repair_that_moves_history_cuts_a_data_repair_edition(
+def test_an_appended_repair_that_moves_only_evidence_cuts_nothing_and_says_so(
     db, security_id, tmp_path, monkeypatch
 ):
-    """A repair's rows are stamped after the edition's cut, so only N (at now) sees them: N differs on a
-    night the edition covers -> a "data repair" edition, the late data included and said so."""
+    """A repair's rows are stamped after the edition's cut, so only N (at now) sees them. Here the repair (a
+    second big buy, public long ago) changes N's pages but no call on a night the edition covers: its cards
+    differ in their words and evidence only, so no edition is cut and ``trial_no_change`` says text differed.
+    (Before the cut read substance, this cut a "data repair" edition.)"""
     _, _, _, ed = _published(db, security_id, monkeypatch, tmp_path)
     trials = _spy_trials(monkeypatch)
     # the repair: a second big buy, public long ago, appended now (an append-only repair)
@@ -430,21 +500,18 @@ def test_an_appended_repair_that_moves_history_cuts_a_data_repair_edition(
     data_repair_repo.journal(
         db, tool="repair_test", summary="appended a missed insider filing", rows_changed=1
     )
+    before = _counts(db)
     r = _nightly(db, tmp_path)
     assert trials == ["new"]  # no rules trial: the fingerprint did not change
-    assert r.cut["status"] == "cut", r.cut
-    assert r.cut["new_run"]["versus_previous"]["pages_changed"] > 0
-    two = editions_repo.newest(db, tenant_id=DEFAULT_TENANT_ID)
-    db.commit()
-    assert two.causes == ("data_repair",)
-    assert two.label == (
-        "data repair: appended a missed insider filing · includes data that arrived since Edition 1"
-    )
-    assert two.reason["trial"]["repair"] is True and two.reason["trial"]["rules"] is False
-    # a repair proves nothing per company-night: no stored cause rows (the diff reads "data_repair")
-    assert _counts(db)["edition_cause"] == 0
-    assert editions_repo.get_by_number(db, tenant_id=DEFAULT_TENANT_ID, number=1).closed_at
-    db.commit()
+    assert r.cut["status"] == "no_change", r.cut
+    n = r.cut["new_run"]["versus_previous"]["pages_changed"]
+    assert n > 0 and r.cut["new_run"]["counts"]["n_theses_changed"] == 0
+    assert r.cut["text_only"] == {"repair": n}
+    assert _counts(db)["edition"] == before["edition"] == 1
+    (ev,) = _events(db, ed.id, "trial_no_change")
+    assert ev.detail["text_only"] == {"repair": n}
+    assert r.n_pages == 3  # tonight's page went on Edition 1
+    assert "trial: a data repair changed no call (text differed on" in r.admin_line()
 
 
 def test_a_repair_that_changes_no_history_cuts_nothing_and_is_not_retried(
@@ -465,6 +532,35 @@ def test_a_repair_that_changes_no_history_cuts_nothing_and_is_not_retried(
     assert (list(runs.glob("*-cut")) if runs.exists() else []) == []  # N was a comparison: not kept
     again = _nightly(db, tmp_path)
     assert again.cut["status"] == "no_event" and trials == ["new"]
+
+
+def test_a_repair_that_moves_a_call_cuts_a_data_repair_edition(
+    db, security_id, tmp_path, monkeypatch
+):
+    """The twin: a pending repair and N arms the company from 06-22 on (a stand-in for what the repair's rows
+    do to the call) — a change of substance on nights Edition 1 covers cuts a "data repair" edition.
+    """
+    _published(db, security_id, monkeypatch, tmp_path)
+    data_repair_repo.journal(
+        db, tool="repair_test", summary="appended a missed insider filing", rows_changed=1
+    )
+    _change_the_output(monkeypatch, security_id)
+    trials = _spy_trials(monkeypatch)
+    r = _nightly(db, tmp_path)
+    assert trials == ["new"]  # no rules trial: the fingerprint did not change
+    assert r.cut["status"] == "cut", r.cut
+    assert r.cut["new_run"]["counts"]["n_company_nights_changed"] > 0
+    two = editions_repo.newest(db, tenant_id=DEFAULT_TENANT_ID)
+    db.commit()
+    assert two.number == 2 and two.causes == ("data_repair",)
+    assert two.label == (
+        "data repair: appended a missed insider filing · includes data that arrived since Edition 1"
+    )
+    assert two.reason["trial"]["repair"] is True and two.reason["trial"]["rules"] is False
+    # a repair proves nothing per company-night: no stored cause rows (the diff reads "data_repair")
+    assert _counts(db)["edition_cause"] == 0
+    assert editions_repo.get_by_number(db, tenant_id=DEFAULT_TENANT_ID, number=1).closed_at
+    db.commit()
 
 
 # --- the V2 cutover's journal row, after Edition 1 (keep-history plan, PR K1: characterization) -----------------
@@ -588,7 +684,7 @@ def test_a_deleting_cutover_row_makes_the_rule_change_not_separated(
 def test_at_most_one_cut_per_night(db, security_id, tmp_path, monkeypatch):
     _published(db, security_id, monkeypatch, tmp_path)
     _new_fingerprint(monkeypatch)
-    _change_the_output(monkeypatch)
+    _change_the_output(monkeypatch, security_id)
     assert _nightly(db, tmp_path).cut["status"] == "cut"
     # a second event the same night — the real one-per-night rule now applies
     monkeypatch.setattr(cut, "one_per_night_refusal", _REAL_ONE_PER_NIGHT)
@@ -627,7 +723,7 @@ def test_a_closed_edition_is_frozen(db, security_id, tmp_path, monkeypatch):
     """COUNT ITS PAGES: after the cut, and after another night, the closed edition holds exactly what it held."""
     _, _, _, ed = _published(db, security_id, monkeypatch, tmp_path)
     _new_fingerprint(monkeypatch)
-    _change_the_output(monkeypatch)
+    _change_the_output(monkeypatch, security_id)
     pages = _pages_of(db, ed.id)
     assert _nightly(db, tmp_path).cut["status"] == "cut"
     assert _pages_of(db, ed.id) == pages
@@ -657,7 +753,7 @@ def test_a_pass_that_takes_the_call_of_record_lock_before_the_write_costs_the_cu
     written (no edition, no ``trial_no_change``), and the run directory N wrote is not kept."""
     _, _, _, ed = _published(db, security_id, monkeypatch, tmp_path)
     _new_fingerprint(monkeypatch)
-    _change_the_output(monkeypatch)
+    _change_the_output(monkeypatch, security_id)
     engine_now = nightly.engine_fingerprint(nightly.DEFAULT_CONFIG)
     before = _counts(db)
     with pytest.raises(cut.CutRefused, match="call-of-record lock"):
@@ -761,7 +857,7 @@ def test_a_cut_waits_while_a_member_is_still_loading(db, security_id, tmp_path, 
 
     _published(db, security_id, monkeypatch, tmp_path)
     _new_fingerprint(monkeypatch)
-    _change_the_output(monkeypatch)
+    _change_the_output(monkeypatch, security_id)
     _onboarding(db, security_id, "in_progress")
     before = _counts(db)
     r = _nightly(db, tmp_path)
@@ -787,7 +883,7 @@ def test_a_trial_fault_is_fail_open(db, security_id, tmp_path, monkeypatch):
 def test_a_dry_run_cut_writes_nothing(db, security_id, tmp_path, monkeypatch):
     _published(db, security_id, monkeypatch, tmp_path)
     _new_fingerprint(monkeypatch)
-    _change_the_output(monkeypatch)
+    _change_the_output(monkeypatch, security_id)
     before = _counts(db)
     r = run_nightly(db, end=END, trial_workers=1, notifier=_Pager())
     assert r.cut["status"] == "cut" and r.cut["mode"] == "dry_run"
@@ -943,7 +1039,7 @@ def test_run_cut_uses_disambiguated_tenant_cut_dir(db, security_id, tmp_path, mo
     existing collisions with ``-1``, ``-2``, ... instead of crashing with ``FileExistsError``."""
     _published(db, security_id, monkeypatch, tmp_path)
     _new_fingerprint(monkeypatch)
-    _change_the_output(monkeypatch)
+    _change_the_output(monkeypatch, security_id)
 
     fixed_now = datetime(2026, 7, 11, 3, 0, 0, tzinfo=timezone.utc)
 
@@ -1013,9 +1109,8 @@ def test_run_cut_announces_market_date_when_end_is_none(tmp_path, monkeypatch):
     )
     rules_res = SimpleNamespace(
         diff=diff,
+        changed=True,
         proven=lambda cause: [],
-        stored_by_thesis={},
-        cards_by_thesis={},
         tested={},
         as_json=lambda: {},
     )
@@ -1029,6 +1124,7 @@ def test_run_cut_announces_market_date_when_end_is_none(tmp_path, monkeypatch):
         cards={},
         entries=[],
         versus=diff,
+        changed=True,
         counts={"n_company_nights_changed": 1},
         as_json=lambda: {},
     )
