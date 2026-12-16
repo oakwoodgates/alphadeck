@@ -25,6 +25,12 @@ window.FLOWCHART_STAMPS = {
     "count": 32,
     "changed": []
   },
+  "discovery-to-basket": {
+    "state": "verified",
+    "date": "2026-12-16",
+    "count": 27,
+    "changed": []
+  },
   "form-25-and-15": {
     "state": "verified",
     "date": "2026-12-16",
