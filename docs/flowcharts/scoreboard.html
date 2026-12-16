@@ -97,7 +97,7 @@ window.FLOWCHART_DATA = {
       summary: "Omitted: the default, which is `Settings.scoreboard_default_edition` when set (0 pins the record; an unpublished N falls back), else the newest published edition, else Edition 0. `edition=0` is the record. An explicit N is read only if this workspace holds it in its current generation.",
       details: [
         "Every store read names the workspace's current generation, so an edition retired by a reset reads as not found.",
-        "The banner names the edition served; Edition 0's descriptor carries the workspace's first and last nights from `calls_repo.record_first` and `record_edge`."
+        "The banner names the edition served; Edition 0's descriptor carries the workspace's own first and last nights (`calls_repo.record_first` and `record_edge` scoped to the workspace); the freshness edge on the response spans every workspace."
       ],
       invariants: ["#12 Two tenant scopes"],
       code: ["backend/app/routers/scoreboard.py::_resolve_edition", "backend/app/routers/scoreboard.py::_default_edition", "backend/repositories/editions_repo.py::newest", "backend/repositories/editions_repo.py::get_by_number"]
@@ -105,7 +105,7 @@ window.FLOWCHART_DATA = {
     {
       id: "NOTFOUND", stage: "S1", kind: "skip", x: 1020, y: 80, w: 440, h: 90,
       kicker: "404 · NOTHING READ", title: "Edition N Not Found", sub: "an explicit number this workspace does not hold",
-      summary: "Only an explicit number fails. The default never 404s: an override naming an unpublished edition falls back to the newest.",
+      summary: "Only an explicit number fails, with \"edition N not found\". The default never 404s: an override naming an unpublished edition falls back to the newest published one, else Edition 0.",
       details: [],
       invariants: [],
       code: ["backend/app/routers/scoreboard.py::_resolve_edition"]
@@ -163,7 +163,7 @@ window.FLOWCHART_DATA = {
     {
       id: "D_LATE", stage: "S2", kind: "decision", x: 560, y: 590, w: 380, h: 90,
       kicker: "DECISION · THE LATE POLICY", title: "Late Row, and Late Rows Excluded?", sub: "recorded at or after EDGAR's next open (06:00 ET, next weekday)",
-      summary: "A non-reconstructed row recorded after its night's on-time window closed may have read a filing that night could not. Lateness is judged from `recorded_at` on every read; under the exclude policy (the default) the row is dropped before the per-night pick, so an on-time row wins.",
+      summary: "A non-reconstructed row recorded at or after its night's on-time window closed may have read a filing that night could not. Lateness is judged from `recorded_at` on every read; under the exclude policy (the default) the row is dropped before the per-night pick, so an on-time row wins.",
       details: [
         "`include_late=true` scores late rows as before; the summary's `late_policy` names the reading on every response.",
         "The filters compose by AND: a row is scored only if it is neither reconstructed nor (under the policy) late."
@@ -173,7 +173,7 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "LATE_SKIP", stage: "S2", kind: "skip", x: 1020, y: 590, w: 440, h: 90,
-      kicker: "SET ASIDE · LISTED EITHER WAY", title: "summary.late_nights", sub: "with the honest row scored instead, or a gap",
+      kicker: "SET ASIDE · LISTED EITHER WAY", title: "summary.late_nights", sub: "with the on-time row scored instead, or a gap",
       summary: "Every thesis-night holding a late row is listed under both readings, with the on-time row the policy scores or none. A late-only night reads as a gap here and as covered on the Admin page, which lists exactly those nights.",
       details: [],
       invariants: ["#6 Explainability"],
@@ -208,7 +208,7 @@ window.FLOWCHART_DATA = {
       details: [
         "Close reason, from the de-arm card: `managing`; `conviction_aged_out` when the next session is past `exit_by`; `arm_until_lapsed`; else `dearmed_other`; still armed at the edge is `window_end`.",
         "`warm_date`: the start of the warming-with-conviction run just before the arm, for `warm_return`.",
-        "`status` is open while still armed at the edge; `matured` once `exit_by <= asof`."
+        "`status` is open while still armed at the edge. `matured` is a separate flag, true once `exit_by <= asof` whether the episode is still armed or de-armed; only it decides eligibility."
       ],
       invariants: ["#6 Explainability", "#14 Keys on the property"],
       code: ["backend/replay/episodes.py::derive_episodes", "backend/replay/episodes.py::_close_reason", "backend/replay/episodes.py::_warm_date"]
@@ -225,10 +225,10 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "PROV", stage: "S3", kind: "process", x: 1020, y: 960, w: 440, h: 90,
-      kicker: "EDITION 0 ONLY · AFTER SCORING", title: "Ingest Provenance Flags", sub: "arm_ingest_fresh · freeze_era · thaw_lag_days -> ingest_flagged",
+      kicker: "EDITION 0 ONLY · BESIDE THE SCORE", title: "Ingest Provenance Flags", sub: "arm_ingest_fresh · freeze_era · thaw_lag_days -> ingest_flagged",
       summary: "Flagged when the arm-night row says a partial ingest, the arm falls in the July 2026 EDGAR freeze window, or a Form 4 the arm cited became public more than 7 days after its event date. A null stamp is unknown, never a judgment.",
       details: [
-        "Composed after scoring from reads the scoring path never sees: a flag annotates and excludes from the aggregate, it never changes a return.",
+        "Read per episode before its return is scored, from reads the scoring path never sees: a flag annotates and excludes from the aggregate, it never changes a return.",
         "The run-identity caption names the arm row's policy hash, run kind and image; it flags nothing.",
         "An edition carries none of these: its caption names the edition, engine and policy instead."
       ],
@@ -316,7 +316,7 @@ window.FLOWCHART_DATA = {
     // STAGE 5
     {
       id: "D_ELIG", stage: "S5", kind: "decision", x: 560, y: 1690, w: 380, h: 90,
-      kicker: "DECISION · ELIGIBLE FOR AN AGGREGATE", title: "Matured, Uncensored, Clean?", sub: "matured and not censored_start and not ingest_flagged",
+      kicker: "DECISION · ELIGIBLE FOR AN AGGREGATE", title: "Matured, Uncensored, Clean?", sub: "matured, not censored_start, not ingest_flagged, priced",
       summary: "Only an episode whose own `exit_by` has passed can shape a number, so a running return never drifts inside a metric before its deadline. A censored or ingest-flagged episode stays on the ledger, with no toggle.",
       details: [
         "Each metric then keeps only outcomes with a price result (`insufficient_prices` false and a forward return)."
@@ -326,7 +326,7 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "LEDGER", stage: "S5", kind: "skip", x: 84, y: 1690, w: 400, h: 90,
-      kicker: "LEDGER ONLY", title: "Open, Immature, Censored or Flagged", sub: "shown on the page, never in a metric",
+      kicker: "LEDGER ONLY", title: "Not Yet Matured, Censored or Flagged", sub: "shown on the page, never in a metric",
       summary: "These rows still carry their running return and badges. The maturity countdown counts every future `exit_by`; its projection counts only uncensored, unflagged ones.",
       details: [],
       invariants: ["#7 Inverse loudness"],
@@ -346,7 +346,7 @@ window.FLOWCHART_DATA = {
     {
       id: "METRICS", stage: "S5", kind: "process", x: 560, y: 1820, w: 380, h: 90,
       kicker: "SEVEN CLAIM-TIED METRICS", title: "compute_metrics", sub: "replay/metrics.py, fixed set",
-      summary: "Arm-timing forward return; early-vs-armed delta (warm return minus arm return); grade calibration (core median vs flip median); name-selection lift (headline vs the rest of the basket); false-arm count (return at or below zero, Managing closes left out); withheld-arm; exit-by vs rollover.",
+      summary: "Arm-timing forward return; early-vs-armed delta (warm return minus arm return); grade calibration (core median vs flip median); name-selection lift (headline vs the rest of the basket); `false_arm_rate` (its summary gives the adverse count, the total and the rate; a return at or below zero is adverse; Managing closes left out); withheld-arm; exit-by vs rollover.",
       details: [
         "Each names the claim it tests, so none reads as a generic hit rate.",
         "No descriptive field on an episode moves a metric."
@@ -370,7 +370,7 @@ window.FLOWCHART_DATA = {
       summary: "The banner names when the record began and how many episodes are eligible. `next_maturity`, `n_maturing_30d` and `projected_min_n_date` turn an empty gate into a countdown, a projection over recorded episodes, never a promise.",
       details: [
         "`record_began` is the earliest first scored card across the workspace's theses.",
-        "Freshness: `record_edge` is the newest as-of in the whole log (all workspaces, reconstructed rows included); `stale` is loud only when behind."
+        "Freshness: this `record_edge` is the newest as-of in the whole log (all workspaces, reconstructed rows included), not the workspace's last night; `stale` is loud only when behind."
       ],
       invariants: ["#7 Inverse loudness"],
       code: ["backend/scoreboard/assemble.py::assemble_scoreboard", "backend/repositories/calls_repo.py::record_edge"]
@@ -388,7 +388,7 @@ window.FLOWCHART_DATA = {
     {
       id: "INSUFF_N", stage: "S5", kind: "skip", x: 84, y: 1950, w: 400, h: 90,
       kicker: "insufficient_n · NUMBER WITHHELD", title: "An Instrument, Not a Claim", sub: "the n is shown, the statistic is not",
-      summary: "The metric still ships with its n and summary on the wire; the page reads the flag and shows the count and the countdown instead of the value.",
+      summary: "The metric still ships with its n and summary on the wire. The page hides every gated metric and folds them into one quiet line, \"N of 7 metrics await n ≥ 5 (largest today: n=…)\", beside the banner's eligible count and the countdown.",
       details: [],
       invariants: ["#7 Inverse loudness"],
       code: ["backend/replay/metrics.py::MetricResult"]
@@ -406,7 +406,7 @@ window.FLOWCHART_DATA = {
     {
       id: "DLOG", stage: "S6", kind: "external", x: 84, y: 2190, w: 400, h: 90,
       kicker: "UPSTREAM · RECORD-AND-PUSH CHART", title: "operator_decision", sub: "append-only take, pass, close and void rows",
-      summary: "Each row carries the action, `decision_date`, company (or none for the thesis), shares, price, reason, `voids`, and the stance frozen at logging: the newest recorded state and verdict, not the live card.",
+      summary: "Each row carries the action, `decision_date`, company (or none for the thesis), shares, price, reason, `voids`, and the stance frozen at logging: the thesis's newest recorded state and verdict when the row is logged, not the live card and not the card of a backdated `decision_date`.",
       details: [],
       invariants: ["#5 Advisory only", "#12 Two tenant scopes"],
       code: ["backend/repositories/decisions_repo.py::list_for_theses"]
@@ -451,7 +451,7 @@ window.FLOWCHART_DATA = {
     {
       id: "OFFREC", stage: "S6", kind: "event", x: 84, y: 2320, w: 400, h: 90,
       kicker: "OFF-RECORD SPAN · THE OVERRIDE", title: "A Take That Answered No Arm", sub: "override = stance at the take not armed or managing",
-      summary: "The span rides `operator_spans` with the stance frozen on its take row. It is an override when that stance was neither armed nor managing; `n_overrides` counts only these off-record overrides. A take with no company stays unpriced.",
+      summary: "The span rides `operator_spans` with the stance frozen on its take row. It is an override when that stance was recorded and was neither armed nor managing; `n_overrides` counts only these off-record overrides. A take on a company is priced by the same rule as a matched take (a logged fill, else the close, flagged `inferred`); a take with no company stays unpriced.",
       details: [
         "The gate never blocked the take; the disagreement is written down and scored here."
       ],
@@ -461,7 +461,7 @@ window.FLOWCHART_DATA = {
     {
       id: "D_PASS", stage: "S6", kind: "decision", x: 560, y: 2450, w: 380, h: 90,
       kicker: "DECISION · THEN EACH PASS", title: "Pass Inside an Episode, Slot Still Empty?", sub: "same company, or a thesis-level pass on the headline",
-      summary: "After every take, a pass inside an armed window fills the slot only when no take did. A thesis-level pass lands on the headline episode.",
+      summary: "Passes are matched once every take is placed: a pass dated inside an episode's window (arm date to de-arm, or the as-of) fills the slot only when no take did. A thesis-level pass lands on the headline episode.",
       details: [],
       invariants: ["#5 Advisory only"],
       code: ["backend/scoreboard/decisions.py::attach_operator_track"]
@@ -525,7 +525,7 @@ window.FLOWCHART_DATA = {
     {
       id: "TR_SPAN", stage: "S7", kind: "process", x: 1020, y: 2820, w: 440, h: 90,
       kicker: "HORIZONS AND COMPARISONS", title: "Spans per Entry Rule", sub: "h5 · h10 · h20 · h60 · exit_by · IWM · SPY · raw",
-      summary: "Entry is the next session's close (default) or the arm night's (the Scoreboard's). Horizons count the name's own bars; `exit_by` takes the last bar on or before it. Excess is the return minus the benchmark's over the same two dates, blank when it has no bar on either.",
+      summary: "Entry is the next session's close (default) or the arm night's (the Scoreboard's). Horizons count the name's own bars; `exit_by` takes the last bar on or before it. Excess is the return minus the benchmark's over the same two dates; when the benchmark lacks a bar on either date the episode leaves that cell and is counted in `no_comparison`.",
       details: [
         "A missing bar reads `path_ended` only when the market has had those sessions and the tape stopped more than `stale_days` behind; else `maturing`, never counted.",
         "As traded, no dividends."
@@ -536,7 +536,7 @@ window.FLOWCHART_DATA = {
     {
       id: "TR_CELL", stage: "S7", kind: "event", x: 560, y: 2950, w: 380, h: 90,
       kicker: "ONE CELL · RULE 6", title: "n, Held, Hit Rate, Median, Quartiles", sub: "hit = strictly above zero · n < 10 prints n only",
-      summary: "Rows run nano to large, then unpinned, then pooled last, never first. Each cell gives n, how many held, the hit rate, the median and quartiles of the excess (or raw return) and both medians; a cell with fewer than ten is too small to read.",
+      summary: "Rows run nano to large, then unpinned, then pooled last, never first. Each cell gives n, how many held (excess strictly above zero), the hit rate, the median and quartiles of the excess (the raw return when the comparison is `raw`) and the medians of the name's return and the benchmark's; a cell with fewer than ten is too small to read.",
       details: [
         "Its MIN_N is 10, not the Scoreboard's 5.",
         "The page re-tables client side with the same arithmetic (`recordView.ts`)."
