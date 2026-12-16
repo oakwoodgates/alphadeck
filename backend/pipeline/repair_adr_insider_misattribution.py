@@ -1,49 +1,10 @@
-"""One-time repair: backfill ``security_title`` + ``issuer_foreign_symbol`` onto the stored insider tape so
-the ADR/dual-listed screen works on HISTORY too — KEEP-NOT-DELETE (internal ref S2c).
+"""One-time repair: backfill ``security_title`` and ``issuer_foreign_symbol`` onto stored insider
+rows, so the ADR / dual-listed screen sees history too.
 
-THE DEFECT (root-caused + fixed at ingest in ``ingest/edgar/form4.py``): a foreign/dual-listed issuer files
-ONE Form 4 stream under ONE CIK covering TWO instruments — its US ADR (TSM) and its home-market ordinary
-shares (2330.TW, ESPP/LTI buys). ``parse_form4`` never read the per-transaction ``<securityTitle>``, so every
-row was stamped with the single (ADR) ``security_id`` and the home-market ordinary buys landed on the ADR's
-tape as if they were personal conviction in the ADR we hold (#3). Migration 0041 adds ``security_title`` +
-``issuer_foreign_symbol``; the incremental ingest (``existing_accessions`` skips stored filings) captures both
-on NEWLY-ingested filings only, so every pre-fix row is frozen NULL and the screen cannot see them.
-
-WHY RE-VERSION, NOT DELETE. Unlike the activist self-filed repair (a mis-ROUTED write — the row never
-belonged on that subject, and the true subject's own feed carries it correctly), an ADR-tape ordinary row is
-a real Form 4 fact that IS about this issuer's CIK; the ORDINARY shares have no other feed in the system, so
-a deleted row is the only copy lost. The honest repair is to RECORD what the filing said (the title + the
-foreign symbol) so the deterministic screen can set it aside on READ — the row stays on the tape and in the
-display flow; only the CALL detectors screen it. Append-only re-version (the table's own correction
-discipline, the ``no_update`` trigger): a NEW VERSION of each target row, every column copied VERBATIM,
-ONLY ``security_title`` + ``issuer_foreign_symbol`` set from the re-parse, ``supersedes`` linking the old id,
-``recorded_at`` left to the DB ``now()`` — NEVER backdated (the demo-rebuild lesson). The shared as-of read
-serves the repaired title for any ``known_at`` >= the run; a replay pinned earlier still sees NULL.
-
-MECHANISM — re-parse the CACHED filing (``forms/<accession>/<doc>`` — the immutable cache class), the same
-mechanism as ``pipeline.backfill_aff10b5_1``. ``security_title`` is PER-TRANSACTION, so it is matched to each
-stored row by ``txn_seq`` (the row's position within the filing — exactly the index the ingest assigned from
-``enumerate(parse_form4(xml))``). ``issuer_foreign_symbol`` is filing-level, identical on every row.
-
-RULES:
-- **NULL-only.** Targets latest-version rows with ``security_title IS NULL``. A repaired row's latest version
-  is non-NULL, so a re-run targets nothing (idempotent — count the TABLE, not the read).
-- **KEEP-NOT-DELETE.** This tool NEVER deletes; it only appends corrected versions.
-- **Scoped, TSM-first.** ``--ticker``/``--cik`` scopes to one issuer's master row(s); ``--all`` widens to the
-  whole tape. Default is ``--ticker TSM``. A scope that resolves to no master row is a loud no-op.
-- **Cache-only, structurally.** Filings are read straight off disk under ``<cache>/forms/`` — no network.
-- **Fail-visible per filing.** One uncached / unparseable filing is skipped-and-counted, never aborts; the
-  target rows stay NULL (KEPT — recall-safe #9) and a re-run re-attempts them.
-- **Dry-run by default.** ``--apply`` writes; without it the full read + parse runs and reports what WOULD
-  change, touching nothing.
-
-    python -m pipeline.repair_adr_insider_misattribution                 # DRY-RUN, TSM (default)
-    python -m pipeline.repair_adr_insider_misattribution --ticker TSM --apply
-    python -m pipeline.repair_adr_insider_misattribution --all           # DRY-RUN, whole tape
-
-DO NOT run ``--apply`` against prod from a build — the main loop runs it on prod AFTER a backup, and a data
-repair is reviewed against the LIVE natural-key constraint first (the 0037 lesson). The build validates it on
-the auto-derived test DB only.
+Re-parses each cached filing (cache-only) and appends a new version of each latest-version row with
+``security_title IS NULL``, every other column copied, matched by ``txn_seq``. Never deletes;
+idempotent. An unparseable filing is skipped and counted. Scoped by ``--ticker`` (with a default),
+``--cik`` or ``--all``; dry run unless ``--apply``. Run ``--apply`` on prod only after a backup.
 """
 
 from __future__ import annotations
@@ -80,7 +41,7 @@ _LATEST_TARGETS = """
 
 # Columns NOT copied onto a correction row: id (new version, new id), recorded_at (DB now() — never
 # backdated), supersedes (set to the corrected row's id), and the two columns the correction itself sets.
-# Everything else copies verbatim, so the ONLY delta is the two S2c fields.
+# Everything else copies verbatim, so the ONLY delta is the two backfilled fields.
 _NOT_COPIED = frozenset(
     {"id", "recorded_at", "supersedes", "security_title", "issuer_foreign_symbol"}
 )
@@ -114,11 +75,9 @@ def _count(conn: psycopg.Connection, tenant_id) -> int:
 
 
 def _require_security_scoped_natural_key(conn: psycopg.Connection) -> None:
-    """FAIL LOUD, before the first write, unless ``fact_insider_txn_natural_key`` carries ``security_id``
-    (migration 0037) — the same precondition the aff_10b5_1 backfill enforces. A batch's same-instant
-    re-versions of one filing key held under two securities (one dual-listed issuer, two master rows)
-    would otherwise collide on ``recorded_at`` (``now()`` is constant within a batch) and abort mid-run
-    (the 2026-08-17 prod abort). Refusing up front turns that crash into an instruction."""
+    """Exit before the first write unless ``fact_insider_txn_natural_key`` includes ``security_id``.
+    Without it, same-instant re-versions of one filing under two securities collide on
+    ``recorded_at`` and abort mid-batch; refusing up front turns that crash into an instruction."""
     with conn.cursor() as cur:
         cur.execute(
             "SELECT a.attname FROM pg_constraint c "
@@ -315,7 +274,7 @@ def main(argv: list[str] | None = None) -> None:
     url = args.database_url or database_url()
     print(f"target DB : {mask_password(url)}")
     print(f"cache dir : {args.cache_dir}")
-    # W1 — a writing run excludes the nightly pass AND every company writer (pipeline.run_lock); exit 75 if busy
+    # a writing run excludes the nightly pass and every company writer (run_lock); exit 75 if busy
     lock = (
         repair_lock_or_exit(holder="repair_adr_insider_misattribution", conninfo=url)
         if args.apply
@@ -326,7 +285,7 @@ def main(argv: list[str] | None = None) -> None:
         with conn.cursor() as cur:
             cur.execute("SELECT current_database() AS db")
             print(f"connected : current_database() = {cur.fetchone()['db']}")
-        # --ticker's default is "TSM"; an explicit --cik/--all overrides it via the mutually-exclusive group
+        # --ticker has a default; an explicit --cik/--all overrides it via the mutually-exclusive group
         ticker = None if (args.cik or args.all) else args.ticker
         scope_rows, scope_label = resolve_scope(
             conn, args.tenant, ticker=ticker, cik=args.cik, all_=args.all
@@ -347,7 +306,7 @@ def main(argv: list[str] | None = None) -> None:
         _print(res, scope_label)
         if not args.apply:
             conn.rollback()  # a dry-run writes nothing
-        else:  # S7 — the data-repair journal: one row per --apply, under the lock
+        else:  # the data-repair journal: one row per --apply, under the lock
             data_repair_repo.journal(
                 conn,
                 tool="repair_adr_insider_misattribution",

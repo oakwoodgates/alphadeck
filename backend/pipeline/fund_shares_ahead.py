@@ -1,44 +1,11 @@
-"""Fetch the pass's fund share counts AHEAD, on one background thread (``Settings.nightly_fund_shares_ahead``).
+"""Fetch the pass's fund share counts ahead, on one background thread.
 
-WHY. With a Massive.com key the fund-shares source paces its live requests one per 13 s (``ingest.funds.polygon``,
-``_MIN_INTERVAL_S``, a free-tier limit). MEASURED on prod: 154 s a night in the fund-shares leg, 145 s of it the
-writer thread asleep on that spacing for 34 requests. The spacing stays; the sleeping now overlaps the rest of the
-pass instead of blocking the writer.
+Gated by ``Settings.nightly_fund_shares_ahead``.
 
-WHAT. Before the per-thesis loop, ``run_daily`` plans the distinct tickers of the ETF members the leg applies to
-(``fund_shares_applies``), in walk order (thesis order, then basket order), skipping the catch-up's skipped
-theses. ONE thread then calls the real source's ``get_snapshot(ticker, allow_live=True, force_refresh=...)`` for
-each, in that order, and keeps the outcome: the snapshot (possibly ``None``) or the exception object. The thread
-never touches the database. ``ingest_thesis`` gets a wrapping ``fund_source``: the FIRST read of a ticker, with
-the flags that were prefetched, waits for that ticker's future and returns its snapshot or re-raises the SAME
-exception object, so the leg records the same ``fund_shares: {e}`` text; every other read (a later read of the
-same ticker, a ticker with no future, other flags, a canceled or broken future) goes to the real source in
-line, exactly as before. The ``ReplayingPrices`` shape of ``pipeline/fetch_ahead.py``. Nothing stored changes:
-the same source, the same flags, the same sample, whose date is still the queried market date (Massive.com
-stamps ``market_today()`` at call time; the scrapers stamp the page's own date).
-
-NO OVERLAP. The source's cache-file writes are not atomic, so an in-line read of a ticker never runs while that
-ticker's prefetch is in flight: the writer waits for the future first, and a later read happens only after it.
-
-SHUTDOWN. ``close`` cancels futures not started and waits for the one in flight; that wait is bounded by the HTTP
-timeout and, on a 429, the source's own 61 s retry wait. No thread outlives ``run_daily``.
-
-METERING. The job runs under ``pass_timings.in_worker`` and the wrapper ``absorb``s its child meter when it takes
-a result, so the thread's seconds land in ``concurrent_s`` under ``fund_shares`` and its request counts under
-``fund_shares``, as ``FetchAhead.take`` does. The writer's wait on a future is the ``fund_shares`` leg's own
-(exclusive) time: the leg is already timed.
-
-ACCEPTED DIFFERENCES (docs/FEED_LOOP.md, "Fetch fund share counts ahead"):
-- the composite source's warning line ("fund-shares Massive.com leg failed") prints from the background thread,
-  so it can appear under another thesis's section of the pass log, and for a ticker nobody ends up consuming;
-- the Massive.com limiter (``polygon.LIMITER``) is shared with the pass's other Massive.com reads (split
-  reference, gap fill, reference reads): one of those can wait one extra 13 s slot behind this thread;
-- a prefetched ticker no walk consumes (an onboarding-deferred ETF, a thesis whose ingest raised) costs one
-  request;
-- a fund is sampled near the start of the pass rather than when its thesis is reached; the date is still the
-  queried market date.
-
-FAIL-OPEN. A planning fault or an executor that cannot start leaves ``run_daily`` exactly as without the feature.
+The Massive.com source paces its live requests; the wait overlaps the pass. The thread never touches
+the database. The wrapping ``fund_source`` serves the first read of a prefetched ticker from its
+future (the snapshot, or the same exception re-raised); every other read goes to the real source,
+never while that ticker's prefetch is in flight. Fail-open on a planning or executor fault.
 """
 
 from __future__ import annotations
@@ -68,10 +35,10 @@ _Outcome = tuple[str, Any]
 def plan_tickers(
     conn: psycopg.Connection, theses: Iterable[Thesis], *, skip: Collection[UUID] = ()
 ) -> list[str]:
-    """The distinct tickers the fund-shares leg applies to, in walk order (thesis order, then basket order),
-    skipping theses in ``skip`` (the catch-up's on-time set). Reads each member's master row under the DATA
-    tenant, the way the leg resolves it. Does NOT consult the onboarding plan (it mutates state: a deferred
-    ETF just costs one unused request) nor the walk memo. The caller ends the read's transaction."""
+    """The distinct tickers the fund-shares leg applies to, in walk order (thesis order, then basket
+    order), skipping theses in ``skip``. Reads each member's master row under the DATA tenant, as
+    the leg does. It skips the onboarding plan, which mutates state. The caller ends the read's
+    transaction."""
     wanted: list[tuple[UUID, ...]] = []
     for thesis in theses:
         if thesis.id in skip:

@@ -1,24 +1,11 @@
-"""``pipeline.fill_price_gaps`` — the price gap fill (W6-3b) run by hand, over the basket union or named tickers.
+"""The price gap fill run by hand, over the basket union or named tickers.
 
-The nightly price leg fills a session the vendor served no close for from Massive.com's raw bar, under one rule
-(``ingest/prices/gap_fill.py``), looking back ``Settings.price_gap_fill_split_sessions`` sessions. This CLI runs
-the SAME rule for holes older than that window (``--since``) and lists what it would do:
+Runs the nightly price leg's gap-fill rule (``ingest/prices/gap_fill.py``) for holes older than its
+window (``--since``). The dry run (default) is read-only and lists the planned fills and every
+refused gap. ``--apply`` takes the call-of-record lock and runs the price leg itself, each company
+under its write lock.
 
-- **dry run (default)** — a READ-ONLY connection: per name, the planned fills (session, raw close, volume, why)
-  and every gap the rule refuses ("not fillable by rule": before the newest split's first session, on/after a
-  pending split's, no split in force, past the window, no Massive.com trade). Nothing is written; the vendor's
-  pull is cache-first, Massive.com is read once per name that has a fillable gap (at most ``--max-names``).
-- **``--apply``** — takes the call-of-record lock (``pipeline.run_lock``, like ``detect_splits --apply``) and
-  refuses inside the nightly window (exit 75), then runs the price leg itself
-  (``ingest_bars_for_security`` with the widened fill), each company under its write lock, one transaction each:
-  the vendor's own bars land exactly as the nightly would land them, the fills with their ``price_bar_fill`` rows.
-
-    python -m pipeline.fill_price_gaps --ticker SNDK                    # dry run, the nightly's window
-    python -m pipeline.fill_price_gaps --ticker COSM --since 2026-11-01 # dry run, an older hole
-    python -m pipeline.fill_price_gaps --since 2026-11-01 --apply       # the basket union, written
-
-Exit codes: 0 done (or nothing to do); 2 refused (a bad argument; nothing written); 75 the nightly window or a
-pass running (nothing written).
+Exit codes: 0 done; 2 a bad argument; 75 the nightly window or a pass running.
 """
 
 from __future__ import annotations

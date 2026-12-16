@@ -1,28 +1,12 @@
-"""The COMPANY-LIST REFRESH — SEC's current ticker file onto the per-tenant security master. DRY-RUN by default.
+"""The company-list refresh: SEC's current ticker file onto the security master. Dry run by default.
 
-The broadener that lifts the loop from "the seeded basket" to "any name you just thought of", and since
-2026-10-24 the job that keeps that list CURRENT: one polite GET of SEC's ``company_tickers_exchange.json``
-(~10k rows, per-instrument exchange), planned against THIS tenant's master and — with ``--apply`` — written in
-ONE transaction. The rules (one record per company; a rename updates the row IN PLACE so every fact stays
-attached; ticker reuse is a conflict, never applied; the price feed follows a rename only when safe) are
-``securities/master_refresh.py``'s.
+The refresh rules are ``securities/master_refresh.py``'s.
 
-    # DRY RUN (the default): print the plan — new companies, renames (old -> new), new classes, conflicts,
-    # primary-flag changes, and the price pins / auto-adopt candidates that would follow. Writes NOTHING.
-    python -m pipeline.populate_master            # against the CACHED copy of SEC's file
-    python -m pipeline.populate_master --live     # against SEC's CURRENT file (needs ALPHADECK_USER_AGENT)
-    # APPLY: write the plan in one transaction, cache the file it was planned from, refresh the fund list
-    # (company_tickers_mf.json — one more GET, fail-open) and write a run artifact under data/master_runs/
-    python -m pipeline.populate_master --live --apply
-    # a non-default tenant (the production cut): pass an explicit id, else the data tenant is used
-    python -m pipeline.populate_master --live --apply --tenant-id <uuid>
+    python -m pipeline.populate_master                   # dry run against the cached file
+    python -m pipeline.populate_master --live --apply    # write the plan in one transaction
 
-THE WEEKLY JOB. The cron sidecar fires ``--live --apply --run-kind cron`` every Saturday at 09:00 market time
-(``master_refresh_loop`` in ``scripts/daily_cron.sh``), plus once at boot with ``--if-stale-days 7`` when the
-newest applied run is more than a week old (a missed Saturday). An ``--apply`` run REFUSES (exit 75, one line,
-nothing written) inside the nightly window (``Settings.onboard_window_*`` around RUN_AT), while another refresh
-holds its lock (advisory id 5) or while a pass holds the call-of-record lock (a probe of ``pg_locks`` — it never
-takes that lock, so it can never make a pass exit 75). Fail-open in the loop: any failure is one log line.
+An ``--apply`` refuses (exit 75, nothing written) inside the nightly window, while another refresh
+holds its lock, or while a pass holds the call-of-record lock.
 """
 
 from __future__ import annotations
@@ -97,10 +81,10 @@ def conflict_key(c: dict[str, Any]) -> tuple[str, str, str]:
 
 
 def ack_key(c: dict[str, Any]) -> str:
-    """One conflict's FULL identity, what a steward's acknowledgment or rename names (S28 PR 2): its kind, CIK,
-    ticker, old ticker, our row and every holder (CIK and row id, or ``file`` for a listing in SEC's file only),
-    from the run's own record. A changed holder is a new key, so an acknowledgment never carries over to a
-    conflict it did not see. Pure; holders in a stable order."""
+    """One conflict's full identity, what a steward's acknowledgment or rename names: kind, CIK,
+    ticker, old ticker, our row and every holder. A changed holder is a new key, so an
+    acknowledgment never carries over to a conflict it did not see. Pure; holders in a stable
+    order."""
     holders = sorted(
         f"{h.get('cik') or '-'}/{h.get('security_id') or 'file'}"
         for h in c.get("holders") or []

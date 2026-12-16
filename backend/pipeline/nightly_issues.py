@@ -1,34 +1,9 @@
-"""Admin's standing "Nightly issues": what about the nightly pass is true NOW, derived on read.
+"""Admin's standing "Nightly issues": what about the nightly pass is true now, derived on read.
 
-The operator's rule: every issue is visible on an Admin page, not only in a Slack line, a container log or one
-night's run row. Each item here stays up for as long as it is true and drops when it stops being true; when nothing
-is true the block is empty (honest loudness, WB#3). Visibility only: nothing here writes a shared fact, and nothing
-changes a call, a grade, ``ingest_fresh``, an exit code or a Slack rule.
-
-The items, all read from the run artifacts on disk (``cron_run_log.list_run_logs``, the newest 20) except (e), a
-Settings value, and (f), a small file beside the artifacts directory:
-
-- (a) ``passenger_issues`` — the passenger legs after the artifact (``pipeline.daily._record_passengers``) that
-  failed on the newest finished live pass whose late steps finished (``late_steps_done``): whether the whole leg
-  raised, its item error count, the first error text, and how many such passes running it has failed. A pass whose
-  late steps did not finish says nothing about the legs; when it is the newest and its run timeout has passed, the
-  block says the late steps did not finish.
-- (b) ``thesis_errors`` — how many theses' whole fundamentals step raised, each thesis judged on the newest pass that
-  evaluated the refresh and RAN it (a catch-up's skipped theses keep their verdict). A count, never a card name.
-- (c) ``not_evaluated_since`` — per thesis, its newest passes did not evaluate the fundamentals refresh
-  (``fundamentals_evaluated`` false: the assessment failed open): the as-of since which. An artifact written before
-  the key existed says nothing.
-- (d) the companies the data flags ``fundamentals_refresh_failed`` and ``fundamentals_newly_missing`` hold today:
-  the same walk over the same artifacts, with stored fundamentals rows deciding past it.
-- (e) ``cron_at_fallback`` — ``ALPHADECK_CRON_AT`` is not a valid ``HH:MM`` by the sidecar's own rule
-  (``scripts/daily_cron.sh``: hours 00-23, minutes 00-59), so the sidecar runs at its 22:30 fallback.
-- (f) the last non-session no-op: ``pipeline.daily`` exits 4 (``EXIT_NOT_A_SESSION``) for a catch-up or
-  scheduled-shape run on a non-session date, writing no artifact; ``record_non_session`` keeps the newest few such
-  facts, with who ran it, in ``cron_non_session.json`` beside (not inside) the artifacts directory, so no artifact
-  reader sees it. Shown for ``NON_SESSION_DAYS`` days.
-
-The route reads each part on its own (``app.routers.admin._nightly_reads``): a part that raises reads as empty and
-the block says part of it could not be read. Every read is fail-open per artifact and per row.
+Each item stays up while it is true and drops when it is not; read-only. Items: (a) failed
+passenger legs, (b) theses whose fundamentals step raised, (c) theses whose refresh was not
+evaluated, (e) an invalid ``ALPHADECK_CRON_AT``, (f) the last non-session no-op. (a) to (c) read the
+run artifacts on disk, failing open per artifact.
 """
 
 from __future__ import annotations
@@ -125,11 +100,10 @@ def _started(doc: Mapping[str, Any]) -> datetime | None:
 def passenger_issues(
     live: list[Mapping[str, Any]], *, now: datetime, timeout_s: float
 ) -> tuple[list[PassengerIssue], date | None]:
-    """(a) over the finished live passes, newest first: ``(legs, late)``. Only a pass whose late steps finished
-    (``late_steps_done``) speaks about the legs; one that did not is passed over, so it neither shows a leg clean
-    nor resets a leg's count. ``late`` = the newest pass's as-of when its late steps did not finish and its start is
-    more than ``timeout_s`` ago (the sidecar's whole-pass bound, ``Settings.cron_run_timeout_s``: past it the pass's
-    process is gone); inside the bound the steps may still be running, so nothing is said."""
+    """(a) over the finished live passes, newest first: ``(legs, late)``. Only a pass whose late
+    steps finished (``late_steps_done``) speaks about the legs. ``late`` is the newest pass's as-of
+    when its late steps did not finish and it started more than ``timeout_s`` ago; inside that bound
+    the steps may still be running, so it is ``None``."""
     late = None
     if live and not late_steps_done(live[0]):
         started = _started(live[0])
@@ -178,10 +152,10 @@ def _roster(live: list[Mapping[str, Any]]) -> list[str]:
 
 
 def thesis_errors(live: list[Mapping[str, Any]]) -> tuple[int, date | None]:
-    """(b) ``(count, as-of)``: per thesis of the newest pass's roster, the newest pass that evaluated the refresh
-    AND ran that thesis (not ``skipped``: a catch-up or a partial-night retry leaves the other theses alone, which
-    must not clear their failure) decides; the count is the theses whose deciding entry carries
-    ``fundamentals_error``, the as-of the newest of those deciding passes. A count only: no id leaves here.
+    """(b) ``(count, as-of)``: per thesis of the newest pass's roster, the newest pass that
+    evaluated the refresh and ran that thesis (not ``skipped``) decides. The count is the theses
+    whose deciding entry carries ``fundamentals_error``; the as-of is the newest deciding pass. No
+    id leaves here.
     """
     evaluated = [d for d in live if evaluated_pass(d)]
     count, newest = 0, None

@@ -1,33 +1,9 @@
-"""The nightly count of HELD insider rows (``insider_txn_hold``, migration 0082): how many there are, by
-reason, and which are NEW since the last pass — so each held row is told to the operator ONCE and the known
-ones stay a quiet count. The Form 4/A inventory's shape (``pipeline/insider_amendment_scan.py``), smaller.
+"""The nightly count of held insider rows (``insider_txn_hold``): by reason, by bucket, and which
+are new since the last pass, so each held row is told once and the known ones stay a quiet count.
 
-WHAT A HOLD IS. A Form 4 or Form 4/A row whose transaction date cannot be true
-(``ingest.edgar.form4.implausible_txn_date``: a year before 1934, or a year after the accession's own filing
-year). The ingest writes it to ``insider_txn_hold`` instead of storing it as a fact, and no corrected date is
-invented (#3). Nothing reads the table for a call, a signal or a dashboard; this scan only COUNTS it.
-
-THE BASELINE. The inventory is read WHOLE from the table every pass (every held row, whatever pass or tool
-wrote it — the ingest, or ``pipeline.backfill_insider_holds``), not from what that pass ingested. So the newest
-FINISHED, LIVE pass that evaluated it is a complete baseline: a row whose key is in that pass's ``keys`` is
-known, any other is new. ``None`` (no evaluated pass yet — the first pass after this ships) names every held
-row once. A hold row is never updated or deleted, so a known row stays known.
-
-THE BUCKET (step 3). Each held row carries where it sits in the steward's queue
-(``domain.insider_holds.BUCKETS``), judged by the SAME ladder the insider read runs
-(``repositories.insider_hold_repo.items`` -> ``domain.insider_holds.hold_state``), as of the scan. The block
-counts them (``by_bucket``) and records each new row's bucket.
-
-LOUDNESS. Only a NEW row the read does NOT COUNT is loud (``domain.insider_holds.PAGED_BUCKETS``): one OWED a
-steward decision, and one held in a Form 4/A (nobody can apply it in the queue yet, so its trade is uncounted
-and quiet would mean nobody knows — its label says so in its own words). The health page names those (ticker,
-accession, code, shares) up to ``PAGE_NAME_CAP`` and counts the rest; it is benign-class ("not a cron error":
-the run did its job, a filer wrote an impossible date). A new row placed by the rule or corrected by the filer
-is counted and is ONE quiet count line. The printed report lists the paged rows with the date as filed and the
-reason, and one quiet line counts the known ones. Nothing at all on a night with no held row.
-
-FAIL-OPEN for the pass, LOUD for the operator: a scan that raises returns ``evaluated=False`` / ``error`` and
-the pass goes on; a ``--no-live`` pass does not scan and is never a baseline.
+The whole table is read every pass, so the newest finished, live, evaluated pass is a complete
+baseline (``previous_hold_keys``). Only a new row in ``PAGED_BUCKETS`` is loud. Fail-open: a fault
+rides ``error``; ``--no-live`` does not scan.
 """
 
 from __future__ import annotations
@@ -225,7 +201,7 @@ class HoldScan:
                 "evaluated": self.evaluated,
                 "total": self.total,
                 "by_reason": dict(sorted(self.by_reason.items())),
-                # step 3 — where every held row sits in the steward's queue (owed / placed_by_rule / ...)
+                # where every held row sits in the steward's queue (owed / placed_by_rule / ...)
                 "by_bucket": dict(sorted(self.by_bucket.items())),
                 "new": [h.to_json() for h in self.new],
                 "known": self.known,
@@ -309,9 +285,9 @@ def previous_hold_keys(
 
 
 def _new_rows(doc: Mapping) -> list[Mapping]:
-    """The NEW rows one artifact PAGED: the owed ones and the held Form 4/A rows (``PAGED_BUCKETS``). An
-    artifact written before step 3 carries no bucket — every new row was paged then, so it reads as owed: the
-    history shows the page the run emitted)."""
+    """The NEW rows one artifact PAGED: the owed ones and the held Form 4/A rows
+    (``PAGED_BUCKETS``). A row with no bucket reads as owed, so the history shows the page the run
+    emitted."""
     block = doc.get(BLOCK)
     if not isinstance(block, Mapping):
         return []

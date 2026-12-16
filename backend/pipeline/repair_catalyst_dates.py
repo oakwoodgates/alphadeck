@@ -1,75 +1,9 @@
-"""Repair CLI: re-date the stored DOE award catalysts that were dated by their WORK PERIOD's start.
+"""Repair CLI: re-date stored DOE award catalysts to the date the award was recorded.
 
-THE GAP (MEASURED on prod, 2026-11-11). Until rule ``2026-11-catalysts-dated-by-record-date`` the DOE feed
-set a catalyst's event date from the award's ``period_of_performance.start_date``.
-``fact_catalyst.valid_from`` is that date, and the public clock reads it as the day the catalyst became
-public (``db.public_clock``: ``fact_catalyst`` is the ``date`` kind on ``valid_from``). A work period can
-start before the public could know of the award. The rule dates a catalyst by the date the award was
-RECORDED instead: USAspending's ``date_signed``, which is the award's first action date in the federal
-record (NOT the day the agreement was signed). The committed payloads (``seed_data/doe/award/*.json``) put
-the two dates apart for 3 of the 6 seeded awards:
-
-- ``ASST_NON_DENE0009589_089``: start 2026-02-09, recorded 2026-05-18 (98 days)
-- ``ASST_NON_DENE0000530_089``: start 2012-06-01, recorded 2012-11-30
-- ``ASST_NON_DESC0003997_089``: start 2010-03-23, recorded 2010-12-21
-- the three ``CONT_AWD_*`` contracts: start == recorded
-
-WHAT THE DATES MEAN, for the one award checked against public sources (DENE0009589, 2026-11-11): the
-agreement was executed in February 2026 (its work period starts 2026-02-09), it was announced publicly on
-2026-03-17, and DOE recorded it on 2026-05-18 (USAspending: one transaction, "New Award", action date
-2026-05-18). So the OLD date, the work period's start, was 36 days BEFORE the public knew.
-``signals/catalyst_conviction.py`` fires at ``valid_from``, so a history view or a backtest in that span
-read a catalyst the public did not know about: an invariant #1 lookahead. The RECORD date is 62 days AFTER
-the announcement. It is late by design: this source does not carry the announcement date. It is NOT
-proven that this date can never come too early: a record can appear on USAspending some days after its
-action date (not measured), so for an award nobody announced, the record date may be a few days before
-the public could see it.
-
-THE RULE is ``ingest.doe.feed.parse_award`` (its ``_event_date``: the date the award was recorded, else the
-work period's start) — IMPORTED and RUN on the award's payload, never re-stated here, so this tool and the
-feed cannot drift apart. The feed already writes new rows under the rule; this tool is the one-time repair
-for the rows stored before it.
-
-WHAT IT DOES, per stored natural key ``(tenant, security_id, source_ref)``:
-
-- it re-parses the award from the COMMITTED payload on disk (``seed_data/doe``, the same offline client
-  ``pipeline.seed.seed_doe_catalysts`` builds). **Never the network.** A key with no payload on disk is
-  listed as "no payload, left as stored" and is never changed;
-- a key is MIS-DATED when any stored version's ``valid_from`` differs from the rule's event date;
-- ``--apply`` DELETES every version of a mis-dated key whose ``valid_from`` is not the rule's date, then, if
-  no version dated at the rule's date remains, APPENDS one corrected version through
-  ``ingest.catalyst.ingest_catalyst`` (grade, label and ``horizon_end`` from the parse; ``recorded_at`` = now,
-  never backdated). The stored ``source_ref`` is kept, so the corrected version is the same logical fact.
-
-WHY IT DELETES, and does not only append a corrected version. On this table a version's date IS its
-``valid_from``, and both clocks gate a read on ``valid_from <= asof`` per VERSION: on the public clock each
-version counts from its OWN ``valid_from``. A corrected version dated at the record date is invisible to a
-view between the two dates, so that view would fall back to the early-dated version and still read the
-catalyst from its work period's start. Appending alone would leave the lookahead exactly where it is. Only
-removing the early-dated versions closes it. (``fact_catalyst`` carries a ``no_update`` trigger, so a date
-cannot be fixed in place; that trigger guards UPDATE only.) The delete leaves the table in the state a fresh
-feed run under the rule would produce, and it is journaled as a deleting repair so the editions cut re-reads
-history.
-
-SCOPE: rows the DOE feed wrote and nobody ratified (``source = 'doe_usaspending'`` and ``ratified_by IS
-NULL``). A ratified row (``source = 'ratified'`` or a ``ratified_by``) is the operator's and is NEVER
-touched. One that sits on an award this tool re-dates, at a different date, is LISTED so it is not missed:
-it is still read from its own date.
-
-SAFETY (the ``repair_impossible_txn_dates`` shape):
-- **Dry-run is the DEFAULT**: it prints one line per key and writes nothing (its connection is read-only).
-- ``DATABASE_URL`` MUST be set explicitly (no dev-default fallback for a destructive tool); the target is
-  printed (host:port/db, credentials redacted) as the first line of every run.
-- ``--apply`` holds the REPAIR lock (call-of-record + the fact-writer gate; exit 75 when busy) and writes in
-  ONE transaction. The counts must match the plan (deleted == planned, appended == planned, the table moved
-  by exactly appended - deleted) or the run ROLLS BACK and exits non-zero.
-- Every company touched gets a change stamp (``db.change_stamp.mark_changed``), so dashboards re-read it.
-- One ``data_repair`` journal row per ``--apply``. A second ``--apply`` finds nothing to change.
-
-    DATABASE_URL=... python -m pipeline.repair_catalyst_dates            # dry-run (default)
-    DATABASE_URL=... python -m pipeline.repair_catalyst_dates --apply    # delete + append + counts
-
-Never run against prod by an agent — the operator runs it, after a backup.
+Runs the feed's own rule (``ingest.doe.feed.parse_award``) on the committed payload, never the
+network. A mis-dated key loses every version not at the rule's date and gains one corrected version
+if none remains: each version counts from its own ``valid_from``, so an early one keeps the
+lookahead. Ratified rows are never touched. Dry run by default; ``--apply`` takes the repair lock.
 """
 
 from __future__ import annotations
@@ -271,10 +205,9 @@ def ratified_beside(conn: psycopg.Connection, plans: list[KeyPlan]) -> list[dict
 def apply(conn: psycopg.Connection, plans: list[KeyPlan]) -> ApplyResult:
     """Write the plan in the caller's open transaction and COMMIT it — or roll back and raise.
 
-    Deletes first (one statement, so a ``supersedes`` chain inside the deleted set goes together), then the
-    appends, then the change stamps, then the three count checks. Any mismatch, and any database error (a
-    kept version that ``supersedes`` a deleted one would raise a foreign-key error), rolls the whole
-    transaction back and raises ``RuntimeError``: nothing is written.
+    Deletes in one statement (so a ``supersedes`` chain inside the deleted set goes together), then
+    appends. A count mismatch or any database error rolls everything back and raises
+    ``RuntimeError``.
     """
     result = ApplyResult(rows_before=_count(conn))
     delete_ids = [i for p in plans for i in p.to_delete]
@@ -401,7 +334,7 @@ def main(argv: list[str] | None = None) -> None:
     url = require_database_url()
     print(f"target DB : {host_and_db(url)}")
 
-    # W1 — a writing run excludes the nightly pass AND every company writer (pipeline.run_lock); exit 75 if busy
+    # a writing run excludes the nightly pass and every company writer (run_lock); exit 75 if busy
     lock = repair_lock_or_exit(holder=TOOL, conninfo=url) if args.apply else None
     try:
         conn = psycopg.connect(url, row_factory=dict_row)
@@ -440,7 +373,7 @@ def main(argv: list[str] | None = None) -> None:
                 f"total_appended={result.appended} · {TABLE} rows {result.rows_before} -> "
                 f"{result.rows_after} · {len(result.securities)} company change stamp(s)"
             )
-            # S7 — the data-repair journal: one row per --apply (a DELETE + an append), under the lock
+            # the data-repair journal: one row per --apply (a DELETE + an append), under the lock
             data_repair_repo.journal(
                 conn,
                 tool=TOOL,

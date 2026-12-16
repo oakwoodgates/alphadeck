@@ -1,38 +1,11 @@
-"""Per-thesis back-half ingest — insider Form 4 + the 8-K item-code tape + the 13D/G ownership tape
-+ price EOD (+ fund shares for ETF sleeves) for a thesis's RESOLVED basket (M2a; the fund-shares leg
-is ETF net flow F2; the 8-K leg is Band 03 S3; the 13D/G leg is Band 03 S5).
+"""Per-thesis ingest of the facts the detectors read, for each resolved basket member: Form 4, 8-K
+items, 13D/G, price EOD, and a fund shares sample for an ETF member.
 
-The create/promote path writes only the spine, so a freshly-authored thesis has no CALL-ENGINE facts and
-can never WARM/ARM. This CLI fills that gap on demand: for each resolved basket member it ingests the insider
-+ 8-K corporate-event + 13D/G activist-stake + price facts the detectors read — plus, for an
-``instrument_kind == 'etf'`` member, one fund shares-outstanding sample (DISPLAY-feeding data for the
-sleeve's flow read, never a call input). The 8-K and 13D/G legs read the SAME submissions JSON as the
-Form 4 leg (parallel arrays / subject-indexed rows), so both tapes cost zero extra enumeration fetches
-(the 13D/G leg's bounded per-filing identity fetches are immutable-cached — paid once per accession,
-ever). It is:
+Incremental: a re-run of a current name appends zero rows. Each leg runs in its own try; a failure
+is captured on the name's result. Writes run under the company write lock. ``recorded_at`` is never
+backdated. Targets the resolved ``security_id``, never a fuzzy resolve.
 
-- **Incremental** — only NEW Form 4 accessions (``existing_accessions``) and only EOD bars newer than the
-  latest stored one (``latest_bar_date``). A re-run of an already-current name appends ZERO rows; the
-  append-only fact tables never silently grow (the read dedups; we stop the write).
-- **Fail-visible** — each leg runs in its own try; a failure is CAPTURED into the name's result and the run
-  continues (one bad name never aborts the others), improving on the scanner's bare ``except: pass``. Inside
-  the Form 4 leg the tolerance is also PER-FILING: one unfetchable or unparseable filing (pre-2004-06-30
-  Form 4s are SGML/text, not XML, and some ancient document URLs 404) is skipped-and-counted with a warning
-  (``NameResult.form4_skipped``) — a single bad old filing never blanks the name's whole insider history.
-  The live fetchers are polite (``ingest.http.polite_get`` retries 429 / transient 5xx with jittered backoff;
-  every SEC request draws from the ONE global SEC budget every process shares — ``ingest/sec_budget.py``, X2 —
-  and every Yahoo pull from the process-wide Yahoo gate, X7).
-- **Concurrent fetch, serial write** — on a live walk the company's vendor reads are made AHEAD of the walk by
-  a small pool (``pipeline/fetch_ahead.py``, ``Settings.ingest_fetch_concurrency``; 1 = the serial walk), and
-  each read's outcome is handed to the legs in place of their own first read. Every WRITE still happens on
-  the one connection, under the W1 company lock, in basket order — the same facts and versions as serial.
-- **No-lookahead** — ``recorded_at`` is left to the DB default ``now()`` (NEVER backdated), so a fact ingested
-  today is invisible to an as-of read pinned at an earlier transaction time (the replay guarantee holds).
-- **Exact membership (#11)** — it targets the member's RESOLVED ``security_id`` via ``master.get`` (the issuer
-  ticker + CIK), never a fresh fuzzy resolve. Tenant comes from the thesis (one thesis = one tenant).
-
-    python -m pipeline.ingest_thesis --thesis <uuid>
-    python -m pipeline.ingest_thesis --thesis <uuid> --no-live   # cache-only (no network)
+    python -m pipeline.ingest_thesis --thesis <uuid> [--no-live]
 """
 
 from __future__ import annotations
@@ -213,132 +186,99 @@ class NameResult:
     # samples has a sampler that has never worked and must be. Nor derivable from the leg's result — an
     # unsamplable fund RAISES, and that is precisely the name to report.
     fund_shares_tracked: bool = False
-    # THE STOP-CLASSIFICATION FACTS (G5b, reshaped by T1) — what tells a STOPPED price tape apart: a name
-    # that legitimately CLOSED (delisted / acquired / deregistered — its tape correctly ended), a RENAME the
-    # vendor now prices under another symbol, or a plain feed gap. Three FACTS, no judgment here (the
-    # judgment — is the tape stale, and if so which of the three? — is `pipeline.daily`'s, against the run's
-    # asof, via `pipeline/tape_health.classify_stop`):
-    # - `delisting_filings`: EVERY SEC delisting form this company filed (25 / 25-NSE / 15-12B / 15-12G,
-    #   `submissions.delisting_filings`), newest first. ALL of them, not the latest: which one (if any)
-    #   explains a stop depends on the tape's last bar — VRME's 2025 warrant delisting is why.
-    # - `edgar_tickers`: EDGAR's CURRENT symbol list (`submissions.edgar_tickers`); `()` = EDGAR lists none,
-    #   None = not read (no CIK, or the read failed). The rename guard's input; display only, never adopted.
-    # - `price_symbol`: the master's vendor-symbol override (#252), so the guard can see the symbol we
-    #   actually price under (KYOCY is priced as KYOAY, which EDGAR lists). Identity, copied off the master.
-    # Read from the SAME cached submissions the Form 4 leg fetched, so they cost zero extra network.
+    # The stop-classification facts: what tells a stopped price tape apart (closed, renamed, or a
+    # feed gap). Facts only; ``pipeline/tape_health.classify_stop`` judges. Read from the cached
+    # submissions.
+    # - `delisting_filings`: every SEC delisting form the company filed, newest first. All of them:
+    #   which one explains a stop depends on the tape's last bar.
+    # - `edgar_tickers`: EDGAR's current symbol list; `()` = EDGAR lists none, None = not read.
+    # - `price_symbol`: the master's vendor-symbol override, so the rename guard sees the priced
+    #   symbol.
     delisting_filings: tuple[DelistingFiling, ...] = ()
     edgar_tickers: tuple[str, ...] | None = None
     price_symbol: str | None = None
-    # ...and two more inputs to the rename guard (the company-list refresh, 2026-10-24):
-    # - `sec_map_tickers`: the CIK's tickers in SEC's current ticker map (the CACHED
-    #   company_tickers_exchange.json the weekly refresh keeps current — a disk read, memoized per pass, never
-    #   a fetch); `()` = the map lists none, None = not read. The second source when EDGAR's own list is empty
-    #   (the PSKY -> SKYD shape).
-    # - `price_symbol_basis`: who set `price_symbol` — the refresh's PIN to a renamed company's OLD ticker
-    #   (`system:rename-pin`) means the master ticker is SEC's NEW one, which the price leg does not read.
+    # Two more rename-guard inputs:
+    # - `sec_map_tickers`: the CIK's tickers in SEC's cached ticker map (a disk read, never a
+    #   fetch); `()` = the map lists none, None = not read. The second source when EDGAR's own
+    #   list is empty.
+    # - `price_symbol_basis`: who set `price_symbol`; `system:rename-pin` means the master ticker is
+    #   SEC's new one, which the price leg does not read.
     sec_map_tickers: tuple[str, ...] | None = None
     price_symbol_basis: str | None = None
-    # O1 — the SAME failures as ``error``, kept STRUCTURED: one ``(leg, message)`` pair per leg that raised
-    # (``form4`` / ``form8k`` / ``schedule13`` / ``price`` / ``fund_shares``; ``master`` for an id missing
-    # from the tenant master). ``error`` stays the joined string every existing reader uses (and the R2
-    # recording gate counts) — this field changes no behavior; it exists so the cron's run-of-record can
-    # persist each reason by leg and page only the NEWLY failing ones (``pipeline/name_errors.py``).
+    # The same failures as ``error``, kept structured: one ``(leg, message)`` pair per leg that
+    # raised (``master`` for an id missing from the tenant master). Read by
+    # ``pipeline/name_errors.py``.
     leg_errors: tuple[tuple[str, str], ...] = ()
-    # T3 — a FACT about the price leg's failure: the vendor answered **404 Not Found** for the symbol (it
-    # has no such listing). Recorded here, never judged here: whether a 404 is EXPECTED (the name CLOSED, or
-    # the operator acknowledged it unpriceable) is decided in ``pipeline.daily`` against the tape
-    # classification (``pipeline/price_feed.excuse_expected_misses``). Any other price failure (a timeout, a
-    # 5xx, a parse error) leaves this False and stays an error whatever the classification says.
+    # The vendor answered 404 Not Found for the symbol. A fact only: whether it is expected is
+    # decided by ``pipeline/price_feed.excuse_expected_misses``. Any other price failure leaves this
+    # False.
     price_not_found: bool = False
-    # T2 — the RENAME EVIDENCE, from the same cached submissions as the stop-classification facts above
-    # (zero extra fetches): EDGAR's current entity ``name``, its ``formerNames``, and the 8-Ks carrying item
-    # 5.03 (where a name change is reported). Display evidence for the rename recommender
-    # (``pipeline/rename_probe.py``) — never a judgment, never a call input.
+    # Rename evidence from the cached submissions: EDGAR's entity name, its former names, and the
+    # 8-Ks with item 5.03. Display evidence for ``pipeline/rename_probe.py``, never a call input.
     edgar_name: str | None = None
     former_names: tuple[FormerName, ...] = ()
     name_change_filings: tuple[NameChangeFiling, ...] = ()
-    # W4-2 — the DEREGISTRATION EVIDENCE, off the same cached submissions (zero extra fetches): the newest
-    # Form 15 and the 8-K events filed in the 45 days up to it, with their item codes
-    # (``submissions.deregistration``). A fact, never a judgment: the tape monitor puts it on a never-priced
-    # row EDGAR lists no symbol for (``pipeline/tape_health.py``); None = no Form 15, or not read.
+    # Deregistration evidence (``submissions.deregistration``): the newest Form 15 and the 8-K
+    # events before it. A fact for the tape monitor; None = no Form 15, or not read.
     deregistration: Deregistration | None = None
-    # S31 — the SUCCESSION EVIDENCE, off the same cached submissions (zero extra fetches): the company's own
-    # 8-K12B / 8-K12G3 / 8-K15D5 reports (``ingest.edgar.succession.succession_filings``), newest first — it
-    # is a successor issuer. The predecessor-link detector's trigger (``pipeline/successor_cik.py``), never a
-    # judgment here; ``()`` = none, or not read.
+    # Succession evidence: the company's own succession 8-K reports, newest first
+    # (``succession_filings``), the predecessor-link detector's trigger; ``()`` = none, or not read.
     succession_filings: tuple[FilingRef, ...] = ()
-    # S31 relevance — what the same submissions say around the newest succession report (a periodic report filed
-    # before it, whether the ``recent`` window reaches before it, a Form 15 / 25 filed after it), read off the
-    # same cached doc (zero fetches): the predecessor-link detector's quiet / wrong-direction evidence
-    # (``ingest.edgar.succession.succession_context``). ``None`` = no succession report, or not read.
+    # What the same submissions say around the newest succession report (``succession_context``);
+    # the predecessor-link detector's quiet / wrong-direction evidence. ``None`` = none, or not
+    # read.
     succession_context: SuccessionContext | None = None
-    # Q18 — every FILING a leg skipped this pass (``ingest.skips``): a Form 4 it could not fetch or parse,
-    # a 13D-family filing that is the owner's own outbound stake, a 13D/G whose filer identity did not
-    # resolve. The counts above are unchanged; this names the filings so the cron can count the ones that
-    # skipped the same way last pass instead of re-printing ~440 lines a night, and print only the new.
+    # Every filing a leg skipped this pass (``ingest.skips``), so the cron can count the ones that
+    # skipped the same way last pass and print only the new.
     ingest_skips: tuple[IngestSkip, ...] = ()
-    # W1 — THE PER-COMPANY WRITE LOCK (``db/write_lock.py``). ``lock_waited_s``: how long this unit waited for
-    # another writer's hold on the company before ingesting it (0.0 = it was free at once — the common case).
-    # ``lock_busy``: set when the company was STILL held after the bounded wait, so this unit did NOT run its
-    # legs for it (who held it, how long we waited). NOT an error — the holder is writing the very same facts
-    # right now — so it never counts toward ``error`` / the recording gate; the monitor facts (edges, stop
-    # facts) are still read, and the name is still reported (#9). ``pipeline.daily`` puts both on the artifact.
+    # The per-company write lock (``db/write_lock.py``). ``lock_waited_s``: the wait for another
+    # writer's hold. ``lock_busy``: still held after the bounded wait, so this unit did not run its
+    # legs. Not an error (the holder writes the same facts); monitor facts are still read and the
+    # name still reported.
     lock_waited_s: float = 0.0
     lock_busy: str | None = None
-    # THE FREEZE FLOOR's per-company facts (``pipeline/edgar_coverage.py``). ``edgar_cik``: the CIK this unit's
-    # EDGAR legs (Form 4 / 8-K / 13D/G) ran against — None when none ran (no CIK, not in the tenant master, or
-    # ``lock_busy``), which keeps the name out of the floor's denominator. ``edgar_completed``: how many EDGAR
-    # fetches COMPLETED (a 2xx body — ``EdgarClient.live_completed``) while this name's legs ran; 0 on a cache
-    # hit. Facts only — the pass judges them across every thesis (``pipeline.daily.assess_health``).
+    # Coverage-floor facts (``pipeline/edgar_coverage.py``). ``edgar_cik``: the CIK the EDGAR legs
+    # ran against, None when none ran (keeps the name out of the floor's denominator).
+    # ``edgar_completed``: EDGAR fetches that completed while this name's legs ran; 0 on a cache
+    # hit.
     edgar_cik: str | None = None
     edgar_completed: int = 0
-    # X1 — THE STAGED COLD-INGEST (``pipeline/onboarding.py``). ``filed_since``: this unit read the per-filing
-    # legs (Form 4, 13D/G) ONLY for filings filed on/after this date, and skipped the 4/A leg — the name's
-    # history is still loading in the onboarding job, outside the nightly window. ``onboarding``: that job's
-    # state for the name (``queued`` / ``in_progress`` / ``failed``). Both None for every other name (byte-
-    # identical to before X1). NOT an error: ``pipeline.daily`` stamps the thesis's row ``ingest_fresh=false``
-    # and lists the name as onboarding — visible, never dropped (#9).
+    # Staged cold ingest (``pipeline/onboarding.py``). ``filed_since``: the per-filing legs read
+    # only filings on/after this date and the 4/A leg was skipped. ``onboarding``: the job's state
+    # for the name. Both None for every other name. Not an error: the name is listed as onboarding,
+    # never dropped.
     filed_since: date | None = None
     onboarding: str | None = None
-    # ...and ``onboarding_deferred``: the pass had already given its nightly cap of onboarding names
-    # (``Settings.onboard_nightly_max_names``) the windowed walk, so THIS one was not ingested at all tonight —
-    # no leg ran, no fetch was made (the job loads it outside the window). Still listed, never dropped (#9);
-    # the nightly leaves it out of the feed-recency judgment (no price leg ran, so its edge is not news).
+    # The pass had already reached ``Settings.onboard_nightly_max_names``, so this name was not
+    # ingested tonight. Still listed; left out of the feed-recency judgment (no price leg ran).
     onboarding_deferred: bool = False
-    # THE ACCEPTANCE CLOCK (``ingest.edgar.acceptance``): how many of this name's NEW Form 4 / 4/A filings had
-    # their listed SEC acceptance time set aside this pass (not on the filing date within EDGAR's hours) —
-    # replaced by the filing's own header (``acceptance_header``) or bounded to the end of the filing
-    # date (``acceptance_bounded``). Facts for ONE quiet nightly line (``print_acceptance_line``), never a page
-    # (#7); 0 when the Form 4 leg failed (its writes rolled back).
+    # New Form 4 / 4/A filings whose listed SEC acceptance time was set aside, replaced by the
+    # filing's header or bounded to the end of the filing date (``ingest.edgar.acceptance``). One
+    # quiet line; 0 when the Form 4 leg failed.
     acceptance_header: int = 0
     acceptance_bounded: int = 0
-    # THE FILING INDEX (``_filing_index_leg``, migration 0070) — every form in the company's EDGAR index, stored
-    # for the research dashboards (display only). A PASSENGER, like the nightly's fundamentals refresh: its
-    # failure is recorded HERE (``filing_index_error``), never on ``error`` / ``leg_errors`` (which feed the R2
-    # recording gate, ``ingest_fresh`` and the name-error pages) — it can never cost a name its ingest or a
-    # thesis its call. ``filing_index_skipped`` / ``filing_index_skips`` = the index rows it could not store, each
-    # ``(accession or "row N", reason)``; ``filing_index_accepted_set_aside`` = the appended rows whose listed
-    # acceptance time was not trusted (stored NULL). All loud only when nonzero (#7).
+    # The filing index (``_filing_index_leg``), display only. A passenger: its failure is recorded
+    # in ``filing_index_error``, never on ``error`` / ``leg_errors``, so it can never cost a name
+    # its ingest. ``filing_index_skips`` = ``(accession or "row N", reason)``;
+    # ``filing_index_accepted_set_aside`` = appended rows whose listed acceptance time was not
+    # trusted (stored NULL).
     filing_index_appended: int = 0
     filing_index_skipped: int = 0
     filing_index_skips: tuple[tuple[str, str], ...] = ()
     filing_index_accepted_set_aside: int = 0
     filing_index_error: str | None = None
-    # WALK ONCE PER PASS (``pipeline/walk_memo.py``, the nightly only): True = this row is a COPY of the clean walk
-    # an earlier thesis made of the same company this pass, not a walk of its own. It carries that walk's state
-    # facts (edges, stop facts, standing skips) and zero event counts (nothing appended or re-versioned by it), so
-    # nothing is counted twice. False on every row this unit builds itself.
+    # True = a copy of an earlier thesis's clean walk of the same company this pass
+    # (``pipeline/walk_memo.py``): state facts carried, event counts zero, so nothing is counted
+    # twice.
     reused: bool = False
 
 
 def _tolerable_filing_error(e: Exception) -> bool:
     """Is ``e`` ONE filing's fetch/parse failure (skip-and-count) rather than the whole leg's?
 
-    Tolerated: an unparseable document (pre-2004-06-30 Form 4s are SGML/text, not XML →
-    ``ET.ParseError``; a malformed value inside one → ``ValueError``) and a fetch that still fails after
-    the polite retries (ancient accessions 404 → ``httpx.HTTPError``). Everything else — DB errors,
-    ``CacheMiss`` with live pulls off, a missing User-Agent — is systemic, not one filing's fault, and
-    must still abort the leg."""
+    Tolerated: an unparseable document (``ET.ParseError``, ``ValueError``) and a fetch that still
+    fails after the polite retries (``httpx.HTTPError``). Anything else is systemic and aborts the
+    leg."""
     if isinstance(e, (ET.ParseError, ValueError)):
         return True
     try:
@@ -349,10 +289,8 @@ def _tolerable_filing_error(e: Exception) -> bool:
 
 
 def _is_not_found(e: Exception) -> bool:
-    """Did the price vendor answer **404 Not Found** (it has no listing under that symbol)? The ONE shape
-    T3 may later excuse — a closed name's or an acknowledged-unpriceable name's vendor 404 (MEASURED on prod
-    2026-10-16: GTLS / XOMA / CPRX / AVNS / WONDF / HLLK all fail exactly so). A timeout, a 5xx, a parse
-    error or anything else is not this, and stays an error unconditionally."""
+    """Did the price vendor answer 404 Not Found (no listing under that symbol)? The one price
+    failure the nightly may excuse; anything else stays an error."""
     try:
         import httpx  # lazy, mirroring the clients — the package imports without it
     except ImportError:  # pragma: no cover — with httpx absent, no httpx error can have been raised
@@ -360,7 +298,7 @@ def _is_not_found(e: Exception) -> bool:
     return isinstance(e, httpx.HTTPStatusError) and e.response.status_code == 404
 
 
-# X5 — each leg's wall time on a metered pass (`pipeline/pass_timings.py`); a no-op anywhere else
+# each leg's wall time on a metered pass (`pipeline/pass_timings.py`); a no-op anywhere else
 @timed("form4")
 def _form4_leg(
     conn: psycopg.Connection,
@@ -373,38 +311,11 @@ def _form4_leg(
     acceptance: AcceptanceTally | None = None,
 ) -> tuple[int, int, int, tuple[IngestSkip, ...]]:
     """Ingest only Form 4 accessions not already stored for this security (incremental). Returns
-    ``(appended, skipped, txn_rejected, skips)``. Needs the issuer CIK; a name without one contributes no
-    insider facts.
+    ``(appended, skipped, txn_rejected, skips)``. Needs the issuer CIK.
 
-    THE ACCEPTANCE CLOCK (``ingest.edgar.acceptance``): each new filing's stored ``accepted`` — the public
-    instant every history view reads — is the listed SEC time only when it agrees with the filing date and
-    EDGAR's hours; otherwise the filing's own header (one immutable, cached read), else the end of the filing
-    date in ET. ``acceptance`` (when given) counts the listed times set aside, Form 4 and 4/A alike, for the
-    nightly's quiet line.
-
-    X1 — ``filed_since`` (the nightly's treatment of a name still ONBOARDING, ``pipeline/onboarding.py``): only
-    the Form 4s filed on/after that date are read, and the 4/A leg does NOT run — a 4/A links to the original
-    it amends, which may be older than the window and so not stored yet; the onboarding job's full walk stores
-    the originals first and then the 4/As, in order. ``None`` (every other caller) is the full walk, unchanged.
-
-    PER-FILING tolerance: a filing whose fetch or parse fails (``_tolerable_filing_error``) is skipped
-    with a printed warning and counted — never aborting the leg, so one bad old filing can't blank the
-    name's whole insider history. A skipped accession is never stored, so every later run re-attempts it
-    (and re-counts it) rather than silently marking it done.
-
-    Q18 — every skipped filing is also RETURNED in ``skips`` (``ingest.skips.FORM4_UNPARSEABLE``). Its
-    warning prints unless ``known_skips`` (the previous finished pass's skip keys) already holds it: a
-    filing that failed the same way last pass is counted by the cron instead of re-printed nightly. Only
-    the line changes — the skip, its count and the re-attempt are identical, and an error that is NOT
-    tolerable still raises exactly as before (never a new swallow-and-count).
-
-    ``txn_rejected`` (P1) is a DIFFERENT and much narrower thing than ``skipped``: a per-TRANSACTION
-    refusal by the sanity bound (``ingest.edgar.form4.implausible_txn_date``) inside a filing that was
-    otherwise read fine — the row is HELD (``insider_txn_hold``, migration 0082), never stored as a fact. It
-    counts the rows NEWLY held by this pass and is carried so the cron's per-thesis summary can name it when
-    nonzero; every new hold has already printed in full at the row level (the skip-counter lesson — the tally
-    accompanies the loud report, it never stands in for it). A filing with a hold is listed by
-    ``existing_accessions``, so a filing whose every row is held is read once, not every pass."""
+    ``filed_since`` reads only Form 4s filed on/after it and skips the 4/A leg. A tolerable
+    per-filing failure is skipped, counted and re-attempted next run. ``txn_rejected`` counts rows
+    newly held by the date sanity bound, never stored as facts."""
     filers = _filers(conn, sec)
     if not filers:
         return 0, 0, 0, ()
@@ -414,9 +325,8 @@ def _form4_leg(
     skipped = 0
     txn_rejected = 0
     skips: list[IngestSkip] = []
-    # S31 — every CIK of the security's LINEAGE (``securities/cik_lineage.py``): the current CIK first (alone for
-    # a security with no predecessor, byte-identical to before), then each confirmed predecessor. One ``seen``
-    # set across them, so a filing both CIKs list is stored once (the first walk's).
+    # every CIK of the security's lineage, the current one first; one ``seen`` set across them, so a
+    # filing both CIKs list is stored once (the first walk's)
     for filer in filers:
         a, s_, r = _form4_filer(
             conn,
@@ -438,9 +348,9 @@ def _form4_leg(
 
 
 def _filers(conn: psycopg.Connection, sec: Security) -> tuple[str, ...]:
-    """S31 — the CIKs whose filings are this security's history (``securities/cik_lineage.py``): its current CIK
-    first, then each confirmed predecessor (a standing link, a standing T7 adopt's prior CIK). ``()`` for a name
-    with no CIK — the legs' own guard. One SELECT; every filing leg reads it, so they cannot disagree.
+    """The CIKs whose filings are this security's history (``securities/cik_lineage.py``): its
+    current CIK first, then each confirmed predecessor. ``()`` for a name with no CIK. Every filing
+    leg reads it, so they cannot disagree.
     """
     if not sec.cik:
         return ()
@@ -463,18 +373,17 @@ def _form4_filer(
     acceptance: AcceptanceTally | None,
 ) -> tuple[int, int, int]:
     """The Form 4 leg (``_form4_leg``) over ONE filer CIK's submissions: ``(appended, skipped, txn_rejected)``.
-    ``filer`` names the documents' EDGAR path and the acceptance header; a filing about an issuer in ``own``
-    (the lineage) is this security's, any other issuer's is the R8-A skip. ``seen`` grows with every filing
-    read, so a second filer listing the same accession does not store it twice."""
+    A filing about an issuer in ``own`` (the lineage) is this security's; any other issuer's is
+    skipped. ``seen`` grows with every filing read, so a second filer's copy is not stored twice."""
     appended = 0
     skipped = 0
     txn_rejected = 0
     subs = fetch_submissions(client, filer)
     # THE ONE RULE for which documents this leg reads (``form4_leg_filings`` — the fetch-ahead plans its
-    # pre-fetch with the very same call): every Form 4 + every 4/A, or for a name still onboarding (X1) only
-    # the Form 4s filed since ``filed_since`` and no 4/A
+    # pre-fetch with the very same call): every Form 4 + every 4/A, or for a name still onboarding
+    # only the Form 4s filed since ``filed_since`` and no 4/A
     originals, amendments = form4_leg_filings(subs, filed_since=filed_since)
-    filed_by = filed_dates(originals)  # accession -> filing date (evidence on a held row, 0082)
+    filed_by = filed_dates(originals)  # accession -> filing date (evidence on a held row)
     for f in originals:
         if f["accession"] in seen:
             continue  # already have this filing's txns — skip (no duplicate append)
@@ -482,12 +391,12 @@ def _form4_filer(
         doc = f["primary_doc"].rsplit("/", 1)[-1]
         try:
             xml = client.get_text(url, f"forms/{f['accession']}/{doc}")
-            # R8-A — a filing about ANOTHER issuer (the member is its reporting owner) is never stored;
-            # it is recorded as a Q18 skip, so a known one is counted rather than re-printed nightly
+            # a filing about ANOTHER issuer (the member is its reporting owner) is never stored;
+            # it is recorded as a skip, so a known one is counted rather than re-printed nightly
             other = other_issuer_cik(xml, filer)
             member = filer
             if other is not None and cik10(other) in own:
-                # S31 — a filing about another CIK of this security's LINEAGE is its own history
+                # a filing about another CIK of this security's LINEAGE is its own history
                 member, other = other, None
             if other is not None:
                 why = f"Form 4 about issuer CIK {other}, not this security (reporting owner)"
@@ -531,10 +440,10 @@ def _form4_filer(
                     f"skipped: {e}"
                 )
     if not amendments:
-        # no 4/A to read: none filed (``ingest_amendments`` would return at once), or X1's windowed
+        # no 4/A to read: none filed (``ingest_amendments`` would return at once), or the windowed
         # (onboarding) read, which stores no 4/A — its original may not be stored yet (``form4_leg_filings``)
         return appended, skipped, txn_rejected
-    # R8-A — the Form 4/A leg (``ingest.edgar.form4a``): AFTER tonight's originals, from the SAME cached
+    # the Form 4/A leg (``ingest.edgar.form4a``): AFTER tonight's originals, from the SAME cached
     # submissions document; stored as filed + linked, never written into fact_insider_txn
     amend, amend_skips = ingest_amendments(
         conn,
@@ -551,8 +460,8 @@ def _form4_filer(
     skips.extend(amend_skips)
     skipped += len(amend.skipped)
     if amend.stored:
-        # R8-B — a resolvable 4/A is applied by the system as it is stored; an ambiguous one (or an unresolved
-        # row match) is not
+        # a resolvable 4/A is applied by the system as it is stored; an ambiguous one (or an
+        # unresolved row match) is not
         applied = sum(1 for a in amend.stored if a.link is not None and a.link.auto_resolved)
         tail = f", {applied} applied by the system" if applied else ""
         tail += f", {amend.pending} for the operator (Admin)" if amend.pending else ""
@@ -564,21 +473,17 @@ def _form4_filer(
 def _form8k_leg(
     conn: psycopg.Connection, client: EdgarClient, sec: Security, *, tenant_id: UUID
 ) -> tuple[int, int]:
-    """Ingest the security's 8-K item-code tape (Band 03 S3) from its submissions JSON. Returns
-    ``(appended, reversioned)``. Needs the issuer CIK; a name without one contributes no events.
-
-    Reads the SAME submissions document the Form 4 leg fetches (the client's cache makes the second
-    read free), so the whole tape costs zero extra fetches — the ``items`` array parallels
-    ``accessionNumber``, no per-filing documents. Append-if-changed inside ``ingest_form8k``: a
-    re-run of an unchanged tape appends ZERO rows; a stored filing whose items RESOLVE (NULL -> the
-    real codes) gets a new version (never an UPDATE)."""
+    """Ingest the security's 8-K item-code tape from its submissions JSON. Returns
+    ``(appended, reversioned)``. Needs the issuer CIK. Reads the same cached submissions document as
+    the Form 4 leg; append-if-changed inside ``ingest_form8k``."""
     appended = 0
     reversioned = 0
-    # S31 — every CIK of the lineage, the current one first (``_filers``); the surface compare dedups an
+    # every CIK of the lineage, the current one first (``_filers``); the surface compare dedups an
     # accession two filers list, and each filing's source link names its own filer's CIK
     for filer in _filers(conn, sec):
         filings = form8k_filings(fetch_submissions(client, filer))
-        # F7: a set-aside listed acceptance is checked against the filing's CACHED header (never fetched)
+        # a set-aside listed acceptance is checked against the filing's CACHED header (never
+        # fetched)
         res = ingest_form8k(
             conn,
             sec.id,
@@ -602,25 +507,16 @@ def _schedule13_leg(
     known_skips: Collection[str] | None = None,
     filed_since: date | None = None,
 ) -> tuple[int, int, int, tuple[IngestSkip, ...]]:
-    """Ingest the security's 13D/G activist-stake tape (Band 03 S5) from its OWN submissions JSON —
-    the S5-verified subject-indexing path. Returns ``(appended, reversioned, identity_skipped, skips)``.
-    Needs the issuer CIK; a name without one contributes no stakes. X1 — ``filed_since`` reads only the
-    schedules filed on/after that date (a name still onboarding; ``None`` = the full walk, unchanged).
-
-    Enumeration reads the SAME submissions document the Form 4 / 8-K legs fetch (cache-free second
-    read); the activist's identity costs one bounded, immutable-cached document fetch per filing
-    (``ingest_schedule13``'s depth strategy). Append-if-changed: an unchanged tape re-run appends
-    ZERO rows; a stored filing whose identity RESOLVES gets a new version (never an UPDATE); an
-    identity failure stores the row with NULL filer and counts loud (#9).
-
-    Q18 — ``skips`` names the outbound (owner-filed) and identity-failed filings; ``known_skips`` mutes the
-    lines of the ones that skipped the same way last pass (``ingest_schedule13``)."""
+    """Ingest the security's 13D/G tape from its own (subject-indexed) submissions JSON. Returns
+    ``(appended, reversioned, identity_skipped, skips)``. Needs the issuer CIK. ``filed_since``
+    reads only schedules filed on/after it (a name still onboarding). ``skips`` names the outbound
+    and identity-failed filings; ``known_skips`` mutes the lines of last pass's same skips."""
     appended = 0
     reversioned = 0
     identity_skipped = 0
     skips: tuple[IngestSkip, ...] = ()
-    # S31 — every CIK of the lineage, the current one first (``_filers``); each filer is the subject its own
-    # schedules are indexed under, so a predecessor's inbound stakes are read as its own
+    # every CIK of the lineage, the current one first (``_filers``); each filer is the subject its
+    # own schedules are indexed under, so a predecessor's inbound stakes are read as its own
     for filer in _filers(conn, sec):
         filings = filed_on_or_after(
             schedule13_filings(fetch_submissions(client, filer)), filed_since
@@ -652,18 +548,13 @@ def _schedule13_leg(
 def _filing_index_leg(
     conn: psycopg.Connection, client: EdgarClient, sec: Security, *, tenant_id: UUID
 ) -> FilingIndexResult:
-    """Store the security's EDGAR filing index (migration 0070): every form ``filings.recent`` lists — an S-1, a
-    424B5, a DEF 14A, a 10-Q — for the research dashboards' Filing Stream (DISPLAY data; no detector reads it).
-    Needs the issuer CIK; a name without one contributes nothing (the other EDGAR legs' guard).
-
-    Reads the SAME submissions document the Form 4 / 8-K / 13D/G legs read moments earlier (the client's cache
-    makes it free), so it costs ZERO extra SEC requests on a normal pass. Never windowed by an onboarding
-    ``filed_since``: the read is free and a cold name's index (at most ~1,000 rows) is one batched insert.
-    INSERT-ONLY (``ingest.edgar.filing_index``): only the not-yet-stored accessions append — a stored one is
-    never re-versioned, so a re-run appends ZERO rows. The caller runs it as a PASSENGER (``_ingest_one``).
+    """Store the security's EDGAR filing index (every form ``filings.recent`` lists), display data
+    for the research dashboards; no detector reads it. Needs the issuer CIK. Reads the cached
+    submissions; never windowed by ``filed_since``. Insert-only by accession, so a re-run appends
+    zero rows.
     """
     out = FilingIndexResult()
-    # S31 — every CIK of the lineage, the current one first (``_filers``): insert-only by accession, so a
+    # every CIK of the lineage, the current one first (``_filers``): insert-only by accession, so a
     # filing two filers list is stored once, under the first filer's link
     for filer in _filers(conn, sec):
         rows = index_filings(fetch_submissions(client, filer))
@@ -676,9 +567,9 @@ def _filing_index_leg(
     return out
 
 
-# The price leg lives in ``ingest.prices.ingest_security.ingest_bars_for_security`` now — ONE
-# implementation shared with the Workbench's per-name / per-section pull (the finalize screen needs
-# real caps + hints BEFORE promote), so the incremental / cache-first / no-lookahead rules can't fork.
+# The price leg is ``ingest.prices.ingest_security.ingest_bars_for_security``: ONE implementation
+# shared with the Workbench's per-name pull, so the incremental / cache-first / no-lookahead rules
+# cannot fork.
 
 
 def ingest_thesis(
@@ -699,61 +590,12 @@ def ingest_thesis(
     split_detector: SplitDetector | None = None,
     gap_source: GapSource | None = None,
 ) -> list[NameResult]:
-    """Ingest insider + price facts — and, for an ETF sleeve, a fund shares-outstanding sample — for
-    each RESOLVED basket member of ``thesis_id``.
+    """Ingest every resolved basket member of ``thesis_id``; one ``NameResult`` per member, in
+    basket order.
 
-    W1 — ONE WRITER PER COMPANY: each member's legs run while ``conn`` holds that company's write lock
-    (``db/write_lock.py``), so this unit (the nightly's, the Workbench on-promote job's, the CLI's) can never
-    interleave a read-compare-append with another writer on the same company. A company another writer holds
-    is DEFERRED to the end of the walk, then waited for at most ``lock_wait_s`` (default
-    ``Settings.ingest_lock_wait_s``); one still held after that is reported with ``lock_busy`` and its legs are
-    not run by this unit (the holder is writing them) — the result list still carries it, in basket order.
-
-    Per member: resolve the id to the master row (skip unresolved / foreign ids), then run the Form 4
-    leg, the 8-K corporate-event leg, the price leg, and the fund-shares leg — EACH in its own try,
-    COMMITTING on success and ROLLING BACK on
-    failure, so one leg's error never discards the others' work and never aborts the run (the error is
-    captured into the name's ``NameResult``). The fund-shares leg is gated on the member's
-    ``instrument_kind == 'etf'`` inside ``ingest_fund_shares_for_security`` (the form4 leg's no-CIK
-    mirror: a non-ETF member contributes no shares sample and never touches the source). Incremental +
-    no-lookahead (see the module docstring). Returns one ``NameResult`` per member that had a resolved id.
-
-    Each name's result also carries the two RECENCY FACTS the nightly monitor judges — the latest stored
-    price bar date (``tape_edge``) and, for an ETF sleeve only, the latest stored fund-shares sample date
-    (``fund_shares_edge`` + ``fund_shares_tracked``). Both are read AFTER their leg and outside its
-    try/except, and neither is judged here: this unit has no ``asof`` by design, so "is that too old?" is
-    ``pipeline.daily``'s call (``pipeline/tape_health.py``).
-
-    ``force_refresh`` makes the price + fund-shares legs bypass a stale cache hit (the recurring/daily
-    path sets it; see ``eod_loader.fetch_eod``). ``now`` (AWARE; default the UTC wall clock) is the price
-    leg's SETTLE-guard clock (D2 — ``ingest.prices.settle``): a bar whose session has not settled by then
-    is withheld and counted in ``price_bars_withheld``, never stored. ``price_source`` is the swappable
-    EOD source (defaults to Yahoo); ``fund_source`` the swappable shares source (defaults to issuer-first + fallback).
-    ``edgar_client`` lets the caller INJECT the client (else one is constructed) so it can read
-    ``client.live_fetches`` afterwards — the daily cron does, to record the freeze-detector count.
-
-    ``only_security_ids`` SCOPES the run to the given resolved members (the on-promote kick for a
-    promote's NEWLY-ADDED names — the cost thread: the cron walks the whole basket nightly, so an
-    interactive kick pays only for the names actually waiting). ``None`` (the default — the CLI and the
-    cron) walks every resolved member, byte-identical to before the parameter existed. Scope narrows
-    WHICH members are walked, never what a walked member ingests.
-
-    ``known_skips`` (Q18) is the previous finished pass's set of skipped-filing keys
-    (``ingest.skips.skip_key``), which only the daily cron passes: a filing that skipped the same way last
-    pass is recorded on ``NameResult.ingest_skips`` but its line is not printed again. ``None`` prints every
-    skip, as before. It changes LOGGING only — never what is stored, skipped, counted or raised.
-
-    ``onboarding`` (X1, only the daily cron passes it) maps the members whose HISTORY is still loading in the
-    staged onboarding job (``pipeline/onboarding.py``) to their window: such a member is walked like any other
-    (its lock, its 8-K / price / fund-shares legs, its monitor facts), but its per-filing legs read only the
-    filings filed on/after ``filed_since`` and its 4/A leg waits for the full load — so a cold name costs the
-    pass about what a warm one does, never its 300-600 s history walk (MEASURED). Its result carries ``filed_since`` and
-    ``onboarding``. A member whose window says ``defer`` (past the pass's onboarding cap) is not walked at all —
-    no lock, no fetch, no write — and comes back as a listed ``onboarding_deferred`` result. ``None`` / an absent
-    member = the full walk, byte-identical to before X1.
-
-    ``gap_source`` (W6-3b, only the daily cron passes it) lets the price leg fill a session the vendor served no
-    close for from Massive.com's raw bar (``ingest.prices.gap_fill``); ``None`` = no fill, as before.
+    Each member's legs run under its company write lock; a held company is deferred, then waited for
+    at most ``lock_wait_s``, else reported ``lock_busy``. ``now`` is the price settle-guard clock.
+    ``only_security_ids`` narrows the walk; ``onboarding`` windows or defers a cold name.
     """
     thesis = thesis_repo.get(conn, thesis_id, workspace=WORKSPACE_ANY)
     if thesis is None:
@@ -778,13 +620,13 @@ def ingest_thesis(
         if handoff is not None:
             c, s = handoff.edgar_client(client), handoff.price_source(source)
             if n is None and handoff.price_started_at is not None:
-                # D2: the settle guard judges the pull at the instant it was made
+                # the settle guard judges the pull at the instant it was made
                 n = handoff.price_started_at
         # the freeze floor's per-company fact: the EDGAR fetches that COMPLETED for THIS name's reads — the
         # ones its legs made on this (the writer's) thread, plus the ones its fetch-ahead tasks made on the
         # workers (per-thread counts: the client is shared, and other companies' fetches complete meanwhile)
         before = thread_completed(client)
-        # X1 — a name still onboarding: its per-filing legs read only the window (the fetch-ahead planned
+        # a name still onboarding: its per-filing legs read only the window (the fetch-ahead planned
         # exactly the same documents — ``ingest.edgar.form4a.form4_leg_filings``, the one rule both use)
         window = onboarding.get(m.security_id) if onboarding and m.security_id else None
         r = _ingest_one(
@@ -807,15 +649,15 @@ def ingest_thesis(
         r.edgar_completed = thread_completed(client) - before
         if handoff is not None:
             r.edgar_completed += handoff.completed
-        if window is not None:  # X1 — the onboarding treatment, stamped (visible, never an error)
+        if window is not None:  # the onboarding treatment, stamped (visible, never an error)
             r.filed_since, r.onboarding = window.filed_since, window.status
         return r
 
-    # THE FETCH-AHEAD (X2/X7 + the measured concurrency lever, 2026-10-21): on a live walk with
-    # ``Settings.ingest_fetch_concurrency`` > 1, a small pool fetches each upcoming company's submissions,
-    # new Form 4 / 4-A documents and price pull AHEAD of this walk, inside the global SEC budget and the
-    # Yahoo gate. FETCHING only: every write below still happens HERE, on this one connection, under the
-    # company's W1 lock, in basket order. ``1`` (or a --no-live walk) = no pool: the serial walk verbatim.
+    # THE FETCH-AHEAD: on a live walk with ``Settings.ingest_fetch_concurrency`` > 1, a small pool
+    # fetches each upcoming company's submissions, new Form 4 / 4-A documents and price pull AHEAD
+    # of this walk. FETCHING only: every write below still happens HERE, on this one connection,
+    # under the company's lock, in basket order. ``1`` (or a --no-live walk) = no pool: the serial
+    # walk.
     workers = fetch_workers(allow_live)
     ahead = (
         FetchAhead(
@@ -828,14 +670,14 @@ def ingest_thesis(
             force_refresh=force_refresh,
             workers=workers,
             fetch_submissions=fetch_submissions,
-            # X1 — a deferred name gets no fetch job; a windowed one fetches only its window
+            # a deferred name gets no fetch job; a windowed one fetches only its window
             onboarding=onboarding,
         )
         if workers > 1
         else None
     )
 
-    # W1 — THE PER-COMPANY WRITE LOCK (``db/write_lock.py``): a company's legs run only while this
+    # THE PER-COMPANY WRITE LOCK (``db/write_lock.py``): a company's legs run only while this
     # connection holds its lock, so a concurrent writer (the nightly vs a Workbench ingest vs a CLI run) can
     # never interleave a read-compare-append on the same company. FIRST PASS: every company is TRIED without
     # waiting, in basket order; a held one is DEFERRED, so a busy company never delays the free ones.
@@ -848,8 +690,8 @@ def ingest_thesis(
         for i, m in enumerate(members):
             window = onboarding.get(m.security_id) if onboarding and m.security_id else None
             if window is not None and window.defer:
-                # X1 — past the pass's onboarding cap: listed, not walked (no lock, no fetch, no write —
-                # the fetch-ahead planned no job for it either)
+                # past the pass's onboarding cap: listed, not walked (no lock, no fetch, no
+                # write; the fetch-ahead planned no job for it either)
                 results[i] = NameResult(
                     m.ticker,
                     m.security_id,
@@ -897,7 +739,7 @@ def ingest_thesis(
         if sid in busy:
             held = _held_result(conn, client, m, busy[sid], tenant_id=DATA_TENANT_ID)
             window = onboarding.get(sid) if onboarding else None
-            # X1 — still listed as onboarding, even when another writer held it
+            # still listed as onboarding, even when another writer held it
             if window is not None:
                 held.onboarding = window.status
             results[i] = held
@@ -911,10 +753,9 @@ def ingest_thesis(
 
 
 def _end_transaction(conn: psycopg.Connection) -> None:
-    """End whatever transaction the connection has open before a company-lock attempt, so a lock wait never
-    sits "idle in transaction" and an attempt never runs inside an aborted one. COMMIT, never a discard: every
-    leg already committed its own writes, so what is open here is the previous name's monitor READS (or the
-    caller's reads before the walk); an aborted transaction (a failed monitor read) can only be rolled back.
+    """End the open transaction before a company-lock attempt, so a lock wait never sits "idle in
+    transaction". Commits (what is open is only reads; every leg committed its own writes); an
+    aborted transaction is rolled back.
     """
     if conn.info.transaction_status == TransactionStatus.INERROR:
         conn.rollback()
@@ -991,10 +832,8 @@ class _StopFacts:
 
 
 def _tape_edge(conn: psycopg.Connection, sec: Security, *, tenant_id: UUID) -> date | None:
-    """THE TAPE EDGE (G5a) — the latest stored bar date, or None. Its OWN try: this is a monitor reading a
-    fact, so a fault here degrades to None — it must never blank a name's whole result. Cheap: one indexed
-    MAX(d) per name. The JUDGMENT (is this edge too old?) is NOT made here — ``pipeline.daily`` makes it
-    against the run's asof (``pipeline/tape_health.py``), which is why this unit needs no ``asof``.
+    """The latest stored bar date, or None. A fault degrades to None so a monitor read never blanks
+    a name's result. Not judged here: ``pipeline/tape_health.py`` judges it against the run's asof.
     """
     try:
         return latest_bar_date(conn, sec.id, tenant_id=tenant_id)
@@ -1004,24 +843,10 @@ def _tape_edge(conn: psycopg.Connection, sec: Security, *, tenant_id: UUID) -> d
 
 
 def _stop_facts(client: EdgarClient, sec: Security) -> _StopFacts:
-    """THE STOP-CLASSIFICATION FACTS (G5b/T1) — every SEC delisting form (25/25-NSE/15-12B/15-12G) and
-    EDGAR's current ticker list, from the name's submissions, so a STOPPED tape can be told apart: closed,
-    renamed, or a feed gap. FREE on a daily pass: the Form 4 leg already fetched + cached this CIK's
-    submissions, so this is a cache-hit disk read + two list walks, exactly like the 8-K / 13D legs (a cache
-    hit never touches the network or the freeze counter). Gated on ``sec.cik`` — a name with no CIK has no
-    submissions (the Form 4 leg's own guard). Its OWN try, degrade to the empty defaults: this is a monitor
-    read feeding a classification, so a fault must never cost a name its result, and "no evidence" is the
-    SAFE default — a name without positive delisting evidence stays the loud "stale — repair", never the
-    quiet "closed" (erring toward visible, #7/#9). NOT judged here — ``pipeline.daily`` classifies a stale
-    tape from these. T2 — the RENAME EVIDENCE rides the same read (the company's current name, its former
-    names, and its item-5.03 8-Ks): three more walks of the cached doc, display evidence only. The CIK's
-    tickers in SEC's CACHED ticker map ride along (``mapped`` — the rename guard's second source; a disk read
-    memoized per file version, never a fetch; its own try, so a damaged map costs only that input). W4-2 — the
-    DEREGISTRATION evidence (the newest Form 15 and the 8-K events before it) is one more walk of the same doc.
-    S31 — the SUCCESSION evidence (the company's own 8-K12B / 8-K12G3: it is a successor issuer) is one more:
-    the predecessor-link detector's trigger (``pipeline/successor_cik.py``). Reads the CURRENT CIK only, by
-    design: these facts describe today's listing, and a predecessor's Form 15 is the succession itself, never a
-    stop of this security's tape.
+    """The stop-classification, rename, deregistration and succession evidence from the name's
+    cached submissions, plus its tickers in SEC's cached ticker map. A fault degrades to empty
+    defaults: "no evidence" keeps a stopped tape loud, never quietly "closed". Reads the current CIK
+    only: a predecessor's Form 15 is the succession itself, not a stop of this tape.
     """
     if not sec.cik:
         return _StopFacts()
@@ -1050,11 +875,9 @@ def _stop_facts(client: EdgarClient, sec: Security) -> _StopFacts:
 def _fund_edge(
     conn: psycopg.Connection, sec: Security, *, tenant_id: UUID
 ) -> tuple[date | None, bool]:
-    """THE FUND-SHARES EDGE (F1) — ``(edge, tracked)``: the latest stored shares sample date for an ETF
-    sleeve, and whether the leg APPLIES at all. GATED on ``fund_shares_applies``, which is load-bearing twice
-    over: it keeps ~500 equity members from paying a pointless query every night, and it stops them being
-    JUDGED at all (an equity's edge is None, and None means STALE to the rule — ungated, the monitor would
-    report the entire basket). Its OWN try: a monitor read never costs a name its result."""
+    """``(edge, tracked)``: the latest stored fund shares sample date, and whether the leg applies.
+    Gated on ``fund_shares_applies``: an untracked name is never judged (a None edge would read as
+    stale). A fault degrades to None."""
     tracked = fund_shares_applies(sec)
     if not tracked:
         return None, False
@@ -1081,10 +904,9 @@ def _ingest_one(
     split_detector: SplitDetector | None = None,
     gap_source: GapSource | None = None,
 ) -> NameResult:
-    """ONE member's legs — run by ``ingest_thesis`` while it holds the company's write lock (W1). Resolves the
-    id to the master row, then the Form 4, 8-K, 13D/G, price and fund-shares legs, EACH in its own try,
-    committing on success and rolling back on failure (see ``ingest_thesis``). ``filed_since`` (X1) windows
-    the per-filing legs for a name still onboarding; ``None`` is the full walk."""
+    """One member's legs, run while ``ingest_thesis`` holds the company's write lock. Each leg runs
+    in its own try, committing on success and rolling back on failure. ``filed_since`` windows the
+    per-filing legs for a name still onboarding; ``None`` is the full walk."""
     assert m.security_id is not None
     sec = master.get(conn, m.security_id, tenant_id=tenant_id)
     if sec is None:
@@ -1098,7 +920,7 @@ def _ingest_one(
             leg_errors=(("master", "not in tenant master"),),
         )
     # each failed leg is captured TWICE on purpose: the joined `errs` string is the existing
-    # `NameResult.error` (unchanged); `leg_errs` keeps the same failures by leg for the run artifact (O1)
+    # `NameResult.error`; `leg_errs` keeps the same failures by leg for the run artifact
     errs: list[str] = []
     leg_errs: list[tuple[str, str]] = []
     f4 = 0
@@ -1142,10 +964,9 @@ def _ingest_one(
         conn.rollback()
         errs.append(f"schedule13: {e}")
         leg_errs.append(("schedule13", str(e)))
-    # THE FILING INDEX (migration 0070) — every form the company's EDGAR index lists, off the submissions the
-    # legs above just read (zero extra requests). A PASSENGER: its own transaction, and a failure lands on
-    # ``filing_index_error`` ONLY — never on ``errs`` / ``leg_errs`` (the R2 recording gate, ``ingest_fresh``
-    # and the name-error pages read those), so a display table can never cost a name its ingest.
+    # THE FILING INDEX: a PASSENGER, its own transaction, and a failure lands on
+    # ``filing_index_error`` ONLY, never on ``errs`` / ``leg_errs``, so a display table can never
+    # cost a name its ingest.
     fi = FilingIndexResult()
     fi_error: str | None = None
     try:
@@ -1155,10 +976,9 @@ def _ingest_one(
         conn.rollback()
         fi = FilingIndexResult()  # nothing it counted was stored
         fi_error = str(e) or type(e).__name__
-    # S4 — THE SPLIT DETECTION (``pipeline/detect_splits.py``, the nightly only): after the 8-K leg stored
-    # today's filings and BEFORE the price leg, so a split filed today with a second source is on the split
-    # list before this company's price leg and tonight's call. Its own transaction; a fault is the
-    # detector's to record (run artifact + report) — never a name error, never a stale ingest.
+    # THE SPLIT DETECTION (``pipeline/detect_splits.py``, the nightly only): after the 8-K leg and
+    # BEFORE the price leg, so a split filed today is on the split list before this company's price
+    # leg. Its own transaction; a fault is the detector's to record, never a name error.
     if split_detector is not None:
         try:
             timed("split_detect")(split_detector.check)(conn, client, sec, tenant_id=tenant_id)
@@ -1181,7 +1001,7 @@ def _ingest_one(
     px_fill_error: str | None = None
     px_not_found = False
     try:
-        bars = timed("price")(ingest_bars_for_security)(  # X5 — the price leg's wall time
+        bars = timed("price")(ingest_bars_for_security)(  # the price leg's wall time
             conn,
             sec,
             tenant_id=tenant_id,
@@ -1212,17 +1032,16 @@ def _ingest_one(
         conn.rollback()
         errs.append(f"price: {e}")
         leg_errs.append(("price", str(e)))
-        px_not_found = _is_not_found(e)  # T3 — a FACT (the vendor 404'd), judged in pipeline.daily
-    # THE TAPE EDGE (G5a) — read AFTER the price leg so an appended tail counts, and OUTSIDE its
+        px_not_found = _is_not_found(e)  # a FACT (the vendor 404'd), judged in pipeline.daily
+    # THE TAPE EDGE: read AFTER the price leg so an appended tail counts, and OUTSIDE its
     # try/except so a name whose price leg FAILED still reports where its stored tape actually ends (a
     # failing name and a dead tape are different facts; the monitor must see both). See `_tape_edge`.
     tape_edge = _tape_edge(conn, sec, tenant_id=tenant_id)
-    # THE STOP-CLASSIFICATION FACTS (G5b/T1) + the T2 rename evidence, off the submissions the Form 4 leg
-    # just cached. See `_stop_facts`.
+    # the stop-classification facts and rename evidence, off the cached submissions (`_stop_facts`)
     stop = _stop_facts(client, sec)
     fs_appended, fs_reversioned = 0, 0
     try:
-        shares = timed("fund_shares")(ingest_fund_shares_for_security)(  # X5
+        shares = timed("fund_shares")(ingest_fund_shares_for_security)(  # wall time
             conn,
             sec,
             tenant_id=tenant_id,
@@ -1405,7 +1224,7 @@ def _report(results: list[NameResult]) -> int:
 
 
 def print_withheld_line(results: Iterable[NameResult]) -> None:
-    """D2 — ONE quiet line counting the names whose in-progress bar was withheld (their session had not
+    """ONE quiet line counting the names whose in-progress bar was withheld (their session had not
     settled), deduped by security; nothing at all when there are none. Lowercase on purpose — it is an
     expected daytime state that the next settled pass resolves by itself, not news (#7)."""
     withheld = {r.security_id for r in results if r.price_bars_withheld}
@@ -1417,10 +1236,9 @@ def print_withheld_line(results: Iterable[NameResult]) -> None:
 
 
 def print_closed_day_line(results: Iterable[NameResult]) -> None:
-    """F5 — ONE quiet line counting the fresh bars dated a day with no session (a weekend or an NYSE full-day
-    closure) that were not stored, and on how many names (deduped by security; a company in two segments is
-    one name, its count read once); nothing at all when there are none. Lowercase, never a page (#7): the
-    vendor printing a flat OTC carry on a holiday is expected noise the guard absorbs, not news."""
+    """ONE quiet line counting the fresh bars dated a day with no session that were not stored, and
+    on how many names (deduped by security); nothing when there are none. Never a page: expected
+    noise the guard absorbs."""
     per_name: dict[UUID, int] = {}
     for r in results:
         if r.price_bars_closed_day:
@@ -1433,10 +1251,9 @@ def print_closed_day_line(results: Iterable[NameResult]) -> None:
 
 
 def print_acceptance_line(results: Iterable[NameResult]) -> None:
-    """THE ACCEPTANCE CLOCK — ONE quiet line when any new Form 4 / 4/A's listed SEC acceptance time was set
-    aside this pass (``ingest.edgar.acceptance``: not on the filing date within EDGAR's hours),
-    with what replaced them; nothing at all when none was. Lowercase, never a page (#7): every such filing was
-    still stored, on the right night — the line exists so the drift in SEC's list is never silent (#9).
+    """ONE quiet line when any new Form 4 / 4/A's listed SEC acceptance time was set aside this pass
+    (``ingest.edgar.acceptance``), with what replaced them; nothing when none was. Never a page:
+    every such filing was still stored; the line keeps the drift visible.
     """
     header = bounded = 0
     for r in results:
@@ -1451,10 +1268,9 @@ def print_acceptance_line(results: Iterable[NameResult]) -> None:
 
 
 def print_held_lines(results: Iterable[NameResult]) -> None:
-    """Q11 / T5 — ONE quiet line per name whose older restated bars were HELD (the vendor reverted them to a
-    value it served before, and only one pull has said so), deduped by security across theses; nothing at
-    all when there are none. No uppercase header on purpose (the closed-tape / known-error casing): the next
-    agreeing pull stores the bars by itself — the line exists so a hold is never silent (#9), not to alarm.
+    """ONE quiet line per name whose older restated bars were held (the vendor reverted them to a
+    value it served before, and only one pull has said so), deduped by security; nothing when there
+    are none. The next agreeing pull stores the bars; the line keeps a hold visible.
     """
     held: dict[UUID, tuple[str, int]] = {}
     for r in results:
@@ -1490,9 +1306,9 @@ def _session_runs(days: Iterable[date]) -> str:
 
 
 def fills_of(results: Iterable[NameResult]) -> dict[str, dict]:
-    """W6-3b — this pass's fills per name, deduped by security across theses (two theses holding a name: one
-    pull, one fill): ``{security_id (str): {"ticker", "dates": [iso], "split"}}``; plus the names whose range read
-    was deferred or failed (``"deferred"`` / ``"error"``). Names with none of the three are absent.
+    """This pass's fills per name, deduped by security across theses:
+    ``{security_id (str): {"ticker", "dates": [iso], "split", "deferred", "error"}}``. Names with no
+    fill, deferral or error are absent.
     """
     out: dict[str, dict] = {}
     for r in results:
@@ -1520,10 +1336,8 @@ def fills_of(results: Iterable[NameResult]) -> dict[str, dict]:
 
 
 def fill_lines(results: Iterable[NameResult]) -> list[str]:
-    """W6-3b — ONE quiet line naming every session filled from Massive.com this pass ("Massive.com filled 4
-    close(s) the vendor lacked: SNDK 11-20..11-25 (8-for-1 forward split of 2026-11-20); 0 deferred"), and one per
-    name whose Massive.com read failed; nothing on a night with neither. Lowercase-quiet, never a page (#7): the
-    bars are stored, the tape is whole."""
+    """ONE quiet line naming every session filled from Massive.com this pass, and one per name whose
+    Massive.com read failed; nothing on a night with neither. Never a page: the bars are stored."""
     fills = fills_of(results)
     if not fills:
         return []
@@ -1554,12 +1368,10 @@ def print_fill_line(results: Iterable[NameResult]) -> None:
 
 
 def split_reads_of(results: Iterable[NameResult]) -> dict[str, dict]:
-    """S2 — the split list's reads this pass PER NAME, deduped by security across theses (the biggest count per
-    name and reason wins: two theses holding a name pull it twice): ``{security_id (str): {"ticker",
-    "reasons": {reason: n}, "first_night": [labels]}}``, plus — only when they say something — rule zero's
-    ``vendor_rebased`` / ``refused`` labels and the ``stamped`` record (``{"recorded_at", "bars",
-    "provenance"}``). Names that read nothing are absent. The run artifact's run-level ``split_reads`` (the next
-    pass's baseline, ``cron_run_log.previous_split_reads``) and the pass summary both read it."""
+    """The split list's reads this pass per name, deduped by security (the biggest count per name
+    and reason wins): ``{security_id (str): {"ticker", "reasons": {reason: n}, "first_night":
+    [labels]}}``, plus ``vendor_rebased`` / ``refused`` / ``stamped`` only when present. Names that
+    read nothing are absent."""
     out: dict[str, dict] = {}
     for r in results:
         counts = getattr(r, "price_bars_split_normalized", None) or {}
@@ -1612,23 +1424,10 @@ def _standing(cur: dict[str, int], prev: dict[str, int]) -> bool:
 def print_split_lines(
     results: Iterable[NameResult], *, previous: dict[str, dict[str, int]] | None = None
 ) -> None:
-    """S2 — the split list's reads this pass (``split_reads_of``). ONE quiet line with the per-reason totals,
-    whenever anything was read; nothing at all otherwise. Per name, a line only for NEWS:
-
-    - a divide-back (``DIVIDE_BACK_REASONS``: the vendor applied a split twice, or a different factor) that
-      CHANGED from the last pass — new, gone, or beyond the window drift — or every one when there is no
-      baseline (``previous`` None: the first pass, or the CLI). A divide-back that stands night after night
-      (ATRO's mis-factor, PBM's double adjustment, once repaired) is a standing condition: it stays in the
-      totals and is not re-announced (#7, the re-review's N2). Each announced one is also logged at WARNING
-      (it reaches stderr with no logging config — the level ``pipeline.backup`` uses for the same reason);
-    - a first night (a split applied to the stored history for the first time: bars MOVED) — always: it
-      happens once; with the stamp its provenance file carries and the ``--revoke`` command;
-    - a vendor that re-based its own history for a guarded split (not a first night of ours) — always;
-    - a REFUSAL (``ingest.prices.split_guard``: tonight's pre-split writes would have left two scales, so none
-      landed) — every night it happens, with the reason and the repair command (rule zero: loud).
-
-    ``vendor_raw`` stays in the totals only: the steady absorb of a vendor still serving the unadjusted basis.
-    ``previous`` is ``{security_id: {reason: n}}`` from the last live, finished pass."""
+    """The split list's reads this pass: ONE quiet totals line. Per name, a line only for news: a
+    divide-back that changed from ``previous`` (every one when it is None), a first night, a vendor
+    re-base, or a refusal; each also logged at WARNING. ``previous`` is ``{security_id: {reason:
+    n}}`` from the last live, finished pass."""
     reads = split_reads_of(results)
     if not reads:
         return

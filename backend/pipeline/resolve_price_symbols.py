@@ -1,41 +1,12 @@
-"""Resolve OTC vendor price symbols across the baskets — the scope + backfill CLI for the #2 self-heal.
+"""Resolve OTC vendor price symbols across the baskets: the scope and backfill CLI.
 
-The finalize pull (Slice C) heals a name AS the operator finalizes it; this productizes the same resolver
-across EXISTING basket members — the standing sweep for names promoted before the fix (the 6 starved OTC
-names: VUECF, FDCT, VREOD, CURLD, PRTC, WONDF). Per OTC member with an unresolved ``price_symbol``, it runs
-the SAME deterministic resolver (``ingest.prices.resolve_symbol.resolve_price_symbol`` — search + US/name
-filter + history confirmation, no LLM, no guess, #3) and adopts an AUTO; a FLAG is surfaced for the operator
-to ``--adopt``; a NONE is kept (priced under its canonical ticker — recall is sacred, #9). Writes go through
-the narrow ``master.set_price_symbol`` (UPDATE-in-place), committed per thesis (resumable).
+Per OTC member with thin stored history (``--all-otc``: every OTC member) and no ``price_symbol``,
+runs the deterministic resolver (``ingest.prices.resolve_symbol``): an AUTO is adopted, a FLAG is
+surfaced for ``--adopt``, a NONE keeps the canonical ticker. Hand-run, never the cron. Exits 1 when
+a thesis was refused or a live run adopted nothing while candidates existed.
 
-**Operator-triggered, never ambient (the cost thread):** this is a hand-run command, never the cron. The
-candidate PRE-GATE keeps cost off healthy names: only an OTC member with THIN stored history (< the
-longest-active-lookback threshold, ``THIN_HISTORY_BARS``) is a candidate — a name already carrying a full
-year of tape is skipped WITHOUT a resolver call. ``--all-otc`` widens the gate to every OTC member.
-
-Scopes (bare invocation = ``--baskets``):
-
-- ``--thesis <id>`` — one thesis's resolved basket.
-- ``--baskets`` — every (non-archived) thesis, each under its OWN tenant (the daily cron's pattern).
-
-Modes:
-
-- default — only-fills-empty: a member with a stored ``price_symbol`` is KEPT untouched (the frozen
-  resolution wins). ``--overwrite`` re-resolves every candidate (the correction path).
-- ``--dry-run`` — classify only, ZERO writes (would-adopt / flag / none-kept / healthy-skipped on the receipt).
-- ``--adopt TICKER=SYMBOL`` (repeatable) — the operator-confirm path for a FLAG: adopt the named symbol
-  directly (basis ``operator:adopt``), bypassing the AUTO gate and the thin/fill-empty pre-gates.
-- ``--live`` gates live Yahoo fetches; cache-first offline (an uncached member errors softly — counted,
-  never a false write). A per-member resolver error NEVER crashes the thesis (recall-friendly).
-
-Exit codes: 0 on a normal run; 1 when any thesis was refused (a thesis-level fault), or a ``--live``
-(non-dry-run) run ADOPTED NOTHING while candidates existed (the ``enrich_identity`` scriptable-health
-precedent — that shape is a network/UA fault wearing a clean exit).
-
-    python -m pipeline.resolve_price_symbols --dry-run                 # classify (bare = --baskets), no writes
-    python -m pipeline.resolve_price_symbols --live                    # the real sweep (needs live Yahoo)
-    python -m pipeline.resolve_price_symbols --thesis <uuid> --live --all-otc
-    python -m pipeline.resolve_price_symbols --thesis <uuid> --live --adopt CURLD=CURLF   # confirm a FLAG
+    python -m pipeline.resolve_price_symbols --dry-run
+    python -m pipeline.resolve_price_symbols --live
 """
 
 from __future__ import annotations
@@ -59,10 +30,8 @@ from securities.price_history_health import THIN_HISTORY_BARS, is_thin_history
 
 @dataclass
 class ThesisReceipt:
-    """One thesis's resolve outcome: the member buckets (adopted / flagged / none-kept / healthy-skipped /
-    not-OTC / no-ticker / already-resolved / errored) + the resolver-ran candidate count (drives the
-    ``--live`` exit gate), plus the flag/adopt detail lines for the printout. 'Did the sweep run and what
-    did it write' is answerable from this — an operator-visible action, not an ambient side effect.
+    """One thesis's resolve outcome: the member buckets, the count of members the resolver ran on
+    (the ``--live`` exit gate's base), and the flag and adopt detail lines for the printout.
     """
 
     thesis_id: UUID

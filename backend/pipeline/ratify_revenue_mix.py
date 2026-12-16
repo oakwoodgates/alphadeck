@@ -1,12 +1,11 @@
-"""Operator-ratify an exposure-purity (revenue-mix) fact — a CLI until the Workbench exists.
+"""Operator-ratify an exposure-purity (revenue-mix) fact.
 
-The Workbench's purity meter re-derives from this fact; the number is a SOURCED fact (the 10-K segment
-that reports it), never a typed guess. The LLM may later propose the source; the operator ratifies the
-real figure here. Purity is a workspace's own judgment (V2, docs/TENANT_SCOPES.md): ``--workspace`` is required
-and has no default (a purity row under the data tenant is read by no workspace).
+The number is a sourced fact (the 10-K segment that reports it), never a typed guess. Purity is a
+workspace's own judgment, so ``--workspace`` is required and has no default; the company resolves in
+the shared DATA master.
 
-    python -m pipeline.ratify_revenue_mix --ticker LEU --segment enrichment --pct 100 \
-        --source-url "https://www.sec.gov/...10-K...#segments" --date 2026-01-01 --workspace <uuid>
+    python -m pipeline.ratify_revenue_mix --ticker <ticker> --segment <line> --pct 100 \
+        --source-url "<10-K segment URL>" --date <YYYY-MM-DD> --workspace <uuid>
 """
 
 from __future__ import annotations

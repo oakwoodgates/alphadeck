@@ -1,20 +1,9 @@
-"""The background extraction's run artifact (V2 W3a): one WRITE-ONLY JSON file per run, ``data/extraction_runs/``.
+"""The background extraction's run artifact: one JSON file per run in ``data/extraction_runs/``.
 
-The writers are the backfill CLI and the onboarding job's extraction step (later PRs), each with
-``platform_values.extraction.ExtractionRun.to_json()``; the nightly leg puts the same block into its own pass
-artifact instead. The reader is the Admin status line (a later PR), which shows the newest run's ``admin_line``.
-
-The ``pipeline/edition_run_log.py`` discipline: a file, not a fact; no database; atomic writes (``tmp`` +
-``os.replace``); fail-open (a write that fails is a logged ``None``, never a failed run); a directory of its own,
-so no nightly-pass reader (the catch-up guard, the baselines, the Admin run history) can mistake it for a pass.
-
-The artifact's keys: ``kind`` = ``platform_extraction``, ``run_kind`` (``backfill`` / ``onboarding`` / ...),
-``status``, ``started_at`` / ``finished_at``, ``seconds``, the due counts, the outcome counts, ``failed`` and its
-labels, ``busy``, ``skipped``, ``deferred``, ``stopped_by``, ``live_fetches``, ``attention`` and ``admin_line``.
-
-The file name (``artifact_path``) is the start instant to the microsecond, then the run kind and a short random
-token: two runs that start in the same second are two files, and the name sort is still the time sort. (An older
-``<YYYYmmddTHHMMSS>Z.json`` sorts after a newer name only within its own second.)
+The backfill CLI, the onboarding extraction step and the nightly extraction leg write it; the Admin
+reads the newest run. A file, not a fact: no database, atomic writes, fail-open (a failed write is a
+logged ``None``). Its own directory keeps a nightly-pass reader from mistaking it for a pass. The
+file name leads with the start instant, so the name sort is the time sort.
 """
 
 from __future__ import annotations

@@ -1,25 +1,11 @@
-"""The push policy's CallCard side (Q13, operator 2026-10-17: O3 + O4) — what the daily cron reads off two
-consecutive calls-of-record to build a ``TransitionEvent`` (O3) and the pass-end digest (O4).
+"""The push policy's CallCard side: what the daily cron reads off two consecutive calls of record to
+build a ``TransitionEvent`` and the pass-end digest.
 
-The RULE is pure and lives in ``notify.policy`` (the notifier formats from it). This module only ENRICHES:
-the grade and armed-name count straight off the two cards, each name's identity (ticker, else company name —
-one security-master read; NAMES, NEVER COUNTS, #9) + trigger kinds, the card-carried reasons a quiet push
-states, and — for the digest — whether a newly armed name is a FIRST-TIME arm or a RE-ARM (one read of the
-thesis's recorded history per pass). Enrich in daily, the notifier stays PURE — the #309 seam.
-
-FAIL-OPEN, everywhere, for the record's sake:
-
-- ``transition_event`` runs INSIDE the per-thesis transaction, BEFORE ``record_if_changed`` + ``commit``; the
-  cron rolls that transaction back on any exception. So its DB read sits in a SAVEPOINT
-  (``conn.transaction()``) — a query-specific fault (a statement timeout, a lock, a transient blip) rolls back
-  to the savepoint instead of poisoning the outer transaction — and the whole enrichment has its own guard: a
-  fault degrades the event to the thesis-only line, never costs the thesis its call-of-record (the
-  SAVEPOINT-in-the-cron-loop trap). The counts and grades need no DB, so they survive a failed read.
-- ``digest_entry`` runs AFTER the thesis's ``commit`` — the record is already safe — and never raises: a
-  failed identity read lists each name by its security id (never dropped), any other fault drops only that
-  thesis's line.
-- ``send_digest`` runs once at the pass end and never raises: a failed history read labels every name a
-  first-time arm (nothing dropped, logged), and a digest fault never costs a record or another push.
+The rule itself is pure and lives in ``notify.policy``; this module only enriches (grades, armed
+names by identity, never counts, and the card-carried reasons). Fail-open everywhere:
+``transition_event`` runs inside the per-thesis transaction, so its read sits in a savepoint and a
+fault degrades the event, never the call of record; ``digest_entry`` and ``send_digest`` never
+raise.
 """
 
 from __future__ import annotations
@@ -65,9 +51,9 @@ def _grade(card: CallCard) -> str | None:
 
 
 def identities(conn: psycopg.Connection, sids: Iterable[UUID], *, tenant_id: UUID) -> Identities:
-    """Each name's (ticker, company name) from the security master. The company name is read ONLY for the
-    names with no ticker (normally none — MEASURED 2026-10-17: every one of prod's 10,630 master rows has a
-    ticker), so the common case stays one query. Raises on a DB fault — the caller decides how to fail open.
+    """Each name's (ticker, company name) from the security master. The company name is read only
+    for names with no ticker, so the common case is one query. Raises on a DB fault; the caller
+    decides how to fail open.
     """
     ids = list(dict.fromkeys(sids))
     tickers = master.tickers_for(conn, ids, tenant_id=tenant_id)
@@ -105,10 +91,9 @@ def _dearm_reason(card: CallCard, sid: UUID) -> str | None:
 def _reasons(
     prior: CallCard, card: CallCard, dropped: Sequence[UUID], ident: Identities
 ) -> tuple[str, ...]:
-    """What a QUIET armed -> armed push states as its reason, all of it read off the cards: the names no
-    longer armed (each with the de-arm signal the card carries for it), and the confirmation key's own detail
-    when the thesis-level confirmation grade moved. EVERY dropped name is listed — by ticker, else by company
-    name — never collapsed into a count (#9)."""
+    """What a quiet armed -> armed push states as its reason, read off the cards: each name no
+    longer armed (with its de-arm signal), and the confirmation key's detail when the confirmation
+    grade moved. Every dropped name is listed, never collapsed into a count."""
     out: list[str] = []
     if dropped:
         items: list[str] = []
@@ -132,10 +117,10 @@ def transition_event(
     asof: date,
     timing: Timing,
 ) -> TransitionEvent:
-    """The ``TransitionEvent`` for a state/verdict move ``prior`` -> ``card`` (the caller decided it IS one).
-    Carries the grade + armed-name count the Q13 policy classifies on, and — enrichment, fail-open — the armed
-    names (identity + trigger kinds; built whenever the new card is ARMED: an entering-Armed or upgrade push
-    lists them all) and, on an armed -> armed move, the card-carried reasons a quiet push states."""
+    """The ``TransitionEvent`` for a state or verdict move ``prior`` -> ``card`` (the caller decided
+    it is one): the grade and armed-name count the policy classifies on, plus, fail-open, the armed
+    names when the new card is armed and, on an armed -> armed move, the reasons a quiet push
+    states."""
     prior_ids = armed_ids(prior)
     card_ids = armed_ids(card)
     both_armed = prior.state is State.ARMED and card.state is State.ARMED
@@ -213,12 +198,10 @@ def digest_entry(
     *,
     covered: bool,
 ) -> DigestThesis | None:
-    """This thesis's line for the pass-end digest, or ``None`` (nothing newly armed, or ``covered`` — the same
-    pass's thesis-level push already listed the names). The baseline ``prior`` is the SAME row the transition
-    compare and ``record_if_changed`` read (the latest call-of-record at or before the as-of), so a same-day
-    second pass never re-announces a name. Every name is listed in ``names`` here, card rank order; the
-    first-time / re-arm split happens once for the pass, in ``send_digest``. Called AFTER the thesis's commit;
-    NEVER raises (a failed identity read lists the names by security id; any other fault drops the line).
+    """This thesis's line for the pass-end digest, or ``None`` (nothing newly armed, or ``covered``:
+    the pass's thesis-level push already listed the names). ``prior`` is the row
+    ``record_if_changed`` compared against. Called after the thesis's commit; never raises (a failed
+    identity read lists the names by security id).
     """
     try:
         if covered:
@@ -247,13 +230,11 @@ def digest_entry(
         return None
 
 
-# THE ONE DEFINITION of "ever armed before" (Q13 review, operator 2026-10-17): a name is a RE-ARM in thesis T
-# on night D when it is an armed member of an ARMED call-of-record of T that is HONEST (not reconstructed), at
-# an as-of on or before D, and EARLIER than this pass's own row; otherwise it is a FIRST-TIME arm. "This pass's
-# own row" is the newest row for (T, D): a digest entry exists only when the new card's armed set differs from
-# the baseline row, which is the very row ``record_if_changed`` compared against, so this pass APPENDED (T, D)'s
-# newest row (and under the C1 pass lock nothing else writes). The window excludes exactly that row; an earlier
-# same-night row (a pass before this one) still counts — a name armed on it and armed again now flapped.
+# The one definition of "ever armed before": a name is a re-arm in thesis T on night D when it is an
+# armed member of an armed, non-reconstructed call of record of T at an as-of on or before D,
+# earlier than this pass's own row (the newest row for (T, D), which this pass appended); otherwise
+# it is a first-time arm. An earlier same-night row still counts: a name armed on it and again now
+# flapped.
 _EVER_ARMED_SQL = """
 SELECT DISTINCT c.thesis_id, (m->>'security_id')::uuid AS security_id
 FROM (
@@ -315,10 +296,9 @@ def send_digest(
     asof: date,
     timing: Timing,
 ) -> DigestEvent | None:
-    """O4 — emit ONE quiet digest for the pass, or nothing when no name newly armed (never a "nothing new"
-    ping). Reads the pass's first-time / re-arm history ONCE (``ever_armed``); if that read fails, every name
-    is a first-time arm — nothing is dropped — and the failure is logged. Returns the event it sent (``None``
-    when there was nothing to send, or it failed). NEVER raises."""
+    """Emit one quiet digest for the pass, or nothing when no name newly armed. Reads the re-arm
+    history once (``ever_armed``); if that read fails, every name is a first-time arm and the
+    failure is logged. Returns the event sent, or ``None``. Never raises."""
     try:
         entries = tuple(e for e in entries if e.all_names)
         if not entries:
