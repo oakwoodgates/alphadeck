@@ -1,0 +1,1393 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monitors to Admin — Alpha Deck Flowchart</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./_assets/flowchart.css">
+</head>
+<body>
+<script>
+window.FLOWCHART_DATA = {
+  verified: {
+    date: "2026-12-16",
+    fingerprint: "0476f06c3cabf8ab",
+    files: {
+      "backend/app/routers/admin.py": "b0c6a171aaa2",
+      "backend/app/routers/admin_insider_amendments.py": "e0623ec56a36",
+      "backend/app/routers/admin_insider_holds.py": "f3a46b0e9b77",
+      "backend/app/routers/admin_issues.py": "35f40c93917f",
+      "backend/app/routers/admin_price_feed.py": "284fa3452f6a",
+      "backend/app/routers/admin_splits.py": "4cac06e3cfdf",
+      "backend/app/routers/data_flags.py": "5ce9a8f7df4b",
+      "backend/pipeline/cron_run_log.py": "87d466cb7ffb",
+      "backend/pipeline/daily.py": "7d8f0829b1d2",
+      "backend/pipeline/data_flags.py": "22c56e741da1",
+      "backend/pipeline/detect_splits.py": "1021694a5ead",
+      "backend/pipeline/insider_amendment_scan.py": "5817926fc90d",
+      "backend/pipeline/insider_hold_scan.py": "d8fdc53d907d",
+      "backend/pipeline/massive_evidence.py": "0422bcde5288",
+      "backend/pipeline/missing_closes.py": "bc2bb040d695",
+      "backend/pipeline/nightly_issues.py": "40031dec8220",
+      "backend/pipeline/rename_probe.py": "8a1fef44a48f",
+      "backend/pipeline/repair_split_basis.py": "fe1fa2f7dc9f",
+      "backend/pipeline/self_audit.py": "4356ef4c75a3",
+      "backend/pipeline/split_basis.py": "55b14068dd31",
+      "backend/pipeline/split_jumps.py": "6f476a51488e",
+      "backend/pipeline/split_unplaced.py": "53c426704753",
+      "backend/pipeline/successor_cik.py": "0dca40388979",
+      "backend/pipeline/tape_crosscheck.py": "959f2b660524",
+      "backend/radar/shell_sweep.py": "ae1f64efd47e",
+      "backend/repositories/price_feed_repo.py": "23fd0ca796f5",
+    }
+  },
+  meta: {
+    badge: "NIGHTLY · MONITORS",
+    title: "Monitors to Admin Flowchart",
+    subtitle: "What each post-loop scan finds and where it shows (pipeline/daily.py · app/routers/admin_*.py · pipeline/data_flags.py)",
+    mdHref: "./monitors-to-admin.md",
+    worldWidth: 1540,
+    worldHeight: 2580
+  },
+  overview: {
+    description: "After the per-thesis loop, the nightly pass runs its scans (the order is the `nightly-pass` chart's). Each row here is one scan: what it looks for and writes, the Admin block that shows it, what the steward can click and what that writes, when the item clears, and whether it reaches a user's screen. Two scans change data by themselves (the pinned-rename auto-adopt and the shell sweep); every other one only raises something for a person. Findings leave by three roads: the run artifact (read by the next pass and by most Admin blocks), the health page (new items, once) and the Admin panels that re-read their own tables on every request.",
+    invariants: [
+      "#1 No lookahead",
+      "#3 Deterministic triggers",
+      "#6 Explainability",
+      "#7 Inverse loudness",
+      "#9 Recall is sacred",
+      "#10 Model recommends; person decides",
+      "WB#1 Reversibility",
+      "WB#2 Keep it visible"
+    ],
+    outputs: [
+      "Each scan's block on the run artifact `data/cron_runs/<started-at>.json`, the baseline the next pass diffs against.",
+      "One health page per pass when something is new (benign class), or a self-audit check failed (alarm).",
+      "Admin blocks on the Overview, Prices & splits and Insiders tabs; data flags on a user's card; and a short list of findings no page shows."
+    ]
+  },
+  stats: [
+    { label: "Scans", value: "13: split basis, call-offs, jumps, missing closes, tape cross-check, Massive.com reference, rename probe, auto-adopt, successor CIK, Form 4/A, held rows, self-audit, shell sweep" },
+    { label: "Change data by themselves", value: "Auto-adopt (`price_symbol`) and the shell sweep (`security_master` sector); the rest only raise" },
+    { label: "Steward clicks", value: "Every one an append-only row with its own Undo or Revoke" },
+    { label: "Shown on no page", value: "The tape cross-check; Massive.com's word on plain stopped tapes; a failed auto-adopt and several scan faults" }
+  ],
+  stages: [
+    { id: "S1", shortLabel: "1. Where it goes", label: "1. Where a finding goes: the artifact, the page, the Admin read", sub: "pipeline/daily.py · pipeline/cron_run_log.py · app/routers/admin.py", x: 56, y: 20, w: 1428, h: 172 },
+    { id: "S2", shortLabel: "2. Splits", label: "2. The split scans: split basis, call-offs, unlisted jumps", sub: "split_basis.py · detect_splits.check_called_off · split_jumps.py · admin_splits.py", x: 56, y: 242, w: 1428, h: 428 },
+    { id: "S3", shortLabel: "3. Closes", label: "3. The closing-price scans: missing closes, the tape cross-check, Massive.com's reference", sub: "missing_closes.py · tape_crosscheck.py · massive_evidence.py · admin.py", x: 56, y: 720, w: 1428, h: 428 },
+    { id: "S4", shortLabel: "4. Identity", label: "4. The identity scans: rename probe, auto-adopt, successor CIK", sub: "rename_probe.py · successor_cik.py · admin_price_feed.py", x: 56, y: 1198, w: 1428, h: 428 },
+    { id: "S5", shortLabel: "5. Insiders", label: "5. The insider scans: Form 4/A inventory, held rows", sub: "insider_amendment_scan.py · insider_hold_scan.py · admin_insider_amendments.py · admin_insider_holds.py", x: 56, y: 1676, w: 1428, h: 300 },
+    { id: "S6", shortLabel: "6. Audit & sweep", label: "6. The self-audit and the shell sweep", sub: "self_audit.py · radar/shell_sweep.py · nightly_issues.py · admin_issues.py", x: 56, y: 2026, w: 1428, h: 300 },
+    { id: "S7", shortLabel: "7. Who sees it", label: "7. Where it reaches a person beyond Admin's panels", sub: "pipeline/data_flags.py · app/routers/data_flags.py · app/routers/admin_issues.py", x: 56, y: 2376, w: 1428, h: 172 }
+  ],
+  nodes: [
+    {
+      id: "ENTRY",
+      stage: "S1",
+      kind: "trigger",
+      x: 84,
+      y: 80,
+      w: 300,
+      h: 88,
+      kicker: "TRIGGER · AFTER THE LOOP",
+      title: "The Pass's Scans",
+      sub: "_run_daily_pass_locked",
+      summary: "The scans run after the per-thesis loop, in the order the `nightly-pass` chart draws; the shell sweep runs after the health page, as a late step.",
+      details: [
+        "Each opens its own connection (read-only where it only reads) and fails open: a fault becomes an error on its block, never a failed pass.",
+        "A `--no-live` pass runs none of them and is never a baseline.",
+        "Each row below reads left to right: the scan, the Admin block, the steward's click, the user's screen."
+      ],
+      invariants: ["#3 Deterministic triggers"],
+      code: ["backend/pipeline/daily.py::_run_daily_pass_locked"]
+    },
+    {
+      id: "ART",
+      stage: "S1",
+      kind: "store",
+      x: 440,
+      y: 80,
+      w: 300,
+      h: 88,
+      kicker: "STORE · RUN ARTIFACT",
+      title: "Run Artifact",
+      sub: "write_cron_run_log · carried_inventory",
+      summary: "Most scans' blocks ride the finished artifact `data/cron_runs/<started-at>.json`; the next pass diffs against it, so an item pages once.",
+      details: [
+        "The Overview blocks and Price feed repairs read the artifacts (the newest 20), not the database: they show the newest finished live pass that looked.",
+        "Not on the artifact: the jump scan's list (Admin re-runs it live) and the Massive.com reference's own status (the cron log only)."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/pipeline/cron_run_log.py::write_cron_run_log", "backend/pipeline/cron_run_log.py::carried_inventory"]
+    },
+    {
+      id: "HEALTH",
+      stage: "S1",
+      kind: "event",
+      x: 796,
+      y: 80,
+      w: 300,
+      h: 88,
+      kicker: "EVENT · HEALTH PAGE",
+      title: "Health Page",
+      sub: "assess_health",
+      summary: "New items page once, benign class: split-basis defects, call-offs, successor rows and owed predecessor links, owed Form 4/As, held insider rows.",
+      details: [
+        "A failed self-audit check is an alarm: it pages on every pass it fails and turns the cron verdict unhealthy.",
+        "Never paged: missing closes, the tape cross-check, the Massive.com reference, unlisted jumps, the rename probe and the auto-adopt.",
+        "The shell sweep runs after this page: its failure never pages here."
+      ],
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/pipeline/daily.py::assess_health"]
+    },
+    {
+      id: "ADMINREAD",
+      stage: "S1",
+      kind: "ui",
+      x: 1152,
+      y: 80,
+      w: 300,
+      h: 88,
+      kicker: "ADMIN · STEWARD ONLY",
+      title: "How Admin Reads It",
+      sub: "GET /admin/status · the panels",
+      summary: "Two kinds of block: artifact-read ones (the Overview's freshness and cron cards, Price feed repairs) and live ones (Splits, Insider amendments, Held insider rows) that re-read their tables on each request.",
+      details: [
+        "Every route is `require_super_admin`. A live panel keeps showing an item even when the scan that pages it failed.",
+        "The run history row re-derives each night's page from its artifact, so a night that paged never reads clean."
+      ],
+      invariants: ["#6 Explainability"],
+      code: ["backend/app/routers/admin.py::get_admin_status", "backend/app/routers/admin.py::_admin_run_out"]
+    },
+    {
+      id: "SB_SCAN",
+      stage: "S2",
+      kind: "process",
+      x: 84,
+      y: 302,
+      w: 300,
+      h: 88,
+      kicker: "SCAN · RAISES ONLY",
+      title: "Split-basis Scan",
+      sub: "run_split_scan",
+      summary: "One read-only scan of every active basket name's stored tape, over the widest call-path price lookback, for a mixed split basis: an island, a lone up cliff, or a flap.",
+      details: [
+        "A flap (a bar whose versions moved both ways) that no reader saw on two bases is settled and listed apart, never a defect.",
+        "Writes nothing (`conn.read_only`). Rides the artifact as `split_defects`, `split_defects_new`, `split_settled`, `split_error`.",
+        "A defect absent from the previous evaluated pass pages once. A scan fault is `split_error`, and the self-audit's `split_defects_flagged` check then fails and pages."
+      ],
+      invariants: ["#3 Deterministic triggers"],
+      code: ["backend/pipeline/split_basis.py::run_split_scan", "backend/pipeline/split_basis.py::settle_split_defects"]
+    },
+    {
+      id: "SB_ADMIN",
+      stage: "S2",
+      kind: "ui",
+      x: 440,
+      y: 302,
+      w: 300,
+      h: 88,
+      kicker: "ADMIN · OVERVIEW",
+      title: "Record Freshness: Split Basis",
+      sub: "status.split_defects · SplitDefectBlock",
+      summary: "Loud rows per name and kind in the Overview's Record freshness card, marking the ones that paged, from the newest finished live artifact whose scan ran.",
+      details: [
+        "Settled flaps are one quiet collapsed line. A failed scan is one loud line saying tonight's tapes were not checked.",
+        "Never changes the cron verdict; the night's run row lists the new ones as a benign problem."
+      ],
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/app/routers/admin.py::_split_out", "frontend/src/admin/Admin.tsx::SplitDefectBlock"]
+    },
+    {
+      id: "SB_CLICK",
+      stage: "S2",
+      kind: "skip",
+      x: 796,
+      y: 302,
+      w: 300,
+      h: 88,
+      kicker: "NO CLICK ON THIS BLOCK",
+      title: "Repair Lies Elsewhere",
+      sub: "Splits panel · repair_split_basis",
+      summary: "The block has no button. The repair is to put the split on the list (Splits: confirm or add) and run the split repair CLI on the stored tape, the operator's.",
+      details: [
+        "Clears when the next scan no longer finds it: the tape repaired, or a flap whose latest basis change is older than `FLAP_RECENT_DAYS`."
+      ],
+      invariants: [],
+      code: ["backend/pipeline/split_basis.py::FLAP_RECENT_DAYS", "backend/pipeline/repair_split_basis.py"]
+    },
+    {
+      id: "SB_USER",
+      stage: "S2",
+      kind: "ui",
+      x: 1152,
+      y: 302,
+      w: 300,
+      h: 88,
+      kicker: "USER · DATA FLAG",
+      title: "Mixed-scale Flag",
+      sub: "mixed_scale_flag",
+      summary: "Yes: the card's mixed-scale flag (in doubt: the number grayed, the reason on hover) on each Cockpit cell that reads those bars.",
+      details: [
+        "Computed on read from the same pure rules over the view's tape, not from the artifact, so it can differ from the Admin row by a night.",
+        "Never a call input. Clears with the repair, or once a flapping vendor settles."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability"],
+      code: ["backend/pipeline/data_flags.py::mixed_scale_flag", "backend/pipeline/data_flags.py::member_flags"]
+    },
+    {
+      id: "CO_SCAN",
+      stage: "S2",
+      kind: "process",
+      x: 84,
+      y: 430,
+      w: 300,
+      h: 88,
+      kicker: "SCAN · RAISES ONLY",
+      title: "Called-off Check",
+      sub: "check_called_off",
+      summary: "Matches each filing tonight's split detection read with call-off wording against the split list's newest versions, by the one matcher under the `split_calloff_*` settings.",
+      details: [
+        "Read-only; decides nothing. A match absent from the previous checked pass pages once.",
+        "Rides the artifact's `split_detect` block (`called_off`, `called_off_new`). A fault is `called_off_error` there and in the cron log only.",
+        "The demote that sends a system-listed split back to review runs earlier, inside split detection: the `price-data` chart."
+      ],
+      invariants: ["#10 Model recommends; person decides"],
+      code: ["backend/pipeline/detect_splits.py::check_called_off", "backend/pipeline/detect_splits.py::called_off_splits"]
+    },
+    {
+      id: "CO_ADMIN",
+      stage: "S2",
+      kind: "ui",
+      x: 440,
+      y: 430,
+      w: 300,
+      h: 88,
+      kicker: "ADMIN · PRICES & SPLITS",
+      title: "Splits: Called Off",
+      sub: "GET /admin/splits · called_off_for",
+      summary: "Every listed split names the filings that call it off, matched again on read from the newest nightly artifact's and the newest check record's call-off rows.",
+      details: [
+        "A split the steward decided that newer evidence goes against carries a loud, owed `needs_attention` line.",
+        "A system split already demoted sits in Needs review (the only loud list), counted on the Overview."
+      ],
+      invariants: ["WB#2 Keep it visible"],
+      code: [
+        "backend/app/routers/admin_splits.py::called_off_for",
+        "backend/app/routers/admin_splits.py::needs_attention_for",
+        "backend/pipeline/split_unplaced.py::read_unplaced"
+      ]
+    },
+    {
+      id: "CO_CLICK",
+      stage: "S2",
+      kind: "decision",
+      x: 796,
+      y: 430,
+      w: 300,
+      h: 88,
+      kicker: "STEWARD · SPLIT LIST",
+      title: "Reject, Revoke or Restore",
+      sub: "POST /admin/splits/{id}/reject · revoke · restore",
+      summary: "Reject a split in review, Revoke a confirmed one, Restore either: each appends a `security_split` version naming the steward and the version acted on.",
+      details: [
+        "A stale card gets 409. The rejected or revoked split stays listed, grayed.",
+        "Clears: `needs_attention` drops once the split is no longer a confirmed or announced steward decision; the called-off filings stay named while the newest artifact or check record carries them."
+      ],
+      invariants: ["WB#1 Reversibility"],
+      code: [
+        "backend/app/routers/admin_splits.py::reject_split",
+        "backend/app/routers/admin_splits.py::revoke_split",
+        "backend/app/routers/admin_splits.py::restore_split"
+      ]
+    },
+    {
+      id: "CO_USER",
+      stage: "S2",
+      kind: "ui",
+      x: 1152,
+      y: 430,
+      w: 300,
+      h: 88,
+      kicker: "USER · DATA FLAG",
+      title: "Split-review Flag",
+      sub: "review_flags",
+      summary: "Indirect: a split in Needs review (a demote, or one source that cannot settle it) puts the split-review flag on the card; the check itself shows a user nothing.",
+      details: ["Clears when the steward confirms or rejects the split."],
+      invariants: ["#6 Explainability"],
+      code: ["backend/pipeline/data_flags.py::review_flags"]
+    },
+    {
+      id: "JU_SCAN",
+      stage: "S2",
+      kind: "process",
+      x: 84,
+      y: 558,
+      w: 300,
+      h: 88,
+      kicker: "SCAN · RAISES ONLY",
+      title: "Unlisted Jump Scan",
+      sub: "run_jump_scan",
+      summary: "Each split-shaped price jump on an active basket name that the split-night hold has released and no listed split sits near, within the last `WINDOW_DAYS`.",
+      details: [
+        "Read-only, on the public clock; a jump the steward dismissed is left out.",
+        "One quiet report line, never a page. Not on the artifact: Admin runs the same scan live.",
+        "A scan fault is one cron-log line; the panel shows its own read error."
+      ],
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/pipeline/split_jumps.py::run_jump_scan", "backend/pipeline/split_jumps.py::WINDOW_DAYS"]
+    },
+    {
+      id: "JU_ADMIN",
+      stage: "S2",
+      kind: "ui",
+      x: 440,
+      y: 558,
+      w: 300,
+      h: 88,
+      kicker: "ADMIN · PRICES & SPLITS",
+      title: "Splits: Unlisted Jumps",
+      sub: "splits_out · scan_unlisted_jumps",
+      summary: "Split-shaped jumps with no split listed, loud while one stands, each with its step and the bars after it; counted on the Overview's owed card.",
+      details: ["Re-read on every request as of today's market day; dismissed ones listed quietly, grayed."],
+      invariants: ["WB#2 Keep it visible"],
+      code: ["backend/app/routers/admin_splits.py::splits_out", "backend/pipeline/split_jumps.py::scan_unlisted_jumps"]
+    },
+    {
+      id: "JU_CLICK",
+      stage: "S2",
+      kind: "decision",
+      x: 796,
+      y: 558,
+      w: 300,
+      h: 88,
+      kicker: "STEWARD · JUMPS",
+      title: "Dismiss, Undo or Add",
+      sub: "POST /admin/splits/jumps/... · POST /admin/splits",
+      summary: "Dismiss says the jump was a real move (an append-only `split_jump_dismissal` row); Undo appends the inverse. Or add the split it shows, with cited values.",
+      details: [
+        "A dismissal is display only: no split, hold or call changes.",
+        "Clears: dismissed, a split listed near it, or the jump older than the window."
+      ],
+      invariants: ["WB#1 Reversibility"],
+      code: [
+        "backend/app/routers/admin_splits.py::dismiss_jump",
+        "backend/app/routers/admin_splits.py::undo_jump_dismissal",
+        "backend/app/routers/admin_splits.py::add_split"
+      ]
+    },
+    {
+      id: "JU_USER",
+      stage: "S2",
+      kind: "ui",
+      x: 1152,
+      y: 558,
+      w: 300,
+      h: 88,
+      kicker: "USER · HELD TRIGGER",
+      title: "Split-night Hold",
+      sub: "hold_flag",
+      summary: "Before release, yes: the split-night hold holds the name's price triggers on the call card and shows the split-hold flag. After release nothing names the jump.",
+      details: ["A lone up cliff can still show as the mixed-scale flag (row above)."],
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/pipeline/data_flags.py::hold_flag"]
+    },
+    {
+      id: "MC_SCAN",
+      stage: "S3",
+      kind: "process",
+      x: 84,
+      y: 780,
+      w: 300,
+      h: 88,
+      kicker: "SCAN · RAISES ONLY",
+      title: "Missing Closes",
+      sub: "run_missing_closes",
+      summary: "Every active basket company with no stored close for tonight's session, judged only when SPY or IWM has a bar for it, and the previous pass's open entries re-checked.",
+      details: [
+        "Stale, onboarding and tape-less companies are left out. Writes only its `missing_closes` block on the artifact.",
+        "Never paged, never a call input, never the verdict. A fault is `missing_closes.error`, loud on Admin."
+      ],
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/pipeline/missing_closes.py::run_missing_closes", "backend/pipeline/missing_closes.py::judge"]
+    },
+    {
+      id: "MC_ADMIN",
+      stage: "S3",
+      kind: "ui",
+      x: 440,
+      y: 780,
+      w: 300,
+      h: 88,
+      kicker: "ADMIN · OVERVIEW",
+      title: "Record Freshness: Closes",
+      sub: "status.missing_closes · MissingClosesBlock",
+      summary: "One quiet, foldable line each night; loud only for an older session's close still missing after a pass for a later session.",
+      details: ["OTC names are marked a known issue, chronic latecomers usually late. A newer failed check says so, loud."],
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/app/routers/admin.py::_missing_closes_out", "frontend/src/admin/Admin.tsx::MissingClosesBlock"]
+    },
+    {
+      id: "MC_CLICK",
+      stage: "S3",
+      kind: "skip",
+      x: 796,
+      y: 780,
+      w: 300,
+      h: 88,
+      kicker: "NO CLICK · CLEARS BY ITSELF",
+      title: "Arrives, Goes Stale or Leaves",
+      sub: "judge: arrived · resolved",
+      summary: "Clears when the bar arrives (listed once as late, arrived), when the tape reads stale (it moves to the stopped price tapes) or when the company leaves every basket.",
+      details: ["A close the vendor never serves while later bars arrive stays loud indefinitely: no click exists to close it."],
+      invariants: [],
+      code: ["backend/pipeline/missing_closes.py::judge"]
+    },
+    {
+      id: "MC_USER",
+      stage: "S3",
+      kind: "skip",
+      x: 1152,
+      y: 780,
+      w: 300,
+      h: 88,
+      kicker: "NOT ON A USER'S SCREEN",
+      title: "No Flag for a Missing Close",
+      sub: "stopped_flag only past tape_stale_days",
+      summary: "No data flag names a missing close; the card reads the newest stored bar. Only past `tape_stale_days` does the stopped-feed flag withhold the numbers.",
+      details: [],
+      invariants: [],
+      code: ["backend/pipeline/data_flags.py::stopped_flag"]
+    },
+    {
+      id: "XC_SCAN",
+      stage: "S3",
+      kind: "external",
+      x: 84,
+      y: 908,
+      w: 300,
+      h: 88,
+      kicker: "MASSIVE.COM · RAISES ONLY",
+      title: "Tape Cross-check",
+      sub: "run_tape_crosscheck",
+      summary: "Tonight's stored close for each company the missing-close check judged, against Massive.com's raw grouped day: disagree, vendor gap, no trade, unmapped.",
+      details: [
+        "Also each open stale price row whose symbol traded tonight: a vendor gap, not a rename.",
+        "Writes no bar; never paged, never a call input. Rides the artifact as `tape_crosscheck`; off, not served yet, uncached or failed is a status."
+      ],
+      invariants: ["#3 Deterministic triggers"],
+      code: ["backend/pipeline/tape_crosscheck.py::run_tape_crosscheck", "backend/pipeline/tape_crosscheck.py::judge"]
+    },
+    {
+      id: "XC_ADMIN",
+      stage: "S3",
+      kind: "skip",
+      x: 440,
+      y: 908,
+      w: 300,
+      h: 88,
+      kicker: "GAP · NO ADMIN BLOCK",
+      title: "On No Admin Page",
+      sub: "missing_closes.crosscheck · massive_traded",
+      summary: "The status read carries the block (`missing_closes.crosscheck`, and `massive_traded` on each stopped-tape row), but no Admin component draws either.",
+      details: [
+        "The findings live in the cron log, the artifact and the steward MCP status read only.",
+        "This breaks the operator's rule that every detected issue stays visible on an Admin page while it is true."
+      ],
+      invariants: ["#6 Explainability"],
+      code: [
+        "backend/app/routers/admin.py::_crosscheck_out",
+        "backend/app/routers/admin.py::_massive_traded",
+        "frontend/src/admin/Admin.tsx::StaleFeedBlock"
+      ]
+    },
+    {
+      id: "XC_CLICK",
+      stage: "S3",
+      kind: "skip",
+      x: 796,
+      y: 908,
+      w: 300,
+      h: 88,
+      kicker: "NO CLICK",
+      title: "Nothing to Decide",
+      sub: "each pass replaces the block",
+      summary: "No decision exists. Each night's block replaces the last; a disagreement clears when a later pass's stored close agrees.",
+      details: [],
+      invariants: [],
+      code: []
+    },
+    {
+      id: "XC_USER",
+      stage: "S3",
+      kind: "skip",
+      x: 1152,
+      y: 908,
+      w: 300,
+      h: 88,
+      kicker: "NOT ON A USER'S SCREEN",
+      title: "The Card Reads the Stored Close",
+      sub: "no flag",
+      summary: "A disagreeing close stays on the card as stored. The cross-check never writes the tape; the price leg's gap fill does, from the same grouped day: the `price-data` chart.",
+      details: [],
+      invariants: [],
+      code: []
+    },
+    {
+      id: "MR_SCAN",
+      stage: "S3",
+      kind: "external",
+      x: 84,
+      y: 1036,
+      w: 300,
+      h: 88,
+      kicker: "MASSIVE.COM · EVIDENCE",
+      title: "Massive.com Reference",
+      sub: "run_massive_reference",
+      summary: "For each open stale price row, what Massive.com's ticker overview says of its symbol (listed, active, type, delisted date) and whether it traded tonight.",
+      details: [
+        "Read once per row no earlier pass read, at most `massive_reference_max_names` a night, newest stale first; later passes carry it. A failed read stops the night's reads.",
+        "Evidence on the row (`massive_ref`), never a class, never a page. Its own status (off, failed, deferred) is in the cron log only."
+      ],
+      invariants: ["#10 Model recommends; person decides"],
+      code: ["backend/pipeline/massive_evidence.py::run_massive_reference", "backend/pipeline/massive_evidence.py::plan_reads"]
+    },
+    {
+      id: "MR_ADMIN",
+      stage: "S3",
+      kind: "ui",
+      x: 440,
+      y: 1036,
+      w: 300,
+      h: 88,
+      kicker: "ADMIN · PRICE FEED REPAIRS",
+      title: "Evidence Fold, Two Lists Only",
+      sub: "MassiveLine",
+      summary: "Drawn only on the renamed and never-priced rows of Price feed repairs, in each row's evidence fold.",
+      details: ["A plain stopped tape on the Overview and a closed tape carry `massive_ref` on the API, but no component draws it there."],
+      invariants: ["#6 Explainability"],
+      code: ["backend/app/routers/admin_price_feed.py::price_repairs_out", "frontend/src/admin/PriceFeedRepairs.tsx::MassiveLine"]
+    },
+    {
+      id: "MR_CLICK",
+      stage: "S3",
+      kind: "skip",
+      x: 796,
+      y: 1036,
+      w: 300,
+      h: 88,
+      kicker: "NO CLICK OF ITS OWN",
+      title: "Evidence for the Row's Repair",
+      sub: "Adopt · Set · Acknowledge",
+      summary: "It informs the row's own repair (row 4 of this chart). It stays while the row stays on the stale list.",
+      details: [],
+      invariants: [],
+      code: []
+    },
+    {
+      id: "MR_USER",
+      stage: "S3",
+      kind: "skip",
+      x: 1152,
+      y: 1036,
+      w: 300,
+      h: 88,
+      kicker: "NOT ON A USER'S SCREEN",
+      title: "Steward Evidence Only",
+      sub: "no flag",
+      summary: "The card's stopped-feed flag does not quote it.",
+      details: [],
+      invariants: [],
+      code: []
+    },
+    {
+      id: "RP_SCAN",
+      stage: "S4",
+      kind: "process",
+      x: 84,
+      y: 1258,
+      w: 300,
+      h: 88,
+      kicker: "RECOMMENDATION",
+      title: "Rename Probe",
+      sub: "run_rename_probe",
+      summary: "For each stopped tape classified renamed, one vendor fetch per symbol EDGAR now lists, spliced against the stored tape; for each never-priced name, the other symbols EDGAR lists, marked by class.",
+      details: [
+        "Verified: at least `VERIFY_MIN_OVERLAP` shared dates and a median ratio within `VERIFY_MAX_DEVIATION` of 1.",
+        "Writes nothing: a pending recommendation in the artifact's `rename_probe` block. It never pages; the stopped tape paged once when it went stale.",
+        "A fault is `rename_probe.error`, loud on the panel. Nothing to probe opens no connection."
+      ],
+      invariants: ["#10 Model recommends; person decides"],
+      code: [
+        "backend/pipeline/rename_probe.py::run_rename_probe",
+        "backend/pipeline/rename_probe.py::VERIFY_MIN_OVERLAP",
+        "backend/pipeline/rename_probe.py::VERIFY_MAX_DEVIATION"
+      ]
+    },
+    {
+      id: "RP_ADMIN",
+      stage: "S4",
+      kind: "ui",
+      x: 440,
+      y: 1258,
+      w: 300,
+      h: 88,
+      kicker: "ADMIN · PRICES & SPLITS",
+      title: "Price Feed Repairs",
+      sub: "price_repairs_out · PriceFeedRepairs",
+      summary: "Renamed (loud): each candidate with its splice verdict and the recommended symbol. Never priced (loud): the probed candidates with their class marks.",
+      details: [
+        "From the newest pass covering each card, overlaid with the live repair log. Counted on the Overview's owed card.",
+        "The stopped tape also stays on the Overview's stopped feeds."
+      ],
+      invariants: ["WB#2 Keep it visible"],
+      code: ["backend/app/routers/admin_price_feed.py::price_repairs_out", "frontend/src/admin/PriceFeedRepairs.tsx::PriceFeedRepairs"]
+    },
+    {
+      id: "RP_CLICK",
+      stage: "S4",
+      kind: "decision",
+      x: 796,
+      y: 1258,
+      w: 300,
+      h: 88,
+      kicker: "STEWARD · PRICE FEED",
+      title: "Adopt, Set, Acknowledge",
+      sub: "POST /admin/price-feed/{id}/adopt · set-symbol · acknowledge",
+      summary: "Adopt or Set writes a `price_symbol_change` row and `security_master.price_symbol`; Acknowledge appends a `price_feed_ack` (quiet from the next pass). Undo or Revoke appends the inverse.",
+      details: [
+        "Set validates the typed symbol with one vendor fetch first. A cross-class Adopt needs `confirm_class` (setting `price_feed_cross_class_adopt`).",
+        "Clears when the next pass re-pulls under the new symbol and the tape is fresh; an acknowledged name goes quiet but stays listed."
+      ],
+      invariants: ["WB#1 Reversibility"],
+      code: [
+        "backend/app/routers/admin_price_feed.py::adopt_successor",
+        "backend/app/routers/admin_price_feed.py::set_symbol",
+        "backend/app/routers/admin_price_feed.py::acknowledge_unpriceable",
+        "backend/app/routers/admin_price_feed.py::undo_change"
+      ]
+    },
+    {
+      id: "RP_USER",
+      stage: "S4",
+      kind: "ui",
+      x: 1152,
+      y: 1258,
+      w: 300,
+      h: 88,
+      kicker: "USER · WITHHELD NUMBER",
+      title: "Stopped-feed Flag",
+      sub: "stopped_flag",
+      summary: "Yes: the stopped-feed flag is known wrong, so the price, volume and market-cap cells show a dash with the reason (renamed, the symbols EDGAR now lists).",
+      details: ["An acknowledged never-priced name shows no flag."],
+      invariants: ["#6 Explainability"],
+      code: ["backend/pipeline/data_flags.py::stopped_flag"]
+    },
+    {
+      id: "AA_SCAN",
+      stage: "S4",
+      kind: "process",
+      x: 84,
+      y: 1386,
+      w: 300,
+      h: 88,
+      kicker: "WRITE · BY ITSELF",
+      title: "Pinned Rename Auto-adopt",
+      sub: "run_auto_adopt",
+      summary: "Changes data by itself: a renamed name the company-list refresh pinned to its old ticker is adopted onto SEC's new ticker when the probe verifies it under the strict rule.",
+      details: [
+        "The strict rule: at least `AUTO_ADOPT_MIN_OVERLAP` shared bars and a ratio reading x1.000.",
+        "Writes through the Adopt path: a `price_symbol_change` row (basis `system:auto-adopt`) and the master's `price_symbol`, one commit per name. An undone name is never re-adopted.",
+        "No page. A fault is `rename_probe.auto_adopt_error` or a per-name error, in the artifact and the cron log only."
+      ],
+      invariants: ["WB#1 Reversibility"],
+      code: [
+        "backend/pipeline/rename_probe.py::run_auto_adopt",
+        "backend/pipeline/rename_probe.py::AUTO_ADOPT_MIN_OVERLAP",
+        "backend/repositories/price_feed_repo.py::apply_change"
+      ]
+    },
+    {
+      id: "AA_ADMIN",
+      stage: "S4",
+      kind: "ui",
+      x: 440,
+      y: 1386,
+      w: 300,
+      h: 88,
+      kicker: "ADMIN · PRICE FEED REPAIRS",
+      title: "In Force: Adopted Automatically",
+      sub: "applied · repairVerb",
+      summary: "Each auto-adoption is a standing change, listed quietly as adopted automatically, with its Undo.",
+      details: ["A failed auto-adopt is on no Admin page; the renamed row and its recommendation stay loud."],
+      invariants: ["WB#2 Keep it visible"],
+      code: ["backend/app/routers/admin_price_feed.py::price_repairs_out", "frontend/src/admin/PriceFeedRepairs.tsx::repairVerb"]
+    },
+    {
+      id: "AA_CLICK",
+      stage: "S4",
+      kind: "decision",
+      x: 796,
+      y: 1386,
+      w: 300,
+      h: 88,
+      kicker: "STEWARD · UNDO",
+      title: "Undo",
+      sub: "POST /admin/price-feed/changes/{id}/undo",
+      summary: "Undo restores the master's prior `price_symbol` exactly (an `undo` row, basis `operator:undo`); the nightly never auto-adopts that name again.",
+      details: ["409 when a later change stands or the master moved since."],
+      invariants: ["WB#1 Reversibility"],
+      code: ["backend/app/routers/admin_price_feed.py::undo_change"]
+    },
+    {
+      id: "AA_USER",
+      stage: "S4",
+      kind: "ui",
+      x: 1152,
+      y: 1386,
+      w: 300,
+      h: 88,
+      kicker: "USER · INDIRECT",
+      title: "Prices Resume",
+      sub: "the next pass's price leg",
+      summary: "From the next pass the tape re-pulls under the new symbol, and the stopped-feed flag drops once the tape is fresh.",
+      details: [],
+      invariants: [],
+      code: []
+    },
+    {
+      id: "SC_SCAN",
+      stage: "S4",
+      kind: "process",
+      x: 84,
+      y: 1514,
+      w: 300,
+      h: 88,
+      kicker: "RECOMMENDATION",
+      title: "Successor-CIK Scan",
+      sub: "run_successor_scan",
+      summary: "For every ingested member: a stored CIK that lists no tickers while SEC maps our symbol to another CIK, and a succession report with no linked predecessor.",
+      details: [
+        "Writes nothing: pending recommendations in the artifact's `successor_cik` block, with a recommended CIK when there is exactly one.",
+        "A new successor row and a new owed link row page once. A link row is quiet when its report is older than `predecessor_link_relevance_days` or its history is on its own CIK; wrong direction is always loud.",
+        "A fault is `successor_cik.error`, loud on the panel."
+      ],
+      invariants: ["#10 Model recommends; person decides", "#11 Exact allowlist"],
+      code: ["backend/pipeline/successor_cik.py::run_successor_scan", "backend/pipeline/successor_cik.py::carried_successors"]
+    },
+    {
+      id: "SC_ADMIN",
+      stage: "S4",
+      kind: "ui",
+      x: 440,
+      y: 1514,
+      w: 300,
+      h: 88,
+      kicker: "ADMIN · PRICE FEED REPAIRS",
+      title: "Successor CIK and Links",
+      sub: "_successor_out · _predecessor_out",
+      summary: "Successor rows (loud) and predecessor-link rows (owed ones loud, quiet ones folded with the reason), from the per-thesis carry-forward of scanned passes.",
+      details: ["Overlaid with the live CIK and link logs and the master's current CIK."],
+      invariants: ["WB#2 Keep it visible"],
+      code: ["backend/app/routers/admin_price_feed.py::_successor_out", "backend/app/routers/admin_price_feed.py::_predecessor_out"]
+    },
+    {
+      id: "SC_CLICK",
+      stage: "S4",
+      kind: "decision",
+      x: 796,
+      y: 1514,
+      w: 300,
+      h: 88,
+      kicker: "STEWARD · CIK",
+      title: "Adopt CIK, Link, No Link Needed",
+      sub: "adopt-cik · link-predecessor · no-predecessor",
+      summary: "Adopt CIK re-points `security_master.cik` in place (a `security_cik_change` row); Link appends a `security_predecessor` row; No link needed appends a `predecessor_link_ack`. Each has its Undo or Revoke.",
+      details: [
+        "Only the recommended CIK is accepted; Link takes a typed one when none was recommended. No link needed needs a reason.",
+        "Clears: after Adopt the next scan finds the CIK lists tickers; a Link or an acknowledgment stops the row being owed (it stays listed, grayed); a new succession report reopens it."
+      ],
+      invariants: ["WB#1 Reversibility", "#11 Exact allowlist"],
+      code: [
+        "backend/app/routers/admin_price_feed.py::adopt_successor_cik",
+        "backend/app/routers/admin_price_feed.py::link_predecessor",
+        "backend/app/routers/admin_price_feed.py::acknowledge_no_predecessor",
+        "backend/app/routers/admin_price_feed.py::undo_cik_change"
+      ]
+    },
+    {
+      id: "SC_USER",
+      stage: "S4",
+      kind: "skip",
+      x: 1152,
+      y: 1514,
+      w: 300,
+      h: 88,
+      kicker: "NOT ON A USER'S SCREEN",
+      title: "No Flag of Its Own",
+      sub: "the filing legs read the old CIK",
+      summary: "No flag names the dead CIK; until Adopt, the filing legs keep reading it, so the card's filing-fed numbers simply stop moving.",
+      details: ["A held predecessor share basis has its own panel-only flag (`share_basis_flag`), not this scan's."],
+      invariants: [],
+      code: ["backend/pipeline/data_flags.py::share_basis_flag"]
+    },
+    {
+      id: "AM_SCAN",
+      stage: "S5",
+      kind: "process",
+      x: 84,
+      y: 1736,
+      w: 300,
+      h: 88,
+      kicker: "SCAN · RAISES ONLY",
+      title: "Form 4/A Inventory",
+      sub: "run_amendment_scan",
+      summary: "Every stored Form 4/A of the active basket union owed a steward decision: only what the system cannot resolve and a call can read, the ones inside today's signal windows first.",
+      details: [
+        "Read-only, plus a quiet count of the system's own applications since the pass started (the pre-loop sweep and tonight's ingest: the `form-4-and-4a` chart).",
+        "A newly owed item pages once, named. A fault is the block's `error`, in the cron log only; the panel reads its tables live."
+      ],
+      invariants: ["#10 Model recommends; person decides"],
+      code: ["backend/pipeline/insider_amendment_scan.py::run_amendment_scan", "backend/pipeline/insider_amendment_scan.py::scan_pending"]
+    },
+    {
+      id: "AM_ADMIN",
+      stage: "S5",
+      kind: "ui",
+      x: 440,
+      y: 1736,
+      w: 300,
+      h: 88,
+      kicker: "ADMIN · INSIDERS",
+      title: "Insider Amendments",
+      sub: "GET /admin/insider-amendments",
+      summary: "Owed your decision (count loud in the title) with the filing's evidence; resolved automatically, decided, historical, queued and inert lists quiet.",
+      details: ["Read live from the amendment tables; counted on the Overview's owed card."],
+      invariants: ["WB#2 Keep it visible"],
+      code: ["backend/app/routers/admin_insider_amendments.py::list_amendments", "frontend/src/admin/InsiderAmendments.tsx::InsiderAmendments"]
+    },
+    {
+      id: "AM_CLICK",
+      stage: "S5",
+      kind: "decision",
+      x: 796,
+      y: 1736,
+      w: 300,
+      h: 88,
+      kicker: "STEWARD · FORM 4/A",
+      title: "Use, Keep, Add, Link",
+      sub: "apply · keep · add · link · undo-pick · revoke",
+      summary: "Use the correction, keep the original, add to the original, link an ambiguous one, or undo the system's pick: each one append-only `insider_amendment_decision` row; Revoke undoes it.",
+      details: [
+        "Clears when a standing decision resolves it, or the item falls outside the review line (historical, quiet).",
+        "Revoking the system's own application makes it owed; the sweep never re-applies it."
+      ],
+      invariants: ["WB#1 Reversibility"],
+      code: [
+        "backend/app/routers/admin_insider_amendments.py::apply_amendment",
+        "backend/app/routers/admin_insider_amendments.py::keep_original",
+        "backend/app/routers/admin_insider_amendments.py::add_to_original",
+        "backend/app/routers/admin_insider_amendments.py::link_amendment_to_candidate",
+        "backend/app/routers/admin_insider_amendments.py::revoke_decision"
+      ]
+    },
+    {
+      id: "AM_USER",
+      stage: "S5",
+      kind: "ui",
+      x: 1152,
+      y: 1736,
+      w: 300,
+      h: 88,
+      kicker: "USER · INSIDER COUNTS",
+      title: "Counts Move, No Flag",
+      sub: "a pending cancellation suppresses",
+      summary: "No data flag. A pending cancellation already suppresses its target, so the card's insider signals read without those rows until the steward decides.",
+      details: ["A decision changes what calls read from then on."],
+      invariants: ["#1 No lookahead"],
+      code: []
+    },
+    {
+      id: "HO_SCAN",
+      stage: "S5",
+      kind: "process",
+      x: 84,
+      y: 1864,
+      w: 300,
+      h: 88,
+      kicker: "SCAN · RAISES ONLY",
+      title: "Held Insider Rows",
+      sub: "run_hold_scan",
+      summary: "Every Form 4 row the ingest held because its transaction date cannot be true (`insider_txn_hold`), bucketed by the insider read's own ladder.",
+      details: [
+        "Read-only, the whole table each pass. A new row owed a decision, or a new held Form 4/A row, pages once, named; the rest are one quiet count.",
+        "A fault is the block's `error`, in the cron log only; the panel reads live."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/pipeline/insider_hold_scan.py::run_hold_scan"]
+    },
+    {
+      id: "HO_ADMIN",
+      stage: "S5",
+      kind: "ui",
+      x: 440,
+      y: 1864,
+      w: 300,
+      h: 88,
+      kicker: "ADMIN · INSIDERS",
+      title: "Held Insider Rows",
+      sub: "GET /admin/insider-holds",
+      summary: "Owed your decision (the only loud bucket; `insider_holds_owed` on the status read) with the filing's words and a date suggested from the filing.",
+      details: ["Placed by rule, corrected by the filer, decided, dismissed and held Form 4/A rows are quiet."],
+      invariants: ["WB#2 Keep it visible"],
+      code: ["backend/app/routers/admin_insider_holds.py::list_holds", "frontend/src/admin/InsiderHolds.tsx::InsiderHolds"]
+    },
+    {
+      id: "HO_CLICK",
+      stage: "S5",
+      kind: "decision",
+      x: 796,
+      y: 1864,
+      w: 300,
+      h: 88,
+      kicker: "STEWARD · HELD ROW",
+      title: "Approve, Dismiss, Undo",
+      sub: "approve · dismiss · revoke",
+      summary: "Approve ratifies a date; Dismiss (reason required) says it is not a trade. Each is an append-only `insider_txn_hold_decision` row counted from when it was made; Revoke undoes it.",
+      details: [
+        "Clears when the steward decides or the filer's own Form 4/A corrects it.",
+        "A held Form 4/A row takes no decision (409): it pages and stays listed."
+      ],
+      invariants: ["WB#1 Reversibility", "#1 No lookahead"],
+      code: [
+        "backend/app/routers/admin_insider_holds.py::approve_hold",
+        "backend/app/routers/admin_insider_holds.py::dismiss_hold",
+        "backend/app/routers/admin_insider_holds.py::revoke_hold_decision"
+      ]
+    },
+    {
+      id: "HO_USER",
+      stage: "S5",
+      kind: "ui",
+      x: 1152,
+      y: 1864,
+      w: 300,
+      h: 88,
+      kicker: "USER · DATA FLAG",
+      title: "Held-rows Flag",
+      sub: "held_rows_flag",
+      summary: "Yes: the insider counts leave owed rows out, and each insider cell whose window holds the filing's market date carries the held-rows flag (in doubt) until a decision.",
+      details: [],
+      invariants: ["#6 Explainability"],
+      code: ["backend/pipeline/data_flags.py::held_rows_flag"]
+    },
+    {
+      id: "AU_SCAN",
+      stage: "S6",
+      kind: "process",
+      x: 84,
+      y: 2086,
+      w: 300,
+      h: 88,
+      kicker: "SELF-AUDIT · RAISES ONLY",
+      title: "Self-audit",
+      sub: "run_audit · DEFAULT_CHECKS",
+      summary: "Six read-only checks of the record the pass left: on-time rows, code sha known, every thesis finished, split scan ran, no unsettled bars, splits applied to the stored tape.",
+      details: [
+        "Results ride the artifact as `audit`. A failed check pages on every pass it fails; an audit that cannot start is a failed check.",
+        "`splits_applied` names a repair command per name, the operator's to run."
+      ],
+      invariants: ["#1 No lookahead", "#6 Explainability"],
+      code: [
+        "backend/pipeline/self_audit.py::run_audit",
+        "backend/pipeline/self_audit.py::DEFAULT_CHECKS",
+        "backend/pipeline/self_audit.py::check_splits_applied"
+      ]
+    },
+    {
+      id: "AU_ADMIN",
+      stage: "S6",
+      kind: "ui",
+      x: 440,
+      y: 2086,
+      w: 300,
+      h: 88,
+      kicker: "ADMIN · CRON HEALTH",
+      title: "Unhealthy Verdict",
+      sub: "cron_health · _problems",
+      summary: "A failed check turns the Overview's Cron health verdict unhealthy (the last run's problems) and marks the run row in Runs & backups.",
+      details: ["The Issues tab adds one Open now line linking to the card."],
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/app/routers/admin.py::cron_health", "backend/app/routers/admin.py::_problems"]
+    },
+    {
+      id: "AU_CLICK",
+      stage: "S6",
+      kind: "skip",
+      x: 796,
+      y: 2086,
+      w: 300,
+      h: 88,
+      kicker: "NO CLICK · NEXT PASS RE-JUDGES",
+      title: "Fixed Outside Admin",
+      sub: "the newest finished pass",
+      summary: "Clears when the newest finished pass's audit passes the check. The repair (a split repair, a rebuild with `GIT_SHA`, a re-run) is outside Admin.",
+      details: [],
+      invariants: [],
+      code: []
+    },
+    {
+      id: "AU_USER",
+      stage: "S6",
+      kind: "skip",
+      x: 1152,
+      y: 2086,
+      w: 300,
+      h: 88,
+      kicker: "NOT ON A USER'S SCREEN",
+      title: "Steward Only",
+      sub: "no flag",
+      summary: "The audit judges the record; a user sees its causes (a stale card, a held trigger), never the audit.",
+      details: [],
+      invariants: [],
+      code: []
+    },
+    {
+      id: "SW_SCAN",
+      stage: "S6",
+      kind: "process",
+      x: 84,
+      y: 2214,
+      w: 300,
+      h: 88,
+      kicker: "PASSENGER · WRITES BY ITSELF",
+      title: "Shell Sweep",
+      sub: "run_shell_sweep",
+      summary: "Changes data by itself: the master's un-enriched blank-check-shaped names (and, on the week's first session, the known shells) get SEC's SIC stored on `security_master`.",
+      details: [
+        "The name pattern only selects; SEC's `sicDescription` decides. No person, no recommendation.",
+        "A raise or per-item errors go on the artifact's `passenger_failures`, never the health page. Raising on two finished live passes running sends one Slack line."
+      ],
+      invariants: ["#3 Deterministic triggers"],
+      code: ["backend/radar/shell_sweep.py::run_shell_sweep", "backend/pipeline/daily.py::_note_passenger"]
+    },
+    {
+      id: "SW_ADMIN",
+      stage: "S6",
+      kind: "ui",
+      x: 440,
+      y: 2214,
+      w: 300,
+      h: 88,
+      kicker: "ADMIN · NIGHTLY ISSUES",
+      title: "Nightly Issues",
+      sub: "passenger_issues · NightlyIssuesBlock",
+      summary: "A failed leg is listed in the Cron health card's Nightly issues block, with how many passes running and since when; the run row carries it too.",
+      details: ["Derived on read from the newest finished live artifacts whose late steps finished."],
+      invariants: ["#6 Explainability"],
+      code: ["backend/pipeline/nightly_issues.py::passenger_issues", "frontend/src/admin/NightlyIssues.tsx::NightlyIssuesBlock"]
+    },
+    {
+      id: "SW_CLICK",
+      stage: "S6",
+      kind: "skip",
+      x: 796,
+      y: 2214,
+      w: 300,
+      h: 88,
+      kicker: "NO CLICK",
+      title: "Clears When the Leg Recovers",
+      sub: "the newest finished pass",
+      summary: "Clears when the newest finished pass no longer lists the leg; a CIK that failed is selected again next run.",
+      details: [],
+      invariants: ["#9 Recall is sacred"],
+      code: []
+    },
+    {
+      id: "SW_USER",
+      stage: "S6",
+      kind: "ui",
+      x: 1152,
+      y: 2214,
+      w: 300,
+      h: 88,
+      kicker: "USER · INDIRECT",
+      title: "Blank-check Marker",
+      sub: "the stored SIC",
+      summary: "Indirect: the stored SIC is what the Workbench's blank-check chip and filter read; the SPAC radar right after reads the freshly enriched shells.",
+      details: [],
+      invariants: [],
+      code: []
+    },
+    {
+      id: "FLAGS",
+      stage: "S7",
+      kind: "ui",
+      x: 84,
+      y: 2436,
+      w: 300,
+      h: 88,
+      kicker: "USER · DATA FLAGS",
+      title: "Data Flags on a Card",
+      sub: "GET /data-flags · read_flags",
+      summary: "Computed on read on the view's clock, never stored, never a call input. In doubt grays a number; known wrong shows a dash with the reason.",
+      details: ["Kinds these scans feed: mixed scale, split review, split hold, feed stopped, held insider rows."],
+      invariants: ["#1 No lookahead", "#6 Explainability"],
+      code: ["backend/pipeline/data_flags.py::read_flags", "backend/app/routers/data_flags.py::get_data_flags"]
+    },
+    {
+      id: "CARD",
+      stage: "S7",
+      kind: "ui",
+      x: 440,
+      y: 2436,
+      w: 300,
+      h: 88,
+      kicker: "USER · CALL CARD",
+      title: "The Call Card",
+      sub: "no scan writes it",
+      summary: "No scan writes the card. It moves through the data they guard: the split-night hold holds price triggers, held rows and pending cancellations leave the insider counts.",
+      details: ["An Adopt or auto-adopt changes which tape the next pass reads."],
+      invariants: ["#3 Deterministic triggers"],
+      code: []
+    },
+    {
+      id: "ISSUES",
+      stage: "S7",
+      kind: "ui",
+      x: 796,
+      y: 2436,
+      w: 300,
+      h: 88,
+      kicker: "ADMIN · ISSUES TAB",
+      title: "Issues Tab",
+      sub: "get_admin_issues",
+      summary: "Open now lists a non-quiet cron verdict and anything in Nightly issues, linking to the Overview card.",
+      details: ["These scans write nothing to the issue log; the only row the health page can cause there is a failed Slack post."],
+      invariants: ["#6 Explainability"],
+      code: ["backend/app/routers/admin_issues.py::get_admin_issues"]
+    },
+    {
+      id: "NOPAGE",
+      stage: "S7",
+      kind: "skip",
+      x: 1152,
+      y: 2436,
+      w: 300,
+      h: 88,
+      kicker: "GAP · SHOWN ON NO PAGE",
+      title: "Detected, Not Shown",
+      sub: "cron log and artifact only",
+      summary: "The tape cross-check's findings; Massive.com's word on plain and closed stopped tapes; a failed auto-adopt; faults of the call-off, jump, Form 4/A, held-row and reference reads.",
+      details: ["For the last group the live panels still show the items themselves; only the failed check is unseen."],
+      invariants: ["#6 Explainability"],
+      code: []
+    }
+  ],
+  edges: [
+    { id: "e_ENTRY_ART", from: "ENTRY", to: "ART", label: "blocks", labelPos: [412, 114], pts: [[384, 124], [440, 124]] },
+    { id: "e_ART_HEALTH", from: "ART", to: "HEALTH", label: "new items", labelPos: [768, 114], pts: [[740, 124], [796, 124]] },
+    { id: "e_HEALTH_ADMINREAD", from: "HEALTH", to: "ADMINREAD", pts: [[1096, 124], [1152, 124]] },
+    { id: "e_ENTRY_SB", from: "ENTRY", to: "SB_SCAN", label: "each scan", labelPos: [290, 222], pts: [[234, 168], [234, 302]] },
+    { id: "e_ENTRY_MC", from: "ENTRY", to: "MC_SCAN", dashed: true, pts: [[84, 124], [30, 124], [30, 824], [84, 824]] },
+    { id: "e_ENTRY_RP", from: "ENTRY", to: "RP_SCAN", dashed: true, pts: [[84, 124], [30, 124], [30, 1302], [84, 1302]] },
+    { id: "e_ENTRY_AM", from: "ENTRY", to: "AM_SCAN", dashed: true, pts: [[84, 124], [30, 124], [30, 1780], [84, 1780]] },
+    { id: "e_ENTRY_AU", from: "ENTRY", to: "AU_SCAN", dashed: true, pts: [[84, 124], [30, 124], [30, 2130], [84, 2130]] },
+
+    { id: "e_SB_A", from: "SB_SCAN", to: "SB_ADMIN", pts: [[384, 346], [440, 346]] },
+    { id: "e_SB_C", from: "SB_ADMIN", to: "SB_CLICK", pts: [[740, 346], [796, 346]] },
+    { id: "e_SB_U", from: "SB_CLICK", to: "SB_USER", pts: [[1096, 346], [1152, 346]] },
+    { id: "e_CO_A", from: "CO_SCAN", to: "CO_ADMIN", pts: [[384, 474], [440, 474]] },
+    { id: "e_CO_C", from: "CO_ADMIN", to: "CO_CLICK", pts: [[740, 474], [796, 474]] },
+    { id: "e_CO_U", from: "CO_CLICK", to: "CO_USER", pts: [[1096, 474], [1152, 474]] },
+    { id: "e_JU_A", from: "JU_SCAN", to: "JU_ADMIN", label: "live", labelPos: [412, 592], pts: [[384, 602], [440, 602]] },
+    { id: "e_JU_C", from: "JU_ADMIN", to: "JU_CLICK", pts: [[740, 602], [796, 602]] },
+    { id: "e_JU_U", from: "JU_CLICK", to: "JU_USER", pts: [[1096, 602], [1152, 602]] },
+
+    { id: "e_MC_A", from: "MC_SCAN", to: "MC_ADMIN", pts: [[384, 824], [440, 824]] },
+    { id: "e_MC_C", from: "MC_ADMIN", to: "MC_CLICK", pts: [[740, 824], [796, 824]] },
+    { id: "e_MC_U", from: "MC_CLICK", to: "MC_USER", pts: [[1096, 824], [1152, 824]] },
+    { id: "e_XC_A", from: "XC_SCAN", to: "XC_ADMIN", label: "no block", labelPos: [412, 942], pts: [[384, 952], [440, 952]] },
+    { id: "e_XC_C", from: "XC_ADMIN", to: "XC_CLICK", pts: [[740, 952], [796, 952]] },
+    { id: "e_XC_U", from: "XC_CLICK", to: "XC_USER", pts: [[1096, 952], [1152, 952]] },
+    { id: "e_MR_A", from: "MR_SCAN", to: "MR_ADMIN", pts: [[384, 1080], [440, 1080]] },
+    { id: "e_MR_C", from: "MR_ADMIN", to: "MR_CLICK", pts: [[740, 1080], [796, 1080]] },
+    { id: "e_MR_U", from: "MR_CLICK", to: "MR_USER", pts: [[1096, 1080], [1152, 1080]] },
+
+    { id: "e_RP_A", from: "RP_SCAN", to: "RP_ADMIN", pts: [[384, 1302], [440, 1302]] },
+    { id: "e_RP_C", from: "RP_ADMIN", to: "RP_CLICK", pts: [[740, 1302], [796, 1302]] },
+    { id: "e_RP_U", from: "RP_CLICK", to: "RP_USER", pts: [[1096, 1302], [1152, 1302]] },
+    { id: "e_RP_AA", from: "RP_SCAN", to: "AA_SCAN", label: "pinned rows", labelPos: [280, 1366], pts: [[234, 1346], [234, 1386]] },
+    { id: "e_AA_A", from: "AA_SCAN", to: "AA_ADMIN", label: "writes", labelPos: [412, 1420], pts: [[384, 1430], [440, 1430]] },
+    { id: "e_AA_C", from: "AA_ADMIN", to: "AA_CLICK", pts: [[740, 1430], [796, 1430]] },
+    { id: "e_AA_U", from: "AA_CLICK", to: "AA_USER", pts: [[1096, 1430], [1152, 1430]] },
+    { id: "e_SC_A", from: "SC_SCAN", to: "SC_ADMIN", pts: [[384, 1558], [440, 1558]] },
+    { id: "e_SC_C", from: "SC_ADMIN", to: "SC_CLICK", pts: [[740, 1558], [796, 1558]] },
+    { id: "e_SC_U", from: "SC_CLICK", to: "SC_USER", pts: [[1096, 1558], [1152, 1558]] },
+
+    { id: "e_AM_A", from: "AM_SCAN", to: "AM_ADMIN", pts: [[384, 1780], [440, 1780]] },
+    { id: "e_AM_C", from: "AM_ADMIN", to: "AM_CLICK", pts: [[740, 1780], [796, 1780]] },
+    { id: "e_AM_U", from: "AM_CLICK", to: "AM_USER", pts: [[1096, 1780], [1152, 1780]] },
+    { id: "e_HO_A", from: "HO_SCAN", to: "HO_ADMIN", pts: [[384, 1908], [440, 1908]] },
+    { id: "e_HO_C", from: "HO_ADMIN", to: "HO_CLICK", pts: [[740, 1908], [796, 1908]] },
+    { id: "e_HO_U", from: "HO_CLICK", to: "HO_USER", pts: [[1096, 1908], [1152, 1908]] },
+
+    { id: "e_AU_A", from: "AU_SCAN", to: "AU_ADMIN", label: "fails", labelPos: [412, 2120], pts: [[384, 2130], [440, 2130]] },
+    { id: "e_AU_C", from: "AU_ADMIN", to: "AU_CLICK", pts: [[740, 2130], [796, 2130]] },
+    { id: "e_AU_U", from: "AU_CLICK", to: "AU_USER", pts: [[1096, 2130], [1152, 2130]] },
+    { id: "e_SW_A", from: "SW_SCAN", to: "SW_ADMIN", label: "fails", labelPos: [412, 2248], pts: [[384, 2258], [440, 2258]] },
+    { id: "e_SW_C", from: "SW_ADMIN", to: "SW_CLICK", pts: [[740, 2258], [796, 2258]] },
+    { id: "e_SW_U", from: "SW_CLICK", to: "SW_USER", pts: [[1096, 2258], [1152, 2258]] },
+
+    { id: "e_SBUSER_FLAGS", from: "SB_USER", to: "FLAGS", dashed: true, label: "data flags", labelPos: [700, 2340], pts: [[1452, 346], [1500, 346], [1500, 2346], [234, 2346], [234, 2436]] },
+    { id: "e_XCUSER_NOPAGE", from: "XC_USER", to: "NOPAGE", dashed: true, label: "no page", labelPos: [1400, 2372], pts: [[1452, 952], [1520, 952], [1520, 2362], [1302, 2362], [1302, 2436]] }
+  ],
+  scenarios: [
+    {
+      id: "split_defect",
+      name: "A Vendor Tape Mixes Two Split Bases",
+      tone: "warn",
+      dot: "amber",
+      summary: "Tonight's split-basis scan finds an island on a basket name. It is new against the previous evaluated pass, so the health page names it once (benign: the cron stays healthy). The Overview's Record freshness card lists it loud, and the user's card grays the price cells that read those bars with the mixed-scale flag. The block has no button: the steward lists the split on the Splits panel and the operator runs the split repair; the next scan no longer finds it and both the row and the flag clear.",
+      steps: ["ENTRY", "SB_SCAN", "ART", "HEALTH", "SB_ADMIN", "SB_CLICK", "SB_USER", "FLAGS"],
+      edges: ["e_ENTRY_SB", "e_SB_A", "e_SB_C", "e_SB_U", "e_SBUSER_FLAGS"]
+    },
+    {
+      id: "held_row",
+      name: "A Form 4 Row Is Held for an Impossible Date",
+      tone: "warn",
+      dot: "amber",
+      summary: "The ingest held a Form 4 row whose transaction date cannot be true. The hold scan sees a new owed row and the health page names it once. The Insiders tab lists it loud with a date suggested from the filing; the card's insider counts leave it out and the insider cells carry the held-rows flag. The steward approves the suggested date: one append-only decision row, counted from now; the row goes quiet and the flag clears.",
+      steps: ["ENTRY", "AM_SCAN", "HO_SCAN", "HEALTH", "HO_ADMIN", "HO_CLICK", "HO_USER", "FLAGS"],
+      edges: ["e_ENTRY_AM", "e_HO_A", "e_HO_C", "e_HO_U"]
+    },
+    {
+      id: "auto_adopt",
+      name: "A Pinned Rename Adopts Itself",
+      tone: "good",
+      dot: "green",
+      summary: "The weekly company-list refresh pinned a renamed name to its old ticker. Tonight's rename probe splices SEC's new ticker: 20 or more shared bars at x1.000. The auto-adopt writes a `price_symbol_change` row (basis `system:auto-adopt`) and the new `price_symbol`, with no page. Price feed repairs lists it quietly as adopted automatically, with Undo; the next pass re-pulls the tape and the stopped-feed flag drops once it is fresh.",
+      steps: ["ENTRY", "RP_SCAN", "AA_SCAN", "AA_ADMIN", "AA_CLICK", "AA_USER"],
+      edges: ["e_ENTRY_RP", "e_RP_AA", "e_AA_A", "e_AA_C", "e_AA_U"]
+    },
+    {
+      id: "crosscheck_gap",
+      name: "A Stored Close Disagrees with Massive.com",
+      tone: "drop",
+      dot: "red",
+      summary: "The tape cross-check finds a stored close more than the tolerance away from Massive.com's raw bar. It writes the `disagree` row into the artifact's `tape_crosscheck` block and one cron-log line. The status read carries it, but no Admin component draws it, nothing pages, and the user's card keeps the stored close. The steward can find it only in the cron log, the artifact or the steward MCP status read.",
+      steps: ["ENTRY", "MC_SCAN", "XC_SCAN", "ART", "XC_ADMIN", "XC_CLICK", "XC_USER", "NOPAGE"],
+      edges: ["e_ENTRY_MC", "e_XC_A", "e_XC_C", "e_XC_U", "e_XCUSER_NOPAGE"]
+    },
+    {
+      id: "audit_fail",
+      name: "The Splits-applied Check Fails",
+      tone: "drop",
+      dot: "red",
+      summary: "A recent split on the list is not applied to a basket name's stored tape. The self-audit's `splits_applied` check fails, naming the repair command. It is an alarm: the health page sends it, the Overview's Cron health verdict reads unhealthy, the run row is marked and the Issues tab opens a line. It pages again every pass until the operator's repair runs and the newest pass's check passes.",
+      steps: ["ENTRY", "AU_SCAN", "HEALTH", "AU_ADMIN", "ISSUES", "AU_CLICK"],
+      edges: ["e_ENTRY_AU", "e_AU_A", "e_AU_C"]
+    }
+  ],
+  dataRows: [
+    { src: "Split-basis scan", raw: "kind, dates (the newest 12), factor, events per name; settled flaps", col: "`split_defects`, `split_defects_new`, `split_settled`, `split_error`", note: "Diffed by kind and security; read by the Overview.", node: "SB_SCAN" },
+    { src: "Called-off check", raw: "the listed split, the filing, its label", col: "`split_detect.called_off`, `called_off_new`, `called_off_error`", note: "The Splits panel matches again on read; the error is shown nowhere.", node: "CO_SCAN" },
+    { src: "Jump scan", raw: "the step, the bars after it", col: "No store: one cron-log line", note: "The Splits panel runs the same scan live.", node: "JU_SCAN" },
+    { src: "Missing closes", raw: "per company: session, edge, reason, first seen, checks, loud, usually late, OTC", col: "`missing_closes` (missing, still missing, arrived, resolved)", note: "Carried to the next pass, which re-checks each entry.", node: "MC_SCAN" },
+    { src: "Tape cross-check", raw: "per company: kind, stored and vendor close; stale rows that traded", col: "`tape_crosscheck`", note: "No Admin component draws it.", node: "XC_SCAN" },
+    { src: "Massive.com reference", raw: "listed, active, type, delisted date, traded on", col: "`massive_ref` on each stale row", note: "Later passes carry the read.", node: "MR_SCAN" },
+    { src: "Rename probe", raw: "candidates with overlap and ratio, the recommended symbol, class marks", col: "`rename_probe.rows`, `rename_probe.unpriced`", note: "A recommendation only.", node: "RP_SCAN" },
+    { src: "Auto-adopt", raw: "from and to symbol, overlap, ratio", col: "`price_symbol_change`, `security_master.price_symbol`; `rename_probe.auto_adopted`", note: "The only database write among the monitors.", node: "AA_SCAN" },
+    { src: "Successor scan", raw: "stored CIK, candidate CIKs, recommended; link rows with relevance", col: "`successor_cik` (rows, links, new)", note: "Carried per thesis for Admin and the diff.", node: "SC_SCAN" },
+    { src: "Form 4/A inventory", raw: "owed key, disposition, what it suppresses, in window", col: "`insider_amendments` block", note: "The panel reads the tables live.", node: "AM_SCAN" },
+    { src: "Held rows", raw: "counts by reason and bucket, new keys", col: "`insider_holds` block", note: "The panel reads the table live.", node: "HO_SCAN" },
+    { src: "Self-audit", raw: "check, ok, detail", col: "`audit`", note: "Re-read by the run row and the cron verdict.", node: "AU_SCAN" },
+    { src: "Shell sweep", raw: "admitted, flipped, errors", col: "`security_master` sector; `passenger_failures` on a failure", note: "Writes the master directly.", node: "SW_SCAN" }
+  ],
+  decisionRows: [
+    { stage: "Splits", name: "New split-basis defect", cond: "Its kind and security absent from the previous evaluated pass", out: "One benign page; loud on the Overview until the scan stops finding it", dial: "None", node: "SB_SCAN" },
+    { stage: "Splits", name: "New call-off", cond: "A match absent from the previous checked pass", out: "One benign page; display only", dial: "split_calloff_warn, split_calloff_forms, split_calloff_after_days, split_calloff_ratio", node: "CO_SCAN" },
+    { stage: "Splits", name: "Unlisted jump", cond: "Released by the hold, no listed split near, within the window, not dismissed", out: "Loud on Splits; never paged", dial: "WINDOW_DAYS (fixed)", node: "JU_SCAN" },
+    { stage: "Closes", name: "Missing close loud", cond: "Still missing after a pass for a later session", out: "Loud on the Overview; never paged", dial: "None", node: "MC_SCAN" },
+    { stage: "Closes", name: "Cross-check disagree", cond: "Log ratio past the tolerance and a gap of more than a cent", out: "A `disagree` row; on no page", dial: "tape_crosscheck, tape_crosscheck_tolerance", node: "XC_SCAN" },
+    { stage: "Identity", name: "Rename verified", cond: "Enough shared dates, median ratio near 1", out: "Recommended on Price feed repairs", dial: "VERIFY_MIN_OVERLAP, VERIFY_MAX_DEVIATION (fixed)", node: "RP_SCAN" },
+    { stage: "Identity", name: "Auto-adopt", cond: "Pinned by the refresh, 20 or more shared bars at x1.000, never auto-adopted before", out: "Adopted, undoable, no page", dial: "AUTO_ADOPT_MIN_OVERLAP (fixed)", node: "AA_SCAN" },
+    { stage: "Identity", name: "Owed link row", cond: "No link, no acknowledgment, not quiet by report age or own history", out: "Loud; a new one pages once", dial: "predecessor_link_relevance_days", node: "SC_SCAN" },
+    { stage: "Insiders", name: "Owed Form 4/A", cond: "The system cannot resolve it and a call can read it", out: "Loud; a new one pages once, named", dial: "The review line in force", node: "AM_SCAN" },
+    { stage: "Insiders", name: "Held row paged", cond: "New, and owed or a held Form 4/A row", out: "One page, named; the rest a quiet count", dial: "None", node: "HO_SCAN" },
+    { stage: "Audit", name: "Failed check", cond: "Any check returns false, or the audit cannot start", out: "Pages every pass; the cron verdict unhealthy", dial: "None", node: "AU_SCAN" },
+    { stage: "Sweep", name: "Repeat line", cond: "The sweep raised on this and the previous finished live pass", out: "One Slack line, once", dial: "SLACK_WEBHOOK_URL", node: "SW_SCAN" }
+  ],
+  codeRows: [
+    { resp: "The scans", mod: "backend/pipeline/split_basis.py, detect_splits.py, split_jumps.py, missing_closes.py, tape_crosscheck.py, massive_evidence.py, rename_probe.py, successor_cik.py, insider_amendment_scan.py, insider_hold_scan.py, self_audit.py", sym: "run_split_scan, check_called_off, run_jump_scan, run_missing_closes, run_tape_crosscheck, run_massive_reference, run_rename_probe, run_auto_adopt, run_successor_scan, run_amendment_scan, run_hold_scan, run_audit", node: "SB_SCAN" },
+    { resp: "The shell sweep", mod: "backend/radar/shell_sweep.py", sym: "run_shell_sweep", node: "SW_SCAN" },
+    { resp: "The health page", mod: "backend/pipeline/daily.py", sym: "assess_health, _note_passenger", node: "HEALTH" },
+    { resp: "Admin status, run rows and the cron verdict", mod: "backend/app/routers/admin.py", sym: "get_admin_status, _split_out, _missing_closes_out, _crosscheck_out, cron_health, _problems", node: "ADMINREAD" },
+    { resp: "The live panels and the Issues tab", mod: "backend/app/routers/admin_splits.py, admin_price_feed.py, admin_insider_amendments.py, admin_insider_holds.py, admin_issues.py", sym: "list_splits, price_repairs_out, list_amendments, list_holds, get_admin_issues", node: "ADMINREAD" },
+    { resp: "Nightly issues", mod: "backend/pipeline/nightly_issues.py", sym: "passenger_issues", node: "SW_ADMIN" },
+    { resp: "Data flags", mod: "backend/pipeline/data_flags.py, backend/app/routers/data_flags.py", sym: "read_flags, member_flags, get_data_flags", node: "FLAGS" },
+    { resp: "The Admin components", mod: "frontend/src/admin/Admin.tsx, NightlyIssues.tsx, PriceFeedRepairs.tsx, SplitList.tsx, InsiderAmendments.tsx, InsiderHolds.tsx", sym: "MissingClosesBlock, SplitDefectBlock, StaleFeedBlock, NightlyIssuesBlock, PriceFeedRepairs, SplitList, InsiderAmendments, InsiderHolds", node: "ADMINREAD" }
+  ],
+  doc: {
+    title: "Monitors to Admin flowchart",
+    lead: [
+      "How the platform notices a data problem after the nightly loop and where it shows it, traced from the code: for each scan in `backend/pipeline/daily.py` after the per-thesis loop (and the shell sweep, a late step), what it looks for and writes, whether it changes data by itself or only raises something for a person, the Admin block that shows it, what the steward can click and what that click writes, when the item clears, and whether it reaches a user's screen.",
+      "The order the scans run in is the [nightly-pass](./nightly-pass.md) chart's; split detection and the price leg are the [price-data](./price-data.md) chart's. Two findings are detected and shown on no Admin page (Known limits): the operator's rule is that every detected issue stays visible on an Admin page while it is true."
+    ],
+    dataColumn: "Where it lands",
+    access: {
+      head: ["Route, control, or CLI", "Who", "Enforced by"],
+      rows: [
+        ["The scans, the auto-adopt and the shell sweep", "The nightly pass", "Run only inside `run_daily_pass`"],
+        ["`GET /admin/status`, `/admin/runs`, `/admin/issues`", "Steward", "`require_super_admin` on the admin router"],
+        ["`/admin/splits/...`: reject, revoke, restore, confirm, add, jump and filing dismiss and their undo", "Steward", "Same; each an appended version or row"],
+        ["`/admin/price-feed/...`: adopt, set-symbol, acknowledge, adopt-cik, link-predecessor, no-predecessor and their undo or revoke", "Steward", "Same"],
+        ["`/admin/insider-amendments/...`, `/admin/insider-holds/...`", "Steward", "Same"],
+        ["`GET /data-flags`, `GET /theses/{thesis_id}/data-flags`", "Any signed-in user, for their workspace", "Display only, computed on read"]
+      ]
+    },
+    settings: {
+      head: ["Knob", "Owner", "Passed by compose?"],
+      rows: [
+        ["`ALPHADECK_TAPE_CROSSCHECK`, `ALPHADECK_TAPE_CROSSCHECK_TOLERANCE`", "`domain/settings.py`", "Yes (backend, cron)"],
+        ["`ALPHADECK_MASSIVE_REFERENCE_MAX_NAMES`", "`domain/settings.py`", "Yes (backend, cron)"],
+        ["`ALPHADECK_SPLIT_CALLOFF_WARN`, `_FORMS`, `_AFTER_DAYS`, `_RATIO`, `_DEMOTE`", "`domain/settings.py`", "Yes (backend, cron)"],
+        ["`ALPHADECK_PREDECESSOR_LINK_RELEVANCE_DAYS`", "`domain/settings.py`", "Yes (backend, cron)"],
+        ["`tape_stale_days`, `price_feed_cross_class_adopt`, `price_settle_time`", "`domain/settings.py`", "No"],
+        ["`SLACK_WEBHOOK_URL`", "`domain/settings.py`", "Yes (backend, cron)"]
+      ]
+    },
+    limits: [
+      "The tape cross-check's findings are on no Admin page: `GET /admin/status` carries `missing_closes.crosscheck` and each stopped-tape row's `massive_traded`, but no frontend component draws either. Only the cron log, the artifact and the steward MCP status read show them.",
+      "Massive.com's reference (`massive_ref`) is drawn only on renamed and never-priced rows of Price feed repairs; a plain stopped tape on the Overview and a closed tape carry it on the API with no component to draw it.",
+      "A failed auto-adopt (`rename_probe.auto_adopt_error`, or a per-name error) is in the artifact and the cron log only; the renamed row stays loud, so the name is still visible, but not the failure.",
+      "Faults of the called-off check, the jump scan, the Form 4/A scan, the held-row scan and the Massive.com reference read reach the cron log (and some the artifact) only. Their items stay visible because those panels read live; the failed check is not.",
+      "A held Form 4/A row pages once when new but takes no decision on Admin (409): it stays listed, quiet, with no click (not built).",
+      "A close the vendor never serves while later bars keep arriving stays a loud missing close indefinitely; no click closes it.",
+      "Artifact-read blocks look at the newest 20 run artifacts (`list_run_logs(limit=20)`); an item older than that window drops from them."
+    ],
+    questions: [
+      "Tonight's split-basis scan finds a new island on a basket name. What pages, where does the steward see it on Admin, what does a user see on the card, and what makes both go away?",
+      "The tape cross-check finds a stored close that disagrees with Massive.com. Does anything page, and on which Admin page can the steward see it?",
+      "A renamed name the company-list refresh pinned verifies under the strict rule. What does the pass write, does it page, and how does the steward reverse it?",
+      "A Form 4 row is held for an impossible transaction date. What does the user's card show until the steward acts, what can the steward click, and what does each click write?",
+      "The self-audit's `splits_applied` check fails. How loud is it, where on Admin does it show, and when does it clear?",
+      "Which two scans change stored data with no person's click, and what do they write?"
+    ],
+    related: [
+      "- Interactive flowchart: [monitors-to-admin.html](./monitors-to-admin.html)",
+      "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",
+      "- The order of the steps: [nightly-pass.md](./nightly-pass.md); split detection, the price leg and the gap fill: [price-data.md](./price-data.md); Form 4/A and held rows at ingest: [form-4-and-4a.md](./form-4-and-4a.md)",
+      "- Owning repo docs: `docs/FEED_MONITORS.md`, `docs/ADMIN.md`, `docs/FILINGS.md`, `docs/DATA_SOURCES.md`"
+    ]
+  }
+};
+</script>
+<script src="./_assets/stamps.js"></script>
+<script src="./_assets/flowchart.js"></script>
+</body>
+</html>
