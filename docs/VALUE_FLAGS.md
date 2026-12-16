@@ -250,8 +250,6 @@ two workspaces and the steward) in `tests/app/test_admin_platform_values_flags_a
 - Flags cover the share count and cash/burn only; the table's `value_type` also admits `catalyst`, which no route
   accepts.
 - A `fixed` flag whose decision is undone later still reads `fixed` to its user until the steward reopens it.
-- The company page does not mark a superseded finding as such; it shows what the finding saw and the value shown,
-  and the queue's fold says it is superseded.
 
 ## Related
 

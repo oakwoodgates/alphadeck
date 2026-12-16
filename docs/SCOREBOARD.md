@@ -34,7 +34,7 @@ doc describes Edition 0.
 ### The one rule: the record is the scoring source
 
 Edition 0 scores the cards the platform recorded, never a recompute. It reads the `calls` log through
-`calls_repo.latest_for_thesis` (the final card per as-of) and scores those cards. Re-deriving past calls
+`calls_repo.latest_records_for_theses` (the final card per as-of, in one batched read) and scores those cards. Re-deriving past calls
 with today's code is replay's job ([REPLAY](REPLAY.md)) or an edition's. Consequences:
 
 - No backfill into the score. A workspace's record starts on the first night it holds an honest (not
@@ -57,8 +57,8 @@ in `record_if_changed`'s canonical compare. A reconstructed row is reported, nev
 not what the platform said, and a backfilled night before `basket_snapshot` began (2026-09-15) runs today's
 basket, because the roster on that night is unknowable.
 
-- The record read passes `include_reconstructed=False` to its three winning-row reads
-  (`latest_for_thesis`, `ingest_health_for_thesis`, `run_identity_for_thesis`), which filter before the
+- The record read passes `include_reconstructed=False` to its one batched winning-row read
+  (`latest_records_for_theses`: card, ingest stamp and run identity from one row), which filters before the
   per-as-of dedup. A night with both a nightly row and a reconstruction scores the nightly row; a night with
   only reconstructions reads like a cron gap.
 - A reconstructed row never defines an episode boundary: it never arms, de-arms, or stamps a flag.
@@ -82,7 +82,7 @@ episode.
   cron still writes late rows, because the log records what was said and when; every reader but this one
   sees them, and a push for a late night says so ([FEED_LOOP](FEED_LOOP.md)).
 - Under `Settings.scoreboard_exclude_late` (see the setting), a thesis's late rows are judged once
-  (`late_call_ids`) and their ids dropped from the same three winning-row reads before the per-as-of dedup,
+  (`late_call_ids_by_thesis`) and their ids dropped from the same batched winning-row read before the per-as-of dedup,
   beside the reconstructed filter (`calls_repo._ids_clause`). An on-time row for the night wins over a later
   late one; a night whose only rows are late reads like a cron gap.
 - The filters compose by AND: a row is scored only if it is not reconstructed (always) and not late (under
