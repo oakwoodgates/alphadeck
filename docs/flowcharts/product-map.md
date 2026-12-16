@@ -72,7 +72,7 @@ Alpha Deck end to end. A user seeds a thesis and runs discovery; the names it fi
 - **7. Late: platform values**
   - Starts: the nightly's late steps; a steward click. Reads: cached periodic filings. Writes: `fact_shares_outstanding`, `fact_cash_burn` (DATA).
   - `PERIODIC` Periodic filings: The deterministic extractor reads share counts, cash and burn from the periodic filings. Chart: [periodic-filings](./periodic-filings.md).
-  - `EXTRACT` Extract platform values: Late in the pass, after every call of record is committed, the extractor runs on the companies whose ... Chart: [platform-values](./platform-values.md).
+  - `EXTRACT` Extract platform values: Late in the pass, after every call of record is committed and after the monitors, the self-audit and ... Chart: [platform-values](./platform-values.md).
   - `SETTLE` Settle or queue: A clean value is applied as `auto`; a flagged reading, a held basis or a pinned company becomes ... Chart: [platform-values](./platform-values.md).
   - `STEWARD` Curate the queue: The steward works a queue of candidates, users' value flags and audit findings; each click appends a row. Chart: [platform-values](./platform-values.md).
   - `ST_VALUES` Platform values: One shown share count and cash-and-burn per company, for everyone. Chart: [platform-values](./platform-values.md).
@@ -99,7 +99,7 @@ Alpha Deck end to end. A user seeds a thesis and runs discovery; the names it fi
 - **Beside it: side flows**
   - Starts: weekly cron jobs, the nightly, user and operator. Reads: SEC ticker files, daily index, full-text search. Writes: `security_master`, radar facts.
   - `SIDE` Side flows: Everything beside the main path: the radars, the Gardener, the weekly jobs, Playbooks and backtests. Chart: [side-flows](./side-flows.md).
-  - `MASTER` Company list refresh: SEC's company files onto the master each week; a rename updates the company's row in place. Chart: [sec-ticker-files](./sec-ticker-files.md).
+  - `MASTER` Company list refresh: SEC's company files onto the master each week (Saturday morning by default, never inside the nightly window); a ... Chart: [sec-ticker-files](./sec-ticker-files.md).
   - `ST_MASTER` The company master: The exact allowlist every bind reads: anchors, discovery and triage resolve against it. Chart: [sec-ticker-files](./sec-ticker-files.md).
   - `RADARS_NIGHT` SPAC and fund radars: Late steps of the nightly scan SEC's daily index for SPAC events and fund launches; discovery's Net 4 ... Chart: [daily-index](./daily-index.md).
   - `TERMWEEK` Term-mentions count: One full-text count per card signal term each week, for the card's term trend. Chart: [sec-efts](./sec-efts.md).

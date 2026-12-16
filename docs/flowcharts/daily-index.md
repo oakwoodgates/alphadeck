@@ -70,7 +70,7 @@ End-to-end processing of the EDGAR daily master filing index (`daily-index/YYYY/
 | Fund public date rule | `private_to_public` flag set vs normal `ACCEPTANCE-DATETIME` vs absent acceptance | Use header first-line `released_on` (raise if missing), else `edgar_night(accepted_at)`, else `filing_date` | `FUND_HDR` |
 | Corpus diff, embed & --apply check | `no_filing`, identical `(filing_accession, extract_status)`, or `--apply` omitted | Skip unchanged/`no_filing` before embedding; embed changed chunks; skip DB write without `--apply` | `D_CORP_WR` |
 | SPAC DA-class match & announced push | Form in `DA_MATCH_FORMS` or `8-K` item 1.01; `deal_state` transitions into `announced` AND matches live card | Fetch `full.txt`, write `fact_spac_match` (WORKSPACE), push 1 Slack alert per `(CIK, workspace)` | `D_SPAC_DA` |
-| Fund private-to-public & arrival rule | `private_to_public=true` or symbol `night <= first_stored` | Hold private filings out of matching unless `include_private=true`; symbol counts as activity only when `night > first_stored` | `FUND_STAGE` |
+| Fund private-to-public & arrival rule | `private_to_public=true` or symbol `night <= first_stored` (`first_stored`: the market date the series' `kind='new'` row was first stored) | Hold private filings out of matching unless `include_private=true`; symbol counts as activity only when `night > first_stored` | `FUND_STAGE` |
 | Fund attach role boundary | Caller is plain user vs steward (`user.is_super_admin`) | Plain user: 404 unless already `instrument_kind='etf'` in `security_master`; steward: `resolve_etf` may create master row | `UI_ACT` |
 
 ## Scenarios
