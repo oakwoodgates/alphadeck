@@ -1,26 +1,9 @@
-"""``pipeline.split_unplaced``: the ONE reader of the split filings the list could not place, and the record a
-long-window check writes (framework completion F1).
+"""The one reader of the split filings the list could not place, and the long-window check record.
 
-A filing that talks about a split the detector cannot place (no ratio, no date, an extractor abstain) is listed,
-never dropped (``pipeline/detect_splits.py``, #9). Two runs list them:
-
-- **the nightly**: its run artifact's ``split_detect.unplaced`` (``data/cron_runs``), over the filings filed in
-  the last ``SEC_LOOKBACK_DAYS``;
-- **the long-window check**: ``python -m pipeline.detect_splits --sec-days 800 --polygon-days 800 --record``
-  writes its list here (``record_check``), one file a run under ``UNPLACED_DIR``. Without ``--record`` a dry
-  run writes nothing.
-
-``read_unplaced`` merges the newest of each: the nightly's newest finished live artifact whose split detection
-ran, and the newest check record. A filing on both is the nightly's row. Each row says where it came from
-(``source``) and the night or day that run read it (``seen_on``). Display only: no decision reads it.
-
-F10: the same two runs list the filings they read with call-off wording (``calloffs``, beside ``unplaced``;
-``detect_splits.CallOffFiling``), merged the same way into ``UnplacedRead.calloffs``: a run written before them
-has none. ``calloff_evidence`` turns a row back into the filing the one call-off matcher reads
-(``domain.split_calloffs``).
-
-Pure file reads and one atomic file write: no DB, no network. Fail-open per file: an unreadable file is
-skipped (and named in ``error``), an older one is read instead.
+A split filing the detector cannot place is listed, never dropped (invariant #9). The nightly's run
+artifact and ``detect_splits --record`` (``record_check``) list them; ``read_unplaced`` merges the
+newest of each, with call-off rows, and a filing on both keeps the nightly's row. Display only; no
+DB or network.
 """
 
 from __future__ import annotations
@@ -63,8 +46,8 @@ ROW_KEYS = (
     "abstain_reason",
     "date_note",
 )
-# a call-off row's keys (``detect_splits.CallOffFiling.to_json``, F10): the ratio, document and passage are the
-# call-off's own
+# a call-off row's keys (``detect_splits.CallOffFiling.to_json``): the ratio, document and passage
+# are the call-off's own
 CALLOFF_KEYS = (
     "security_id",
     "ticker",
@@ -82,11 +65,10 @@ CALLOFF_KEYS = (
 
 @dataclass(frozen=True)
 class UnplacedRead:
-    """The merged list (``rows``: newest filing first, each with ``source`` and ``seen_on``), the runs it came
-    from (``runs``: ``source``, ``asof``, ``started_at``, ``sec_days``, ``rows`` = the run's own count, ``calloffs``
-    = its own count of call-off rows; the nightly's ``sec_days`` is not on its artifact: null), and ``error``: the
-    unreadable files passed over, ``None`` when every file read was fine. ``calloffs`` (F10): the same runs'
-    call-off rows, merged and ordered the same way (``CALLOFF_KEYS`` plus ``source`` and ``seen_on``).
+    """The merged list (``rows``, newest filing first), the runs it came from (``runs``; the
+    nightly's ``sec_days`` reads null), the same runs' call-off rows merged the same way
+    (``calloffs``), and ``error``: the unreadable files passed over, ``None`` when every file read
+    was fine.
     """
 
     rows: list[dict] = field(default_factory=list)
@@ -148,7 +130,7 @@ def _asof(doc: dict) -> str | None:
 
 
 def _calloffs_of(holder: dict) -> list:
-    """The call-off rows beside a run's unplaced list (F10): none on a run written before them."""
+    """The call-off rows beside a run's unplaced list: none on a run written before them."""
     rows = holder.get("calloffs")
     return rows if isinstance(rows, list) else []
 
@@ -225,8 +207,8 @@ def _ratio(ratio_from: Any, ratio_to: Any) -> tuple[Decimal, Decimal] | None:
 
 
 def _calloff_row(raw: Any, *, source: str, seen_on: str) -> dict | None:
-    """One call-off row (F10), or ``None`` when it names no filing or no call-off kind. A ratio is kept only as a
-    pair of positive numbers, else both read null (a call-off that states none)."""
+    """One call-off row, or ``None`` when it names no filing or no call-off kind. A ratio is kept
+    only as a pair of positive numbers, else both read null (a call-off that states none)."""
     row = _row(raw, source=source, seen_on=seen_on, keys=CALLOFF_KEYS)
     if row is None or not isinstance(row["kind"], str) or not row["kind"]:
         return None

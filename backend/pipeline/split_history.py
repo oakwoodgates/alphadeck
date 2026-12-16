@@ -1,39 +1,11 @@
-"""``pipeline.split_history`` — a company that JOINS a basket gets its split history (2026-10-24).
+"""Fill the split history of every live basket member that has none.
 
-THE GAP (MEASURED on prod 2026-10-24, read-only). The split list (``security_split``) was filled once, by the S1
-backfill of 2026-10-20 (``pipeline/backfill_splits.py``: Massive.com's split reference since 2024-10-01, every split
-checked against the company's own SEC filing) over the basket union of that day. The nightly (S4,
-``pipeline/detect_splits.py``) looks back only 30 days (Massive.com) / 60 days (SEC filings), and nothing filled the
-history of a company that joined a basket later: 32 splits Massive.com lists since 2025-03 on 29 companies were missing
-— ALL on companies that joined after the backfill (350 of them: CRWD 4-for-1, POWL 3-for-1, LHSW 1-for-16, ABTS
-1-for-15 …); companies in a basket at the backfill: 0 missing. The list feeds the price basis (S2), the insider
-price screens and the market cap.
+A member with no ``security_split_history`` row (or an incomplete one with attempts left) gets the
+``backfill_splits`` decision and append, scoped to it. It reads the baskets, so any way a company
+joins one is covered. The staged onboarding job runs it every batch.
 
-THE FILL. Every live basket member with no ``security_split_history`` row (migration 0067: the S1 backfill's own
-coverage is seeded there, and every ``backfill_splits --apply`` run marks what it covered) gets the S1 backfill
-scoped to it — the SAME decision (``backfill_splits.plan_members``: ``domain.splits.decide``, the targeted wide-form
-reader included), the SAME plan against the stored list (``plan_against_stored``: a split the nightly or the
-operator already listed is never touched), the SAME append (``append_planned``: author ``system:backfill_splits``,
-count-verified), the SAME journal (``data_repair``, tool ``backfill_splits``, when it appended). It covers a
-fast-lane promote, a hand-added name, a name moved between theses — anything that puts a company in a live
-basket — because it reads the baskets, not the onboarding queue.
-
-THE COST. Massive.com: ONE market-wide reference pull (``since`` 2024-10-01, a date and nothing else) per run, served
-from the day's cache after the first (``ingest/polygon_splits.py`` keys each page by URL + market day), and only
-when some member needs a fill — never one request per company. SEC: only for a company Massive.com lists a split
-for, the filings in each split's windows, each read once ever (the immutable ``forms/`` cache, the extraction
-memo). Most joiners have no split: their fill costs no request at all.
-
-WHERE IT RUNS. Inside the staged onboarding job (``pipeline.onboarding.run_batch``, fired by the cron sidecar
-every 30 minutes): after the job's own lock and its window / running-pass checks, BEFORE the queue (so it runs
-when nothing is queued too) — outside the nightly window, never beside a pass. Per company, under that company's
-W1 write lock (tried once; a held company waits for the next run). FAIL-OPEN: a fault is printed and never costs
-the batch its names; a company whose SEC filing index (or a filing in a split's window) could not be read is
-marked INCOMPLETE and retried, at most ``MAX_ATTEMPTS`` runs; with no ``MASSIVE_API_KEY`` nothing is filled or
-marked (the next run with a key fills it).
-
-    python -m pipeline.split_history              # dry run: the members that need a fill and what it would append
-    python -m pipeline.split_history --apply      # fill them now (the onboarding job's lock, its window rule)
+    python -m pipeline.split_history              # dry run
+    python -m pipeline.split_history --apply      # fill now
     python -m pipeline.split_history --status     # the members that need a fill, read-only
 """
 
@@ -218,9 +190,10 @@ def fill(
     memo_dir: Any = None,
     members: list[Member] | None = None,
 ) -> FillOutcome:
-    """THE FILL (the module docstring) for every member that needs one (``needing``; ``members`` overrides it).
-    With ``apply`` each company is planned, then appended + marked in its own transaction under its W1 lock, and
-    a run that appended writes ONE journal row; a dry run reads only (and rolls back). Returns the outcome.
+    """Fill every member that needs one (``needing``; ``members`` overrides it).
+
+    With ``apply`` each company commits in its own transaction under its write lock, and a run that
+    appended writes one journal row; a dry run reads only.
     """
     asof = asof or market_today()
     out = FillOutcome()
@@ -281,17 +254,17 @@ def _fill_one(
     asof: date,
     apply: bool,
 ) -> None:
-    """One company: S1's decisions (reads only, no lock held), then — with ``apply`` — under its W1 lock the
-    plan against the stored list, the append (count-verified) and the marker, in ONE transaction."""
+    """One company: decide with no lock held, then with ``apply`` plan, append (count-verified) and
+    mark under its write lock in one transaction."""
     m = c.member
     planned = plan_members(
         conn,
         reader,
         {m: rows} if rows else {},
         asof=asof,
-        distribution_max_factor=distribution_cap(),  # D2, as the backfill and the nightly decide
-        label_overrides_abstain=distribution_label_overrides_abstain(),  # W6-2, beside it
-        demote_forms=calloff_demote_forms(),  # F10's demote (off unless split_calloff_demote), beside them
+        distribution_max_factor=distribution_cap(),  # as the backfill and the nightly decide
+        label_overrides_abstain=distribution_label_overrides_abstain(),  # as the backfill decides
+        demote_forms=calloff_demote_forms(),  # off unless split_calloff_demote
     )
     conn.rollback()
     c.polygon_splits = len(planned)

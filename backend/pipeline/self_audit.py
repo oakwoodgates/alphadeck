@@ -1,73 +1,10 @@
-"""V1 — the nightly SELF-AUDIT: the pass checks the record it just left, and pages when it is not right.
+"""The nightly self-audit: after the per-thesis loop commits, the pass checks the record it left.
 
-"100% correct" is a claim the cron must re-earn every night, not a one-time verdict
-(the acceptance bar, checked rather than assumed). At the end of each pass, after the per-thesis
-loop has committed, ``run_audit`` runs a list of independent CHECKS; their results ride the run-of-record
-artifact as ``audit: [{check, ok, detail}]`` and any failure pages through the R4 health seam
-(``HealthEvent.audit_failed``). The Admin page re-reads the same list from the artifact.
-
-THREE OUTCOMES, never two: ``ok = True`` (checked, holds), ``ok = False`` (checked, FAILS — pages), and
-``ok = None`` (NOT APPLICABLE to this pass — e.g. a daytime manual pass cannot leave the night's on-time
-row, and a ``--no-live`` pass records nothing). ``None`` is never read as a pass: skipped is not passed.
-
-PHASE-1 CHECKS (the first cut — later phases append to ``DEFAULT_CHECKS``):
-
-- ``on_time_rows`` — every thesis in the night's roster has at least one NON-reconstructed ``calls`` row for
-  the pass's as-of recorded at/after that night's ``RUN_AT`` in market time. It COUNTS THE TABLE (the grouped
-  per-thesis stamps), never the deduped read and never the pass's own results — a pass that believes it
-  recorded is exactly what this must not trust. Since M1 the rule is ``pipeline/night_coverage.py``'s, the
-  SAME definition the Admin hole check judges every recent night by: the roster is the theses created
-  before the cutoff and not archived before it (it was "not archived NOW"; a thesis created after the
-  cutoff — mid-pass — was never in the pass's walk, and one archived mid-pass still owed its row).
-- ``code_sha_known`` — the pass's ``code_sha`` (``Settings.image_sha``) is known. 84 cron rows carried a NULL
-  sha 09-18..09-28 (MEASURED) because an image was rebuilt without ``GIT_SHA``; the rows stay an honest
-  NULL, this makes it loud the night it happens.
-- ``every_thesis_finished`` — every thesis the pass started reached its call-of-record outcome (appended or
-  unchanged; a deliberate ``--no-live`` withhold counts as finished). An errored call step or a
-  total-ingest-failure withhold is a thesis the pass started and did not finish. (A pass that dies MID-loop
-  never reaches this audit — the H3 crash page and M1's start artifact, left ``running`` / ``crashed``,
-  cover it.)
-
-PHASE-4 CHECK (T4):
-
-- ``split_defects_flagged`` — the split-basis monitor (``pipeline/split_basis.py``) ran over tonight's tapes,
-  so every defect it can see is flagged (on the artifact; the new ones in tonight's page). It REPORTS the
-  count and passes with defects present — there is no "acknowledged" state, and failing on a standing,
-  already-flagged defect would page every night — and FAILS only when the scan could not run. A SETTLED flap
-  (no reader sees two bases, ``split_basis.settle_flap``) is named in the detail and is never a defect.
-
-PHASE-7 CHECK (the settle guard, audited — 2026-10-21):
-
-- ``no_unsettled_bars`` — no ``fact_price_eod`` row (benchmarks included) for a bar dated ``d`` was RECORDED
-  before ``d``'s settle instant (``d`` at ``Settings.price_settle_time`` in market time). The rule has been
-  enforced at INGEST since D2 (#393, ``ingest/prices/settle.py``); this checks the TABLE every night, because
-  the coming open / provisional-close runs make it the one hard guard. It judges the
-  rows recorded since the previous pass that judged them (``bars_since`` — see ``settle_window_since`` for
-  the window and why it never reaches before the guard shipped), so each stored bar is judged by one pass
-  and a historical, pre-guard violation never pages.
-
-S2 CHECK (the split list):
-
-- ``splits_applied`` — every split in force on the list is applied to its stored tape (no step the size of the
-  split at its first session), and a confirmed one really stepped as first served: one whose price never moved like
-  a split while we tracked the company FAILS, named; one whose history came after it is CANNOT CHECK. FAILS for a recent one (the tape before its first session is not on the new
-  scale: never applied, or applied and then undone by a vendor revert); an older one is the repair tool's
-  backlog, named in the detail and passed — the T4 check's reason not to page a standing, known defect every
-  night. Each name carries its own repair command (``python -m pipeline.repair_split_basis --ticker X``: the
-  dry run, then ``--apply``), never the bare tool, which would dry-run every company. A split
-  the tape cannot tell either way (``STORE_UNREADABLE``: under x1.8, a genuine move as big as the split, a
-  split-sized step without the inverse volume move), and an ANNOUNCED split not yet confirmed (a flat tape
-  there is equally "applied" and "never happened" — a postponed split), are named as NOT VERIFIED, never
-  counted as applied (the B1 / B7 review fix, 2026-10-20).
-
-ADDING A CHECK: write ``def check_x(ctx: AuditContext) -> AuditResult`` (pure over ``ctx``; open the DB only
-through ``ctx.conn()``), append it to ``DEFAULT_CHECKS``. Each check is isolated: one that RAISES is reported
-as a FAILED check naming the exception (a broken audit is itself an alarm — never a silent skip), and the
-rest still run.
-
-BOUNDS: READ-ONLY (the audit's connection is ``read_only``; it writes no row), value-free (counts and short
-ids — never a thesis NAME, because the details ride the health page), and no ambient clock (the pass's
-``started_at`` / ``asof`` and the configured ``RUN_AT`` / zone are passed in).
+``run_audit`` runs each check in ``DEFAULT_CHECKS``; results ride the run artifact as
+``audit: [{check, ok, detail}]`` and a failure pages through ``HealthEvent.audit_failed``. ``ok`` is
+True, False (pages) or None (not applicable; never read as a pass). A check that raises is reported
+as failed and the rest still run. Checks read only through ``ctx.conn()``, write nothing, take no
+ambient clock and name no thesis.
 """
 
 from __future__ import annotations
@@ -94,14 +31,8 @@ COULD_NOT_RUN = "the check could not run"
 # The settle check's name on the artifact (``check_no_unsettled_bars``).
 SETTLE_CHECK = "no_unsettled_bars"
 
-# THE SETTLE GUARD'S PROD DEPLOY — the floor of every settle-audit window. D2 (#393, merged 2026-10-16
-# 17:33Z) reached prod in the deploy whose pre-deploy backup is stamped 2026-10-17T03:23:20Z
-# (``pre-deploy-d3-t1-d1d2-q3``); the Q3 repair that deploy shipped ran at 03:25:34Z. MEASURED on prod
-# 2026-10-21 (read-only): 5,597 stored rows were recorded before their bar's settle instant, the NEWEST at
-# 2026-10-16 00:00Z, and NONE since this instant — 2,999 real-time stamps from nine market-hours / early
-# passes (2026-07-09 .. 2026-10-13; CDRE's 2026-10-13 bar at 17:08 ET is one) and 2,598 SPY/IWM rows the
-# pre-D1 benchmark leg backdated to ``d 00:00 UTC``. Those are history the guard was built to stop; a check
-# that judged them would fail every night forever, so no window reaches before this instant.
+# When the ingest settle guard reached prod: the floor of every settle-audit window. Rows recorded
+# before it predate the guard; judging them would fail every night forever.
 SETTLE_GUARD_DEPLOYED_AT = datetime(2026, 10, 17, 3, 23, 20, tzinfo=timezone.utc)
 
 # The window when no previous pass judged the table (the first pass after this check ships, or a run home
@@ -185,11 +116,9 @@ def _short(ids: Sequence[object], limit: int = 12) -> str:
 
 
 def check_on_time_rows(ctx: AuditContext) -> AuditResult:
-    """(a) Every thesis in the night's roster has a non-reconstructed row for ``asof`` recorded at/after the
-    night's ``RUN_AT`` — counted in the ``calls`` table (``night_coverage``, the Admin's own definition).
-    Not applicable to a ``--no-live`` pass (it withholds by design) or to a pass that STARTED before the
-    cutoff (a daytime pass runs on the prior session's bars; the night's on-time row is the post-close
-    pass's to write)."""
+    """Every thesis in the night's roster has an on-time ``calls`` row (``night_coverage``'s rule).
+
+    Not applicable to a ``--no-live`` pass or to a pass that started before the night's cutoff."""
     name = "on_time_rows"
     if not ctx.allow_live:
         return AuditResult(
@@ -202,9 +131,7 @@ def check_on_time_rows(ctx: AuditContext) -> AuditResult:
             f"not applicable — a daytime pass (started before {ctx.run_at:%H:%M} {ctx.tz}); the "
             f"night's on-time row is the post-close pass's to write",
         )
-    # M1 — ONE definition of "covered", shared with the Admin hole check (`pipeline/night_coverage.py`):
-    # a non-reconstructed row at/after the cutoff, per thesis in the night's roster (created before the
-    # cutoff, not archived before it), counted in the TABLE.
+    # one definition of "covered", shared with the Admin hole check, counted in the table
     cov = read_night_coverage(ctx.conn(), [ctx.asof], run_at=ctx.run_at, tz=ctx.tz)[ctx.asof]
     ctx.conn().rollback()  # end the read-only transaction; nothing to keep
     missing = sorted(cov.missing, key=str)
@@ -243,7 +170,7 @@ def check_code_sha_known(ctx: AuditContext) -> AuditResult:
 def check_every_thesis_finished(ctx: AuditContext) -> AuditResult:
     """(c) Every thesis the pass started reached its call-of-record outcome: ``recorded`` is a bool
     (appended / unchanged), the withhold was the deliberate ``no-live`` one, or a catch-up skipped it
-    because its on-time row already stood (M2)."""
+    because its on-time row already stood."""
     name = "every_thesis_finished"
     started = len(ctx.results)
     if not started:
@@ -254,7 +181,7 @@ def check_every_thesis_finished(ctx: AuditContext) -> AuditResult:
         for r in ctx.results
         if not r.error and r.withheld_reason and r.withheld_reason != "no-live"
     ]
-    # M2 — a thesis a --catch-up SKIPPED (its on-time row already stood) is finished: the night has its row
+    # a thesis a --catch-up SKIPPED (its on-time row already stood) is finished
     finished = sum(
         1
         for r in ctx.results
@@ -277,16 +204,10 @@ def check_every_thesis_finished(ctx: AuditContext) -> AuditResult:
 
 
 def check_split_defects_flagged(ctx: AuditContext) -> AuditResult:
-    """(d) T4 — "every split-basis defect flagged" (acceptance criterion 6): the split-basis monitor RAN over
-    tonight's tapes, so every defect it can see is on the artifact and every NEW one is in tonight's page.
+    """The split-basis monitor ran over tonight's tapes, so every defect it found is flagged.
 
-    It passes WITH defects present, on purpose, and reports their count. A check that failed whenever a
-    defect EXISTED would fail every night a vendor keeps a half-adjusted tape (VWAV's has stood for weeks)
-    and page nightly for a known, already-flagged defect — the opposite of inverse loudness — and "this one
-    is acknowledged" would need new operator state this monitor does not have. So the audit's job is the
-    one it can honestly verify: the monitor looked, and nothing it found went unflagged. FAILS when the scan
-    could not run on a live pass (a broken monitor is an alarm, never a silent skip); not applicable to a
-    ``--no-live`` pass (no scan by design) or a caller that handed in no scan."""
+    Passes with defects present and reports their count: failing on a standing, flagged defect would
+    page every night. Fails only when the scan could not run; not applicable without a scan."""
     name = "split_defects_flagged"
     if not ctx.allow_live:
         return AuditResult(name, None, "not applicable — a --no-live pass does not scan the tapes")
@@ -320,21 +241,11 @@ def check_split_defects_flagged(ctx: AuditContext) -> AuditResult:
 
 
 def settle_window_since(started_at: datetime, previous_end: datetime | None) -> datetime:
-    """The settle check's window start: rows RECORDED at/after it are judged. PURE (the caller reads the
-    artifact — ``cron_run_log.previous_settle_audit_end``).
+    """The settle check's window start: rows recorded at or after it are judged. Pure.
 
-    - **Since the previous judging pass** — ``previous_end`` is the ``finished_at`` of the newest finished
-      pass whose audit JUDGED this check (passed or failed; one that could not run judged nothing), less
-      ``SETTLE_WINDOW_OVERLAP``. Every price write lands before a pass's ``finished_at`` (the benchmark leg
-      runs before the loop, the thesis price legs inside it), so that pass's own audit judged its own bars,
-      and ANY writer since — the Workbench pull, the on-promote ingest, a repair CLI, a future open or close
-      run in another process — is judged tonight. Each stored bar is judged by one pass (two, inside the
-      one-minute overlap): a violation pages once, never nightly. A pass judges whatever was written since
-      the last judging pass however long ago that was, so a cron that was down for a week leaves no gap.
-    - **No previous judging pass** (the first pass after this check ships, an empty run home): the last
-      ``SETTLE_FALLBACK_LOOKBACK``.
-    - **Never before ``SETTLE_GUARD_DEPLOYED_AT``**: the history measured there predates the guard, and
-      judging it would fail every night (the operator rule: pre-guard violations must not page nightly).
+    ``previous_end`` is the ``finished_at`` of the newest pass that judged this check; the window
+    starts ``SETTLE_WINDOW_OVERLAP`` before it, so each bar is judged once and no gap opens. With
+    none, the last ``SETTLE_FALLBACK_LOOKBACK``. Never before ``SETTLE_GUARD_DEPLOYED_AT``.
     """
     since = (
         previous_end - SETTLE_WINDOW_OVERLAP
@@ -345,22 +256,11 @@ def settle_window_since(started_at: datetime, previous_end: datetime | None) -> 
 
 
 def check_no_unsettled_bars(ctx: AuditContext) -> AuditResult:
-    """(e) No EOD bar stored before it settled: no ``fact_price_eod`` row (every tenant, the SPY/IWM benchmark
-    tape included) recorded at/after ``ctx.bars_since`` carries a ``recorded_at`` EARLIER than its bar date's
-    settle instant — ``d`` at ``ctx.settle_at`` in ``ctx.tz`` (the D2 rule, ``ingest/prices/settle.py``). It
-    COUNTS THE TABLE (every version, never the deduped read): a settled re-version stacked on an in-progress
-    one hides it from every as-of read after it, and still leaves the in-progress value as what the store
-    claims was known before the close.
+    """No EOD bar version recorded since ``ctx.bars_since`` was stored before its settle instant.
 
-    The settle instant is built in market time (``datetime.combine(d, settle_at, tzinfo=tz)``), so a DST
-    change moves it in UTC exactly as the guard does. A row is judged by its ``recorded_at`` alone — a
-    BACKDATED knowability stamp before the settle instant (the one-shot benchmark backfill's ``d 00:00 UTC``)
-    fails too, because it claims what the in-progress store would have: a close known before it settled.
-
-    Applies on every pass, ``--no-live`` included (it judges the table, not the pass); not applicable when
-    the caller handed in no settle time or window. CHEAP: the read is bounded by the window AND by bar date
-    (a violating row's ``d`` is at least the window start's market date less one day), and the table is
-    small (404,503 rows on prod 2026-10-21; a full scan took 0.15 s)."""
+    The settle instant is ``d`` at ``ctx.settle_at`` in ``ctx.tz`` (``ingest/prices/settle.py``).
+    Counts every version in the table, not the deduped read, since a later re-version hides one.
+    Applies to ``--no-live`` passes too; not applicable without a settle time or window."""
     name = SETTLE_CHECK
     if ctx.settle_at is None or ctx.bars_since is None:
         return AuditResult(name, None, "not applicable — no settle time / judging window handed in")
@@ -418,11 +318,9 @@ def check_no_unsettled_bars(ctx: AuditContext) -> AuditResult:
     )
 
 
-# S2 — how recent a split's first session must be for an unapplied one to FAIL the audit: the loader applies a
-# split in force on its first night (``ingest.prices.split_normalize``), so one still showing its step a few
-# sessions later was never applied or was undone (a vendor revert) — a defect on a tape the call reads. Older
-# unapplied splits are the repair tool's backlog — reported, not paged nightly (the inverse-loudness reason
-# ``check_split_defects_flagged`` gives).
+# How recent a split's first session must be for an unapplied one to FAIL the audit: the loader
+# applies a split on its first night, so one still showing its step a few sessions later was never
+# applied or was undone. Older unapplied splits are the repair tool's backlog, reported, not paged.
 SPLIT_APPLIED_RECENT_SESSIONS = 5
 
 # The tool that puts a company's stored tape on the split's scale; the detail names it per ticker.
@@ -440,23 +338,10 @@ STEP_NEAR = "stepped near the listed first session"
 def stepped(
     tapes: Mapping[date, Any], s: Any, *, through: date, bracket: Any = None
 ) -> tuple[str, date | None]:
-    """Did the price step by listed split ``s``'s factor at or NEAR its first session, AS FIRST SERVED?
-    ``tapes`` = the first-served step at each session within ``domain.splits.STEP_WINDOW_SESSIONS`` of the first
-    session (``pipeline.detect_splits.tapes_near``), none after ``through``; ``bracket`` = the cumulative
-    first-served move across that window (``domain.splits.Bracket``, ``pipeline.detect_splits.bracket_at``).
-    ``(verdict, session)``:
+    """Did the first-served price step by split ``s``'s factor at or near its first session? Pure.
 
-    - ``STEP_MATCHED``: a step within ``TAPE_TOLERANCE`` of the factor on the first session itself;
-    - ``STEP_NEAR`` with the session: such a step a session or a few away (MDCX one early, AXG two late), named,
-      never a failure;
-    - when no single session matched (a split night is often held, so its bar is first served beside the next and
-      that session's step cannot be read), the BRACKET decides: the window not closed by ``through``, or no usable
-      start or end bar (a history loaded after the split) = ``STEP_CANNOT_CHECK``; a cumulative move within
-      ``TAPE_TOLERANCE`` of the factor = ``STEP_NEAR`` with no session (it stepped somewhere in the window); LESS THAN
-      HALFWAY to the factor on a log scale = ``STEP_NONE``, the named failure (AIRI: x0.86 from 11-16 to 11-25 where a
-      1-for-5 needs x5); anything else = ``STEP_OTHER``, named, never a failure.
-
-    A factor the tape cannot tell (``tape_can_tell``) is ``STEP_CANNOT_CHECK``. PURE."""
+    Returns ``(verdict, session)``. With no matching single-session step, the cumulative ``bracket``
+    decides; a move less than halfway to the factor on a log scale is ``STEP_NONE``."""
     from domain.splits import TAPE_TOLERANCE, step_near, tape_can_tell
 
     k = float(s.factor)
@@ -481,24 +366,11 @@ def stepped(
 
 
 def check_splits_applied(ctx: AuditContext) -> AuditResult:
-    """(f) S2 — "every split in force is applied to the stored tape": for each split on the list in force on
-    the pass's as-of, over the active basket union, the stored latest-version tape at the split's first
-    session, read three ways (``split_normalize.boundary``):
+    """Every split in force on the pass's as-of is applied to the active basket's stored tape.
 
-    - ``STORE_RAW`` (a k-sized step with the inverse volume move) — NOT applied: FAILS for one whose first
-      session is within ``SPLIT_APPLIED_RECENT_SESSIONS`` sessions (never applied, or applied and undone by a
-      vendor revert); an older one passes. Either way each name carries its own repair command,
-      ``python -m pipeline.repair_split_basis --ticker X`` (the dry run, then ``--apply``);
-    - ``STORE_CONTINUOUS`` — applied, for a CONFIRMED split whose price stepped on its first session as first
-      served (``stepped``); one that stepped a few sessions away is named with the date (the listed date may be
-      off), never a failure. One whose first-served price did NOT step anywhere near while we were tracking the
-      company FAILS the check, named (a split that did not happen, applied to the tape: AIRI); one whose history was loaded after the
-      split, or whose factor the tape cannot tell, is named CANNOT CHECK, never counted as applied. For an announced
-      one a flat tape is equally a split that never happened (postponed), so it is named NOT VERIFIED (B7);
-    - ``STORE_UNREADABLE`` — named NOT VERIFIED, never counted as applied (B1: it used to read "on scale").
-
-    Not verified passes (the tape cannot say; paging on it would page ATRO's x0.83 every night) but is always
-    named. Not applicable to a ``--no-live`` pass."""
+    Fails for a recent unapplied split, or a confirmed one whose first-served price never stepped;
+    older unapplied ones are named with a repair command and pass. A tape that cannot tell is named
+    not verified, never counted as applied."""
     from db.session import DEFAULT_TENANT_ID
     from domain.splits import (
         STATUS_CONFIRMED,

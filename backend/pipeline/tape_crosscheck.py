@@ -1,45 +1,10 @@
-"""THE TAPE CROSS-CHECK (W6-3a) — tonight's stored closes against Massive.com's raw grouped day.
+"""Tape cross-check: tonight's stored closes against Massive.com's raw grouped day.
 
-THE GAP THIS CLOSES. The price leg stores only what the vendor (Yahoo) serves, and Yahoo nulls sessions around a
-split (MEASURED 2026-11-25: every post-split session of SNDK's 8-for-1 of 11-20, SCNI's 1-for-4 of 11-19 and SOS;
-the first post-split session of DFSC, EMBJ, SGRX, COSM, KALA, PARA). A null close is dropped, nothing else prices
-the name, and the tape stops: the missing-close line lists it, the stale-tape monitor then advises "check for a
-ticker rename" — wrong for every one of them (the symbol is right; the vendor has no close). One raw grouped read
-a night (``ingest/massive_bars.py``, ~17,000 rows, one request) answers, for the same companies the missing-close
-check judges: does Massive.com have a trade for the session we have no close for, and do our stored closes agree
-with its raw closes. For each open stale price row: did its symbol trade tonight ("a vendor gap, not a rename").
-
-WHAT THIS MODULE IS, AND IS NOT (the missing-close discipline, ``pipeline/missing_closes.py``):
-
-- **A MONITOR, not a signal and not a writer.** No tape write (the fill is W6-3b's, held), never on the CallCard,
-  never paged: the run result, the run artifact (``tape_crosscheck``), the cron log and the Admin page only. It
-  imports nothing from ``calls/`` or ``signals/``.
-- **The judgment is PURE** (``judge``): no I/O, no clock. The FACTS are the pass's own per-name results (the
-  judged set ``missing_closes.candidates_of`` builds, the stale inventory, the vendor price symbol), the grouped
-  day fetched ONCE before the per-thesis loop (``fetch_grouped``, so W6-3b's fill can share it) and one
-  read-only DB read (the session's newest stored version per company, the split list). ``run_tape_crosscheck``
-  is the fail-open nightly unit.
-- **Off is a status, never an error.** No ``MASSIVE_API_KEY`` (the off switch), ``ALPHADECK_TAPE_CROSSCHECK=
-  false``, a session Massive.com has not served yet (HTTP 403 "before end of day"), a failed read: each is the
-  block's ``status`` with a ``note``; nothing is judged and the pass goes on.
-
-THE CLASSES (per judged company; ``tolerance`` = ``Settings.tape_crosscheck_tolerance``, 0.02):
-
-- ``disagree``: both have a bar for the session, |ln(ours / massive)| > tolerance AND |ours - massive| > 0.01 (a
-  sub-penny OTC print never disagrees: HCMC 0.0001 vs 0.000001). MEASURED: 192 of 195 (name, session) pairs agree
-  within 0.001%; MARA 5.09 vs 5.085 (Yahoo's official close vs Massive.com's last trade, 0.098%) agrees.
-  ``split_shaped`` = the ratio within ``domain.splits.TAPE_TOLERANCE`` (in log space) of a listed split's factor
-  (either way) whose factor is at least ``TAPE_K_MIN`` either way — a tape on the wrong split basis.
-- ``vendor_gap``: Massive.com traded it (volume > 0) and the store has no bar for the session — the SNDK / DFSC
-  shape, and the OTC late closes (15 of 35 missing on 11-24 had a Massive.com bar).
-- ``no_trade``: we have a bar and Massive.com has no trade — a vendor placeholder on a halt (GNS 11-10..11-19:
-  Yahoo 0.101 on volume 0) or a symbol Massive.com writes differently. Never a disagreement.
-- ``unmapped``: no symbol to look up (no ticker, no vendor price symbol).
-
-Massive.com's bar is AS TRADED; the store is on the split list's scale. The judge puts the raw close on the
-store's scale (``domain.splits.scale_after(listed, session, through=asof)``). The session is tonight's, so no
-split in force has a first session after it and the factor is 1 by construction; the step is kept so a test
-pins it.
+A monitor, never a writer; ``judge`` is pure. Per judged company: ``disagree`` (both have a bar, the
+log ratio exceeds the tolerance and the gap exceeds ``PRICE_FLOOR``), ``vendor_gap`` (Massive.com
+traded, no stored bar), ``no_trade`` (a stored bar, no trade) or ``unmapped`` (no symbol). An open
+stale PRICE row whose symbol traded is a vendor gap, not a rename. Off, not served and failed reads
+are a status, never an error.
 """
 
 from __future__ import annotations
@@ -84,7 +49,7 @@ STATUS_UNCACHED = "uncached"
 STATUS_FAILED = "failed"
 STATUS_NOT_RUN = "not_run"
 
-# A disagreement must also be worth a cent: a sub-penny OTC print (HCMC 0.0001 vs 0.000001) is not one.
+# A disagreement must also be worth a cent: two sub-penny OTC prints never disagree.
 PRICE_FLOOR = 0.01
 # The splits that can explain a step: the live list (a set-aside split is not a split).
 _SHAPED_STATUSES = (*LIVE_STATUSES, STATUS_NEEDS_REVIEW)
@@ -201,12 +166,10 @@ class StaleTraded:
 
 @dataclass
 class TapeCrossCheck:
-    """One pass's cross-check — the run result's block and the artifact's ``tape_crosscheck``.
+    """One pass's cross-check: the run result's block and the artifact's ``tape_crosscheck``.
 
-    ``evaluated`` = the judge ran (a live pass, a grouped day, no fault); ``status`` / ``note`` = the grouped
-    read (``on`` / ``off`` / ``not_served`` / ``uncached`` / ``failed`` / ``not_run``); ``error`` = the
-    check's own fault (the DB read, the judge). ``judged`` = the companies judged, ``compared`` = those with a
-    bar on both sides."""
+    ``evaluated`` = the judge ran; ``status`` / ``note`` = the grouped read; ``error`` = the check's
+    own fault. ``judged`` = the companies judged, ``compared`` = those with a bar on both sides."""
 
     evaluated: bool = False
     status: str = STATUS_NOT_RUN
@@ -260,10 +223,9 @@ class TapeCrossCheck:
 
 
 def names_of(results: Iterable[Any]) -> tuple[list[Name], list[Name], dict[str, int]]:
-    """``(judged, stale, excluded)`` off the per-thesis results. ``judged`` = the companies the missing-close check
-    judges (``candidates_of``: live basket members walked tonight with a tape; stale, onboarding and tape-less ones
-    excluded and counted); ``stale`` = each open (not closed) stale PRICE row, once per company, with its edge. The
-    vendor symbol is the master's ``price_symbol`` the price leg read (``None`` = the ticker)."""
+    """``(judged, stale, excluded)`` off the per-thesis results. ``judged`` = the missing-close
+    check's companies (``candidates_of``); ``stale`` = each open stale PRICE row, once per company,
+    with its edge. The vendor symbol is the ingested ``price_symbol`` (``None`` = the ticker)."""
     results = list(results)
     candidates, excluded, _ = candidates_of(results)
     symbols: dict[UUID, str | None] = {}
@@ -346,9 +308,9 @@ def judge(
     listed: Mapping[UUID, Sequence[ListedSplit]],
     tolerance: float,
 ) -> TapeCrossCheck:
-    """THE RULE (module docstring), pure over its inputs. ``stored`` = the session's newest stored close per
-    judged company (absent = no bar); ``massive`` = the session's grouped day; ``listed`` = each company's split
-    list; ``asof`` = the pass's as-of (the scale the store is on)."""
+    """The classes in the module docstring, pure over its inputs. ``stored`` = the session's newest
+    stored close per judged company (absent = no bar); ``massive`` = the session's grouped day;
+    ``listed`` = each company's split list; ``asof`` = the pass's as-of (the store's scale)."""
     out = TapeCrossCheck(
         evaluated=True,
         status=STATUS_ON,
@@ -534,10 +496,9 @@ def run_tape_crosscheck(
     clock: Callable[[], float],
     tolerance: float,
 ) -> TapeCrossCheck:
-    """The nightly unit, after the per-thesis loop: judge tonight's session from ``grouped`` (fetched once
-    before the loop) and one ``read_only`` connection. A ``--no-live`` pass does not evaluate (its tape is a
-    cache read, not tonight's feed); no grouped day is the fetch's status, judged nothing; any fault returns
-    ``evaluated=False`` with the ``error`` — never an exception into the cron. Nothing to judge opens no
+    """The nightly unit: judge tonight's session from ``grouped`` over one ``read_only`` connection.
+    A ``--no-live`` pass does not evaluate; no grouped day returns the fetch's status; any fault
+    returns ``evaluated=False`` with the ``error``, never an exception. Nothing to judge opens no
     connection."""
     if not allow_live:
         return TapeCrossCheck(status=STATUS_NOT_RUN, note="a --no-live pass")
@@ -622,9 +583,7 @@ def _names(rows: list[Mapping], value: Callable[[Mapping], str]) -> str:
 
 
 def quiet_line(cc: TapeCrossCheck | Mapping) -> str:
-    """The ONE nightly line, from the outcome or its artifact block — e.g. "Massive.com cross-check · Nov 25:
-    1,742 compared, 0 disagree; Massive.com traded 2 we have no close for: FNUC 5.28, AITX 0.0002".
-    """
+    """The one nightly line, from the outcome or its artifact block."""
     b = _block(cc)
     session = _day(b.get("session"))
     day = fmt_day(session) if session else "the session"
@@ -665,7 +624,7 @@ def quiet_line(cc: TapeCrossCheck | Mapping) -> str:
 
 
 def disagree_line(cc: TapeCrossCheck | Mapping) -> str | None:
-    """The disagreements named ("SNDK 633.92 stored vs 79.24 (x8, split-shaped: ...)"), or ``None``."""
+    """The disagreements named, each with both closes and the ratio, or ``None``."""
     rows = _rows(_block(cc), "disagree")
     if not rows:
         return None
@@ -680,9 +639,8 @@ def disagree_line(cc: TapeCrossCheck | Mapping) -> str | None:
 
 
 def stale_line(row: Mapping) -> str:
-    """One open stale row that traded tonight: "SNDK: no close stored since 2026-11-19, but Massive.com shows
-    it traded tonight (73.61) — a vendor gap, not a rename; the 8-for-1 forward split of 2026-11-20 is on the
-    list"."""
+    """One open stale row that traded tonight, naming the listed split after its edge when there is
+    one."""
     edge = row.get("edge")
     since = f"no close stored since {edge}" if edge else "no close ever stored"
     line = (

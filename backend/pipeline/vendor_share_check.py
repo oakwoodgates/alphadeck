@@ -1,79 +1,10 @@
-"""``pipeline.vendor_share_check`` — THE VENDOR SHARE SWEEP: read Massive.com's share count for every company
-with a share count shown or in the steward's share-count queue, and put it beside the platform's. Run by hand or by the cron sidecar's weekly
-``vendor_share_check_loop`` (``daily_cron.sh``). DRY RUN by default.
+"""Read Massive.com's share count for every company whose share count shows or is in the steward's
+share-count queue, store it and compare it with the count shown and the waiting candidate. Dry run
+by default.
 
-Every platform share count is read from SEC filings by one reader. Massive.com's ticker overview states a count of
-its own (``ingest/massive_reference.py``, ``weighted_shares_outstanding``). This CLI reads it per company, stores
-the reading (``vendor_share_reading``, migration 0230) and prints what ``platform_values.vendor_check.compare``
-says of each pair. EVIDENCE ONLY: it never writes, changes or approves a platform value, and nothing on the call
-path, in replay or in editions reads a reading.
-
-    python -m pipeline.vendor_share_check --limit 25                 # dry run: 25 vendor reads, the CSV, no row
-    python -m pipeline.vendor_share_check --tickers PCG,NKE --apply  # store those companies' readings
-    python -m pipeline.vendor_share_check --apply                    # every company (about 6 hours; resumable)
-    python -m pipeline.vendor_share_check --flagged --apply          # the steward's queue only (about 1.7 hours)
-    python -m pipeline.vendor_share_check --no-live                  # the cache only, no vendor request
-    python -m pipeline.vendor_share_check --filings-only             # dry run: list the filing searches owed
-    python -m pipeline.vendor_share_check --filings-only --apply     # no vendor read; search SEC filings, store
-
-THE RULES (this docstring is the tool's contract):
-
-- **Who is covered.** Every company whose share count the meters show today, AND every company in the steward's
-  share-count queue whether or not a count shows. All states come from ``platform_values.state.read_states`` (one
-  batched read, never a per-company loop).
-- **The queue is the steward's own** (``steward_queue``): the three batched reads ``GET
-  /admin/platform-values/queue`` unions, kept to the share count: an undecided share-count candidate that still
-  waits (``state.awaiting``), an open user flag (``flags.open_by_company``) or an audit finding on the share
-  count shown today (``flags.audit_findings_by_company``, not on a replaced value) and a count shown past the age
-  limit (``state.aged_share_counts``). No second definition lives here.
-- **The queue is read FIRST, the longest wait first.** The queue's companies, then everyone else; inside each
-  group the companies never read, then the oldest reading, the ticker as the tiebreak. A killed, stopped or
-  ``--limit``ed run has served the queue before anything else, and the next run starts with the companies that
-  have waited longest. ``--flagged`` reads the queue only.
-- **A company whose last read failed is read LAST** (``FAILED_READS_PATH``, a small file beside the CSVs that an
-  ``--apply`` run and the nightly read keep: the company is listed when its read fails and dropped when a read
-  succeeds). A symbol that fails every time therefore never stands in front of the others. A missing or
-  unreadable file means no company is held back.
-- **Two comparisons a company.** Against the count SHOWN (``not_comparable`` / ``no_stored_count`` when none
-  shows), and against the AWAITING CANDIDATE when the company has one with a count
-  (``vendor_check.candidate_row``; blank otherwise). Each has its own outcome and signed gap.
-- **The symbol asked for is the company's own** (invariant 11): its vendor price symbol, else its ticker, written
-  as Massive.com writes it (``massive_bars.massive_symbol``: the resolution the price feed uses). Nothing is
-  searched or guessed; a company with no symbol the reader can ask for is listed as skipped, with the reason.
-- **A dry run reads the vendor too.** It performs the vendor reads (cached per symbol and market day) and the
-  comparison and writes the CSV, on a READ-ONLY connection: no database row. ``--apply`` stores each reading.
-- **Resumable.** A company with a stored reading for today's market day is not read again. ``--apply`` commits
-  per company, so a killed run keeps what it read; one reading per (company, vendor, day), so a re-run adds no row.
-- **Polite.** The one Massive.com budget (>= 13 s between live requests, a 429 waits a minute): the full list is
-  about 1,700 requests, about 6 hours. It REFUSES to start inside the nightly window (exit 75, nothing read) and
-  re-checks before every read: on entering the window it stops cleanly (exit 75; what was read is kept).
-- **A failed read is that company's alone.** It is listed ``failed`` with the failure's words, nothing is stored
-  for it, and the run goes on with the next company. ``MAX_FAILURES_IN_A_ROW`` (3) failed reads in a row mean
-  the vendor or the network is down: the run stops (exit 1) with what was read so far, never a retry storm
-  against the vendor. ``--no-live``: a company not in the cache is listed ``not_cached``.
-- **No lock, no journal row.** It writes no fact, so it never takes the call-of-record lock or the fact-writer
-  gate (a 6-hour hold would block a pass) and appends no ``data_repair`` row (that would start an editions repair
-  trial). The share counts are read ONCE, at the start; a count that changes during a long run is compared as read.
-- **No MASSIVE_API_KEY = nothing read** (the key's absence is the off switch).
-- **The filing search runs last** (``pipeline/vendor_share_filing_search.py``). After an ``--apply`` run stored
-  its readings, each covered company whose latest reading DIFFERS (from the count shown or from the waiting
-  candidate) and whose vendor count was not searched yet gets ONE EDGAR full-text search for that exact number in
-  its own filings; the answer is stored as steward evidence. It never changes this run's exit code. A dry run
-  only counts what is owed. ``--filings-only`` reads NO vendor data (no key needed) and runs the search alone
-  over the stored readings: without ``--apply`` it lists what it would search and makes no request and no
-  write. ``--limit`` then bounds the searches. Same window refusal.
-
-The CSV (``--csv``, default ``data/vendor_share_check/``) has one line per covered company: whether and why it is
-in the steward's queue, the count shown, its date, source and ADS fields, the awaiting candidate's count and date,
-the vendor's count and read day, how the line was read (``this_run`` · ``stored_today`` · ``not_read`` ·
-``not_cached`` · ``failed`` · ``skipped``), and an outcome and gap for each of the two comparisons. A gap is signed: the
-platform's count above the vendor's is positive, in percent of the vendor's, both in the vendor's units. It never
-says which is right.
-
-Exit codes: 0 done (a company whose read failed is listed); 1 three vendor reads failed in a row (stopped; what
-was read is kept); 2 refused (a bad argument; nothing
-read); 75 the nightly window (refused, or stopped on entering it). With ``--filings-only`` the codes are the
-search's: 1 three searches failed in a row or the unit faulted, 75 it stopped on entering the window.
+Evidence only: it never writes a platform value. The queue is read first, a company whose last read
+failed last. The symbol asked for is the company's own (invariant 11).
+Refuses inside the nightly window (exit 75). An ``--apply`` run ends with the filing search.
 """
 
 from __future__ import annotations
@@ -204,9 +135,8 @@ class ShareSource(Protocol):
 
 @dataclass
 class Company:
-    """One covered company: its master symbols, its share-count state and listed splits (read once), why it is in
-    the steward's queue (``queue``; empty = it is not), the share-count candidate waiting for the steward
-    (``candidate``), its latest stored reading, and what this run made of it: ``check`` against the count shown,
+    """One covered company: why it is in the steward's queue (``queue``; empty = it is not), its
+    waiting candidate, its latest reading, and ``check`` against the count shown and
     ``candidate_check`` against the candidate (``None`` = no candidate with a count)."""
 
     security_id: UUID
@@ -234,9 +164,9 @@ class Company:
 
 @dataclass
 class Report:
-    """One run. ``failed`` = why it stopped for failed reads (``MAX_FAILURES_IN_A_ROW`` in a row; key-free);
-    ``stopped`` = why it stopped early for the nightly window; ``stored`` = rows written (``--apply``). The
-    companies whose read failed are the ones with ``read == READ_FAILED``."""
+    """One run. ``failed`` = why it stopped for failed reads (``MAX_FAILURES_IN_A_ROW`` in a row;
+    key-free); ``stopped`` = why it stopped early for the nightly window; ``stored`` = rows written
+    (``--apply``). The companies whose read failed are the ones with ``read == READ_FAILED``."""
 
     day: date
     apply: bool
@@ -251,8 +181,8 @@ class Report:
 
 
 def load_failed_reads(path: Path | None = None) -> dict[str, dict[str, Any]]:
-    """The companies whose last read failed, by security id (text). A missing, unreadable or malformed file is
-    no company: the memory only orders the reads, so it fails open."""
+    """The companies whose last read failed, by security id (text). A missing, unreadable or
+    malformed file is no company: the memory only orders the reads, so it fails open."""
     try:
         doc = json.loads((path or FAILED_READS_PATH).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -263,7 +193,8 @@ def load_failed_reads(path: Path | None = None) -> dict[str, dict[str, Any]]:
 
 
 def save_failed_reads(failed: Mapping[str, Mapping[str, Any]], path: Path | None = None) -> None:
-    """Write the memory whole (a temp file, then a rename). A write that fails is dropped: it never costs a run."""
+    """Write the memory whole (a temp file, then a rename). A write that fails is dropped: it never
+    costs a run."""
     target = path or FAILED_READS_PATH
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -275,8 +206,9 @@ def save_failed_reads(failed: Mapping[str, Mapping[str, Any]], path: Path | None
 
 
 def read_order(c: Company) -> tuple:
-    """The sort key of the reads: a company whose last read failed LAST; before those the steward's queue first;
-    inside each group never-read first, then the oldest reading; the ticker (then the id) as the tiebreak. PURE.
+    """The sort key of the reads: a company whose last read failed LAST; before those the steward's
+    queue first; inside each group never-read first, then the oldest reading; the ticker (then the
+    id) as the tiebreak. PURE.
     """
     return (
         c.failed_before,
@@ -289,8 +221,9 @@ def read_order(c: Company) -> tuple:
 
 
 def resolve_symbol(ticker: str | None, price_symbol: str | None) -> tuple[str | None, str | None]:
-    """``(the Massive.com symbol to ask for, None)`` or ``(None, why the company is skipped)``. The company's own
-    vendor price symbol, else its ticker (the price feed's resolution), exact: nothing is searched. PURE.
+    """``(the Massive.com symbol to ask for, None)`` or ``(None, why the company is skipped)``. The
+    company's own vendor price symbol, else its ticker (the price feed's resolution), exact: nothing
+    is searched. PURE.
     """
     sym = massive_symbol(price_symbol or ticker)
     if sym is None:
@@ -302,21 +235,17 @@ def resolve_symbol(ticker: str | None, price_symbol: str | None) -> tuple[str | 
 
 @dataclass(frozen=True)
 class QueueEntry:
-    """One company of the steward's share-count queue: why it is there, and its waiting candidate (None = it is
-    there for a flag, a finding or its count's age only)."""
+    """One company of the steward's share-count queue: why it is there, and its waiting candidate
+    (None = it is there for a flag, a finding or its count's age only)."""
 
     reasons: tuple[str, ...]
     candidate: Mapping[str, Any] | None = None
 
 
 def steward_queue(conn: psycopg.Connection, day: date) -> dict[UUID, QueueEntry]:
-    """The steward's SHARE-COUNT queue, by company. The three batched reads ``GET /admin/platform-values/queue``
-    unions (``app/routers/admin_platform_values._queue_rows``), each kept to the share count: the candidates that
-    still wait (``state.awaiting``: awaiting with no value, or pending beside an older one), the open flags
-    (``flags.open_by_company``), the audit findings on the value shown today (``flags.audit_findings_by_company``:
-    one on a value since replaced is not owed) and the counts shown past the age limit
-    (``state.aged_share_counts``). A company in the queue for its cash only is not listed. Read-only; a fixed
-    number of reads."""
+    """The steward's share-count queue, by company: waiting candidates, open user flags, audit
+    findings on the value shown today and counts past the age limit, the same reads the Admin queue
+    route unions. A company queued for its cash only is not listed. Read-only."""
     reasons: dict[UUID, list[str]] = {}
     candidates: dict[UUID, Mapping[str, Any]] = {}
     for item in value_state.awaiting(conn, limit=None, asof=day):
@@ -337,13 +266,9 @@ def steward_queue(conn: psycopg.Connection, day: date) -> dict[UUID, QueueEntry]
 
 
 def covered(conn: psycopg.Connection, day: date, *, flagged: bool = False) -> list[Company]:
-    """Every company the sweep covers on ``day``, in the order it reads them (``read_order``): the steward's
-    share-count queue (``steward_queue``; a count showing or not) FIRST, then every other company whose share
-    count the meters show; inside each group never-read first, then the oldest reading, then the ticker; a
-    company whose last read failed (``load_failed_reads``) after all of them.
-    ``flagged`` = the queue only. A fixed number of reads (the queue, the companies with a stored count on or
-    before ``day``, the states of all of them through ONE ``read_states``, their master rows, their split lists,
-    their latest readings). Read-only."""
+    """Every company the sweep covers on ``day``, in ``read_order``: the steward's queue (a count
+    showing or not), then every other company whose share count shows. ``flagged`` = the queue only.
+    A fixed number of batched reads. Read-only."""
     queue = steward_queue(conn, day)
     stored = (
         []
@@ -391,7 +316,8 @@ def covered(conn: psycopg.Connection, day: date, *, flagged: bool = False) -> li
 
 
 def _reading(symbol: str, day: date, found: ShareOverview) -> dict[str, Any]:
-    """One overview answer as a ``vendor_share_reading`` row's fields (a symbol not listed carries nothing)."""
+    """One overview answer as a ``vendor_share_reading`` row's fields (a symbol not listed carries
+    nothing)."""
     o = found.overview
     return {
         "symbol": symbol,
@@ -404,7 +330,8 @@ def _reading(symbol: str, day: date, found: ShareOverview) -> dict[str, Any]:
 
 
 def _failure(e: BaseException) -> str:
-    """A read failure in key-free words: the reader's own message (scrubbed there), else the error's type only."""
+    """A read failure in key-free words: the reader's own message (scrubbed there), else the error's
+    type only."""
     if isinstance(e, MassiveReferenceError):
         return " ".join(str(e).split())[:_ERROR_CLIP]
     return type(e).__name__
@@ -422,13 +349,10 @@ def run(
     threshold_pct: float,
     window: Callable[[], str | None] = lambda: None,
 ) -> Report:
-    """Read what is owed, in the order given (``covered``: the steward's queue first), and compare every
-    company, against its count shown and against its waiting candidate. A company with a reading for ``day`` is not
-    read again; at most ``limit`` companies are read; ``window()`` (why the run must stop now, or None) is asked
-    before every read. With ``apply`` each reading is appended and COMMITTED before the next read. Never raises
-    for a failed read: the company is marked ``READ_FAILED`` and the reads go on; ``MAX_FAILURES_IN_A_ROW`` in a
-    row stop them (``Report.failed``). With ``apply`` the failed-reads memory is kept: a company is listed when
-    its read fails and dropped when its read succeeds."""
+    """Read what is owed in the order given, then compare every company (``compare_all``). A company
+    with a reading for ``day`` is not read again; ``window()`` is asked before every read. With
+    ``apply`` each reading is committed before the next and the failed-reads memory is kept.
+    ``MAX_FAILURES_IN_A_ROW`` failed reads in a row stop the reads (``Report.failed``)."""
     report = Report(day=day, apply=apply, companies=list(companies))
     reads = 0
     in_a_row = 0
@@ -485,10 +409,8 @@ def run(
 
 
 def compare_all(companies: Sequence[Company], *, day: date, threshold_pct: float) -> None:
-    """Compare every company with the reading it holds (its latest stored one, or this run's): ``check`` against
-    the count shown and ``candidate_check`` against the waiting candidate when it has one with a count. No
-    vendor read, no database. ``run`` ends with it; a caller that reads no vendor (``--filings-only``, the nightly
-    read's filing search over the whole queue) calls it alone."""
+    """Set ``check`` and ``candidate_check`` on every company from the reading it holds. No vendor
+    read, no database; a caller that reads no vendor calls it alone."""
     for c in companies:
         c.check = compare(c.state, c.splits, c.reading, today=day, threshold_pct=threshold_pct)
         if c.candidate is not None and c.candidate.get("shares") is not None:
@@ -619,9 +541,9 @@ def _gap_lines(title: str, pairs: Sequence[tuple[Company, VendorCheck]]) -> list
 
 
 def summary_lines(report: Report, *, threshold_pct: float) -> list[str]:
-    """The printed summary: how each company was read, how many of the steward's queue were read and remain, the
-    outcomes of those with a reading in hand (against the count shown, then against the waiting candidate), the
-    largest gaps of each. PURE."""
+    """The printed summary: how each company was read, how many of the steward's queue were read and
+    remain, the outcomes of those with a reading in hand (against the count shown, then against the
+    waiting candidate), the largest gaps of each. PURE."""
     cs = report.companies
     by_read = Counter(c.read for c in cs)
     queue = [c for c in cs if c.in_queue]
@@ -684,7 +606,8 @@ def summary_lines(report: Report, *, threshold_pct: float) -> list[str]:
 
 
 def _inside_the_window() -> str | None:
-    """Why the sweep may not read now (inside the nightly window), or None (``fill_price_gaps``'s rule)."""
+    """Why the sweep may not read now (inside the nightly window), or None (``fill_price_gaps``'s
+    rule)."""
     s = get_settings()
     bounds = window_bounds(
         market_now(),

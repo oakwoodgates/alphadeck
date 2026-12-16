@@ -1,34 +1,10 @@
-"""THE VERIFY KIT's CLI: prove an extractor change keeps rule zero before it ships (``docs/PLATFORM_EXTRACTION.md``,
-"Verifying an extractor change"; the logic is ``platform_values.verify`` and ``platform_values.audit``).
+"""The verify kit's CLI: prove an extractor change keeps rule zero before it ships.
 
-    python -m pipeline.verify_values snapshot --label main --today 2026-11-30 --out /out/main.json [--ticker T]
-    python -m pipeline.verify_values compare /out/main.json /out/branch.json --out /out/compare
-    python -m pipeline.verify_values audit [--today D] [--ticker T] [--out /out/audit]
-    python -m pipeline.verify_values audit --apply --as steward@example.com      # the operator's, after a backup
-    python -m pipeline.verify_values audit --apply --must-see-only --as steward@example.com
-
-- ``snapshot`` runs THIS checkout's extractor over every company on a live card plus every company with a stored
-  value, candidate or decision, CACHE ONLY (no SEC request: exit 1 if one was made), and writes one JSON file.
-  Read-only on the database.
-- ``compare`` reads two snapshots of the same ``--today`` (else it refuses, exit 2) and the steward's answer key
-  (read-only), and writes ``<out>.md``, ``<out>.csv`` (every row with its class) and ``<out>.json``; it prints the
-  Markdown. Exit 3 when the LOUD table has a row.
-- ``audit`` checks every standing share count against its own filing and companyfacts from the cache, and re-reads
-  every steward-set one with THIS checkout's extractor (cache only: exit 1 if a request was made) to judge it
-  against the steward's value; report only by default (exit 3 when a value is LOUD). ``--apply --as <steward
-  email>`` raises one audit finding (``value_flag.origin='audit'``) per LOUD value as that steward (no allowance, no
-  Slack), skips a value with an open flag or finding (printing each skipped company and why) and one the steward
-  kept after an earlier finding (unless the value or a finding changed since), refuses inside the nightly window and
-  while a pass runs (exit 75), and changes no value. ``--must-see-only`` raises only the MUST SEE values (the shown
-  number may be wrong), as the Admin's "Raise as findings" button does from the scheduled run (``pipeline.share_audit``).
-
-THE DATABASE is ``DATABASE_URL`` (``db/session.py`` defaults to PROD when it is unset): run it in a one-off container
-of the dev image on the dev network, with the dev database URL (the doc's recipe). Every report names the database
-it read.
-
-Exit codes: 0 done; 1 could not run (a live fetch, code without the kit's seam, no database); 2 a bad argument or a
-refusal (unknown ticker, different days, not a snapshot, an unknown or non-steward ``--as``); 3 the report has LOUD
-rows; 75 ``--apply`` refused or stopped (the nightly window, a running pass).
+``python -m pipeline.verify_values snapshot|compare|audit`` (``docs/PLATFORM_EXTRACTION.md``,
+"Verifying an extractor change"; the logic is ``platform_values.verify`` and
+``platform_values.audit``). ``snapshot`` and ``audit`` read the SEC cache only. ``audit --apply``
+raises audit findings and changes no value. The database is ``DATABASE_URL`` (PROD when unset).
+Exit 0 done, 1 could not run, 2 a bad argument or refusal, 3 LOUD rows, 75 ``--apply`` refused.
 """
 
 from __future__ import annotations

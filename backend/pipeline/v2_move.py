@@ -1,41 +1,10 @@
-"""The V2 platform-facts move (V2 PR 2 / W0b): ``python -m pipeline.v2_cutover move-platform-facts [--apply]``.
+"""The V2 platform-facts move: ``python -m pipeline.v2_cutover move-platform-facts [--apply]``.
 
-V2 reads share counts and cash/burn from the DATA tenant only, and purity from the workspace only. Today the
-founding workspace (``…0002``) holds every ratified share count and cash/burn row (migration 0078 put them there),
-and a purity row ratified with ``pipeline.ratify_revenue_mix``'s default sits in the data tenant. This module moves
-them, IN PLACE, with migration 0078's method:
-
-- ``fact_shares_outstanding``, ``fact_cash_burn``: every founding-workspace row -> the data tenant;
-- ``fact_revenue_mix``: every data-tenant row with ``ratified_by`` set -> the founding workspace (operator decision
-  D2 (a)); an unratified purity row stays (the cutover dry run names it as a surprise).
-
-Only ``tenant_id`` changes: ids, ``recorded_at``, ``supersedes`` and every other column are untouched, so the
-public clock and the version chains read exactly as before.
-
-SAFETY (the point of this module):
-
-- **Fork-only.** ``assert_rehearsal_db`` refuses any database it does not positively recognize as a rehearsal
-  database: a test database (``alphadeck_test…``) or a fork (``alphadeck_<name>``, the names
-  ``scripts/refresh-fork.sh`` derives), never ``alphadeck`` (prod), ``alphadeck_dev``, ``alphadeck_sig`` or
-  ``alphadeck_prod``. The name is read from the SAME connection that would write (``current_database()``), before
-  anything else is read. Exit 2. The dry run is guarded too: fail closed. W10's cutover has its own entry point
-  (``pipeline.v2_reset``, ``python -m pipeline.v2_cutover run``): it calls ``plan_move`` and ``relabel_legs``
-  inside its one move-and-reset transaction, with its own guard (prod only with ``--prod``).
-- **Dry run by default.** Without ``--apply`` the connection is read-only (``conn.read_only`` and ``SET
-  TRANSACTION READ ONLY``) and rolled back.
-- **One transaction, the trigger always back on.** The apply disables each table's append-only trigger
-  (``no_update``) BY NAME inside its transaction, relabels, re-enables it, re-counts, and commits. Any failure
-  rolls the transaction back, and ``ALTER TABLE … DISABLE TRIGGER`` is transactional, so the rollback restores
-  the trigger too; ``apply_move`` also re-enables every trigger it disabled before it re-raises (belt and
-  braces), on a clean transaction.
-- **Refuses, writing nothing,** on: share or cash rows in any other workspace, a key collision (the target
-  tenant already holds the row's ``(source_ref, recorded_at)``: the tables' ``UNIQUE (tenant_id, source_ref,
-  recorded_at)`` would reject the relabel), the data tenant or the founding workspace missing. Exit 1.
-- **Locked, stamped, journaled.** The CLI apply holds the repair lock (``pipeline.run_lock``; exit 75 while a
-  pass, a backfill or another repair runs), stamps every moved company changed in the same transaction
-  (``db.change_stamp.mark_changed``: the dashboards' cache), and journals ONE ``data_repair`` row (tool
-  ``v2_move_platform_facts``) with the counts after the commit.
-- **Idempotent.** A second run plans zero rows, prints "nothing to move", exits 0 and journals nothing.
+Relabels IN PLACE the founding workspace's share counts and cash/burn to the data tenant, and the
+data tenant's purity rows with ``ratified_by`` set to the founding workspace. Only ``tenant_id``
+changes, so the public clock and the version chains read as before. A fork or test database only
+(``assert_rehearsal_db``); dry run unless ``--apply``; one transaction; refuses on a key collision
+or rows in another workspace; idempotent. ``pipeline.v2_reset`` reuses ``relabel_legs``.
 """
 
 from __future__ import annotations
@@ -116,7 +85,7 @@ class Leg:
 LEGS: tuple[Leg, ...] = (
     Leg("fact_shares_outstanding", FOUNDING_WORKSPACE_ID, DATA_TENANT_ID, False, True),
     Leg("fact_cash_burn", FOUNDING_WORKSPACE_ID, DATA_TENANT_ID, False, True),
-    # operator decision D2 (a): ratified purity rows leave the data tenant for the founding workspace
+    # ratified purity rows leave the data tenant for the founding workspace
     Leg("fact_revenue_mix", DATA_TENANT_ID, FOUNDING_WORKSPACE_ID, True, False),
 )
 MOVED_TABLES: tuple[str, ...] = tuple(leg.table for leg in LEGS)
@@ -312,11 +281,11 @@ def _restore_triggers(conn: Any, tables: Sequence[str]) -> None:
 
 
 def relabel_legs(cur: Any, plan: MovePlan, disabled: list[str] | None = None) -> dict[str, int]:
-    """The relabel itself, in the CALLER's transaction: for each leg, the trigger off by name, the UPDATE, the
-    trigger on, the re-count. No guard, no commit, no journal (the caller owns all three: ``apply_move`` here,
-    ``pipeline.v2_reset`` in the cutover's one transaction). Each table whose trigger it disabled is appended to
-    ``disabled`` BEFORE the UPDATE, so a caller's failure path knows what to restore. Raises ``MoveRefused`` when a
-    leg moved a different number of rows than the plan said, or left any behind; the caller rolls back.
+    """The relabel in the CALLER's transaction; the caller owns the guard, commit and journal.
+
+    Each table whose trigger it disables is appended to ``disabled`` BEFORE the UPDATE, so the
+    caller's failure path knows what to restore. Raises ``MoveRefused`` when a leg's count differs
+    from the plan or leaves rows behind.
     """
     moved: dict[str, int] = {}
     for p in plan.legs:
@@ -351,10 +320,8 @@ def relabel_legs(cur: Any, plan: MovePlan, disabled: list[str] | None = None) ->
 def apply_move(conn: Any, plan: MovePlan) -> MoveResult:
     """Relabel the planned rows in ONE transaction on ``conn``, then journal one ``data_repair`` row.
 
-    Refuses (``NotARehearsalDatabase`` / ``MoveRefused``; nothing written) when the database is not a rehearsal
-    database (the guard runs here too, on this connection), when the plan has a refusal, or when the re-count
-    inside the transaction disagrees with the plan. A plan with nothing to move writes and journals nothing.
-    The caller holds the repair lock (``pipeline.run_lock.repair_lock_or_exit``)."""
+    Raises ``NotARehearsalDatabase`` or ``MoveRefused``, writing nothing, on a non-rehearsal
+    database, a plan refusal or a re-count that disagrees. The caller holds the repair lock."""
     assert_rehearsal_db(database_name(conn))
     reasons = plan.refusals()
     if reasons:

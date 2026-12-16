@@ -1,21 +1,9 @@
-"""The split-night hold's ESCALATION (split plan S5, rule 3; ``docs/CALL_LOGIC.md`` §2b): a split-shaped price
-jump that the hold has RELEASED (``domain.split_hold.HOLD_SESSIONS`` sessions passed) and that no source ever
-listed — no split-list row of any status near it. It goes to the operator as a "split-shaped jump with no split
-listed — is this real?" item on the Admin Splits panel, plus one quiet line in the nightly report. Never a page
-(#7): a genuine crash on heavy volume has the same shape as an unadjusted forward split, and only the operator
-can tell them apart.
+"""Released split-shaped price jumps that no source listed, for the operator to check.
 
-**A read, never a write, never a call input.** It changes no card (the hold itself is the call's — ``signals/
-split_hold.py``); it lists what the operator may want to look at. The operator can DISMISS a card ("this was a
-real move" — ``repositories.split_jump_repo``, migration 0068, undoable): it then leaves the list and the nightly
-line, and stays visible under the panel's "dismissed" filter; the hold never reads a dismissal. The read is the hold's own: one
-``PointInTimeData`` on the PUBLIC clock over the active basket union (``price_history`` + ``split_events``, the
-same accessors and the same pure rule), so the panel judges a step exactly as the cards did. For today's asof
-the public clock IS the live read (``known_at_for_asof(today)`` = now).
-
-What it does NOT show: Massive.com's adjusted bars. The split plan proposed them as an independent second view, but
-no Massive.com aggregates client exists (only the split reference), and a request per jump would spend the shared
-free-tier budget on a read the operator did not ask for (the cost thread). Named, not faked.
+A jump the split-night hold has released (``domain.split_hold.HOLD_SESSIONS`` passed) with no
+split-list row near it goes on the Admin Splits panel and one quiet line in the nightly report,
+never a page (invariant #7): a crash on heavy volume looks the same as an unadjusted forward split.
+A read only, never a call input; it reads ``PointInTimeData`` on the public clock, as the cards do.
 """
 
 from __future__ import annotations
@@ -34,7 +22,7 @@ from signals.base import PointInTimeData
 
 # How far back a released, unlisted jump stays on the operator's list (calendar days before the asof). A month
 # keeps a step in view for about 20 sessions after its hold ends — long enough to be seen on a weekly look —
-# and lets a genuine move age out instead of standing forever. PROPOSED (not an operator-set number).
+# and lets a genuine move age out instead of standing forever.
 WINDOW_DAYS = 30
 # the bars shown after the step (the panel's "what happened next")
 AFTER_BARS = 5
@@ -62,7 +50,7 @@ class UnlistedJump:
 
     @property
     def label(self) -> str:
-        """ "BTOC stepped x15.8 on 10-15" — the report / panel line."""
+        """The report and panel line: the ticker and the step."""
         return f"{self.ticker or self.security_id} {self.step.describe()}"
 
 
@@ -105,9 +93,9 @@ def scan_unlisted_jumps(
     tenant_id: UUID,
     known_at: datetime | None = None,
 ) -> tuple[UnlistedJump, ...]:
-    """Every released, unlisted split-shaped jump on the active basket union, as of ``asof`` on the public clock
-    (``known_at`` defaults to the end of the asof's night, F6, capped at now). SELECTs only; ordered by step
-    date (newest first), then ticker."""
+    """Every released, unlisted split-shaped jump on the active basket union, as of ``asof`` on the
+    public clock (``known_at`` defaults to ``known_at_for_asof(asof)``). SELECTs only; ordered by
+    step date (newest first), then ticker."""
     with conn.cursor() as cur:
         cur.execute(_UNION, (tenant_id,))
         union = {r["security_id"]: r["ticker"] for r in cur.fetchall()}

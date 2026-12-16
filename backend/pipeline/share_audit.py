@@ -1,26 +1,11 @@
-"""THE SCHEDULED SHARE-COUNT AUDIT: the cron step ``share_audit`` (``scripts/daily_cron.sh``), report only.
+"""The scheduled share-count audit, report only: ``python -m pipeline.share_audit``.
 
-    python -m pipeline.share_audit [--cache-dir D] [--out-dir D]
+Runs ``platform_values.audit.audit`` over every standing share count on a read-only connection and
+the EDGAR cache alone, then stores the result for the Admin page (``audit_artifact``).
+It writes no flag and changes no value. A document missing from the cache is listed as unchecked;
+any live fetch fails the step. A failed run stores nothing.
 
-Runs the verify kit's audit of every standing share count (``platform_values.audit.audit``, the same audit as
-``python -m pipeline.verify_values audit``) over a READ-ONLY connection and the EDGAR cache alone, then stores what it
-found for the Admin page (``platform_values.audit_artifact``: ``data/share_audit/latest.json``, written atomically).
-It writes NO flag and changes no value: the steward raises findings from the stored rows on Admin > Facts & flags
-("Raise as findings"), or by hand with ``verify_values audit --apply``.
-
-- It REFUSES (exit 75, nothing written) while a pass holds the call-of-record lock: the cron runs it after the
-  nightly pass and its late steps, so a lock held then is an Admin "Run daily now" or a repair, and the next night
-  runs it again. It reads ``pg_locks`` and never takes the lock.
-- CACHE ONLY: the audit reads through one cache-only client (``verify.RecordingClient``, ``allow_live=False``), which
-  cannot fetch: a document not in the cache raises a cache miss, and the value is listed as could not be checked
-  (unaudited, with the key that was missing). ``live_fetches`` therefore stays 0; the check below is a backstop
-  should that client ever change (any count fails the step, exit 1, and stores nothing).
-- A run that fails stores nothing: the last stored run stays, and the Admin card says when it ran.
-
-THE DATABASE is ``DATABASE_URL`` (``db/session.py`` defaults to PROD when it is unset): the cron container sets it.
-
-Exit codes: 0 stored; 1 could not run (no database, an error, or the live-fetch backstop); 75 refused (a pass holds
-the lock).
+Exit codes: 0 stored; 1 could not run; 75 refused (a pass holds the call-of-record lock).
 """
 
 from __future__ import annotations
