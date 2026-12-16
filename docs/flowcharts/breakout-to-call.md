@@ -4,7 +4,7 @@ How a volume breakout on one basket member becomes a call, traced from the code:
 
 In one line: a breakout is Key 2. It arms a member only when a live Key 1 sits on the same security, no grade-blind risk scoring 0.7 or more sits on it, and no breakdown matching its entry grade has fired since it armed. The entry grade is the weaker of the two keys; the verdict follows it and the conviction's window; the card is Armed when any member is actionable; only a move into Armed, or an armed upgrade, pushes loudly.
 
-Upstream, the `price-data` chart (being drawn) covers how the bars are fetched, adjusted and stored; this chart starts where a detector reads them. The filing legs that feed Key 1 and the risks have their own charts: [form-4-and-4a.md](./form-4-and-4a.md), [schedule-13d-13g.md](./schedule-13d-13g.md), [form-8k.md](./form-8k.md) and [companyfacts-xbrl.md](./companyfacts-xbrl.md).
+Upstream, [price-data.md](./price-data.md) covers how the bars are fetched, adjusted and stored; this chart starts where a detector reads them. The filing legs that feed Key 1 and the risks have their own charts: [form-4-and-4a.md](./form-4-and-4a.md), [schedule-13d-13g.md](./schedule-13d-13g.md), [form-8k.md](./form-8k.md) and [companyfacts-xbrl.md](./companyfacts-xbrl.md).
 
 Generated from the data block of [breakout-to-call.html](./breakout-to-call.html) by `python scripts/flowcharts.py --write`: edit the data, never this file. CI runs `--check`.
 
@@ -464,5 +464,5 @@ Stage `S6`: calls/assembler.py::_state · repositories/calls_repo.py · pipeline
 
 - Interactive flowchart: [breakout-to-call.html](./breakout-to-call.html)
 - Flowchart hub: [README.md](./README.md) · [index.html](./index.html)
-- Upstream: the `price-data` chart (bars fetched, adjusted, stored). Key 1 and risk inputs: [form-4-and-4a.md](./form-4-and-4a.md) (insider buys and sells), [schedule-13d-13g.md](./schedule-13d-13g.md) (the 13D conviction), [form-8k.md](./form-8k.md) (8-K risk items and the split list), [companyfacts-xbrl.md](./companyfacts-xbrl.md) (revenue series)
+- Upstream: [price-data.md](./price-data.md) (bars fetched, adjusted, stored). Key 1 and risk inputs: [form-4-and-4a.md](./form-4-and-4a.md) (insider buys and sells), [schedule-13d-13g.md](./schedule-13d-13g.md) (the 13D conviction), [form-8k.md](./form-8k.md) (8-K risk items and the split list), [companyfacts-xbrl.md](./companyfacts-xbrl.md) (revenue series)
 - Owning repo docs: `docs/CALL_LOGIC.md`, `docs/DETECTORS.md`, `docs/BOARD.md`, `docs/FEED_LOOP.md`, `docs/INVARIANTS.md`
