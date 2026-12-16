@@ -124,3 +124,9 @@ Use when a local stack will not load: "prod is down", a 502, a blank app, an `/a
 Use when asked to run the backend tests, to say whether tests pass, or before claiming a change is tested. Provisions this checkout's venv, runs the suite on the per-worktree test database and reports real counts.
 
 `.claude/skills/test-verify/SKILL.md`
+
+## two-reader-check
+
+Use when agents give different answers about how something works, or when a doc, flowchart or docstring must be checked against the code: one reader sees only the docs, one only the code, then compare and fix the sources.
+
+`.claude/skills/two-reader-check/SKILL.md`
