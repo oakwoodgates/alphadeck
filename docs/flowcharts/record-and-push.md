@@ -145,12 +145,12 @@ What happens to a `CallCard` once it is assembled. The nightly pass (`pipeline.d
 
 ## Acceptance questions
 
-1. The card was Warming last night and is identical tonight. Does tonight's scheduled pass write a row? (Yes: no row exists for tonight, so the first pass appends; only a same-night re-run with an identical card writes nothing.)
-2. An Armed card gains a second armed name and its verdict stays `core_entry`. What is sent? (No transition push; one quiet pass-end digest line for the new name, marked "(re-arm)" if it was armed on an earlier honest row.)
-3. A card goes from Armed to Warming after a breakdown. Is anyone told? (Only the log: the move classifies `record_only` and is never posted.)
-4. A workspace has no user webhook and no super admin. Where does its loud push go? (The log only; the operator's channel is reached only by a workspace with an enabled super admin.)
-5. A user logs a take on a Warming card. What is stored, and what changes? (One `operator_decision` take row with the latest recorded state and verdict; the next read assembles Managing, and the nightly records it without a push.)
-6. Does `GET /theses/{id}/call` ever write to `calls`? (No: it recomputes with `record=False`; `pipeline.daily` and `pipeline.backfill` append through `record_if_changed`, and the `pipeline.run` CLI appends without the compare.)
+1. The card was Warming last night and is identical tonight. Does tonight's scheduled pass write a row?
+2. An Armed card gains a second armed name and its verdict stays `core_entry`. What is sent?
+3. A card goes from Armed to Warming after a breakdown. Is anyone told?
+4. A workspace has no user webhook and no super admin. Where does its loud push go?
+5. A user logs a take on a Warming card. What is stored, and what changes?
+6. Does `GET /theses/{id}/call` ever write to `calls`?
 
 ## Related
 

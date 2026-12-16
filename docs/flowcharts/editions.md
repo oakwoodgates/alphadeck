@@ -167,12 +167,12 @@ An edition is a frozen re-run of today's call rules over one workspace's history
 
 ## Acceptance questions
 
-1. A PR edits only docstrings and comments under `signals/`. Does tonight's job try a cut? (No: the fingerprint hashes each module's AST with bare strings and comments dropped, so it does not move and there is no event.)
-2. A rule change rewords evidence on several pages but moves no state, verdict, armed company, grade, `exit_by` or episode, and no repair is pending. What is written? (No new edition: E gets a `trial_no_change` event with the new fingerprint, rule ids and `text_only` page counts, and tonight's page goes on E.)
-3. A share-count repair changed rows this morning and N arms a company on a night E covers. What is cut, with which cause? (Edition E+1, cause `data_repair`, labeled with the repair's summary and the data that arrived since E; no `edition_cause` rows; a quiet Slack line.)
-4. Edition 3 was cut by hand this morning; tonight the fingerprint moves again. What happens? (The trial is refused for one-per-night, nothing is written, and tonight's page goes on Edition 3.)
-5. After `reset --apply` on a workspace, what does `GET /scoreboard?edition=2` return, and what does the nightly do there? (404, because Edition 2 is retired; the default read is Edition 0, and the nightly and cut find no current edition, so no page and no trial.)
-6. Can the purge delete a current edition? (No: it plans only editions below the current generation, and the 0243 `purge_only` trigger refuses any `edition` delete unless the transaction names the workspace and the row is retired.)
+1. A PR edits only docstrings and comments under `signals/`. Does tonight's job try a cut?
+2. A rule change rewords evidence on several pages but moves no state, verdict, armed company, grade, `exit_by` or episode, and no repair is pending. What is written?
+3. A share-count repair changed rows this morning and N arms a company on a night E covers. What is cut, with which cause?
+4. Edition 3 was cut by hand this morning; tonight the fingerprint moves again. What happens?
+5. After `reset --apply` on a workspace, what does `GET /scoreboard?edition=2` return, and what does the nightly do there?
+6. Can the purge delete a current edition?
 
 ## Related
 

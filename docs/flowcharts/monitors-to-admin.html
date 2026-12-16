@@ -1254,7 +1254,7 @@ window.FLOWCHART_DATA = {
       dot: "amber",
       summary: "Tonight's split-basis scan finds an island on a basket name. It is new against the previous evaluated pass, so the health page names it once (benign: the cron stays healthy). The Overview's Record freshness card lists it loud, and the user's card grays the price cells that read those bars with the mixed-scale flag. The block has no button: the steward lists the split on the Splits panel and the operator runs the split repair; the next scan no longer finds it and both the row and the flag clear.",
       steps: ["ENTRY", "SB_SCAN", "ART", "HEALTH", "SB_ADMIN", "SB_CLICK", "SB_USER", "FLAGS"],
-      edges: ["e_ENTRY_SB", "e_SB_A", "e_SB_C", "e_SB_U", "e_SBUSER_FLAGS"]
+      edges: ["e_ENTRY_SB", "e_ENTRY_ART", "e_ART_HEALTH", "e_SB_A", "e_SB_C", "e_SB_U", "e_SBUSER_FLAGS"]
     },
     {
       id: "held_row",
@@ -1262,8 +1262,8 @@ window.FLOWCHART_DATA = {
       tone: "warn",
       dot: "amber",
       summary: "The ingest held a Form 4 row whose transaction date cannot be true. The hold scan sees a new owed row and the health page names it once. The Insiders tab lists it loud with a date suggested from the filing; the card's insider counts leave it out and the insider cells carry the held-rows flag. The steward approves the suggested date: one append-only decision row, counted from now; the row goes quiet and the flag clears.",
-      steps: ["ENTRY", "AM_SCAN", "HO_SCAN", "HEALTH", "HO_ADMIN", "HO_CLICK", "HO_USER", "FLAGS"],
-      edges: ["e_ENTRY_AM", "e_HO_A", "e_HO_C", "e_HO_U"]
+      steps: ["ENTRY", "ART", "HEALTH", "HO_SCAN", "HO_ADMIN", "HO_CLICK", "HO_USER"],
+      edges: ["e_ENTRY_ART", "e_ART_HEALTH", "e_HO_A", "e_HO_C", "e_HO_U"]
     },
     {
       id: "auto_adopt",
@@ -1280,8 +1280,8 @@ window.FLOWCHART_DATA = {
       tone: "drop",
       dot: "red",
       summary: "The tape cross-check finds a stored close more than the tolerance away from Massive.com's raw bar. It writes the `disagree` row into the artifact's `tape_crosscheck` block and one cron-log line. The status read carries it, but no Admin component draws it, nothing pages, and the user's card keeps the stored close. The steward can find it only in the cron log, the artifact or the steward MCP status read.",
-      steps: ["ENTRY", "MC_SCAN", "XC_SCAN", "ART", "XC_ADMIN", "XC_CLICK", "XC_USER", "NOPAGE"],
-      edges: ["e_ENTRY_MC", "e_XC_A", "e_XC_C", "e_XC_U", "e_XCUSER_NOPAGE"]
+      steps: ["ENTRY", "MC_SCAN", "ART", "XC_SCAN", "XC_ADMIN", "XC_CLICK", "XC_USER", "NOPAGE"],
+      edges: ["e_ENTRY_MC", "e_ENTRY_ART", "e_XC_A", "e_XC_C", "e_XC_U", "e_XCUSER_NOPAGE"]
     },
     {
       id: "audit_fail",
@@ -1289,8 +1289,8 @@ window.FLOWCHART_DATA = {
       tone: "drop",
       dot: "red",
       summary: "A recent split on the list is not applied to a basket name's stored tape. The self-audit's `splits_applied` check fails, naming the repair command. It is an alarm: the health page sends it, the Overview's Cron health verdict reads unhealthy, the run row is marked and the Issues tab opens a line. It pages again every pass until the operator's repair runs and the newest pass's check passes.",
-      steps: ["ENTRY", "AU_SCAN", "HEALTH", "AU_ADMIN", "ISSUES", "AU_CLICK"],
-      edges: ["e_ENTRY_AU", "e_AU_A", "e_AU_C"]
+      steps: ["ENTRY", "AU_SCAN", "ART", "HEALTH", "AU_ADMIN", "AU_CLICK"],
+      edges: ["e_ENTRY_AU", "e_ENTRY_ART", "e_ART_HEALTH", "e_AU_A", "e_AU_C"]
     }
   ],
   dataRows: [

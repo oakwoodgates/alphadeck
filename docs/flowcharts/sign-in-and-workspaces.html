@@ -718,12 +718,12 @@ window.FLOWCHART_DATA = {
       "Isolation is the scope map plus tests, not row-level security."
     ],
     questions: [
-      "An unknown email and a wrong password: do they answer differently? (No: the same 401, and the unknown email still spends one password verify.)",
-      "Can a read-only token from the Settings page log a decision? (No: it is restricted, and a POST without `write` answers 403 \"this token can only read\".)",
-      "Can an AI client approve its own OAuth request? (No: the consent routes accept a browser session only.)",
-      "A plain user opens another workspace's card by id. What comes back? (404 \"thesis not found\", the same as an unknown id.)",
-      "Which read decides the tenant a table is read under? (`domain.scopes.tenants_for`: the data tenant for a DATA table, the caller's workspace for a WORKSPACE table, never both.)",
-      "Does a steward spend allowance units? (Not in the browser or with a full token; through a bearer without `steward` they count as a plain user.)"
+      "An unknown email and a wrong password: do they answer differently?",
+      "Can a read-only token from the Settings page log a decision?",
+      "Can an AI client approve its own OAuth request?",
+      "A plain user opens another workspace's card by id. What comes back?",
+      "Which read decides the tenant a table is read under?",
+      "Does a steward spend allowance units?"
     ],
     related: [
       "- Interactive flowchart: [sign-in-and-workspaces.html](./sign-in-and-workspaces.html)",

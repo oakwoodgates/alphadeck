@@ -160,12 +160,12 @@ How a request is tied to a person and a workspace. A browser signs in with an em
 
 ## Acceptance questions
 
-1. An unknown email and a wrong password: do they answer differently? (No: the same 401, and the unknown email still spends one password verify.)
-2. Can a read-only token from the Settings page log a decision? (No: it is restricted, and a POST without `write` answers 403 "this token can only read".)
-3. Can an AI client approve its own OAuth request? (No: the consent routes accept a browser session only.)
-4. A plain user opens another workspace's card by id. What comes back? (404 "thesis not found", the same as an unknown id.)
-5. Which read decides the tenant a table is read under? (`domain.scopes.tenants_for`: the data tenant for a DATA table, the caller's workspace for a WORKSPACE table, never both.)
-6. Does a steward spend allowance units? (Not in the browser or with a full token; through a bearer without `steward` they count as a plain user.)
+1. An unknown email and a wrong password: do they answer differently?
+2. Can a read-only token from the Settings page log a decision?
+3. Can an AI client approve its own OAuth request?
+4. A plain user opens another workspace's card by id. What comes back?
+5. Which read decides the tenant a table is read under?
+6. Does a steward spend allowance units?
 
 ## Related
 

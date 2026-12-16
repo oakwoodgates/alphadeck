@@ -759,10 +759,12 @@ window.FLOWCHART_DATA = {
     { id: "e_RF_1", from: "RF_START", to: "RF_FUND", pts: [[384, 474], [440, 474]] },
     { id: "e_RF_2", from: "RF_FUND", to: "RF_IPO", pts: [[740, 474], [796, 474]] },
     { id: "e_RF_3", from: "RF_IPO", to: "RF_SEEN", pts: [[1096, 474], [1152, 474]] },
+    { id: "e_RF_FUND_SEEN", from: "RF_FUND", to: "RF_SEEN", pts: [[590, 430], [590, 420], [1302, 420], [1302, 430]] },
     { id: "e_SEEN_ATT", from: "RS_SEEN", to: "RA_CLICK", dashed: true, label: "click", labelPos: [1470, 420], pts: [[1452, 346], [1500, 346], [1500, 538], [234, 538], [234, 558]] },
     { id: "e_RA_1", from: "RA_CLICK", to: "RA_SPAC", pts: [[384, 602], [440, 602]] },
     { id: "e_RA_2", from: "RA_SPAC", to: "RA_FUND", pts: [[740, 602], [796, 602]] },
     { id: "e_RA_3", from: "RA_FUND", to: "RA_WRITE", pts: [[1096, 602], [1152, 602]] },
+    { id: "e_RA_SPAC_WRITE", from: "RA_SPAC", to: "RA_WRITE", pts: [[590, 646], [590, 666], [1302, 666], [1302, 646]] },
     { id: "e_RI_1", from: "RI_CLICK", to: "RI_WRITE", pts: [[384, 730], [440, 730]] },
     { id: "e_RI_2", from: "RI_WRITE", to: "RI_UNDO", label: "undo", labelPos: [768, 720], pts: [[740, 730], [796, 730]] },
     { id: "e_RI_3", from: "RI_UNDO", to: "RI_SEEN", pts: [[1096, 730], [1152, 730]] },
@@ -812,7 +814,7 @@ window.FLOWCHART_DATA = {
       dot: "green",
       summary: "Tonight's SPAC leg finds a shell's merger filing holding one of a card's SIGNAL terms and appends a `fact_spac_match` row in that card's workspace; the shell moved into announced, so the workspace gets one page. The user opens the SPAC tab, sees the card's terms on the row and clicks Attach. The company has a master row and a listed ticker, so it joins the basket as an operator-set member with its terms frozen from the match, its candidate row turns voting and its data load starts. Detach puts it back.",
       steps: ["T_NIGHT", "RS_START", "RS_MATCH", "RS_STORE", "RS_SEEN", "RA_CLICK", "RA_SPAC", "RA_WRITE"],
-      edges: ["e_TN_RS", "e_RS_1", "e_RS_2", "e_RS_3", "e_SEEN_ATT", "e_RA_1"]
+      edges: ["e_TN_RS", "e_RS_1", "e_RS_2", "e_RS_3", "e_SEEN_ATT", "e_RA_1", "e_RA_SPAC_WRITE"]
     },
     {
       id: "fund_inbox",
@@ -821,7 +823,7 @@ window.FLOWCHART_DATA = {
       dot: "green",
       summary: "The Fund launches tab computes, on read, that a new fund's name holds one of a card's terms. Nothing was stored for the card. The user clicks Send to Build Studio: a `thesis_candidate` row lands in the Inbox at tier 3A with the badge and the terms the screen showed, or as unresolved when the fund has no master row yet. Remove from Inbox strips the radar source, deleting the row only if nothing else put it there.",
       steps: ["T_CLICK", "RF_START", "RF_FUND", "RF_SEEN", "RI_CLICK", "RI_WRITE", "RI_UNDO", "RI_SEEN"],
-      edges: ["e_RF_1", "e_RI_1", "e_RI_2", "e_RI_3"]
+      edges: ["e_RF_1", "e_RF_FUND_SEEN", "e_RI_1", "e_RI_2", "e_RI_3"]
     },
     {
       id: "gardener_button",
@@ -847,8 +849,8 @@ window.FLOWCHART_DATA = {
       tone: "good",
       dot: "green",
       summary: "At 09:00 the company-list refresh updates the master in one transaction and warms the dashboards; at 10:00 the term-mentions count adds this month's and last month's counts for each workspace already backfilled; at 12:00 the vendor sweep reads Massive.com's share counts for the steward's queue first. Each writes its exit to `data/cron_steps`; a failure or a missed week shows on the Admin Issues tab.",
-      steps: ["T_SAT", "MR_START", "MR_READ", "MR_WRITE", "MR_SEEN", "TM_START", "TM_WRITE", "TM_SEEN", "VS_START", "VS_WRITE", "VS_SEEN"],
-      edges: ["e_TS_MR", "e_MR_1", "e_MR_2", "e_MR_3", "e_TS_TM", "e_TM_2", "e_TM_3", "e_TS_VS", "e_VS_2", "e_VS_3"]
+      steps: ["T_SAT", "MR_START", "MR_READ", "MR_WRITE", "MR_SEEN", "TM_START", "TM_READ", "TM_WRITE", "TM_SEEN", "VS_START", "VS_READ", "VS_WRITE", "VS_SEEN"],
+      edges: ["e_TS_MR", "e_MR_1", "e_MR_2", "e_MR_3", "e_TS_TM", "e_TM_1", "e_TM_2", "e_TM_3", "e_TS_VS", "e_VS_1", "e_VS_2", "e_VS_3"]
     },
     {
       id: "repair",

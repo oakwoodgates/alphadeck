@@ -513,7 +513,7 @@ window.FLOWCHART_DATA = {
       tone: "drop",
       dot: "red",
       summary: "Both keys are live on one member, but an 8-K item 4.02 (non-reliance, 0.80) filed within 365 days sits on it. 0.80 >= 0.7, so the member is withheld: no verdict, absent from the armed menu and the watch tier, a \"Risk must clear before arming\" line in `missing[]`. With no other actionable member the card is Warming with the withheld expression; no push. A convert overhang from `dilution_clock` would do the same, but on prod that table holds no real data.",
-      steps: ["IN_BARS","D_HOLD","VB_SCAN","VB_GRADE","VB_CORE","K1","RISK_GB","D_LIVE","D_COLOC","D_VETO","WITHHELD","D_STATE","CARD_WARM","RECORD"],
+      steps: ["IN_BARS","D_HOLD","VB_SCAN","VB_GRADE","VB_CORE","K1","D_LIVE","D_COLOC","RISK_GB","D_VETO","WITHHELD","D_STATE","CARD_WARM","RECORD"],
       edges: ["e_BARS_HOLD","e_HOLD_NO","e_SCAN_YES","e_GRADE_CORE","e_CORE_LIVE","e_K1_LIVE","e_LIVE_YES","e_COLOC_YES","e_RISK_VETO","e_VETO_YES","e_WITHHELD_STATE","e_STATE_WARM","e_WARM_RECORD"]
     },
     {
@@ -522,7 +522,7 @@ window.FLOWCHART_DATA = {
       tone: "drop",
       dot: "red",
       summary: "A member armed on a flip insider buy and a momentum-only breakout (entry grade flip). Two nights later the close falls back under the 8-day base the breakout cleared: `breakdown_flip` fires, its `dearm_grade` flip matches the entry grade and it post-dates the arm, so the member de-arms. Alone on the card, the card drops to Warming with the fast-breakdown copy; the move out of Armed is record-only, so no push. Had another member stayed armed, the card would stay Armed: with its verdict unchanged nothing is pushed for the card, and only a verdict move as well would send a quiet push naming this one and its breakdown. Had the entry been core, only a 200-day break would de-arm it.",
-      steps: ["IN_BARS","D_HOLD","VB_SCAN","VB_GRADE","VB_FLIP","K1","BREAKDOWN","D_LIVE","D_COLOC","D_VETO","D_DEARM","DEARMED","D_STATE","CARD_WARM","RECORD"],
+      steps: ["IN_BARS","D_HOLD","VB_SCAN","VB_GRADE","VB_FLIP","K1","D_LIVE","D_COLOC","D_VETO","BREAKDOWN","D_DEARM","DEARMED","D_STATE","CARD_WARM","RECORD"],
       edges: ["e_BARS_HOLD","e_HOLD_NO","e_SCAN_YES","e_GRADE_FLIP","e_FLIP_LIVE","e_K1_LIVE","e_BARS_BREAKDOWN","e_LIVE_YES","e_COLOC_YES","e_VETO_NO","e_BREAKDOWN_DEARM","e_DEARM_YES","e_DEARMED_STATE","e_STATE_WARM","e_WARM_RECORD"]
     },
     {

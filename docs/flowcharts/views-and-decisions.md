@@ -152,12 +152,12 @@ What each screen a user reads is built from, and when. Every screen (the Board, 
 
 ## Acceptance questions
 
-1. Does opening the Board write anything to `calls`? (No: `GET /theses/{id}/call` and the batch read assemble with `record=False`; only the nightly writes the record.)
-2. A user logs a take at 9:00 on last night's card. When does the Board show Managing? (On the next read: the new `operator_decision` row moves the workspace token, the live view reads decisions up to the action day, and the card assembles Managing.)
-3. Which reads show the record rather than the live call? (`GET /theses?with_call=true` and the MCP `list_theses`, the Scoreboard, and every dashboard and Ticker Lookup: no dashboard route assembles a live call.)
-4. Can a dashboard page computed for one workspace be served to another? (No: `cached` requires the workspace and it is part of the key.)
-5. What clears the dashboard cache after a night? (The new cron run moves the hard generation; the cron's warm-up then refills each workspace's default views.)
-6. An AI client reads a call through `/mcp`. Whose workspace does it see? (The token owner's: the tool GETs the same route in-process with that bearer, through the same gate.)
+1. Does opening the Board write anything to `calls`?
+2. A user logs a take at 9:00 on last night's card. When does the Board show Managing?
+3. Which reads show the record rather than the live call?
+4. Can a dashboard page computed for one workspace be served to another?
+5. What clears the dashboard cache after a night?
+6. An AI client reads a call through `/mcp`. Whose workspace does it see?
 
 ## Related
 

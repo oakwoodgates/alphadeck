@@ -560,7 +560,7 @@ window.FLOWCHART_DATA = {
       dot: "blue",
       summary: "The pass writes a new cron run, which clears every page. The cron's warm-up then reads the page's default view for each workspace with the system token and the workspace header: a miss, so the router reads the record and the pure compute fills the cache. The user's first visit in the morning is a hit.",
       steps: ["WARM_CRON","DASH","D_GEN","COMPUTE","DCACHE"],
-      edges: ["e_CRON_DASH","e_DASH_GEN","e_GEN_COMPUTE"]
+      edges: ["e_CRON_DASH","e_DASH_GEN","e_GEN_COMPUTE","e_GEN_HIT"]
     },
     {
       id: "ticker_lookup",
@@ -669,12 +669,12 @@ window.FLOWCHART_DATA = {
       "`GET /workbench/securities/{id}/extract` and `/etf-holdings` spend an allowance unit on a GET, so the MCP `get_extract` tool spends one too."
     ],
     questions: [
-      "Does opening the Board write anything to `calls`? (No: `GET /theses/{id}/call` and the batch read assemble with `record=False`; only the nightly writes the record.)",
-      "A user logs a take at 9:00 on last night's card. When does the Board show Managing? (On the next read: the new `operator_decision` row moves the workspace token, the live view reads decisions up to the action day, and the card assembles Managing.)",
-      "Which reads show the record rather than the live call? (`GET /theses?with_call=true` and the MCP `list_theses`, the Scoreboard, and every dashboard and Ticker Lookup: no dashboard route assembles a live call.)",
-      "Can a dashboard page computed for one workspace be served to another? (No: `cached` requires the workspace and it is part of the key.)",
-      "What clears the dashboard cache after a night? (The new cron run moves the hard generation; the cron's warm-up then refills each workspace's default views.)",
-      "An AI client reads a call through `/mcp`. Whose workspace does it see? (The token owner's: the tool GETs the same route in-process with that bearer, through the same gate.)"
+      "Does opening the Board write anything to `calls`?",
+      "A user logs a take at 9:00 on last night's card. When does the Board show Managing?",
+      "Which reads show the record rather than the live call?",
+      "Can a dashboard page computed for one workspace be served to another?",
+      "What clears the dashboard cache after a night?",
+      "An AI client reads a call through `/mcp`. Whose workspace does it see?"
     ],
     related: [
       "- Interactive flowchart: [views-and-decisions.html](./views-and-decisions.html)",

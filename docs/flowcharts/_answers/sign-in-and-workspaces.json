@@ -1,0 +1,28 @@
+{
+  "questions": [
+    {
+      "question": "An unknown email and a wrong password: do they answer differently?",
+      "answer": "No: the same 401, and the unknown email still spends one password verify."
+    },
+    {
+      "question": "Can a read-only token from the Settings page log a decision?",
+      "answer": "No: it is restricted, and a POST without `write` answers 403 \"this token can only read\"."
+    },
+    {
+      "question": "Can an AI client approve its own OAuth request?",
+      "answer": "No: the consent routes accept a browser session only."
+    },
+    {
+      "question": "A plain user opens another workspace's card by id. What comes back?",
+      "answer": "404 \"thesis not found\", the same as an unknown id."
+    },
+    {
+      "question": "Which read decides the tenant a table is read under?",
+      "answer": "`domain.scopes.tenants_for`: the data tenant for a DATA table, the caller's workspace for a WORKSPACE table, never both."
+    },
+    {
+      "question": "Does a steward spend allowance units?",
+      "answer": "Not in the browser or with a full token; through a bearer without `steward` they count as a plain user."
+    }
+  ]
+}

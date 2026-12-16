@@ -745,7 +745,7 @@ window.FLOWCHART_DATA = {
       tone: "warn",
       dot: "amber",
       summary: "A user thinks a share count on one of their cards is wrong and flags it. The company is on their card, they hold no open flag on it, and a unit of the day's allowance is spent; the row records the value they saw. After the answer, one message reaches the steward's channel naming \"a user\". The flag lists the company in the queue. The steward checks the filing, finds the value right and closes the flag as kept with a note, which the user reads.",
-      steps: ["USER","D_FLAG","FLAGSTORE","SLACK","QUEUE","CLOSE"],
+      steps: ["USER","D_FLAG","FLAGSTORE","SLACK","QUEUE","CLOSE","FLAGSTORE"],
       edges: ["e_USER_FLAG","e_FLAG_STORE","e_STORE_SLACK","e_STORE_QUEUE","e_CLOSE_STORE"]
     },
     {
@@ -754,7 +754,7 @@ window.FLOWCHART_DATA = {
       tone: "drop",
       dot: "red",
       summary: "The weekly sweep stores a Massive.com reading that differs from the count shown by a factor of several. That night's share audit marks the value MUST SEE (a vendor gap). The steward presses Raise as findings: one `origin='audit'` row lists the company in the queue. On the company page the steward reads the filing, enters a Fix with a note, then closes the finding as fixed, naming that decision.",
-      steps: ["VENDOR_WEEK","VENDOR_READ","COMPARE","EVIDENCE_UI","AUDIT","ARTIFACT","RAISE_FIND","FLAGSTORE","QUEUE","D_CLICK","FIX","CORR_RULE","WRITE","DECISIONS","CLOSE"],
+      steps: ["VENDOR_WEEK","VENDOR_READ","COMPARE","EVIDENCE_UI","AUDIT","ARTIFACT","RAISE_FIND","FLAGSTORE","QUEUE","D_CLICK","FIX","CORR_RULE","WRITE","DECISIONS","CLOSE","FLAGSTORE"],
       edges: ["e_WEEK_READ","e_READ_COMPARE","e_COMPARE_UI","e_AUDIT_ARTIFACT","e_ARTIFACT_RAISE","e_RAISE_STORE","e_STORE_QUEUE","e_QUEUE_CLICK","e_CLICK_FIX","e_FIX_RULE","e_RULE_WRITE","e_WRITE_DECISIONS","e_CLOSE_STORE"]
     },
     {
@@ -867,12 +867,12 @@ window.FLOWCHART_DATA = {
       "Massive.com's reads run after the extraction step, whose block is the pass's late-steps finished marker, so a pass killed during those reads still reads as having finished its late steps."
     ],
     questions: [
-      "The steward fixed a share count last month and the company files a newer 10-Q with a clean cover count tonight. What is shown tomorrow? (The new count, stamped `auto`, state `from_filing`: the machine applies a strictly newer filing whoever set the value shown, unless the company is pinned.)",
-      "The extractor flags a cash value for a company with nothing shown. What does a user see, and what does the steward see? (The user sees awaiting the steward with the filing and passages, never the figure; the steward sees the candidate in the queue and can Approve, Fix or Dismiss it.)",
-      "A user flags a share count they think is wrong. Does the value change, and who is told? (No value changes; one Slack message reaches the steward saying \"a user\", the company joins the queue, and the steward closes it as kept or fixed.)",
-      "Massive.com's count differs from the count shown by a factor of three. What happens without a click? (A reading is stored and the audit lists the value MUST SEE; nothing else: no flag, no value change, until the steward raises a finding and decides.)",
-      "Why is a company's market cap blank on a dashboard while its share count is shown on the Workbench? (The cap is withheld with a reason, for example the share basis is not settled across a split, the ADS ratio was not read, or the price readings are held.)",
-      "Does any call, grade or trigger read a share count or a cash value? (No: the detector protocol has no accessor for these tables and no call-path module imports them.)"
+      "The steward fixed a share count last month and the company files a newer 10-Q with a clean cover count tonight. What is shown tomorrow?",
+      "The extractor flags a cash value for a company with nothing shown. What does a user see, and what does the steward see?",
+      "A user flags a share count they think is wrong. Does the value change, and who is told?",
+      "Massive.com's count differs from the count shown by a factor of three. What happens without a click?",
+      "Why is a company's market cap blank on a dashboard while its share count is shown on the Workbench?",
+      "Does any call, grade or trigger read a share count or a cash value?"
     ],
     related: [
       "- Interactive flowchart: [platform-values.html](./platform-values.html)",

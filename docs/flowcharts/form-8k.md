@@ -88,7 +88,7 @@ Current reports (`8-K`, `8-K/A`) and successor-issuer reports (`8-K12B`, `8-K12G
 2. Corporate Catalyst 5.02 (If ON): `DB -> D_SW [Enabled (PIT read)] -> D_SUCC [No (8-K / 8-K/A)] -> D_ITEM [5.02 trigger (parked)] -> SIG_CAT -> ASM -> CALL_OUT`
 3. Items NULL -> Re-Versioned: `T1 -> E1 -> E2 -> E3 -> P0 -> D_CHG [No (new / items resolved)] -> CLK -> DB [direct tape read] -> D_SW [Enabled (PIT read)] -> D_SUCC [No (8-K / 8-K/A)] -> D_ITEM [None / unmapped] -> NOOP_EV -> DIRECT`
 4. Succession 8-K12B -> Predecessor Scan: `T1 -> E1 -> E2 [cached submissions] -> E3 -> P0 -> D_CHG [No (new / items resolved)] -> CLK -> DB [direct tape read] -> D_SW [Enabled (PIT read)] -> D_SUCC [Yes (8-K12B/12G3/15D5)] -> SKIP_SUCC -> SUCC_RD -> D_REL [Owed (loud)] -> SUCC_ADM [Steward links] -> DB_PRED -> DIRECT`
-5. Charter 8-K Split Confirmed: `T1 -> E1 -> E2 [submissions (6-K/8-K)] -> E3 -> P0 -> D_CHG [No (new / items resolved)] -> CLK -> DB [8-K split items] -> SP_CLI -> SP_SEL -> SP_EXT -> MASSIVE [Massive.com + tape] -> SP_CO [No (ratio+date)] -> SP_DEC [Yes (2 sources)] -> SP_CONF`
+5. Charter 8-K Split Confirmed: `T1 -> E1 -> E2 [submissions (6-K/8-K)] -> E3 -> P0 -> D_CHG [No (new / items resolved)] -> CLK -> DB [8-K split items] -> SP_CLI -> SP_SEL -> SP_EXT -> SP_CO [No (ratio+date)] -> MASSIVE [Massive.com + tape] -> SP_DEC [Yes (2 sources)] -> SP_CONF`
 6. Split Call-Off Abstains & Demotes: `DB [8-K split items] -> SP_CLI -> SP_SEL -> SP_EXT -> SP_CO [Yes (abstain)] -> SP_UNP [demote / warn] -> SP_REV`
 7. Convertible-Note 8-K -> Dilution: `CONV_SCAN -> DB_DIL [dilution & export] -> DIL_SIG -> DIRECT`
 

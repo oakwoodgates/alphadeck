@@ -49,6 +49,8 @@ flowcharts/
     flowchart.css         # Shared Alpha Deck dark-theme styling
     flowchart.js          # Zero-dependency SVG renderer, pan/zoom, inspector, scenario stepper
     stamps.js             # Generated: each chart's stamp state, read by the pages and the index
+  _answers/
+    <slug>.json           # Model answers to the acceptance questions, for the comparer only
   <slug>.html             # Thin data shell loading the two assets and stamps.js
   <slug>.md               # Generated overview: lead, path, decisions, scenarios, code, settings, limits
 ```
@@ -70,10 +72,22 @@ The page reads `meta`, `overview`, `stats`, `stages`, `nodes`, `edges`, `scenari
 Data extracted table and the edges, and cuts each step to its first sentence (at most 18 words); those stay in
 the page. The `doc` key holds the text only the `.md` shows, and the page ignores it: `title`, `lead`
 (paragraphs), `dataColumn` (the third header of the page's Data extracted table), `access` and `settings`
-(tables as `head` and `rows`), `limits` and `related` (Markdown bullet lines), `intro` (replaces the line naming the page) and `questions` (the chart's
-acceptance questions). `verified` is the stamp; only `--stamp` writes it. The map adds a node's `chart` (the
-chart that owns its detail; `--check` fails when no other chart has that slug) and a stage's `trigger`, `reads`
-and `writes`; a reference tab with no rows is hidden.
+(tables as `head` and `rows`), `limits` and `related` (Markdown bullet lines), `intro` (replaces the line naming
+the page) and `questions` (the chart's acceptance questions, which the page also lists on its Questions tab).
+`verified` is the stamp; only `--stamp` writes it. The map adds a node's `chart` (the chart that owns its detail;
+`--check` fails when no other chart has that slug) and a stage's `trigger`, `reads` and `writes`; a reference tab
+with no rows is hidden.
+
+A question carries no answer. A chart's model answers, if it has them, go in `_answers/<slug>.json` as
+`{"questions": [{"question": ..., "answer": ...}]}`, one entry per question in the chart's order. No page or
+`.md` reads that folder, so the reader who answers from the chart alone never meets them; `--check` fails when an
+entry's question is not the chart's word for word, or its answer is empty. A chart with no file is valid.
+
+A scenario is walked as the page walks it: its `steps` in order, with only its own `edges` lit. `--check` fails on
+a step no lit edge enters from an earlier step, unless no lit edge enters it at all (a side input, such as a second
+trigger or a store the next step reads) and one of its lit edges feeds the next step. Fix a gap in the step list
+first (reorder, add the skipped node, or light an edge the chart already has); add an edge only where the code has
+that path.
 
 `--check` also looks up every module path and symbol a chart names: each node's `code` entries
 (`backend/x.py::name`), each `codeRows` module and symbol, and every `.py`, `.sql`, `.sh` or `.ts` path in
@@ -98,7 +112,8 @@ command, so a small refactor never waits on a chart, and the stale mark stays un
 
 1. Read the changed files the stale mark lists (or `git diff` since the stamp's date) and check the chart's
    claims about them with the `two-reader-check` skill: its acceptance questions, if the chart has them, and
-   the steps that cite the changed files.
+   the steps that cite the changed files. The chart reader opens only `<slug>.md` and `<slug>.html`, the code
+   reader only the code; only the comparer opens `_answers/<slug>.json`.
 2. Fix every wrong claim in the `.html` data.
 3. Run `python scripts/flowcharts.py --stamp <slug>` (it also runs `--write`), then `--check`. Stamp only a
    chart you checked; `--stamp all` is for a sweep that checked every chart.

@@ -1,0 +1,28 @@
+{
+  "questions": [
+    {
+      "question": "The steward fixed a share count last month and the company files a newer 10-Q with a clean cover count tonight. What is shown tomorrow?",
+      "answer": "The new count, stamped `auto`, state `from_filing`: the machine applies a strictly newer filing whoever set the value shown, unless the company is pinned."
+    },
+    {
+      "question": "The extractor flags a cash value for a company with nothing shown. What does a user see, and what does the steward see?",
+      "answer": "The user sees awaiting the steward with the filing and passages, never the figure; the steward sees the candidate in the queue and can Approve, Fix or Dismiss it."
+    },
+    {
+      "question": "A user flags a share count they think is wrong. Does the value change, and who is told?",
+      "answer": "No value changes; one Slack message reaches the steward saying \"a user\", the company joins the queue, and the steward closes it as kept or fixed."
+    },
+    {
+      "question": "Massive.com's count differs from the count shown by a factor of three. What happens without a click?",
+      "answer": "A reading is stored and the audit lists the value MUST SEE; nothing else: no flag, no value change, until the steward raises a finding and decides."
+    },
+    {
+      "question": "Why is a company's market cap blank on a dashboard while its share count is shown on the Workbench?",
+      "answer": "The cap is withheld with a reason, for example the share basis is not settled across a split, the ADS ratio was not read, or the price readings are held."
+    },
+    {
+      "question": "Does any call, grade or trigger read a share count or a cash value?",
+      "answer": "No: the detector protocol has no accessor for these tables and no call-path module imports them."
+    }
+  ]
+}

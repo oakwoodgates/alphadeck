@@ -112,7 +112,7 @@ The parts of the product beside the nightly call path that no other chart draws 
 2. A New Fund Fits a Card and Goes to the Inbox: `T_CLICK -> RF_START -> RF_FUND -> RF_SEEN -> RI_CLICK -> RI_WRITE [undo] -> RI_UNDO -> RI_SEEN`
 3. A User Presses Check Gardener: `T_CLICK -> GD_START -> GD_LIFE -> GD_DROP -> GD_ENT -> GD_RAD -> GD_WRITE -> GD_SEEN -> GD_SCHED`
 4. Nobody Runs the Corpus Update: `T_CLI -> CO_START -> CO_READ [--apply] -> CO_WRITE -> CO_SEEN`
-5. A Saturday Runs Its Three Jobs: `T_SAT [Saturday] -> MR_START -> MR_READ -> MR_WRITE -> MR_SEEN -> TM_START -> TM_WRITE -> TM_SEEN -> VS_START -> VS_WRITE -> VS_SEEN`
+5. A Saturday Runs Its Three Jobs: `T_SAT [Saturday] -> MR_START -> MR_READ -> MR_WRITE -> MR_SEEN -> TM_START -> TM_READ -> TM_WRITE -> TM_SEEN -> VS_START -> VS_READ -> VS_WRITE -> VS_SEEN`
 6. The Operator Runs a Repair: `T_CLI -> RP_START -> RP_LOCK [write] -> RP_WRITE -> RP_SEEN`
 
 ## Code
