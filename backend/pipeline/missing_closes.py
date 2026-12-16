@@ -1,59 +1,9 @@
-"""MISSING CLOSES — "did every company get tonight's closing price?" (operator decision, 2026-10-23).
+"""Missing closes: did every live basket company get the session's closing price by the night's run?
 
-The Scoreboard's edition pages are written the same night, right after the nightly pass, so a company whose
-close for the session had not arrived by then is paged without it. In the operator's words: "an admin flag
-should fire if no closing price was found for a company on a day".
-
-WHAT PROD LOOKS LIKE (MEASURED read-only on prod, sessions 2026-09-21..10-22, the 679 tracked basket
-companies): 14–26 companies (~3%) have no bar for the session at the end of that night's pass; nearly all
-arrive with the NEXT nightly pull (median ~24 h later, ~72 h over a weekend — the nightly is the only price
-pull); almost none never arrive; and it is the SAME companies — 22 are late on 11+ of ~20 nights (mostly OTC,
-a known vendor issue: ``docs/FEED_MONITORS.md`` §Known feed limitations), 6 on 3–10 nights, 649 never. A flag
-that shouted every night would be noise (#7, WB#3), so THE LOUDNESS RULE is part of the contract:
-
-- **QUIET, every night:** one line — "21 of 679 companies had no close for Oct 23 at the night's run" — that
-  expands to the tickers, each with its usual-late marker (late on most of its recent nights) and, for a
-  company the master lists on the OTC venue, "OTC · known issue".
-- **LOUD, only for a close STILL missing after the next session's pass:** "2 companies still have no close for
-  Oct 21: X, Y". It persists until the bar arrives (then it is recorded QUIETLY as "late, arrived" with how
-  late) or the tape goes stale (then the stale-tape flag, ``pipeline/tape_health.py``, takes over).
-- **Pages: none.** It rides the run result, the run artifact and the Admin page, never the notifier.
-
-WHAT THIS MODULE IS, AND IS NOT (the stale-tape monitor's discipline):
-
-- **A MONITOR, not a signal.** It imports nothing from ``calls/`` or ``signals/`` and neither imports it. It
-  cannot fire, arm, veto or grade anything (#3/#4), and it is never on the CallCard (a day-varying card field
-  would flap ``record_if_changed``).
-- **The judgment is PURE** (``judge``): no I/O, no clock — the session, the pass's start instant and every
-  stored-bar fact are parameters. The FACTS come from the pass's own per-name results (``NameResult.tape_edge``
-  read after the price leg, the leg's errors, the onboarding marks, tonight's stale inventory) plus one
-  read-only DB read (``read_facts``: the benchmark bar for the session, the carried pairs' stored bars, the
-  active basket union, the members' venue). ``run_missing_closes`` is the fail-open nightly unit.
-
-THE RULES:
-
-1. **Was the session a session?** D (the pass's as-of) is a session when SPY or IWM has a stored bar for D.
-   If neither does — a market holiday, or a pass that ran before the session settled (D2 withholds an
-   unsettled bar) — NOTHING is judged for D. A vendor-wide outage is the benchmark alarm's job (G4), not this.
-2. **The missing set:** every live basket company (a member some thesis walked tonight, with a price tape)
-   whose tape edge after its price leg is BEFORE D, with the reason when known: ``fetch_error`` (the price leg
-   failed — its message kept), ``no_bar`` (the leg ran clean; the vendor simply had no close for D yet), or
-   ``not_ingested`` (another writer held the company, so this pass did not run its legs). Deduped across
-   theses (a name in N theses is one company).
-3. **Not counted:** a company in tonight's stale / closed / renamed / unpriceable price inventory belongs to
-   that flag (no double flag); a company still ONBOARDING (X1) is not judged; a member with no bar at all and
-   no stale row (the stale monitor disabled) has no tape to judge. The counts ride the artifact (``excluded``).
-4. **Recovery:** the pass re-checks the previous evaluated pass's open entries against the STORED bars (the
-   exact (company, session) bar — a later bar arriving does not close an older hole). Arrived → "late,
-   arrived" with ``lag_h`` (hours from the pass that first found it missing to the bar's first
-   ``recorded_at`` — our own bookkeeping of when the feed delivered, never a history gate, #1). Absent → still
-   missing; LOUD once a session pass for a LATER session has re-checked it, and loud thereafter. Resolved
-   quietly (``resolved``) when the tape went stale (``why: stale`` — the stale flag has it) or the company is
-   no longer in any active basket (``why: left_basket``).
-5. **The usual-late marker:** late at the night's run on MORE THAN HALF of its last ``USUAL_LATE_WINDOW``
-   judged sessions (tonight included), once at least ``USUAL_LATE_MIN_NIGHTS`` sessions are on record — read
-   from the carried artifacts. MEASURED on prod's 20 sessions this marks exactly the 22 chronic names (11+ of
-   ~20) and none of the 6 occasional ones (3–10).
+A monitor, not a signal: never on the CallCard and never paged. Quiet every night (one count line);
+loud only for a close still missing after a later session's pass. A session counts only when a
+benchmark has a stored bar for it. Stale, onboarding and tape-less companies are excluded.
+``judge`` is pure; ``run_missing_closes`` is the fail-open nightly unit.
 """
 
 from __future__ import annotations
@@ -70,7 +20,6 @@ import psycopg
 from domain.feed_kinds import PRICE, feed_kind
 
 # The carried history the usual-late marker reads: the newest N judged sessions, tonight's included.
-# 20 matches the MEASURED window (2026-09-21..10-22, ~20 sessions) the chronic/occasional split came from.
 USUAL_LATE_WINDOW = 20
 # ...and the floor before anyone is marked: on a fresh history every name missing tonight would otherwise
 # read "late on 1 of 1 nights" — usually late off one night.
@@ -113,11 +62,9 @@ def label_of(ticker: str | None, security_id: UUID | str) -> str:
 class MissingClose:
     """One company with no stored close for ``session``.
 
-    ``first_seen_at`` is the start of the pass that first found it missing (the lag's origin); ``checks`` how
-    many later passes re-checked it and still found no bar (0 = found tonight); ``loud`` whether a pass for a
-    LATER session has re-checked it (the loud rule — once loud, loud until resolved). ``edge`` is the newest
-    stored bar at this pass. ``late_nights`` / ``judged_nights`` / ``usual_late`` are the usual-late marker;
-    ``otc`` marks a company the master lists on the OTC venue (the known issue)."""
+    ``first_seen_at`` is the start of the pass that first found it missing; ``checks`` how many
+    later passes still found no bar (0 = found tonight); ``loud`` whether a pass for a later session
+    re-checked it (once loud, loud until resolved); ``edge`` the newest stored bar at this pass."""
 
     security_id: UUID
     ticker: str | None
@@ -221,11 +168,10 @@ class Candidate:
 
 @dataclass(frozen=True)
 class Facts:
-    """The DB facts the judgment reads (``read_facts``). ``benchmarks``: the benchmark tickers with a stored
-    bar for the session; ``stored``: ``(security_id, session) -> first recorded_at`` for each carried pair whose
-    bar is now stored; ``edges``: the newest stored bar per carried company; ``members``: the active basket
-    union (``None`` = unread — nothing is dropped as left); ``exchanges``: the master venue per listed company.
-    """
+    """The DB facts the judgment reads (``read_facts``). ``stored``: ``(security_id, session) ->
+    first recorded_at`` for each carried pair now stored; ``members``: the active basket union
+    (``None`` = unread, so nothing is dropped as left); ``exchanges``: the master venue per listed
+    company."""
 
     benchmarks: tuple[str, ...] = ()
     stored: Mapping[tuple[UUID, date], datetime] = field(default_factory=dict)
@@ -236,14 +182,12 @@ class Facts:
 
 @dataclass
 class MissingCloses:
-    """One pass's missing-close check — the run result's block and the artifact's ``missing_closes``.
+    """One pass's missing-close check (the artifact's ``missing_closes``).
 
-    ``evaluated`` = the check ran (a live pass, no fault); ``is_session`` = the session had a benchmark close
-    (else nothing was judged for it); ``judged`` = the companies judged for the session; ``missing`` = the
-    session's missing closes (quiet); ``still_missing`` = OLDER sessions' closes still absent (``loud`` per
-    row); ``arrived`` = closes that arrived since the previous check (quiet, with the lag); ``resolved`` =
-    entries handed to the stale flag or dropped with the basket; ``excluded`` = the companies not judged and
-    why (stale / onboarding / no_tape)."""
+    ``is_session`` = the session had a benchmark close; ``missing`` = this session's missing closes;
+    ``still_missing`` = older sessions' closes still absent (``loud`` per row); ``arrived`` = closes
+    that arrived since the previous check; ``resolved`` = entries handed to the stale flag or
+    dropped with the basket; ``excluded`` = companies not judged, by reason."""
 
     evaluated: bool = False
     error: str | None = None
@@ -299,11 +243,9 @@ def candidates_of(
 ) -> tuple[dict[UUID, Candidate], dict[str, int], set[UUID]]:
     """Tonight's judged companies off the per-thesis results: ``(candidates, excluded counts, stale ids)``.
 
-    Deduped across theses by security — the NEWEST walk wins the edge (bars only append, so a later walk's
-    edge is the company's edge after every price leg tonight) and the reason. Excluded, in this order: a
-    company in tonight's PRICE stale inventory (any classification — closed, renamed, unpriceable,
-    acknowledged: that flag owns it), a company still ONBOARDING (X1 — windowed or deferred), and a member
-    with no stored bar at all (no tape to judge). ``stale ids`` are returned for the carried entries' hand-off.
+    Deduped by security; the walk with the newest edge wins. Excluded, in this order: a company in
+    tonight's price stale inventory (that flag owns it), one still onboarding, and one with no
+    stored bar.
     """
     walked: dict[UUID, Any] = {}
     onboarding: set[UUID] = set()
@@ -429,10 +371,9 @@ def late_history(
     blocks: Sequence[Mapping], *, session: date, tonight: Collection[UUID] | None
 ) -> tuple[dict[UUID, int], int]:
     """``({security_id: late nights}, judged nights)`` over the newest ``USUAL_LATE_WINDOW`` judged sessions up
-    to and including ``session`` — tonight's missing set (``tonight``) for ``session`` itself (``None`` = tonight
-    judged nothing: a holiday is not a judged night), and for each earlier session the newest evaluated session
-    pass's ``missing`` set. A session judged twice (a re-run) counts once. The denominator is per SESSION, not per company (an artifact records the flagged names, not
-    every member), so a company added recently reads as late on fewer of its nights, never more."""
+    to and including ``session``. ``tonight`` is the session's own missing set (``None`` = not a
+    judged night). A session judged twice counts once. The denominator is per session, not per
+    company, so a recently added company reads as late on fewer of its nights, never more."""
     sessions: dict[date, set[UUID]] = {session: set(tonight)} if tonight is not None else {}
     for b in blocks:  # newest-first: the first block seen for a session wins
         if not b.get("is_session"):
@@ -696,12 +637,9 @@ def run_missing_closes(
     payloads: Callable[[], Sequence[Mapping]],
     clock: Callable[[], float],
 ) -> MissingCloses:
-    """The nightly unit: read the carried artifacts (``payloads`` — called BEFORE this pass's artifact is
-    finalized, so it is never its own baseline), read the DB facts on its own ``read_only`` connection, judge.
-    FAIL-OPEN for the pass, VISIBLE for the operator: any fault returns ``evaluated=False`` with the ``error``
-    (the Admin page and the cron log say the check could not run) — never an exception into the cron. A
-    ``--no-live`` pass does not evaluate (its edges are cache reads, not tonight's feed) and is never a
-    baseline."""
+    """The nightly unit: read the carried artifacts (before this pass's own is finalized), read the
+    DB facts on a read-only connection, judge. Any fault returns ``evaluated=False`` with ``error``,
+    never an exception. A ``--no-live`` pass does not evaluate."""
     if not allow_live:
         return MissingCloses()
     t0 = clock()

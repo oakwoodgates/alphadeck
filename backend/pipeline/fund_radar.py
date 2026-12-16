@@ -1,18 +1,12 @@
-"""CLI for the fund launch radar (docs/FUND_RADAR.md) — scan the EDGAR daily index for new fund filings, store
-the facts, and read the matches per card.
+"""CLI for the fund launch radar (docs/FUND_RADAR.md): scan the EDGAR daily index for new fund
+filings, store the facts, and read the matches per card.
 
-    python -m pipeline.fund_radar --days 5                 # scan the last 5 days (live), then the symbol files
-    python -m pipeline.fund_radar --until 2026-11-04 --days 3
-    python -m pipeline.fund_radar --since 2024-11-01       # BACKFILL: walks the days oldest -> newest, then
-                                                           # marks the two symbol files ONCE (tonight)
-    python -m pipeline.fund_radar --no-live                # cache-only (dev; uncached headers go on the errors)
-    python -m pipeline.fund_radar --report [--window-days 90] [--include-private]   # read-only
+    python -m pipeline.fund_radar --days 5                 # scan the last 5 days (live)
+    python -m pipeline.fund_radar --since YYYY-MM-DD       # backfill, oldest day first
+    python -m pipeline.fund_radar --report                 # read-only
 
-``--report`` writes nothing and makes no request: per live card, the theme matches (fund, filing, public date,
-stage, tier, the SIGNAL / BROAD terms that hit) and the name hits (company, token, fund), counted by FILING and by SPONSOR
-(not by fund, so one batch filing cannot look like a wave), plus the totals.
-
-Also runs nightly as a passenger leg of the daily cron (pipeline/daily.py — fail-open, its own connection).
+``--report`` makes no request; it counts matches by filing and by sponsor, not by fund, so one batch
+filing cannot look like a wave.
 """
 
 from __future__ import annotations

@@ -1,54 +1,11 @@
-"""Benchmark EOD ingest — the SPY + IWM tape in ``fact_price_eod`` (Signals §2.1).
+"""Benchmark EOD ingest: the benchmark tape in ``fact_price_eod``, for the relative-strength column.
 
-Seeds the benchmark master rows (``securities.benchmarks``) then pulls each benchmark's EOD tape through
-the ``PriceSource`` seam. The tape feeds the relative-strength DISPLAY column (``benchmark_rs``) — not a
-call input. Two callers — the nightly leg in ``pipeline.daily.run_daily_pass`` (the cron, the Admin "Run
-daily now", a boot catch-up) and this module's CLI — and ONE transaction-time stamp:
+Seeds the benchmark master rows, then pulls each tape through the ``PriceSource`` seam, from the
+nightly leg or this CLI. Every version is stamped ``recorded_at = now`` from the database clock.
+Only settled, session-dated bars are stored; newer bars append, and inside a trailing window a
+revised bar gets a new version. One benchmark's error never aborts another.
 
-- **``recorded_at = now``, on every path.** A new bar lands with the instant this system learned it, read
-  from the DATABASE clock (``db.clock.db_now``) right after the pull, so it is the same clock that stamps
-  every other ``recorded_at`` and that a live read's ``known_at`` comes from (the one-clock rule). HONEST
-  transaction time, the contract every thesis-name bar keeps. Until D1 (2026-10-16) the nightly leg reused
-  the one-shot backfill's stamp, so every nightly SPY/IWM bar claimed ``recorded_at = D 00:00 UTC`` —
-  about 26.5 h before it was really ingested, and before its own session opened. The CLI kept that
-  backdated stamp for its "deep history" until 2026-10-21, when it was retired for the same reason (the
-  operator's "no backdated recorded_at" bar, and the self-audit's ``no_unsettled_bars`` check, which pages
-  on any stored close the store claims was known before its session settled). The visibility contract
-  for every honest reader: the bar for day D, ingested at ~22:35 ET on D, is inside
-  ``known_at_for_asof(D)`` (the end of D's night, EDGAR's next open — the serve-path scrub-back and the Scoreboard's
-  dated overlays) and inside the night's own call (``known_at = now``, later), and outside every read with
-  ``asof < D`` (``valid_from = D``) or pinned before it was ingested. (The replay/backtest read no
-  benchmark bar at all — RS is display-only — and a public-clock mirror rewrites ``recorded_at`` to the bar
-  date anyway.) The consequence, accepted: a CLI run into an EMPTY store (a fresh install) lands its whole
-  range stamped now, so a scrub-back read pinned before that run shows no RS history — the honest answer
-  ("the system did not know it then"), never a lookahead. On a store that already holds the tape the CLI
-  is incremental like the nightly leg and cannot reach older dates at all.
-
-Both callers share the rest:
-
-- **Settled bars only (D2)** — the fresh pull goes through ``ingest.prices.settle.withhold_unsettled``
-  first, so today's in-progress bar is never stored as a close before ``Settings.price_settle_time``
-  (MEASURED: a market-hours pass froze SPY 2026-08-25 at 765.27 against a final 765.91, and the same for
-  08-27 and for IWM, each as the only version ever held). A withheld bar is appended by the next pass.
-- **Session-dated bars only (F5)** — then ``settle.withhold_closed_days``: a bar dated a weekend or an NYSE
-  full-day closure is never stored (counted in ``bars_closed_day``) — the thesis leg's twin, so both price
-  writers keep one rule.
-- **Incremental** — bars newer than the latest stored one append; a re-run appends ZERO
-  (count-the-table safe).
-- **The restatement re-version, inside a trailing WINDOW** — the thesis path's compare
-  (``ingest.prices.ingest_security._restated``, tolerance unchanged) over the vendor's newest
-  ``Settings.benchmark_restate_window`` settled sessions (default 5): a stored bar the vendor revised gets
-  a NEW version stamped ``now`` (never backdated — a correction is news, and a backdated one would collide
-  with a backdated original), and an unseen date inside the window backfills with the path's own stamp.
-  Bars OLDER than the window are deliberately left alone — re-versioning those is the operator's call
-  (Q3: the 08-25/08-27 frozen closes — ``pipeline.repair_benchmark_bars`` — and the nightly volumes the
-  vendor revised after 22:30), never a nightly side effect. ``plan_benchmark_bars`` is the pure planner
-  (what each pass would write), so a read-only dry run can show exactly that against a live store.
-- **Fail-visible** — one benchmark's error never aborts the other (each commits or rolls back alone).
-
-    python -m pipeline.ingest_benchmarks                 # one-shot pull, live (needs ALPHADECK_USER_AGENT), ~5y
-    python -m pipeline.ingest_benchmarks --range 10y     # a deeper first pull into an empty store
-    python -m pipeline.ingest_benchmarks --no-live       # cache-only (no network)
+    python -m pipeline.ingest_benchmarks [--range 10y] [--no-live]
 """
 
 from __future__ import annotations
@@ -77,13 +34,11 @@ DEFAULT_RANGE = "5y"
 
 @dataclass
 class BenchmarkResult:
-    """One benchmark's outcome (fail-visible: ``error`` is the captured failure, if any).
+    """One benchmark's outcome; ``error`` is the captured failure, if any.
 
-    ``bars_appended`` = FIRST versions stored (the incremental tail, plus any date the vendor filled
-    inside the restatement window); ``bars_restated`` = NEW versions of stored bars the vendor revised
-    inside the window; ``bars_withheld`` = fresh bars not stored because their session had not settled
-    (D2 — appended by the next pass); ``bars_closed_day`` = fresh bars not stored because they are dated a
-    day with no session (F5 — never stored)."""
+    ``bars_appended``: first versions stored (the tail plus in-window holes); ``bars_restated``: new
+    versions of revised bars; ``bars_withheld``: unsettled bars not stored; ``bars_closed_day``:
+    bars dated a day with no session, not stored."""
 
     ticker: str
     security_id: UUID
@@ -96,12 +51,11 @@ class BenchmarkResult:
 
 @dataclass(frozen=True)
 class BenchmarkPlan:
-    """What ONE pass would write for one benchmark — the pure output of ``plan_benchmark_bars``.
+    """What one pass would write for one benchmark (``plan_benchmark_bars``).
 
-    ``tail`` = settled bars newer than the latest stored; ``holes`` = settled in-window dates with no
-    stored bar; ``restated`` = in-window stored bars the vendor now reports differently (the new values);
-    ``withheld`` = unsettled bars dropped (D2); ``closed_day`` = bars dated a day with no session dropped
-    (F5); ``window`` = the session dates compared (ascending).
+    ``tail``: settled bars newer than the latest stored; ``holes``: in-window dates with no stored
+    bar; ``restated``: in-window bars the vendor revised (new values); ``withheld`` /
+    ``closed_day``: counts dropped; ``window``: the session dates compared, ascending.
     """
 
     tail: list[dict] = field(default_factory=list)
@@ -119,13 +73,10 @@ def plan_benchmark_bars(
     now: datetime,
     window_sessions: int,
 ) -> BenchmarkPlan:
-    """PURE: split a fresh vendor pull against the stored tape into what a pass writes. ``stored`` is the
-    latest stored version per date (``eod_loader.stored_bars`` — the as-of read's own dedup).
-
-    The window is the vendor's newest ``window_sessions`` SETTLED session dates — "recent" as the market
-    counts it, so weekends/holidays need no calendar — and only stored dates inside it are compared.
-    ``window_sessions <= 0`` disables the compare (tail only). A date that is both new and in the window is
-    TAIL (the window adds only the compare + the in-window holes)."""
+    """Pure: split a fresh vendor pull against the stored tape (latest version per date) into what a
+    pass writes. The window is the vendor's newest ``window_sessions`` settled session dates; only
+    stored dates inside it are compared. ``window_sessions <= 0`` (or an empty store) yields the
+    tail only."""
     settled, withheld = withhold_unsettled(fresh, now=now)
     settled, closed_day = withhold_closed_days(settled)
     last = max(stored) if stored else None
@@ -158,20 +109,10 @@ def ingest_benchmarks(
     window_sessions: int | None = None,
     now: datetime | None = None,
 ) -> list[BenchmarkResult]:
-    """Seed the benchmark rows then ingest each one's EOD tape into ``fact_price_eod`` per
-    ``plan_benchmark_bars``. Every version it writes — FIRST versions (tail + in-window holes) and
-    RESTATED ones — is stamped ``recorded_at = now`` (the module docstring; the backdated
-    ``historical_backfill=True`` path was retired 2026-10-21).
-
-    Incremental and window-bounded, so an identical re-run appends ZERO (count-the-table safe). Each
-    benchmark runs in its own try (COMMIT on success, ROLLBACK on failure) so one bad pull never discards
-    the other's work. ``source`` is the swappable EOD source (defaults to Yahoo over ``range_``);
-    ``window_sessions`` defaults to ``Settings.benchmark_restate_window``.
-
-    ``now`` is the pass's instant — the settle guard's clock AND the recurring stamp, so one instant decides
-    "is it a close yet?" and records "when we learned it". Default (production): the DATABASE clock, read
-    per benchmark right after its pull. Injectable (AWARE) so a test can pin "ingested at 22:35 ET on D".
-    Returns one ``BenchmarkResult`` per benchmark."""
+    """Seed the benchmark rows, then ingest each tape per ``plan_benchmark_bars``, every version
+    stamped ``recorded_at = now``. An identical re-run appends zero. Each benchmark commits or rolls
+    back alone, under its company write lock. ``now`` (aware) is both the settle guard's clock and
+    the stamp; it defaults to the database clock, read per benchmark after its pull."""
     window = get_settings().benchmark_restate_window if window_sessions is None else window_sessions
     ids = seed_benchmarks(conn, tenant_id=tenant_id)
     conn.commit()
@@ -268,8 +209,8 @@ def main(argv: list[str] | None = None) -> None:
 
     conn = connect()
     try:
-        # stamped NOW like every other writer (2026-10-21): the backdated `d 00:00 UTC` stamp it used to
-        # write claims a close was known before its session settled (the module docstring)
+        # stamped now like every other writer: a backdated stamp would claim a close was known
+        # before its session settled
         results = ingest_benchmarks(
             conn,
             allow_live=not args.no_live,

@@ -1,18 +1,9 @@
-"""Q18 — the cross-pass diff of skipped FILINGS: known ones become one count per kind, new ones stay loud.
+"""The cross-pass diff of skipped filings: known ones become one count per kind, new ones stay loud.
 
-The O1 name-error mechanism (``pipeline/name_errors.py`` + ``cron_run_log.previous_name_errors``), mirrored
-for the per-filing skips the filing legs tolerate (``ingest.skips``). The pass reads the skip baseline
-BEFORE its loop — each thesis's skipped filings from the newest finished, live pass that COVERED it, the
-per-thesis carry-forward ``cron_run_log.previous_ingest_skips`` shares with O1 — hands
-the keys to the legs so a filing that skipped the same way last pass does not print its line again, then —
-after the loop, before its own artifact is written — computes this diff for the artifact and the summary
-lines.
-
-Per kind the artifact carries ``total`` (distinct filings skipped this pass), ``known`` (of those, skipped on
-the previous evaluated pass too), ``new`` (the rest, each with its security and reason), ``previous_total``
-and ``delta`` (``total - previous_total``, so a jump in the known inventory is visible even when nothing is
-"new"), and ``accessions`` (the whole inventory — the next pass's baseline). ``None`` previous (no evaluated
-artifact yet: the first pass after this ships) makes everything new, so the inventory prints ONCE, loudly.
+The pass reads the previous pass's skip inventory before its loop (the legs mute those keys), then
+diffs this pass's skips against it. Per kind: ``total``, ``known``, ``new`` (each with its security
+and reason), ``previous_total``, ``delta`` and ``accessions`` (the next pass's baseline). No
+previous inventory makes everything new.
 
 Pure: no DB, no network, no clock, no file I/O.
 """

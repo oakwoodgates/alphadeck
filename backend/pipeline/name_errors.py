@@ -1,22 +1,12 @@
-"""O1 — the per-NAME ingest errors of a pass, as durable rows instead of a discarded count.
+"""The per-name ingest errors of a pass, as durable rows: one per (name, leg).
 
-``ingest_thesis`` has always CAPTURED each name's failure (``NameResult.error`` — fail-visible, one bad
-name never aborts the others), but the run-of-record kept only ``names_errored`` (a count) and the cron's
-printed summary showed nothing at all. So the reasons were gone by morning, and a name that started failing
-tonight read exactly like the six that fail every night (MEASURED 2026-10-16: HLLK renamed, GTLS / XOMA /
-CPRX / AVNS closed, WONDF never priced).
+Legs fail for different reasons and are repaired differently, so each leg is its own row. The
+cross-pass key is ``security_id:leg``: never the ticker (it can change, and a ticker-less name must
+still page) and never the error text (a message with a URL or retry count would read as new every
+night).
 
-This module turns a pass's ``NameResult`` list into ``NameIngestError`` rows — one per (name, LEG), because
-the legs fail for different reasons and are repaired differently (a price 404 after a rename is not a Form 4
-parse error) — and owns the cross-pass key the newly-failing diff uses.
-
-THE DIFF KEY IS ``security_id:leg`` — never the ticker (a ticker can change under a name, and a ticker-less
-name must still be able to page) and never the error TEXT (a message that embeds a URL or a retry count
-would re-read as "new" every night). A name that has failed on its price leg for weeks and starts failing on
-its Form 4 leg too IS news — a different leg, a different repair — so it pages once.
-
-Pure: no DB, no network, no clock. ``pipeline.daily`` does the diff against the previous evaluated artifact
-(``cron_run_log.previous_name_errors``), the way the G5a stale-tape diff is done.
+Pure: no DB, no network, no clock. ``pipeline.daily`` diffs against
+``cron_run_log.previous_name_errors``.
 """
 
 from __future__ import annotations
@@ -56,7 +46,7 @@ class NameIngestError:
 
     @property
     def label(self) -> str:
-        """The page/report label — the ticker (or the id when ticker-less, never dropped #9) and the leg.
+        """The page/report label: the ticker (or the id when ticker-less) and the leg.
         Never a thesis name: this label rides the health PAGE."""
         return f"{self.ticker or self.security_id} ({self.leg})"
 

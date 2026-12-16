@@ -1,53 +1,9 @@
-"""THE FETCH-AHEAD — a thesis's vendor reads run concurrently, AHEAD of its one serial writer (2026-10-21).
+"""The fetch-ahead: a thesis's vendor reads run concurrently, ahead of its one serial writer.
 
-WHY. A nightly pass was latency-bound, not rate- or CPU-bound. MEASURED on prod's X5 timings (2026-10-20, a
-686 s pass): the submissions leg spent 294 s on 1,001 SEC requests (~0.29 s each, strictly serial, ~3.4 req/s
-against SEC's 10/s), the price leg 242 s on 740 Yahoo requests, also serial; the CPU-bound call assembly was
-9.5 s for 12 theses. Repeated companies are not the lever (740 memberships, 688 distinct securities, 7%
-overlap); overlapping the round trips, within the vendors' limits, is.
-
-THE SHAPE — PARALLEL FETCH, SERIALIZED WRITE:
-
-- ``ingest_thesis`` walks the basket exactly as before, on its ONE connection: per company it takes the W1
-  company lock (``db/write_lock.py``), runs every leg, commits per leg. No second writer connection exists and
-  no worker thread ever touches the database.
-- Ahead of that walk, a pool of ``Settings.ingest_fetch_concurrency`` workers performs each upcoming company's
-  VENDOR reads: its submissions index, the Form 4 and Form 4/A documents not yet stored, and its price pull.
-  The writer PLANS each job (the master row and the accessions already stored — reads on its own connection,
-  advisory only: the leg re-reads them under the lock) at most ``2 x workers`` companies ahead, and waits for
-  the job when the walk reaches that company (the ``fetch_wait`` leg).
-- THE CONTRACT: a fetched read IS the writer's first read of the same key, performed early. Its outcome — the
-  document or the exception — is handed over (``Handoff``) and the writer's legs consume it in place of their
-  own first network read of that key (``ReplayingEdgar`` / ``ReplayingPrices``); any later read of the key
-  goes to the client as before (its disk cache, which the worker's fetch warmed). The legs therefore see
-  byte-identical inputs and make byte-identical writes — the same facts, the same versions, the same call —
-  and only WHEN each round trip happened moves. An exception is handed over too and raised at the very place
-  the serial read would have raised it, so a failure stays per-name, per-leg and visible (#9): nothing is
-  retried twice, swallowed, or dropped.
-- The vendors' budgets, not this pool, are the throttle: every SEC request draws from the global SEC budget
-  (``ingest/sec_budget.py``, X2), every Yahoo request from the Yahoo gate (``ingest.http.yahoo_limiter``, X7).
-
-SERIAL SEMANTICS WHEREVER A HANDOFF COULD BE AMBIGUOUS — no job; the writer reads for itself as it always did:
-a company's SECOND basket row (one security placed in two segments), a company whose CIK or price symbol an
-earlier row of the same walk already fetched (its cache is warm, exactly as in the serial walk), a company the
-W1 lock DEFERRED (it is ingested after a wait, so it re-reads fresh), a ``--no-live`` walk (no round trip to
-overlap), and ``Settings.ingest_fetch_concurrency = 1`` — the kill switch: no pool, the serial loop verbatim.
-
-X1 — A NAME STILL ONBOARDING (``pipeline/onboarding.py``) is fetched exactly as its legs will read it, never
-more: one DEFERRED past the pass's onboarding cap gets no job at all (no planning read, no fetch); a WINDOWED
-one's job fetches its submissions index, its price and only the Form 4 documents filed inside its window —
-no 4/A — through the same ``form4_leg_filings`` call the Form 4 leg makes, so the two cannot drift and a cold
-name never pulls its whole history inside the pass.
-
-THE SETTLE GUARD (D2). The price leg judges which bars have settled at ``now``. With a handoff (and no
-``now`` from the caller) that is the instant the worker STARTED the pull: the vendor's answer reflects that
-moment, so a session that settled between the pull and the write is still withheld — conservative, never a
-loss (the next pass stores it), and the T5 pull date is the pull's own market date.
-
-MEMORY. A handoff holds one company's submissions document plus the new filing documents it fetched, up to
-``_MEMO_DOC_BYTES``; past that (a cold name's whole insider history) a fetched document is not held — it is
-in the immutable ``forms/`` disk cache, where the writer's read finds it. At most ``2 x workers`` handoffs
-exist at once.
+A worker pool performs each upcoming company's vendor reads; no worker touches the database. A
+fetched read is the writer's first read of that key, performed early: its value or exception is
+handed over (``Handoff``) and consumed in place, so the writes are the same and a failure raises
+where the serial read would have. One worker or a cache-only walk is the serial walk.
 """
 
 from __future__ import annotations
@@ -248,14 +204,10 @@ class _Job:
 
 
 class FetchAhead:
-    """One walk's fetch-ahead: plan + submit up to ``lookahead`` companies ahead of the writer, hand each
-    company's reads over when the writer reaches it (``take``). Owned and driven by the writer thread only;
-    ``close`` it (``with`` or ``finally``) so no worker outlives the walk.
-
-    A company's job reads its submissions index and its price; each NEW filing document it lists is then
-    its own pool task (``_document``), so one company with hundreds of new documents (a cold name, a
-    backlog night) is fetched by the whole pool, not by one worker while the rest idle. No task ever waits
-    on another — only the writer waits (``take``) — so the pool cannot deadlock on itself."""
+    """One walk's fetch-ahead: plan up to ``lookahead`` companies ahead of the writer and hand each
+    one's reads over when the writer reaches it (``take``). Driven by the writer thread only;
+    ``close`` it so no worker outlives the walk. Each new filing document is its own pool task, and
+    no task waits on another, so the pool cannot deadlock on itself."""
 
     def __init__(
         self,
@@ -438,7 +390,7 @@ class FetchAhead:
 
     def _filings(self, job: _Job, handoff: Handoff, filer: str) -> None:
         """One filer CIK's submissions and its new Form 4 / 4/A documents (``filer`` = the company's current
-        CIK or, S31, one of its predecessors)."""
+        CIK or one of its predecessors)."""
         rec = _RecordingEdgar(self._client, handoff)
         try:
             subs = self._fetch_submissions(rec, filer)

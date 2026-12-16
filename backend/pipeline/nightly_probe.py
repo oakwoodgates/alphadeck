@@ -1,11 +1,9 @@
-"""The two read-only probes behind the hosted ``nightly_window`` note (W0/M12, ``agent_tools.window.nightly_state``).
+"""The two read-only probes behind the hosted ``nightly_window`` note.
 
-``agent_tools`` may not import ``db`` or ``repositories``, so the probes live here and ``app.main`` hands them to
-``mount_hosted``. Both are PROBES, never actions: the lock probe reads ``pg_locks`` and never takes the lock (a
-probe that took lock 1 could make a starting nightly pass exit 75; ``run_lock.probe_pass_lock`` does take it and
-is not used), and the catch-up probe reads the cron run log through the same guard the sidecar's catch-up uses
-(``cron_run_log.already_ran_live``). Either raises on a fault; the caller turns a raise into "unknown", which
-reads as a pass in progress (err loud).
+``agent_tools`` may not import ``db`` or ``repositories``, so the probes live here. Both are probes,
+never actions: the lock probe reads ``pg_locks`` and never takes the lock (taking it could make a
+starting nightly pass exit 75), and the catch-up probe reads the cron run log through
+``cron_run_log.already_ran_live``. Either raises on a fault; the caller reads a raise as unknown.
 """
 
 from __future__ import annotations

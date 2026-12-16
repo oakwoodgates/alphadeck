@@ -1,19 +1,8 @@
-"""Re-point existing basket members from a non-primary CIK sibling to the canonical instrument — the
-ONE-TIME data fix behind the canonical-primary slice (run AFTER the migration + a `populate_master` pass
-has flagged `is_primary`).
+"""Re-point basket members from a non-primary CIK sibling to the canonical instrument.
 
-Before the fix, `ids_for_ciks` collapsed a multi-sibling CIK to an ARBITRARY row, and promote froze
-whichever sibling the draft surfaced — so live baskets (the Board's Nuclear theses) may hold a warrant /
-foreign-ordinary / dual-class sibling where the operator means the primary US listing. This walks every
-thesis, maps each placed member through `master.canonicalize_ids` (the same pick promote now re-asserts),
-and UPDATEs `basket_member.security_id` + `ticker` in place.
-
-- **Idempotent** — a second run finds nothing to re-point (COUNT the table, not the read).
-- **Duplicate-safe** — if a thesis somehow holds BOTH siblings (the pre-fix re-draft duplicate bug), the
-  non-primary one is SKIPPED with a loud warning, never collapsed silently: merging two operator-visible
-  rows is the operator's prune, not a script's (#9 — the interface never drops a row behind their back).
-- **Facts note** — facts ingested under the old sibling id remain (harmless orphans; nothing reads them
-  through the member); the incremental ingest refills under the canonical id on the next daily run.
+Each placed member is mapped through ``master.canonicalize_ids`` and ``basket_member`` is updated in
+place. Idempotent. When a basket already holds the canonical row, the sibling is skipped with a
+printed line: merging two visible rows is the operator's prune. Facts under the old sibling id stay.
 
     python -m pipeline.repoint_canonical            # report + apply
     python -m pipeline.repoint_canonical --dry-run  # report only

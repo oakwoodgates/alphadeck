@@ -1,45 +1,10 @@
-"""Repair: fill a stored insider row's missing per-transaction ``security_title`` (0041) from its cached Form 4,
-ONLY where the filled title changes what a title-reading screen does with the row. NARROW by design.
+"""Repair: fill a stored insider row's missing ``security_title`` from its cached Form 4, only where
+the title makes a title-reading screen fire (``title_screens``). Narrow by design.
 
-WHY. The non-common-security screen (``domain.insider_instrument``, rule ``2026-12-insider-non-common-and-above-high``)
-reads the row's own title, and a NULL title reads as "keep" (common). Rows ingested before 0041 carry no title, so
-a preferred placement or a note stored then still counts as a common-stock buy or sale. Filling a COMMON title on
-such a row changes nothing anyone sees (it is kept either way), so this tool writes only the rows whose filled
-title makes a screen fire: a few hundred rows, not the hundreds of thousands a fill of every NULL would append.
-
-WHICH ROWS (``title_screens``). A latest-version row whose stored title is NULL and whose cached filing states a
-title that makes one of the title-reading screens fire. A NULL title fires none of them, so any firing is a change:
-
-- **non-common** (``is_other_security``), on ANY transaction code: the insider detectors, the display flow and the
-  Scoreboard chart read it on code P and S, and the Ticker Lookup filings page tags a whole Form 4 "non-common
-  security" from any of its rows (``dashboards.filings``), so a code-A row with a preferred title changes that tag.
-- **foreign ordinary** (``signals.insider_conviction._is_foreign_ordinary``; the sell detector, the display flow and
-  the chart carry copies), on code P and S: it reads the title against a stored ``issuer_foreign_symbol``. The
-  parser and ``repair_adr_insider_misattribution`` store the two together, so this set is expected empty; it is
-  read so the narrow fill equals a full fill on every reader.
-
-A filing title that fires no screen (common, ordinary, ambiguous) is left NULL and counted; so is a filing that
-states no title. The FILING SYMBOL (``issuer_trading_symbol``, 0224) is filled on the versioned rows when NULL
-(the row is versioned anyway); no reader screens on it, and the full symbol fill this tool once planned is gone.
-
-MECHANISM — re-parse the CACHED filing (``forms/<accession>/<doc>``, the immutable cache class; no SEC request)
-with the SAME ``parse_form4`` the ingest uses, matched to each stored row by ``txn_seq`` and VERIFIED on date + code
-+ shares (a mismatch is printed and the row left as it is). An append-only NEW VERSION of each target row: every
-column copied verbatim, only the filled NULL columns set, ``supersedes`` = the old id, ``recorded_at`` = the
-database ``now()`` (never backdated).
-
-THE DRY RUN lists EVERY distinct title the apply would write, with its row count, per code and per screen (never a
-top-N), and ``--report-json`` holds the same list: the operator reads it before anything is written.
-
-RULES (the insider repair tools'): NULL-only + idempotent (a re-run appends nothing — count the TABLE, not the
-read); safe on what it cannot do (an uncached / unparseable filing or a mismatched row stays NULL, and a NULL title
-is never screened); keep-not-delete; Form 4 rows only; dry-run by default on a READ-ONLY connection; ``--apply``
-writes under the repair lock (``pipeline/run_lock.py``; exit 75 if a daily pass or backfill holds it) and verifies
-the appended count.
-
-    python -m pipeline.repair_insider_trading_symbol                    # DRY-RUN: the title list, the whole tape
-    python -m pipeline.repair_insider_trading_symbol --ticker ABC       # DRY-RUN, one member
-    python -m pipeline.repair_insider_trading_symbol --apply            # write (the operator, after a backup)
+A NULL title reads as common, so a filled common title changes nothing and is left NULL and counted.
+Re-parses with ``parse_form4``, matched by ``txn_seq`` and verified; appends new versions only. The
+dry run lists every distinct title it would write. NULL-only, idempotent, Form 4 rows only;
+``--apply`` takes the repair lock.
 """
 
 from __future__ import annotations
@@ -319,7 +284,7 @@ def main(argv: list[str] | None = None) -> None:
             )
             if not args.apply:
                 conn.rollback()
-            else:  # S7 — the data-repair journal: one row per --apply, under the lock
+            else:  # the data-repair journal: one row per --apply, under the lock
                 data_repair_repo.journal(
                     conn,
                     tool=TOOL,

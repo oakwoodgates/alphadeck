@@ -1,14 +1,12 @@
-"""CLI & runner for the 10-Year Quiet Thesis Gardener (`backend/pipeline/gardener.py`).
+"""CLI and runner for the 10-Year Quiet Thesis Gardener.
 
     python -m pipeline.gardener                          # dry-run across all active theses
     python -m pipeline.gardener --apply                  # persist quiet Inbox items & lifecycle alerts
     python -m pipeline.gardener --thesis <uuid> --apply  # single thesis
     python -m pipeline.gardener --no-live                # cache-only EDGAR reads
 
-100% deterministic (ZERO LLM, ZERO Slack push — Invariants #3 & #7). Writes quiet
-``thesis_candidate`` Inbox items and ``lifecycle_alert_json`` / ``evidence_json`` updates
-via ``candidate_repo`` and appends shared lifecycle facts into ``fact_security_lifecycle``
-strictly under ``DATA_TENANT_ID``.
+Deterministic: no LLM, no Slack push (invariants #3 and #7). Writes quiet ``thesis_candidate`` Inbox
+items through ``candidate_repo`` and shared lifecycle facts under ``DATA_TENANT_ID``.
 """
 
 from __future__ import annotations

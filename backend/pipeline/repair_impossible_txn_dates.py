@@ -1,56 +1,10 @@
-"""Repair CLI: delete ``fact_insider_txn`` rows whose transaction date CANNOT be true.
+"""Repair CLI: delete ``fact_insider_txn`` rows whose transaction date cannot be true.
 
-THE GAP: ``fact_insider_txn.valid_from`` is the filer's ``<transactionDate>``, taken verbatim, and some
-filers serialize garbage. MEASURED on the dev copy of prod (595,376 rows, 2026-09-15): **29 rows across 15
-distinct facts** carry an impossible date — a leading-zero year (``0023-03-23`` on an accession filed 2024)
-or a year AHEAD of the filing (``2027-02-17`` on one filed 2024-02-20). It is FILER GARBAGE, confirmed
-against the SEC documents themselves: ``0001628280-24-010030`` really contains
-``<transactionDate><value>0023-03-23</value></transactionDate>``, and ``0001437749-24-004874`` really says
-``2027-02-17``. Our parser reproduces both faithfully — there is nothing to re-derive. Both documents are
-COMMITTED as fixtures (``tests/fixtures/edgar/form4_bbai_leading_zero_year.xml`` / ``form4_lscc_future_year
-.xml``) and a test asserts the claim, so the disposition rests on an artifact in the repo rather than on
-this paragraph. The 29/15 figure was re-measured independently on 2026-09-16 (unchanged), and the CLI's
-SQL pre-filter was run against the same copy and returns exactly those 29 rows.
-
-Live effect, and why the rows are not harmless: ``valid_from`` is the event-time half of the as-of gate, so
-an ancient-dated row is visible to EVERY as-of read forever, and a future-dated one is invisible until that
-date arrives and then wrongly visible from then on. The measured set carries ``txn_code`` A/F/M/S — none is
-``P``, so none reaches the insider-BUY conviction detector, but the ``S`` rows can reach the ``insider_sell``
-risk detector.
-
-THE RULE is ``ingest.edgar.form4.implausible_txn_date`` — IMPORTED, never re-stated, so this tool and the
-live ingest bound cannot drift apart. A row is a candidate
-iff that function returns a reason for its ``(valid_from, accession)``.
-
-WHY DELETE, and not a correction (the question the table's discipline forces):
-- We cannot write a corrected date. The filing IS the source and it says the impossible value; inferring the
-  "intended" one would invent a fact (#3). ``periodOfReport`` is NOT a substitute — it is the EARLIEST
-  reportable transaction date in the filing, not this row's, and on the BBAI / SNEX / GS filings it is itself
-  corrupt.
-- We could not re-VERSION it even if we wanted to: since migration 0037 the natural key is
-  ``(tenant, security_id, accession, insider_name, valid_from, txn_seq)`` — ``valid_from`` is IN the key, so a
-  row with a different date is a DIFFERENT fact, not a new version of this one. (The table also carries a
-  live ``no_update`` trigger, so an in-place fix is impossible by construction; that trigger guards UPDATE
-  only, so a DELETE needs no trigger dance.)
-- Deleting every version of an impossible key leaves the table in exactly the state a fresh ingest under the
-  new bound would produce — and the bound means a re-ingest of the same accession re-rejects it loudly rather
-  than re-adding it. Every version of one key shares its ``valid_from`` (it is a key column), so the whole
-  ``supersedes`` chain goes together and the self-referencing FK stays satisfied.
-
-SCOPE: impossible DATES only. The 16-versions-for-6-facts ratio the platform note observed is the seed
-pile-up's byte-identical re-versions; ``pipeline.dedup_identical_versions`` owns those, not this tool.
-
-SAFETY (the ``repair_benchmark_bars`` shape):
-- **Dry-run is the DEFAULT** and prints EVERY row it would delete; ``--apply`` deletes and prints per-reason
-  counts + a SUMMARY line.
-- ``DATABASE_URL`` MUST be set explicitly (no dev-default fallback for a destructive tool); the target is
-  printed (host:port/db, credentials redacted) as the first line of every run.
-- One transaction for the whole delete, and the rowcount must match what was printed or the run ROLLS BACK.
-
-    DATABASE_URL=... python -m pipeline.repair_impossible_txn_dates            # dry-run (default)
-    DATABASE_URL=... python -m pipeline.repair_impossible_txn_dates --apply    # delete + counts
-
-Never run against prod by an agent — the operator runs it, after a backup.
+A row is a candidate when ``ingest.edgar.form4.implausible_txn_date`` (imported, never restated)
+returns a reason for it. Delete, not correct: the filing itself carries the impossible date,
+inferring another would invent a fact, and ``valid_from`` is in the natural key, so every version of
+the key goes together. Dry run (default) prints every row; ``--apply`` deletes in one transaction
+and rolls back unless the rowcount matches.
 """
 
 from __future__ import annotations
@@ -93,17 +47,12 @@ class ImpossibleRow:
 
 
 def find_impossible_rows(conn: psycopg.Connection) -> list[ImpossibleRow]:
-    """EVERY stored version whose ``valid_from`` fails ``implausible_txn_date``, ordered for reading.
+    """EVERY stored version whose ``valid_from`` fails ``implausible_txn_date``, ordered for
+    reading.
 
-    ALL versions, not the latest-version view: an impossible date is IN the natural key, so every version of
-    such a key carries it and every one of them must go (a surviving older version would still be returned by
-    an as-of read pinned before the newest).
-
-    The SQL is a cheap SUPERSET pre-filter, not the decision — it mirrors the rule's two anchors so the scan
-    stays indexed instead of pulling 595k rows into Python (below the Section 16 epoch, or above the year the
-    row's own EDGAR accession encodes) — and the IMPORTED rule is the authority on every candidate it
-    returns. A pre-filter that over-selects is safe (the rule drops it); one that under-selects would hide a
-    row, so it is kept deliberately wider than the rule.
+    All versions, since the date is in the natural key and an older version would still serve a
+    pinned read. The SQL is an indexed superset pre-filter, kept wider than the rule; the imported
+    rule decides every candidate it returns.
     """
     with conn.cursor() as cur:
         cur.execute(
@@ -187,7 +136,7 @@ def main(argv: list[str] | None = None) -> None:
     url = require_database_url()
     print(f"target DB : {host_and_db(url)}")
 
-    # W1 — a writing run excludes the nightly pass AND every company writer (pipeline.run_lock); exit 75 if busy
+    # a writing run excludes the nightly pass and every company writer (run_lock); exit 75 if busy
     lock = (
         repair_lock_or_exit(holder="repair_impossible_txn_dates", conninfo=url)
         if args.apply
@@ -229,7 +178,7 @@ def main(argv: list[str] | None = None) -> None:
         for reason, n in sorted(per_reason.items()):
             print(f"  {reason}: -{n} row(s)")
         print(f"\nSUMMARY: total_deleted={deleted} distinct_facts={len(facts)}")
-        # S7 — the data-repair journal: one row per --apply (a DELETE), under the lock
+        # the data-repair journal: one row per --apply (a DELETE), under the lock
         data_repair_repo.journal(
             conn,
             tool="repair_impossible_txn_dates",

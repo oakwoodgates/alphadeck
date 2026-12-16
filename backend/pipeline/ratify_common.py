@@ -1,9 +1,4 @@
-"""Shared helper for the operator-ratify CLIs (the #10 bridge family).
-
-The Workbench scoring-fact bridges (revenue-mix / shares / cash-burn) all resolve a ticker to its
-security in the target tenant before ratifying a sourced fact onto it — the same first step. Factored here
-so the three new bridges share one resolver rather than each re-implementing it.
-"""
+"""Shared helper for the operator-ratify CLIs: resolve a ticker to its security before ratifying."""
 
 from __future__ import annotations
 
