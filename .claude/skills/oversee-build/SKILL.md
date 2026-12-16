@@ -56,6 +56,8 @@ their own work: a diff the session wrote itself gets no second reader.
 ## Checks
 
 - Each dispatch carried a `model`, a base sha and a worktree of its own.
+- `python scripts/agent_tree.py` shows no agent below level 2 and no builder with sub-agents its brief did
+  not allow. A builder's own token count leaves out its sub-agents: read the tree's totals.
 - Every claim you pass to the operator came from a command you ran or a diff you read, not from a builder's
   report alone.
 - The stop rule for review was stated before round one.
