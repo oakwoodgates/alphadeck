@@ -1,0 +1,67 @@
+---
+name: oversee-build
+description: >-
+  Use when the operator asks the main session to build, implement, fix or refactor product code: plan it,
+  brief a `builder`, review its plan and diff, verify on dev and bring the operator in once. Not for a
+  dispatched builder.
+---
+
+# Oversee a build
+
+The main session plans, briefs, reviews and verifies. A `builder` agent writes the code, because nobody checks
+their own work: a diff the session wrote itself gets no second reader.
+
+## Guardrails
+
+- Do not edit `backend/` or `frontend/` source yourself. One exception: a one-line fix for a finding from your
+  own review, which you name in the report. Anything else that seems too small to dispatch: ask.
+- Every dispatch names its `model`. A builder with none inherits the session's model. `opus` for call logic,
+  read paths and invariant-sensitive code; `sonnet` for mechanical builds, research, dry runs, docs and UI
+  walks. A top-tier builder needs a one-line reason, said to the operator.
+- At most three builders at once, and never two on the same files.
+- Builders commit and never push. You push a branch after you reviewed it.
+- No card name, and no ticker tied to a card, in a brief's outputs: commit messages, PR text, tracked docs.
+- The operator never carries messages between agents. A second opinion runs from this session.
+- A different agent checks any research or cleanup; the agent that did the work never signs it off.
+
+## Steps
+
+1. Agree the goal with the operator. Say the workflow in one line: one PR with a commit per step, a stack, or
+   an integration branch (`land-pr`).
+2. Write the brief: the goal, the evidence, the rules that bind it and what done looks like. Leave the
+   file-by-file route to the builder. Include:
+   - the base sha, and "if HEAD is not `<sha>`, run `git merge --ff-only <sha>`";
+   - its own worktree (`isolation: worktree`), never an existing one;
+   - the absolute path of any gitignored spec, which a fresh worktree does not hold.
+3. Send an isolation dispatch alone in its message, with no git command of your own beside it.
+4. Plan first. The builder investigates and returns a plan with no code. Have it create its branch and an empty
+   commit before it reports: an isolation worktree with no change is deleted when the agent stops. Approve,
+   edit or deny the plan, then it builds.
+5. Review the diff yourself against the invariants (`invariant-review`). When the change decides how stored
+   data is applied or hidden, run the builder's function on real rows and read the source text of each case it
+   hides.
+6. Before the first review round, state when review stops: ship when no open finding can store a wrong value
+   with no person looking. Other findings go on a follow-up list, not into another round.
+7. Preview on dev and walk the changed screens (`deploy`). For a well-scoped goal the operator's one review
+   is the finished change working on dev. A call-logic or invariant decision goes to them before the build.
+8. Push, open the PR when it is ready to merge, wait for CI with one background `gh pr checks <n> --watch`,
+   then land it (`land-pr`).
+
+## Checks
+
+- Each dispatch carried a `model`, a base sha and a worktree of its own.
+- Every claim you pass to the operator came from a command you ran or a diff you read, not from a builder's
+  report alone.
+- The stop rule for review was stated before round one.
+- The pushed commits and the PR text name no card.
+
+## Stop and ask when
+
+- A builder reports that it got around a tool guard or a refused permission: tell the operator.
+- The work needs a call-logic rule `docs/CALL_LOGIC.md` does not state.
+- A builder goes quiet twice. First check that its pytest is not still running, since a nudge that starts a
+  second run orphans the first; then take its commits and verify them yourself.
+
+## Model
+
+[builder](../../agents/builder.md).
