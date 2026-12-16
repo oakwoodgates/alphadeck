@@ -331,7 +331,8 @@ window.FLOWCHART_DATA = {
         "1. Trust listed `acceptanceDateTime` if ET date == `filed` and 06:00-22:00 ET, OR if ET date is the prior SEC business day and 17:30-22:00 ET (Regulation S-T Rule 13(a)(2) evening roll, allowing at most 1 weekday holiday between).",
         "2. Else read `<accession>-index-headers.html` from disk cache ONLY (`cached_header_acceptance`, 0 network requests) and apply the same trust test.",
         "3. Else carry forward `prior.accepted` if `prior.filed == filed` (never lose a known time on re-version).",
-        "4. Else `accepted = None` (`SOURCE_FILED`). `valid_from = edgar_night(accepted)` if trusted, else `filed` (late, never early)."
+        "4. Else `accepted = None` (`SOURCE_FILED`).",
+        "`valid_from` = `edgar_night(accepted)` when a time was trusted, else `filed` (late, never early). `edgar_night` is the weekday whose 06:00 ET last came at or before the acceptance: an acceptance on the 10th during the day counts on the 10th's night, one before 06:00 on the weekday before, a weekend one on Friday (`domain/market_time.py::edgar_night`). The cover's `dateOfEvent` is never read."
       ],
       invariants: ["#1 No lookahead"],
       code: ["backend/ingest/edgar/form8k.py::filing_acceptance", "backend/ingest/edgar/acceptance.py::resolve_public_acceptance", "backend/ingest/edgar/acceptance.py::public_date"]
@@ -353,8 +354,8 @@ window.FLOWCHART_DATA = {
       kicker: "OPERATOR CLIs (DRY-RUN DEFAULT)", title: "Repair & Backfill Tools", sub: "repair_filing_dates · misattribution · pred.",
       summary: "Operator-run maintenance CLIs. Each is dry-run by default and `--apply` takes the global repair lock (`repair_lock_or_exit`, exit 75 if busy) and writes a `data_repair` journal row.",
       details: [
-        "`pipeline.repair_filing_dates`: cache-only (0 SEC requests); appends re-dated versions when trusted acceptance falls on an earlier market day (`--same-day` opts into same-day), and stamps `security_change` via `mark_changed`.",
-        "`pipeline.repair_activist_misattribution`: hard-deletes (`DELETE FROM fact_activist_stake`, permitted because there is no delete trigger) legacy pre-fix self-filed `(security_id, accession)` rows.",
+        "`pipeline.repair_filing_dates`: cache-only (0 SEC requests); appends re-dated versions when trusted acceptance falls on an earlier market day (`--same-day` also stores the acceptance on rows whose day does not change), and stamps `security_change` via `mark_changed`.",
+        "`pipeline.repair_activist_misattribution`: hard-deletes (`DELETE FROM fact_activist_stake`, permitted because there is no delete trigger) legacy pre-fix self-filed `(security_id, accession)` rows. It is the one path that removes rows; ingest and date repairs only append.",
         "`pipeline.backfill_predecessor_filings`: ingests a newly linked predecessor CIK's historical 13D/G filings before the next pass (append-only)."
       ],
       invariants: ["#1 No lookahead"],
@@ -418,7 +419,7 @@ window.FLOWCHART_DATA = {
     {
       id: "HS", stage: "S4", kind: "decision", x: 550, y: 2052, w: 380, h: 80,
       kicker: "DECISION · HOLDER SCREEN", title: "Outside Activist or Control / Insider?", sub: "13D originals: pct >= control_pct OR Form 4 officer/dir",
-      summary: "Evaluates 13D originals (grouped by accession) to screen out non-outsiders (parent companies, SPAC sponsors, founders, CEOs) who must file a 13D above 5% without being an outside party committing fresh capital.",
+      summary: "Evaluates 13D originals (grouped by accession) on two tests only: a stake at or above `activist_control_pct` (a parent or controlling holder), or a filer who is an officer or director on the subject's own Form 4s (a CEO, say). A founder or sponsor that passes neither test is not screened and can fire.",
       details: [
         "Gated by `CallConfig.activist_affiliate_screen` (when OFF, returns `{}` with zero Form 4 reads).",
         "Control holder (checked first; wins when both hold): any row of the same accession reports `pct_owned >= activist_control_pct`.",
@@ -453,12 +454,13 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "EXIT", stage: "S4", kind: "decision", x: 550, y: 2330, w: 380, h: 74,
-      kicker: "DECISION · EXIT TERMINATION", title: "Has Fired Holder Exited (< 5%)?", sub: "If activist_exit_terminates: later same-filer 13D/A < 5%",
+      kicker: "DECISION · EXIT TERMINATION", title: "Has Holder Exited (< 5%)?", sub: "If activist_exit_terminates: later same-filer 13D/A < 5%",
       summary: "When `CallConfig.activist_exit_terminates` is ON, checks each eligible original for a subsequent sell-down below 5% by the SAME resolved filer.",
       details: [
         "Requires: a 13D/A with `valid_from > original.valid_from` (and `<= asof`), matching non-empty normalized `filer_cik`, and PRESENT `pct_owned < 5.0`.",
         "NULL-safe (#9): unparsed pct or unresolved anchor CIK never asserts exit; another activist's `/A` never terminates this holder.",
-        "Evaluated BEFORE anchor selection so an exited newer 13D cannot silence an earlier still-active 13D by a different activist."
+        "Evaluated BEFORE anchor selection so an exited newer 13D cannot silence an earlier still-active 13D by a different activist.",
+        "If no other live original survives, the detector returns nothing from that night on, so the Key-1 conviction drops off the card. With `activist_exit_terminates` OFF, a sell-down below 5% ends nothing and the original stays live for its full `activist_13d_liveness_days`."
       ],
       invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
       code: ["backend/signals/activist_stake.py::_stake_exited", "backend/domain/config.py::CallConfig.activist_exit_terminates"]
@@ -724,7 +726,7 @@ window.FLOWCHART_DATA = {
     title: "Schedule 13D and 13G processing flowchart",
     lead: [
       "End-to-end processing of SEC beneficial ownership schedules (`SC 13D`, `SC 13D/A`, `SCHEDULE 13D`, `SCHEDULE 13D/A`, `SC 13G`, `SC 13G/A`, `SCHEDULE 13G`, `SCHEDULE 13G/A`) from submissions enumeration through `fact_activist_stake` storage, `activist_stake` detection, call composition, and UI overlays. The machine runs the ingest leg on the nightly pass, cold-name onboarding, and fast-lane promote; the operator runs repair and predecessor backfill CLIs; users see results through calls, filings dashboards, Ticker Lookup, and the Scoreboard drawer. Read this companion alongside the interactive visual flowchart in [schedule-13d-13g.html](./schedule-13d-13g.html) and the owning docs (`docs/FILINGS.md`, `docs/DETECTORS.md`, `docs/DATA_SOURCES.md`).",
-      "Where this filing reaches a call: only a live, unscreened 13D-family original, read point in time by `signals/activist_stake.py`, becomes a Key-1 conviction; its CORE grade and its liveness (`exit_by`) enter the call assembler. 13G rows and 13D/A amendments change a call only through that detector: a 13G enriches the label, a same-filer 13D/A under 5% ends the fire, and a Form 4 role (read from the Form 4 tape) can screen an original out. Everything else is display only: the filings dashboards, Ticker Lookup and the episode drawers show every stored row, and none of them feeds a call.",
+      "Where this filing reaches a call: only a live, unscreened 13D-family original, read point in time by `signals/activist_stake.py`, becomes a Key-1 conviction; its CORE grade and its liveness (`exit_by`) enter the call assembler. 13G rows and 13D/A amendments change a call only through that detector: a 13G enriches the label, a same-filer 13D/A under 5% ends the fire, and with `activist_affiliate_screen` on, a controlling stake or the filer's officer or director role on the Form 4 tape screens an original out (labeled and shown, never fired). Everything else is display only: the filings dashboards, Ticker Lookup and the episode drawers show every stored row, and none of them feeds a call.",
       "Neighboring steps live in other charts: the submissions index and its cache in [submissions-json.md](./submissions-json.md); the Form 4 tape the holder screen reads in [form-4-and-4a.md](./form-4-and-4a.md); the shared acceptance helper (`filing_acceptance`) and the 8-K tape in [form-8k.md](./form-8k.md). The call assembler has no chart: `docs/CALL_LOGIC.md` owns it."
     ],
     dataColumn: "Stored column (`fact_activist_stake`)",
@@ -783,6 +785,14 @@ window.FLOWCHART_DATA = {
       "A filer whose Form 4 rows were collapsed under a co-reporter (`domain/insider_joint_reports.py`) has no Form 4 row under its own CIK for the insider half of `holder_screen`.",
       "Standard backtest mirrors exported with `identity=False` return `None` from `ReplayPointInTimeData.security_cik()`, disabling the self-filed half of `_is_misattributed` while keeping the sub-5% half (edition mirrors pass `identity=True` for full parity).",
       "A malformed `filed` string passes `filed_on_or_after` (invariant #9) and then fails `date.fromisoformat` inside `ingest_schedule13`, rolling back the leg into `leg_errors` rather than skipping only that row."
+    ],
+    questions: [
+      "A holder's 13D states an event date of the 1st, and EDGAR accepts it on the 10th. Which date does the platform count it from?",
+      "A holder files a passive 13G on a member. Can it reach a call, and what does it change?",
+      "An activist whose 13D fired later files a 13D/A showing 4% ownership. What happens to the signal?",
+      "A 13D original is filed by the company's CEO, or by a holder owning a controlling stake. Does it fire, and is it hidden?",
+      "A fresh outside 13D fires on a member. What does it do to the call alone, and when does it stop counting?",
+      "A member company files a 13D about a different company. Is that filing on the member's tape?"
     ],
     related: [
       "- Interactive flowchart: [schedule-13d-13g.html](./schedule-13d-13g.html)",

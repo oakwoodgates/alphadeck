@@ -206,7 +206,8 @@ window.FLOWCHART_DATA = {
         "1. Trust listed `acceptanceDateTime` if ET date == `filed` (06:00-22:00 ET), OR if ET date is the prior SEC business day and 17:30-22:00 ET (Regulation S-T Rule 13(a)(2) evening roll).",
         "2. Else check disk-cached `<accession>-index-headers.html` ONLY (`cached_header_acceptance`, 0 network requests) under the same trust test.",
         "3. Else carry forward `prior.accepted` if `prior.filed == filed` (re-version never loses a known time).",
-        "4. Else `accepted = None` (`dated_by_filing++`); `valid_from = edgar_night(accepted)` if trusted, else `filed` (late, never early)."
+        "4. Else `accepted = None` (`dated_by_filing++`).",
+        "`valid_from` = `edgar_night(accepted)` when a time was trusted, else `filed` (late, never early). `edgar_night` is the weekday whose 06:00 ET last came at or before the acceptance: an 18:00 ET Tuesday acceptance counts on Tuesday's night, a 02:00 ET acceptance on the weekday before, a weekend one on Friday (`domain/market_time.py::edgar_night`). The in-document event date is never read."
       ],
       invariants: ["#1 No lookahead"],
       code: ["backend/ingest/edgar/form8k.py::filing_acceptance", "backend/ingest/edgar/acceptance.py::resolve_public_acceptance", "backend/ingest/edgar/acceptance.py::public_date"]
@@ -228,7 +229,7 @@ window.FLOWCHART_DATA = {
       kicker: "OPERATOR CLIs (DRY-RUN DEFAULT)", title: "Repair & Backfill CLIs", sub: "repair_filing_dates · backfill_predecessor",
       summary: "Operator maintenance CLIs. Both are dry-run by default; `--apply` acquires `repair_lock_or_exit` (exit 75 if busy) and logs a `data_repair` journal row (`repair_filing_dates` also checks before/after table counts).",
       details: [
-        "`pipeline.repair_filing_dates` (`--tables 8k`): cache-only (0 SEC requests); appends re-dated versions when trusted acceptance falls on an earlier market day (`--same-day` opts into same-day) and calls `mark_changed`.",
+        "`pipeline.repair_filing_dates` (`--tables 8k`): cache-only (0 SEC requests); appends re-dated versions when trusted acceptance falls on an earlier market day (`--same-day` also stores the acceptance on rows whose day does not change) and calls `mark_changed`.",
         "`pipeline.backfill_predecessor_filings`: runs `_form8k_leg` (with Form 4, 13D/G, and filing index) for newly linked predecessor CIKs immediately instead of waiting for the next nightly pass."
       ],
       invariants: ["#1 No lookahead"],
@@ -328,10 +329,10 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "ASM", stage: "S2", kind: "process", x: 180, y: 1112, w: 460, h: 80,
-      kicker: "CALL COMPOSITION", title: "Call Assembler", sub: "Severe risk vetoes timing · Moderate cuts confidence · 5.02 WARMS",
+      kicker: "CALL COMPOSITION", title: "Call Assembler", sub: "Severe risk withholds timing · Moderate cuts confidence · 5.02 WARMS",
       summary: "Composes `CORPORATE_RISK` and `CATALYST` purely by role, score, and kind membership with zero 8-K special-casing.",
       details: [
-        "Severe `CORPORATE_RISK` (`score >= risk_block_severity`) withholds an Armed call on timing (never vetoes the thesis; advisory gate logs overrides).",
+        "Severe `CORPORATE_RISK` (`score >= risk_block_severity`) withholds the arm on timing for the member it is on only (`blocked_secs`); another co-located member can still arm the card, and the card reads risk-withheld only when no member can arm. It never vetoes the thesis; the advisory gate logs overrides.",
         "Moderate `CORPORATE_RISK` contributes counter-case context and one confidence penalty per active risk kind (`calls/confidence.py::_max_score_by_kind`).",
         "When enabled, `CATALYST` (`5.02`) is a Key-1 conviction: WARMS alone and ARMS only with a co-located Key-2 confirmation."
       ],
@@ -496,6 +497,7 @@ window.FLOWCHART_DATA = {
       kicker: "DECISION · TWO-SOURCE RULE", title: "Two-Source Exact Agreement?", sub: "decide() · with_tape() · refuse_called_off()",
       summary: "Auto-confirms ONLY when two independent sources agree on the exact ratio (as fractions) and first session (exact for `trading` dates; within `SESSION_TOLERANCE` for `legal` dates), and no call-off demotes it.",
       details: [
+        "SEC only (the 8-K and no Massive.com row): `decide_sec_only` always lands `needs_review`. Once its first session has passed, the tape may confirm it (`auto:sec+tape`) only when the filing states the first TRADING session, the close steps by about the split's factor on exactly that session with volume moving the other way, the split is a reverse one, and the company has not restated the date (`with_tape`, `tape_agreement`, `pipeline/detect_splits.py`). Otherwise it waits on the steward on Admin Splits.",
         "Newer filings supersede earlier ones (`domain.splits.current` / `supersedes`). Late 8-Ks arriving after Massive.com's 30-day pull still match the stored Massive.com row (`plan_against`).",
         "Auto-set-aside distributions (forward splits below `split_distribution_max_factor` listed only by Massive.com, or `stock_dividend` over an abstain) and ADR terminations (`with_adr_termination` when an `ADS_TERMINATION` filing sits in the window) land as restorable `rejected`.",
         "Demoted live rows (call-off by first session, or absent from `VENDOR_WITHDRAWN_PULLS` consecutive `split_vendor_pull` fetches) route to `needs_review` (`action='demote'`)."
@@ -710,11 +712,11 @@ window.FLOWCHART_DATA = {
     { stage: "Ingest", name: "Append-if-changed surface", cond: "`(form, items, filed)` matches latest stored version", out: "Append 0 rows; else resolve public acceptance and append new version (`reversioned++` when `items` resolves)", dial: "—", node: "D_CHG" },
     { stage: "Detect", name: "Detector master switches", cond: "`corporate_risk_enabled` or `corporate_catalyst_enabled` is false", out: "Detector returns `None` immediately with 0 PIT reads; tape and UI untouched", dial: "CallConfig.corporate_risk_enabled, corporate_catalyst_enabled", node: "D_SW" },
     { stage: "Detect", name: "Succession-form exclusion", cond: "`form` in `SUCCESSION_8K_FORMS` (`is_succession_8k`)", out: "Dropped by `event_facts()` before item matching; stays stored and visible (`#9`)", dial: "Fixed by form (#3)", node: "D_SUCC" },
-    { stage: "Detect", name: "Policy map & liveness", cond: "Item in `corporate_event_items` for role AND `entry_signal_is_live`", out: "Emits 1 `CORPORATE_RISK` (max-severity headline; severe `>= risk_block_severity` vetoes timing) or 1 `CATALYST` (5.02 FLIP); unmapped (`1.01`) & `NULL` items stay quiet", dial: "CallConfig.corporate_event_items, risk_block_severity", node: "D_ITEM" },
+    { stage: "Detect", name: "Policy map & liveness", cond: "Item in `corporate_event_items` for role AND `entry_signal_is_live`", out: "Emits 1 `CORPORATE_RISK` (max-severity headline; severe `>= risk_block_severity` withholds that member's arm on timing) or 1 `CATALYST` (5.02 FLIP); unmapped (`1.01`) & `NULL` items stay quiet", dial: "CallConfig.corporate_event_items, risk_block_severity", node: "D_ITEM" },
     { stage: "Succession", name: "Predecessor-link relevance", cond: "Unlinked successor: age, prior `PERIODIC_FORMS`, `EXIT_FORMS` / `CARRY_ON_FORMS`, or steward ack", out: "`wrong_direction` stays loud (`recommended=None`); `stale_report`, `own_history`, or acked rows move to Admin quiet fold; owed new rows page once", dial: "Settings.predecessor_link_relevance_days", node: "D_REL" },
     { stage: "Splits", name: "Split extraction screen", cond: "`screen_of`: 8-K items `3.03`/`5.03` or `NULL`, or a 6-K; `7.01`/`8.01` catch-all 8-K; any other form", out: "Restatement screen (`extract_split_screened`); catch-all -> `extract_split(filed=...)`; any other form (Reg A, a stored succession report) -> no screen; all know `known_for` confirmed splits", dial: "Fixed (HISTORICAL_GAP_DAYS)", node: "SP_SEL" },
     { stage: "Splits", name: "Call-off & abstain screen", cond: "`split_calloff.read_sentence` matches, or 0 / >1 operative ratios", out: "Abstains (`CALLED_OFF` / unplaced on artifact); blocks tape confirm for stated ratio; warns/demotes listed splits under call-off rule", dial: "Settings.split_calloff_*", node: "SP_CO" },
-    { stage: "Splits", name: "Two-source split match & demote", cond: "Exact ratio + session match across 2 independent sources, not called off or withdrawn", out: "`confirmed` (`<= asof`) or `announced` (future); single source, disagreement, or demote -> `needs_review` on Admin Splits; small vendor-only forward splits auto-set-aside", dial: "Settings.split_distribution_*, split_sec_restate_days, split_legal_date_next_session, split_calloff_demote", node: "SP_DEC" }
+    { stage: "Splits", name: "Two-source split match & demote", cond: "Exact ratio + session match across 2 independent sources, not called off or withdrawn", out: "`confirmed` (`<= asof`) or `announced` (future); single source, disagreement, or demote -> `needs_review` on Admin Splits (the tape may still confirm a past SEC-only reverse split that states its trading session, `auto:sec+tape`); small vendor-only forward splits auto-set-aside", dial: "Settings.split_distribution_*, split_sec_restate_days, split_legal_date_next_session, split_calloff_demote", node: "SP_DEC" }
   ],
   codeRows: [
     { resp: "8-K family form constants", mod: "backend/domain/edgar_forms.py", sym: "ORDINARY_8K_FORMS, SUCCESSION_8K_FORMS, CORPORATE_EVENT_FORMS, is_succession_8k", node: "E3" },
@@ -813,6 +815,14 @@ window.FLOWCHART_DATA = {
       "The Thesis Gardener's lifecycle read walks every 8-K-family form, succession reports included, so a successor's own report carrying Item `5.01` raises a `merger_close_8k` alert (display only).",
       "Split call-off detection ignores postponements and adjournments by design, and requires a split mention near the cue in the same sentence.",
       "A malformed `filed` string in `submissions/CIK<10>.json` raises `ValueError` in `date.fromisoformat` inside `ingest_form8k`, rolling back only `_form8k_leg` into `leg_errors`."
+    ],
+    questions: [
+      "An ordinary 8-K is accepted by EDGAR at 18:00 ET on a Tuesday. What date does its tape row carry as `valid_from`, and is the in-document event date ever used?",
+      "A live 8-K carries Item 4.02. What does it do to that member's call, and which items reach a call by default?",
+      "An 8-K/A amends an earlier 8-K. How is it stored, and can the pair fire two risks?",
+      "A successor issuer's 8-K12B carries Item 3.01. Does it fire corporate risk, and how can it reach a call instead?",
+      "An 8-K announces a 1-for-10 reverse split. What must agree before the split is confirmed automatically, and what happens when only the 8-K reports it?",
+      "An 8-K with Item 5.02 (an officer departure) is filed. Does it reach a call by default?"
     ],
     related: [
       "- Interactive flowchart: [form-8k.html](./form-8k.html)",
