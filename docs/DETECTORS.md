@@ -41,8 +41,8 @@ The theme conviction and the laggard run after the per-member loop because they 
 | `breakout_52w` | entry, Key 2 | `technical_breakout` | core | the breakout bar |
 | `breakdown_core`, `breakdown_flip` | risk, de-arm | `breakdown` | de-arms core or flip | the cross bar; the latest bar |
 | `insider_sell` | risk | `insider_sell` | none | the anchor sale's trade date |
-| `corporate_catalyst` | entry, Key 1 | `catalyst` | from the item map | the 8-K's acceptance date |
-| `corporate_risk` | risk | `corporate_risk` | none | the 8-K's acceptance date |
+| `corporate_catalyst` | entry, Key 1 | `catalyst` | from the item map | the 8-K's public date (its trusted acceptance's night, else its filing date) |
+| `corporate_risk` | risk | `corporate_risk` | none | the 8-K's public date (its trusted acceptance's night, else its filing date) |
 | `share_creep` | risk | `dilution_risk` | none | first public filing of the newest count |
 | `activist_stake` | entry, Key 1 | `activist_stake` | core | the 13D's acceptance date |
 | `theme_conviction` (thesis-level) | entry, Key 1 fallback | `theme_conviction` | flip | the entry's counting night |
@@ -121,7 +121,8 @@ split night. Tests: `tests/signals/test_volume_breakout.py`.
 ### `dilution_clock`
 
 **Fires** while the member has outstanding convertible notes (matured notes drop out). **Reads** `fact_dilution`,
-the convert terms parsed from the 8-K, and the shares-outstanding basis. **Score** scales with the gross
+the convert terms parsed from the 8-K, and the shares-outstanding basis. Only the demo seed writes that table
+(`pipeline/seed.py`); no nightly leg parses converts, so it fires only for a seeded name. **Score** scales with the gross
 overhang as a share of shares outstanding and saturates at `dilution_severe_score` from
 `dilution_overhang_severe_pct` up; that score sits above `risk_block_severity`, so a severe overhang withholds
 the member. Tests:
@@ -175,7 +176,7 @@ withholds. Switch `insider_sell_enabled`. Tests: `tests/signals/test_insider_sel
 ### `corporate_catalyst` and `corporate_risk`
 
 Both read `fact_corporate_event` ([FILINGS](FILINGS.md), "8-K items") through `signals/corporate_events.event_facts`,
-which skips succession reports: their items describe the reorganization itself (`ingest/edgar/succession.py`).
+which skips succession reports by form: their items describe the reorganization itself (`domain/edgar_forms.py`).
 `CallConfig.corporate_event_items` routes each item to the trigger or the risk side with its grade, type, score
 and window, applied on read. The SEC's item code is the classification (invariant 3).
 

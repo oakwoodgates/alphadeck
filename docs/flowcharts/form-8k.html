@@ -35,8 +35,8 @@ window.FLOWCHART_DATA = {
     ],
     outputs: [
       "Tables: `fact_corporate_event`, `security_predecessor`, `security_split` (+ `split_vendor_pull`), and `fact_dilution` (all `DATA_TENANT_ID`, append-only `no_update`).",
-      "Signals: `CORPORATE_RISK` (`Role.RISK_SIGNAL`, default ON), `CATALYST` (`Role.ENTRY_TRIGGER`, 5.02-only, parked OFF), and `DILUTION_RISK` (`Role.RISK_SIGNAL`, shared with Workbench meter).",
-      "Admin & Display: Filings dashboards, Scoreboard episode drawers, Admin Splits ratification, Admin Successor CIK links, and replay mirror export."
+      "Call inputs: the item tape through `corporate_risk` (`CORPORATE_RISK`, `Role.RISK_SIGNAL`, default ON) and `corporate_catalyst` (`CATALYST`, `Role.ENTRY_TRIGGER`, 5.02 only, parked OFF); a split the 8-K confirms, through the price leg's rescaled bars and the split-night hold; a standing predecessor link, through the lineage every filing leg walks; `fact_dilution` through `dilution_clock` (`DILUTION_RISK`), which only the demo seed writes today.",
+      "Display only: the Filings reader's dashboards and Ticker Lookup, Scoreboard episode drawers, rename and deregistration evidence on Admin, the Thesis Gardener's lifecycle alerts, the SPAC radar, Admin Splits and Admin Successor CIK. The replay mirror exports the tape for backtests."
     ]
   },
   stats: [
@@ -57,9 +57,9 @@ window.FLOWCHART_DATA = {
     {
       id: "T1", stage: "S1", kind: "trigger", x: 92, y: 76, w: 280, h: 74,
       kicker: "RUN TRIGGERS", title: "Ingest Entry Points", sub: "Nightly | Onboard | Promote | Backfill",
-      summary: "Invokes `_form8k_leg` per resolved basket member inside the shared `DATA_TENANT_ID`, immediately after `_form4_leg` and before `_schedule13_leg` and split detection.",
+      summary: "Invokes `_form8k_leg` per resolved basket member inside the shared `DATA_TENANT_ID`, immediately after `_form4_leg` and before `_schedule13_leg`, the filing-index leg and split detection.",
       details: [
-        "Nightly pass (`pipeline/daily.py` -> `ingest_thesis.py::_ingest_one`) runs `_form8k_leg` in its own isolated transaction under the company advisory lock (`db/write_lock.py`). Unlike Form 4 and 13D/G, `_form8k_leg` takes NO `filed_since` window because the item tape costs zero extra fetches; only cold names deferred past `onboard_nightly_max_names` skip tonight.",
+        "Nightly pass (`pipeline/daily.py` -> `ingest_thesis.py::_ingest_one`) runs `_form8k_leg` in its own isolated transaction under the company advisory lock (`db/write_lock.py`). Unlike Form 4 and 13D/G, `_form8k_leg` takes NO `filed_since` window because the item tape costs zero extra fetches. It does not run for a cold name deferred past `onboard_nightly_max_names`, for a company another writer holds past the lock wait (`lock_busy`: no leg runs, the stop facts are still read), or for a company already walked this pass for another thesis (`pipeline/walk_memo.py` copies the result).",
         "Cold-name onboarding (`pipeline/onboarding.py`) treats `form8k` as one of the three `HISTORY_LEGS` (`form4`, `form8k`, `schedule13`) that gate `done`.",
         "Fast-lane Workbench promote (`start_ingest_job`) and predecessor backfill CLI (`pipeline/backfill_predecessor_filings.py`, dry-run default, `--apply` holds `repair_lock_or_exit`) run the exact same `_form8k_leg`."
       ],
@@ -83,8 +83,8 @@ window.FLOWCHART_DATA = {
       summary: "Reads the company's EDGAR submissions index already cached moments earlier by `_form4_leg` (and prefetched by `pipeline/fetch_ahead.py` across the CIK lineage). Zero extra SEC requests for the item tape.",
       details: [
         "Walks `filings.recent` (~1,000 newest filings of all forms); older `filings.files[]` archive pages are not walked by `_form8k_leg`.",
-        "Reads parallel arrays: `form`, `accessionNumber`, `filingDate`, `items`, `acceptanceDateTime`, and `primaryDocument`.",
-        "The same cached submissions document also feeds `_stop_facts` (Stage 3), split candidate enumeration (Stage 4), and convertible-note scans (Stage 5)."
+        "`form8k_filings` reads the parallel arrays `form`, `accessionNumber`, `filingDate`, `items` and `acceptanceDateTime` (never `primaryDocument`).",
+        "The same cached submissions document also feeds `_stop_facts` (Stage 3) and split candidate enumeration (Stage 4). The convert scanner (Stage 5) would read it too, but nothing calls it."
       ],
       invariants: ["#1 No lookahead", "#9 Recall is sacred"],
       code: ["backend/ingest/edgar/client.py::EdgarClient", "backend/ingest/edgar/submissions.py::fetch_submissions", "backend/pipeline/fetch_ahead.py"]
@@ -195,8 +195,9 @@ window.FLOWCHART_DATA = {
     {
       id: "D_SUCC", stage: "S2", kind: "decision", x: 560, y: 700, w: 376, h: 68,
       kicker: "DECISION · PIT READ + FORM CUT", title: "PIT Read: Succession Form?", sub: "event_facts() cuts SUCCESSION_8K_FORMS",
-      summary: "Reads `pit.corporate_event_facts(security_id)` with unbounded horizon (`fact_corporate_event: None`) under `db/public_clock.py`, then filters out succession reports by FORM in `event_facts()`.",
+      summary: "Reads `pit.corporate_event_facts(security_id)` with unbounded horizon (`fact_corporate_event: None`), then filters out succession reports by FORM in `event_facts()`.",
       details: [
+        "The live call reads on the record clock (`recorded_at <= known_at`, `valid_from <= asof`); a history view and a public-clock replay gate each version on its `accepted` time, else its `filed` date (`db/public_clock.py`).",
         "Both `corporate_risk` and `corporate_catalyst` share `signals/corporate_events.py::event_facts` on live Postgres and replay DuckDB.",
         "Cut is strictly by FORM (`is_succession_8k`: `8-K12B`, `8-K12G3`, `8-K15D5` and `/A`), never by item code. Ordinary `8-K` / `8-K/A` rows carrying the same items still evaluate normally."
       ],
@@ -209,7 +210,8 @@ window.FLOWCHART_DATA = {
       summary: "A successor issuer's reorganization report carries ordinary item codes (such as `3.01` listing transfer, `3.02` share exchange, `5.02` carried-over officers) that describe the reorganization rather than a risk or catalyst.",
       details: [
         "Never fires, arms, vetoes, or rides a signal's provenance.",
-        "Remains stored on `fact_corporate_event` and visible on filings dashboards and episode drawers; also feeds the nightly predecessor scan (Stage 3)."
+        "Remains stored on `fact_corporate_event` and visible on filings dashboards and episode drawers. The predecessor scan (Stage 3) never reads the tape: it reads the same report from the submissions JSON through `_stop_facts`.",
+        "The split reader's tape path (`backfill_splits._corporate_events`) does not cut succession forms: a stored succession report carrying a split item is read for a split, with no screen (`screen_of` returns `SCREEN_NONE`)."
       ],
       invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
       code: ["backend/signals/corporate_events.py::event_facts", "backend/domain/edgar_forms.py::SUCCESSION_8K_FORMS"]
@@ -286,7 +288,7 @@ window.FLOWCHART_DATA = {
     {
       id: "SUCC_RD", stage: "S3", kind: "process", x: 92, y: 1334, w: 380, h: 80,
       kicker: "STOP-FACTS READ (0 EXTRA FETCHES)", title: "Read Succession & Stop-Facts", sub: "_stop_facts: 8-K12B/12G3/15D5, 5.03, Form 15+8-K",
-      summary: "At the end of `_ingest_one`, `_stop_facts` walks the current CIK's cached submissions JSON to extract succession reports, succession context, item-5.03 name-change 8-Ks, and Form 15 deregistration 8-Ks.",
+      summary: "After the price leg in `_ingest_one` (and for a lock-busy name in `_held_result`), `_stop_facts` walks the current CIK's cached submissions JSON, never a predecessor's, to extract succession reports, succession context, item-5.03 name-change 8-Ks, and Form 15 deregistration 8-Ks. A fault degrades to empty evidence.",
       details: [
         "`succession_filings` extracts `SUCCESSION_8K_FORMS`; `succession_context` anchors on the newest original succession report to check prior `PERIODIC_FORMS` (`own_history`), post-anchor `EXIT_FORMS` (`15*`/`25*`), and `CARRY_ON_FORMS` + active ticker stand-down (`reporting_after_exit`).",
         "`name_change_filings` reads ordinary `8-K`/`8-K/A` with Item `5.03` (explicitly excluding succession forms).",
@@ -324,10 +326,11 @@ window.FLOWCHART_DATA = {
       summary: "Display-only evidence read from the same cached submissions walk: Item `5.03` ordinary 8-Ks accompany ticker rename recommendations, and Form 15 + 45-day 8-K events explain never-priced deregistered names.",
       details: [
         "Rename probe (`pipeline/rename_probe.py`) cites `name_change_filings` beside EDGAR `formerNames` on Admin Price feed repairs.",
-        "Tape health (`pipeline/tape_health.py`) displays `deregistration` SEC item titles only (never reading filing prose). Thesis Gardener (`gardener/detectors.py::detect_lifecycle_events`) reads `submissions.deregistration` AND calls `submissions.form8k_filings` directly to emit quiet Inbox `LifecycleSignal` items (`bankruptcy_8k` on Item `1.03`, `merger_close_8k` on Item `5.01` or `2.01` with empty `edgar_tickers`)."
+        "Tape health (`pipeline/tape_health.py`) displays `deregistration` SEC item titles only (never reading filing prose).",
+        "Thesis Gardener (`pipeline.gardener`, or Build Studio's gardener check, cache only; its own submissions read per member's current CIK) runs `gardener/detectors.py::detect_lifecycle_events`: `submissions.form8k_filings` (every 8-K-family form, succession reports included) gives `bankruptcy_8k` on Item `1.03` and `merger_close_8k` on Item `5.01`, or `2.01` when EDGAR lists no ticker; `submissions.deregistration` gives `deregistration_form15`. Applied (`--apply`, or always from Build Studio), it appends `fact_security_lifecycle` and writes one quiet Inbox alert; the Lifecycle Alerts reader (`radar/lifecycle.py`) shows them. Display only."
       ],
       invariants: ["#3 Deterministic triggers", "#6 Explainability"],
-      code: ["backend/pipeline/rename_probe.py", "backend/pipeline/tape_health.py", "backend/gardener/detectors.py"]
+      code: ["backend/pipeline/rename_probe.py", "backend/pipeline/tape_health.py", "backend/gardener/detectors.py::detect_lifecycle_events", "backend/radar/lifecycle.py"]
     },
     {
       id: "SUCC_ADM", stage: "S3", kind: "ui", x: 560, y: 1502, w: 396, h: 86,
@@ -345,7 +348,8 @@ window.FLOWCHART_DATA = {
       kicker: "APPEND-ONLY LINEAGE TABLE", title: "Append security_predecessor", sub: "0225 no_update · Undo inverse · feeds E1 lineage",
       summary: "Appends a `link` row to `security_predecessor` (migration 0225, `DATA_TENANT_ID`, `no_update`). Reversing appends an `undo` row naming the link (WB#1).",
       details: [
-        "Once standing, `securities/cik_lineage.py` includes the predecessor CIK in `_filers(conn, sec)` (Node `E1`) on the next nightly pass, or immediately via `pipeline.backfill_predecessor_filings --apply`."
+        "Once standing, `securities/cik_lineage.py` includes the predecessor CIK in `_filers(conn, sec)` (Node `E1`) on the next nightly pass, or immediately via `pipeline.backfill_predecessor_filings --apply`.",
+        "This is where a succession report reaches a call: the Form 4, 8-K and 13D/G legs then store the predecessor's filings, which the insider, corporate-event and activist detectors read as the member's own. A member with any standing predecessor (a link or a successor-CIK adopt) gets no further link row."
       ],
       invariants: ["#11 Exact membership", "#12 DATA tenant", "WB#1 Reversibility"],
       code: ["backend/db/migrations/0225_security_predecessor.sql", "backend/repositories/predecessor_link_repo.py", "backend/securities/cik_lineage.py"]
@@ -355,7 +359,7 @@ window.FLOWCHART_DATA = {
     {
       id: "SP_CLI", stage: "S4", kind: "trigger", x: 92, y: 1740, w: 324, h: 80,
       kicker: "SPLIT ENTRY POINTS", title: "Split Run Entry Points", sub: "Nightly detect_splits · split_history · backfill",
-      summary: "Runs per company in `_ingest_one` right after `_form8k_leg`/`_schedule13_leg` and BEFORE the price leg so confirmed splits rescale tonight's bars on night one. Also runs in onboarding (`split_history`) and operator CLI (`backfill_splits`).",
+      summary: "Runs per company in `_ingest_one` after the 8-K, 13D/G and filing-index legs and BEFORE the price leg so confirmed splits rescale tonight's bars on night one. Also runs in onboarding (`split_history`) and operator CLI (`backfill_splits`).",
       details: [
         "Nightly (`pipeline/detect_splits.py`): one whole-market Massive.com pull (`POLYGON_LOOKBACK_DAYS`), then per-company check inside its own fail-open transaction.",
         "Newcomer fill (`pipeline/split_history.py`): runs in the 30-min onboarding job outside the nightly window for any live basket joiner lacking a `security_split_history` row.",
@@ -367,11 +371,11 @@ window.FLOWCHART_DATA = {
     {
       id: "SP_SEL", stage: "S4", kind: "process", x: 500, y: 1740, w: 380, h: 80,
       kicker: "CANDIDATE SELECTION", title: "Select Split-Item 8-Ks (6-K/Reg A)", sub: "3.03/5.03 charter · 7.01/8.01 catch-all · NULL",
-      summary: "Reads `fact_corporate_event` and `filings.recent` (`SecReader.refs`) for ordinary `8-K`/`8-K/A` filings carrying `SPLIT_8K_ITEMS` (`3.03`, `5.03`, `7.01`, `8.01`) or unresolved `items = None`, plus `6-K` and Reg A (`1-A`, `1-U`) forms.",
+      summary: "`SecReader.refs` merges two lists by accession: stored `fact_corporate_event` rows whose `items` meet `SPLIT_8K_ITEMS` (`3.03`, `5.03`, `7.01`, `8.01`), then the current CIK's `filings.recent` rows in `SEC_FORMS`: `8-K`/`8-K/A` with a split item or unresolved `items`, `6-K`/`6-K/A` and Reg A (`1-A`, `1-A/A`, `1-A POS`, `1-U`).",
       details: [
         "Massive.com window: `[execution_date - 120d, + 10d]`; SEC-only nightly lookback: `SEC_LOOKBACK_DAYS` (60d).",
-        "Classifies each 8-K via `screen_of`: charter (`3.03`/`5.03`) or unresolved items -> `SCREEN_RESTATED`; catch-all (`7.01`/`8.01` without `3.03`/`5.03`) -> `SCREEN_CATCH_ALL`.",
-        "`_submission_filings` filters to `SEC_FORMS` (`_8K_FORMS = {'8-K', '8-K/A'}`, excluding succession forms and admitting `items=None`), while `_corporate_events` reads stored `fact_corporate_event` rows with non-empty `items` intersecting `SPLIT_8K_ITEMS` (without filtering `SUCCESSION_8K_FORMS`)."
+        "`screen_of` picks the reading: catch-all 8-K (`7.01`/`8.01` without `3.03`/`5.03`) -> `SCREEN_CATCH_ALL`; any other `8-K`/`8-K/A` (charter or unresolved items) and every `6-K` -> `SCREEN_RESTATED`; Reg A and any other form -> `SCREEN_NONE`.",
+        "The tape path does not filter by form, so a stored succession report (`8-K12B` and the rest) carrying a split item is read too, with no screen. Its own submissions rows never enter (`SEC_FORMS` holds only `8-K`/`8-K/A`)."
       ],
       invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
       code: ["backend/pipeline/backfill_splits.py::SPLIT_8K_ITEMS", "backend/pipeline/backfill_splits.py::screen_of", "backend/pipeline/backfill_splits.py::_corporate_events"]
@@ -382,8 +386,9 @@ window.FLOWCHART_DATA = {
       summary: "Fetches `{accession}.txt` once ever into the immutable `forms/` cache (under shared SEC budget), caches readings in a SHA-1 module-versioned extraction memo, and extracts ratio, first session (`trading` or `legal`), call-offs, and verbatim passage.",
       details: [
         "`relevant_documents` reads the 8-K body + `EX-99.x` press releases via the shared SGML complete-submission splitter (`ingest/edgar/submission.py::submission_documents`, also reused by `platform_values/audit.py`); skips `EX-3.x` charter exhibits, XBRL/graphics, and subsidiary releases of another listed issuer.",
-        "Matches five deterministic ratio phrasings (`N-for-M`, `N:M`, `N for every M`, `A additional for every B`, `every M into N`) inside share-split sentences only; never uses an LLM (#3).",
-        "Screens out authorized ranges, `> HISTORICAL_GAP_DAYS` past splits, already-confirmed `known_for` splits, IPO `PRE_LISTING` splits, `ADS_TERMINATION`, and `ADS_RATIO_CHANGE`; runs `extract_split_screened` on charter/unresolved 8-Ks and `extract_split(filed=...)` on catch-alls."
+        "Fixed ratio patterns (`N-for-M`, `N:M` after the word ratio, `N for every M`, `A additional for each B`, `every M into N`, an `N to 1 basis`, `such shares shall become`, and more); each reads only a sentence about a split, except the additional-shares pattern, which also reads one where `held`, `owned` or `of record` follows it. Never an LLM (#3).",
+        "Screens out authorized ranges, `> HISTORICAL_GAP_DAYS` past splits, already-confirmed `known_for` splits, IPO `PRE_LISTING` splits, `ADS_TERMINATION`, and `ADS_RATIO_CHANGE`. `extract_for` runs `extract_split_screened` for `SCREEN_RESTATED`, `extract_split(filed=...)` for catch-alls and bare `extract_split` for `SCREEN_NONE`.",
+        "A wide periodic report is read from its primary document alone; every other filing from its full `.txt`."
       ],
       invariants: ["#3 Deterministic triggers", "#6 Explainability"],
       code: ["backend/ingest/edgar/split_filing.py::extract_split_screened", "backend/ingest/edgar/split_filing.py::relevant_documents", "backend/ingest/edgar/submission.py::submission_documents", "backend/pipeline/backfill_splits.py::known_for"]
@@ -438,7 +443,8 @@ window.FLOWCHART_DATA = {
       kicker: "APPEND-ONLY SPLIT LIST", title: "Confirmed / Announced", sub: "security_split · applied by price leg tonight",
       summary: "Appends `status='confirmed'` (`effective_date <= asof`) or `'announced'` (future session) with `confirmed_via` (`auto:sec+polygon`, `auto:sec+tape`, or `auto:polygon+tape`) to `security_split` (`no_update` + `no_delete`).",
       details: [
-        "Runs BEFORE the price leg in `_ingest_one` so confirmed splits rescale pre-split bars on night one, inform insider price screens (`tape_scale`), adjust market cap, and lift the split-night hold."
+        "Runs BEFORE the price leg in `_ingest_one` so confirmed splits rescale pre-split bars on night one, inform insider price screens (`tape_scale`), adjust market cap, and lift the split-night hold.",
+        "This is where a split 8-K reaches a call: never as a signal of its own, only through the bars every price-path detector reads and the split-night hold (`docs/CALL_LOGIC.md` section 2b)."
       ],
       invariants: ["#1 No lookahead", "#6 Explainability", "#12 DATA tenant"],
       code: ["backend/db/migrations/0052_security_split.sql", "backend/db/migrations/0061_security_split_detect.sql", "backend/repositories/split_repo.py"]
@@ -458,11 +464,11 @@ window.FLOWCHART_DATA = {
     // STAGE 5
     {
       id: "CONV_SCAN", stage: "S5", kind: "external", x: 92, y: 2300, w: 380, h: 86,
-      kicker: "CONVERTIBLE-NOTE 8-Ks (NOT NIGHTLY)", title: "Convertible-Note 8-K Parser", sub: "converts.py · seed.py / library scanner",
+      kicker: "CONVERTIBLE-NOTE 8-Ks (NOT NIGHTLY)", title: "Convertible-Note 8-K Parser", sub: "converts.py · demo seed only",
       summary: "Deterministically parses boilerplate convertible senior notes issuance 8-Ks (and pricing press releases) into `ConvertTerms` via plain regex (`clean_filing_text` + `parse_convert_terms`).",
       details: [
-        "Not wired into `_ingest_one` tonight: currently invoked by `pipeline/seed.py` on seed fixtures; `discover_convert_issuance` is an autonomous library scanner over up to `max_scan` recent `8-K` primary documents.",
-        "Fail-visible (#9): skips and logs individual HTTP errors (`_tolerable_fetch_error`), re-raises systemic faults (`CacheMiss`, missing UA), and raises `ConvertScanDegraded` if every attempted 8-K fetch fails."
+        "No nightly, onboarding or repair leg parses converts. The one writer is `pipeline/seed.py` (the demo cards, on boot only when `ALPHADECK_SEED_ON_BOOT` is on), which parses two committed fixture files, not a fetched filing.",
+        "`discover_convert_issuance` would scan up to `max_scan` recent `8-K` primary documents from a CIK's submissions JSON, but nothing outside its tests calls it. Fail-visible (#9): it skips and logs an HTTP error (`_tolerable_fetch_error`), re-raises systemic faults (`CacheMiss`, missing UA), and raises `ConvertScanDegraded` if every attempted fetch fails."
       ],
       invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
       code: ["backend/ingest/edgar/converts.py::parse_convert_terms", "backend/ingest/edgar/converts.py::discover_convert_issuance", "backend/pipeline/seed.py"]
@@ -491,9 +497,9 @@ window.FLOWCHART_DATA = {
     {
       id: "DIRECT", stage: "S5", kind: "ui", x: 92, y: 2456, w: 1420, h: 84,
       kicker: "DIRECT TAPE & DISPLAY READERS (ALL 8 FORMS, ALL ITEMS)", title: "Filings Dashboards · Episode Drawers · Replay Mirror · SPAC Radar", sub: "dashboards/filings.py (Evidence Ledger, Chain Map, Read-Throughs, Ticker Lookup) · overlays.py · replay/export.py · radar/spac.py",
-      summary: "Display and export readers query `fact_corporate_event` and `fact_dilution` directly without fire-policy filtering so every 8-K, succession report, unmapped item, and `NULL`-item row remains visible.",
+      summary: "Display and export readers read `fact_corporate_event` and `fact_dilution` through the as-of view with no item cut and no form cut, so every 8-K, succession report, unmapped item, and `NULL`-item row remains visible. None of them feeds a call.",
       details: [
-        "Filings dashboards (`dashboards/filings.py::rows_from_corporate_events`, dated by `filed` fallback `valid_from`): maps every standard SEC item code via `item_label` + `STANDARD_8K_ITEMS`, tags `items=None` as `'items not yet resolved'`, and deduplicates against `fact_filing_index` so the richer 8-K row wins.",
+        "The Filings reader (`dashboards/filings.py::rows_for_company` -> `rows_from_corporate_events`, dated by `filed` fallback `valid_from`) behind Filing Stream, Evidence Ledger, Chain Map, Read-Throughs, Ticker Lookup and the other filings pages: labels every standard SEC item code (`item_words`: `item_label` first, then `STANDARD_8K_ITEMS`), tags `items=None` as `'items not yet resolved'`, and drops a `fact_filing_index` row whose accession an 8-K row already shows.",
         "Ticker Lookup & Scoreboard Episode Drawer (`scoreboard/overlays.py::episode_corporate_events`, dated by `valid_from`): returns every stored 8-K in-window with zero server-side item cut (#9); `items=None` ships honestly as null.",
         "Replay Mirror (`replay/export.py::FACT_TABLES`): exports `fact_corporate_event` and `fact_dilution` to Parquet for `replay/pit.py`. Separately, SPAC Radar (`radar/spac.py`) watches `8-K`/`8-K/A` for known blank-check shells in the EDGAR daily index (Item `1.01` joins DA-class term matching)."
       ],
@@ -521,7 +527,7 @@ window.FLOWCHART_DATA = {
     // Stage 1 -> Stage 3, 4, 5 (from E2 cached submissions via outer-right rails)
     { id: "e_E2_SUCC", from: "E2", to: "SUCC_RD", dashed: true, label: "cached submissions", labelPos: [1060,1244], pts: [[970,76],[970,64],[1572,64],[1572,1244],[360,1244],[360,1334]] },
     { id: "e_E2_SP", from: "E2", to: "SP_SEL", dashed: true, label: "submissions (6-K/8-K)", labelPos: [1120,1648], pts: [[1010,76],[1010,61],[1584,61],[1584,1648],[760,1648],[760,1740]] },
-    { id: "e_E2_CONV", from: "E2", to: "CONV_SCAN", dashed: true, label: "8-K primary docs (seed / library)", labelPos: [960,2208], pts: [[1050,76],[1050,59],[1592,59],[1592,2208],[340,2208],[340,2300]] },
+    { id: "e_E2_CONV", from: "E2", to: "CONV_SCAN", dashed: true, label: "uncalled scanner only", labelPos: [960,2208], pts: [[1050,76],[1050,59],[1592,59],[1592,2208],[340,2208],[340,2300]] },
 
     // Stage 2
     { id: "e_SW_NO", from: "D_SW", to: "NOOP_SW", label: "Disabled", labelPos: [1040,606], pts: [[936,606],[1144,606]] },
@@ -591,7 +597,7 @@ window.FLOWCHART_DATA = {
       name: "Succession 8-K12B -> Predecessor Scan",
       tone: "good",
       dot: "blue",
-      summary: "A successor issuer's `8-K12B` carrying `3.01`/`5.02` is stored on `fact_corporate_event` (`#9`) and displayed in UI, but skipped by event detectors (`SKIP_SUCC`). Meanwhile `_stop_facts` hands it to `run_successor_scan`, which flags an owed link on Admin until the steward appends `security_predecessor`.",
+      summary: "A successor issuer's `8-K12B` carrying `3.01`/`5.02` is stored on `fact_corporate_event` (`#9`) and displayed in UI, but skipped by event detectors (`SKIP_SUCC`). Separately, `_stop_facts` reads the same report from the cached submissions JSON and hands it to `run_successor_scan`, which flags an owed link on Admin until the steward appends `security_predecessor`; from the next pass the lineage legs store the predecessor's filings.",
       steps: ["T1","E1","E2","E3","P0","D_CHG","CLK","DB","D_SW","D_SUCC","SKIP_SUCC","SUCC_RD","D_REL","SUCC_ADM","DB_PRED","DIRECT"],
       edges: ["e_T1_E1","e_E1_E2","e_E2_E3","e_E3_P0","e_P0_CHG","e_CHG_CLK","e_CLK_DB","e_DB_SW","e_DB_DIRECT","e_SW_SUCC","e_SUCC_YES","e_E2_SUCC","e_SUCC_REL","e_REL_ADM","e_ADM_PRED"]
     },
@@ -618,9 +624,9 @@ window.FLOWCHART_DATA = {
       name: "Convertible-Note 8-K -> Dilution",
       tone: "warn",
       dot: "amber",
-      summary: "A convertible senior notes issuance 8-K parsed by `converts.py` (seed fixtures or library scanner; not wired into nightly) appends `ConvertTerms` to `fact_dilution`. `dilution_clock.overhang_pct` computes the overhang once for both the risk signal and the Workbench meter (`#8`).",
-      steps: ["E2","CONV_SCAN","DB_DIL","DIL_SIG","DIRECT"],
-      edges: ["e_E2_CONV","e_CONV_DIL","e_DIL_SIG","e_DIL_DIR"]
+      summary: "The demo seed parses a committed convertible senior notes issuance 8-K with `converts.py` and appends `ConvertTerms` to `fact_dilution` (no nightly leg does). `dilution_clock.overhang_pct` computes the overhang once for both the risk signal and the Workbench meter (`#8`).",
+      steps: ["CONV_SCAN","DB_DIL","DIL_SIG","DIRECT"],
+      edges: ["e_CONV_DIL","e_DIL_SIG","e_DIL_DIR"]
     }
   ],
   dataRows: [
@@ -632,7 +638,7 @@ window.FLOWCHART_DATA = {
     { src: "submissions/CIK<10>.json", raw: "8-K12B / 12G3 / 15D5 + periodic/exit forms", col: "security_predecessor (on steward confirm)", note: "Read in `_stop_facts` (`succession_filings` + `succession_context`) to recommend steward predecessor links; never parses 8-K12B prose.", node: "SUCC_RD" },
     { src: "submissions/CIK<10>.json", raw: "Ordinary 8-K Item 5.03; Form 15 + 45d 8-K items", col: "(run artifact / display only)", note: "`name_change_filings` feeds `rename_probe` (excludes succession forms); `deregistration` pairs Form 15 with items `1.03`/`2.01`/`3.03`/`5.01` or `8-K15D5`.", node: "AUX_MON" },
     { src: "{accession}.txt (8-K body + EX-99.x)", raw: "Split ratio, trading/legal date, call-off, passage", col: "security_split (sec_* columns)", note: "Deterministic extraction (`split_filing.py` + `split_calloff.py`) on items `3.03`/`5.03`/`7.01`/`8.01` or `NULL`; skips `EX-3.x` charter and subsidiary releases.", node: "SP_EXT" },
-    { src: "8-K primary HTML (+ pricing exhibit)", raw: "Principal, coupon, maturity, conversion rate/price, cap call", col: "fact_dilution.terms (jsonb)", note: "Parsed via deterministic regex (`converts.py::parse_convert_terms`); `valid_from = terms.issued_date`. Seed/library path only (not nightly).", node: "CONV_SCAN" }
+    { src: "8-K primary HTML (+ pricing exhibit)", raw: "Principal, coupon, maturity, conversion rate/price, cap call", col: "fact_dilution.terms (jsonb)", note: "Parsed via deterministic regex (`converts.py::parse_convert_terms`); `valid_from = terms.issued_date`. Demo seed only (committed fixtures), never nightly.", node: "CONV_SCAN" }
   ],
   decisionRows: [
     { stage: "Ingest", name: "Onboarding defer (no window)", cond: "Cold name past nightly onboarding cap", out: "Company deferred before `_form8k_leg` runs; otherwise `_form8k_leg` walks full `filings.recent` at 0 extra fetches", dial: "Settings.onboard_nightly_max_names", node: "T1" },
@@ -641,7 +647,7 @@ window.FLOWCHART_DATA = {
     { stage: "Detect", name: "Succession-form exclusion", cond: "`form` in `SUCCESSION_8K_FORMS` (`is_succession_8k`)", out: "Dropped by `event_facts()` before item matching; stays stored and visible (`#9`)", dial: "Fixed by form (#3)", node: "D_SUCC" },
     { stage: "Detect", name: "Policy map & liveness", cond: "Item in `corporate_event_items` for role AND `entry_signal_is_live`", out: "Emits 1 `CORPORATE_RISK` (max-severity headline; severe `>= risk_block_severity` vetoes timing) or 1 `CATALYST` (5.02 FLIP); unmapped (`1.01`) & `NULL` items stay quiet", dial: "CallConfig.corporate_event_items, risk_block_severity", node: "D_ITEM" },
     { stage: "Succession", name: "Predecessor-link relevance", cond: "Unlinked successor: age, prior `PERIODIC_FORMS`, `EXIT_FORMS` / `CARRY_ON_FORMS`, or steward ack", out: "`wrong_direction` stays loud (`recommended=None`); `stale_report`, `own_history`, or acked rows move to Admin quiet fold; owed new rows page once", dial: "Settings.predecessor_link_relevance_days", node: "D_REL" },
-    { stage: "Splits", name: "Split extraction screen", cond: "8-K items `3.03`/`5.03` or `NULL` vs. `7.01`/`8.01` catch-all", out: "Charter/unresolved -> `extract_split_screened` (restatement screen); catch-all -> `extract_split(filed=...)`; both know `known_for` confirmed splits", dial: "Fixed (HISTORICAL_GAP_DAYS)", node: "SP_SEL" },
+    { stage: "Splits", name: "Split extraction screen", cond: "`screen_of`: 8-K items `3.03`/`5.03` or `NULL`, or a 6-K; `7.01`/`8.01` catch-all 8-K; any other form", out: "Restatement screen (`extract_split_screened`); catch-all -> `extract_split(filed=...)`; any other form (Reg A, a stored succession report) -> no screen; all know `known_for` confirmed splits", dial: "Fixed (HISTORICAL_GAP_DAYS)", node: "SP_SEL" },
     { stage: "Splits", name: "Call-off & abstain screen", cond: "`split_calloff.read_sentence` matches, or 0 / >1 operative ratios", out: "Abstains (`CALLED_OFF` / unplaced on artifact); blocks tape confirm for stated ratio; warns/demotes listed splits under call-off rule", dial: "Settings.split_calloff_*", node: "SP_CO" },
     { stage: "Splits", name: "Two-source split match & demote", cond: "Exact ratio + session match across 2 independent sources, not called off or withdrawn", out: "`confirmed` (`<= asof`) or `announced` (future); single source, disagreement, or demote -> `needs_review` on Admin Splits; small vendor-only forward splits auto-set-aside", dial: "Settings.split_distribution_*, split_sec_restate_days, split_legal_date_next_session, split_calloff_demote", node: "SP_DEC" }
   ],
@@ -662,7 +668,8 @@ window.FLOWCHART_DATA = {
   doc: {
     title: "Form 8-K family processing flowchart",
     lead: [
-      "End-to-end processing of the SEC Form 8-K family (`8-K`, `8-K/A`, `8-K12B`, `8-K12B/A`, `8-K12G3`, `8-K12G3/A`, `8-K15D5`, `8-K15D5/A`) across all four platform pipelines: the zero-fetch item-code tape (`fact_corporate_event`) feeding `corporate_risk` and `corporate_catalyst`, nightly succession and predecessor-link scans (`security_predecessor`), full-submission stock-split extraction and call-off guards (`security_split`), and convertible-note term parsing (`fact_dilution` and `dilution_clock`). The machine runs the item-tape leg, stop-facts reads, succession scan, and split detection on the nightly pass and onboarding jobs; stewards ratify predecessor links and split reviews on Admin; the operator runs repair and backfill CLIs; users see results on calls, filings dashboards, Ticker Lookup, and the Scoreboard drawer. Read this companion alongside the interactive visual flowchart in [form-8k.html](./form-8k.html) and the owning docs (`docs/FILINGS.md`, `docs/DETECTORS.md`, `docs/DATA_SOURCES.md`, `docs/CALL_LOGIC.md`)."
+      "End-to-end processing of the SEC Form 8-K family (`8-K`, `8-K/A`, `8-K12B`, `8-K12B/A`, `8-K12G3`, `8-K12G3/A`, `8-K15D5`, `8-K15D5/A`) across all four platform pipelines: the zero-fetch item-code tape (`fact_corporate_event`) feeding `corporate_risk` and `corporate_catalyst`, nightly succession and predecessor-link scans (`security_predecessor`), full-submission stock-split extraction and call-off guards (`security_split`), and convertible-note term parsing (`fact_dilution` and `dilution_clock`). The machine runs the item-tape leg, stop-facts reads, succession scan, and split detection on the nightly pass and onboarding jobs; stewards ratify predecessor links and split reviews on Admin; the operator runs repair and backfill CLIs; users see results on calls, filings dashboards, Ticker Lookup, and the Scoreboard drawer. Read this companion alongside the interactive visual flowchart in [form-8k.html](./form-8k.html) and the owning docs (`docs/FILINGS.md`, `docs/DETECTORS.md`, `docs/DATA_SOURCES.md`, `docs/CALL_LOGIC.md`).",
+      "Where it reaches a call and where it is display only: the Overview's first bullets. An ordinary 8-K reaches a call through `corporate_risk` (a severe item withholds its member on timing, a moderate one trims confidence) and, if switched on, `corporate_catalyst` (a Key-1 conviction that arms only with a Key-2 confirmation). A split 8-K reaches a call only through the confirmed split's effect on the bars, and a succession report only through the predecessor link the steward confirms. Neighboring steps: the shared submissions read and filing index in [submissions-json.md](./submissions-json.md), the other lineage legs in [form-4-and-4a.md](./form-4-and-4a.md) and [schedule-13d-13g.md](./schedule-13d-13g.md), the Form 15 and Form 25 evidence in [form-25-and-15.md](./form-25-and-15.md), the split list's other sources in [periodic-filings.md](./periodic-filings.md), the SPAC radar in [daily-index.md](./daily-index.md), SEC's ticker map in [sec-ticker-files.md](./sec-ticker-files.md), and the call rules in `docs/CALL_LOGIC.md`."
     ],
     dataColumn: "Stored column or target",
     access: {
@@ -736,12 +743,15 @@ window.FLOWCHART_DATA = {
       "`corporate_catalyst` stays parked off by default and covers Item `5.02` only; Item `1.01` is stored on `fact_corporate_event` for recall and display but fires nothing because many `1.01` filings are financing agreements rather than bullish commercial deals.",
       "`fact_corporate_event` stores item codes only, never located document passages; readers link to the EDGAR filing-index URL for human inspection.",
       "An `8-K/A` is stored as its own accession row; current existence-based detectors do not double-count it, so any future cadence-counting reader over `fact_corporate_event` must deduplicate amendments and read through `event_facts()`.",
-      "Convertible-note 8-K parsing (`ingest/edgar/converts.py`) is not wired into the nightly `_ingest_one` loop; only `pipeline/seed.py` currently writes `fact_dilution`, and `discover_convert_issuance` is an on-demand library scanner tuned to standard convertible senior notes phrasing.",
+      "Convertible-note 8-K parsing (`ingest/edgar/converts.py`) is not wired into any nightly, onboarding or repair path; only the demo seed (`pipeline/seed.py`) writes `fact_dilution`, so `dilution_clock` fires only for a seeded name. `discover_convert_issuance` has no caller outside its tests.",
+      "The split reader's tape path admits a stored succession report carrying a split item and reads it with no restatement screen (`screen_of` returns `SCREEN_NONE` for a form outside `8-K`/`8-K/A`/`6-K`).",
+      "The Thesis Gardener's lifecycle read walks every 8-K-family form, succession reports included, so a successor's own report carrying Item `5.01` raises a `merger_close_8k` alert (display only).",
       "Split call-off detection ignores postponements and adjournments by design, and requires a split mention near the cue in the same sentence.",
       "A malformed `filed` string in `submissions/CIK<10>.json` raises `ValueError` in `date.fromisoformat` inside `ingest_form8k`, rolling back only `_form8k_leg` into `leg_errors`."
     ],
     related: [
       "- Interactive flowchart: [form-8k.html](./form-8k.html)",
+      "- Neighboring charts: [submissions-json.md](./submissions-json.md) (the shared submissions read and filing index), [form-4-and-4a.md](./form-4-and-4a.md) and [schedule-13d-13g.md](./schedule-13d-13g.md) (the other lineage legs), [form-25-and-15.md](./form-25-and-15.md) (tape health), [periodic-filings.md](./periodic-filings.md) (the split list's other filings), [daily-index.md](./daily-index.md) (the SPAC radar), [sec-ticker-files.md](./sec-ticker-files.md) (the ticker map)",
       "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",
       "- Owning repo docs: `docs/FILINGS.md`, `docs/DETECTORS.md`, `docs/DATA_SOURCES.md`, `docs/INGEST.md`, `docs/CALL_LOGIC.md`, `docs/ADMIN.md`, `docs/INVARIANTS.md`"
     ]

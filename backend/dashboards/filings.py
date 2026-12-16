@@ -317,8 +317,8 @@ def item_words(code: str) -> str:
 
 
 def rows_from_corporate_events(facts: Iterable[Mapping[str, Any]], who: Who) -> list[FilingRow]:
-    """One row per 8-K / 8-K/A filing: the items with their labels, ``NULL`` items tagged "items not yet
-    resolved" (the filing is stored, its item codes are not parsed yet)."""
+    """One row per 8-K-family filing, succession reports included: the items with their labels,
+    ``NULL`` items tagged "items not yet resolved" (stored, item codes not parsed yet)."""
     out: list[FilingRow] = []
     for f in facts:
         filed = _day(f.get("filed")) or _day(f.get("valid_from"))
