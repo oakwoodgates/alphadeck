@@ -20,12 +20,11 @@ WORKSPACE_HEADER = "X-Alphadeck-Workspace"
 
 
 def get_workspace(request: Request, user: CurrentUser = Depends(require_user)) -> UUID:
-    """The workspace a request reads and writes: the signed-in caller's own (``user.workspace_id``).
+    """The workspace a request reads and writes: the caller's own (``user.workspace_id``).
 
-    The SYSTEM principal (the cron's dashboard warm-up, ``app.auth.SYSTEM_USER``) has no workspace of its own: it
-    names one per request in the ``X-Alphadeck-Workspace: <uuid>`` header, honored ONLY for that principal (every
-    other caller's header is ignored, so a user can never read another workspace by sending it). A system request
-    on a workspace-scoped route without a well-formed header answers 400 naming the header."""
+    Only the system principal, which has no workspace, names one in the ``X-Alphadeck-Workspace``
+    header; any other caller's header is ignored. A system request without a well-formed header
+    answers 400."""
     if user.principal != "system":
         return user.workspace_id
     raw = request.headers.get(WORKSPACE_HEADER)
@@ -58,69 +57,58 @@ def get_thesis_or_404(
 
 
 def get_llm_client() -> LLMClient:
-    """The live LLM client for the FLAG-explanation drafter. Overridden in tests with a fake (no network,
-    no key). Live by default, but fail-open: with no ``ANTHROPIC_API_KEY`` set, every call degrades to
-    no-explanation rather than erroring (the absence of a key is the feature's off switch)."""
+    """The live LLM client for the flag-explanation drafter. Overridden in tests with a fake;
+    fail-open (no ``ANTHROPIC_API_KEY``: no explanation)."""
     return seam_client("flag")
 
 
 def get_decompose_client() -> LLMClient:
-    """The live LLM client for the narrative→chain DECOMPOSE seam (Slice 5b) — the Sonnet sibling to
-    ``get_llm_client``, on its OWN dials (``llm_decompose_*``) so the Haiku flag drafter is undisturbed.
-    Overridden in tests with a fake; fail-open by contract (no ``ANTHROPIC_API_KEY`` -> the draft endpoint
-    returns an empty draft and hand-authoring is untouched)."""
+    """The live LLM client for the narrative-to-chain decompose seam, on its own dials
+    (``llm_decompose_*``). Overridden in tests with a fake; fail-open (no ``ANTHROPIC_API_KEY``: the
+    draft endpoint returns an empty draft)."""
     return seam_client("decompose")
 
 
 def get_research_client() -> LLMClient:
-    """The live LLM client for the narrative→chain RESEARCH pass (Slice 1) — on its OWN dials
-    (``llm_research_*``, default Opus) so the Sonnet decompose + Haiku flag seams are undisturbed. Overridden in
-    tests with a fake; fail-open by contract (no ``ANTHROPIC_API_KEY`` -> the research pass is skipped and the
-    draft degrades to the recall-only decompose, never an error)."""
+    """The live LLM client for the narrative-to-chain research pass, on its own dials
+    (``llm_research_*``). Overridden in tests with a fake; fail-open (no ``ANTHROPIC_API_KEY``: the
+    research pass is skipped)."""
     return seam_client("research")
 
 
 def get_edgar_client() -> EdgarClient:
-    """The EDGAR client for the EDGAR-first discovery (Slice 4b). Live by default (cache-first + polite +
-    declared User-Agent, like the extract seam's inline client), overridden in tests with a fake EFTS client.
-    Discovery is fail-open: any EFTS trouble degrades to an empty universe inside ``run_discovery`` — the draft
-    then falls back to the recall-only decompose, never a 5xx."""
+    """The live EDGAR client for EDGAR-first discovery; overridden in tests with a fake EFTS client.
+    """
     return EdgarClient(allow_live=True)
 
 
 def get_platform_sec_client() -> EdgarClient:
-    """The SEC client for the steward's "Extract now" (``POST /admin/platform-values/{id}/extract``, V2 W4d).
+    """The SEC client for the steward's "Extract now" (``POST
+    /admin/platform-values/{id}/extract``).
 
-    Built on the RECURRING dial (``RECURRING_CACHE_TTL_S``, the same client background extraction uses), so the
-    large companyfacts file is a filing-gated key: a click re-reads the cached copy unless the company filed
-    something since, instead of re-downloading it each time (the interactive 12-hour dial would refetch it once
-    its copy is half a day old). Its live requests ride the recurring lane of the one global SEC budget. Live,
-    cache-first, polite, with the declared User-Agent; overridden in tests with a fake (no network).
+    Built on the recurring cache dial (``RECURRING_CACHE_TTL_S``), so a click re-reads the cached
+    companyfacts file instead of re-downloading it each time. Overridden in tests with a fake.
     """
     return EdgarClient(allow_live=True, cache_ttl_s=RECURRING_CACHE_TTL_S)
 
 
 def get_keyword_client() -> LLMClient:
-    """The live LLM client for the thesis→keyword generator (discovery Slice 2a) — on its OWN cheap dials
-    (``llm_keyword_*``, default Haiku, no web search) so the other seams are undisturbed. Overridden in tests
-    with a fake; fail-open by contract (no ``ANTHROPIC_API_KEY`` -> no EFTS keywords -> the caller degrades to
-    the tail-sweep / hand-authoring)."""
+    """The live LLM client for the thesis-to-keyword generator, on its own dials
+    (``llm_keyword_*``). Overridden in tests with a fake; fail-open (no ``ANTHROPIC_API_KEY``: no
+    keywords)."""
     return seam_client("keyword")
 
 
 def get_tier_rec_client() -> LLMClient:
-    """The live LLM client for the tier RECOMMENDER (INVARIANT #10) — on its OWN cheap Haiku dials
-    (``llm_tier_rec_*``, no web search) so the keyword / flag / decompose seams are undisturbed. Overridden in
-    tests with a fake; fail-open by contract (no ``ANTHROPIC_API_KEY`` -> ``recommend_tiers`` returns ``[]`` ->
-    the chips render with no recommendation, exactly as today)."""
+    """The live LLM client for the tier recommender (invariant 10), on its own dials
+    (``llm_tier_rec_*``). Overridden in tests with a fake; fail-open (no ``ANTHROPIC_API_KEY``: no
+    recommendation)."""
     return seam_client("tier_rec")
 
 
 def get_purity_client() -> LLMClient:
-    """The live LLM client for the PURITY-ESTIMATE drafter (SURFACE 1b) — on its OWN cheap Haiku dials
-    (``llm_purity_*``, no web search) so the other seams are undisturbed. Overridden in tests with a fake;
-    fail-open by contract (no ``ANTHROPIC_API_KEY`` -> ``propose_purity`` returns ``None`` -> the purity
-    candidate stays today's HUMAN: located, no value, the operator authors it)."""
+    """The live LLM client for the purity-estimate drafter, on its own dials (``llm_purity_*``).
+    Overridden in tests with a fake; fail-open (no ``ANTHROPIC_API_KEY``: no proposed value)."""
     return seam_client("purity")
 
 

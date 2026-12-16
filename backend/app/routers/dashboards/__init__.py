@@ -1,12 +1,10 @@
-"""The Dashboards API seam (``docs/DASHBOARDS.md``): one ``/dashboards`` router that mounts each
-dashboard's own router. Display only: every route here READS; ``tests/dashboards/test_isolation.py`` keeps
-it free of SQL writes, the LLM and notifications.
+"""The Dashboards API seam (``docs/DASHBOARDS.md``): one ``/dashboards`` router that mounts
+each dashboard's own router. Display only: every route here reads;
+``tests/dashboards/test_isolation.py`` keeps it free of SQL writes, the LLM and notifications.
 
-Self-registering (rule 8): every module in THIS package that defines a module-level ``router`` (an
-``APIRouter`` with ``prefix="/<slug>"``, its compute in ``backend/dashboards/<slug>.py``) is mounted, in
-sorted module-name order, so adding a dashboard edits no shared line here and cutting one is deleting its
-module (and a contract regen). A module without a ``router`` (a shared helper) is skipped. Each dashboard's
-wire models live in its own module, NOT ``app/schemas_api.py``.
+Self-registering (rule 8): every module in this package that defines a module-level
+``router`` is mounted, in sorted module-name order, so adding a dashboard edits no shared
+line here. A module without a ``router`` (a shared helper) is skipped.
 """
 
 from __future__ import annotations

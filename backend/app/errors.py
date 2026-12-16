@@ -1,30 +1,9 @@
-"""The API's ERROR CONTRACT (security hardening PR 2, docs/SECURITY.md §Errors): what a failed request answers.
+"""The API's error contract (docs/SECURITY.md, Errors): what a failed request answers.
 
-An error the code did not word itself never reaches a plain user's screen. Every failure answers a FIXED sentence
-for its class plus a short REFERENCE id (``Reference 1a2b3c4d.``); the exception, with that id, goes to the log
-(logger ``alphadeck.errors``), so a user who quotes the reference can be matched to the traceback. No SQL, column
-value, file path or upstream (SEC, vendor, LLM) text is in the body.
-
-A STEWARD (super admin) still sees the underlying error on screen (operator decision 2026-11-12): after the
-sentence and the reference comes ``Detail: <ExceptionClass>: <message>``. The caller is known from
-``request.state.caller`` (set by ``note_caller`` on every gated router) or passed to ``fail`` by the route; an
-unknown caller (the open login route, or a failure before the gate ran) is treated as a plain user.
-
-The global handlers (``install``):
-
-- psycopg ``DataError`` (a NUL character, a number or date out of range) -> 422
-- ``UniqueViolation`` (and any other integrity conflict) -> 409; ``CheckViolation`` / ``ForeignKeyViolation`` /
-  ``NotNullViolation`` -> 422
-- ``ProgramLimitExceeded`` (a value too large for an index row) -> 413
-- ``QueryCanceled`` / ``LockNotAvailable`` (a timeout, ``db.session.connect_request``) -> 503 with ``Retry-After``;
-  any other ``OperationalError`` (cannot connect, too many clients) -> 503 with ``Retry-After``
-- any other exception -> 500
-- FastAPI's request-validation 422 keeps its list shape (``loc`` / ``msg`` / ``type``) but never echoes the caller's
-  ``input`` (which can be megabytes) or a documentation ``url``.
-
-An explicit mapping in a route (``except ... raise HTTPException``) runs first and keeps winning; these handlers only
-see what a route did not handle. A route that wants the same contract for an exception it catches (an upstream
-fetch, a file read) raises ``fail(status, sentence, exc, user=...)``.
+Every unhandled failure answers a fixed sentence for its class plus a reference id; the exception is
+logged under that id. No SQL, value, path or upstream text is in the body. A steward also sees the
+exception class and message; an unknown caller counts as a plain user. ``install`` registers the
+handlers; a route that catches an exception raises ``fail(...)`` for the same contract.
 """
 
 from __future__ import annotations
@@ -62,25 +41,24 @@ SENTENCES: dict[str, str] = {
     # A background job's unexpected failure, shown on its poll (workbench/draft_jobs.py, workbench/ingest_jobs.py).
     "draft": "The draft failed on the server. Try again, and quote the reference if it keeps happening.",
     "fetch": "The data fetch failed on the server. Try again, and quote the reference if it keeps happening.",
-    # Every password-check slot stayed taken (app.auth.password_check_slot, security PR 5): sign-in and
+    # Every password-check slot stayed taken (app.auth.password_check_slot): sign-in and
     # change-password answer 503 with Retry-After. No reference: nothing failed, the server is busy.
     "signin_busy": "Sign-in is busy. Try again in a moment.",
 }
 
 
-# V2 W1a (docs/TENANT_SCOPES.md): the Workbench's company-catalyst form is retired on the v2 branch (409; company
-# catalysts are platform data and move to the thesis's catalyst list), and only a steward sets a share count or a
-# cash/burn value by hand (403; the value is the platform's, for every workspace). Complete sentences: shown as is.
+# (docs/TENANT_SCOPES.md) The Workbench's company-catalyst form is retired (company catalysts are
+# platform data), and only a steward sets a share count or a cash/burn value by hand (the value is
+# shared by every workspace). Complete sentences: shown as is.
 CATALYST_FORM_RETIRED = "Company catalysts move to the thesis's catalyst list in V2; this form is retired on this branch."
 STEWARD_SETS_PLATFORM_VALUE = (
     "Only a steward can set a share count or cash/burn value. It is shared by every workspace."
 )
 
 
-# V2 W2c (docs/PLATFORM_VALUES.md): the steward's platform-value actions (``platform_values.steward``). One fixed
-# sentence per refusal ``kind``; the status comes from the exception's class (``PlatformValueConflict`` 409,
-# ``PlatformValueInvalid`` 422). The detail a steward sees after the sentence names the dates and the filing (a
-# correction's refusal names the date that blocks it). Complete sentences: shown as is.
+# (docs/PLATFORM_VALUES.md) The steward's platform-value actions (``platform_values.steward``). One
+# fixed sentence per refusal ``kind``; the status comes from the exception's class
+# (``PlatformValueConflict`` 409, ``PlatformValueInvalid`` 422). Complete sentences: shown as is.
 PLATFORM_VALUE_NOT_FOUND = "There is no such company, candidate or decision."
 PLATFORM_VALUE_SENTENCES: dict[str, str] = {
     # 422: the request cannot be stored
@@ -132,7 +110,7 @@ PLATFORM_VALUE_SENTENCES: dict[str, str] = {
     "stale_reopen_of_reopen": "A reopen cannot be reopened. Record a new reason instead.",
     "stale_not_standing": "Only the company's standing row can be reopened.",
 }
-# V2 W4d: "Extract now" refusals, before anything is fetched or written.
+# "Extract now" refusals, before anything is fetched or written.
 PLATFORM_VALUE_NO_CIK = "This company has no CIK, so its SEC filings cannot be read. Resolve its CIK first. Nothing was fetched."
 PLATFORM_VALUE_FUND = "This is a fund: its share count comes from the fund's own filings, not this extraction. Nothing was fetched."
 
@@ -157,10 +135,9 @@ SHARE_AUDIT_OLD_CODE = (
 SCHEDULE_SETTING_MALFORMED = "The server's nightly schedule setting is malformed, so the schedule cannot be read. A steward needs to fix it."
 
 
-# V2 W5b (docs/VALUE_FLAGS.md): a user's flag on a platform value (``platform_values.flags``). One fixed
-# sentence per refusal ``kind``; the status comes from the exception's class (``FlagConflict`` 409, ``FlagInvalid``
-# 422, ``FlagNotFound`` 404). Another user's flag is "no such flag", exactly like an unknown id. The steward's kinds
-# (close / reopen) are W5c's routes. Complete sentences: shown as is.
+# (docs/VALUE_FLAGS.md) A user's flag on a platform value (``platform_values.flags``). One fixed
+# sentence per refusal ``kind``; the status comes from the exception's class (``FlagConflict`` 409,
+# ``FlagInvalid`` 422, ``FlagNotFound`` 404). Complete sentences: shown as is.
 VALUE_FLAG_STEWARD = "The steward corrects values on the company page. A flag is for users."
 VALUE_FLAG_NOT_FOUND = "There is no such flag."
 VALUE_FLAG_SENTENCES: dict[str, str] = {

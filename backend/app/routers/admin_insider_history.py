@@ -1,21 +1,10 @@
-"""The Admin "Insider history flags" card — the steward's INSIDER HISTORY data flag (migration 0226), every action
-with an exact, visible inverse (WB#1).
+"""The steward's insider-history data flag, every action with an exact inverse (WB#1).
 
-The case: an issuer with one SEC CIK and several listed stocks (tracking stocks). The Form 4 leg stores every
-Form 4 of the CIK under each ingested security of it, so one stock's insider history holds the other stocks' trades
-until they split off. The steward records the company (its ticker), the CUTOFF (rows dated before it are in doubt)
-and a short note. Every reader of that history then shows it, grayed and labeled, never hidden
-(``domain/insider_history_flag.py``): the data flags (``insider_history_mixed``), the filings rows' tag, Ticker
-Lookup and the Scoreboard chart's insider chips. Nothing here changes a call, a detector or a stored fact.
-
-- ``GET /admin/insider-history-flags`` — every set row, standing first, then the undone ones (grayed, with "Set
-  again": WB#2).
-- ``POST /admin/insider-history-flags`` — set one: ``{ticker, cutoff, note}``. 404 no company with that ticker;
-  409 one already stands (undo it first); 422 a blank note.
-- ``POST /admin/insider-history-flags/{flag_id}/undo`` — append the inverse. 404 unknown flag; 409 already undone.
-
-Mounted behind the steward gate (``app/main.py``). Each write runs in one transaction under the master row's lock,
-names the steward who made it and stamps the company so cached pages recompute.
+For an issuer whose one CIK has several listed stocks, each stock's stored insider history holds the
+others' trades. The steward records the company, a cutoff (rows before it are in doubt) and a note;
+readers then show those rows grayed and labeled, never hidden (``domain/insider_history_flag.py``).
+Nothing here changes a call or a stored fact. Each write is one transaction under the master row's
+lock.
 """
 
 from __future__ import annotations

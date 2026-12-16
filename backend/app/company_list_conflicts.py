@@ -1,18 +1,10 @@
-"""The company-list CONFLICTS read model (S28): the changes the weekly refresh did not apply because another
-company holds the ticker (``securities/master_refresh.py`` rule 4), as the Admin "Company list conflicts" card
-and ``get_admin_status(section="master_refresh")`` read them.
+"""Read model of the company-list conflicts: changes the refresh did not apply because another
+company holds the ticker, for the Admin card and ``get_admin_status(section="master_refresh")``.
 
-Read-only, like every Admin read (docs/ADMIN.md, "Rules of the page"): the rows are the newest FINISHED run
-artifact's own record (``pipeline.populate_master.latest_finished_master_run``), overlaid with a live look at the
-same rows: the master's current ticker and CIK, the live cards holding them (any workspace, counted, never named),
-each row's last stored bar, the nightly successor-CIK scan the status read already built (T7), and the steward's
-own actions (S28 PR 2, ``repositories/company_list_repo.py``): an active acknowledgment of the conflict's key and a
-standing steward rename of its row. Nothing here writes; the card's buttons post to
-``app/routers/admin_company_list.py``.
-
-``reading`` is a deterministic label from exact identifiers (invariant 11), for display only. It never decides a
-mapping and never feeds a call. ``rename_offer`` says where the steward may apply the refresh's own rename
-(``rename_refusal`` states why not, for the route's 409).
+Read-only. Rows are the newest finished run artifact's record, overlaid with a live read: current
+ticker and CIK, live cards (counted across workspaces, never named), last stored bar, the successor
+scan and the steward's acknowledgments and renames. ``reading`` is a display label from exact
+identifiers (invariant 11); it never decides a mapping or feeds a call.
 """
 
 from __future__ import annotations
@@ -123,8 +115,8 @@ class _Live:
 def _successors(
     repairs: AdminPriceRepairsOut | None,
 ) -> dict[tuple[UUID, str], AdminConflictSuccessorOut]:
-    """``(holder security id, successor CIK) -> its T7 state``, from the price-repairs read the status already
-    built: a recommendation waiting, or a standing Adopt. CIK EQUALITY only (invariant 11)."""
+    """``(holder security id, successor CIK) -> its successor state`` from the price-repairs read:
+    ``recommended`` or ``adopted``. CIK equality only (invariant 11)."""
     out: dict[tuple[UUID, str], AdminConflictSuccessorOut] = {}
     if repairs is None:
         return out
@@ -212,12 +204,10 @@ def standing_renames_out(conn: psycopg.Connection) -> list[AdminTickerChangeOut]
 def rename_refusal(
     c: AdminMasterConflictOut, *, live_ok: bool, today: date | None = None
 ) -> str | None:
-    """Why the steward may NOT apply this conflict's rename now, or ``None`` when it is offered. The rule (S28
-    PR 2): only a ``rename`` the refresh left because every holder is a row whose CIK SEC's file no longer lists
-    (reading ``held_by_delisted_row``: no holder in a live basket, none renamed by that run, no successor-scan
-    match), read with the live overlay, with our row and every holder where the run saw them, and no holder
-    carrying a live tape of its own (a stored bar within ``tape_stale_days``: that feed may be the new company's
-    already, or its own). Every other reading leaves the rename to the refresh or to another tool.
+    """Why the steward may NOT apply this conflict's rename now (the route's 409), or ``None`` when
+    it is offered. Offered only for a ``rename`` reading ``held_by_delisted_row`` with a readable
+    live overlay, our row and every holder where the run saw them, and no holder with a stored bar
+    within ``tape_stale_days``.
     """
     if c.kind != "rename" or c.security_id is None or not c.old_ticker:
         return "only a rename the refresh left can be applied"
@@ -252,10 +242,10 @@ def conflicts_out(
     doc: Mapping[str, Any] | None,
     repairs: AdminPriceRepairsOut | None = None,
 ) -> tuple[list[AdminMasterConflictOut], str | None]:
-    """``(the run's conflicts with the live overlay, why the overlay could not be read or None)``. ``doc`` is the
-    newest finished run artifact (``None`` = none yet: no rows). SELECTs only, in the caller's transaction; a fault
-    in the live read costs the overlay, never the rows. Order: the OWED rows first (touching a live basket, neither
-    acknowledged nor renamed), then the run's own order."""
+    """``(the run's conflicts with the live overlay, why the overlay failed or None)``. ``doc`` is
+    the newest finished run artifact (None: no rows). A fault in the live read costs the overlay,
+    never the rows. Owed rows (touching a live basket, neither acknowledged nor renamed) come first,
+    then the run's order."""
     plan = (doc or {}).get("plan") or {}
     raw = [c for c in plan.get("conflicts") or [] if isinstance(c, dict) and c.get("ticker")]
     if not raw:

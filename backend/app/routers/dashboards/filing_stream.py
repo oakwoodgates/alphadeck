@@ -1,11 +1,9 @@
-"""The Filing Stream dashboard's API (``docs/dashboards/filing-stream.md``): one card's names' filing-derived facts
-as a dated stream, newest day first, at the as-of dial. It READS the cards that existed by the as-of
-(``dashboards/baskets.py``), the picked card's roster as of the as-of (``thesis_repo.get_asof``) and every roster
-company's rows through the shared filing reader (``dashboards/filings.py``: the point-in-time view plus the Form
-4/A SELECT, both on the request's ``serve_view(asof)`` pair), then hands them to the pure compute in
-``dashboards/filing_stream.py``. The 365-day rows are computed once per (card, clock, as-of) in the shared
-dashboard cache (``dashboards/cache.py``, ``docs/DASHBOARDS.md`` rule 7); the window is sliced per request. Its
-wire models live here, not in ``app/schemas_api.py`` (rule 8).
+"""The Filing Stream dashboard's API (``docs/dashboards/filing-stream.md``): one card's names'
+filing-derived facts as a dated stream, newest day first, at the as-of dial. It reads the
+card's roster as of the as-of and every roster company's rows through
+``dashboards/filings.py``, then hands them to the pure compute in
+``dashboards/filing_stream.py``. The rows are cached per (card, clock, as-of)
+(``docs/DASHBOARDS.md`` rule 7); the window is sliced per request.
 """
 
 from __future__ import annotations
@@ -228,10 +226,9 @@ def read_inputs(
     *,
     workspace: UUID,
 ) -> StreamInputs:
-    """The heavy read the cache holds: the card's roster as of the as-of (``baskets.cards_as_of``'s rule for one
-    card: the live view reads today's roster, a past view the latest snapshot by ``known_at``, today's roster
-    standing in before the first one), then every roster company's rows for the 365-day window (Context and
-    Bench included: the toggle is sliced on the page) through the shared reader."""
+    """The heavy read the cache holds. The live view reads today's roster; a past view reads
+    the latest snapshot by ``known_at``, with today's roster standing in before the first one.
+    Context and Bench companies are read too: the toggle is sliced on the page."""
     if known_at is None:
         card, fallback = thesis_repo.get(conn, thesis_id, workspace=workspace), False
     else:

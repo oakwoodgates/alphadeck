@@ -1,20 +1,9 @@
-"""The Admin "Model routing" tab (migration 0237; ``docs/DATA_FLOW.md``, "Switching a seam's provider or model"):
-which provider and model each LLM seam runs on, and the steward's switch, each with its inverse (WB#1).
+"""The Admin "Model routing" tab (docs/DATA_FLOW.md, "Switching a seam's provider or model"): which
+provider and model each LLM seam runs on, and the steward's switch, each with its inverse (WB#1).
 
-- ``GET    /admin/llm/routes`` — every seam: its env default, the steward's route in force (who, when, why), what
-  runs now, whether that provider has a key (a boolean only) and can run the seam; the registered providers; and
-  the recent history across seams.
-- ``PUT    /admin/llm/routes/{seam}`` — route the seam to a provider and model (and optionally a ceiling): checks
-  the model id with the provider first; a "not found" answer is refused, any other outcome appends a row that
-  stores it.
-- ``POST   /admin/llm/routes/{seam}/check`` — check a model id with its provider (the one named, or what the seam
-  runs on now). Writes nothing.
-- ``DELETE /admin/llm/routes/{seam}`` — use the env default again: appends a clearing row. It deletes nothing.
-
-Each write answers the whole tab. Steward only (mounted with ``require_super_admin`` in ``app/main.py``).
-Platform-wide configuration (``llm_seam_route`` is ``platform`` in ``domain.scopes.UNSCOPED_TABLES``), never a
-workspace's. No route here calls a model: the model check is one GET of a provider's models listing, made only by
-the check route and the save. The resolver every seam client goes through is ``app.llm_routing``.
+A switch is checked with the provider first and refused only on "not found"; a clear appends a row.
+Each write answers the whole tab. Platform-wide, never a workspace's. No route here calls a model:
+the check is one GET of the provider's models listing.
 """
 
 from __future__ import annotations

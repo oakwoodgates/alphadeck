@@ -1,14 +1,9 @@
-"""The Ticker Lookup dashboard's API (``docs/dashboards/ticker-lookup.md``): what the platform holds about ONE company
-at the as-of. Two GETs: ``/resolve?t=`` turns a typed ticker into a ``security_id`` (the master's exact ticker, else
-a former ticker on request), and ``/{security_id}?asof=`` returns the whole page. It READS the master identity, the
-counted cards with their rosters as of the as-of (``dashboards/baskets.py``), the ``calls`` log rows of the cards the
-company sits on, the company's readings through the same point-in-time view the Cockpit builds
-(``baskets.per_company``: the request's one ``serve_view(asof)`` pair is threaded into every read), its filings
-(the shared reader, ``dashboards/filings.py``) and the operator's decision log, then hands them to the pure compute
-in ``dashboards/ticker_lookup.py``. The page is computed once per (company, clock, as-of) in the shared dashboard
-cache (``dashboards/cache.py``, ``docs/DASHBOARDS.md`` rule 7); the filings window toggle is the page's. Its wire
-models live here, not in ``app/schemas_api.py`` (rule 8). Display only: SELECTs and point-in-time reads, no write,
-no LLM, no ``call_for_thesis``.
+"""The Ticker Lookup dashboard's API (``docs/dashboards/ticker-lookup.md``): what the
+platform holds about one company at the as-of. ``/resolve?t=`` turns a typed ticker into a
+``security_id``; ``/{security_id}?asof=`` returns the page. It reads the identity, the
+rosters, the ``calls`` rows of the cards the company sits on, its readings, filings and
+decisions, then hands them to the pure compute in ``dashboards/ticker_lookup.py``. The heavy
+read is cached per (company, clock, as-of). Display only: no write, no LLM, no live call.
 """
 
 from __future__ import annotations
@@ -230,10 +225,10 @@ def read_decisions(
 def read_archived(
     conn: psycopg.Connection, sid: UUID, asof: date, known_at: datetime | None, *, workspace: UUID
 ) -> list[Thesis]:
-    """The archived cards that existed by the as-of AND hold the company in their roster then (the counted cards'
-    rule: ``get_asof``, today's roster standing in before the first snapshot). The SQL only NARROWS which archived
-    cards are loaded (an archived card whose live roster and every roster snapshot lack the company cannot hold it);
-    ``sits_on`` on the roster as of the as-of is the page's rule."""
+    """The archived cards that existed by the as-of, read as of ``known_at``. The SQL only
+    narrows which archived cards are loaded (one whose live roster and every snapshot lack the
+    company cannot hold it); whether the company sits on one is decided by the caller. A card
+    with no ``created_at`` is kept."""
     with conn.cursor() as cur:
         cur.execute(
             "SELECT t.id FROM thesis t WHERE t.archived_at IS NOT NULL AND t.tenant_id = %(ws)s AND ("
@@ -359,11 +354,10 @@ def read_lookup(
     *,
     workspace: UUID,
 ) -> Lookup:
-    """The heavy read the cache holds. ``known_at`` + ``clock`` are the request's ``serve_view(asof)`` pair,
-    threaded into the counted cards' rosters, the price flags, the point-in-time view and the filings alike.
-    The cards that exclude the company, the cards' catalysts and the decision log are NOT in it: they are
-    written without moving the cache's generation (no roster snapshot), so ``read_live_entries`` reads them on
-    every request and ``with_live_entries`` lays them in (operator decision 2026-11-04). They ride empty here.
+    """The heavy read the cache holds, on the request's ``known_at`` + ``clock``. The cards
+    that exclude the company, the cards' catalysts and the decision log ride empty here: they
+    are written without moving the cache's generation, so ``read_live_entries`` reads them on
+    every request. 404 for an unknown company.
     """
     me = read_identity(conn, security_id)
     if me is None:
@@ -466,11 +460,10 @@ def read_live_entries(
     workspace: UUID,
     decisions_asof: date | None = None,
 ) -> tuple[list[Excluded], tuple[CardCatalyst, ...], list[DecisionRow]]:
-    """What is read live on every request: the counted cards that exclude the company, the catalysts of the cards
-    it counts on and the operator's decisions on it. The counted cards (names, rosters) come from the shared
-    cached read (a roster edit moves its generation); their entries and the decision log are read now.
-    ``known_at`` gates the decisions exactly as before (a fill logged after a past view's instant is not there),
-    and ``origin`` is where the catalysts' "passed" counts from (F2); the as-of when none."""
+    """What is read on every request: the counted cards that exclude the company, the
+    catalysts of the cards it counts on and the decisions on it. The counted cards come from
+    the shared cached read. ``known_at`` gates the decisions; ``origin`` is where the
+    catalysts' "passed" counts from, the as-of when None."""
     counted = cached(
         conn,
         SLUG,
@@ -565,11 +558,9 @@ def indicator_floor(asof: date, points: int, window: int, timeframe: str) -> dat
 
 
 def last_week_complete(last_bar: date | None, asof: date) -> bool | None:
-    """Is the week of the last bar finished at ``asof``? Yes when the last bar is its week's final session (the
-    next session, ``action_day`` on the session calendar with NYSE closures, falls in a later week: a week whose
-    Friday is a market holiday ends on its Thursday), or when the as-of itself is in a later week than the last
-    bar. Otherwise partial: a Friday as-of whose own bar is not stored yet leaves its week unfinished. ``None``
-    with no bar."""
+    """Is the week of the last bar finished at ``asof``? Yes when the next session
+    (``action_day``) falls in a later week, so a week whose Friday is a holiday ends on
+    Thursday, or when the as-of is in a later week than the last bar. ``None`` with no bar."""
     if last_bar is None:
         return None
     week = week_start(last_bar)
@@ -597,11 +588,10 @@ def read_indicators(
     points: int,
     workspace: UUID,
 ) -> IndicatorRead:
-    """The bars the display members read, for ONE company: one ``PointInTimeData`` on the request's
-    ``serve_view(asof)`` pair (the DATA tenant's prices, the caller's workspace), its price bound widened to this
-    read's floor (``indicator_floor``), so a past as-of reads each bar as it was public then, on that view's split
-    scale. The kernel then computes on every bar held and draws the last ``points``. The price flag is the page's
-    own read (``baskets.price_flags``). SELECTs only."""
+    """One company's indicators and price flag. Its bars come from one ``PointInTimeData`` on
+    the request's ``serve_view(asof)`` pair, the price bound widened to ``indicator_floor``, so
+    a past as-of reads each bar as it was public then. The kernel computes on every bar held
+    and draws the last ``points``. SELECTs only."""
     read_from = indicator_floor(asof, points, max(s.window for s in specs), timeframe)
     pit = PointInTimeData(
         conn,
@@ -1407,7 +1397,8 @@ def ticker_lookup(
     known_at, clock = serve_view(asof, night=mclock.night)
     if master.get(conn, security_id) is None:
         raise HTTPException(status_code=404, detail="no company with this id")
-    # F2: a card catalyst is "passed" when it is dated before the countdown origin (the action day when live)
+    # a card catalyst is "passed" when it is dated before the countdown origin (the action day
+    # when live)
     origin = countdown_origin(asof, mclock)
     # the clock is part of the key: the same date read live today and on the public clock tomorrow are two reads.
     # The origin is not (it only moves the catalysts' passed flag, which is read live below)

@@ -1,19 +1,10 @@
 """The session cookie slides with its server-side row (docs/AUTH.md, the ``session`` principal).
 
-The gate (``auth.require_user``) is a dependency: it can move ``user_session.expires_at`` forward, but a
-dependency's injected ``Response`` is dropped whenever a route returns its own response (a 204, a stream) or
-raises, so it cannot be trusted to carry a header. This middleware is the other half: when the gate notes on
-``request.state`` that the row's deadline slid, the response gets the session cookie again with a fresh
-``max_age``, built by the one function sign-in uses (``auth.session_cookie_header``).
-
-It is plain ASGI: it touches only the ``http.response.start`` message and passes every body chunk straight
-through, so a streamed or large response is unaffected. It never adds the cookie
-
-* unless the gate slid a SESSION's row on this request: at most once per ``auth._TOUCH_EVERY`` per session, never
-  for a bearer, the system token, an unauthenticated request or a mounted app that does not run the gate (the
-  hosted ``/mcp`` endpoint, the OAuth server);
-* on a response that already sets or clears the session cookie (sign-out clears it);
-* on a 401.
+The gate is a dependency, and a dependency's injected ``Response`` is dropped when a route returns
+its own response or raises, so this ASGI middleware re-issues the cookie
+(``auth.session_cookie_header``) when the gate noted on ``request.state`` that the session's
+deadline slid. It touches only ``http.response.start``, and never adds the cookie on a 401 or on a
+response that already sets or clears it.
 """
 
 from __future__ import annotations

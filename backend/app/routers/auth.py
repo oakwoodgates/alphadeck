@@ -1,4 +1,4 @@
-"""``/auth`` — sign in, sign out, who am I, change my password (auth PR 1b, docs/AUTH.md).
+"""``/auth`` — sign in, sign out, who am I, change my password (docs/AUTH.md).
 
 Mounted OPEN in ``app/main.py``: ``POST /auth/login`` is one of the two open routes (with ``GET /health``); every
 other route here carries ``require_user`` on its own decorator, so the route-gate test sees it.
@@ -43,13 +43,10 @@ def _busy() -> HTTPException:
 def current_password_checked(
     request: Request, conn: psycopg.Connection, user: CurrentUser, current: str
 ) -> Iterator[None]:
-    """Check ``current`` against the caller's password, then run the block: the one check behind every account
-    change that needs the current password (``POST /auth/change-password``, an email change at
-    ``PUT /account/profile``). A wrong one is a password guess: it is counted per user and client address
-    (``auth.password_change_key``) and answers 400; 429 while that key is paused; 503 when every password-check
-    slot stays taken. The attempt is reserved before the slow check and given back when the block ends unless it
-    was counted, so a success, a 503 and an error never count. The password checked is the CURRENT row's, read by
-    the caller's id in the caller's transaction, never by the gate's (possibly stale) email."""
+    """Check ``current`` against the caller's password, then run the block. A wrong one counts per
+    user and client address and answers 400; 429 while that key is paused; 503 when no
+    password-check slot frees. Only a wrong password counts. The row is read by the caller's id,
+    never the gate's possibly stale email."""
     key = auth.password_change_key(user.id, client_address(request.scope))
     attempt = auth.begin_password_change(key)  # reserved before the slow check, as a sign-in is
     if attempt is None:
@@ -105,7 +102,7 @@ def login(
     if attempt is None:
         raise HTTPException(status_code=429, detail=_TOO_MANY)
     # leaving the block gives the attempt back unless it was counted: a 503 and an error never count, and a
-    # success leaves the address's failure count alone (D3): it ages out on its own
+    # success leaves the address's failure count alone: it ages out on its own
     with attempt:
         row = auth.find_user_by_email(conn, req.email)
         try:

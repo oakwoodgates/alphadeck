@@ -1,46 +1,10 @@
-"""The Admin "Insider amendments" surface (R8-A / R8-B) — the Form 4/A amendments the nightly Form 4 leg stored
-and linked: the few only the operator can resolve, and the many the system applied — every action with a
-visible inverse (WB#1).
+"""The Admin "Insider amendments" panel: the Form 4/A amendments the nightly leg stored and linked,
+every action with a visible inverse (WB#1).
 
-What the ingest found (deterministic, never a model's reading — #3): each 4/A as filed, the original Form 4 it
-amends, and its DISPOSITION (``domain.insider_amendments``). R8-B (operator decision 2026-10-20): a 4/A the
-linker resolves to a definite original is the filer's own legal correction and is APPLIED BY THE SYSTEM —
-listed quietly as "Applied automatically" (basis ``system:filer-correction``, or ``system:no-signal-effect``
-when it changes no row a call signal reads), never paged, each with its evidence (the amendment's remarks and
-footnotes, its Table I rows beside the original's) and its exact Undo. A partial / consolidation / addition /
-restatement / field change replaces only the original rows it ACCOUNTS for (``match_rows``: same owner, same
-date or share count) — an original buy/sell it does not mention STANDS. Only what the system cannot resolve is
-OWED the operator — an AMBIGUOUS link (several differing candidate originals), or an UNRESOLVED row match (a
-buy/sell whose date AND share count both changed: restated, or an added trade?) — and only when it touches a
-buy/sell row inside the review horizon (``insider_amendment_review_horizon_days``); an older one is "Unresolved
-— historical (no call reads these rows)", grayed and collapsed (an ambiguous one still linkable). The clerical
-/ zero-row / unlinked ones change nothing.
-
-What the operator can do here, and its inverse:
-
-- **Keep original** -> a ``keep`` decision: the original stands, the amendment changes nothing (the AZTA
-  power-of-attorney 4/A). On an applied-automatically amendment this IS the Undo of the system's application:
-  the keep stands over it, and undoing the keep restores it.
-- **Link to candidate** (an ambiguous amendment) -> a ``link`` decision naming the original; its disposition
-  is computed against that original then and stored, and the amendment then waits for the operator's verdict.
-- **Ratify void** / **Apply amendment** -> an ``apply`` decision, on an amendment that is still the
-  operator's (an operator-linked one, or one the operator took back with an Undo).
-- **Undo** -> a ``revoke`` row naming the operator's decision. A link is undone only after the verdict under it.
-
-- **Undo the system's pick** (rule 2b — the system linked an ambiguous amendment to the ONE candidate every
-  trade it reports matches by shares + price) -> ``revoke`` rows naming the system's verdict and its link: the
-  amendment is ambiguous again, every candidate linkable.
-
-Owed items are ordered by URGENCY: the ones whose changed signal rows sit inside a signal's live read horizon
-today come first. Every write is append-only, names its author (``basis``), and runs in one transaction under
-a lock on the amendment. The change reaches calls at the next read (a live call reads ``known_at = now``) and
-re-records a card only where the resolved rows actually changed. Auth stays deferred project-wide.
-
-PLAIN ENGLISH (operator ask, 2026-10-24): each card carries what it needs to say what the filer did (the owner,
-their role, each Table I group — bought / sold, shares, prices, dates, dollars — and each original's filing date),
-whether ANY answer can change a call (``changes_no_call``, the review line's own test), and per button the
-buy / sell rows it changes (``actions`` — the resolver's answer, never a paraphrase). Accession numbers stay
-available, secondary.
+Each 4/A's disposition is deterministic (``domain.insider_amendments``, invariant 3). One the linker
+resolves to a definite original is applied by the system and listed quietly with its Undo. Owed is
+only what the system cannot resolve and a call can read. Every action is append-only, names its
+``basis`` and runs in one transaction.
 """
 
 from __future__ import annotations
@@ -453,9 +417,9 @@ def item_out(item: AmendmentItem, line: ReviewLine | None = None) -> AdminInside
         amendment_rows=[_txn(r) for r in item.rows],
         originals=originals,
         decisions=decisions,
-        # the Undo of a SYSTEM application is Keep original (a keep stacked over it), never a revoke of the
-        # system's record — so no revoke target is advertised for it (R8-B)
-        # (the system's PICK — rule 2b — has its own Undo, ``undo-pick``; never this revoke target)
+        # the Undo of a SYSTEM application is Keep original (a keep stacked over it), never a revoke
+        # of the system's record, so no revoke target is advertised for it; the system's pick has
+        # its own ``undo-pick``
         undo_id=(
             None
             if item.review == REVIEW_AUTO or item.system_basis is not None
@@ -498,9 +462,8 @@ def amendments_out(
     asof: date | None = None,
     line: ReviewLine | None = None,
 ) -> AdminInsiderAmendmentsOut:
-    """Bucket the items for the panel by their R8-B ``review``: owed (loud, in-window first — ``items`` already
-    orders by urgency) / auto / decided / historical / queued / inert (quiet) — with the review line they were
-    judged by."""
+    """Bucket the items for the panel by their ``review`` (anything else is inert), keeping
+    ``items``' order, with the review line they were judged by."""
     out = AdminInsiderAmendmentsOut(
         total=len(items),
         asof=asof,

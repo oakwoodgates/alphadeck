@@ -1,32 +1,11 @@
-"""The login door (auth PR 1b, docs/AUTH.md): users, server-side sessions, API tokens, and the two gate dependencies.
+"""Users, server-side sessions, API tokens and the gate dependencies (docs/AUTH.md).
 
-Four principals reach the API:
-
-* **session** — a browser sign-in. ``POST /auth/login`` mints a random token, stores only its sha256 in
-  ``user_session`` and hands the token to the browser in the ``alphadeck_session`` cookie (HttpOnly, SameSite=Lax).
-  Idle expiry ``session_idle_days`` slides forward on use (at most once per ``_TOUCH_EVERY``), for the server-side
-  row and the browser's cookie alike: the response that slid the row re-issues the cookie (``app.session_cookie``).
-* **token** — ``Authorization: Bearer <token>`` against ``api_token`` (sha256 only), minted on the Settings page or
-  by ``python -m pipeline.users token create``: the MCP agent tools, the deploy script's probes, curl. A token with
-  stored ``scopes`` (every Settings token, the CLI's default, every token older than migration 0214) is READ-ONLY:
-  it follows the oauth token's two rules below. A token whose ``scopes`` are NULL (the CLI's ``--write``) carries
-  its user's full role.
-* **oauth** — ``Authorization: Bearer <token>`` against ``oauth_access_token`` (sha256 only): an app the user
-  connected through our OAuth sign-in (docs/CONNECTORS.md). Two rules, both here in the gate and shared with a
-  read-only personal token (``restricted_may``, ``capped_role``): a bearer without the ``write`` scope (none
-  carries it yet) answers 403 on every request that is not GET / HEAD / OPTIONS, and the role is ``super_admin``
-  only when the user is one AND the bearer carries ``steward``. It never reaches ``/account`` or
-  ``/auth/change-password`` (an agent never manages the account it reads for).
-* **system** — the ``ALPHADECK_SYSTEM_TOKEN`` env secret (the cron's dashboard warm-up). It can only READ:
-  ``GET`` under ``/dashboards/``, ``/clock`` and ``/health``; anything else answers 403.
-
-``require_user`` is mounted on every router (``app/main.py``), never inside a handler, so an unauthenticated
-request answers 401 before FastAPI validates a single parameter. ``require_super_admin`` (the data steward: Admin,
-Backtest, the shared-master writes) is ``require_user`` + the role, else 403.
-
-Each user has one WORKSPACE (``app_user.workspace_id``, a ``kind='workspace'`` tenant): the caller's workspace is
-where their theses, calls and ratified facts live (docs/TENANT_SCOPES.md). The functions below are the same ones ``pipeline.users`` (the CLI) calls; the caller owns the
-transaction everywhere except the gate itself (see ``require_user``).
+Four principals: a browser ``session`` (cookie, sha256 stored), a personal API ``token``, an
+``oauth`` access token from a connected app, and the ``system`` token (GET under ``/dashboards/``,
+``/clock``, ``/health`` only). A personal token with stored scopes and every OAuth token are
+restricted: read-only, never ``/account``, and ``super_admin`` only with the ``steward`` scope
+(``restricted_may``, ``capped_role``). ``require_user`` is mounted on every router. The caller owns
+the transaction except in the gate.
 """
 
 from __future__ import annotations
@@ -163,9 +142,9 @@ _slot_cap = 0
 
 @contextmanager
 def password_check_slot() -> Iterator[None]:
-    """Hold one of the ``password_check_concurrency`` slots for an argon2 hash or verify (security PR 5, D7): each
-    costs ~64 MB and real CPU, so a flood of sign-ins must not run them all at once. Waits at most
-    ``password_check_wait_s``, then raises ``PasswordCheckBusy``. A cap of 0 means no cap."""
+    """Hold one of the ``password_check_concurrency`` slots for an argon2 hash or verify, so a flood
+    of sign-ins cannot run them all at once. Waits at most ``password_check_wait_s``, then raises
+    ``PasswordCheckBusy``. A cap of 0 means no cap."""
     global _slot_sem, _slot_cap
     s = get_settings()
     cap = s.password_check_concurrency
@@ -271,12 +250,10 @@ def find_user_by_email(conn: psycopg.Connection, email: str) -> dict[str, Any] |
 def find_user_by_id(
     conn: psycopg.Connection, user_id: UUID, *, for_update: bool = False
 ) -> dict[str, Any] | None:
-    """The CURRENT ``app_user`` row for ``user_id``, or None. ``for_update`` locks the row until the caller's
-    transaction ends, so a decision made on it (``PUT /account/profile``: is the email a change?) still holds when
-    the same transaction writes. Never decide on the gate's ``CurrentUser``: it was read, and committed, before the
-    route ran. The lock is ``FOR NO KEY UPDATE``: it conflicts with itself and with any UPDATE of the row (so two
-    profile writes still queue), but not with the ``FOR KEY SHARE`` a foreign-key insert takes, so a sign-in for
-    the same user is not blocked while a password check holds the row."""
+    """The current ``app_user`` row for ``user_id``, or None. ``for_update`` locks it (``FOR NO KEY
+    UPDATE``) until the caller's transaction ends, so a decision made on it still holds when the
+    same transaction writes. That lock does not block a foreign-key insert, so a sign-in for the
+    same user is not held up."""
     sql = "SELECT * FROM app_user WHERE id = %s" + (" FOR NO KEY UPDATE" if for_update else "")
     with conn.cursor() as cur:
         cur.execute(sql, (user_id,))
@@ -316,11 +293,10 @@ def create_user(
 def update_profile(
     conn: psycopg.Connection, user_id: UUID, *, display_name: str, email: str
 ) -> dict[str, Any]:
-    """Change a user's display name and email (the Settings page's Profile tab). The rules are ``create_user``'s
-    (``check_display_name``, ``check_email``; ``ValueError``). Another user's email, case-insensitively, raises
-    ``psycopg.errors.UniqueViolation`` from the ``lower(email)`` index (the route answers 409; no pre-check that
-    could race); changing only the case of your own email is allowed. Sessions and tokens are untouched (the
-    session is the cookie, not the email). Returns the updated ``app_user`` row. The caller commits.
+    """Change a user's display name and email; returns the updated ``app_user`` row. Invalid values
+    raise ``ValueError``; another user's email (case-insensitive) raises
+    ``psycopg.errors.UniqueViolation`` from the database index, with no racing pre-check. Sessions
+    and tokens are untouched. The caller commits.
     """
     email = check_email(email)
     display_name = check_display_name(display_name)
@@ -488,10 +464,9 @@ def create_api_token(
     *,
     scopes: Iterable[str] | None = None,
 ) -> tuple[UUID, str]:
-    """Mint a named bearer token for ``user_id``; returns ``(id, token)``. ``scopes`` None mints a FULL token (the
-    user's role, and it can change things: the CLI's ``--write``); a set mints a READ-ONLY token holding exactly
-    those scopes (``read``, plus ``steward`` only for a super admin; ``ValueError`` otherwise). The token is shown
-    once and only its hash is stored. The caller commits."""
+    """Mint a named bearer token for ``user_id``; returns ``(id, token)``. ``scopes`` None mints a
+    full token carrying the user's role; a set mints a read-only token holding exactly those scopes
+    (checked by ``_check_token_scopes``). Only the token's hash is stored. The caller commits."""
     if not name.strip():
         raise ValueError("a token name is required")
     stored = None if scopes is None else _check_token_scopes(conn, user_id, scopes)
@@ -550,18 +525,16 @@ def revoke_api_token(conn: psycopg.Connection, token_id: UUID) -> bool:
 
 
 # --- the password throttles (in-process, like the draft-job registry) ---------------------------------------------
-# Failed sign-ins are counted per client ADDRESS (``app.client_address``), whatever email is typed (security PR 5,
-# D3): changing the email cannot dodge it, and a failure from one address can never pause a real user signing in
-# from another. ``login_max_failures`` inside ``login_window_s`` pauses that address for ``login_lockout_s`` (a
-# short pause, not a hard lockout). A success does NOT clear the count: otherwise an attacker holding any account
-# could sign in after every four guesses and never be paused; a real user who mistyped is unaffected, because the
-# count simply ages out. Memory is bounded (``app.throttle``): aged-out addresses are forgotten.
+# Failed sign-ins are counted per client ADDRESS (``app.client_address``), whatever email is typed:
+# changing the email cannot dodge it, and a failure from one address can never pause a real user
+# signing in from another. ``login_max_failures`` inside ``login_window_s`` pauses that address for
+# ``login_lockout_s``. A success does NOT clear the count: otherwise an attacker holding any account
+# could sign in between guesses and never be paused.
 #
-# An attempt is RESERVED before the argon2 check (``begin_attempt``) and ended after it: a wrong pair counts it
-# (``record_failure``), anything else gives it back (a success, so D3 holds; a 503 "busy"; an error). Counted
-# failures plus attempts still in flight never pass ``login_max_failures``, so a parallel burst gets no more
-# guesses than the limit; the cost is that a burst of honest sign-ins from one address can see a 429 while the
-# others are still being checked.
+# An attempt is RESERVED before the argon2 check (``begin_attempt``) and ended after it: a wrong
+# pair counts it (``record_failure``), anything else gives it back. Counted failures plus attempts
+# in flight never pass ``login_max_failures``, so a parallel burst gets no more guesses than the
+# limit.
 #
 # A wrong CURRENT password at ``/auth/change-password`` is counted the same way and with the same three settings,
 # in its own counter, per user AND client address (``password_change_key``). Per user alone, whoever holds a stolen
@@ -623,11 +596,9 @@ def record_failure(
     user_id: UUID | None = None,
     now: float | None = None,
 ) -> None:
-    """Count one failed sign-in from ``key`` (the reserved ``attempt``, else a new event);
-    ``login_max_failures`` inside ``login_window_s`` pauses the address for ``login_lockout_s``. The failure that
-    starts a pause is reported to the issue log (``access_issues.signin_paused``: ``user_id`` is the account the
-    typed address matched, None for an unknown one; never the typed text). Known and unknown addresses take this
-    same path, and the report only enqueues."""
+    """Count one failed sign-in from ``key`` (the reserved ``attempt``, else a new event). The
+    failure that starts a pause is reported (``access_issues.signin_paused``) with ``user_id``, the
+    account the typed address matched, or None; never the typed text."""
     if _fail(_logins, key, attempt, now):
         access_issues.signin_paused(user_id)
 
@@ -798,17 +769,11 @@ def system_may(method: str, path: str) -> bool:
 
 
 def require_user(request: Request, conn: psycopg.Connection = Depends(get_conn)) -> CurrentUser:
-    """The gate on every router: the session cookie, else a bearer API token, else a bearer OAuth access token,
-    else the system token; else 401. A restricted bearer (every OAuth token, a read-only personal token) answers
-    403 on any request ``restricted_may`` refuses.
+    """The gate on every router: the session cookie, else a bearer API token, OAuth access token or
+    system token; else 401. A restricted bearer answers 403 where ``restricted_may`` refuses.
 
-    The gate ENDS the transaction it opened (``commit``): its own reads and the occasional ``last_seen_at`` /
-    ``last_used_at`` touch are committed before the route runs, so the route starts on an idle connection exactly
-    as it did before the gate existed (a route's ``with conn.transaction()`` stays a top-level transaction, never a
-    savepoint inside the gate's read).
-
-    When a session's idle deadline slid, the gate notes the cookie value on ``request.state`` and
-    ``app.session_cookie`` re-issues the cookie on the response. Only a session does: no bearer sets it.
+    Commits before returning, so the route starts on an idle connection. A slid session leaves its
+    cookie value on ``request.state`` for ``app.session_cookie``.
     """
     try:
         cookie = request.cookies.get(SESSION_COOKIE)

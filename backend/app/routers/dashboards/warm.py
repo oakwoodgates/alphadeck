@@ -1,14 +1,11 @@
-"""In-process dashboard & Board call cache warm-up engine and ``/dashboards/warm`` API.
+"""In-process warm-up of the dashboard and Board call caches, and the ``/dashboards/warm`` API.
 
-Display only (``docs/DASHBOARDS.md`` rule 1): every step executes the existing read-only
-dashboard routers and ``app.routers.theses.read_call`` in piece-sharing optimal order so
-``price_flags``, ``member:*``, and ``page:breadth`` pieces are computed once and reused by
-later pages. Writes nothing to the database and never touches the LLM or notifications.
+Display only (``docs/DASHBOARDS.md`` rule 1): every step runs the read-only dashboard routers
+and ``app.routers.theses.read_call`` in an order that lets shared pieces be computed once and
+reused by later pages. No database write, no LLM, no notification.
 
-Single-flight globally: at most one warm pass runs at a time across the process. Auto-warm
-triggers enter through ``app.warm_hook.request_warm`` (preserving the Leaf Rule) and are
-guarded by kill switches, pytest detection, nightly-pass lock checks, debouncing, and
-generation-aware short-circuiting so warm sessions add negligible overhead.
+At most one warm pass runs at a time in the process. Auto-warm triggers enter through
+``app.warm_hook.request_warm`` and are guarded in ``request_auto_warm``.
 """
 
 from __future__ import annotations

@@ -1,38 +1,11 @@
-"""The authorization server's routes: the MCP SDK's own, composed over ``AlphaDeckAuthProvider`` (docs/CONNECTORS.md).
+"""The authorization server's routes: the MCP SDK's own over ``AlphaDeckAuthProvider``
+(docs/CONNECTORS.md).
 
-``build_oauth_routes`` calls the SDK's ``create_auth_routes`` (``/.well-known/oauth-authorization-server``,
-``/authorize``, ``/token``, ``/register``, ``/revoke``) and changes three things, none of them a handler:
-
-* the METADATA route is replaced by ours: the SDK's ``build_metadata`` document plus ``none`` among the token and
-  revocation auth methods (the static clients and most self-registered ones are public: PKCE, no secret) and
-  ``authorization_response_iss_parameter_supported`` (every redirect back to the app carries ``iss``: the consent
-  page's, and ``/authorize``'s own error redirects through ``_Authorize``). Its
-  ``issuer`` is ``AnyHttpUrl(public_origin)``: the same value the protected-resource document names in
-  ``authorization_servers``, so the two agree byte for byte;
-* ``/token`` also runs behind ``_TokenFailures``, which counts each 4xx answer in the steward's issue log by its
-  standard error code only; ``/authorize`` and ``/register`` report a limit to it when a request fills one
-  (``app/access_issues.py``);
-* ``/token`` and ``/revoke`` run behind ``_PresentedSecret``: it reads the client secret the request presents
-  (form field or Basic header) into ``provider.PRESENTED_SECRET``, because only its sha256 is stored and the SDK's
-  authenticator compares plaintexts (``provider.py`` says how). On ``/revoke`` it also adds an empty
-  ``client_secret`` field to a form that has none: the SDK's revocation request model REQUIRES the key (it is
-  typed ``str | None`` with no default), so a public client's RFC 7009 request (``token`` + ``client_id``) would
-  otherwise be a 400;
-* ``/authorize`` runs behind ``_Authorize``: a POST body over 64 KB is refused (413), the caller's address
-  (``app.client_address``) is put in ``provider.CLIENT_ADDRESS`` for the provider's per-address limit (security
-  PR 5), and ``iss`` is added to the SDK's error redirects (RFC 9207 wants it on an error response too, and the
-  SDK's handler builds those without it);
-* ``/register`` exists only when ``ALPHADECK_OAUTH_DYNAMIC_REGISTRATION`` is true (OFF by default, security PR 5:
-  the SDK then creates no route and the metadata names no ``registration_endpoint``). When on, it runs behind the
-  same 64 KB body cap and ``_RegistrationThrottle``: at most 20 registrations per client address per hour and 200
-  per day overall (429 beyond; in-process, like the login throttle; a place is reserved before the handler runs
-  and counted on its 201, so a parallel burst cannot pass either limit). The redirect rules (https or loopback, at most
-  10, each at most ``URL_MAX``) are the provider's (``invalid_redirect_uri``). A client that registered while it
-  was on keeps working after it is turned off: nothing checks how a client registered.
-
-The five routes are Starlette routes outside the API's route-gate walk, each authenticating its own way (the
-metadata document is public; ``/token`` and ``/revoke`` authenticate the client; ``/authorize`` hands the decision
-to the consent page, which needs the user's session). ``tests/app/test_auth_gate.py`` lists them.
+``build_oauth_routes`` keeps the SDK's handlers and wraps them: our metadata document; ``/token``
+failures counted in the issue log; the presented secret read for ``/token`` and ``/revoke``; a body
+cap, the caller's address and ``iss`` on error redirects for ``/authorize``; a throttle on
+``/register``, mounted only when dynamic registration is on. These routes sit outside the API's gate
+and authenticate their own way.
 """
 
 from __future__ import annotations
@@ -165,23 +138,20 @@ class _BodyCap:
 
 
 def _append_query(parts: SplitResult, **params: str) -> str:
-    """The URL ``parts`` with ``params`` appended to its query, every existing parameter kept byte for byte: blank
-    values (an empty ``state=``, a blank parameter in the client's registered redirect URI), repeated keys, their
-    order and the fragment. The MCP SDK's ``construct_redirect_uri`` re-parses the query with ``parse_qs``, which
-    drops a blank value and groups repeated keys, so it is not used here."""
+    """The URL ``parts`` with ``params`` appended to its query, every existing parameter kept byte
+    for byte. The SDK's ``construct_redirect_uri`` is not used: it drops blank values and groups
+    repeated keys."""
     added = urlencode(params)
     query = f"{parts.query}&{added}" if parts.query else added
     return urlunsplit(parts._replace(query=query))
 
 
 class _Authorize:
-    """``/authorize``: the 64 KB body cap on a POST, the caller's address in ``CLIENT_ADDRESS`` for the
-    provider's per-address limit, and ``iss`` on every error redirect.
+    """``/authorize``: the 64 KB body cap on a POST, the caller's address in ``CLIENT_ADDRESS`` for
+    the provider's per-address limit, and ``iss`` on every error redirect.
 
-    The SDK's handler answers 302 in two cases only: the provider's own URL (our consent page, which is not an
-    authorization response and gets no ``iss``) and an error redirect to the app's redirect URI, built without
-    ``iss``. So a 302 to anywhere but the consent page is an error redirect, and ``iss`` is appended to it unless
-    it is there already."""
+    A 302 to anywhere but the consent page is the SDK's error redirect, built without ``iss``, so
+    ``iss`` is appended unless already there."""
 
     def __init__(self, app: ASGIApp, *, public_origin: str) -> None:
         self.app = _BodyCap(app)

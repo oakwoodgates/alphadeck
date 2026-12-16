@@ -1,14 +1,9 @@
-"""The Read-Throughs dashboard's API (``docs/dashboards/read-through.md``): one GET over every card counted at the
-as-of, listing each company the operator tagged with a context role, one row per (company, role). It READS the
-cards that existed by the as-of with their rosters then (``dashboards/baskets.py``), the role companies' filing
-rows through the shared reader (``dashboards/filings.py``), their trailing returns and SPY's through the
-point-in-time view (the ``trailing_returns`` display member, run once per company on the request's one
-``serve_view(asof)`` pair), their identity and which of them have a data flag that reaches their price readings
-(``dashboards.baskets.price_flags``), and hands everything to the pure compute in ``dashboards/read_through.py``.
-The heavy read is cached once per (clock, as-of) in the shared dashboard cache (``dashboards/cache.py``,
-``docs/DASHBOARDS.md`` rule 7); the cards' catalysts are written without a roster snapshot, so they are read live on
-every request and laid in before the table is built (operator decision 2026-11-04); tabs, sort and filters are the page's. Its wire models live here, not in
-``app/schemas_api.py`` (rule 8).
+"""The Read-Throughs dashboard's API (``docs/dashboards/read-through.md``): each company
+tagged with a context role on a counted card, one row per (company, role). It reads the
+rosters, the role companies' filing rows, trailing returns and SPY's, their identity and
+price flags, and hands them to the pure compute in ``dashboards/read_through.py``. The heavy
+read is cached per (clock, as-of); the cards' catalysts are written without a roster
+snapshot, so they are read on every request.
 """
 
 from __future__ import annotations
@@ -323,7 +318,7 @@ def read_through(
     date."""
     mclock = market_clock()
     known_at, clock = serve_view(asof, night=mclock.night)
-    # F2: the next catalyst counts down from the origin (the action day on a live view)
+    # the next catalyst counts down from the origin (the action day on a live view)
     origin = countdown_origin(asof, mclock)
     # the clock is the key: the same date read live today and on the public clock tomorrow are two reads (a new
     # run clears the cache anyway; this holds even on a night with no run). The origin is not (it only moves the

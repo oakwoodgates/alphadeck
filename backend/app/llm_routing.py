@@ -1,23 +1,11 @@
-"""MODEL ROUTING: which provider and model each LLM seam runs on, read at the moment its client is built.
+"""Model routing: which provider and model each LLM seam runs on, read each time its client is
+built.
 
-The steward switches a seam from the Admin page's Model routing tab (``app/routers/admin_llm.py``); each switch or
-clear is one append-only row in ``llm_seam_route`` (migration 0237, ``repositories/llm_route_repo.py``). Precedence:
-the seam's row in force, then its env dial, then the Settings default (``docs/DATA_FLOW.md``, "Switching a seam's
-provider or model").
-
-The lookup lives HERE, outside ``backend/llm``: that package imports no database module, and ``llm.seams.client_for``
-only takes the overrides as keywords. ``seam_client`` is the one resolver; every ``app.deps`` seam factory calls it.
-
-- **No cache, no timer.** One indexed query each time a client is built. A draft job already running keeps the
-  client it was built with.
-- **Fail-open and loud.** A lookup that raises (no table, no database) logs a warning on ``alphadeck.llm`` and
-  builds the env default. A row naming a provider nothing registers is treated as no override, logged, and shown
-  as invalid in the readout; the write path refuses one, so that needs a provider removed after the row was set.
-- **Nothing fails over by itself.** Only a steward's action appends a row; nothing here writes.
-- **With no row,** ``seam_client(seam)`` is exactly ``client_for(seam)``.
-- **The model check** (``check_setting``) asks the provider's models listing whether a model id
-  exists: one GET, never a model call. Only the Admin check route and a route's save run it; building a client and
-  reading the readout never do.
+The steward's switches are append-only rows in ``llm_seam_route``; the seam's row in force wins over
+its env dial (docs/DATA_FLOW.md, "Switching a seam's provider or model"). This lives outside
+``backend/llm`` because that package imports no database module. ``seam_client`` is the one
+resolver. Fail-open: a failed lookup or an unregistered provider logs a warning and builds the env
+default. Nothing here writes.
 """
 
 from __future__ import annotations
@@ -126,11 +114,11 @@ def _in_force(conn: psycopg.Connection, seam: str) -> SeamRoute | None:
 
 
 def route_in_force(seam: str, conn: psycopg.Connection | None = None) -> SeamRoute | None:
-    """The steward's route in force for ``seam``, or None (no row, a clear, an invalid row, or a failed lookup).
+    """The steward's route in force for ``seam``, or None (no row, a clear, an invalid row, or a
+    failed lookup).
 
-    With ``conn`` the read runs on it (the caller owns its transaction); without, on a short connection of its own
-    that is closed at once, so a request's transaction never gains an open read. Fail-open: any error is logged as a
-    warning on ``alphadeck.llm`` and answers None."""
+    With ``conn`` the read runs on it; without, on a short connection of its own, closed at once.
+    Any error is logged as a warning and answers None."""
     try:
         if conn is not None:
             return _in_force(conn, seam)

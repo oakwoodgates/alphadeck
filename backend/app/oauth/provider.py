@@ -1,28 +1,10 @@
-"""``AlphaDeckAuthProvider``: the MCP SDK's ``OAuthAuthorizationServerProvider`` over the 0080 tables.
+"""``AlphaDeckAuthProvider``: the MCP SDK's ``OAuthAuthorizationServerProvider`` over
+``app.oauth.store``.
 
-The SDK's handlers do the protocol (request parsing, PKCE S256, redirect-URI and scope checks, client
-authentication, the RFC error bodies); this class only answers their questions from ``app.oauth.store``. Its DB work
-is synchronous and runs on a worker thread (``anyio.to_thread``), one short transaction per call, through the
-injected ``connection`` context manager (prod: a fresh connection closed after; tests: the suite's connection).
-
-* ``get_client`` returns a ``LoopbackTolerantClient``: the SDK's exact redirect-URI match, except that a registered
-  loopback URI (``http://localhost/...`` or ``http://127.0.0.1/...``) matches the same scheme, host and path on ANY
-  port (Claude Code's rule).
-* A client secret is stored as its sha256 only, while the SDK's ``ClientAuthenticator`` compares the PRESENTED
-  secret with ``client.client_secret``. So the token and revocation routes run behind ``server._PresentedSecret``,
-  which reads the presented secret into ``PRESENTED_SECRET`` for the request; ``get_client`` hands the SDK that
-  same value only when its sha256 is the stored hash (else a random value no request can match), and the SDK's
-  own comparison then decides.
-* ``get_client`` gives EVERY client the scope ``read steward``, whatever its registration declared (the stored
-  ``scope`` column and ``metadata`` stay informational). Clients learn the valid scopes from the protected-resource
-  document and the consent page caps a grant by the user's role, so a registration's scope never gates an
-  authorization request.
-* ``authorize`` never decides: it stores a pending consent and sends the browser to the consent page
-  (``/oauth/consent/<id>``), where the signed-in user allows or denies (``app/routers/oauth_consent.py``). It is
-  bounded, because it writes a row before anyone signs in (security PR 5): field lengths, a per-address hourly
-  limit and an hourly total counted from the table.
-
-Logs carry client ids and user-id prefixes only, never a token, a code or a secret.
+The SDK's handlers do the protocol; this class answers them, one short transaction per call on a
+worker thread. Secrets are stored hashed, so ``get_client`` hands the SDK the presented secret only
+when its hash matches. Every client may ask for every scope; the consent page caps a grant by role.
+``authorize`` never decides: it stores a pending consent. Logs never carry a token, code or secret.
 """
 
 from __future__ import annotations
@@ -162,7 +144,7 @@ def _capped_scopes(row: dict[str, Any]) -> list[str]:
 
 
 class AlphaDeckAuthProvider:
-    """The SDK's authorization-server provider protocol over the 0080 tables."""
+    """The SDK's authorization-server provider protocol over ``app.oauth.store``."""
 
     def __init__(self, connection: Connection, *, public_origin: str) -> None:
         self.connection = connection
@@ -234,14 +216,11 @@ class AlphaDeckAuthProvider:
     async def authorize(
         self, client: OAuthClientInformationFull, params: AuthorizationParams
     ) -> str:
-        """Store a pending sign-in request and send the browser to the consent page. Bounded, because it writes a
-        row before anyone signs in (security PR 5, D4): the field lengths (``domain/text_types.py``); then the
-        caller's address may start ``oauth_authorize_per_address_hour`` new requests an hour (in-process: its
-        place is reserved before any write and counted once the row is stored, so a parallel burst cannot pass
-        the limit; a refusal or an error gives the place back); then at most ``oauth_authorize_per_hour`` new
-        requests an hour in total, counted from the table in the insert's own transaction, under
-        ``store.lock_consent_cap`` so concurrent requests count one at a time. Each refusal is the SDK's error
-        redirect (``state`` kept).
+        """Store a pending sign-in request and return the consent page URL. Bounded, because it
+        writes before anyone signs in: field lengths, ``oauth_authorize_per_address_hour`` per
+        address (reserved before the write, so a burst cannot pass it) and
+        ``oauth_authorize_per_hour`` in total, counted from the table under
+        ``store.lock_consent_cap``. A refusal raises ``AuthorizeError``.
         """
         if params.state is not None and len(params.state) > OAUTH_STATE_MAX:
             raise AuthorizeError(

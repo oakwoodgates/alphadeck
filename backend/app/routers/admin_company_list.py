@@ -1,20 +1,10 @@
-"""The steward's actions on Admin > Prices & splits > Company list conflicts (S28 PR 2), each with a visible, exact
-inverse (WB#1). The rows are the status read's (``app/company_list_conflicts.py``); each action names its conflict
-by ``key`` and refuses (**409**) when the newest finished refresh no longer has a conflict with that key (it
-changed or cleared since it was read).
+"""The steward's actions on the company-list conflicts, each with an exact inverse (WB#1).
 
-- **Acknowledge** ``POST /admin/company-list/conflicts/acknowledge`` ``{key, reason}``: "seen, keep as is". A FLAG,
-  never a fix: it writes only ``company_list_conflict_ack``. The conflict stops counting as owed and moves to the
-  card's quiet fold, grayed, still listed (WB#2). Offered only on an owed row (touching a live basket): a quiet row
-  is already quiet (WB#3). **Revoke** ``POST .../acks/{id}/revoke`` appends the inverse.
-- **Apply rename** ``POST /admin/company-list/conflicts/rename`` ``{key}``: the refresh's OWN unapplied rename
-  (our row onto the ticker SEC's file gives its CIK), written through the refresh's own writers, where the holder
-  is a row whose CIK SEC no longer lists (``company_list_conflicts.rename_refusal`` states the rule). The holder
-  row is never written. A person confirms each one (invariant 10); nothing applies it automatically. **Undo**
-  ``POST .../renames/{id}/undo`` restores the row exactly (``repositories/company_list_repo.undo_rename``).
-
-Mounted behind the steward gate (``app/main.py``). Each write runs in one transaction and names the steward who
-made it.
+Each action names its conflict by ``key`` and answers 409 when the newest finished refresh no longer
+has it. Acknowledge is a flag, never a fix: it only writes ``company_list_conflict_ack``, and Revoke
+appends the inverse. Apply rename writes the refresh's own unapplied rename where ``rename_refusal``
+allows it; a person confirms each (invariant 10), and Undo restores the row. Each write is one
+transaction naming the steward.
 """
 
 from __future__ import annotations
