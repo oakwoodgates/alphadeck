@@ -1,23 +1,9 @@
-"""The fund-shares source seam — swapping/adding a share-count source is an ADAPTER, not a rewrite.
+"""The fund-shares source seam: a new share-count source is an adapter, not a rewrite.
 
-A ``FundSharesSource`` yields ONE normalized snapshot ``{d, shares_out, source, source_ref}`` for a
-ticker (or ``None`` = this source does not cover the fund), carrying the ``allow_live`` /
-``force_refresh`` flags the ingest path needs — the ``PriceSource`` contract's sibling, deliberately
-snapshot-shaped (a page states ONE current count, not a series). ``ingest_fund_shares_for_security``
-depends on this interface, not on a concrete fetcher, so:
-
-- the Massive.com adapter (``ingest.funds.polygon`` — the operator's 2026-07-26 decision: PRIMARY when a
-  key is present, with the dated read the historical backfill walks) slotted in exactly this way — the
-  seam took it without the ingest changing; and
-- a further issuer adapter (VanEck, iShares, …) would slot in front of the aggregator the same way.
-
-``IssuerFirstFundSource`` is the primary-then-fallback composition, used twice: Massive.com → the scraper
-pair (keyed), and issuer → aggregator (the scraper pair itself, and the whole story when keyless). A
-clean primary MISS (a 404 / a page without the fund blob / a Massive.com null-count gap) is quiet; a
-primary ERROR (network trouble, a redesign breaking the parse, a bad key) is warned VISIBLY and then
-falls back — the sample still lands (recall over purity) but the breakage never hides. Both legs
-failing raises with both stories, so the ingest leg's NameResult captures a real "no samplable source"
-state (#7/#9: a fund we cannot sample is a visible condition, never a silent omission).
+A ``FundSharesSource`` yields one snapshot ``{d, shares_out, source, source_ref}`` per ticker, or
+``None`` when it does not cover the fund. ``IssuerFirstFundSource`` composes primary then
+fallback: a primary miss is quiet, a primary error is warned and falls back, and both legs failing
+raises ``FundSharesUnavailable``.
 """
 
 from __future__ import annotations
@@ -44,12 +30,11 @@ class FundSharesUnavailable(Exception):
 
 
 class FundSharesSource(Protocol):
-    """A source of ONE current shares-outstanding snapshot per fund ticker.
+    """A source of one current shares-outstanding snapshot per fund ticker.
 
-    ``get_snapshot`` returns ``{d: date, shares_out: float, source: str, source_ref: str}`` — ``d`` the
-    PAGE'S own stated as-of date, ``source`` the adapter name, ``source_ref`` the exact URL sampled — or
-    ``None`` when this source does not cover the fund. ``allow_live`` gates the network; ``force_refresh``
-    (live only) bypasses a cache hit (the recurring/daily freshness rule).
+    ``get_snapshot`` returns ``{d, shares_out, source, source_ref}`` (``d`` the source's stated
+    date, ``source_ref`` the URL sampled) or ``None``. ``allow_live`` gates the network;
+    ``force_refresh`` (live only) bypasses a cache hit.
     """
 
     def get_snapshot(
@@ -100,9 +85,8 @@ class GlobalXFundSource:
 
 
 class StockAnalysisFundSource:
-    """The stockanalysis.com aggregator page — covers every fund incl. issuer-bot-gated ones (SMH), at
-    a ~10k-share rounded resolution (the ``source`` column tells the operator which). Same miss/raise
-    contract as the issuer adapter."""
+    """The stockanalysis.com aggregator page, a rounded count for funds the issuer leg misses.
+    Same miss/raise contract as the issuer adapter."""
 
     name = "stockanalysis"
 
@@ -130,15 +114,9 @@ class StockAnalysisFundSource:
 
 
 class IssuerFirstFundSource:
-    """Primary first, fallback second (the operator's locked source policy — the composition is used
-    for BOTH shapes: Massive.com → the scraper pair, and issuer → aggregator inside that pair).
-
-    - primary MISS (``None``) → quietly try the fallback (the common case: a non-Global-X fund on the
-      issuer leg, a null-count gap date on the Massive.com leg);
-    - primary ERROR → print a visible warning naming the leg, then try the fallback (the sample still
-      lands, the breakage never hides);
-    - fallback also ``None``/error → ``FundSharesUnavailable`` with both legs' stories (fail-visible
-      into the ingest leg's ``NameResult``).
+    """Primary first, fallback second. A primary miss quietly tries the fallback; a primary error
+    prints a warning naming the leg, then tries it. When the fallback also misses or errors, raises
+    ``FundSharesUnavailable`` with both legs' stories.
     """
 
     def __init__(self, issuer: FundSharesSource, fallback: FundSharesSource) -> None:
@@ -177,12 +155,8 @@ class IssuerFirstFundSource:
 
 
 def default_fund_source(*, cache_dir: Path | None = None) -> IssuerFirstFundSource:
-    """The wired default: Massive.com-primary when ``MASSIVE_API_KEY`` is set, falling back to the scraper
-    pair (Global X issuer-first, stockanalysis.com fallback); the scraper pair alone when keyless.
-
-    Massive.com's fallback IS the whole keyless composite, nested — so a Massive.com miss (null-count gap /
-    unknown ticker) or error degrades to exactly today's scraper behavior, and the absence of the key
-    is the off switch (no key → the adapter is never constructed)."""
+    """Massive.com first when ``MASSIVE_API_KEY`` is set, falling back to the scraper pair (Global X
+    issuer first, then stockanalysis.com); the scraper pair alone when keyless."""
     scrapers = IssuerFirstFundSource(
         GlobalXFundSource(cache_dir=cache_dir), StockAnalysisFundSource(cache_dir=cache_dir)
     )

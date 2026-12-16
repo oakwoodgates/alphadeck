@@ -1,29 +1,10 @@
-"""Fund shares-outstanding pages — cache-first fetchers + PURE parsers (ETF net flow, F1).
+"""Fund shares-outstanding pages: cache-first fetchers and pure parsers (ETF net flow).
 
-Two sources, both validated live 2026-07-26 (URA/SMH/LIT — the parse anchors below quote the real pages):
-
-- **Global X (the issuer)** — ``globalxetfs.com/funds/{ticker}`` embeds a Next.js flight payload whose
-  ``ETF_DETAILS`` blob carries the EXACT count *and its own stated as-of date*::
-
-      \\"ETF_DETAILS\\":{\\"ASSETS\\":…,\\"AS_OF_DATE\\":\\"$D2026-07-24T00:00:00.000Z\\",…,
-      \\"SHARES_OUTSTANDING\\":138771666,…}
-
-- **stockanalysis.com (the aggregator fallback)** — ``stockanalysis.com/etf/{ticker}/`` embeds a JS
-  object literal with a suffixed, ~10k-share-ROUNDED count and the quote's ISO trading date::
-
-      quote:{…,td:"2026-07-24",…}, …, sharesOut:"138.77M"
-
-  The rounding is acceptable for a flow read; the ``source`` column records the adapter so the
-  operator knows the resolution. It covers funds whose issuer page is bot-gated (SMH: VanEck).
-
-``d`` is ALWAYS the page's OWN stated date (the issuer's ``AS_OF_DATE`` / the aggregator's trading
-date ``td``) — never an assumed "today" (#1: valid_from = event time; a weekend sample re-states
-Friday's count under Friday's date, which the same-(d, value) ingest skip makes a no-op). A page
-missing its date field parses to ``None`` — no date, no sample, honestly.
-
-Freshness is the PRICES mechanism (a homogeneous daily cache, NOT EDGAR's key-classed TTL): cache-first;
-the recurring/daily path passes ``force_refresh=True`` to re-pull + overwrite; dev/``--no-live`` stays
-cache-first (``CacheMiss`` on a cold cache); a cache MISS always fetches. See ``eod_loader.fetch_eod``.
+Two sources: the Global X issuer page (an ``ETF_DETAILS`` blob with the exact count and its as-of
+date) and the stockanalysis.com fallback (a rounded count and the quote's trading date). ``d`` is
+always the page's own stated date, never an assumed today (invariant #1); a page without one
+parses to ``None``. Freshness follows ``eod_loader.fetch_eod``: cache-first, ``force_refresh``
+re-pulls.
 """
 
 from __future__ import annotations
@@ -38,7 +19,7 @@ from ingest.http import polite_get
 
 _DEFAULT_CACHE = Path(__file__).resolve().parents[3] / "data" / "fund_cache"
 
-# The same generic UA the Yahoo price leg sends (eod_loader) — both pages 200 with it, measured live.
+# The same generic UA the Yahoo price leg sends (eod_loader); both pages accept it.
 _UA = "Mozilla/5.0 (Alpha Deck research)"
 
 # --- Global X (issuer) — the ETF_DETAILS blob, keys escaped (\") inside the flight payload ----------
@@ -58,12 +39,12 @@ _SA_SUFFIX = {"": 1.0, "K": 1e3, "M": 1e6, "B": 1e9, "T": 1e12}
 
 def globalx_fund_url(ticker: str) -> str:
     # NO trailing slash: /funds/{t}/ 308-redirects to /funds/{t}, and polite_get (deliberately) does
-    # not follow redirects — the canonical shape 200s directly (measured live 2026-07-26).
+    # not follow redirects — the canonical shape 200s directly.
     return f"{get_settings().globalx_funds_base}/funds/{ticker.lower()}"
 
 
 def stockanalysis_etf_url(ticker: str) -> str:
-    # lowercase WITH the trailing slash: /etf/URA/ 301s to /etf/ura/ (same no-redirect rule as above).
+    # lowercase WITH the trailing slash: an uppercase path 301s (same no-redirect rule as above).
     return f"{get_settings().stockanalysis_base}/etf/{ticker.lower()}/"
 
 

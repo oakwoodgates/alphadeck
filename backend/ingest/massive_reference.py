@@ -1,34 +1,9 @@
-"""Massive.com's ticker OVERVIEW — the reference evidence on a stale price row (W6-4).
+"""Massive.com's ticker overview: reference evidence on a stale price row, and a vendor share count.
 
-``GET {polygon_base}/v3/reference/tickers/{T}`` returns one ticker's reference row; this reader keeps four of its
-fields: ``ticker``, ``active``, ``type`` (Massive.com's code: ``CS``, ``ADRC``, ``WARRANT`` ...) and the date of
-``delisted_utc``. MEASURED 2026-11-25 (a read-only probe of the free key): SNDK ``CS`` active; SCNI ``ADRC``
-active; ACLEW and IXQWF — two stale price rows on prod — OTC ``WARRANT``s, active; NOTVQ, TMRC, MTMT and EULL an
-HTTP 404 ``{"status": "NOT_FOUND", "message": "Ticker not found."}``. The delisted list
-(``/v3/reference/tickers?active=false``) carried INDV inactive with ``delisted_utc`` 2026-11-03T00:00:00Z; that a
-delisted ticker's OVERVIEW answers the same fields was not read (UNVERIFIED).
-
-- **The key's ABSENCE is the off switch.** ``default_reference_source`` returns ``None`` with no
-  ``MASSIVE_API_KEY``; the caller reads nothing.
-- **Politeness.** The ONE Massive.com budget: every live read waits on the limiter the grouped bars, the split
-  reference and the fund shares share (``ingest.massive_bars.LIMITER``, >= 13 s apart), and a 429 waits the
-  minute out before the retry (the ``ingest/massive_bars.py`` read exactly).
-- **The key never leaks.** URLs are built key-stripped; the key is appended only at the socket, every raised
-  message is scrubbed (an httpx error embeds the full request URL) and raised ``from None``.
-- **A 404 is ``None``:** Massive.com does not list the symbol — a clean miss, cached for the day like an answer.
-- **Cache.** One file per (symbol, market day) under ``data/polygon_cache/reference/``
-  (``<SYMBOL>.<day>.json``: the fields kept, never the vendor body, never the key); files of days more than
-  ``CACHE_KEEP_DAYS`` before the read are pruned on write. A failure is never cached.
-- **The share count** (``share_overview``, the vendor share check: ``platform_values/vendor_check.py``). The same
-  answer also carries ``weighted_shares_outstanding``; every cache file written since keeps it beside the four
-  fields (``null`` = Massive.com states no count). A file written before it was kept has no such key and reads,
-  for the share count only, as NOT READ YET (a live read, or ``CacheMiss`` cache-only), never as "no count";
-  ``overview`` reads either file as before. ``share_class_shares_outstanding`` is not kept: MEASURED 2026-12-06
-  on 25 tickers, it is one share class only. A missing, null, non-numeric or non-positive count is no count
-  (``None``), never zero. Steward evidence only: never a platform value, never a call input.
-- **The evidence** a stale row carries is ``MassiveRef``: the symbol read, the market day of the read, whether
-  Massive.com lists it, its ``active`` / ``type`` / delisted date, and the session the pass's grouped day shows
-  it traded (``traded_on``; no request). Display and steward evidence only: never a class, never a call input.
+Keeps ``ticker``, ``active``, ``type``, the delisted date and ``weighted_shares_outstanding``. No
+``MASSIVE_API_KEY`` means no source. Live reads share the Massive.com limiter; the key is never
+cached or raised. A 404 is ``None``, cached for the day; a failure is never cached. A cache file
+without the share-count key reads as not read yet for the count. Evidence only, never a call input.
 """
 
 from __future__ import annotations
@@ -363,13 +338,12 @@ def _iso(d: date | None) -> str | None:
 
 @dataclass(frozen=True)
 class MassiveRef:
-    """Massive.com's word on a stale price row's symbol (W6-4) — EVIDENCE, never a class (``StaleTape.massive_ref``).
+    """Massive.com's word on a stale price row's symbol: evidence, never a class.
 
-    ``symbol`` = the Massive.com symbol it is about (the vendor price symbol, a class share's dash a dot);
-    ``read_on`` = the market day the overview was read (``None`` = not read: the night's cap, no key, a failed
-    read); ``listed`` = Massive.com lists the symbol (``False`` = a 404; ``None`` = not read); ``active``,
-    ``type`` and ``delisted_utc`` = its overview's (``None`` = not stated); ``traded_on`` = the session the pass's
-    grouped day shows a trade (volume > 0) for it, else ``None``."""
+    ``read_on`` is the market day of the read (``None``: not read); ``listed`` is ``False`` for a
+    404 and ``None`` when not read; ``active`` / ``type`` / ``delisted_utc`` are the overview's
+    (``None``: not stated); ``traded_on`` is the session the grouped day shows a trade, else
+    ``None``."""
 
     symbol: str
     read_on: date | None = None
@@ -398,9 +372,8 @@ class MassiveRef:
         return replace(self, traded_on=session)
 
     def describe(self) -> str:
-        """The nightly report's words: "Massive.com: WARRANT, active" / "Massive.com: CS, inactive, delisted
-        2026-11-03" / "Massive.com lists no ticker TMRC" / "Massive.com: traded 2026-11-25"; ``""`` = nothing
-        known. Massive.com's own type code, never paraphrased."""
+        """The nightly report's words, e.g. "Massive.com: WARRANT, active" or "Massive.com lists no
+        ticker X"; ``""`` when nothing is known. The type code is never paraphrased."""
         if self.listed is False:
             return f"Massive.com lists no ticker {self.symbol}"
         parts = []

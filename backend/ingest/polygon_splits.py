@@ -1,34 +1,10 @@
-"""Massive.com's split reference — the SECOND source the split list confirms against (split plan S1).
+"""Massive.com's split reference: the second source the split list confirms against.
 
-``GET {polygon_base}/stocks/v1/splits?execution_date.gte=YYYY-MM-DD&limit=5000&sort=execution_date.asc`` (W6-1;
-``/v3/reference/splits`` is deprecated) returns the whole market's splits (``{id, ticker, execution_date,
-split_from, split_to, adjustment_type, historical_adjustment_factor}``), paged by a ``next_url`` cursor. One query
-covers every name: the request carries a DATE and nothing else — no ticker, no thesis term ever leaves the box.
-``split_from`` OLD shares -> ``split_to`` NEW shares (16 -> 1 for a 1-for-16 reverse split), fractional values
-included (PBM 6.25 -> 1), future dates included (the reference lists announced splits). MEASURED 2026-11-25: 3,521
-rows from 2024-10-01 in ONE page (no ``next_url``), every value a JSON float (``16.0``, read as the v3 endpoint's
-``16``). Against the v3 pull of the same night (3,760 rows, 4 pages): 3,518 shared ids with the same date and ratio
-(3 under the current ticker); the 242 v3-only rows are 239 mutual funds and 3 ids re-issued with the same values.
-
-- **Massive.com's label is evidence.** ``adjustment_type`` (``domain.splits.ADJUSTMENT_TYPES``: forward_split,
-  reverse_split, stock_dividend) rides each row; a missing or unknown word reads ``None`` and is COUNTED
-  (``SplitPull.unlabeled``), never a reason to drop the row. ``historical_adjustment_factor`` is never read: it is
-  cumulative over LATER splits (GPUS 2024-11-25 35:1 = 147.639444 = 35 x 4.21827), so it moves whenever one lands.
-- **The fallback.** ``Settings.polygon_splits_path`` = ``/v3/reference/splits`` reads the deprecated endpoint while
-  it lives (``limit=1000&order=asc&sort=execution_date``; MEASURED 2026-10-20: 2,219 rows from 2025-08-01 in 3
-  pages), with no label (``None``, not counted). The cache key is the URL, so a switch is a structural miss.
-- **The key's ABSENCE is the off switch.** ``default_split_source`` returns ``None`` with no
-  ``MASSIVE_API_KEY`` and the caller does nothing — never a keyless request.
-- **Politeness.** The free tier is ~5 requests/min: every live page waits on the SAME module-shared limiter
-  the fund-shares adapter uses (``ingest.funds.polygon.LIMITER``, >= 13 s apart), and a 429 waits the minute
-  out before the retry.
-- **The key never leaks.** URLs are built and cached key-stripped; the key is appended only at the socket,
-  and every raised message is scrubbed (an httpx error embeds the full request URL).
-- **Cache.** Each page is cached under ``data/polygon_cache/splits/`` keyed by its key-stripped URL AND the
-  market day it was pulled — a new day is a structural miss, so a dry run and the ``--apply`` that follows it
-  the same day read the same pages, and tomorrow re-pulls.
-- **Never a guess.** Values parse as exact decimals (``parse_float=Decimal``); a row missing a field or
-  carrying a non-positive ratio is skipped and COUNTED, never patched.
+One date-only query returns the whole market's splits (no ticker leaves the box), paged by
+``next_url``. ``split_from`` old shares -> ``split_to`` new; future, announced splits included.
+``adjustment_type`` is evidence: an unknown one reads ``None`` and is counted, never dropped.
+``historical_adjustment_factor`` is never read (it compounds later splits). No ``MASSIVE_API_KEY``
+means no source. Pages are cached per URL and market day; an unreadable row is skipped and counted.
 """
 
 from __future__ import annotations
@@ -52,9 +28,9 @@ from ingest.http import polite_get
 _DEFAULT_CACHE = Path(__file__).resolve().parents[2] / "data" / "polygon_cache" / "splits"
 SPLITS_PATH_V1 = "/stocks/v1/splits"  # the default (``Settings.polygon_splits_path``)
 SPLITS_PATH_V3 = "/v3/reference/splits"  # the deprecated endpoint, the setting's fallback
-PAGE_LIMIT = 5000  # v1: 3,521 rows from 2024-10-01 fit one page
+PAGE_LIMIT = 5000
 PAGE_LIMIT_V3 = 1000
-# a runaway cursor is an error, never an endless loop (MEASURED: v3 3 pages for 14 months of the whole market)
+# a runaway cursor is an error, never an endless loop
 MAX_PAGES = 40
 
 

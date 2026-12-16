@@ -1,42 +1,10 @@
-"""The split list's pure rules (split plan S1): the price factor, the session distance, and the AUTO-CONFIRM
-rule — a split is confirmed only when two INDEPENDENT sources agree (operator decision, 2026-10-20). Pure: no
-clock, no settings, no I/O. The SEC side arrives already extracted (``ingest/edgar/split_filing.py``); this
-module never reads a filing and never guesses a value.
+"""The split list's pure rules: the price factor, the session distance, which listed splits are in
+force, and the verdicts.
 
-**The two sources.** Massive.com's split reference (a market-data vendor's row: execution date = the first session
-at the new price, ``split_from`` -> ``split_to``) and an SEC filing (the company's own words: a ratio, and
-either the first trading session — kind ``trading`` — or a legal effective date — kind ``legal``).
-
-**Confirmed (``auto:sec+polygon``)** when, for at least one SEC filing in the window:
-
-1. the ratios are EXACTLY equal (compared as exact fractions: 16 -> 1 equals 16 -> 1, never "close"), AND
-2. the dates agree:
-   - a ``trading`` date (the filing states the first session itself) must EQUAL Massive.com's execution date;
-   - a ``legal`` effective date may sit up to ``SESSION_TOLERANCE`` sessions from it — a split effective at
-     5:00 p.m. on a Friday first trades on the Monday — and the first session recorded is Massive.com's.
-
-The earliest such filing is the confirming one: its filing date is when the split became public
-(``valid_from``, never later than the execution date itself).
-
-**Announced** — the same agreement, but the first session is after the backfill's as-of: listed, not yet in
-effect (a split is never ``confirmed`` before its day — a later slice scales the bars BEFORE a confirmed
-split's first session, and a future one would rescale the whole tape early).
-
-**Needs review** — everything else, with both sources' evidence kept on the row: Massive.com alone, an SEC filing
-that disagrees on the ratio or the date, or a filing the extractor abstained on. The row carries Massive.com's
-values until the operator confirms one source's values or rejects it. Nothing here picks between two
-disagreeing values.
-
-**Set aside as a distribution (D2, operator decision 2026-11-25)** — the one needs-review case the rule settles
-itself, when the caller passes ``distribution_max_factor`` (the settings ``split_distribution_auto_set_aside`` /
-``split_distribution_max_factor``; this module reads none): a FORWARD split of new / old under that factor (x1.5)
-that Massive.com alone lists, with no SEC filing in its window stating it or mentioning a split
-(``distribution_reason``). Every one the steward reviewed was a stock dividend or another distribution (SCCO, PHG,
-GREH, GPUS, ENVX; the 2026-10-23/24 rejections). It is ``rejected`` with Massive.com's values and the reason on its
-note, never applied; a restore returns it to review. W6-2 (decision W6-a, ``label_overrides_abstain``; the setting
-``split_distribution_label_overrides_abstain``): when Massive.com LABELS such a row a stock dividend, a filing that
-mentions a split but states no ratio (the extractor abstained) no longer keeps it for review; a filing that states
-it still does. The label only ever adds that case: without it the rule above holds exactly.
+A split is confirmed only when two independent sources agree: Massive.com's split row and an SEC
+filing (``decide``), or one of them and the stored tape (``with_tape``). Everything else needs
+review, with both sources' evidence kept; nothing here picks between two disagreeing values. Pure:
+no clock, no settings, no I/O; the SEC side arrives already extracted.
 """
 
 from __future__ import annotations
@@ -77,30 +45,29 @@ SOURCE_SEC = "sec"
 SOURCE_POLYGON = "polygon"
 SOURCE_BOTH = "both"
 
-# How far (in market sessions — the ``domain/trading_days`` calendar, Mon-Fri minus the NYSE's full-day
-# closures since F5) a SEC LEGAL effective date may sit from Massive.com's execution date and still agree.
-# Two covers the shapes the real filings use — effective 12:01 a.m. the same day (0), 5:00 p.m. the session
-# before (1), a Friday-evening certificate first trading on the Tuesday after a Monday holiday (2 before F5
-# counted the holiday as a session; 1 now). A filing that states the first TRADING session itself
-# must match exactly: a one-session disagreement there is a real disagreement, and it goes to the operator.
+# How far (in market sessions — the ``domain/trading_days`` calendar, Mon-Fri minus the NYSE's
+# full-day closures) a SEC LEGAL effective date may sit from Massive.com's execution date and still
+# agree: effective 12:01 a.m. the same day (0), 5:00 p.m. the session before (1), with slack for one
+# more. A filing that states the first TRADING session itself must match exactly: a one-session
+# disagreement there is a real disagreement, and it goes to the operator.
 SESSION_TOLERANCE = 2
 
 
-# Massive.com's own word for a split row (``/stocks/v1/splits`` ``adjustment_type``, W6-1). EVIDENCE beside the
-# row, never a verdict alone, and a word outside these three reads as ``None``. MEASURED on the 2026-11-25 pull from
-# 2024-10-01 (3,521 rows): 596 forward_split, 2,527 reverse_split, 398 stock_dividend; the label is not a factor band
-# (HON's 1000 -> 1061 is ``forward_split``, MTH's 1 -> 2 ``stock_dividend``). One rule reads it: W6-2's
-# ``distribution_reason`` lets ``stock_dividend`` stand in for a reading the extractor could not make, inside D2's
-# bound only; a ``forward_split`` label (61 rows under x1.5: LEN, FTV, ITUB 10 -> 11, ...) never narrows D2.
+# Massive.com's own word for a split row (``/stocks/v1/splits`` ``adjustment_type``). EVIDENCE
+# beside the row, never a verdict alone, and a word outside these three reads as ``None``. The label
+# is not a factor band. One rule reads it: ``distribution_reason`` lets ``stock_dividend`` stand in
+# for a reading the extractor could not make, inside the distribution bound only; a
+# ``forward_split`` label never narrows that rule.
 ADJUSTMENT_TYPES = ("forward_split", "reverse_split", "stock_dividend")
 LABEL_STOCK_DIVIDEND = "stock_dividend"
 
 
 @dataclass(frozen=True)
 class PolygonEvidence:
-    """One Massive.com split-reference row: the first session at the new price and ``split_from`` OLD shares ->
-    ``split_to`` NEW shares (16 -> 1 for a 1-for-16 reverse split). ``adjustment_type`` is Massive.com's label
-    (one of ``ADJUSTMENT_TYPES``; ``None`` on the v3 endpoint, an unknown word or a row stored before W6-1).
+    """One Massive.com split-reference row: the first session at the new price and ``split_from``
+    OLD shares -> ``split_to`` NEW shares (16 -> 1 for a 1-for-16 reverse split).
+    ``adjustment_type`` is Massive.com's label (one of ``ADJUSTMENT_TYPES``; ``None`` on the v3
+    endpoint, an unknown word or a row stored without one).
     """
 
     id: str
@@ -113,11 +80,11 @@ class PolygonEvidence:
 
 @dataclass(frozen=True)
 class CallOff:
-    """F10: wording in one filing that calls a split off (``ingest/edgar/split_calloff`` reads it): ``kind`` is
-    the reader's (``decision`` = the company will not effect it, ``failed_vote`` = the holders did not approve
-    it); ``ratio_from``/``ratio_to`` = the ONE distinct ratio its call-off sentences state, else ``None``; the
-    passage and the document it was read in. Evidence beside the filing's reading, never a reading: no rule in
-    this module reads it, and ``domain.split_calloffs`` matches it against a listed split.
+    """Wording in one filing that calls a split off (``ingest/edgar/split_calloff`` reads it):
+    ``kind`` is ``decision`` (the company will not effect it) or ``failed_vote``;
+    ``ratio_from``/``ratio_to`` = the ONE distinct ratio its call-off sentences state, else
+    ``None``. Evidence, never a reading: no rule in this module reads it; ``domain.split_calloffs``
+    matches it against a listed split.
     """
 
     kind: str
@@ -133,9 +100,9 @@ class CallOff:
 
 @dataclass(frozen=True)
 class SecEvidence:
-    """One SEC filing and what the extractor read from it. ``ratio_from``/``ratio_to`` are ``None`` when it
-    abstained (``abstain_reason``); ``about_a_split`` = it mentioned a split ratio at all. ``calloff`` (F10) =
-    the call-off wording it carries, ``None`` = none (and then the filing is exactly what it was before F10).
+    """One SEC filing and what the extractor read from it. ``ratio_from``/``ratio_to`` are ``None``
+    when it abstained (``abstain_reason``); ``about_a_split`` = it mentioned a split ratio at all.
+    ``calloff`` = the call-off wording it carries, ``None`` = none.
     """
 
     accession: str
@@ -160,8 +127,8 @@ class SecEvidence:
 
 @dataclass(frozen=True)
 class SplitDecision:
-    """The matcher's verdict for one Massive.com row (or, S4, one SEC-only candidate — ``polygon`` is then
-    ``None``): the values the list carries, its status, and the evidence."""
+    """The matcher's verdict for one Massive.com row (or one SEC-only candidate — ``polygon`` is
+    then ``None``): the values the list carries, its status, and the evidence."""
 
     key_date: date
     effective_date: date
@@ -182,7 +149,7 @@ def price_factor(ratio_from: Decimal | int, ratio_to: Decimal | int) -> Fraction
     return Fraction(Decimal(ratio_from)) / Fraction(Decimal(ratio_to))
 
 
-# --- READING the list (split plan S2): which splits are IN FORCE, and the tape's scale ----------------------
+# --- READING the list: which splits are IN FORCE, and the tape's scale
 #
 # The list is read by the price loader (one scale for the stored tape), the repair tool, the insider price
 # screen and the market cap. They share ONE rule for which listed splits count, and ONE product for the scale.
@@ -190,12 +157,10 @@ def price_factor(ratio_from: Decimal | int, ratio_to: Decimal | int) -> Fraction
 
 @dataclass(frozen=True)
 class ListedSplit:
-    """One split as a reader of the list sees it: the newest version of one logical split (as-of whatever
-    ``known_at`` the read used). ``factor`` = k = old / new (``price_factor``), exact.
-
-    ``first_listed_at``: when the list FIRST carried this logical split (its earliest version's ``recorded_at``), set
-    only by the share-basis writers' read (``platform_values.basis.live_splits_for``); None = not read, which those
-    writers treat as "listed" (a hold, never an apply)."""
+    """The newest version of one logical split as of the read's ``known_at``. ``factor`` = k = old /
+    new, exact. ``first_listed_at`` = its earliest version's ``recorded_at``, set only by
+    ``platform_values.basis.live_splits_for``; None = not read, which those writers treat as
+    "listed" (a hold, never an apply)."""
 
     key_date: date
     effective_date: date
@@ -239,10 +204,9 @@ def listed_from_row(row: Mapping[str, Any]) -> ListedSplit:
 
 
 def is_applicable(status: str, effective_date: date, *, on: date) -> bool:
-    """Is a listed split IN FORCE on market day ``on``? ``confirmed``, or ``announced`` once its first session
-    has arrived (an announced split already had two sources agree — S1's rule — so a split filed in advance is
-    in force on its own first night). Never before its first session, whatever the status. ``needs_review`` /
-    ``rejected`` / ``revoked`` never are: a split the operator has not settled is not applied to anything.
+    """Is a listed split IN FORCE on market day ``on``? ``confirmed`` or ``announced`` (two sources
+    already agreed), and never before its first session. ``needs_review`` / ``rejected`` /
+    ``revoked`` never are: a split the operator has not settled is not applied to anything.
     """
     if effective_date > on:
         return False
@@ -273,14 +237,11 @@ def pending(splits: Sequence[ListedSplit], *, on: date) -> list[ListedSplit]:
 
 
 def tape_scale(rows: Sequence[Mapping[str, Any]], *, through: date) -> Callable[[date], float]:
-    """``f(trade_date) -> factor``: puts a price AS TRADED on ``trade_date`` onto the scale of the tape the
-    view reads — the product of k over the listed splits in force on ``through`` with a first session after
-    the trade date and on or before ``through`` (``scale_after``). ``rows`` are the split list as the view
-    knows it (``PointInTimeData.split_events``); ``through`` is the market day of the view's ``known_at``:
-    on a HISTORY view (the public clock) that is the as-of day, and the bars are on that day's scale
-    (``on_view_scale``); on the live read it is today, and the stored tape is on today's scale. So a split in
-    force by the view's day is applied and none after it (#1). 1.0 when nothing applies. Dollar amounts
-    (shares x price) are split-invariant: only a PER-SHARE value is scaled.
+    """``f(trade_date) -> factor`` that puts a price AS TRADED on ``trade_date`` onto the scale of
+    ``through`` (``scale_after`` over the split rows in force on ``through``). ``through`` is the
+    market day of the view's ``known_at``, so no split after the view's day is applied (invariant
+    #1). 1.0 when nothing applies. Only a PER-SHARE value is scaled; dollar amounts are
+    split-invariant.
     """
     splits = applicable([listed_from_row(r) for r in rows], on=through)
     if not splits:
@@ -307,7 +268,7 @@ def scale_after(splits: Sequence[ListedSplit], d: date, *, through: date) -> Fra
     return k
 
 
-# --- the VIEW's scale (S2, the public clock) ----------------------------------------------------------------
+# --- the VIEW's scale (the public clock)
 #
 # A history view at day D reads each price bar on D's scale: the splits in force by D applied, none after. The
 # stored value is on the scale of the bar's newest version (``db.public_clock``: every public-clock price row
@@ -332,16 +293,11 @@ def on_view_scale(
     *,
     through: date,
 ) -> list[Mapping[str, Any]]:
-    """Put a security's public-clock price rows on the VIEW's scale — the splits in force on ``through`` (the
-    view's market day) and none after.
+    """Put a security's public-clock price rows on the scale of ``through`` (the view's market day).
 
-    ``split_rows`` is the split list's CURRENT reading for the security (the newest version of every logical
-    split — ``split_repo.current_rows`` / the mirror's split file): the factor between two days is the list's,
-    whichever day a split became public, because a split in force by ``through`` was public by it and one
-    that was not yet public is not in force. Per row with ``split_store_through`` = S (the scale the stored
-    value is on): prices x ``scale_after(d, through) / scale_after(d, S)``, volume divided by it. A row
-    without the column (a record-clock read, an older mirror) or whose factor is 1 is returned AS IS (the same
-    object); a converted row is a new dict with float prices (both engines then hold the same numbers). Pure.
+    ``split_rows`` = the list's newest version of every split. A row stored on scale S
+    (``split_store_through``) gets prices x ``scale_after(d, through) / scale_after(d, S)``, volume
+    divided. A row without S, or at factor 1, is returned as is.
     """
     live = [s for s in (listed_from_row(r) for r in split_rows) if s.status in LIVE_STATUSES]
     if not live or not rows:
@@ -389,9 +345,10 @@ def ratio_label(ratio_from: Decimal, ratio_to: Decimal) -> str:
 
 
 def session_distance(a: date, b: date) -> int:
-    """Signed market sessions from ``a`` to ``b`` (the sessions in ``(lo, hi]``): 0 on the same day, +1 from a
-    Friday to the next Monday, +1 from the Friday before a Monday holiday to the Tuesday, negative when ``b``
-    is before ``a``. Sessions are ``domain.trading_days.is_scheduled_day`` (F5: a market holiday is not one).
+    """Signed market sessions from ``a`` to ``b`` (the sessions in ``(lo, hi]``): 0 on the same day,
+    +1 from a Friday to the next Monday, +1 from the Friday before a Monday holiday to the Tuesday,
+    negative when ``b`` is before ``a``. Sessions are ``domain.trading_days.is_scheduled_day`` (a
+    market holiday is not one).
     """
     if a == b:
         return 0
@@ -406,8 +363,9 @@ def session_distance(a: date, b: date) -> int:
 
 
 def date_agreement(sec: SecEvidence, polygon: PolygonEvidence) -> tuple[bool, str]:
-    """Do the SEC filing's date and Massive.com's execution date agree (the rule in the module docstring)?
-    ``(agree, why)`` — ``why`` names the gap either way."""
+    """Do the SEC filing's date and Massive.com's execution date agree? A ``trading`` date must
+    equal it; a ``legal`` date may sit up to ``SESSION_TOLERANCE`` sessions away. ``(agree, why)`` —
+    ``why`` names the gap."""
     if sec.effective_date is None:
         return False, sec.date_note or "the SEC filing states no date"
     gap = session_distance(sec.effective_date, polygon.execution_date)
@@ -454,11 +412,11 @@ def decide(
     distribution_max_factor: Decimal | None = None,
     label_overrides_abstain: bool = False,
 ) -> SplitDecision:
-    """The verdict for one Massive.com row given every SEC filing read in its window (the module docstring).
-    ``distribution_max_factor`` (D2; ``None`` = off): a Massive.com-only row that ``distribution_reason`` names a
-    distribution is SET ASIDE (``rejected``) instead of waiting for review. ``label_overrides_abstain`` (W6-2):
-    so is one Massive.com labels a stock dividend whose filing mentions a split without a ratio, when no filing
-    states it; that filing stays the row's SEC evidence."""
+    """The verdict for one Massive.com row given every SEC filing read in its window: ``confirmed``
+    (``announced`` before its first session) when a non-superseded filing states the exact ratio and
+    an agreeing date, the earliest such filing kept; else ``needs_review``. With
+    ``distribution_max_factor`` set, a row ``distribution_reason`` names a distribution is
+    ``rejected`` (set aside) instead."""
     tail = f" {unread} SEC filing(s) in the window could not be read." if unread else ""
     # the newest filing wins: a filing a later one supersedes is never read as this split's evidence
     tail = superseded_said(sec) + tail
@@ -510,8 +468,7 @@ def decide(
     ]
     # a filing that abstained because every ratio it states is a PAST split's (``PAST_RATIO_ONLY``) restates
     # older splits: in this split's window (filed at most ``WINDOW_AFTER_DAYS`` after it) it can never be about
-    # this one, so it is never shown as this split's evidence (LGHL's 6-K/A of 2025-03-07 restating its 2023 ADS
-    # change beside the 2025 split)
+    # this one, so it is never shown as this split's evidence
     abstained = _abstained(sec)
     chosen: SecEvidence | None = None
     status = STATUS_NEEDS_REVIEW
@@ -533,7 +490,7 @@ def decide(
         )
         valid_from = polygon.execution_date
         if distribution_max_factor is not None:
-            # W6-2: Massive.com's stock-dividend label can settle what the abstaining filing could not
+            # Massive.com's stock-dividend label can settle what the abstaining filing could not
             why = distribution_reason(
                 polygon,
                 sec,
@@ -595,17 +552,11 @@ def distribution_reason(
     max_factor: Decimal | float | int,
     label_overrides_abstain: bool = False,
 ) -> str | None:
-    """D2's rule (the module docstring): why this Massive.com row is a distribution set aside automatically — or
-    ``None``. All of: a FORWARD split (new shares > old), new / old strictly under ``max_factor`` (x1.5: a
-    3-for-2 is not under it), and ``decide`` would reach its "Massive.com only" branch — no SEC filing in
-    the window states it (the same ratio, or a date that agrees: ``related``) and none mentions a split the
-    extractor abstained on. A filing that states a DIFFERENT split (MOVE's 1-for-10 months earlier) does not
-    count; one that confirms it confirms it, one that disagrees sends it to the steward. Exact arithmetic.
-
-    W6-2 (``label_overrides_abstain``, decision W6-a): when Massive.com labels the row ``stock_dividend``, a filing
-    the extractor abstained on no longer keeps it (GPUS 2024-12-13: 1 -> 1.139, its 8-K restating a split it could
-    not read); a ``related`` filing still does, and the reason names the label. Any other label, or none, changes
-    nothing.
+    """Why this Massive.com row is a distribution set aside automatically, or ``None``. All of: a
+    FORWARD split, new / old strictly under ``max_factor``, no ``related`` SEC filing, and no filing
+    that mentions a split the extractor abstained on. With ``label_overrides_abstain``, a row
+    Massive.com labels ``stock_dividend`` is set aside despite such an abstaining filing. Exact
+    arithmetic.
     """
     old, new = Decimal(polygon.split_from), Decimal(polygon.split_to)
     bound = Decimal(str(max_factor))
@@ -629,11 +580,11 @@ def distribution_reason(
     )
 
 
-# --- S4 (split plan, 2026-10-22): the SEC-only candidate and the TAPE as a confirming source -------------------
+# --- the SEC-only candidate and the TAPE as a confirming source
 #
-# The nightly detector (``pipeline/detect_splits.py``) finds splits the S1 rule above cannot settle alone: a
-# split an SEC filing states before (or without) a Massive.com row, and a split one documentary source states that
-# the stored price tape can confirm. ``decide`` above stays THE rule for a Massive.com row; nothing below changes it.
+# For the nightly detector (``pipeline/detect_splits.py``): a split an SEC filing states before (or
+# without) a Massive.com row, and a split one documentary source states that the stored price tape
+# can confirm. ``decide`` above stays THE rule for a Massive.com row; nothing below changes it.
 
 VIA_SEC_TAPE = "auto:sec+tape"
 VIA_POLYGON_TAPE = "auto:polygon+tape"
@@ -644,22 +595,12 @@ AUTO_VIA_LABELS = {
     VIA_POLYGON_TAPE: "auto: Massive.com + tape",
 }
 
-# THE TAPE TOLERANCE — MEASURED 2026-10-22 on a read-only copy of prod (``security_split`` + ``fact_price_eod``),
-# the step read on each bar's FIRST-SERVED version (what the vendor served the night it was stored):
-# - REAL SPLIT DAYS: the 18 listed reverse splits whose first-served step lands near k on the listed date
-#   (12 with the prior bar served before the split, 6 from a history load the vendor never adjusted) stepped
-#   by ln(step / k) in [-0.464, +0.187] (SMX 2025-11-18 1-for-8: x5.03, the day's real move -37%; MI 1-for-80:
-#   x96.4) — the split-day moves section 16 of the plan measured on Massive.com's closes (+26% .. -37%). The volume
-#   fell on every one (beta = -ln(volume ratio) / ln(step) in [0.041 (CMND), 2.19 (DUKR)]); a single bar's
-#   volume is too noisy for T4's flank-median BETA_MIN of 0.5 (CMND's real 1-for-8 day would fail it).
-# - NON-SPLIT DAYS (the null): 331,022 consecutive first-served bar pairs on the basket union, more than 10
-#   days from any listed split. Share that would pass at TAPE_TOLERANCE = 0.5 with the volume falling, by k:
-#   k=1.8 0.448% · 2 0.071% · 3 0.0063% · 4 0.0018% · 5 0.0015% · 8..50 <= 0.0006% · 100 0. (An upper bound:
-#   the few k >= 8 passes look like unlisted splits themselves — LIVG 2026-03-18 x8.5, NEXR 2024-11-20 x14.6,
-#   QUCY 2024-12-03 x34.8.) The tape is only ever read on the ONE session a documentary source names.
-# Hence: within x e^0.5 (x1.65) of k either way, volume down (beta in (0, 3]), reverse splits of k >= 1.8 only —
-# below that a real day moves as much as the split, and a FORWARD split on an unadjusted tape is a fall on
-# rising volume, which a real crash looks exactly like (T4's documented blind spot): the tape never confirms one.
+# THE TAPE TOLERANCE, read on each bar's FIRST-SERVED version (what the vendor served the night it
+# was stored), and only on the ONE session a documentary source names: the step within x e^0.5
+# (x1.65) of k either way (a split day also carries the day's own move), volume down (beta =
+# -ln(volume ratio) / ln(step) in (0, 3]), reverse splits of k >= 1.8 only. Below that an ordinary
+# day moves as much as the split, and a FORWARD split on an unadjusted tape is a fall on rising
+# volume, which a real crash looks exactly like: the tape never confirms one.
 TAPE_TOLERANCE = 0.5
 TAPE_K_MIN = 1.8
 TAPE_BETA_MAX = 3.0
@@ -671,21 +612,19 @@ TAPE_CANNOT_PROVE = "a ratio this small cannot be proven by the price"
 
 
 def tape_can_tell(k: Fraction | float) -> bool:
-    """THE near-1 test: can the tape tell a price factor ``k`` (old / new) from a real day's move? Only when it moves
-    the price by at least ``TAPE_K_MIN`` either way (|ln k| >= ln 1.8: a 1-for-2 reverse, a 2-for-1 forward). Below
-    that the measured null above passes ordinary days (0.448% at k = 1.8, far more nearer 1): a stock dividend's x1.05
-    "matches" any quiet session. The machine's tape confirmation, the ADR-termination screen, the steward's tape check
-    and the audit's step check all ask this one test."""
+    """THE near-1 test: can the tape tell a price factor ``k`` (old / new) from a real day's move?
+    Only when it moves the price by at least ``TAPE_K_MIN`` either way; nearer 1, a stock dividend's
+    x1.05 "matches" any quiet session. Every tape check in the system asks this one test."""
     kf = float(k)
     return kf > 0 and abs(math.log(kf)) >= math.log(TAPE_K_MIN)
 
 
 @dataclass(frozen=True)
 class TapeEvidence:
-    """The stored price tape at a candidate first session: the bar on ``session`` and the stored bar before it
-    (``prior``), each as the vendor FIRST served it — the as-traded print, before any later re-basing (the
-    vendor's, or the split list's own once a split is applied). ``prior_served_before`` = the prior bar's first
-    version was served before ``session`` (so it cannot already carry this split's adjustment)."""
+    """The stored price tape at a candidate first session: the bar on ``session`` and the stored bar
+    before it (``prior``), each as the vendor FIRST served it (the as-traded print, before any later
+    re-basing). ``prior_served_before`` = the prior bar's first version was served before
+    ``session``, so it cannot already carry this split's adjustment."""
 
     session: date
     prior: date
@@ -723,7 +662,7 @@ def tape_agreement(
     tape: TapeEvidence | None, ratio_from: Decimal, ratio_to: Decimal, first_session: date
 ) -> tuple[bool, str]:
     """Does the tape confirm a split of ``ratio_from`` -> ``ratio_to`` first trading on ``first_session``?
-    ``(agree, why)`` — the rule and its MEASURED tolerance are in the constants above. Exact on the date: the
+    ``(agree, why)`` — the rule and its tolerance are in the constants above. Exact on the date: the
     step must land ON ``first_session`` (a vendor that pre-adjusts a session early does not confirm it).
     """
     if tape is None or tape.session != first_session:
@@ -755,13 +694,10 @@ def tape_agreement(
 
 
 def with_tape(d: SplitDecision, tape: TapeEvidence | None) -> SplitDecision:
-    """A needs-review decision that ONE documentary source settles alone — Massive.com's row with no SEC filing
-    disagreeing, or an SEC filing that states the first TRADING session (a legal date leaves the first session
-    open by a session or two, and the tape is never asked to pick it) — upgraded to ``confirmed`` when the tape
-    agrees on its first session (``tape_agreement``). Any other needs-review decision comes back with the tape
-    reading on its first session added to the note (the evidence, either way); an announced or confirmed one
-    comes back unchanged (two sources already settled it — the S1 content stays S1's). Two sources that
-    DISAGREE are never arbitrated by the tape."""
+    """Upgrade a needs-review decision to ``confirmed`` when the tape agrees on its first session
+    (``tape_agreement``) and ONE documentary source settles it alone: Massive.com's row with no SEC
+    ratio, or an SEC filing that states the first TRADING session. Otherwise the note gains the tape
+    reading. Any other status, or no bar on that session, comes back unchanged."""
     if tape is None or tape.session != d.effective_date or d.status != STATUS_NEEDS_REVIEW:
         return d
     note = f"{d.note} {tape.describe()}."
@@ -796,12 +732,12 @@ def with_tape(d: SplitDecision, tape: TapeEvidence | None) -> SplitDecision:
     )
 
 
-# --- the NEWEST filing wins (operator decision, 2026-12-08) -----------------------------------------------------
+# --- the NEWEST filing wins
 #
-# A company can change a split after announcing it: a later 8-K raises the ratio before the first session (DFNS,
-# to 1-for-125), a 6-K/A moves the date (NA). Every rule above used to read the EARLIEST filing, so the superseded
-# words could confirm a split that never traded that way. ``supersedes`` is the one test; ``current`` drops what it
-# names before any rule reads the filings.
+# A company can change a split after announcing it: a later 8-K raises the ratio before the first
+# session, a 6-K/A moves the date. Superseded words must not confirm a split that never traded that
+# way. ``supersedes`` is the one test; ``current`` drops what it names before any rule reads the
+# filings.
 
 
 def _filed_key(s: SecEvidence) -> tuple[date, bool, str]:
@@ -815,16 +751,10 @@ SUPERSEDE_SAME_RATIO_SESSIONS = 60
 
 
 def supersedes(t: SecEvidence, s: SecEvidence) -> bool:
-    """Does filing ``t`` supersede filing ``s``? Both state a ratio and a date, ``t`` came later (``_filed_key``) and
-    was filed ON OR BEFORE the date ``s`` states (so ``s``'s split had not yet happened as ``s`` stated it: a later
-    filing restating a split already done never supersedes it), and ``t`` states other values for the same split:
-
-    - the same exact ratio on another date within ``SUPERSEDE_SAME_RATIO_SESSIONS`` sessions (the date moved), but
-      only a TRADING date moves a trading date: a legal, record or effective-at-law date never supersedes one (a
-      completion 8-K's "effective 09-26" leaves the 8-K's first session 09-29 standing);
-    - or another ratio on a date within ``SESSION_TOLERANCE`` sessions (the ratio changed), whatever the date's kind.
-
-    A restatement of the same ratio and date supersedes nothing."""
+    """Does filing ``t`` supersede filing ``s``? Both state a ratio and a date; ``t`` came later and
+    was filed on or before ``s``'s date; and ``t`` moves the date (same ratio, within
+    ``SUPERSEDE_SAME_RATIO_SESSIONS``; only a TRADING date moves a trading date) or changes the
+    ratio (within ``SESSION_TOLERANCE``). An identical restatement supersedes nothing."""
     if not (s.has_ratio and t.has_ratio and s.effective_date and t.effective_date):
         return False
     if _filed_key(t) <= _filed_key(s) or t.filed > s.effective_date:
@@ -868,13 +798,14 @@ def related(s: SecEvidence, polygon: PolygonEvidence) -> bool:
     )
 
 
-# --- W4 (steward platform plan, S4): an ADR TERMINATION is not a split of the listed line ------------------------
+# --- an ADR TERMINATION is not a split of the listed line
 #
-# AZN ended its ADR program on 2026-02-02 and listed its ordinary shares on the NYSE: each pair of ADSs became one
-# ordinary share. Massive.com lists that day as a "1-for-2 reverse split", and the stored tape does not step (the
-# vendor's history is already on the ordinary share's scale). Applying it would put a x2 step INTO the tape and halve
-# the count's cap. ``adr_termination_reason`` sets such a row aside — only on the narrow conjunction below, so a real
-# split is never hidden: a set-aside one shows its reason on Splits and Restore sends it back to review.
+# When a company ends its ADR program and lists its ordinary shares, Massive.com can list the ADS
+# conversion as a reverse split while the stored tape does not step (the vendor's history is already
+# on the ordinary share's scale). Applying it would put a step INTO the tape and misstate the cap.
+# ``adr_termination_reason`` sets such a row aside only on the narrow conjunction below, so a real
+# split is never hidden: a set-aside one shows its reason on Splits and Restore sends it back to
+# review.
 
 ADR_TERMINATION_ASIDE = "Set aside automatically: an ADR termination"
 
@@ -893,13 +824,11 @@ class AdrTerminationEvidence:
 
 # --- a step NEAR the listed first session (the audit and the steward's plain Confirm) ------------------------------
 #
-# Real splits often step a session or two away from the first session the list holds: the as-traded tape of MDCX's
-# 1-for-50 and SCAG's 1-for-15 stepped one session EARLY, GNS's 1-for-10 two early, AXG's 1-for-200 two LATE (the
-# vendor's or the filing's date off by a session or two). A reader that judges "did the price step like this split?"
-# reads every session within ``STEP_WINDOW_SESSIONS`` sessions either side before it calls one never stepped. Three:
-# the cases measured sit at most two sessions off; one more is slack, and a wider window lets an unrelated move of a
-# small factor pass for the split (the tape's null above: 0.45% of ordinary sessions at k = 1.8, ~0.002% at k >= 4).
-# The machine's own confirmation by the tape (``tape_agreement``) stays exact on the date.
+# Real splits often step a session or two away from the first session the list holds (the vendor's
+# or the filing's date off by a session or two). A reader that judges "did the price step like this
+# split?" reads every session within ``STEP_WINDOW_SESSIONS`` sessions either side before it calls
+# one never stepped. A wider window lets an unrelated move of a small factor pass for the split. The
+# machine's own confirmation by the tape (``tape_agreement``) stays exact on the date.
 STEP_WINDOW_SESSIONS = 3
 
 
@@ -967,11 +896,10 @@ def step_near(
 
 @dataclass(frozen=True)
 class Bracket:
-    """The CUMULATIVE first-served move across the window around a listed first session (``bracket``), read when
-    no single session in it matched: a split night is often held, so the bar on the first session is first served
-    a session late, beside the next one, and that session's own step cannot be read. ``start`` / ``end`` = the two
-    bars read (``None`` = none usable), ``ratio`` = end close / start close, ``too_soon`` = the window has not
-    closed by the as-of."""
+    """The CUMULATIVE first-served move across the window around a listed first session
+    (``bracket``), for when no single session's step can be read. ``start`` / ``end`` = the two bars
+    read (``None`` = none usable), ``ratio`` = end close / start close, ``too_soon`` = the window
+    has not closed by the as-of."""
 
     start: date | None
     end: date | None
@@ -986,11 +914,10 @@ def bracket(
     through: date,
     n: int = STEP_WINDOW_SESSIONS,
 ) -> Bracket:
-    """``rows`` = each stored bar's FIRST-SERVED close and the market day it was first served. The start bar is the
-    newest one dated before the window's first session (``n`` sessions before ``listed``) and first served before
-    ``listed`` itself (as traded, served on time, before any split in the window could restate it); the end bar is
-    the first one dated on or after the window's last session (``n`` sessions after), no later than ``through``.
-    A window whose last session is after ``through`` is ``too_soon``. PURE."""
+    """``rows`` = each bar's FIRST-SERVED close and the day it was first served. Start: the newest
+    bar dated before the window and first served before ``listed`` (before any split could restate
+    it). End: the first bar dated on or after the window's last session, by ``through``. A window
+    ending after ``through`` is ``too_soon``."""
     days = window_sessions(listed, n, through=date.max)
     lo, hi = min(days), max(days)
     if through < hi:
@@ -1030,19 +957,10 @@ def adr_termination_reason(
     first_served: TapeEvidence | None,
     stored: TapeEvidence | None,
 ) -> str | None:
-    """Why this Massive.com row is an ADR termination set aside automatically, or ``None``. ALL of:
-
-    1. Massive.com alone: no SEC filing read for it (its window and the wide forms, ``sec``) states it or relates to
-       it (``related``), and none mentions a split the extractor abstained on.
-    2. A filing's sentence ends the ADR program (``terminations``) on a date within ``SESSION_TOLERANCE`` sessions
-       of Massive.com's first session.
-    3. The filings state the ADS ratio Massive.com's factor converts: ``k`` = old / new equals 1 / r for a stated r
-       ordinary shares per ADS (``stated_ratios``), or the two numbers of an "on a N-for-M basis" in an ADS sentence
-       (``stated_pairs``; their order is not read, only that N / M or M / N is ``k``).
-    4. The factor is one the tape can tell (|ln k| >= ln ``TAPE_K_MIN``) and the tape does NOT step on that session,
-       read both ways: each bar as first served (``first_served``) and as stored now (``stored``) (``no_step``).
-
-    The reason names the filing and its sentence, the stated ratio and both steps."""
+    """Why this Massive.com row is an ADR termination to set aside, or ``None``. ALL of: no
+    ``related`` or abstaining filing; a termination within ``SESSION_TOLERANCE`` sessions; a stated
+    ADS ratio r with 1 / r = ``k``, or an "N-for-M" pair equal to ``k`` either way;
+    ``tape_can_tell(k)``; and ``no_step`` both as first served and as stored."""
     k = price_factor(polygon.split_from, polygon.split_to)
     if not tape_can_tell(k):
         return None
@@ -1085,14 +1003,10 @@ def adr_termination_reason(
 def cluster_sec(
     filings: Sequence[SecEvidence], *, restate_days: int = 0
 ) -> list[list[SecEvidence]]:
-    """SEC filings that state a ratio AND a date, grouped into one candidate split each: the same exact ratio
-    and dates within ``SESSION_TOLERANCE`` sessions of the group's first (an 8-K announcing it and another
-    restating it). Ordered by first filing.
-
-    F8-2 (decision D-F8b, dark): with ``restate_days`` above 0 (the setting ``split_sec_restate_days``, read by the
-    caller), a filing no group takes by its date joins the same-ratio group whose NEWEST filing is at most that
-    many days older: a later filing restating the split with another date (CHRN's 8-K moving its first session
-    from 05-27 to 06-02 a day later). A date match still wins. 0 = the rule above exactly."""
+    """SEC filings with a ratio AND a date, grouped into candidate splits: the same exact ratio,
+    dates within ``SESSION_TOLERANCE`` sessions of the group's first; ordered by first filing. With
+    ``restate_days`` above 0, an unplaced filing joins the same-ratio group whose newest filing is
+    at most that many days older."""
     groups: list[list[SecEvidence]] = []
     for s in sorted(
         (s for s in filings if s.has_ratio and s.effective_date is not None),
@@ -1130,9 +1044,10 @@ def _restating(
 
 
 def restated(group: Sequence[SecEvidence], *, restate_days: int) -> bool:
-    """F8-2: is this SEC-only candidate one split its filings state with dates more than ``SESSION_TOLERANCE``
-    sessions apart, with the restate rule on (``restate_days`` above 0)? Its latest filing then supersedes
-    (``decide_sec_only``), and the caller never puts it to the tape: the tape never picks the company's date.
+    """Is this SEC-only candidate one split its filings state with dates more than
+    ``SESSION_TOLERANCE`` sessions apart, with the restate rule on (``restate_days`` above 0)? Its
+    latest filing then supersedes (``decide_sec_only``), and the caller never puts it to the tape:
+    the tape never picks the company's date.
     """
     if restate_days <= 0:
         return False
@@ -1162,19 +1077,11 @@ def decide_sec_only(
     restate_days: int = 0,
     next_session: bool = False,
 ) -> SplitDecision:
-    """The verdict for one SEC-only candidate (``cluster_sec``): ``needs_review`` — one source never confirms
-    a split (S1's rule) — carrying the SEC values: the first TRADING session one of the filings states, else
-    the earliest filing's legal date. ``with_tape`` may then confirm it. ``valid_from`` = the earliest filing.
-
-    F8-2 (dark): with ``restate_days`` above 0, a candidate whose dates sit more than ``SESSION_TOLERANCE`` sessions
-    apart (``restated``) carries the LATEST filing's trading session (else its latest legal date), and its note
-    names every filing's date. 0 = as above exactly.
-
-    F3b (dark; the setting ``split_legal_date_next_session``, read by the caller): with ``next_session``, a chosen
-    LEGAL date that is no session (a weekend, an NYSE full-day closure: ``domain.trading_days``) gives way to the
-    next session as the key date and first session (SKYA's Sunday 2025-04-27 -> Monday 04-28), and the note says
-    why. A trading date is never moved; the SEC evidence keeps the stated date, ``valid_from`` stays as above.
-    False = as above exactly.
+    """The verdict for one SEC-only candidate: ``needs_review`` (one source never confirms;
+    ``with_tape`` may), carrying the earliest filing stating a trading session, else the earliest
+    filing (the latest when ``restated``). With ``next_session``, a chosen LEGAL date that is no
+    session moves to the next session. ``valid_from`` = the earlier of the first filing and the
+    stated date.
     """
     later = restated(group, restate_days=restate_days)
     trading = [s for s in group if s.date_kind == "trading"]

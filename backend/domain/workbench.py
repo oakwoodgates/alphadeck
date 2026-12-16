@@ -1,6 +1,6 @@
-"""Workbench scoring domain models (Slice 3) — the per-name scored read.
+"""Workbench scoring domain models: the per-name scored read.
 
-Scores RE-DERIVE on read (Option B); nothing here is persisted. A ``ScoredFigure`` carries the 0-4 pip
+Scores re-derive on read; nothing here is persisted. A ``ScoredFigure`` carries the 0-4 pip
 (``None`` = no data, rendered "—"), the raw value (for the "behind the scores" chip), and the provenance
 behind it. ``ScoredMember`` bundles a basket member's four meters + the market-cap figure + a deterministic
 fit label.

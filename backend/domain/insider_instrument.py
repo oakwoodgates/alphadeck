@@ -1,36 +1,10 @@
-"""Which SECURITY a stored insider row trades, by the filing's own title: the non-common-security screen.
+"""Which security a stored insider row trades, by the filing's own title: the non-common-security
+screen.
 
-The ingest stores every Form 4 of a CIK under each ingested security of that CIK, and a filing can report a
-trade in another instrument of the same issuer: a private placement of convertible preferred at $1,000 a share, a
-cumulative preferred bought at its $25 par, notes, warrants. On a common-stock member line those are not buys or
-sales of the line we hold, so the insider detectors, the display flow and the Scoreboard chart leave them out of
-every total. The row stays stored and on the chart, grayed and labeled (keep-and-screen, the #292 precedent; WB#2).
-
-THE RULE (``is_non_common_title``) fires only on a POSITIVE reading of the per-transaction ``security_title``
-(captured since migration 0041) and keeps everything ambiguous (#9, a flag beats a wrong value):
-
-1. **The head.** The title is lowercased and whitespace-collapsed, text in parentheses is dropped, and the rest is
-   cut at the first connective ("convertible into", "exercisable for", "to purchase", "representing", "each
-   consisting of", "with", "and associated", "including", "together with", "underlying"). The head is what the
-   instrument IS: "Series A Preferred Stock convertible into Common Stock" -> "series a preferred stock".
-2. **Non-common.** The head names a non-common instrument word (preferred, pfd, preference, note, debenture, bond,
-   warrant, right) and names no common word (common, ordinary, capital stock, beneficial interest, limited
-   partner, membership). "Common Stock and associated Preferred Stock Purchase Rights" is kept: its head is
-   "common stock". "Common Stock Warrants" is kept too: it names both, so it is ambiguous.
-3. **Units** count as non-common only in the SPAC shape: the head names units and the full title names a warrant
-   or a right ("Units, each consisting of one share ... and one-half of one warrant"). A bare "Units" (a
-   partnership's) is kept.
-4. **A depositary head** ("Depositary Shares, each representing a 1/1000th interest in a share of Series A
-   Preferred Stock") is read on the full title, parentheses included: a non-common word and no common word make
-   it a preferred depositary; an ADR of ordinary shares is kept.
-
-Everything else is kept: a NULL title (a row ingested before 0041 and not repaired), a typo ("Comman Stock"), a
-class ("Class A Common Stock"), a REIT's "Shares of Beneficial Interest", "Common Units", "Ordinary Shares", an
-issuer-name prefix ("ResMed Common Stock"). A plain-common row on a non-common member line is NOT screened: the
-master holds company names, not security titles, so nothing positively says a member line is preferred.
-
-Pure, no configuration, no I/O: the display seam may import it (``tests/signals/display/test_registry.py``), so
-the call, the display flow and the chart read ONE predicate. Rule log ``2026-12-insider-non-common-and-above-high``.
+A Form 4 can report a trade in another instrument of the same issuer (preferred, notes, warrants);
+on a common-stock line that is no buy or sale of the line, so readers leave it out of every total
+while the row stays stored and shown grayed (WB#2). ``is_non_common_title`` fires only on a positive
+reading of ``security_title`` and keeps everything ambiguous, including a NULL title (#9).
 """
 
 from __future__ import annotations
@@ -83,8 +57,10 @@ def head_of(title: str | None) -> str:
 
 
 def is_non_common_title(title: str | None) -> bool:
-    """Does this per-transaction title POSITIVELY name a non-common instrument (preferred, notes, debentures,
-    bonds, warrants, rights, SPAC units)? See the module docstring for the four rules; ``None``/empty -> False.
+    """Does this per-transaction title positively name a non-common instrument? The head (the title
+    before the first connective, parentheses dropped) must name a non-common word and no common
+    word; units count only when the full title names a warrant or right; a depositary head is read
+    on the full title. ``None``/empty -> False.
     """
     if not title or not str(title).strip():
         return False

@@ -50,44 +50,31 @@ class Kind(StrEnum):
     SQUEEZE = "squeeze"
     ETF_LAUNCH = "etf_launch"
     ETF_FLOW = "etf_flow"
-    # ONE dilution family, two lenses (operator-confirmed 2026-08-17): ``dilution_clock`` emits this
-    # for POTENTIAL dilution (convertible-note overhang, fact_dilution) and ``share_creep`` (Band 03
-    # S4, master switch ON since 2026-08-19) for REALIZED dilution (quarterly share-count creep — off
-    # the fact_fundamentals shares series). Both grade-blind risks; no kind split — the per-family
-    # kinds below (INSIDER_SELL, CORPORATE_RISK) separated genuinely DIFFERENT phenomena.
+    # One dilution family, two lenses: ``dilution_clock`` emits this for potential dilution
+    # (convertible-note overhang, fact_dilution) and ``share_creep`` for realized dilution
+    # (quarterly share-count creep). Both are grade-blind risks; no kind split.
     DILUTION_RISK = "dilution_risk"
-    # A structural price BREAKDOWN (M4a, CALL_LOGIC §2): a RISK signal that DE-ARMS an armed entry — a
-    # close below the long base (200d SMA) de-arms a CORE hold; a close back below the 8-day breakout
-    # base de-arms a FLIP entry. Which grade it de-arms rides the ``SignalEvent.dearm_grade`` property
-    # (NOT the kind), so the assembler's veto is grade-aware without a per-kind branch (the through-line).
+    # A structural price breakdown (CALL_LOGIC §2): a risk signal that de-arms an armed entry. Which
+    # grade it de-arms rides ``SignalEvent.dearm_grade``, not the kind, so the assembler's veto has
+    # no per-kind branch (invariant 14).
     BREAKDOWN = "breakdown"
-    # Clustered discretionary open-market insider SELLING (Band 03 S1): a RISK signal — the risk-side
-    # mirror of the code-P conviction detector. Counter-case / setup-strength input ONLY: its score is
-    # capped BELOW ``risk_block_severity`` (``CallConfig.insider_sell_max_score``) so it can never
-    # withhold an arm in v1, and it carries no ``dearm_grade`` (not a de-arm). A DISTINCT kind — the
-    # per-risk-family precedent (DILUTION_RISK, BREAKDOWN; no kind is shared across roles) — so future
-    # kind-filtering code can never confuse sell-risk with ``INSIDER`` (which ∈ ``conviction_kinds``).
+    # Clustered discretionary open-market insider selling: a risk signal, the mirror of the code-P
+    # conviction detector. Its score is capped below ``risk_block_severity``
+    # (``CallConfig.insider_sell_max_score``) so it never withholds an arm, and it carries no
+    # ``dearm_grade``. A distinct kind so kind filtering never confuses it with ``INSIDER`` (a
+    # conviction kind).
     INSIDER_SELL = "insider_sell"
-    # An 8-K item-code corporate RISK event (Band 03 S3): delisting-deficiency (3.01), auditor change
-    # (4.01), non-reliance/restatement (4.02), bankruptcy (1.03) — the SEC's own deterministic
-    # taxonomy fires (#3), per the item→policy map in ``CallConfig.corporate_event_items``. Grade-blind
-    # like DILUTION_RISK (``grade=None``, no ``dearm_grade`` — not a de-arm): a severe item's score
-    # clears ``risk_block_severity`` and withholds the NAME on timing through the assembler's existing
-    # role+score composition (zero kind branches); a moderate one feeds counter-case + the confidence
-    # haircut. Per-risk-family kind, never shared with the trigger side (8-K catalyst items emit
-    # ``CATALYST``). Master switch ``corporate_risk_enabled``, default ON since 2026-08-17.
+    # An 8-K item-code corporate risk event (delisting deficiency 3.01, auditor change 4.01,
+    # non-reliance 4.02, bankruptcy 1.03), mapped by ``CallConfig.corporate_event_items`` (invariant
+    # 3). Grade-blind, not a de-arm: a severe item's score clears ``risk_block_severity`` and
+    # withholds the name; a moderate one feeds the counter-case and the confidence haircut. 8-K
+    # catalyst items emit ``CATALYST`` instead. Master switch ``corporate_risk_enabled``.
     CORPORATE_RISK = "corporate_risk"
-    # An outside holder's SC 13D activist stake (Band 03 S5): a Key-1 CONVICTION — someone crossed
-    # 5% WITH INTENT to influence (the form type IS the classification, #3; 13G = passive is stored
-    # on the ``fact_activist_stake`` tape but fires NOTHING in v1 — the S3 1.01-flood lesson:
-    # index-fund crossings are plumbing, not conviction). A DISTINCT kind from ``INSIDER`` — a
-    # 5%-with-intent outside stake is not an officer's open-market buy: the economics and grade
-    # rules differ, and the per-family kind keeps kind-filtering honest. A member of
-    # ``conviction_kinds``, so co-location arming + the ``own_conviction_kinds`` ranking ride the
-    # existing composition (zero assembler edits). CORE fixed in the detector (a rare, deliberate
-    # capital commitment — the grade-philosophy line 1.01 failed); amendments never re-anchor the
-    # fire (a 13D/A is direction-blind — increase, sell-down, and exit file identically). Master
-    # switch ``activist_stake_enabled``, default ON since 2026-08-20.
+    # An outside holder's SC 13D activist stake: a Key-1 conviction (crossed 5% with intent to
+    # influence; the form type is the classification, invariant 3). A 13G (passive) is stored on the
+    # ``fact_activist_stake`` tape but fires nothing. A distinct kind from ``INSIDER``; a member of
+    # ``conviction_kinds``. Graded CORE in the detector; an amendment never re-anchors the fire (a
+    # 13D/A is direction-blind). Master switch ``activist_stake_enabled``.
     ACTIVIST_STAKE = "activist_stake"
 
 

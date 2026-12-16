@@ -1,17 +1,9 @@
-"""The DOE / USASpending automated catalyst feed.
+"""The DOE / USASpending catalyst feed, deterministic end to end (invariant #3).
 
-Pipeline (all deterministic — invariant #3, never model-sourced):
-  discover (fuzzy search NET)  →  resolve EXACTLY by curated recipient_id  →  fetch award detail  →
-  derive grade + liveness horizon from the structured terms  →  emit a catalyst-conviction fact.
-
-The grade rule and the obligation threshold are the only call-logic here; both are flagged ``PROPOSED``
-and live in ``CallConfig`` so the operator can confirm/tune them at review (this is the operator's edge).
-
-The catalyst's EVENT DATE (``fact_catalyst.valid_from``: the day it fires and the day the public clock
-treats it as public) is the date the award was RECORDED — USAspending's ``date_signed``, which is the
-award's first action date in the federal record, NOT the day the agreement was signed — and its
-work-period start only when the award carries no record date. ``_event_date`` is the one home of that
-rule (rule log ``2026-11-catalysts-dated-by-record-date``).
+Discover by search, resolve exactly by curated ``recipient_id``, fetch the award detail, derive the
+grade and liveness horizon from its structured terms, and emit a catalyst-conviction fact. The call
+logic here is the grade rule (``_derive_grade``, threshold in ``CallConfig``) and the event-date
+rule (``_event_date``).
 """
 
 from __future__ import annotations
@@ -40,9 +32,8 @@ def usaspending_award_url(generated_internal_id: str) -> str:
     return f"{get_settings().usaspending_award_url_base}/{generated_internal_id}"
 
 
-# award_type_codes must be ONE group per call (USASpending 422s on mixed groups). These four cover the
-# award kinds DOE uses for the nuclear names: definitive contracts, grants/cooperative-agreements, direct
-# payments, and "other" financial assistance (where OTAs — like OKLO's reactor-pilot OTA — live, type 11).
+# award_type_codes must be ONE group per call (USASpending rejects mixed groups). These four cover
+# contracts, grants/cooperative agreements, direct payments and other financial assistance (OTAs).
 _TYPE_GROUPS: tuple[tuple[str, ...], ...] = (
     ("A", "B", "C", "D"),  # contracts
     ("02", "03", "04", "05"),  # grants / cooperative agreements
@@ -86,10 +77,8 @@ def _to_date(value: object) -> date | None:
 
 
 def _record_date(value: object) -> date | None:
-    """The date the award was RECORDED — the payload's ``date_signed`` (the source's own name for the
-    award's first action date in the federal record) — when the payload carries a READABLE one, else
-    ``None``. A missing value and one that is not a date are the same answer (the caller then falls back to
-    the work period's start), so the record date can never be the reason an award fails to parse."""
+    """The payload's ``date_signed`` (the award's first action date in the federal record), or
+    ``None`` when missing or unreadable, so the record date never makes an award fail to parse."""
     try:
         return _to_date(value)
     except ValueError:
@@ -97,48 +86,22 @@ def _record_date(value: object) -> date | None:
 
 
 def _event_date(recorded_date: date | None, start_date: date | None) -> date | None:
-    """THE EVENT-DATE RULE, defined once (rule log ``2026-11-catalysts-dated-by-record-date``; invariant #1).
+    """The event-date rule, defined once (invariant #1): the record date, else the work period's
+    start, else ``None`` (the caller skips the award).
 
-    A DOE award catalyst counts from the date the award was RECORDED: USAspending's ``date_signed``, which
-    is the award's FIRST ACTION DATE in the federal record. It is NOT the day the agreement was signed. An
-    award can be executed, and even announced, before it is recorded. For the one award checked against
-    public sources (DENE0009589, 2026-11-11): the agreement was executed in February 2026 (its work period
-    starts 2026-02-09), it was announced publicly on 2026-03-17, and DOE recorded it on 2026-05-18 (one
-    transaction, "New Award", action date 2026-05-18).
-
-    WHY THE RECORD DATE. ``fact_catalyst.valid_from`` is this date, and the public clock reads it as the
-    day the catalyst became public (``db.public_clock``). The work period's start, which the feed used
-    before this rule, can be EARLY: for that award it is 36 days before the public announcement, so a
-    history view in between read a catalyst the public did not know about. (On the six seeded awards,
-    MEASURED 2026-11-11, three start before their record date, one of them by 98 days.) The record date is
-    LATE BY DESIGN: for the one award checked it is 62 days after the public announcement, because this
-    source does not carry the announcement date. It is NOT proven that this date can never come too
-    early: a record can appear on USAspending some days after its action date (not measured), so for an
-    award nobody announced, the record date may be a few days before the public could see it.
-
-    - a readable record date -> the record date, also when it is EARLIER than the work period's start;
-    - no readable record date -> the work period's start (the behavior before this rule);
-    - neither -> ``None`` (the caller skips the award: nothing honest to anchor it on).
+    This date becomes ``fact_catalyst.valid_from``, which the public clock reads. The work period
+    can start before the award is public; the record date errs late, since the source carries no
+    announcement date.
     """
     return recorded_date or start_date
 
 
 def _derive_grade(category: str, obligation: float, cfg: CallConfig) -> Grade:
-    """Deterministic grade — ``[APPROVED]``, the **customer-vs-sponsor** principle (the operator's edge).
+    """Grade by whether DOE is a customer or a sponsor.
 
-    The line is whether DOE is your **customer** or your **sponsor**:
-    - a procurement **contract** of real size (DOE *buying your product*) = contracted revenue = ``core``.
-    - a **loan / loan guarantee** (committed financing) = ``core`` — an original core example.
-    - a grant / cooperative agreement / OTA / other assistance (DOE *funding your development* = support,
-      not revenue), or a sub-threshold contract = ``flip`` (provisional → small, short-dated).
-
-    Award type is the *proxy*; customer-vs-sponsor is the *principle*. Reproduces the operator's precedent:
-    LEU's $317M HALEU production CONTRACT → core; OKLO's $0 reactor-pilot OTA (assistance) → flip. **Grade is
-    the NATURE of the commitment, never its size:** a large *assistance* award (e.g. a $148M cooperative
-    agreement) stays ``flip`` — its size flows through CONFIDENCE within the flip grade, not a grade bump
-    (a tuning item; see docs/DETECTORS.md, catalyst_conviction). NB the loans award-type group isn't *queried* yet
-    (the feed iterates contracts/grants/direct-payments/other) — the rule is here so the first loan that
-    surfaces grades core, not flip; wiring the loans query is on the recalibration list.
+    A loan, or a contract at or above ``cfg.doe_core_min_obligation_usd``, is ``core``; assistance
+    (grant, cooperative agreement, OTA) or a smaller contract is ``flip``, whatever its size. The
+    loans award-type group is not queried by ``discover``.
     """
     if category == "loan":  # direct loan / loan guarantee = committed financing → build
         return Grade.CORE
@@ -150,12 +113,8 @@ def _derive_grade(category: str, obligation: float, cfg: CallConfig) -> Grade:
 def discover(
     client: UsaSpendingClient, *, search_terms: tuple[str, ...] = entities.SEARCH_TERMS
 ) -> dict[str, str]:
-    """Discover + EXACTLY resolve DOE awards for the curated entities.
-
-    The search is a fuzzy NET (it over- and under-matches); only awards whose ``recipient_id`` is in the
-    curated table survive (``entities.resolve``), so NAC International and the polluted OKLO TECHNOLOGIES
-    recipient are dropped regardless of what a term drags in. Returns ``{generated_internal_id: ticker}``,
-    deduped (a term × group can surface the same award more than once).
+    """Search DOE awards and keep only those whose ``recipient_id`` resolves exactly
+    (``entities.resolve``). Returns ``{generated_internal_id: ticker}``, deduped.
     """
     resolved: dict[str, str] = {}
     for term in search_terms:
@@ -185,14 +144,10 @@ def parse_award(
     ticker: str,
     cfg: CallConfig = DEFAULT_CONFIG,
 ) -> DoeCatalyst | None:
-    """Fetch an award's detail and deterministically parse it into a graded catalyst (``None`` to skip).
+    """Fetch an award's detail and parse it into a graded catalyst (``None`` to skip).
 
-    The event date is the date the award was recorded (the payload's ``date_signed``: its first action date
-    in the federal record, not the day the agreement was signed), else its work period's start
-    (``_event_date``, the one home of that rule). ``horizon_end`` is the work period's end either way, so
-    liveness (``horizon_end - valid_from``) follows the event date. When the two dates differ the label
-    says both (invariant #6: the card shows which date the catalyst counts from); when they are equal, or
-    the award carries no record date, the label is exactly what it was before the rule.
+    ``horizon_end`` is the work period's end. When the record date and the work-period start differ,
+    the label names both (invariant #6).
     """
     d = client.award_detail(generated_internal_id)
     po = d.get("period_of_performance") or {}
@@ -240,21 +195,11 @@ def run_doe_feed(
     tenant_id: UUID = DEFAULT_TENANT_ID,
     skip_stored: bool = False,
 ) -> list[DoeCatalyst]:
-    """Run the feed end-to-end: discover → exact-resolve → detail-parse → emit catalyst facts.
+    """Run the feed and return the parsed catalysts; the caller commits.
 
-    Deterministic; the caller owns the txn (no commit here). ``resolve_security(ticker) -> UUID | None``
-    maps a curated ticker to its security id (the security master) — a ticker outside this universe is
-    skipped. Catalyst facts are emitted under ``tenant_id`` (defaults to demo; pass a production tenant to
-    run the feed into production). ``resolve_security`` must resolve in the SAME tenant. Returns the emitted
-    catalysts (for logging / assertions).
-
-    ``skip_stored`` (default ``False`` — the emit path is BYTE-IDENTICAL to before) suppresses the fact
-    APPEND for a catalyst whose ``source_ref`` (the ``fact_catalyst`` natural key) is already stored under
-    that security, while still returning it in ``emitted``. It exists for ``pipeline.seed``, this function's
-    ONLY caller today (``seed_doe_catalysts``), which replays the committed USASpending fixtures at every
-    container boot: without it each boot appended a fresh version of the same six awards. A live/recurring
-    caller must leave it ``False`` — a re-run that legitimately RESTATES an award (a re-graded obligation,
-    a moved period-of-performance end) has to append a new version, and this flag would swallow it.
+    ``resolve_security`` maps a ticker to its security id in the same tenant; None skips it.
+    ``skip_stored`` skips the append when the ``source_ref`` is already stored, for a fixture replay
+    at boot. A live caller leaves it off, so a restated award appends a new version.
     """
     emitted: list[DoeCatalyst] = []
     for gid, ticker in discover(client, search_terms=search_terms).items():

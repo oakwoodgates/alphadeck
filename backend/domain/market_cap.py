@@ -1,7 +1,4 @@
-"""The market-cap bands, defined ONCE (operator rule, 2026-10-20; ``CLAUDE.md`` "Event-outcome reports are sliced by
-MARKET-CAP TIER", ``docs/BACKTEST.md`` "Sliced by market cap", ``docs/DASHBOARDS.md`` rule 6).
-
-The bands (fixed; this table mirrors ``CLAUDE.md`` verbatim):
+"""The market-cap bands, defined once (``docs/DASHBOARDS.md`` rule 6).
 
 ======  ======================
 tier    market cap
@@ -13,19 +10,8 @@ mid     $2B - $10B
 large   >= $10B
 ======  ======================
 
-A cap sitting exactly ON a boundary belongs to the HIGHER band ($50M is micro, $300M is small, $2B is mid, $10B is
-large), the table's own reading ("$50M-$300M" starts at $50M, "< $50M" excludes it).
-
-**A tier is a slicing dimension for analysis and display ONLY.** It is never a call input, never sizing, and never a
-revival of the retired size-tier "archetype" (invariant #4). Nothing in ``calls/``, ``signals/`` or ``pipeline/``
-imports this module; it exists so every report and view that slices by size draws the same lines.
-
-**This module bands a number, it does not measure one.** How a cap is measured belongs to the reader: for an event
-report it is the as-traded close before the event times the last share count reported before it, on the same split
-basis, divided by the ADS ratio for an ADR (``CLAUDE.md``; the implemented measurement is
-``docs/dashboards/track-record.md``); for a live view it is the Workbench's
-``_market_cap`` rule. A cap that cannot be pinned down is passed in as ``None`` and gets no tier: leave it blank and
-count the blank, never guess.
+A cap on a boundary belongs to the higher band. A tier is for display only, never a call input
+(invariant 4). The reader measures the cap; an unknown cap is ``None`` and gets no tier.
 """
 
 from __future__ import annotations

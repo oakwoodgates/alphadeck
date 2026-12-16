@@ -1,61 +1,10 @@
-"""INTERNAL TRANSFERS — a buy and a sale between LINKED filers, kept on the read and screened from the signals.
+"""Internal transfers: a buy and a sale between linked filers, kept on the read and screened from
+signals.
 
-THE DEFECT (found 2026-10-21; the operator's decisions the same day: "yes to all"). An internal transfer looks
-like a buy plus a sale. On 2025-02-24 James J. Kim SOLD 869,565 AMKR shares at $21.85 and Sujoda Investments,
-LP — the partnership of his children Susan, John and David — BOUGHT the same 869,565 at $21.85 the same day
-("a transaction between members of the Kim family group"). Read as two trades, the buy was a CORE insider
-trigger (a 2025 re-run at today's knowledge: AMKR armed in its thesis on 94 of 261 weekdays, on that buy) and the
-sale read "3 insiders sold $38,119,047" for one $19.0M transfer (Agnes C. Kim re-reports her husband's sale "By
-Spouse"). Fund families do it inside one filing: Pershing Square's funds "purchased and sold Subject Securities
-among themselves"; ValueAct's "transferred in an internal restructuring".
-
-MEASURED 2026-10-21 on prod (read-only; this module over every P/S signature on prod, the 0055 text as the repair
-would write it): 46 of 46 same-filer signatures screened; 4 of the 44 cross-owner ones (AMKR 2025-02-24 and
-2025-08-01, every leg; SLSN 2012 x2, Whitmore's own buy and sale); the other 40 stay counted — the private sales
-between separate people (FTHM, RDNW, ASTH, FRMM), the 34 with no evidence at all (IAC/MGM), and AMKR 2021-12-30,
-whose own filings name no counterparty holding ("By GRATs", "By trusts" — the naming natures first appear in 2022+
-filings, outside the pair-local evidence by design).
-
-THE RULE (``screen_internal_transfers``). A SIGNATURE is the code-P and code-S rows on one security's tape that
-share (date, shares, price). On a signature holding both a buy and a sale, two rows ("legs") are LINKED by any
-of three pieces of the FILINGS' OWN evidence — the legs' own filings only (a joint-report survivor's co-reporters'
-filings included), never another date's, so every reader of the read sees the same verdict whatever its window:
-
-1. SAME FILER — one reporting owner behind both legs (by CIK, else name — a joint survivor's co-reporters count).
-   The operator's decision 2: a fund family rebalancing among its own accounts, a market-maker's matched fills.
-2. SHARED HOLDING — a joint-report fingerprint (``domain.insider_joint_reports.filing_links``: a shared
-   non-trivial post-trade holding, never two direct holders) links a buy-leg filing and a sale-leg filing.
-3. NAMED HOLDING — a leg's filing reports INDIRECT shares (an ``<ownershipNature>`` on a transaction or a
-   holding, ``filing_natures``, migration 0055) whose nature NAMES an owner behind the other leg: Susan Y. Kim's
-   purchase filing reports shares "By James J. Kim 2024 GRAT" (she is a trustee of her father's trusts), James
-   Kim's sale filing reports shares "By John T. Kim Family Trust". "One reporting the other's shares indirectly."
-
-Within a signature every buy is paired with ONE sale it is linked to (a maximum matching — DIRECT legs first,
-then read order): each pair is one internal transfer, and both of its legs are SCREENED. An INDIRECT leg left
-over that is linked to a paired leg by a holding (2 or 3, never the same-filer link alone) is that leg's shares
-reported AGAIN — Agnes Kim's "By Spouse" report of her husband's sale, linked by Susan Kim's "By Agnes C. Kim
-2024 GRAT" — and is screened with it. Any other leftover (a direct row, a row of unknown ownership, the same
-filer's genuine extra trade on the same terms — Goldman's second 63-share fill) stays COUNTED.
-
-A private purchase between UNRELATED people — a director buying a founder's block, a Stock Purchase Agreement
-between two holders, IAC buying $202.5M of MGM from Corvex — is NOT linked and stays real conviction (the
-operator's decision 3; its quiet ledger note lives in ``domain/insider_private_purchases.py``).
-
-KEEP AND SCREEN, NEVER DROP. A screened leg stays ON the read as a new dict carrying ``INTERNAL_TRANSFER`` (the
-evidence and the counterparties); the detectors leave it out of their totals and NAME it ("2 internal-transfer
-txns ($37,999,990) screened"), the Scoreboard ledger shows it grayed and labeled, the Cockpit flow sets it aside and
-says so (#6, WB#2). ``fact_insider_txn`` is untouched.
-
-SAFE ON MISSING EVIDENCE. The named-holding link reads ``filing_natures``; a row stored before migration 0055 and
-not yet repaired (``pipeline.repair_insider_filer_text``) has none and links nothing that way, so it can only
-stay counted, never be screened wrongly. The co-report rule needs ``direct_indirect == 'I'``; unknown is kept.
-
-PURE and engine-agnostic: no clock, no DB; numbers compared as rounded floats (``Decimal`` on Postgres, ``float``
-on the DuckDB mirror), the text arrays as lists on both. It runs inside
-``domain.insider_amendments.ResolutionInputs.resolve`` AFTER the 4/A resolution and the joint-report collapse —
-the one seam every as-of read of ``fact_insider_txn`` passes through (the live PIT, the Scoreboard overlays, the
-replay mirror) — so live, replay and the ledgers screen identically (PIT parity). A read with no screened leg is
-returned UNCHANGED (the same list), so no call golden can move on a tape without an internal transfer.
+A signature is the code-P and code-S rows of one security sharing (date, shares, price). Two legs
+link only by their filings' own evidence: the same filer, a shared holding (``filing_links``) or an
+indirect holding naming the other leg's owner. Each buy pairs with one linked sale and both are
+tagged, as is an indirect leftover linked by a holding.
 """
 
 from __future__ import annotations
@@ -86,11 +35,10 @@ BUY, SELL = "P", "S"
 DIRECT, INDIRECT = "D", "I"
 
 # --- naming: does a filer's text NAME an owner? ----------------------------------------------------------------
-# Words that never identify an owner by themselves: corporate suffixes and generic fund/trust vocabulary. An
-# owner is named when EVERY remaining word of its name (letters only, 3+ characters) appears in the text —
-# "KIM JAMES J" -> {kim, james} ⊆ "By James J. Kim 2024 GRAT dtd. 8/5/24". A name left with a single word must
-# be 5+ letters to count ("SUJODA Investments, LP" -> {sujoda}); a lone short word ("LEE S III" -> {lee}) names
-# no one — it would match any Lee.
+# Words that never identify an owner by themselves: corporate suffixes and generic fund/trust
+# vocabulary. An owner is named when every remaining word of its name (letters only, 3+ characters)
+# appears in the text. A name left with a single word must be 5+ letters to count; a lone short word
+# would match too many owners.
 _NAME_STOP = frozenset(
     {
         "the",
@@ -223,12 +171,12 @@ def _names_any(natures: list[str] | None, owners: Mapping[str, str]) -> bool:
 def screen_internal_transfers(
     rows: Sequence[dict[str, Any]], evidence_rows: Sequence[Mapping[str, Any]] | None = None
 ) -> list[dict[str, Any]]:
-    """PURE — ONE security's read with every internal-transfer leg TAGGED (``INTERNAL_TRANSFER``), never dropped.
+    """One security's read with every internal-transfer leg tagged (``INTERNAL_TRANSFER``), never
+    dropped.
 
-    ``rows`` are the read as every consumer sees it (after the joint-report collapse); ``evidence_rows`` the same
-    read BEFORE the collapse (a joint survivor's co-reporters' rows carry its evidence — their filings' natures);
-    ``None`` means ``rows`` is its own evidence. Kept rows keep their order; a screened leg is a NEW dict in its
-    place (the input is never mutated). Nothing to screen -> the same list."""
+    ``rows`` = the read after the joint-report collapse; ``evidence_rows`` = the same read before it
+    (``None``: ``rows`` is its own evidence). A screened leg is a new dict in its place; the input
+    is never mutated. Nothing to screen -> the same list."""
     by_sig: dict[tuple[Any, ...], list[int]] = {}
     for i, r in enumerate(rows):
         sig = _signature(r)

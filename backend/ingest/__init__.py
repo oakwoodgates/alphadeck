@@ -15,15 +15,11 @@ class CacheMiss(Exception):
 
 
 def write_atomic(path: Path, text: str) -> None:
-    """Write a cache file so a reader never sees it half-written: the text goes to a sibling temp file which
-    then REPLACES the target in one rename (atomic on the Linux container's filesystem). A concurrent reader
-    gets the old document or the new one, never a torn mix — the fetch-ahead's worker threads write the
-    caches while the writer thread reads them (``pipeline/fetch_ahead.py``), and the cron and the backend
-    share the ``/data`` caches across processes. The EDGAR client and the Yahoo price loader both write
-    through it.
+    """Write a cache file through a sibling temp file and one rename, so a concurrent reader sees
+    the old text or the new, never a torn mix.
 
-    Windows (the suite's host) refuses a rename over a file another handle has open; that is retried briefly
-    and, if it persists, the write falls back to the plain overwrite these caches always used (never lost).
+    Windows refuses a rename over a file another handle has open: retried briefly, then the write
+    falls back to a plain overwrite.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
