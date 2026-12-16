@@ -1,61 +1,10 @@
-"""The split-basis CLASSIFIER and repair plan (split plan S2) — pure: no I/O, no clock.
+"""The split-basis classifier and repair plan. Pure: no I/O, no clock.
 
-``pipeline.repair_split_basis`` (the operator's tool) reads a security's STORED latest-version tape and the
-split list, and asks this module one question per bar dated before a split in force: which scale is the
-stored bar on, relative to the TARGET scale — the bar as traded times the cumulative factor of the splits in
-force after it? The answer is an OFFSET per bar (``log(stored / target)``); the repair multiplies the bar's
-prices by ``exp(-offset)`` and divides its volume by the same (recipe B — the stored bar rescaled: the
-vendor's own history is gone for some names, so a fresh pull cannot repair them).
-
-THE LABELS, relative to the target:
-
-- **ADJUSTED** — offset 0: the bar carries every split after it. Nothing to do.
-- **RAW** — the bar lacks one or more splits after it (offset -log of their product): the vendor never
-  applied them (a cliff), applied them on other days only (an island), or re-based only inside its own
-  two-year window on some past night (a stale tail). Multiply by the missing product.
-- **OVER-ADJUSTED** — the bar carries a split twice (offset +log k): PBM's double adjustment (the vendor
-  applied 1-for-6.25 at the first announced date, 01-20, and again when it moved to 02-02). Divide by k.
-- **MIS-FACTORED** — the vendor applied a different factor, consistently (ATRO's 20% stock distribution:
-  0.7981 applied where the SEC filing and Massive.com give 0.8333). Correct by the measured ratio.
-
-The last two are NEVER read off the tape alone: going forward, a doubled split is a lone DOWN step on rising
-volume — exactly what a genuine crash on heavy volume looks like (T4's named blind spot; MEASURED here: YYAI's
-real 2025-10-07 crash, x0.072 on x285 volume, read as a doubled split when it was allowed) — and a few-percent
-mis-factor is invisible. Both enter only from INDEPENDENT raw prints (``spot``, Massive.com's unadjusted bars),
-which pin the bars they fall on.
-
-WHERE A VENDOR CHANGES SCALE (the model, from every measured case in the split-tape diagnosis):
-
-1. **At a split's first session** — the natural move (the target's factor drops; a RAW run meets the new scale
-   with the split's step, an ADJUSTED run meets it continuously).
-2. **A few sessions off it** — a misdated boundary (OPAD's sits 2 sessions early; PBM's 9). Allowed within
-   ``MISDATE_SESSIONS`` of a first session.
-3. **On odd days** — an ISLAND: up to ``ISLAND_MAX_BARS`` consecutive bars on another scale between two flanks
-   on one scale (the 07-29 / 08-04 / 08-07 / 08-11 / 09-14 days on six names, one nightly pass writing them
-   from the vendor's other source). Found first, by their two edges (pass 1, ``find_islands``).
-4. **At the vendor's own window edge** — bars older than the vendor's two-year range on some past night kept
-   that night's scale (BTOC's 29-bar tail, MPU's 27, VRME's 23). Only bars older than ``today -
-   VENDOR_RANGE_DAYS`` can carry such an edge.
-
-Anywhere else a scale change is not a vendor's behavior, and the path may not make one: a genuine move that
-happens to be the size of a split product (SMX 2025-12-31, x0.318 on x4.3 volume ~ 20/4.88) stays a move.
-
-HOW (pass 2, a min-cost path). The bars — islands flattened onto their flanks' scale — are walked as a chain.
-Each bar takes a candidate state (which splits after it are missing; doubled / mis-factored only where a raw
-print pins one); every adjacent pair pays the GENUINE move the states leave unexplained, ``|price step -
-offset change|``, plus, when the states move the basis between the two bars, ``W_VOLUME x |volume step +
-offset change|`` (a split moves the price by k and the share volume by 1/k, so a basis change owes the inverse
-volume move; a genuine move's own volume is no evidence either way), plus ``CHANGE_COST`` for a vendor change
-(cases 2 and 4 only — case 1 is free, case 3 was pass 1). Bars on or after the last split in force are the
-ANCHOR: on the target scale by definition. The cheapest path is the labeling; a bar whose cheapest DIFFERENT
-correction costs less than ``MIN_MARGIN`` more is AMBIGUOUS, and one ambiguous bar refuses the whole company
-(no partial repair — the operator's rule). A listed split NOT in force (needs review, or announced with its
-date ahead) is TRANSPARENT: its date may carry its step or not, and nothing here applies or undoes it.
-
-THE GATES (``plan_gates``) run on the REPAIRED tape before ``--apply`` may write: the T4 detector
-(``pipeline.split_basis.tape_findings``) clean over the monitor's window; no step the size of a split left at
-a first session or at an edge the repair drew; every raw print within 1% (or one cent) of the repaired close
-divided by its factor.
+For each stored bar dated before a split in force it finds the bar's scale relative to the target
+(the bar as traded times the factors of the splits after it) as an offset ``log(stored / target)``.
+Labels: ADJUSTED, RAW, OVER_ADJUSTED, MIS_FACTORED; the last two come only from independent raw
+prints (``spot``). Pass 1 finds islands, pass 2 is a min-cost path; one ambiguous bar refuses the
+whole company.
 """
 
 from __future__ import annotations
@@ -80,36 +29,33 @@ MIS_FACTORED = "mis_factored"
 INVALID = "invalid"  # internal: an island pass 2 could put on no vendor scale (dropped and re-run)
 
 # --- the model ---------------------------------------------------------------------------------------------
-# W_VOLUME — what a basis change's VOLUME residual costs relative to a price residual (log units). A genuine
-# day's volume swings far more than its price (x3..x10 is routine on these names; an offering prints x100+),
-# so it weighs a quarter: enough that the inverse volume move corroborates a basis change, never enough that
-# one noisy volume day decides a label. MEASURED on the dev tapes: charging the volume to every pair (and at
-# 0.5) read genuine crashes on offering volume as basis changes — MI 2026-03-10 (x0.17 on x2,827 volume),
-# SMX 2024-10-28 (x0.345 on x26), YYAI 2025-10-07 (x0.072 on x285); charged only to the hypothesis that moves
-# the basis, each stays the genuine move the Massive.com raw prints say it was.
+# W_VOLUME — what a basis change's VOLUME residual costs relative to a price residual (log units). A
+# genuine day's volume swings far more than its price, so it weighs a quarter: enough that the
+# inverse volume move corroborates a basis change, never enough that one noisy volume day decides a
+# label. It is charged only to a hypothesis that moves the basis, so a crash on offering volume
+# stays a genuine move.
 W_VOLUME = 0.25
-# CHANGE_COST — a vendor changing scale at a misdated boundary or its window edge (cases 2 and 4). 1.0 is a
+# CHANGE_COST — a vendor changing scale at a misdated boundary or at its window edge. 1.0 is a
 # x2.7 genuine move: a real edge (step within a few percent of k, the volume inverse) costs ~1 against the
 # split-sized move it otherwise leaves unexplained; a coincidental genuine move costs more than it saves.
 CHANGE_COST = 1.0
 # MIN_MARGIN — the least extra cost the cheapest DIFFERENT correction for a bar may carry before the bar is
 # AMBIGUOUS: half a change.
 MIN_MARGIN = 0.5
-# MISDATE_SESSIONS — how far from a split's first session a vendor's boundary may sit (case 2). MEASURED: OPAD
-# 2 sessions early, PBM 9 (the split was postponed from 01-20 to 02-02). Two weeks of sessions.
+# MISDATE_SESSIONS — how far from a split's first session a vendor's boundary may sit: two weeks of
+# sessions, room for a postponed split.
 MISDATE_SESSIONS = 10
 # VENDOR_RANGE_DAYS / STALE_SLACK_DAYS — the vendor's served window (the price leg pulls ``range=2y``): a
-# re-base on night P re-bases only bars from P - 2y on, and P is never after today, so a window edge (case 4)
+# re-base on night P re-bases only bars from P - 2y on, and P is never after today, so a window edge
 # can only sit before ``today - VENDOR_RANGE_DAYS``, give or take two weeks of calendar arithmetic.
 VENDOR_RANGE_DAYS = 730
 STALE_SLACK_DAYS = 14
-# ISLAND_MAX_BARS / ISLAND_BAND / ISLAND_FLANK_TOL / ISLAND_BETA_MIN — pass 1. An island is 1..5 bars
-# (MEASURED: every one in the diagnosis is 1 or 2) whose entry step is within x1.25 of a split factor (or a
-# product of adjacent ones) and whose exit undoes it within x1.25, with no basis-sized step inside, between
-# flanks that agree within x1.5 (the T4 monitor's PAIR_TOL), and whose volume level moved the OTHER way from
-# its flanks' by at least a quarter of the factor in log terms (the vendor's other source scales the volume
-# by exactly 1/k; a genuine spike-and-fade does not — MEASURED: SMX 2025-12-05, x2.35 then x0.41 on a flat
-# volume level, beta 0.01, is a move).
+# ISLAND_MAX_BARS / ISLAND_BAND / ISLAND_FLANK_TOL / ISLAND_BETA_MIN — pass 1. An island is 1..5
+# bars whose entry step is within x1.25 of a split factor (or a product of adjacent ones) and whose
+# exit undoes it within x1.25, with no basis-sized step inside, between flanks that agree within
+# x1.5 (the monitor's PAIR_TOL), and whose volume level moved the OTHER way from its flanks' by at
+# least a quarter of the factor in log terms (a re-based source scales the volume by 1/k; a genuine
+# spike-and-fade does not).
 ISLAND_MAX_BARS = 5
 ISLAND_BAND = 1.25
 ISLAND_FLANK_TOL = 1.5
@@ -119,16 +65,15 @@ ISLAND_BETA_MIN = 0.25
 STEP_BAND = 1.25
 STEP_MIN_VOLUME_SHARE = 0.5
 # SPOT_TOL / the tick — a raw print AGREES with a repaired close within 1% or one tick of the vendor's own
-# rounding: a cent at a dime and up (OPTT 2026-09-11 stored 0.11 vs a raw 0.1065, +3.3%), a tenth of a cent
-# from a cent (BURU 2026-07-29: the vendor's 0.037 vs Massive.com's 0.0365), 0.0001 below (WNRS trades at 0.001).
+# rounding: a cent at a dime and up, a tenth of a cent from a cent, 0.0001 below.
 SPOT_TOL = 0.01
-# SPOT_NOISE_TOL — two vendors' closes for one day differ by up to a few percent on thin names (the data audit,
-# MEASURED: 127 of 26,963 listed bars 1-3% apart; SMX 2025-07-01 / 07-22 here, 1.5% / 1.3%). A print that
-# misses every scale by more than 1% but sits within 3% of exactly one is that scale, reported as NEAR; the
-# nearest other scale is a split factor away. Beyond it, the print refuses the company.
+# SPOT_NOISE_TOL — two vendors' closes for one day differ by up to a few percent on thin names. A
+# print that misses every scale by more than 1% but sits within 3% of exactly one is that scale,
+# reported as NEAR; the nearest other scale is a split factor away. Beyond it, the print refuses the
+# company.
 SPOT_NOISE_TOL = 0.03
 # A mis-factor is only ever set from raw prints: at least this many in one segment, matching no scale, all
-# agreeing on one vendor factor within half a percent (ATRO: 30 window prints at 0.957701 +/- 1e-7).
+# agreeing on one vendor factor within half a percent.
 MIN_SPOT_FOR_MISFACTOR = 5
 MISFACTOR_AGREE_TOL = 0.005
 
@@ -275,12 +220,9 @@ def find_islands(
     until: date,
     exclude: frozenset[date] = frozenset(),
 ) -> list[Island]:
-    """PASS 1 (pure): the islands on ``tape`` (ascending, closes > 0) among bars dated before ``until`` —
-    1..``ISLAND_MAX_BARS`` bars whose entry step is within ``ISLAND_BAND`` of a factor candidate, whose exit
-    step undoes it within the band, with no basis-sized step inside, whose flanks agree within
-    ``ISLAND_FLANK_TOL``, and whose volume level moved the other way from the flanks' by at least
-    ``ISLAND_BETA_MIN`` (when both carry volume). Left to right, never overlapping; an island starting on a
-    date in ``exclude`` (pass 2 found it on no valid scale) is skipped."""
+    """Pass 1 (pure): the islands on ``tape`` (ascending, closes > 0) among bars dated before
+    ``until``, by the rule at ``ISLAND_MAX_BARS``. Left to right, never overlapping; an island
+    starting on a date in ``exclude`` is skipped."""
     fs = _factor_candidates(splits)
     band = _log(ISLAND_BAND)
     out: list[Island] = []
@@ -333,16 +275,11 @@ def classify(
     transparent: Sequence[ListedSplit] = (),
     spot: Mapping[date, float] | None = None,
 ) -> Classification:
-    """Label every stored bar dated before the last split ``in_force`` (see the module docstring).
+    """Label every stored bar dated before the last split ``in_force``.
 
-    ``bars`` are one security's latest-version stored bars (any order); ``in_force`` the splits in force
-    (``domain.splits.applicable``); ``today`` the market day of the classification (it bounds the vendor-
-    window edge, case 4); ``transparent`` the live splits not in force; ``spot`` optional independent RAW
-    closes (as traded) by date.
-
-    An island pass 1 found that pass 2 can put on no valid scale (its bars would carry a split twice, or a
-    ratio of factors no vendor state produces) was a genuine move after all: it is dropped and the path is
-    re-run without it — at most ``len(islands)`` times."""
+    ``today`` bounds the vendor-window edge; ``transparent`` holds the live splits not in force;
+    ``spot`` optional independent raw closes (as traded) by date. An island pass 2 can put on no
+    valid scale was a genuine move: it is dropped and the path re-run."""
     out = Classification()
     if not in_force:
         return out
@@ -430,8 +367,7 @@ def _attempt(
             near[d] = (o_spot, noise)
     for seg, pts in sorted(misfactor_by_seg.items()):
         # a print within vendor noise of one scale IS that scale (two vendors' closes, or the vendor's own
-        # cumulative factor convention — MEASURED: Yahoo's SMX factors sit 0.15..0.8% off each exact ratio,
-        # 1.6% cumulative, identically on every print); only what is left can be a mis-factor
+        # cumulative factor convention); only what is left can be a mis-factor
         rest = []
         for d, o in pts:
             if d in near:
@@ -500,11 +436,11 @@ def _attempt(
 
     def change_ok(p: Bar, q: Bar) -> bool:
         if q.d <= stale_before:
-            return True  # case 4: the vendor's window edge
+            return True  # the vendor's window edge
         return any(
             min(abs(session_distance(s, p.d)), abs(session_distance(s, q.d))) <= MISDATE_SESSIONS
             for s in sdates
-        )  # case 2: a misdated boundary
+        )  # a misdated boundary
 
     allow_change = [False] + [change_ok(flat[i - 1], flat[i]) for i in range(1, len(flat))]
 
@@ -616,10 +552,10 @@ def _label_of(
     island: float | None,
     ahead: frozenset[int],
 ) -> BarLabel:
-    """The label for state ``k`` of the (flattened) bar on ``d``. An island bar adds its pass-1 factor back
-    (its stored value sat ``island`` x its flanks' scale), and the result must be a scale a vendor state
-    produces — nothing missing, or a set of the splits after the bar missing — else the bar is ``INVALID``
-    (the island was a genuine move; ``classify`` drops it and re-runs)."""
+    """The label for state ``k`` of the (flattened) bar on ``d``. An island bar adds its pass-1
+    factor back, and a result no vendor state produces is ``INVALID`` (``classify`` drops the island
+    and re-runs).
+    """
     if k[0] == "mf":
         if island is not None:
             return BarLabel(
@@ -767,13 +703,10 @@ def t4_labels(tape: Sequence[Bar], *, asof: date) -> list[str]:
 def k_sized_steps(
     before: Sequence[Bar], after: Sequence[Bar], in_force: Sequence[ListedSplit]
 ) -> list[str]:
-    """The steps on the REPAIRED tape where a split basis could still hide: every first session (the last bar
-    before it to the first on or after it) and every EDGE the repair drew (adjacent bars it corrected by
-    different factors). A step there "looks like a split" when the close moved within ``STEP_BAND`` of a factor
-    candidate (``_factor_candidates`` — a factor below the T4 floor is not tested: a 20% step is an ordinary
-    day on these names, so only raw prints can judge it) AND the volume moved the other way by at least
-    ``STEP_MIN_VOLUME_SHARE`` of it in log terms. Genuine moves elsewhere are T4's to judge: the repair did not
-    draw them."""
+    """Split-sized steps left on the repaired tape at a first session or at an edge the repair drew
+    (adjacent bars corrected by different factors): the close within ``STEP_BAND`` of a factor
+    candidate and the volume moving the other way by at least ``STEP_MIN_VOLUME_SHARE`` of it in log
+    terms."""
     b0 = {b.d: b for b in before}
     bars = [b for b in sorted(after, key=lambda b: b.d) if b.close and b.close > 0]
     cands = _factor_candidates(in_force)
@@ -812,9 +745,9 @@ def plan_gates(
     asof: date,
     spot: Mapping[date, float] | None = None,
 ) -> GateResult:
-    """The three gates on the repaired tape (module docstring). A raw print within 1% or one tick of the
-    repaired close / its factor PASSES; within ``SPOT_NOISE_TOL`` it is NEAR (reported — two vendors' closes,
-    not two scales); beyond, it FAILS the gate."""
+    """The three gates on the repaired tape: the monitor's findings, ``k_sized_steps`` and the raw
+    prints. A raw print within 1% or one tick of the repaired close / its factor passes; within
+    ``SPOT_NOISE_TOL`` it is NEAR (reported); beyond, it fails."""
     spot_fail, spot_near = [], []
     checked = 0
     by_d = {b.d: b for b in after}

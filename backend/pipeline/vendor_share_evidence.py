@@ -1,49 +1,11 @@
-"""MASSIVE.COM'S SHARE COUNT FOR THE STEWARD'S QUEUE, READ IN THE NIGHTLY PASS — steward evidence, never a value.
+"""Nightly read of Massive.com's share count for the steward's share-count queue: evidence, never a
+value.
 
-THE GAP THIS CLOSES. The weekly sweep (``pipeline/vendor_share_check.py``, the cron sidecar's fifth schedule) reads
-Massive.com's share count for every company once a week. A company whose share count is flagged on a weeknight
-would wait until Saturday for the second source. This unit reads it that night: after the pass's platform-value
-extraction has judged its rows, it reads the vendor for the companies in the steward's share-count queue that have
-no stored reading in the last ``Settings.vendor_share_evidence_fresh_days`` days, and stores each reading.
-
-WHAT THIS MODULE IS, AND IS NOT:
-
-- **EVIDENCE, never a value.** It appends to ``vendor_share_reading`` (``repositories/vendor_share_repo.py``) and
-  nothing else. It never writes, changes or approves a platform value, and nothing on the call path, in replay or
-  in editions reads a reading (``tests/pipeline/test_vendor_share_schedule.py`` guards the imports). Never on the
-  artifact, never paged, never a notification: one quiet report line.
-- **The queue is the sweep's.** ``vendor_share_check.covered(flagged=True)``: the steward's own share-count queue
-  (``steward_queue``), each company's symbol resolved exactly as the sweep resolves it (``resolve_symbol``: the
-  company's own vendor price symbol, else its ticker; nothing searched or guessed, invariant 11) and its latest
-  stored reading. The reads and the store are the sweep's too (``vendor_share_check.run`` with ``apply``): one
-  reading per company and market day, a commit per company.
-- **Few requests.** At most ``Settings.vendor_share_evidence_max_names`` (20) a night: never-read companies first,
-  then the oldest reading first, ticker as the tiebreak, and a company whose last read failed after all of them
-  (``plan_reads``, the sweep's ``read_order`` and failed-reads memory). A company read inside the freshness
-  window is not read again, unless a listed split came into force since that reading (it is on the old share
-  basis); the rest wait for a later pass or the weekly sweep.
-- **A failed read is its company's alone.** Nothing is stored for it, it is counted, and the reads go on;
-  ``vendor_share_check.MAX_FAILURES_IN_A_ROW`` (3) in a row stop the night's reads. What was read is kept.
-- **Off** without ``MASSIVE_API_KEY``, on a ``--no-live`` pass, or at a cap of 0: nothing read, nothing written,
-  no connection opened.
-- **The filing search follows the reads** (``pipeline/vendor_share_filing_search.py``): for every company of
-  the queue whose LATEST stored reading differs (from the count shown or from the waiting candidate) and whose
-  vendor count was not searched yet, one EDGAR full-text search for that exact number in the company's own
-  filings, stored as steward evidence. Under this unit's guards: its own cap
-  (``Settings.vendor_share_filing_search_max_names``), the same time-bound check before every request, a
-  recurring SEC client on the shared SEC budget, its own fault a status and one quiet line. It runs only when
-  the reads ran (not on a ``--no-live`` pass, with no key or at a read cap of 0).
-- **Fail-open.** Every outcome is a status on ``ShareEvidenceRun``; nothing here raises into the pass or changes
-  its exit status. Its own short connection (``connect``), never the pass's transaction, and no transaction held
-  across a vendor read.
-
-THE TIME IT ADDS TO A PASS. Each live read waits on the one Massive.com limiter the pass's other Massive.com reads
-share (``ingest.massive_bars.LIMITER``, >= 13 s apart), so a full night is 20 reads x 13 s = 260 s, about 4.3
-minutes. The sidecar bounds a pass at ``RUN_TIMEOUT_S`` (5400 s; ``Settings.cron_run_timeout_s``); a normal night
-is 7 to 15 minutes and the worst measured cold pass about 65 minutes, so 4.3 minutes fits. A throttled vendor can
-stretch ONE read to about 6 minutes (three 61 s waits after a 429, four paced attempts, four timeouts), so the unit
-also asks the clock before every read and stops, leaving the rest for a later pass, once less than ``RESERVE_S``
-(600 s) of the pass's bound is left: it cannot carry a pass past its bound.
+It appends to ``vendor_share_reading`` only, through the weekly sweep's queue, reads and store, for
+at most ``Settings.vendor_share_evidence_max_names`` companies lacking a fresh reading. The filing
+search follows. Off without ``MASSIVE_API_KEY``, on a ``--no-live`` pass or at a cap of 0.
+Fail-open: every outcome is a status on ``ShareEvidenceRun``, and no read starts with less than
+``RESERVE_S`` of the pass's time bound left.
 """
 
 from __future__ import annotations
@@ -79,15 +41,10 @@ _ERROR_CLIP = 200
 
 @dataclass
 class ShareEvidenceRun:
-    """One pass's share-count reads for the steward's queue. ``status`` (``on`` / ``off`` / ``failed`` /
-    ``not_run``) and ``note``; ``error`` = the unit's own fault. ``queue`` = the companies in the steward's
-    share-count queue, ``no_symbol`` = those with no symbol the reader can ask for, ``read`` = the companies read
-    tonight (labels), ``not_listed`` = those of them Massive.com does not list, ``stored`` = the rows written,
-    ``failures`` = the companies whose read failed tonight (labels; nothing stored), ``deferred`` = owed
-    companies not asked tonight (the cap, a stop), ``failed`` = why failed reads stopped tonight's reads
-    (key-free), ``stopped`` = why the reads stopped for the time bound. ``filing_search`` = the filing search
-    that followed the reads (``not_run`` when the reads did not run).
-    """
+    """One pass's share-count reads for the steward's queue. ``error`` = the unit's own fault;
+    ``deferred`` = owed companies not asked tonight (the cap, a stop); ``failed`` = why failed reads
+    stopped the reads; ``stopped`` = why the reads stopped for the time bound; ``filing_search`` is
+    ``not_run`` when the reads did not run."""
 
     status: str = STATUS_NOT_RUN
     note: str | None = None
@@ -107,7 +64,8 @@ class ShareEvidenceRun:
 
 
 def _recurring_client() -> EdgarClient:
-    """The filing search's SEC client: the nightly legs' recurring one (the recurring lane of the shared budget)."""
+    """The filing search's SEC client: the nightly legs' recurring one (the recurring lane of the
+    shared budget)."""
     return EdgarClient(allow_live=True, cache_ttl_s=RECURRING_CACHE_TTL_S)
 
 
@@ -124,10 +82,9 @@ def _now() -> datetime:
 def is_fresh(
     reading: Any, splits: Sequence[ListedSplit] = (), *, day: date, fresh_days: int
 ) -> bool:
-    """Does the company's latest ``reading`` spare it a read on ``day``? A reading of ``day`` itself always does
-    (one reading per company and day). Otherwise one read fewer than ``fresh_days`` days ago does, UNLESS a listed
-    split in force on ``day`` (``domain.splits.applicable``) had its first session on or after the reading's
-    day: that reading is on the old share basis. PURE.
+    """Does the company's latest ``reading`` spare it a read on ``day``? A reading of ``day`` always
+    does; one fewer than ``fresh_days`` days old does unless a split in force on ``day`` took effect
+    on or after it (that reading is on the old share basis). PURE.
     """
     if reading is None:
         return False
@@ -142,10 +99,10 @@ def is_fresh(
 def plan_reads(
     companies: Sequence[sweep.Company], *, day: date, fresh_days: int, cap: int
 ) -> tuple[list[sweep.Company], list[sweep.Company]]:
-    """``(to read tonight, left for a later pass)``: the companies with a symbol the reader can ask for and no
-    fresh reading (``is_fresh``), in the sweep's order (``read_order``): never-read first, then the oldest reading
-    first, ticker (then id) as the tiebreak, a company whose last read failed after all of them; the first
-    ``cap`` are read. PURE."""
+    """``(to read tonight, left for a later pass)``: the companies with a symbol the reader can ask
+    for and no fresh reading (``is_fresh``), in the sweep's order (``read_order``): never-read
+    first, then the oldest reading first, ticker (then id) as the tiebreak, a company whose last
+    read failed after all of them; the first ``cap`` are read. PURE."""
     owed = [
         c
         for c in companies
@@ -166,14 +123,10 @@ def run_vendor_share_evidence(
     day: date | None = None,
     edgar: Callable[[], Any] | None = None,
 ) -> ShareEvidenceRun:
-    """The nightly unit, after the pass's platform-value extraction: read the steward's share-count queue
-    (``vendor_share_check.covered``), plan the night's reads (``plan_reads``) and read and store them
-    (``vendor_share_check.run``). ``connect`` opens the unit's own connection; ``pass_started_at`` is the pass's
-    start, for the time-bound check (``None`` = no check: a direct caller); ``source`` = the overview reader
-    (``None`` = ``default_reference_source()``; still ``None`` = no key); ``day`` = the market day of the read
-    (``None`` = today: a reading is stamped with the day it was read, never the pass's as-of); ``edgar`` builds
-    the filing search's SEC client (``None`` = the recurring client). The filing search runs last, over the whole
-    queue (``fsearch.run_filing_search``). Never raises.
+    """The nightly unit: plan and store the queue's reads, then run the filing search over the whole
+    queue. ``pass_started_at`` = ``None`` skips the time-bound check; ``day`` = ``None`` is today's
+    market day (a reading is stamped with the day it was read, never the pass's as-of). Never
+    raises.
     """
     if not allow_live:
         return ShareEvidenceRun(note="a --no-live pass")
@@ -249,9 +202,10 @@ def run_vendor_share_evidence(
 
 
 def report_lines(run: ShareEvidenceRun) -> list[str]:
-    """The cron's printed lines (``pipeline.daily.main``): one quiet line when anything was read, failed or left
-    for a later pass — "Massive.com share counts · 3 companies of the steward's queue read (20-a-night cap); 2
-    wait for a later pass"; the unit's own fault on one line; nothing on a quiet night. Never a page.
+    """The cron's printed lines (``pipeline.daily.main``): one quiet line when anything was read,
+    failed or left for a later pass — "Massive.com share counts · 3 companies of the steward's queue
+    read (20-a-night cap); 2 wait for a later pass"; the unit's own fault on one line; nothing on a
+    quiet night. Never a page.
     """
     if run.error:
         return [

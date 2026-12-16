@@ -1,22 +1,10 @@
-"""The V2 cutover dry run: ``python -m pipeline.v2_cutover plan [--json PATH]`` (V2 PR 1 / W0a).
+"""The V2 cutover CLI: ``python -m pipeline.v2_cutover plan|move-platform-facts|run|verify``.
 
-READ-ONLY. It reads the live database's table list and, for every table: who owns it (``domain.scopes.owner_of``),
-what the cutover will do with it (``CUTOVER_ACTION``; default ``keep``), its row count, its rows per tenant and
-per ``ratified_by`` (found from ``information_schema.columns``, never a hard-coded list). Then it names every
-SURPRISE: a row where no plan expects it.
-
-It fails closed. A table the ownership registry (``domain.scopes``: ``SCOPE_OF`` + ``UNSCOPED_TABLES``) does not
-name, or a mapped table the database lacks, exits 2; any other surprise exits 1; a clean database exits 0. The
-connection is read-only (``conn.read_only`` and ``SET TRANSACTION READ ONLY``) and rolled back: nothing is
-written to the database. ``--json PATH`` writes the same data to a file for comparing rehearsals.
-
-The rules name TABLES, never a scope member that V2 deletes, so changing ``SCOPE_OF`` (V2 PR 3) needs no edit
-here: the generic rules (3, 4) follow ``owner_of``, and the tables with a dedicated rule (5-9) are skipped by the
-generic ones whatever their scope.
-
-``run`` (W10a, ``pipeline/v2_reset.py``) is the cutover's APPLY path: a guarded, confirmed, locked, backed-up
-platform-facts move in ONE transaction that KEEPS V1's history (operator decision 2026-11-19). Dry run unless
-``--apply``; see that module for its rules and exit codes.
+``plan`` is the read-only dry run: for every table, its owner (``domain.scopes.owner_of``), its
+cutover action (``CUTOVER_ACTION``; default ``keep``), its row counts per tenant and per
+``ratified_by``, and every SURPRISE (a row no plan expects). It fails closed: an unregistered or
+missing table exits 2, any other surprise 1, clean 0. The other commands live in
+``pipeline/v2_move.py``, ``pipeline/v2_reset.py`` and ``pipeline/v2_verify.py``.
 """
 
 from __future__ import annotations
@@ -36,20 +24,19 @@ from psycopg import sql
 import domain.scopes as scopes
 from db import session
 
-# V1's record (the calls log, its annotations, the editions store): KEPT, every row (operator decision 2026-11-19,
-# "keep the history"; it reverses the V1 reset). ``pipeline/v2_reset.HISTORY_TABLES`` names exactly these tables.
+# V1's record (the calls log, its annotations, the editions store): KEPT, every row.
+# ``pipeline/v2_reset.HISTORY_TABLES`` names exactly these tables.
 HISTORY_KEPT = "keep (V1 history: operator decision 2026-11-19)"
 
 # What the cutover does with a table. EXCEPTIONS only: every other mapped table is ``keep``.
 CUTOVER_ACTION: dict[str, str] = {
-    # the founding workspace's share counts and cash/burn are relabeled to the data tenant (V2 PR 2)
+    # the founding workspace's share counts and cash/burn are relabeled to the data tenant
     "fact_shares_outstanding": "move→data",
     "fact_cash_burn": "move→data",
-    # data-tenant RATIFIED purity rows are relabeled to the founding workspace (operator decision D2 (a))
+    # data-tenant RATIFIED purity rows are relabeled to the founding workspace
     "fact_revenue_mix": "move→founding",
-    # W10a: nothing is converted at cutover. Company catalysts are feed rows (a workspace row refuses the apply);
-    # the theme conviction was converted onto its card's catalyst list by W6 (migration 0213); a workspace company
-    # catalyst cannot be written on v2
+    # nothing is converted at cutover: company catalysts are feed rows (a workspace row
+    # refuses the apply), and the theme conviction was converted by migration 0213
     "fact_catalyst": "keep (feed rows; a workspace row refuses)",
     "fact_theme_conviction": "keep (retired: converted by W6 0213, read by nothing)",
     # V1's record is kept: archived and counted by the apply path, never deleted
@@ -92,7 +79,7 @@ CUTOVER_ACTION["draft_job"] = "keep"
 # --- end Build Studio block ----------------------------------------------------------------------------------
 
 # The tables with a DEDICATED rule (5-9 below): the generic owner rules (3, 4) skip them, so each finding is
-# reported once, by its most specific sentence, before and after V2 PR 3 changes their scope.
+# reported once, by its most specific sentence, whatever the table's scope.
 _SHARE_AND_CASH = ("fact_cash_burn", "fact_shares_outstanding")
 _DEDICATED = frozenset({*_SHARE_AND_CASH, "fact_catalyst", "fact_revenue_mix", "thesis"})
 

@@ -1,45 +1,9 @@
-"""Seed the HIMS demo thesis so Checkpoint A is curl-able locally.
+"""Seed the demo theses and their facts from committed fixtures (a dev convenience).
 
-A DEV convenience: it ingests the committed real-data fixtures (the same Wells Form 4 + HIMS EOD the
-tests use) and upserts the HIMS thesis under fixed ids, so re-running is idempotent and the curl URL
-is stable. Run after `docker compose up` + `python -m db.migrate`:
-
-    ALPHADECK_SEED_ON_BOOT=true python -m pipeline.seed
-    curl "http://127.0.0.1:8000/theses/<printed-id>/call?asof=2026-06-01"
-
-**Where it writes (auth PR 2, docs/TENANT_SCOPES.md).** The demo cards, their children and their RATIFIED rows go
-into a workspace: ``main`` names the founding workspace (``domain.scopes.FOUNDING_WORKSPACE_ID``, ``...0002``).
-The DATA facts (the master rows, prices, Form 4s, the dilution fact, the DOE feed's catalysts) go to the data
-tenant. The ``seed_*`` functions take ``workspace=`` and default to ``DEFAULT_TENANT_ID``, the tests' workspace
-(``tests.auth_fixtures.TEST_STEWARD`` sits there), so a test calling them reads its card exactly as before.
-
-**The boot gate.** The image runs this module on every start, but ``main`` does nothing (exit 0) unless
-``ALPHADECK_SEED_ON_BOOT`` is true: the dev overlay sets it, the prod default leaves it off.
-
-A live seed (resolve HIMS + pull from EDGAR/Yahoo) can replace the fixture ingest later; the thesis
-definition and the wiring stay the same.
-
-**Idempotent on the FACT tables too, not just the spine.** The backend image runs this at EVERY container
-start (``Dockerfile`` CMD: ``db.migrate && pipeline.seed && uvicorn``), so "idempotent" has to mean "a
-second run appends ZERO fact rows", not merely "it doesn't error". It did not: the thesis upsert and the
-``set_catalysts`` / ``set_kill_criteria`` child writers were idempotent (fixed ids, full replace), but every
-``ingest_*`` call underneath re-appended its fixture as a fresh bitemporal VERSION — each boot a new
-``recorded_at``, each one legal under the tables' ``UNIQUE (…, recorded_at)``. Measured on the demo DB
-before this guard: ~140–155 stored versions of every seed price bar (UNH alone 87,297 rows for 561 bars,
-~59% of ``fact_price_eod`` byte-identical re-versions) and 175 versions of each of the six seed Form 4
-facts, growing ~1,900 rows per restart and costing the one-name HIMS thesis ~0.55 s of read time per call.
-
-So every fixture append here is now guarded by the table's NATURAL KEY (``db.bitemporal._FACT_IDENTITY``):
-
-- prices -> ``stored_bars`` (append only a fixture bar whose ``d`` is not stored yet — per-date, so a
-  bar the store is genuinely missing is still filled in);
-- Form 4 -> ``existing_accessions`` (the same guard the per-thesis ingest already uses);
-- ``source_ref`` / ``accession``-keyed facts -> ``fact_exists``.
-
-The guards live HERE, on the seed's own call sites, deliberately: the shared ``ingest_*`` writers stay
-unguarded so a genuine RESTATEMENT through the cron / the Workbench still appends a new version. This
-module replays STATIC fixtures that never restate a value — "already stored" and "unchanged" are the same
-thing for it, and for nothing else.
+Runs on every container start but does nothing unless ``ALPHADECK_SEED_ON_BOOT`` is true. Cards go
+into a workspace; platform facts go to the data tenant. Every fixture append is guarded by the
+table's natural key, so a second run appends zero fact rows. The guards sit here, not in the shared
+``ingest_*`` writers, so a real restatement elsewhere still appends a version.
 """
 
 from __future__ import annotations
@@ -105,18 +69,10 @@ _NUCLEAR_SECURITIES = [
 
 
 def _ingest_new_bars(conn: psycopg.Connection, security_id: UUID, bars: list[dict]) -> int:
-    """Append only the fixture bars this security does NOT already have a stored version of.
+    """Append only the fixture bars whose date is not stored yet; returns the count appended.
 
-    Keyed on ``fact_price_eod``'s natural key ``(security_id, d)`` via ``stored_bars`` — the SAME
-    DISTINCT-ON-latest-version read the as-of path applies, so the compare sees what the detectors see.
-    Per-DATE rather than ``latest_bar_date``'s tail-only test: that keeps the seed's promise that its
-    fixture history is present (a date the store is missing is still filled) while a re-run of an
-    unchanged fixture appends NOTHING. A restatement is deliberately NOT re-versioned here — the committed
-    fixture is static, and the live re-version pass belongs to ``ingest.prices.ingest_security``, which the
-    cron drives. Returns the count appended.
-
-    The seed writes outside the company write lock, so bars it appends move the company's change stamp in the
-    same transaction (``db.change_stamp``, the dashboards' cache); a re-run that appends nothing stamps nothing.
+    Per-date, so a missing date is still filled. Appended bars move the company's change stamp in
+    the same transaction, because the seed writes outside the company write lock.
     """
     stored = stored_bars(conn, security_id)
     appended = ingest_prices(conn, security_id, [b for b in bars if b["d"] not in stored])
@@ -130,11 +86,7 @@ def _ingest_form4_once(
 ) -> int:
     """Ingest each ``(accession, filename)`` Form 4 fixture whose accession is not already stored.
 
-    ``existing_accessions`` is read ONCE for the security (accession is the filing identity and the lead
-    column of the insider natural key, so "accession present" ⇔ "its txns stored"; it also lists a filing
-    with a held row, migration 0082 — still "already handled") — the same guard the per-thesis ingest uses.
-    Returns the count of transaction rows appended. Rows it appends move the company's change stamp in the
-    same transaction (the seed writes outside the company write lock; ``db.change_stamp``).
+    Returns the count of transaction rows appended; appended rows move the company's change stamp.
     """
     seen = existing_accessions(conn, security_id)
     count = 0
@@ -341,12 +293,7 @@ def _nuclear_thesis(*, workspace: UUID) -> Thesis:
 
 
 def seed_nuclear(conn: psycopg.Connection, *, workspace: UUID = DEFAULT_TENANT_ID) -> UUID:
-    """Seed the small-scale-nuclear THEME thesis (idempotent — a re-run appends ZERO fact rows). Caller
-    commits. Returns the id.
-
-    The basket broke out sector-wide on 2026-06-02 but has no insider-conviction signal, so this is
-    an honest WARMING thesis: the platform won't arm a sector move without a conviction key.
-    """
+    """Seed the nuclear theme thesis and its price bars; caller commits. Returns the id."""
     for sid, cik, ticker, name in _NUCLEAR_SECURITIES:
         _ensure_security(conn, sid, cik, ticker, name)
         bars = parse_yahoo_chart(
@@ -359,17 +306,9 @@ def seed_nuclear(conn: psycopg.Connection, *, workspace: UUID = DEFAULT_TENANT_I
 
 
 def seed_nuclear_catalyst(conn: psycopg.Connection) -> None:
-    """Operator-ratify OKLO's catalyst (#10 demo, the PROVISIONAL one) — the DOE Reactor Pilot Program OTA
-    (DENE0009589), graded FLIP (a signed but $0-DOE-obligation authorization pathway: a real, not-yet-binding
-    commitment -> small entry) with the agreement term (-> 2029-07-01) as its liveness horizon. Co-located
-    with OKLO's 2026-06-02 breakout it arms OKLO as a disciplined STARTER. Paired with seed_leu_catalyst (the
-    BINDING one); kept OUT of seed_nuclear, and separate from LEU, so each path tests in isolation.
+    """Write one ratified FLIP-grade DOE catalyst under the data tenant, keyed on ``source_ref``.
 
-    A company catalyst is platform data (V2, ``domain.scopes``): written under the DATA tenant.
-
-    Idempotent: ``fact_catalyst``'s natural key is ``source_ref``, so a re-run of this fixture appends
-    nothing. (Not reached by ``main()`` — ``seed_doe_catalysts`` supersedes it — but it is a live test
-    entry point, and a guard that only half the call sites carry is the one that rots.)
+    Not called by ``main`` (``seed_doe_catalysts`` covers DOE awards); a test entry point.
     """
     source_ref = "https://www.usaspending.gov/award/ASST_NON_DENE0009589_089"
     if fact_exists(
@@ -391,7 +330,7 @@ def seed_nuclear_catalyst(conn: psycopg.Connection) -> None:
         ),
         source="ratified",
         source_ref=source_ref,
-        # the date the award was RECORDED (USAspending `date_signed`); its work period starts 2026-02-09
+        # the date the award was recorded (USAspending ``date_signed``), not its work-period start
         event_date=date(2026, 5, 18),
         horizon_end=date(2029, 7, 1),
         ratified_by="operator",
@@ -400,22 +339,9 @@ def seed_nuclear_catalyst(conn: psycopg.Connection) -> None:
 
 
 def seed_leu_catalyst(conn: psycopg.Connection) -> None:
-    """Operator-ratify LEU's catalyst (the BINDING one) — Centrus's DOE HALEU production contract
-    (89243223CNE000030), graded CORE (a binding, multi-year federal production contract: ~$317M obligated
-    AND exercised on USAspending = real contracted revenue -> build the position). Liveness = the contract's
-    own BASE term (-> 2026-06-30); the ~$1.1B all-options ceiling to 2028 is DOE-discretion and is NOT folded
-    in (option A: liveness = the binding horizon, not the optimistic one). Co-located with LEU's 2026-06-02
-    core breakout it arms LEU as a real core_entry.
+    """Write one ratified CORE-grade DOE contract catalyst to the data tenant, keyed on source_ref.
 
-    Entity resolution: the USAspending recipient AMERICAN CENTRIFUGE OPERATING, LLC -> Centrus Energy (parent)
-    -> LEU. This hand mapping is the FIRST ROW of the curated awardee->ticker table the automated
-    DOE/USAspending feed will reuse (invariant #3: deterministic, never model-sourced).
-
-    Near-the-edge by design: the base term ends 2026-06-30 — ~3wk past the demo asof — so the card's hold
-    clock (exit_by) lands on 2026-06-30, surfacing a renewal/option cliff rather than an open-ended core hold.
-    Kept OUT of seed_nuclear, and separate from OKLO, so each path tests in isolation.
-
-    Idempotent on ``fact_catalyst``'s ``source_ref`` natural key — see ``seed_nuclear_catalyst``.
+    The horizon is the contract's binding base term; discretionary options are excluded.
     """
     source_ref = "https://www.usaspending.gov/award/CONT_AWD_89243223CNE000030_8900_-NONE-_-NONE-"
     if fact_exists(
@@ -447,24 +373,11 @@ def seed_leu_catalyst(conn: psycopg.Connection) -> None:
 def seed_nuclear_theme_conviction(
     conn: psycopg.Connection, *, workspace: UUID = DEFAULT_TENANT_ID
 ) -> None:
-    """Operator-ratify the small-scale-nuclear THEME conviction (M5b) — a thesis-level belief that supplies
-    Key 1 as a FALLBACK for a confirmed basket member with no name-specific conviction of its own. Graded
-    FLIP (capped at starter — belief never mints a core, rule 2) with a ~12-month operator horizon (re-
-    ratify to keep it live, rule 3). Co-located with SMR's 2026-06-02 VOLUME-BACKED (CORE, ~1.96x) breakout
-    it arms SMR as a disciplined theme-armed STARTER; NNE's MOMENTUM-ONLY (flip, ~1.19x) breakout is
-    correctly not enough (rule 4: volume-backed only), so NNE stays in the watch tier — one theme-armed
-    name, the volume gate working. Kept OUT of seed_nuclear and separate from the catalysts so each path
-    tests in isolation; ranks beneath OKLO (own flip) and LEU (own core) — own-above-theme + freshness.
+    """Write the theme conviction as a whole-card counting FLIP entry on the card's catalyst list.
 
-    **V2 W6c: written as a whole-card counting entry** on the card's catalyst list (``fact_thesis_catalyst``), in
-    exactly the shape migration 0213 gives the row it converts (operator decision N4 (a)): no member, flip, the
-    same label, the congress.gov citation, relevant until 2027-01-15, source ``ratified`` and NO entry time, so it
-    counts from 06:00 ET of its stated date 2026-01-15 (the one named exception to R5; every operator entry counts
-    from the night it was saved). Its calendar row (``NUCLEAR_THEME_ENTRY_ID``) is in the nuclear fixture. A
-    direct insert, sanctioned by name in ``tests/repositories/test_thesis_catalyst_writers.py``: the sole
-    writer's ``append_version`` stamps the database's now and cannot make this shape.
-
-    Idempotent: the entry is keyed on its deterministic id, so a re-run of this fixture appends nothing.
+    A direct insert with no entry time, because the sole writer stamps the database's now and
+    cannot make this shape; ``test_thesis_catalyst_writers.py`` allows it by name. Keyed on its
+    deterministic entry id, so a re-run appends nothing.
     """
     with conn.cursor() as cur:
         cur.execute(
@@ -491,18 +404,9 @@ def seed_nuclear_theme_conviction(
 
 
 def seed_doe_catalysts(conn: psycopg.Connection) -> list:
-    """Run the DOE/USASpending AUTOMATED feed OFFLINE (committed fixtures) to emit the nuclear catalysts.
+    """Run the DOE/USAspending feed offline on committed fixtures; caller commits.
 
-    This is the automated replacement for the hand-ratify bridge (seed_nuclear_catalyst / seed_leu_catalyst)
-    for DOE awards: the feed discovers DOE awards for the curated entities, resolves them EXACTLY by
-    recipient_id (no fuzzy matching), and derives grade + horizon from the structured terms. At the demo
-    asof only the LIVE awards arm — LEU's $317M HALEU contract (core, -> 2026-06-30) headlines a core_entry;
-    OKLO's reactor-pilot OTA (flip, -> 2029) sits beneath as a starter. Expired DOE awards are emitted too
-    (real, provenanced) but liveness keeps them off the card. Caller commits.
-
-    ``skip_stored=True`` makes the replay idempotent: an award whose ``source_ref`` (``fact_catalyst``'s
-    natural key) is already stored is still RETURNED but not re-appended. The feed's default is ``False``,
-    so a live/recurring caller keeps re-versioning a restated award.
+    ``skip_stored=True`` keeps the replay idempotent: a stored award is returned, not re-appended.
     """
     client = UsaSpendingClient(cache_dir=_SEED_DATA / "doe", allow_live=False)
     ids = master.ids_for_tickers(conn, doe_entities.curated_tickers())
@@ -568,14 +472,7 @@ def _unh_thesis(*, workspace: UUID) -> Thesis:
 
 
 def seed_unh(conn: psycopg.Connection, *, workspace: UUID = DEFAULT_TENANT_ID) -> UUID:
-    """Seed the UNH insider-cluster thesis (idempotent — a re-run appends ZERO fact rows). Caller commits.
-    Returns the id.
-
-    A 2025 case: the CEO-led CORE cluster (mid-May) WARMS, then ARMS at the August volume-backed
-    breakout (a real core_entry) — the graded core-conviction horizon spans the ~3-month gap that the
-    old flat 18-day clock dropped. At today's board date it has aged out to Incubating; scrub the
-    as-of back to 2025 to see the warm -> arm arc.
-    """
+    """Seed the insider-cluster thesis, its Form 4s and bars; caller commits. Returns the id."""
     _ensure_security(conn, UNH_SECURITY_ID, _UNH_CIK, "UNH", "UnitedHealth Group")
     _ingest_form4_once(conn, UNH_SECURITY_ID, _UNH_FORM4S)
     _ingest_new_bars(
@@ -605,12 +502,10 @@ _NNE_10K = "https://www.sec.gov/Archives/edgar/data/1923891/000149315225028285/f
 def seed_nuclear_revenue_mix(
     conn: psycopg.Connection, *, workspace: UUID = DEFAULT_TENANT_ID
 ) -> None:
-    """Operator-ratified exposure-PURITY facts for the nuclear basket (the Workbench purity meter).
+    """Ratified exposure-purity facts for the nuclear basket (the Workbench purity meter).
 
-    The BASIS is explicit in ``source`` so a revenue-backed 100% (SMR) and a pre-revenue 100% (OKLO/NNE)
-    never flatten: ``10-k-segment`` = a real revenue-segment %, ``10-k-business-description`` = a pure-play
-    read off the Item-1 Business section. Purity is exposure CONCENTRATION — NOT discounted for pre-revenue
-    (runway + dilution carry funding risk). Real figures, ratified against the filings (2026-06).
+    ``source`` names the basis: ``10-k-segment`` is a revenue-segment percent,
+    ``10-k-business-description`` a pure-play read of the business section.
     """
     rows = [
         (
@@ -726,13 +621,9 @@ def seed_nuclear_shares(conn: psycopg.Connection) -> None:
 
 
 def seed_nuclear_cash_burn(conn: psycopg.Connection) -> None:
-    """Operator-ratified cash + quarterly-burn facts (the Workbench runway basis) — latest 10-Qs. Platform data
-    (V2, ``domain.scopes``): written under the DATA tenant, whatever workspace holds the demo cards.
+    """Ratified cash and quarterly-burn facts (the Workbench runway basis), under the data tenant.
 
-    ``cash_usd`` is the UNIFORM runway numerator: cash + equivalents + ALL marketable securities (current
-    AND noncurrent) — they are liquid Treasuries regardless of balance-sheet classification. NuScale's burn
-    is the RECURRING figure (the one-time ENTRA1 settlement tranche backed out); see the note. (To be
-    formalized as a config rule at the Slice-3 gate.)
+    ``cash_usd`` is cash and equivalents plus all marketable securities, current and noncurrent.
     """
     rows = [
         (
