@@ -59,7 +59,7 @@ window.FLOWCHART_DATA = {
     worldHeight: 2620
   },
   overview: {
-    description: "How a volume breakout on one basket member becomes (or does not become) an Armed call. The 8-day `volume_breakout` detector, the 52-week `breakout_52w` detector and the `laggard` rotation are the three producers of Key 2 (confirmation; kinds `technical_breakout` and `laggard`). A breakout alone never arms: the assembler arms a member only when a live Key 1 (conviction: an insider cluster, a catalyst, revenue re-acceleration, a 13D, or the card's theme conviction) sits on the same security, no severe grade-blind risk withholds it and no grade-matched breakdown has de-armed it. Member calls roll up into the card's state (Incubating, Warming, Armed, Managing), its grades, verdict, clocks and watch tier; the nightly pass records the card when it changed and pushes loudly only on a move into Armed or an armed upgrade. Every number on the path comes from deterministic code over stored bars and filings, and every fired event carries its inputs in its provenance.",
+    description: "How a volume breakout on one basket member becomes (or does not become) an Armed call. The 8-day `volume_breakout` detector, the 52-week `breakout_52w` detector and the `laggard` rotation are the three producers of Key 2 (confirmation; kinds `technical_breakout` and `laggard`). A breakout alone never arms: the assembler arms a member only when a live Key 1 (conviction: an insider cluster, a catalyst, revenue re-acceleration, a 13D, or the card's theme conviction) sits on the same security, no severe grade-blind risk withholds it and no grade-matched breakdown has de-armed it. Member calls roll up into the card's state (Incubating, Warming, Armed, Managing), its grades, verdict, clocks and watch tier; the nightly pass records the card once per night (again on a re-run only when it changed) and pushes loudly only on a move into Armed or an armed upgrade. Every number on the path comes from deterministic code over stored bars and filings, and every fired event carries its inputs in its provenance.",
     invariants: [
       "#1 No lookahead",
       "#3 Deterministic triggers",
@@ -72,7 +72,7 @@ window.FLOWCHART_DATA = {
     ],
     outputs: [
       "`CallCard` (state, verdict, conviction / confirmation / entry grade, `exit_by`, `arm_until`, `confidence`, `armed_members`, `watch_members`, `missing`, `counter_case`), recomputed on every read by `pipeline.core.assemble_from_pit`.",
-      "The `calls` log of record: the nightly pass appends the card only when it differs in substance (`calls_repo.record_if_changed`).",
+      "The `calls` log of record: the nightly pass appends one row per as-of; a re-run of the same as-of appends only when the card differs in substance (`calls_repo.record_if_changed`).",
       "Pushes: a `TransitionEvent` on a state or verdict move (loud only for `armed` and `upgrade`), and one quiet pass-end digest of names newly armed inside already-armed cards."
     ]
   },
@@ -281,7 +281,7 @@ window.FLOWCHART_DATA = {
     {
       id: "LAPSED", stage: "S5", kind: "skip", x: 84, y: 1370, w: 400, h: 80,
       kicker: "AGED OUT", title: "Window Over: Trigger Drops", sub: "not in live_entry, not on the card",
-      summary: "A breakout older than its window no longer turns Key 2 and leaves `triggers_fired`. An Armed card whose only confirmation lapses falls back to Warming that night.",
+      summary: "A breakout older than its window no longer turns Key 2 and leaves `triggers_fired`. An Armed card whose only confirmation lapses falls back to Warming that night (state, below): recorded, never pushed. The name, still holding Key 1, is not in the watch tier.",
       details: [],
       invariants: ["#7 Inverse loudness"],
       code: ["backend/calls/assembler.py::_live"]
@@ -404,7 +404,7 @@ window.FLOWCHART_DATA = {
     {
       id: "RECORD", stage: "S6", kind: "store", x: 84, y: 2440, w: 400, h: 90,
       kicker: "CALL OF RECORD (APPEND ONLY)", title: "Nightly Record if Changed", sub: "calls_repo.record_if_changed",
-      summary: "The nightly pass assembles the card without writing, then appends it to `calls` only when it differs in substance from the latest row for that as-of. A no-live or totally failed ingest records nothing.",
+      summary: "The nightly pass assembles the card without writing, then appends it to `calls` when no row exists for that as-of yet, or when it differs in substance from that as-of's row (a re-run). A no-live or totally failed ingest records nothing.",
       details: [
         "`config_hash`, `code_sha` and ingest health ride beside the card, not in it, so a dial edit alone never re-records an unchanged card."
       ],
@@ -414,10 +414,11 @@ window.FLOWCHART_DATA = {
     {
       id: "NOTIFY", stage: "S6", kind: "event", x: 560, y: 2440, w: 380, h: 90,
       kicker: "PUSH POLICY (INVARIANT 7)", title: "Loud Only for a Real Arm", sub: "notify.policy.classify · LOUD_KINDS",
-      summary: "A state or verdict move against the prior record builds a `TransitionEvent`, sent only after the record commits. Into Armed: `armed` (loud). Armed to armed (so the verdict moved) with a higher grade or more armed names: `upgrade` (loud); down, mixed or unchanged: a quiet push naming each dropped name and its breakdown. A card that stays Armed with the same verdict builds no event, so nothing is pushed for it. A move to any other state: `record_only`, logged and never pushed.",
+      summary: "A state or verdict move against the prior record builds a `TransitionEvent`, sent only after the record commits. Into Armed: `armed` (loud). Armed to armed (so the verdict moved) with a higher grade or more armed names: `upgrade` (loud); down, mixed or unchanged: a quiet push naming each dropped name, with its breakdown when one de-armed it (a lapse or a withhold names the company alone). A card that stays Armed with the same verdict builds no event, so nothing is pushed for it. A move to any other state: `record_only`, logged and never pushed.",
       details: [
         "Names newly armed inside a card that was already Armed go into one quiet pass-end digest, first-time arms listed before re-arms.",
-        "So a card's last armed name breaking down sends no push; it shows on the card and in the record."
+        "So a card's last armed name breaking down sends no push; it shows on the card and in the record.",
+        "The baseline is the latest record at or before tonight, so a thesis's first-ever call has no prior and builds no event. A push reaches Slack only where a webhook is set; otherwise the transition is a log line."
       ],
       invariants: ["#7 Inverse loudness"],
       code: ["backend/notify/policy.py::classify", "backend/notify/policy.py::LOUD_KINDS", "backend/pipeline/push_policy.py::transition_event", "backend/pipeline/push_policy.py::send_digest"]
@@ -675,6 +676,14 @@ window.FLOWCHART_DATA = {
       "A card leaving Armed (a lapse, a withhold, a de-arm of its last armed name) is record-only: logged, never pushed.",
       "Windows count calendar days, so the sessions an 8-day breakout's 10-day window gives depend on the fire weekday; the session-count dials that would change that are dormant.",
       "`missing[]` names the absent second key as \"Volume-confirmed breakout\" even though a laggard or a momentum-only breakout also turns it."
+    ],
+    questions: [
+      "My name breaks out tonight on twice its base volume, but it has no insider buy, catalyst or other first key. Is the card Armed, and where does the name show?",
+      "A core insider cluster fired on my name three weeks ago and it breaks out tonight on volume with a strong close. Does the card arm, with what entry grade and verdict, and do I get a loud push?",
+      "My name has a core first key and breaks out tonight on volume under 1.5 times its base. Can it arm, and what verdict does it get?",
+      "My name has both keys, but it filed an 8-K item 4.02 non-reliance last month. What does the card show for that name?",
+      "An 8-day breakout fired on a Monday and nothing else changes. Until when does it count as the second key?",
+      "My card was Armed on one name and that name's breakout window ends tonight. What is recorded, and am I notified?"
     ],
     related: [
       "- Interactive flowchart: [breakout-to-call.html](./breakout-to-call.html)",

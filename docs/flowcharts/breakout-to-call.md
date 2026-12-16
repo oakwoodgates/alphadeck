@@ -12,10 +12,10 @@ This is the overview. Each step's full detail, the fields extracted and every br
 
 ## Overview
 
-How a volume breakout on one basket member becomes (or does not become) an Armed call. The 8-day `volume_breakout` detector, the 52-week `breakout_52w` detector and the `laggard` rotation are the three producers of Key 2 (confirmation; kinds `technical_breakout` and `laggard`). A breakout alone never arms: the assembler arms a member only when a live Key 1 (conviction: an insider cluster, a catalyst, revenue re-acceleration, a 13D, or the card's theme conviction) sits on the same security, no severe grade-blind risk withholds it and no grade-matched breakdown has de-armed it. Member calls roll up into the card's state (Incubating, Warming, Armed, Managing), its grades, verdict, clocks and watch tier; the nightly pass records the card when it changed and pushes loudly only on a move into Armed or an armed upgrade. Every number on the path comes from deterministic code over stored bars and filings, and every fired event carries its inputs in its provenance.
+How a volume breakout on one basket member becomes (or does not become) an Armed call. The 8-day `volume_breakout` detector, the 52-week `breakout_52w` detector and the `laggard` rotation are the three producers of Key 2 (confirmation; kinds `technical_breakout` and `laggard`). A breakout alone never arms: the assembler arms a member only when a live Key 1 (conviction: an insider cluster, a catalyst, revenue re-acceleration, a 13D, or the card's theme conviction) sits on the same security, no severe grade-blind risk withholds it and no grade-matched breakdown has de-armed it. Member calls roll up into the card's state (Incubating, Warming, Armed, Managing), its grades, verdict, clocks and watch tier; the nightly pass records the card once per night (again on a re-run only when it changed) and pushes loudly only on a move into Armed or an armed upgrade. Every number on the path comes from deterministic code over stored bars and filings, and every fired event carries its inputs in its provenance.
 
 - `CallCard` (state, verdict, conviction / confirmation / entry grade, `exit_by`, `arm_until`, `confidence`, `armed_members`, `watch_members`, `missing`, `counter_case`), recomputed on every read by `pipeline.core.assemble_from_pit`.
-- The `calls` log of record: the nightly pass appends the card only when it differs in substance (`calls_repo.record_if_changed`).
+- The `calls` log of record: the nightly pass appends one row per as-of; a re-run of the same as-of appends only when the card differs in substance (`calls_repo.record_if_changed`).
 - Pushes: a `TransitionEvent` on a state or verdict move (loud only for `armed` and `upgrade`), and one quiet pass-end digest of names newly armed inside already-armed cards.
 - Key 2 producers: `volume_breakout` (core or flip, 10-day window), `breakout_52w` (core, 45-day window), `laggard` (flip, 15-day window from the leader's breakout)
 - Key 1 producers: `insider_conviction`, `catalyst_conviction` (platform catalysts and the card's own counting entries), `revenue_acceleration`, `activist_stake`, `corporate_catalyst` (off by default), the `theme_conviction` broadcast
@@ -58,7 +58,7 @@ How a volume breakout on one basket member becomes (or does not become) an Armed
   - `CARD_WARM` Warming or Incubating Card: Warming: `not_yet`, or `flip_only` for a short-window flip conviction.
   - `CARD_ARMED` Armed: Headline plus Menu: The card carries the headline member's grades, verdict, clocks and setup strength, the ranked armed menu, the watch ...
   - `MANAGING` Managing: An open position overrides the triggers.
-  - `RECORD` Nightly Record if Changed: The nightly pass assembles the card without writing, then appends it to `calls` only when it differs in ...
+  - `RECORD` Nightly Record if Changed: The nightly pass assembles the card without writing, then appends it to `calls` when no row exists for ...
   - `NOTIFY` Loud Only for a Real Arm: A state or verdict move against the prior record builds a `TransitionEvent`, sent only after the record commits.
   - `SCREEN` Board, Decision Queue, Member Rows: The Board and the Decision Queue read the recomputed card: the headline member with a `+N` count, the ...
 
@@ -171,6 +171,15 @@ How a volume breakout on one basket member becomes (or does not become) an Armed
 - A card leaving Armed (a lapse, a withhold, a de-arm of its last armed name) is record-only: logged, never pushed.
 - Windows count calendar days, so the sessions an 8-day breakout's 10-day window gives depend on the fire weekday; the session-count dials that would change that are dormant.
 - `missing[]` names the absent second key as "Volume-confirmed breakout" even though a laggard or a momentum-only breakout also turns it.
+
+## Acceptance questions
+
+1. My name breaks out tonight on twice its base volume, but it has no insider buy, catalyst or other first key. Is the card Armed, and where does the name show?
+2. A core insider cluster fired on my name three weeks ago and it breaks out tonight on volume with a strong close. Does the card arm, with what entry grade and verdict, and do I get a loud push?
+3. My name has a core first key and breaks out tonight on volume under 1.5 times its base. Can it arm, and what verdict does it get?
+4. My name has both keys, but it filed an 8-K item 4.02 non-reliance last month. What does the card show for that name?
+5. An 8-day breakout fired on a Monday and nothing else changes. Until when does it count as the second key?
+6. My card was Armed on one name and that name's breakout window ends tonight. What is recorded, and am I notified?
 
 ## Related
 
