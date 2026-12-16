@@ -1,30 +1,8 @@
-"""THE USER'S READ of platform values (V2 W5a; ``docs/PLATFORM_VALUES.md``, "The user's read").
+"""The user's read of platform values: each value's state as a plain user may read it, and the caller's own flag.
 
-``values_for(conn, security_ids, *, user_id)`` answers, for a set of companies, each value's state as a plain user
-may read it, and the caller's own flag on each value. It is the one read every user screen and agent tool uses
-(the Workbench's Shared values block, the Cockpit's lines, ``get_triage``: W5d / W5e).
-
-What a user receives (approved B1 (b), 2026-11-16):
-
-- a value shown (``from_filing`` / ``verified``): the applied figures, who set it as a KIND (``machine`` /
-  ``steward`` / ``carried``; never the steward's email), the filing and its date; an annual cover count's annual
-  line; a cash value's composition, stored currency and pace; and, when a NEWER filing's value awaits the steward,
-  the pending line: that filing's date and reference only, never its figures;
-- a value awaiting the steward: the filing's reference and date and its located passages, and NO figure, for a
-  share count and for cash (the steward has not checked the parked number; the user reads the filing instead);
-- no value yet: the reason;
-- for a company a runway means nothing for (V2 C1: a bank, insurer, broker, exchange, asset manager, lender or fund
-  trust, ``securities.business_type.runway_applies``, the one rule): ``runway_applies`` False and NO pace on its cash
-  value (the pace's months and caveat are runway readings); the cash and burn themselves are unchanged.
-
-The state comes from ``platform_values.state.read_states`` (the one reader), one batch per value type, so the
-number of statements does not grow with the number of companies: the master (1), two state batches, the caller's
-flags (1). It is CURRENT: no as-of (the state describes today; a dated view must not explain an old meter with it).
-
-``my_flag`` is the caller's own flag on the value (``value_flag``, migration 0202): their open one, else their
-newest closed one. The query names the caller's id in its WHERE clause, so another user's flag is never read; it
-reads only 0202's columns. Read-only, no lock. Display only: nothing on the call path imports it.
-"""
+Who set a value is a kind, never an email, and a candidate awaiting the steward shows its filing and passages,
+never its figure. A company a runway means nothing for gets no pace. It describes today with no as-of, so a dated
+view must not use it. Another user's flag is never read."""
 
 from __future__ import annotations
 
@@ -47,11 +25,11 @@ from platform_values.state import read_states
 from platform_values.words import SetBy
 from securities.business_type import runway_applies
 
-# The value types a user flags here (0202's ``value_type``; a catalyst flag is never a share count's or cash's).
+# The value types a user flags here.
 _FLAG_VALUE_TYPES: tuple[str, ...] = FACT_TYPES
 
-# The caller's flag per (company, value type): the open one first, else the newest closed one. ONLY 0202's columns,
-# and only a user's flag (``origin = 'user'``, 0228): an audit finding filed under a steward is never "my flag".
+# The caller's flag per (company, value type): the open one first, else the newest closed one. Only a user's flag:
+# an audit finding filed under a steward is never "my flag".
 _MY_FLAGS_SQL = (
     "SELECT DISTINCT ON (security_id, value_type) "
     "id, security_id, value_type, note, opened_at, closed_at, outcome, outcome_note "
@@ -64,8 +42,7 @@ _MY_FLAGS_SQL = (
 
 @dataclass(frozen=True)
 class MyFlag:
-    """The caller's own flag on one value (``value_flag``): open while ``closed_at`` is None; ``outcome``
-    ``fixed`` / ``kept`` / ``withdrawn`` once closed, with the steward's ``outcome_note``."""
+    """The caller's own flag on one value: open while ``closed_at`` is None."""
 
     id: UUID
     note: str | None
@@ -77,10 +54,8 @@ class MyFlag:
 
 @dataclass(frozen=True)
 class AppliedValue:
-    """The value the meters show. ``source_ref`` is the stored reference (the answer turns it into a safe URL).
-    Share count: ``shares`` and the ADS fields. Cash and burn: ``cash_usd`` / ``quarterly_burn_usd`` /
-    ``investments_usd`` in the stored ``currency`` (None = not recorded), ``currency_symbol`` the ONE rule's label
-    (``domain.cash_currency``), ``pace`` the stored year-to-date pace (``domain.burn_pace.stored_pace``).
+    """The value the meters show. A share count fills ``shares`` and the ADS fields; cash and burn fill the cash
+    fields, in the stored ``currency`` (None = not recorded), and ``pace`` unless runway does not apply.
     """
 
     source: str | None
@@ -90,7 +65,7 @@ class AppliedValue:
     set_at: datetime | None
     shares: float | None = None
     ads_ratio: int | float | None = (
-        None  # ordinary shares per ADS, exact as stored (W4: a fraction allowed)
+        None  # ordinary shares per ADS, exact as stored (a fraction allowed)
     )
     ads_ratio_status: str | None = None
     ads_ratio_changes_on: date | None = None
@@ -104,8 +79,8 @@ class AppliedValue:
 
 @dataclass(frozen=True)
 class FilingRef:
-    """A candidate as a user sees it (B1 (b)): its filing's reference, date and acceptance, the user's line, and
-    (awaiting only) the located passages. Never a figure, a flag name or the candidate's note."""
+    """A candidate as a user sees it: its filing, the user's line and, when awaiting, the located passages. Never
+    a figure, a flag name or the candidate's note."""
 
     source_ref: str | None
     event_date: date | None
@@ -132,7 +107,7 @@ class UserValue:
 
 @dataclass(frozen=True)
 class UserCompanyValues:
-    """Both values of one company. ``cik`` is for the answer's EDGAR link (an accession-shaped reference)."""
+    """Both values of one company."""
 
     security_id: UUID
     ticker: str | None
@@ -176,8 +151,7 @@ def _applied(fact_type: FactType, row: Mapping[str, Any], *, pace: bool = True) 
 
 
 def _filing(cand: Mapping[str, Any], line: str, *, passages: bool) -> FilingRef:
-    """The candidate's filing only: reference, date, acceptance (and its passages). The figures, flags and note
-    are never copied (B1 (b))."""
+    """The candidate's filing only; its figures, flags and note are never copied."""
     return FilingRef(
         source_ref=cand.get("source_ref"),
         event_date=cand.get("event_date"),
@@ -211,7 +185,7 @@ def _user_value(
         if shown is not None and fact_type == "shares_outstanding"
         else None
     )
-    # a share count the steward withheld on the Stale companies tab reads as no value, with its reason's words
+    # a share count the steward withheld reads as no value, with its reason's words
     shown_state, reason = (
         (ValueState.NO_VALUE, words.WITHHELD) if st.withheld else (st.state, st.reason)
     )
@@ -230,8 +204,7 @@ def _user_value(
 
 
 def _companies(conn: psycopg.Connection, ids: list[UUID]) -> dict[UUID, dict]:
-    """``{id: {ticker, name, cik, sector, instrument_kind}}`` from the master (data tenant) for the ids that exist;
-    one statement. ``sector`` and ``instrument_kind`` feed the runway rule only."""
+    """``{id: master row}`` for the ids that exist, in one statement."""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             "SELECT id, ticker, name, cik, sector, instrument_kind FROM security_master"
@@ -244,8 +217,8 @@ def _companies(conn: psycopg.Connection, ids: list[UUID]) -> dict[UUID, dict]:
 def my_flags(
     conn: psycopg.Connection, security_ids: Iterable[UUID], *, user_id: UUID
 ) -> dict[tuple[UUID, str], MyFlag]:
-    """``{(security_id, value_type): the caller's flag}``: their open flag on the value, else their newest closed
-    one; absent when they never flagged it. ONE statement, filtered to ``user_id`` in SQL."""
+    """``{(security_id, value_type): the caller's flag}``: open, else newest closed; absent when never flagged.
+    Filtered to ``user_id`` in SQL."""
     ids = list(dict.fromkeys(security_ids))
     if not ids:
         return {}
@@ -268,9 +241,8 @@ def my_flags(
 def values_for(
     conn: psycopg.Connection, security_ids: Iterable[UUID], *, user_id: UUID
 ) -> dict[UUID, UserCompanyValues]:
-    """Both values of each company the master holds, as ``user_id`` reads them, in the order given (an id the
-    master does not hold is absent; a repeated id answers once). A fixed number of statements whatever the set's
-    size. Read-only."""
+    """Both values of each company the master holds, as ``user_id`` reads them, in the order given. An id the
+    master does not hold is absent."""
     ids = list(dict.fromkeys(security_ids))
     if not ids:
         return {}

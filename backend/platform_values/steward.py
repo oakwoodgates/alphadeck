@@ -1,46 +1,9 @@
-"""THE STEWARD'S ACTIONS on a platform value (V2 W2c): approve a candidate, correct a value, dismiss a candidate,
-undo a decision, pin, unpin; and a stale company's reason or decision and its reopen (``stale_decide``,
-``stale_reopen``, migration 0232) (``docs/PLATFORM_VALUES.md``).
+"""The steward's actions on a platform value: approve, correct (Fix), dismiss, undo, pin, unpin, and a stale
+company's reason, decision and reopen.
 
-ONE MODULE, ONE SHAPE. Every action:
-
-1. reads what it acts on (a candidate, a decision: append-only rows, so the company they name cannot change) and
-   ends that read;
-2. takes the company write lock (``db.write_lock.acquire_company_lock``, the request wait
-   ``Settings.ingest_lock_request_wait_s``): ``CompanyLockBusy`` when another writer or a repair holds it, with
-   nothing written;
-3. RE-READS the state under the lock and checks its rule;
-4. APPENDS (never updates): the fact (approve, correct; through ``ingest_shares_outstanding`` /
-   ``ingest_cash_burn``, stamped ``ratified_by=<the steward's email>``), then the decision (or the pin event);
-5. stamps the company changed in the SAME transaction (``db.change_stamp.mark_changed``), commits, releases.
-
-The steward's email (``by``) is the signed-in user's, never a request body's. A value is written only when it
-will be SHOWN: the correction rule (``domain.platform_values.correction_wins``, approved decision D1 (a)) runs
-under the lock before the write, and the meter's own pick is re-read after it; a value that would not be shown is
-REFUSED with the date that blocks it, never silently stored.
-
-THE TRANSACTION IS THE ACTION'S. It must start with no open transaction on ``conn`` (``RuntimeError`` otherwise):
-the write's ``recorded_at`` is its transaction's start, which then falls after the lock was taken, so the new row
-is the company's newest write (the tie-break of D1 (a)). On any failure the transaction is rolled back.
-
-THE ERRORS (``app.routers.admin_platform_values`` maps them to statuses):
-
-- ``LookupError`` — no such company, candidate or decision (404);
-- ``PlatformValueConflict`` — the state refuses it (409): ``already_decided``, ``older_than_shown`` (with the
-  ``blocking`` row), ``not_shown``, ``wrong_candidate``, ``undo_of_undo``, ``already_undone``,
-  ``already_pinned``, ``not_pinned``;
-- ``PlatformValueInvalid`` (a ``ValueError``) — the request cannot be stored (422): ``after_today``,
-  ``nothing`` (a "nothing" candidate has no value), ``no_value`` (a flag without the value), ``no_basis`` (a
-  share count held for its basis, ``platform_values.basis.BASIS_HOLDS``: only a Fix that sets the basis closes it),
-  ``bad_ads``,
-  ``bad_values`` (also a currency that is not an ISO code, an investment part below zero or above the cash),
-  ``blank_reason``, ``decision_note`` (an approve or correct
-  whose note is missing or under ``DECISION_NOTE_MIN`` characters);
-- ``db.write_lock.CompanyLockBusy`` — busy (409).
-
-Display only: neither table is a call input, so no action here can move a call, a verdict or a grade. Company
-catalysts are not here (approved decision D5: W6).
-"""
+Every action takes the company write lock, re-reads and checks under it, appends (never updates), stamps the
+company and commits in one transaction it starts itself. A value is written only when it will be shown, else it
+is refused with the date that blocks it. Display only: no action here moves a call."""
 
 from __future__ import annotations
 
@@ -83,9 +46,8 @@ CORRECTED_SOURCE = "ratified"
 # An approved candidate with no recorded basis (``extraction_candidate.source`` is nullable).
 CANDIDATE_SOURCE_FALLBACK = "extractor"
 
-# The values each type takes (``correct``'s ``values``). A cash/burn value's ``currency`` (the statement's ISO
-# code) and ``investments_usd`` (the investment part inside the cash) are optional: None = not recorded (0208);
-# so is its year-to-date pace, ``ytd_quarterly_burn_usd`` with its span ``ytd_burn_days`` (both or neither, 0209).
+# The values each type takes (``correct``'s ``values``). A cash/burn value's ``currency``, ``investments_usd`` and
+# year-to-date pace (with its span, both or neither) are optional: None = not recorded.
 _PACE_KEYS = ("ytd_quarterly_burn_usd", "ytd_burn_days")
 _VALUE_KEYS: dict[str, frozenset[str]] = {
     "shares_outstanding": frozenset(
@@ -94,7 +56,7 @@ _VALUE_KEYS: dict[str, frozenset[str]] = {
             "ads_ratio",
             "ads_ratio_status",
             "ads_ratio_changes_on",
-            "ads_ratio_read_on",  # 0229: the day the ratio was read, and the count's share basis
+            "ads_ratio_read_on",  # the day the ratio was read, and the count's share basis
             "count_basis_date",
         }
     ),
@@ -102,8 +64,7 @@ _VALUE_KEYS: dict[str, frozenset[str]] = {
         {"cash_usd", "quarterly_burn_usd", "currency", "investments_usd", *_PACE_KEYS}
     ),
 }
-# Where approve reads a value key on the candidate when the names differ: the candidate keeps the extractor's
-# ``statement_currency`` (0200), the fact stores it as ``currency`` (0208).
+# Where approve reads a value key on the candidate when the names differ.
 _CANDIDATE_COLUMN: dict[str, str] = {"currency": "statement_currency"}
 _CURRENCY = re.compile(CURRENCY_CODE_PATTERN)
 _REQUIRED: dict[str, tuple[str, ...]] = {
@@ -113,9 +74,8 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
 
 
 class PlatformValueConflict(Exception):
-    """The value's state refuses the action (409). ``kind`` names why; ``blocking`` is the row that would still
-    be shown (``older_than_shown`` / ``not_shown``), else None. The message carries the detail (dates, filing).
-    """
+    """The value's state refuses the action (409). ``kind`` names why; ``blocking`` is the row that would still be
+    shown, else None."""
 
     def __init__(self, kind: str, message: str, *, blocking: Mapping[str, Any] | None = None):
         super().__init__(message)
@@ -124,7 +84,7 @@ class PlatformValueConflict(Exception):
 
 
 class PlatformValueInvalid(ValueError):
-    """The request cannot be stored (422). ``kind`` names why; the message carries the detail."""
+    """The request cannot be stored (422). ``kind`` names why."""
 
     def __init__(self, kind: str, message: str):
         super().__init__(message)
@@ -133,9 +93,7 @@ class PlatformValueInvalid(ValueError):
 
 @dataclass(frozen=True)
 class StewardOutcome:
-    """What one action wrote: the company and type it acted on, the decision (approve / correct / dismiss /
-    undo), the fact version (approve / correct) and the pin event (pin / unpin) — each None when not written.
-    """
+    """What one action wrote; each id is None when not written."""
 
     security_id: UUID
     fact_type: FactType
@@ -173,8 +131,8 @@ def _wait_s(wait_s: float | None) -> float:
 def _locked(
     conn: psycopg.Connection, security_id: UUID, wait_s: float | None, body: Callable[[], _T]
 ) -> _T:
-    """Run ``body`` under the company lock in one transaction: commit on success, roll back on any failure, release
-    after the commit (``CompanyLockBusy`` from the lock itself, with nothing written)."""
+    """Run ``body`` under the company lock in one transaction: stamp the company, commit on success, roll back on any
+    failure, release after the commit."""
     lock = acquire_company_lock(conn, security_id, wait_s=_wait_s(wait_s))
     with lock:
         try:
@@ -227,7 +185,7 @@ def _check_shown(
     event_date: date,
     today: date,
 ) -> None:
-    """The correction rule (D1 (a)) against the per-filing rows the meter reads now, under the lock."""
+    """The correction rule against the rows the meter reads now, under the lock."""
     winners = state.winners(conn, security_id, fact_type, asof=today)
     verdict = correction_wins(winners, {"source_ref": source_ref, "valid_from": event_date}, today)
     if verdict.reason == "after_today":
@@ -249,9 +207,8 @@ def _check_shown(
 def _verify_shown(
     conn: psycopg.Connection, security_id: UUID, fact_type: FactType, fact_id: UUID, today: date
 ) -> None:
-    """After the write, inside the same transaction: the meter's own pick must be the new row, else refuse (the
-    caller's rollback discards it). Belt and braces for the rule above: never a stored value nobody sees.
-    """
+    """After the write, in the same transaction: the meter's own pick must be the new row, else refuse, so a value
+    nobody sees is never stored."""
     picked = pick_current(state.winners(conn, security_id, fact_type, asof=today), not_after=today)
     if picked is None or picked.get("id") != fact_id:
         raise PlatformValueConflict(
@@ -289,7 +246,7 @@ def _write_fact(
         source_ref=source_ref,
         event_date=event_date,
         note=note,
-        ratified_by=by,  # the steward's email (the 0206 vocabulary)
+        ratified_by=by,  # the steward's email
         vouched=vouched,
         tenant_id=DATA_TENANT_ID,  # platform data: one value for every workspace
     )
@@ -299,8 +256,8 @@ def _write_fact(
         _refuse_a_basis_before_a_split(values, event_date, splits)
         _refuse_a_split_ahead(values, event_date, splits)
         if filing_accession is None and filing_accepted is None:
-            # F9 / S13: a filing that states this count on this date (a companyfacts cover row, or the cited filing's
-            # own inline cover) and its acceptance; cache only; none = it counts from now (late, never early)
+            # a filing that states this count on this date and its acceptance, from the cache only; none = it counts
+            # from now (late, never early)
             from securities import master
 
             cik = master.ciks_for(conn, {security_id}, tenant_id=DATA_TENANT_ID).get(security_id)
@@ -314,12 +271,12 @@ def _write_fact(
             if filing_accepted is not None and not _read_by(
                 values, filing_accepted, found=filing_accession, source_ref=source_ref
             ):
-                # invariant #1: the filing found by count and date was public before a date this version carries
+                # invariant 1: the filing found by count and date was public before a date this version carries
                 # (or cannot be shown to state its ratio): it counts from its own save
                 filing_accession, filing_accepted = None, None
         on_file = _same_count_versions(conn, security_id, shares, event_date)
         if filing_accepted is not None and any(not _same_ads(row, values) for row in on_file):
-            # invariant #1: this count on this date is already on file with other ADS or basis fields, so this
+            # invariant 1: this count on this date is already on file with other ADS or basis fields, so this
             # version is a new statement that no filing found here carries; it counts from its own save
             filing_accession, filing_accepted = None, None
         if filing_accepted is None:
@@ -357,18 +314,9 @@ def _write_fact(
 def _same_count_versions(
     conn: psycopg.Connection, security_id: UUID, shares: float, event_date: date
 ) -> list[dict[str, Any]]:
-    """Every stored version of this count on this date that a read can see (a version an undo set aside is skipped,
-    ``db.set_aside``), with the fields the ADS and basis rules read. If one differs from the new values in an ADS or basis field (``_same_ads``), the new version
-    changes only those fields: a filing found by its count and date (``shares_publication``) or a candidate's stored
-    filing states the OLDER fields, not these, so the new version takes no inherited acceptance and counts from its
-    own ``recorded_at`` (late, never early; invariant #1). A first write of a count and date keeps the filing's
-    acceptance. Any differing version blocks it, so a Fix back to an earlier reading still counts from its save.
-
-    A set-aside version is skipped (WB#1): after an undone Fix, approving the original candidate states exactly what
-    its filing carries, and no read on either clock ever sees the undone version, so nothing stated before that
-    acceptance can change (invariant #1 holds); counting it would drop the acceptance and could then refuse the
-    Approve for an open basis.
-    """
+    """Every stored version of this count on this date that a read can see, with its ADS and basis fields. A new
+    version that differs from one of them in those fields is a new statement, so it takes no inherited acceptance
+    and counts from its own save (invariant 1). A set-aside version is skipped (WB#1)."""
     from psycopg import sql
 
     from db.set_aside import exclusion_sql
@@ -384,13 +332,9 @@ def _same_count_versions(
 
 
 def _on_or_before_filing(d: date, accepted: datetime) -> bool:
-    """Is ``d`` on or before the filing's own day, computed STRICTLY? The filing's day is the ET date of its
-    acceptance, or, for an acceptance between 17:30 and 22:00 ET (EDGAR's close), the NEXT WEEKDAY (Regulation S-T
-    13(a)(2): such a filing is deemed filed the next business day). No holiday slack (unlike
-    ``ingest.edgar.acceptance._rolls_to``, which judges a stated filing date): a read or a basis one day later would
-    ride an earlier acceptance. A real holiday then only makes the version count from its save: late, never early.
-    An instant after 22:00 ET is no real acceptance but the end-of-day bound stored when only the filing date is
-    known (``filing_date_bound``): its ET date IS the filing date.
+    """Whether ``d`` is on or before the filing's own day, strictly: the ET date of its acceptance, or the next weekday
+    for an acceptance between the roll time and EDGAR's close. No holiday slack, so a version can only count late,
+    never early. An instant after the close is a stored filing-date bound: its ET date is the filing date.
     """
     from ingest.edgar.acceptance import EDGAR_CLOSES, EDGAR_TZ, FILING_DATE_ROLL
 
@@ -406,18 +350,9 @@ def _on_or_before_filing(d: date, accepted: datetime) -> bool:
 def _read_by(
     values: Mapping[str, Any], accepted: Any, *, found: str | None, source_ref: str
 ) -> bool:
-    """Invariant #1 on a FIRST write: can this version's fields have been read from the filing found by count and
-    date (``found``, accepted ``accepted``)? The test is the READ, never the effective dates the filing states:
-
-    - ``ads_ratio_read_on`` and ``count_basis_date`` must be on or before that filing's own day
-      (``_on_or_before_filing``: the after-17:30 roll never misfires); a read day or a basis after it is a later
-      filing's statement;
-    - ``ads_ratio_changes_on`` is NOT judged: a filing states a ratio change ahead of it (a future date is normal);
-    - a ``known`` ratio with no read day (a candidate queued before 0229, or a Fix that leaves it blank) is read from
-      the filing it cites: kept only when the found filing IS the cited one (``source_ref``), else not provably
-      that filing's statement.
-
-    Otherwise the version takes no acceptance and counts from its own save: late, never early."""
+    """Whether this version's fields can have been read from the filing found by count and date (invariant 1): its
+    ratio read day and count basis are on or before that filing's day, and a ``known`` ratio with no read day needs
+    the found filing to be the cited one. A ratio change date is not judged."""
     if accepted is None:
         return False
     if isinstance(accepted, str):
@@ -451,17 +386,8 @@ BASIS_BEFORE_SPLIT = (
 
 
 def _refuse_an_open_basis(values: Mapping[str, Any], event_date: date, splits: list) -> None:
-    """0229: a share count stored with NO filing acceptance and NO ``count_basis_date`` reads as a count on its own
-    date's basis, so ``domain.ads.count_scale`` puts every later split on it, unwithheld. When a live split (in
-    force, or in review: once confirmed it would be applied) has its first session after the count's date and on or
-    before today, nothing says the count is pre-split: it may already be on the split's basis (a figure a filing or
-    the steward states after the split). The write is refused (``bad_values``) until the Fix sets the basis. The
-    rule is ``platform_values.basis.open_basis_split``, the machine's too. Not refused: a count dated on or after
-    the newest live split, a count with a basis, a write carrying a filing acceptance (the reader's own rule
-    withholds that cap when the filing came after the split; a split already listed at the acceptance is
-    ``_refuse_a_split_listed_at_acceptance``'s; a split not yet in force is ``_refuse_a_split_ahead``'s,
-    acceptance or not), a company with no live split after the count's date. Never a save time stored as an
-    acceptance."""
+    """Refuse (``bad_values``) a count with no acceptance and no basis while a live split in force falls after its
+    date (``basis.open_basis_split``), until the Fix sets the basis."""
     open_ = basis.open_basis_split(values, event_date, splits, _today())
     if open_ is not None:
         raise PlatformValueInvalid(
@@ -478,10 +404,8 @@ BASIS_AHEAD = (
 
 
 def _refuse_a_split_ahead(values: Mapping[str, Any], event_date: date, splits: list) -> None:
-    """A share count with no basis while a live split not yet in force falls after its date is refused
-    (``bad_values``) WHATEVER its filing acceptance (``platform_values.basis.split_ahead``): the read side cannot tell
-    a held post-split count from a pre-split one, so the write names the basis or waits. Every steward write of a
-    share count passes here (Approve, Fix, the Workbench's ratify)."""
+    """Refuse (``bad_values``) a count with no basis while a live split not yet in force falls after its date
+    (``basis.split_ahead``), whatever its acceptance."""
     ahead = basis.split_ahead(values, event_date, splits, _today())
     if ahead is not None:
         raise PlatformValueInvalid(
@@ -500,12 +424,8 @@ BASIS_LISTED = (
 def _refuse_a_split_listed_at_acceptance(
     values: Mapping[str, Any], event_date: date, splits: list, accepted: Any
 ) -> None:
-    """A share count WITH a filing acceptance and no basis while a live split, in force or not, has its first session
-    after the count's date and was already listed when the filing was accepted (``platform_values.basis.
-    split_listed_at_acceptance``, the machine's rule too): the filer may state it post-split, and the reader withholds
-    the cap only for a filing accepted after that first session, so stored as it stands the split could be applied
-    twice. Refused (``bad_values``) until the Fix names the basis. A split first listed after the acceptance leaves
-    the write as it is."""
+    """Refuse (``bad_values``) a count with an acceptance and no basis while a live split after its date was already
+    listed when the filing was accepted (``basis.split_listed_at_acceptance``)."""
     listed = basis.split_listed_at_acceptance(values, event_date, splits, accepted)
     if listed is not None:
         raise PlatformValueInvalid(
@@ -517,10 +437,8 @@ def _refuse_a_split_listed_at_acceptance(
 def _refuse_a_basis_before_a_split(
     values: Mapping[str, Any], event_date: date, splits: list
 ) -> None:
-    """A ``count_basis_date`` later than the count's own date and up to ``ads.BASIS_WINDOW_SESSIONS`` sessions
-    before a live split's listed first session is that split's legal date: stored, ``count_scale`` would apply the
-    split again (it withholds such a row). Refused (``bad_values``) with the listed date to use
-    (``platform_values.basis.split_after_basis``)."""
+    """Refuse (``bad_values``) a basis that names a live split's legal date (``basis.split_after_basis``), giving the
+    listed date to use, since ``count_scale`` would apply that split again."""
     near = basis.split_after_basis(values, event_date, splits)
     if near is None:
         return
@@ -537,10 +455,8 @@ def _refuse_a_basis_before_a_split(
 
 
 def _same_ads(cand: Mapping[str, Any], values: Mapping[str, Any]) -> bool:
-    """W4: does the fix state the candidate's ADS reading too (status, exact ratio, change date, and since 0229 the
-    day the ratio was read and the count's share basis)? A fix that changes any of them is another statement than
-    the one the candidate's filing was found to carry (``db.public_clock._SAME_STATEMENT``), so it never inherits
-    that filing's acceptance as its own."""
+    """Whether the fix states the candidate's ADS reading and count basis too. One that changes any of them is another
+    statement, so it never inherits the candidate filing's acceptance."""
     return (
         cand.get("ads_ratio_status") == values.get("ads_ratio_status")
         and ads.ratio_of(cand) == ads.ratio_of({"ads_ratio": values.get("ads_ratio")})
@@ -553,10 +469,8 @@ def _same_ads(cand: Mapping[str, Any], values: Mapping[str, Any]) -> bool:
 def _candidate_publication(
     cand: Mapping[str, Any], values: Mapping[str, Any], event_date: date
 ) -> dict[str, Any]:
-    """S13: the candidate's own stored filing and acceptance, for a fix that closes it, ONLY when the fix states the
-    candidate's count on the candidate's date (the statement that filing was found to carry). A fix that changes
-    the count or the date never inherits it: it is looked up afresh (``_write_fact``), else counts from the save.
-    Share counts only (a cash/burn value stores no filing)."""
+    """The candidate's own stored filing and acceptance, for a fix that closes it, only when the fix states the
+    candidate's count, date and ADS reading. Share counts only."""
     if (
         cand.get("fact_type") != "shares_outstanding"
         or cand.get("filing_accession") is None
@@ -575,10 +489,8 @@ def _candidate_publication(
 
 
 def _check_cash_parts(values: Mapping[str, Any]) -> None:
-    """A cash/burn value's optional parts: ``currency`` an ISO code (three capital letters), the year-to-date pace
-    (``ytd_quarterly_burn_usd`` finite with ``ytd_burn_days`` a whole number above zero, both or neither),
-    ``investments_usd`` a finite, non-negative part no larger than ``cash_usd`` (it is INSIDE the cash). Else
-    ``bad_values`` (422).
+    """A cash/burn value's optional parts: an ISO ``currency``, the pace with its span (both or neither), and
+    ``investments_usd`` finite, non-negative and no larger than the cash it sits inside. Else ``bad_values``.
     """
     currency = values.get("currency")
     if currency is not None and (
@@ -608,9 +520,8 @@ def _check_cash_parts(values: Mapping[str, Any]) -> None:
 
 
 def _check_ads_parts(values: Mapping[str, Any]) -> None:
-    """A share count's ADS fields: status in ``ads.STATUSES`` (or None), ``known`` paired with a positive exact
-    decimal ratio, ``terminated`` with ``ads_ratio_changes_on``, no change date on ``None`` / ``unread``, and the
-    day the ratio was read (0229) only with ``known``. Else ``bad_ads`` (422)."""
+    """A share count's ADS fields must pair up: ``known`` with a positive exact ratio, ``terminated`` with a change
+    date, no change date on None or ``unread``, a read day only with ``known``. Else ``bad_ads``."""
     ratio, status = values.get("ads_ratio"), values.get("ads_ratio_status")
     changes_on = values.get("ads_ratio_changes_on")
     bad = (
@@ -636,12 +547,9 @@ def _check_ads_parts(values: Mapping[str, Any]) -> None:
 
 
 def _check_basis(values: Mapping[str, Any], event_date: date, today: date) -> None:
-    """A share count's ``count_basis_date`` (0229) is on or after the count's own date (``event_date``) and on or
-    before ``today`` (the market date, ``domain.market_time``): the basis the count is stated on is never older
-    than the count, and a basis after today would silently skip every split before it. Setting it to the count's
-    date says "the count is on the basis of its own date" (pre-split), which settles a withheld cap the same as a
-    later day does. ``ads_ratio_read_on`` is on or before today too (that it goes only with ``known`` is
-    ``_check_ads_parts``). Else ``bad_values`` (422)."""
+    """A share count's ``count_basis_date`` is on or after the count's date and on or before ``today``; a basis after
+    today would silently skip every split before it. ``ads_ratio_read_on`` is on or before today. Else
+    ``bad_values``."""
     basis = values.get("count_basis_date")
     if basis is not None and basis < event_date:
         raise PlatformValueInvalid(
@@ -680,10 +588,8 @@ def _check_values(fact_type: FactType, values: Mapping[str, Any]) -> None:
 
 
 def decision_note(note: str | None) -> str:
-    """The steward's note on an approve or correct (the decision's ``reason``), trimmed: required, at least
-    ``DECISION_NOTE_MIN`` and at most ``PROSE_MAX`` characters, so a later reader can check why the value was chosen
-    (the filing, the sentence that decides it, the second source). ``decision_note`` (422) otherwise. No caller is
-    exempt: no machine writes these decisions."""
+    """The steward's note on an approve or correct, trimmed, between ``DECISION_NOTE_MIN`` and ``PROSE_MAX``
+    characters, so a later reader can check why the value was chosen. Else ``decision_note``."""
     text = (note or "").strip()
     if len(text) < DECISION_NOTE_MIN or len(text) > PROSE_MAX:
         raise PlatformValueInvalid(
@@ -706,17 +612,10 @@ def approve(
     wait_s: float | None = None,
     cache_dir: Path | None = None,
 ) -> StewardOutcome:
-    """APPROVE a flagged candidate: write its OWN values as the company's value (its ``source``, filing, date,
-    ADS fields, filing acceptance, a cash/burn candidate's statement currency, investment part and year-to-date
-    pace, and the candidate's own note), stamped
-    with the steward's email, plus an ``approve`` decision that closes the candidate. ``note`` (required,
-    ``decision_note``) is the steward's reason, stored on the decision.
-
-    Refused: a "nothing" candidate or a flag missing its value (422); a share count held for its basis
-    (``no_basis``, 422, whatever its acceptance: ``platform_values.basis.BASIS_HOLDS``); a candidate already decided,
-    or one a newer
-    value on file would still outrank (409, naming that value's date and filing); a date after today (422).
-    """
+    """Approve a flagged candidate: write its own values, filing and note as the company's value, stamped with the
+    steward's email, plus an ``approve`` decision carrying ``note``. Refused: a "nothing" candidate or one missing
+    its value, a share count held for its basis, a candidate already decided, a value that would not be shown, or a
+    date after today."""
     _require_email(by)
     reason = decision_note(note)
     _require_idle(conn)
@@ -734,7 +633,7 @@ def approve(
             )
         values = {k: current.get(_CANDIDATE_COLUMN.get(k, k)) for k in _VALUE_KEYS[fact_type]}
         if fact_type == "shares_outstanding":
-            # W4: the candidate's EXACT ratio (0222), never its integer column alone (a fraction has none)
+            # the candidate's exact ratio, never its integer column alone (a fraction has none)
             values["ads_ratio"] = ads.ratio_float(current)
         missing = [k for k in _REQUIRED[fact_type] if values.get(k) is None]
         if missing:
@@ -819,34 +718,10 @@ def correct(
     wait_s: float | None = None,
     cache_dir: Path | None = None,
 ) -> StewardOutcome:
-    """CORRECT the company's value: the steward's own values, citing the filing (``source_ref``, required) and
-    its date (``event_date`` -> ``valid_from``), stamped with the steward's email, plus a ``correct`` decision.
-    ``note`` (required, ``decision_note``) is the steward's reason, stored ONLY on the decision (steward routes
-    read it): the fact's own note, which every workspace's meter provenance shows, is the closed candidate's note
-    (``candidate_id``), else None, without its pace when the correction states none.
-    With ``candidate_id`` the decision also closes that candidate (it must be this company's and type's, and
-    open).
-
-    ``values``: shares ``{shares, ads_ratio?, ads_ratio_status?, ads_ratio_changes_on?, ads_ratio_read_on?,
-    count_basis_date?}`` (W4: a ratio may be a fraction; 0229: the day the ratio was read, and the share basis the
-    count is stated on, never before ``event_date``; ``domain.ads``); cash/burn ``{cash_usd, quarterly_burn_usd,
-    currency?, investments_usd?, ytd_quarterly_burn_usd?, ytd_burn_days?}`` (an ISO code; a non-negative part no
-    larger than the cash; the pace with its span: else 422). A cash/burn correction that does not state the pace
-    stores none, and the machine-written pace is dropped from its note (``domain.burn_pace.drop_pace``).
-    THE RULE (D1 (a)): the value wins when its date is on or after the shown value's (another filing's) and not
-    after today; else it is refused with the date that blocks it (``after_today`` 422, ``older_than_shown``
-    409). ``source`` defaults to ``ratified``; ``vouched`` is confirm/override provenance (never a score input).
-
-    WHEN A FIXED SHARE COUNT COUNTS FROM (S13, invariant #1): the filing of the candidate it closes when the fix
-    keeps that candidate's count and date; else a filing on file that states this count on this date
-    (``ingest.shares.shares_publication``: a companyfacts cover row, or the cited filing's own inline cover; cache
-    only); else the save itself. Late, never early: a derived count (weighted, net of treasury) counts from the save,
-    and so does a version that changes only the ADS or basis fields of a count and date already on file, whatever
-    filing states that count and date (``_same_count_versions``). Any count it would store with no acceptance and no
-    basis, when a live split falls after the count's date, is refused (``bad_values``, ``_refuse_an_open_basis``),
-    and so is a count with an acceptance and no basis when such a split was already listed at that acceptance
-    (``_refuse_a_split_listed_at_acceptance``). The Admin page calls this action Fix.
-    """
+    """Correct the company's value with the steward's own ``values``, citing ``source_ref`` and dated ``event_date``,
+    plus a ``correct`` decision that closes ``candidate_id`` when given. ``note`` is stored only on the decision;
+    the fact's note is the closed candidate's. A fixed share count counts from the closed candidate's filing, else a
+    filing found on file, else its own save."""
     _require_email(by)
     reason = decision_note(note)
     if not source_ref or not source_ref.strip():
@@ -858,14 +733,13 @@ def correct(
     _company_exists(conn, security_id)
     conn.rollback()  # end the read before the lock
     # a cash/burn correction that does not state the year-to-date pace stores none, and keeps no old pace in its
-    # note either: that pace would no longer describe the corrected burn (a reader falls back to the note only for
-    # a row written before 0209, whose pace columns are NULL)
+    # note either: that pace would no longer describe the corrected burn
     drop = fact_type == "cash_burn" and values.get("ytd_quarterly_burn_usd") is None
 
     def body() -> StewardOutcome:
         publication: dict[str, Any] = {}
         # the fact's note is the closed candidate's own (machine) note, never the steward's words: a fact note
-        # reaches every workspace through the meter provenance (``workbench.scoring._prov``)
+        # reaches every workspace
         kept_note: str | None = None
         if candidate_id is not None:
             cand = _candidate(conn, candidate_id)
@@ -921,8 +795,7 @@ def dismiss(
     reason: str,
     wait_s: float | None = None,
 ) -> StewardOutcome:
-    """DISMISS a candidate: a ``dismiss`` decision closes it; no fact changes. ``reason`` is required (422 when
-    blank); 409 when a decision already stands."""
+    """Dismiss a candidate: a ``dismiss`` decision closes it; no fact changes. ``reason`` is required."""
     _require_email(by)
     if reason is None or not reason.strip():
         raise PlatformValueInvalid("blank_reason", "a dismissal needs a reason")
@@ -955,10 +828,8 @@ def undo(
     reason: str | None = None,
     wait_s: float | None = None,
 ) -> StewardOutcome:
-    """UNDO a decision: an ``undo`` row names it. An undone approve or correct has its fact version set aside
-    (``db.set_aside``: every read skips it and falls back to the version before); an undone approve, correct or
-    dismiss reopens its candidate. 409 for an undo (it cannot be undone: make a new decision) and for a decision
-    already undone."""
+    """Undo a decision: an ``undo`` row names it. Every read skips the fact version of an undone approve or correct,
+    and an undone decision reopens its candidate. An undo cannot itself be undone."""
     _require_email(by)
     _require_idle(conn)
     target = repo.decision(conn, decision_id)
@@ -1038,8 +909,7 @@ def pin(
     note: str | None = None,
     wait_s: float | None = None,
 ) -> StewardOutcome:
-    """PIN the company's value: from now on the machine records a newer clean filing value as a flagged candidate
-    for the steward instead of applying it (W2b). 409 when already pinned."""
+    """Pin the company's value, so the machine records a newer filing value as a candidate instead of applying it."""
     return _pin_event(conn, security_id, fact_type, action="pin", by=by, note=note, wait_s=wait_s)
 
 
@@ -1052,12 +922,11 @@ def unpin(
     note: str | None = None,
     wait_s: float | None = None,
 ) -> StewardOutcome:
-    """UNPIN the company's value (the pin's inverse): the machine applies a newer clean filing value again. 409
-    when not pinned."""
+    """Unpin the company's value, the pin's inverse."""
     return _pin_event(conn, security_id, fact_type, action="unpin", by=by, note=note, wait_s=wait_s)
 
 
-# --- stale companies (migration 0232; ``platform_values.stale``) -------------------------------------------------
+# --- stale companies (``platform_values.stale``) -----------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -1081,9 +950,8 @@ def _successor_cik(raw: str | None) -> str | None:
 def _resolve_successor(
     conn: psycopg.Connection, ticker: str | None, cik: str | None
 ) -> UUID | None:
-    """The successor's security id when the master holds EXACTLY one company for what was typed (the ticker, the
-    CIK, or both agreeing), else None: kept as plain text, unresolved. Never a fuzzy match (invariant 11).
-    """
+    """The successor's security id when the master holds exactly one company for what was typed, else None, kept as
+    plain text. Never a fuzzy match (invariant 11)."""
     from repositories import stale_company_repo as stale_repo
 
     by_ticker, by_cik = stale_repo.master_matches(conn, ticker=ticker, cik=cik)
@@ -1095,10 +963,8 @@ def _resolve_successor(
 def _is_stale(
     conn: psycopg.Connection, security_id: UUID, picked: Mapping[str, Any] | None
 ) -> bool:
-    """Is the company stale now: its picked share count past the age limit, or no count picked while its newest
-    FLAG candidate carries ``no-current-sec-count`` (a newer "nothing" does not hide it)? The Stale tab lists by the
-    same read (``stale_company_repo.no_current_count_companies``), so every company it lists can be decided.
-    """
+    """Whether the company is stale now: its picked share count is past the age limit, or none is picked and the
+    company is in ``no_current_count_companies``, the read the Stale tab lists by."""
     from domain.config import DEFAULT_EXTRACTOR_CONFIG
     from ingest.edgar.share_age import NO_CURRENT_SEC_COUNT, past_age_limit
     from repositories import stale_company_repo as stale_repo
@@ -1124,19 +990,10 @@ def stale_decide(
     successor_cik: str | None = None,
     wait_s: float | None = None,
 ) -> StaleOutcome:
-    """Record a STALE COMPANY row for the share count picked now (``platform_values.stale``): ``reason`` (a reason
-    only), or a decision: ``keep`` (the count stays shown; the company leaves the queue), ``withhold`` (no ``meter_value``:
-    the values block, the queue, the vendor check and the split rescale drop it; Admin still shows it; on a live view
-    the market caps, Build Studio and the data flags read it as no count) or ``successor`` (names the successor: an exact master match, else plain text; nothing is re-pointed).
-    A decision needs a permanent reason and a note. Recording the reason and note that already stand appends nothing
-    (idempotent). When the reason matches the machine's proposal, its evidence is
-    stored with the row. A decision closes, as ``kept`` with its note, each open audit finding on this count that
-    names only ``stale-18m``. Under the company lock, appended, stamped and committed.
-
-    422 (``PlatformValueInvalid``): ``stale_bad_action``, ``stale_bad_reason``, ``stale_needs_permanent``,
-    ``stale_blank_note``, ``stale_successor_reason``, ``stale_no_successor``, ``stale_bad_cik``,
-    ``stale_self_successor``, ``stale_nothing_to_withhold``. 409 (``PlatformValueConflict``): ``stale_not_stale``
-    (the count is current), ``stale_already_decided`` (reopen first). 404: no such company."""
+    """Record a stale-company row for the share count picked now: a reason only, or a ``keep``, ``withhold`` or
+    ``successor`` decision, which needs a permanent reason and a note. The reason and note already standing append
+    nothing. A decision closes as ``kept`` each open audit finding on this count that names only ``stale-18m``.
+    """
     from platform_values import flags, stale
     from repositories import stale_company_repo as stale_repo
     from repositories import value_flag_repo as flag_repo
@@ -1252,11 +1109,8 @@ def stale_reopen(
     note: str | None = None,
     wait_s: float | None = None,
 ) -> StaleOutcome:
-    """REOPEN a stale-company row: a ``reopen`` row names it, and the row before it stands again (a true inverse,
-    WB#1) when one still stands: undoing a Keep over a recorded reason leaves that reason standing. A reopened
-    decision returns the company to the share-count queue, and a withheld count is no longer withheld. Only the
-    company's standing row can be reopened. A closed audit finding is not reopened here (the company page's Reopen does that). 404 no such row;
-    409 ``stale_reopen_of_reopen``, ``stale_not_standing``."""
+    """Reopen the company's standing stale-company row: a ``reopen`` row names it, and the row before it stands again
+    (WB#1). A closed audit finding is not reopened here."""
     from platform_values import stale
     from repositories import stale_company_repo as stale_repo
 

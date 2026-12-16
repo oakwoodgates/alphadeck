@@ -1,23 +1,10 @@
-"""THE VENDOR SHARE CHECK: the share count the platform shows, beside a second source's count. Pure.
+"""The vendor share check: the share count the platform shows beside Massive.com's count. Pure: no database,
+network or clock.
 
-Every platform share count is read from SEC filings by one reader; Massive.com's ticker overview states a count of
-its own (``weighted_shares_outstanding``, ``ingest/massive_reference.py``). ``compare`` puts the two side by side.
-
-- **Evidence only.** The answer never writes, changes or approves a platform value, never reaches a call card, a
-  replay or an edition, and never says which side is right: the vendor can be the stale one (MEASURED 2026-12-06:
-  API's vendor figure was two quarters old). A reading carries no as-of date, so it cannot sit on the public clock.
-- **One units rule: the market cap's.** Massive.com reports an ADS ticker in ADS units and every ticker on today's
-  share basis (MEASURED on 25 tickers: FMS, 0.5 ordinary share per ADS, vendor 519,018,730 = 259,509,365 / 0.5).
-  The stored count is the filing's ordinary count on its own date's basis, so it is put in the vendor's units
-  exactly as a cap puts it on a close: divided by ``domain.ads.ads_divisor`` (ordinary shares per ADS) and by
-  ``domain.ads.count_scale`` (the listed splits between the count's basis and today). No other conversion exists.
-- **Withheld is never agreement.** When either rule withholds (an unread ADS ratio, a ratio change the split list
-  does not carry, an unsettled share basis ...), the answer is ``not_comparable`` with the rule's own reason.
-- **No count is never zero.** A vendor that lists no count, does not list the symbol, or was never read answers
-  ``no_reading``.
-
-No database, network or clock: "today" and the threshold are parameters (``Settings.vendor_share_check_threshold_pct``
-is the caller's to read).
+Evidence only: it never changes a platform value and never says which side is right. The stored count is put in
+the vendor's units by the market cap's own rules (``domain.ads.ads_divisor`` and ``domain.ads.count_scale``) and no
+other conversion. A withheld conversion is ``not_comparable``, never agreement; a missing vendor count is
+``no_reading``, never zero.
 """
 
 from __future__ import annotations
@@ -71,14 +58,10 @@ def reading_predates_change(
     reading: Mapping[str, Any],
     today: date,
 ) -> bool:
-    """Whether the share basis or the ADS ratio changed between the reading and ``today``. A stored reading is the
-    vendor's count on the basis of the day it was read (``read_on``), while the platform's count is scaled to
-    ``today``. True when a split in force on ``today`` (``domain.splits.applicable``, the set the two cap rules
-    read) has its first session on or after ``read_on`` and on or before ``today``, or the row's stated ADS ratio
-    change (or ADR termination) falls in that span. ON the day counts: the vendor's count on a split's first day
-    may be on either basis. A split in force is counted whether or not the count's own basis already holds it: the
-    reading does not hold it either way. A reading with no read day is not judged (a stored one always has it).
-    The vendor's count is never rescaled. PURE."""
+    """Whether a split in force on ``today``, or the row's ADS ratio change, falls on or after the reading's
+    ``read_on`` and on or before ``today``: the reading is on its own day's basis and the platform's count on
+    today's. On the day counts, since the vendor's count that day may be on either basis. No read day: False.
+    """
     read_on = _day(reading.get("read_on"))
     if read_on is None:
         return False
@@ -90,14 +73,10 @@ def reading_predates_change(
 
 @dataclass(frozen=True)
 class VendorCheck:
-    """``compare``'s answer. ``outcome`` is one of ``OUTCOMES``. ``stored`` (the count shown, converted to the
-    vendor's units), ``vendor`` (the vendor's count) and ``gap_pct`` (signed: the stored count above the vendor's is
-    positive, as a percent of the vendor's) are set for ``agrees`` and ``differs`` only, and so are the three terms
-    ``stored`` was made from, so a reader can show the conversion and never label the converted count as the count
-    on file: ``count`` (the count as stored, the filing's own), ``ads_divisor`` (ordinary shares per ADS, 1 = not
-    an ADS) and ``split_factor`` (the listed splits since the count's basis, 1 = none);
-    ``stored == count / ads_divisor / split_factor``. ``kind`` / ``reason`` say why for ``not_comparable`` and
-    ``no_reading``."""
+    """``compare``'s answer. For ``agrees`` and ``differs`` only: ``stored == count / ads_divisor / split_factor``,
+    ``vendor`` and ``gap_pct`` (signed, positive when the stored count is above the vendor's, as a percent of the
+    vendor's), so a reader never labels the converted count as the count on file. Else ``kind`` and ``reason``.
+    """
 
     outcome: str
     stored: Fraction | None = None
@@ -125,35 +104,14 @@ def _without(kind: str) -> VendorCheck:
     return VendorCheck(NO_READING, kind=kind, reason=_REASONS[kind])
 
 
-# The keys ``domain.ads.ads_divisor`` and ``domain.ads.count_scale`` read off a share-count row (``ads.SHARE_KEYS``),
-# and where ``candidate_row`` takes each from on a candidate. ``valid_from`` (the count's date) is the one key a
-# candidate names differently: ``event_date``.
+# Each key of ``ads.SHARE_KEYS`` and the candidate key it is taken from; only ``valid_from`` differs (``event_date``).
 _CANDIDATE_KEY = {key: ("event_date" if key == "valid_from" else key) for key in ads.SHARE_KEYS}
 
 
 def candidate_row(candidate: Mapping[str, Any]) -> dict[str, Any]:
-    """A share-count CANDIDATE (an ``extraction_candidate`` row, as ``platform_value_repo`` and
-    ``platform_values.state`` return it) shaped like a ``fact_shares_outstanding`` row for ``compare_row``. PURE.
-
-    The keys the two ``domain.ads`` rules read off a row, and the candidate key each is mapped from:
-
-    =========================  ==========================  ====================================================
-    row key (a fact's)         candidate key               read by
-    =========================  ==========================  ====================================================
-    ``shares``                 ``shares``                  ``compare_row`` (the count)
-    ``valid_from``             ``event_date``              ``ads_divisor``, ``count_scale`` (the count's date)
-    ``ads_ratio``              ``ads_ratio``               ``ads_divisor`` (``ratio_of``: the integer fallback)
-    ``ads_shares_per_ads``     ``ads_shares_per_ads``      ``ads_divisor`` (``ratio_of``: the exact ratio)
-    ``ads_ratio_status``       ``ads_ratio_status``        ``ads_divisor``, ``count_scale``
-    ``ads_ratio_changes_on``   ``ads_ratio_changes_on``    ``ads_divisor``, ``count_scale``
-    ``ads_ratio_read_on``      ``ads_ratio_read_on``       ``ads_divisor``
-    ``count_basis_date``       ``count_basis_date``        ``ads_divisor`` (a terminated program), ``count_scale``
-    ``filing_accepted``        ``filing_accepted``         ``count_scale``
-    =========================  ==========================  ====================================================
-
-    Exactly ``domain.ads.SHARE_KEYS`` (pinned by test); a key the candidate lacks reads ``None``, as on a fact. A
-    candidate with no ``shares`` maps to a row with none, which ``compare_row`` answers ``not_comparable``
-    (``no_stored_count``). Nothing else of the candidate (its flags, passages, note) is carried."""
+    """A share-count candidate shaped like a ``fact_shares_outstanding`` row for ``compare_row``: exactly the keys
+    of ``domain.ads.SHARE_KEYS``, ``valid_from`` taken from ``event_date``. A key the candidate lacks reads
+    ``None``; nothing else of the candidate is carried. Pure."""
     return {key: candidate.get(source) for key, source in _CANDIDATE_KEY.items()}
 
 
@@ -165,15 +123,9 @@ def compare_row(
     today: date,
     threshold_pct: float,
 ) -> VendorCheck:
-    """One share-count ROW against a reading. ``row`` = a row carrying the keys the two ``domain.ads`` rules read
-    (``ads.SHARE_KEYS``: a ``fact_shares_outstanding`` row, or a candidate through ``candidate_row``), or ``None``
-    for no count; ``splits`` = the company's listed splits; ``reading`` = its latest stored reading (a
-    ``vendor_share_reading`` row: ``listed``, ``weighted_shares``) or ``None``; ``today`` = the market day the count
-    is scaled to; ``threshold_pct`` = the gap, in percent of the vendor's count, at or under which the two agree.
-
-    Order: no usable reading -> ``no_reading``; no row, or a row with no count above zero, or a cap rule
-    withholds, or the share basis or ADS ratio changed since the reading was taken (``reading_predates_change``)
-    -> ``not_comparable``; else ``agrees`` when ``|gap| <= threshold_pct``, ``differs`` otherwise.
+    """One share-count row (a fact, or a candidate through ``candidate_row``; ``None`` for no count) against a
+    reading. ``today`` is the market day the count is scaled to; ``threshold_pct`` is the gap, in percent of the
+    vendor's count, at or under which the two agree. No usable reading wins over every ``not_comparable`` reason.
     """
     if reading is None:
         return _without(KIND_NOT_READ)
@@ -227,8 +179,5 @@ def compare(
     today: date,
     threshold_pct: float,
 ) -> VendorCheck:
-    """One company's check against the count SHOWN: ``compare_row`` over ``state.meter_value``, the count the
-    meters show (``state`` as ``platform_values.state.read_states`` gives it). A candidate is never compared here
-    (a caller that wants one passes ``candidate_row(candidate)`` to ``compare_row``); a company showing no count is
-    ``not_comparable`` (``no_stored_count``)."""
+    """``compare_row`` over the count the meters show; never a candidate."""
     return compare_row(state.meter_value, splits, reading, today=today, threshold_pct=threshold_pct)

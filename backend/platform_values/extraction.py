@@ -1,32 +1,9 @@
-"""BACKGROUND EXTRACTION (V2 W3a): the attempt record's gate and the runner that keeps platform values current.
+"""Background extraction: the gate that says whether a company is due, and the runner that keeps platform values
+current.
 
-``docs/PLATFORM_EXTRACTION.md``. Four pieces. Callers: the nightly leg
-(``pipeline.nightly_extraction``), the CLI (``pipeline.extract_values``) and the steward's Extract now:
-
-- **The gate (pure).** ``inputs_key`` names exactly what the extractor reads: the company's CIK plus the newest
-  10-Q, 10-K, 20-F and 40-F (``PERIODIC_FORMS``, exact match, like ``ingest.edgar.submissions.filings_of``), and
-  the newest 6-K that carries XBRL (``TAGGED_6K``, steward W3).
-  ``due`` decides from a company's attempts and its stored filing index whether it is due: ``never`` (no attempt),
-  ``new_filing`` (a periodic filing newer than the ones its last attempt read, public for ``hold_h`` hours, so
-  companyfacts has caught up), or ``retry`` (the last attempt failed fewer than ``retry_max`` times in a row on the
-  same key, or another writer held the company). A steward's failed Extract now click (``run_kind`` ``steward``)
-  never counts toward ``retry_max`` (operator decision 2026-11-15), though a steward attempt counts for everything
-  else. Otherwise it is not due: ``up to date``, ``held`` or ``waiting``.
-  "Public" is the SEC acceptance, else the end of the filing date in ET (late, never early); a filing not public
-  at ``now`` never makes a company due (CLAUDE.md invariant #1).
-- **The per-company step.** ``extract_one`` rolls back any open transaction, FETCHES with the company free
-  (through the client the caller passes in), then calls the machine writer (``platform_values.machine``, which takes
-  the company lock), then appends exactly ONE attempt row: ``done``, ``error`` (a bounded one-line reason, never
-  the raw exception), ``busy`` or ``skipped``. It never raises for a company.
-- **The run loop.** ``run_extraction`` walks a work list (``work_list``: due companies, most cards first, through
-  ``platform_values.cards.card_counts``) under a count and a time budget, fail-open per company, honoring the kill
-  switch and a ``should_stop`` check, and returns an ``ExtractionRun`` summary for a run artifact.
-- **The rescan list (W1-R).** ``rescan_list`` is the other list a run can walk: every company the steward's queue
-  lists with a waiting candidate (``platform_values.state.awaiting``), whatever ``due`` says, reason ``rescan``;
-  the operator's ``python -m pipeline.extract_values --rescan awaiting`` re-extracts it.
-
-Nothing here is a call input. It lives in ``platform_values/``, never in ``domain/`` (the editions fingerprint hashes
-``domain/``).
+The gate is pure: ``inputs_key`` names exactly what the extractor reads, and ``due`` decides from a company's
+attempts and stored filing index. A filing not yet public never makes a company due (invariant 1). A run is
+fail-open per company and writes exactly one attempt row per company. Nothing here is a call input.
 """
 
 from __future__ import annotations
@@ -58,12 +35,10 @@ from repositories import platform_extraction_repo as repo
 from repositories import platform_value_repo as value_repo
 from securities import cik_lineage
 
-# The forms the extractor chooses from (``ingest.edgar.extract``: the 10-Q / 10-K periodic path, else the 20-F /
-# 40-F annual path). Exact match: an amendment (10-Q/A) or a current report (8-K, 6-K) is never read.
+# The forms the extractor chooses from. Exact match: an amendment (10-Q/A) or a current report is never read.
 PERIODIC_FORMS: tuple[str, ...] = ("10-Q", "10-K", "20-F", "40-F")
-# A 6-K that carries XBRL (its tagged financial statements; steward W3, ``ingest.edgar.interim_6k``): it joins the
-# inputs key as a fifth form, so a newly filed one makes a foreign filer due. An untagged 6-K (a press release) never
-# does: the loaders below keep a 6-K only when its row says it is tagged.
+# A 6-K that carries XBRL joins the inputs key as a fifth form, so a newly filed one makes a foreign filer due. An
+# untagged 6-K never does: the loaders keep a 6-K only when its row says it is tagged.
 TAGGED_6K = "6-K"
 KEY_FORMS: tuple[str, ...] = (*PERIODIC_FORMS, TAGGED_6K)
 
@@ -74,8 +49,8 @@ RunKind = Literal["nightly", "onboarding", "backfill", "steward", "get_data"]
 
 @dataclass(frozen=True)
 class PeriodicFiling:
-    """One periodic filing of a company, from either source: the stored filing index (``fact_filing_index``) or
-    the submissions JSON at extraction time. ``accepted`` is the TRUSTED SEC acceptance, or None."""
+    """One periodic filing of a company, from the stored filing index or the submissions JSON. ``accepted`` is the
+    trusted SEC acceptance, or None."""
 
     form: str
     accession: str
@@ -93,7 +68,7 @@ class PeriodicFiling:
 
 @dataclass(frozen=True)
 class AttemptRow:
-    """The part of a stored attempt the gate reads. ``run_kind`` None = unknown (counted like any other run)."""
+    """The part of a stored attempt the gate reads. ``run_kind`` None is counted like any other run."""
 
     status: str
     inputs_key: str
@@ -102,7 +77,7 @@ class AttemptRow:
 
 
 class Due(NamedTuple):
-    """``reason`` None = not due; ``note`` says why in a word or two (``up to date``, ``held``, ``waiting``)."""
+    """``reason`` None means not due; ``note`` says why in a word or two."""
 
     reason: DueReason | None
     note: str
@@ -126,8 +101,8 @@ def _latest(filings: Iterable[PeriodicFiling]) -> dict[str, PeriodicFiling]:
 
 def inputs_key(cik: str | int | None, filings: Iterable[PeriodicFiling]) -> str:
     """``"<cik>|10-Q:<acc>|10-K:<acc>|20-F:<acc>|40-F:<acc>"`` (an empty part when the company has none), plus
-    ``"|6-K:<acc>"`` only when the company has a tagged 6-K (a key stored before steward W3 reads the same). Pure;
-    the same answer from the stored filing index and from the submissions JSON."""
+    ``"|6-K:<acc>"`` only when the company has a tagged 6-K, so an older key reads the same. Pure; the same answer
+    from the stored filing index and from the submissions JSON."""
     latest = _latest(filings)
     parts = [
         f"{form}:{latest[form].accession if form in latest else ''}" for form in PERIODIC_FORMS
@@ -149,9 +124,8 @@ def parse_inputs_key(key: str) -> tuple[str, dict[str, str]]:
 
 
 def _new_filings(ref_key: str, filings: Sequence[PeriodicFiling]) -> list[PeriodicFiling]:
-    """The newest filing of each form that is NEWER than the one the attempt keyed on ``ref_key`` read. An
-    attempt that read a filing the stored index does not have yet read a NEWER one (the index lags a night).
-    """
+    """The newest filing of each form that is newer than the one ``ref_key`` read. A key naming a filing the stored
+    index does not have yet is treated as having read a newer one, since the index lags."""
     _, read = parse_inputs_key(ref_key)
     by_acc = {(f.form, f.accession): f for f in filings}
     new: list[PeriodicFiling] = []
@@ -176,9 +150,9 @@ def due(
     hold_h: float,
     retry_max: int,
 ) -> Due:
-    """Is the company due for extraction? ``attempts`` newest first; ``filings`` its stored periodic filings
-    (any order). Pure. The rules are the module docstring's. The failure streak skips ``busy`` attempts and a
-    steward's ``error`` attempts (``AttemptRow.run_kind``), so only unattended failures reach ``retry_max``.
+    """Whether the company is due. ``attempts`` newest first; ``filings`` in any order. Due: never attempted, a new
+    public filing past ``hold_h`` hours, a CIK change, or a failure streak under ``retry_max``. The streak skips
+    ``busy`` attempts and a steward's ``error`` attempts, so only unattended failures reach ``retry_max``. Pure.
     """
     if not attempts:
         return Due("never", "never attempted")
@@ -201,7 +175,7 @@ def due(
             if a.status == "busy":
                 continue
             if a.run_kind == "steward" and a.status == "error":
-                continue  # a failed steward click never counts toward the cap (2026-11-15)
+                continue  # a failed steward click never counts toward the cap
             if a.status != "error" or a.inputs_key != ref.inputs_key:
                 break
             streak += 1
@@ -212,7 +186,7 @@ def due(
 
 
 def filings_from_rows(rows: Iterable[Mapping]) -> list[PeriodicFiling]:
-    """Rows with ``form``, ``accession``, ``filed`` (a date) and ``accepted`` (a trusted instant or None)."""
+    """Rows with ``form``, ``accession``, ``filed`` and ``accepted``; a naive ``accepted`` is read as UTC."""
     out = []
     for r in rows:
         accepted = r.get("accepted")
@@ -223,9 +197,8 @@ def filings_from_rows(rows: Iterable[Mapping]) -> list[PeriodicFiling]:
 
 
 def filings_from_submissions(submissions: Mapping[str, Any]) -> list[PeriodicFiling]:
-    """The periodic filings of a submissions JSON (``filings.recent``) and its tagged 6-Ks, with the trusted acceptance
-    (the F7 rule, request-free) or None. A row with no readable accession or filing date is skipped.
-    """
+    """The periodic filings and tagged 6-Ks of a submissions JSON, with the trusted acceptance or None, request-free.
+    A row with no readable accession or filing date is skipped."""
     out = []
     for r in index_filings(dict(submissions)):
         filed = parse_filing_date(r["filed"])
@@ -239,8 +212,7 @@ def filings_from_submissions(submissions: Mapping[str, Any]) -> list[PeriodicFil
 
 # --- the work list -------------------------------------------------------------------------------------------------
 
-# Due reasons in the order a run takes them (Q5): a new filing first, then a retry, then a never-extracted company.
-# ``rescan`` is never a due reason: only ``rescan_list`` gives it, and every one of its items carries it.
+# Due reasons in the order a run takes them. ``rescan`` is never a due reason: only the rescan lists give it.
 _REASON_RANK = {"new_filing": 0, "retry": 1, "never": 2, "rescan": 3}
 # Attempts read per company: enough for any retry streak (busy rows in between included).
 _ATTEMPTS_READ = 20
@@ -248,7 +220,7 @@ _ATTEMPTS_READ = 20
 
 @dataclass(frozen=True)
 class WorkItem:
-    """One due company: who it is, its card count (``card_counts``), why it is due and the gate's inputs key."""
+    """One due company: its card count, why it is due and the gate's inputs key."""
 
     security_id: UUID
     ticker: str | None
@@ -259,15 +231,14 @@ class WorkItem:
     reason: DueReason
     note: str
     inputs_key: str
-    # the value types the run writes for it (the annual rescan: the share count only, steward W3)
+    # the value types the run writes for it
     fact_types: tuple[FactType, ...] = FACT_TYPES
 
 
 @dataclass(frozen=True)
 class WorkList:
-    """The due companies in run order, and what was left out: never-extracted companies withheld until a
-    backfill extracts a company (B4), companies held (a filing too new) and companies waiting (failed
-    ``retry_max`` times).
+    """The due companies in run order, and the counts left out: never-extracted companies withheld until a backfill
+    has extracted one, companies held for a filing too new, and companies waiting after ``retry_max`` failures.
     """
 
     items: list[WorkItem]
@@ -277,19 +248,13 @@ class WorkList:
 
 
 def extractable(company: Mapping[str, Any]) -> bool:
-    """Is this company extracted at all? ETFs are not (their share count is ``fact_fund_shares``; the extractor would
-    only write "no annual filing" for them). A decision that can wait: this is the ONE line to flip.
-    """
+    """Whether this company is extracted at all: ETFs are not."""
     return company.get("instrument_kind") != "etf"
 
 
 def backfill_applied(conn: psycopg.Connection) -> bool:
-    """THE B4 MARKER (approved B4 (a), tightened 2026-11-15): has a backfill actually EXTRACTED at least one
-    company, that is, does a ``backfill`` attempt with status ``done`` exist (applied, a candidate recorded, or
-    nothing found)? A backfill whose every attempt failed (``error``, e.g. ``not cached``), was ``busy`` or
-    ``skipped`` unlocks nothing. Until one exists, the nightly and onboarding steps take no never-extracted
-    company. One query.
-    """
+    """Whether a ``backfill`` attempt with status ``done`` exists. Until one does, the nightly and onboarding steps take
+    no never-extracted company. One query."""
     return repo.any_attempt(conn, "backfill", status="done")
 
 
@@ -301,12 +266,9 @@ def work_list(
     hold_h: float | None = None,
     retry_max: int | None = None,
 ) -> WorkList:
-    """Every DUE company on a live card (any workspace), in run order: ``new_filing``, then ``retry``, then
-    ``never``; within each, pen-only companies last, then most cards first (``card_counts``), then ticker and id.
-
-    ``include_never`` None = the B4 rule (never-extracted companies only once ``backfill_applied``); the backfill
-    passes True. ``hold_h`` / ``retry_max`` default to the settings. A fixed number of queries; no network.
-    """
+    """Every due company on a live card, any workspace, in run order: ``new_filing``, ``retry``, then ``never``;
+    within each, pen-only companies last, then most cards first, then ticker and id. ``include_never`` None waits
+    for ``backfill_applied``. A fixed number of queries; no network."""
     s = get_settings()
     at = now or datetime.now(timezone.utc)
     hold = s.platform_extraction_hold_h if hold_h is None else hold_h
@@ -362,19 +324,16 @@ def work_list(
     return WorkList(items, withheld, held, waiting)
 
 
-# --- the rescan list (W1-R) ----------------------------------------------------------------------------------------
+# --- the rescan lists ----------------------------------------------------------------------------------------------
 
 _SHORT = {"shares_outstanding": "shares", "cash_burn": "cash"}
 
 
 @dataclass(frozen=True)
 class RescanList:
-    """The rescan's companies in run order and what it left out. ``waiting`` counts every company the steward's
-    queue lists with a waiting candidate (``platform_values.state.awaiting_companies``' count); of those,
-    ``decided`` names (by ticker) the ones whose OTHER value's newest candidate a standing steward decision closes
-    (approved, corrected or dismissed), ``etf`` and ``off_card`` count the ETFs and the companies on no live card,
-    and ``done_since`` the ones with a ``done`` attempt at or after ``since`` (already re-extracted).
-    """
+    """The rescan's companies in run order and what it left out. ``waiting``: every company the steward's queue lists;
+    ``decided``: tickers whose other value's newest candidate a standing decision closes; ``done_since``: those with
+    a ``done`` attempt at or after ``since``."""
 
     items: list[WorkItem]
     waiting: int = 0
@@ -387,10 +346,9 @@ class RescanList:
 def _closed_by_a_decision(
     conn: psycopg.Connection, ids: Sequence[UUID], waiting: Mapping[UUID, Mapping[str, str]]
 ) -> set[UUID]:
-    """The companies whose newest candidate of a value that does NOT wait (``waiting``: the queue's types per
-    company) a standing decision closes. The waiting value is never asked: its open flag may sit under a newer
-    "nothing" (``domain.platform_values.open_flag``), and that row's decision says nothing of the other value. Two
-    reads per value type, whatever the number of ids."""
+    """The companies whose newest candidate of a value that does not wait is closed by a standing decision. The waiting
+    value is never asked: its open flag may sit under a newer "nothing" whose decision says nothing of it.
+    """
     closed: set[UUID] = set()
     for ft in FACT_TYPES:
         newest = value_repo.latest_candidates(conn, ids, ft)
@@ -411,21 +369,10 @@ def rescan_list(
     now: datetime | None = None,
     since: datetime | None = None,
 ) -> RescanList:
-    """THE RESCAN'S COMPANIES (W1-R): every company with an open flag of either value (``open_flag``) the
-    steward's queue lists (``platform_values.state.awaiting``: awaiting the steward, or pending beside an older
-    value; the queue's own reading, as of ``now``'s market date), on a live card, re-extracted WHATEVER ``due`` SAYS
-    (an up-to-date company too). Every item's reason is ``rescan``; its note names what waits
-    (``shares awaiting, cash pending``). Left out, and counted:
-
-    - an ETF (``extractable``) and a company on no live card (a run's universe is the work list's);
-    - a company whose OTHER value's newest candidate a standing steward decision closes (approved, corrected or
-      dismissed): a re-extraction writes both values, and a changed candidate is a new undecided row that would
-      re-queue over a dismissal or beside a steward's value. Extract now takes such a company by hand;
-    - with ``since``: a company with a ``done`` attempt at or after it (re-extracted since: the resume).
-
-    A dismissed or decided company is never listed: its newest flag is not waiting. Order: pen-only companies
-    last, then most cards first, then ticker and id (the work list's). A fixed number of queries; no network.
-    """
+    """Every company the steward's queue lists with a waiting value, on a live card, re-extracted whatever ``due``
+    says, reason ``rescan``. Left out and counted: ETFs, companies on no live card, companies whose other value a
+    standing decision closes (a re-extraction writes both values), and with ``since`` those already re-extracted. A
+    fixed number of queries; no network."""
     at = now or datetime.now(timezone.utc)
     waiting: dict[UUID, dict[str, str]] = {}
     for item in awaiting(conn, limit=None, asof=market_date_of(at)):
@@ -478,8 +425,7 @@ def rescan_list(
     return RescanList(items, len(ids), tuple(sorted(decided)), etf, off_card, done_since)
 
 
-# The annual path's forms: a company whose newest periodic filing is one of these is read from its 20-F / 40-F cover
-# (``ingest.edgar.extract._takes_annual_path``, judged here on the stored index).
+# The annual path's forms, judged here on the stored index.
 _ANNUAL_FORMS = frozenset({"20-F", "40-F"})
 
 
@@ -496,13 +442,9 @@ def annual_rescan_list(
     now: datetime | None = None,
     since: datetime | None = None,
 ) -> RescanList:
-    """THE ANNUAL RESCAN (steward W3): every company on a live card whose newest periodic filing in the stored index
-    is a 20-F or 40-F (the annual path), re-extracted WHATEVER ``due`` SAYS, the share count only
-    (``WorkItem.fact_types``). It re-reads each annual cover with its own dates and the newest tagged 6-K. A
-    steward's decision is never overwritten: an identical candidate writes nothing, a newer one waits beside the
-    approved value (pending), a pinned company gets a ``pinned`` candidate. Cash and burn is not written, so no cash
-    decision is disturbed. Left out and counted: ETFs, and with ``since`` a company with a ``done`` attempt at or
-    after it (the resume). Order: the work list's. No network."""
+    """Every company on a live card whose newest public periodic filing is a 20-F or 40-F, re-extracted whatever
+    ``due`` says, the share count only, so no cash decision is disturbed. Left out and counted: ETFs, and with
+    ``since`` a company with a ``done`` attempt at or after it. No network."""
     at = now or datetime.now(timezone.utc)
     companies = {c["security_id"]: c for c in repo.on_card_companies(conn)}
     ids = list(companies)
@@ -549,13 +491,12 @@ def annual_rescan_list(
 
 # --- the per-company step ------------------------------------------------------------------------------------------
 
-_ERROR_MAX = 200  # the table's check: one line, at most 200 characters
+_ERROR_MAX = 200  # one line, at most 200 characters
 
 
 def error_reason(exc: BaseException) -> str:
-    """A bounded, ONE-LINE, operator-facing reason for a failed attempt. Built from the exception's CLASS, never its
-    text (which can carry a URL, a path or a secret); the text is only matched to choose a fixed sentence.
-    """
+    """A bounded, one-line reason for a failed attempt, built from the exception's class, never its text, which can
+    carry a URL, a path or a secret."""
     import httpx  # the SEC client's transport; imported here so the pure gate needs no HTTP stack
 
     if isinstance(exc, CacheMiss):
@@ -579,8 +520,8 @@ def error_reason(exc: BaseException) -> str:
 
 @dataclass(frozen=True)
 class AttemptResult:
-    """What one ``extract_one`` did: the attempt's ``status`` and row id, the machine writer's reason per value type
-    (``done``), the bounded ``error`` / the ``detail``, and the SEC requests it made."""
+    """What one ``extract_one`` did: the attempt's status and row id, the machine writer's reason per value type, the
+    error or detail, and the SEC requests it made."""
 
     status: AttemptStatus
     attempt_id: UUID | None
@@ -605,22 +546,10 @@ def extract_one(
     wait_s: float,
     run_kind: RunKind,
 ) -> AttemptResult:
-    """Extract ONE company's platform values and append exactly ONE attempt row. Never raises for the company.
-
-    1. Rolls back any open transaction on ``conn`` (the writer commits; nothing of the caller's rides along).
-    2. FETCHES with the company free, through ``client`` (the caller's; this function never builds one): the
-       submissions index (the inputs key) and ``extract_with_annual_fallback(..., values_only=True)``.
-       S31 PR 2 — over the company's CIK LINEAGE (``securities/cik_lineage.py``, one SELECT, then the read is
-       ended): the inputs key covers every CIK's periodic filings (the stored filing index holds them all, so the
-       gate and the attempt agree), and ``lineage_filer`` picks the CIK the extractor reads (the current one
-       whenever it has a periodic filing); a predecessor's values come back FLAG (``from_predecessor``).
-    3. Only then calls the machine writer (``record_extraction``, which takes the company lock for at most
-       ``wait_s`` and commits), with ``cache_dir`` (the client's) and ``cik`` (the CIK whose filing was read).
-    4. Appends the attempt and commits: ``done`` (the writer's reason per type), ``error`` (``error_reason``: a
-       fetch or write failure; nothing else is written, so a value awaiting the steward stays awaiting), ``busy``
-       (``CompanyLockBusy``: nothing written, not a failure) or ``skipped`` (no CIK: nothing fetched).
-
-    Only a failure to write the attempt row itself (the database gone) propagates."""
+    """Extract one company's platform values and append exactly one attempt row: ``done``, ``error``, ``busy`` or
+    ``skipped`` (no CIK). It fetches with no transaction open, over the company's CIK lineage, and only then calls
+    the machine writer, which takes the company lock. Only a failure to write the attempt row propagates.
+    """
     conn.rollback()
     before = _fetches(client)
     key = company.inputs_key
@@ -738,12 +667,9 @@ def _company_bucket(r: AttemptResult) -> str:
 
 @dataclass
 class ExtractionRun:
-    """The summary of one run (``to_json()`` goes into the run artifact, ``pipeline.extraction_run_log``; ``admin_line()`` is the Admin line).
-
-    ``status``: ``ran`` (the loop ran, perhaps stopped early: ``stopped_by`` = ``cap`` / ``budget`` / ``stop``),
-    ``off`` (the kill switch) or ``error`` (no database connection; ``error`` says why). ``attempted`` = attempts
-    made; ``companies`` buckets the ``done`` ones; ``outcomes`` counts the writer's reasons per value type;
-    ``deferred`` = due companies left for the next run."""
+    """The summary of one run, for the run artifact and the Admin line. ``status``: ``ran`` (``stopped_by`` says why
+    it stopped early), ``off`` (the kill switch) or ``error`` (no database connection). ``deferred``: due companies
+    left for the next run."""
 
     run_kind: str
     started_at: datetime
@@ -803,9 +729,7 @@ class ExtractionRun:
             self.failed_labels.append(f"{item.ticker or item.security_id}: {reason}")
 
     def admin_line(self) -> str:
-        """One plain-English line, e.g. ``Shared facts · Nov 14: 42 extracted: 31 applied, 6 to the steward,
-        5 nothing found · 2 failed (ACME: SEC unreachable) · 118 still due · 84 SEC requests · 3m 12s``.
-        """
+        """One plain-English line for Admin."""
         local = self.started_at.astimezone(market_tz())
         head = f"Shared facts · {local.strftime('%b')} {local.day}"
         if self.status == "off":
@@ -834,8 +758,7 @@ class ExtractionRun:
         return " · ".join(parts)
 
     def to_json(self) -> dict[str, Any]:
-        """A JSON-ready dict (the run artifact's ``platform_extraction`` block), ``admin_line`` and ``attention``
-        included."""
+        """A JSON-ready dict, ``admin_line`` and ``attention`` included."""
         return {
             "kind": "platform_extraction",
             "run_kind": self.run_kind,
@@ -885,19 +808,10 @@ def run_extraction(
     wait_s: float | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> ExtractionRun:
-    """Walk ``work`` (a ``work_list``'s items, in its order) with ``extract_one`` on ONE connection from
-    ``connect`` (re-opened if it breaks), and return the ``ExtractionRun`` summary. Never raises.
-
-    - THE KILL SWITCH: for a nightly or onboarding run, ``Settings.platform_extraction_max_names == 0`` is
-      ``status = "off"``: nothing is fetched or written.
-    - THE BUDGET, checked BETWEEN companies: ``should_stop()`` true (``stop``), ``max_names`` attempts made
-      (``cap``), or the slowest company so far would not finish inside ``budget_s`` (``budget``: it never starts
-      one it cannot afford). Defaults: a nightly run takes ``platform_extraction_max_names`` and
-      ``platform_extraction_budget_s``, an onboarding run ``platform_extraction_onboard_max_names``; a backfill
-      or steward run has no cap unless given. The rest is ``deferred`` (still due next time).
-    - FAIL-OPEN per company: a company's fault is its error attempt; the loop goes on.
-    - The lock wait defaults to ``ingest_lock_request_wait_s`` (15 s), so one busy company cannot spend the budget.
-    """
+    """Walk ``work`` in order with ``extract_one`` on one connection, re-opened if it breaks. Never raises. For a
+    nightly or onboarding run the kill switch turns it ``off``. Between companies it stops on ``should_stop``, on
+    ``max_names`` attempts, or when the slowest company so far would not finish inside ``budget_s``; the rest is
+    ``deferred``."""
     cap_default, budget_default = _defaults(run_kind)
     cap = cap_default if max_names is None else max_names
     budget = budget_default if budget_s is None else budget_s

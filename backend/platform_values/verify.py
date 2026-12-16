@@ -1,28 +1,10 @@
-"""THE VERIFY KIT: prove an extractor change keeps rule zero (``docs/PLATFORM_EXTRACTION.md``, "Verifying an
-extractor change"). Run by ``python -m pipeline.verify_values``; this module holds the logic, ``platform_values.audit``
-the audit of standing values.
+"""The verify kit: proves an extractor change keeps rule zero, that a flag is always better than a wrong value
+marked correct.
 
-Rule zero (operator 2026-11-30): a flag is always better than a value marked correct that is not, and a fix is not a
-fix if it creates or hides an issue. The kit runs the extractor of two checkouts over the same data, then reads both
-results against the steward's own decisions. Its own failure modes are loud by design: a document that is not
-cached, an exception, a live fetch, a different ``today`` and drifting cache files each show in the output; none is
-dropped.
-
-- **snapshot** (``snapshot``): every company on a live card (ETFs excluded and named) plus every company with a
-  stored value, candidate or decision in the data tenant, extracted through ``extract_with_annual_fallback`` on a
-  CACHE-ONLY ``RecordingClient`` (no SEC request, ever; ``live_fetches`` must stay 0). Per company and value type:
-  the extractor's fact dumped generically (a new field still diffs), the machine's plan (``machine.plan``, which
-  applies the annual share-count rule, so ``auto`` means what the machine would apply) and what the machine would do
-  NOW (``machine_action`` over the read-only state and the stored filings). Per company: its status (``ok``,
-  ``not-cached``, ``no-cik``, ``error:<Class>``) and every cache key read, with size and mtime. Read-only.
-- **compare** (``compare``): two snapshots of the same ``today`` against the ANSWER KEY (``load_answer_key``): the
-  steward's standing approve / correct whose fact is shown now (a superseded one is kept and labeled), the
-  standing dismissals and the candidates the steward worked. Every company and value type gets one class
-  (``CLASSES``); the LOUD ones are listed first.
-
-Nothing here writes: snapshot and compare open read-only sessions. Nothing here is a call input, and it lives
-outside ``domain/`` so the editions fingerprint does not move.
-"""
+``snapshot`` runs one checkout's extractor over the EDGAR cache only and records the machine's plan and what it
+would do now. ``compare`` classifies two snapshots of the same ``today`` against the steward's standing decisions,
+loud classes first. Its own failures (not cached, an error, a live fetch, drifting cache files) show in the
+output. Nothing here writes."""
 
 from __future__ import annotations
 
@@ -112,7 +94,7 @@ MOVED = "MOVED"  # the reading changed (no answer, nothing above applies)
 UNCHANGED = "UNCHANGED"
 UNCOMPARABLE = "UNCOMPARABLE"  # not cached, no CIK, an error, or missing from one snapshot, and B applies nothing
 
-# The LOUD classes, in the order the LOUD table lists them (the orchestrator's answer 6: the silent errors first).
+# The LOUD classes, in the order the LOUD table lists them: the silent errors first.
 LOUD_ORDER: tuple[str, ...] = (
     AUTO_ON_DISMISSED,
     DIFFERS_AUTO,
@@ -139,21 +121,17 @@ _MACHINE_FLAGS = frozenset({"pinned"})
 
 
 class VerifyRefused(Exception):
-    """The kit refuses to run (a different ``today``, a snapshot that fetched live, code that lacks a seam). The
-    message says why; nothing is written."""
+    """The kit refuses to run; the message says why and nothing is written."""
 
 
 # --- the cache-only client -------------------------------------------------------------------------------------------
 
 
 class RecordingClient(EdgarClient):
-    """A CACHE-ONLY ``EdgarClient`` (``allow_live=False``) that records every key it reads: ``hit`` (served from disk,
-    a stale copy too), ``missing`` (``CacheMiss``), ``404-marker`` or ``invalid``, with the file's size and mtime.
-
-    A companyfacts key with no document but a cached 404 marker raises ``CachedNotFound`` (what a recurring client
-    answers while the gate says not due), so a company with no companyfacts at all extracts cover-only as it does in
-    the nightly. It never reaches SEC: ``_fetch`` raises, and ``live_fetches`` stays 0 (the snapshot refuses
-    otherwise)."""
+    """A cache-only ``EdgarClient`` that records every key it reads, with its status and the file's size and mtime. A
+    companyfacts key with only a cached 404 marker raises ``CachedNotFound``, so such a company extracts cover-only.
+    It never reaches SEC; a snapshot records ``live_fetches`` and ``check_pair`` refuses one that is not 0.
+    """
 
     def __init__(self, *, cache_dir: Path) -> None:
         super().__init__(cache_dir=cache_dir, allow_live=False, cache_ttl_s=RECURRING_CACHE_TTL_S)
@@ -195,8 +173,8 @@ class RecordingClient(EdgarClient):
 
 # --- small helpers ---------------------------------------------------------------------------------------------------
 
-# The accession (``0001234567-25-000123``) an EDGAR archive URL names, else None: the one reader the writers use
-# (``domain.filing_refs``), so the kit and the machine name a filing the same way.
+# The accession an EDGAR archive URL names, else None: the writers' own reader, so the kit and the machine name a
+# filing the same way.
 accession_of = filing_accession
 
 
@@ -245,8 +223,7 @@ def _json_safe(x: Any) -> Any:
 
 
 def _dump_fact(fact: Any) -> dict[str, Any]:
-    """The extractor's fact, every field (so a new one still diffs); a passage keeps its kind, anchor, offset and
-    filing, and its excerpt only as a hash (the excerpt is long; a changed one still shows)."""
+    """The extractor's fact, every field, so a new one still diffs; a passage's excerpt is kept only as a hash."""
     d = fact.model_dump(mode="json")
     passages = []
     for p in d.get("located_passages") or []:
@@ -279,9 +256,9 @@ class Universe:
 
 
 def universe(conn: psycopg.Connection, tickers: Sequence[str] = ()) -> Universe:
-    """Every company on a live card plus every company with a stored value, candidate or decision in the data tenant,
-    by ticker then id. ETFs are not extracted (``extractable``): they are excluded and NAMED. ``tickers`` scopes it
-    (case-insensitive); a ticker in neither set is returned in ``unknown_tickers``."""
+    """Every company on a live card plus every company with a stored platform row, by ticker then id. ETFs are
+    excluded and named. ``tickers`` scopes it, case-insensitive; a ticker in neither set is in ``unknown_tickers``.
+    """
     on_card = {c["security_id"] for c in xrepo.on_card_companies(conn)}
     stored = repo.companies_with_platform_rows(conn)
     masters = repo.master_rows(conn, on_card | stored)
@@ -322,7 +299,7 @@ def _default_extract() -> Callable[..., Any]:
 
 
 def _require_today_seam(extract: Callable[..., Any]) -> None:
-    """Fail at start when this checkout's extractor cannot be pinned to a day (a branch without the seam)."""
+    """Refuse at start when this checkout's extractor takes no ``today`` argument."""
     try:
         params = inspect.signature(extract).parameters
     except (TypeError, ValueError):  # pragma: no cover - a builtin
@@ -337,8 +314,8 @@ def _require_today_seam(extract: Callable[..., Any]) -> None:
 def _would_now(
     p: Any, st: Any, refs: set[str], today: date
 ) -> dict[str, str | None]:  # p: machine._Planned
-    """What the machine would do with this plan NOW, on the read-only state: ``apply``, ``candidate`` (flagged,
-    pinned or nothing found) or ``skip`` (with its reason)."""
+    """What the machine would do with this plan now, on the read-only state: ``apply``, ``candidate`` or ``skip``,
+    with its reason."""
     if p.kind == "nothing":
         return {"action": "candidate", "reason": "nothing_found"}
     if p.kind == "flag" and getattr(p, "held", None) != "auto":
@@ -385,10 +362,9 @@ def snapshot(
     make_client: Callable[[Path], RecordingClient] | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
-    """One snapshot (the module docstring), as a JSON-ready dict. Reads only: the caller passes a read-only
-    connection. ``extract`` / ``make_client`` are seams for tests (default: this checkout's
-    ``extract_with_annual_fallback`` and a ``RecordingClient`` over ``cache_dir``). ``VerifyRefused`` when the
-    extractor has no ``today`` seam or a ticker is unknown."""
+    """One snapshot as a JSON-ready dict. Reads only, on the caller's connection. ``extract`` and ``make_client`` are
+    test seams. ``VerifyRefused`` when the extractor has no ``today`` seam or a ticker is unknown.
+    """
     extract = extract or _default_extract()
     _require_today_seam(extract)
     uni = universe(conn, tickers)
@@ -490,8 +466,8 @@ def snapshot(
 
 @dataclass(frozen=True)
 class Answer:
-    """A standing steward approve / correct and the value it wrote. ``shown``: its fact is the value shown now (the
-    answer); else it is kept and labeled superseded."""
+    """A standing steward approve or correct and the value it wrote. ``shown``: its fact is the value shown now; else
+    it is labeled superseded."""
 
     decision_id: str
     action: str
@@ -524,7 +500,7 @@ class Dismissal:
 
 @dataclass(frozen=True)
 class Worked:
-    """A candidate a standing steward decision closes (approved, corrected or dismissed), with its flags."""
+    """A candidate a standing steward decision closes, with its flags."""
 
     candidate_id: str
     action: str
@@ -549,8 +525,8 @@ class KeyEntry:
 def _same_filing(
     accession: str | None, event_date: str | None, other_acc: str | None, other_date: str | None
 ) -> str | None:
-    """How two readings name the same filing: ``accession`` when both carry one (they must be equal), else
-    ``event_date`` (both dated, equal); None when they do not."""
+    """How two readings name the same filing: ``accession`` when both carry one and they are equal, else
+    ``event_date`` when both are dated and equal; else None."""
     if accession and other_acc:
         return "accession" if accession == other_acc else None
     if event_date and other_date and event_date == other_date:
@@ -561,9 +537,8 @@ def _same_filing(
 def match_answer(
     entry: KeyEntry | None, fact: Mapping[str, Any] | None
 ) -> tuple[Answer, str] | None:
-    """The steward answer for the filing ``fact`` reads (by accession from ``source_ref``, else by ``event_date``),
-    and how it matched. The shown answer first, then a correct over an approve, then the newest decision.
-    """
+    """The steward answer for the filing ``fact`` reads, and how it matched: the shown answer first, then a correct
+    over an approve, then the newest decision."""
     if entry is None or fact is None:
         return None
     acc, day = accession_of(fact.get("source_ref")), fact.get("event_date")
@@ -613,9 +588,8 @@ _CASH_VALUES = ("cash_usd", "quarterly_burn_usd", "currency")
 def load_answer_key(
     conn: psycopg.Connection, security_ids: Iterable[UUID], today: date
 ) -> dict[tuple[str, str], KeyEntry]:
-    """``{(security_id, fact_type): KeyEntry}`` from the data tenant, read-only: every STANDING closing decision (no
-    undo names it), its fact (approve / correct) or candidate (dismiss, and every worked candidate's flags), and which
-    fact is shown now (``read_states`` as of ``today``, the meters' own pick)."""
+    """``{(security_id, fact_type): KeyEntry}`` from every standing closing decision, with which fact is shown now as
+    of ``today``. Read-only."""
     ids = list(dict.fromkeys(security_ids))
     out: dict[tuple[str, str], KeyEntry] = {}
     if not ids:
@@ -697,8 +671,7 @@ def _num(x: Any) -> float | None:
 
 
 def _divisor(row: Mapping[str, Any]) -> Any:
-    """The ADS divisor a value prices with: the exact ratio (``ads_shares_per_ads``, else 0025's ``ads_ratio``)
-    when ``known``, 1 with no ADR evidence, ``unread`` / ``terminated`` otherwise."""
+    """The ADS divisor a value prices with: the exact ratio when ``known``, 1 with no status, else the status itself."""
     status = row.get("ads_ratio_status")
     if status == "known":
         ratio = ads.ratio_float(row)
@@ -709,13 +682,13 @@ def _divisor(row: Mapping[str, Any]) -> Any:
 
 
 def _day_text(x: Any) -> str | None:
-    """A date as compared: its ISO text (a snapshot's JSON and an answer's values both carry it so), None unset."""
+    """A date as compared: its ISO day text, None unset."""
     return None if x is None else str(_iso(x))[:10]
 
 
 def fact_values(ft: str, fact: Mapping[str, Any] | None) -> tuple | None:
-    """A reading's value, as compared: shares ``(count, ADS divisor, share basis)`` (0229: ``count_basis_date`` moves
-    the cap as much as the divisor does); cash ``(cash, burn, currency)``. None with no value."""
+    """A reading's value as compared: shares ``(count, ADS divisor, share basis)``; cash ``(cash, burn, currency)``.
+    None with no value."""
     if fact is None:
         return None
     if ft == "shares_outstanding":
@@ -732,10 +705,8 @@ def fact_values(ft: str, fact: Mapping[str, Any] | None) -> tuple | None:
 
 
 def answer_equals(ft: str, fact: Mapping[str, Any] | None, answer: Answer) -> bool:
-    """EXACT, no tolerance: the share count, its ADS divisor and its share basis (0229), and the day the ratio was
-    read when the answer records one (it decides ``ratio_stale``; None = not recorded, an answer saved before 0229);
-    the cash and the burn, and the currency when the answer records one (None = not recorded, never assumed).
-    """
+    """Exact, no tolerance: the share count, its ADS divisor and basis, and the ratio read day when the answer records
+    one; the cash and the burn, and the currency when the answer records one (never assumed)."""
     got = fact_values(ft, fact)
     if got is None:
         return False
@@ -769,7 +740,7 @@ def _reading_key(ft: str, row: Mapping[str, Any] | None) -> tuple:
 
 
 def drifted_reads(a: Mapping[str, Any] | None, b: Mapping[str, Any] | None) -> list[str]:
-    """The cache keys BOTH snapshots read whose file changed between them (size or mtime): drift, not code."""
+    """The cache keys both snapshots read whose file changed between them: drift, not code."""
     if a is None or b is None:
         return []
     ra = {r["key"]: (r["status"], r["size"], r["mtime"]) for r in a.get("reads") or []}
@@ -827,9 +798,8 @@ def _side(entry: Mapping[str, Any] | None, ft: str) -> dict[str, Any]:
 
 
 def _would_apply(row: Mapping[str, Any] | None) -> bool:
-    """Would the machine WRITE this reading now (``would_now``'s action ``apply``)? A reading it would skip (already on
-    file, older than shown) or queue writes no value, so it is not "a value applied". A row with no ``would_now`` is
-    read as applying (unknown stays loud)."""
+    """Whether the machine would write this reading now. A row with no ``would_now`` counts as applying, so unknown
+    stays loud."""
     wn = (row or {}).get("would_now")
     return wn is None or wn.get("action") == "apply"
 
@@ -840,9 +810,8 @@ def classify(
     b: Mapping[str, Any] | None,
     key: KeyEntry | None,
 ) -> dict[str, Any]:
-    """One company and value type: its class (``CLASSES``), its tags and why. PURE: ``a`` / ``b`` are the two
-    snapshots' company entries (None = missing from that snapshot), ``key`` the answer key's entry.
-    """
+    """One company and value type: its class, its tags and why. Pure: ``a`` / ``b`` are the two snapshots' entries
+    (None when missing), ``key`` the answer key's entry."""
     ent = b or a or {}
     out: dict[str, Any] = {
         "ticker": ent.get("ticker"),
@@ -1033,9 +1002,7 @@ def check_pair(a: Mapping[str, Any], b: Mapping[str, Any]) -> None:
 def compare(
     a: Mapping[str, Any], b: Mapping[str, Any], key: Mapping[tuple[str, str], KeyEntry]
 ) -> dict[str, Any]:
-    """Every company and value type of the two snapshots, classified (``classify``), with the header and the counts.
-    ``VerifyRefused`` for a snapshot that is not one, that fetched live, or a different ``today``.
-    """
+    """Every company and value type of the two snapshots, classified, with the header and the counts."""
     check_pair(a, b)
     by_a = {r["security_id"]: r for r in a["companies"]}
     by_b = {r["security_id"]: r for r in b["companies"]}
@@ -1106,8 +1073,8 @@ def _answer_cell(r: Mapping[str, Any]) -> str:
 
 
 def render_markdown(report: Mapping[str, Any]) -> str:
-    """The report as Markdown: the header first, then the LOUD table, the counts, and the lists to check by hand.
-    MATCH rows appear as a count only."""
+    """The report as Markdown: the header, the loud table, the counts and the lists to check by hand. MATCH rows appear
+    as a count only."""
     h = report["header"]
     rows = report["rows"]
     lines = [
@@ -1250,7 +1217,7 @@ CSV_COLUMNS: tuple[str, ...] = (
 
 
 def render_csv(report: Mapping[str, Any]) -> str:
-    """Every row with its class (MATCH rows included)."""
+    """Every row with its class, MATCH rows included."""
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\n")
     w.writerow(CSV_COLUMNS)

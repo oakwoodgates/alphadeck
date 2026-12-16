@@ -1,11 +1,8 @@
-"""THE approximate market cap of a company on one rule, outside the dashboards so any reader can share it.
+"""The approximate market cap of a company on one rule, outside the dashboards so any reader can share it.
 
-The rule (``cap_of``), its cell (``CapCell``) and why a cell is blank (``Gap``), the share count the cap rests on
-(``workbench_shares``) and ``live_caps``, the same cell for many companies at once on a live view (the steward's
-queue, ``docs/ADMIN_FACTS.md``). ``dashboards/market_cap.py`` re-exports them and its ``cap_cell`` is ``cap_of``
-over a dashboard's readings, so a dashboard and the queue cannot drift apart. It lives here because a dashboard is a
-leaf: nothing outside ``app/routers/dashboards/`` imports the ``dashboards`` package (``docs/DASHBOARDS.md``). The
-bands are ``domain/market_cap.py``'s. Display only: a tier is a slicing dimension, never a call input (invariant 4).
+``cap_of`` is the rule, ``CapCell`` its cell and ``Gap`` why a cell is blank; ``live_caps`` is the same cell for
+many companies at once on a live view. A cap that could be impossible is withheld, never guessed. Display only: a
+tier is a slicing dimension, never a call input (invariant 4).
 """
 
 from __future__ import annotations
@@ -33,18 +30,17 @@ Gap = Literal[
     "no_price",  # no price bars at the as-of
     "no_reading",  # the display member gave no value (too few bars, no volume); ``note`` says why
     "no_shares",  # a price but no shares fact
-    # the steward withheld the company's share count on the Stale companies tab (``platform_values.stale``): the
-    # count is treated as none, and no cover count stands in. Live views only
+    # the steward withheld the company's share count: the count is treated as none. Live views only
     "withheld",
     "ads_unread",  # an ADR whose ordinary-shares-per-ADS ratio could not be read: the cap is withheld
-    # a split falls between the count's date and its filing, and which share basis the count is stated on is not
-    # settled (0229, ``domain.ads.count_scale``): the cap is withheld, the reason in ``note``. Any company, ADR or not
+    # the count's share basis is not settled (``domain.ads.count_scale``): the cap is withheld, the reason in
+    # ``note``. Any company, ADR or not
     "basis_unsettled",
     "no_cap",  # a share count or close that is not positive
     "no_revenue",  # no revenue facts
     "no_prior_year",  # a revenue print but no row for the same period a year earlier in the read
     "no_burn",  # no cash/burn fact
-    "not_applicable",  # a runway means nothing for this company (V2 C1, ``runway_applies``); not a missing value
+    "not_applicable",  # a runway means nothing for this company (``runway_applies``); not a missing value
     "no_convert",  # no live convertible-note overhang on file
     "no_mix",  # no revenue-mix fact
     "no_form4",  # no Form 4 ingested for the name
@@ -55,7 +51,7 @@ Gap = Literal[
 
 @dataclass(frozen=True)
 class CapCell:
-    """The approximate market cap and its tier, with the inputs that made it (the hover shows the product)."""
+    """The approximate market cap and its tier, with the inputs that made it."""
 
     value: float | None = None
     tier: CapTier | None = None
@@ -68,7 +64,7 @@ class CapCell:
     )
     shares_date: date | None = None
     ads_ratio: int | float | None = (
-        None  # ordinary shares per ADS, applied when "known" (0.1 for Genmab, W4)
+        None  # ordinary shares per ADS, set only when the ADS ratio status is "known"
     )
     split_factor: float | None = None  # the multiplier put on the count to match the close's scale
 
@@ -94,20 +90,10 @@ def cap_of(
     shares: Mapping[str, Any] | None = None,
     splits: Sequence[ListedSplit] = (),
 ) -> CapCell:
-    """The approximate market cap, by ``workbench/scoring._market_cap``'s rule (copied there, not imported:
-    ``workbench/scoring`` pulls the call config).
-
-    ``flag`` = why the company's price readings are withheld; ``close`` = the latest bar (date, close); ``shares`` =
-    the share count picked (``workbench_shares``), ``shares_withheld`` = the steward withheld it. A flagged price
-    history withholds the cap. A share count the steward withheld blanks it: ``withheld``, the close kept, no count. No price bars: ``no_price`` ("awaiting price"). A price but no shares
-    fact: ``no_shares`` ("awaiting shares"). The ADS ratio by ``domain.ads.ads_divisor`` (W4, the one rule every cap
-    path shares): ``unread``, a corrupt ``known``, a ratio change after the count the split list does not carry, or
-    a close before an ADR termination withholds the cap (``ads_unread``, the reason in ``note``); ``known`` divides
-    the ordinary count by the ratio (a fraction allowed); a terminated programme and NULL count 1:1. A split in force
-    with a first session after the count's basis day (``domain.ads.count_scale``: ``count_basis_date``, else the
-    count's date) and on or before the close's puts the count on the close's scale; a basis not yet settled for a
-    filing made after such a split withholds the cap (``basis_unsettled``, the reason in ``note``).
-    """
+    """The approximate market cap. ``flag``: why the company's price readings are withheld; ``close``: the latest
+    bar as (date, close); ``shares``: the picked count (``workbench_shares``). The count is divided by the ADS ratio
+    (``domain.ads.ads_divisor``) and put on the close's scale (``domain.ads.count_scale``); either rule can withhold
+    the cap, its reason in ``note``."""
     if flag is not None:
         return CapCell(gap="flagged", note=flag)
     if shares_withheld:
@@ -125,13 +111,13 @@ def cap_of(
         return CapCell(gap="no_shares", close=close, close_date=close_date)
     count, shares_date = float(sh["shares"]), day_of(sh.get("valid_from"))
     base = dict(close=close, close_date=close_date, shares=count, shares_date=shares_date)
-    read = ads.ads_divisor(sh, list(splits), close_date)  # THE one ADS rule (W4)
+    read = ads.ads_divisor(sh, list(splits), close_date)  # the one ADS rule
     if read.withheld:
-        # an unread ratio says it by its gap alone, as before W4; the new reasons (a change the split list does not
-        # carry, a close before an ADR termination) are named in the note
+        # an unread ratio says it by its gap alone; the other reasons (a change the split list does not carry, a
+        # close before an ADR termination) are named in the note
         note = None if read.kind == "unread" else read.reason
         return CapCell(gap="ads_unread", note=note, **base)
-    scale = ads.count_scale(sh, list(splits), close_date)  # THE one basis rule (0229)
+    scale = ads.count_scale(sh, list(splits), close_date)  # the one basis rule
     if scale.withheld:
         return CapCell(gap="basis_unsettled", note=scale.reason, **base)
     k = scale.k if shares_date else 1
@@ -151,14 +137,12 @@ def cap_of(
 def workbench_shares(
     facts: Sequence[Mapping[str, Any]], withhold: Mapping[str, Any] | None = None
 ) -> tuple[dict[str, Any] | None, bool]:
-    """``(the cap's share count, withheld)`` from a company's Workbench share facts (the point-in-time view's rows):
-    THE one pick (``pick_current``) cut to ``ads.SHARE_KEYS``, or None with no fact. ``withhold`` = the company's
-    standing withhold row (``platform_values.stale.withhold_rows``, read once per request on a live view; None on a
-    history view): when it still applies to the picked count (``stale.withholds``) the count is treated as none and
-    ``withheld`` is True."""
+    """``(the cap's share count, withheld)``: the one pick cut to ``ads.SHARE_KEYS``, or None with no fact.
+    ``withhold`` is the company's standing withhold row (None on a history view); when it applies to the picked
+    count, the count is None and ``withheld`` is True."""
     if not facts:
         return None, False
-    best = pick_current(facts)  # THE one pick (domain.platform_values, D1 a)
+    best = pick_current(facts)  # the one pick
     if withholds(withhold, best):
         return None, True
     return {k: best.get(k) for k in ads.SHARE_KEYS}, False
@@ -166,21 +150,18 @@ def workbench_shares(
 
 # --- many companies' live caps at once (the steward's queue) ----------------------------------------------------
 
-# the latest close a live cap rests on must be from this many calendar days before the as-of: a company with no
-# bar in that window has no cap ("no_price"), as a stopped feed withholds the cap on the dashboards (its
-# ``price_feed_stopped`` flag reaches the price readings). A blank cap is "unknown", never a guess
+# the latest close a live cap rests on must be within this many calendar days of the as-of; a company with no bar
+# in that window has no cap ("no_price"), never a guess
 LIVE_CAP_PRICE_DAYS = 14
-# how far back the bars are read (calendar days): the dashboards' own display window
-# (``signals.horizons.display_bounds``, 630 days), so the split-night hold (30 days), T4's tape detectors (islands
-# up to 30 bars, five-bar flanks) and the market cap's step test (back to the count's basis day: a share count shown
-# is at most about 18 months old) see the same bars a dashboard does
+# how far back the bars are read (calendar days): the dashboards' own display window, so the price checks see the
+# same bars a dashboard does
 LIVE_CAP_BAR_DAYS = 630
 # no company has this id: an empty set still makes the same reads, so a route's statement count never varies
 _NOBODY = UUID(int=0)
 
 
 def _withheld(cell: CapCell, note: str) -> CapCell:
-    """``cell`` with its value withheld (``flagged``, the reason in ``note``), its inputs kept for the hover."""
+    """``cell`` withheld as ``flagged``, the reason in ``note``, its inputs kept."""
     return CapCell(
         gap="flagged",
         note=note,
@@ -198,19 +179,10 @@ def _price_hold(
     *,
     asof: date,
 ) -> str | None:
-    """Why the company's price readings, or its cap's share count against them, cannot be trusted, by the data
-    flags' OWN rules over the same bars and split list (``pipeline.data_flags``; nothing re-derived here), or
-    None:
-
-    - the split-night hold (``possible_unconfirmed_split``: ``domain.split_hold.hold_for`` over the last
-      ``HOLD_LOOKBACK_DAYS``): a split-shaped step no split in force covers, in its first three sessions;
-    - mixed-scale history (``mixed_scale_history``: T4's islands and cliffs, ``split_basis.tape_findings``) that
-      reaches a price reading, the dashboards' own test (``reaches_price``: a ``PRICE_CELLS`` column);
-    - the market cap's own doubt (``market_cap_share_count``, ``market_cap_flag``): the count is dated before
-      a split the list has not applied, or before the hold's step or a T4 cliff.
-
-    Not read: T4's flaps (bars that switch scale between nightly pulls), which need the bar-version history and
-    T4's name-level settle check (``read_flags``' heavier reads)."""
+    """Why the company's price readings, or its share count against them, cannot be trusted, by the data flags'
+    own rules over the same bars and split list, else None: the split-night hold, mixed-scale history that reaches
+    a price reading, or the market cap flag. Checks that need the bar-version history are not run.
+    """
     from domain.data_flags import PRICE_CELLS
     from domain.split_hold import hold_for, nearby
     from pipeline.data_flags import hold_flag, market_cap_flag, mixed_scale_flag
@@ -238,18 +210,16 @@ def _price_hold(
     return doubt.reason if doubt is not None else None
 
 
-# the price bar columns a cap reads (the close and its date, and the volume the split-night hold and T4 weigh)
+# the price bar columns a cap reads
 CAP_BAR_COLUMNS = ("d", "close", "volume")
 
 
 def cap_bars(
     conn: psycopg.Connection, security_ids: Sequence[UUID], *, asof: date, known_at: datetime
 ) -> dict[UUID, list[dict[str, Any]]]:
-    """Each company's price bars as a cap reads them, in ONE narrow read (``as_of_many(columns=...)``): exactly the
-    rows ``PointInTimeData.price_history`` gives on the live view (the record clock, ``known_at``) with the
-    ``LIVE_CAP_BAR_DAYS`` bound — the same newest-version pick, as-of and known-at gates and floor, holiday carries
-    dropped and ascending by ``d`` (``signals.base.window_prices``, the post-process every price view shares) —
-    carrying only ``CAP_BAR_COLUMNS`` and ``security_id``. An entry for every id."""
+    """Each company's price bars over ``LIVE_CAP_BAR_DAYS`` in one narrow read, carrying only
+    ``CAP_BAR_COLUMNS``, through the post-process every price view shares (``signals.base.window_prices``).
+    """
     from db.bitemporal import as_of_many
     from signals.base import window_prices
 
@@ -273,25 +243,9 @@ def live_caps(
     asof: date,
     cache: CapCache | None = None,
 ) -> dict[UUID, CapCell]:
-    """The approximate market cap of each company on a LIVE view (the record clock, known now), for a whole set
-    in a FIXED number of statements whatever its size and whatever the cache holds: the hard generation and the
-    companies' change stamps (``platform_values.cap_cache``, two reads), then, for the companies the cache cannot
-    serve (the reads run over ``_NOBODY`` when it serves them all), one point-in-time view (its share facts and
-    split lists, each prefetched in one read), one narrow read of their bars over ``LIVE_CAP_BAR_DAYS``
-    (``cap_bars``) and the steward's withholds (one read).
-
-    A cell is kept in the process (``cache``, default ``cap_cache.CACHE``) with the company's stamp as it stood
-    before its inputs were read, and served while that stamp, the market day and the hard generation are
-    unchanged; any of them moving recomputes it (events only, never a clock).
-
-    The cap is ``cap_of``'s, unchanged: the share count is THE one pick through ``workbench_shares`` (a count the
-    steward withheld gives ``withheld``, and no cover count stands in, as on the live dashboards), the close is the
-    latest bar if it is within ``LIVE_CAP_PRICE_DAYS``, the ADS ratio and the count's basis by ``domain.ads``. A
-    cap that could be impossible is never trusted silently: it is withheld (``flagged``, the reason in ``note``)
-    when the data flags' own rules hold the company's prices or its cap (``_price_hold``: the split-night hold,
-    mixed-scale history reaching a price reading, a count dated before an unapplied split or an unlisted step),
-    and when any split on its list stands at ``needs_review``, whenever it falls. Display only (invariant 4).
-    """
+    """``cap_of`` for each company on a live view, in a fixed number of statements whatever the set's size and
+    whatever the cache holds (``cache`` defaults to ``cap_cache.CACHE``). A stated cap is withheld as ``flagged``
+    when ``_price_hold`` holds it or any split on the company's list awaits review."""
     store = cap_cache.CACHE if cache is None else cache
     wanted = list(dict.fromkeys(security_ids))
     # read BEFORE any input: a change committed after these reads moves the stamp the next request reads
@@ -311,9 +265,9 @@ def live_caps(
 def _compute_caps(
     conn: psycopg.Connection, security_ids: Sequence[UUID], *, asof: date
 ) -> dict[UUID, CapCell]:
-    """``live_caps``' cells for ``security_ids``, computed from the stored inputs in a fixed number of reads (over
-    ``_NOBODY`` when there are none, so the reads still run)."""
-    from signals.base import PointInTimeData  # the concrete live view (the meters' own accessor)
+    """``live_caps``' cells computed from the stored inputs in a fixed number of reads, which run even for an empty
+    set."""
+    from signals.base import PointInTimeData  # the meters' own accessor
 
     ids = list(dict.fromkeys(security_ids)) or [_NOBODY]
     pit = PointInTimeData(

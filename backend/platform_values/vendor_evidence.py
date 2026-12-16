@@ -1,24 +1,9 @@
-"""THE VENDOR SHARE EVIDENCE: a company's latest stored vendor reading beside its share count, for the steward.
+"""The vendor share evidence: a company's latest stored vendor reading beside its share count, for the steward.
 
-The steward's screens read this; nothing else does. It reads stored rows only: it never asks the vendor and never
-writes. The comparison is ``platform_values.vendor_check``'s (one rule); this module gathers its inputs in a FIXED
-number of queries whatever the number of companies and shapes the answer.
-
-- ``load``: the listed splits, the latest readings and the stored filing searches of a set of companies, one
-  query each.
-- ``for_companies`` / ``for_page``: the evidence of a set of companies whose states are in hand, or of a page whose
-  states are read here (once).
-- ``evidence``: one company's reading with its two comparisons, against the count SHOWN (``vendor_check.compare``)
-  and against the candidate awaiting the steward when it has one with a count (``compare_row(candidate_row(...))``).
-  No stored reading = ``None``: an object is never made up for a company that was never read. ``filing_search``
-  is the stored search of that reading's own count in the company's SEC filings
-  (``pipeline/vendor_share_filing_search.py``), ``None`` when that count was never searched; ``filing_hits`` shapes
-  its hits with a link to each document. A hit says the number appears there, never that it is a share count.
-- ``disagreements``: every company with a count shown, compared at request time (``read_states`` once, never a loop
-  of ``read_state``). No cache, no flag row, no write: a company leaves the list the moment its value changes.
-
-Steward evidence only (``docs/VENDOR_SHARE_CHECK.md``): never a platform value, never on a call card, a data flag,
-replay or editions, never shown to a plain user.
+Reads stored rows only: it never asks the vendor and never writes. The comparison rule is
+``platform_values.vendor_check``'s; this module gathers its inputs in a fixed number of queries whatever the number
+of companies. Steward evidence only, never a platform value or a call input. A filing-search hit says the number
+appears in a document, never that it is a share count.
 """
 
 from __future__ import annotations
@@ -57,26 +42,24 @@ VENDOR_NAMES = {vendor_share_repo.VENDOR_MASSIVE: "Massive.com"}
 
 @dataclass(frozen=True)
 class Comparison:
-    """One comparison: ``check`` is ``vendor_check``'s answer, with the terms of its conversion (``count``,
-    ``ads_divisor``, ``split_factor``) when the two were compared. Nothing is computed a second time here.
-    """
+    """One comparison: ``check`` is ``vendor_check``'s answer, with the terms of its conversion when the two were
+    compared."""
 
     check: VendorCheck
 
     @property
     def shares_per_ads(self) -> Fraction | None:
-        """The ordinary shares per ADS the count was divided by; ``None`` when not compared or not an ADS (a
-        divisor of 1), so a set value says the vendor's count is in ADS units."""
+        """The ordinary shares per ADS the count was divided by; ``None`` when not compared or the divisor is 1, so
+        a set value says the vendor's count is in ADS units."""
         d = self.check.ads_divisor
         return d if d is not None and d != 1 else None
 
 
 @dataclass(frozen=True)
 class Evidence:
-    """One company's latest ``reading`` (a ``vendor_share_reading`` row) with its comparisons: ``shown`` against the
-    count the meters show, ``candidate`` against the candidate awaiting the steward (``None`` = none with a count).
-    ``filing_search``: the stored search of the reading's own count in the company's SEC filings (a
-    ``vendor_share_filing_search`` row), ``None`` when that count was never searched.
+    """One company's latest ``reading`` with its comparisons: ``shown`` against the count the meters show,
+    ``candidate`` against the candidate awaiting the steward (``None`` = none with a count). ``filing_search`` is
+    the stored search of the reading's own count, ``None`` when that count was never searched.
     """
 
     reading: Mapping[str, Any]
@@ -90,8 +73,7 @@ class Evidence:
 
 
 def waiting_candidate(state: DerivedState) -> Mapping[str, Any] | None:
-    """The share-count candidate that waits for the steward: awaiting with no value shown, or pending beside one
-    (``platform_values.state.awaiting``'s rule)."""
+    """The share-count candidate that waits for the steward: awaiting with no value shown, or pending beside one."""
     return state.awaiting or state.pending
 
 
@@ -104,9 +86,8 @@ def evidence(
     threshold_pct: float,
     searches: Sequence[Mapping[str, Any]] = (),
 ) -> Evidence | None:
-    """One company's evidence, or ``None`` when no reading is stored. ``searches`` = the company's stored filing
-    searches; the one of the reading's own count rides the evidence (``vendor_share_repo.search_of``). PURE.
-    """
+    """One company's evidence, or ``None`` when no reading is stored. ``searches``: the company's stored filing
+    searches. Pure."""
     if reading is None:
         return None
     shown = compare(state, splits, reading, today=today, threshold_pct=threshold_pct)
@@ -125,9 +106,8 @@ def evidence(
 
 @dataclass(frozen=True)
 class FilingHit:
-    """One document the vendor's number appears in: the filing's ``form``, the day it was ``filed``, its
-    ``accession`` and the ``url`` of the document itself (the filing's index when the document is not named;
-    ``None`` when no link can be built)."""
+    """One document the vendor's number appears in. ``url`` is the document, the filing's index when the document
+    is not named, ``None`` when the CIK is not numeric."""
 
     form: str | None
     filed: str | None
@@ -136,9 +116,7 @@ class FilingHit:
 
 
 def filing_hits(search: Mapping[str, Any]) -> list[FilingHit]:
-    """The stored hits of one search, each with its link:
-    ``<sec_archives_base>/<cik>/<accession, no dashes>/<document>``. PURE apart from the Settings base.
-    """
+    """The stored hits of one search, each with its link. A hit with no accession is skipped."""
     base = get_settings().sec_archives_base
     cik = str(search.get("cik") or "")
     out: list[FilingHit] = []
@@ -163,8 +141,8 @@ def load(conn: psycopg.Connection, security_ids: Iterable[UUID]) -> tuple[
     dict[UUID, dict[str, Any]],
     dict[UUID, list[dict[str, Any]]],
 ]:
-    """``(listed splits, latest readings, stored filing searches)`` of the companies, each by company. THREE
-    queries whatever the number of companies (none for an empty set). Read-only."""
+    """``(listed splits, latest readings, stored filing searches)`` by company: three queries whatever the number
+    of companies, none for an empty set."""
     ids = list(dict.fromkeys(security_ids))
     if not ids:
         return {}, {}, {}
@@ -176,8 +154,7 @@ def load(conn: psycopg.Connection, security_ids: Iterable[UUID]) -> tuple[
     return splits, readings, searches
 
 
-# No company has this id. A page with no company still makes the reads (for this id, finding nothing), so a
-# route's statement count is the same for an empty page as for a full one.
+# No company has this id. An empty page still makes the reads, so a route's statement count never varies.
 _NOBODY = UUID(int=0)
 
 
@@ -188,9 +165,8 @@ def for_page(
     today: date,
     threshold_pct: float,
 ) -> dict[UUID, Evidence]:
-    """The evidence of a page of companies whose share-count states are not in hand: their states (``read_states``,
-    once) and then ``for_companies``. The same number of statements for any page, an empty one included.
-    """
+    """``for_companies`` for a page whose share-count states are not in hand. The same number of statements for
+    any page, an empty one included."""
     ids = list(dict.fromkeys(security_ids)) or [_NOBODY]
     states = value_state.read_states(conn, ids, "shares_outstanding", asof=today)
     return for_companies(conn, states, today=today, threshold_pct=threshold_pct)
@@ -203,8 +179,7 @@ def for_companies(
     today: date,
     threshold_pct: float,
 ) -> dict[UUID, Evidence]:
-    """The evidence of every company in ``states`` that has a stored reading (a company with none is absent).
-    Three queries (``load``)."""
+    """The evidence of every company in ``states`` that has a stored reading; a company with none is absent."""
     splits, readings, searches = load(conn, states)
     out: dict[UUID, Evidence] = {}
     for sid, st in states.items():
@@ -234,10 +209,9 @@ class Disagreement:
 @dataclass
 class Disagreements:
     """Every company with a share count shown, compared with its latest reading. ``rows``: those that differ,
-    largest absolute gap first. The five counts add up to ``shown``: ``agrees`` / ``differs`` / ``not_comparable``
-    the compared outcomes, ``no_vendor_count`` a reading in which the vendor does not list the symbol or states no
-    count, ``never_read`` no stored reading. ``oldest_read_on`` / ``newest_read_on`` span the latest readings of
-    those companies (``None`` = none was ever read)."""
+    largest absolute gap first. The five counts add up to ``shown``; ``no_vendor_count`` is a reading with no
+    vendor count, ``never_read`` no stored reading. ``oldest_read_on`` / ``newest_read_on`` are ``None`` when
+    none was read."""
 
     threshold_pct: float
     shown: int = 0
@@ -252,10 +226,9 @@ class Disagreements:
 
 
 def disagreements(conn: psycopg.Connection, *, today: date, threshold_pct: float) -> Disagreements:
-    """Compare every company whose share count the meters show on ``today`` with its latest stored reading. A FIXED
-    number of queries whatever the number of companies: the companies with a stored count (one), their states
-    (``read_states``, once), the splits, readings and filing searches (``load``, three) and the tickers and names
-    of those that differ (one). Read-only; nothing is cached or written."""
+    """Compare every company whose share count the meters show on ``today`` with its latest stored reading, in a
+    fixed number of queries. Nothing is cached or written, so a company leaves the list once its value changes.
+    """
     stored = platform_value_repo.share_counts_dated_before(
         conn, today + timedelta(days=1), asof=today
     )
