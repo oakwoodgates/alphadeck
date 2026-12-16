@@ -1,11 +1,9 @@
 """``rotation-map``: where price is moving, by link, business type, sector or card
-(``GET /dashboards/rotation-map``, dated, settings ``group_by`` and ``include_silent``; display only).
+(``GET /dashboards/rotation-map``, dated, settings ``group_by`` and ``include_silent``).
 
-The default reply keeps the SPY reference, the counts (``coverage``) and the leading groups in the API's order (the ONE
-paged list; the rest continues by cursor), each with its window returns, SMA, RVOL, cross and RS counts. A group's
-members ride in ``section="members"`` with ``group`` = the group ``key`` from the default reply; ``section="flagged"``
-lists the names whose data flags kept them out of every aggregate. Every value is copied from the API's JSON; entries
-are only counted.
+The default reply keeps the SPY reference, the counts and one paged list of groups in the API's
+order. ``section="members"`` with ``group`` reads a group's members; ``section="flagged"`` lists the
+names whose data flags kept them out of every aggregate. Every value is copied from the API's JSON.
 """
 
 from __future__ import annotations

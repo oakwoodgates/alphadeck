@@ -1,37 +1,12 @@
-"""THE DIAL PARTITION — which dials change the EVENT STREAM, and which only change how it composes.
+"""The dial partition: which dials change the event stream, and which change only its composition.
 
-`pipeline/core.py` runs one seam: every registered detector produces `SignalEvent`s for each member, then
-`assemble_call` composes them into a CallCard. A dial read BEFORE that line changes what fired; a dial read
-AT it changes only what the firing MEANS. The backtest needs that split because it is the memoization key:
-a variant that moves only composition dials can reuse a cached event stream, and a sweep over those dials
-then costs the assembler rather than the whole replay.
+A dial read under ``signals/`` changes what fired; one read under ``calls/`` changes only what a
+firing means. Read off the AST, never hand-listed: a mis-filed dial serves a stale cache.
 
-**Derived, never hand-listed.** A typed list would rot the first time a dial moved, and it would rot
-SILENTLY -- a mis-classified dial does not fail, it just serves a stale cache, which is the worst failure
-this could have. So the partition is read off the AST:
+    DETECTOR = read under signals/ only      ASSEMBLER = read under calls/ only
+    BOTH     = read under both               UNUSED    = read under neither
 
-    bind(module)  = parameters annotated ``CallConfig``, plus ``DEFAULT_CONFIG``
-    reads(module) = every ``<bound>.<attr>`` in it
-    DETECTOR  = read under signals/ only      ASSEMBLER = read under calls/ only
-    BOTH      = read under both               UNUSED    = read under neither
-
-**One indirection has to be resolved by hand, and it is the reason a naive grep is wrong.**
-`signals/theme_conviction.py` reads `cfg.own_conviction_kinds`, a `@property` returning
-`conviction_kinds - {THEME_CONVICTION}`. A scan for `.conviction_kinds` inside `signals/` finds NOTHING,
-so the naive answer files `conviction_kinds` as assembler-only -- and a cache keyed on that would reuse an
-event stream the dial had in fact changed. `_PROPERTY_READS` names it, and a test fails if the property's
-body stops matching.
-
-**What this deliberately does NOT model** (stated so the next reader does not assume more than it claims):
-
-- *Nested sub-model fields.* `corporate_event_items` is attributed; its per-item `.score` / `.liveness_days`
-  are read off a local `policy`, not off `cfg`, and are invisible here. Harmless while the partition is over
-  top-level fields, which it is.
-- *Effect class.* `risk_block_severity` is read in both trees, but its signals-side reads only pick a copy
-  string. It lands in BOTH, which is the conservative direction for a cache key -- over-invalidating is a
-  slower run, under-invalidating is a wrong one.
-- *Workbench reads.* `workbench/scoring.py` calls two detector functions with a cfg, so four DETECTOR dials
-  are also Workbench dials. True, and irrelevant to the event-stream question this answers.
+Property reads resolve through ``_PROPERTY_READS``; nested sub-model fields are not modeled.
 """
 
 from __future__ import annotations
@@ -53,8 +28,7 @@ _ASSEMBLER_ROOTS = ("calls",)
 _SKIP = ("signals/display",)
 
 # A `@property` on CallConfig -> the FIELDS its body reads. Without this, a read of the property is
-# invisible to the field-level partition. See the module docstring: this is the one case where the naive
-# answer is not merely incomplete but WRONG.
+# invisible to the field-level partition, and the field would be misfiled.
 _PROPERTY_READS: dict[str, frozenset[str]] = {
     "own_conviction_kinds": frozenset({"conviction_kinds"}),
 }

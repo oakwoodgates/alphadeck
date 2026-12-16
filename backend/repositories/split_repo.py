@@ -1,48 +1,11 @@
-"""The split list (migration 0052, split plan S1) — every version of every split, its as-of read, and the
-operator's verbs, each with a visible inverse (WB#1).
+"""The split list: every version of every split, its as-of read, and the operator's verbs, each with
+a visible inverse (WB#1).
 
-**The history read (S2, the public clock).** ``current_rows`` / ``as_of_rows(clock="public")``: a split counts
-from its OWN publication (``db.public_clock.split_versions_sql``), and a view reads its newest version.
-
-**The read.** ``latest_versions`` is the list's as-of read: the newest version of each logical split
-(``security_id, key_date``) with ``recorded_at <= known_at`` — and, given an ``asof``, ``valid_from <= asof``
-(publicly known by then) — the same latest-version pick as every bitemporal fact (``DISTINCT ON`` the natural
-key, ``recorded_at DESC, id DESC``). ``known_at`` defaults to the DATABASE clock (``clock_timestamp()``, the
-one-clock rule of ``db/clock.py``), so a version written a moment ago is never invisible to the next read.
-
-**The verbs** (each appends ONE version naming the operator, under a per-split advisory lock, and only when
-the caller names the CURRENT version — a stale click is refused, never applied over a newer decision):
-
-- ``confirm`` a needs-review split with one source's values (``sec`` or ``polygon``): its ratio and its
-  first session. A first session still ahead lands as ``announced`` (a split is never "in effect" before
-  its day). A date that differs from the key re-dates the split — still the same logical split, refused if
-  another live split of the same security already sits on that date. Inverse: ``revoke``.
-- ``confirm_steward`` a needs-review split with the steward's OWN values (decision D3, migration 0215: a ratio and
-  a first session neither source states — POM's ADR termination), citing a document (``cited_url``): the same
-  refusals as ``confirm``, plus the stored tape's verdict the caller read (``tape_why``), refused unless the
-  steward overrides it (``tape_override`` records that). ``value_source`` ``steward``. Inverse: ``revoke``.
-- ``add_steward`` a split NO source lists (framework completion F2-1, migration 0219: the action ``add``), from
-  exactly one SEC filing the detector could not place or one split-shaped jump with no split listed, with the
-  steward's cited values and the same tape check. Refused when the list already holds it: a version keyed on that
-  first session, a live split on it, or a live split of the same exact ratio within the nightly's merge window (so a
-  later system decision lands on the steward's row, never on a twin). Inverse: ``revoke`` (``reject`` while
-  announced).
-- ``reject`` a needs-review (or announced) split. Inverse: ``restore``.
-- ``revoke`` a confirmed split, whoever confirmed it. Inverse: ``restore``.
-- ``restore`` a rejected or revoked split to EXACTLY the state the reject/revoke replaced — the version
-  before it, re-appended (a rejected split goes back to review; a revoked one back to confirmed). A split the
-  SYSTEM set aside as a distribution (D2, ``is_auto_set_aside``) goes back to review with the evidence it carries,
-  whether it was born set aside (no version before it) or re-decided from review; the restored version names the
-  operator, so neither the backfill nor the nightly detector ever touches it again.
-
-**Evidence, not content (W6-1, migration 0216).** ``EVIDENCE_COLUMNS`` ride a version beside its content but are
-never compared: Massive.com's label (``polygon_adjustment_type``). A re-run whose only difference is the label is
-UNCHANGED, so no stored split is re-versioned for it; a version appended for another reason carries tonight's label,
-and every verb carries the label of the version it acts on.
-
-Value-free like every repository: what a split IS comes from the matcher (``domain/splits.py``) and the
-operator; this module stores and returns versions. The caller owns the transaction.
-"""
+``latest_versions`` is the as-of read (the newest version per ``security_id, key_date`` with
+``recorded_at <= known_at``, by default the database clock); ``current_rows`` and ``as_of_rows``
+also read the public clock. Each verb appends one version naming the operator, under a per-split
+advisory lock, only when the caller names the current version: ``confirm``, ``confirm_steward``,
+``add_steward``, ``reject``, ``revoke``, ``restore``."""
 
 from __future__ import annotations
 
@@ -74,11 +37,11 @@ from domain.splits import (
     same_ratio,
 )
 
-# D3 (migration 0215): the row carries the steward's own cited values (``domain.splits`` names the other three)
+# the row carries the steward's own cited values (``domain.splits`` names the other three)
 SOURCE_STEWARD = "steward"
 
 AUTHOR_BACKFILL = "system:backfill_splits"
-# S4 — the nightly detector (``pipeline/detect_splits.py``); its versions carry action ``detect`` (0061)
+# the nightly detector (``pipeline/detect_splits.py``); its versions carry action ``detect``
 AUTHOR_DETECT = "system:detect_splits"
 AUTHOR_OPERATOR = "operator"
 
@@ -123,7 +86,7 @@ CONTENT_COLUMNS: tuple[str, ...] = (
     "note",
     "valid_from",
     "valid_to",
-    # D3 (0215): the steward's citation and tape override — NULL on every system version, so a system re-run's
+    # the steward's citation and tape override: NULL on every system version, so a system re-run's
     # content compare is unchanged
     "cited_url",
     "tape_override",
@@ -298,13 +261,11 @@ def first_listed(
 def current_rows(
     conn: psycopg.Connection, *, tenant_id: UUID, security_ids: list[UUID]
 ) -> dict[UUID, list[dict[str, Any]]]:
-    """The split list's CURRENT reading on the PUBLIC clock (split plan S2): per security, the newest version
-    of each logical split, its ``recorded_at`` rewritten to the split's PUBLIC instant and the honest stamp
-    kept as ``ingested_at`` — exactly the rows the backtest's public mirror stores (``db.public_clock.
-    split_versions_sql``, the one builder both run). Ungated: a history view reads its own day's list from it
-    (``as_of_rows(clock="public")``) and converts its price bars with it (``domain.splits.on_view_scale``,
-    which needs the splits the STORE carries too, public or not by the view's day). An entry for EVERY
-    requested id (``[]`` when none)."""
+    """The split list's current reading on the public clock: per security, the newest version of
+    each split, ``recorded_at`` rewritten to its public instant and the stamp kept as
+    ``ingested_at``, the rows the backtest's public mirror stores
+    (``db.public_clock.split_versions_sql``). Ungated. An entry for every requested id (``[]`` when
+    none)."""
     out: dict[UUID, list[dict[str, Any]]] = {sid: [] for sid in security_ids}
     if not security_ids:
         return out
@@ -326,17 +287,10 @@ def as_of_rows(
     known_at: datetime,
     clock: Clock = "record",
 ) -> dict[UUID, list[dict[str, Any]]]:
-    """The split list as the CALL path reads it (split plan S2): per security, the newest version of each
-    logical split as the view knows it — the table's own columns only (no master join), every status, so
-    the replay mirror's twin (``replay.pit.ReplayPointInTimeData.split_events``) returns the same rows. An
-    entry for EVERY requested id (``[]`` when none), so "nothing listed" is memoized.
-
-    - ``clock="record"`` (the LIVE read): the newest version recorded by ``known_at`` (``DISTINCT ON`` the
-      natural key, ``recorded_at DESC, id DESC`` — the ``latest_versions`` pick).
-    - ``clock="public"`` (a HISTORY view): the newest version of each split PUBLIC by ``known_at`` — the
-      split's own publication (``db.public_clock``), never the day we added the row (``current_rows``,
-      gated). No valid-time gate on either clock: a reader decides by first session (``domain.splits``).
-    """
+    """The split list as the call path reads it: per security, the newest version of each split as
+    the view knows it (table columns only, every status). ``clock="record"``: recorded by
+    ``known_at``; ``clock="public"``: public by ``known_at`` (``current_rows``). No valid-time gate.
+    An entry for every requested id."""
     if clock == "public":
         current = current_rows(conn, tenant_id=tenant_id, security_ids=security_ids)
         return {
@@ -518,8 +472,8 @@ def confirm_options(v: SplitVersion) -> list[str]:
 
 
 def is_auto_set_aside(v: SplitVersion) -> bool:
-    """A split the SYSTEM set aside as a distribution (D2, ``domain.splits.distribution_reason``): ``rejected`` by
-    the backfill or the nightly detector — no system path writes ``rejected`` otherwise."""
+    """A split the system set aside as a distribution (``domain.splits.distribution_reason``):
+    ``rejected`` by a non-operator author."""
     return v.status == STATUS_REJECTED and v.author != AUTHOR_OPERATOR
 
 
@@ -630,14 +584,10 @@ def confirm_steward(
     today: date,
     author: str = AUTHOR_OPERATOR,
 ) -> SplitVersion:
-    """CONFIRM a needs-review split with the steward's own CITED values (decision D3): ``ratio_from`` old shares ->
-    ``ratio_to`` new shares, first trading on ``first_session``, as the document at ``cited_url`` states them.
-    The same refusals as ``confirm`` (unknown version, a stale card, not awaiting review, a re-date onto another
-    live split); then ``tape_why`` — why the stored tape at ``first_session`` does not support the values, read by
-    the caller (``None`` = it does) — is refused unless ``override_tape``. ``value_source`` ``steward``,
-    ``confirmed_via`` ``operator``; ``tape_override`` records whether the steward confirmed past the tape. ``note``
-    (the steward's) replaces the carried note when given. The evidence the split carried (both sources) rides on.
-    """
+    """Confirm a needs-review split with the steward's own cited values: ``ratio_from`` old shares
+    -> ``ratio_to`` new, first trading on ``first_session``, per ``cited_url``. The refusals of
+    ``confirm``, plus ``tape_why`` (the caller's tape verdict, ``None`` = it supports the values)
+    unless ``override_tape``. ``value_source`` ``steward``; ``tape_override`` is recorded."""
     v = _current(conn, version_id, tenant_id=tenant_id)
     if v.status != STATUS_NEEDS_REVIEW:
         raise SplitConflict(
@@ -714,10 +664,9 @@ def _refuse_a_listed_split(
     first_session: date,
     near_days: int,
 ) -> None:
-    """An add of a split the list already holds is refused: a version keyed on ``first_session`` (any status: act
-    on it), a LIVE split whose first session it is, or a LIVE split of the same exact ratio within ``near_days``
-    (the nightly's own merge window, ``pipeline.backfill_splits.match_stored``: a later system decision about the
-    split then lands on the steward's row, never on a twin)."""
+    """Refuse an add of a split the list already holds: a version keyed on ``first_session``, a live
+    split on that first session, or a live split of the same exact ratio within ``near_days`` (so a
+    later system decision lands on the steward's row, never on a twin)."""
     listed = latest_versions(conn, tenant_id=tenant_id, security_ids=[security_id])
     day = first_session.isoformat()
     for v in listed:
@@ -768,25 +717,11 @@ def add_steward(
     source_jump: Mapping[str, Any] | None = None,
     author: str = AUTHOR_OPERATOR,
 ) -> SplitVersion:
-    """ADD a split no source lists (framework completion F2-1): ``ratio_from`` old shares -> ``ratio_to`` new shares,
-    first trading on ``first_session``, as the document at ``cited_url`` states them — the first version of a new
-    logical split keyed on ``first_session``, action ``add``.
-
-    It starts from exactly one signal (D-F2a): ``source_filing`` — an unplaced SEC filing as the caller read it
-    (``accession``, ``form``, ``filed``, ``url``, ``passage``, ``document``, ``ratio_from`` / ``ratio_to`` when it
-    states one, ``reason``) — or ``source_jump`` (``step_date``, ``step``). Refusals: ``ValueError`` on a bad ratio, a
-    blank URL or not exactly one signal; ``LookupError`` for a security not on ``tenant_id``; then, under an advisory
-    lock on the security's adds and on the key, ``SplitConflict`` when the list already holds the split
-    (``_refuse_a_listed_split``, ``near_days``), or when ``tape_why`` (the stored tape's verdict the caller read,
-    ``None`` = it supports the values) is set and ``override_tape`` is not.
-
-    The version: ``announced`` when ``first_session`` is after ``today``, else ``confirmed``; ``confirmed_via``
-    ``operator``, ``value_source`` ``steward``, the URL, ``tape_override`` = the steward added past the tape; the
-    filing as its SEC side (its stated ratio, its reason as ``sec_abstain_reason``), no Massive.com side. ``note`` =
-    the steward's, else ``ADDED_NOTE`` plus the provenance. ``valid_from`` = the filing's day when that filing states
-    the same exact ratio and was filed before the first session, else the first session: never early.
-    Inverse: ``revoke`` (``reject`` while announced); ``restore`` returns it.
-    """
+    """Add a split no source lists: the first version of a new split keyed on ``first_session``,
+    action ``add``, from exactly one ``source_filing`` or ``source_jump``. ``ValueError`` on a bad
+    ratio, a blank URL or not one signal; ``LookupError`` for an unknown security; under advisory
+    locks, ``SplitConflict`` when ``_refuse_a_listed_split`` refuses or the tape check fails without
+    ``override_tape``. Inverse: ``revoke``."""
     if not cited_url:
         raise ValueError("cited values need a cited URL")
     if ratio_from <= 0 or ratio_to <= 0 or ratio_from == ratio_to:
@@ -905,7 +840,8 @@ def restore(
             f"only a rejected or revoked split can be restored (this one is {v.status})"
         )
     if is_auto_set_aside(v):
-        # D2: the system's set-aside goes back to review with its own evidence (it may have no version before it)
+        # the system's set-aside goes back to review with its own evidence (it may have no version
+        # before it)
         values = _carry(v, status=STATUS_NEEDS_REVIEW, confirmed_via=None)
     else:
         hist = history(conn, tenant_id=tenant_id, security_id=v.security_id, key_date=v.key_date)

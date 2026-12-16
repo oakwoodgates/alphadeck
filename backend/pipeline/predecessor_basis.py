@@ -1,15 +1,10 @@
-"""The "predecessor share basis" reading (S31 PR 2): a successor issuer whose predecessor's share counts the history
-holds out, read from the EDGAR cache on disk (never a request).
+"""The "predecessor share basis" reading: a successor issuer whose predecessor's share counts the
+history holds out, read from the EDGAR cache on disk (never a request).
 
-The fundamentals ingest joins a confirmed predecessor's share-denominated rows only when the companyfacts show one
-new share for one old (``ingest.edgar.lineage_facts.share_basis``). When they do not (``differs``) or cannot yet
-(``unproven``), the share history (the ``share_creep`` detector's input) starts at the succession, and a quiet data
-flag says why. This module re-runs that SAME pure judge on the cached documents the nightly parsed, so the flag and
-the ingest cannot disagree: the current CIK's and each predecessor's ``companyfacts/CIK<10>.json``.
-
-Nothing is judged without both documents on disk (no file says nothing). Each verdict is memoized per pair of file
-versions (mtime, size): a document is parsed again only after the nightly re-pulled it. Display only: nothing on the
-call path imports this module.
+It runs the same pure judge the fundamentals ingest uses
+(``ingest.edgar.lineage_facts.share_basis``) on the cached ``companyfacts`` documents, so the data
+flag and the ingest cannot disagree. Nothing is judged without both documents on disk. Each verdict
+is memoized per pair of file versions (mtime, size). Display only.
 """
 
 from __future__ import annotations

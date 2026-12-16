@@ -1,22 +1,9 @@
 """The indicator math, pure and stdlib only.
 
-**The warm-up rule.** A value at bar t is a pure function of exactly the L bars ending at t. Nothing is
-carried from bar to bar: a recursive indicator (EMA, Wilder's average, RSI, ATR, MACD) recomputes each bar's
-value from its own window of L bars, seeded with the simple mean of the first p values of that window and run
-forward to t. The same L bars therefore give the same float whether the caller passed 100 bars or 10,000,
-whatever the chart span, read bound or as-of.
-
-L = p + ceil(SEED_EFOLDS / -ln(1 - alpha)), with Wilder alpha = 1/p and EMA alpha = 2/(p + 1). After that
-many recursion steps the seed's weight is (1 - alpha)^(L - p) <= e^-SEED_EFOLDS, so the windowed value sits
-within e^-4 of the input range from the classic running recursion. RSI and ATR read a one-bar difference (a
-change, a true range), so their window holds one more bar than the recursion: L = 1 + p + ceil(...). MACD's
-signal line is an EMA of MACD values, each of which needs the slow EMA's window: L = slow L + signal L - 1.
-SMA and Bollinger read exactly p bars with ``math.fsum``; Bollinger uses the population standard deviation.
-
-A slot is ``None`` when fewer than L bars end at it, or when any bar in its window lacks an input the
-indicator reads (a missing close, high or low is never filled or guessed).
-
-Rounding happens once, in ``round_values``; every function here returns raw floats.
+The warm-up rule: a value at bar t is a pure function of exactly the L bars ending at t, so it reads
+the same whatever the span or as-of. A recursive indicator recomputes each bar from its own window,
+seeded with a simple mean, and L bounds the seed's weight by e^-SEED_EFOLDS. A slot is ``None`` when
+its window is short or lacks an input. Rounding happens once, in ``round_values``.
 """
 
 from __future__ import annotations
@@ -25,8 +12,8 @@ import math
 from collections.abc import Callable, Sequence
 from typing import TypeVar
 
-# The seed's weight after the recursion steps of one window is at most e^-SEED_EFOLDS. One named value; the
-# operator may tune it (plan ruling R2).
+# The seed's weight after the recursion steps of one window is at most e^-SEED_EFOLDS. One named
+# value, so it can be tuned in one place.
 SEED_EFOLDS = 4
 
 Value = float | None

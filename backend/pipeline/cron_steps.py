@@ -1,31 +1,9 @@
-"""The scheduled jobs' STATUS FILES: the reader for the steward's issue log (docs/OPERATIONS.md, "Issue log").
+"""Reader for the cron steps' status files, one ``<step>.json`` per step in ``data/cron_steps``.
 
-The cron sidecar (``scripts/daily_cron.sh``, ``note_step``) rewrites one ``<step>.json`` per scheduled step after
-every run of it, success included::
-
-    {"step": "signin_prune", "rc": 0, "at": "2026-12-14T03:41:07Z", "seconds": 2, "state": "ran"}
-
-in ``data/cron_steps``, beside the nightly's run artifacts (``data/cron_runs``). They are files, not database rows,
-on purpose: a step that failed because Postgres was down could not report into Postgres, and a killed process
-writes nothing itself (the shell that ran it does).
-
-``read_steps`` is pure file reads and FAIL-OPEN: a missing directory is an empty list, and a malformed,
-half-written or unreadable file is skipped, never raised. A temp file in flight (``.<step>.XXXXXX``) is never
-read. ``failing`` keeps the steps whose last exit was not 0 and is not one of the step's ``REFUSAL_CODES``
-(124 / 137: the step's ``timeout`` stopped it); ``refused`` keeps the ones that ended on a refusal code, for a
-quiet line. ``state`` is ``ran``, or ``off`` when a kill switch skipped the step (written with rc 0).
-
-``stale(steps, now)`` keeps the steps whose file is older than their cadence allows (``CADENCE``,
-``STALE_AFTER``). These are DISPLAY thresholds for the Admin page, not alarms: a pure reader cannot know the
-market calendar, so a nightly step gets a plain 5 days (a Thursday-night to Monday-night closure is exactly 4), a
-weekly one 9 days, the onboarding interval three intervals (at least 2 hours); a failure page and the boot's gated
-backup are never stale (their age means nothing), and neither is a step that is ``off``. ``now`` is the caller's:
-this module reads no clock.
-
-What the Admin Issues tab (``app/routers/admin_issues.py``) shows as open, also pure: ``open_failures`` (a failed
-``backup_boot`` is superseded by a later good ``backup``, and ``failure_page`` is never open: ``failed_alert``
-shows a failed one for ``FAILED_ALERT_DAYS``). Backup AGE is not judged here: the Overview's backup alarm reads
-the dump files themselves (``app.routers.admin._backup_alarm``).
+They are files, not rows, so a step that failed because Postgres was down can still report. Reads
+are fail-open: a missing directory is empty and a bad file is skipped. ``failing`` keeps nonzero
+exits that are not one of the step's ``REFUSAL_CODES``; ``refused`` keeps those. ``stale`` uses
+display thresholds per cadence, not alarms. ``now`` is the caller's: this module reads no clock.
 """
 
 from __future__ import annotations

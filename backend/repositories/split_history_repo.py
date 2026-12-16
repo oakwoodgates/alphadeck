@@ -1,8 +1,8 @@
-"""``security_split_history`` (migration 0067) — which companies have had their split history filled.
+"""``security_split_history``: which companies have had their split history filled.
 
-One row per (tenant, security): the S1 backfill's coverage (seeded), a newcomer the job filled
-(``pipeline/split_history.py``), or a ``pipeline.backfill_splits --apply`` run. OPERATIONAL state: a row is
-written once per fill and updated in place only when an incomplete fill is retried. The caller commits.
+One row per (tenant, security), from the initial backfill, a newcomer fill
+(``pipeline/split_history.py``) or a ``pipeline.backfill_splits --apply`` run. Operational state:
+written once per fill, updated in place only when an incomplete fill is retried. The caller commits.
 """
 
 from __future__ import annotations

@@ -1,64 +1,10 @@
-"""T2 — the RENAME RECOMMENDER: a nightly SPLICE PROBE of each symbol EDGAR now lists for a renamed name.
+"""The rename recommender: a nightly splice probe of each symbol EDGAR lists for a renamed name.
 
-THE GAP (MEASURED on prod 2026-10-16). T1's rename guard marks a stopped price tape ``renamed`` when EDGAR
-still lists the company but under symbols that include neither our ``ticker`` nor our ``price_symbol``
-(HLLK -> SDCO, BRR -> SVIA / SVIAW, BTAI -> BTAIQ, VRME -> OPNW). The repair is one master write — point
-``security_master.price_symbol`` at the new listing and the next pass re-pulls the full tape — but the old
-resolver (``pipeline/resolve_price_symbols.py``) cannot reach these: it is OTC-only, thin-history-gated,
-matches on the stale master name, and the cron never runs it. And ADOPTING EDGAR's symbol blind is unsafe:
-EDGAR lists every class side by side (SVIA is BRR's common stock, SVIAW its WARRANTS — x0.12 the price), so a
-wrong pick files another instrument's tape under the member (#4/#6).
-
-THE PROBE (operator Q7 = nightly). For every stopped price row T1 marks ``renamed`` (deduped by security),
-each candidate in its ``edgar_tickers`` is fetched ONCE through the ``PriceSource`` seam, into a THROWAWAY
-cache dir (the ``pipeline/repair_benchmark_bars.py`` pattern — the shared price cache is never touched), and
-spliced against OUR stored tape:
-
-- **overlap** = the dates both tapes carry a positive close on;
-- **ratio** = the MEDIAN of ``candidate close / stored close`` over those dates;
-- **verified** = ``overlap >= VERIFY_MIN_OVERLAP`` (5) AND ``|ratio - 1| <= VERIFY_MAX_DEVIATION`` (1%).
-
-A successor that IS our name carries our history under its new symbol, so its closes match ours to the
-cent (MEASURED: HLLK/SDCO 30 shared bars, median x1.0000; BRR/SVIA 30, x1.0000), while another class or
-another company does not (BRR/SVIAW 30 shared bars, median x0.121 — the warrants: REJECTED). The median makes
-one restated bar irrelevant; the overlap floor stops a three-bar coincidence from verifying.
-
-WHAT THIS IS, AND IS NOT:
-
-- **A pending RECOMMENDATION (#3).** The probe itself writes no row anywhere: its result rides the run
-  artifact, the cron's printed report and the Admin "Price feed repairs" panel, where the operator clicks
-  **Adopt** (``app/routers/admin_price_feed.py`` -> ``price_feed_repo.apply_change`` ->
-  ``master.set_price_symbol(basis="operator:adopt")``, with an exact Undo). Nothing reaches a detector or a
-  CallCard. The one automatic step is separate (``run_auto_adopt``, below): a name the company-list refresh
-  PINNED to its old ticker adopts SEC's new one only on the strict splice rule (``AUTO_ADOPT_MIN_OVERLAP``);
-  every other rename stays the operator's Adopt.
-- **Evidence beside the numbers (#6).** Each row carries EDGAR's current entity name, its ``formerNames``
-  and its item-5.03 8-Ks (where a name change is filed) — read by the ingest from the SAME cached
-  submissions as the stop classification (``NameResult.edgar_name`` / ``former_names`` /
-  ``name_change_filings``), so the evidence costs no fetch.
-- **Bounded cost.** ONE vendor request per distinct candidate symbol per pass (four renamed names, five
-  symbols tonight), and nothing at all on a pass with no renamed row. A ``--no-live`` pass never probes.
-- **Fail-open for the pass, loud for the operator.** A candidate whose fetch fails (a 404, a timeout) is
-  recorded with its ``error`` and is simply not verified; a fault reading our own tape fails the whole probe
-  into ``RenameProbe.error``, which the report prints loudly and the Admin panel shows — never an exception
-  into the cron.
-
-NEVER-PRICED NAMES (W4-1). An UNPRICEABLE row (no stored bar ever, neither closed nor renamed — Q8) whose
-EDGAR list holds a symbol other than our ticker / price symbol is probed beside the renamed rows
-(``unpriced_rows``), through the SAME one-fetch-per-symbol cache. The measured shape: an ADR member EDGAR
-files as "<name>/ADR" whose own symbol 404s at the vendor every night, while EDGAR's list for its CIK also
-carries the company's foreign ORDINARY line. It is not renamed (our ticker is in the list), so before this
-nothing looked at the other symbol. There is no stored tape to splice against, so a candidate is judged only
-by what the vendor serves (``bars``, ``last_bar``, ``error``) and by its LISTING CLASS (``listing_class``: an
-EDGAR name ending "/ADR" marks an ADR; otherwise a five-letter alphabetic OTC symbol ending Y reads ADR and
-one ending F a foreign ordinary — a naming CONVENTION, never proof; anything else is unknown).
-``recommended`` is the first candidate with bars, no error, a last bar fresh by the tape monitor's own rule
-and the member's own class mark (both unknown counts as the same): a CROSS-CLASS candidate is never
-recommended, because pricing an ADR card on the ordinary line puts its cap off by the ADS ratio once a share
-count exists. Adopting one anyway is the operator's explicit, confirmed click
-(``app/routers/admin_price_feed.py``, setting ``price_feed_cross_class_adopt``). The rows ride the artifact
-as ``rename_probe.unpriced`` beside ``rows``; ``run_auto_adopt`` reads ``rows`` only, so nothing here is
-ever applied automatically.
+Each candidate is fetched once into a throwaway cache and spliced against our stored tape: verified
+when the median close ratio over ``VERIFY_MIN_OVERLAP`` shared dates is within
+``VERIFY_MAX_DEVIATION`` of 1. Never-priced names are judged by vendor bars and listing class.
+Results are pending recommendations (invariant 10) for Admin; only ``run_auto_adopt`` applies
+anything, on a stricter rule.
 """
 
 from __future__ import annotations
@@ -83,26 +29,25 @@ if TYPE_CHECKING:  # the probe opens a connection; the pure core never needs psy
 
 # VERIFY_MIN_OVERLAP — the fewest shared dates a splice may be judged on: a week of sessions. Below it a
 # couple of coincidental closes could "match"; a genuine successor carries our whole recent history, so it
-# clears this by a wide margin (MEASURED 2026-10-16: 30 of 30 extracted dates for SDCO and SVIA).
+# clears this by a wide margin.
 VERIFY_MIN_OVERLAP = 5
 # VERIFY_MAX_DEVIATION — how far the median close ratio may sit from 1.0: one percent. The same issuer's
-# tape under its new symbol matches ours to float noise (MEASURED: SDCO / SVIA medians 1.000000, worst
-# single bar 0.9974); another class or company misses by an order of magnitude (SVIAW 0.121).
+# tape under its new symbol matches ours to float noise; another class or company misses by more.
 VERIFY_MAX_DEVIATION = 0.01
 # How much of an error message rides the artifact (the name-error convention)
 _MAX_ERROR = 300
 
-# THE AUTO-ADOPT RULE (the company-list refresh, 2026-10-24) — stricter than "verified": a name the refresh
-# PINNED to its old ticker (``system:rename-pin``) is adopted onto SEC's new ticker WITHOUT the operator only
-# when the splice shares at least AUTO_ADOPT_MIN_OVERLAP dates (a trading month, not a week) AND its median
-# ratio reads exactly x1.000 at the three decimals the report prints (the same issuer's tape matches ours to
-# float noise — MEASURED SDCO / SVIA medians 1.000000). Anything less stays the operator's Adopt on Admin.
+# THE AUTO-ADOPT RULE — stricter than "verified": a name the company-list refresh PINNED to its old
+# ticker (``system:rename-pin``) is adopted onto SEC's new ticker WITHOUT the operator only when the
+# splice shares at least AUTO_ADOPT_MIN_OVERLAP dates (a trading month, not a week) AND its median
+# ratio reads exactly x1.000 at the three decimals the report prints. Anything less stays the
+# operator's Adopt on Admin.
 AUTO_ADOPT_MIN_OVERLAP = 20
 
-# W4-1 — the LISTING-CLASS marks (``listing_class``). A naming convention, never proof: EDGAR appends "/ADR"
-# to the entity name of an ADR filer (the measured members read "<name> PLC/ADR", "<name> LTD/ADR"; the
-# older "<name> /ADR/" spelling is read the same), and the OTC market's fifth letter marks a five-letter
-# symbol's class (Y = an American depositary receipt, F = a foreign ordinary share).
+# The LISTING-CLASS marks (``listing_class``). A naming convention, never proof: EDGAR appends
+# "/ADR" to the entity name of an ADR filer ("<name> PLC/ADR"; the older "<name> /ADR/" spelling is
+# read the same), and the OTC market's fifth letter marks a five-letter symbol's class (Y = an
+# American depositary receipt, F = a foreign ordinary share).
 CLASS_ADR = "adr"
 CLASS_ORDINARY = "ordinary"
 _ADR_NAME = re.compile(r"/\s*ADR\s*/?\s*$")
@@ -215,10 +160,10 @@ class AutoAdoption:
 
 
 def listing_class(symbol: str | None, name: str | None = None) -> str | None:
-    """The class mark of one listing (W4-1): ``"adr"``, ``"ordinary"`` or ``None`` (unknown — never
-    guessed). An EDGAR entity ``name`` ending "/ADR" (or "/ADR/") marks an ADR; otherwise a five-letter
-    alphabetic OTC ``symbol`` ending Y reads ADR and one ending F a foreign ordinary. A convention, labeled
-    as one wherever it is shown. Pure."""
+    """The class mark of one listing: ``"adr"``, ``"ordinary"`` or ``None`` (unknown — never
+    guessed). An EDGAR entity ``name`` ending "/ADR" (or "/ADR/") marks an ADR; otherwise a
+    five-letter alphabetic OTC ``symbol`` ending Y reads ADR and one ending F a foreign ordinary. A
+    convention, labeled as one wherever it is shown. Pure."""
     if name and _ADR_NAME.search(name.strip().upper()):
         return CLASS_ADR
     s = (symbol or "").strip().upper()
@@ -232,10 +177,10 @@ def listing_class(symbol: str | None, name: str | None = None) -> str | None:
 
 @dataclass(frozen=True)
 class UnpricedCandidate:
-    """One other symbol EDGAR lists for a NEVER-PRICED name, as the probe fetched it (W4-1): what the vendor
-    serves under it (``bars`` and the newest, ``last_bar``) or the fetch ``error``, and its ``listing_class``
-    mark. There is no stored tape to splice against, so ``to_json`` carries the probe-candidate shape with
-    ``verified`` False, no overlap and no ratio — the Admin panel renders both lists with one model.
+    """One other symbol EDGAR lists for a never-priced name, as fetched: vendor ``bars``,
+    ``last_bar`` or the fetch ``error``, and its ``listing_class``. ``to_json`` uses the
+    probe-candidate shape with ``verified`` False and no overlap or ratio, so Admin renders both
+    lists with one model.
     """
 
     symbol: str
@@ -259,11 +204,9 @@ class UnpricedCandidate:
 
 @dataclass(frozen=True)
 class UnpricedRecommendation:
-    """One never-priced name's probe (W4-1): who it is (``security_id``), what EDGAR lists and calls it,
-    the member's own class mark (``member_class``, from our ticker and EDGAR's entity name), each other
-    symbol's fetch, and ``recommended`` — the first candidate with bars, no error, a fresh last bar and the
-    member's class (``None`` = none qualifies; a cross-class candidate never does, and the operator may
-    still adopt one with the explicit class confirm)."""
+    """One never-priced name's probe: EDGAR's symbols and name, the member's own class mark, each
+    other symbol's fetch, and ``recommended`` (``recommend_unpriced``; ``None`` when none
+    qualifies)."""
 
     security_id: UUID
     ticker: str | None
@@ -287,11 +230,10 @@ class UnpricedRecommendation:
 
 @dataclass
 class RenameProbe:
-    """One pass's rename-probe outcome. ``evaluated`` = the probe ran (a live pass whose stored-tape read
-    succeeded — including the common night with nothing to probe); ``error`` = why it did not, on a live
-    pass; ``fetches`` = vendor requests made (the Q7 cost, one per distinct candidate symbol, across both
-    lists). ``auto_adopted`` / ``auto_adopt_error`` — what ``run_auto_adopt`` did with tonight's rows.
-    ``unpriced`` (W4-1) — the never-priced names probed beside the renamed ``rows``."""
+    """One pass's rename-probe outcome. ``evaluated``: the probe ran (including a night with nothing
+    to probe); ``error``: why it did not; ``fetches``: vendor requests, one per distinct symbol
+    across both lists. ``auto_adopted`` / ``auto_adopt_error``: what ``run_auto_adopt`` did.
+    ``unpriced``: the never-priced names probed beside the renamed ``rows``."""
 
     evaluated: bool = False
     rows: tuple[RenameRecommendation, ...] = ()
@@ -309,8 +251,8 @@ class RenameProbe:
         return {r.security_id: r for r in self.unpriced}
 
     def payload(self) -> dict:
-        """The run artifact's ``rename_probe`` key (ONE nested object, beside the flat split keys). Readers
-        use ``.get``: an artifact written before T2 lacks it and reads as "not probed", never an alarm.
+        """The run artifact's ``rename_probe`` key (one nested object). Readers use ``.get``: an
+        artifact without it reads as "not probed", never an alarm.
         """
         return {
             "rename_probe": {
@@ -373,10 +315,8 @@ def judge(symbol: str, bars: Sequence[Mapping], stored: Mapping[date, float]) ->
 
 
 def renamed_rows(results: Iterable) -> list[tuple]:
-    """``[(StaleTape, NameResult | None)]`` — every stopped PRICE row marked ``renamed`` across the pass's
-    thesis results, deduped by security (first seen wins), each paired with that security's ingest result
-    (the EDGAR evidence rides it). A renamed row with no EDGAR symbol to probe is skipped (it cannot be
-    one — the guard needs a non-empty list — but a malformed row must not crash the pass)."""
+    """``[(StaleTape, NameResult | None)]``: every stopped price row marked ``renamed`` with EDGAR
+    symbols, deduped by security (first seen wins), paired with that security's ingest result."""
     out: list[tuple] = []
     seen: set[UUID] = set()
     for r in results:
@@ -413,12 +353,10 @@ def unpriced_candidates(s, name) -> tuple[str, ...]:
 
 
 def unpriced_rows(results: Iterable) -> list[tuple]:
-    """``[(StaleTape, NameResult | None)]`` — W4-1: every stopped PRICE row that is UNPRICEABLE (no stored
-    bar ever, neither closed nor renamed) and NOT acknowledged, whose EDGAR list holds a symbol other than
-    our ticker / price symbol (``unpriced_candidates``), across the pass's thesis results — deduped by
-    security (first seen wins, the ``renamed_rows`` shape), each paired with that security's ingest result
-    (EDGAR's entity name, which marks an ADR filer, rides it). An acknowledged name is the operator's
-    "keep it, unpriced" and is never probed; a row EDGAR lists nothing else for has nothing to probe.
+    """``[(StaleTape, NameResult | None)]``: every stopped price row that is unpriceable, not
+    acknowledged, and has another EDGAR symbol to probe (``unpriced_candidates``), deduped by
+    security as ``renamed_rows``. An acknowledged name is the operator's "keep it, unpriced" and is
+    never probed.
     """
     out: list[tuple] = []
     seen: set[UUID] = set()
@@ -444,9 +382,10 @@ def recommend_unpriced(
     asof: date,
     stale_days: int,
 ) -> str | None:
-    """The first candidate a never-priced name may be pointed at on the probe's word (W4-1): bars served,
-    no fetch error, a last bar the tape monitor would NOT call stale on ``asof``, and the member's own class
-    mark (both unknown counts as the same). A cross-class candidate is never recommended. Pure."""
+    """The first candidate a never-priced name may be pointed at on the probe's word: bars served,
+    no fetch error, a last bar the tape monitor would NOT call stale on ``asof``, and the member's
+    own class mark (both unknown counts as the same). A cross-class candidate is never recommended.
+    Pure."""
     for c in candidates:
         if c.error or c.bars <= 0 or c.last_bar is None:
             continue
@@ -492,13 +431,13 @@ def run_rename_probe(
     source_factory: Callable[[Path], PriceSource] | None = None,
     stale_days: int = _DEFAULT_STALE_DAYS,
 ) -> RenameProbe:
-    """The nightly unit: collect the renamed rows and (W4-1) the never-priced ones, read our stored tapes
-    for the renamed rows only (its own ``read_only`` connection — an unpriced row has no tape, so a night
-    with none renamed opens no connection), fetch each distinct candidate ONCE into a throwaway cache shared
-    by both lists, judge. FAIL-OPEN for the pass (see the module docstring). ``source_factory`` builds the
-    ``PriceSource`` over the throwaway dir (tests inject a fake; default Yahoo with the member range);
-    ``stale_days`` is the tape monitor's threshold (``Settings.tape_stale_days``), which a never-priced
-    name's candidate must be fresh under to be recommended."""
+    """The nightly unit: probe the renamed and never-priced rows, fetching each distinct candidate
+    once.
+
+    Only renamed rows open a (read-only) connection, for their stored tapes. A fault reading the
+    tapes is returned in ``RenameProbe.error``, never raised. ``source_factory`` builds the
+    ``PriceSource`` over the throwaway dir (default Yahoo); ``stale_days`` is the tape monitor's
+    freshness threshold."""
     if not allow_live:
         return RenameProbe()
     t0 = clock()
@@ -643,24 +582,11 @@ def run_auto_adopt(
     allow_live: bool,
     connect: Callable[[], psycopg.Connection],
 ) -> RenameProbe:
-    """AUTO-ADOPT the new SEC ticker for tonight's PINNED renamed names — the company-list refresh's hand-off
-    to the stale-tape machinery. Only a probed row whose ingest result says it is priced under the refresh's
-    pin (``pinned_ids(results)``) is looked at — a night without one returns ``probe`` UNCHANGED and opens no
-    connection. Such a row qualifies only when ALL hold (re-read from the master, never trusted from the
-    result):
+    """Adopt SEC's new ticker for tonight's pinned renamed names (basis ``system:auto-adopt``).
 
-    1. its master ``price_symbol`` is the refresh's PIN to the old ticker (``system:rename-pin``) and that pin
-       is still the name's STANDING repair (nobody moved the master since — the operator's own Set wins);
-    2. the candidate it adopts is the master's CURRENT ticker (SEC's new one), and that splice meets the strict
-       rule (``auto_adoptable``: >= 20 shared bars, x1.000);
-    3. the name was never auto-adopted before — an auto-adopt the operator UNDID is their decision, never
-       re-applied by the next night (the recommendation stays on Admin for a manual Adopt).
-
-    The write is the EXISTING Adopt path (``price_feed_repo.apply_change``, action ``adopt``, author
-    ``system:auto-adopt``) — recorded with the master's prior and new values, shown on Admin as adopted
-    automatically, undone exactly by its Undo. Each adoption commits on its own; a fault rides the row's
-    ``error`` (or ``auto_adopt_error`` for the whole step), never an exception into the pass. A ``--no-live``
-    pass, an unevaluated probe or a night with no renamed row does nothing (and opens no connection).
+    A row qualifies only when, re-read from the master, the rename pin is still the standing repair,
+    the current ticker passes ``auto_adoptable``, and the name was never auto-adopted (an Undo
+    sticks). Faults ride ``error`` or ``auto_adopt_error``, never an exception.
     """
     if not allow_live or not probe.evaluated or not probe.rows:
         return probe
@@ -741,9 +667,8 @@ def run_auto_adopt(
 
 
 def describe(rec: RenameRecommendation) -> str:
-    """The one-line splice summary the cron report and a page share: the verified successor (or why none
-    is), e.g. ``"splice-verified SDCO (30 shared bars, x1.000, bars to 2026-10-15) — Adopt on the Admin
-    page"``."""
+    """The one-line splice summary the cron report and a page share: the verified successor, or why
+    no candidate verified."""
     best = next((c for c in rec.candidates if c.verified), None)
     if best is not None:
         to = f", bars to {best.last_bar.isoformat()}" if best.last_bar else ""
@@ -767,10 +692,9 @@ _MEMBER_WORDS = {CLASS_ADR: "an ADR", CLASS_ORDINARY: "a foreign ordinary"}
 
 
 def describe_unpriced(rec: UnpricedRecommendation) -> str:
-    """The one-line summary of a never-priced name's probe (W4-1) the cron report prints beside its
-    UNPRICEABLE row, e.g. ``"EDGAR also lists TKAAF — TKAAF: 480 bars to 2026-11-24, foreign ordinary (OTC
-    naming convention) while the member is an ADR: cross-class, Adopt only with the class confirm (Admin
-    page)"`` or ``"EDGAR also lists TKMMN — Adopt TKMMN on the Admin page (30 bars to 2026-11-24)"``.
+    """The one-line summary of a never-priced name's probe that the cron report prints beside its
+    unpriceable row: the recommended symbol, or each candidate's bars and class, flagging
+    cross-class ones.
     """
     head = "EDGAR also lists " + ", ".join(c.symbol for c in rec.candidates)
     best = next((c for c in rec.candidates if c.symbol == rec.recommended), None)

@@ -1,20 +1,10 @@
-"""EDGAR full-text search (EFTS) — the deterministic discovery enumerator (Slice 1).
+"""EDGAR full-text search (EFTS): the deterministic discovery enumerator.
 
-Queries ``efts.sec.gov`` for every US filer whose filings mention a thesis's keywords and returns distinct
-**CIKs** (+ the current name / ticker). DETERMINISTIC (an index query — re-running returns the same set),
-CIK-keyed (no ticker-guessing, no rebrand/DBA problem — the CIK is the stable identity), and FREE. Discovery
-only PROPOSES — the resolver + EXACT CIK membership decide (INVARIANT #11); nothing here sources a number (#3).
-
-The precision filter (``>=2`` distinct keywords OR ``>=1`` SIGNAL keyword) drops the abbreviation-collision
-noise (a miner that says "DMT" once, a retailer that says "LSD" once, a utility that says "MDMA") while keeping
-the on-thesis names, which mention MANY of a theme's terms. A bake-off measured the separation: real names hit
-5-11 keywords, collision noise hits one. The filter is FREE + deterministic — no LLM classifier.
-
-Reaches EFTS through the existing ``EdgarClient`` (cache-first, polite, declared User-Agent). The keyword set is
-supplied by the caller (a fixed list now; the per-thesis LLM keyword-gen is Slice 2).
-
-The per-keyword pagination cap is PER TIER (``discover``): collision-prone BROAD terms enumerate SHALLOW,
-discriminating SIGNAL terms enumerate DEEP — one loop, one cap site, the cap chosen per keyword.
+Queries ``efts.sec.gov`` for every US filer whose filings mention a thesis's keywords (supplied by
+the caller) and returns distinct CIKs with the current name and ticker. CIK-keyed, so no ticker
+guessing. Discovery only PROPOSES; the resolver and exact CIK membership decide (invariant 11).
+Reaches EFTS through the ``EdgarClient``. The per-keyword pagination cap is PER TIER: BROAD terms
+enumerate shallow, SIGNAL terms deep (``discover``).
 """
 
 from __future__ import annotations
@@ -100,25 +90,18 @@ class DiscoveryDegraded(DiscoveryUnavailable):
 
 
 class EftsErrorBody(InvalidBody):
-    """EFTS answered 2xx with a body that is NOT a search-results page — MEASURED 2026-10-23, an intermittent
-    SEC-side fault: ``{"errorType": "ConnectionError", "errorMessage": "getaddrinfo EBUSY ...", ...}`` with no
-    ``hits``. Read with ``.get`` defaults it looked like a real zero-hit page, so page 0 filed a live term
-    under ``empty_terms`` and a deep page silently dropped its companies (#9), while coverage read 100%.
-    Raising it makes the page FAIL: ``discover``'s ``_safe`` counts it, the retry pass retries it once, and a
-    page still bad lands in ``failed_terms`` / ``DiscoveryDegraded`` — never ``empty_terms``. An
-    ``InvalidBody``, so the ``EdgarClient`` never caches it and treats an old cached copy as a miss.
+    """EFTS answered 2xx with a body that is NOT a search-results page (an SEC-side error reply). It
+    makes the page FAIL, so it is retried and then reported in ``failed_terms`` /
+    ``DiscoveryDegraded``, never read as a zero-hit page. An ``InvalidBody``, so the ``EdgarClient``
+    never caches it.
     """
 
 
 def _check_efts_page(doc: Any) -> None:
-    """A valid EFTS page is a JSON object with a ``hits`` object whose ``hits`` is a list (possibly empty:
-    a real zero-hit page is valid, and stays ``empty_terms``) and whose ``total`` is an object with an int
-    ``value``. Anything else raises ``EftsErrorBody``.
-
-    ``total`` is required because pagination reads it: a page with hits but no total used to read total 0,
-    so its deeper pages were never fetched and nothing said so (the same silent-drop class as the error
-    reply). MEASURED read-only on prod 2026-10-23: all 1,691 cached EFTS pages carry ``hits.total`` as an
-    object with an int ``value``, so the rule rejects no real page.
+    """A valid EFTS page is a JSON object with a ``hits`` object whose ``hits`` is a list (possibly
+    empty: a real zero-hit page is valid, and stays ``empty_terms``) and whose ``total`` is an
+    object with an int ``value``. Anything else raises ``EftsErrorBody``. ``total`` is required
+    because pagination reads it: a missing total would silently skip the deeper pages.
     """
     if not isinstance(doc, dict):
         raise EftsErrorBody(f"EFTS reply is not a JSON object ({type(doc).__name__})")
@@ -185,15 +168,10 @@ class DiscoveryCoverage:
 
 @dataclass
 class DiscoveryRun:
-    """``discover``'s result: the enumerated universe + the run's own honesty report. ``capped_terms`` names
-    every keyword whose EFTS total exceeded ITS tier's hit-cap (SIGNAL deep / BROAD shallow) — pages beyond
-    the cap were NOT enumerated, so a name surfacing only that deep is invisible this run (#9 rule 4: the cap
-    is a pathology backstop, and hitting it goes on the record, never silent). One flat, input-ordered list
-    regardless of tier: the term-chip marker renders per term inside its own tier list, so a capped SIGNAL
-    term and a capped BROAD term each surface independently. ``empty_terms`` is the zero-hit counterpart: a
-    keyword whose page-0 came back with NO hits at all — a dead seed that placed no names, recorded so it is
-    never silently discarded (#9). Only a VALID search-results page with zero hits counts: an error reply
-    (``EftsErrorBody``) is a FAILED page, retried and then reported in ``coverage.failed_terms``."""
+    """``discover``'s result: the enumerated universe + the run's own honesty report.
+    ``capped_terms`` (input order, all tiers) names every keyword whose EFTS total exceeded its
+    tier's cap: deeper pages were not enumerated. ``empty_terms`` names every keyword whose valid
+    page 0 had no hits (an error reply is a failed page, in ``coverage.failed_terms``)."""
 
     filers: dict[str, Filer]
     coverage: DiscoveryCoverage
@@ -221,15 +199,9 @@ def _parse_display(display_name: str) -> tuple[str, str | None]:
 def _pair_hit(src: dict[str, Any]) -> list[tuple[str, str, str | None]]:
     """Pair ONE hit's CIKs with their OWN display names -> ``[(cik, name, ticker)]``.
 
-    A joint filing (merger 425/S-4, tender offer SC TO, SC 13D/G, parent+subsidiary co-registrants,
-    spinoff distributions) lists SEVERAL entities: ``_source.ciks`` and ``_source.display_names`` are
-    parallel arrays, one entry per entity, and every display string embeds its own CIK
-    (``"NAME  (TKR)  (CIK 0001234567)"``). The join is by that EMBEDDED CIK — self-validating and
-    order-proof — with the parallel index as fallback only for a display that names no CIK at all. A CIK
-    with no verified display gets NO label (name ``""`` / ticker ``None``), never another entity's:
-    stamping ``display_names[0]`` across all of a filing's CIKs is exactly how merger counterparties
-    swapped identities (KLAC↔LRCX, SIMO↔MXL — the misbind class). Labels are display-only; every CIK is
-    still emitted regardless of labeling (#9 — recall never hangs on a parse).
+    The join is by the CIK each display string embeds, with the parallel index as fallback only for
+    a display that names no CIK. A CIK with no verified display gets no label (``""`` / ``None``),
+    never another entity's. Every CIK is emitted.
     """
     ciks = src.get("ciks", [])
     displays = src.get("display_names") or []
@@ -300,16 +272,10 @@ def _extract_hit_meta(src: dict[str, Any]) -> tuple[str | None, str | None, str 
 def _fetch_page(
     client: _JsonClient, keyword: str, frm: int
 ) -> tuple[list[tuple[str, str, str | None]], int, int]:
-    """Fetch ONE EFTS page (``&from=frm``) for ``keyword`` -> ``(rows, total, page_size)``. Each row is
-    ``(cik, name, ticker)`` (carrying additive ``form`` / ``file_date`` / ``accession`` attributes), paired PER
-    ENTITY by ``_pair_hit`` (a joint filing's counterparty never wears this filer's label); ``total`` is EFTS's
-    reported hit count; ``page_size`` is this page's hit count (0 = past the end). Cache-first via
-    ``client.get_json`` with the SAME ``cache_key`` as the sequential walk, so the parallel fan-out reuses the
-    same cached pages.
-
-    The body is VALIDATED first (``_check_efts_page``): an error reply raises ``EftsErrorBody`` — the
-    client rejects it before its cache write (and treats a cached copy as a miss), and the page is checked
-    again here, so no client (a fake included) can hand the parse below an unvalidated body.
+    """Fetch ONE EFTS page (``&from=frm``) for ``keyword`` -> ``(rows, total, page_size)``. Rows are
+    ``_HitRow`` values paired per entity by ``_pair_hit``; ``total`` is EFTS's reported hit count;
+    ``page_size`` is this page's hit count (0 = past the end). The body is validated by the client
+    and again here, so no client (a fake included) can hand the parse an unvalidated body.
     """
     q = urllib.parse.quote(f'"{keyword}"')
     data = client.get_json(
@@ -369,11 +335,8 @@ def _merge_rows(
     uni: dict[str, Filer], keyword: str, rows: list[tuple[str, str, str | None]]
 ) -> None:
     """Union one page's rows into the CIK->Filer map: a new CIK seeds a Filer, an existing one adds the
-    keyword; a MISSING label (an unlabeled multi-CIK row) is filled by the first labeled sighting, and a
-    present label is never overwritten (first-verified-seen — deterministic under the fixed merge order).
-    Order-independent on the CIK SET + the keyword tagging (what the precision filter scores); the label is
-    best-effort DISPLAY for the un-placeable tail — placeable CIKs are relabeled from the MASTER row they
-    bind to (bind-then-label, ``workbench.discovery.run_discovery``).
+    keyword; a missing label is filled by the first labeled sighting and a present one is never
+    overwritten (deterministic under the fixed merge order). Also tallies forms and sample filings.
     """
     for row in rows:
         cik, name, ticker = row
@@ -418,11 +381,9 @@ def _merge_rows(
 def ciks_for_keyword(
     client: _JsonClient, keyword: str, *, hit_cap: int = 1000
 ) -> dict[str, tuple[str, str | None]]:
-    """``{cik: (name, ticker)}`` for the US filers whose filings mention ``keyword`` — the SEQUENTIAL per-keyword
-    walk, kept as the determinism reference for the parallel ``discover``. Paginated (``&from=N``), CAPPED at
-    ``hit_cap`` filing-hits — a pathological-keyword BACKSTOP, not a recall limiter (on-thesis filers file
-    repeatedly and hit several keywords, so they surface early / under signal keywords; a low cap silently drops
-    real names that surface deep — measured in the Slice-1 gate). The CIK is read from ``_source.ciks``.
+    """``{cik: (name, ticker)}`` for the US filers whose filings mention ``keyword``: the SEQUENTIAL
+    walk, kept as the determinism reference for the parallel ``discover``. Paginated, capped at
+    ``hit_cap`` filing-hits as a pathological-keyword backstop, not a recall limiter.
     """
     out: dict[str, tuple[str, str | None]] = {}
     frm = 0
@@ -453,39 +414,11 @@ def discover(
     max_workers: int = 8,
     degraded_ratio: float = 0.05,
 ) -> DiscoveryRun:
-    """Run EFTS over the keyword set and union the distinct CIKs, each tagged with which keywords hit it — the
-    RAW universe (high recall, PRE-filter; call ``precision_filter`` / ``classify`` on ``.filers`` next) plus
-    the run's own honesty report (``.coverage`` + ``.capped_terms``).
-
-    PARALLEL but rate-bounded: the per-keyword pages fan out over a ``max_workers`` thread pool, yet every
-    ``get_json`` funnels through the ONE shared ``EdgarClient`` -> the ONE ``RateLimiter`` (the SEC fair-access
-    budget is GLOBAL, not per-request), so concurrency removes the per-request-latency serialization WITHOUT
-    exceeding the limit. Two phases: (A) page 0 of every keyword -> read ``total`` + the real ``page_size``;
-    (B) fan out all remaining offsets. ``ThreadPoolExecutor.map`` yields in INPUT order, so the merge order is
-    fixed run-to-run; the CIK set + keyword tagging are order-independent -> identical to the sequential walk
-    (``ciks_for_keyword``, the gate's determinism reference — with the same per-keyword cap).
-
-    THE CAP IS PER TIER — SIGNAL deep, BROAD shallow. Every keyword enumerates to ``hit_cap``, except the
-    keywords in ``broad`` (the caller's SUBSET of ``keywords`` to enumerate shallow), which enumerate to
-    ``broad_hit_cap``; ``broad_hit_cap=None`` means "the same as ``hit_cap``" — the single-cap behavior, so a
-    caller that passes neither is byte-identical to before. Why: a BROAD term is collision-prone (a short
-    generic token hits thousands of unrelated filers whose deep pages are nearly all noise, and a hit only
-    corroborates — VERIFY, never places), while a SIGNAL term is a discriminating operator seed whose hit
-    PLACES a name — a real name surfacing deep under a seed is exactly what a low cap silently dropped. A
-    measured large draft showed per-tier capping keeps the placed-recall of a high global cap with far less
-    verify noise. Still ONE loop and ONE cap site (``_offsets_for``) — merge order, coverage, the retry pass,
-    and the run-wide degraded ratio are untouched; only the number each keyword is bounded by differs. The
-    tier split is the caller's (``workbench.discovery.run_discovery`` sends a term stored in both tiers DEEP —
-    recall-first). HITTING either cap is recorded per keyword (``capped_terms`` + a WARNING naming the cap
-    that applied), never silent.
-
-    COMPLETENESS-OR-FAIL (the reliability contract): a page that fails AFTER ``polite_get``'s retries is
-    logged (keyword + offset) and skipped, then given ONE retry pass at the end — same client, same rate
-    limiter, the same global politeness budget (a recovered page-0 also owes its never-enumerated deep pages;
-    they are fetched inside the same pass). The retry reduces the failure FREQUENCY only; the failure MODE
-    stays loud (#9 rule 5): if the still-failed fraction exceeds ``degraded_ratio`` the run raises
-    ``DiscoveryDegraded`` (with post-retry counts), and a within-tolerance gap rides ``coverage`` onto the
-    draft report — a run that couldn't fetch part of the universe NEVER presents itself as the whole.
+    """Union the distinct CIKs EFTS returns for the keywords, each tagged with the keywords that hit
+    it (pre-filter), plus the run's honesty report. Pages fan out through the one shared client in
+    input order. Keywords in ``broad`` are capped at ``broad_hit_cap`` (``None`` = ``hit_cap``),
+    others at ``hit_cap``. Failed pages get one retry pass; past ``degraded_ratio`` it raises
+    ``DiscoveryDegraded``.
     """
     kws = list(dict.fromkeys(k for k in keywords if k))  # de-dup, preserve order, drop blanks
     if not kws:
@@ -626,25 +559,18 @@ def discover(
 
 def precision_filter(filers: dict[str, Filer], *, signal: Iterable[str]) -> dict[str, Filer]:
     """Keep a filer iff it hit ``>=2`` DISTINCT keywords OR ``>=1`` SIGNAL keyword — dropping the
-    abbreviation-collision noise while keeping the on-thesis names. (Gate-2 Check 1 scans what this DROPS for
-    real on-thesis names, since a false NEGATIVE is silent.) The richer ``classify`` adds the VERIFY tier so a
-    real-but-low-signal adjacent isn't silently lost."""
+    abbreviation-collision noise while keeping the on-thesis names. ``classify`` adds the VERIFY
+    tier so a low-signal adjacent name is not silently lost."""
     sig = set(signal)
     return {cik: f for cik, f in filers.items() if len(f.keywords) >= 2 or (f.keywords & sig)}
 
 
 @dataclass
 class Discovery:
-    """The classified EFTS universe as ``security_id``s, by tier (the resolver placed each by exact CIK
-    membership — INVARIANT #11, the cleanest form).
-
-    - ``placed`` — high-confidence: in-master AND hits >=1 SIGNAL (a seed — an operator-specified compound).
-    - ``verify`` — LOWER-confidence (in-master, no signal, hits >=1 BROAD keyword — any count): the broad-only
-      adjacents (ALKS/JUNS/PRTG-class) surfaced for the operator to promote, NEVER mixed into ``placed`` (an
-      LLM-driven broad match auto-treated as on-thesis is the homonym/corroboration trap; discovery proposes,
-      the operator decides — #11).
-
-    A filer not in the master is omitted (foreign / no US ticker -> the LLM tail-sweep's job)."""
+    """The classified EFTS universe as ``security_id``s by tier, placed by exact CIK membership
+    (invariant 11). ``placed``: in-master and hit >=1 SIGNAL keyword. ``verify``: in-master, no
+    signal, hit >=1 BROAD keyword; surfaced for the user to promote, never mixed into ``placed``.
+    A filer not in the master is omitted."""
 
     placed: dict[str, UUID]  # cik -> security_id
     verify: dict[str, UUID]  # cik -> security_id
@@ -657,22 +583,10 @@ def classify(
     signal: Iterable[str],
     broad: Iterable[str],
 ) -> Discovery:
-    """Classify discover()'d filers into the PLACED / VERIFY tiers, using the keyword tiers + the resolved
-    in-master ids (``master.ids_for_ciks``). Only in-master CIKs are placeable; a not-in-master on-thesis name
-    is the tail-sweep's job (Slice 3/4), omitted here.
-
-    PLACED = in-master AND hits >=1 SIGNAL (a seed — an operator-specified compound). VERIFY = in-master AND no
-    signal AND hits >=1 BROAD keyword (ANY broad-only count, 1 or more) — surfaced lower-confidence, kept
-    SEPARATE from placed so an LLM-driven broad match never auto-places (#11: discovery proposes, the operator
-    decides).
-
-    SEEDS-ONLY-PLACE (the deterministic-PLACED rule): SIGNAL is the operator's seeds alone, so PLACED means
-    exactly "hit a compound the operator specified" — DETERMINISTIC run-to-run (fixed seeds x deterministic
-    EFTS) and clean. The OLD ">=2 distinct keywords -> PLACED" clause was dropped: with an LLM-PROPOSED broad
-    set it placed corroborated names NON-deterministically (PLACED swung 96->184 on the same seeds across runs)
-    for a +3 answer-key gain those names already had in VERIFY. Broad corroboration is a real signal — it
-    belongs in "show me these" (VERIFY, visible + operator-promotable), NOT "auto-trust these" (PLACED),
-    precisely because it is LLM-driven. Nothing is dropped; the split moves from PLACED to VERIFY.
+    """Classify discovered filers into PLACED / VERIFY using the keyword tiers and the resolved
+    in-master ids; not-in-master CIKs are omitted. PLACED = hit >=1 SIGNAL keyword (the user's
+    seeds), so it is deterministic run-to-run. VERIFY = no signal, hit >=1 BROAD keyword, any count.
+    Broad keywords may be model-proposed, so a broad-only match never auto-places (invariant 11).
     """
     sig, brd = set(signal), set(broad)
     placed: dict[str, UUID] = {}
@@ -680,7 +594,7 @@ def classify(
     for cik, f in filers.items():
         sid = in_master_ids.get(cik)
         if sid is None:
-            continue  # not in the master -> not placeable here (the tail-sweep covers the foreign tail)
+            continue  # not in the master -> not placeable here
         if f.keywords & sig:  # >=1 SEED (operator-specified compound) -> high-confidence PLACED
             placed[cik] = sid
         elif f.keywords & brd:  # broad-only (any count, LLM-driven) -> VERIFY, never auto-placed
@@ -755,13 +669,10 @@ def _phrase_hit(hit: Any) -> PhraseHit | None:
 def search_company_phrase(
     client: _JsonClient, phrase: str, cik: str, *, keep: int = _PHRASE_HITS_KEPT
 ) -> PhraseSearch:
-    """Where the exact ``phrase`` appears in the filings of the company ``cik``: ONE EFTS request (the first page
-    only), through ``client`` (the one ``EdgarClient``: its declared User-Agent, its cache, the shared SEC
-    budget). No date filter: each hit carries its filing day and the caller shows it.
-
-    Raises ``ValueError`` for a ``cik`` that is not a number; ``EftsErrorBody`` for a reply that is not a
-    search-results page, or one that reports hits and lists none that can be linked. Any raise means the search
-    FAILED: the caller stores nothing and asks again later, and never reads it as "not found"."""
+    """Where the exact ``phrase`` appears in the filings of company ``cik``: ONE EFTS request
+    (first page only). Raises ``ValueError`` for a non-numeric ``cik`` and ``EftsErrorBody`` for
+    a reply that is not a search-results page or reports hits it cannot link. A raise means
+    FAILED, never "not found"."""
     cik10 = padded_cik(cik)
     if cik10 is None:
         raise ValueError(f"not a CIK: {cik!r}")

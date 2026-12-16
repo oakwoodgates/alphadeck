@@ -28,6 +28,8 @@ their invariants, conventions and commands are binding.
 - Never call the `alphadeck-prod` or `alphadeck-steward` MCP servers; the prod server is the operator's record.
   (In Claude Code the frontmatter's `disallowedTools` enforces this; any other agent keeps to it by rule.)
 - Never manufacture data, fixtures or tolerances to force an outcome.
+- Do the work yourself. Dispatch another agent only when the spec says you may, one level deep, and tell each
+  one not to dispatch further. You still run every check over the whole change and write the one report.
 
 ## Steps
 

@@ -1,17 +1,10 @@
-"""Lazy master IDENTITY enrichment (Workbench enrichment, Slice 2) — fill sector / exchange / status onto the
-master rows for a set of discovered CIKs, from each CIK's EDGAR submissions JSON.
+"""Lazy master identity enrichment: fill sector, exchange and status onto the master rows for
+discovered CIKs from each CIK's EDGAR submissions JSON, before resolution.
 
-Run on the draft path BEFORE resolution (``execute_draft``: discovery → ENRICH → resolve), so the chain
-reconciler's status-gate reads a fresh listing status. Machine-parsed identity, never a fact (#3): it writes
-only the master's descriptive columns (with an enrichment basis), never a fact_* row, never a number on a call
-card. FAIL-VISIBLE per CIK — a fetch / parse / write fault logs and skips that name (its row stays un-enriched
-→ abstains, the honest fallback), NEVER aborting the draft (#9). The network stays OUT of the pure resolver.
-
-STORE OR NOT (security hardening PR 1b): the master is SHARED data every workspace reads, so only a steward's draft
-stores the identity (``enrich_for_ciks``). A plain user's draft reads the same submissions through
-``identities_for_ciks`` (no database write) and the resolver lays each identity over its master row for that one
-response (``overlay_identity``), exactly as ``master.enrich`` would have written it.
-"""
+Machine-parsed identity, never a fact. Fail-visible per CIK: a fault logs and skips that name, never
+aborting the draft (invariant #9). The master is shared, so only a steward's draft stores identity
+(``enrich_for_ciks``); a plain user's draft reads it through ``identities_for_ciks`` and the
+resolver overlays it for that response (``overlay_identity``)."""
 
 from __future__ import annotations
 
@@ -37,21 +30,10 @@ def enrich_for_ciks(
     tenant_id: UUID = DEFAULT_TENANT_ID,
     precomputed: Mapping[UUID, SecurityIdentity] | None = None,
 ) -> dict[str, int]:
-    """Enrich the master rows for ``cik_to_sid`` (the discovered placeable CIKs → their master ids) with
-    machine-parsed identity from each CIK's submissions JSON. Per-CIK isolated (commit on success, rollback on
-    fault) so one bad name never poisons the rest; idempotent (``master.enrich`` UPDATEs in place). Returns
-    ``{"enriched", "skipped"}``.
-
-    Only a GENUINE submissions doc enriches: the response must echo a top-level ``cik`` (a real submissions
-    JSON always does). A missing / broken / non-submissions response is SKIPPED, never written — so a bad fetch
-    can NEVER harden into a false ``inactive`` (the operator-note honesty bound; #9). ``edgar`` needs a
-    ``get_json(url, cache_key)`` (the real ``EdgarClient`` or a fake). When ``precomputed`` is supplied, uses
-    those parsed ``SecurityIdentity`` values directly without re-fetching submissions.
-
-    NOTE: this COMMITS PER CIK on ``conn`` (right for a resumable pass — a crashed run keeps its progress;
-    the draft path and ``pipeline.enrich_identity`` both want that) — a caller holding an open transaction
-    of its own must not thread that connection here.
-    """
+    """Enrich the master rows for ``cik_to_sid`` with identity from each CIK's submissions JSON.
+    Commits per CIK (rollback on a fault), so pass no connection holding its own open transaction.
+    Only a genuine submissions doc (a top-level ``cik``) enriches, so a bad fetch never hardens into
+    ``inactive``. ``precomputed`` skips the fetch. Returns ``{"enriched", "skipped"}``."""
     enriched = skipped = 0
     for cik, sid in cik_to_sid.items():
         if precomputed is not None:
@@ -94,10 +76,9 @@ def enrich_for_ciks(
 
 
 def identities_for_ciks(edgar, cik_to_sid: Mapping[str, UUID]) -> dict[UUID, SecurityIdentity]:
-    """The identity ``enrich_for_ciks`` would store, per master id, WITHOUT storing it: a plain user's draft
-    (security hardening PR 1b). The same fetch and the same genuine-document rule (a response with no top-level
-    ``cik`` is skipped, never read as 'inactive'); a fetch or parse fault logs and leaves that name out (its row
-    abstains, as an un-enriched row does). Touches no database."""
+    """The identity ``enrich_for_ciks`` would store, per master id, without storing it (a plain
+    user's draft). The same fetch and genuine-document rule; a fault logs and leaves that name out.
+    Touches no database."""
     out: dict[UUID, SecurityIdentity] = {}
     for cik, sid in cik_to_sid.items():
         try:

@@ -1,26 +1,9 @@
-"""The DATA REPAIR journal (editions S7, migration 0065) — one row per applied repair (and per revoke).
+"""The data repair journal: one row per applied repair (and per revoke).
 
-A repair CLI that rewrites FACT history calls ``journal`` right after its own write committed, still under its
-repair lock: one row in its OWN write transaction (this function commits it). A dry run never calls it. The
-nightly editions job (``editions.cut``) reads ``pending`` — the rows applied after the current edition's cut
-(or its last no-change trial) — and runs a repair trial when one changed rows. The journal is append-only (the
-``no_update`` trigger).
-
-Hooked (each tool's ``main`` journals its ``--apply`` / ``--revoke``; ``--execute`` for the two backfills):
-``repair_benchmark_bars``, ``dedup_identical_versions`` (deletes), ``repair_insider_ownership``,
-``repair_insider_filer_text``, ``repair_insider_trading_symbol``, ``relink_amendments``, ``rederive_amendment_matches``, ``set_aside_fundamentals``
-(apply + revoke), ``repair_split_basis`` (apply + revoke), ``reingest_fundamentals``, ``backfill_splits``,
-``split_history`` (its run journals as ``backfill_splits``), ``repair_filing_dates``,
-``repair_shares_cover_dates``, ``repair_activist_misattribution`` (deletes),
-``repair_adr_insider_misattribution``, ``repair_impossible_txn_dates`` (deletes), ``repair_catalyst_dates``
-(deletes), ``backfill_accepted``, ``backfill_aff10b5_1``, ``backfill_predecessor_filings`` (S31), ``backfill_insider_holds`` (it writes held rows
-to ``insider_txn_hold`` and changes no fact, so the trial it starts should find no change). Not hooked: what only
-touches ``calls`` (``pipeline.backfill``),
-ordinary nightly data flow (``detect_splits``), and ``split_repair`` (a pure module, no CLI — its writer is
-``repair_split_basis``).
-
-Self-contained: psycopg only, so a repair CLI in the lean image can journal without the editions engine.
-"""
+A repair CLI that rewrites fact history calls ``journal`` right after its own write committed; a dry
+run never does. The nightly editions job reads ``pending`` and runs a repair trial when one changed
+rows. Append-only. Self-contained (psycopg only), so a repair CLI in the lean image can journal
+without the editions engine."""
 
 from __future__ import annotations
 
@@ -93,10 +76,9 @@ def journal(
     provenance: str | None = None,
     tenant_id: UUID | str = DEFAULT_TENANT_ID,
 ) -> UUID:
-    """Append ONE journal row and COMMIT it. Call it only after the repair's own writes committed (an open
-    transaction on ``conn`` holding uncommitted repair writes would be committed with it). Raises on a bad
-    ``action`` or a negative count; a database fault propagates — the CLI fails loud, saying the repair is
-    committed but not journaled (``python -m editions.run cut`` then checks it by hand)."""
+    """Append one journal row and commit it. Call it only after the repair's own writes committed
+    (an open transaction on ``conn`` would be committed with it). Raises on a bad ``action`` or a
+    negative count; a database fault propagates."""
     if action not in ACTIONS:
         raise ValueError(f"action must be one of {ACTIONS}, got {action!r}")
     if rows_changed < 0:
@@ -144,11 +126,9 @@ def pending(
     after: datetime,
     through: datetime | None = None,
 ) -> list[RepairRow]:
-    """The journaled repairs under any of ``tenant_ids`` applied after ``after`` (and at or before ``through``
-    when given), oldest first — every row, a zero-change one included (the caller decides what starts a
-    trial). The editions cut passes its workspace AND the data tenant: every repair CLI journals under the data
-    tenant (the data every workspace reads), so a workspace-only read would never see one (V2 W8a).
-    """
+    """The journaled repairs under any of ``tenant_ids`` applied after ``after`` (and at or before
+    ``through``), oldest first, zero-change rows included. Pass the data tenant too: every repair
+    CLI journals under it."""
     ids = list(dict.fromkeys(UUID(str(t)) for t in tenant_ids))
     if not ids:
         raise ValueError("pending needs at least one tenant")

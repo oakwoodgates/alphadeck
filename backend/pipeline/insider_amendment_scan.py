@@ -1,41 +1,9 @@
-"""The nightly Form 4/A inventory (R8-A / R8-B): which amendments are OWED the operator's decision, which of those
-are NEW since the last pass — so each pages ONCE (the T1/T2 page-once machinery) and the known ones stay quiet —
-and how many the SYSTEM applied this pass (one quiet count line).
+"""The nightly Form 4/A inventory: which amendments are owed a person's decision, which are new
+since the last pass (each pages once), and how many the system applied.
 
-R8-B (operator decision 2026-10-20): a Form 4/A the linker resolves to a definite original is the filer's own
-legal correction and is APPLIED BY THE SYSTEM — at ingest (``ingest.edgar.form4a``) or, for what a pre-R8-B
-ingest left pending, by the idempotent SWEEP the pass runs BEFORE its per-thesis loop
-(``run_amendment_sweep`` -> ``repositories.insider_amendment_repo.sweep``, so tonight's calls already read the
-applied state). Neither pages: the cron report gets ONE quiet line, "Form 4/A: N applied automatically (filer
-corrections), M owed your decision". What is OWED is only what the system cannot resolve AND a call can read:
-an AMBIGUOUS link (several differing candidate originals) rule 2b does not settle (the system picks the original
-when every trade the 4/A reports matches one candidate by shares + price, and no other) whose changed signal rows
-a live call or an edition page reads (the REVIEW LINE — ``domain.insider_amendments.review_line``: per code, the
-earliest edition night less that code's read window, or today's window; the dial
-``insider_amendment_review_horizon_days`` pins a flat one), an UNRESOLVED row match (a buy/sell a partial /
-addition / restatement re-reports that matches no original by shape and whose filer's words neither fix nor add —
-``domain.insider_amendments.match_rows``) or a HELD void (retraction language against an original of several
-trades — ``void_reading``) inside that line, plus an operator-linked one awaiting its verdict and one the
-operator took back with an Undo. Either kind outside the line is "unresolved — historical" on Admin: no live call
-or edition page reads those rows, never paged.
-
-URGENCY. An owed item whose changed signal rows sit inside a signal's live read horizon at the pass's asof (the
-detectors' own declared horizons — ``signals.horizons.insider_signal_codes``) can move TONIGHT's call: it is
-listed first, and the page NAMES every such item (never collapsed into a count); the other new owed items are
-named after them up to ``PAGE_NAME_CAP`` names in all, the rest counted ("+N more in Admin").
-
-THE BASELINE. The inventory is read WHOLE from the amendment tables every pass (every owed amendment of the
-active basket union — ``repositories.insider_amendment_repo.pending_keys``), not from what that pass ingested.
-So, exactly like T4's split-basis scan, the newest FINISHED, LIVE pass that evaluated it is a complete
-baseline — a ``--catch-up`` that skipped theses included (it read the same tables). ``None`` (no evaluated
-pass yet) pages the whole inventory ONCE; thereafter only a key absent from the previous pass's inventory
-pages. A decision (or its Undo) changes the inventory too: an owed item the operator linked-and-decided leaves
-it, and an Undo that makes it owed again pages it once more — the operator asked for it back. (The first pass
-after R8-B deploys pages nothing new: the owed set is a subset of R8-A's pending keys, which already paged.)
-
-FAIL-OPEN for the pass, LOUD for the operator (the split scan's shape): a scan or sweep that raises returns
-``evaluated=False`` / ``error`` and the pass goes on; a ``--no-live`` pass neither sweeps nor scans and is never
-a baseline.
+The owed set is ``insider_amendment_repo.pending_keys``, read whole every pass, so the newest
+finished, live, evaluated pass is a complete baseline. In-window items are listed first and always
+named. Fail-open: a fault rides ``error``; ``--no-live`` neither sweeps nor scans.
 """
 
 from __future__ import annotations
@@ -73,11 +41,12 @@ class PendingAmendment:
     # the signal codes whose changed rows sit inside a signal's live read horizon at the pass's asof — an item
     # that can move TONIGHT's call (the urgency: listed first, and always named on the page)
     in_window: tuple[str, ...] = ()
-    # R8-B — an AMBIGUOUS link's candidate originals (the operator picks one); 0 for any other kind
+    # an AMBIGUOUS link's candidate originals (a person picks one); 0 for any other kind
     candidates: int = 0
-    # R8-B — an unresolved row match: the filer's words neither fix nor add a leftover buy/sell
+    # an unresolved row match: the filer's words neither fix nor add a leftover buy/sell
     unresolved: bool = False
-    # R8-B — a zero-row 4/A with retraction language against an original of several trades (the system held it)
+    # a zero-row 4/A with retraction language against an original of several trades (the system held
+    # it)
     held: bool = False
 
     @property
@@ -146,9 +115,10 @@ class AmendmentScan:
     )
     error: str | None = None
     duration_s: float = 0.0
-    # R8-B — the SYSTEM applications recorded during this pass (the sweep + tonight's ingest), ``{basis: n}``
+    # the SYSTEM applications recorded during this pass (the sweep + tonight's ingest), ``{basis:
+    # n}``
     applied: dict[str, int] = field(default_factory=dict)
-    # R8-B — the sweep's own outcome (``run_amendment_sweep``): how many it applied, or why it failed
+    # the sweep's own outcome (``run_amendment_sweep``): how many it applied, or why it failed
     swept: int = 0
     sweep_error: str | None = None
 
@@ -277,12 +247,9 @@ class SweepOutcome:
 def run_amendment_sweep(
     *, allow_live: bool, connect: Callable[[], psycopg.Connection]
 ) -> SweepOutcome:
-    """R8-B — the pass's SWEEP, run BEFORE the per-thesis loop so tonight's calls read the applied state: apply
-    every resolvable Form 4/A a pre-R8-B ingest left without a decision (``insider_amendment_repo.sweep`` — one
-    system ``apply`` each, ``recorded_at = now``; idempotent: re-running appends nothing). Its own connection
-    and transaction (committed on success, rolled back on a fault). Never raises (a fault rides ``error`` and
-    the pass goes on — the amendments simply stay pending, voids suppressing, until a later pass); a
-    ``--no-live`` pass does not sweep (a cache-only dev run writes no decisions)."""
+    """The pass's sweep, run before the per-thesis loop so tonight's calls read the applied state
+    (``insider_amendment_repo.sweep``). Its own connection, committed on success, rolled back on a
+    fault. Never raises: a fault rides ``error``. A ``--no-live`` pass does not sweep."""
     if not allow_live:
         return SweepOutcome()
     from repositories import insider_amendment_repo  # lazy: the detector registry sits above it
@@ -394,8 +361,8 @@ def _new_rows(doc: Mapping) -> list[Mapping]:
 
 
 def _was_named(r: Mapping) -> bool:
-    """Did the page NAME this new row? R8-B artifacts record it (``named``); an older artifact named exactly
-    its in-window rows."""
+    """Did the page NAME this new row? Read from ``named``; an artifact without it named exactly its
+    in-window rows."""
     return bool(r["named"]) if "named" in r else bool(r.get("in_window"))
 
 
@@ -411,7 +378,7 @@ def new_more_of(doc: Mapping) -> int:
 
 
 def count_line(scan: AmendmentScan) -> str | None:
-    """R8-B — the ONE quiet count line: the system applications recorded this pass and the owed inventory
+    """The ONE quiet count line: the system applications recorded this pass and the owed inventory
     (``None`` when both are zero — nothing at all on a clean night)."""
     owed = len(scan.pending)
     if not scan.applied_total and not scan.kept_total and not scan.picked_total and not owed:

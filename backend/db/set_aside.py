@@ -1,38 +1,10 @@
-"""SET-ASIDE VERSIONS (migrations 0062 and 0205) — the stored fact versions every read skips, defined ONCE.
+"""Set-aside versions: the stored fact versions every read skips, defined once.
 
-TWO SOURCES feed the one registry below:
-
-1. ``fundamentals_set_aside`` (0062) for ``fact_fundamentals`` — the data-quality screen's judgments (below).
-2. ``platform_value_decision`` (0205, V2 W2a) for ``fact_shares_outstanding`` and ``fact_cash_burn`` — the fact
-   version a steward approve or correct wrote, once a later ``undo`` names that decision. The read then falls
-   back to the version the steward's replaced (the earlier version of the same filing, or the next pick across
-   filings). A dismiss or an undo writes no fact: their NULL ``fact_id`` is filtered out, or ``NOT IN`` would blank
-   every read.
-
-Every reader (below) already branches on ``has_set_aside``, so registering a table here is the whole change.
-
-A stored ``fact_fundamentals`` version the data-quality screen would have refused at ingest (#417's screen,
-``ingest.fundamentals._label_series``), written by the OLD ingest before the screen existed, is named in the
-append-only ``fundamentals_set_aside`` table (``pipeline.set_aside_fundamentals``). While that judgment is
-ACTIVE (no revoke names it), the version is invisible to every read of the table:
-
-- the Postgres as-of read on BOTH clocks (``db.bitemporal`` — the live record read, ``as_of_many``'s basket
-  prefetch, and the public-clock history read through ``db.public_clock.public_versions_sql``);
-- the replay mirror (``replay.export`` leaves the version out of the Parquet, on both clocks), so the DuckDB
-  engine reads exactly what Postgres reads.
-
-The version is skipped BEFORE the pick and before D3a's first-knowability walk, so a version it superseded — a
-later filing's restatement of the same period, or a same-filing re-parse — falls back to the earlier one, as if
-the bad row had never been stored. It applies at EVERY asof: the screen judges a row only against filings on or
-before the row's own filing, so setting it aside is exactly what the ingest screen would have done the day the
-row was filed — no lookahead, nothing decided by a later filing (INVARIANTS.md §1).
-
-What it never does: delete or rewrite a fact (the table is append-only and keeps every row), or hide a version
-from the WRITERS — the ingest's idempotency map (``ingest.fundamentals.held_versions``) still sees every stored
-version, so a set-aside row is never re-appended and the 0060 chain stays whole.
-
-Trusted literals only: the table names and the predicate below are module constants, never caller input.
-"""
+Two sources: ``fundamentals_set_aside`` (rows the data-quality screen would have refused at ingest)
+for ``fact_fundamentals``, and, for ``fact_shares_outstanding`` and ``fact_cash_burn``, the version
+a steward approve or correct wrote once a later ``undo`` names that decision. Every as-of read and
+the replay mirror skip an active set-aside before the pick, so the superseded version reads as if
+the bad row were never stored. Trusted literals only."""
 
 from __future__ import annotations
 
@@ -54,11 +26,10 @@ _SET_ASIDE_IDS: dict[str, str] = {
 
 
 def _undone_steward_writes(fact_type: str, *, at: bool = False) -> str:
-    """THE SECOND SOURCE (V2 W2a, migration 0205): the fact versions written by a steward approve or correct that a
-    later ``undo`` names. Only non-NULL ``fact_id`` s are selected: a dismiss or an undo wrote no fact (NULL), and a
-    NULL inside ``NOT IN`` makes the test never true, which would blank EVERY read of the table. ``at`` = the cut
-    form (``{at}``, the caller's bound placeholder): the decision AND its undo were both recorded by the cut.
-    """
+    """The steward source: the fact versions a steward approve or correct wrote that a later
+    ``undo`` names. Only non-NULL ``fact_id`` values are selected, since a NULL inside ``NOT IN``
+    would blank every read. ``at`` = the cut form: the decision and its undo both recorded by the
+    cut."""
     cut_d = " AND d.recorded_at <= {at}" if at else ""
     cut_u = " AND u.recorded_at <= {at}" if at else ""
     return (
@@ -116,12 +87,10 @@ def active_ids(table: str, *, at: sql.Composable | None = None) -> sql.Composabl
 def exclusion_sql(
     table: str, *, alias: str | None = None, at: sql.Composable | None = None
 ) -> sql.Composable:
-    """`` AND <id> NOT IN (<active set-aside ids>)`` for ``table`` (``<id>`` qualified by ``alias`` when the read
-    aliases the table), else the empty SQL — appended to a read's WHERE, so a table with no set-aside reads
-    byte-for-byte as before. Every registered list selects only non-NULL ids (``fundamentals_set_aside.fact_id``
-    is NOT NULL; the steward source filters ``fact_id IS NOT NULL``), so ``NOT IN`` is exact (no NULL trap). ``at`` (a bound
-    placeholder, the freeze ceiling's) judges the set-asides as they stood at that cut (``active_ids``); with
-    ``at`` = None the SQL is byte-for-byte what it was before the ceiling existed."""
+    """`` AND <id> NOT IN (<active set-aside ids>)`` for ``table`` (``<id>`` qualified by
+    ``alias``), else the empty SQL, appended to a read's WHERE. Every registered list selects only
+    non-NULL ids, so ``NOT IN`` is exact. ``at`` (a bound placeholder, the freeze ceiling's) judges
+    the set-asides as they stood at that cut."""
     if table not in _SET_ASIDE_IDS:
         return sql.SQL("")
     col = sql.Identifier(alias, "id") if alias else sql.Identifier("id")

@@ -1,57 +1,10 @@
-"""Repair: backfill each stored insider transaction's OWNERSHIP evidence (``direct_indirect`` +
-``shares_owned_after``, migration 0054) so a JOINT REPORT stored before the capture is counted once too.
+"""Repair: backfill stored insider rows' ownership evidence (``direct_indirect``,
+``shares_owned_after``) so a joint report stored before the capture is counted once.
 
-THE DEFECT (``domain/insider_joint_reports.py``). One trade reported in SEPARATE Form 4s by several reporting
-persons (a fund and its partner — Maverick Capital + David Singer on INFQ; a spouse "By Spouse" — SMCI, OKLO;
-five Kim-family filers on one AMKR purchase) was summed once per filer. The read-time rule collapses such a
-trade on the filings' own evidence — the direct/indirect flag and the holding the trade left — which the stored
-rows never carried. The ingest captures both on new filings; this tool records them on the history.
-
-WHICH ROWS — and why that set suffices. Two facts about the rule fix it:
-
-1. It can merge or link ONLY rows that share (security, date, code, shares, price) with a row of a DIFFERENT
-   reporting owner in a DIFFERENT filing (its groups are keyed on those fields plus the post-trade holding and
-   need >= 2 owners in >= 2 filings). A row with no such partner — a CANDIDATE GROUP — is never grouped, so its
-   evidence is never read. Over the stored Form 4 rows AND the stored 4/A rows (a 4/A pair can report one trade
-   twice: INFQ -000507 / -000508).
-2. Every reader of the collapsed tape reads codes ``P`` / ``S`` only (``READER_CODES``: the detectors' declared
-   codes plus the Cockpit flow member's and the Scoreboard ledger's). A row of another code matters only as a
-   LINK — a fingerprint proving two filings report one holding — and a link can matter only to a P/S group whose
-   filings it connects, possibly through a chain of other filings.
-
-So the tool versions every candidate row whose filing lies in a CONNECTED COMPONENT (filings joined by any
-candidate group, per security) that holds at least one P/S candidate row — every row any P/S merge, or any link
-chain behind one, can read — and nothing else. MEASURED on prod 2026-10-21 (read-only, this code, the two
-columns read as NULL): 50,635 candidate rows of every code (25,390 of the Form 4 rows grants, code ``A``), of
-which 8,723 lie in reader-reachable components — the plan: 8,437 Form 4 rows (S 5,747 · P 814 · M 802 · C 324 ·
-J 280 · D 191 · A 178 · G 68 · F 20 · X 13) and 128 4/A records, from 2,650 cached filings; none uncached,
-unparseable, mismatched or evidence-less (+1.4% on the 599,068-row table). The exact plan prints on every run.
-Rows whose latest version already carries evidence are skipped.
-
-MECHANISM — re-parse the CACHED filing (``forms/<accession>/<doc>``, the immutable cache class; no SEC
-request) with the SAME ``parse_form4`` the ingest uses, matched to each stored row by ``txn_seq`` and VERIFIED
-on date + code + shares (a mismatch is printed and the row left as it is).
-
-- ``fact_insider_txn`` — an append-only NEW VERSION of each target row: every column copied verbatim, only the
-  two evidence columns set, ``supersedes`` = the old id, ``recorded_at`` = the database ``now()`` (never
-  backdated). The as-of read serves it for any ``known_at`` at/after the run; a replay pinned earlier still
-  reads the double count the system held then (#1, operator decision 4).
-- ``insider_amendment`` — a NEW VERSION of the 4/A record (every column verbatim) whose Table I rows carry the
-  two keys; the resolver reads the newest version.
-
-RULES:
-- **NULL-only + idempotent.** Targets latest versions without evidence; a row whose filing states none (both
-  fields absent) is NOT re-versioned — so a re-run appends nothing. Count the TABLE, not the read.
-- **Safe on what it cannot do.** An uncached / unparseable filing, or a row that fails the date/code/shares
-  check, is left without evidence — and a row without evidence never merges, so it can only stay
-  double-counted, never collapse wrongly. Every such case is counted and printed.
-- **Keep-not-delete.** It never deletes or updates; it only appends versions.
-- **Dry-run by default** on a READ-ONLY connection. ``--apply`` writes under the call-of-record lock
-  (``pipeline/run_lock.py``; exit 75 if a daily pass or backfill holds it), then verifies the appended counts.
-
-    python -m pipeline.repair_insider_ownership                    # DRY-RUN, the whole tape
-    python -m pipeline.repair_insider_ownership --ticker INFQ      # DRY-RUN, one member
-    python -m pipeline.repair_insider_ownership --apply            # write (the operator, after a backup)
+Versions every candidate row in a connected component of filings that holds a P or S candidate: the
+only rows the joint-report rule can read. Re-parses each cached filing with ``parse_form4``, matched
+by ``txn_seq`` and verified, and appends new versions; never deletes. NULL-only and idempotent. Dry
+run by default; ``--apply`` takes the repair lock.
 """
 
 from __future__ import annotations
@@ -508,7 +461,7 @@ def main(argv: list[str] | None = None) -> None:
             )
             if not args.apply:
                 conn.rollback()
-            else:  # S7 — the data-repair journal: one row per --apply, under the lock
+            else:  # the data-repair journal: one row per --apply, under the lock
                 data_repair_repo.journal(
                     conn,
                     tool="repair_insider_ownership",

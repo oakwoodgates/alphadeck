@@ -1,64 +1,10 @@
-"""Replay the SEC split reader, OLD against NEW, over cached filings: every changed reading, classed.
+"""Replay the SEC split reader, old against new, over cached filings: every changed reading classed.
 
-The proof a split-reader change owes (the split-reader misreads plan of 2026-11-26, "Proof: no real split
-lost"): two versions of ``ingest/edgar/split_filing.py`` read the same filings the way the pipeline reads
-them, and every reading that differs is written out with its class. Pure: files in, files out — no database, no
-network, no clock, no settings.
-
-    cd /app && PYTHONPATH=/app python scripts/split_reader_replay.py \\
-        --old /tmp/old_split_filing.py --new /app/ingest/edgar/split_filing.py \\
-        --forms /data/edgar_cache/forms [--forms DIR ...] [--index FILE.csv] [--known FILE.json] \\
-        [--guard FILE.txt] [--old-calloff /tmp/old_split_calloff.py] --out /tmp/replay
-
-**Inputs.** ``--old`` / ``--new``: the two reader modules, each loaded by ``importlib`` under its own name and
-registered in ``sys.modules`` (its dataclasses need it). ``--forms DIR`` (repeatable): every ``*.txt``,
-``*.htm``, ``*.html`` and ``*.bin`` file under ``DIR`` (gzipped too), e.g. ``DIR/<acc>/<acc>.txt``. A file with
-``<DOCUMENT>`` blocks is a full submission; any other is ONE document. Form, filing date and 8-K items come from
-the SGML header (CONFORMED SUBMISSION TYPE, FILED AS OF DATE, ITEM INFORMATION mapped to item codes) or from
-``--index`` (CSV ``accession,form,filed,items[,cik]``, items as ``5.03;9.01``; the index wins), keyed by the
-accession (the header's, else the parent folder's or the file's name when it is one) or else the file's name
-without its extensions. ``--known`` (``{cik: [[from, to, first_session(, accession)], ...]}``): the confirmed splits
-prod's list holds, passed to each filing of that CIK (the header's filer, or the index's) as
-``pipeline.backfill_splits.known_for`` does (in effect by the filing date, never the split whose own evidence the
-filing is). ``--guard`` (one accession per line): the filings behind confirmed splits. ``--old-calloff``: an old
-``ingest/edgar/split_calloff.py``, loaded under its own name and set as the OLD reader's ``split_calloff`` (the
-call-off reader it calls through that module attribute), so a wording-only change replays with one reader file on
-both sides; a no-op, said so in the summary, when the old reader has no ``split_calloff``.
-
-**Reading** (``pipeline.backfill_splits.screen_of`` / ``extract_for``): a catch-all 8-K (items 7.01 / 8.01, no
-3.03 / 5.03) with its filing date; a 6-K, a charter 8-K or an 8-K with no items through the restatement screen; a
-wide form through it with ``wide=True`` (a lone document typed as its form, as the targeted reader reads a
-periodic report's primary document); a Reg A form bare. An 8-K whose resolved items hold no split item, and any
-form the pipeline does not read, are skipped (counted). A file with no form or filing date is read bare and
-counted as unindexed. Text is read as the EDGAR client reads its cache (UTF-8, universal newlines); a file that
-is not UTF-8 is skipped (the client cannot read it either).
-
-**Output** (``--out``): ``changes.jsonl``, one line per changed reading (the filing, its screen, both readings,
-the fields that differ, ``class`` and ``guard``), and ``summary.txt`` (counts per class and per screen, skips,
-errors). ``--all-readings`` also writes ``readings.jsonl`` (every filing, both readings). The class is the
-reading's most material change: ``abstain->ratio``, ``ratio changed``, ``ratio->abstain``, ``date added``,
-``date changed``, ``date dropped``, ``kind changed``, ``reason only`` (abstain reason or date note),
-``call-off only`` (the reading's ``calloff``), ``text only`` (passage, document, mentions), ``error`` (one side
-raised). A reading carries ``calloff`` (as JSON) only when its reader sets one, so a reader without call-offs writes
-what it always did; the fields are compared over both sides' keys, and a summary line counts the readings whose
-call-off moved, whatever their class. A GUARD HIT is a guard accession whose ratio, date or date kind changed (or
-one side raised): ``call-off only`` is report only, never a failure or a hit.
-
-**Listed readings** (``--accept-listed``; off by default = the gate above; needs ``--known``). An ``abstain->ratio``
-then passes when the new ratio equals a split ``--known`` lists for the filing's CIK (the header's, else
-``--index`` column 5): the same exact fraction, old -> new in the same orientation, and the reading near that
-split's first session. A dated reading must sit within ``--listed-date-days`` of it (default: the new reader's
-``KNOWN_DATE_TOLERANCE_DAYS``, else 10); an undated one must have been filed within ``--listed-undated-days``
-(default 120) before or after it. Every listed row of the CIK counts, not only those in effect at the filing's
-date. ``changes.jsonl`` then carries ``listed`` on every line (``{from, to, first_session, days, dated}``, or
-``null``); the summary counts the accepted ones, names each abstain->ratio that is not listed and why ("no CIK",
-...), and counts the ratio-bearing date changes (report only: each needs a human verdict). Nothing else is
-accepted: a ``ratio changed``, an ``error`` and a guard hit still fail, and a guard hit that equals a listed split
-is only labelled so, for a human to read.
-
-**Exit**: 1 on any ``abstain->ratio`` (with ``--accept-listed``: one that is not a listed split, or sits on a
-guard accession), ``ratio changed``, ``error`` (one side raised where the other did not) or guard hit; 2 on bad
-arguments; else 0.
+Two versions of ``ingest/edgar/split_filing.py`` read the same filings the way the pipeline reads
+them, and every differing reading is written to ``--out`` with its class (``changes.jsonl``,
+``summary.txt``). Pure: files in, files out. ``--accept-listed`` (needs ``--known``) passes an
+abstain-to-ratio reading that matches a listed split. Exit 1 on a failing class (``FAIL_CLASSES``)
+or a guard hit, 2 on bad arguments, else 0.
 """
 
 from __future__ import annotations
@@ -453,11 +399,12 @@ def match_listed(
     dated_days: int = DATED_DAYS,
     undated_days: int = UNDATED_DAYS,
 ) -> tuple[dict[str, Any] | None, str]:
-    """``(listed, "")`` when ``reading``'s ratio equals a split ``known`` lists for ``cik`` (the same exact fraction,
-    old -> new) and sits near that split's first session; else ``(None, why)``. A dated reading is judged by its date
-    (within ``dated_days``); an undated one by when it was filed (within ``undated_days``). Every row of the CIK
-    counts; of several rows with the ratio, the nearest one is the match. ``listed`` is ``{from, to, first_session,
-    days, dated}`` (``days`` absolute)."""
+    """``(listed, "")`` when ``reading``'s ratio equals a split ``known`` lists for ``cik`` and sits
+    near its first session; else ``(None, why)``.
+
+    A dated reading is judged within ``dated_days`` of its date, an undated one within
+    ``undated_days`` of its filing. Of several rows with the ratio, the nearest matches.
+    """
     ratio = _ratio(reading)
     want = _fraction(*ratio) if ratio else None
     if ratio is None or want is None:

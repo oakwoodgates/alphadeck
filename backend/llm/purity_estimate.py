@@ -1,21 +1,9 @@
-"""The purity-estimate drafter — the grounded segment→thesis-% proposal seam (SURFACE Slice 1b).
+"""The purity-estimate drafter: a grounded proposal of what share of revenue is on-thesis.
 
-For a revenue_mix (purity) candidate, propose what % of the company's revenue is ON-THESIS — grounded ONLY in
-the located segment-footnote passage the operator can see, with the thesis narrative selecting which segment
-counts. It is an UNVERIFIED estimate the operator confirms/overrides — never a fact, never auto-accepted (the
-#10 pattern; purity stays the operator's edge — the model PROPOSES, the operator DECIDES).
-
-THE BOUND (INVARIANT #3 — the operator's hard requirement): the model may propose a % ONLY from segment
-revenue figures that appear IN the passage (segment $ / total $); it must NOT recall the company's revenue mix
-from memory. "Read this footnote and propose 20%" is fine; "I know the company is ~20% nuclear" is a
-model-sourced number and is forbidden. Enforced two ways:
-- *Structurally* — the proposal is an ESTIMATE returned on the extract response (computed-on-read); it NEVER
-  becomes a fact (only the operator's ratify writes one) and the candidate ALWAYS carries the passage it read.
-- *By prompt* — the system prompt demands passage-only grounding + decline (grounded=false) when the passage
-  lacks the segment revenue figures.
-
-Every failure path (no key, live disabled, timeout, SDK error, ungrounded, malformed, out-of-range, no passage)
-returns ``None`` — fail-open: the purity candidate stays today's HUMAN (located, no value; the operator types it).
+For a purity candidate, the model may propose a percentage only from segment revenue figures in the
+located passage, never from memory (invariant #3). It is an unverified estimate on the extract
+response, never a fact; only a person's ratify writes one (invariant #10). Every failure returns
+``None``, and the candidate stays for a person to type.
 """
 
 from __future__ import annotations

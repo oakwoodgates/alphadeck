@@ -1,41 +1,8 @@
-"""Read-Throughs (``docs/dashboards/read-through.md``): every company the operator tagged with a context role (payer,
-counter-case, direct read, participant, financier, benchmark) on any card counted at the as-of, one row per
-(company, role), with what it last filed, its next dated catalyst and its tape against SPY. Follows the as-of dial.
-
-PURE: the router reads the counted cards and their rosters as of the as-of (``dashboards/baskets.py``), the role
-companies' filing rows through the shared reader (``dashboards/filings.py``), their trailing returns and SPY's
-through the point-in-time view, their identity and their price flags, and hands them in as ``ReadThroughInputs``;
-``read_through(...)`` builds the whole table ONCE per as-of (the shared dashboard cache, ``dashboards/cache.py``).
-Tabs, sort and filters are client side. Display only: nothing here feeds a call, scores an idea or writes anything
-(rule 1). A role is display metadata (#4) and is never written by the model (#3); this page only shows it.
-
-The rules, in one place. This is our own simple listing, stated here and on the page.
-- **The rows.** One row per (company, role), companies matched by ``security_id``. A company tagged ``payer`` on two
-  cards is ONE row with two card chips; tagged ``payer`` on one card and ``counter_case`` on another it is TWO rows
-  (the promote keeps a role identical across a company's rows ON ONE CARD, not across cards). Every basket row with a
-  role counts, Context and Bench included (that is where most roles live), a role on a counting row too. A row with
-  a role and no resolved security can carry nothing here: counted and listed, never a row (invariant #9).
-- **The chip.** One per card the company holds the role on: the card, and the links its rows with that role sit in
-  (Context / Bench by their labels when silent; ``None`` = no link).
-- **Last filing.** The newest SEC filing in the last ``FILING_DAYS`` (365) days through the as-of: only a
-  ``FilingRow`` whose kind is an 8-K, a 13D/G, a Form 4, a 4/A, a 10-Q / 10-K revenue print or any other form in
-  the company's EDGAR index (``filings.SEC_FILING_KINDS``). A split, a dilution fact, a catalyst and a ratified or
-  stored fact are rows the system holds, not filings, and are never picked. Ties by the reader's kind order
-  (``filings.KIND_ORDER``: 8-K, 13D/G, Form 4, 4/A, revenue, other forms), then accession / form / headline.
-- **Next dated catalyst.** The nearest card-level catalyst with ``when_date >= origin`` across the row's cards (the
-  origin day counts); ties by card name then label. A dated catalyst in the past and an undated one are ignored. The
-  origin is a COUNTDOWN origin (F2, ``domain.market_time.countdown_origin``): the action day (the session after the
-  night) on a live view, the as-of on a past one. ``last_filing``'s ``days_ago`` is an AGE and stays on the as-of.
-  Catalysts load live with the card (they are not snapshotted), so a past as-of shows them as entered today.
-- **Tape against SPY.** The company's trailing return over the last 7 and the last 30 TRADING days (the
-  ``trailing_returns`` display member's own ``ret_7d`` / ``ret_30d``) minus SPY's over the same windows (the
-  member's own pure ``compute`` over SPY's bars), in percentage points. A cell is blank (never a made-up number)
-  when the company has no tape, the window is short, SPY has none, or the company's last close is not SPY's last
-  close (the two returns would end on different days: ``ends_differ``). A company whose data flags reach its price
-  readings at the as-of (``dashboards.baskets.price_flags``) shows no tape at all: the cells name the reason, the
-  row stays, and the page lists it.
-- **Order.** Newest last filing first; rows with no filing last, A to Z by ticker (then role order). The page
-  re-sorts any column.
+"""Read-Throughs (``docs/dashboards/read-through.md``): every company tagged with a context role on
+a card counted at the as-of, one row per (company, role), with what it last filed, its next dated
+catalyst and its tape against the benchmark. A role is display metadata (invariant #4), never
+written by the model (invariant #3). An unresolved row is counted and listed, never a row; a flagged
+price history shows no tape and keeps its row. ``read_through`` is pure. Display only.
 """
 
 from __future__ import annotations
@@ -186,11 +153,9 @@ class LastFiling:
 
 
 def last_filing(rows: Iterable[FilingRow], asof: date) -> LastFiling | None:
-    """The newest SEC filing by date (an 8-K, 13D/G, Form 4 or 4/A, a 10-Q / 10-K revenue print, or any other form
-    in the EDGAR index: ``filings.SEC_FILING_KINDS``; never a split, dilution fact, catalyst, or ratified or stored
-    fact), ties by
-    the reader's kind order, then accession / form / headline. A row dated after the as-of cannot occur on a
-    well-formed clock; one is never picked (#1). ``None`` = no such row."""
+    """The newest SEC filing (``filings.SEC_FILING_KINDS``) dated on or before the as-of, ties by
+    the reader's kind order, then accession, form and headline. ``None`` = no such row.
+    """
     best = min(
         (r for r in rows if r.kind in SEC_FILING_KINDS and r.date <= asof),
         key=lambda r: (
@@ -391,8 +356,9 @@ class ReadThrough:
 
 
 def read_through(inputs: ReadThroughInputs, asof: date, origin: date | None = None) -> ReadThrough:
-    """The page: one row per (company, role) from the role-bearing roster rows of the counted cards. ``origin`` =
-    where the next catalyst's countdown counts from (F2); the as-of when none is given."""
+    """The page: one row per (company, role) from the role-bearing roster rows of the counted cards.
+    ``origin``: where the next catalyst's countdown counts from; the as-of when none is given.
+    """
     role_members = [m for m in inputs.memberships if m.context_role]
     resolved = [m for m in role_members if m.security_id is not None]
     unresolved = [m for m in role_members if m.security_id is None]

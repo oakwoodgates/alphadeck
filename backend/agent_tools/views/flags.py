@@ -1,11 +1,9 @@
-"""``get_data_flags``: the data flags on a card's names (``GET /theses/{id}/data-flags``) or on every card's names
-(``GET /data-flags``, the cross-card read: slow, so the reply states ``compute_s``).
+"""``get_data_flags``: the data flags on one card's names (``GET /theses/{id}/data-flags``) or on
+every card's names (``GET /data-flags``, slow, so the reply states ``compute_s``).
 
-Per member: ``ticker``, ``marked``, each flag's kind / label / level / reason / what clears it / since when / until
-when (rows dated before ``until`` are in doubt) / the fields it affects / ``call_affected``,
-the counts of notes and splits, and (cross-card) the cards holding it. The API lists only the names that carry a flag, a
-note or a split: ``names_total`` is its own count of the card's names, ``listed`` the rows it returned (never a
-count of clean names). Every value is copied from the API's JSON.
+The API lists only the names that carry a flag, a note or a split: ``names_total`` is its count of
+the card's names, ``listed`` the rows it returned (never a count of clean names). Every value is
+copied from the API's JSON.
 """
 
 from __future__ import annotations

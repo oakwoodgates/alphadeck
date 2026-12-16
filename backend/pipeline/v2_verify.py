@@ -1,67 +1,10 @@
-"""The V2 cutover's VERIFY step (W10b): ``python -m pipeline.v2_cutover verify --stage ...``.
+"""The V2 cutover's verify step: ``python -m pipeline.v2_cutover verify --stage ...``.
 
-READ-ONLY. It proves, after each stage of the cutover, that the result is what was intended, against the baseline
-the apply path (``pipeline/v2_reset.py``) wrote into its provenance file before its first write. Its most
-important proof is RECALL: no card lost a company.
-
-::
-
-    python -m pipeline.v2_cutover verify --stage reset|backfill|nightly|edition --database NAME [--prod]
-        --provenance PATH [--json PATH] [--health-url URL] [--night YYYY-MM-DD] [--run-kind cron|any]
-
-**Read-only, provably.** One connection, opened with ``default_transaction_read_only = on`` for the session (so
-every transaction on it, not only the first, refuses a write), ``conn.read_only`` and a REPEATABLE READ snapshot
-(every check reads the same instant), ``lock_timeout`` 5 s (it never queues behind a lock). Plain ``SELECT``s only:
-``ACCESS SHARE`` locks, which block no insert, update or delete the nightly makes; no advisory lock, no journal
-row. It writes nothing but its printed report and, with ``--json PATH``, that one file.
-
-**The guard** (the apply path's own pure functions, ``v2_reset.assert_cutover_target``): the name read with
-``current_database()`` on the verifying connection must equal ``--database``; the production name ``alphadeck``
-only with ``--prod``, ``--prod`` only with it; otherwise a fork or a test database. No ``--confirm`` (nothing is
-written). Then the provenance file: it must exist, not be a ``.pending`` file (an unfinished run), parse, be a
-finished ``v2_cutover`` record (``committed_at``, a baseline) and name this database.
-
-**Stages are cumulative** (``edition`` runs every check). Each check is a small named function returning
-``(ok, sentence)``; one line each, ``ok:`` or ``FAIL:``, plus ``note:`` lines that never fail; then a verdict.
-
-- reset: V1 no dry-run surprise (rules 1-9) but the acknowledged orphan purity (rule 8, ``--orphan-purity leave``
-  with the provenance's count); V2 every migration applied and 0206's two constraints validated; V3 tenants: the data
-  tenant is ``kind='data'``, no thesis and no user on it, every enabled user's workspace a ``kind='workspace'``
-  tenant, at least one enabled ``super_admin``; V3 users equal the baseline; V4 every baseline thesis with its id,
-  tenant, ``created_at`` and ``archived_at``, and no new one; **V5 recall**: every baseline ``basket_member`` row
-  still present, by id AND by (thesis, security_id, segment), a missing one NAMED (thesis, ticker, security);
-  V5 children (per thesis, the nine child tables) and V5 decisions (``operator_decision``) equal the baseline;
-  V6 platform facts: no share-count or cash/burn row outside the data tenant, the data tenant's counts equal the
-  baseline's data + founding counts, every company that had a share count (a cash/burn row) still has one in the
-  data tenant; V7 purity: no ratified purity row on the data tenant, founding purity = baseline + moved; V8 V1's
-  history KEPT (operator decision 2026-11-19): before the V2 cron starts (reset, backfill) each of the eight history
-  tables holds exactly the baseline's rows; from the nightly stage on, the ``calls`` rows recorded at or before the
-  cutover's journal row equal the baseline's, no other history table has fewer rows, and every baseline edition is
-  still there; V9 exactly one ``v2_cutover`` journal row, the provenance's, with its counts; V10 ``--health-url``
-  answers 200 (a note when not given).
-- backfill: + B1 every non-ETF company on a live card has a ``backfill`` extraction attempt; B2 decision B4
-  unlocked (a ``done`` backfill attempt); B3 the share of those companies with a share count (and with a cash/burn
-  row) is at or above the baseline's; ``note:`` attempts by status and failures by reason.
-- nightly: the N checks read V2's rows only, the ``calls`` rows RECORDED AFTER the cutover's journal row (V1's
-  rows are history, kept and checked by V8). + for ``--night`` (default the newest such ``calls.asof``) N1 the
-  night has V2 call rows ("not yet" otherwise: V1's last night never passes for the first V2 night); N2 a row for
-  every live thesis created by then; N3 no reconstructed V2 row; N4 the night's rows are ``run_kind`` cron (any
-  with ``--run-kind any``); N5 no V2 row dated before the cutover's journal date (market time); N6 no call row
-  under the data tenant; ``note:`` the share of the night's rows with ``ingest_fresh=false``.
-- edition: + E1 for each workspace whose baseline held an edition, the NEXT one (the automatic cut's Edition N+1
-  after the kept Edition N): its parent the kept edition, its label a rule change (``rule change:``), the kept
-  edition closed ("not yet" before the cut); E2 an ``edition_entry`` row for every live thesis of a workspace in
-  its newest edition, once that edition is new since the cutover; E3 no edition made since the cutover for a
-  workspace with no live card (a kept V1 edition is history, never a stray).
-
-From the ``nightly`` stage on (after the V2 cron starts, step 10, users edit their cards again), the checks that
-compare user-editable state for EQUALITY (users, archived state, new theses, child and decision counts, founding
-purity) report a difference as a ``note:``; recall (no baseline basket row gone), a baseline thesis gone or moved,
-and every platform-fact check stay FAILs at every stage.
-
-Exit codes (none reuses one of the apply path's with another meaning): 0 every check passed; 2 cannot verify (the
-wrong database or flags, the provenance file missing, ``.pending``, unreadable or of another database, or a table
-the ownership registry does not name / a named table the database lacks); 5 one or more checks failed.
+READ-ONLY. It proves each stage's result against the baseline the apply path
+(``pipeline/v2_reset.py``) wrote to its provenance file. Its most important proof is RECALL: no
+card lost a company. Stages are cumulative (reset, backfill, nightly, edition); each check returns
+``(ok, sentence)``. From the nightly stage on, a difference in user-editable state is a ``note:``.
+Exit 0 verified, 2 cannot verify, 5 a check failed.
 """
 
 from __future__ import annotations
@@ -541,10 +484,9 @@ def check_purity(ctx: Ctx) -> Result:
 
 
 def check_history(ctx: Ctx) -> Result:
-    """V8: V1's history is KEPT (operator decision 2026-11-19). Before the V2 cron starts each history table holds
-    exactly the baseline's rows; after it, the nightly and the editions job append, so the ``calls`` rows recorded
-    at or before the cutover equal the baseline's and no other history table has fewer rows. Every baseline
-    edition is still there, at every stage."""
+    """V8: V1's history is KEPT. While frozen each history table holds exactly the baseline's rows;
+    after that, the ``calls`` rows recorded at or before the cutover equal the baseline's and no
+    other history table has fewer rows. Every baseline edition is still there, at every stage."""
     base = {t: int(n) for t, n in ctx.base["history"].items()}
     now = {
         t: int(_scalar(ctx.cur, sql.SQL("SELECT count(*) AS n FROM {}").format(sql.Identifier(t))))
@@ -658,7 +600,7 @@ def _extractable_on_cards(ctx: Ctx) -> list[dict[str, Any]]:
 
 
 def check_backfill_attempts(ctx: Ctx) -> Result:
-    """B1: every non-ETF company on a live card has at least one ``backfill`` extraction attempt."""
+    """Every extractable company on a live card has at least one ``backfill`` extraction attempt."""
     companies = _extractable_on_cards(ctx)
     tried = {
         str(r["security_id"])
@@ -704,14 +646,14 @@ def check_backfill_attempts(ctx: Ctx) -> Result:
 
 
 def check_b4(ctx: Ctx) -> Result:
-    """B2: decision B4 is unlocked (a ``done`` backfill attempt exists)."""
+    """A ``done`` backfill attempt exists (``backfill_applied``)."""
     if backfill_applied(ctx.conn):
         return True, "B4 unlocked: a backfill attempt extracted a company"
     return False, "B4 still locked: no backfill attempt is 'done' (re-run the backfill, live)"
 
 
 def check_coverage(ctx: Ctx) -> Result:
-    """B3: the share of live-card companies with a share count (and with cash/burn) is at or above the
+    """The share of live-card companies with a share count (and with cash/burn) is at or above the
     baseline's (the live-card companies of the baseline's own cards, before the cutover)."""
     cur = ctx.cur
     kinds = {

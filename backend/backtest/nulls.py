@@ -1,30 +1,10 @@
-"""THE TWO NULL MODELS — the only honest way to read a backtest on a hindsight universe.
+"""The two null models a backtest on a hindsight-built universe is read against.
 
-Every basket in this system was authored in 2026 over names that had, in part, already moved. Absolute
-forward returns of armed windows on that universe are biased upward by selection, and no clock fixes that:
-`basket_snapshot` history begins 2026-09-15, so a 2025 window has no honest roster to read. Quoting a raw
-hit rate off that tape would be measuring the operator's hindsight and calling it the algorithm's edge.
+  TIMING NULL          same name, K random entry sessions in the window, same horizon and scorer.
+  NAME-SELECTION NULL  same entry date, K random other roster members, same horizon and scorer.
 
-What CAN be asked is RELATIVE, where both sides carry the same bias:
-
-  TIMING NULL          same name, K random entry dates in the window, same horizon, same scorer.
-                       Did the machine pick the right TIME on this name?
-  NAME-SELECTION NULL  same entry date, K random OTHER members of that thesis's roster, same horizon.
-                       Did the machine pick the right NAME when the theme moved?
-
-They map one-to-one onto the two flaws the platform exists to patch — timing, and narrative-to-name
-selection — which is why these two and not a generic benchmark.
-
-**They run on the SCORED layer.** A null costs K draws per episode, and at K=50 over ~200 episodes that is
-10,000 priced windows; re-running the harness for them would multiply a multi-hour sweep by fifty. Nothing
-here re-opens a point-in-time view: the draws read `RealizedPrices`, the deliberately forward-unbounded
-reader the scorer already uses. An import-graph test pins that `replay.pit` is unreachable from here, the
-same structural rule `tests/replay/test_scoring.py` already holds for the scorer itself.
-
-**Reproducibility is not optional.** A null is evidence, so it has to be re-derivable from the manifest: K
-and the seed ride there, and each episode draws from its OWN sub-seed derived from `(seed, thesis,
-security, arm_date)`. Per-episode rather than one global stream so that adding an episode -- a re-run over
-a wider window, say -- does not reshuffle every other episode's draws and silently move the result.
+Both sides carry the same selection bias. Draws are priced through ``RealizedPrices``, never a
+point-in-time view, each episode from its own sub-seed, so adding one never reshuffles the others.
 """
 
 from __future__ import annotations
@@ -42,14 +22,9 @@ from replay.scoring import RealizedPrices, score_window
 
 DEFAULT_DRAWS = 50
 
-# A thesis's roster AS OF a date. The caller supplies it (the run has the connection and the same
-# `thesis_repo.get_asof` the harness uses), which keeps this module free of the database entirely.
-#
-# HONEST CAVEAT, and it belongs on the surface rather than only in a manifest field: `basket_snapshot`
-# history begins 2026-09-15, so for any backtest window before that this resolves to TODAY's basket via
-# the harness's own documented fallback. The name-selection null and the real arm therefore draw from the
-# SAME counterfactual roster -- which is the symmetric, honest choice, and is not the same thing as a
-# point-in-time roster.
+# A thesis's roster as of a date, supplied by the caller so this module needs no database. Where no
+# basket snapshot covers the date it may be the live basket; the real arm and the name null then
+# draw from the same roster, which is symmetric but not point-in-time.
 RosterAt = Callable[[UUID, date], Sequence[UUID]]
 
 
@@ -69,7 +44,7 @@ class NullDraw:
     forward_return: float | None
     #: against the basket's equal-weight MEAN move — what an equal-weight basket position earned
     excess_return: float | None
-    #: against the basket's MEDIAN move — what the TYPICAL member earned (B)
+    #: against the basket's MEDIAN move — what the TYPICAL member earned
     excess_return_vs_median: float | None = None
 
 
@@ -107,20 +82,11 @@ def horizon_days(ep: Episode) -> int | None:
 
 @dataclass(frozen=True)
 class BasketMove:
-    """What a thesis's basket did over one window, on the SAME priced population, two ways.
+    """What a thesis's basket did over one window, over the members that priced.
 
-    TWO STATISTICS, ONE POPULATION — the members that actually priced. They answer different questions and
-    a skewed basket separates them hard:
-
-    - ``mean`` — **what an equal-weight basket position earned.** A real portfolio answer, and the figure
-      every existing `excess_return` is measured against; it is kept exactly as it was.
-    - ``median`` — **what the TYPICAL member did.** One moonshot in a twenty-name basket lifts the mean by
-      a twentieth of its move and leaves the median where it was, so "the algorithm beat the basket" read
-      off the mean can mean "the algorithm missed the one name that carried it" — and read off the median
-      it means "the algorithm beat the typical name", which is the question the name-selection null asks.
-
-    Neither is the truth on its own, which is why both ride every draw. The headline is
-    `pooled.HEADLINE_EXCESS` — one place.
+    ``mean`` is what an equal-weight basket position earned (the ``excess_return`` benchmark);
+    ``median`` is what the typical member did, which one outlier cannot move. Which one headlines is
+    ``pooled.HEADLINE_EXCESS``.
     """
 
     mean: float | None
@@ -133,14 +99,8 @@ _NO_MOVE = BasketMove(mean=None, median=None, n=0)
 
 
 class _BasketBenchmark:
-    """The basket's close-to-close move over a window — the denominator that strips out "everything went
-    up" — as a mean AND a median over the same priced members.
-
-    Memoized on ``(thesis, entry, exit)``: the nulls ask for it K times per episode with identical
-    arguments, and it costs one priced window per basket member. **The median is free**: both statistics
-    are taken over the one list of returns this already prices, so B adds no priced window to a run. Read
-    from the SAME mirror as every other return here, so the benchmark and the thing it benchmarks can
-    never come from different tapes.
+    """The basket's move over a window as a ``BasketMove``, read from the same prices as every other
+    return here. Memoized on ``(thesis, entry, exit)``, since the nulls repeat the same arguments.
     """
 
     def __init__(self, realized: RealizedPrices, roster_at: RosterAt) -> None:
@@ -270,13 +230,10 @@ def draw_nulls(
 
 
 def _sample(rng: Random, population: Sequence, k: int) -> list:
-    """``k`` draws WITHOUT replacement, or the whole population when it is smaller.
+    """``k`` draws without replacement, or the whole population when it has ``k`` or fewer.
 
-    Without replacement because the question is "how would other choices have done", and drawing the same
-    alternative twice weights it twice for no reason. Taking the whole population when it is smaller than
-    ``k`` is the honest degradation: a four-name basket has three peers, and reporting three is right
-    where resampling to fifty would manufacture confidence the data cannot support. The per-slice ``n``
-    carries that through to the metric."""
+    A small population is never resampled up to ``k``: that would invent confidence the data
+    lacks."""
     if not population:
         return []
     if len(population) <= k:

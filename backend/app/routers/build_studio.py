@@ -705,10 +705,10 @@ def fallback_market_cap(
     latest_price_date: date | None,
     splits: Sequence[ListedSplit],
 ) -> float | None:
-    """A candidate row's market cap when the Workbench score gave none: the share count over its ADS ratio by THE
-    one rule (W4, ``domain.ads.ads_divisor``), put on the close's split scale (``domain.ads.count_scale``), times the
-    close. ``None`` whenever the ratio or the count's basis withholds it — a "known" row with a missing or bad ratio was priced 1:1 here before W4 (fail-open); no
-    close date means only a row with no ADS status is priced."""
+    """A candidate row's market cap when the Workbench score gave none: the share count over its ADS
+    ratio (``domain.ads.ads_divisor``), on the close's split scale (``domain.ads.count_scale``),
+    times the close. ``None`` whenever the ratio or the count's basis withholds it; with no close
+    date only a row with no ADS status is priced."""
     if latest_price_date is not None:
         read = ads.ads_divisor(sh_row, splits, latest_price_date)
     elif sh_row.get("ads_ratio_status") is None:
@@ -729,10 +729,9 @@ def fallback_market_cap(
 def _batch_shares(
     conn: psycopg.Connection, security_ids: Sequence[UUID], asof: date
 ) -> dict[UUID, dict[str, Any]]:
-    """Current platform share count row per security (DATA scope, as-of & set-aside filtered). On a live view a
-    count the steward withheld on the Stale companies tab (``platform_values.stale``: one read for the batch) is
-    left out, read as no count, so neither the share count nor a cap from it shows; a past as-of never applies a
-    decision made today (invariant 1)."""
+    """Current platform share count row per security (DATA scope, as-of and set-aside filtered). On
+    a live view a count the steward withheld as stale is left out, read as no count; a past as-of
+    never applies a decision made today (invariant 1)."""
     ids = list(dict.fromkeys(security_ids))
     if not ids:
         return {}
@@ -2675,8 +2674,8 @@ def extract_candidate_purity(
     cik = master.ciks_for(conn, {cand.security_id}, tenant_id=DATA_TENANT_ID).get(cand.security_id)
     if not cik:
         raise HTTPException(status_code=404, detail="no CIK for this security")
-    # S31 PR 2: a successor issuer's lineage; its predecessor's annual or periodic text is read only while it has no
-    # periodic filing of its own (``ingest.edgar.extract.lineage_filer``)
+    # a successor issuer's lineage; its predecessor's annual or periodic text is read only while it
+    # has no periodic filing of its own (``ingest.edgar.extract.lineage_filer``)
     lineage = cik_lineage.lineage(
         cik, cik_lineage.predecessor_ciks(conn, [cand.security_id]).get(cand.security_id, ())
     )

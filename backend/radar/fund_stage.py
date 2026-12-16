@@ -1,14 +1,10 @@
-"""A fund's launch stage, DERIVED ON READ from the stored facts — never stored (the SPAC radar's ``deal_state``
-pattern), so the stage rules can change with no backfill. Pure: rows in, launches out; no I/O, no clock.
+"""A fund's launch stage, derived on read from the stored facts and never stored, so the rules can
+change with no backfill. Pure.
 
-Four stages, each a public date or None:
-- **filed**     — the first public date the series appears as NEW (a 485APOS / N-1A, or an S-1's name-only row);
-- **effective** — the first 485BPOS public date that lists the series ID (on or after ``filed``);
-- **ticker**    — the first night SEC's fund ticker file showed a symbol for the series;
-- **listed**    — the first night the Nasdaq Trader directory showed one of its symbols as an ETF.
-
-A ticker or listing date is the night WE first saw the symbol (neither file carries a date), so a fund that was
-already trading when the radar started reads that start night, not its true date.
+Four stages, each a public date or ``None``: filed (the series first appears as new), effective (the
+first 485BPOS listing the series), ticker (the first night SEC's fund ticker file showed a symbol)
+and listed (the first night the Nasdaq Trader directory showed one as an ETF). Symbol dates are the
+night we first saw them.
 """
 
 from __future__ import annotations
@@ -134,15 +130,12 @@ def symbol_starts(symbols: Iterable[SymbolRow]) -> dict[str, date]:
 
 
 def activity_dates(stage: FundStage, first_stored: date | None) -> list[date]:
-    """The dates a fund DID something: filed, effective, and a ticker / listing that is an OBSERVED arrival.
+    """The dates a fund did something: filed, effective, and a ticker or listing that is an observed
+    arrival.
 
-    A ticker or listing date is the night WE first saw the symbol. It counts as activity only when it is STRICTLY
-    LATER than the night the fund's new-fund row was first stored (``first_stored``, the market date of that
-    row's earliest ``recorded_at``, when the ticker-file read started tracking the fund): we never saw a symbol
-    arrive for a fund we had only just learned about (a backfill stores old funds that were already trading).
-    ``recorded_at`` is used here ONLY to judge that; it is not a history gate. History still filters by public date
-    and by symbol night <= as-of (invariant #1). ``None`` (unknown) leaves the date counted. Used to window the
-    per-card view (a fund gets its ticker months after its filing).
+    A ticker or listing date counts only when strictly later than ``first_stored``, the night the
+    fund's new-fund row was first stored, because a backfill stores funds already trading. History
+    still filters by public date (invariant #1). ``None`` leaves the date counted.
     """
     out = [d for d in (stage.filed, stage.effective) if d is not None]
     for d in (stage.ticker, stage.listed):

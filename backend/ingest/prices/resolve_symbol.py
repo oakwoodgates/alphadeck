@@ -1,18 +1,8 @@
-"""The price-symbol resolver's RUNTIME — the I/O orchestration around the pure decider.
+"""The price-symbol resolver's I/O around the pure ``propose_price_symbol``.
 
-Ties the two live legs (Yahoo symbol search + the history probe) to the pure ``propose_price_symbol``:
-
-1. Search by the SEC ticker; on no US-equity name match, fall back to a NAME search (VREOD's ticker-search
-   is empty; "Vireo Growth" → VREOF).
-2. Probe history depth via ``fetch_eod`` — the CANONICAL ticker's bar count and each candidate's — so the
-   pure decider can confirm the resolved symbol carries materially longer history. Every probe is GUARDED
-   (a ``CacheMiss`` / network error → 0 bars = unverified), so a probe failure downgrades AUTO→FLAG, never
-   crashes the resolution.
-3. Hand the raw payloads + bar counts to ``propose_price_symbol`` and return its proposal.
-
-Read-only: this NEVER writes the master — the caller (the finalize price seam #2, or the backfill CLI)
-decides whether to ``master.set_price_symbol`` on an AUTO. Operator-triggered only (never the cron): cost is
-the operator's to spend, never ambient.
+Searches Yahoo by ticker, then by name; probes history depth with ``fetch_eod`` for the ticker
+and each candidate (a failed probe counts 0 bars, unverified); hands both to the decider.
+Read-only: the caller decides whether to set the master's price symbol.
 """
 
 from __future__ import annotations
@@ -63,16 +53,10 @@ def resolve_price_symbol(
     price_cache_dir: Path | None = None,
     force_refresh: bool = False,
 ) -> PriceSymbolProposal:
-    """Resolve ``sec``'s vendor price symbol: search (ticker → full name → shortened-name fallbacks), probe
-    history, decide. A ticker-less security cannot be resolved (NONE). Search failures propagate (the
-    caller's fail-open wraps them); history probes are guarded internally. Returns a proposal — never writes.
-
-    The shortened-name fallback is a RECALL aid ONLY: when both the ticker and the FULL legal name search
-    miss the US listing (Yahoo returns nothing usable for "Curaleaf Holdings, Inc." but does for "Curaleaf"),
-    it issues progressively shorter name queries. Every result runs the SAME strict ``us_equity_name_matches``
-    gate against the FULL master name — a shorter query only widens what Yahoo returns, it never loosens what
-    counts as a match, so precision is unchanged (a wrong company still can't pass; two genuine matches still
-    FLAG)."""
+    """Propose ``sec``'s vendor price symbol; never writes. Searches by ticker, full name, then
+    shorter name queries; every result passes the same strict ``us_equity_name_matches`` gate
+    against the full name, so a shorter query widens recall, never what counts as a match. A
+    ticker-less security is NONE. Search failures propagate."""
     if not sec.ticker:
         return PriceSymbolProposal(
             tier="NONE", proposed_symbol=None, why="no listed ticker — nothing to resolve"

@@ -1,55 +1,9 @@
-"""``pipeline.set_aside_fundamentals`` — set aside the stored revenue rows #417's data-quality screen would have
-refused, so every read skips them (migration 0062). Reversible; the rows are kept.
+"""Set aside stored revenue rows the fundamentals data-quality screen would refuse; reversible.
 
-WHAT IT REPAIRS (the #417 report's A8). The revenue-label fix added a data-quality screen to the fundamentals
-ingest (``ingest.fundamentals._label_series``): three row shapes no genuine quarter can have are refused —
-
-- ``fy_total_in_quarter`` — a fiscal-year total under a quarter context (VICR's FY2025 10-K tags Q3-2025 as the
-  year's $407.7M);
-- ``year_in_q4_context`` — an annual report's Q4-context row standing in for the year (LHX's FY2025);
-- ``q4_restated_fy_basis`` — a derived Q4 (FY − 9-month) across an FY restatement (LFMD's $5.5M "Q4").
-
-``fact_fundamentals`` is append-only, so the rows the OLD ingest stored before the screen existed are still
-read. This CLI finds them by running #417's OWN screen — the same function, unchanged — over each company's
-cached companyfacts, under every revenue label (``REVENUE_CONCEPTS``: the old ingest stored the first label
-present, the new one the current label), and matching each rejected row to the STORED version it describes:
-same company, period, filing (``valid_from``), accession, basis and exact value. A stored row that names its tag
-(``source = companyfacts:<concept>``) is matched only against that tag's screen.
-
-NO LOOKAHEAD — the A2 rule, inherited, not re-implemented. The screen judges each row only against rows filed on
-or before that row's own filing, so a set-aside version is exactly one the ingest screen would have refused on
-the day it was filed; the read therefore skips it at EVERY asof (``db.set_aside``). Nothing a later filing says
-decides whether an earlier public quarter exists.
-
-RECALL (#9). A stored number that a DIFFERENT revenue label's screened series keeps — the same period, filing
-and value, genuine under that label — is never set aside: it is reported as a CONFLICT and left in the read.
-A company whose companyfacts is not cached cannot be judged: it is reported, and nothing of it is set aside.
-
-WHAT IT WRITES — one ``fundamentals_set_aside`` row per version (``action = 'set_aside'``): the screen's reason
-code, the rule version (``fundamentals-quality-screen@<image sha>``), the author (``system:set_aside_fundamentals``),
-``recorded_at`` = the database instant, and the evidence (value, the figure it was judged against, the label,
-whether a same-filing re-parse already outranks it). The fact rows are never touched.
-
-SAFETY (the ``reingest_fundamentals`` shape):
-
-- **Dry-run is the DEFAULT.** Its connection is READ ONLY, it never goes to the network (cache only, always),
-  and it prints every version it would set aside: company, period, value, filing, reason.
-- **The repair lock.** ``--apply`` holds the REPAIR lock (``pipeline/run_lock.repair_lock_or_exit``: the
-  call-of-record lock, then the fact-writer gate) for the whole run — exit 75 when a nightly pass, a backfill or
-  a draining company writer holds it — counts the set-aside table before and after inside ONE transaction, and
-  commits only when the difference equals the plan.
-- **Idempotent.** A version this rule FAMILY already judged — active or revoked — is never judged again, so a
-  second ``--apply`` appends zero (count the table) and an operator's revoke sticks across re-runs and images.
-- **Reversible.** ``--revoke <id> ...`` / ``--revoke-all`` (both need ``--reason``; dry-run unless ``--apply``)
-  append a ``revoke`` row per set-aside; the read then sees the version again.
-- **Provenance.** ``--apply`` (and an applied revoke) writes one JSON under ``data/repairs/`` (fail-open).
-- Run ``--apply`` on prod only after a labeled backup, from the deployed image, outside 21:30-00:00 ET.
-
-    python -m pipeline.set_aside_fundamentals                             # dry run, every stored company
-    python -m pipeline.set_aside_fundamentals --ticker TSNDF,FRHC         # named companies only
-    python -m pipeline.set_aside_fundamentals --apply                     # append the set-asides
-    python -m pipeline.set_aside_fundamentals --revoke <id> --reason "..." --apply
-    python -m pipeline.set_aside_fundamentals --revoke-all --reason "..." --apply
+Runs the ingest's own screen (``_label_series``) over cached companyfacts under every revenue
+label and matches each rejected row to its stored version. The screen uses only rows filed on or
+before the judged row, so the set-aside holds at every as-of. A row another label keeps is reported
+as a conflict and kept. Dry run by default; ``--apply`` appends ``fundamentals_set_aside`` rows.
 """
 
 from __future__ import annotations
@@ -117,8 +71,7 @@ def rule_identity() -> str:
 
 @dataclass(frozen=True)
 class ScreenHit:
-    """One revenue row #417's screen rejects under one label (``ingest.fundamentals.ScreenedRow`` + its label
-    and the basis the old ingest stored it with)."""
+    """One revenue row the screen rejects under one label, with that label and its stored basis."""
 
     reason: str
     period_end: date
@@ -133,9 +86,8 @@ class ScreenHit:
 def screen_hits(
     companyfacts: dict[str, Any],
 ) -> tuple[dict[str, dict[_Key, ScreenHit]], dict[str, set[_KeptKey]]]:
-    """PURE: #417's own screen under EVERY revenue label -> (per label: the rows it rejects, keyed like a stored
-    version; per label: the points it keeps). ``_label_series`` is called unchanged, so each judgment uses only
-    rows filed on or before the judged row's own filing (the A2 rule) — never a later filing."""
+    """Pure: the ingest screen under every revenue label -> (rejected rows per label, keyed like a
+    stored version; kept points per label). Each judgment uses only rows filed on or before it."""
     facts = companyfacts.get("facts", {})
     hits: dict[str, dict[_Key, ScreenHit]] = {}
     kept: dict[str, set[_KeptKey]] = {}
@@ -182,8 +134,8 @@ class Candidate:
     source: str
     supersedes: UUID | None
     hit: ScreenHit
-    # a later-recorded version of the SAME filing exists, so the read already does not pick this one (the
-    # #417 report's "neutralized by a same-filing supersession") — set aside anyway: one rule, every row
+    # a later-recorded version of the SAME filing exists, so the read already skips this one;
+    # set aside anyway: one rule, every row
     outranked: bool = False
     status: str = NEW
     set_aside_id: UUID | None = None  # the existing set_aside row (ACTIVE / REVOKED)
@@ -192,7 +144,7 @@ class Candidate:
 @dataclass(frozen=True)
 class Conflict:
     """A stored version one label's screen rejects but ANOTHER label keeps with the same period, filing and
-    value: genuine under that label, so never set aside (recall, #9) — reported, left in the read.
+    value: genuine under that label, so never set aside (invariant #9); reported, left in the read.
     """
 
     fact_id: UUID
@@ -237,7 +189,7 @@ def match_company(
         labels = [named] if named else list(hits)
         found = [hits[c][key] for c in labels if c in hits and key in hits[c]]
         if not found and r.get("accepted") is not None:
-            # F7: a version dated by its SEC acceptance (``pipeline.repair_filing_dates``' re-dated twin, or a
+            # A version dated by its SEC acceptance (``pipeline.repair_filing_dates``' re-dated twin, or a
             # filing the ingest dated so) has ``valid_from`` = the acceptance date, not companyfacts' ``filed`` —
             # matched by its filing (the accession) instead, so the screen reaches it too
             alias = (r["period_end"], r["accession"], r["basis"], value)
@@ -379,8 +331,8 @@ def scan(
     active_ids = {s.id for s in repo.active(conn, family=RULE_FAMILY)}
     docs: dict[str, tuple[dict[str, Any] | None, str, str | None]] = {}
     companies = stored_companies(conn, tickers)
-    # S31 PR 2 — a successor issuer is judged on the document the nightly parses (its lineage merged): the screen
-    # reads neighboring rows, so judging its own CIK alone could refuse a row the nightly keeps
+    # a successor issuer is judged on the document the nightly parses (its lineage merged): the
+    # screen reads neighboring rows, so its own CIK alone could refuse a row the nightly keeps
     preds = cik_lineage.predecessor_ciks(conn, [co["security_id"] for co in companies])
     for co in companies:
         scanned = CompanyScan(
@@ -655,7 +607,7 @@ def _run_revoke(args: argparse.Namespace) -> None:
             }
             provenance = write_payload(payload)
             print(f"provenance: {provenance}")
-            # S7 — the data-repair journal: one row per applied --revoke, under the lock
+            # The data-repair journal: one row per applied --revoke, under the lock
             data_repair_repo.journal(
                 conn,
                 tool="set_aside_fundamentals",
@@ -705,7 +657,7 @@ def main(argv: list[str] | None = None) -> None:
             if args.apply:
                 apply(conn, result)
                 provenance = write_payload(build_payload(result))
-                # S7 — the data-repair journal: one row per --apply, under the lock
+                # The data-repair journal: one row per --apply, under the lock
                 data_repair_repo.journal(
                     conn,
                     tool="set_aside_fundamentals",

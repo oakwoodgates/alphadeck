@@ -1,16 +1,9 @@
-"""Curated, deterministic awardee → ticker resolution for the DOE/USASpending feed.
+"""Curated awardee-to-ticker resolution for the DOE/USASpending feed (invariant #11).
 
-Entity resolution is **by hand and EXACT** (on the USASpending ``recipient_id`` hash), never fuzzy. The
-spike proved why fuzzy matching is a trap:
-- ``recipient_search_text="Centrus"`` also matches **NAC INTERNATIONAL INC.** (unrelated).
-- ``recipient_search_text="Oklo"`` surfaces **OKLO TECHNOLOGIES, INC.** — a *different, polluted*
-  recipient whose id carries **$48B of national-lab management contracts** (Sandia/LANL/ORNL ``DEAC…``).
-  The real awardee is **OKLO INC.** (a distinct recipient_id).
-- A company spans **several** recipient ids (subsidiary + parent), each holding different awards.
-
-So a fuzzy search is only a **discovery net**; the ticker is assigned solely by membership in this table,
-keyed on the exact ``recipient_id``. Subsidiary → parent → ticker is encoded by giving each recipient id
-its own row pointing at the same ticker. Adding a name = add a row here (by hand), never a heuristic.
+A recipient-name search is only a discovery net: it over-matches unrelated recipients. The ticker
+is assigned solely by exact membership of the USASpending ``recipient_id`` in this table. A company
+with several recipient ids (subsidiary and parent) gets one row per id, all pointing at the same
+ticker. Adding a name means adding a row by hand.
 """
 
 from __future__ import annotations
@@ -29,9 +22,7 @@ class CuratedAwardee:
     uei: str | None = None  # SAM UEI, where known (a second human cross-check; not the key)
 
 
-# Hand-curated. Row 1 is American Centrifuge Operating, LLC → Centrus → LEU (the operator's first row).
-# Centrus holds DOE awards under BOTH the ACO LLC subsidiary (the $317M HALEU contract) and the parent
-# Centrus Energy Corp (a separate ~$148M assistance award) — hence two rows, one ticker.
+# Hand-curated. A company holding awards under a subsidiary and its parent has two rows, one ticker.
 _AWARDEES: tuple[CuratedAwardee, ...] = (
     CuratedAwardee(
         recipient_id="d527144c-7fea-82ff-aff0-e95e5fd6e488-C",
@@ -57,7 +48,7 @@ _AWARDEES: tuple[CuratedAwardee, ...] = (
 _BY_ID: dict[str, CuratedAwardee] = {a.recipient_id: a for a in _AWARDEES}
 
 # Discovery search terms — the fuzzy NET only. Resolution stays exact-by-recipient_id (``resolve`` below),
-# so an over-matched recipient (NAC, OKLO TECHNOLOGIES) is dropped no matter what a term drags in.
+# so an over-matched recipient is dropped no matter what a term drags in.
 SEARCH_TERMS: tuple[str, ...] = ("Centrus", "American Centrifuge", "Oklo")
 
 

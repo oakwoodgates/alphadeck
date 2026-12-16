@@ -1,28 +1,9 @@
-"""The cross-card basket read the dashboards share (``docs/DASHBOARDS.md``): which cards count at an as-of and
-their rosters then, the membership rows, the four groupings and who counts in each, and the chunked
-point-in-time read every company goes through. Built with the Rotation Map, shared since the Cross Radar, so
-both read the same cards, rosters and groups the same way (never a second copy of the rule).
+"""The cross-card basket read the dashboards share (``docs/DASHBOARDS.md``): which cards count at an
+as-of and their rosters then, the membership rows and their groupings, the chunked point-in-time
+read every company goes through, and the data flags that reach a price reading. One copy of each
+rule, so every dashboard reads cards, rosters and groups the same way.
 
-The rules, in one place:
-- **Which cards.** The live (unarchived) cards that existed by the as-of (``cards_that_existed``); at a past
-  as-of each card's roster then (``thesis_repo.get_asof``), today's roster standing in for a card with no
-  roster snapshot by then (counted, never hidden).
-- **Who counts.** Context and Bench memberships (``is_silent``) are left out unless ``include_silent``; a
-  basket row with no resolved security is counted, never grouped (rule 5 / invariant #9).
-- **The groups.** Link (one per link of a card; a company in two links of a card counts in both), Business
-  type, Sector and Card. Inside a group each company counts ONCE (by ``security_id``), its rows' cards and
-  links folded together. A row with no link groups as "Unsegmented" (``None``); a company with no business
-  type / sector as "Unclassified" (``None``).
-- **The picker.** ``picker_cards``: the counted cards A→Z with their link counts (``card_choices``), the read
-  every one-card dashboard starts from.
-- **A flagged price history.** ``price_flags``: the companies whose data flags reach their PRICE readings at
-  the as-of, each with the flags' labels: the same reader the ``/data-flags`` routes serve
-  (``pipeline.data_flags.read_flags``), and the domain's own reach rule: a flag whose ``columns`` (the
-  Cockpit cells it reaches, ``domain.data_flags.cells_for``) include a price cell (``PRICE_CELLS``, the
-  price group's cells). A price dashboard leaves such a company out rather than chain a bad bar, and names
-  it (``flagged_in_view``: each company in view once, by ticker, with its reason): left out, never vanished.
-
-Display only (rule 1): this module READS the cards, their roster snapshots and the point-in-time facts; it
+Display only: this module reads the cards, their roster snapshots and the point-in-time facts; it
 writes nothing.
 """
 
@@ -277,11 +258,10 @@ def cards_as_of(
 
 
 def with_live_entries(conn: psycopg.Connection, cards: Sequence[Thesis]) -> list[Thesis]:
-    """The same cards with their catalysts, kill criteria and exclusions read NOW (operator decision 2026-11-04).
-    Those lists are written without a roster snapshot, so a cards read held in the shared cache (its generation
-    moves on a run, a snapshot or a card rename, never on an entry edit) must not supply them: a page overlays
-    these on every request, as the Evidence Ledger does. The roster, segments and everything else stay the cached
-    card's (a roster edit writes a snapshot). A card the store no longer has keeps the cached entries.
+    """The same cards with their catalysts, kill criteria and exclusions read live from the store.
+    Those lists are written without a roster snapshot, so a cached cards read must not supply them;
+    the roster and everything else stay the cached card's. A card the store does not have keeps the
+    cached entries.
     """
     live = thesis_repo.entries_for(conn, [t.id for t in cards])
     out: list[Thesis] = []
@@ -376,18 +356,12 @@ def per_company(
     piece: str | None = None,
     variant: Callable[[UUID], Hashable] | None = None,
 ) -> dict[UUID, T]:
-    """``read(pit, sid)`` ONCE per company, through the same point-in-time view the Cockpit's
-    ``/display-signals`` builds (``bounds=display_bounds()``; ``known_at`` + ``clock`` from ``serve_view``:
-    the public clock at a past as-of, the live read today), ``CHUNK`` companies per view. The view reads the
-    DATA facts and ``workspace``'s own ratified rows (the caller's), never another workspace's.
-
-    ``piece`` names the page's own per-company result (a ``dashboards.cache`` piece, kind ``page:<piece>``),
-    so a recompute after a basket edit or one company's change reads only the companies with no stored result.
-    Shared ONLY inside a page compute of the same ``workspace``; anywhere else (and with ``piece=None``) every
-    company is read and nothing is stored. ``variant(sid)`` is the one per-company page value ``read`` also
-    depends on besides the view (a price flag, say): a stored result is reused only while it is unchanged.
-    The stored results are shared between pages and recomputes: a caller treats them as read-only. The result
-    keeps ``sids``' order either way; the companies read are chunked in their own order."""
+    """``read(pit, sid)`` once per company, ``CHUNK`` companies per point-in-time view
+    (``display_bounds()``), reading the DATA facts and ``workspace``'s own rows. ``piece`` names a
+    cached per-company result (kind ``page:<piece>``), reused only inside a page compute of the same
+    workspace and while ``variant(sid)`` is unchanged. Stored results are shared: treat them as
+    read-only. Keeps ``sids``' order.
+    """
     if piece is None or piece_workspace() != workspace:
         return _read_companies(conn, sids, asof, known_at, clock, read, workspace=workspace)
     kind = f"{PAGE_PIECE_PREFIX}{piece}"
@@ -491,10 +465,8 @@ def _read_companies(
 
 
 def reaches_price(flag: DataFlag) -> bool:
-    """Does the flag reach a PRICE reading? The domain's own rule: its ``columns`` (the Cockpit cells whose
-    window reads a marked date, ``domain.data_flags.cells_for``; every cell of a stopped feed) include a price
-    cell (``PRICE_CELLS``, the price group's cells, the 1Y return among them). A flag whose dates no price
-    cell reads (history only, a split within the vendor's noise, a market cap, fundamentals) reaches none.
+    """Does the flag reach a price reading: do its ``columns`` (``domain.data_flags.cells_for``)
+    include a cell in ``PRICE_CELLS``?
     """
     return any(cell in PRICE_CELLS for cell in flag.columns)
 
@@ -524,21 +496,12 @@ def read_price_flags(
     known_at: datetime | None,
     clock: Literal["record", "public"],
 ) -> dict[UUID, PriceFlagRead]:
-    """``security_id -> PriceFlagRead`` for each company whose data flags reach its price readings at ``asof``
-    (``reaches_price``; the reason is the flags' labels, e.g. "mixed-scale price history", UNCHANGED: the
-    off-every-card wording is ``price_flags``'s).
-
-    The SAME read the ``/data-flags`` routes serve (``app/routers/data_flags._read``): ``read_flags`` with the
-    nightly's readings and corrections (``run_reads``), the master's tickers and ``tape_stale_days``, on the
-    view's clock. ``known_at`` + ``clock`` are the request's ``serve_view(asof)`` pair (the route takes the
-    same pair; a dashboard calls ``serve_view`` once per request, ``docs/DASHBOARDS.md`` rule 2). Read
-    ``CHUNK`` companies per call: each company's flags are its own reads, so a chunk changes nothing but the
-    memory one view holds.
-
-    Inside a page compute (``dashboards.cache``) each company's read is a shared piece (kind ``price_flags``,
-    ``None`` = no price-reaching flag): only the companies no page of this generation has read yet are read,
-    in ``CHUNK``s in their asked order. The result keeps the asked order either way (``read_flags`` answers
-    each chunk in the order it was asked)."""
+    """``security_id -> PriceFlagRead`` for each company whose data flags reach its price readings
+    at ``asof``, read through ``pipeline.data_flags.read_flags`` (price-reaching flags only) on the
+    request's ``known_at`` and ``clock``, ``CHUNK`` companies per call. Inside a page compute each
+    company's read is a shared piece (kind ``price_flags``; ``None`` = no price-reaching flag).
+    Keeps the asked order.
+    """
     ids = list(dict.fromkeys(security_ids))
     if not ids:
         return {}
@@ -609,9 +572,9 @@ def live_card_ids(conn: psycopg.Connection, *, workspace: UUID) -> set[UUID]:
 
 
 def off_card_reason(read: PriceFlagRead) -> str:
-    """The reason of a company on NO live card (operator decision 2026-11-04): its stopped-feed label reads "no
-    longer priced: off every live card since <last bar date>" (the nightly stopped fetching a company that left
-    every card; it still trades), any other flag's label unchanged and in the reader's order."""
+    """The reason of a company on no live card: its stopped-feed label reads "no longer priced: off
+    every live card since <last bar date>"; any other label is unchanged, in the reader's order.
+    """
     if FEED_STOPPED not in read.kinds:
         return read.reason
     since = f" since {read.since.isoformat()}" if read.since else ""
@@ -630,11 +593,11 @@ def price_flags(
     clock: Literal["record", "public"],
     workspace: UUID,
 ) -> dict[UUID, str]:
-    """``security_id -> reason`` for each company whose data flags reach its price readings at ``asof``
-    (``read_price_flags``). A stopped feed on a company on NO live card (any basket row, silent ones included,
-    on an unarchived card) reads "no longer priced: off every live card since <its last bar date>" (operator
-    decision 2026-11-04: the nightly stopped fetching a company that left every card, and "price feed stopped"
-    misdescribes it); on a company still on a card it keeps "price feed stopped"."""
+    """``security_id -> reason`` for each company whose data flags reach its price readings at
+    ``asof`` (``read_price_flags``). A stopped feed on a company on no live card (silent rows
+    included) takes ``off_card_reason``'s wording, because "price feed stopped" misdescribes a
+    company that left every card.
+    """
     reads = read_price_flags(conn, security_ids, asof, known_at=known_at, clock=clock)
     if not any(FEED_STOPPED in r.kinds for r in reads.values()):
         return {sid: r.reason for sid, r in reads.items()}

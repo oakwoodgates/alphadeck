@@ -1,14 +1,9 @@
-"""Thesis Blueprint orchestrator (Build Studio).
+"""Thesis Blueprint orchestrator (Build Studio): one editable ``BlueprintOut`` from three stages.
 
-Combines three stages into one interactive, editable ``BlueprintOut``:
-1. Web-grounded LLM blueprint proposal (``llm.blueprint.draft_blueprint``) — value-chain links, link-scoped
-   and card-wide terms, suggested ETFs, non-counting draft catalysts, and qualitative kill criteria.
-2. Zero-network reverse seeding from anchor companies' stored ``security_business_profile.item1_text`` in
-   Postgres (when present; fail-open when the corpus is empty or unmigrated).
-3. Live EFTS pre-flight probing (``workbench.term_probe.probe_terms``) across every proposed, seeded, and
-   reverse-seeded term so the trader sees hit counts, operating-form ratios, cap flags, and sample tickers
-   before launching full discovery.
-"""
+A web-grounded LLM blueprint proposal (``llm.blueprint.draft_blueprint``); zero-network reverse
+seeding from anchor companies' stored ``security_business_profile.item1_text`` (fail-open); and live
+EFTS probing (``workbench.term_probe.probe_terms``) of every term, so the trader sees hit counts and
+cap flags before discovery."""
 
 from __future__ import annotations
 
@@ -329,13 +324,9 @@ def _gate_blueprint_term(
     proposed_tier: TermTier,
     probe: TermProbeOut | None,
 ) -> TermTier | None:
-    """Deterministic Blueprint term precision gate (combines `term_set` guards + live SEC probe).
-
-    - Returns ``None`` to drop universal SEC / generic regulatory boilerplate (`_DROP_TERMS`).
-    - Bare 2–5 char acronyms (`_SHORT_ABBREV_RE`, e.g. CMC, LSD, DMT) never default to SIGNAL.
-    - When the live SEC probe succeeded and hit volume exceeds ``BLUEPRINT_SIGNAL_MAX_HITS`` (300)
-      or triggers cap flags, demotes SIGNAL to BROAD (operator can still override in Step 2).
-    """
+    """Deterministic Blueprint term gate: ``None`` drops boilerplate (``_DROP_TERMS``); a bare short
+    acronym (``_SHORT_ABBREV_RE``) never defaults to SIGNAL; a successful probe over
+    ``BLUEPRINT_SIGNAL_MAX_HITS`` or with a cap flag demotes SIGNAL to BROAD."""
     raw = term.strip()
     if not raw or raw.lower() in _DROP_TERMS:
         return None

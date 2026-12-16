@@ -1,20 +1,9 @@
-"""``/backtest`` — the research surface, served from artifacts and never from a computation.
+"""``/backtest``: the research surface, served from artifacts and never from a computation.
 
-A backtest run is a multi-hour job written by a CLI in a venv carrying the `.[replay]` extra. These
-routes only READ the JSON it left behind (the shape the Scoreboard's retired replay panel had), which is
-what keeps the job out of a web request.
-
-**Available BY DATA, with no build flag.** Where the store directory does not exist, `available` comes back
-false and the page renders one quiet line — the idiom the Scoreboard's retired replay panel set: absence is
-a legitimate state, never a 500, and there is no environment variable anyone can get wrong.
-
-**Read-only, and structurally so.** Nothing here writes, nothing here opens a point-in-time view, and no
-simulated row has ever been near `calls`. The container's mount of the store is `:ro` besides.
-
-**The five labels are BACKEND-authored** and ride every response, rendered verbatim by the front end (the
-`ingest_note` precedent). They are the caveat that makes a number on this surface readable — public
-clock, counterfactual universe, survivorship, adjusted closes, recompute-not-the-record — and composing
-them client-side would let the page and the artifact drift apart.
+These routes only read the JSON a backtest CLI run left behind; nothing here writes or touches a
+database. Where the store directory does not exist, ``available`` is false: absence is a legitimate
+state, never a 500. The caveat labels are authored here and ride every response, rendered verbatim
+by the front end, so the page and the artifact cannot drift apart.
 """
 
 from __future__ import annotations
@@ -45,10 +34,8 @@ router = APIRouter(prefix="/backtest", tags=["backtest"])
 def _ledger_out(ledger: BacktestLedger) -> BacktestLedgerOut:
     """Project the ledger artifact onto the Scoreboard's wire models.
 
-    The identity maps come out of the ARTIFACT, not out of `security_master`: the run resolved the
-    names it reports at the moment it ran, and an immutable artifact whose tickers silently re-resolve
-    years later is not immutable. It also keeps this router free of a database entirely — a structural
-    guarantee rather than a discipline, and a test pins the import graph.
+    Identities come from the artifact, not ``security_master``: an immutable artifact must not
+    re-resolve its tickers later, and it keeps this router free of a database.
     """
     ciks: dict[UUID, str | None] = {}
     tickers: dict[UUID, str | None] = {}

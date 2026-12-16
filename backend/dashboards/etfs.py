@@ -1,37 +1,8 @@
-"""ETFs (``docs/dashboards/etfs.md``): the funds on the cards from five angles: each fund against its card's
-companies, money in and out, size and trading, price trend, and which cards have a fund. Follows the as-of dial.
-
-PURE: the router reads the cards and their rosters as of the as-of (``dashboards/baskets.py``), the funds' and the
-companies' closes, the funds' display readings and shares samples through the point-in-time view, and hands them to
-``etf_inputs(...)``, which aligns everything on ONE session calendar (the longest window, 63 daily returns), cached
-per as-of (``dashboards/cache.py``). ``etfs(...)`` then slices that to the chosen window per request. The line math
-lives in ``dashboards/series.py`` (shared). Nothing here reads the network, writes, calls the LLM or feeds a call
-(rule 1); the module imports no ingest client, EDGAR client, fund source or OpenFIGI client.
-
-The rules, in one place:
-- **A fund** is a roster row, as of the as-of, whose security is an ETF (``security_master.instrument_kind``), in ANY
-  link. Since the ETFs link every fund sits there; reading the kind also finds a fund at a past as-of, when funds
-  sat in voting links.
-- **A card's companies** are its voting rows (every link except Context, ETFs and Bench), with every fund left out
-  whatever its link, each company once (by ``security_id``). A voting row with no resolved security counts as a
-  company on its card and is never priced.
-- **A flagged price history is left out** (rule 5): a fund or company whose data flags reach its price readings at
-  the as-of is out of every number that uses its price (panels 1 to 4, flow dollars included). Each is listed. A
-  flagged fund stays in the coverage panel.
-- **Panel 1: fund vs its companies.** Windows 1W / 1M / 3M = 5 / 21 / 63 daily returns on the shared session
-  calendar (``series.session_calendar``, IWM's bars), ending at the as-of. The fund's line is its closes rebased to
-  100 at the window start (``series.chain`` with one member); the companies' line is equal weight, rebalanced
-  daily, from 100 (the Narrative Index's rule, the same ``series.chain``). A fund with a bar missing from the
-  window's sessions has no line ("n/a: 12/22 bars"): a gap would drop its steps. A card whose companies are all
-  unpriced reads no return and no difference, never a flat 0%. No lead or lag reading: only the two moves and
-  their difference.
-- **Panel 2: money in and out.** The ``etf_flow`` display member's 1W and 1M net flow, as it reads it.
-- **Panel 3: size and trading.** Approximate size = the latest shares sample on or before the as-of times the close
-  on or before the sample's date (not the filed net assets); the 20-day average dollar volume is the
-  ``volume_regime`` member's ``adv_usd_20d``.
-- **Panel 4: price trend.** The Cockpit's own readings for any name: the 30-day return, the distance from the 50-
-  and 200-day averages, relative volume (20-day) and the position in the 52-week range.
-- **Panel 5: coverage.** Card grain; flagged funds count.
+"""ETFs (``docs/dashboards/etfs.md``): the funds on the cards from five angles: each fund against
+its card's companies, money in and out, size and trading, price trend, and which cards have a fund.
+A fund is a roster row whose security is an ETF, in any link. ``etf_inputs`` aligns everything on
+one session calendar, cached per as-of; ``etfs`` slices the chosen window per request. A flagged
+price history is out of every number that uses its price, and listed. Display only.
 """
 
 from __future__ import annotations
@@ -283,10 +254,11 @@ def etf_inputs(
     cards_not_yet_created: int,
     roster_fallback_cards: int,
 ) -> EtfInputs:
-    """The shared calendar and every card's and fund's alignment on it. ``fund_ids`` = the securities on the
-    rosters whose master row is an ETF; ``funds`` = each one's closes and readings; ``company_closes`` = the
-    voting companies' closes of the cards that have a fund; ``flagged`` = the securities whose data flags reach
-    their price readings (``dashboards.baskets.price_flags``): their closes are never read."""
+    """The shared calendar and every card's and fund's alignment on it. ``fund_ids``: roster
+    securities whose master row is an ETF; ``company_closes``: the voting companies' closes of the
+    cards that have a fund; ``flagged``: securities whose data flags reach their price readings,
+    whose closes are never read.
+    """
     rows_by_card: dict[UUID, list[Membership]] = {tid: [] for tid, _ in cards}
     for m in memberships:
         if m.thesis_id in rows_by_card:

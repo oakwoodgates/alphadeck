@@ -1,14 +1,8 @@
-"""The Admin "Onboarding" surface (X1) — the staged cold-ingest queue, read-only but for one action.
+"""The Admin "Onboarding" panel: the staged cold-ingest queue, read-only but for one action.
 
-What it shows (``pipeline/onboarding.readout``): how many names are queued / in progress / done / failed (and
-PARKED — queued for a name no live basket holds any more), the pending names with their per-leg checkpoint, the
-latest done ones, the latest job run and the nightly window the job yields to. QUIET unless a name FAILED (its
-history legs failed ``Settings.onboard_max_attempts`` runs) or the queue STALLED (names waiting and no job run
-finished for ``Settings.onboard_stalled_after_h``) — the only loud things here (WB#3).
-
-The one action: **Retry** a failed name (back to ``queued``, its attempts reset, its checkpoint kept). Its
-inverse is the job itself — a retried name either loads or fails again, visibly. Nothing here writes a fact or
-a call; the job does, outside the nightly window. Auth stays deferred.
+The readout is ``pipeline/onboarding.readout``. Quiet unless a name failed or the queue stalled
+(WB#3). The one action, Retry, puts a failed name back to ``queued`` with its attempts reset and its
+checkpoint kept. Nothing here writes a fact or a call; the job does.
 """
 
 from __future__ import annotations

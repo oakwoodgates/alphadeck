@@ -1,39 +1,9 @@
-"""THE VENDOR FILING SEARCH: when Massive.com's share count differs from ours, find that exact number in the
-company's own SEC filings and store where it appears. Steward evidence, never a value.
+"""When Massive.com's share count differs from the platform's, search the company's own SEC filings
+for that exact number and store the answer. Steward evidence, never a value: a hit says the digits
+appear in a document, never that they are a share count.
 
-WHY. A vendor count that differs from the platform's usually comes from a filing the platform has not read or read
-differently. MEASURED by hand on prod 2026-12-06: the vendor's number appeared word for word in a filing for 34 of
-56 disagreements. EDGAR full-text search finds it in one request; the steward opens the filing, reads it and uses
-Fix.
-
-WHAT THIS MODULE IS, AND IS NOT:
-
-- **EVIDENCE, never a value.** It appends to ``vendor_share_filing_search`` (``repositories/vendor_share_repo.py``,
-  migration 0231) and nothing else. It never writes, changes or approves a platform value, and nothing on the call
-  path, in replay or in editions reads a search (``tests/pipeline/test_vendor_share_schedule.py`` guards the
-  imports). A hit says the digits appear in a document. It never says they are a share count.
-- **Who is searched.** Of the companies given, those whose LATEST stored reading ``differs`` from the count shown
-  or from the candidate awaiting the steward (the caller's comparison, ``platform_values.vendor_check``), and
-  whose (company, vendor, vendor count) has no stored search. The steward's queue first, then the largest
-  absolute gap.
-- **What is searched.** The vendor's count as stored on the reading (its own units, unconverted), with thousands
-  commas, as an exact phrase, restricted to the company's own CIK from the master
-  (``ingest.edgar.fulltext.search_company_phrase``). Nothing is guessed (invariant 11): a company with no CIK is
-  not searched.
-- **One search per (company, vendor, count).** ``found`` and ``not_found`` are stored and never asked again; a
-  later reading with another count gets its own search. A count under ``MIN_SEARCHED_COUNT``, a count that is not
-  a whole number and a company with no CIK are stored ``not_searched`` with the reason, with no request.
-- **A failed search stores nothing.** The network, an error reply, a reply that is not a search page: the company
-  is listed, no row is written and the next run asks again. It never becomes ``not_found``.
-  ``MAX_FAILURES_IN_A_ROW`` (3) in a row stop the unit, never its caller.
-- **Bounded.** At most ``Settings.vendor_share_filing_search_max_names`` requests a run (0 = off); ``window()`` is
-  asked before every request (the nightly window for the sweep, the pass's time bound for the nightly read).
-- **A dry run makes no request and no write.** It lists what it would search.
-- **Fail-open.** ``run_filing_search`` never raises: every outcome is a status on ``FilingSearchRun``.
-
-Called by the sweep (``pipeline/vendor_share_check.py``: at the end of an ``--apply`` run, and alone with
-``--filings-only``) and by the nightly read (``pipeline/vendor_share_evidence.py``). Event-driven: a search is owed
-when a reading with a new count is stored, and never on a timer.
+One search per (company, vendor count), within the company's own CIK (invariant 11); a stored answer
+is never asked again, a failed search stores nothing. A dry run makes no request and no write.
 """
 
 from __future__ import annotations
@@ -73,8 +43,8 @@ _ERROR_CLIP = 200
 
 
 class Compared(Protocol):
-    """What the unit reads off a company (``pipeline.vendor_share_check.Company`` after its comparison): its
-    latest ``reading`` and the two answers of ``platform_values.vendor_check``."""
+    """What the unit reads off a company (``pipeline.vendor_share_check.Company`` after its
+    comparison): its latest ``reading`` and the two answers of ``platform_values.vendor_check``."""
 
     security_id: UUID
     reading: Mapping[str, Any] | None
@@ -94,8 +64,9 @@ class _Client(Protocol):
 
 @dataclass(frozen=True)
 class Owed:
-    """One company whose latest reading differs and whose count has no stored search: the ``count`` to search,
-    whether the company is in the steward's queue, and its largest absolute ``gap`` (percent)."""
+    """One company whose latest reading differs and whose count has no stored search: the ``count``
+    to search, whether the company is in the steward's queue, and its largest absolute ``gap``
+    (percent)."""
 
     security_id: UUID
     label: str
@@ -106,13 +77,10 @@ class Owed:
 
 @dataclass
 class FilingSearchRun:
-    """One run. ``status`` (``on`` / ``off`` / ``failed`` / ``not_run``) and ``note``; ``error`` = the unit's own
-    fault. ``differ`` = the companies given whose latest reading differs, ``owed`` = those of them with no stored
-    search. By company label: ``found`` / ``not_found`` (searched this run), ``not_searched`` (no request; the
-    reason is stored), ``would_search`` (a dry run: what it would ask, nothing asked), ``failures`` (the search
-    failed; nothing stored), ``not_cached`` (a cache-only run with no cached answer; nothing stored). ``stored`` =
-    rows written, ``deferred`` = owed companies not reached (the cap, a stop), ``failed`` = why failed searches
-    stopped the run, ``stopped`` = why ``window()`` stopped it."""
+    """One run, with company labels per outcome. ``error`` = the unit's own fault; ``owed`` =
+    differing companies with no stored search; ``not_searched`` = no request, reason stored;
+    ``would_search`` = a dry run's list; ``deferred`` = owed companies not reached (the cap, a
+    stop); ``failed`` / ``stopped`` = why failed searches or ``window()`` stopped the run."""
 
     status: str = STATUS_NOT_RUN
     note: str | None = None
@@ -153,15 +121,16 @@ def _decimal(v: Any) -> Decimal | None:
 
 
 def searched_text(count: Decimal) -> str | None:
-    """The phrase searched for ``count``: the whole number with thousands commas ("45,278,499"), as a filing
-    prints it. ``None`` for a count that is not a whole number. PURE."""
+    """The phrase searched for ``count``: the whole number with thousands commas ("45,278,499"), as
+    a filing prints it. ``None`` for a count that is not a whole number. PURE."""
     if count != count.to_integral_value():
         return None
     return f"{int(count):,}"
 
 
 def _gap(c: Compared) -> float | None:
-    """The company's largest absolute gap among its comparisons that DIFFER, or ``None`` when neither does."""
+    """The company's largest absolute gap among its comparisons that DIFFER, or ``None`` when
+    neither does."""
     gaps = [
         abs(k.gap_pct or 0.0)
         for k in (c.check, c.candidate_check)
@@ -171,9 +140,9 @@ def _gap(c: Compared) -> float | None:
 
 
 def differing(companies: Sequence[Compared]) -> list[Owed]:
-    """The companies whose latest reading states a count that differs from the count shown or from the waiting
-    candidate, in the order they are searched: the steward's queue first, then the largest absolute gap, the
-    label (then the id) as the tiebreak. PURE."""
+    """The companies whose latest reading states a count that differs from the count shown or from
+    the waiting candidate, in the order they are searched: the steward's queue first, then the
+    largest absolute gap, the label (then the id) as the tiebreak. PURE."""
     out: list[Owed] = []
     for c in companies:
         gap = _gap(c)
@@ -188,7 +157,8 @@ def differing(companies: Sequence[Compared]) -> list[Owed]:
 def unsearched(
     differ: Sequence[Owed], stored: Mapping[UUID, Sequence[Mapping[str, Any]]]
 ) -> list[Owed]:
-    """Those of ``differ`` whose own count has no stored search (``stored``: each company's search rows). PURE."""
+    """Those of ``differ`` whose own count has no stored search (``stored``: each company's search
+    rows). PURE."""
     return [
         o
         for o in differ
@@ -233,15 +203,12 @@ def run_filing_search(
     limit: int | None = None,
     window: Callable[[], str | None] = lambda: None,
 ) -> FilingSearchRun:
-    """Search what is owed among ``companies`` (each already compared by its caller) and store each answer.
+    """Search what is owed among ``companies`` (each already compared by its caller) and store each
+    answer.
 
-    ``client_factory`` builds the EDGAR client, called once and only when a request is about to be made (a client
-    built with ``allow_live=False`` answers from the cache only); ``limit`` lowers the run's cap of requests
-    (``Settings.vendor_share_filing_search_max_names``); ``window()`` (why the run must stop now, or None) is
-    asked before every request. With ``apply`` each answer is appended and COMMITTED before the next request, so
-    a killed run keeps what it found; without it nothing is asked and nothing is written. ``conn`` is the
-    caller's: this function reads through it, rolls back before the first request (no transaction is held across
-    one) and leaves it rolled back after a fault. Never raises.
+    ``client_factory`` is called once, before the first request; ``window()`` is asked before every
+    request. With ``apply`` each answer is committed before the next request; without it nothing is
+    asked or written. No transaction is held across a request. Never raises.
     """
     run = FilingSearchRun(status=STATUS_ON, apply=apply)
     try:
@@ -357,8 +324,9 @@ def _n(n: int, one: str, many: str) -> str:
 
 
 def words(run: FilingSearchRun) -> str | None:
-    """What the run did, in one line of parts, or ``None`` when there is nothing to say (off, nothing owed).
-    "12 searched: 7 found, 5 not found; 2 not searched (the reason is stored); 30 wait for a later run". PURE.
+    """What the run did, in one line of parts, or ``None`` when there is nothing to say (off,
+    nothing owed). "12 searched: 7 found, 5 not found; 2 not searched (the reason is stored); 30
+    wait for a later run". PURE.
     """
     if run.error:
         return f"FAILED — {run.error} (no filing was searched)"
@@ -390,8 +358,8 @@ def words(run: FilingSearchRun) -> str | None:
 
 
 def summary_lines(run: FilingSearchRun, *, listing: bool = False) -> list[str]:
-    """The sweep's printed lines: one for the run and, with ``listing`` (``--filings-only``), one per search a
-    dry run would make. PURE."""
+    """The sweep's printed lines: one for the run and, with ``listing`` (``--filings-only``), one
+    per search a dry run would make. PURE."""
     if run.status == STATUS_OFF:
         return [f"  filing search: off ({run.note})"]
     said = words(run)
@@ -408,8 +376,9 @@ def summary_lines(run: FilingSearchRun, *, listing: bool = False) -> list[str]:
 
 
 def report_lines(run: FilingSearchRun | None) -> list[str]:
-    """The cron's printed line (``pipeline.vendor_share_evidence.report_lines``): one quiet line when anything
-    was searched, failed or left for later; nothing on a quiet night or when off. Never a page."""
+    """The cron's printed line (``pipeline.vendor_share_evidence.report_lines``): one quiet line
+    when anything was searched, failed or left for later; nothing on a quiet night or when off.
+    Never a page."""
     if run is None or run.status in (STATUS_OFF, STATUS_NOT_RUN):
         return []
     said = words(run)

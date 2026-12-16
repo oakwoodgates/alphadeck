@@ -1,49 +1,8 @@
-"""Peer Table (``docs/dashboards/peer-table.md``): the names across the cards counted at the as-of side by side
-(size, revenue, runway, dilution, purity, tape and insider buying), each company ONCE, grouped by what it does, every
-blank counted. Follows the as-of dial.
-
-PURE: the router reads the counted cards' rosters as of the as-of (``dashboards/baskets.py``), the master identity
-and, for the companies in the picked scope only, each company's readings through the same point-in-time view the
-Cockpit builds (``baskets.per_company``, the request's one ``serve_view(asof)`` pair), and hands them in as
-``PeerInputs``; ``peer_table(...)`` builds the scope's whole table ONCE per (scope, clock, as-of) in the shared
-dashboard cache (``dashboards/cache.py``). Sorting and filtering are client side. Display only: nothing here feeds
-a call, scores an idea or writes anything (rule 1). A cap tier is a slicing dimension, never a call input or sizing
-(#4); every figure is one the Workbench or a display member already computes, and the model never writes one (#3).
-
-The rules, in one place. This is our own simple table, stated here and on the page.
-- **Which names.** Every RESOLVED roster row of the counted cards, Context and Bench included, each company ONCE by
-  ``security_id`` (its cards and links folded into chips, its context roles as a quiet tag, "silent only" when every
-  one of its rows is Context or Bench). A row with no resolved security can carry no reading: counted and listed,
-  never a row (invariant #9). Business types are today's identity; links and rosters are as of the as-of.
-- **The scopes.** One at a time: a business-type leaf, a supersector (grouped by leaf), one card (grouped by link in
-  chain order: the card's real links, a roster link no longer on the card, "No link", then Context and Bench) or
-  every counted card (grouped by supersector, then leaf). A company in several links of the picked card is listed
-  ONCE, under the first of them; its other links ride in its cell. In a card scope the rows are that card's rows only.
-- **Blank means not stated, never zero.** Every cell is stated (``gap`` is ``None``) or carries the reason it is
-  blank (a ``Gap`` code, plus the member's own note where it gave one). Nothing is filled with a made-up number, and
-  the coverage of every column (stated, total, blanks by reason) is part of the table.
-- **Approximate market cap** = the latest close times the latest shares fact, with the Workbench's rules
-  (``workbench/scoring._market_cap``, copied into ``dashboards/market_cap.py``, not imported: that module pulls the call config): an ``ads_ratio_status``
-  of ``known`` divides the ordinary count by the ratio, ``unread`` WITHHOLDS the cap, NULL means 1:1 (a domestic
-  name); a split in force between the count's date and the close's puts the count on the close's scale
-  (``domain.splits.scale_after``, "never mix a split-adjusted price with a pre-split count"). The tier is
-  ``domain.market_cap.cap_tier``. Labeled approximate everywhere.
-- **Runway** = cash / (quarterly burn / 3) months from the latest cash/burn fact, "cash-positive" when the burn is
-  zero or negative (``_runway``'s rule: the figure, not the pips). **Overhang** = the dilution clock's own convert
-  overhang percent (``signals.dilution_clock.overhang_pct``). **Purity** = the largest revenue-mix line with its
-  segment label (``_purity``'s rule). **Revenue** = the latest period's revenue from the XBRL series; **YoY** = the
-  change against the row for the same period end one year earlier within 10 days, when that row is in the same read
-  (``filings.prior_year_row``).
-- **The tape** is the display members' own readings: 52-week high (``range_52w``), the 50- and 200-day averages
-  (``sma_position``), RVOL 20 (``rvol``), 20-day dollar volume (``volume_regime``), the 30-trading-day return minus
-  SPY's, in percentage points (``trailing_returns``; SPY by the same pure rule, blank when the two last closes differ,
-  the Read-Throughs' rule), and the insider buys of the member's 90-day window as it screens them (``insider_flow_90d``).
-  A company whose data flags reach its price readings (``baskets.price_flags``) keeps its row: its price-derived
-  cells (cap, 52w, 50d, 200d, RVOL, dollar volume, vs SPY) are blank with the reason, and the page names it.
-- **Groups.** Each group's row says what it rests on: names, the median approximate cap, the names above the 50-day
-  average of those with a reading, the median 30-day return minus SPY's, the median YoY, the names with a runway
-  figure. Medians only, equal weight, no score. Stated for every name in the group AND for the names that count (not
-  silent-only), so the page's toggle changes them honestly.
+"""Peer Table (``docs/dashboards/peer-table.md``): the names on the cards counted at the as-of side
+by side (size, revenue, runway, dilution, purity, tape, insider buying), each company once, grouped
+by what it does. Blank means not stated, never zero: every blank carries its reason and every column
+its coverage. Every figure is one the Workbench or a display member already computes (invariant #3);
+a cap tier is never a call input (invariant #4). Group rows are medians only. Display only.
 """
 
 from __future__ import annotations
@@ -219,13 +178,13 @@ class RunwayCell:
     burn_usd: float | None = None  # the quarterly burn
     as_of: date | None = None  # the fact's date
     gap: Gap | None = None
-    # the year-to-date pace (V2 extractor correctness PR 3, ``domain.burn_pace``), read from the fact's note: the
+    # the year-to-date pace (``domain.burn_pace``), read from the fact's note: the
     # pace per quarter (burn sign), the months of runway it implies (None when that pace generates cash), and the
     # caveat sentence when last quarter is far off that pace. All None when the note carries no pace.
     ytd_quarterly_burn_usd: float | None = None
     ytd_months: float | None = None
     pace_caveat: str | None = None
-    # the figures' own currency (D4, 0208; never converted): the stored ISO code (None = not recorded) and the
+    # the figures' own currency (never converted): the stored ISO code (None = not recorded) and the
     # fact's source, which decide the label (``domain.cash_currency``: "?" only for an annual-statements value with
     # none), and the investment part inside the cash (None = no split recorded)
     currency: str | None = None
@@ -307,13 +266,11 @@ def revenue_cells(rows: Sequence[Mapping[str, Any]]) -> tuple[RevenueCell, YoyCe
 
 
 def runway_cell(fact: Mapping[str, Any] | None, *, applies: bool = True) -> RunwayCell:
-    """Months of cash at LAST QUARTER'S burn from the latest cash/burn fact (``_runway``'s figure, not its pips):
-    cash / (quarterly burn / 3); ``cash_positive`` when the burn is zero or negative. The year-to-date pace and its
-    caveat ride beside it when the fact carries one (``domain.burn_pace.stored_pace``); they never move the
-    months or the sort.
-
-    ``applies=False`` (V2 C1, the runway rule ``securities.business_type.runway_applies``): gap ``not_applicable``
-    with the sentence in ``note``; the stored cash and burn stay on the cell, no months, no pace."""
+    """Months of cash at last quarter's burn from the latest cash/burn fact: cash / (quarterly burn
+    / 3); ``cash_positive`` when the burn is zero or negative. The year-to-date pace rides beside it
+    and never moves the months. ``applies=False`` (``securities.business_type.runway_applies``): gap
+    ``not_applicable``, cash and burn kept, no months.
+    """
     if not applies:
         if fact is None:
             return RunwayCell(gap="not_applicable", note=words.RUNWAY_NOT_APPLICABLE)
@@ -448,10 +405,10 @@ class PeerCard(NameCard):
 
 @dataclass(frozen=True)
 class PeerCompany:
-    """One company, once. ``key`` = its ``security_id``. ``roles`` = the distinct context roles it holds across its
-    cards (role order); ``silent_only`` = every one of its rows is Context or Bench (it never counts toward a call)
-    and ``rows`` = its roster rows in view. ``workbench_facts`` = it holds a Workbench fact. ``flag`` = the reason
-    its price readings are withheld."""
+    """One company, once. ``key``: its ``security_id``. ``roles``: its distinct context roles across
+    its cards; ``silent_only``: every row is Context or Bench; ``rows``: its roster rows in view.
+    ``flag``: why its price readings are withheld.
+    """
 
     key: str
     security_id: UUID
@@ -923,11 +880,11 @@ class SpyRef:
 
 @dataclass(frozen=True)
 class PeerTable:
-    """One scope's table. ``companies`` = every company in scope once, in the table's default order (group order,
-    names A to Z inside); ``groups`` list their keys. ``scope_name`` = the card's name in a card scope. ``scope_cards``
-    = the counted cards that hold at least one company in scope; ``rows`` = their roster rows in view;
-    ``silent_only`` = companies whose every row is Context or Bench. ``flagged`` = companies in scope whose data
-    flags reach their price readings (their price cells are blank, the row stays)."""
+    """One scope's table. ``companies``: every company in scope once, in default order (group order,
+    then A to Z). ``scope_cards``: counted cards holding a company in scope; ``rows``: their roster
+    rows in view. ``flagged``: companies whose price cells are blank because their data flags reach
+    their price readings; the row stays.
+    """
 
     asof: date
     scope: ScopeKind

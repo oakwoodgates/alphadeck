@@ -1,15 +1,8 @@
-"""The Hot Board dashboard's API (``docs/dashboards/hot-board.md``): one GET over every live card, at the as-of dial.
-It READS the cards counted at the as-of with their rosters then (``dashboards/baskets.py``), the ``calls`` log (the
-one recorded card in effect per card, and, for the Armed and Managing ones, the log rows the arm-night walk reads),
-the master's tickers, names and issuer CIKs, then, for the names on a row only, the display members' readings through
-the same point-in-time view the Cockpit builds (``baskets.per_company``: the request's one ``serve_view(asof)`` pair
-is threaded into every read, the data-flag read and the benchmark's bars), and hands everything to the pure compute in
-``dashboards/hot_board.py``, where every rule lives. It never calls ``call_for_thesis``: the rows are the RECORD.
-Two reads of one candidate set: ``rows=armed`` (the default) runs the tape for the armed rows alone and carries the
-other kinds as counts off the recorded cards; ``rows=all`` runs it for every row (the page asks for it the first time
-a toggle is used). Each read is cached per (rows, clock, origin, as-of) in the shared dashboard cache
-(``dashboards/cache.py``, ``docs/DASHBOARDS.md`` rule 7); the toggles, filters, sorts and heat are the page's. Its
-wire models live here, not in ``app/schemas_api.py`` (rule 8)."""
+"""The Hot Board dashboard's API (``docs/dashboards/hot-board.md``): every live card's
+Armed names, at the as-of dial. It reads the counted cards, the ``calls`` log (never the live
+call), identities and the display readings of the names on a row, and hands them to the pure
+compute in ``dashboards/hot_board.py``, where every rule lives. ``rows=armed`` runs the tape
+for the armed rows alone and counts the other kinds; ``rows=all`` runs it for every row."""
 
 from __future__ import annotations
 
@@ -365,11 +358,10 @@ def read_tape(
     iwm: DisplaySignal | None,
     withhold: Mapping[str, Any] | None = None,
 ) -> CompanyTape:
-    """One company's tape from the point-in-time view: the eight display members, its approximate cap (the Peer
-    Table's inputs and rule) and its closes from its earliest arm night on. A company whose data flags reach its
-    price readings has its price readings left unread (``flag`` names why); the insider member stays. ``withhold``
-    = the company's standing withhold row (``platform_values.stale.withhold_rows``; None on a history view): a
-    share count the steward withheld blanks the cap (``withheld``).
+    """One company's tape: the display members, its approximate cap and its closes from
+    ``since_from`` on. A flagged company (``flag`` names why) has its price readings left
+    unread; the insider member stays. ``withhold`` is the company's standing withhold row (None
+    on a history view): a withheld share count blanks the cap.
     """
     if flag is not None:
         insider = members[insider_flow.MEMBER_NAME](pit, sid, asof)
@@ -412,12 +404,10 @@ def read_board(
     *,
     workspace: UUID,
 ) -> HotBoard:
-    """The heavy read the cache holds: the candidate rows this read carries (``rows``: the armed ones alone, or every
-    counted card's recorded call's), with their clocks, since-arm returns, tape readings and caps, plus every kind's
-    row COUNT from the same recorded cards. The candidate set is listed once, from the recorded cards; the arm
-    nights, the data-flag read and the tape run for the chosen subset only, so a row that is only counted costs no
-    display member. Reads only; the request's ``known_at`` + ``clock`` ride into the roster read, the data-flag
-    read, the benchmark's bars and every company's view."""
+    """The heavy read the cache holds: the candidate rows ``rows`` selects, with their tape,
+    plus every kind's row count from the recorded cards. The arm nights, the flag read and the
+    tape run for the selected rows only, so a row that is only counted costs no display member.
+    Reads only, on the request's ``known_at`` + ``clock``."""
     counted = cards_as_of(conn, asof, known_at, workspace=workspace)
     names = {t.id: t.name for t in counted.cards}
     recorded = read_recorded(conn, list(names), asof)
@@ -528,7 +518,7 @@ def hot_board(
     """
     mclock = market_clock()
     known_at, clock = serve_view(asof, night=mclock.night)
-    # F2: the days to the exit-by count from the countdown origin (the action day on a live view)
+    # the days to the exit-by count from the countdown origin (the action day on a live view)
     origin = countdown_origin(asof, mclock)
     # the rows read, the clock and the origin are the key: `armed` and `all` are two reads, the same date read live
     # today and on the public clock tomorrow are two reads, and the origin moves when the night does (a new run

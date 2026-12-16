@@ -1,72 +1,13 @@
-"""Per-(thesis, night) COVERAGE and the ON-TIME window — one home for "does that night have its record?"
-(M1 · M2 · V1).
+"""Per-(thesis, night) coverage and the on-time window: does each thesis have that night's record?
 
-The acceptance bar this module implements: every scheduled weekday has an on-time
-call-of-record **per active thesis** (recorded after ``RUN_AT`` and before the next EDGAR open, 06:00 ET),
-judged per (thesis, night), never per night. The per-night read this replaces asked "did ANY row for the
-as-of land after the cutoff" (``calls_repo.recorded_asof_stamps``, one ``MAX(recorded_at)`` across every
-thesis) — so MEASURED on 2026-10-12, a pass killed at ~22:42 with 4 of 12 theses recorded read as a fully
-covered night, and ``/admin/status`` said healthy for ~18 h.
+- on time: a non-reconstructed row in ``[RUN_AT on D, next EDGAR open)``; weekdays, holidays
+  included, because EDGAR, not the NYSE, ends the window;
+- late: recorded at or after that end;
+- covered: a non-reconstructed row after the cutoff, late rows included;
+- resolved: covered, or filled by a reconstructed row;
+- expected: created before the cutoff, not archived before it.
 
-Three readers share this module, so each word has ONE definition:
-- the V1 self-audit's ``on_time_rows`` check (``pipeline/self_audit.py``) — tonight's night, end of pass;
-- the Admin hole check (``app/routers/admin.py``) — every scheduled night in the recent window, listing a
-  night that is not fully covered as **partial** ("4 of 12 theses");
-- the M2 catch-up resume (``pipeline/daily.run_daily``) — a ``--catch-up`` pass for night D skips every
-  thesis that already has an ON-TIME row for D (``on_time_theses``).
-
-THE WORDS:
-
-- **The on-time window** (``on_time_window`` / ``is_on_time``, the ONE helper M2 and the late-row policy L1
-  share): ``[RUN_AT on D, 06:00 market time on the next weekday after D)`` — from the scheduled fire to the
-  next EDGAR open (EDGAR accepts filings from 06:00 ET; anything recorded later can have read a filing the
-  night could not have). A Friday night's window runs to Monday 06:00. **Weekdays, holidays INCLUDED — on
-  purpose, NOT the session calendar** (``domain.trading_days.is_scheduled_day``, which F5 made skip the
-  NYSE's closures): the window's end is EDGAR's open, and EDGAR follows SEC business days, not the NYSE. On
-  Good Friday the market is closed but EDGAR accepts filings, so ending the window at the next SESSION would
-  stretch a Thursday night's window to Monday and let a Good Friday catch-up read that day's filings
-  without being called late. The plain weekday rule is the conservative one: on a federal holiday EDGAR is
-  closed, so ending the window that morning can only over-flag a row as late, never miss one. The end is
-  ``domain.market_time.next_edgar_open``, the ONE definition: since F6 (2026-10-31) the same line ends a
-  night's HISTORY read (``known_at_for_asof``), so a row on time for a night and a fact public by that
-  night's end are judged against one instant.
-- **Late** (``is_late`` — L1, operator Q5 = A) = a non-reconstructed row recorded at or after the window's
-  END. The SCOREBOARD never lets one define an episode (``scoreboard/late.py``: dropped before the per-as-of
-  dedup, so an on-time row for the night wins and a late-only night reads as a cron gap — reversible by
-  ``Settings.scoreboard_exclude_late`` / ``?include_late=``), and a Slack push made late says so
-  (``night_timing``, N1). Admin names every (thesis, night) holding a late row and NO row the Scoreboard
-  would score (``scoreboard/late.py::late_only_nights``, L1's own judge and gap marker — operator decision
-  2026-10-17): such a night is COVERED below, yet a gap on the Scoreboard, and the page must say so.
-- **Covered** (the V1 audit; the base of the Admin check) = the thesis has a NON-reconstructed row for D
-  recorded at or after D's ``RUN_AT`` — WITHOUT the upper bound: a late catch-up row still COVERS the night
-  here (the pass did record it — ``describe`` names it "recorded late"); L1 decides only how the Scoreboard
-  SCORES such a row, not whether the Admin hole check calls the night recorded. A ``reconstructed`` row
-  (``pipeline.backfill``) never COVERS — it is reported, never the night's record; a row recorded BEFORE the
-  cutoff (a pre-open "Run daily now") never covers — it ran on the prior session's bars.
-- **Resolved** (the Admin partial check — operator decision 2026-10-16) = covered, OR the thesis's gap was
-  filled by a ``reconstructed`` row. The backfill IS the operator's decision that resolves that hole, so a
-  backfilled night reads QUIET (not partial, not an alarm — a quiet ``reconstructed`` count keeps it
-  visible), and a NEW miss stands out. Only an ``unresolved`` thesis — no row after the cutoff and no
-  reconstruction either — makes a night partial. The V1 audit keeps the stricter ``covered``: it judges the
-  night its own pass just ran, where no backfill exists.
-- **On time** (the M2 skip; reported beside covered) = a non-reconstructed row INSIDE the on-time window.
-- **Expected** = the thesis was in the night's roster: CREATED before D's cutoff, and not ARCHIVED before it
-  (``archived_at`` NULL, or at/after the cutoff). The creation rule is ``pipeline.backfill
-  .thesis_existed_on``'s, tightened from the calendar day to the cutoff INSTANT, because the question here
-  is whether the scheduled pass could have seen the thesis: one created at 23:00 was never in the 22:30
-  pass's walk, and the calendar-day rule would list its night as partial for as long as it sat in the
-  window. The archive rule is point-in-time on purpose: a thesis archived AFTER a night it had no row for
-  still leaves that night partial — archiving must not hide a hole. KNOWN LIMIT: ``archived_at`` is one
-  stamp, not a history, so a thesis archived and later RESTORED (stamp back to NULL) reads as expected on
-  the nights it sat archived.
-- **Counted in the table** (``calls_repo.thesis_night_stamps`` — every row, never the deduped as-of read
-  and never a pass's own results): a pass that believes it recorded is exactly what this must not trust.
-
-KNOWN SHAPE (inherited from the V1 check, reported, not changed here): ``record_if_changed`` appends no row
-when the night's card equals one already logged for the same as-of. A thesis whose only row for the night is
-a pre-cutoff daytime one, and whose post-close card came out identical, therefore reads NOT covered.
-
-Pure judgment (``judge_coverage`` / ``on_time_theses``) + thin DB reads; read-only, no clock read.
+Pure judgment, read-only reads.
 """
 
 from __future__ import annotations
@@ -79,22 +20,21 @@ from uuid import UUID
 
 import psycopg
 
-# EDGAR's next open — the on-time window's upper bound — is defined ONCE in ``domain.market_time`` (F6): it is
-# also where a night's history read ends (``known_at_for_asof``). Re-exported here for every existing
-# ``from pipeline.night_coverage import next_edgar_open`` caller.
+# EDGAR's next open, the on-time window's upper bound, is defined once in ``domain.market_time``.
+# Re-exported here for existing ``from pipeline.night_coverage import next_edgar_open`` callers.
 from domain.market_time import next_edgar_open
 from domain.scopes import WORKSPACE_ANY
 from repositories import calls_repo, thesis_repo
 
 
 def night_cutoff(asof: date, run_at: time, tz: tzinfo) -> datetime:
-    """That night's ``RUN_AT`` in market time — the on-time bar (the G2c covered-day cutoff)."""
+    """That night's ``RUN_AT`` in market time: the covered-night cutoff."""
     return datetime.combine(asof, run_at, tzinfo=tz)
 
 
 def on_time_window(asof: date, run_at: time, tz: tzinfo) -> tuple[datetime, datetime]:
-    """``[start, end)`` — a row for ``asof`` is ON TIME when recorded in it: from that night's ``RUN_AT`` to
-    the next weekday's EDGAR open. THE shared definition (M2's catch-up skip; L1's ``is_late``)."""
+    """``[start, end)``: a row for ``asof`` is on time when recorded in it, from that night's
+    ``RUN_AT`` to the next weekday's EDGAR open. Shared by the catch-up skip and ``is_late``."""
     return night_cutoff(asof, run_at, tz), next_edgar_open(asof, tz)
 
 
@@ -105,12 +45,9 @@ def is_on_time(recorded_at: datetime, asof: date, *, run_at: time, tz: tzinfo) -
 
 
 def is_late(recorded_at: datetime, asof: date, *, tz: tzinfo) -> bool:
-    """L1 (operator Q5 = A) — was a row for ``asof`` recorded AT OR AFTER the end of its on-time window, the
-    next weekday's EDGAR open (``on_time_window``'s upper bound, ``next_edgar_open``)? Such a row can have
-    read a filing SEC accepted after the night (MEASURED 2026-10-12: three of the boot catch-up's rows cite
-    Form 4s accepted on 10-13). The lower bound plays no part: a row recorded BEFORE the night's ``RUN_AT``
-    is a daytime row, not a late one. Reconstructed-ness is the caller's (a ``pipeline.backfill`` row is
-    never judged late — it is already set aside on its own marker)."""
+    """Was a row for ``asof`` recorded at or after the next weekday's EDGAR open? Such a row can
+    have read a filing accepted after the night. A row before ``RUN_AT`` is a daytime row, not a
+    late one. Reconstructed-ness is the caller's."""
     return recorded_at >= next_edgar_open(asof, tz)
 
 
@@ -118,15 +55,10 @@ NightTiming = Literal["current", "past", "late"]
 
 
 def night_timing(asof: date, at: datetime, *, tz: tzinfo) -> NightTiming:
-    """N1 — how a record made AT ``at`` for night ``asof`` relates to that night, for a push's label:
+    """How a record made at ``at`` for night ``asof`` relates to that night, for a push's label.
 
-    - ``"late"``    — at/after the night's on-time window closed (``is_late``): a catch-up or ``--late-ok``
-      pass recording the night after the next EDGAR open (the Scoreboard sets such a row aside, L1);
-    - ``"past"``    — still on time, but ``asof`` is no longer today in market time (a pass that ran past
-      midnight, a pre-open catch-up): worth naming the night the push is about;
-    - ``"current"`` — tonight's night, the normal case (no label).
-
-    PURE (``at`` and ``tz`` injected)."""
+    ``"late"`` past the on-time window (``is_late``); ``"past"`` on time but ``asof`` is no longer
+    today in market time; ``"current"`` otherwise (no label). Pure."""
     if is_late(at, asof, tz=tz):
         return "late"
     if asof < at.astimezone(tz).date():
@@ -143,8 +75,8 @@ class ThesisSpan:
     archived_at: datetime | None = None
 
     def expected_at(self, cutoff: datetime) -> bool:
-        """Was this thesis in the roster of the pass due at ``cutoff``? Created before it, and not archived
-        before it (see the module docstring for why each side is what it is)."""
+        """Was this thesis in the roster of the pass due at ``cutoff``? Created before it, and not
+        archived before it: archiving after a missed night must not hide that hole."""
         if self.created_at >= cutoff:
             return False
         return self.archived_at is None or self.archived_at >= cutoff
@@ -162,12 +94,10 @@ class CallStamp:
 
 @dataclass(frozen=True)
 class NightCoverage:
-    """One scheduled night, judged per thesis. ``expected`` = the theses the night's pass was due to
-    record; ``covered`` ⊆ ``expected`` = those with a non-reconstructed row at/after the cutoff (late rows
-    included); ``on_time`` ⊆ ``covered`` = those with one inside the on-time window. ``reconstructed_only``
-    / ``daytime_only`` explain some of the ``missing`` ones (a backfilled thesis; a thesis whose only live
-    row predates the cutoff). ``any_post_cutoff`` = SOME thesis (expected or not) has a non-reconstructed
-    row at/after the cutoff — evidence a pass recorded the night at all."""
+    """One scheduled night, judged per thesis. ``covered`` is a subset of ``expected`` (late rows
+    count); ``on_time`` a subset of ``covered``. ``reconstructed_only`` and ``daytime_only`` explain
+    some missing theses. ``any_post_cutoff``: some thesis, expected or not, has a non-reconstructed
+    row after the cutoff."""
 
     asof: date
     expected: frozenset[UUID]
@@ -260,9 +190,9 @@ def judge_coverage(
 def on_time_theses(
     stamps: Iterable[CallStamp], asof: date, *, run_at: time, tz: tzinfo
 ) -> dict[UUID, datetime]:
-    """PURE (M2): ``thesis_id -> its EARLIEST on-time recorded_at`` for ``asof`` — every thesis (roster or
-    not) holding a NON-reconstructed row for the night inside the on-time window. A thesis whose only rows
-    are late, daytime, or reconstructed is absent: a catch-up still owes it the night."""
+    """Pure: ``thesis_id -> earliest on-time recorded_at`` for ``asof``, over non-reconstructed
+    rows. A thesis with only late, daytime or reconstructed rows is absent: a catch-up still owes it
+    the night."""
     out: dict[UUID, datetime] = {}
     for s in stamps:
         if s.asof != asof or s.reconstructed:
@@ -309,6 +239,6 @@ def read_night_coverage(
 def read_on_time_theses(
     conn: psycopg.Connection, asof: date, *, run_at: time, tz: tzinfo
 ) -> dict[UUID, datetime]:
-    """One read-only query, then ``on_time_theses`` — the M2 catch-up's skip set for ``asof``."""
+    """One read-only query, then ``on_time_theses``: the catch-up's skip set for ``asof``."""
     stamps = _stamps(calls_repo.thesis_night_stamps(conn, asofs=[asof]))
     return on_time_theses(stamps, asof, run_at=run_at, tz=tz)

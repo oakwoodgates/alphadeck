@@ -1,50 +1,12 @@
-"""§2.2 fundamentals backfill CLI — pull each basket member's quarterly REVENUE series + the Band 03 S4
-SHARES-OUTSTANDING series (SEC companyfacts — both ride the same single pull per name) into
-``fact_fundamentals`` with honest historical knowability.
+"""Fundamentals backfill CLI and nightly step: each basket member's quarterly revenue and
+shares-outstanding series from SEC companyfacts into ``fact_fundamentals``.
 
-companyfacts returns the FULL multi-year history in one pull, each period carrying its own ``filed``/``accn``,
-so a single run reconstructs every historical quarter dated at its TRUE filing date (``valid_from = filed``,
-R17 — never today) while ``recorded_at`` says honestly when THIS system stored it (the run's own database
-instant — ``ingest.fundamentals.store_quarters``; never backdated since migration 0057). This is the multi-year
-backfill the acceleration backtest needs. Incremental + idempotent: a re-run appends ZERO rows for
-already-stored (security, metric, period_end, filed) versions (count-the-table guarded).
+Each period is dated at its own filing date (``valid_from = filed``); ``recorded_at`` is the store
+instant. A re-run appends zero rows; each name runs in its own try. A cached companyfacts is
+re-pulled only when the filing gate says it is due. A ``PassMemo`` pulls a company at most once per
+pass.
 
-    python -m pipeline.ingest_fundamentals                 # bare = every (non-archived) thesis's basket
-    python -m pipeline.ingest_fundamentals --thesis <uuid> # one thesis
-    python -m pipeline.ingest_fundamentals --no-live        # cache-only (no network)
-
-Fail-visible: each name runs in its own try; a failure (e.g. companyfacts 404 for a name data.sec.gov
-doesn't serve) is captured into that name's result and the run continues. A security appearing in two
-baskets is pulled ONCE (companyfacts is per-CIK). Advisory back-half data — never an operator-ratified fact,
-but a DETERMINISTIC parse (#3): the number is XBRL, never model-sourced.
-
-Q17 — THE PULL IS GATED ON NEW FILINGS. This leg builds a RECURRING client, so a cached companyfacts is
-re-pulled only when the company's submissions index shows a new XBRL-bearing filing since the last pull, or
-after the weekly backstop (``ingest/edgar/companyfacts_gate.py``); a known 404 is re-asked on the same
-terms (``known_absent`` on the result, counted quietly instead of an ERROR line every night). A name the gate
-leaves alone still RE-PARSES its cached document and appends any version not yet stored, so nothing already
-on disk is skipped.
-
-THE NIGHTLY PATH RUNS PER THESIS (Q17 zero-lag): ``pipeline.daily.run_daily`` calls
-``ingest_fundamentals_for_securities`` for each thesis right AFTER that thesis's ``ingest_thesis`` re-pulled
-its members' submissions indexes, and BEFORE its call is assembled — so the gate reads TONIGHT's index and a
-quarter filed today reaches tonight's call. One ``PassMemo`` spans the pass: a security already handled is
-skipped, and a company (CIK) is pulled at most ONCE (a second share class reads the copy this pass just
-wrote; a failed company repeats its error without a second request) — the 24 h grace would otherwise make a
-name held by two theses due twice in one night.
-
-THE NIGHTLY PREFETCH (``Settings.nightly_fundamentals_prefetch``): before that serial loop, the nightly pulls the
-companyfacts of each security's CURRENT company the loop is about to read that the gate says is DUE
-(``EdgarClient.would_fetch``, no request), on a small pool through the same per-thesis client, discarding each
-body. Predecessor CIKs are read by the loop as before (only after their successor's read succeeded). MEASURED on prod 2026-12:
-the step took 355 s a night, 692 live companyfacts requests made one after another. The parse and every
-database write stay serial on the writer. Each pull's outcome then stands in for the loop's own read of that
-company: a success is read from the copy just written (the cache-only reader a company pulled earlier this pass
-gets), and a failure's exception is raised once in place of the read, so the result, the error text and
-``known_absent`` are what the serial read would have produced and nothing is asked twice. An outcome is taken
-only under the company lock; one no read took (a busy lock) is remembered as pulled if it succeeded, and undone
-if it failed (its 404 marker restored), so a later thesis's retry asks again as the serial step would. A company
-the gate leaves alone is read by the loop as before. Every other caller (this module's CLI, onboarding) has no pool.
+    python -m pipeline.ingest_fundamentals [--thesis <uuid>] [--no-live]
 """
 
 from __future__ import annotations
@@ -97,8 +59,8 @@ class NameResult:
     # nightly prints and records WHY a filing's figure is absent (``pipeline.daily._print_fundamentals``,
     # the run artifact's per-thesis ``fundamentals_screened``) — a dropped data row is never silent (#9)
     screened: tuple[ScreenedRow, ...] = ()
-    # S31 PR 2 — the predecessors whose share rows this read held out (share basis not shown 1:1): counted on the
-    # nightly's summary line (``pipeline.daily._print_fundamentals``); the data flag says why on read
+    # the predecessors whose share rows this read held out (share basis not shown 1:1): counted on
+    # the nightly's summary line (``pipeline.daily._print_fundamentals``); the data flag says why
     held_out: tuple[ShareBasis, ...] = ()
 
 
@@ -124,11 +86,10 @@ def ingest_fundamentals_for_securities(
     memo: PassMemo | None = None,
     prefetch_workers: int = 1,
 ) -> list[NameResult]:
-    """Refresh + store the fundamentals series for each security, per-name fail-visible and committing
-    per name (the caller owns nothing). ``memo`` makes a whole pass pull each company at most once (see the
-    module docstring); a security the memo already holds is skipped (its facts were stored this pass).
-    ``prefetch_workers`` > 1 (the nightly only, ``pipeline.daily._refresh_fundamentals``) first pulls the DUE
-    companyfacts on a pool of that size (``_prefetch_companyfacts``); 1 = no pool, the loop exactly as before.
+    """Refresh and store the fundamentals series for each security, fail-visible and committing per
+    name. ``memo`` makes a pass pull each company at most once; a security it already holds is
+    skipped. ``prefetch_workers`` > 1 first pulls the due companyfacts on a pool
+    (``_prefetch_companyfacts``).
     """
     memo = memo if memo is not None else PassMemo()
     securities = list(securities)
@@ -160,8 +121,8 @@ def ingest_fundamentals_for_securities(
                 )
             )
             continue
-        # S31 PR 2 — a successor issuer's confirmed predecessors (``securities/cik_lineage.py``) are read with it; each
-        # predecessor CIK is pulled at most once per pass too (a copy pulled this pass is read from the cache)
+        # a successor issuer's confirmed predecessors (``securities/cik_lineage.py``) are read with
+        # it; each predecessor CIK is pulled at most once per pass too
         preds = cik_lineage.predecessor_ciks(conn, [sec.id]).get(sec.id, ()) if cik else ()
         # a predecessor that FAILED this pass fails its successor without a read; one that 404'd (no
         # companyfacts) does not: the successor's own read runs and the predecessor adds nothing
@@ -178,7 +139,7 @@ def ingest_fundamentals_for_securities(
             p, (perr, _absent) = pred_failed
             results.append(NameResult(sec.ticker, sec.id, error=f"predecessor CIK {p}: {perr}"))
             continue
-        # W1 — the per-company write lock (`db/write_lock.py`): the store is a read-compare-append on this
+        # The per-company write lock (`db/write_lock.py`): the store is a read-compare-append on this
         # security's `fact_fundamentals` versions, so it runs only while this connection holds the company —
         # a concurrent writer (a hand-run CLI vs the nightly) can never interleave with it. A company still
         # held after the bounded wait is reported as this name's error (visible, never silent, never cached
@@ -255,10 +216,9 @@ def _readers(
     cik: int | None,
     preds: tuple[str, ...],
 ) -> tuple[Any, dict[str, Any]]:
-    """The readers for one security's companyfacts: its own company's and each predecessor's. A company pulled
-    earlier this pass is read from the copy just written (cache-only); a company the prefetch pulled is read from
-    its outcome (``_settled``), and then its unpulled predecessors read through the live client, as they would
-    had the company been read live; otherwise the live client, exactly as before the prefetch."""
+    """The readers for one security's companyfacts: its own company's and each predecessor's. A
+    company pulled earlier this pass reads its cached copy; one the prefetch pulled reads its
+    outcome (``_settled``), its unpulled predecessors the live client; otherwise the live client."""
     reader: Any = client
     from_prefetch = False
     if cik is not None and cik in memo.companies:
@@ -315,10 +275,9 @@ class _Settled:
 
 
 def _settled(client: EdgarClient, prefetched: dict[int, Exception | None], cik: int) -> Any:
-    """The reader for a company the prefetch pulled. A success: a cache-only client over the copy just written
-    (exactly the reader the loop gives a company pulled earlier this pass — the 24 h grace would otherwise make
-    it due again and pull it twice). A failure: its exception, raised ONCE in place of the read (``_Settled``) and
-    then forgotten, so any later read of that company in this call reaches the live client as it always did.
+    """The reader for a company the prefetch pulled. A success: a cache-only client over the copy
+    just written, so it is not pulled twice. A failure: its exception, raised once in place of the
+    read (``_Settled``) and then forgotten, so a later read reaches the live client.
     """
     outcome = prefetched[cik]
     if outcome is None:
@@ -382,25 +341,12 @@ def _prefetch_companyfacts(
     memo: PassMemo,
     workers: int,
 ) -> _Prefetch:
-    """Pull the DUE companyfacts of the companies the loop is about to read, concurrently, before it runs.
+    """Pull the due companyfacts of the companies the loop is about to read, concurrently, before it
+    runs.
 
-    The companies: the CURRENT CIK of each security the loop will read — not in ``memo.securities``, with a CIK,
-    its company not yet in ``memo.companies`` (pulled or failed this pass), and none of its predecessors failed
-    this pass (the loop reports those without a read). Predecessor CIKs are not pulled here: the loop reads one
-    only after its successor's read succeeded, so a pooled pull could ask (and write a 404 marker) where the
-    serial step never would. A company is pulled only when its read would go to the network now
-    (``EdgarClient.would_fetch``: the key class, the Q17 gate, the X8 marker); the rest the loop reads from the
-    cache as before. Each pull is the client's own read, on THIS client: its counters (``live_fetches`` /
-    ``live_completed``, under its lock), its per-client rate limiter (locked) and the global SEC budget
-    (``ingest/sec_budget.py``: a process-wide registry, a semaphore and a lock) are thread-safe, which the walk's
-    fetch-ahead already relies on. Every database read happens here on the writer before the pool starts, and
-    the transaction is ended before the wait.
-
-    Fail-open: a connection already in a failed transaction, or a planning read that fails, means no prefetch
-    (the loop then reads every company itself, as before). The pool is always shut down before this returns.
-    Timings: each pull runs under a worker meter (``pass_timings.in_worker``) and is absorbed on the writer, so
-    its seconds land in ``concurrent_s`` and its request counts under ``fundamentals``; the writer's wait stays
-    in the ``fundamentals`` leg's own time."""
+    Only current CIKs not yet handled this pass whose read would go to the network
+    (``EdgarClient.would_fetch``); predecessors are left to the loop. Database reads happen before
+    the pool starts. Fail-open: a failed transaction or planning read means no prefetch."""
     if not callable(getattr(client, "would_fetch", None)):
         return _Prefetch()
     pending: list[Security] = []
@@ -473,16 +419,9 @@ def ingest_fundamentals(
     non-archived thesis). Securities are de-duplicated across baskets (one companyfacts pull per CIK).
     Per-name fail-visible + committing on success; the caller owns nothing (this commits per name).
     """
-    # Q17 (2026-10-17) — this leg is now a RECURRING client like every other nightly leg (it used to be the
-    # one deliberate exception, keeping the 12h interactive TTL). That did not save bandwidth: by 22:30 the
-    # 12h clock had always expired, so every basket name's companyfacts was re-pulled every night (MEASURED
-    # 680 documents, 1.18 GB) to pick up the ~38 that had filed something. On a recurring client the
-    # ``companyfacts/`` key class is FILING-GATED instead (``ingest/edgar/companyfacts_gate.py``): re-pulled
-    # when uncached, when the cached submissions index shows a new XBRL-bearing filing since the last pull,
-    # or after a weekly backstop. The gate lives on the key class in the client, so nothing here threads a
-    # flag; the cost of a client built WITHOUT the recurring dial is the old bandwidth, never staleness.
-    # The CLI (``python -m pipeline.ingest_fundamentals``) is this same leg run by hand, so it is gated too;
-    # a name not cached yet (a new basket member) is always pulled.
+    # a RECURRING client: the ``companyfacts/`` key class is filing-gated on it
+    # (``ingest/edgar/companyfacts_gate.py``): re-pulled when uncached, after a new XBRL-bearing
+    # filing, or after a weekly backstop. The CLI is this same leg run by hand, so it is gated too
     client = edgar_client or EdgarClient(
         allow_live=allow_live, user_agent=user_agent, cache_ttl_s=RECURRING_CACHE_TTL_S
     )
@@ -546,7 +485,7 @@ def main(argv: list[str] | None = None) -> None:
     args = p.parse_args(argv)
 
     conn = connect()
-    # W1 — how a writer waiting for one of this run's companies names it
+    # How a writer waiting for one of this run's companies names it
     name_session(conn, "alphadeck-writer:cli-fundamentals")
     try:
         results = ingest_fundamentals(

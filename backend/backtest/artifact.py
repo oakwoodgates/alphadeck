@@ -1,21 +1,8 @@
-"""Reading a backtest run back off disk — the serving side of the store.
+"""Reading backtest runs and sweep curves back off disk for the ``/backtest`` route.
 
-The `/backtest` route serves ARTIFACTS, never a live computation: a run is written once by a CLI in a
-venv that carries the `.[replay]` extra, and the API only reads the JSON it left behind. That is the shape
-the Scoreboard's replay panel had (retired by editions S8), and it is what keeps a multi-hour sweep out of a
-web request entirely.
-
-**Everything here is JSON, deliberately.** A run also writes `episodes.parquet` / `outcomes.parquet` for
-analysis, but reading those needs pyarrow, which the LEAN api image does not carry — only the sig and fork
-images bake `.[replay]`. So the run writes a JSON copy of the episodes beside the Parquet and this module
-touches nothing else, which is what lets the surface work on every tier rather than only where the
-backtest can run.
-
-**Absence is never an error.** A missing store, a missing run, a half-written directory and an unreadable
-file all collapse to "not available", and the route turns that into `available: false` rather than a 500.
-Where no store is mounted (a base stack without an overlay) that is the intended state: the route is
-available BY DATA AVAILABILITY, with no build flag anywhere. Dev and sig mount the live store; prod
-mounts a frozen archive.
+The API serves the JSON artifacts a CLI run left behind and never computes. Only JSON is read: the
+Parquet files need pyarrow, which the api image may not carry. Absence is never an error: a missing
+store, a missing run, a half-written directory and an unreadable file all read as ``None`` or empty.
 """
 
 from __future__ import annotations
@@ -103,12 +90,10 @@ def read_run(run_id: str, root: str | Path | None = None) -> dict[str, Any] | No
 
 
 def read_ledger(run_path: Path) -> BacktestLedger | None:
-    """The run's per-thesis ledger, VALIDATED — or ``None`` when it is absent or does not parse.
+    """The run's per-thesis ledger, validated, or ``None`` when it is absent or does not parse.
 
-    Validated rather than passed through, unlike the other artifacts here, because this one is
-    re-projected onto the Scoreboard's wire models at serve time: the route indexes into it, so a shape
-    surprise has to become "no ledger" at the boundary instead of a 500 three layers in. A run written
-    before B6 simply has no ledger, and the surface says so."""
+    Validated, unlike the other artifacts here, because the route indexes into it: a shape surprise
+    becomes "no ledger" here instead of a 500 later."""
     blob = _read_json(run_path / LEDGER_NAME)
     if blob is None:
         return None
@@ -127,19 +112,10 @@ def _curve_key(blob: dict[str, Any]) -> str:
 
 
 def list_sweeps(root: str | Path | None = None) -> list[dict[str, Any]]:
-    """Every KEPT curve as a HEADER — never its points. Newest pass first.
+    """Every kept curve under ``sweeps/`` as a header (no points), newest pass first.
 
-    `sweep.json` is latest-only, which was a real gap the moment a pass began writing six curves at once:
-    five of them were unreachable from the surface the instant the sixth was written. Each curve is also
-    kept at `sweeps/<pass_id>-<dials>[-<slice>].json`, and this lists those.
-
-    HEADERS ONLY, deliberately. A store accumulates curves and a page that listed them would otherwise
-    parse every point of every one to render a switcher. What comes back is what a reader picks BY — the
-    pass, the dial, the slice, the window, the pre-registration — plus the two facts that decide whether
-    two curves may be read together at all: the clock and the mirror hash.
-
-    Unreadable files are SKIPPED rather than failing the listing, the same rule the rest of this module
-    follows: a half-written curve is a pass that did not finish.
+    A header carries what a reader picks a curve by, plus the clock and mirror hash that decide
+    whether two curves may be read together. Unreadable files are skipped.
     """
     out: list[dict[str, Any]] = []
     d = Path(root or store.DEFAULT_ROOT) / SWEEPS_DIRNAME
@@ -188,14 +164,9 @@ def read_sweep(
 ) -> dict[str, Any] | None:
     """One sweep curve, or ``None`` when there is none to serve.
 
-    With no selector this is the LATEST-ONLY `sweep.json` at the store root, unchanged — a bookmark from
-    before D still resolves, and the page renders exactly as it did.
-
-    With a selector it is the KEPT copy under `sweeps/`, which is what makes a pass's other five curves
-    reachable at all. The three parts address it exactly: the pass, the dial, and the SLICE — because one
-    pass may legitimately carry the same dial twice, read pooled and read on one algorithm family, and
-    those are two different measurements that must never resolve to each other. A `metric_slice` of `None`
-    means "either"; `""` means the pooled reading specifically.
+    With no selector, the latest-only ``sweep.json`` at the store root. With one, the kept copy
+    under ``sweeps/`` by pass, dial and slice (one pass may hold a dial pooled and on one family). A
+    ``metric_slice`` of ``None`` matches any slice; ``""`` means pooled.
     """
     if pass_id is None and dial is None and metric_slice is None:
         return _read_json(Path(root or store.DEFAULT_ROOT) / SWEEP_NAME)

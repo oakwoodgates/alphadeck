@@ -1,32 +1,10 @@
-"""Origin resolution — WHERE a name is from, derived on read from the master's stored raw ingredients.
+"""Origin resolution: where a name is from, derived on read from the master's stored raw
+ingredients.
 
-The Workbench origin chip: the operator surfaces many foreign (esp. Chinese) companies during discovery and
-wants to spot-and-skip them by sight. ``resolve_origin`` turns the raw locator ingredients (migration 0028 —
-parsed by ``parse_identity``, persisted by ``master.enrich``) into one display string, or ``None`` (no chip).
-
-DERIVE-ON-READ by design: no computed label/bool is stored, so the ladder can be tuned in code with zero
-re-enrich, and the stored row always carries the raw evidence (#6). This is machine-parsed SURFACE identity —
-a raw-fallback ladder over SEC-stated strings, NO inference (no curated city→region map): never a fact, never
-a number, never a call input, and NOT a display signal (those live in ``signals/display/``; this module is
-pure and imports nothing from the call path). It TAGS, never filters (#9 — a foreign name still surfaces; the
-operator's existing prune is the decision, #10). Unknown → ``None`` — the chip renders NOTHING, never a
-guessed or defaulted origin (the same hedged honesty as the listing-``status`` heuristic).
-
-The ladder (all inputs are the SEC's own strings, taken as-said):
-
-1. **Business-address country** (``addresses.business.stateOrCountryDescription``) — the primary locator.
-   SEC quirk (measured live): for US entities this field holds the US STATE abbreviation ("CA", "DE"), not
-   "United States" — so a US-state/territory value reads **"US"**; any other present value is a real stated
-   country and reads as itself.
-2. **Business city** — the China-ADR case (measured: NIO has country null, city "SHANGHAI") → the city.
-3. **Incorporation** (``stateOfIncorporationDescription``) — US-state abbrev → "US"; anything else present
-   ("Cayman Islands") reads as itself. Incorporation is DOMICILE, not operations — it is the last rung.
-4. Nothing present → ``None`` (no chip).
-
-Display normalization only (never inference): the SEC upcases addresses ("SHANGHAI", "CHINA"), so an
-ALL-CAPS value is title-cased for the chip ("Shanghai"); mixed-case values ("Cayman Islands") pass through
-verbatim.
-"""
+``resolve_origin`` turns the SEC's own locator strings into one display string for the Workbench
+origin chip, or ``None`` (no chip, never a guess). The ladder: the business-address country, then
+the business city, then incorporation; a US state reads "US". An all-caps value is title-cased for
+display. It tags, never filters, and is never a call input."""
 
 from __future__ import annotations
 

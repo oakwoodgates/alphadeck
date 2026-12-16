@@ -1,25 +1,10 @@
-"""Per-worktree test-DB resolution — the systemic shared-Postgres fix.
+"""Per-worktree test-DB resolution, so a test run can never reach a real database.
 
-One Postgres (host ``:5544``) is shared by the PROD database (``alphadeck``) and the test DB across EVERY
-worktree. Two failure modes bit repeatedly: an un-overridden ``pytest`` (no ``DATABASE_URL``) resolved to
-the DEFAULT ``alphadeck`` and the ``db`` fixture's ``TRUNCATE`` wiped it (the 2026-07-21 catastrophe);
-and multiple worktrees all pinning ``DATABASE_URL=…alphadeck_test`` contended on ONE DB (serialized
-TRUNCATEs, cross-process deadlocks). This module makes the isolation **structural**, replacing the human
-"remember to set ``DATABASE_URL``" memory rule.
-
-Pure + unit-testable: importing this module has NO side effects and opens NO connection. The
-``pytest_configure`` hook (``tests/conftest.py``) calls ``test_db_url`` + ``ensure_test_db`` at session
-startup, before any fixture or ``connect()``. The load-bearing safety property is the HARD GUARD in
-``resolve_test_db_name``: the resolved name MUST start with ``alphadeck_test`` or it raises *before* any URL
-is built or any socket opened — so no missing env, stale ``DATABASE_URL=…/alphadeck``, or typo can ever
-point the suite at prod.
-
-The name is not the whole story, so two more checks close what it cannot see. libpq lets a URL's QUERY name
-the database: ``…/alphadeck_test_x?dbname=alphadeck`` connects to ``alphadeck`` (the query wins over the
-path), so ``test_db_url`` refuses a URL whose query names ``dbname`` or ``service``. And
-``assert_test_database`` asks the server which database a connection landed on; the ``_migrated`` fixture
-calls it once per session, before any migration or ``TRUNCATE``.
-"""
+One Postgres serves prod and every worktree's tests. ``resolve_test_db_name`` derives a per-worktree
+name and hard-guards it: it must start with ``alphadeck_test`` or it raises before any URL is built.
+``test_db_url`` refuses a URL whose query names ``dbname`` or ``service`` (libpq lets the query win
+over the path), and ``assert_test_database`` asks the server which database a connection landed on.
+Importing this module opens no connection."""
 
 from __future__ import annotations
 
@@ -64,14 +49,10 @@ def _worktree_root() -> str:
 
 
 def resolve_test_db_name() -> str:
-    """Resolve the per-worktree test DB name, then HARD-GUARD it (fail-closed).
-
-    Precedence: an explicit ``ALPHADECK_TEST_DB`` pin wins (a deliberate serial run only; never combine a
-    pin with ``-n``, since a pin skips the worker suffix and all workers would share one DB); otherwise
-    auto-derive a name stable per worktree by hashing the worktree root (with a ``PYTEST_XDIST_WORKER``
-    suffix so within-run parallelism gets its own DB too). The guard fires on BOTH paths, before any URL is
-    built or socket opened: the name MUST start with ``alphadeck_test`` or this raises.
-    """
+    """Resolve the per-worktree test DB name, then hard-guard it (fail-closed). An explicit
+    ``ALPHADECK_TEST_DB`` pin wins (serial runs only: a pin skips the worker suffix); otherwise a
+    name stable per worktree from a hash of its root, plus a ``PYTEST_XDIST_WORKER`` suffix. On both
+    paths the name must start with ``alphadeck_test`` or this raises."""
     name = os.environ.get("ALPHADECK_TEST_DB")  # 1. explicit pin wins (serial runs only)
     if not name:
         root = _worktree_root()  # 2. auto-derive, stable per worktree
@@ -167,13 +148,10 @@ def with_connect_timeout(url: str, seconds: int = TEST_CONNECT_TIMEOUT_S) -> str
 
 
 def ensure_test_db(url: str) -> None:
-    """CREATE the per-worktree test DB if absent. Idempotent + race-tolerant.
-
-    ``CREATE DATABASE`` cannot run in a transaction, so this connects autocommit to the ``postgres``
-    maintenance DB (same creds; the postgres image always exposes it). A concurrent worker that wins the
-    race raises ``DuplicateDatabase`` here, which is swallowed. A Postgres-down ``OperationalError`` is NOT
-    caught here — the caller (``pytest_configure``) catches it so the existing ``_migrated`` skip still fires.
-    """
+    """Create the per-worktree test DB if absent; idempotent and race-tolerant. Connects autocommit
+    to the ``postgres`` maintenance DB (``CREATE DATABASE`` cannot run in a transaction); a
+    ``DuplicateDatabase`` from a racing worker is swallowed. An ``OperationalError`` (Postgres down)
+    propagates to the caller."""
     maint = _with_dbname(url, "postgres")
     target = urlsplit(url).path.lstrip("/")
     with psycopg.connect(maint, autocommit=True) as conn:

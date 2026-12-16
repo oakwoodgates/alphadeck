@@ -1,14 +1,9 @@
-"""Read-only listing: every held insider row's SUGGESTION, one tab-separated line each — for a before/after diff of
-a change to the suggestion (``domain.insider_holds.suggest``) across the whole steward queue.
+"""Read-only listing: every held insider row's suggestion, one tab-separated line each, sorted, so
+two runs (one per code version) diff line by line.
 
-Each line is ``ticker, accession, txn_seq, form, bucket, suggested date, agrees, basis``, sorted on the first four,
-so two runs (one per code version) diff line by line. It reads the queue through ``repositories.insider_hold_repo
-.items`` (the Admin panel's own read, as of now on the record clock) and nothing else, so the module runs unchanged
-on a checkout whose ``items`` predates a suggestion change: copy it there to list the "before".
-
-- ``DATABASE_URL`` MUST be set explicitly (``db.session`` falls back to PROD); the target is printed
-  (host:port/db, never the credentials) to stderr first.
-- The session is READ ONLY (``SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY``): a write would fail.
+Reads the queue through ``insider_hold_repo.items`` only. ``DATABASE_URL`` must be set explicitly
+(``db.session`` falls back to prod); the target prints to stderr first, and the session is
+read-only.
 
     DATABASE_URL=postgresql://...:5545/alphadeck python -m pipeline.hold_suggestions > after.tsv
 """

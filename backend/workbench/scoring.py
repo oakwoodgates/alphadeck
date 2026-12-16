@@ -1,12 +1,9 @@
-"""The Workbench scoring engine (Slice 3) — pure, data-derived, re-derived on read (Option B).
+"""The Workbench scoring engine: pure, data-derived, re-derived on read.
 
-``score_member(pit, member, cfg) -> ScoredMember``: each figure comes from a tenant-filtered as-of read off
-the ``PointInTimeData`` (no-lookahead for free); nothing persists. Every 0-4 pip cutoff comes from
-``CallConfig`` — there are NO hardcoded thresholds here (the magic-number discipline; guarded by a behavioral
-test + a lexical float-literal scan). The dilution meter reuses the back half's dilution clock (the shared
-``dilution_clock.overhang_pct`` — the raw overhang, never backed out of the clamped risk severity); the
-catalyst meter reuses the back half's ``catalyst_conviction.liveness`` window. Scores never touch the
-operational thesis columns.
+``score_member(pit, member, cfg)``: each figure comes from a tenant-filtered as-of read off the
+``PointInTimeData``; nothing persists. Every pip cutoff comes from ``CallConfig`` (no hardcoded
+thresholds; a test scans for float literals). The dilution meter reuses
+``dilution_clock.overhang_pct`` (invariant #8), the catalyst meter ``catalyst_conviction.liveness``.
 """
 
 from __future__ import annotations
@@ -52,18 +49,10 @@ def _bucket(value: float, cutoffs: tuple[float, ...]) -> int:
 
 
 def _prov(fact: dict[str, Any], *, own: bool = False, **figures: Any) -> Provenance:
-    """Provenance from a scoring fact (revenue_mix / shares / cash_burn): the ``source`` (the BASIS — e.g.
-    ``10-k-segment`` vs ``10-k-business-description``), the ``source_ref`` (the filing), and the ``note``.
-    The extra ``figures`` are the fact's OWN ratified values (shares / cash_usd / mix_pct / …), threaded
-    into ``detail`` so the ratify panel can show WHAT is on file instead of re-offering the stale extract
-    candidate — the DB-free extract endpoint can't know a ratify happened; the scored read is the only
-    DB-backed surface the panel sees. Display-only (#11): these ride provenance, they never make a number.
-
-    WHO set the fact rides ``detail`` as ``set_by``, a KIND and never the stored ``ratified_by`` (V2 W5d: the
-    steward's email must not reach a user or an agent). A shared value (shares, cash/burn): ``machine`` /
-    ``steward`` / ``carried`` (``domain.platform_values.ratifier_kind``, the one vocabulary). The reader's own
-    purity (``own``, their workspace's row): ``you`` when a person ratified it (nothing when the machine or a feed
-    stored it). PROVENANCE, never a scoring input — the as-of read never branches on it (display-only).
+    """Provenance from a scoring fact: its ``source`` (the basis), ``source_ref`` (the filing) and
+    ``note``, with the fact's own ``figures`` in ``detail`` so the ratify panel shows what is on
+    file. ``set_by`` is a kind, never the stored ``ratified_by``: ``ratifier_kind`` for a shared
+    value, ``you`` for the reader's own row a person ratified. Display only, never a scoring input.
     """
     detail: dict[str, Any] = {k: v for k, v in figures.items() if v is not None}
     if fact.get("note"):
@@ -108,17 +97,10 @@ def _purity(pit: PointInTimeData, sid, cfg: CallConfig) -> ScoredFigure:
 
 
 def _runway(pit: PointInTimeData, sid, cfg: CallConfig, *, applies: bool = True) -> ScoredFigure:
-    """Months of funding at LAST QUARTER'S burn (cash / monthly burn); cash-generative reads max (top pip).
-
-    The year-to-date pace (V2 extractor correctness PR 3, ``domain.burn_pace``) rides the provenance DETAIL only,
-    read from the stored pace columns (else, before 0209, the note): ``ytd_quarterly_burn_usd``, ``ytd_burn_days``, ``ytd_runway_months`` (when that pace
-    burns) and ``pace_caveat`` (only when the quarter is far off that pace). The pips and the value never read it.
-
-    ``applies=False`` (V2 C1: ``securities.business_type.runway_applies`` said a runway means nothing for this
-    company, a bank, insurer, broker, exchange, asset manager, lender or fund trust): no pips and no months, the
-    stored cash and burn kept on the fact's provenance (numbers with their source) WITHOUT the pace (its months and
-    caveat are runway readings), and a ``runway:not-applicable`` entry carrying the sentence (``_runway_not_applicable``).
-    """
+    """Months of funding at last quarter's burn (cash / monthly burn); cash-generative reads the top
+    pip. The year-to-date pace rides the provenance detail only. ``applies=False``
+    (``runway_applies`` said no): no pips and no months, the stored cash and burn kept on the
+    provenance without the pace, and a ``runway:not-applicable`` entry."""
     facts = pit.cash_burn_facts(sid)
     if not facts:
         if not applies:
@@ -126,8 +108,9 @@ def _runway(pit: PointInTimeData, sid, cfg: CallConfig, *, applies: bool = True)
         return ScoredFigure()  # "—": no cash/burn data
     best = pick_current(facts)  # THE one pick (domain.platform_values, D1 a)
     cash, burn = float(best["cash_usd"]), float(best["quarterly_burn_usd"])
-    # the figures' own currency (D4): the caveat sentence speaks it; the detail carries the stored code and the
-    # investment split so every screen labels the cash (``domain.cash_currency``; the front end's twin)
+    # the figures' own currency: the caveat sentence speaks it; the detail carries the stored code
+    # and the investment split so every screen labels the cash (``domain.cash_currency``; the front
+    # end's twin)
     pace = (
         stored_pace(best, symbol=currency_symbol(best.get("currency"), source=best.get("source")))
         if applies
@@ -240,26 +223,11 @@ WITHHELD_SHARES_REF = "market-cap:share-count-withheld"
 def _market_cap(
     pit: PointInTimeData, sid, withhold: Mapping[str, Any] | None = None
 ) -> ScoredFigure:
-    """A FIGURE, not a meter: latest close x latest shares (total-economic). One input alone can't
-    compute a cap — but a share count on file must stay VISIBLE (value None + its provenance + a note naming
-    the missing half). A bare "—" here made a confirm on a price-less fresh name read as a silent no-op
-    (the gate-3 finding: the operator ratified MU's shares three times looking for ANY change — the
-    fact was on file all along; the other input, price, comes from the per-thesis back-half ingest).
-
-    THE ADS RATIO (spec §10): an annual foreign filer's fact is the ORDINARY count while the price feed
-    carries the ADS price — they only multiply at 1:1. ``ads_ratio_status`` on the fact modulates the
-    DERIVATION (never the fact): ``"known"`` divides the count by the ratio; ``"unread"`` (ADR evidence,
-    no defensible ratio) WITHHOLDS the cap in the same visible shape as awaiting-price — a defaulted 1:1
-    would be a multiplicative, silent, permanent error, and better detection later must move a name from
-    suppressed→correct, never wrong→right. ``NULL/NULL`` is NOT APPLICABLE -> 1:1: every legacy row and
-    every domestic 10-Q name has NULL, so a NULL-means-suppress encoding would blank every cap in the app
-    (the storage trap the spec's §10 storage section names).
-
-    THE STEWARD'S WITHHOLD (``platform_values.stale``): ``withhold`` = the company's standing withhold row, read by
-    the caller once per request on a live view (None on a history view, invariant 1). When it still applies to the
-    picked count (``stale.withholds``) the count is treated as none: no cap, no share count in the provenance, and
-    a ``market-cap:share-count-withheld`` entry carrying ``words.CAP_SHARES_WITHHELD`` (beside the price, if any).
-    """
+    """A figure, not a meter: latest close x latest shares. One input alone keeps the other visible
+    (its provenance and a note naming the missing half). The ADS ratio (``domain.ads.ads_divisor``)
+    puts the count on the close's scale or withholds the cap; NULL/NULL is 1:1. A steward's
+    ``withhold`` that still applies treats the count as none, with a
+    ``market-cap:share-count-withheld`` entry."""
     shares_facts = pit.shares_outstanding_facts(sid)
     prices = pit.price_history(sid)
     if shares_facts and withholds(withhold, pick_current(shares_facts)):
@@ -301,14 +269,15 @@ def _market_cap(
     price_prov = Provenance(
         source="price", ref=f"price:{latest['d']}", detail={"close": float(latest["close"])}
     )
-    # S2 — a split between the share count and the close: the count is as of the cover date, the close is
-    # on the post-split scale, so the count is put on the close's scale (a 1-for-16 split: shares / 16). Only
-    # splits in force with a first session AFTER the count's date and on or before the price's — a count
-    # dated on or after the split is already post-split. Recorded by the view's ``known_at`` (#1).
+    # a split between the share count and the close: the count is as of the cover date, the close is
+    # on the post-split scale, so the count is put on the close's scale (a 1-for-16 split: shares /
+    # 16). Only splits in force with a first session AFTER the count's date and on or before the
+    # price's; a count dated on or after the split is already post-split. Recorded by the view's
+    # ``known_at`` (invariant #1).
     listed = [listed_from_row(r) for r in pit.split_events(sid)]
-    # THE ADS RATIO (W4): one rule for every cap path (``domain.ads.ads_divisor``) — "unread", a corrupt "known", a
-    # ratio change after the count the split list does not carry, or a close before an ADR termination WITHHOLDS
-    # the cap; NULL/NULL is not applicable -> 1:1.
+    # THE ADS RATIO: one rule for every cap path (``domain.ads.ads_divisor``): "unread", a corrupt
+    # "known", a ratio change after the count the split list does not carry, or a close before an
+    # ADR termination WITHHOLDS the cap; NULL/NULL is not applicable -> 1:1.
     read = ads.ads_divisor(sh, listed, latest["d"])
     if read.withheld:
         withheld = Provenance(
@@ -369,8 +338,8 @@ def _market_cap(
 
 
 def _fit(purity_pips: int | None, runway_pips: int | None, dilution_pips: int | None) -> str:
-    """A deterministic label from the pips (NOT prose — the fit paragraph is the LLM's job, Slice 5):
-    purity drives the base read, runway/dilution append a risk flag."""
+    """A deterministic label from the pips (not prose): purity drives the base read; runway and
+    dilution append a risk flag."""
     base = "unrated" if purity_pips is None else _FIT_BY_PURITY[purity_pips]
     mods = []
     if runway_pips is not None and runway_pips <= _FIT_FUNDING_RISK_PIP:
@@ -388,12 +357,9 @@ def score_member(
     runway_applies: bool = True,
     withhold: Mapping[str, Any] | None = None,
 ) -> ScoredMember:
-    """Score one basket member from the point-in-time facts. The member MUST have a ``security_id`` (no
-    facts to read otherwise — ``score_thesis`` filters). ``runway_applies`` is the runway rule's answer for it
-    (``securities.business_type.runway_applies``, asked by the caller from the master; default: it applies).
-    ``withhold`` = its standing withhold row (``platform_values.stale.withhold_rows``, read by the caller on a live
-    view; None on a history view): the market cap only (``_market_cap``).
-    """
+    """Score one basket member from the point-in-time facts; the member must have a ``security_id``.
+    ``runway_applies`` is the runway rule's answer for it (default: applies); ``withhold`` is its
+    standing withhold row (None on a history view), used by the market cap only."""
     sid = member.security_id
     purity = _purity(pit, sid, cfg)
     runway = _runway(pit, sid, cfg, applies=runway_applies)

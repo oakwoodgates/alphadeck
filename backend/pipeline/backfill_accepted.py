@@ -1,112 +1,12 @@
-"""Backfill ``fact_insider_txn.accepted`` (the SEC acceptance datetime — the real "disclosed" clock)
-from the per-CIK EDGAR submissions JSON — and, with ``--drift``, re-date the stored acceptance times that
-sit on the WRONG NIGHT.
+"""Backfill ``fact_insider_txn.accepted``, the SEC acceptance time, from the per-CIK submissions
+JSON.
 
-WHAT ``accepted`` IS NOW. Since the public-clock rule (operator decision 2026-10-21, ``db/public_clock.py``)
-the stored ``accepted`` is an insider fact's PUBLIC instant on every history view (the Scoreboard editions,
-the drawer, a past-asof recompute, the backtest mirror) — and a 4/A record's, its link's and its system
-decision's. The LIVE nightly read still gates on ``recorded_at``. So a NULL (counted from when we first held
-the filing) or a wrong time moves a filing to another night on history; this tool repairs both.
-
-THE GAP: the acceptance capture landed with the MRVL two-clock fix (migration 0040), and the incremental
-Form 4 leg skips already-stored accessions (``existing_accessions``), so every row ingested BEFORE the
-capture is frozen at NULL — the value was always in the enumeration (``filings.recent.acceptanceDateTime``,
-a parallel array beside ``accessionNumber``); we just discarded it. This CLI repairs that one column.
-
-SOURCE = the per-CIK submissions JSON, NOT the forms cache (the ownership *document* carries no acceptance
-datetime — the enumeration is the only source). Cost = O(distinct CIKs with a NULL-accepted row): one
-submissions read per security, cache-first (``--live`` refills a stale/absent cache under the 12h TTL). An
-accession NOT in the ``recent`` window (>= 1yr / 1,000 filings) stays NULL unless ``--deep`` is given; the
-display/metrics fall back to ``recorded_at``/"ingested" for the residue (recall-safe #9).
-
-THE ``--deep`` WALK (P2): ``recent`` is bounded per CIK by FILING COUNT, so the heaviest-filing names lose
-acceptance coverage FIRST — and heavy filing volume means many insiders transacting, which is exactly what
-the cluster detector keys on. ``--deep`` follows ``filings.files[]`` (EDGAR's pagination index), so those
-older accessions resolve too. Anything still unresolvable after the walk stays NULL and VISIBLE as such,
-counted in ``accessions_unresolved`` — never silently dropped (#9).
-
-MEASURED SCOPE, on the LATEST-VERSION grain — which is the grain that matters and is much smaller than a
-raw row count suggests. Coverage counted over ALL rows reads 314,798/595,376 = 52.9%, but that denominator
-includes SUPERSEDED versions: an earlier backfill's correction leaves v1 NULL beside a v2 that carries the
-value, and the as-of read (and therefore the Scoreboard ledger and the B2 lag metric) only ever sees v2. On
-the latest-version grain the dev copy of prod already reads **314,246/316,374 = 99.3%**, with 2,128 keys
-across 117 securities (96 of them basket members) still NULL. That is what ``--deep`` is for, and MEASURED
-against live EDGAR 2026-09-15 it closes the basket share of it completely: 96 securities targeted, 117 older
-pages read, 0 unreadable, 638 accessions resolved, 1,589 rows corrected, **0 residual NULL** — coverage
-99.3% -> 99.83%, the remainder being the 21 non-basket securities. ``--deep --basket-only --live`` is the
-intended one-shot.
-
-This is an INTERACTIVE one-shot, so the client's default 12h TTL is the right dial and nothing threads a
-freshness flag (``docs/DATA_SOURCES.md`` §Cache freshness — freshness is key-classed, never per-call).
-
-MECHANISM — append-only re-version, the table's own correction discipline (the ``backfill_aff10b5_1``
-precedent). ``fact_insider_txn`` carries a live ``no_update`` trigger, so the repair appends a NEW VERSION of
-each corrected row: every column copied VERBATIM from the row it supersedes, ONLY ``accepted`` set from the
-enumeration, ``supersedes`` linking the old row's id, and ``recorded_at`` left to the DB's ``now()`` — NEVER
-backdated (transaction-time honesty; the constraint FORCES a new recorded_at, so the corrected row's
-"ingested" line reflects the backfill time — consistent with the pre-existing "the ingested line shows the
-latest re-ingest" behavior). Once it is set, the Scoreboard ledger shows the honest ``disclosed`` (public
-acceptance) date, the B2 disclosure-lag metric (``scoreboard/provenance.py``) measures against it, and every
-HISTORY view dates the filing by it (the public clock). The LIVE read is unchanged — it gates on
-``recorded_at``.
-
-The 0037 lesson holds: a batch's appends share one transaction-time ``now()``, so the natural-key constraint
-must carry ``security_id`` — ``--execute`` FAILS LOUD up front on an unmigrated schema.
-
-RULES:
-- **NULL-only.** Targets natural keys whose LATEST version has ``accepted IS NULL``. A captured (non-NULL)
-  value is NEVER rewritten — a re-parse disagreement is ``--verify``'s job to REPORT, never this tool's to fix.
-- **Unresolved stays NULL (#9).** An accession absent from ``recent`` (older than the window), a security with
-  no CIK, or an uncached submissions (``--no-live``) leaves its rows NULL — counted, never dropped.
-- **Idempotent (count-the-table).** A corrected key's latest version is non-NULL, so a re-run targets nothing
-  and appends ZERO rows — assert ``count(*)`` before/after, not just the read.
-- **Cache-first.** Default reads the submissions cache only (``CacheMiss`` on a miss -> scope left NULL);
-  ``--live`` (needs ALPHADECK_USER_AGENT) refills stale/absent caches under the client's 12h TTL.
-- **Dry-run by default.** ``--execute`` writes; without it the full read+resolve runs and reports what WOULD
-  change, touching nothing.
-
-    python -m pipeline.backfill_accepted                       # dry-run against $DATABASE_URL (cache-only)
-    python -m pipeline.backfill_accepted --live                # dry-run, refilling stale submissions caches
-    python -m pipeline.backfill_accepted --execute --live      # write the corrections
-    python -m pipeline.backfill_accepted --verify --live       # independent cross-check
-    python -m pipeline.backfill_accepted --deep --basket-only --live            # the P2 dry-run
-    python -m pipeline.backfill_accepted --deep --basket-only --live --execute  # ...and the write
-    python -m pipeline.backfill_accepted --deep --ticker X --ticker Y          # those securities only
-
-``--ticker`` (repeatable, exact ticker — the ``--drift`` flag's rule) narrows the NULL-only worklist to those
-securities and touches no other; a ticker the security master does not know refuses the run (``SystemExit``)
-rather than running empty. An ``--execute`` run stamps every company it appends to
-(``db.change_stamp.mark_changed``, in the per-security transaction), so dashboards re-read it and a HELD row of
-that filing reads the new acceptance (rule ``2026-11-held-row-reads-its-filings-acceptance``,
-``db.public_clock.hold_accepted_sql``: a hold is never updated, so it reads its filing's stored acceptance).
-
-THE ``--drift`` MODE (2026-10-24) — re-date the stored times that sit on the WRONG NIGHT. SEC's listed
-``acceptanceDateTime`` became inconsistent per filing from ~2026-10-23 04:00 ET (MEASURED on prod, read-only:
-every capture since stored 25-45% of accessions at an hour EDGAR is closed, some past midnight — 5,776
-stored accessions sit a night late), and an older writer's clock left rows 4-8 h EARLY. ``--drift`` targets
-the NON-NULL latest versions whose stored ET date differs from SEC's ``filingDate`` (``--off-hours`` also
-takes a stored time outside EDGAR's 06:00-22:00 ET), across ``fact_insider_txn``, ``insider_amendment`` and
-``insider_amendment_link`` (the link's own ``accepted`` dates the link on the public clock). Each accession is
-resolved ONCE by the ingest's own rule (``ingest.edgar.acceptance.resolve_acceptance``): today's listed time
-when it agrees with the filing date, else the filing's header ``ACCEPTANCE-DATETIME`` (cache-first; ``--live``
-fetches, through the global SEC budget, into the immutable ``forms/`` cache), else the END of the filing date
-in ET — never early, always the right night, never NULL.
-
-- **Dry-run by default** (a read-only session), printing one line per accession: ticker, accession, filing
-  date, stored, new, source (``listed`` / ``header`` / ``bound``) and the rows it would version.
-- **``--execute``** holds the REPAIR lock (call-of-record + the fact-writer gate, exit 75 if busy — the same
-  lock every repair takes), appends one version per row (every column verbatim, only ``accepted`` set;
-  ``supersedes`` on the fact rows; ``recorded_at`` = the database ``now()``, never backdated), COUNTS THE
-  THREE TABLES before and after and refuses a mismatch, writes a provenance JSON under ``data/repairs/``, and
-  journals the run in ``data_repair`` (so the editions repair trial sees it).
-- **Idempotent**: a re-dated version's ET date is its filing date, so a re-run targets nothing; a target whose
-  resolution equals the stored value appends nothing (count the table).
-- **Not judged** (counted, left as stored): no CIK, no submissions index (uncached without ``--live``), an
-  accession absent from the index (``--deep`` reaches the paginated older pages).
-
-    python -m pipeline.backfill_accepted --drift                         # dry-run, cache-only (header -> bound)
-    python -m pipeline.backfill_accepted --drift --live --deep           # dry-run, reading headers + old pages
-    python -m pipeline.backfill_accepted --drift --live --deep --execute # the write (after a backup)
+Default: fill latest versions whose ``accepted`` is NULL; a stored value is never rewritten.
+``--drift``: re-date stored times whose ET date is not the filing date, across the fact, 4/A record
+and link tables, by ``resolve_acceptance``. ``--deep`` pages past the ``recent`` window;
+``--verify`` cross-checks. Append-only re-versions (``recorded_at`` never backdated); unresolved
+rows stay NULL and counted. Dry-run unless ``--execute``, which takes the repair lock and stamps
+each changed company.
 """
 
 from __future__ import annotations
@@ -160,7 +60,7 @@ _REPAIRS_DIR = Path(__file__).resolve().parents[2] / "data" / "repairs"
 # The latest-version view of the table — the SAME grain the shared as-of read dedups on
 # (db.bitemporal._FACT_IDENTITY['fact_insider_txn'] within its (tenant, security) scope), so "latest is
 # NULL" here == "the as-of read would return NULL" there. Ties on recorded_at break by id DESC, mirroring
-# _as_of exactly. Since 0037 the natural-key constraint carries this same per-security grain.
+# _as_of exactly. The natural-key constraint carries this same per-security grain.
 _LATEST = (
     "SELECT DISTINCT ON (tenant_id, security_id, accession, insider_name, valid_from, txn_seq) * "
     "FROM fact_insider_txn {where} "
@@ -199,16 +99,16 @@ class BackfillResult:
     rows_residual_null: int = (
         0  # rows left NULL (no CIK / no submissions / accession out of window)
     )
-    # --- the --deep walk (P2) ---------------------------------------------------------------------
+    # --- the --deep walk
+    # ---------------------------------------------------------------------------
     deep: bool = False  # whether filings.files[] was paginated at all
     pages_read: int = 0  # older submissions pages successfully read
     pages_failed: int = (
         0  # older pages unreadable (uncached / fetch failed) -> their rows stay NULL
     )
-    # --- coverage, the operator-facing number this slice moves -------------------------------------
-    # Latest-version rows carrying a non-NULL `accepted`, over the whole table, measured before and after
-    # the run. The Scoreboard ledger's "disclosed" date and the B2 disclosure-lag metric read that column
-    # (`scoreboard/provenance.py`: COALESCE(accepted, recorded_at)), so this IS the shipped surface.
+    # --- coverage --------------------------------------------------------------------------------
+    # Latest-version rows carrying a non-NULL `accepted`, over the whole table, before and after the
+    # run.
     coverage_keys_before: int = 0
     coverage_nonnull_before: int = 0
     coverage_keys_after: int = 0
@@ -253,9 +153,8 @@ def _cik_for(conn: psycopg.Connection, tenant_id: UUID, security_id: UUID) -> st
 
 
 def _coverage(conn: psycopg.Connection) -> tuple[int, int]:
-    """``(latest-version keys, of those carrying a non-NULL accepted)`` across the whole table — the
-    operator-facing coverage number, measured on the SAME latest-version grain the as-of read dedups on
-    (so it is what the Scoreboard ledger and the B2 lag metric actually see)."""
+    """``(latest-version keys, of those carrying a non-NULL accepted)`` across the whole table, on
+    the grain the as-of read dedups on."""
     q = (
         "SELECT count(*) AS keys, count(accepted) AS nonnull FROM ("
         + _LATEST.format(where="")
@@ -270,24 +169,12 @@ def _coverage(conn: psycopg.Connection) -> tuple[int, int]:
 def _target_scopes(
     conn: psycopg.Connection, *, basket_only: bool = False, tickers: list[str] | None = None
 ) -> list[tuple[UUID, UUID]]:
-    """Distinct (tenant, security) with at least one latest-version-NULL ``accepted`` row — the worklist,
-    scoped per security because the source (submissions JSON) is per-CIK.
+    """Distinct (tenant, security) with at least one latest-version-NULL ``accepted`` row: the
+    worklist.
 
-    ``basket_only`` narrows it to securities placed in some thesis's basket (archived theses included — an
-    archived thesis's history is still read by the Scoreboard). MEASURED: 117 securities have a
-    latest-version NULL ``accepted`` and 96 are basket members, so this is the cost thread applied to the
-    deep walk — the expensive pagination is spent on the names the operator's surfaces actually show.
-    NARROWING ONLY: an excluded security's rows are untouched and stay NULL and visible, never dropped (#9).
-
-    THE TWO TENANT SCOPES (``domain.scopes``, invariant #12): the Form 4 rows are DATA and a basket is a
-    WORKSPACE's, so the narrowed worklist is the DATA tenant's rows of the securities ANY workspace holds in a
-    basket (the nightly walks every workspace's baskets). A row stored under a workspace tenant (a stray —
-    the feed never writes one) never enters it: ``security_master.id`` carries no tenant, so nothing at the
-    database layer would stop a bare ``security_id IN (...)`` from pulling it in, and the isolation test is the
-    only backstop there is. Proven by ``tests/db/test_tenant_isolation.py``.
-
-    ``tickers`` narrows it to those securities (the (tenant, security) PAIR of each exact ticker, the
-    ``--drift`` flag's rule, ``_drift_scopes``) — a spot run that touches no other security.
+    ``basket_only`` narrows it to the DATA tenant's rows of securities in any workspace's basket
+    (invariant 12); ``tickers`` narrows it to those exact tickers. Narrowing only: an excluded row
+    stays NULL and visible.
     """
     clauses: list[str] = []
     params: dict[str, Any] = {}
@@ -341,10 +228,9 @@ def unknown_tickers(conn: psycopg.Connection, tickers: list[str]) -> list[str]:
 
 
 def _require_security_scoped_natural_key(conn: psycopg.Connection) -> None:
-    """FAIL LOUD, before the first write, unless ``fact_insider_txn_natural_key`` carries ``security_id``
-    (migration 0037). One batch's corrections share a constant ``now()``; two same-instant corrections of one
-    filing held under two securities collided on the pre-0037 constraint and aborted the prod run mid-batch
-    (2026-08-17). Refusing up front turns that crash into an instruction."""
+    """Raise ``SystemExit`` before the first write unless ``fact_insider_txn_natural_key`` carries
+    ``security_id``: a batch's corrections share one ``now()``, so two corrections of one filing
+    under two securities would otherwise collide mid-batch."""
     with conn.cursor() as cur:
         cur.execute(
             "SELECT a.attname FROM pg_constraint c "
@@ -365,13 +251,10 @@ def _require_security_scoped_natural_key(conn: psycopg.Connection) -> None:
 def _resolved_acceptances(
     client: EdgarClient, cik: str, *, deep: bool = False
 ) -> tuple[dict[str, datetime], int, int] | None:
-    """The security's ``{accession: accepted datetime}`` from its submissions JSON, or ``None`` if the
-    submissions is uncached / unfetchable (the scope is then left NULL — #9). Only parseable acceptance
-    values survive (an unparseable one is dropped -> the accession reads unresolved).
+    """``({accession: accepted}, pages_read, pages_failed)`` from the security's submissions JSON.
 
-    ``deep`` also paginates ``filings.files[]`` (``acceptance_times_deep``), reaching accessions older than
-    the ``recent`` window. Returns ``(map, pages_read, pages_failed)``; the page counts are 0 without
-    ``deep`` and for a company whose whole tape fits in ``recent``.
+    None when the submissions are uncached or unfetchable. Unparseable values are dropped. ``deep``
+    also pages ``filings.files[]``; the page counts are 0 without it.
     """
     try:
         subs = fetch_submissions(client, cik)
@@ -413,13 +296,11 @@ def run_backfill(
     tickers: list[str] | None = None,
     log=print,
 ) -> BackfillResult:
-    """The repair pass (see the module docstring for the rules). ``execute=False`` performs the full read +
-    resolve and reports what WOULD change, appending nothing. ``deep`` paginates ``filings.files[]`` so
-    accessions older than the ``recent`` window resolve too; ``basket_only`` narrows the worklist to
-    securities that are placed in a basket (the cost thread — see ``_target_scopes``); ``tickers`` narrows it to
-    those securities (``SystemExit`` naming any ticker the master does not know). An ``execute`` run stamps
-    each company it appended to (``db.change_stamp.mark_changed``, in the same transaction as its rows), so
-    dashboards and the held-row queue re-read it."""
+    """The NULL-only fill. ``execute=False`` reads, resolves and reports, appending nothing.
+
+    ``basket_only`` and ``tickers`` narrow the worklist (``_target_scopes``); an unknown ticker
+    raises ``SystemExit``. An ``execute`` run commits per security and stamps each company it
+    appended to."""
     if tickers:
         unknown = unknown_tickers(conn, tickers)
         if unknown:
@@ -504,13 +385,10 @@ def run_verify(
     deep: bool = False,
     log=print,
 ) -> VerifyResult:
-    """The independent cross-check: for EVERY latest-version key, re-resolve the acceptance from the
-    security's submissions and compare the stored value against it. Reads only — writes nothing. A stored
-    non-NULL value that disagrees with the enumeration is a MISMATCH.
+    """Read-only cross-check: compare every latest-version key's stored ``accepted`` with the
+    submissions.
 
-    ``deep`` must MATCH the backfill run being verified. Verifying a ``--deep`` write WITHOUT it would
-    re-classify every deep-resolved key as ``<unresolved>`` and report a wall of false mismatches; the CLI
-    threads the same flag to both paths so they cannot diverge by accident."""
+    ``deep`` must match the run being verified, or deep-resolved keys report as false mismatches."""
     res = VerifyResult()
     # every distinct scope (not just NULL ones) — verify covers already-captured rows too
     q = "SELECT DISTINCT tenant_id, security_id FROM fact_insider_txn ORDER BY tenant_id, security_id"
@@ -793,11 +671,11 @@ def run_drift(
     limit: int | None = None,
     log=print,
 ) -> DriftResult:
-    """THE ``--drift`` REPAIR (module docstring): re-date every stored acceptance whose ET date is not its
-    filing date (``off_hours``: or outside EDGAR's hours), each accession resolved ONCE per security by the
-    ingest's rule. ``execute=False`` reads, resolves and reports, appending nothing. ``execute=True`` appends,
-    commits per security, and verifies the three tables grew by exactly the planned rows (``SystemExit`` on a
-    mismatch). The caller holds the repair lock."""
+    """Re-date stored acceptances whose ET date is not the filing date (``off_hours``: or outside
+    hours).
+
+    ``execute=True`` appends, commits per security and raises ``SystemExit`` unless the three tables
+    grew by exactly the planned rows. The caller holds the repair lock."""
     if execute:
         _require_security_scoped_natural_key(conn)
     res = DriftResult(executed=execute, off_hours=off_hours, deep=deep)
@@ -993,8 +871,7 @@ def _print_backfill(res: BackfillResult) -> None:
     print(f"  accessions unresolved      : {res.accessions_unresolved} ({residual_note})")
     print(f"  rows NULL -> accepted      : {res.rows_corrected}")
     print(f"  rows residual NULL         : {res.rows_residual_null}")
-    # COVERAGE — the shipped-surface number this slice moves (the Scoreboard ledger's "disclosed" date and
-    # the B2 disclosure-lag metric read `accepted`). On a dry-run before == after by construction.
+    # Coverage: on a dry-run before == after by construction.
     print(
         f"  coverage before            : {_pct(res.coverage_nonnull_before, res.coverage_keys_before)}"
     )
@@ -1091,7 +968,8 @@ def main(argv: list[str] | None = None) -> None:
         f"depth     : {'DEEP (filings.files[] paginated)' if args.deep else 'recent window only'}"
     )
     client = EdgarClient(allow_live=args.live)
-    # W1 — a writing run excludes the nightly pass AND every company writer (pipeline.run_lock); exit 75 if busy
+    # A writing run excludes the nightly pass and every company writer (pipeline.run_lock); exit 75
+    # if busy
     lock = (
         repair_lock_or_exit(holder="backfill_accepted", conninfo=url)
         if args.execute and not args.verify
@@ -1119,7 +997,7 @@ def main(argv: list[str] | None = None) -> None:
                 prov = write_drift_payload(drift_payload(dres))
                 dres.provenance = str(prov) if prov else None
             _print_drift(dres)
-            if args.execute:  # S7 — the data-repair journal: one row per --execute, under the lock
+            if args.execute:  # the data-repair journal: one row per --execute, under the lock
                 data_repair_repo.journal(
                     conn,
                     tool="backfill_accepted",
@@ -1156,7 +1034,7 @@ def main(argv: list[str] | None = None) -> None:
                 tickers=args.ticker,
             )
             _print_backfill(bres)
-            if args.execute:  # S7 — the data-repair journal: one row per --execute, under the lock
+            if args.execute:  # the data-repair journal: one row per --execute, under the lock
                 data_repair_repo.journal(
                     conn,
                     tool="backfill_accepted",

@@ -1,26 +1,10 @@
-"""THE RULE LOG — the declared changes to the call logic, in order (editions S7).
+"""The rule log: the declared changes to the call logic, in order.
 
-The Scoreboard's automatic cut (``editions.cut``) starts a trial when the engine fingerprint changes
-(``editions.fingerprint``). When the trial shows the change moved history, a new edition is cut, and its label
-comes from HERE: every entry present in this list but not yet carried by the current edition is a DECLARED
-rule change, and the new edition reads "rule change: ‹label›". A change nobody declared is published marked
-"unexplained change" and pages the operator — so a PR that changes call logic declares itself here.
-
-HOW TO DECLARE A RULE CHANGE (in the same PR as the change):
-
-1. Append ONE ``RuleEntry`` to ``RULE_LOG`` — at the END, never in the middle, never edited or removed later
-   (an edition stores the ids it was cut with; an id that vanished or changed meaning would mislabel it):
-   - ``id``: short, unique, stable, kebab-case, e.g. ``"2026-11-insider-cluster-window"``;
-   - ``date``: the day the PR merges;
-   - ``label``: a few plain words the Scoreboard and Slack show after "rule change:", e.g. "insider cluster
-     window 30 -> 45 days";
-   - ``description``: one plain-English sentence on what changed and why.
-2. Nothing else: the next nightly editions run (or ``python -m editions.run cut``) runs the trial and cuts —
-   or, when the change moves no card, records ``trial_no_change`` and the entry rides the next edition.
-
-A rule-only edit here does not start a trial by itself: this file is left out of the engine fingerprint
-(``editions.fingerprint.EXCLUDED_SOURCES``) — it records changes, it is not logic. The log starts empty on
-purpose: nothing earlier is backfilled (Edition 1 was cut before the log existed and carries no ids).
+When a fingerprint change moves history, the new edition's label comes from the entries not yet
+carried by the current edition; an undeclared change is marked "unexplained change". To
+declare one, append one ``RuleEntry`` at the end, in the same PR: ``id`` unique, stable, kebab-case;
+``date`` the merge day; ``label`` a few plain words; ``description`` one sentence. Never edit or
+remove an entry.
 """
 
 from __future__ import annotations

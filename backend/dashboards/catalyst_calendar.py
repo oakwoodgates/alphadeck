@@ -1,24 +1,10 @@
-"""Catalyst Calendar (``docs/dashboards/catalyst-calendar.md``): every live card's dated catalysts and its latest
-call's two deadlines on one calendar, the passed catalysts to prune and the undated ones to date. A "now" view:
-catalysts are edited in place with no history.
+"""Catalyst Calendar (``docs/dashboards/catalyst-calendar.md``): every live card's dated catalysts
+and its latest call's two deadlines (``arm_until``, ``exit_by``) on one calendar, with the passed
+catalysts to prune and the undated ones to date. Catalysts are edited in place with no history, so
+this is a current view.
 
-PURE: ``catalyst_calendar(theses, latest, today=...)`` takes the cards and each card's latest recorded call as
-read and returns the whole payload; the router only reads and calls it. ``today`` is a parameter (the router
-passes ``domain.market_time.market_today()``), never an ambient clock. Display only: nothing here feeds a call,
-scores an idea or writes anything (``docs/DASHBOARDS.md`` rule 1).
-
-The reading rules, in one place:
-- Upcoming = a dated catalyst with ``when_date >= today`` (today counts), plus each card's latest call's
-  ``arm_until`` ("entry window ends") and ``exit_by`` ("exit-by") when on or after today, each its own item.
-- The buckets, by calendar day. A week starts on Monday: "this week" runs through the coming Sunday (today
-  alone on a Sunday), "next week" is the seven days after it, "the next 30 days" runs through today + 30,
-  "31–90 days" through today + 90, "later" after that.
-- Within a bucket: by date, then card name, then catalysts before the entry window before exit-by, then label.
-- Passed = a dated catalyst with ``when_date < today``, newest first. A passed deadline is the call's own
-  clock, not an authored catalyst, so it is never listed.
-- Undated = a catalyst with no ``when_date`` (its ``when_label`` is never turned into a date), grouped per card,
-  most first, in the card's own order within a group.
-- A card with no recorded call has state ``None`` (shown as "—") and no deadlines; its catalysts still count.
+``catalyst_calendar`` is pure: ``today`` is a parameter, never an ambient clock. A passed deadline
+is never listed: it is the call's own clock, not an authored catalyst. Display only.
 """
 
 from __future__ import annotations

@@ -1,45 +1,11 @@
-"""The statement-source SEAM (Retrieval Slice A-2) — WHERE annual financial statements come from.
+"""Where annual financial statements come from: an ordered chain of sources, first hit wins
+(``resolve_statements``).
 
-Slice A read a filer's statements from exactly one place: the annual primary document. The 40-F/MJDS
-names (CRDL, DRUG, HELP) broke that assumption — their primary document is a WRAPPER and the
-statements live in an ``EX-99.x`` exhibit. Rather than nest ``if main-doc else exhibit``, the source
-of statement TEXT is a light ordered chain: a list of source functions tried in priority order,
-first hit wins (``resolve_statements``). The seam changes WHERE the text comes from, never WHAT is
-done to it — the resolved text flows unchanged into ``extract_annual_runway``, whose cash/OCF
-locating, span-normalize, current-column, unit-scale and sign→state logic is untouched, and every
-located passage cites the WINNING document (a CRDL runway passage cites the exhibit, not the
-wrapper). Deliberately a list + a loop, NOT a registry/class framework: 3-5 sources total are ever
-expected (revenue-segment passages are the next user); more machinery earns its keep then.
-
-THE CONTENT SIGNATURE — statements are identified by STRUCTURE, strictly. The winning document is
-the one whose cleaned text locates BOTH a balance-sheet cash-and-cash-equivalents ROW and an
-operating-activities cash-flow ROW (``has_statement_rows`` — the same locators the extractor itself
-uses, so the signature and the extraction can never disagree). A keyword MENTION fails it: the AIF
-names the statements (headings, no rows) and the MD&A quotes the very numbers (values, no statement
-region) — measured on every A-2 name, including an MD&A whose quarterly-summary table hits the cash
-locator alone. Requiring BOTH rows is what rejects them.
-
-FAIL CLOSED — a wrong statement source is the runway analog of a confident-wrong cover match, the
-highest-severity failure. Zero signature matches → ``None`` (the caller keeps its honest
-``financials-in-exhibit`` deferral); MORE than one match → ``StatementsDeferred("exhibit-ambiguous")``
-— a chain-STOPPING deferral (never guess between two statement-shaped exhibits, and never let a
-lower-priority source override the ambiguity).
-
-THE COST THREAD — bounded, cache-first fetching. A 40-F carries 90-110 documents; only the EX-99
-``.htm`` exhibits are candidates, identified by their SGML-header TYPE (the accession's
-``-index-headers.html`` — filenames are NOT trustworthy: one measured filer names its exhibits
-``ex_901433.htm`` with no "99" anywhere, another puts the statements in ``cybn-20260331_d2.htm``;
-the filename pattern survives only as a fallback when the header yields nothing). Candidates are
-ordered unknown-size-first then LARGEST-first (a statements exhibit is a big document; the EX-99
-tail is tiny certifications) and capped at ``cfg.exhibit_scan_max``; every candidate the cap sheds
-is LOGGED, never silently dropped. The filing index (``index.json``) rides a MUTABLE cache prefix
-(12h TTL, safe-by-default per DATA_SOURCES); every document of the accession itself is immutable
-``forms/*`` — fetched once, forever. The primary document is NEVER re-fetched here: it arrives on
-the ``AnnualFiling`` already fetched (the fetch-once discipline), and ``main_doc_statements`` only
-reads it.
-
-No LLM anywhere on this path (#3); no tier decisions here at all — the extractor downstream stays
-FLAG-only by its own structural bound. Deterministic; time is not consulted.
+A 40-F's primary document can be a wrapper with the statements in an ``EX-99`` exhibit. A document
+qualifies only when it locates both the balance-sheet cash row and the operating cash-flow row
+(``has_statement_rows``). Fail closed: no match is ``None``; more than one is
+``StatementsDeferred("exhibit-ambiguous")``, which stops the chain. Exhibits are found by SGML
+type, fetched cache-first and capped at ``cfg.exhibit_scan_max``. No model, no tier decision.
 """
 
 from __future__ import annotations
@@ -104,11 +70,9 @@ StatementSource = Callable[
 
 
 def has_statement_rows(text: str) -> bool:
-    """The content signature: does this cleaned text carry BOTH statement rows — the balance-sheet
-    cash row AND the operating-activities cash-flow total — located by the extractor's OWN locators
-    (heading-anchored, value-gated)? Statement STRUCTURE, not a keyword mention: an AIF's heading
-    references and an MD&A's quoted figures both fail it. Zero-width characters are stripped first,
-    exactly as the extractor does (they litter real filings, invisibly breaking every regex)."""
+    """The content signature: does this cleaned text carry both the balance-sheet cash row and the
+    operating cash-flow total, by the extractor's own locators? A heading mention or a quoted figure
+    fails it. Zero-width characters are stripped first, as the extractor does."""
     t = _ZERO_WIDTH_RE.sub("", text)
     return _locate_ocf_row(t) is not None and _locate_cash_row(t) is not None
 
@@ -116,7 +80,7 @@ def has_statement_rows(text: str) -> bool:
 def main_doc_statements(
     client: EdgarClient, filing: AnnualFiling, cfg: ExtractorConfig
 ) -> ResolvedStatements | StatementsDeferred | None:
-    """The Slice A behavior in seam shape: the statements in the ALREADY-FETCHED primary document.
+    """The statements in the ALREADY-FETCHED primary document.
     Reads ``filing.primary_text`` only — it never touches ``client`` (the fetch-once discipline,
     provable by passing ``client=None``). ``None`` when the primary carries no statement rows (the
     40-F/MJDS wrapper shape) — the next source's turn."""
@@ -180,12 +144,10 @@ def _filing_index(client: EdgarClient, filing: AnnualFiling) -> list[dict[str, A
 def exhibit_statements(
     client: EdgarClient, filing: AnnualFiling, cfg: ExtractorConfig
 ) -> ResolvedStatements | StatementsDeferred | None:
-    """The A-2 capability: hunt the financial statements among the filing's EX-99 exhibits.
-    Enumerate (index.json) → identify candidates by SGML TYPE (filename fallback) → order
-    unknown-size-first then largest-first → cap at ``cfg.exhibit_scan_max`` (skips LOGGED) → fetch
-    each (cache-first, immutable) → the content signature picks the statements. Exactly one match
-    wins; zero → ``None``; more than one → ``StatementsDeferred("exhibit-ambiguous")`` — never a
-    guess."""
+    """Find the financial statements among the filing's EX-99 exhibits: candidates by SGML type
+    (filename fallback), unknown size first then largest, capped at ``cfg.exhibit_scan_max`` (skips
+    logged). Exactly one signature match wins; none is ``None``; more than one is
+    ``StatementsDeferred("exhibit-ambiguous")``."""
     candidates = _ex99_candidates(client, filing)
     if not candidates:
         return None
@@ -231,8 +193,8 @@ def exhibit_statements(
     )
 
 
-# ORDER = priority: the primary document wins whenever it carries the statements (the Slice A names
-# never reach the exhibit scan); the exhibit hunt runs only for the wrapper shape.
+# ORDER = priority: the primary document wins whenever it carries the statements; the exhibit hunt
+# runs only for the wrapper shape.
 STATEMENT_SOURCES: list[StatementSource] = [main_doc_statements, exhibit_statements]
 
 

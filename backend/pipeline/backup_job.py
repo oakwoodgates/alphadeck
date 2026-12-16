@@ -1,23 +1,10 @@
-"""In-process SINGLE-SLOT job registry for the admin "Create snapshot" trigger — kick-off -> poll, so a
-``pg_dump`` that runs ~30-90s is never a held-open request.
+"""In-process single-slot job registry for the admin "Create snapshot" trigger: kick off, then poll.
 
-This MIRRORS ``pipeline/daily_job.py`` deliberately (the same state machine: atomic claim -> run in a
-daemon thread -> publish -> poll; the same executor seam so tests run jobs inline; the same reaper bound)
-but as its OWN registry with its OWN TTLs (the established "mirror as a peer" pattern — ``daily_job`` is
-itself a peer of ``workbench/draft_jobs``): a snapshot is far quicker than the ~65-min cold daily pass, so
-it reads ``Settings.backup_job_running_ttl_s`` (~600s) / ``backup_job_finished_ttl_s`` (~3600s), not the
-daily dials — an attribute reach for a daily TTL would AttributeError here, which is the point.
-
-SINGLE-SLOT, not per-anything: one ``pg_dump`` snapshots the whole DB, so process-wide there is exactly
-one slot to claim (``BackupRunInFlight`` -> HTTP 409 at the route) — a double-click must never stack a
-second dump. Single-process is authoritative for the same reason as the daily registry (uvicorn is pinned
-to ``--workers 1``).
-
-The in-memory ``result`` is a CONVENIENCE copy for the poll — the durable record is the ``.sql`` on disk
-(the list endpoint reads it regardless). A restart wipes the registry: an in-flight poll then 404s, which
-the FE shows as a visible "lost from view" (the snapshot list stays the authority), never an infinite
-spinner. The reaper bounds the registry: a finished job drops after its TTL, and a still-running job past
-the running TTL flips to ``failed`` and frees the slot (the abandoned-thread backstop).
+The same state machine as ``pipeline/daily_job.py``, with its own TTLs (``backup_job_running_ttl_s``
+/ ``backup_job_finished_ttl_s``). One slot process-wide: a second claim raises ``BackupRunInFlight``
+(HTTP 409), so a double-click never stacks a second dump. The in-memory ``result`` is a convenience
+copy; the ``.sql`` on disk is the record. The reaper drops a finished job after its TTL and fails a
+job running past its TTL.
 """
 
 from __future__ import annotations

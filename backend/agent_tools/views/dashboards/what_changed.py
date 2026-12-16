@@ -1,10 +1,9 @@
-"""``what-changed``: every change between two recorded nights (``GET /dashboards/what-changed``, UNDATED).
+"""``what-changed``: every change between two recorded nights (``GET /dashboards/what-changed``,
+undated).
 
-The API anchors it on the newest recorded night (``latest``) against a baseline night (``since``), so the reply states
-``asof: null`` and carries those two dates as ``anchor``. The default reply keeps the anchor and the counts, then the
-leading items in the API's order (the ONE paged list; the rest continues by cursor); ``section`` filters the same
-items to one of the API's six item sections, ``thesis`` to one card. ``by_section`` and ``by_change`` only count
-items. Every value is copied from the API's JSON.
+The reply states ``asof: null`` and carries the newest night and the baseline as ``anchor``. The
+default reply keeps the anchor, the counts and one paged list in the API's order; ``section``
+filters to one item section, ``thesis`` to one card. Every value is copied from the API's JSON.
 """
 
 from __future__ import annotations

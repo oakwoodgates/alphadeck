@@ -1,82 +1,12 @@
-"""``pipeline.detect_splits`` — split plan S4: find NEW splits every night and write them to the split list.
+"""Find new splits every night and write them to the split list.
 
-S1 (``pipeline/backfill_splits.py``) filled the list once from Massive.com's split reference, each split checked
-against the company's own SEC filing. This module keeps it filled. ONE rule decides, S1's (``domain/splits.py``):
-a split is auto-confirmed only when two independent sources agree on the ratio (exactly) and the first session
-(exactly); everything else is ``needs_review`` for the operator (the Admin "Splits" panel). Nothing is ever
-UPDATEd or deleted: a change is a new version; a revoke is the operator's.
+Three sources: the company's SEC filings, Massive.com's split reference, and the price tape as a
+confirming source only. A split is confirmed only when two independent sources agree exactly,
+otherwise ``needs_review``. A split the operator decided is never touched; a filing the list cannot
+place is listed on the run artifact, never dropped.
 
-THE SOURCES, per basket company:
-
-1. **SEC filings** — the 8-Ks the nightly stores with items 3.03 / 5.03 / 7.01 / 8.01 (``fact_corporate_event``;
-   S1's ``SPLIT_8K_ITEMS``) and, from
-   the company's submissions index (already fetched by the Form 4 leg), its 6-Ks — the foreign filers (CPOP,
-   MI, MPU, REAX, SMX, PBM) announce there — and Reg A forms. Each filing is read ONCE as its full submission
-   (``forms/*``, immutable, cached forever) through the pass's EDGAR client — its declared User-Agent, its rate
-   limit and the GLOBAL SEC budget (``ingest/sec_budget.py``) — and read by S1's deterministic extractor
-   (``ingest/edgar/split_filing.py``): fixed patterns, the LOCATED passage kept verbatim. No model (#3).
-2. **Massive.com's split reference** — ONE date-filtered request a night for the whole market
-   (``execution_date >= asof - POLYGON_LOOKBACK_DAYS``; announced future splits included), on the free-tier
-   budget the fund-shares leg shares (``ingest/polygon_splits.py``). With no ``MASSIVE_API_KEY`` this source is
-   OFF and the report says so in one line; the SEC and tape sources still run.
-3. **The price tape, as a CONFIRMING source only** (``domain.splits.with_tape``): a split ONE documentary source
-   states (Massive.com's row with no SEC filing disagreeing, or an SEC filing stating the first trading session)
-   is confirmed when the stored tape steps by about its ratio exactly on that session, the volume moving the
-   other way — read on each bar as the vendor FIRST served it. The tolerance is MEASURED (``TAPE_*``). The tape
-   never confirms a split alone, never arbitrates two sources that disagree, never confirms a forward split.
-
-THE DECISIONS, per company (``detect_security``): each Massive.com row is decided EXACTLY as S1 decides it
-(``backfill_splits.decide_polygon_group`` — the targeted wide-form reader included: a row whose window holds no
-agreeing filing gets one look at the company's periodic reports / ADR registrations / prospectuses /
-information statements, each read once ever); an SEC filing read in the window that no Massive.com row explains is
-an SEC-only candidate (``domain.splits.decide_sec_only``); then the tape. Each filing is read as S1 reads it
-(``backfill_splits.screen_of``: a 6-K or a charter 8-K through the restatement screen, which only removes — a
-6-K restating an old split never becomes a new candidate at its old date), knowing the company's splits already
-CONFIRMED on the list (``backfill_splits.known_for``: a ratio equal to one, stated as done, is that past split's
-whatever its age). A filing that mentions a split the list cannot place (no ratio, no date, an extractor abstain)
-is listed on the run artifact (``unplaced``) with its link, passage and any ratio, never dropped silently (#9).
-The CLI's ``--record`` keeps a long-window run's list the same way (``pipeline/split_unplaced.py``, the one
-reader of both). F8-2 (decision D-F8b, dark: ``split_sec_restate_days``, 0 = off): a later filing restating a
-candidate's ratio within that many days joins it, the latest filing's date supersedes, and such a candidate is never
-put to the tape. F3b (dark: ``split_legal_date_next_session``, False = off): an SEC-only candidate's legal date that
-is no session is planned on the next session, and the tape is read there.
-
-THE PLAN against the stored list (``plan_against``): a split is found by S1's ``match_stored``. A new one is
-appended. A stored one is appended to ONLY when the system wrote its newest version, it is still OPEN
-(``needs_review`` / ``announced``, or set aside by the system as a distribution — D2, ``split_repo.
-is_auto_set_aside``: a confirming filing that arrives later still confirms it, and one that mentions a split sends it
-back to review), tonight's evidence covers every source it already carries (a source missing tonight — Massive.com
-off, a filing unread — never downgrades it), and the content changed: a second source arrived, the tape confirmed
-it, an announced split's first session came (announced -> confirmed), or D2 set it aside. A confirmed split, one
-the operator rejected or revoked, and anything the operator decided (a restore included), is never touched (one
-exception: F10's demote, below); when tonight's evidence differs from such a split it is listed on the artifact
-(``kept``), not written. A later decision tonight about a split an earlier one claimed is no news when it states the
-same ratio and first session; one stating others is another filing's, never dropped silently: listed on ``kept``
-and, on a split new tonight, named on its note. It decides nothing.
-
-THE CALL-OFFS (F10): every filing a company's check read (any window, placed or not) whose text calls a split off
-(``SecEvidence.calloff``, the split reader's) is listed on the run artifact (``calloffs``, ``CallOffFiling``) and on
-a ``--record``; the one reader (``pipeline/split_unplaced.py``) serves them for the warning, which matches them
-against the list when it is read (``domain.split_calloffs``, under ``calloff_rule``: the ``split_calloff_*``
-settings). After the per-company checks the nightly matches tonight's rows the same way (``check_called_off``):
-each listed split a filing calls off is one report line, and a new one pages once. Nothing else here decides on
-them, but THE DEMOTE (``split_calloff_demote``, shipped OFF; ``backfill_splits.calloff_demote_forms``): on, a
-decision a filing read for it calls off by the demote's rule (``domain.split_calloffs.refuse_called_off``: the same
-stated ratio, filed by its first session) is ``needs_review`` (after ``decide_polygon_group``, each ``with_tape``
-and the late ``decide``), and a live split the system listed gets ONE needs-review version (``CALLED_OFF``); the
-steward's are never touched.
-
-WHERE IT RUNS (``pipeline/ingest_thesis._ingest_one``): per company, right after its 8-K and 13D legs and
-BEFORE its price leg — so a split filed today, with a second source, is on the list before that company's
-price leg (S2 applies it on its first night) and before tonight's call. A company held in several theses is
-checked once a pass. The Massive.com request is made once, before the per-thesis loop (``SplitDetector.start``).
-Fail-open: a fault is rolled back, recorded on the run artifact (``split_detect``) and printed; it never costs a
-name its ingest or the night its record.
-
-    python -m pipeline.detect_splits                       # dry run over the basket union (read-only)
-    python -m pipeline.detect_splits --apply               # append (holds the call-of-record lock)
-    python -m pipeline.detect_splits --sec-days 90 --polygon-days 90 --ticker BTOC --no-live
-    python -m pipeline.detect_splits --sec-days 800 --polygon-days 800 --record   # keep its unplaced list
+    python -m pipeline.detect_splits            # dry run over the basket union
+    python -m pipeline.detect_splits --apply
 """
 
 from __future__ import annotations
@@ -172,15 +102,13 @@ from repositories.split_repo import (
 
 _log = logging.getLogger("alphadeck.detect_splits")
 
-# The ONE Massive.com request a night: every split with an execution date on/after asof - this (Massive.com lists
-# announced future splits too). 30 days covers a split whose first session was this month and whose second
-# source (a late 8-K, the tape on the next night) arrives later — MEASURED: 16 of the list's 137 SEC filings
-# came after the split, the latest 7 days after (KULR).
+# The ONE Massive.com request a night: every split with an execution date on/after asof - this
+# (Massive.com lists announced future splits too). Covers a split whose second source (a late 8-K,
+# the tape on the next night) arrives after its first session.
 POLYGON_LOOKBACK_DAYS = 30
-# SEC-only candidates: split filings FILED in the last this many days are re-read every night, so a candidate
-# keeps being re-decided until its second source (Massive.com, or the tape the night after its first session)
-# arrives. MEASURED: 103 of the list's 137 SEC filings came at least a day before the split; the earliest
-# confirming one 2026 ran ~6 weeks ahead. Each filing is fetched once ever (immutable cache).
+# SEC-only candidates: split filings FILED in the last this many days are re-read every night, so a
+# candidate keeps being re-decided until its second source (Massive.com, or the tape the night after
+# its first session) arrives. Each filing is fetched once ever (immutable cache).
 SEC_LOOKBACK_DAYS = 60
 # a stored bar this many calendar days before a first session is the farthest "prior bar" the tape reads
 TAPE_PRIOR_MAX_DAYS = 14
@@ -188,16 +116,18 @@ TAPE_PRIOR_MAX_DAYS = 14
 APPEND = "append"
 UNCHANGED = "unchanged"
 KEPT = "kept"
-# F10: why a live split the system listed gets a needs-review version (``plan_against``, the demote switch on)
+# why a live split the system listed gets a needs-review version (``plan_against``, the demote
+# switch on)
 CALLED_OFF = "called off"
 # why one gets it when Massive.com stops listing it (``plan_against``'s ``withdrawn``)
 VENDOR_WITHDRAWN = "withdrawn by Massive.com"
 # a demoted split stands until the steward decides: no system run versions it again
 DEMOTED_STANDS = "demoted: the steward's to decide"
-# How many complete Massive.com pulls in a row must leave out a listed split's row before it counts as withdrawn
-# (``split_vendor_pull_repo.withdrawn_on``). Three: one pull can drop a row for a night (a page boundary, a vendor
-# re-index), and a failed or partial pull is never recorded at all, so three complete nights is a pattern, not a
-# glitch; yet a split withdrawn before it trades (AIRI) leaves the list within three sessions, inside the 30-day pull.
+# How many complete Massive.com pulls in a row must leave out a listed split's row before it counts
+# as withdrawn (``split_vendor_pull_repo.withdrawn_on``). Three: one pull can drop a row for a night
+# (a page boundary, a vendor re-index), and a failed or partial pull is never recorded at all, so
+# three complete nights is a pattern, not a glitch; yet a split withdrawn before it trades leaves
+# the list within three sessions, inside the pull.
 VENDOR_WITHDRAWN_PULLS = 3
 # why a later decision tonight about a split an earlier one claimed is KEPT: the same values (no news, never on the
 # artifact's ``kept``), or other values (another filing's: on ``kept``, and on a new split's note)
@@ -258,11 +188,11 @@ def _tape_from(rows: Mapping[date, Any], session: date) -> TapeEvidence | None:
 def tape_at(
     conn: psycopg.Connection, *, tenant_id: UUID, security_id: UUID, session: date
 ) -> TapeEvidence | None:
-    """The stored tape at ``session``: that bar and the stored bar before it (within ``TAPE_PRIOR_MAX_DAYS``),
-    each its FIRST-SERVED version (the earliest recorded — the vendor's as-traded print, before any later
-    re-basing). A version Massive.com FILLED (``price_bar_fill``, W6-3b) is never the vendor's print and never
-    split evidence (decision W6-c): it is skipped, so a date only a fill holds reads as no bar. ``None`` when
-    either bar is missing or carries no positive close. A READ, never a write.
+    """The stored tape at ``session``: that bar and the stored bar before it (within
+    ``TAPE_PRIOR_MAX_DAYS``), each its FIRST-SERVED version (the vendor's as-traded print). A
+    version Massive.com FILLED (``price_bar_fill``) is never split evidence: it is skipped, so a
+    date only a fill holds reads as no bar. ``None`` when either bar is missing or carries no
+    positive close.
     """
     rows = _first_served(
         conn, tenant_id, security_id, session - timedelta(days=TAPE_PRIOR_MAX_DAYS), session
@@ -328,7 +258,7 @@ def bracket_at(
 class TapeBar:
     """One stored session of a tape window: the bar as the vendor FIRST served it (``close`` / ``volume``: the
     version ``tape_at`` reads, the as-traded print) and its NEWEST stored close (the store's scale today).
-    ``filled`` (W6-3b): the vendor never served this session — the bar shown is Massive.com's fill
+    ``filled``: the vendor never served this session — the bar shown is Massive.com's fill
     (``price_bar_fill``), which ``tape_at`` never reads as evidence.
     """
 
@@ -348,10 +278,9 @@ class TapeBar:
 def tape_window(
     conn: psycopg.Connection, *, tenant_id: UUID, security_id: UUID, around: date, sessions: int
 ) -> list[TapeBar]:
-    """The stored tape around ``around`` (platform fixes W5-1): up to ``sessions`` stored dates before it and up to
-    ``sessions`` from it on (``around`` itself first, when stored), oldest first — fewer where the tape ends. Each
-    date's FIRST-SERVED version (the ``tape_at`` pick: a Massive.com fill skipped) beside its newest; a date only
-    a fill holds shows the fill, marked ``filled``. A READ, never a write.
+    """The stored tape around ``around``: up to ``sessions`` stored dates before it and up to
+    ``sessions`` from it on, oldest first. Each date's FIRST-SERVED version (a Massive.com fill
+    skipped) beside its newest; a date only a fill holds shows the fill, marked ``filled``. A READ.
     """
     with conn.cursor() as cur:
         cur.execute(
@@ -445,33 +374,33 @@ class SecurityDetection:
     unplaced: list[Unplaced] = field(default_factory=list)
     filings_read: int = 0
     filings_unread: int = 0
-    # F10: every filing the check read, once each (``_read_once``): what the demote matches after the late decide
+    # every filing the check read, once each (``_read_once``): what the demote matches after the
+    # late decide
     read: list[SecEvidence] = field(default_factory=list)
 
 
-# an abstain that is no news: a filing restating a PAST split (LGHL's interim results) or with no ratio at all
+# an abstain that is no news: a filing restating a PAST split or with no ratio at all
 _NOT_NEWS = (PAST_RATIO_ONLY,)
 
 
 def sec_restate_days() -> int:
-    """F8-2 (decision D-F8b, dark): the days within which a later SEC filing restating a split's ratio joins its
+    """The days within which a later SEC filing restating a split's ratio joins its
     SEC-only candidate (``domain.splits.cluster_sec``; the setting ``split_sec_restate_days``, 0 = off). Read once a
     pass beside ``distribution_cap`` and passed down: the pure rule reads no settings."""
     return get_settings().split_sec_restate_days
 
 
 def legal_date_next_session() -> bool:
-    """F3b (dark): does an SEC-only candidate's LEGAL date that is no session give way to the next session
+    """Does an SEC-only candidate's LEGAL date that is no session give way to the next session
     (``domain.splits.decide_sec_only``; the setting ``split_legal_date_next_session``, False = off)? Read once a
     pass beside ``sec_restate_days`` and passed down: the pure rule reads no settings."""
     return get_settings().split_legal_date_next_session
 
 
 def calloff_rule() -> CalloffRule:
-    """F10: THE one builder of the call-off rule (``domain.split_calloffs.CalloffRule``): which filings call off a
-    listed split, from the settings ``split_calloff_forms``, ``split_calloff_after_days`` and
-    ``split_calloff_ratio``. Each caller reads it once (``GET /admin/splits`` once a read; the nightly once a pass,
-    in ``check_called_off``) and passes it down: the one matcher reads no settings."""
+    """THE one builder of the call-off rule (``domain.split_calloffs.CalloffRule``) from the
+    settings ``split_calloff_forms``, ``split_calloff_after_days`` and ``split_calloff_ratio``. Each
+    caller reads it once and passes it down: the matcher reads no settings."""
     s = get_settings()
     return CalloffRule(
         forms=tuple(s.split_calloff_forms.split(",")),
@@ -481,8 +410,8 @@ def calloff_rule() -> CalloffRule:
 
 
 def calloff_warn() -> bool:
-    """F10: is the call-off warning on (the setting ``split_calloff_warn``; True = on, the shipped default)? Read
-    beside ``calloff_rule``."""
+    """Is the call-off warning on (the setting ``split_calloff_warn``)? Read beside
+    ``calloff_rule``."""
     return get_settings().split_calloff_warn
 
 
@@ -501,15 +430,12 @@ def detect_security(
     next_session: bool = False,
     demote_forms: tuple[str, ...] | None = None,
 ) -> SecurityDetection:
-    """Every split tonight's evidence states for ONE company (the module docstring). Reads only.
-    ``distribution_max_factor``: D2's bound (``backfill_splits.distribution_cap``); ``label_overrides_abstain``:
-    W6-2's label rule (``backfill_splits.distribution_label_overrides_abstain``). ``confirmed``: the company's
-    splits confirmed on the list (``backfill_splits.confirmed_of``; read here when not given) — every filing is
-    read knowing them. ``restate_days``: F8-2's rule (``sec_restate_days``; 0 = off): a candidate its filings
-    restate with dates more than two sessions apart is never put to the tape. ``next_session``: F3b's rule
-    (``legal_date_next_session``; False = off): a legal date that is no session is planned on the next session.
-    ``demote_forms``: F10's demote (``backfill_splits.calloff_demote_forms``; ``None`` = off): every decision, after
-    the tape, goes through ``domain.split_calloffs.refuse_called_off`` over the filings read for it.
+    """Every split tonight's evidence states for ONE company. Reads only. ``confirmed``: the
+    company's confirmed splits (read here when not given). ``restate_days`` (``sec_restate_days``),
+    ``next_session`` (``legal_date_next_session``) and ``demote_forms``
+    (``backfill_splits.calloff_demote_forms``) are the settings-driven rules, each off at its zero
+    value; with ``demote_forms`` every decision last goes through
+    ``domain.split_calloffs.refuse_called_off``.
     """
     out = SecurityDetection(member=m)
     if confirmed is None:
@@ -529,12 +455,11 @@ def detect_security(
         )
         d = g.decision
         absorbed.update(s.accession for s in g.read if related(s, group[0]))
-        # the tape settles a Massive.com-only row only when nothing else could disagree: no conflicting Massive.com
-        # rows, every SEC filing in its window read, and the company's index readable (the targeted reader's
-        # wide forms are a confirmation search: one that agrees has already settled the row, one unread is no
-        # disagreement) — and no filing in its window calling off a split of its ratio (F10, ``states_ratio``: until
-        # the reader read call-offs, that filing read as the row's ratio and kept it from the tape; ratio-less, it
-        # never did)
+        # the tape settles a Massive.com-only row only when nothing else could disagree: no
+        # conflicting Massive.com rows, every SEC filing in its window read, and the company's index
+        # readable (the targeted reader's wide forms are a confirmation search: one that agrees has
+        # already settled the row, one unread is no disagreement) — and no filing in its window
+        # calling off a split of its ratio (``states_ratio``)
         settled_alone = (
             not (len(group) > 1 and _conflicting(group))
             and g.unread == 0
@@ -571,7 +496,7 @@ def detect_security(
         said = superseded_said([*g, *(s for s in gone if any(supersedes(t, s) for t in g))])
         if said:
             d = replace(d, note=d.note + said)
-        # F8-2: the tape never picks between the company's own dates (``restated``: never true at 0)
+        # the tape never picks between the company's own dates (``restated``: never true at 0)
         if d.effective_date <= asof and not restated(g, restate_days=restate_days):
             d = with_tape(
                 d,
@@ -663,13 +588,14 @@ def _stored_polygon(v: SplitVersion) -> PolygonEvidence | None:
         execution_date=v.polygon_execution_date,
         split_from=v.polygon_split_from,
         split_to=v.polygon_split_to,
-        adjustment_type=v.polygon_adjustment_type,  # W6-1: the label it was stored with (NULL before 0216)
+        adjustment_type=v.polygon_adjustment_type,  # the label it was stored with (may be NULL)
     )
 
 
-# What makes a new version of an open split worth appending: its status / values / pairing, or its EVIDENCE
-# (which filing, which Massive.com row and what each states) — and a tape reading it did not carry before. A note
-# phrased differently over the same evidence is not news (the S1 path and the late-filing path word it apart).
+# What makes a new version of an open split worth appending: its status / values / pairing, or its
+# EVIDENCE (which filing, which Massive.com row and what each states) — and a tape reading it did
+# not carry before. A note phrased differently over the same evidence is not news (two paths can
+# word the same evidence apart).
 _MATERIAL = (
     "effective_date",
     "ratio_from",
@@ -712,9 +638,9 @@ def _same_values(d: SplitDecision, v: SplitVersion | SplitDecision) -> bool:
 def _demoted_live(
     d: SplitDecision, v: SplitVersion, read: Sequence[SecEvidence], forms: tuple[str, ...]
 ) -> bool:
-    """F10, THE ONE EXCEPTION to "a confirmed split is never touched": a live split the SYSTEM listed (``confirmed``
-    / ``announced``, by the backfill or the nightly; never the steward's) whose decision tonight a filing it read
-    calls off by the demote's rule (``domain.split_calloffs.demoting``: refused, so ``needs_review``). PURE.
+    """THE ONE EXCEPTION to "a confirmed split is never touched": a live split the SYSTEM listed
+    whose decision tonight a filing it read calls off by the demote's rule
+    (``domain.split_calloffs.demoting``). PURE.
     """
     return (
         v.author in (AUTHOR_BACKFILL, AUTHOR_DETECT)
@@ -734,26 +660,10 @@ def plan_against(
     demote_forms: tuple[str, ...] | None = None,
     withdrawn: Mapping[date, date] | None = None,
 ) -> list[Planned]:
-    """Each decision against the stored list (the module docstring's rule). Pure: no I/O.
-
-    THE DEMOTE (``demote_forms`` on, and ``withdrawn``): a live split the SYSTEM listed (confirmed or announced, by
-    the backfill or the nightly) gets ONE version, its own content at ``needs_review`` (``split_repo.demoted_values``,
-    action ``demote``), when a filing read tonight calls it off by the demote's rule (``CALLED_OFF``: whether or not
-    a decision tonight is about it, and whatever source is missing tonight), or when Massive.com has left its row out
-    of ``VENDOR_WITHDRAWN_PULLS`` complete pulls in a row (``withdrawn``: key date -> the pull date the run reached
-    that; ``VENDOR_WITHDRAWN``). A demoted split is the steward's: no system run versions it again
-    (``DEMOTED_STANDS``), so neither a filing nor the vendor flapping back re-confirms it. The steward's own rows are
-    never demoted (the Admin list marks them instead).
-
-    One refinement of the rule: a filing that arrives AFTER its split's Massive.com row left tonight's pull (a late
-    8-K, filed weeks after the split — FDCT's came 47 days later, outside S1's window) is decided against the
-    Massive.com row the stored split already carries, by S1's own ``decide`` (with D2's ``distribution_max_factor``
-    and W6-2's ``label_overrides_abstain``) — so the two sources still meet.
-
-    ``demote_forms`` (F10, ``backfill_splits.calloff_demote_forms``; ``None`` = off): that decision too goes through
-    ``domain.split_calloffs.refuse_called_off`` over the filings the check read (``SecurityDetection.read``), and a
-    live system row tonight's refused decision is about is open to ONE version (``_demoted_live``, ``CALLED_OFF``);
-    a source it carries that is missing tonight still keeps it as it is.
+    """Each decision against the stored list. Pure. A new split is appended. A stored one gets a
+    version only when the system wrote it, it is still open, no source it carries is missing
+    tonight, and its content changed; otherwise it is kept. Last, ``_demote_the_rest`` demotes live
+    system splits a filing calls off or Massive.com withdrew.
     """
     vs = list(stored)
     # each split a decision tonight claimed -> where that decision's plan is in ``out``
@@ -799,8 +709,8 @@ def plan_against(
             out.append(Planned(detection.member, d, v, UNCHANGED))
             continue
         why = None
-        # open: waiting for review or its first session — or set aside by the system (D2), which a later filing
-        # can still confirm or send back to review
+        # open: waiting for review or its first session — or set aside by the system, which a later
+        # filing can still confirm or send back to review
         still_open = v.status in (
             STATUS_NEEDS_REVIEW,
             STATUS_ANNOUNCED,
@@ -891,10 +801,10 @@ def _demote_the_rest(
     demote_forms: tuple[str, ...] | None,
     withdrawn: Mapping[date, date],
 ) -> None:
-    """THE DEMOTE over the stored list (``plan_against``'s docstring), for each demotable split the loop did not
-    already demote: a call-off read tonight (even when no decision tonight is about the split: its Massive.com row
-    left the pull, its filings the lookback), else a vendor withdrawal. A plan already appending over the split
-    tonight gives way (KEPT): one version a night, and the demote wins."""
+    """THE DEMOTE over the stored list, for each demotable split the loop did not already demote: a
+    call-off read tonight (even when no decision tonight is about the split), else a vendor
+    withdrawal. A plan already appending over the split tonight gives way (KEPT): one version a
+    night, and the demote wins."""
     done = {p.stored.key_date for p in out if p.stored is not None and p.demoted is not None}
     for v in stored:
         if v.id == UUID(int=0) or v.key_date in done or not _demotable(v):
@@ -988,7 +898,7 @@ class Detected:
         who = self.ticker or str(self.security_id)
         what = {
             STATUS_NEEDS_REVIEW: "needs review",
-            STATUS_REJECTED: "set aside as a distribution",  # D2: the only status a system writes as rejected
+            STATUS_REJECTED: "set aside as a distribution",  # a system writes rejected only here
         }.get(self.status, self.status)
         again = f"; {self.verb}" if self.verb in ("updated", CALLED_OFF, VENDOR_WITHDRAWN) else ""
         return f"{who} {self.label} {what} ({self.sources}{again})"
@@ -996,11 +906,10 @@ class Detected:
 
 @dataclass(frozen=True)
 class CallOffFiling:
-    """F10: a filing read tonight whose text calls a split off (``SecEvidence.calloff``), placed or not: one row of
-    the run artifact's ``calloffs`` (and of a check's record). Evidence only: the warning matches it against the list
-    when the list is read (``pipeline.split_unplaced``, the one reader; ``domain.split_calloffs``, the one matcher).
-    ``kind``, the ratio, ``document`` and ``passage`` are the call-off's own (``domain.splits.CallOff``: the one
-    ratio its call-off sentences state, else none), never the filing's reading."""
+    """A filing read tonight whose text calls a split off (``SecEvidence.calloff``), placed or not:
+    one row of the run artifact's ``calloffs``. Evidence only: the warning matches it against the
+    list when the list is read. ``kind``, the ratio, ``document`` and ``passage`` are the call-off's
+    own (``domain.splits.CallOff``), never the filing's reading."""
 
     security_id: UUID
     ticker: str | None
@@ -1078,10 +987,10 @@ def _read_once(reader: SecReader) -> list[SecEvidence]:
 
 @dataclass(frozen=True)
 class CalledOffSplit:
-    """F10: a listed split (the list's newest version, live or open) that a filing the nightly read calls off, by
-    the one matcher (``called_off_splits``): one row of the run artifact's ``split_detect.called_off``, one report
-    line, and the page while it is new. ``ratio``, ``status`` and ``first_session`` are the LISTED split's; ``accession``,
-    ``form`` and ``filed`` the filing's. Display only: nothing is decided on it."""
+    """A listed split (newest version, live or open) that a filing the nightly read calls off
+    (``called_off_splits``): one row of ``split_detect.called_off``, one report line, and the page
+    while it is new. ``ratio``, ``status`` and ``first_session`` are the LISTED split's;
+    ``accession``, ``form`` and ``filed`` the filing's. Display only: nothing is decided on it."""
 
     security_id: UUID
     ticker: str | None
@@ -1147,13 +1056,11 @@ def listed_calloffs(
 def called_off_splits(
     calloffs: Iterable[CallOffFiling], versions: Iterable[SplitVersion], *, rule: CalloffRule
 ) -> list[CalledOffSplit]:
-    """The listed splits still live or open among ``versions`` (confirmed, announced, needs review) that the
-    call-off rows ``calloffs`` call off under ``rule``. A split the steward rejected or revoked
-    (``domain.splits.SET_ASIDE``) is settled: never reported or paged (the panel still names it, any status). One
-    row per (split, filing), each split matched against its own company's rows only, each row read back through the
-    artifact row (``CallOffFiling.to_json``, ``split_unplaced.calloff_evidence``) exactly as ``GET /admin/splits``
-    reads it, so the page and the panel agree. By ticker, then the split's key date; one split's filings in the
-    matcher's order (its ratio stated first). PURE."""
+    """The listed splits among ``versions`` that the call-off rows ``calloffs`` call off under
+    ``rule``; a split in ``domain.splits.SET_ASIDE`` is settled and skipped. One row per (split,
+    filing), each split matched against its own company's rows, each row read back through the
+    artifact row (``split_unplaced.calloff_evidence``) so the page and the panel agree. By ticker,
+    then key date. PURE."""
     # lazy: split_unplaced reads the run artifacts
     from pipeline.split_unplaced import calloff_evidence
 
@@ -1193,20 +1100,21 @@ class SplitDetection:
     polygon: str = "not run"
     polygon_rows: int = 0
     polygon_live_pages: int = 0
-    # W6-1: rows Massive.com served with no known label (kept, label NULL; 0 on the v3 fallback)
+    # rows Massive.com served with no known label (kept, label NULL; 0 on the v3 fallback)
     polygon_unlabeled: int = 0
     checked: int = 0
     filings_read: int = 0
     filings_unread: int = 0
     appended: list[Detected] = field(default_factory=list)
     unplaced: list[Unplaced] = field(default_factory=list)
-    # F10: the filings read with call-off wording, placed or not (``calloffs_read``)
+    # the filings read with call-off wording, placed or not (``calloffs_read``)
     calloffs: list[CallOffFiling] = field(default_factory=list)
     kept: list[dict] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     duration_s: float = 0.0
-    # F10: the nightly's call-off check (``check_called_off``): did it run (a live pass, the warning on), the listed
-    # splits tonight's rows call off, those absent from the last checked pass (what pages, once), and why it failed
+    # the nightly's call-off check (``check_called_off``): did it run (a live pass, the warning on),
+    # the listed splits tonight's rows call off, those absent from the last checked pass (what
+    # pages, once), and why it failed
     called_off_evaluated: bool = False
     called_off: list[CalledOffSplit] = field(default_factory=list)
     called_off_new: list[CalledOffSplit] = field(default_factory=list)
@@ -1235,15 +1143,16 @@ class SplitDetection:
         }
 
     def calloffs_payload(self) -> dict:
-        """F10: ``{"calloffs": [rows]}``, beside ``unplaced`` on the run artifact and on a check's record, or
-        ``{}`` when no filing read carried a call-off: the block is then byte for byte what it was before (a reader
-        uses ``.get``: absent reads as none)."""
+        """``{"calloffs": [rows]}``, beside ``unplaced`` on the run artifact and on a check's
+        record, or ``{}`` when no filing read carried a call-off (a reader uses ``.get``: absent
+        reads as none)."""
         return {"calloffs": [c.to_json() for c in self.calloffs]} if self.calloffs else {}
 
     def called_off_payload(self) -> dict:
-        """F10: the call-off check's keys, beside ``calloffs``, or ``{}`` when it did not run (a ``--no-live`` pass,
-        the warning off): the block is then what the detection wrote, and a reader (``.get``) reads it unchecked —
-        never a baseline. A failed check writes its error with ``called_off_evaluated`` false."""
+        """The call-off check's keys, beside ``calloffs``, or ``{}`` when it did not run (a
+        ``--no-live`` pass, the warning off): the block is then what the detection wrote, and a
+        reader (``.get``) reads it unchecked — never a baseline. A failed check writes its error
+        with ``called_off_evaluated`` false."""
         if not self.called_off_evaluated and self.called_off_error is None:
             return {}
         return {
@@ -1259,8 +1168,9 @@ class SplitDetection:
         return tuple(c.label for c in self.called_off_new)
 
     def called_off_lines(self) -> list[str]:
-        """F10: the call-off check's report lines: each NEW one LOUD (an uppercase header, one line each), the
-        known ones ONE quiet line, a failed check LOUD; nothing when none is called off or it did not run.
+        """The call-off check's report lines: each NEW one LOUD (an uppercase header, one line
+        each), the known ones ONE quiet line, a failed check LOUD; nothing when none is called off
+        or it did not run.
         """
         if self.called_off_error:
             return [
@@ -1286,10 +1196,10 @@ class SplitDetection:
         return lines
 
     def report_lines(self) -> list[str]:
-        """ONE quiet line on a normal night (nothing at all when nothing ran and nothing is off): the new
-        list rows, the review count, the unplaced count; a separate line when Massive.com is off or failed, and
-        one per fault. Never a page (#7) — a needs-review split shows on the Admin "Splits" panel. F10: then the
-        call-off check's lines (``called_off_lines``), the one part that pages, once, through the health page.
+        """ONE quiet line on a normal night (nothing at all when nothing ran and nothing is off):
+        the new list rows, the review count, the unplaced count; a separate line when Massive.com is
+        off or failed, and one per fault (invariant #7: never a page). Then the call-off check's
+        lines (``called_off_lines``).
         """
         if not self.evaluated:
             return []
@@ -1354,15 +1264,15 @@ class SplitDetector:
         self._evidence: dict[str, SecEvidence | None] = {}
         # every security's former tickers, read ONCE a pass on the first check (``former_tickers``)
         self._former: dict[UUID, tuple[str, ...]] | None = None
-        # D2's bound, read once a pass (``None`` = the auto set-aside is off)
+        # the distribution bound, read once a pass (``None`` = the auto set-aside is off)
         self.distribution_max_factor = distribution_cap()
-        # W6-2's label rule, read beside it
+        # the stock-dividend label rule, read beside it
         self.label_overrides_abstain = distribution_label_overrides_abstain()
-        # F8-2's restate rule (days; 0 = off, the shipped default), read beside them
+        # the restate rule (days; 0 = off), read beside them
         self.sec_restate_days = sec_restate_days()
-        # F3b's next-session rule (False = off, the shipped default), read beside it
+        # the next-session rule (False = off), read beside it
         self.legal_date_next_session = legal_date_next_session()
-        # F10's demote: the forms whose call-off demotes a split (``None`` = off, the shipped default), beside it
+        # the demote: the forms whose call-off demotes a split (``None`` = off), beside it
         self.calloff_demote_forms = calloff_demote_forms()
         self.planned: list[Planned] = []
         self.detections: list[SecurityDetection] = []
@@ -1426,13 +1336,11 @@ class SplitDetector:
     def _withdrawn(
         self, conn: psycopg.Connection, m: Member, stored: Sequence[SplitVersion]
     ) -> dict[date, date]:
-        """The company's listed splits Massive.com has withdrawn: key date -> the fetch day its row had been left
-        out of ``VENDOR_WITHDRAWN_PULLS`` complete fetches in a row (``split_vendor_pull_repo.withdrawn_on``), counting
-        tonight's pull when it finished whole on the pass's own as-of (one fetch day is one pull, whatever passes
-        read it). Tonight's marks are recorded when the detector applies (a dry run
-        reads them only): one per listed split still open or live that carries a Massive.com row dated on or after
-        the pull's first date. A split is present when the WHOLE pull holds its Massive.com id, or tonight's rows for
-        the company hold one of its exact ratio within ``SESSION_TOLERANCE`` sessions of its date.
+        """The company's listed splits Massive.com has withdrawn: key date -> the fetch day its row
+        had been left out of ``VENDOR_WITHDRAWN_PULLS`` complete pulls in a row
+        (``split_vendor_pull_repo.withdrawn_on``), counting tonight's whole pull. A split is present
+        tonight when the whole pull holds its Massive.com id, or the company's rows hold its exact
+        ratio within ``SESSION_TOLERANCE`` sessions of its date.
         """
         carried = [
             v
@@ -1606,7 +1514,7 @@ class SplitDetector:
         _log.warning("split detection failed for %s: %s", getattr(sec, "ticker", None), msg)
 
 
-# --- F10: the nightly's call-off check, after the per-company checks ------------------------------------------
+# --- the nightly's call-off check, after the per-company checks -----------------------------------
 
 
 def check_called_off(
@@ -1617,17 +1525,11 @@ def check_called_off(
     connect: Callable[[], psycopg.Connection],
     previous: Callable[[], set[str] | None],
 ) -> SplitDetection:
-    """F10: tonight's call-off rows (``result.calloffs``) against the list's newest versions of their companies, by
-    the one matcher under the rule the settings set (``called_off_splits``, ``calloff_rule``), and the matches whose
-    key is absent from the last checked pass (``previous``: ``cron_run_log.previous_called_off``; ``None`` = none
-    checked yet, so every match is new) — what pages, once. Sets the ``called_off*`` fields on ``result``, returns
-    it.
-
-    Nothing runs (no line, no page, nothing on the artifact) on a ``--no-live`` pass, on a detection that did not
-    run, or with the warning off (``split_calloff_warn``). A night that read no call-off opens no connection.
-    FAIL-OPEN for the pass, LOUD for the operator: the settings read, the read-only connection and the baseline
-    read sit in ONE try, so any fault (a partial settings stub, the database) is ``called_off_error``, one loud
-    report line, never an exception into the cron. Display only: nothing is decided on a match.
+    """Tonight's call-off rows against the list's newest versions of their companies
+    (``called_off_splits``), and the matches absent from the last checked pass (``previous``;
+    ``None`` = every match is new). Sets the ``called_off*`` fields on ``result``. Skipped on a
+    ``--no-live`` pass, a detection that did not run, or with the warning off. Fail-open: any fault
+    becomes ``called_off_error``, never an exception.
     """
     if not allow_live or not result.evaluated:
         return result

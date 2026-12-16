@@ -1,49 +1,9 @@
-"""Hot Board (``docs/dashboards/hot-board.md``): every name the RECORD shows Armed, one row each, with the tape beside
-it and a stated heat formula to rank them by. Follows the as-of dial.
-
-PURE: the router reads the cards counted at the as-of (``dashboards/baskets.py``), the ``calls`` log (the recorded card
-in effect per card, and the log rows the arm-night walk reads), the master's tickers and, for the names on a row, the
-display members' readings through the point-in-time view (``baskets.per_company``); ``candidates(...)`` lists the rows
-and ``assemble(...)`` builds the payload. Display only: nothing here feeds a call, judges an idea or writes anything
-(``docs/DASHBOARDS.md`` rule 1); the ranking is a formula the page prints (rule 3), never a verdict (#4).
-
-The rules, in one place:
-- **Who is a row.** From each counted card's RECORDED call in effect at the as-of (the greatest ``(asof, seq)`` with
-  ``asof <=`` the as-of: the What Changed read). An ARMED card: one row per ``armed_members`` entry (kind ``armed``)
-  and, behind a toggle, one per ``watch_members`` entry not already armed (``watch``). A WARMING card, behind a toggle:
-  one row per name with at least one live entry trigger in ``triggers_fired`` (``warming``), saying which key the
-  trigger turns (``trigger_key``: the call config's own kind sets). A MANAGING card, behind a toggle: one row per
-  ``armed_members`` entry, the held name first (``managing``). An INCUBATING card, and a card with no recorded call
-  at the as-of, are counted and have no row. A name on two cards is two rows.
-- **Two reads of one candidate set** (``read_candidates``). ``candidates(...)`` lists EVERY candidate row from the
-  recorded cards alone (no tape). The page's default read (``rows="armed"``) runs the arm nights and the tape for the
-  ``armed`` rows only and carries the other kinds as COUNTS (``count_candidates``, off the same recorded cards: no
-  display member runs for a row that is only counted); the on-demand read (``rows="all"``) runs them for every row.
-  Both go through the one ``assemble``, so a row of the armed read is the same row in the full read.
-- **The arm night** (``arm_night``): the first night of the member's CURRENT recorded run on its card. Walk the log
-  rows back from the night in effect, one winning row per night (the highest ``seq``, the Idea Timeline's rule),
-  while that night's state belongs to the run (``ARMED_RUN`` for an Armed card, ``MANAGING_RUN`` for a Managing one
-  that walks back over its Armed nights) AND the member appears in that night's ``armed_members``; the earliest night
-  of that unbroken streak is the arm night. A member that joined an already-Armed card later has its own, later arm
-  night; one that dropped out and came back starts again. The night is the RECORDED night (the public clock: when the
-  operator could first have seen the name), never a trigger's fire date; a reconstructed night counts and is marked.
-- **Sessions.** ``sessions_since`` = the sessions strictly after the arm night through the as-of, on the benchmark's
-  bar calendar (``series.session_calendar``). ``sessions_left`` = the sessions (Mon-Fri minus the NYSE's market holidays) strictly after the as-of
-  through ``arm_until`` (the call path's own count: ``entry_window_closing`` is computed the same way, and a future session
-  has no bar yet); ``closed_ago`` = the calendar sessions strictly after ``arm_until`` through the as-of.
-- **Days to the exit-by** (``days_to_exit``) is a COUNTDOWN, so it counts calendar days from the countdown origin (F2,
-  ``domain.market_time.countdown_origin``): the action day on a live view, the as-of on a past one. ``assemble`` takes
-  it as ``origin`` (the as-of when none is given). The session counts above are not re-based.
-- **Since the arm night** (``since_arm``): the name's as-traded return from the first close on or after the arm night
-  (the Scoreboard's entry rule) to the last close on or before the as-of, and the benchmark's over the same dates.
-- **Heat** (``heat``): four parts, each the row's percentile among the rows SHOWN that have that reading: fresh (fewer
-  sessions since the arm night ranks higher), loud (higher RVOL 20), leading (a higher 30-day return minus IWM's) and
-  unextended (a smaller return since the arm night). The percentile is the mid-rank over ``n - 1`` (the best of n rows
-  is 1, the worst 0, a tie shares the average of its ranks, a lone row is 0.5). Heat = the mean of the four x 100; a
-  row missing any part has no heat, sorts after every scored row and is counted. The page recomputes it for the rows
-  it shows (``frontend/src/dashboards/hot-board/heat.ts`` mirrors this and is tested against the same fixtures).
-- **A flagged price history** keeps its row: its price-derived cells read the flag's reason and it has no heat; the
-  insider reading (a Form 4 count, not a price) stays, as the Peer Table keeps it.
+"""Hot Board (``docs/dashboards/hot-board.md``): every name the record shows Armed, one row each,
+with the tape beside it and a stated heat formula to rank them by; Warming, Managing and watch rows
+sit behind toggles. ``candidates`` lists rows from the recorded cards alone; ``assemble`` builds the
+payload. The arm night is a recorded night (``arm_night``), never a trigger's fire date. Heat is a
+printed formula, never a verdict (invariant #4); the frontend's ``heat.ts`` mirrors it. Display
+only.
 """
 
 from __future__ import annotations
@@ -157,10 +117,10 @@ def winning_nights(rows: Iterable[LogRow]) -> list[LogRow]:
 def arm_night(
     rows: Iterable[LogRow], security_id: UUID, run: frozenset[State] = ARMED_RUN
 ) -> ArmNight | None:
-    """The first night of ``security_id``'s current recorded run: walk the nights back from the newest (the
-    night in effect) while its winning row's state is in ``run`` AND the security is among its ``armed_members``;
-    the earliest night of that unbroken streak. ``None`` when the newest night does not list it (it is no armed
-    row), or the card's state there is outside the run."""
+    """The first night of ``security_id``'s current recorded run: walk back from the night in effect
+    while the winning row's state is in ``run`` and the security is among its ``armed_members``.
+    ``None`` when the newest night does not list it or its state is outside the run.
+    """
     first: LogRow | None = None
     for night in winning_nights(rows):
         if night.state not in run or security_id not in night.armed_ids:
@@ -335,10 +295,8 @@ def sessions_since(calendar: Sequence[date], arm: date | None, asof: date) -> in
 
 
 def sessions_left(asof: date, until: date) -> int:
-    """The sessions strictly after ``asof`` through ``until`` (inclusive): how many more an entry window ending on
-    ``until`` stays open once the as-of's session is done. ``0`` when no session is left (the window is closed,
-    ``window_open``). The call path's own count
-    (``calls.assembler.sessions_left``, ``domain.trading_days``): Mon-Fri minus the NYSE's market holidays (F5).
+    """The scheduled sessions strictly after ``asof`` through ``until`` (inclusive): how many more
+    an entry window ending on ``until`` stays open. ``0`` when none is left.
     """
     n, d = 0, asof + timedelta(days=1)
     while d <= until:
@@ -354,10 +312,9 @@ def closed_ago(calendar: Sequence[date], until: date, asof: date) -> int:
 
 
 def window_open(asof: date, until: date | None) -> bool:
-    """Is a window ending on ``until`` still open on night ``asof``? Open = the first session after the night is on
-    or before ``until`` — the call path's own lapse test (F3, ``signals.common.entry_signal_is_live``). So an open
-    window always has at least one session left, and a window with none is closed (its ``closed_ago`` is ``0``
-    until a session after ``until`` has printed)."""
+    """Is a window ending on ``until`` still open on night ``asof``? Open = the first session after
+    the night is on or before ``until``, so an open window always has at least one session left.
+    """
     return until is not None and next_scheduled_day(asof) <= until
 
 
@@ -367,7 +324,7 @@ class Clocks:
     arm_reconstructed: bool
     sessions_since: int | None
     arm_until: date | None
-    sessions_left: int | None  # the sessions left in an open window (at least 1, F3)
+    sessions_left: int | None  # the sessions left in an open window (at least 1)
     closed_ago: int | None  # the sessions since a closed window ended
     exit_by: date | None
     days_to_exit: (
@@ -385,10 +342,9 @@ def clocks(
     window_start: date | None = None,
     origin: date | None = None,
 ) -> Clocks:
-    """A row's clocks. An arm night before ``window_start`` (the earliest bar the point-in-time view reads) gets no
-    session count: the calendar would stop short of it. ``days_to_exit`` is a COUNTDOWN, so it counts from ``origin``
-    (F2: the action day on a live view; ``domain.market_time.countdown_origin``), the as-of when none is given. The
-    session counts (``sessions_since`` / ``sessions_left`` / ``closed_ago``) stay on the as-of: the call path's own.
+    """A row's clocks. An arm night before ``window_start`` (the earliest bar the view reads) gets
+    no session count. ``days_to_exit`` is a countdown from ``origin`` (the as-of when none is
+    given); the session counts stay on the as-of.
     """
     night = arm.night if arm is not None else None
     counted = (
@@ -640,10 +596,10 @@ class Heat:
 
 
 def percentiles(values: Sequence[float | None]) -> list[float | None]:
-    """Each present value's percentile among the present values, higher value = higher percentile, the mid-rank
-    over ``n - 1``: ``(below + (equal - 1) / 2) / (n - 1)`` where ``equal`` counts the value itself. The best of
-    n is 1, the worst 0, a tie shares the average of the ranks it spans, a lone value is 0.5 (nothing to compare
-    it with). ``None`` stays ``None``."""
+    """Each present value's percentile among the present values, higher value higher: the mid-rank
+    ``(below + (equal - 1) / 2) / (n - 1)``. The best of n is 1, the worst 0, a tie shares its
+    ranks' average, a lone value is 0.5. ``None`` stays ``None``.
+    """
     present = [v for v in values if v is not None]
     n = len(present)
     out: list[float | None] = []
@@ -660,10 +616,11 @@ def percentiles(values: Sequence[float | None]) -> list[float | None]:
 
 
 def heat(rows: Sequence[HeatInput]) -> list[Heat]:
-    """The heat of each row among ``rows`` (the rows shown), in order. Fresh ranks fewer sessions higher, loud a
-    higher RVOL 20, leading a higher return-minus-IWM, unextended a smaller return since the arm night. Each part's
-    percentile is taken among the rows with that reading; the heat is the mean of the four times 100, and ``None``
-    for a row missing any part. Equal weights (PROPOSED)."""
+    """The heat of each row among ``rows`` (the rows shown), in order. Fresh ranks fewer sessions
+    higher, loud a higher RVOL 20, leading a higher return minus the benchmark's, unextended a
+    smaller return since the arm night. Heat is the equal-weight mean of the four percentiles times
+    100; ``None`` for a row missing any part.
+    """
 
     def neg(v: float | int | None) -> float | None:
         return None if v is None else -float(v)
@@ -833,11 +790,11 @@ def assemble(
     candidate_counts: CandidateCounts | None = None,
     origin: date | None = None,
 ) -> HotBoard:
-    """The whole payload from the candidates and everything read for them. ``cands`` are the rows this read carries
-    (``read_candidates``); ``candidate_counts`` are every kind's rows on the recorded cards (counted from ``cands``
-    when not given, which is right for the full read). A name whose security is not on the card's roster at the
-    as-of still has its row (the master's ticker, else its id: counted in ``no_ticker_rows``); a company with no
-    tape (not read) keeps its row with blank cells."""
+    """The whole payload from the candidates and everything read for them. ``cands``: the rows this
+    read carries; ``candidate_counts``: every kind's rows (counted from ``cands`` when not given). A
+    name not on the card's roster at the as-of keeps its row (counted in ``no_ticker_rows``); a
+    company with no tape keeps its row with blank cells.
+    """
     armed_on: dict[UUID, list[CardRef]] = {}
     for c in cands:
         if c.kind == "armed":

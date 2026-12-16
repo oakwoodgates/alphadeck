@@ -1,71 +1,11 @@
-"""SC 13D activist-stake trigger (Band 03 S5) — the deterministic outside-conviction Key 1.
+"""SC 13D activist-stake trigger: an ENTRY conviction (``Kind.ACTIVIST_STAKE``, grade CORE).
 
-An ENTRY trigger with its own kind (``Kind.ACTIVIST_STAKE``): a new SC 13D filed ABOUT a basket
-member means an outside party crossed 5% WITH INTENT to influence — a rare, deliberate,
-capital-committed act by an informed party (the Brav/Jiang activist event-study literature measures
-persistent post-FILING abnormal returns). The FORM TYPE is the fire decision (#3 — the SEC only
-requires a 13D when intent exists; no NLP, no free-text parse on the fire path). The filer identity
-and %-owned the tape carries are EVIDENCE shown beside the call — with three deterministic exceptions,
-each a structured field compared to a number or a CIK: the mis-attribution screen, the exit
-termination, and the HOLDER SCREEN below, which asks whether the filer is an OUTSIDE party at all.
-
-The v1 fire policy (operator-confirmed 2026-08-18, the S3 1.01-flood lessons applied):
-
-- **13D-family ORIGINALS fire** (``SC 13D`` / ``SCHEDULE 13D``, both naming eras), grade CORE fixed
-  here in the detector (the R6/R9 structural-grade precedent — "core = a rare, deliberate capital
-  commitment", the line item 1.01 failed). The literature anchors the edge at the ORIGINAL filing.
-- **Amendments (/A) never re-anchor a fire** — a 13D/A is direction-blind (an increase, a
-  sell-down, and an exit all file identically; the measured CMPS 13D/A reporting 4.96%, a sell-down
-  BELOW 5%, must not fire a fresh CORE). Amendments inside the fired window ride the PROVENANCE so
-  the operator sees the full episode (#6). The LIVE exit path (``cfg.activist_exit_terminates``,
-  DEFAULT ON since 2026-08-21 — Item 4) additionally reads a SAME-FILER PRESENT sub-5% /A filed AFTER
-  the anchor as a real EXIT and TERMINATES the fire; still flag-guarded (set it False and behavior is
-  byte-identical to pre-flip). NULL-safe — an unparsed pct never asserts exit, and a different/self-filed
-  filer never terminates (the /A's ``pct_owned`` is a fire input, hence the measured flip).
-- **13G-family rows fire NOTHING** — passive crossings are mostly index-fund plumbing (measured ~2
-  originals/yr/name vs 1 13D per 6 years on the richest real subject); firing them would re-land
-  the 1.01 flood. They stay on the tape (#9) and now power the **13G→13D SWITCH** enrichment
-  (``_switch_from_13g``): a fired 13D whose filer held a PRIOR same-filer 13G (a passive holder going
-  activist) has its label + provenance enriched — never a new fire, grade, or score.
-- **Mis-attributed rows are screened from the FIRE** (data-quality, measured 2026-08-19; ``_is_misattributed``):
-  a 13D-family original whose ``filer_cik`` equals the SUBJECT's own CIK (self-filed — the ingest fanned a
-  filing onto the wrong subject) or whose ``pct_owned`` is PRESENT but ``< 5.0`` (statutorily impossible for
-  a 13D) does NOT anchor a fire — ~9% of live originals (UEC self-filed 7.7%; GameStop's 0001193125-26-202465
-  fanned onto GME/EBAY at 0.01%). NULL-safe (#9): a missing CIK / pct is KEPT and still fires. The screen is
-  now belt-and-suspenders: the INGEST root-cause is fixed at source (``ingest/edgar/schedule13.py`` skips an
-  outbound schedule whose true subject ≠ the feed owner), and ``pipeline/repair_activist_misattribution.py``
-  deletes the pre-fix self-filed rows already on the tape.
-- **The HOLDER SCREEN — control holders and insiders do not fire** (option A, operator-approved 2026-10-28;
-  ``holder_screen``, dial ``cfg.activist_affiliate_screen``, DEFAULT ON). The SEC requires a 13D from anyone
-  above 5% who is not passive — a parent company, a founder, a CEO, a sponsor keeping control after a SPAC
-  listing — and none of them is an outside party committing new capital. MEASURED on prod (read-only, all
-  54 cards, asof 2026-10-28): 20 of the 68 live 13D triggers were such filers, and WISeSat (SAIQ) armed two
-  cards on its own parent WISeQey's 88.5% 13D. A 13D-family ORIGINAL does not anchor a fire when either holds:
-  **control** — any filer row of the SAME filing (same accession, same subject) reports ``pct_owned >=
-  cfg.activist_control_pct`` (50); **insider** — any filer of the filing is an OFFICER or DIRECTOR of the
-  subject: its ``filer_cik`` matches a ``rpt_owner_cik`` on the subject's own Form 4 rows whose
-  ``insider_role`` names an officer/director role (``cfg.activist_insider_role_keywords``), dated no earlier
-  than ``cfg.activist_insider_lookback_days`` before the 13D. A "10% owner"-only role does NOT screen (that
-  group mixes founders with real outside funds — the operator's choice). Point in time (#1): the Form 4 rows
-  are the point-in-time view's, which on a history view counts a Form 4 only from its SEC acceptance — a CEO
-  whose first Form 4 is public after his 13D fires until that Form 4 is public, then stops. NULL-safe (#9,
-  the ``_is_misattributed`` rule): a missing pct or an unresolved CIK never screens. VISIBLE, never dropped
-  (#6/#9): the filing stays on the tape, rides a fired episode's provenance labeled ``holder`` = "control
-  holder" / "insider" (with the basis), and the Scoreboard drawer labels it the same way; it only stops
-  firing. Set the dial False and every output is byte-identical to before the screen.
-
-Emitting a member of ``conviction_kinds`` inherits the existing composition: co-location arming
-(a 13D WARMS; arming still needs a fresh breakout), the ``own_conviction_kinds`` ranking, and
-``call_grade=max`` beside the other convictions — zero assembler edits (the through-line).
-
-MASTER SWITCH (``activist_stake_enabled``) — **DEFAULT ON since the operator flip of 2026-08-20**,
-on the clean re-measure (shipped OFF behind the S1/S3/S4 precedent). Measured on real prod data
-before the flip: 29 clean warm fires -> 10 arms, <=4 per thesis (no flood), every surviving fire a
-real 13D — the ``_is_misattributed`` self-filed screen is what made the flip safe. Unlike the risk
-detectors this is a CONVICTION: it WARMS, and the two-key gate means a fire can never arm a name
-alone. ``detect`` remains GATED: set the dial False and it no-ops (registered either way). The pure
-``score`` is UNGATED (the math stays testable); ``replay.run``'s ``--activist-stake`` /
-``ALPHADECK_ACTIVIST_STAKE`` set it explicitly for the backtest. See docs/DETECTORS.md (activist_stake).
+A 13D-family ORIGINAL filed about a security fires; the form type is the decision (invariant #3).
+Amendments ride the provenance and 13G rows only enrich a 13G-to-13D switch; neither fires.
+Three structured screens stop an original from anchoring: a mis-attributed row
+(``_is_misattributed``), a holder who exited below 5% (``_stake_exited``), and a control holder or
+insider filer (``holder_screen``). A screened filing stays visible in the provenance. See
+docs/DETECTORS.md (activist_stake).
 """
 
 from __future__ import annotations
@@ -140,20 +80,9 @@ def _norm_cik(cik: Any) -> str:
 
 
 def _is_misattributed(fact: dict[str, Any], subject_cik: str | None) -> bool:
-    """A DATA-QUALITY screen (measured 2026-08-19: ~9% of live 13D-family originals are mis-attributed —
-    the ingest fanned a filing onto the wrong SUBJECT security). A row must NOT anchor a fire when either
-    self-evidently-wrong shape holds:
-
-    - **self-filed** — ``filer_cik`` equals the SUBJECT security's own CIK: a basket company filed as its
-      OWN 13D subject (measured: UEC ``SCHEDULE 13D`` 0001437749-26-024641, filer==subject 0001334933, 7.7%;
-      GameStop 0001193125-26-202465 fanned onto GME itself). A 13D is filed ABOUT a company by an OUTSIDE
-      party, never by the subject on itself — the ingest's subject-enumeration defect, not a real stake.
-    - **statutorily impossible ownership** — ``pct_owned`` is PRESENT and ``< 5.0``: a 13D requires >5% by
-      rule, so a sub-5% cover (measured: GME/EBAY 0.01%) is a mis-parse or a mis-fan, never a real crossing.
-
-    NULL-SAFE / recall-sacred (#9): a NULL/missing ``filer_cik`` or ``pct_owned`` is KEPT and still fires —
-    an unparsed value never asserts "invalid" (unparsed != invalid); only a PRESENT contradiction screens.
-    The form-type fire policy (13D-family originals only) is unchanged (#3)."""
+    """True when a 13D-family row is plainly mis-attributed and must not anchor a fire: self-filed
+    (``filer_cik`` equals ``subject_cik``) or a PRESENT ``pct_owned`` below 5.0, impossible for a
+    13D. A missing CIK or pct never screens (invariant #9)."""
     fc, sc = _norm_cik(fact.get("filer_cik")), _norm_cik(subject_cik)
     if fc and sc and fc == sc:
         return True  # (a) self-filed — the filer IS the subject company
@@ -180,34 +109,11 @@ def holder_screen(
     asof: date,
     cfg: CallConfig = DEFAULT_CONFIG,
 ) -> dict[str, dict[str, Any]]:
-    """PURE — the HOLDER SCREEN (option A, operator-approved 2026-10-28): ``{accession: {"holder", "basis"}}``
-    for every 13D-family ORIGINAL on the subject's tape (``valid_from <= asof``) whose filers are not outside
-    parties, so it must NOT anchor an activist fire. ``insider_rows`` are the SUBJECT's own Form 4 rows from
-    the same point-in-time view (``pit.insider_txns``).
-
-    A filing is grouped by ACCESSION: a joint filing would carry several filer rows of one accession, and the
-    screen reads ANY of them, not only the lead row the label names.
-
-    - **control holder** — any row of the filing reports ``pct_owned >= cfg.activist_control_pct`` (a
-      majority owner: a parent, a sponsor that kept control). Basis: that row's filer + percent.
-    - **insider** — any filer of the filing is an OFFICER or DIRECTOR of the subject: its ``filer_cik``
-      matches the ``rpt_owner_cik`` of a Form 4 row whose ``insider_role`` names an officer/director role
-      (``cfg.activist_insider_role_keywords``) and whose transaction is dated no earlier than
-      ``cfg.activist_insider_lookback_days`` before the 13D. Later Form 4s count too — the view's own gate
-      decides which are public (on a history view a Form 4 counts from its SEC acceptance, #1), so a CEO whose
-      first Form 4 is public after his 13D is screened from that point on, never before. The window is
-      anchored on the 13D, never on ``asof``, so a screened filing can never come back to life as ``asof``
-      moves. Basis: the matched filer + the EARLIEST matching Form 4 (accession, role, transaction date). A
-      "10% owner"-only role names no officer/director role and does not screen. Control wins when both hold.
-
-    NULL-SAFE (#9, the ``_is_misattributed`` rule): a NULL ``pct_owned`` never makes a control holder and a
-    NULL / unresolved ``filer_cik`` or ``rpt_owner_cik`` never matches — unparsed is never "not an outsider".
-    Reads roles, never transaction codes: the role a row states is the same whatever its code.
-
-    KNOWN BOUNDS (documented, not silent): the ingest stores one row per (subject, accession) — the LEAD
-    reporting person (``ingest/edgar/schedule13.parse_structured_cover``) — so a joint filing's other members
-    are not on the tape and cannot be read until group capture lands; and a filer whose every Form 4 row was
-    counted once under a co-reporter (``domain.insider_joint_reports``) has no row of its own CIK to match.
+    """Pure: ``{accession: {"holder", "basis"}}`` for each 13D-family original (``valid_from <=
+    asof``) whose filer is not an outside party. Control holder: any row of the accession has
+    ``pct_owned >= cfg.activist_control_pct`` (wins over insider). Insider: a filer's CIK is an
+    officer or director on ``insider_rows`` no earlier than ``cfg.activist_insider_lookback_days``
+    before the 13D. A NULL pct or CIK never screens.
     """
     originals: dict[str, list[dict[str, Any]]] = {}
     for f in facts:
@@ -273,8 +179,9 @@ def holder_screen(
 
 
 def _screened_note(rows: list[dict[str, Any]], screened: dict[str, dict[str, Any]]) -> str | None:
-    """``"1 13D not counted — WISeQey AG (control holder)"`` for the screened originals among ``rows`` (a
-    fired episode's), else ``None`` — the screen named on the label, never a silent set-aside (#6).
+    """``"1 13D not counted — <filer> (control holder)"`` for the screened originals among ``rows``
+    (a fired episode's), else ``None`` — the screen named on the label, never a silent set-aside
+    (#6).
     """
     parts: list[str] = []
     seen: set[str] = set()
@@ -291,25 +198,10 @@ def _screened_note(rows: list[dict[str, Any]], screened: dict[str, dict[str, Any
 
 
 def _stake_exited(d_family: list[dict[str, Any]], anchor: dict[str, Any]) -> bool:
-    """Item 4 (flag-gated) — has THE FIRED HOLDER's stake EXITED? A later 13D-family /A **by the SAME
-    filer as the fire ``anchor``**, filed strictly AFTER it (both already asof-filtered by the caller, so
-    an exit /A sits between the anchor and asof), whose ``pct_owned`` is PRESENT and ``< 5.0`` is a real
-    sell-BELOW-5% exit: the reporting holder dropping under the 5% threshold files a direction-blind /A.
-
-    SAME-FILER (mirrors ``_switch_from_13g``) — the load-bearing screen: an exit is THE ANCHOR's filer
-    selling down. A DIFFERENT activist's sub-5% /A on the same (multi-filer) subject, or a self-filed
-    mis-attributed /A (``filer_cik`` == subject, which never matches a legit non-subject anchor filer),
-    must NOT terminate the anchor's fire. This same-filer match is the correct and SUFFICIENT screen — do
-    NOT reuse ``_is_misattributed`` here: its sub-5% branch would wrongly screen out the LEGITIMATE exit
-    /A, which is sub-5% by design. An UNRESOLVED anchor filer (NULL/absent) never terminates (recall-safe
-    #9 — the switch's ``if not anchor_filer`` precedent: no fabricated exit from an absent CIK).
-
-    NULL-SAFE / recall-sacred (#9): ONLY a PRESENT sub-5% pct terminates — a NULL/unparsed pct on an /A
-    NEVER asserts exit (unparsed != exit). Direction-blindness is preserved on the fire/re-anchor side (an
-    increase or an above-5% /A still never re-anchors AND never terminates); this adds ONLY the sub-5%
-    same-filer terminate path. Because pct becomes a genuine fire input here (evidence-only elsewhere),
-    the whole path stays flag-guarded (``cfg.activist_exit_terminates``, LIVE since the measured flip of
-    2026-08-21 — 98.1% /A-cover parse-reliability, 0 verdict changes in the read-only prod measure).
+    """True when the ``anchor`` filer's stake exited: a later 13D-family /A by the SAME filer, filed
+    strictly after the anchor, with a PRESENT ``pct_owned`` below 5.0. ``_is_misattributed`` is not
+    reused because a real exit /A is sub-5% by design. An unresolved anchor filer or a NULL pct
+    never asserts an exit (invariant #9).
     """
     anchor_filer = _norm_cik(anchor.get("filer_cik"))
     if not anchor_filer:
@@ -336,27 +228,10 @@ def _switch_from_13g(
     cfg: CallConfig,
     subject_cik: str | None,
 ) -> dict[str, Any] | None:
-    """The 13G→13D SWITCH tell — a passive holder going activist (the loudest version of the signal;
-    docs/DETECTORS.md, activist_stake). Given the firing 13D ``anchor``, find the EARLIEST prior 13G-family filing
-    by the SAME filer (normalized CIK) on this subject's tape — the moment they first disclosed a
-    PASSIVE stake — provided it predates the 13D by at least ``cfg.activist_switch_min_gap_days``.
-    Returns that earliest 13G (the escalation evidence) or ``None`` (no switch).
-
-    Guards:
-    - **same filer, both resolved** — an UNRESOLVED filer on either side never asserts a match (a
-      switch is never fabricated from an absent CIK; recall-safe #9).
-    - **mis-attribution screen** — reuses ``_is_misattributed`` so a self-filed / sub-5% mis-fanned 13G
-      can never fabricate a false switch.
-    - **minimum gap** — a 13G and 13D filed ~a day apart is a RE-CLASSIFICATION / correction, not a
-      passive→active escalation (measured: QNTM, Malone Wealth 13G 2025-06-11 → 13D 2025-06-12); the
-      dial screens it out while keeping real escalations (measured: Gemini, Winklevoss ~185 days).
-
-    THE AFFILIATE EDGE — now HANDLED by the holder screen (``holder_screen``, 2026-10-28): a control person
-    / insider vehicle (e.g. Winklevoss Capital Fund → the Gemini exchange) passes ``filer≠subject`` and
-    used to read as a switch though it is a governance reshuffle, not an outside activist's escalation.
-    With ``cfg.activist_affiliate_screen`` ON a control-holder or insider 13D never anchors, so it never
-    reaches this enrichment; with it OFF the old v1 bound returns unchanged. It only ever ENRICHES an
-    already-firing CORE — never a new fire."""
+    """The 13G-to-13D switch, a passive holder going activist: the EARLIEST prior 13G-family filing
+    by the anchor's filer (not mis-attributed) that predates the 13D by at least
+    ``cfg.activist_switch_min_gap_days`` (a closer pair is a re-classification), or ``None``. An
+    unresolved filer never matches. Enriches the label and provenance only, never the fire."""
     anchor_filer = _norm_cik(anchor.get("filer_cik"))
     if not anchor_filer:
         return (
@@ -389,20 +264,10 @@ def score(
     subject_cik: str | None = None,
     insider_rows: list[dict[str, Any]] | None = None,
 ) -> SignalEvent | None:
-    """Pure: the most recent LIVE 13D-family ORIGINAL on a security -> a Key-1 CORE conviction
-    SignalEvent (or None). The form type is the whole decision (#3); 13G rows and amendments
-    contribute nothing to the fire (amendments inside the fired window ride the provenance). A
-    DATA-QUALITY screen (``_is_misattributed``) additionally drops a self-filed (``filer_cik`` ==
-    ``subject_cik``) or statutorily-impossible sub-5% original before it can anchor — ``subject_cik``
-    is the SUBJECT security's own CIK, resolved by ``detect`` from the master (``None`` when it can't
-    resolve → only the pure sub-5% half applies, recall-safe). The HOLDER SCREEN (``holder_screen``,
-    ``cfg.activist_affiliate_screen``) drops a control-holder or insider original the same way;
-    ``insider_rows`` are the subject's Form 4 rows from the same view (``None`` = no Form 4 evidence, so
-    only the control half can apply). A screened original inside a fired episode rides its provenance
-    labeled, and the label names it. A fired 13D is additionally ENRICHED
-    when it is a 13G→13D SWITCH — a prior same-filer 13G on the tape (``_switch_from_13g``: a passive
-    holder going activist) — label + provenance only, never the fire/grade/score. UNGATED by the
-    master switch (``detect`` holds the gate)."""
+    """Pure: the most recent live, unscreened 13D-family original -> a CORE conviction SignalEvent,
+    or None. ``subject_cik`` is the security's own CIK (``None``: only the sub-5% screen applies);
+    ``insider_rows`` are its Form 4 rows (``None``: only the control half of the holder screen
+    applies). Ungated by ``cfg.activist_stake_enabled``; ``detect`` holds the gate."""
     d_family = [f for f in facts if f["form"] in _13D_FORMS and f["valid_from"] <= asof]
     # the holder screen (flag-guarded: OFF computes nothing, so every output is byte-identical to before it)
     screened = (
@@ -418,10 +283,8 @@ def score(
         and not _is_misattributed(f, subject_cik)
         and f["accession"] not in screened
     ]
-    # Item 4 — activist EXIT termination (flag-guarded; LIVE default ON since 2026-08-21, an explicit-off
-    # config is byte-identical to pre-flip). Exclude exited originals BEFORE choosing the fire anchor so a
-    # newer 13D whose filer exited below 5% via a 13D/A cannot silence an earlier, still-active 13D by
-    # another activist.
+    # Exit termination: drop exited originals BEFORE choosing the anchor so a newer 13D whose filer
+    # exited below 5% cannot silence an earlier, still-active 13D by another activist.
     if cfg.activist_exit_terminates:
         live_originals = [f for f in live_originals if not _stake_exited(d_family, f)]
     if not live_originals:
@@ -486,13 +349,9 @@ def detect(
     asof: date,
     cfg: CallConfig = DEFAULT_CONFIG,
 ) -> SignalEvent | None:
-    """Key 1 — SC 13D activist-stake conviction (warms). Reads ``fact_activist_stake`` via the
-    point-in-time view; arming still needs a co-located confirmation (the breakout). Resolves the
-    SUBJECT security's own CIK from the master (``security_name``'s identity-read sibling) to power the
-    self-filed data-quality screen (``_is_misattributed``), and — with the holder screen ON — reads the
-    subject's Form 4 rows from the SAME view (``insider_txns``, roles only) for its insider half. MASTER
-    SWITCH — **DEFAULT ON since 2026-08-20**: gated on ``cfg.activist_stake_enabled``, so setting it False
-    still no-ops the detector."""
+    """SC 13D activist-stake conviction from the point-in-time view, with the subject's CIK and
+    (when the holder screen is on) its Form 4 rows. No-ops when ``cfg.activist_stake_enabled`` is
+    False."""
     if not cfg.activist_stake_enabled:
         return None
     return score(
@@ -506,15 +365,9 @@ def detect(
 
 
 def horizons(cfg: CallConfig) -> dict[str, int | None]:
-    """The READ-HORIZON declaration (``signals/horizons.py``):
-
-    - ``fact_activist_stake`` — read UNBOUNDED (``None``): the detector's own liveness/asof filters select
-      from the full as-of tape, so no event-time floor may ever be applied to it.
-    - ``fact_insider_txn`` (only with the holder screen ON) — a live original is filed no earlier than
-      ``asof - activist_13d_liveness_days``, and its insider window opens ``activist_insider_lookback_days``
-      before that filing, so the oldest Form 4 row that can matter is ``asof - (liveness + lookback)``.
-      At the defaults that is 210 days — the insider detectors' own horizon — so the call view's Form 4
-      floor is unchanged.
+    """Read horizons (``signals/horizons.py``): ``fact_activist_stake`` unbounded (the detector
+    filters the full tape itself); with the holder screen on, ``fact_insider_txn`` back to liveness
+    plus the insider lookback, the oldest Form 4 row a live original can match.
     """
     h: dict[str, int | None] = {"fact_activist_stake": None}
     if cfg.activist_affiliate_screen:

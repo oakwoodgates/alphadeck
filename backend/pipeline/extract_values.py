@@ -1,76 +1,11 @@
-"""THE PLATFORM-VALUE BACKFILL (V2 W3d): extract every due company's share count and cash/burn. DRY RUN by default.
+"""The platform-value backfill: each due company's share count and cash/burn. Dry run by default.
 
-``docs/PLATFORM_EXTRACTION.md`` ("The backfill"). It walks the same work list as the nightly
-leg (``platform_values.extraction.work_list``, with ``include_never=True``: never-extracted companies are taken
-too), in its order (a new filing, then a retry, then never extracted; within each, pen-only companies last, most
-cards first), and runs each company through ``run_extraction(..., run_kind="backfill")``: fetch with the company
-free, the machine writer, exactly one attempt row. Nothing here is a call input.
+Runs each company of ``platform_values.extraction.work_list`` through ``run_extraction``. The dry
+run reads only the work list and the on-disk EDGAR cache, and prints the fetch plan. ``--apply``
+takes ``LOCK_ID_EXTRACTION`` and refuses, or stops, in the nightly window or while a pass runs.
+``--rescan`` walks a rescan list. See ``docs/PLATFORM_EXTRACTION.md``.
 
-    python -m pipeline.extract_values                         # DRY RUN: the cost plan (no SEC request, no write)
-    python -m pipeline.extract_values --no-live               # DRY RUN of a cache-only run: who extracts, who fails
-    python -m pipeline.extract_values --apply                 # extract every due company (live, recurring lane)
-    python -m pipeline.extract_values --apply --no-live       # cache only (the fork rehearsal): never reaches SEC
-    python -m pipeline.extract_values --apply --max-names 200 --budget-s 1800 --ticker OKLO --ticker LEU
-    python -m pipeline.extract_values --rescan awaiting          # DRY RUN of the rescan (W1-R, below)
-    python -m pipeline.extract_values --rescan awaiting --apply [--since 2026-11-27T15:04:05+00:00]
-    python -m pipeline.extract_values --rescan annual            # DRY RUN of the annual rescan (steward W3)
-
-THE DRY RUN (the default) reads the work list and the EDGAR cache ON DISK, nothing else: it builds no client,
-makes no SEC request, opens its database session read-only and writes no file. Per company and in total it says
-what a real run would fetch live and what it would read from the cache, by the rules the client applies:
-
-- the submissions index (``submissions/CIK…json``): re-fetched when older than the recurring 5 minutes;
-- companyfacts (``companyfacts/CIK…json``): filing-gated (``ingest.edgar.companyfacts_gate``, judged on the cached
-  index), a known 404 answered from the negative cache;
-- the ONE values document (``forms/<accession>/<document>``, cached forever): the newer of the latest 10-Q and
-  10-K (decision B1, values only), else the newest 20-F / 40-F;
-- an annual filer's statements may sit in an exhibit: a bound of ``exhibit_bound()`` more requests (the index
-  headers, the filing index, up to ``exhibit_scan_max`` EX-99 documents) that only reading the document can settle;
-- a company whose index is not cached: one request known, the rest a range until the index is read.
-
-Bytes: a missing document is bounded by the index's ``size`` column (the whole filing's size, so an upper bound);
-an index or companyfacts refresh is estimated by its cached copy's size; anything else is "unknown". What it CANNOT
-know without fetching is printed with every plan (``CANNOT_KNOW``).
-
-``--no-live`` (cache only, the repo's convention): the client never reaches SEC (``allow_live=False``; a stale copy
-is served). A company whose documents are not all cached is recorded as an ``error`` attempt with the reason
-``not cached`` and counted; nothing is fetched. This is the rehearsal on a fork, which has no SEC User-Agent.
-
-``--apply`` takes advisory lock 7 (``pipeline.run_lock.LOCK_ID_EXTRACTION``; one backfill at a time), REFUSES
-inside the nightly window (the onboarding job's ``window_bounds``) and while a pass holds the call-of-record lock
-(a ``pg_locks`` probe, never a take), and re-checks both between companies: it STOPS cleanly when either begins
-(the rest stays due). It is resumable by construction: a finished company is no longer due, so a second run does
-only what is left. ``--max-names`` and ``--budget-s`` bound it (checked between companies); ``--ticker`` scopes it
-(a ticker on no live card refuses the run). It uses ONE recurring-dial ``EdgarClient``, which places every request
-in the global SEC budget's recurring lane (X2). It writes a run artifact (``data/extraction_runs/``, through
-``pipeline.extraction_run_log``) and prints a summary.
-
-THE RESCAN (W1-R), ``--rescan awaiting``: the same run over another list, ``platform_values.extraction.rescan_list``:
-every company whose newest candidate of either value is an undecided flag the steward's queue lists (awaiting, or
-pending beside a value), re-extracted WHATEVER ``due`` SAYS. Never an ETF, a company on no live card, or one whose
-other value's newest candidate a standing steward decision closes (approved, corrected or dismissed: a changed
-candidate would re-queue over it; Extract now takes it by hand); the dry run names those. The machine writer keeps
-every decision standing: an identical candidate writes nothing, a steward's value of the same filing is
-``already_on_file``, a pinned company gets a ``pinned`` candidate. Attempts carry run kind ``backfill`` (migration
-0207's set). Everything else is the backfill's: the dry run's plan, lock 7, the refusals, the bounds, ``--ticker``,
-``--no-live``, the run file (its ``rescan`` block). A re-extracted company still waits, so a rescan resumes with
-``--since`` (a company with a ``done`` attempt at or after that instant is skipped); a stopped or bounded rescan
-prints the instant to pass.
-
-THE ANNUAL RESCAN (steward W3), ``--rescan annual``: ``platform_values.extraction.annual_rescan_list``, every
-company on a live card whose newest periodic filing is a 20-F or 40-F, the share count only. It re-reads each cover
-with its counts' own dates and the newest tagged 6-K (two or three more requests each, in the plan). The steward's
-approvals stand: a newer count arrives as a candidate beside the value (pending), never over it. The dry run lists
-each company with its tagged 6-K and the request bound; everything else is the rescan's.
-
-DECISION B4 (tightened 2026-11-15). The nightly leg and the onboarding step take no never-extracted company until
-a backfill has EXTRACTED at least one company: a ``backfill`` attempt with status ``done`` (applied, a candidate
-recorded, or nothing found; ``backfill_applied``). Failed (a cache-only ``not cached`` error included), busy and
-skipped attempts unlock nothing. The output says where B4 stands before (the dry run) and after (``--apply``).
-
-Exit codes: 0 ran (failed companies are listed, not fatal) or the dry run; 1 the run could not run (no SEC
-User-Agent for a live run, no database); 2 a bad argument (an unknown ``--ticker``); 75 refused or stopped (the
-nightly window, another backfill, a running pass; nothing more written).
+Exit codes: 0 ran; 1 could not run; 2 bad argument; 75 refused or stopped.
 """
 
 from __future__ import annotations
@@ -128,8 +63,8 @@ NAME = "extract-values"
 RUN_KIND = "backfill"
 EXIT_FAILED = 1
 EXIT_USAGE = 2
-# ``--rescan`` modes: ``awaiting`` = the steward's queue (W1-R); ``annual`` = every annual-path company, share count
-# only (steward W3: the dated covers and the tagged 6-Ks, the 42 year-end approvals rechecked).
+# ``--rescan`` modes: ``awaiting`` = the steward's queue; ``annual`` = every annual-path company,
+# share count only (the dated covers and the tagged 6-Ks).
 RESCAN_MODES: tuple[str, ...] = ("awaiting", "annual")
 # Companies the rescan's dry run names as left out for a standing decision (the rest are counted).
 _NAMED_MAX = 30
@@ -370,7 +305,7 @@ def plan_company(item: WorkItem, *, cache_dir: Path, now: datetime) -> CompanyPl
     base.docs.append(_doc_plan(cache_dir, subs, form, row))
     base.docs.append(_companyfacts_plan(cache_dir, cik, subs, now_ts))
     base.extra_max = exhibit_bound()
-    # a tagged 6-K newer than the annual filing's period (steward W3, ``ingest.edgar.interim_6k``): its index headers,
+    # a tagged 6-K newer than the annual filing's period (``ingest.edgar.interim_6k``): its index headers,
     # then up to ``interim_scan_max`` documents (an upper bound: a later-dated cover count can make it unneeded)
     try:
         period = date.fromisoformat(row.get("report_date") or row["filed"])
@@ -500,7 +435,7 @@ def _print_plan(
     out(f"{NAME}: CANNOT KNOW without fetching: " + "; ".join(CANNOT_KNOW) + ".")
 
 
-# --- the B4 line ---------------------------------------------------------------------------------------------------
+# --- the backfill-unlock line ---------------------------------------------------------------------
 
 
 def _b4_before(applied: bool) -> str:

@@ -1,78 +1,10 @@
-"""The price leg reads the SPLIT LIST (split plan S2) — pure: no I/O, no clock.
+"""Put fresh vendor bars on the split list's scale before the restatement compare. Pure.
 
-``ingest_security.ingest_bars_for_security`` hands every fresh, settled vendor pull through ``normalize`` BEFORE
-the restatement compare (``plan_overlap`` -> ``classify`` -> ``decide``), so the stored tape stays on ONE scale
-whatever the vendor serves. Alpha Deck owns the split adjustment for every split on its list (this reverses
-``source.py``'s old "trust the vendor to re-base" stance for listed splits; an unlisted split still lands as
-the vendor serves it, and the T4 monitor flags it).
-
-**The ruler is the stored bar, and nothing is rescaled without positive evidence.** For a fresh bar dated
-before a split in force, the ratio fresh / stored READS which scale the vendor served it on, relative to the
-store; a read alone never rewrites a bar. The cases:
-
-- **the same scale** (ratio ~1) — passes as-is; a genuine correction lands through T6/T5 unchanged.
-- **lacking listed splits the store carries** (ratio ~1/K for a product K of splits after the bar) — the vendor
-  is still (or again) unadjusted: the bar is scaled by K (price x K, volume / K). It then equals the stored bar,
-  and nothing is written. This is what keeps a REPAIRED tape repaired: the T5 revert guard alone holds a flip
-  back for one night and re-applies it on the second (MEASURED, split-tape diagnosis section 6).
-- **carrying listed splits the store already carries** (ratio ~K) — the vendor applied a split TWICE (PBM's
-  double adjustment): the bar is divided by K. The same ratio is ALSO what a genuine vendor re-base onto a RAW
-  store looks like, so this branch needs the store POSITIVELY continuous at the split (below).
-- **a consistent different factor** (every same-scale overlap bar of a segment off by one ratio m, beyond vendor
-  noise, the volume inverse, the next segment agreeing with the store) — the vendor applied a different factor
-  (ATRO: 0.7981 for a confirmed 0.8333 distribution): the bars are divided by m.
-- **anything else** — passes, and lands through T6/T5 unchanged. A split-sized one is the T4 monitor's to flag.
-
-**The evidence (the B1 review fix, 2026-10-20).** The vendor's bars group into RUNS of one read. A run is scaled
-only when it is PROVEN:
-
-1. at every LOCAL edge of the run (where the read changes, no more than ``EDGE_MAX_GAP`` bars apart), the STORE
-   is continuous — its 1-bar and 5-bar steps across the edge are both under half the factor the read changes
-   by — so the k-sized step sits in the VENDOR's series, not the store's; at least one edge says so and none
-   says otherwise. This is the reviewer's "the vendor's own series shows the k-step": the vendor's step at an
-   edge is the store's plus the read's change, so a continuous store there IS the vendor's step. It separates
-   a raw store the vendor re-based (the store steps at the edge: the re-base lands), a later UNLISTED split of
-   the same ratio (the read does not change at the listed split, so there is no local edge), and the double
-   adjustment (the store is flat where the vendor steps — PBM's vendor step sits nine sessions early, 01-20,
-   which the edge reads where it is). A "lacking" run with no run after it, on the first night of every split
-   it names (the store holds no bar on or after the first session and ``boundary`` reads it CONTINUOUS), is
-   also read against the vendor's post-split tail — the evidence ``boundary`` already uses — local by
-   ``EDGE_MAX_GAP`` (W0-1, MEASURED on GNS 2026-11-23: the vendor re-based a session early, then served the
-   history raw again the night the late first post-split bars arrived; with no stored edge the raw bars reached
-   T5 and the next night's revert took the split off the tape);
-2. for a "twice" read, the store reads ``STORE_CONTINUOUS`` at every split the read names (``boundary``), never
-   ``STORE_RAW`` or ``STORE_UNREADABLE``; for a "lacking" read, never ``STORE_RAW`` there;
-3. at least 90% of the run's bars equal the stored bar within ``VENDOR_NOISE`` once scaled (the B2 fix: a bar
-   that merely READS near a candidate is a genuine correction, not a scale — a short run must match bar for
-   bar; in a long proven run the remaining few are corrections ON the proven scale and land through T6 there,
-   never on the raw scale as a one-bar island).
-
-``boundary`` is three-state: ``STORE_RAW`` / ``STORE_CONTINUOUS`` / ``STORE_UNREADABLE``. Unreadable is never
-read as either (it used to default to "on scale", which let a raw store's re-base be divided back every
-night — the B1 finding, MEASURED on dev windows: 9 of 119 simulated raw stores misread). MEASURED on the same
-119 real windows: the 1-bar step reads a continuous store CONTINUOUS in 119 and a raw store CONTINUOUS in 0;
-with the 5-bar step also required, 118 and 0.
-
-Bars dated on or after the last split in force are never touched. **The first night of a split**: when the
-store holds no bar on or after a split's first session yet (the split arrives with tonight's pull — an
-announced split filed in advance, AXG's 1-for-200), its boundary is read against the vendor's own post-split
-bars; when that shows the store's pre-split run RAW and the vendor serves the same raw history, the pre-split
-bars are scaled by k, so the tape is on one scale the night the split takes effect (plan section 7: "on
-confirmation, the old bars are moved to the new scale once"). Only for a split of x3 or more either way, with
-no step the size of the split anywhere in the stored run it rescales (no bar already on the new scale) —
-anything less certain is left to the operator's repair tool (``pipeline.repair_split_basis``) and the T4
-monitor. The first night moves the WHOLE company: the clean-run proof reads every stored pre-split bar, and a
-stored bar the vendor does not serve tonight (a null close, a date older than its window) is rescaled from the
-store (``Normalized.from_store``; MEASURED on prod 2026-11-30: the vendor re-based a 1-for-20's history itself
-but served five sessions null, and those five stayed raw). Whether the night's pre-split writes land at all is
-the price leg's all-or-nothing gate (``split_guard.judge``): every bar on one scale, or none written and the
-company flagged. A first night is NAMED (``first_night``) only when it moved a bar. MEASURED on the dev
-history: VRME 2026-09-29 (1-for-10, the night of its fake +1,276% breakout arm),
-YYAI 2026-08-17 (1-for-20) and LRHC 2026-09-08 (1-for-6) each arrived as the raw history plus the first
-post-split bar. The same rule covers a FIRST PULL (an empty store) on the vendor's own series.
-
-There is no retirement: when the vendor serves the adjusted scale the normalization is a pass-through, which
-costs nothing (the plan's "stop after N adjusted nights" is not needed).
+For a bar before a split in force, fresh/stored reads the vendor's scale: lacking listed splits
+is scaled up; a doubled split or wrong factor is divided back; anything else passes. A run is
+scaled only when proven (store continuous at a local edge, ``boundary`` agreeing,
+``RUN_MATCH_SHARE`` matching). A split's first night rescales a raw pre-split history. Bars on or
+after the last split are untouched.
 """
 
 from __future__ import annotations
@@ -97,18 +29,18 @@ BOUNDARY_MIN_FACTOR = 1.8
 # The levels either side of a first session (or a run edge): medians of up to this many bars, beside the 1-bar
 # step across it.
 BOUNDARY_BARS = 5
-# A run edge is read only LOCALLY: at most this many bars (in the store's or the vendor's series) between its
-# two sides. A serial reverse splitter's price falls by about k between its splits (MEASURED: LRHC's 1-for-10s
-# of 2026-01-26 and 04-20), so a step read across months says nothing about a scale.
+# A run edge is read only LOCALLY: at most this many bars (in the store's or the vendor's series)
+# between its two sides. A serial reverse splitter's price can fall by about k between its splits,
+# so a step read across months says nothing about a scale.
 EDGE_MAX_GAP = 2
 # A bar the store does not hold (a hole, a pre-split tail bar on a first night) is read against a decided
-# neighbor at most this many sessions away in the vendor's own series, or left as served (the B8 fix).
+# neighbor at most this many sessions away in the vendor's own series, or left as served.
 NEIGHBOR_MAX_SESSIONS = 2
-# The first-night application needs a split of at least x3 either way (a genuine split-day move ran +26% to
-# -37% across 96 measured split days — split plan section 16 — so x3 is never one).
+# The first-night application needs a split of at least x3 either way, beyond a genuine split-day
+# move.
 FIRST_NIGHT_MIN_FACTOR = 3.0
-# Vendor noise: two vendors' closes, the vendor's own factor rounding — MEASURED: Yahoo's SMX factors sit up to
-# 1.7% off the exact ratios, identically on every bar. A scaled bar "equals" the stored one within this (B2).
+# Vendor noise: two vendors' closes, the vendor's own factor rounding. A scaled bar "equals" the
+# stored one within this.
 VENDOR_NOISE = 0.03
 # A proven run: at least this share of its bars equal the store once scaled (the rest land through T6 as
 # corrections on the proven scale).
@@ -154,22 +86,21 @@ class Guard:
 
 @dataclass
 class Normalized:
-    """What ``normalize`` did: the fresh bars (normalized where needed, otherwise the same dicts) and a count
-    per reason. ``first_night`` names the splits applied to the stored history for the first time tonight: only
-    a split that MOVED at least one bar (a vendor bar rescaled, or a stored bar the vendor did not serve —
-    ``from_store``); a vendor that re-based its own history is not a first night of ours.
+    """What ``normalize`` did: the fresh bars (normalized where needed) and a count per reason.
+    ``first_night`` names the splits applied to the stored history for the first time tonight, only
+    when one moved at least one bar; a vendor re-basing its own history is not one.
     """
 
     bars: list[dict]
     scaled: dict[str, int] = field(default_factory=dict)
     first_night: list[str] = field(default_factory=list)
-    # holes / pre-split tail bars left AS SERVED although the neighbor they were read against was rescaled
-    # (judged already on the store's scale, or no volume to judge by) — counted, never silent (the re-review's
-    # N1); not part of ``total`` (nothing was rescaled)
+    # holes / pre-split tail bars left AS SERVED although the neighbor they were read against was
+    # rescaled (judged already on the store's scale, or no volume to judge by) — counted, never
+    # silent; not part of ``total`` (nothing was rescaled)
     as_served: int = 0
     # the first night's WHOLE-COMPANY half: a stored pre-split bar the vendor did not serve tonight (a null
     # close, a date older than its window) -> the factor its stored bar is multiplied by (prices x, volume /).
-    # The price leg rescales the STORED bar (recipe B, the repair tool's) in the same pass, or nothing at all
+    # The price leg rescales the STORED bar in the same pass, or nothing at all
     from_store: dict[date, float] = field(default_factory=dict)
     # the fresh bars the first night rescaled (``scaled[first_night]`` counts them)
     ours: set[date] = field(default_factory=set)
@@ -207,10 +138,9 @@ def _steps(cb: Sequence[float], ca: Sequence[float]) -> tuple[float, float]:
 
 
 def _flat(cb: Sequence[float], ca: Sequence[float], lk: float) -> bool:
-    """CONTINUOUS across a boundary for a factor ``exp(lk)``: the 1-bar AND the 5-bar step are both under half
-    of it (in log terms). The 1-bar step is the sharp one (nano caps trend hard for days after a reverse
-    split: OPTT's 5-bar median fell 57% across its 1-for-30, its 1-bar step 17%); the 5-bar one keeps a single
-    odd print from deciding."""
+    """CONTINUOUS across a boundary for a factor ``exp(lk)``: the 1-bar AND the 5-bar step are both
+    under half of it (in log terms). The 1-bar step is sharp where a name trends for days after a
+    split; the 5-bar one keeps a single odd print from deciding."""
     one, five = _steps(cb, ca)
     half = 0.5 * abs(lk)
     return abs(one) < half and abs(five) < half
@@ -221,21 +151,10 @@ def boundary(
     tail: Sequence[Mapping],
     split: ListedSplit,
 ) -> tuple[str, bool]:
-    """``(state, first_night)`` of the STORED tape at ``split``'s first session — three states.
-
-    The bars before are up to ``BOUNDARY_BARS`` stored bars before the first session; the bars after, up to as
-    many stored bars on or after it — or, when the store holds none yet (``first_night``), the fresh ``tail``
-    bars on or after it (the vendor's post-split bars are on the new scale by definition).
-
-    - ``STORE_RAW`` — the 5-bar step is within half of k (in log terms) of k and the volume level moved the
-      other way (when both sides carry one): the store lacks the split there. (Unchanged from S2's first cut:
-      the 1-bar step is NOT required here — BTOC's real raw store steps one session early, at 10-14, where the
-      vendor's null 10-14 / 10-15 left an adjusted bar, and must still page.)
-    - ``STORE_CONTINUOUS`` — the 1-bar AND the 5-bar step are both under half of k: the store carries the split
-      there. Disjoint from RAW by the 5-bar step.
-    - ``STORE_UNREADABLE`` — anything else: a factor too small to read (``BOUNDARY_MIN_FACTOR``), missing bars,
-      a split-sized price step without the inverse volume move, a genuine move as big as the split. Never
-      read as either: a caller that needs a state to act on leaves the vendor's bar alone.
+    """``(state, first_night)`` of the stored tape at ``split``'s first session, comparing up to
+    ``BOUNDARY_BARS`` bars each side (after: the fresh ``tail`` on a first night). ``STORE_RAW``:
+    the 5-bar step is within half of k of k, volume not the same way. ``STORE_CONTINUOUS``: both
+    steps under half of k. ``STORE_UNREADABLE``: anything else; never read as either.
     """
     s = split.effective_date
     lk = _log(float(split.factor))
@@ -267,10 +186,9 @@ def boundary(
 
 
 def _clean_run(closes: Sequence[float], factor: float) -> bool:
-    """No adjacent step the size of ``factor`` (within ``SCALE_BAND`` of it, either way) — the run carries no
-    bar already on the split's scale (an island, a vendor boundary sitting early), so rescaling the whole run
-    cannot double one. A genuine big move of another size does not count (MEASURED: YYAI's real 2025-10-07
-    crash, x0.072, sits in the run its 1-for-20 rescales; a "no x1.8 step" rule would refuse it)."""
+    """No adjacent step the size of ``factor`` (within ``SCALE_BAND``, either way): the run carries
+    no bar already on the split's scale, so rescaling it cannot double one. A big move of another
+    size does not count."""
     lk = abs(_log(factor))
     return all(abs(abs(_log(b / a)) - lk) > _log(SCALE_BAND) for a, b in zip(closes, closes[1:]))
 
@@ -397,8 +315,7 @@ def normalize(
             continue
         # the run the first night rescales: EVERY stored bar before the first session — the ones the pull
         # covers and the ones it does not (a null close, a date older than the vendor's window), so the whole
-        # company moves or none of it does (the 2026-11-30 partial first night: five sessions the vendor served
-        # null stayed raw beside a re-based history)
+        # company moves or none of it does
         run = [
             c
             for d in sorted(d for d in stored if d < s.effective_date)
@@ -439,7 +356,7 @@ def normalize(
             continue
         reads.append((d, _read(fc / sc, _candidates(ahead(d), factors))))
 
-    # --- 2. runs, and which are PROVEN (the module docstring's three conditions)
+    # --- 2. runs, and which are PROVEN (the module docstring's conditions)
     runs: list[_Run] = []
     for d, hit in reads:
         if hit is None:
@@ -465,11 +382,10 @@ def normalize(
         return _EDGE_FLAT if cb and ca and _flat(cb, ca, lk) else _EDGE_STEP
 
     def tail_edge(r: _Run) -> str | None:
-        """The edge of a "lacking" run with NO run after it against the vendor's post-split tail, or None
-        when there is none to read: the run names every split after its last bar, and for each the store
-        holds no bar on or after its first session and ``boundary`` read it CONTINUOUS against that tail (the
-        first night's evidence). The stored closes up to the run's last bar against the fresh tail bars on or
-        after the newest first session (on the new scale by definition), local by ``EDGE_MAX_GAP``.
+        """The edge of a final "lacking" run against the vendor's post-split tail, or None when
+        there is none to read. Needs every split after the run on its first night and read
+        CONTINUOUS by ``boundary``; compares the stored closes against the tail, local by
+        ``EDGE_MAX_GAP``.
         """
         x = r.dates[-1]
         if r.sign >= 0 or r.js != tuple(ahead(x)):
@@ -535,7 +451,7 @@ def normalize(
         if hit is None:
             # a correction too big to read (beyond the band) INSIDE a proven run: it was served on the run's
             # scale like its neighbors, so it takes the run's factor and lands as a correction on the store's
-            # scale — never as a one-bar raw-scale island (the re-review's residual (b))
+            # scale — never as a one-bar raw-scale island
             inside = next(((sc, sr) for a, z, sc, sr in spans if a < d < z), None)
             if inside is not None:
                 c, reason = inside
@@ -585,15 +501,13 @@ def normalize(
             reasons[d] = REASON_MIS_FACTORED
 
     # --- 5. a bar the store does not hold yet (a hole the vendor filled, a pre-split tail bar on a first
-    # night): its scale is read against a decided neighbor at most NEIGHBOR_MAX_SESSIONS away IN THE VENDOR'S
-    # OWN SERIES (MEASURED: YYAI's first night served 08-14, never stored, already on the new scale beside a raw
-    # 08-13). A scale change between the two is read only on BOTH tells of a basis: a price ratio reading a
-    # factor of x3 or more AND the volume moving the other way by at least half of it. A genuine pump moves
-    # price and volume TOGETHER (the re-review's N1: a +220% day beside a listed 1-for-3 read as a scale and was
-    # stored at a third) — the hole then takes its neighbor's scale. MEASURED, why not "the price within 3% of
-    # the factor": YYAI's real 08-14 sits 11.7% off its 1-for-20 (x17.66 — the genuine one-day move rides on
-    # top), while its volume fell x0.046. A hole judged ALREADY on the store's scale beside a rescaled
-    # neighbor, or one with no volume to judge by, is left as served and COUNTED (``Normalized.as_served``).
+    # night): its scale is read against a decided neighbor at most NEIGHBOR_MAX_SESSIONS away IN THE
+    # VENDOR'S OWN SERIES. A scale change between the two is read only on BOTH tells of a basis: a
+    # price ratio reading a factor of x3 or more AND the volume moving the other way by at least
+    # half of it; a genuine pump moves price and volume together, and the hole then takes its
+    # neighbor's scale. Price alone is not enough: a genuine one-day move can ride on top of the
+    # split. A hole judged ALREADY on the store's scale beside a rescaled neighbor, or one with no
+    # volume to judge by, is left as served and COUNTED (``Normalized.as_served``).
     f_dates = sorted(fresh_dates)
     pos = {d: i for i, d in enumerate(f_dates)}
     for b in neighbors:

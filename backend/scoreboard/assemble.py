@@ -114,13 +114,9 @@ def assemble_scoreboard(
     workspace: WorkspaceScope,
 ) -> ScoreboardResult:
     """The Scoreboard, assembled: every thesis's scored record + the aggregate metric summary.
-    Read-only end to end (compute-on-read; the walk and the metric pass write nothing).
-    ``exclude_late`` is the L1 late-night read policy (None = the setting) — resolved once by
-    ``scoreboard_records`` and reported back on the summary (``late_policy``).
-
-    ``edition`` (editions S4): ``None`` = Edition 0, the record, exactly as above. A stored edition is read
-    from its frozen pages; a re-run has no reconstructed or late rows, so those lists come back
-    empty and the policy reads ``n/a``, and the banner names the edition rather than the record.
+    Read-only. ``exclude_late`` is the late-night read policy (None = the setting). ``edition``
+    ``None`` reads Edition 0, the record; a stored edition is read from its frozen pages, with no
+    reconstructed or late rows.
     """
     # ONE shared price reader across scoreboard_records + compute_metrics so prefetched price tapes
     # and the cached market_tape_edge are reused with zero duplicate fact_price_eod scans.

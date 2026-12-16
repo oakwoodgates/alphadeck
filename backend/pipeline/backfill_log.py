@@ -1,24 +1,9 @@
-"""The backfill's provenance — one WRITE-ONLY JSON artifact per ``pipeline.backfill`` invocation.
+"""One write-only JSON provenance artifact per ``pipeline.backfill`` run, under ``data/backfills/``.
 
-A reconstructed call-of-record row is indistinguishable from a nightly one by its ``asof`` alone, and the
-``calls`` log is immutable (``recorded_at`` is always now, the row carries no ``known_at``). So the ONE place
-that says "this night's row was reconstructed on <date>, judged at <instant> under <policy>" is this
-artifact (since 2026-10-21 the policy is ``public-clock``: every fact public by the end of the night's market
-day; older artifacts carry the retired record-clock pins ``explicit`` / ``next-run``). It mirrors ``cron_run_log.py`` exactly and inherits its bounds:
-
-- **Write-only, no DB.** It writes a file and opens no connection; it is called by the pass AFTER the run
-  completes, from the already-collected results.
-- **Fail-open, logged.** A write that fails is a logged exception and ``None``, NEVER a failed backfill.
-- **Value-free.** It records what the run already produced (state / verdict / recorded / skipped / error per
-  thesis); it computes no number and reads no fact (#3). A SKIP (the thesis did not exist on the night —
-  the existence gate) is carried per thesis and counted in the summary, so the artifact says which theses
-  got no row and why, never just which got one.
-- **NOT a cron run artifact.** It lives in its OWN directory (``data/backfills/``, never ``data/cron_runs/``),
-  so ``already_ran_live`` stays False for the night and a later ``--catch-up`` is not suppressed by a
-  reconstruction, and the Admin run history never mistakes a backfill for a nightly pass.
-
-The home mirrors the caches + the run log: the repo's gitignored ``data/`` locally, ``/data`` in the
-container (the compose ``appdata:/data`` volume), so the record survives rebuilds.
+The only record of when a night's row was reconstructed and the instant and policy it was judged at.
+Opens no connection and computes nothing: it carries each thesis's result, skips included.
+Fail-open: a failed write is logged and returns None. Kept out of ``data/cron_runs/`` so a backfill
+never reads as a nightly run.
 """
 
 from __future__ import annotations
@@ -49,11 +34,9 @@ def build_backfill_payload(
     started_at: datetime,
     finished_at: datetime,
 ) -> dict:
-    """The provenance payload — PURE (no I/O). ``known_at`` is normalized to UTC ISO so the artifact reads
-    the same from any zone; ``known_at_policy`` is ``"public-clock"`` (the night judged on the PUBLIC clock at
-    the end of the night, F6 — the retired record-clock pins were ``"explicit"`` / ``"next-run"``). ``dry_run`` is
-    carried for honesty, but the pass never WRITES a dry run's artifact (a dry run touches neither the DB
-    nor the disk), so a written artifact always reads ``false`` here."""
+    """The provenance payload. Pure. ``known_at`` is written as UTC ISO.
+
+    ``dry_run`` is carried, but the pass never writes a dry run's artifact."""
     return {
         "started_at": started_at.isoformat(),
         "finished_at": finished_at.isoformat(),

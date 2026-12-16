@@ -1,82 +1,9 @@
-"""The Admin "Splits" surface (split plan S1) — the operator's ratification of the split list the backfill
-filled, every action with a visible inverse (WB#1).
+"""The Admin "Splits" surface: the steward ratifies the split list. Every action has a visible
+inverse (WB#1) and appends one version naming the version it acts on, so a stale card gets 409.
 
-What the system found (``pipeline.backfill_splits``; read, never auto-decided beyond the operator's own rule —
-two independent sources agreeing): each split with Massive.com's row and the SEC filing's located passage side by
-side. Auto-confirmed and announced splits are QUIET lists; a split one source cannot settle (one source only, a
-disagreement, an extractor abstain) is LOUD — the only loud thing here (WB#3).
-
-What the operator can do, and its inverse:
-
-- **Confirm SEC values** / **Confirm Massive.com values** (when they differ), or **Confirm** (when only one source
-  states both a ratio and a date) a needs-review split -> its values become the list's, unless the stored tape's
-  first-served price stays put (``plain_confirm_why``: 409, use the cited values instead; a step by another ratio
-  only warns).
-  Inverse: **Revoke**.
-- **Confirm with cited values** (decision D3, 2026-11-25) a needs-review split neither source states right (POM: an
-  ADR termination, 10 ADSs -> 3 shares): the steward's ratio and first session, a required https URL of the
-  document that states them, an optional note. The server reads the stored tape's step at that session as first
-  served (``pipeline.detect_splits.tape_at``) and refuses (409) a factor outside ``domain.splits.TAPE_TOLERANCE``
-  of it, or a session with no bar, unless the steward overrides — the version records the override. Inverse:
-  **Revoke**. ``GET /admin/splits/{version_id}/tape-step`` is the same reading for the form, and ``GET
-  /admin/splits/{version_id}/tape`` the stored closes and volumes around a split's first session (W5-1).
-- **Reject** a needs-review or announced split. Inverse: **Restore** (back to the state before).
-- **Revoke** any confirmed split, auto-confirmed or not. Inverse: **Restore** (back to confirmed).
-- A forward split under x1.5 that only Massive.com lists, with no SEC filing about it, arrives SET ASIDE as a
-  distribution (D2, ``domain.splits.distribution_reason``; ``decided_by`` "set aside automatically: a
-  distribution"); so does one Massive.com labels a stock dividend whose filing mentions a split without a ratio
-  (W6-2). **Restore** returns it to review, and neither the backfill nor the nightly touches it again.
-
-Rejected and revoked splits stay listed, grayed (WB#2). Every action appends one version naming the operator
-(``repositories/split_repo.py``) and names the version it acts on, so a stale card is refused (409), never
-applied over a newer decision. No push notification is ever sent from here. What reads the list: the nightly
-price leg and the repair tool keep the stored tape on its scale (S2), the insider screen and the market cap read
-its factors (S2), and the split-night hold (S5) holds a company's price triggers across a split-shaped step no
-confirmed split covers — so a confirm here lifts that hold the next night. Auth stays deferred.
-
-**Split-shaped jumps with no split listed (S5)** — the panel also lists the price jumps the split-night hold
-has released (three sessions on) that no source ever listed (``pipeline.split_jumps``): the operator's "is this
-real?". Never a page (#7). Since 2026-10-24 the operator can **Dismiss** one ("this was a real move" —
-``repositories.split_jump_repo``, append-only): it leaves the list and is listed under ``dismissed_jumps`` (WB#2);
-inverse: **Undo**. A dismissal is display only — the split-night hold never reads it.
-
-**What a confirm would touch (W2-8)** — each needs-review or announced split on the list read carries the
-security's first stored bar (``first_bar``: a split whose first session is on or before it has no stored bar to
-adjust) and the platform share count a confirm would put on the new scale (``shares_rescaled``: the Workbench count
-the market cap reads, dated before the first session). Read for the whole list at once, in a fixed number of
-queries, never one per split; display only.
-
-**Split filings the list could not place (framework completion F1-3)** — the panel also lists the SEC filings
-about a split the detector could not place (no ratio, no date, an extractor abstain), as the nightly's newest run
-and the long-window check's newest record list them (``pipeline.split_unplaced``), each with the split on the list
-it most likely talks about (``listed_near``: the one citing it, else the nearest of its exact ratio, else the
-nearest within ``UNPLACED_NEAR_DAYS``), read at once from the list already read and one read of the master. The
-steward can **Dismiss** one ("not a split to list" — ``repositories.split_filing_dismissal_repo``, append-only):
-it is listed under ``unplaced_dismissed`` (WB#2); inverse: **Undo**. Display only: the split list, the detector
-and the split-night hold never read the unplaced list or a dismissal.
-
-**A split no source lists (framework completion F2-1)** — the steward can **Add** one, from exactly one signal: an
-unplaced filing (``from_accession``) or an "is this real?" jump (``from_jump``), with cited values and the same tape
-check as a cited-values confirm (``POST /admin/splits``; the form's tape read is ``GET
-/admin/splits/securities/{security_id}/tape-step``). The server copies the filing's evidence from the unplaced list,
-never from the client, and refuses (409) a filing or jump no longer listed or dismissed, and a split the list already
-holds (``split_repo.add_steward``: a live one of the same exact ratio within the nightly's merge window included).
-Inverse: **Revoke** (**Reject** while announced). The price leg rescales a stored tape only on a split's first
-night: a past added split waits for the operator's ``pipeline.repair_split_basis``.
-
-**A listed split of the same ratio nearby (framework completion F8-3)** — each needs-review or announced split names
-the other splits on the list of its exact ratio whose first session is within ``SAME_RATIO_NEAR_DAYS`` of its own
-(``same_ratio_listed``, from the versions already read): APUS's needs-review 1-for-10 in March beside its confirmed
-1-for-10 in July. Display only: serial reverse splits of one ratio exist, so no rule merges two splits; the steward
-settles them.
-
-**A filing that calls a listed split off (framework completion F10)** — each split on the list, any status, names
-the filings that call it off (``called_off``: "would not be effecting the reverse stock split", a failed vote),
-matched when the list is read: the call-off rows of the nightly's newest run and the long-window check's newest
-record (``pipeline.split_unplaced``, the same read as the unplaced list), each against its company's splits by the
-one matcher (``domain.split_calloffs``) under the rule the settings set (``pipeline.detect_splits.calloff_rule``;
-``split_calloff_warn`` false: none named). AIRI's confirmed 1-for-5 names the 8-K filed the day before its first
-session. Display only: nothing decides on it; the steward settles it.
+Each split shows Massive.com's row beside the SEC filing's passage; a split one source cannot
+settle is the only loud list (WB#3). Rejected and revoked splits stay listed, grayed (WB#2). The
+panel also lists unlisted price jumps, unplaced filings and call-off filings, display only.
 """
 
 from __future__ import annotations
@@ -213,8 +140,8 @@ class AdminSplitSharesOut(BaseModel):
     date: date
 
 
-# F8-3: how many calendar days either side of an open split's first session another split on the list of its exact
-# ratio is named beside it (``same_ratio_listed``), and at most how many are named
+# how many calendar days either side of an open split's first session another split on the list of
+# its exact ratio is named beside it (``same_ratio_listed``), and at most how many are named
 SAME_RATIO_NEAR_DAYS = 180
 SAME_RATIO_SHOWN = 2
 
@@ -359,8 +286,8 @@ class AdminSplitJumpOut(BaseModel):
     dismissed_reason: str | None = None
 
 
-# F1-3: how many calendar days either side of an unplaced filing a listed split of another ratio still counts as
-# near it (``listed_near``)
+# how many calendar days either side of an unplaced filing a listed split of another ratio still
+# counts as near it (``listed_near``)
 UNPLACED_NEAR_DAYS = 120
 # an SEC accession number, ``0001628280-26-066700`` (the dismissal log's CHECK)
 ACCESSION_PATTERN = r"^\d{10}-\d{2}-\d{6}$"
@@ -455,8 +382,8 @@ class AdminSplitJumpReasonIn(BaseModel):
     reason: str | None = Field(default=None, max_length=500)
 
 
-# D3 — the steward's cited values. A ratio is decimal TEXT, the way the panel's entries carry one ("10", "6.25"):
-# digits with an optional decimal part, above 0 and at most RATIO_MAX.
+# the steward's cited values. A ratio is decimal TEXT, the way the panel's entries carry one ("10",
+# "6.25"): digits with an optional decimal part, above 0 and at most RATIO_MAX.
 RATIO_PATTERN = r"^\d{1,6}(\.\d{1,10})?$"
 RATIO_MAX = Decimal(100_000)
 CITED_NOTE_MAX = 500
@@ -565,7 +492,7 @@ class AdminSplitTapeStepOut(BaseModel):
     reason: str | None = None
 
 
-# the tape window (W5-1): stored sessions each side of a split's first session
+# the tape window: stored sessions each side of a split's first session
 TAPE_SESSIONS_DEFAULT = 5
 TAPE_SESSIONS_MAX = 10
 
@@ -607,18 +534,10 @@ class AdminSplitTapeOut(BaseModel):
 def tape_why(
     tape: TapeEvidence | None, first_session: date, ratio_from: Decimal, ratio_to: Decimal
 ) -> str | None:
-    """Why the stored tape does not support ``ratio_from`` -> ``ratio_to`` first trading on ``first_session``
-    (``None`` = it does), the steward's check on a cited-values confirm or an add:
-
-    - a factor the tape cannot tell from a real day's move (``domain.splits.tape_can_tell``: under x1.8 either way, a
-      stock dividend's x1.05): never "supported", whatever the step, because a factor near 1 matches any quiet
-      session (``TAPE_CANNOT_PROVE``: it needs a second written source);
-    - no bar to read;
-    - a step more than ``TAPE_TOLERANCE`` (in ln) from the price factor, EITHER way;
-    - a tape that stays put next to the factor (``domain.splits.no_step``, the machine's own rule).
-
-    Unlike the machine's auto-confirm (``domain.splits.tape_agreement``) it reads no volume and confirms a forward
-    split's step too: the cited document is the evidence, the tape the check the steward must override.
+    """Why the stored tape does not support the ratio first trading on ``first_session`` (``None`` =
+    it does), checked on a cited-values confirm or an add: a factor the tape cannot tell from a real
+    day's move, no bar, a step beyond ``TAPE_TOLERANCE`` (in ln), or no step (``no_step``). Reads
+    no volume; the steward can override.
     """
     k = price_factor(ratio_from, ratio_to)
     if not tape_can_tell(k):
@@ -655,22 +574,10 @@ def plain_confirm_why(
     through: date,
     bracket: Bracket | None = None,
 ) -> tuple[str | None, str | None]:
-    """What the stored tape says to a PLAIN Confirm (one source's values, no cited document, no override):
-    ``(refusal, warning)``, each ``None`` when it does not apply. ``tapes`` = the first-served step at each session
-    within ``domain.splits.STEP_WINDOW_SESSIONS`` of the first session (``pipeline.detect_splits.tapes_near``), none
-    after ``through``; ``bracket`` = the cumulative first-served move across that window (``bracket_at``). A factor
-    the tape cannot tell (``tape_can_tell``) is never judged:
-
-    - nothing when the price stepped by the ratio on the first session;
-    - a WARNING when it stepped by the ratio on a session nearby ("the price stepped on <date>, not the listed
-      <date>"), or when no single session matched but the cumulative move did (it stepped somewhere in the window);
-    - nothing when no session matched and the bracket cannot be read (the window not closed yet, a history loaded
-      after the split): the tape neither proves nor contradicts the values;
-    - REFUSED when nothing matched and the cumulative move is less than halfway to the factor on a log scale (AIRI:
-      x0.86 where a 1-for-5 needs x5). The refusal points to "Confirm with other values", whose cited document and
-      tape override record the steward's reason;
-    - REFUSED too when it clearly moved, but by ANOTHER ratio (POM's 10 -> 1 against x4.36): a flag beats a wrong
-      value confirmed with one click.
+    """``(refusal, warning)`` for a plain Confirm (one source's values, no cited document), from
+    ``tapes`` (``tapes_near``) and ``bracket`` (``bracket_at``). Warns when the step is on a nearby
+    session or only in the cumulative move; silent when the bracket cannot be read; refuses when
+    the move is under halfway to the factor (log scale) or by another ratio.
     """
     k = price_factor(ratio_from, ratio_to)
     if not tape_can_tell(k):
@@ -767,20 +674,20 @@ def _md(ts: datetime) -> str:
     return ts.astimezone(market_tz()).strftime("%m-%d")
 
 
-# D2: the label of a split the system set aside as a distribution (``split_repo.is_auto_set_aside``)
+# the label of a split the system set aside as a distribution (``split_repo.is_auto_set_aside``)
 DECIDED_DISTRIBUTION = "set aside automatically: a distribution"
 # the label of a split the nightly sent back to review (a call-off, or Massive.com withdrawing it): its note says why
 DECIDED_DEMOTED = "back to review by the nightly: called off or withdrawn"
-# W4 (S4): the label of one the system set aside as an ADR termination (its note opens with
+# the label of one the system set aside as an ADR termination (its note opens with
 # ``domain.splits.ADR_TERMINATION_ASIDE`` and carries the located sentence and both tape steps)
 DECIDED_ADR_TERMINATION = "set aside automatically: an ADR termination"
 
 
 def _decided_by(v: SplitVersion) -> str:
-    """The source label: "auto: SEC + Massive.com" (or "auto: SEC + tape" / "auto: Massive.com + tape") for the
-    two-source rule, "you, 10-20" for the operator, ``DECIDED_DISTRIBUTION`` for a distribution the system set
-    aside (D2), ``DECIDED_ADR_TERMINATION`` for an ADR termination it set aside (W4), else who listed it (the
-    backfill / the nightly).
+    """The source label: "auto: SEC + Massive.com" (or "auto: SEC + tape" / "auto: Massive.com +
+    tape") for the two-source rule, "you, MM-DD" for the steward, ``DECIDED_DISTRIBUTION`` or
+    ``DECIDED_ADR_TERMINATION`` for a split the system set aside, ``DECIDED_DEMOTED`` for one the
+    nightly sent back, else who listed it (the backfill / the nightly).
     """
     auto = AUTO_VIA_LABELS.get(v.confirmed_via or "")
     if v.author != split_repo.AUTHOR_OPERATOR:
@@ -803,8 +710,8 @@ def _decided_by(v: SplitVersion) -> str:
 
 
 def _decided_label(v: SplitVersion) -> str:
-    """``_decided_by``, with the steward's cited values named as such: "you (cited values), 11-25" for a confirm,
-    "added by you (cited values), 11-27" for a split the steward added (F2-1)."""
+    """``_decided_by``, with the steward's cited values named as such: "you (cited values),
+    MM-DD" for a confirm, "added by you (cited values), MM-DD" for a split the steward added."""
     if v.value_source == split_repo.SOURCE_STEWARD and v.action == split_repo.ACTION_CONFIRM:
         return f"you (cited values), {_md(v.recorded_at)}"
     if v.action == split_repo.ACTION_ADD:
@@ -945,7 +852,7 @@ def _jumps(
     )
 
 
-# --- split filings the list could not place (F1-3): display only; no decision reads them --------------------
+# --- split filings the list could not place: display only; no decision reads them -----------------
 
 
 def _text(v: Any) -> str | None:
@@ -991,11 +898,11 @@ def listed_near(
     ratio: tuple[Decimal, Decimal] | None = None,
     near_days: int = UNPLACED_NEAR_DAYS,
 ) -> AdminSplitListedNearOut | None:
-    """The split on the list an unplaced filing most likely talks about, from the newest versions already read
-    (any status), of the filing's own security: (1) the one whose SEC filing is ``accession``; else (2) when the
-    filing states a ``ratio``, the nearest of that exact ratio, at any distance; else (3) the nearest within
-    ``near_days`` of ``ref`` (the filing's date). Nearest = the fewest calendar days between its first session and
-    ``ref``, the earlier first session on a tie. ``None`` when none qualifies. PURE; display only.
+    """The listed split (same security, any status) an unplaced filing most likely talks about: the
+    one whose SEC filing is ``accession``; else the nearest of the stated ``ratio``; else the
+    nearest within ``near_days`` of ``ref`` (the filing's date). Nearest = fewest calendar days
+    between first session and ``ref``, earlier on a tie. ``None`` when none qualifies. Pure; display
+    only.
     """
     own = [v for v in versions if v.security_id == security_id]
 
@@ -1023,12 +930,10 @@ def listed_near(
 def same_ratio_listed(
     versions: Iterable[SplitVersion], v: SplitVersion, *, near_days: int = SAME_RATIO_NEAR_DAYS
 ) -> list[AdminSplitListedNearOut] | None:
-    """The OTHER splits on the list (F8-3), from the newest versions already read (any status), of ``v``'s security
-    and ``v``'s exact ratio whose first session lies within ``near_days`` of ``v``'s: nearest first (the earlier
-    first session on a tie), at most ``SAME_RATIO_SHOWN``. ``days_from`` = the other's first session minus ``v``'s;
-    ``cites_filing`` = both cite the same SEC filing. ``None`` when none qualifies. APUS's needs-review 1-for-10 of
-    03-26 names its confirmed 1-for-10 of 07-24 (+120). PURE; display only: serial reverse splits of one ratio
-    exist, so nothing merges two splits (the steward settles them).
+    """The other listed splits of ``v``'s security and exact ratio whose first session is within
+    ``near_days`` of ``v``'s: nearest first, at most ``SAME_RATIO_SHOWN``. ``cites_filing`` = both
+    cite the same SEC filing. ``None`` when none qualifies. Pure; display only: serial reverse
+    splits of one ratio exist, so nothing merges two splits.
     """
     ratio = (v.ratio_from, v.ratio_to)
 
@@ -1159,7 +1064,7 @@ def _unplaced(
     return keep, gone, runs, read.error
 
 
-# --- a filing that calls a listed split off (F10): matched on read by the one matcher; display only --------------
+# --- a filing that calls a listed split off: matched on read by the one matcher; display only -----
 
 
 def calloff_out(row: Mapping[str, Any], s: SecEvidence, v: SplitVersion) -> AdminSplitCalledOffOut:
@@ -1299,7 +1204,7 @@ def _needs_attention(
             )
 
 
-# --- what a confirm would touch (W2-8): read for the whole list at once; no decision reads it -------------------
+# --- what a confirm would touch: read for the whole list at once; no decision reads it ------------
 
 
 def first_bars(
@@ -1322,11 +1227,9 @@ def first_bars(
 def rescaled_count(
     e: AdminSplitListEntryOut, shares: Mapping[str, Any] | None
 ) -> AdminSplitSharesOut | None:
-    """The share count a confirm of ``e`` would put on the new scale, or ``None``: the market cap's own rule
-    (``dashboards.market_cap.cap_cell``, ``domain.ads.count_scale``: from the count's stated share basis, else its
-    date) with the split in force, so a count on a basis before its first session is rescaled and one on or after
-    it is not. A count whose filing came after the split with its basis unsettled is not named: the cap withholds
-    it, so the confirm rescales nothing the cap shows.
+    """The share count a confirm of ``e`` would put on the new scale, or ``None``:
+    ``domain.ads.count_scale`` with the split in force. ``None`` too when the scale is withheld (the
+    cap withholds the count, so the confirm rescales nothing the cap shows) or the factor is 1.
     """
     day = shares.get("valid_from") if shares is not None else None
     if shares is None or shares.get("shares") is None or not isinstance(day, date):
@@ -1364,11 +1267,10 @@ def _hints(
 def splits_out(
     conn: psycopg.Connection, *, tenant_id: UUID, asof: date | None = None
 ) -> AdminSplitListOut:
-    """The panel, read live from the list's newest versions — plus the released, unlisted split-shaped jumps
-    as of ``asof`` (default: today's market day; ``pipeline.split_jumps``), each open split's hints (W2-8) and the
-    listed splits of its exact ratio near it (F8-3, from the same versions), and the split filings the list could
-    not place (F1-3; ``pipeline.split_unplaced``, files) and, from the same read, the filings that call each split
-    off (F10, when ``split_calloff_warn`` is on). SELECTs only.
+    """The panel, read live from the list's newest versions, plus the unlisted split-shaped jumps as
+    of ``asof`` (default: today's market day), each open split's hints and same-ratio neighbors, the
+    filings the list could not place, the filings that call a split off (when ``calloff_warn``) and
+    the needs-attention notes. SELECTs only.
     """
     versions = split_repo.latest_versions(conn, tenant_id=tenant_id)
     out = AdminSplitListOut(total=len(versions))

@@ -1,25 +1,9 @@
-"""``/account`` — the signed-in user's own settings (the Settings page, docs/AUTH.md §Settings page).
+"""``/account``: the signed-in user's own settings (the Settings page, docs/AUTH.md §Settings page).
 
-Mounted with ``require_user`` on the router (``app/main.py``), so every route here answers 401 before validation
-and the route-gate walk in ``tests/app/test_auth_gate.py`` covers it. Every route acts on the CALLER's own rows
-only: there is no user id in any path. The system principal is refused by the gate (``auth.system_may``) and, as
-a second line, by each writer here.
-
-* ``PUT /account/profile`` edits ``app_user.display_name`` / ``email`` in place (``auth.update_profile``). A change
-  of the email (the sign-in name) needs the current password, checked and counted as ``/auth/change-password``
-  does; a change of the display name alone does not.
-* ``/account/notifications/slack-webhook`` sets, reads (whether set, never the URL), clears and tests the user's
-  own Slack webhook (``user_meta.slack_webhook_url``, migration 0079), the destination the nightly pushes the
-  user's cards to (docs/FEED_LOOP.md step 3), with its last delivery (``user_meta.slack_last_*``, migration 0239).
-* ``GET /account/agents`` says how an AI client reaches the caller's workspace (the hosted connector URL when
-  ``ALPHADECK_PUBLIC_ORIGIN`` is set); ``/account/tokens`` lists, creates (the token shown ONCE) and revokes the
-  caller's own personal access tokens (docs/AGENT_TOOLS.md §Hosted endpoint). Another user's token is 404. A token
-  made here is READ-ONLY, with the caller's role scopes (decision D-I (a)); a full token comes only from the CLI.
-* ``/account/connections`` lists the apps connected to the caller's account through the OAuth sign-in and
-  disconnects one (docs/CONNECTORS.md). Another user's connection is 404.
-
-A restricted bearer (an app connected through the OAuth sign-in, or a read-only personal token) never reaches this
-router: the gate refuses it (``auth.restricted_may``) and ``_refuse_system`` refuses it again here.
+Every route acts on the caller's own rows only; there is no user id in any path, and another user's
+token or connection is 404. Profile, the user's own Slack webhook (read back as whether set, never
+the URL), personal access tokens (shown once, read-only) and OAuth connections live here. The system
+principal and restricted bearers are refused by the gate and again by ``_refuse_system``.
 """
 
 from __future__ import annotations

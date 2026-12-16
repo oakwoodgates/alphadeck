@@ -1,31 +1,9 @@
-"""The burn PACE CHECK (V2 extractor correctness PR 3; operator decision D3, 2026-11-15).
+"""The burn pace check: is the latest quarter's burn far off the year-to-date pace?
 
-The runway meter divides cash by the LATEST quarter's burn. An audit of 460 auto-applied cash-and-burn values found
-that for 39 of the 200 cash-burning companies one unusual quarter drives the runway: UP's third quarter burned 17.1M
-against 191.3M in its first half, so its runway read about 9 months where its nine-month pace gives about 2. The
-arithmetic is right; the reading rests on one quarter.
-
-D3: a quarter far off the year-to-date pace is a VISIBLE CAVEAT on the applied value, never a queued flag. The value
-keeps its tier (AUTO stays AUTO and is applied; a FLAG stays a FLAG); the caveat travels with it and is shown wherever
-the runway is shown, beside the year-to-date pace and the runway that pace implies.
-
-The rule (``pace_divergence``), pure, its thresholds dials in ``ExtractorConfig``:
-
-- the YEAR-TO-DATE PACE is the year-to-date operating cash flow that ends on the burn's end date, over its span in
-  days, scaled to a quarter (``days / DAYS_PER_QUARTER``). It exists only when the year to date covers MORE than the
-  one quarter (span above ``quarterly_span_max_days``): a first fiscal quarter has no separate pace and no caveat;
-- ``"opposite"`` when the quarter and the pace have opposite signs (one burns, the other generates cash);
-- ``"divergent"`` when the quarter's burn is under ``pace_ratio_low`` or over ``pace_ratio_high`` times the pace's;
-- nothing when neither burns: a cash-generating company has no runway, so no runway caveat (honest loudness).
-
-STORAGE (migration 0209). The extractor carries the pace on ``ExtractedFact``; the machine writer stores it on the
-fact and the candidate as figures (``ytd_quarterly_burn_usd``, ``ytd_burn_days``), and the note still states it in one
-fixed machine-written segment (``pace_segment``). ONE reader, ``stored_pace``, reads a stored row's pace: the columns,
-else (a row written before 0209, columns NULL) the note's segment (``pace_from_note``), and re-applies the rule to the
-stored burn. A correction that does not restate the pace stores NULL columns and its note loses the segment
-(``drop_pace``), so no reader re-applies an old pace to a corrected burn. A value with no pace (a first quarter, an
-annual filer, a hand-entered or V1 value) shows only the runway at last quarter's pace. The caveat sentence is never
-stored: it is computed on read. Display only: never a call input.
+One unusual quarter can drive the runway meter. A quarter far off the pace is a visible caveat on
+the value, never a queued flag: the value keeps its tier. ``pace_divergence`` is the rule (dials in
+``ExtractorConfig``); ``stored_pace`` is the one reader of a stored row's pace. The caveat sentence
+is computed on read, never stored. Display only: never a call input.
 """
 
 from __future__ import annotations
@@ -39,8 +17,8 @@ from typing import Any, Literal
 
 from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
 
-# A year is 365.25 days on average, a quarter a quarter of that: the calendar fact the pace is scaled by (the plan's
-# ``ytd_value / (span_days / 91.3125)``), not a calibration dial.
+# A year is 365.25 days on average, a quarter a quarter of that: the calendar fact the pace is
+# scaled by, not a calibration dial.
 DAYS_PER_QUARTER = 365.25 / 4
 _MONTHS_PER_QUARTER = 3  # quarterly burn -> monthly (workbench/scoring.py's calendar fact)
 
@@ -69,11 +47,11 @@ class YtdPace:
 def pace_divergence(
     quarter_burn: float, ytd_quarterly_burn: float, cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG
 ) -> PaceKind | None:
-    """THE PACE RULE: is the latest quarter far off the year-to-date pace in a way that changes the runway reading?
+    """Is the latest quarter far off the year-to-date pace in a way that changes the runway reading?
 
-    Both arguments use the burn sign (positive = burning). ``"opposite"`` when one burns and the other generates
-    cash; ``"divergent"`` when the quarter's burn is under ``cfg.pace_ratio_low`` or over ``cfg.pace_ratio_high``
-    times the pace's; ``None`` otherwise, and always ``None`` when neither burns (no runway either way).
+    Both arguments use the burn sign (positive = burning). ``"opposite"`` when one burns and the
+    other generates cash; ``"divergent"`` when the burn ratio is under ``cfg.pace_ratio_low`` or
+    over ``cfg.pace_ratio_high``; ``None`` otherwise, and always when neither burns.
     """
     if quarter_burn * ytd_quarterly_burn < 0:
         return "opposite"
@@ -152,8 +130,8 @@ _SEGMENT_RE = re.compile(
 
 
 def pace_segment(ytd: YtdPace) -> str:
-    """The note's machine-written pace segment (the pace is also stored as figures since 0209):
-    "year-to-date pace: burn 208,345,000 over 2026-01-01 → 2026-09-30 (272 days) = 69,943,000 a quarter".
+    """The note's machine-written pace segment: "year-to-date pace: burn <burn> over <start> → <end>
+    (<days> days) = <quarterly> a quarter (a negative burn is cash generated)".
     """
     return (
         f"year-to-date pace: burn {round(ytd.burn_usd):,} over {ytd.start} → {ytd.end} ({ytd.days} days)"
@@ -240,10 +218,10 @@ def stored_pace(
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
     symbol: str = "$",
 ) -> RunwayPace | None:
-    """THE ONE READER of a stored cash-and-burn row's pace (a fact version or a candidate): the ``ytd_quarterly_burn_
-    usd`` / ``ytd_burn_days`` columns (0209); when both are NULL (a row written before 0209) the note's segment
-    (``runway_pace``). The caveat is re-computed from the stored numbers by the pure rule, in the value's currency
-    (``symbol``). None when no pace is recorded or there is no burn."""
+    """The one reader of a stored cash-and-burn row's pace (a fact version or a candidate): the
+    ``ytd_quarterly_burn_usd`` / ``ytd_burn_days`` columns, else the note's segment
+    (``runway_pace``). The caveat is recomputed in the value's currency (``symbol``). None when no
+    pace is recorded or there is no burn."""
     cash, burn = _num(row.get("cash_usd")), _num(row.get("quarterly_burn_usd"))
     pace, days = row.get("ytd_quarterly_burn_usd"), row.get("ytd_burn_days")
     if pace is not None and days is not None:

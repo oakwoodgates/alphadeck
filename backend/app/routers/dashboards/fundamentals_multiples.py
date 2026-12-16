@@ -1,11 +1,9 @@
-"""The Fundamentals Multiples dashboard's API (``docs/dashboards/fundamentals-multiples.md``): one card's revenue
-series, name by name and link by link, at the as-of dial. It READS the cards that existed by the as-of
-(``dashboards/baskets.py``), the picked card's roster as of the as-of (``thesis_repo.get_asof``), each resolved
-company's as-of ``fundamentals_facts`` through the Cockpit's point-in-time view (``baskets.per_company``, on the
-public clock) and the active data-quality set-asides (read only), then hands them to the pure windowing in
-``dashboards/fundamentals_multiples.py``. The whole page is computed once per (card, clock, as-of) in the shared
-dashboard cache (``dashboards/cache.py``, ``docs/DASHBOARDS.md`` rule 7); the Context/Bench toggle is client side.
-Its wire models live here, not in ``app/schemas_api.py`` (rule 8).
+"""The Fundamentals Multiples dashboard's API (``docs/dashboards/fundamentals-multiples.md``):
+one card's revenue series, name by name and link by link, at the as-of dial. It reads the
+card's roster as of the as-of, each resolved company's as-of ``fundamentals_facts`` and the
+active set-asides, then hands them to the pure windowing in
+``dashboards/fundamentals_multiples.py``. The page is cached per (card, clock, as-of)
+(``docs/DASHBOARDS.md`` rule 7); the Context/Bench toggle is client side.
 """
 
 from __future__ import annotations
@@ -227,11 +225,9 @@ def read_page(
     *,
     workspace: UUID,
 ) -> Multiples:
-    """The heavy read the cache holds, built into the page: the card's roster as of the as-of
-    (``baskets.cards_as_of``'s rule for one card: the live view reads today's roster, a past view the latest
-    snapshot by ``known_at``, today's roster standing in before the first one), then for each resolved company its
-    as-of fundamentals rows and its identity, all on the request's ``known_at`` + ``clock``; and the active
-    set-asides on the card's names."""
+    """The heavy read the cache holds, built into the page. The live view reads today's
+    roster; a past view reads the latest snapshot by ``known_at``, with today's roster standing
+    in before the first one. 404 when the card is not counted at this as-of."""
     if known_at is None:
         card, fallback = thesis_repo.get(conn, thesis_id, workspace=workspace), False
     else:

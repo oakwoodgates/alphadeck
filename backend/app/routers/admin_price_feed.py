@@ -1,73 +1,9 @@
-"""The Admin "Price feed repairs" surface (T2 + Q8 + T3) — the operator's ratification of what the nightly
-tape monitor found, every action with a visible, EXACT inverse (WB#1).
-
-What the pass finds (read, never applied — #3):
-
-- **renamed** names (T1's rename guard) with the nightly SPLICE PROBE's verdict on each symbol EDGAR now
-  lists (``pipeline/rename_probe.py`` — the verified successor carries OUR tape under its new symbol);
-- **unpriceable** names (Q8): no stored bar ever, neither closed nor renamed (WONDF);
-- **closed** names (T1): stopped trading — no repair; their vendor 404 is expected (T3).
-
-What the operator can do here, and its inverse:
-
-- **Adopt** a renamed name's probed successor -> ``price_symbol`` set through the EXISTING writer
-  (``master.set_price_symbol(basis="operator:adopt")``), the display name refreshed from EDGAR's current
-  entity name (read by the pass from the cached submissions — no fetch). **Undo adopt** restores the prior
-  ``price_symbol`` / ``price_symbol_basis`` / ``name`` byte-for-byte (``price_symbol_change``, 0046).
-- **Adopt** on a NEVER-PRICED name (W4-1) -> one of the other symbols EDGAR lists for it, which the nightly
-  probe fetched with bars (``rename_probe.unpriced``) — no name refresh (the name was never renamed). A
-  candidate whose listing class is known to differ from the member's (the foreign ordinary line for an ADR
-  member) needs the request's ``confirm_class`` and the setting ``price_feed_cross_class_adopt`` =
-  ``confirm``; ``refuse`` turns such adopts off. Same Undo.
-- **Set price symbol** on an unpriceable name (the operator types a vendor symbol, e.g. a TSX listing) ->
-  validated by ONE vendor fetch into a throwaway cache (bars must exist), then set the same way
-  (``basis="operator:set"``). Same Undo.
-- **Acknowledge, keep unpriced** -> an append-only ``price_feed_ack`` row: the name goes QUIET (no page, a
-  quiet count, still listed — #9) and its 404 counts as expected (T3). **Revoke** appends the inverse.
-- **Remove from basket** is NOT here: the panel links to the existing basket editor (no second delete path).
-  A never-priced name EDGAR lists no symbol for and whose company filed a Form 15 (W4-2) carries that filing
-  and the 8-K events before it (``deregistered``, SEC's item titles only), making removal the recommended
-  action; nothing here removes or silences it. Every open row also carries what Massive.com says of its symbol
-  (W6-4, ``massive_ref``: listed, active, type, delisted date, traded tonight) — evidence, never a class.
-- **Mark limited history** (0056) — a KNOWN FEED LIMITATION on a name the vendor prices but serves no
-  HISTORY for (its chart returns only the current bar under every range — SCE-PG): its tape builds one bar
-  per night and can never be restated, repaired or backfilled from the vendor. Evidenced by ONE vendor pull
-  into a throwaway cache (the same validation a Set makes), recorded as an append-only
-  ``price_feed_ack`` row ``limited_history`` with the operator's REQUIRED reason (basis
-  ``operator:limited-history``). QUIET: it pages nothing and quiets nothing on the nightly path — a stopped
-  tape on a marked name stays a loud stale row and its 404 an error; it only lets the readers that would be
-  loud SOLELY because the vendor lacks history say so (the named-bar repair's ``no_vendor_bar``, the name
-  panel's data note). **Undo** appends the inverse ``revoke``; the undone mark stays listed, grayed, with
-  "Mark again".
-
-T7 — the SUCCESSOR CIK (``pipeline/successor_cik.py``): a member whose company now files under a NEW CIK
-(the CIK we store lists no tickers, and SEC's ticker map assigns our symbol to another registrant — UROY,
-REAX), so every filing leg reads the dead CIK.
-
-- **Adopt successor CIK** -> ``security_master.cik`` re-pointed IN PLACE (``master.set_cik`` — the row id
-  stays, so the tape, the facts, the basket links and the sign-off stay), and the CIK-dependent identity
-  refreshed from the successor's submissions the detector already read (the ``enrich_identity``
-  derivation — ``master.enrich`` over ``parse_identity`` — plus the entity name). Only the CIK the detector
-  RECOMMENDED is accepted, and the click makes no network request. **Undo** restores every touched column
-  byte-for-byte (``security_cik_change``, 0049).
-
-S31 — the PREDECESSOR LINK (the same detector, ``PredecessorRow``): a member whose own submissions list a
-succession report and whose lineage names no predecessor, so its history reads from the succession date.
-
-- **Link predecessor** -> an append-only ``security_predecessor`` row (0225): the recommended CIK, or a CIK the
-  steward types when none was recommended. No master column changes and the click makes no network request;
-  the next pass's filing legs read the predecessor's filings (``securities/cik_lineage.py``). **Undo** appends
-  the inverse row.
-- **No link needed** -> an append-only ``predecessor_link_ack`` row (0234) with the steward's REQUIRED reason,
-  keyed by the security, its CIK and the newest succession accession (a new succession report reopens the row).
-  A flag, never a fix: the row grays into the quiet fold, still linkable. **Revoke** appends the inverse. The pass
-  also quiets a row by its relevance rules (``pipeline/successor_cik.py``: an old report, history already on the
-  member's own CIK) and marks a wrong-direction one; ``owed`` on each row says which are loud.
-
-Nothing runs without the operator's click; every write names the operator as its author (``basis``), runs
-in one transaction under the master row's lock, and is append-only. The read model (``price_repairs_out``)
-is consumed by ``GET /admin/status`` (``admin.py``), which stays a read: it reads the run artifacts and the
-repair log and writes nothing. Auth stays deferred project-wide.
+"""The Admin "Price feed repairs" surface: the steward ratifies what the nightly tape monitor
+found (renamed, never-priced and closed names, successor CIKs, predecessor links). Every action has
+an exact inverse (WB#1): adopt a symbol or successor CIK, set a price symbol, acknowledge an
+unpriced name, mark limited history, link a predecessor or record that none is needed. Nothing
+runs without a click, and every write names its author (``basis``). ``price_repairs_out`` feeds
+``GET /admin/status``.
 """
 
 from __future__ import annotations
@@ -145,8 +81,9 @@ from repositories.price_feed_repo import (
 
 router = APIRouter(prefix="/admin/price-feed", tags=["admin"])
 
-# A vendor symbol as an operator would type one: letters / digits plus the venue and class punctuation
-# Yahoo uses (``WNDR.TO``, ``BRK-B``, ``^GSPC``, ``EURUSD=X``). Upper-cased before it is checked or stored.
+# A vendor symbol as an operator would type one: letters / digits plus the venue and class
+# punctuation Yahoo uses (a ``.TO`` venue suffix, a ``-B`` class, a ``^`` index, a ``=X`` pair).
+# Upper-cased before it is checked or stored.
 _SYMBOL = re.compile(r"^[A-Z0-9^][A-Z0-9.\-=^]{0,23}$")
 _DEFAULT_ACK_REASON = "kept unpriced by the operator"
 _MAX_ERROR = 300
@@ -160,14 +97,14 @@ BASIS_ADOPT_CIK = "operator:adopt-cik"
 BASIS_LINK = "operator:link-predecessor"
 BASIS_LINK_TYPED = "operator:link-typed"
 BASIS_LIMITED = "operator:limited-history"
-# S31 relevance — the quiet reasons the pass may write on a predecessor-link row (``PredecessorRow.quiet_reason``)
+# the quiet reasons the pass may write on a predecessor-link row (``PredecessorRow.quiet_reason``)
 QUIET_REASONS = ("stale_report", "own_history")
 
-# A LIMITED-HISTORY mark is refused when the vendor pull that should evidence it returns MORE than this many
-# bars at the nightly range: that vendor serves a history, so the mark would be a false label (the name panel
-# would say "vendor serves no history" about a feed that has one). MEASURED 2026-10-21: SCE-PG returns exactly
-# ONE bar (the current session) under every range; 5 leaves room for a vendor that keeps a few recent sessions,
-# while any symbol with a real history at the 2y range returns hundreds. PROPOSED threshold, not a measured cut.
+# A LIMITED-HISTORY mark is refused when the vendor pull that should evidence it returns MORE than
+# this many bars at the nightly range: that vendor serves a history, so the mark would be a false
+# label (the name panel would say "vendor serves no history" about a feed that has one). 5 leaves
+# room for a vendor that keeps a few recent sessions, while a symbol with a real history at the
+# nightly range returns hundreds.
 LIMITED_HISTORY_MAX_VENDOR_BARS = 5
 
 
@@ -193,16 +130,11 @@ class _Row:
 
 
 def inventory_doc(payloads: list[dict]) -> dict | None:
-    """The stale-feed inventory this panel renders — the per-thesis CARRY-FORWARD
-    (``cron_run_log.carried_inventory``) the freshness panel and the newly-stale baseline read, so this
-    panel and the page agree: each thesis's rows from the newest LIVE, FINISHED (M1), recency-evaluated
-    pass that COVERED it (a ``--catch-up`` that skipped theses, M2, counts for the theses it covered).
-    Returned artifact-shaped (``CarriedInventory.as_doc`` — the newest such pass's payload with its
-    ``theses`` replaced by the carried entries; built in memory, never written), so every per-thesis
-    reader below walks it unchanged. Its ``rename_probe`` block is the newest pass's, with each probe row
-    taken from the newest of the passes read that probed that name (a renamed row carried from a thesis the
-    catch-up skipped keeps the probe of the pass that saw it) — the renamed ``rows`` and, the same way, the
-    never-priced ``unpriced`` rows (W4-1). ``None`` = no pass has looked yet."""
+    """The stale-feed inventory this panel renders: the per-thesis carry-forward
+    (``cron_run_log.carried_inventory``) the freshness panel also reads, so the two agree.
+    Returned artifact-shaped (``CarriedInventory.as_doc``, built in memory). In its
+    ``rename_probe`` block each ``rows`` and ``unpriced`` row comes from the newest pass that
+    probed that name. ``None`` = no pass has looked yet."""
     inv = carried_inventory(payloads, evaluated_key="tape_evaluated")
     if inv is None:
         return None
@@ -229,9 +161,9 @@ def _date(v: object) -> date | None:
 
 
 def _inventory(doc: dict) -> dict[UUID, _Row]:
-    """Every PRICE row of ``doc``'s stale inventory, deduped by security (first thesis names it; every
-    holding thesis is listed), with the vendor error the price leg got that night (a name error, or the
-    message T3 excused). Fail-open per row: a malformed row is skipped, never a raise."""
+    """Every PRICE row of ``doc``'s stale inventory, deduped by security (first thesis names it;
+    every holding thesis is listed), with the vendor error the price leg got that night (a name
+    error, or an excused message). Fail-open per row: a malformed row is skipped, never a raise."""
     rows: dict[UUID, _Row] = {}
     for t in doc.get("theses") or []:
         if not isinstance(t, dict):
@@ -281,9 +213,9 @@ def _inventory(doc: dict) -> dict[UUID, _Row]:
                         ),
                         first_thesis=str(t.get("name") or ""),
                         vendor_error=errors.get(str(sid)),
-                        # W4-2 — the Form 15 evidence (absent on an older artifact: None)
+                        # the Form 15 evidence (absent on an older artifact: None)
                         deregistered=Deregistration.from_json(s.get("deregistered")),
-                        # W6-4 — Massive.com's evidence (absent on an older artifact, or malformed: None)
+                        # Massive.com's evidence (absent on an older artifact, or malformed: None)
                         massive_ref=MassiveRef.from_json(s.get("massive_ref")),
                     )
                     rows[sid] = row
@@ -310,8 +242,8 @@ def _probe_rows(doc: dict | None) -> tuple[dict[UUID, dict], bool, str | None]:
 
 
 def _unpriced_probe_rows(doc: dict | None) -> dict[UUID, dict]:
-    """``security_id -> never-priced probe row`` (W4-1) from an artifact's ``rename_probe.unpriced`` (an
-    artifact written before W4-1 has none: every never-priced row then reads unprobed). Fail-open per row.
+    """``security_id -> never-priced probe row`` from an artifact's ``rename_probe.unpriced`` (an
+    artifact without it leaves every never-priced row unprobed). Fail-open per row.
     """
     block = (doc or {}).get("rename_probe")
     out: dict[UUID, dict] = {}
@@ -324,7 +256,7 @@ def _unpriced_probe_rows(doc: dict | None) -> dict[UUID, dict]:
 
 
 def _deregistration_out(d: Deregistration | None) -> AdminDeregistrationOut | None:
-    """W4-2 — the row's Form 15 and its 8-K events, each linked to its EDGAR index; ``item_titles`` are
+    """The row's Form 15 and its 8-K events, each linked to its EDGAR index; ``item_titles`` are
     SEC's titles for the known item codes (``Deregistration.from_json`` keeps no other code), never a word
     from the artifact or a filing."""
     if d is None:
@@ -349,9 +281,9 @@ def _deregistration_out(d: Deregistration | None) -> AdminDeregistrationOut | No
 
 
 def massive_ref_out(raw: object) -> AdminMassiveRefOut | None:
-    """W6-4 — an artifact row's ``massive_ref`` (or a parsed ``MassiveRef``) as the wire block; ``None`` for an
-    older artifact or a malformed block (``MassiveRef.from_json`` keeps only Massive.com symbols, real booleans,
-    type codes and dates)."""
+    """An artifact row's ``massive_ref`` (or a parsed ``MassiveRef``) as the wire block; ``None``
+    for an older artifact or a malformed block (``MassiveRef.from_json`` keeps only Massive.com
+    symbols, real booleans, type codes and dates)."""
     ref = raw if isinstance(raw, MassiveRef) else MassiveRef.from_json(raw)
     if ref is None:
         return None
@@ -374,16 +306,13 @@ def _candidates_out(rec: dict) -> list[AdminProbeCandidateOut]:
     ]
 
 
-# --- T7: the successor-CIK inventory -------------------------------------------------------------------
+# --- the successor-CIK inventory ------------------------------------------------------------------
 
 
 def successor_doc(payloads: list[dict]) -> dict | None:
-    """The successor-CIK inventory this panel renders — the per-thesis CARRY-FORWARD the next pass's
-    page-once diff reads (``successor_cik.carried_successors``), so this panel and the page agree: each
-    thesis's rows from the newest live, finished pass whose scan RAN and that COVERED it (a ``--catch-up``
-    that skipped theses, M2, counts for the theses it covered). Artifact-shaped (``as_doc`` — the newest
-    scanned pass's payload with the carried rows; built in memory, never written). ``None`` = no pass has
-    scanned yet."""
+    """The successor-CIK inventory this panel renders: the per-thesis carry-forward
+    (``successor_cik.carried_successors``), so this panel and the page agree. Artifact-shaped
+    (``as_doc``, built in memory). ``None`` = no pass has scanned yet."""
     inv = successor_cik.carried_successors(payloads)
     return None if inv is None else inv.as_doc()
 
@@ -507,7 +436,7 @@ def _successor_out(
     return doc, out, [_cik_change_out(c) for c in standing.values()]
 
 
-# --- S31: the predecessor-link inventory ---------------------------------------------------------------
+# --- the predecessor-link inventory ---------------------------------------------------------------
 
 
 def _link_out(link: PredecessorLink, *, ticker: str | None = None) -> AdminPredecessorLinkOut:
@@ -577,10 +506,9 @@ def _ack_accession(r: dict) -> str | None:
 def _predecessor_out(
     conn: psycopg.Connection, doc: dict | None
 ) -> tuple[list[AdminPredecessorRowOut], list[AdminPredecessorLinkOut]]:
-    """``(the pass's link rows overlaid with the LIVE link log, the LIVE "No link needed" log and the master's
-    current CIK, every standing link)``. A row whose security now has a standing link carries it as ``linked`` (the
-    click shows at once); one whose key has an active acknowledgment carries it as ``acknowledgment``. ``owed`` is
-    computed here from both overlays and the pass's ``quiet_reason``. SELECTs only."""
+    """``(the pass's link rows overlaid with the live link log, the live "No link needed" log and
+    the master's current CIK, every standing link)``. ``owed`` = no standing link, no active
+    acknowledgment and no ``quiet_reason``. SELECTs only."""
     block = (doc or {}).get("successor_cik")
     raw = (block.get("links") if isinstance(block, dict) else None) or []
     standing = predecessor_link_repo.standing_links(conn)
@@ -848,12 +776,12 @@ def price_repairs_out(conn: psycopg.Connection, payloads: list[dict]) -> AdminPr
         for m in (t.get("expected_price_misses") or [])
         if isinstance(m, dict)
     }
-    # T7 — the successor-CIK block reads its OWN inventory artifact (the newest pass whose scan ran) and the
-    # live CIK change log; independent of the price inventory above
+    # the successor-CIK block reads its OWN inventory artifact (the newest pass whose scan ran) and
+    # the live CIK change log; independent of the price inventory above
     sdoc, successor, cik_applied = _successor_out(conn, payloads)
-    # S31 — the predecessor-link rows ride the same scanned inventory; the link log is read live
+    # the predecessor-link rows ride the same scanned inventory; the link log is read live
     predecessor, predecessor_linked = _predecessor_out(conn, sdoc)
-    # 0056 — the known feed limitations (quiet), each joined to the inventory: a marked name whose tape
+    # the known feed limitations (quiet), each joined to the inventory: a marked name whose tape
     # STOPPED is still a stale row everywhere else on this page; its limitation row says so too
     limitations = [
         _limitation_out(lim, stale=inv.get(lim.security_id))
@@ -1209,7 +1137,7 @@ def revoke_acknowledgment(
     )
 
 
-# --- 0056: the known feed limitations ------------------------------------------------------------------
+# --- the known feed limitations ------------------------------------------------------------------
 
 
 def _price_target(conn: psycopg.Connection, security_id: UUID) -> tuple[str | None, str | None]:
@@ -1312,7 +1240,7 @@ def revoke_limited_history(
     return _limitation_read(conn, mark_id)
 
 
-# --- T7: the successor-CIK writes ----------------------------------------------------------------------
+# --- the successor-CIK writes ---------------------------------------------------------------------
 
 
 def _cik(raw: str) -> str:
@@ -1324,10 +1252,9 @@ def _cik(raw: str) -> str:
 
 
 def _successor_row(security_id: UUID) -> tuple[dict | None, dict | None]:
-    """``(the pass that WROTE this security's row, the row)`` from the carried inventory the panel shows —
-    the row's own pass, so an Adopt records the night that actually recommended it (a row carried across a
-    catch-up comes from an earlier pass than the newest). ``(newest scanned pass, None)`` when the security
-    has no row; ``(None, None)`` when no pass has scanned."""
+    """``(the pass that wrote this security's row, the row)`` from the carried inventory the panel
+    shows, so an Adopt records the night that recommended it. ``(newest scanned pass, None)`` when
+    the security has no row; ``(None, None)`` when no pass has scanned."""
     inv = successor_cik.carried_successors(list_run_logs(limit=20))
     if inv is None:
         return None, None
@@ -1427,7 +1354,7 @@ def undo_cik_change(
     return _cik_change_out(out, ticker=_ticker_of(conn, out.security_id))  # type: ignore[union-attr,arg-type]
 
 
-# --- S31: the predecessor-link writes ------------------------------------------------------------------
+# --- the predecessor-link writes ------------------------------------------------------------------
 
 
 def _link_row(security_id: UUID) -> tuple[dict | None, dict | None]:
@@ -1508,7 +1435,7 @@ def undo_predecessor_link(
     return _link_out(out, ticker=_ticker_of(conn, out.security_id))  # type: ignore[union-attr,arg-type]
 
 
-# --- S31 relevance: the steward's "No link needed" -------------------------------------------------------
+# --- the steward's "No link needed" -------------------------------------------------------
 
 
 @router.post("/{security_id}/no-predecessor", response_model=AdminPredecessorAckOut)

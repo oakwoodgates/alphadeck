@@ -1,9 +1,7 @@
-"""The Idea Timeline dashboard's API (``docs/dashboards/idea-timeline.md``): one GET, a "now" view of each live
-card's recorded state over time. It READS the live cards (``thesis_repo.list_all``, archived excluded by its
-default) and three plain SELECTs over the live ids (the ``calls`` rows without their card blob, the latest
-row's two clocks, the logged decisions), then hands them to the pure compute
-in ``dashboards/idea_timeline.py`` with ``today = market_today()``. Its wire models live here, not in
-``app/schemas_api.py`` (``docs/DASHBOARDS.md`` rule 8), so cutting the dashboard deletes cleanly."""
+"""The Idea Timeline dashboard's API (``docs/dashboards/idea-timeline.md``): one GET, a today
+view of each live card's recorded state over time. It reads the live cards, their ``calls``
+rows, the latest row's two clocks and the logged decisions, then hands them to the pure
+compute in ``dashboards/idea_timeline.py`` with ``today = market_today()``."""
 
 from __future__ import annotations
 

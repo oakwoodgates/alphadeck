@@ -1,39 +1,10 @@
-"""The Admin "Run daily now" pass, BOUNDED like the sidecar's (C2) — one value, one way to end it.
+"""The Admin "Run daily now" pass, bounded by the same timeout as the cron sidecar's.
 
-THE GAP. The cron sidecar runs every ``pipeline.daily`` pass under ``timeout -k 60 "$RUN_TIMEOUT_S"``
-(``scripts/daily_cron.sh``, default 5400 s): a hung pass is stopped, its process dies, Postgres ends its
-session and so releases the call-of-record lock (``pipeline/run_lock.py`` — a session-level advisory lock),
-and the start artifact it left reads "did not finish" on Admin. The Admin button ran the SAME pass in a
-thread of the backend process with no bound at all: a run past 90 minutes read "did not finish" until it
-landed, and a HUNG one held the run lock — and so blocked every later nightly pass — for as long as the
-backend lived. A Python thread cannot be stopped from outside, so the bound needs a process boundary.
-
-WHAT THIS DOES. ``run_admin_pass`` runs the pass in a CHILD PROCESS (``spawn`` — a fresh interpreter, never
-a fork of the threaded server) and waits at most ``Settings.cron_run_timeout_s`` — the backend's mirror of
-the sidecar's ``RUN_TIMEOUT_S``, both set by compose from the one host variable
-``ALPHADECK_CRON_RUN_TIMEOUT_S`` (pinned equal by ``tests/pipeline/test_killed_runs.py``). Past it, the
-child is ended the way ``timeout -k 60`` ends the sidecar's: SIGTERM, then SIGKILL after ``KILL_GRACE_S``.
-Then, because this parent outlives the child (the sidecar's shell has no Python to do it):
-
-- the pass's START artifact (M1, written by the child the moment it held the lock) is re-marked
-  ``crashed`` with the reason (``cron_run_log.mark_run_crashed`` — only while it still reads
-  ``running``), so Admin alarms on it at once with the words "ran past the run timeout";
-- ONE crash page goes out through the notifier (H3's ``HealthEvent.crashed``), as a crash inside the pass
-  would have sent;
-- the job fails visibly with the same words.
-
-The run lock needs no step: the child's death closed its connection, and Postgres released the lock with
-the session. A child that dies on its own before finishing (the OOM killer) is handled the same way, with
-its exit code as the reason. A pass that raises INSIDE the child already paged and marked itself crashed
-(``run_daily_pass``'s H3 path), so the parent only reports it.
-
-THE PROTOCOL (child → parent, one pipe): ``("started", started_at, asof)`` the moment the start artifact
-is written (``run_daily_pass(on_started=...)``), then exactly one of ``("done", payload)`` — the run payload
-``build_run_payload`` makes, so the poll shows the same numbers as the artifact — ``("refused", holder)``
-(another process holds the lock: ``PassAlreadyRunning``) or ``("failed", type, message)``.
-
-The child's output goes to the backend's stdout as before (inherited), so ``docker logs`` still carries
-the pass. Imports here stay light: the child imports only this module and the pass body it runs.
+A thread cannot be stopped, so the pass runs in a spawned child, waited on for at most
+``Settings.cron_run_timeout_s``, then sent SIGTERM and SIGKILL after ``KILL_GRACE_S``. On a timeout
+or early death, the parent marks the start artifact crashed, pages once and fails the job. The child
+sends ``("started", started_at, asof)``, then one of ``("done", payload)``, ``("refused", holder)``
+or ``("failed", type, message)``.
 """
 
 from __future__ import annotations

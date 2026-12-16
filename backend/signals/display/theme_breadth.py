@@ -1,17 +1,9 @@
-"""Theme-breadth thrust (§1.1) — a THESIS-LEVEL, DISPLAY-only reading of basket participation.
+"""Theme-breadth thrust: a thesis-level, display-only reading of basket participation.
 
-Breadth = the share of RESOLVED basket members whose latest close sits at/above their 50-day SMA. The
-"thrust" is the loud state (#7): breadth has crossed a majority AND surged versus 20 trading days ago
-— the theme turning up together. DISPLAY-only, exactly like ``signals.display.sma``: a computed read
-beside the call, never a ``SignalEvent`` — no role, it cannot fire / arm / veto / grade (#4), and it is
-never persisted (compute-on-read). Distinct from the per-name display members: it is a THESIS-level
-aggregate over the WHOLE basket, so it runs off a list of member close-series rather than one security
-— it is deliberately NOT in the per-security display registry.
-
-#9: a member with too little history to compute BOTH readings is SHOWN-not-counted — surfaced in the
-member counts, never silently dropped and never fabricated as a false "below". Dials are named module
-constants surfaced in ``basis.params`` (the display-seam convention), never ``CallConfig`` call dials —
-§1.1 is display-first, so its thresholds do not live on the trust-validated call-engine dial set.
+Breadth is the share of resolved members whose latest close sits at or above their 50-day SMA. The
+thrust, the loud state (invariant 7), is a majority above the line and a surge versus 20 trading
+bars ago. Display-only, never a call input; not in the per-security registry. A member too thin for
+both readings is shown, not counted (invariant 9).
 """
 
 from __future__ import annotations
@@ -176,11 +168,9 @@ def _headline(
 
 
 def member_closes(pit: DisplayPointInTimeData, security_id: UUID) -> list[float]:
-    """ONE member's ascending close series as the breadth reads it: its bars over ``LOOKBACK_DAYS`` through
-    the point-in-time view (as-of capped on ``pit.asof`` — the no-lookahead boundary, #1), a bar with no
-    close left out. A member with no bars is an empty series (``compute`` shows it, never counts it, #9).
-    THE one definition of "a member's closes": ``breadth_for`` builds its series with it, and a reader that
-    reads each member once and computes per basket (the dashboards' ``dashboards.breadth``) calls it too.
+    """One member's ascending closes over ``LOOKBACK_DAYS`` through the point-in-time view, a bar
+    with no close left out; empty when it has no bars. The one definition of a member's closes for
+    breadth.
     """
     return [
         float(b["close"])

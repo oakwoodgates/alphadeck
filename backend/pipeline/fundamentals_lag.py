@@ -1,29 +1,10 @@
-"""The "fundamentals not current" reading (data hygiene, 2026-10-24): SEC's own data is behind a filed report.
+"""The "fundamentals not current" reading: SEC's own companyfacts is behind a filed report.
 
-A company files its 10-Q, and SEC's companyfacts — the one source our fundamentals (and the revenue trigger)
-read — still lacks it weeks later. MEASURED 2026-10-24 on prod's cached EDGAR copy (1,026 companies with a
-cached companyfacts): 36 (SRE, AEP, DUK, GD, PYPL, CDNS, NXPI, BIIB, ...) whose latest 10-Q is in no companyfacts
-row — 35 of them the Q2 report filed late July / August, RBOT its Q1 — although our cached copy was fetched 58 to
-177 days after the filing. That is an UPSTREAM lag (SEC's data is behind, not ours), so it is a quiet data flag
-that says why, and it clears on its own when SEC catches up.
-
-THE RULE (pure: ``judge``), per company, over two files already on disk — the cached ``submissions`` index and
-the cached ``companyfacts`` document (no SEC request, ever):
-
-1. the company's latest 10-Q / 10-K by filing date (``PERIODIC``; an amendment is not "the latest report");
-2. filed at least ``MIN_AGE_DAYS`` before the view's day (SEC's XBRL processing takes hours to days);
-3. our cached companyfacts was written at least ``ACCEPTANCE_GRACE_S`` after that filing was accepted —
-   otherwise it is OUR copy that may be behind, which the nightly's filing gate re-pulls on its own
-   (``ingest/edgar/companyfacts_gate.py``, the same grace), and the sentence "isn't in SEC's data" could be
-   false;
-4. no carried 10-Q / 10-K or amendment (any companyfacts row with its accession number) covers that report's
-   period or a later one. An amendment counts: a 10-Q/A SEC carries for the same period means SEC's data is
-   current (BWXT, QMLS, VTIX — MEASURED).
-
-Nothing here judges a company whose companyfacts is not cached (no file says nothing about SEC). The reader
-reads the files by their accession numbers as BYTES (``"<accession>"`` occurs in a companyfacts document only
-as a row's ``accn``), and memoizes each file's answers by its (mtime, size), so a cached document is read
-again only after the nightly re-pulled it. Display-only: nothing on the call path imports this module.
+An upstream lag, so a quiet data flag that clears when SEC catches up. ``judge`` (pure) flags a
+company when its latest 10-Q / 10-K is at least ``MIN_AGE_DAYS`` old, our cached companyfacts was
+written at least ``ACCEPTANCE_GRACE_S`` after its acceptance, and no carried report or amendment
+covers its period or a later one. Reads only the cached submissions and companyfacts files, never
+SEC. Display-only.
 """
 
 from __future__ import annotations
@@ -210,11 +191,9 @@ def _cached_filings(path: Path) -> list[PeriodicFiling] | None:
 
 
 def _carried(path: Path, sig: tuple[int, int]) -> Callable[[str], bool]:
-    """ "Does this companyfacts document hold a row from ``accession``?" — answered from the file's bytes,
-    memoized per file version. The file is MAPPED, not read: ``find`` stops at the first match, and a
-    company's newest filings sit in its first concept's newest rows near the top of the document, so a carried
-    report costs a few pages; only a report SEC does not carry scans the whole file. An unreadable file
-    answers ``False`` (no claim either way is made from it: ``read_lag`` only flags on a real scan).
+    """ "Does this companyfacts document hold a row from ``accession``?", answered from the file's
+    mapped bytes and memoized per file version. An unreadable file raises ``_Unreadable``, so
+    ``read_lag`` flags only on a real scan.
     """
     key = str(path)
 

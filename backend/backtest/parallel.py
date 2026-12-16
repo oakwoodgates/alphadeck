@@ -1,25 +1,9 @@
-"""PER-THESIS PARALLELISM over one frozen mirror.
+"""Per-thesis parallel replay over one frozen mirror.
 
-The theses are independent: each replays its own basket against the same Parquet files and writes nothing.
-So the sweep fans out by thesis, N worker processes over the SAME mirror directory, and the results are
-reassembled in a deterministic order.
-
-**Why processes and not threads.** The work is CPU-bound Python — the detector pass and the assembler —
-under the GIL, so threads would serialize exactly the part worth parallelizing. DuckDB is opened
-per-worker over read-only Parquet, which is what makes a shared mirror safe: nothing is written, so there
-is no coordination to get wrong.
-
-**Where this sits in the cost picture, honestly.** B5a's PIT port was the 25x; this is the multiple after
-it, and it is bounded by the LARGEST thesis rather than by the worker count — a 196-name basket over a
-year is ~7 min on its own, so six workers over twelve theses converge on that, not on one twelfth of the
-total. Sharding a large thesis by member would lift that ceiling, but it cannot be done by splitting this
-loop: `assemble_call` needs EVERY member's events to rank a basket and pick a headline, so a member-shard
-worker would have to return events rather than snapshots and be re-joined before assembly. That is a real
-change to the seam, not a tuning knob, so it is deliberately not attempted here.
-
-**Determinism is the acceptance test, not a nice-to-have.** A run is an addressable artifact that a
-promotion cites, so `--workers N` must produce byte-identical episodes to `--workers 1`. Results are keyed
-by thesis id and reassembled in the caller's order, never in completion order.
+Each thesis replays independently in its own process (the work is CPU-bound Python), opening DuckDB
+read-only over the shared Parquet mirror. Wall clock is bounded by the largest thesis, since
+``assemble_call`` needs every member of a basket. Results are reassembled in the caller's order, so
+``--workers N`` produces the same episodes as ``--workers 1``.
 """
 
 from __future__ import annotations
@@ -134,9 +118,8 @@ def replay_all_parallel(
             str(tenant_id),
             known_at_mode,
         )
-        # BIGGEST FIRST. The wall clock is the longest single thesis, so starting the 196-name basket last
-        # would leave five idle workers waiting on it. Longest-processing-time-first is the standard
-        # scheduling heuristic and costs nothing here, since basket size is already in hand.
+        # Biggest basket first: the wall clock is the longest single thesis, so starting it last
+        # would leave the other workers idle waiting on it.
         for t in sorted(theses, key=lambda t: len(t.basket), reverse=True)
     ]
 

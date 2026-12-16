@@ -1,20 +1,8 @@
-"""Shared Names (``docs/dashboards/shared-names.md``): the companies that sit on more than one live card, and
-which cards share them. A "now" view: today's baskets on the live (unarchived) cards.
-
-PURE: ``shared_names(theses, names, counting_only=...)`` takes the cards as loaded (``thesis_repo.list_all``)
-and the master's company names, and returns the whole payload; the router only reads and calls it. Display
-only: nothing here feeds a call, scores an idea or writes anything (``docs/DASHBOARDS.md`` rule 1).
-
-The rules, in one place:
-- A company is matched by ``security_id``. A basket row with no resolved security is COUNTED
-  (``unresolved_rows``), never silently dropped (rule 5 / invariant #9).
-- A company with several rows on one card (several links) counts ONCE for that card; its links are listed
-  together on that card's chip.
-- A Context / Bench membership (``is_silent``) is included by default and tagged on its chip. With
-  ``counting_only`` those rows are dropped BEFORE both sections are computed (and counted as left out).
-- "Opposite sides": the company COUNTS on one card (any non-silent row there) and carries the context role
-  ``counter_case`` on a DIFFERENT card.
-- Sorts are neutral and computed: companies by most cards, then ticker; pairs by most shared, then card names.
+"""Shared Names (``docs/dashboards/shared-names.md``): the companies on more than one live card, and
+which cards share them, from today's baskets. Companies match by ``security_id``; an unresolved row
+is counted, never dropped (invariant #9). A company counts once per card. ``counting_only`` drops
+Context and Bench rows before both sections are computed. "Opposite sides": a company that counts on
+one card and is a ``counter_case`` on another. ``shared_names`` is pure. Display only.
 """
 
 from __future__ import annotations

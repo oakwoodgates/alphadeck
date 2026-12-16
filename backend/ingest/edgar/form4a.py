@@ -1,29 +1,10 @@
-"""Form 4/A — the AMENDMENT leg (R8-A): parse an amended ownership document, store it AS FILED, and link it to
-the original Form 4 it amends (``domain.insider_amendments`` holds the pure rules; this module is the I/O).
+"""Form 4/A, the AMENDMENT leg: store an amended ownership document AS FILED and link it to the Form
+4 it amends (``domain.insider_amendments`` holds the pure rules; this module is the I/O).
 
-An amendment is never written into ``fact_insider_txn``: its rows would land BESIDE the original's (the
-natural key carries the accession), so a clerical 4/A would double-count and a zero-row void would remove
-nothing. It is stored in ``insider_amendment`` (the filing as filed: owners, ``dateOfOriginalSubmission``,
-remarks, footnotes, its Table I rows) with an append-only ``insider_amendment_link`` naming the original(s),
-the link method, the disposition and the system status, both stamped in the caller's transaction (one
-``recorded_at``). Every as-of read of ``fact_insider_txn`` resolves the stored rows against them
-(``db.insider_resolution`` / ``replay.pit``) — so nothing about a past replay moves: a link recorded tonight
-is invisible to a read pinned before tonight.
-
-Two screens, both deterministic over the filing itself:
-
-- **The other-issuer screen** — the XML's ``issuerCik`` is not the member's CIK: the member was the
-  REPORTING OWNER of another company's stock. Not this security's insider flow, never stored; returned as a
-  ``form4_other_issuer`` skip (Q18 — known skips are counted, not re-printed). The same screen guards the
-  Form 4 leg (``ingest_form4(member_cik=...)``).
-- **The transaction-date sanity bound** (P1) — the Form 4 leg's rule, imported (``filing_held_rows``), so an
-  amended row whose date cannot be true is refused by the SAME rule as an original one: kept out of the
-  amendment record, never clamped (#3), and — since migration 0082 — HELD in ``insider_txn_hold`` with form
-  ``'4/A'`` and printed in full once. Applying a held 4/A row is not built.
-
-The linker reads an original's HELD Form 4 rows too (rule ``2026-11-amendment-linker-sees-held-rows``,
-``stored_rows_by_accession``): a 4/A that corrects only the held row of a filing is a matched replacement of that
-row, never a whole correction of the filing's other, real rows.
+An amendment never enters ``fact_insider_txn``, where its rows would double-count. It is stored in
+``insider_amendment`` with an append-only link; as-of reads resolve stored rows against them. A
+filing about another issuer is skipped; a row the Form 4 sanity bound refuses is HELD with form
+``'4/A'``.
 """
 
 from __future__ import annotations
@@ -89,15 +70,10 @@ AMENDMENT_FORM = "4/A"
 def form4_leg_filings(
     submissions: Mapping[str, Any], *, filed_since: date | None = None
 ) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
-    """THE ONE RULE for which filing documents the Form 4 leg reads — ``(originals, amendments)`` — shared by
-    the leg itself (``pipeline.ingest_thesis._form4_leg``) and the fetch-ahead that pre-fetches them
-    (``pipeline.fetch_ahead``), so the two can never read different documents.
-
-    The normal walk (``filed_since`` None): every Form 4 and every Form 4/A in the submissions index. X1 — a
-    name still ONBOARDING (``filed_since`` set): only the Form 4s filed on/after that date
-    (``submissions.filed_on_or_after``) and NO 4/A at all — a 4/A links to the original it amends, which may be
-    older than the window and so not stored yet; the onboarding job's full walk stores the originals, then the
-    4/As, in order. The caller still skips the accessions it has already stored."""
+    """THE ONE RULE for which documents the Form 4 leg reads: ``(originals, amendments)``, shared
+    with its fetch-ahead. ``filed_since`` None: every Form 4 and 4/A. Set: only Form 4s filed on
+    or after it and no 4/A, since a 4/A's original may be older than the window and not stored
+    yet."""
     subs = dict(submissions)
     originals = filed_on_or_after(form4_filings(subs), filed_since)
     amendments = [] if filed_since is not None else filings_of(subs, AMENDMENT_FORM)
@@ -161,7 +137,7 @@ def pick_decision_values(
     signal_codes: Collection[str],
     via: str,
 ) -> dict[str, Any]:
-    """Rule 2b — the SYSTEM's ``link`` decision for an ambiguous amendment (basis ``system:sole-match``): the
+    """The SYSTEM's ``link`` decision for an ambiguous amendment (basis ``system:sole-match``): the
     candidate it picked, the disposition against it (stored on the decision, exactly like the operator's link —
     a read never recomputes it), and the evidence (each candidate's matched-row count)."""
     return {
@@ -226,10 +202,10 @@ def write_pick(
     via: str,
     recorded_at: datetime | None = None,
 ) -> int:
-    """Rule 2b — append the SYSTEM's pick (its ``link`` decision) and, when it resolves one, the system's decision
-    against the picked filing (``system_decision_values`` — the ingest's own shape), both at ONE ``recorded_at``
-    (``now()`` unless given). The ingest's write (in the link's transaction) and the nightly sweep's. Returns
-    the decisions appended (1 or 2)."""
+    """Append the SYSTEM's pick (its ``link`` decision) and, when it resolves one, the system's
+    decision against the picked filing (``system_decision_values`` — the ingest's own shape),
+    both at ONE ``recorded_at`` (``now()`` unless given). The ingest's write (in the link's
+    transaction) and the nightly sweep's. Returns the decisions appended (1 or 2)."""
     common: dict[str, Any] = {"tenant": tenant_id, "sid": security_id, "acc": accession}
     stamp = "%(rec)s" if recorded_at is not None else "now()"
     if recorded_at is not None:
@@ -275,10 +251,10 @@ def system_decision_values(
     replaced_rows: Collection[str] | None = None,
     action: str = "apply",
 ) -> dict[str, Any]:
-    """One SYSTEM ``apply`` decision's columns (the ingest's and the sweep's — one shape): append-only and
-    undoable on Admin like any decision. ``via`` names the writer (``ingest`` / ``sweep``); ``replaced_rows``
-    (R8-B) = the original rows a MATCHED disposition accounts for (``domain.insider_amendments.match_rows``) —
-    only those are replaced; ``None`` for a disposition that does not match rows."""
+    """One SYSTEM decision's columns (the ingest's and the sweep's, one shape); ``action``
+    defaults to ``apply``. ``via`` names the writer (``ingest`` / ``sweep``); ``replaced_rows`` =
+    the original rows a MATCHED disposition accounts for (only those are replaced); ``None`` when
+    it does not match rows."""
     return {
         "tenant_id": tenant_id,
         "security_id": security_id,
@@ -298,9 +274,9 @@ def link_detail(
     rejected: int,
     extra: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """A link row's ``detail`` (the cascade's reading, shown on Admin): the why, the system's judgment, and —
-    since the R8 linker fix — the candidates refused as made public after the amendment and whether the row
-    tie-break settled an ambiguous set."""
+    """A link row's ``detail`` (the cascade's reading, shown on Admin): the why, the system's
+    judgment, the candidates refused as made public after the amendment, whether the row
+    tie-break settled an ambiguous set, and any sole-match pick."""
     return {
         "why": link.why,
         "rejected_rows": rejected,
@@ -312,7 +288,7 @@ def link_detail(
         "signal_codes": sorted(signal_codes),
         "excluded_later": list(link.excluded_later),
         "tie_break": link.tie_break,
-        # rule 2b — the system's pick for an ambiguous link (recorded as decisions beside it — ``write_pick``)
+        # the system's pick for an ambiguous link (recorded as decisions beside it — ``write_pick``)
         **(
             {"sole_match": {"target": link.pick.target, "coverage": dict(link.pick.coverage)}}
             if link.pick is not None
@@ -336,11 +312,9 @@ def write_link(
     recorded_at: datetime | None = None,
     extra_detail: Mapping[str, Any] | None = None,
 ) -> int:
-    """Append one amendment's LINK and — when the system resolves it (R8-B) — the system's decision, in the
-    caller's transaction, all at ONE ``recorded_at`` (``now()`` unless given). An AMBIGUOUS link rule 2b settles
-    (``link.pick``) carries the system's pick instead (``write_pick`` — its ``link`` decision and its resolution
-    against the picked filing), so a new 4/A it settles is never owed, not even for a night. The ingest's write
-    and the re-link's (``repositories.insider_amendment_repo.relink``) — one shape. Returns the decisions
+    """Append one amendment's LINK and, when the system resolves it, the system's decision, in
+    the caller's transaction at ONE ``recorded_at`` (``now()`` unless given). An ambiguous link
+    with a sole-match pick writes the pick instead (``write_pick``). Returns the decisions
     appended (0, 1 or 2)."""
     common: dict[str, Any] = {"tenant": tenant_id, "sid": security_id, "acc": accession}
     stamp = "%(rec)s" if recorded_at is not None else "now()"
@@ -415,11 +389,9 @@ def _opt_date(raw: str | None) -> date | None:
 
 
 def parse_form4a(xml: str) -> ParsedAmendment:
-    """Parse a 4/A ownership document. The rows reuse ``parse_form4`` (the same per-row fields a stored
-    Form 4 row has); the amendment header adds EVERY reporting owner (a joint filing names several — the
-    linker matches any of them), ``dateOfOriginalSubmission`` (the original's FILING date — the link key),
-    ``periodOfReport``, the remarks and the footnotes (the evidence the Admin panel shows), and the count of
-    derivative transactions (display: a zero-row amendment whose change is in Table II)."""
+    """Parse a 4/A ownership document. The rows reuse ``parse_form4``; the header adds EVERY
+    reporting owner, ``dateOfOriginalSubmission`` (the original's filing date, the link key),
+    ``periodOfReport``, the remarks, the footnotes and the count of derivative transactions."""
     root = ET.fromstring(xml)
     owners = tuple(
         (
@@ -463,16 +435,9 @@ def stored_rows_by_accession(
     tenant_id: UUID = DEFAULT_TENANT_ID,
     with_holds: bool = True,
 ) -> dict[str, list[dict[str, Any]]]:
-    """THE LINKER'S VIEW of one security's Form 4 filings: every STORED Form 4 row — the latest version per
-    natural key, no time gate (the linker compares against what is held now) — grouped by accession, AND (rule
-    ``2026-11-amendment-linker-sees-held-rows``) every HELD Form 4 row (``insider_txn_hold``, form '4') as a row
-    of its filing, marked held, carrying the hold's parsed values and no date
-    (``domain.insider_amendments.with_held_rows``: a stored row that also has a hold is ONE row, the held one; a
-    filing whose every row is held is still listed). The amendment's link is computed against the FULL rows
-    here, never against a windowed as-of read, and stored; a read applies it.
-
-    ``with_holds=False`` = the stored rows alone — the view every link was computed on before the rule (the
-    re-link reads it to tell a link the held rows change from drift).
+    """THE LINKER'S VIEW of one security's Form 4 filings, grouped by accession: every STORED row
+    (latest version per natural key, no time gate) plus every HELD Form 4 row as a row of its filing
+    (``domain.insider_amendments.with_held_rows``). ``with_holds=False`` = the stored rows alone.
     """
     with conn.cursor() as cur:
         cur.execute(
@@ -488,8 +453,8 @@ def stored_rows_by_accession(
             out.setdefault(r["accession"], []).append(r)
         holds: list[dict[str, Any]] = []
         if with_holds:
-            # ``accepted`` RESOLVED (rule 2026-11-held-row-reads-its-filings-acceptance: the hold's own,
-            # else its filing's stored one — ``db.public_clock.hold_accepted_sql``)
+            # ``accepted`` RESOLVED: the hold's own, else its filing's stored one
+            # (``db.public_clock.hold_accepted_sql``)
             cur.execute(
                 sql.SQL(
                     'SELECT h.accession, h.txn_seq, h.form, h."row", {acc} AS accepted '
@@ -547,29 +512,10 @@ def ingest_form4a(
     signal_codes: Collection[str] | None = None,
     accepted_by_accession: Mapping[str, datetime] | None = None,
 ) -> AmendmentIngest:
-    """Parse one 4/A, screen it, link it against the security's stored Form 4 rows and append the filing +
-    its link (the caller owns the transaction — every row shares its ``now()``). ``stored`` may be passed in
-    (the leg loads it once per security); else it is read here.
-
-    THE FILER'S CORRECTION, APPLIED (R8-B, 2026-10-20): an amendment the linker resolves to a definite original
-    is applied HERE, in the same transaction as its link (one ``recorded_at`` — a new 4/A is never pending): an
-    append-only ``apply`` decision whose basis is ``system:no-signal-effect`` when it changes no row a call
-    signal reads (``signal_codes``, default derived from the registered detectors — ``signals.horizons
-    .insider_signal_codes``), else ``system:filer-correction``. A partial / consolidation / addition /
-    restatement / field change carries its ROW MATCH (``replaced_rows`` — the original rows it accounts for;
-    every other original row stands). A zero-row 4/A is read by the filer's words (``void_reading``): it is
-    applied only when it retracts a single-trade original; otherwise the system records a ``keep`` (basis
-    ``system:no-retraction`` — the original stands — or ``system:held`` — owed to the operator). Undoable on
-    Admin. An ambiguous link rule 2b settles (every row the 4/A reports matches one candidate by shares + price,
-    and no other — ``domain.insider_amendments.system_pick``) records the SYSTEM's pick: a ``link`` decision
-    (``system:sole-match``) and the system's decision against the picked filing, undone together on Admin. Any
-    other ambiguous link, and a match neither shape nor words resolve, write no decision — they wait for the
-    operator (or read as historical).
-
-    ``accepted_by_accession`` (the R8 linker fix) = each Form 4's SEC acceptance from the SAME submissions index
-    as ``filed_by_accession`` and this 4/A's own ``accepted`` — the order test refuses a candidate made public
-    after the amendment (``domain.insider_amendments.made_public_after``); without it only the filing dates
-    order them (a same-day pair is then not told apart)."""
+    """Parse one 4/A, screen it, link it against the security's stored Form 4 rows and append the
+    filing, its link and any system decision (``write_link``) in the caller's transaction.
+    ``stored`` is read here when not passed. ``accepted_by_accession`` lets the linker refuse a
+    candidate made public after the amendment; without it only filing dates order them."""
     if signal_codes is None:
         signal_codes = default_signal_codes()
     parsed = parse_form4a(xml)
@@ -578,11 +524,9 @@ def ingest_form4a(
         return AmendmentIngest(accession=accession, other_issuer=True, issuer_cik=parsed.issuer_cik)
     rows: list[dict[str, Any]] = []
     rejected = 0
-    # the rows the sanity bound refuses (``{txn_seq: reason code}`` — the Form 4 leg's own reading). They stay
-    # out of the amendment record exactly as before; since migration 0082 each is also HELD
-    # (``insider_txn_hold``, form '4/A'), written below beside the record so a filing skipped on a tolerated
-    # error leaves no hold behind. Applying a held 4/A row is not built.
-    # (since rule 2026-11-insider-rows-dated-after-filing also a row dated after the 4/A's own filing)
+    # the rows the sanity bound refuses (``{txn_seq: reason code}``, the Form 4 leg's own reading).
+    # They stay out of the amendment record and are HELD (form '4/A'), written below beside the
+    # record.
     to_hold = filing_held_rows(parsed.rows, accession, xml, accepted)
     evidence = hold_evidence(xml) if to_hold else HoldEvidence(None, None, ())
     for r in parsed.rows:
@@ -646,9 +590,9 @@ def ingest_form4a(
             via="ingest",
             recorded_at=recorded_at,
         )
-    # the held rows, in the same transaction as the record and its link. Printed only when the row is NEW to
-    # the hold table (a 4/A is stored once, so that is its one print). No change stamp: no dashboard or signal
-    # reads the hold table yet.
+    # the held rows, in the same transaction as the record and its link. Printed only when the row
+    # is NEW to the hold table (a 4/A is stored once, so that is its one print). No change stamp:
+    # the read never applies a held 4/A row.
     for r in parsed.rows:
         seq = r["txn_seq"]
         if r.get("txn_date") is None or seq not in to_hold:
@@ -690,8 +634,8 @@ class AmendmentLegResult:
 
     @property
     def pending(self) -> int:
-        """Stored tonight and NOT settled by the system (an ambiguous link rule 2b does not settle, or an
-        unresolved row match — R8-B)."""
+        """Stored tonight and NOT settled by the system (an ambiguous link with no settling pick,
+        or an unresolved row match)."""
         return sum(
             1
             for a in self.stored
@@ -702,12 +646,10 @@ class AmendmentLegResult:
 
 
 def accepted_times(filings: Collection[Mapping[str, str]]) -> dict[str, datetime]:
-    """``accession -> SEC acceptance`` from enumerated submissions rows (``filings_of``'s shape) — the SAME
-    source as the amendment's own ``accepted`` (the R8 linker fix's order test,
-    ``domain.insider_amendments.made_public_after``). Request-free: only a listed time the acceptance clock
-    TRUSTS (on its filing date, within EDGAR's hours — ``ingest.edgar.acceptance.trusted_listed``) is kept; an
-    unparseable or untrusted one is left out, so the order test falls back to the filing dates (unknown = keep
-    the candidate, #9) rather than refusing a real original on a time SEC's list pushed past midnight.
+    """``accession -> SEC acceptance`` from enumerated submissions rows (``filings_of``'s shape),
+    with no request. Only a listed time ``ingest.edgar.acceptance.trusted_listed`` trusts is kept;
+    an untrusted one is left out, so the linker's order test falls back to filing dates rather than
+    refuse a real original.
     """
     out: dict[str, datetime] = {}
     for f in filings:
@@ -742,20 +684,11 @@ def ingest_amendments(
     signal_codes: Collection[str] | None = None,
     acceptance: AcceptanceTally | None = None,
 ) -> tuple[AmendmentLegResult, tuple[IngestSkip, ...]]:
-    """The 4/A leg for one security: every 4/A in its submissions feed not already stored is fetched (the
-    immutable ``forms/`` cache — a re-run costs no request), parsed, screened, linked and stored. Returns the
-    outcome and the Q18 skip records (``form4_other_issuer`` for a filing about another company,
-    ``form4_unparseable`` for one whose fetch/parse failed — ``tolerable`` decides which errors are ONE
-    filing's, exactly the Form 4 leg's ``_tolerable_filing_error``; anything else raises).
-
-    Runs AFTER the Form 4 leg, so a 4/A and the original it amends that arrive the same night link against
-    each other. The original's filing date comes from the SAME submissions document (``filings_of(subs,
-    "4")`` — what ``dateOfOriginalSubmission`` names). Oldest first, so an amendment of an amendment is
-    linked in filing order.
-
-    Each 4/A's own ``accepted`` (the record's, its link's, and so its system decision's public instant) is the
-    acceptance clock's (``ingest.edgar.acceptance``): the listed time when it agrees with the filing date,
-    else the filing's header, else the end of the filing date — counted on ``acceptance`` when given.
+    """The 4/A leg for one security: every 4/A in its submissions feed not already stored is
+    fetched, parsed, screened, linked and stored, oldest first. Returns the outcome and the skip
+    records (``form4_other_issuer``, ``form4_unparseable``); ``tolerable`` decides which errors are
+    one filing's, anything else raises. Run after the Form 4 leg, so same-night originals are stored
+    before linking.
     """
     result = AmendmentLegResult()
     skips: list[IngestSkip] = []
@@ -768,7 +701,7 @@ def ingest_amendments(
         return result, ()
     originals = filings_of(dict(submissions), "4")
     filed_by = filed_dates(originals)
-    accepted_by = accepted_times(originals)  # the R8 linker fix's order test reads the SAME index
+    accepted_by = accepted_times(originals)  # the linker's order test reads the SAME index
     # the stored Form 4 rows, read ONCE (the Form 4 leg above already appended tonight's originals)
     held = stored_rows_by_accession(conn, security_id, tenant_id=tenant_id)
     codes = frozenset(signal_codes) if signal_codes is not None else default_signal_codes()

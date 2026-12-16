@@ -1,16 +1,10 @@
-"""The fund launch radar's scan (docs/FUND_RADAR.md) — find new fund filings on the EDGAR daily index the night
-they go public, read each one's header, and store FACTS ONLY (the filing, one row per fund series, the symbols
-the two symbol files show). Stages and card matches are derived when read (``fund_stage`` / ``fund_match``).
+"""The fund launch radar's scan: find new fund filings on the EDGAR daily index the night they go
+public and store facts only. Stages and card matches are derived on read.
 
-Deterministic end-to-end (#3): forms, header tags, two symbol files — no LLM. Fail-visible (#9): an unreadable
-header goes on the result's ``errors`` and nothing is stored for it, so the next night's catch-up window
-retries it. Never imports ``calls/`` — a fund filing is a tape and a display, not a trigger.
-
-Dates (#1, the public clock): a private-to-public filing counts from the day SEC RELEASED it (the header's
-first line), never from its old acceptance; otherwise from the night of its ``ACCEPTANCE-DATETIME`` (an 18:00
-acceptance counts that evening, though SEC dates it the next business day); with no acceptance, the filing
-date. Neither symbol file carries a date, so each symbol counts from the night WE first saw it, and a backfill
-can only mark tonight.
+Deterministic, no LLM (invariant #3). An unreadable header goes on ``errors`` and is retried next
+night (invariant #9). A private-to-public filing counts from SEC's release, otherwise from its
+acceptance night, else its filing date (invariant #1). Each symbol counts from the night we first
+saw it.
 """
 
 from __future__ import annotations
@@ -246,13 +240,12 @@ def run_fund_radar(
     symbol_night: date | None = None,
     nasdaq_fetch: Callable[[str], str] | None = None,
 ) -> FundRadarResult:
-    """One radar pass: scan the daily indexes for ``days`` days ending at ``until`` (default today), read each
-    fund filing's header, store the facts, then (``symbol_files``) record the symbols the SEC ticker file and
-    the Nasdaq directory show for the series we hold. Idempotent over a re-scan (append-only if-changed).
+    """One radar pass: scan the daily indexes for ``days`` days ending at ``until``, store each fund
+    filing's header facts, then record the symbols the two symbol files show. Idempotent over a
+    re-scan.
 
-    ``symbol_files=False`` is the backfill's day-by-day pass: neither symbol file is dated, so a backfill marks
-    them once, tonight (``run_symbol_legs``), never once per replayed day. ``nasdaq_fetch`` is the Nasdaq files'
-    HTTP seam (tests inject one); by default a live run uses the polite GET and a no-live run reads nothing.
+    ``symbol_files=False`` is the backfill's day-by-day pass: neither symbol file is dated, so a
+    backfill marks them once, tonight. ``nasdaq_fetch`` is the Nasdaq HTTP seam.
     """
     client = edgar_client or EdgarClient(
         allow_live=allow_live, user_agent=user_agent, cache_ttl_s=RECURRING_CACHE_TTL_S
@@ -338,10 +331,10 @@ def parse_sec_ticker_file(doc: dict[str, Any]) -> list[tuple[str, str, str]]:
 
 
 def parse_nasdaq_etf_symbols(text: str) -> set[str]:
-    """The symbols a Nasdaq Trader directory file lists as an ETF (``ETF`` = Y) and not a test issue
-    (``Test Issue`` = N). Both files are pipe-delimited with a header row and a trailing ``File Creation
-    Time`` line; a symbol is taken under every symbol column the file has (``Symbol`` / ``ACT Symbol`` /
-    ``NASDAQ Symbol`` / ``CQS Symbol``) so a class-share spelling (BRK.B / BRK B) cannot miss."""
+    """The symbols a Nasdaq Trader directory file lists as an ETF and not a test issue.
+
+    A symbol is taken under every symbol column the file has, so a class-share spelling cannot miss.
+    """
     lines = [ln for ln in text.splitlines() if ln.strip()]
     if not lines:
         raise ValueError("empty symbol directory")

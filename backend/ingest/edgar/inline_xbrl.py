@@ -1,18 +1,10 @@
 """The filing's own inline XBRL, read raw: the cover's share counts and the EPS share base.
 
-companyfacts drops dimensioned facts (every per-class cover count) and can miss a combined multi-registrant filing for
-months, while the cited 10-Q or 10-K document carries both. The extractor already fetches that document
-(``ingest.edgar.extract._read_document``: cache-first, no extra request); this module reads its raw text:
-
-- the ``xbrli:context`` elements: an instant or a start and end date, and the explicit members of each axis;
-- the ``xbrli:unit`` elements (``read_units``: ``iso4217:USD``, ``xbrli:shares``);
-- the ``ix:nonFraction`` facts, ``scale`` and ``sign`` applied: ``dei:EntityCommonStockSharesOutstanding`` (the cover,
-  ``read_cover``), ``us-gaap:WeightedAverageNumberOfSharesOutstandingBasic`` (the EPS share base, ``eps_share_base``)
-  and, through ``read_facts``, the cash reader's statement concepts (``ingest.edgar.extract._filing_cash``).
-
-An inline fact wraps the printed number, so the cover reading and the printed cover are one reading, not two; the
-independent check on a cover count is the same filing's EPS share base (``eps_share_base``). Pure and
-deterministic, regex over the raw text (no XML parser: filings are not always well-formed); it decides no tier.
+companyfacts drops dimensioned facts (per-class cover counts) and can miss a combined filing,
+while the cited 10-Q or 10-K carries both. Reads contexts, units and ``ix:nonFraction`` facts
+(scale and sign applied). An inline fact wraps the printed number, so the independent check on a
+cover count is the same filing's EPS share base. Pure regex (filings are not always well-formed);
+it decides no tier.
 """
 
 from __future__ import annotations
@@ -27,8 +19,8 @@ from itertools import combinations
 
 COVER_CONCEPT = "EntityCommonStockSharesOutstanding"
 EPS_CONCEPT = "WeightedAverageNumberOfSharesOutstandingBasic"
-# The class axes: us-gaap's, and the IFRS one a 20-F tags its cover on (SLMT's Class A and Class B ordinary shares,
-# ``ifrs-full:ClassesOfShareCapitalAxis``), as ``cover_statements`` and ``annual_shares`` read them
+# The class axes: us-gaap's, and the IFRS one a 20-F may tag its cover classes on
+# (``ifrs-full:ClassesOfShareCapitalAxis``)
 _CLASS_AXES = frozenset({"StatementClassOfStockAxis", "ClassesOfShareCapitalAxis"})
 _ENTITY_AXIS = "LegalEntityAxis"
 
@@ -49,8 +41,8 @@ _UNIT_RE = re.compile(
 )
 _MEASURE_RE = re.compile(r"<(?:[\w-]+:)?measure\s*>\s*([^<\s]+)\s*<", re.I)
 # An opening ``ix:nonFraction`` tag (a self-closing nil fact never matches) and the closing tag. Facts NEST: a
-# "basic and diluted" line wraps the basic fact inside the diluted one (SMR, NET, RBLX), so each opening tag reads its
-# printed text up to the FIRST closing tag after it, never a regex that consumes the inner fact.
+# "basic and diluted" line may wrap the basic fact inside the diluted one, so each opening tag reads
+# its printed text up to the FIRST closing tag after it, never a regex that consumes the inner fact.
 _FACT_OPEN_RE = re.compile(r"<(?:[\w-]+:)?nonFraction\b([^>]*?)(?<!/)>", re.I)
 _FACT_CLOSE_RE = re.compile(r"</(?:[\w-]+:)?nonFraction\s*>", re.I)
 _NONNUMERIC_RE = re.compile(r"<(?:[\w-]+:)?nonNumeric\b([^>]*?)(?<!/)>", re.I)
@@ -62,7 +54,7 @@ _TABLE_RE = re.compile(r"<(/?)table\b[^>]*>", re.I)
 # (ordinary shares held as ADSs, a subset of the ordinary count), a preferred class, warrants (pre-funded or not), a
 # fully diluted figure, exchangeable units (an Up-C's LP units). Matched on the member's local name, lower-cased.
 _SET_ASIDE = (
-    # both spellings: ASX tags ``AmericanDepositorySharesMember``
+    # both spellings: some filers tag ``AmericanDepositorySharesMember``
     (
         ("adr", "americandepositary", "depositary", "depository"),
         "an ADR line, a subset of the ordinary shares",
@@ -74,14 +66,14 @@ _SET_ASIDE = (
 )
 # A class key from a member's local name: the letter (and digit) after "Class" -- CommonClassAMember, ClassACommon-
 # StockMember, CapitalClassCMember and CommonClassA1Member give A, A, C and A1 -- so a cover member and an EPS member
-# of one class match even when the filer names them differently (GOOGL: goog:CapitalClassCMember on the cover,
-# us-gaap:CommonClassCMember in the EPS table).
+# of one class match even when the filer names them differently (a custom CapitalClassCMember on the
+# cover, us-gaap:CommonClassCMember in the EPS table).
 _CLASS_KEY_RE = re.compile(r"Class([A-Z]\d*)(?![a-z])")
-# Why a cover count of another registrant of a combined filing is set aside (EXC's six subsidiaries): the parent's own
+# Why a cover count of another registrant of a combined filing is set aside: the parent's own
 # count beside them is still a plain count.
 OTHER_REGISTRANT = "another registrant of this combined filing (LegalEntityAxis)"
-# The class member that names common stock without a class: beside class members it is their total under another
-# name (KNSA) or a class of its own (REGN, SDGR), which the tags alone cannot tell.
+# The class member that names common stock without a class: beside class members it is either their
+# total under another name or a class of its own, which the tags alone cannot tell.
 _GENERIC_COMMON = "CommonStockMember"
 
 
@@ -100,10 +92,10 @@ class Context:
 
 @dataclass(frozen=True)
 class InlineFact:
-    """One ``ix:nonFraction`` fact: ``value`` with scale and sign applied (None when the printed text is not a
-    number), the printed text as shown, its context, its offset in the raw document and its ``unitRef`` (``unit``,
-    an id: ``read_units`` gives its measure). ``decimals`` is the precision the filing printed it at (-3: to the
-    thousand); None when the fact is exact (``INF``) or states no precision."""
+    """One ``ix:nonFraction`` fact: ``value`` with scale and sign applied (None when the printed
+    text is not a number), the printed text, its context, its offset in the raw document and its
+    ``unitRef`` id (``read_units`` gives the measure). ``decimals`` is the printed precision (-3:
+    to the thousand); None when exact (``INF``) or unstated."""
 
     concept: str
     value: float | None
@@ -132,12 +124,9 @@ class CoverCount:
 class CoverReading:
     """The cover's share counts at its own as-of instant (``asof``).
 
-    ``counted`` are the counts that make the cover figure (one, or one per class of common stock); ``figure`` is
-    their sum, or ``total`` when the filing tags a count equal to the sum of the others beside them (KNSA's
-    ``CommonStockMember``: the total, never added to its parts). ``set_aside`` names every other count at the instant
-    and why it is not summed: an ADR line, a preferred class, warrants, another registrant of a combined filing
-    (``dei:LegalEntityAxis``) or a context on another axis. ``instants`` are every as-of instant the document tags a
-    usable cover count at (one, on a plain cover)."""
+    ``counted`` make the cover figure; ``figure`` is their sum, or ``total`` when a tagged count
+    equals the sum of the others. ``set_aside`` names every other count at the instant and why.
+    ``instants`` are every as-of instant with a usable cover count."""
 
     asof: date
     counted: tuple[CoverCount, ...]
@@ -173,8 +162,8 @@ class EpsBase:
     end: date
     total: float | None
     by_class: tuple[tuple[str, float], ...] = ()
-    # S7: the per-class facts listed the same shares twice (a SPAC's redemption-status members beside its class
-    # members); ``by_class`` keeps one of each, and ``doubled`` names the members left out
+    # when the per-class facts list the same shares twice (a SPAC's redemption-status members beside
+    # its class members), ``by_class`` keeps one of each and ``doubled`` names the members left out
     doubled: tuple[tuple[str, float], ...] = ()
 
     @property
@@ -366,14 +355,11 @@ def _class_member(c: Context) -> tuple[bool, str | None]:
 
 
 def read_cover(raw: str, contexts: dict[str, Context] | None = None) -> CoverReading | None:
-    """The cover's share counts at its latest as-of instant, or None when the document tags none it can use.
+    """The cover's share counts at its latest as-of instant, or None when none is usable.
 
-    Usable: an undimensioned count, or one per member of a class axis (``StatementClassOfStockAxis``, or IFRS's
-    ``ClassesOfShareCapitalAxis``). Never a member of
-    ``dei:LegalEntityAxis`` (another registrant of a combined filing: EXC's subsidiaries) or of any other axis, and
-    never a set-aside class (``set_aside_reason``). Zero counts are dropped. A count equal to the sum of all the
-    others is their total: the figure, not added again. None (fail closed) when a usable count is not a number, or
-    an undimensioned count sits beside class counts it does not total."""
+    Usable: an undimensioned count, or one per class-axis member that is not set aside; zeros are
+    dropped. None (fail closed) when a usable count is not a number, one class has two counts, or an
+    undimensioned count sits beside class counts it does not total."""
     ctx = read_contexts(raw) if contexts is None else contexts
     facts = [f for f in read_facts(raw, frozenset({COVER_CONCEPT}), ctx) if f.context.instant]
     usable = [f for f in facts if _class_member(f.context)[0]]
@@ -443,10 +429,10 @@ def eps_share_base(
     max_days: int,
     contexts: dict[str, Context] | None = None,
 ) -> EpsBase | None:
-    """The EPS share base of the cited period: the basic weighted-average share count whose context ends on the
-    period of report (else on the document's own ``dei:DocumentPeriodEndDate``) and spans ``min_days`` to
-    ``max_days``, the shortest such span (a 10-Q's quarter, a 10-K's year). Undimensioned is the total; class-axis
-    members (set-aside members excepted) are the per-class facts. None when the document tags none.
+    """The EPS share base of the cited period: the basic weighted-average count whose context ends
+    on the period of report (else on ``dei:DocumentPeriodEndDate``), the shortest span from
+    ``min_days`` to ``max_days``. Undimensioned is the total; class-axis members (set-aside ones
+    excepted) are the per-class facts. None when none is tagged.
     """
     ctx = read_contexts(raw) if contexts is None else contexts
     facts = [
@@ -492,11 +478,9 @@ _REDEMPTION_RE = re.compile(r"redeem|redemption", re.I)
 def _once(
     by_class: tuple[tuple[str, float], ...],
 ) -> tuple[tuple[tuple[str, float], ...], tuple[tuple[str, float], ...]]:
-    """S7 (FTRA, IPFX, SVAQ, SAAQ): a SPAC tags its per-class EPS share counts twice, once per redemption status
-    ("Class A Redeemable", "Non Redeemable Class A and Class B") and once per class ("Common Class A"), so their sum is
-    exactly twice the shares. The tags say so when there are four or more members, at least one named for redemption,
-    and every value appears exactly twice: then one member of each pair is kept (the first) and the rest are returned
-    as doubled. Anything else is returned unchanged."""
+    """Split per-class EPS counts a SPAC tagged twice (per redemption status and per class) into
+    (kept, doubled). Applies with four or more members, one named for redemption, and every value
+    appearing exactly twice: the first of each pair is kept. Anything else is returned unchanged."""
     if len(by_class) < 4 or not any(_REDEMPTION_RE.search(_local(m)) for m, _ in by_class):
         return by_class, ()
     counts: dict[float, int] = {}
@@ -547,10 +531,10 @@ def printed_after(raw: str, offset: int, chars: int = 140) -> str:
 
 @dataclass(frozen=True)
 class OutsideEps:
-    """The EPS share base leaves part of a multi-class cover out. ``how`` names the evidence: "per-class" (the
-    per-class EPS facts name no class for ``outside``) or "nearest" (the base is nearer the sum of the ``inside``
-    classes, the nearest strict subset, than the cover sum; which class is out is then not established).
-    ``inside_sum`` is the sum of the ``inside`` cover counts."""
+    """The EPS share base leaves part of a multi-class cover out. ``how``: "per-class" (the
+    per-class EPS facts name no class for ``outside``) or "nearest" (the base is nearer the
+    ``inside`` subset's sum than the cover sum; which class is out is not established).
+    ``inside_sum`` sums ``inside``."""
 
     how: str
     inside: tuple[CoverCount, ...]
@@ -559,18 +543,11 @@ class OutsideEps:
 
 
 def classes_outside_eps(cover: CoverReading, eps: EpsBase | None) -> OutsideEps | None:
-    """Whether the EPS share base of the cited period leaves a cover class out, or None (no, or undecidable).
+    """Whether the cited period's EPS share base leaves a cover class out, or None (no, or
+    undecidable).
 
-    Per-class EPS facts decide first (MSTR: its Class B has its own EPS fact, so a gap from issuance is never read as
-    a class outside): the cover classes whose class key (``class_key``) matches no per-class EPS fact are the
-    candidates, when at least one other class matches. Without per-class facts, the candidates are the classes
-    outside the strict subset whose sum is nearest the base (by ratio): ENHA's 13.4M base against Class A's 13.8M
-    and a cover sum of 39.7M.
-
-    Either way the numbers must agree, with no tolerance: the classes kept (sum S) must be nearer the base E than
-    the cover sum F is (``|S - E| < |F - E|``), and the classes left out (``F - S``) must be larger than what S still
-    misses by (``|S - E|``). A class smaller than that miss explains nothing (FHI's 9,000 Class A shares beside a 4%
-    gap). The figure offered never changes on this; the flag and the note carry the evidence.
+    Per-class EPS facts decide first (by ``class_key``); else the strict subset nearest the base by
+    ratio is kept. With kept sum S, base E, cover sum F: ``|S - E| < |F - E|``, ``|S - E| < F - S``.
     """
     if not cover.multi_class or eps is None or eps.figure is None or eps.figure <= 0:
         return None

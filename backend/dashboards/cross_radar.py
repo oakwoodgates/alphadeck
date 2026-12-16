@@ -1,44 +1,9 @@
-"""Cross Radar (``docs/dashboards/cross-radar.md``): golden and death crosses (the 50-day SMA crossing the
-200-day) by group across every live card, at the as-of dial. Four reads, loudest first: CLUSTERS (several
-names of a group crossing the same way within 10 sessions), FIRST MOVERS (exactly one name of a group crossed
-in that window), the NEAR-CROSS watch (names whose 50d is within 2% of the 200d and narrowing), and the cross
-TIMELINE (every cross of the last 90 sessions, per group, beside the group's posture bar).
-
-PURE: the router reads the cards (``dashboards/baskets.py``, shared with the Rotation Map), walks each company's
-price history once and hands the readings in as ``RadarInputs`` (cached per as-of, ``dashboards/cache.py``);
-``cross_radar(...)`` groups them per request. Display only: nothing here feeds a call, scores an idea or
-writes anything (rule 1).
-
-The rules, in one place:
-- **A cross** is the 50d SMA crossing the 200d SMA: golden = the 50d moves above the 200d, death = it moves
-  below. The SMAs are the Cockpit's own arithmetic (``signals/display/sma.py``'s ``_sma_series``) and the walk
-  is its ``_last_flip``'s: exact zeros are skipped (a touch is not a cross) and a cross is stamped on the first
-  bar on the far side. The member keeps only each name's most recent cross; this walk keeps EVERY cross of the
-  last ``HISTORY_SESSIONS`` sessions.
-- **Sessions** are each company's own trading bars up to the as-of: "N sessions ago" counts bars back from its
-  last bar (0 = the as-of's own bar); "within 10 sessions" is its last 10 bars.
-- **Priced** = enough bars for a 200d SMA at its last bar, and that bar no more than ``sma.STALE_GAP_DAYS``
-  calendar days before the as-of (the member's own stale-tape tell). Anything else is counted as not priced
-  (``short_tape`` / ``stale_tape``), never dropped and never read as "no cross".
-- **A name's recent cross** is its LATEST cross within ``RECENT_SESSIONS`` (a name that crossed up then down
-  inside the window counts once, as down).
-- **Cluster:** at least ``CLUSTER_MIN_NAMES`` names AND at least ``CLUSTER_MIN_SHARE_PCT``% of the group's
-  priced names have the same recent cross. No weighting.
-- **First mover:** a group of at least ``FIRST_MOVER_MIN_PRICED`` priced names where EXACTLY ONE has a recent
-  golden (or death) cross; the rest are counted as closing in / already above (below) / not yet.
-- **Near cross:** a priced name with no cross within ``RECENT_SESSIONS``, its gap ``|SMA50/SMA200 - 1|`` at
-  most ``NEAR_BAND_PCT``% and smaller than ``NEAR_LOOKBACK`` sessions before. It states the tape only, never a
-  forecast.
-- **Who counts / groups:** exactly the Rotation Map's (``dashboards/baskets.py``): Context and Bench left out
-  unless ``include_silent``; in the Link view a company in two links counts in both, elsewhere once per group.
-- **The price x 200d layer** (``price_200d``) adds price-crosses-the-200d ticks to the timeline only; it never
-  counts toward a cluster, a first mover or the near-cross watch.
-- **A flagged price history.** A company whose data flags reach its price readings at the as-of
-  (``dashboards.baskets.price_flags``, the reader the Cockpit's grayed price cells come from) is left out of
-  everything: a scale break makes fake crosses. It is never priced, never in a cluster, a first mover, the
-  near-cross watch, a timeline count or the posture bar, and its bars never shape the timeline's axis. It
-  still counts in its group's ``names`` (``flagged`` says how many; never in ``not_priced``), its timeline row
-  carries no cross and its ``flag``, and the page names it (``flagged``).
+"""Cross Radar (``docs/dashboards/cross-radar.md``): golden and death crosses (the 50-day SMA
+crossing the 200-day) by group across every live card at the as-of. Four reads, loudest first:
+clusters, first movers, the near-cross watch and the cross timeline. The SMAs and the cross walk are
+the Cockpit's (``signals/display/sma.py``). A company without a usable tape counts as not priced,
+never as "no cross"; one whose data flags reach its price readings is left out and named.
+``cross_radar`` is pure. Display only.
 """
 
 from __future__ import annotations
@@ -102,11 +67,11 @@ POSTURES: tuple[str, ...] = ("above_rising", "above_falling", "below_rising", "b
 def cross_history(
     dates: Sequence[date], diffs: Sequence[float | None], window: int = HISTORY_SESSIONS
 ) -> list[tuple[date, int, int]]:
-    """Every sign flip of a diff series whose bar is within the last ``window`` bars, oldest first, as
-    ``(date, sessions_ago, sign)`` (sign ``+1`` = moved above, ``-1`` = moved below; ``sessions_ago`` 0 = the
-    last bar). ``sma._last_flip``'s walk, keeping every flip: exact zeros and ``None`` are skipped (a touch is
-    not a cross; a cross THROUGH the line stamps the first bar on the far side), and the walk reads the whole
-    series, so a flip on the window's first bar still sees the sign before it."""
+    """Every sign flip of a diff series within the last ``window`` bars, oldest first, as ``(date,
+    sessions_ago, sign)`` (``+1`` = moved above; ``sessions_ago`` 0 = the last bar).
+    ``sma._last_flip``'s walk keeping every flip: zeros and ``None`` are skipped (a touch is not a
+    cross); the whole series is read, so a flip at the window's start has a prior sign.
+    """
     n = len(dates)
     prev = 0
     out: list[tuple[date, int, int]] = []

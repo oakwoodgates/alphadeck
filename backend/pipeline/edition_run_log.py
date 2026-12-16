@@ -1,20 +1,10 @@
-"""The editions nightly page job's run artifact — one WRITE-ONLY JSON file per run, ``data/edition_runs/``.
+"""The editions nightly job's run artifact: one JSON file per run in ``data/edition_runs/``.
 
-The writer is ``editions.nightly`` (the Scoreboard editions S5 job the cron sidecar fires after the nightly
-backup); the reader is the Admin status endpoint, which shows the newest APPLIED run's one plain-English line.
-This module lives outside ``editions/`` on purpose: nothing outside that package may import it (the
-import-graph test), and the API image is lean, so the Admin reads the file here with the stdlib alone.
-
-Same discipline as ``pipeline/cron_run_log.py``: a file, not a fact; no DB; atomic writes (``tmp`` +
-``os.replace``); fail-open (a write that fails is a logged ``None``, never a failed job); a separate
-directory from ``cron_runs`` / ``onboard_runs``, so no nightly-pass reader (the catch-up guard, the baselines,
-the Admin run history) can ever mistake an editions run for a pass.
-
-The artifact's keys (``editions.nightly.NightlyResult.payload``): ``kind`` = ``editions_nightly``, ``mode``
-(``apply`` / ``dry_run``), ``status`` (``done`` / ``skipped`` / ``crashed``), ``started_at`` /
-``finished_at``, ``end`` (the night it paged through), ``known_by`` (the export's watermark), the edition,
-the gate, ``pages`` / ``held`` / ``noted`` / ``archived`` per thesis, ``entries_appended``, ``ink``,
-``self_check``, ``timings``, ``counts_before`` / ``counts_after`` and ``admin_line``.
+``editions.nightly`` writes it; the Admin reads the newest applied run. It lives outside
+``editions/`` so the Admin can read the file with the stdlib alone. A file, not a fact: no DB,
+atomic writes (``tmp`` + ``os.replace``), fail-open (a failed write is a logged ``None``). Its own
+directory keeps a nightly-pass reader from mistaking an editions run for a pass. The keys:
+``editions.nightly.NightlyResult.payload``.
 """
 
 from __future__ import annotations

@@ -196,11 +196,12 @@ def record_symbol_if_new(
 def series_views(
     conn: psycopg.Connection, *, tenant_id: UUID = DATA_TENANT_ID, launches_only: bool = False
 ) -> list[SeriesView]:
-    """Every stored fund-in-a-filing (latest version of each series row, joined to the latest version of its
-    filing), newest public date first. The stage derive needs the FULL history of a series (a fund filed in
-    March goes effective in June), so this takes no window. ``launches_only`` keeps just the series some filing
-    announced as NEW (every row of them, so the effective stage still sees its 485BPOS): the display routes use
-    it, because a 485BPOS lists hundreds of long-standing mutual-fund classes that never become a launch row.
+    """Every stored fund-in-a-filing (latest version of each row), newest public date first, with no
+    window.
+
+    The stage derive needs a series' full history. ``launches_only`` keeps only series some filing
+    announced as new (every row of them), because a 485BPOS lists many long-standing classes that
+    never become a launch.
     """
     with conn.cursor() as cur:
         cur.execute(

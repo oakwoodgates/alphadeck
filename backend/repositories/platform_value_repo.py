@@ -1,24 +1,10 @@
-"""The PLATFORM VALUE store (V2 W2a): extractor candidates (0200), steward pins (0201) and steward decisions (0205)
-for a company's share count and cash/burn, plus every stored version of the two value tables.
+"""The platform value store: extractor candidates, steward pins and steward decisions for a
+company's share count and cash/burn, plus every stored version of the two value tables.
 
-Every function here reads or writes the DATA tenant only (``domain.scopes``): a platform value is one value per
-company for everyone. The three tables are append-only (``no_update``); this module offers no edit and no delete.
-A writer calls ``require_write_tenant`` first, so a row under a workspace is refused before it is written.
-
-Value-free by design (the repository discipline): it stores and returns rows; it decides nothing. The rules live
-in ``domain.platform_values`` (pure) and the state read in ``platform_values.state``; the writers that call the
-``append_*`` functions are the machine writer (W2b, ``platform_values.machine``) and the steward actions (W2c,
-``platform_values.steward``). Neither takes a lock here: the caller holds the company write lock
-(``db.write_lock.acquire_company_lock``) and owns the transaction (no commit here).
-
-Rows are returned as dicts keyed by the table's own columns (a candidate's standing decision is a separate read,
-``standing_decision_for_candidate``). Read helpers add:
-
-- a decision's ``undone`` (bool): a later ``undo`` names it;
-- a version's ``set_aside`` (bool): every read skips it (``db.set_aside``, an undone approve / correct).
-
-Order is total everywhere (``recorded_at``, then ``id``), so two reads of the same rows agree.
-"""
+DATA tenant only; the tables are append-only, and a writer calls ``require_write_tenant`` first.
+Value-free: the rules live in ``domain.platform_values`` and ``platform_values.state``. No lock
+here: the caller holds the company write lock and owns the transaction. Read helpers add ``undone``
+and ``set_aside``; order is ``recorded_at``, then ``id``."""
 
 from __future__ import annotations
 
@@ -125,13 +111,11 @@ def latest_candidates(
 def flag_and_settled_candidates(
     conn: psycopg.Connection, security_ids: Iterable[UUID], fact_type: FactType
 ) -> dict[UUID, dict[str, dict]]:
-    """``{security_id: {"flag": its newest flag candidate, "settled": the newest "nothing" that may close it}}`` for
-    every id with a flag candidate, in ONE query: the inputs of ``domain.platform_values.open_flag``. ``settled`` (a
-    key present only when one exists) is the newest "nothing" with a settled reason (``SETTLED_NOTHING_REASONS``)
-    written after the flag and dated on or after the flag's ``event_date`` (``settles``), with only the columns the
-    rule reads (``id``, ``recorded_at``, ``event_date``, ``reason``). The flag keeps every column: it becomes the
-    state's ``awaiting`` / ``pending``, which the screens show (its filing, figures and passages).
-    """
+    """``{security_id: {"flag": newest flag candidate, "settled": the newest "nothing" that may
+    close it}}`` for every id with a flag candidate, in one query: the inputs of
+    ``domain.platform_values.open_flag``. ``settled`` (present only when one exists) is the newest
+    settled-reason "nothing" written after the flag and dated on or after its ``event_date``, with
+    only the columns the rule reads."""
     rows = _all(
         conn,
         "SELECT f.*, s.id AS s_id, s.recorded_at AS s_recorded_at, s.event_date AS s_event_date, "
@@ -178,12 +162,9 @@ def candidates_for(
 def decided_candidates_for(
     conn: psycopg.Connection, security_id: UUID, fact_type: FactType
 ) -> list[dict]:
-    """Every FLAG candidate for (company, type) that a STANDING decision closes (approve / correct / dismiss that no
-    undo names), newest first, each with that decision's ``decided_action``. One query. The machine writer reads it so
-    a flagged reading a person already decided is never queued again (``platform_values.machine._record_candidate``).
-    Flags only: a "nothing" candidate a person dismissed decides no later read (a dismiss of one is allowed), so an
-    identical "nothing" read is recorded again whenever another reading came between.
-    """
+    """Every flag candidate for (company, type) that a standing decision closes, newest first, with
+    that decision's ``decided_action``; one query. The machine writer reads it so a flag a person
+    already decided is never queued again."""
     return _all(
         conn,
         "SELECT * FROM ("
@@ -239,11 +220,10 @@ def append_candidate(
 
 
 def awaiting(conn: psycopg.Connection, *, limit: int | None = 200) -> list[dict]:
-    """Every company-and-type with an OPEN flag (``domain.platform_values.open_flag``'s rule, in SQL): its newest
-    ``flag`` candidate, when no standing decision closes it and no "nothing" with a settled reason
-    (``SETTLED_NOTHING_REASONS``) for a period at least as new as the flag's was written after it (``settles``); a
-    newer "nothing" from a failed read does not hide it. Newest first, with the company's ``ticker`` and ``name`` (``limit`` None = all). Raw: whether it is still awaiting beside
-    a shown value (a newer date) is the state's call (``platform_values.state.awaiting``)."""
+    """Every company-and-type with an open flag (``domain.platform_values.open_flag``'s rule in
+    SQL): its newest flag candidate when no standing decision closes it and no later settled-reason
+    "nothing" for a period as new settles it. Newest first, with ``ticker`` and ``name`` (``limit``
+    None = all). Raw: the state decides whether it is still awaiting."""
     closing = sorted(CLOSING_ACTIONS)
     return _all(
         conn,
@@ -347,11 +327,10 @@ def append_decision(
     reason: str | None = None,
     tenant_id: UUID = DATA_TENANT_ID,
 ) -> UUID:
-    """Append one decision (``approve`` / ``correct`` / ``dismiss`` / ``undo``). Refuses a tenant other than the data
-    tenant (``ValueError``) before writing. The table refuses a bad shape: its checks (``CheckViolation``), its
-    trigger (an undo of an undo, a foreign target or candidate: ``RaiseException``), one undo per decision and one
-    decision per fact version (``UniqueViolation``). It checks no rule (already decided, would it be shown): the
-    steward actions do, under the company lock."""
+    """Append one decision (``approve`` / ``correct`` / ``dismiss`` / ``undo``). ``ValueError``
+    before writing for a tenant other than the data tenant. The table's checks, trigger and unique
+    indexes refuse a bad shape; no rule is checked here (the steward actions do, under the company
+    lock)."""
     require_write_tenant("platform_value_decision", tenant_id)
     row = _one(
         conn,
@@ -476,11 +455,9 @@ def share_versions_of_filing(
 def share_counts_dated_before(
     conn: psycopg.Connection, cutoff: date, *, asof: date | None = None
 ) -> list[UUID]:
-    """The companies whose NEWEST active stored share-count row (data tenant, excluding set-aside / undone versions,
-    and on or before ``asof`` when given) is dated before ``cutoff``: the ones whose shown count may be past the age
-    limit (steward W3). A prefilter only: the caller reads the value shown (``platform_values.state``) and judges its
-    own date. One query.
-    """
+    """The companies whose newest active stored share-count row (data tenant, no set-aside versions,
+    on or before ``asof`` when given) is dated before ``cutoff``. A prefilter only: the caller
+    judges the shown value's date. One query."""
     aside = sql.SQL(active_ids_sql("fact_shares_outstanding"))
     if asof is None:
         query = sql.SQL(

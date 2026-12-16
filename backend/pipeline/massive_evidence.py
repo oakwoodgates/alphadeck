@@ -1,24 +1,10 @@
-"""MASSIVE.COM'S WORD ON THE STALE PRICE ROWS (W6-4) — reference evidence for the steward, never a class.
+"""Massive.com's ticker overview on the stale price rows: reference evidence for the steward.
 
-THE GAP THIS CLOSES. A stopped price tape reads "check for a ticker rename or a delisting and set the vendor price
-symbol" whatever stopped it. MEASURED 2026-11-25 on prod's 9 open stale rows: Massive.com's ticker overview
-(``ingest/massive_reference.py``) says ACLEW and IXQWF are OTC WARRANTS (active), INDV is delisted (2026-11-03),
-SNDK and SCNI are common stock / an ADS that traded tonight (a vendor gap); NOTVQ, TMRC, MTMT and EULL are unknown
-to it (404). Each says what the steward is looking at before any repair.
-
-WHAT THIS MODULE IS, AND IS NOT:
-
-- **EVIDENCE on the row, never a class** (``tape_health.mark_massive``, the ``deregistered`` discipline): closed,
-  renamed, unpriceable, quiet and the newly-stale page read exactly as without it. Never on the CallCard, never
-  paged: the run artifact's rows, the Admin tape and price-feed panels, the steward MCP and one quiet report line.
-- **Few requests.** ``traded_on`` comes off tonight's grouped day, which the cross-check already fetched (no
-  request). The overview is read once per open stale row whose symbol has NOT been read before — a row the
-  previous passes read carries that read forward from the artifact (``carried_refs``) — at most
-  ``Settings.massive_reference_max_names`` (5) a night, newest stale first (the newest edge; a never-priced row,
-  with no edge, last), each cached per (symbol, market day). The rest wait for a later pass. A read that fails
-  stops the night's reads (one failure, not five slow ones); the rows left are read on a later pass.
-- **Fail-open.** No ``MASSIVE_API_KEY``, a cap of 0, a ``--no-live`` pass, a failed read or the unit's own fault is
-  a status on ``ReferenceRun``; the pass goes on, and nothing here raises.
+Evidence on the row (``tape_health.mark_massive``), never a class: it changes no classification or
+page. Each row's symbol is read once (later passes carry it, ``carried_refs``), at most
+``Settings.massive_reference_max_names`` a night, newest stale first; a failed read stops the
+night's reads. Fail-open: a missing key, a cap of 0, ``--no-live`` or a fault is a status on
+``ReferenceRun``; nothing here raises.
 """
 
 from __future__ import annotations
@@ -52,12 +38,10 @@ _SHOWN = 8  # names on one line before "+N more"
 
 @dataclass
 class ReferenceRun:
-    """One pass's reference reads. ``status`` (``on`` / ``off`` / ``failed`` / ``not_run``) and ``note``;
-    ``error`` = the unit's own fault (nothing attached). ``read`` = the rows whose overview was read tonight,
-    ``not_listed`` = those Massive.com does not list (a 404), ``deferred`` = never-read rows left for a later
-    pass (the cap, or after a failed read), ``failed`` = the read failure that stopped tonight's reads (key-free),
-    ``carried`` = rows carrying an earlier pass's read, ``traded`` = rows the grouped day shows traded tonight.
-    """
+    """One pass's reference reads. ``error`` is the unit's own fault; ``read`` the rows read
+    tonight; ``not_listed`` those Massive.com does not list (a 404); ``deferred`` never-read rows
+    left for a later pass; ``failed`` the read failure that stopped tonight's reads; ``carried``
+    rows with an earlier read; ``traded`` rows the grouped day shows traded tonight."""
 
     status: str = STATUS_NOT_RUN
     note: str | None = None

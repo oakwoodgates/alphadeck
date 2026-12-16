@@ -1,23 +1,9 @@
-"""The one in-process sliding-window counter every throttle in the API uses (security PR 5).
+"""The in-process sliding-window counter every API throttle uses.
 
-``SlidingWindow`` counts events per key inside a moving window: the login and change-password throttles (failed
-password checks, ``app/auth.py``, through ``FailureLockout``), the registration throttle and the ``/authorize``
-per-address limit (``app/oauth/server.py``, ``app/oauth/provider.py``). In-process like the job registries: the
-API runs one worker by design (``backend/Dockerfile``), and a restart forgets every count (a throttle, not a
-record).
-
-A limit that guards slow or state-changing work is taken with ``reserve`` BEFORE the work, never with ``allowed``
-before it and ``record`` after it: the check and the count are then one step under the counter's lock, so a
-parallel burst cannot all pass the check before any of them is counted. ``reserve`` holds one place (a
-``Reservation``) or refuses; the caller ends it with ``commit`` (the event happened: count it) or ``release``
-(give the place back), and a reservation left open by an exception is released. A held place counts toward the
-limit for as long as it is held and has no age.
-
-Memory is bounded: a key whose events have all aged out is dropped when it is next read, and when the map passes
-``max_keys`` every aged-out key is swept. Keys still inside their window are kept (they are live callers).
-
-A limit or window of 0 means no limit. Both may be passed per call, so a throttle reads its setting when it runs
-(tests change settings between calls). The clock is injectable (tests).
+In-process because the API runs one worker; a restart forgets every count. A limit that guards work
+is taken with ``reserve`` before the work, so a parallel burst cannot pass it; the caller then
+commits or releases the ``Reservation``. Aged-out keys are dropped, so memory stays bounded. A limit
+of 0 means no limit.
 """
 
 from __future__ import annotations
@@ -203,16 +189,12 @@ class SlidingWindow:
 
 
 class FailureLockout:
-    """Failed attempts per key, with a pause: ``max_failures`` inside ``window_s`` pause the key for ``lockout_s``
-    (a short pause, not a hard lockout). The sign-in and change-password throttles (``app/auth.py``).
+    """Failed attempts per key: ``max_failures`` inside ``window_s`` pause the key for
+    ``lockout_s``.
 
-    An attempt is taken with ``begin`` BEFORE the password check: it refuses a paused key, and a key whose counted
-    failures plus attempts still in flight already reach ``max_failures``, so a parallel burst gets no more
-    guesses than the limit. The caller ends the attempt: ``fail`` counts it (and starts the pause at the limit),
-    ``Reservation.release`` gives it back (a success, a busy answer, an error: nothing is counted). Only counted
-    failures start a pause; attempts in flight never do. ``max_failures`` 0 means no limit on attempts in flight
-    and, as before, a pause on the first counted failure. The limits are passed per call, so a throttle reads its
-    settings when it runs."""
+    ``begin`` takes an attempt before the password check, refusing a paused key or one at the limit;
+    the caller ends it with ``fail`` or ``Reservation.release``. Only counted failures start a
+    pause. ``max_failures`` 0 pauses on the first counted failure."""
 
     def __init__(
         self, *, clock: Callable[[], float] = time.monotonic, max_keys: int = DEFAULT_MAX_KEYS

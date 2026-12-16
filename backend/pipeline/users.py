@@ -1,60 +1,10 @@
 """``python -m pipeline.users`` — the steward's user and token CLI (the login door, docs/AUTH.md).
 
-There is no sign-up page and no email delivery: the super admin creates every account here::
-
-    python -m pipeline.users create --email ana@example.com --display-name Ana [--super-admin]
-    python -m pipeline.users create --email op@example.com --display-name Op --super-admin --founding
-    python -m pipeline.users create --email cy@example.com --display-name Cy --workspace <uuid>
-    python -m pipeline.users create --email bo@example.com --display-name Bo --password-stdin < pw.txt
-    python -m pipeline.users disable --email bo@example.com        # sign-in refused; live sessions + tokens stop
-    python -m pipeline.users set-role --email bo@example.com --role super_admin   # or --role user
-    python -m pipeline.users enable --email bo@example.com         # the inverse
-    python -m pipeline.users reset-password --email bo@example.com [--password-stdin]
-    python -m pipeline.users list                                  # email, role, workspace, webhook, created, disabled, sessions, tokens
-    python -m pipeline.users token create --email ana@example.com --name mcp    # read-only; prints the token ONCE
-    python -m pipeline.users token create --email ana@example.com --name seed --write   # full: it can change things
-    python -m pipeline.users token revoke --id <token uuid>
-    python -m pipeline.users oauth-client list                     # the OAuth clients (static + self-registered)
-    python -m pipeline.users oauth-client disable --client-id <id> # refused everywhere from the next request
-    python -m pipeline.users oauth-client add --client-id desk --name "Research Desk" \
-        --redirect-uri https://desk.example.com/cb [--redirect-uri ...] [--confidential]
-    python -m pipeline.users caps --workspace <uuid> [--live-cards N] [--companies N] [--terms N] [--clear]
-
-Every user has ONE workspace. ``create`` makes a NEW workspace named "<display name>'s workspace" by default;
-``--workspace <uuid>`` attaches the user to an existing workspace and ``--founding`` to the founding workspace
-(the operator's, ``...0002``, where migration 0078 moved the founding rows). The two flags exclude each other.
-A user's Slack webhook (their own push destination, ``user_meta.slack_webhook_url``, migration 0079) is set by the
-user on the Settings page (``/settings/notifications``), never here: ``list`` shows only whether it is set (a
-``webhook`` flag per USER), never the URL.
-
-A generated password (20 characters) or a minted token is printed ONCE and never stored in the clear: the
-database keeps an argon2id hash (passwords) or a sha256 (tokens). ``list`` never prints a hash.
-
-``token create`` mints a READ-ONLY token by default (decision D-C (b)): it holds the user's role scopes (``read``,
-plus ``steward`` for a super admin), answers 403 on any request but GET, HEAD and OPTIONS, and never reaches
-``/account``. ``--write`` mints a FULL token (stored scopes NULL): the user's role, and it can change things, for a
-script that writes. It prints the same two lines as before plus one ``access:`` line naming which.
-
-The functions take a connection and do NOT commit (the caller owns the transaction, the repo's rule); ``main``
-commits once per command. ``create`` of an email that exists (case-insensitively) refuses — it never overwrites.
-``set-role`` and ``disable`` refuse to leave no enabled super admin ("refused: this would leave no enabled super
-admin; promote another user first"). To swap the super admin: ``set-role --email new --role super_admin``, then
-``set-role --email old --role user``.
-
-``disable``, ``enable`` (when it changes the account) and ``reset-password`` are each counted, once committed, as an
-event in the steward's issue log by the account's id (``app/access_issues.py``; written at once, never the email).
-
-``oauth-client add`` registers an app the steward vetted (OAuth self-registration is off by default, docs/CONNECTORS.md):
-stored as a known client (``registration='static'``), scope ``read steward`` (the consent page caps a grant by the
-user's role), public (PKCE, no secret) unless ``--confidential``, which prints a generated client secret ONCE and
-stores only its sha256. Each redirect URI must be https, or http on localhost (at most 10). An id that exists is
-refused, never overwritten.
-
-``caps`` (V2 W7c, docs/AUTH.md §Workspace caps) prints one workspace's caps and its counts; with a flag it sets that
-cap (0 is a real cap: nothing more may be added), with ``--clear`` it removes all three (NULL = no cap), and prints the
-caps before and after. A new workspace made by ``create`` gets the ``Settings.workspace_cap_*_default`` values (a
-default of 0 = no cap); attaching a user to an existing workspace leaves its caps alone. A tenant that is not a
-workspace (the data tenant) is refused. Lowering a cap below a workspace's current count refuses only further adds.
+There is no sign-up page: the super admin creates every account here (``--help`` lists the
+commands). Every user has one workspace. A generated password, minted token or client secret is
+printed once. ``token create`` mints a read-only token unless ``--write``. The functions do not
+commit; ``run`` commits once per command. ``set-role`` and ``disable`` refuse to leave no enabled
+super admin.
 """
 
 from __future__ import annotations

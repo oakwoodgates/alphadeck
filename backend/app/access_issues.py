@@ -1,26 +1,10 @@
-"""Sign-in and access events for the steward's issue log (``db/ops_issue.py``, area ``access``), decided here.
+"""Sign-in and access events for the steward's issue log (``db/ops_issue.py``, area ``access``).
 
-Every caller passes a fixed phrase and, at most, the id of the account an attempt named; this module turns it into
-one ``ops_issue.report`` call. The rules (docs/AUTH.md, "Sign-in protections"):
-
-- **Never typed text.** No email, password, token, code, secret, client id or URL ever reaches a report. A failed
-  sign-in names the account's id when the typed address matches one; otherwise its subject is the literal
-  ``"unknown address"``. The client's network address is not stored either: the throttles key on the raw address
-  (an IPv6 caller's /64), which is personal data.
-- **Only enqueue.** ``ops_issue.report`` validates, bounds and queues in microseconds and never raises, so a report
-  costs a request nothing measurable, and a known and an unknown address take the same call. A bearer refused at
-  ``/mcp`` costs the request one sha256 and one bounded-queue put (``RefusalReporter``); the database lookup that
-  says why runs later on the reporter's own thread, paced by a token bucket (``LOOKUP_BURST``, ``LOOKUP_REFILL_S``).
-- **Bounded in the table.** Each report's dedupe key is the kind, a fixed phrase and at most one account id, and
-  the writer keeps ONE row per key per hour (``n`` counts the repeats, in the database, across processes). So rows
-  per hour are at most the kinds times their fixed phrases times (accounts + 1), whatever the request rate.
-- **Once per trip.** A pause or a limit is reported when it trips (the failure that starts a pause, the request
-  that fills a limit), never on every refused attempt after it. A ``/token`` error and a consent refusal are
-  counted each time: their rows stay bounded as above, and the writes are one upsert at a time on the writer's
-  single thread behind its bounded queue (``ops_issue.QUEUE_MAX``). A bearer refused at ``/mcp`` is coalesced per
-  reason and user per hour, reported at the 1st, 10th, 100th, ... and with the hour's total when it ends.
-
-``db.ops_issue`` imports only psycopg and ``db.session``; importing this module opens nothing.
+Each caller passes a fixed phrase and at most one account id; this module turns it into one
+``ops_issue.report`` call. Typed text (email, password, token, code, client id, URL) and the
+client's network address never reach a report, so rows per hour stay bounded by the kinds, their
+phrases and the accounts. A bearer refused at ``/mcp`` costs the request one queue put
+(``RefusalReporter``). Rules: docs/AUTH.md, "Sign-in protections".
 """
 
 from __future__ import annotations
@@ -151,24 +135,11 @@ _active: RefusalReporter | None = None
 
 
 class RefusalReporter:
-    """The fire-and-forget report of a bearer refused at hosted ``/mcp`` (``agent_tools.hosted`` calls it; that
-    package may not import the database layer).
+    """Fire-and-forget report of a bearer refused at hosted ``/mcp``.
 
-    ON THE REQUEST PATH (``__call__``): no I/O, no thread hop. The caller hands in the bearer's sha256 (never the
-    bearer), the reason and the user when the verifier knew it; this puts the three on a bounded queue
-    (``REFUSAL_QUEUE_MAX``) and returns. A full queue drops and counts (``dropped``).
-
-    ON ONE DAEMON WORKER (started lazily): a refusal not yet explained is looked up BY HASH
-    (``store.refusal_lookup``) on a short connection of its own, paced by a token bucket (``LOOKUP_BURST``, then
-    one per ``LOOKUP_REFILL_S``), so a junk flood costs a few lookups and a real token arriving later is still
-    explained. Each case has its own phrase: a known reason, ``unknown token``, ``not accepted`` (known, no
-    reason), ``lookup failed`` (counted in ``lookup_failures``) and ``not looked up (lookup budget spent)``. Only a
-    looked-up answer is cached by hash, and the cache is emptied every UTC hour: it holds at most one entry per
-    lookup, so at most ``LOOKUP_BURST + 3600 / LOOKUP_REFILL_S`` entries.
-
-    Refusals are COALESCED per (reason, user) per hour: a report goes to the issue log when that pair's count
-    reaches 1, 10, 100, ...; when the hour rolls (the worker wakes every ``IDLE_WAKE_S`` even with no refusal),
-    each pair whose last report is not its final count is reported once more with the hour's total. Never raises.
+    ``__call__`` does no I/O: it queues the bearer's sha256 on a bounded queue (a full one drops and
+    counts). A daemon worker looks up the reason, paced by a token bucket, and reports per reason
+    and user per hour at counts 1, 10, 100 and up, and with the hour's total.
     """
 
     def __init__(

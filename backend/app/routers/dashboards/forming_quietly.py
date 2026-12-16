@@ -1,15 +1,9 @@
-"""The Forming Quietly dashboard's API (``docs/dashboards/forming-quietly.md``): one GET over every live card, at the
-as-of dial. It READS the cards counted at the as-of with their rosters then (``dashboards/baskets.py``), the ``calls``
-log (the one recorded card in effect per card, and the rows the run walk reads for the Warming and Incubating ones),
-the master's tickers and issuer CIKs, then for the Warming and Incubating cards' counting names only: the three display
-members' readings through the same point-in-time view the Cockpit builds (``baskets.per_company``), one
-theme-breadth reading per card (each name's closes read once, ``dashboards.breadth.read_breadths``) and the card's
-EDGAR term-mention months (``PointInTimeData.term_mentions``). The request's one ``serve_view(asof)`` pair is
-threaded into every read: the roster, the data-flag read, the members' views, the breadth read and the term-month
-view. It never calls
-``call_for_thesis``: the rows are the RECORD. The whole read is cached per (clock, as-of) in the shared dashboard cache
-(``dashboards/cache.py``, ``docs/DASHBOARDS.md`` rule 7); the Incubating toggle, filters and sorts are the page's. Its
-wire models live here, not in ``app/schemas_api.py`` (rule 8)."""
+"""The Forming Quietly dashboard's API (``docs/dashboards/forming-quietly.md``): one GET over
+every live card, at the as-of dial. It reads the counted cards, the ``calls`` log (never the
+live call), tickers and CIKs, then for the Warming and Incubating cards' counting names: the
+display members' readings, one theme-breadth reading per card and the card's term-mention
+months, all on the request's one ``serve_view(asof)`` pair. The read is cached per (clock,
+as-of); the Incubating toggle, filters and sorts are the page's."""
 
 from __future__ import annotations
 

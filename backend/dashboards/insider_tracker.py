@@ -1,49 +1,8 @@
-"""Insider Buying (``docs/dashboards/insider-tracker.md``): every open-market insider purchase (Form 4 code P) across
-the counted cards' names in a window, one row per Form 4, newest first: who bought, how much, whether others bought
-too, whether it became a trigger, and what the tape did since. Follows the as-of dial.
-
-PURE: the router reads the counted cards and their rosters at the as-of (``dashboards/baskets.py``), every counted
-name's filings through the shared reader (``dashboards/filings.py``, narrowed to the Form 4 kinds: the point-in-time
-view's Form 4 tape plus the Form 4/A SELECT, both on the request's one ``serve_view(asof)`` pair), the ``calls`` log's
-nights for the window, the bars and the data flags of the names with a purchase, and hands them in as
-``TrackerInputs``; ``insider_tracker(...)`` builds the page.
-Display only: nothing here feeds a call, scores an idea or writes anything (``docs/DASHBOARDS.md`` rule 1), and
-NOTHING here aggregates the rows' returns (rule 6: a median move "after insider buys" is an event-outcome statistic,
-sliced by market-cap tier on the Track Record page; this page lists, and its only numbers across rows are counts).
-
-The rules, in one place:
-- **A row is a Form 4 (an accession) holding a purchase.** The reader's own rows (``FilingRow``, kind ``form4`` or
-  ``form4a``): a Form 4 the reader did not fold as routine holds a code-P purchase (``routine`` is false exactly
-  then); a 4/A is a purchase when the rows an applied 4/A put on the tape include a code-P line. A filing with sales
-  only is no row (counted as routine). The page NEVER re-parses a Form 4 and never re-derives the insider detector's
-  screens (the 13D control screen, the issuer-self and internal-transfer rules): it reads back the reader's own
-  words (``purchase_of``: the headline names the filer and the role, each detail line names one transaction's trade
-  date, code, shares, price and dollars), and the tags the reader put on the row ride along as they are. The round
-  trip from the reader's words is pinned by a test, so a change to the reader's wording fails loud here.
-- **Dating.** The row's date is the FILING date (``FilingRow.date``: the acceptance in market time, else the day the
-  4/A was filed), the public clock; the trade date (the earliest code-P line's) shows beside it with "filed N days
-  after the trade" when they differ.
-- **The buyer** is the filer the headline names (the first reporting owner; "and N more" co-filers are shown, never
-  counted as further buyers: their names are not on the row). A filing whose filer is not named has no buyer: it
-  keeps its row and joins no cluster (counted).
-- **A cluster** is two or more DISTINCT buyers on one name whose filing dates lie within ``CLUSTER_WINDOW_DAYS`` (30)
-  of this row's (``leaders.CLUSTER_MIN_BUYERS`` = 2, the Leaders page's rule), among the purchases read. The read
-  reaches ``CLUSTER_WINDOW_DAYS`` further back than the window, so a row at the window's edge counts its neighbors;
-  only the window's own rows are listed. A repeat buy by one person is not a cluster. The row names the other buyers.
-- **Became a trigger?** A trigger is read off the RECORDED cards: every night of the ``calls`` log in the window, each
-  counted card's winning row (the highest ``seq``), and an insider entry trigger (``triggers_fired`` or a member's
-  ``triggers``, kind ``insider``) whose ``sources`` carry this filing's accession on this name. The row reads one chip
-  per card, with the first night the record shows it and whether it is still on the card in effect at the as-of. A
-  filing no recorded trigger carries is "not a trigger", and the page says nothing about why (the trigger path owns that
-  judgment).
-- **Since** is the name's as-traded return from the first close on or after the FILING date to the last close on or
-  before the as-of, with IWM over the same two dates (``trigger_log.since_move``). A name with no bar since reads
-  "unpriced"; a flagged price history (``baskets.price_flags``) is never priced, and either keeps its row.
-- **Size and cap.** The purchase's shares, volume-weighted price and dollars are the code-P lines' (the reader's
-  ``_code_summary`` rule); the dollars are the PURCHASES' (a filing that also holds sales does not net them). The
-  company's approximate cap and its tier come from the Peer Table's ``cap_cell`` at the as-of; blank with its reason.
-  A tier is a filter dimension only (invariant #4).
-- **Order** is neutral and computed: the filing date newest first, then the dollar size, then ticker.
+"""Insider Buying (``docs/dashboards/insider-tracker.md``): every open-market insider purchase (Form
+4 code P) across the counted cards' names in a window, one row per Form 4, newest first: who bought,
+how much, whether others bought too, whether it became a trigger, and what the tape did since. Rows
+are read back from the shared filing reader's own words, never re-parsed, and dated by the filing
+date. The only numbers across rows are counts. ``insider_tracker`` is pure. Display only.
 """
 
 from __future__ import annotations
@@ -94,10 +53,11 @@ NO_OWNER = (
 
 @dataclass(frozen=True)
 class Purchase:
-    """What the page reads back off a Form 4 row's words. ``filer`` = the first reporting owner (``None`` = not
-    named), ``role`` = the filing's own role words (``None`` = not stated), ``co_filers`` = the "and N more" count,
-    ``trade_date`` = the earliest code-P line's trade date, ``shares`` / ``price`` / ``usd`` = the code-P lines'
-    total, shares-weighted mean price and dollars (each ``None`` when no line states it)."""
+    """What the page reads back off a Form 4 row's words. ``filer``: the first reporting owner;
+    ``role``: the filing's own role words; ``co_filers``: the "and N more" count; ``trade_date``:
+    the earliest code-P trade date; ``shares`` / ``price`` / ``usd``: the code-P lines' total,
+    shares-weighted price and dollars. ``None`` = not stated.
+    """
 
     filer: str | None
     role: str | None
@@ -113,8 +73,9 @@ def _num(text: str) -> float:
 
 
 def _p_line(line: str) -> tuple[date | None, float | None, float | None, float | None] | None:
-    """``(trade date, shares, price, dollars)`` of one reader detail line that states a code-P transaction
-    ("2026-10-12 · P · 12,000 sh @ $4.10 · $49,200 · direct · ..."), else ``None``."""
+    """``(trade date, shares, price, dollars)`` of one reader detail line that states a code-P
+    transaction ("<date> · P · 12,000 sh @ $4.10 · $49,200 · direct · ..."), else ``None``.
+    """
     parts = line.split(" · ")
     if len(parts) < 2 or parts[1] != "P" or not (_DAY.match(parts[0]) or parts[0] == "undated"):
         return None
@@ -130,10 +91,10 @@ def _p_line(line: str) -> tuple[date | None, float | None, float | None, float |
 
 
 def _split_filer(text: str) -> tuple[str, str | None, int]:
-    """``(name, role, co-filers)`` of the reader's "Name (Role) and N more". The role is the LAST balanced
-    parenthetical (a name like "A & B Capital (GP) LP" keeps its own, a role like "CFO (Principal)" its nested
-    one); a filing that states no role reads whole as the name, and a name ending in a parenthetical with no role
-    behind it cannot be told from a role (the text is all there is)."""
+    """``(name, role, co-filers)`` of the reader's "Name (Role) and N more". The role is the last
+    balanced parenthetical; a filing with no role reads whole as the name, so a name ending in a
+    parenthetical with no role cannot be told from a role.
+    """
     text = text.strip()
     more = 0
     if (m := _MORE.search(text)) is not None:
@@ -169,10 +130,10 @@ def _filer_of(row: FilingRow) -> tuple[str | None, str | None, int]:
 
 
 def purchase_of(row: FilingRow) -> Purchase | None:
-    """The purchase a Form 4 / 4/A row holds, or ``None`` when it holds none. A Form 4 the reader did not fold as
-    routine IS a purchase (the reader's own flag: no code-P line, ``routine``); its fields are read back from the
-    words and left ``None`` where they do not parse, never dropped. A 4/A is a purchase only when a detail line
-    states a code-P transaction."""
+    """The purchase a Form 4 / 4/A row holds, or ``None``. A Form 4 the reader did not fold as
+    routine is a purchase; a 4/A is one only when a detail line states a code-P transaction. Fields
+    that do not parse stay ``None``; the row is never dropped.
+    """
     if row.kind not in ("form4", "form4a"):
         return None
     if row.kind == "form4" and row.routine:
@@ -209,10 +170,10 @@ _OFFICER = re.compile(
 
 
 def role_classes(role: str | None) -> tuple[RoleClass, ...]:
-    """The classes of the filing's own role words, for the page's role filter: ``officer`` (an officer's title, or
-    the word), ``director``, ``ten_percent_owner``; a role can be several ("Director, Officer"). A role that is
-    not stated, or whose words match none, is ``other``. It reads WORDS only (the Form 4's flags are not on the
-    row), so a title like "Director of Sales" reads as a director."""
+    """The classes of the filing's own role words, for the page's role filter: ``officer``,
+    ``director``, ``ten_percent_owner`` (several may apply), else ``other``. Reads words only, so
+    "Director of Sales" reads as a director.
+    """
     if not role:
         return ("other",)
     out: list[RoleClass] = []
@@ -266,10 +227,11 @@ class Cluster:
 def clusters(
     buys: Sequence[tuple[UUID, date, str | None, str | None]],
 ) -> list[Cluster | None]:
-    """A cluster for each purchase, in the order given: ``buys`` = ``(security, filed, buyer key, buyer name)``. A
-    row is in a cluster when at least ``CLUSTER_MIN_BUYERS`` distinct buyers on its security filed within
-    ``CLUSTER_WINDOW_DAYS`` days of it (inclusive: 30 days apart is a cluster, 31 is not); the same person twice is
-    one buyer. A row with no named buyer has none."""
+    """A cluster for each purchase, in order: ``buys`` = ``(security, filed, buyer key, buyer
+    name)``. A row is in one when at least ``CLUSTER_MIN_BUYERS`` distinct buyers on its security
+    filed within ``CLUSTER_WINDOW_DAYS`` days of it, inclusive; one person twice is one buyer. A row
+    with no named buyer has none.
+    """
     by_sid: dict[UUID, list[int]] = {}
     for i, (sid, _, key, _) in enumerate(buys):
         if key is not None:
@@ -322,10 +284,10 @@ def _insider_keys(card: Any) -> set[tuple[UUID, str]]:
 
 
 def trigger_hits(cards: Sequence[CardNights]) -> dict[tuple[UUID, str], tuple[TriggerHit, ...]]:
-    """``(security, accession key) -> its hits``, one per card whose recorded nights in the window show an insider
-    entry trigger carrying it. The first night wins; ``live`` reads the newest night in the window (the card in
-    effect at the as-of: the log appends only on change, so a quiet card's newest night IS what stood). A night
-    that does not validate is skipped (the router counts it)."""
+    """``(security, accession key) -> its hits``, one per card whose recorded nights in the window
+    show an insider entry trigger carrying it. The first night wins; ``live`` says whether the
+    newest night in the window still carries it. A night with no card is skipped.
+    """
     out: dict[tuple[UUID, str], list[TriggerHit]] = {}
     for cn in cards:
         newest = cn.nights[-1] if cn.nights else None
@@ -352,11 +314,11 @@ def trigger_hits(cards: Sequence[CardNights]) -> dict[tuple[UUID, str], tuple[Tr
 
 @dataclass(frozen=True)
 class TrackerInputs:
-    """Everything the router read. ``memberships`` = the counted rows (Context and Bench only when included);
-    ``filings`` = each name's reader rows dated from ``window_start - CLUSTER_WINDOW_DAYS`` through the as-of;
-    ``nights`` = each counted card's recorded nights in the window; ``closes`` = each unflagged name's
-    ``{day: close}`` (names with a purchase only) and ``bench`` IWM's; ``flagged`` = ``security -> reason``;
-    ``caps`` = each name's approximate cap at the as-of."""
+    """Everything the router read. ``filings``: each name's reader rows from ``window_start -
+    CLUSTER_WINDOW_DAYS`` through the as-of; ``nights``: each counted card's recorded nights in the
+    window; ``closes``: each unflagged purchased name's ``{day: close}``, ``bench`` the benchmark's;
+    ``flagged``: ``security -> reason``; ``caps``: approximate caps at the as-of.
+    """
 
     asof: date
     window_days: int
@@ -398,11 +360,11 @@ class Cap:
 
 @dataclass(frozen=True)
 class PurchaseRow:
-    """One Form 4 holding a purchase, ready to show. ``filed`` = the filing date (the public clock); ``week`` = the
-    Monday of its week; ``filed_days_after`` = the days from the earliest purchase's trade date to the filing when the
-    filing is later; ``headline`` / ``detail`` / ``tags`` = the reader's own words and field predicates, unchanged;
-    ``cluster`` = see ``clusters``; ``triggers`` = the recorded insider triggers carrying this accession (empty =
-    "not a trigger"); ``silent_only`` = every card the name sits on holds it in Context or Bench."""
+    """One Form 4 holding a purchase, ready to show. ``filed``: the filing date (the public clock);
+    ``week``: the Monday of its week; ``headline`` / ``detail`` / ``tags``: the reader's own,
+    unchanged; ``triggers``: recorded insider triggers carrying this accession (empty = not a
+    trigger); ``silent_only``: every card holds the name in Context or Bench.
+    """
 
     key: str
     security_id: UUID

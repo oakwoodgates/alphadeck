@@ -1,104 +1,11 @@
-"""``pipeline.repair_benchmark_bars`` — Q3: append corrected versions of benchmark bars a market-hours pass
-froze, for EXPLICITLY named session dates only.
+"""Append corrected versions of price bars a market-hours pull froze, for explicitly named dates
+only.
 
-WHAT IT REPAIRS. Before D1 + D2 (#393) a daytime pass stored the vendor's in-progress bar as a close, and the
-nightly SPY/IWM leg had no re-version pass, so two such bars per benchmark were the only versions ever held
-(MEASURED on prod, read-only, 2026-10-16 — one version each, ``recorded_at = d 00:00 UTC``):
-
-    SPY 2026-08-25  close 765.270020 (vendor final 765.909973)  volume 13.59M (27.42M)
-    SPY 2026-08-27  close 770.820129 (vendor final 771.099976)  volume 18.63M (34.56M)
-    IWM 2026-08-25  close 298.665009 (vendor final 299.230011)  volume  8.43M (14.62M)
-    IWM 2026-08-27  close 299.559998 (vendor final 299.809998)  volume  9.55M (13.66M)
-
-The operator approved repairing exactly those two days (Q3, 2026-10-16). The other SPY/IWM bars that differ
-from the vendor (small, upward volume-only revisions after the 22:30 pull) are deliberately out of scope —
-the CLI touches only the ``--dates`` it is given, and D1's nightly window (5 sessions) never reaches back.
-
-WHAT IT CANNOT CHANGE. The benchmark tape feeds ONLY the display-only relative-strength column:
-``PointInTimeData.benchmark_prices`` is called only from ``signals/display/relative_strength.py``, it is not on
-the detectors' ``SignalPointInTimeData`` protocol, the replay PIT has no such method, display signals are
-computed on read and never persisted on a CallCard, and no basket member is a benchmark row (they are
-reference securities, ``securities.benchmarks``). So a repair re-records NO call and moves no Scoreboard
-number; only the RS column's view of those dates changes.
-
-HOW — the shape of D1's restatement, by construction:
-
-- **Source** — the ``PriceSource`` seam (``YahooPriceSource`` at the benchmark leg's own ``DEFAULT_RANGE``),
-  ``allow_live=True, force_refresh=True``: the vendor's CURRENT bar, never a stale cache hit. Its cache
-  directory is a THROWAWAY temp dir removed on exit, so the repair (dry run or apply) never rewrites the
-  shared price cache the nightly and the dev tools read. A date the vendor has no bar for is reported and
-  skipped — never fabricated.
-- **Compare** — every OHLCV field, under the tolerance the restatement compare uses
-  (``ingest.prices.ingest_security._moved``, the per-field rule ``_restated`` is built from). A stored bar
-  that already matches appends nothing; one that differs in ANY field gets the vendor's whole bar, so
-  open/high/low are corrected along with close and volume. A date with no stored bar is skipped (filling a
-  hole is a backfill, not a repair).
-- **Write** — ``eod_loader.ingest_prices(..., recorded_at=now)``: the same writer D1's restatement uses, so
-  ``valid_from = d`` and a NEW version is INSERTED (never an UPDATE — the store is append-only). ``now`` is
-  the DATABASE clock (``db.clock.db_now``, the one-clock rule), read after the vendor pull. All appends go
-  in ONE transaction, verified by counting the stamped rows before the commit. A read pinned before the
-  repair still sees the frozen value; a read after it sees the vendor's — transaction-time honesty.
-- **Idempotent** — once applied, the stored bars match the vendor, so a second ``--apply`` appends zero.
-
-SAFETY:
-
-- **Dry-run is the DEFAULT.** It prints, per (benchmark, date), the stored version next to the vendor's
-  current bar and what ``--apply`` would append. Its connection is READ ONLY, it takes no lock, and it writes
-  no DB row, no provenance file and no shared price-cache file (the vendor pull's own cache file lands in
-  the throwaway temp dir above and is removed on exit).
-- **Scope guard** — only the ``securities.benchmarks`` rows (SPY, IWM; resolved read-only, never seeded),
-  only the dates passed. It refuses an empty list, a weekend date, a date that is today or later in market
-  time, and a date whose session has not settled (the D2 guard, ``ingest.prices.settle.is_settled``). With
-  one clock the settle refusal can only fire alongside "today or later"; it stays as the price path's own
-  rule, stated where the repair decides. A refusal writes nothing (exit 2).
-- **The call-of-record lock** — ``--apply`` holds ``pipeline/run_lock.py``'s advisory lock for the whole run,
-  so it cannot interleave with a nightly pass or a backfill; exit 75 when another process holds it.
-- **Provenance** — ``--apply`` writes one JSON under ``data/repairs/`` (``/data/repairs`` in the container)
-  listing each appended version: ticker, date, old -> new OHLCV, ``recorded_at``. Fail-open (the DB commit
-  is the repair; a provenance fault is a logged warning).
-- Run ``--apply`` on prod only after a labeled backup, from the deployed image.
-
-    python -m pipeline.repair_benchmark_bars --dates 2026-08-25,2026-08-27           # dry run (default)
-    python -m pipeline.repair_benchmark_bars --dates 2026-08-25,2026-08-27 --apply   # append the versions
-
-ANY SECURITY, EXPLICIT (ticker, date) PAIRS (2026-10-21). The same repair for a thesis name whose stored
-version is an early pull: ``--bars TICKER:YYYY-MM-DD[,...]`` (mixed pairs) or ``--ticker T --dates D[,...]``
-(one ticker's dates). Never a cross product — only the pairs named are compared. The case it was built for,
-MEASURED on prod (read-only, 2026-10-21): seven bars whose ONLY stored version was recorded before the
-bar's 18:00 ET settle instant (the settle audit's history — ``pipeline/self_audit.py``):
-
-    CBT, NEGG, APD 2026-07-09 (11:07 / 11:41 ET) · SCE-PG 2026-08-27 (14:09 and 16:42 ET)
-    SCE-PG, ETHE, SAIC 2026-10-13 (17:04 - 17:08 ET, the boot catch-up)
-
-What changes for a pair, and what does not:
-
-- **Resolution** — the ticker is looked up in the tenant's master (read-only, never resolved or seeded); a
-  ticker no row carries is reported missing. Each master row with that ticker is its own target (a
-  duplicate row holding the same early pull gets the same repair, reported by id).
-- **The vendor symbol is the nightly's** — ``price_symbol`` when the operator resolved one, else the ticker
-  (``ingest_bars_for_security``'s rule), pulled through the same ``YahooPriceSource`` at the nightly price
-  leg's own range (``ingest.prices.source.DEFAULT_RANGE``), live + force-refreshed into the throwaway cache.
-- **A BASIS check before any append (both modes)** — the vendor's chart is split-adjusted, so after a split
-  its value for an old date differs from ours by the split factor, and appending it for ONE date would plant
-  a mixed-basis island (T4's own defect class). So every bar this would append is first checked against its
-  neighbors: the stored latest close of each vendor session within ``_BASIS_SPAN_DAYS`` of it (excluding the
-  dates being repaired) must agree with the vendor's within ``_BASIS_TOL`` (5%: a split re-bases every bar
-  by its factor — 25% for the mildest 5:4 — while a settled close is revised by a fraction of a percent).
-  A neighbor that disagrees marks the bar ``basis_differs``: reported, never appended — the tape's basis is
-  the split list's job, not this repair's.
-- Everything else is Q3's: the per-date scope guard, the exact OHLCV compare, append-only versions stamped
-  ``now`` in one count-verified transaction, dry-run by default on a read-only connection, the
-  call-of-record lock on ``--apply``, provenance (``<stamp>-price-bars.json``).
-
-    python -m pipeline.repair_benchmark_bars --bars CBT:2026-07-09,SCE-PG:2026-08-27          # dry run
-    python -m pipeline.repair_benchmark_bars --ticker SCE-PG --dates 2026-08-27,2026-10-13 --apply
-
-A KNOWN FEED LIMITATION (0056). A name the operator marked "limited history" in Admin (the vendor serves no
-history for its symbol — SCE-PG) can NEVER be repaired from the vendor: its ``no_vendor_bar`` is the
-expected answer, not news. The report says so on that bar's line and in the summary, and the provenance's
-skipped entry carries the mark's reason — the outcome itself is unchanged (still reported, never
-fabricated, nothing appended). The marks are read once, read-only (``price_feed_repo.limited_history_marks``);
-an UNMARKED name's ``no_vendor_bar`` reads exactly as before.
+``--dates`` repairs the benchmarks; ``--bars TICKER:DATE`` or ``--ticker T --dates`` repairs named
+pairs on any security. Each bar is re-pulled live into a throwaway cache and appended (never
+updated) when any OHLCV field differs; a bar whose neighbors disagree with the vendor is reported
+``basis_differs``. The scope guard refuses unsettled or weekend dates. Dry run by default;
+``--apply`` takes the repair lock.
 """
 
 from __future__ import annotations
@@ -241,10 +148,11 @@ class RepairResult:
 
 
 def scope_refusals(dates: Sequence[date], *, now: datetime) -> list[str]:
-    """PURE: every reason the guard refuses ``dates`` at ``now`` (an AWARE instant); empty = allowed.
+    """PURE: every reason the guard refuses ``dates`` at ``now`` (an AWARE instant); empty =
+    allowed.
 
-    Refuses an empty list, and per date: a weekend (no session), today or later in market time (the newest
-    bars are the nightly leg's), and a session that has not settled by ``now`` (D2's rule)."""
+    Refuses an empty list, and per date: a weekend (no session), today or later in market time (the
+    newest bars are the nightly leg's), and a session that has not settled by ``now``."""
     if not dates:
         return [
             "no dates given: pass --dates YYYY-MM-DD[,YYYY-MM-DD...] (the repair never defaults to a range)"
@@ -430,16 +338,12 @@ def repair_benchmark_bars(
     tenant_id: UUID = DEFAULT_TENANT_ID,
     now: datetime | None = None,
 ) -> RepairResult:
-    """Plan (and with ``apply``, append) the corrected versions for ``dates`` across the benchmarks.
+    """Plan (with ``apply``, append) corrected versions for ``dates`` across the benchmarks.
 
-    Raises ``ScopeRefused`` before reading or writing anything else. ``now`` is the guard's clock AND the
-    appended versions' ``recorded_at``; default the DATABASE clock (read once for the guard, then again
-    right after the vendor pull for the stamp). Injectable (AWARE) so a test can pin the instant.
-
-    The caller owns the connection (a dry run should hand in a READ ONLY one) and, for ``apply``, the
-    call-of-record lock. Every path ends its transaction: ``apply`` commits the appends after checking the
-    stamped count (a mismatch rolls back and raises); everything else rolls back. On ``apply`` a failed
-    vendor pull for ANY benchmark writes nothing (``fetch_errors`` says which)."""
+    Raises ``ScopeRefused`` before anything else. ``now`` (aware) is the guard's clock and the
+    versions' ``recorded_at``; default the database clock. Caller owns the connection and, for
+    ``apply``, the lock. ``apply`` commits only when the stamped count matches; a failed vendor pull
+    for any target writes nothing (``fetch_errors`` says which)."""
     started = datetime.now(timezone.utc)
     if not dates:
         raise ScopeRefused(scope_refusals(dates, now=started))
@@ -467,11 +371,9 @@ def repair_bars(
     tenant_id: UUID = DEFAULT_TENANT_ID,
     now: datetime | None = None,
 ) -> RepairResult:
-    """The same repair for EXPLICIT ``(ticker, date)`` pairs on any security (the module docstring): the
-    scope guard over every named date, the tickers resolved READ-ONLY in the master, each priced under its
-    nightly vendor symbol at the nightly range, only the named pairs compared. Same contract as
-    ``repair_benchmark_bars`` (``ScopeRefused`` before anything else; the caller owns the connection and,
-    for ``apply``, the lock; all-or-nothing on a failed pull; a count-verified commit)."""
+    """The same repair for explicit ``(ticker, date)`` pairs on any security: tickers resolved
+    read-only in the master, each priced under its nightly vendor symbol and range, only the named
+    pairs compared. Same contract as ``repair_benchmark_bars``."""
     started = datetime.now(timezone.utc)
     dates = [d for _, d in pairs]
     if not pairs:
@@ -563,7 +465,7 @@ def _run(
                 )
         todo = [b for b in result.bars if b.action == APPEND]
         if apply and todo and not result.fetch_errors:
-            for b in todo:  # D1's writer: valid_from = d, an INSERT stamped now — never an UPDATE
+            for b in todo:  # the restatement writer: valid_from = d, an INSERT stamped now
                 result.appended += ingest_prices(
                     conn, b.security_id, [b.vendor], tenant_id=tenant_id, recorded_at=stamp
                 )
@@ -809,7 +711,7 @@ def main(argv: list[str] | None = None) -> None:
             else:
                 result = repair_bars(conn, pairs, apply=args.apply)
             provenance = write_payload(build_payload(result)) if args.apply else None
-            if args.apply:  # S7 — the data-repair journal: one row per --apply, under the lock
+            if args.apply:  # the data-repair journal: one row per --apply, under the lock
                 what = "price bar" if result.mode == MODE_BARS else "benchmark bar"
                 data_repair_repo.journal(
                     conn,

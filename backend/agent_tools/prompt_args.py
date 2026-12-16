@@ -73,12 +73,10 @@ def _facts_filters(v: dict) -> str:
 
 
 class PromptSpec:
-    """One guided read: its name (= the file under ``prompts/``), what it says in ``prompts/list``, its arguments
-    as ``(name, required, default)`` in the order the client sees them, an optional pre-render ``check`` (called with
-    the arguments by name; raises ``ValueError(rule)``) and ``derived`` placeholders (name -> function of the
-    argument values). ``scope`` is the scope a caller needs to list and get it (``"read"``, or ``"steward"``; a
-    plain string, like the tool registry's). Imports nothing beyond this module's own (the purity test pins them),
-    so no dataclass.
+    """One guided read: its name (the file under ``prompts/``), its ``prompts/list`` description,
+    its arguments as ``(name, required, default)``, an optional pre-render ``check`` (raises
+    ``ValueError(rule)``), ``derived`` placeholders and the ``scope`` a caller needs. No
+    dataclass, because a purity test pins this module's imports.
     """
 
     __slots__ = ("name", "description", "arguments", "check", "derived", "scope")
@@ -237,10 +235,10 @@ PROMPT_SCOPES = {p.name: p.scope for p in PROMPTS}
 
 
 def bind_values(spec: PromptSpec, given: dict[str, str]) -> dict:
-    """The values ``spec`` renders with, from a ``get_recipe`` call's string arguments: each argument the caller named,
-    the spec's default for each it left out. An integer argument (a default of ``int``) is read as the ``prompts/get``
-    path reads it, so both paths fill the same text. Raises ``ValueError(rule)`` for an argument the recipe does not
-    take, a required one left out, or an integer argument that is not a whole number.
+    """The values ``spec`` renders with, from a ``get_recipe`` call's string arguments.
+
+    Defaults fill what the caller left out; an integer argument is read as ``prompts/get`` reads it.
+    Raises ``ValueError(rule)`` for a foreign argument, a missing required one, or a bad integer.
     """
     takes = [name for name, _, _ in spec.arguments]
     listed = ", ".join(takes) if takes else "no arguments"

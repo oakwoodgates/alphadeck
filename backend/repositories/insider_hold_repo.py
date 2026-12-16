@@ -1,49 +1,11 @@
-"""The steward's queue for HELD insider rows (``insider_txn_hold``, 0082) — the Admin panel's read and the
-steward's decisions (``insider_txn_hold_decision``, 0083). The Form 4/A queue's shape
-(``repositories.insider_amendment_repo``), smaller.
+"""The steward's queue for held insider rows (``insider_txn_hold``): the Admin panel's read and the
+steward's decisions (``insider_txn_hold_decision``).
 
-THE READ (``items``). Every held row of the DATA tenant, each in ONE bucket (``domain.insider_holds.BUCKETS``),
-judged by ``domain.insider_holds.hold_state`` — the same ladder the insider read (``resolve_holds``) runs, over
-the same inputs (the 4/A amendments, links and decisions ``db.insider_resolution.load_inputs`` loads, and the
-steward's decisions), as of NOW on the record clock: what today's view reads. So the panel can never disagree
-with the read. Each item also carries the SUGGESTION (``domain.insider_holds.suggest`` — the dates the filing
-itself writes, its balance chain and the month/day arithmetic, never a model), read beside the filing's stored
-rows (the newest version of each of its other rows in ``fact_insider_txn``, same security), the PEERS (W7: stored
-rows of other insiders' filings of the same security near its filing with its code and a positive price, less held
-and amendment-suppressed rows, ``_peer_pool``; the domain picks the same trade among them) and the setting
-``insider_hold_one_row_por_agrees``; the COPIES of the row (the same issuer's filing row held under another of its
-securities, each decided on its own); and every decision about the row.
-
-THE VERBS, each with its visible inverse (WB#1) — every one ONE append-only INSERT, recorded now (never
-back-dated: on the public clock a steward decision counts from when it was made, ``db.public_clock``):
-
-- ``approve`` — count the row, dated at the RATIFIED date (the suggestion when none is sent, only when it agrees
-  with the filing). The date must pass
-  the year rule and sit on or before the filing's market date (``domain.insider_holds.ratify_problem``).
-- ``dismiss`` — do not count the row ("not a trade"); a reason is required.
-- ``revoke`` — the Undo of one approve / dismiss; the state before it comes back.
-
-EXACTNESS RULES (the Form 4/A decisions' own):
-
-1. Every write locks the held row ``FOR UPDATE`` first (as a Form 4/A decision locks its amendment's link rows),
-   so two clicks on one row serialize. Neither takes the company write lock (``db.write_lock``): like the Form
-   4/A decisions, each moves the company's change stamp (``db.change_stamp.mark_changed``) in its own
-   transaction, so dashboards re-read the company.
-2. At most ONE standing decision per held row: a second is refused (``HoldConflict`` — undo the first). A held
-   row the filer's own amendment already decides (``filer_corrected``) and a held Form 4/A row (applying one is
-   not built) take no decision.
-3. LABELED — who, when, why. The role is in ``basis`` the way the Form 4/A decisions record theirs
-   (``<actor>:<action>`` — ``steward:approve`` / ``steward:dismiss`` / ``steward:revoke``); the PERSON is in
-   ``detail.decided_by`` (``{"user_id", "display_name"}`` — never an email), ``null`` when the caller names no
-   user (a direct repo call, a CLI: never an invented name); when is ``recorded_at``; why is ``reason``.
-   ``detail`` also keeps the evidence the steward saw (date as filed, period of report, signature date,
-   acceptance, the suggested date and whether it agrees with the filing).
-
-Like the Form 4/A decisions, no ``data_repair`` journal row is written: a steward decision is an operator
-decision, not a repair tool's run.
-
-The caller owns the transaction (commit after a successful write; roll back on an exception).
-"""
+``items`` puts every held row of the DATA tenant in one bucket by
+``domain.insider_holds.hold_state``, the ladder the insider read runs, so the panel cannot disagree
+with the read; each item carries the suggested date, peers, copies and decisions. Verbs, each one
+append-only INSERT with an inverse (WB#1): ``approve``, ``dismiss``, ``revoke``. Writes lock the
+held row ``FOR UPDATE``; one standing decision per row."""
 
 from __future__ import annotations
 
@@ -210,10 +172,10 @@ _SIBLINGS_SQL = """
 """
 
 
-# PEER candidates (W7, ``domain.insider_holds.peer_matches``): the stored rows of the held rows' securities with a
-# held row's transaction code, a positive price and an acceptance within a few days of its filing (a UTC margin
-# around ``PEER_FILING_DAYS``; the domain judges the exact market dates) — the newest version of each row number
-# recorded by the read's instant
+# PEER candidates (``domain.insider_holds.peer_matches``): the stored rows of the held rows'
+# securities with a held row's transaction code, a positive price and an acceptance within a few
+# days of its filing (a UTC margin around ``PEER_FILING_DAYS``; the domain judges the exact market
+# dates), the newest version of each row number recorded by the read's instant
 _PEERS_SQL = """
     SELECT DISTINCT ON (f.security_id, f.accession, f.txn_seq)
            f.security_id, f.accession, f.txn_seq, f.valid_from, f.txn_code, f.price, f.rpt_owner_cik,
@@ -271,10 +233,9 @@ def _peer_pool(
     links: Iterable[Mapping[str, Any]],
     decisions: Iterable[Mapping[str, Any]],
 ) -> list[Mapping[str, Any]]:
-    """One security's candidate peers less the rows the insider read would not return as stored: a row with a Form
-    4 hold (its date is itself in question), every row of a filing a visible 4/A suppresses (withdrawn, a duplicate
-    copy, or restated: the restated row is the 4/A's, not this one) and a row a 4/A replaces (``suppression_of``,
-    the read's own reading)."""
+    """One security's candidate peers less the rows the insider read would not return as stored: a
+    row with a Form 4 hold, every row of a filing a visible 4/A suppresses, and a row a 4/A replaces
+    (``suppression_of``)."""
     held = {(str(h["accession"]), int(h["txn_seq"])) for h in holds}
     sup = suppression_of(effective_states(links, decisions))
     return [
@@ -327,11 +288,10 @@ def items(
     on_time_days: int = DEFAULT_CONFIG.insider_hold_on_time_days,
     one_row_por_agrees: bool | None = None,
 ) -> list[HoldItem]:
-    """Every held row of ``tenant_id`` (the DATA tenant: a steward route acts on it, never on a workspace),
-    optionally only ``hold_ids`` / ``security_ids``, each with its bucket as the read sees it at ``now`` (default:
-    now, the record clock — today's view). Ordered by bucket (``BUCKETS``: owed first), then ticker, accession
-    and row number. ``one_row_por_agrees`` = the suggestion's setting (``None``: the Settings value). Read-only.
-    """
+    """Every held row of ``tenant_id`` (the DATA tenant), optionally only ``hold_ids`` /
+    ``security_ids``, each with its bucket as the read sees it at ``now`` (default now, the record
+    clock), ordered by bucket, ticker, accession and row number. ``one_row_por_agrees`` defaults to
+    the Settings value. Read-only."""
     holds = _holds(conn, tenant_id=tenant_id, hold_ids=hold_ids, security_ids=security_ids)
     if not holds:
         return []
@@ -566,11 +526,10 @@ def approve(
     tenant_id: UUID = DATA_TENANT_ID,
     decided_by: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Count the held row dated at ``ratified_date`` — the suggested date when ``None``, and only a suggestion that
-    AGREES with the filing (``ValueError`` when there is none — a suggestion the filing contradicts is withheld —,
-    or it does not agree: one click never ratifies a date the filing contradicts). ``ValueError`` when the date
-    fails the year rule or is after the filing's market date (or that is unknown); ``HoldConflict`` per
-    ``_decidable``; ``LookupError`` for an unknown hold."""
+    """Count the held row dated at ``ratified_date``, or at the suggestion when ``None`` and only
+    when it agrees with the filing (``ValueError`` otherwise). ``ValueError`` when the date fails
+    the year rule or is after the filing's market date; ``HoldConflict`` per ``_decidable``;
+    ``LookupError`` for an unknown hold."""
     hold = _lock(conn, hold_id, tenant_id)
     it = one(conn, hold_id, tenant_id=tenant_id)
     _decidable(it)

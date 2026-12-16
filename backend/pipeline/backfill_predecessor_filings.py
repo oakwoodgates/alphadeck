@@ -1,22 +1,10 @@
-"""Backfill a successor issuer's PREDECESSOR filings now, instead of at the next nightly pass (S31).
+"""Ingest a successor issuer's predecessor filings at once, instead of at the next nightly pass.
 
-Once a predecessor CIK stands in a security's lineage (``securities/cik_lineage.py``: a steward's confirmed
-link, ``security_predecessor`` 0225, or a standing T7 adopt's prior CIK), the nightly filing legs read that
-CIK's submissions too. This tool runs the same four legs (Form 4 and 4/A, 8-K, 13D/G, the filing index) for the
-named securities at once, through the very code the nightly runs (``pipeline.ingest_thesis``), so nothing it
-writes differs from what the next pass would write. Every fact is APPENDED (append-only tables, deduped by
-accession), each filing counted from its own SEC acceptance (invariant #1); nothing is deleted or re-dated.
-
-- **Dry run (default).** Read-only: for each security with a predecessor, each predecessor CIK's CACHED
-  submissions (no request) and the accessions already stored, then the counts the legs would add, by form
-  family. A predecessor whose submissions are not cached reads "not cached" (the apply fetches it).
-- **--apply.** Under the repair lock (``pipeline.run_lock``: never beside a pass or a company writer; exit 75 if
-  busy), runs the four legs per security with a live, polite EDGAR client, commits per leg, prints the counts
-  and appends ONE ``data_repair`` journal row. The legs walk the whole lineage, so anything new on the current
-  CIK is stored too, exactly as tonight's pass would. A second ``--apply`` appends nothing.
-
-The steward decides a link on Admin; a write on prod is the operator's (the ``data-repair`` skill). Never run it
-with ``DATABASE_URL`` unset: unset means prod.
+Runs the nightly's four filing legs (``pipeline.ingest_thesis``) for securities whose lineage
+(``securities/cik_lineage.py``) holds a predecessor CIK, so it writes what the next pass would.
+Append-only. Dry run (default) reads cached submissions only and prints the counts the legs would
+add; ``--apply`` takes the repair lock, fetches live, commits per leg and journals one
+``data_repair`` row. Never run it with ``DATABASE_URL`` unset: unset means prod.
 """
 
 from __future__ import annotations

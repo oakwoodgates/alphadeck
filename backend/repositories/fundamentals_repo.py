@@ -1,11 +1,8 @@
-"""Reads of ``fact_fundamentals`` (DATA scope, ``domain/scopes.py``) that no other module owns.
+"""Reads of ``fact_fundamentals`` (DATA scope) that no other module owns.
 
-``with_stored_rows`` answers one question for the fundamentals data flags and Admin's "Nightly issues": which of
-these companies has ANY stored fundamentals row, so a company whose SEC companyfacts now 404 on every recent pass is
-told apart from one that never had any (``pipeline.fundamentals_failures.newly_missing`` / ``no_facts``). A row
-does not record the CIK it came from (``accession`` is the filing's, whose prefix is often a filing agent's), so a
-successor whose stored history came through a predecessor counts as having rows. SELECT only; value-free.
-"""
+``with_stored_rows``: which of these companies has any stored fundamentals row, so a company whose
+companyfacts now 404 is told apart from one that never had any. A row does not record its CIK, so a
+successor whose history came through a predecessor counts as having rows. SELECT only."""
 
 from __future__ import annotations
 

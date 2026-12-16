@@ -1,52 +1,9 @@
-"""Trigger Log (``docs/dashboards/trigger-log.md``): every entry trigger and risk signal the RECORDED calls show
-firing across the cards in a window, as events over time: its recorded night, fire date, source, the card's
-state that night beside the night before, whether it is still live, and what the name's tape did since. Follows
-the as-of dial.
-
-PURE: ``collect(cards, ...)`` walks each card's recorded nights and returns the trigger events; ``trigger_log(...)``
-adds the ticker, the source links and the tape (the since-return, the sessions since) to each and counts the
-work. The router reads the ``calls`` log, the master, the bars and the data flags, on the request's one
-``serve_view(asof)`` pair, and hands them in. Display only: nothing here feeds a call, scores an idea or writes
-anything (``docs/DASHBOARDS.md`` rule 1), and NOTHING here aggregates the rows (rule 6: an outcome statistic
-"after insider triggers" is the Track Record page's job, sliced by market-cap tier; this page lists).
-
-The rules, in one place:
-- **The nights.** A card's recorded call in effect on a night is the row of the ``calls`` log with the highest
-  ``seq`` that night. The window is the nights in ``[as-of - days, as-of]``, plus the ONE row in effect before
-  the window opens (so the first night's state change and the carried-in triggers can be read). The log appends
-  only on change, so a night without a row is one where nothing changed. A reconstructed night
-  (``pipeline.backfill``) counts as a night and is marked. A row whose card no longer validates is counted
-  (``nights_unreadable``), never a 500 and never silently skipped.
-- **A trigger's identity** is ``(security, kind, event date)``, within its role, across a card's nights: the
-  same trigger on twelve nights is ONE row. The label is NOT part of it (2026-10-29): a label can carry that
-  night's numbers (a breakdown's names the night's close), so the same fire date under a new label is the same
-  trigger. The row shows the label of its FIRST recorded night and ``label_changes`` = how many distinct other
-  labels the record showed for it from that night through the window's end (another copy the same night counts).
-  It is read from three places on each night's card: ``triggers_fired`` (an entry trigger), ``risk_signals`` (a
-  risk signal), and each ``armed_members[]`` / ``watch_members[]`` entry's ``triggers`` (member-level entry
-  triggers; the same identity merges with the card-level one, the first copy in that order standing for it).
-- **The role loaded** is the page's choice: ``entry`` (the default), ``risk`` or ``both``. Each is its own read:
-  the other role is walked only to COUNT its rows (``other_role_rows``), never built, priced or sent.
-- **Its recorded night** is the first night in the window the record shows it. An identity the row before the
-  window already shows was first recorded BEFORE the window: it is not a row (the Hot Board holds it while it
-  is live) and the page counts those still live (``carried_live``).
-- **Its fire date** is ``event_date`` (``None`` = undated). A fire date before the recorded night is "recorded N
-  days after" (the system knew it only when it was public, invariant #1). Since F8 an insider trigger's fire
-  date is the night its latest Form 4 was public, not the trade, so its gap is days from the FILING to the
-  first recorded night (0 on a normal night); a row recorded before F8 still carries the trade date.
-- **Its role** is the list it came from; **its key** is conviction or confirmation by kind against
-  ``DEFAULT_CONFIG.conviction_kinds`` / ``confirmation_kinds``, with the one exception the assembler keeps (a
-  revenue-acceleration screen turns ``revenue_accel_key``); an entry trigger whose kind is in neither set turns
-  no key (``None``); a risk signal turns none.
-- **The state pair** is the card's recorded state on the recorded night beside the previous recorded night's
-  (the row before the window opens, for the first night). No earlier row at all is "new card".
-- **Live** is whether the same identity is on the card in effect at the as-of (the newest row on or before it).
-- **Since** is the name's as-traded return from the first close on or after the recorded night (the
-  Scoreboard's entry rule) to the last close on or before the as-of, with IWM over the same two dates; **sessions
-  since** counts the sessions between the first of those dates and the last on IWM's bar calendar
-  (``series.session_calendar``). A name with no bar since reads "unpriced"; one on the flagged-price list
-  reads "flagged" and is never priced; either keeps its row (rule 5 / invariant #9).
-- **Order** is neutral and computed: the recorded night newest first, then ticker.
+"""Trigger Log (``docs/dashboards/trigger-log.md``): every entry trigger and risk signal the
+recorded calls show firing across the cards in a window, as events: its recorded night, fire date,
+source, the card's state that night and the night before, whether it is still live, and the tape
+since. A trigger's identity is ``(security, kind, event date)`` within its role; the label is not
+part of it. An unreadable night is counted, never skipped. The rows are listed, never aggregated.
+Display only.
 """
 
 from __future__ import annotations
@@ -86,9 +43,8 @@ REVENUE_SOURCE = "xbrl"
 
 KeyName = Literal["conviction", "confirmation"]
 
-# Which role(s) one read loads. Risk signals are the bulk of the record (the dev walk on a prod copy, 2026-10-29,
-# 90 days, recorded in the plan: 18,588 of 23,526 rows before the label left the identity), so the entry
-# triggers load by default.
+# Which role(s) one read loads. Risk signals are the bulk of the record, so the entry triggers load
+# by default.
 RoleChoice = Literal["entry", "risk", "both"]
 ROLE_CHOICES: tuple[RoleChoice, ...] = ("entry", "risk", "both")
 DEFAULT_ROLE: RoleChoice = "entry"
@@ -192,13 +148,11 @@ class _First:
 def card_events(
     cn: CardNights, cfg: CallConfig = DEFAULT_CONFIG, role: RoleChoice = "both"
 ) -> tuple[list[TriggerEvent], int]:
-    """One card's events of the role(s) loaded and how many of those live triggers were first recorded before
-    the window.
-
-    Walks the nights oldest first, remembering every identity already shown (the row before the window seeds
-    it): an identity seen for the first time on a night is an event dated that night, with the label of its
-    first copy; every other label the record then shows for it counts into ``label_changes``. The previous
-    night is the one just before it in the walk (the row before the window, for the first)."""
+    """One card's events of the role(s) loaded and how many of those live triggers were first
+    recorded before the window. An identity seen for the first time on a night is an event dated
+    that night, with its first copy's label; other labels it later shows count into
+    ``label_changes``.
+    """
     wanted = _LOADED[role]
     before_ids = set(copies(cn.before.card)) if cn.before is not None and cn.before.card else set()
     carried = {i for i in before_ids if i[0] in wanted}
@@ -302,10 +256,10 @@ def collect(
 
 @dataclass(frozen=True)
 class Source:
-    """One place a trigger points at: ``source`` = the kind as stored ("form4", "price", "xbrl"), ``ref`` = its
-    reference, ``url`` = a link (an accession through the EDGAR index with the issuer CIK, or a stored URL;
-    ``None`` = none known), ``bar_date`` = the bar a ``price:`` reference names (shown as text, never linked),
-    ``detail`` = the computation's inputs, one ``key: value`` line each."""
+    """One place a trigger points at: ``source``: the kind as stored; ``ref``: its reference;
+    ``url``: a link (``None`` = none known); ``bar_date``: the bar a ``price:`` reference names,
+    never linked; ``detail``: the computation's inputs, one ``key: value`` line each.
+    """
 
     source: str
     ref: str | None

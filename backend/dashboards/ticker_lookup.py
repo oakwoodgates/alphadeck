@@ -1,46 +1,9 @@
-"""Ticker Lookup (``docs/dashboards/ticker-lookup.md``): type a ticker and see what the platform holds about THAT
-company at the as-of, on one screen: its identity and approximate market cap, every card it sits on and its part in
-each, the triggers the recorded calls show on it, its tape, its filings, the catalysts of its cards and the
-operator's logged decisions on it. Follows the as-of dial.
-
-PURE: the router reads the master identity, the counted cards with their rosters as of the as-of
-(``dashboards/baskets.py``), the ``calls`` log rows of the cards the company sits on, the company's readings through
-the same point-in-time view the Cockpit builds (``baskets.per_company``, the request's one ``serve_view(asof)``
-pair), its filings (the shared reader, ``dashboards/filings.py``) and the operator's decisions, and hands them in;
-``lookup(...)`` builds the whole payload ONCE per (company, clock, as-of) in the shared dashboard cache
-(``dashboards/cache.py``). Every figure is one another surface already computes: this page gathers, it never makes
-a number (#3), never feeds a call, never ranks or judges a company (#4) and writes nothing (rule 1).
-
-The rules, in one place:
-- **Which cards.** The counted cards (the live cards that existed by the as-of, each with its roster then) that hold
-  at least one basket row of the company. A company in two links of a card is ONE row listing both links; the
-  Context / Bench tag marks a silent name, which reads "not counted" (it never counts toward the call). The folds
-  under the table: the archived cards that hold it (names only) and the counted cards that exclude it (with the
-  reason).
-- **The place on the card.** Read off the recorded call in effect at the as-of (the ``calls`` row with the greatest
-  ``(asof, seq)`` on or before it, the What Changed read): ``armed`` (the member's verdict, grade and setup
-  strength), ``watch`` (a confirmation-only member), ``triggers`` (live entry triggers on the name, with the key
-  each turns), ``none``, ``not_counted`` (a silent name) or ``no_record`` (the card has no recorded call yet).
-- **A trigger's identity** (the Trigger Log's rule, ``docs/dashboards/trigger-log.md``): its role, security, kind
-  and fire date, across the card's nights; the same trigger on twelve nights is ONE row. The label is NOT part of
-  it (2026-10-30): a label can carry that night's numbers (a breakdown's names the night's close), so the same fire
-  date under a new label is the same trigger. The row shows the label of its FIRST recorded night and
-  ``label_changes`` = how many distinct other labels the record showed for it from that night through the
-  window's end (another copy the same night counts). It is read from the card's ``triggers_fired`` (entry),
-  ``risk_signals`` and every armed or watch member's own ``triggers`` (the first copy of an identity, in that
-  order, stands for it). Its recorded night is the first night in the window the record shows it, off each
-  night's winning row (the highest ``seq``); a trigger already on the row in effect the night before the window
-  opens was recorded before it and is not a row (the page counts the live ones). ``turns`` is the key the
-  trigger's kind turns by ``DEFAULT_CONFIG.conviction_kinds`` / ``confirmation_kinds``. ``live`` = the same
-  identity is on the card in effect at the as-of.
-- **The tape** is the display members' own readings (``signals/display/``), picked by their metric keys into a
-  fixed grid; a member with no reading shows its note and is counted. The ETF flow member is read for an ETF only.
-- **Filings** are the shared reader's rows for the company (``dashboards/filings.py``), grouped by day, newest
-  first, the routine rows capped per fold group like the Filing Stream's; the catalyst facts are listed under
-  Catalysts instead, once.
-- **Decisions** are the operator's own logged take / pass / close rows naming the company on the counted cards,
-  with the void rows that strike them; a row counts only from its ``decision_date`` (and, on a past view, only
-  once it was logged by the end of that day: the position stays as of the same instant, ``serve_view``).
+"""Ticker Lookup (``docs/dashboards/ticker-lookup.md``): what the platform holds about one company
+at the as-of: its identity and approximate cap, every card it sits on and its place there, the
+triggers the recorded calls show on it, its tape, filings, its cards' catalysts and the operator's
+decisions on it. It gathers figures other surfaces compute: it never makes a number (invariant #3),
+ranks or judges a company (invariant #4). A trigger's identity excludes its label (the Trigger Log's
+rule). Display only.
 """
 
 from __future__ import annotations
@@ -129,10 +92,11 @@ def trigger_id(role: TriggerRole, ref: TriggerRef) -> TriggerId:
 def refs_on(
     card: CallCard, sid: UUID
 ) -> tuple[dict[TriggerId, list[TriggerRef]], dict[TriggerId, list[TriggerRef]]]:
-    """``(entry triggers, risk signals)`` the card lists on the company, each by identity with EVERY copy of it
-    in the order read (the first stands for the identity; a repeat or a copy under another label is kept, so the
-    label changes can be counted): the card's ``triggers_fired`` and every armed / watch member's own ``triggers``
-    for the entry side, ``risk_signals`` for the risk side."""
+    """``(entry triggers, risk signals)`` the card lists on the company, each by identity with every
+    copy in read order (the first stands for it; repeats are kept so label changes can be counted):
+    ``triggers_fired`` and every armed or watch member's ``triggers`` for entry, ``risk_signals``
+    for risk.
+    """
     entry: dict[TriggerId, list[TriggerRef]] = {}
     risk: dict[TriggerId, list[TriggerRef]] = {}
     pools: list[Sequence[TriggerRef]] = [
@@ -284,11 +248,10 @@ def trigger_log(
     cik: str | None,
     history: InsiderHistoryFlag | None = None,
 ) -> TriggerLog:
-    """The triggers the recorded calls show on ``sid`` across the cards in ``metas``, newest recorded night
-    first. ``nights`` = each card's ``calls`` rows dated in [window_start, as-of]; ``prior`` = the row in effect
-    the night before the window opened. See the module note for the identity, the recorded night and ``live``.
-    ``history`` = the steward's standing insider history flag on ``sid``: a Form 4-sourced trigger fired before
-    its cutoff carries ``insider_history_mixed``.
+    """The triggers the recorded calls show on ``sid`` across the cards in ``metas``, newest
+    recorded night first. ``nights``: each card's ``calls`` rows in [window_start, as-of];
+    ``prior``: the row in effect the night before the window. ``history``: the steward's insider
+    history flag; a Form 4 trigger fired before its cutoff carries ``insider_history_mixed``.
     """
     events: list[TriggerEvent] = []
     nights_read = reconstructed = before_live = 0
@@ -550,14 +513,14 @@ class CardCatalyst:
     kind: str | None
     when_date: date | None  # None = undated (a fuzzy "~Q3")
     when_label: str | None
-    passed: bool  # a dated catalyst before the countdown origin (F2: the action day on a live view)
+    passed: bool  # a dated catalyst before the countdown origin (the action day on a live view)
 
 
 def card_catalysts(counted: Sequence[Thesis], sid: UUID, origin: date) -> tuple[CardCatalyst, ...]:
-    """The thesis-level catalysts of the cards the company COUNTS on (a non-silent row there), dated ones by date
-    then the undated, each with its card. A card that holds the company only in Context or Bench is left out: its
-    name never counts toward that card's call. ``passed`` counts from ``origin`` (F2, ``countdown_origin``: the
-    action day on a live view, the as-of on a past one)."""
+    """The thesis-level catalysts of the cards the company counts on (a non-silent row there), dated
+    ones by date, then the undated, each with its card. ``passed`` counts from ``origin``
+    (``countdown_origin``).
+    """
     out = [
         CardCatalyst(
             t.id,
@@ -1225,9 +1188,10 @@ def with_live_entries(
     catalysts: Sequence[CardCatalyst],
     decisions: Sequence[DecisionRow],
 ) -> Lookup:
-    """The cached page with the three things that are read live on every request laid in (operator decision
-    2026-11-04): the cards that exclude the company, the catalysts of the cards it counts on and the operator's
-    decisions on it. The cached ``base`` carries them empty; nothing else changes."""
+    """The cached page with the three parts read live on every request laid in: the cards that
+    exclude the company, the catalysts of the cards it counts on, and the operator's decisions on
+    it. The cached ``base`` carries them empty.
+    """
     return replace(
         base,
         cards=replace(base.cards, excluded=tuple(excluded)),

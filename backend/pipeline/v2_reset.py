@@ -1,88 +1,10 @@
-"""The V2 cutover's APPLY path (W10a): ``python -m pipeline.v2_cutover run ...``.
+"""The V2 cutover's apply path: ``python -m pipeline.v2_cutover run --database NAME --confirm ...``.
 
-THIS MODULE REWRITES A DATABASE'S PLATFORM FACTS ON PURPOSE (the share counts and cash/burn move to the data
-tenant, ratified purity to the founding workspace) and KEEPS V1'S HISTORY: the calls log, ``call_annotation`` and
-the six ``edition*`` tables keep every row (operator decision 2026-11-19, "keep the history", which reverses D1's
-reset; V2's rule changes then reach the Scoreboard as Edition 2 through the automatic edition cut). The only delete
-left is the unratified orphan purity rows, and only with ``--orphan-purity delete``. Its guards, its backup
-precondition and its one all-or-nothing transaction are the product; every refusal below is a feature, and each
-one writes nothing.
-
-::
-
-    python -m pipeline.v2_cutover run --database NAME --confirm "reset NAME" [--prod] [--apply]
-        [--expect-plan PATH] [--plan-out PATH] [--orphan-purity leave|delete] [--reuse-backup FILE]
-        [--no-history-archive] [--provenance-dir DIR]
-
-Defaults (each operator decision is a flag whose default is the safe choice): dry run (no ``--apply``);
-``--orphan-purity leave``; a NEW verified backup (no ``--reuse-backup``); the V1 history archive taken; the
-provenance file under ``data/cutover_runs``.
-
-Exit codes: 0 done, a dry run, or already cut over with nothing left to do; 1 refused (nothing written); 2 the
-wrong database or confirmation, or (as ``plan``) an unmapped or missing table; 3 the backup failed or did not
-verify (nothing written); 4 the transaction failed and rolled back (nothing written; the backup is kept);
-75 a lock is busy or the nightly window.
-
-**The guard** (``guard_refusal`` / ``assert_cutover_target``, PURE, allow-list). The name is read with
-``current_database()`` on the connection that would write, never from a URL, before anything else is read.
-``--database`` must equal it; ``--confirm`` must equal ``reset <name>`` exactly (the phrase is unchanged though nothing
-is reset any more: operator decision K6); the production name
-``alphadeck`` is allowed only with ``--prod``, and ``--prod`` with any other name refuses; any other name must be
-a rehearsal database (``v2_move.assert_rehearsal_db``: a fork ``alphadeck_<name>`` or a test database);
-``alphadeck_dev``, ``alphadeck_sig`` and ``alphadeck_prod`` always refuse. ``--prod --apply`` needs
-``--expect-plan``. Exit 2, nothing else read.
-
-**Preflight** (dry run and apply; read-only; one ``ok:`` or ``REFUSE:`` line each):
-P1 every ``db/migrations/*.sql`` is applied; P2 the data tenant and the founding workspace exist; P3 not inside
-the nightly window (exit 75); P4 (apply) the repair lock (call-of-record + fact gate) and job locks 3-7, held for
-the whole run (exit 75, naming the holder); P5 the dry run's surprise rules (rules 1-2 exit 2; rules 3-9 refuse,
-except rule 8, the unratified data-tenant purity, which ``--orphan-purity`` acknowledges); P6 a workspace
-company catalyst refuses; P7 no share-count or cash/burn row would fail migration 0206's vocabulary; P8 the
-move's own refusals; P9 counts printed (decisions, positions, theme conviction, counting catalyst entries, and V1's
-history by table: all kept); P10 already cut over (a ``data_repair`` row of tool ``v2_cutover``): nothing left to
-move (or to delete, with ``--orphan-purity delete``) -> exit 0, no backup, no journal, whatever the history holds
-(V1's rows and V2's nights alike); a row left to move or delete -> REFUSE (investigate by hand). ``--expect-plan``
-refuses (exit 1) on any difference from the file (a plan file written before the history was kept carries a
-``resets`` section, so it differs: take a new dry run); ``--plan-out`` writes the plan.
-
-**The backup** (apply, before any write): ``pipeline.backup.run_backup(label="pre-v2-reset")`` of the SAME
-database (the connection string's database name must equal the guarded name), or ``--reuse-backup FILE``
-(newer than the newest ``recorded_at`` in ``calls`` and the moved tables and the newest
-``data_repair.applied_at``). Verified by ``verify_dump``: in the backups directory, a backup name, not empty, and
-the ``pg_dump`` completion trailer (``DUMP_COMPLETE_MARKER``) in its last ``TAIL_BYTES``. Then the V1 history
-archive (``-v1-history``, operator decision K2: still taken): a frozen snapshot of exactly the eight
-``HISTORY_TABLES`` (never an empty list: no tables would dump the whole database), verified the same way. Exit 3 on
-any failure.
-
-**The transaction** (ONE, on the guarded connection): re-plan and compare with the printed plan (any difference
-refuses, exit 1); read the baseline; the three move legs (``v2_move.relabel_legs``); the orphan purity rows when
-``--orphan-purity delete`` (the only delete); every history count re-read and compared with the baseline (any
-difference refuses: nothing of V1's history may change); ``mark_changed`` for every company touched; VALIDATE
-migration 0206's two constraints; the ``data_repair`` journal row (tool ``v2_cutover``; ``deletes`` true only
-when an orphan purity row was deleted; ``rows_changed`` = moved + deleted; ``summary`` = ``journal_summary``, the
-words the automatic edition cut puts in Edition 2's label) - INSIDE the transaction, so the "already cut over"
-marker can never be missing after a committed cutover; commit. Any failure: rollback, every disabled trigger
-checked back on (``v2_move._restore_triggers``), exit 4.
-
-**The provenance file** ``<provenance-dir>/<UTC ts>-<db>.json`` (written as ``.pending`` before the commit and
-renamed after it; W10b's ``verify`` reads it), one JSON object:
-
-- ``tool``, ``database``, ``started_at``, ``committed_at``, ``journal_id``, ``backup``, ``archive``;
-- ``plan``: the plan document (``plan_document``: ``moves`` by table with ``rows`` and ``by_ratified``,
-  ``orphan_purity`` ``{rows, action}``);
-- ``preflight``: the printed preflight lines;
-- ``counts``: the journal's counts (``moved``, ``by_ratified``, ``history_kept`` by table, ``orphan_purity``,
-  ``validated``, ``companies``, ``backup``, ``archive``);
-- ``baseline`` (read in the transaction, before the first write): ``theses`` [``{id, tenant_id, created_at,
-  archived_at}``]; ``basket_members`` {thesis id: [``{id, security_id, ticker, segment, role}``]};
-  ``children`` {thesis id: {table: rows}} for ``kill_criterion``, ``catalyst``, ``evidence``,
-  ``thesis_exclusion``, ``basket_snapshot``, ``fact_term_mentions``, ``fact_spac_match``,
-  ``fact_theme_conviction``, ``fact_thesis_catalyst``; ``operator_decision`` (rows); ``share_security_ids`` and
-  ``cash_security_ids``
-  (companies with a row, any tenant); ``moved_tables_by_tenant`` {table: {tenant: rows}} before the move;
-  ``app_users`` [``{id, role, workspace_id, disabled_at}``]; ``history`` {table: rows} for the eight
-  ``HISTORY_TABLES`` and ``editions`` [``{id, tenant_id, number, created_at}``] (V1's record, kept: ``verify``
-  proves none of it was lost); ``plan_json`` (the ``plan --json`` document).
+Moves the platform facts (``v2_move``) in ONE all-or-nothing transaction and keeps V1's history:
+the ``HISTORY_TABLES`` keep every row, re-counted against a baseline inside the transaction. The
+only delete is the unratified orphan purity rows, with ``--orphan-purity delete``. Steps: guard,
+preflight, verified backup, transaction, provenance file. Dry run unless ``--apply``. Exit 0 done,
+1 refused, 2 wrong database, 3 backup failed, 4 rolled back, 75 busy.
 """
 
 from __future__ import annotations
@@ -134,9 +56,9 @@ EXIT_BACKUP = 3
 EXIT_ROLLED_BACK = 4
 EXIT_BUSY = 75
 
-# V1's history: KEPT by the cutover, every row (operator decision 2026-11-19, "keep the history"). EXACTLY the
-# ``HISTORY_KEPT`` entries of ``v2_cutover.CUTOVER_ACTION``. The cutover never deletes from them: it dumps them as
-# the V1 history archive (K2), counts them into the baseline and checks the counts inside its transaction.
+# V1's history: KEPT by the cutover, every row. EXACTLY the ``HISTORY_KEPT`` entries of
+# ``v2_cutover.CUTOVER_ACTION``. The cutover never deletes from them: it dumps them as the V1
+# history archive, counts them into the baseline and checks the counts inside its transaction.
 HISTORY_TABLES: tuple[str, ...] = (
     "calls",
     "call_annotation",

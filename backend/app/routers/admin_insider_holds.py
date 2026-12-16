@@ -1,32 +1,10 @@
-"""The Admin "Held insider rows" surface (bad dates, step 3) — the steward's queue for the Form 4 rows the ingest
-HELD because the filing's transaction date cannot be true (``insider_txn_hold``, 0082), and the steward's
-decisions about them (``insider_txn_hold_decision``, 0083), each with its visible inverse (WB#1).
+"""The steward's queue of Form 4 rows the ingest held because their transaction date cannot be true,
+and the steward's decisions on them, each with its inverse (WB#1).
 
-Each held row sits in ONE bucket, judged by the same ladder the insider read runs
-(``domain.insider_holds.hold_state``), so the panel never disagrees with what a call reads:
-
-- ``owed`` — LOUD: no decision, not placed by the rule (a late filing, or one the rule cannot judge), not
-  covered by the filer. Not counted until a steward decides.
-- ``placed_by_rule`` — an on-time filing: counted from its filing night. A steward can still ratify a date or
-  dismiss it (the decision outranks the rule).
-- ``filer_corrected`` — the filer's own Form 4/A decides it (withdrawn, a duplicate, the row replaced, or the
-  same trade restated): no action.
-- ``decided`` / ``dismissed`` — a standing steward decision, each with its Undo.
-- ``amendment_row`` — a held row of a Form 4/A: listed, no action (applying one is not built).
-
-The SUGGESTED date is read from the filing itself — a date it writes with the row's month and day (a footnote the
-row cites, a stored row of the same filing, the period of report with a ``00YY`` year read as ``20YY``), else the
-written month and day in the latest year on or before the filing's market date — never a model
-(``domain.insider_holds.suggest``). ``agrees`` says it fits the filing's period of report and its balances; a
-suggestion the filing contradicts is withheld, with the filing's own date window instead. It changes nothing until
-a steward approves it. A filing row held under two securities of one issuer lists the other as its copy; each is
-decided on its own.
-
-Every write is ONE append-only row, recorded now (on the public clock a steward decision counts from when it was
-made — a past night's view is never rewritten), authored ``steward:<action>`` in ``basis``, the signed-in steward who
-decided in ``detail.decided_by`` (user id and display name, never an email), and the evidence the steward saw
-in ``detail``. Steward only (mounted with ``require_super_admin``); it acts on the DATA tenant,
-never on the caller's workspace.
+Each row's bucket comes from the insider read's own ladder (``domain.insider_holds.hold_state``), so
+the panel never disagrees with a call. The suggested date is read from the filing, never a model.
+Every write is one append-only row recorded now, naming the steward. It acts on the DATA tenant,
+never a workspace.
 """
 
 from __future__ import annotations

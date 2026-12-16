@@ -1,39 +1,9 @@
-"""Filing Stream (``docs/dashboards/filing-stream.md``): ONE card's names' filing-derived facts as a dated stream,
-newest day first, as they were readable at the as-of. Follows the as-of dial.
-
-PURE: the router reads the card's roster as of the as-of and each company's rows through the shared reader
-(``dashboards/filings.py``, which threads the request's one ``serve_view(asof)`` pair into every read), builds
-``stream_inputs(...)`` ONCE per (card, clock, as-of) (the shared dashboard cache, ``dashboards/cache.py``), and
-``filing_stream(...)`` slices the window per request. Display only: nothing here feeds a call, ranks an idea or
-writes anything (rule 1).
-
-The rules, in one place. This is our own simple listing, stated here and on the page.
-- **Which names.** Every roster row at the as-of, Context and Bench included (research is where the silent names
-  earn their place): each company ONCE (by ``security_id``; a row with no resolved security by its ticker), its
-  card links folded together. The page's "Counting names only" toggle (client side) leaves the silent ones out.
-  A basket row with no resolved security can carry no facts: counted and listed in the roster note (invariant
-  #9), never in the stream.
-- **The window.** The last 30, 90 (default) or 365 days: dates from ``asof - N days`` through ``asof``,
-  inclusive. The cached read holds the 365-day rows; a window is sliced per request.
-- **The order.** Newest day first; within a day by kind (``filings.KIND_ORDER``: 8-K, 13D/G, Form 4, 4/A,
-  revenue, other forms from the EDGAR index, split, dilution, catalyst, ratified or stored fact), then by ticker.
-- **Every form.** Besides the facts the ingest reads INTO (8-K items, Form 4 rows, ...), the stream lists every
-  other form in each company's EDGAR index (an S-1, a 424B5, a DEF 14A: its form and primary document), each
-  filing once, as its richest row (``filings.rows_for_company``). The index is EDGAR's recent window: at least a
-  year, or the last 1,000 filings, whichever reaches further.
-- **The fold.** ``routine`` rows collapse into quiet lines on the page (a client toggle): a day's Form 4s holding no
-  code-P purchase into one line, and per (day, company) its prospectus supplements and its index-only Form 3/4/5s
-  (``filings.FOLD_GROUPS``). The counts here are of EVERY row, folded or not (``Counts.routine`` says how many rows
-  the fold covers); nothing is hidden from the numbers.
-- **The cap.** Per (company, fold group), at most ``ROUTINE_CAP`` routine rows of the window are LISTED, newest
-  first (the stream order). A non-routine row is never cut: the cap never hides an exception (a purchase, an 8-K,
-  an S-1, a stake). The rows cut are COUNTED per (company, group) in ``FilingStream.not_listed`` and in
-  ``Counts.not_listed``, and ``Counts.rows`` / ``by_kind`` keep counting every row in the window, listed or not.
-  Why: one shelf issuer (JPM, a Context name) lists ~26,000 prospectus supplements a year; MEASURED on a dev copy
-  of prod (2026-10-29) the worst 365-day payload went from 5.00 MB to 15.07 MB when the EDGAR index landed. The cut
-  is per request window, so a 30-day window counts only the rows cut from inside it.
-- **Links.** The card's real links in today's chain order (links load live, only the roster is snapshotted), then
-  a roster link that is not on the card today, "No link", Context and Bench (the silent links, last).
+"""Filing Stream (``docs/dashboards/filing-stream.md``): one card's names' filing-derived facts as a
+dated stream, newest day first, as readable at the as-of. Every roster company once, Context and
+Bench included; an unresolved row is counted, never in the stream. Every other form in a company's
+EDGAR index is listed too. ``stream_inputs`` builds the 365-day rows once; ``filing_stream`` slices
+the window. Routine rows past ``ROUTINE_CAP`` per company and fold group are counted, not listed; a
+non-routine row is never cut. Display only.
 """
 
 from __future__ import annotations
@@ -67,10 +37,10 @@ LinkKind = Literal["link", "old_link", "no_link", "silent"]
 
 @dataclass(frozen=True)
 class Company:
-    """One company on the card's roster, each once. ``key`` = its ``security_id`` (``ticker:<T>`` for a row with no
-    resolved security). ``links`` = its links on the card (``None`` = no link; Context / Bench by their labels);
-    ``role`` = its context role (identical on every row of a company, the promote's rule); ``silent`` = in
-    Context or Bench (never counts toward the call)."""
+    """One company on the card's roster, once. ``key``: its ``security_id`` (``ticker:<T>`` with
+    none). ``links``: its links on the card (``None`` = no link); ``role``: its context role;
+    ``silent``: in Context or Bench (never counts toward the call).
+    """
 
     key: str
     ticker: str

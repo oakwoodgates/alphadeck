@@ -1,27 +1,12 @@
-"""The identity-coherence AUDIT — the standing answer to "is a misbind happening, and how many are there?"
+"""Read-only identity-coherence audit: are any securities misbound, and how many?
 
-Read-only. Three sweeps, loud only on the exception (a clean run prints three OK lines):
+Three sweeps, loud only on the exception: tenants with multi-row CIKs and no ``is_primary`` flag;
+basket members whose bound ``security_id`` is not coherent (``securities.coherence``); and, with
+``--draft-runs DIR``, placements in the draft-run logs, with label drift sorted against the SEC
+tickers file.
 
-1. **Master health** — ``master.primary_flag_gaps``: a tenant with multi-row CIKs and ZERO ``is_primary``
-   flags resolves CIK→security to an ARBITRARY sibling (the warrant/OTC-line class). Named + counted.
-2. **The spine** — every ``basket_member`` with a bound ``security_id`` is classified through
-   ``securities.coherence`` (the same definition the promote guard enforces): cross-company / label-drift /
-   sibling members are printed with BOTH identities and the owning thesis. The spine should read ZERO
-   non-OK — promote fail-closes new ones, so anything here is pre-guard damage to repair.
-3. **Draft-run logs** (``--draft-runs DIR``) — the persisted draft history (one JSON per completed draft):
-   every placement carrying a ``security_id`` is classified the same way; LABEL_DRIFT rows are
-   sub-classified against the CURRENT SEC company_tickers file (cache-first; ``--live`` refreshes):
-   - shown ticker IS in the SEC file → the master is stale → run ``pipeline.populate_master``;
-   - not in the file but the shown NAME matches the bound row's name → the same issuer's non-equity /
-     renamed line (a benign label, the ETN/rename class);
-   - neither → UNRESOLVED — the operator's review list (a real foreign filer = the 20-F backlog; anything
-     else is genuine breakage). Silence is the one thing this bucket is not allowed to do.
+Exit code 1 when anything needs a person; 0 on a clean audit, so a wrapper can gate on it.
 
-Exit code 1 when anything needs a human (a zero-flag tenant, a non-OK spine member, a cross-company draft
-row, or an unresolved shown label); 0 on a clean audit — so a cron/CI wrapper can gate on it.
-
-    python -m pipeline.audit_identity
-    python -m pipeline.audit_identity --draft-runs data/draft_runs
     python -m pipeline.audit_identity --draft-runs data/draft_runs --live
 """
 
@@ -40,9 +25,8 @@ from securities import coherence, master, sec_tickers
 from securities.coherence import CoherenceKind
 
 _WS = re.compile(r"[^A-Z0-9]+")
-# Trailing legal-form tokens stripped for the display-name equality test ('Cybin' == 'CYBIN INC.'). Only
-# TRAILING tokens, iteratively — 'Alpha Compute Corp' vs 'AlphaTON Capital Corp' still differ after both
-# lose CORP, so the strip can't merge distinct companies whose names differ before the suffix.
+# Trailing legal-form tokens stripped for the display-name equality test. Only trailing tokens, so
+# two names that differ before the suffix still differ after it.
 _LEGAL_SUFFIXES = {
     "INC",
     "INCORPORATED",
@@ -65,9 +49,9 @@ _LEGAL_SUFFIXES = {
 
 
 def _norm_name(s: str | None) -> str:
-    """Collapse case/punctuation and trailing legal-form tokens so 'MAXLINEAR, INC' == 'MaxLinear Inc.' and
-    'Cybin' == 'CYBIN INC.' — a display-name equality test, never an identity decision (#11: only used to
-    sort benign labels from review items)."""
+    """Collapse case, punctuation and trailing legal-form tokens for a display-name equality test.
+
+    Never an identity decision (invariant 11): it only sorts benign labels from review items."""
     tokens = _WS.sub(" ", (s or "").upper()).split()
     while tokens and tokens[-1] in _LEGAL_SUFFIXES:
         tokens.pop()

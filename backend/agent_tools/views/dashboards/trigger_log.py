@@ -1,11 +1,9 @@
-"""``trigger-log``: every trigger the recorded calls show in the window, newest recorded night first
+"""``trigger-log``: every trigger the recorded calls show in the window, newest night first
 (``GET /dashboards/trigger-log``, dated, settings ``days`` and ``role``; display only).
 
-The API's response is about 5.6 MB (5,002 rows), so the view builds a row's reply shape only for the rows it can show
-(the page from the cursor), never a copy of the whole list; the counts by kind and by week come from one pass. The
-default reply keeps the window, the counts and the leading rows (the ONE paged list; ``thesis`` narrows it);
-``section="row"`` with ``thesis`` returns that card's rows in full (label changes, sources, the return since).
-Every value is copied from the API's JSON.
+The response is large, so the view shapes only the rows it can show and counts by kind and week in
+one pass. The default reply keeps the window, the counts and one paged list; ``section="row"`` with
+``thesis`` returns that card's rows in full. Every value is copied from the API's JSON.
 """
 
 from __future__ import annotations

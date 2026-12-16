@@ -1,54 +1,9 @@
-"""The data flags' READER (split plan S3): one function per security, as of the view's day, on the view's clock.
+"""The data flags' reader: each security's flags as of the view's day, on the view's clock.
 
-The model and its pure rules are ``domain/data_flags.py``; this module reads the view and composes the
-kinds in ``KINDS`` (and the one quiet marker) from the monitors that already exist — it adds no detector of its own:
-
-- ``possible_unconfirmed_split`` — the S5 split-night hold's own rule (``domain/split_hold.py``: ``hold_for``
-  over the view's last bars and the split list as the view knows it — what ``signals.split_hold.find_holds``
-  reads for the call, so the flag and the card's held line agree).
-- ``split_needs_review`` — the split list (``PointInTimeData.split_events``).
-- ``mixed_scale_history`` — T4's pure detectors (``pipeline.split_basis.tape_findings`` / ``flap_findings``)
-  over the view's WHOLE stored tape (the nightly scan reads 430 days; a stale tail older than that — JAGX's
-  2024-09 bars the repair refused — is still a tape that mixes scales, and the flag says which cells it reaches,
-  usually none). Flaps are a property of OUR stored versions, so they are read on the LIVE view only, and the
-  S2 follow-up applies: a flapping bar whose newest version sits on the split list's scale is SETTLED
-  (``settled_flaps``) — the repaired names' old flip history draws nothing. A name whose flap has bars left
-  then gets T4's name-level settle check (``split_basis.settle_flap`` — the rule behind Admin's quiet
-  "settled" line): when no night's view reads two bases, its flap draws nothing either.
-- ``price_feed_stopped`` — ``pipeline.tape_health.is_tape_stale`` on the view's newest bar, read as renamed /
-  closed / a plain feed gap by the nightly classifier's carried inventory when the view is today's (a history
-  view never borrows today's EDGAR reading — no lookahead, #1).
-- ``market_cap_share_count`` — the market cap's own inputs (``workbench.scoring._market_cap``): the newest
-  share count and the newest bar, against the splits the list has NOT applied. On the live view a share count the
-  steward withheld on the Stale companies tab (``platform_values.stale``) is read as none: no screen shows its
-  cap, so it raises no flag (a steward's decision is not a data fault).
-- ``fundamentals_not_current`` — ``pipeline.fundamentals_lag`` over the EDGAR cache on disk (the company's
-  cached submissions index and companyfacts; no request), on the LIVE view only: the cached copy is today's,
-  so a history view cannot say when SEC's data caught up (no lookahead, #1). A company still onboarding is
-  not judged.
-- ``insider_row_held`` — the held insider rows the READ leaves out because they are owed a steward decision:
-  ``domain.insider_holds.hold_states`` over the read's own inputs (``db.insider_resolution.load_inputs``) on the
-  view's clock, so the flag says exactly what the insider read did (a history view sees only holds public by its
-  night and decisions made by then — no lookahead, #1).
-- ``insider_history_mixed`` — the steward's standing insider history flag (``repositories.
-  insider_history_data_flag_repo.standing_for``, migration 0226): insider rows dated before its cutoff may hold
-  other securities' trades. It describes OUR store, not the market, so every view reads it (a past as-of is where
-  it matters most); it never feeds a call.
-- ``predecessor_share_basis`` — ``pipeline.predecessor_basis.read_bases`` over the EDGAR cache on disk (the
-  current CIK's and each confirmed predecessor's cached companyfacts; no request), on the LIVE view only: the same
-  pure judge the fundamentals ingest applies (``ingest.edgar.lineage_facts.share_basis``), so the flag says exactly
-  which predecessor's share counts the stored history held out.
-- ``fundamentals_refresh_failed`` — ``pipeline.fundamentals_failures.last_failures`` over the run artifacts
-  ``run_reads`` already reads (``artifact_reads``): the newest live pass that walked the company decides. On the
-  LIVE view only, like ``fundamentals_not_current`` (the artifacts are tonight's record), and skipped under
-  ``price_only`` (it reaches no price cell).
-- ``fundamentals_newly_missing`` — ``pipeline.fundamentals_failures.newly_missing`` over the same artifacts: the
-  newest listing is a 404 after a clean one inside the walk, or, with no clean listing in the walk, the company has
-  stored ``fact_fundamentals`` rows (``repositories.fundamentals_repo.with_stored_rows``, one SELECT over the
-  candidates). Gated exactly like ``fundamentals_refresh_failed``.
-- the ``short_price_history`` marker — ``domain.data_flags.short_history_note`` over the view's tape.
-
-Nothing here writes, and nothing on the call path imports it (``tests/domain/test_data_flags.py``).
+The model and its pure rules are ``domain/data_flags.py``. This module reads the view and composes
+each flag kind from an existing monitor or pure rule; it adds no detector of its own. Flags that
+read today's EDGAR cache or tonight's run artifacts are read on the live view only, so a history
+view never borrows today's knowledge (invariant #1). Nothing here writes.
 """
 
 from __future__ import annotations
@@ -356,10 +311,9 @@ def _corrected_splits(
 def first_night_corrections(
     payloads: Iterable[Mapping[str, Any]],
 ) -> dict[tuple[str, date], Correction]:
-    """``(security_id, first_session) -> Correction`` from the run artifacts' ``split_reads`` (S2): the price
-    leg re-scaled a split's pre-split history on the split's first night ("1-for-200 reverse split
-    2026-10-26"). Keyed by the split's FIRST SESSION (the label carries no key date — they agree on every
-    list row except an operator re-date). Only the payloads handed in (the newest passes)."""
+    """``(security_id, first_session) -> Correction`` from live run artifacts' ``split_reads``: the
+    splits whose pre-split history the price leg re-scaled on the split's first night. Keyed by the
+    split's first session, the date the label carries."""
     out: dict[tuple[str, date], Correction] = {}
     for doc in payloads:
         if doc.get("mode") != "live" or not isinstance(doc.get("split_reads"), Mapping):
@@ -400,11 +354,9 @@ class ArtifactReads:
 
 
 def artifact_reads() -> ArtifactReads:
-    """The nightly's readings the flags borrow on TODAY's view (read from the run artifacts on disk, the same
-    carry-forward the Admin price-feed panel renders), the "history corrected" record (the repair tool's
-    provenance + the price leg's first-night application), the companies whose fundamentals refresh failed on
-    the newest pass that walked them (``fundamentals_failures.last_failures``) and the ones whose companyfacts
-    newly 404 after a clean listing (``fundamentals_failures.newly_missing``). Fail-open: no artifacts -> none.
+    """One read of the last 20 run artifacts on disk: the stopped-feed readings, the "history
+    corrected" record (repair-tool provenance plus first-night corrections), the fundamentals
+    refresh failures and the newly missing companyfacts. No artifacts reads as none.
     """
     # lazy: the run-artifact module is the nightly's writer; keep this reader's import graph unchanged
     from pipeline.cron_run_log import carried_inventory, list_run_logs
@@ -475,7 +427,7 @@ def _sources(row: Mapping[str, Any]) -> str:
 def hold_flag(
     hold: Hold, bar_dates: Sequence[date], asof: date, near_rows: Sequence[Mapping]
 ) -> DataFlag:
-    """The S5 hold as a flag: in doubt across the step (price + volume), the call affected."""
+    """The split-night hold as a flag: in doubt across the step (price + volume), call affected."""
     step = hold.step
     marks = [Mark(step.d, STEP)]
     evidence: list[Evidence] = []
@@ -560,12 +512,10 @@ def settled_flaps(
     asof: date,
     unsettled: Iterable[date] = (),
 ) -> set[date]:
-    """The S2 follow-up (split plan section 12a): the flapping bars whose NEWEST version sits on the split
-    list's scale — SETTLED, so the old flip history draws no mixed-scale flag. A bar is settled when (1) a
-    split on the list in force on ``asof`` has its first session AFTER it (the flip is that split's, and the
-    price leg keeps the bar on the list's scale every night since S2), (2) the tape's island / cliff shapes do
-    not touch it (``unsettled``), and (3) its newest close sits within T4's ``K_MIN`` of an adjacent bar's
-    newest close (no basis step at the bar itself). Pure."""
+    """The flapping bars whose newest version sits on the split list's scale, so their flip history
+    draws no mixed-scale flag. Settled means: a split applicable on ``asof`` starts after the bar,
+    the bar is not in ``unsettled``, and its newest close is within ``K_MIN`` of an adjacent bar's
+    close. Pure."""
     live = [s for s in listed if is_applicable(s.status, s.effective_date, on=asof)]
     bad = set(unsettled)
     by_d = {b.d: i for i, b in enumerate(tape)}
@@ -595,10 +545,8 @@ def remaining_flaps(
     asof: date,
     shaped: Iterable[date] = (),
 ) -> tuple[list[Finding], list[Finding]]:
-    """``(flaps, left)``: T4's flap findings on the live view's re-versioned bars, and each one minus its
-    S2-settled bars (``settled_flaps``) — only the ones with bars LEFT. Pure; ``member_flags`` draws ``left``,
-    and ``read_flags`` runs T4's name-level settle check (``split_basis.settle_flap``) on a name only when
-    something is left (the cost bound: no extra read for a name the S2 rule already settles)."""
+    """``(flaps, left)``: the flap findings on the re-versioned bars, and each one minus its settled
+    bars (``settled_flaps``), kept only when bars are left. Pure."""
     flaps = flap_findings(versions, flap_since=asof - timedelta(days=FLAP_RECENT_DAYS))
     bad = set(shaped)
     left: list[Finding] = []
@@ -613,7 +561,7 @@ def remaining_flaps(
 def mixed_scale_flag(
     findings: Sequence[Finding], bar_dates: Sequence[date], asof: date
 ) -> DataFlag | None:
-    """T4's island / cliff / flap findings on one tape as ONE flag (the reason lists each shape)."""
+    """The island / cliff / flap findings on one tape as ONE flag (the reason lists each shape)."""
     if not findings:
         return None
     marks: list[Mark] = []
@@ -735,22 +683,16 @@ def market_cap_flag(
     asof: date,
     steps: Sequence[tuple[date, float, str]] = (),
 ) -> DataFlag | None:
-    """The market cap's share count against the price it is multiplied by (``workbench.scoring._market_cap``):
-
-    - the ADS ratio could not be read → the cap is WITHHELD (known wrong — it already reads "—"; the flag says
-      why on the Cockpit);
-    - the filing came after a split dated after the count and the count's share basis is not settled, or the count
-      is past a split the price tape has not reached (``domain.ads.count_scale``) → WITHHELD the same way, the clear
-      text saying which (the steward's basis, or the tape);
-    - the count is dated before a split the list has NOT applied (``needs_review``), or before an unlisted
-      split-shaped step (``steps``: the hold's step, a T4 cliff), with the newest close after it → in doubt:
-      the cap may be off by that factor. A split IN FORCE is applied by the cap itself (S2) and flags nothing.
-    """
+    """The market cap's share count against the price it is multiplied by. Known wrong when
+    ``ads.ads_divisor`` or ``ads.count_scale`` withholds the cap; in doubt when the count's basis
+    predates a needs-review split or an unlisted split-shaped step (``steps``) at or before the last
+    bar. An applied split flags nothing."""
     if not shares:
         return None
     sh_date = _day(shares["valid_from"])
     groups = (MARKET_CAP,)
-    # the ADS ratio by THE one rule (W4, ``domain.ads.ads_divisor``): whatever withholds the cap flags it here
+    # the ADS ratio by THE one rule (``domain.ads.ads_divisor``): whatever withholds the cap flags
+    # it here
     read = (
         ads.ads_divisor(shares, [listed_from_row(r) for r in split_rows], last_bar)
         if last_bar is not None
@@ -775,7 +717,8 @@ def market_cap_flag(
             affects=groups,
             columns=all_cells(groups),
         )
-    # the count's share basis by THE one rule (0229, ``domain.ads.count_scale``): whatever withholds the cap flags it
+    # the count's share basis by THE one rule (``domain.ads.count_scale``): whatever withholds the
+    # cap flags it
     scale = (
         ads.count_scale(shares, [listed_from_row(r) for r in split_rows], last_bar)
         if last_bar is not None
@@ -972,10 +915,10 @@ def held_rows_flag(
 
 
 def insider_history_data_flag(flag: InsiderHistoryFlag | None, *, asof: date) -> DataFlag | None:
-    """The steward's insider history flag (``domain/insider_history_flag.py``): in doubt, reaching each insider cell
-    whose window ``(asof - N, asof]`` holds a day before the cutoff (its oldest day, ``asof - N + 1``, is before
-    it), else none: past the longest window the flag lists in the panel and marks no row (WB#3). ``until`` = the
-    cutoff. ``None`` when no flag stands."""
+    """The steward's insider history flag: in doubt, reaching each insider cell whose window
+    ``(asof - N, asof]`` holds a day before the cutoff; past the longest window it marks no cell
+    (WB#3).
+    ``None`` when no flag stands."""
     if flag is None:
         return None
     columns = tuple(
@@ -1001,10 +944,9 @@ def _cik_url(cik: str | int) -> str:
 def share_basis_flag(
     held: Sequence[ShareBasis], *, current_cik: str | int | None = None
 ) -> DataFlag | None:
-    """S31 PR 2 — a successor issuer's predecessors whose share counts the share history holds out
-    (``ingest.edgar.lineage_facts.share_basis``: ``differs`` or ``unproven``). In doubt, reaching no Cockpit cell
-    (no column reads the fundamentals share series): the NamePanel and Admin's quiet list say it. ``None`` when
-    every predecessor's basis is shown 1:1 (or there is none)."""
+    """A successor issuer's predecessors whose share counts the share history holds out
+    (``ingest.edgar.lineage_facts.share_basis``). In doubt, reaching no Cockpit cell. ``None`` when
+    ``held`` is empty."""
     if not held:
         return None
     parts: list[str] = []
@@ -1047,10 +989,10 @@ def split_labels(
     corrections: Mapping[tuple[str, date], Correction] | None = None,
     bar_dates: Sequence[date] = (),
 ) -> list[SplitLabel]:
-    """The company's split rows for the NamePanel and the chart, oldest first: every LIVE row (confirmed,
-    announced, needs review) — a rejected / revoked row is not a split and is left to Admin's set-aside list.
-    ``corrected_on`` only when Alpha Deck re-scaled the vendor's bars before it, and only once the view has
-    reached that day (no lookahead). ``bars_ago`` places the first bar at the new price on ``bar_dates``.
+    """The company's live and needs-review split rows for the NamePanel and the chart, oldest first.
+    ``corrected_on`` is set only when Alpha Deck re-scaled the bars before the split and the view
+    has reached that day (no lookahead). ``bars_ago`` counts back to the first bar on or after the
+    split.
     """
     corr = corrections or {}
     out: list[SplitLabel] = []
@@ -1131,30 +1073,17 @@ def member_flags(
     refresh_failure: RefreshFailure | None = None,
     newly_missing: NewlyMissing | None = None,
 ) -> MemberFlags:
-    """Every flag and quiet marker on ONE security as of ``asof`` — pure over the view's reads.
+    """Every flag and quiet marker on one security as of ``asof``. Pure over the view's reads.
 
-    ``bars`` = the view's whole price tape through ``asof`` (ascending); ``split_rows`` = the split list as
-    the view knows it; ``versions`` = the bar version history for the flap test (the LIVE view only; ``None``
-    on a history view); ``shares`` = the newest share-count fact; ``reading`` = the nightly classifier's read
-    of a stopped tape (today's view only); ``flaps_settled`` = T4's name-level settle check found no reader
-    sees this name's flapping history on two bases (``split_basis.settle_flap``, run by ``read_flags``) — the
-    same rule that moves it to Admin's quiet settled line, so a flap Admin calls settled draws no ⚑ here.
-    ``fundamentals_lag`` = SEC's data behind a filed report (``pipeline.fundamentals_lag``, today's view only).
-    ``owed_holds`` = the held insider rows the view's insider read leaves out, owed a steward decision
-    (``owed_holds`` below); ``issuer_cik`` names their filings' EDGAR folder. ``insider_history_flag`` = the
-    steward's standing insider history flag on this security (``None`` = none). ``held_bases`` = the predecessors
-    whose share counts the share history holds out (``pipeline.predecessor_basis``, today's view only), and
-    ``current_cik`` the company's CIK its evidence links. ``refresh_failure`` = the newest live pass that walked
-    the company failed its fundamentals refresh (``fundamentals_failures.last_failures``, today's view only);
-    ``newly_missing`` = its companyfacts newly 404 after a clean listing (``fundamentals_failures.newly_missing``,
-    today's view only).
+    ``bars`` is the view's price tape through ``asof``, ascending. ``versions`` feeds the flap test,
+    ``None`` on a history view. ``flaps_settled`` (from ``split_basis.settle_flap``) drops the
+    flaps. Each other input is one flag's reading; ``None`` or empty means none.
     """
     bar_dates = _bar_dates(bars)
     flags: list[DataFlag] = []
 
-    # 1. the S5 split-night hold — its own rule over its own bars window (what ``signals.split_hold.
-    #    find_holds`` reads for the call: the view's last HOLD_LOOKBACK_DAYS of bars + its split list), so the
-    #    flag and the card's held line can never disagree
+    # 1. the split-night hold, over the same bars window ``signals.split_hold.find_holds`` reads for
+    # the call, so the flag and the card's held line agree
     hold: Hold | None = None
     if bar_dates:
         cutoff = asof - timedelta(days=HOLD_LOOKBACK_DAYS)
@@ -1172,8 +1101,8 @@ def member_flags(
 
     flags += review_flags(split_rows, bar_dates, asof, skip=named_by_hold)
 
-    # 3. mixed-scale history: T4 over the whole tape; flaps (live only) minus the settled bars — none at all
-    #    when T4's name-level settle check found no reader sees them on two bases
+    # 3. mixed-scale history over the whole tape; flaps (live only) minus the settled bars, and none
+    # at all when the name-level settle check settled them
     tape = [TapeBar(_day(b["d"]), _num(b.get("close")), _num(b.get("volume"))) for b in bars]
     findings = tape_findings(tape)
     if versions and not flaps_settled:
@@ -1302,21 +1231,11 @@ def read_flags(
     newly_missing: Mapping[UUID, NewlyMissing] | None = None,
     missing_unproven: Mapping[UUID, date | None] | None = None,
 ) -> dict[UUID, MemberFlags]:
-    """Every requested security's ``MemberFlags`` as of ``asof`` on the view's clock (``serve_view``): ONE
-    point-in-time view over the whole scope (each fact table read in one batched query), plus — on the live
-    view only — one query for the recently re-versioned bars the flap test reads and one for the identities
-    the fundamentals reading needs (``fundamentals_lags``, over the EDGAR cache on disk). SELECTs only.
-
-    ``price_only`` is for a caller that keeps only the flags reaching a price cell (``dashboards.baskets``): it
-    skips the five reads that feed flags reaching none (the fundamentals lag, the owed insider holds, the steward's
-    insider history flag, the share count behind the market-cap flag, the predecessor share basis), so those flags are absent from the answer. Every price-reaching input
-    (bars, splits, versions, settle check, corrections, stopped-feed reading) is read exactly as before.
-
-    ``refresh_failures`` = the fundamentals refresh failures off the run artifacts (``artifact_reads``); read on
-    the live view only and never under ``price_only`` (the flag reaches no price cell). ``None`` = none.
-    ``newly_missing`` = the companies whose companyfacts newly 404 (``artifact_reads``), gated the same way;
-    ``missing_unproven`` = the 404-now companies with no clean listing in the walk, flagged too when they have stored
-    fundamentals rows (one SELECT over those among ``security_ids``).
+    """Every requested security's ``MemberFlags`` as of ``asof`` on the view's clock, from one
+    point-in-time view over the whole scope. Flags that read today's record (bar versions, the EDGAR
+    cache, run artifacts, steward withholds) are read on the live (``record``) view only.
+    ``price_only`` skips the reads that feed flags reaching no price cell, so those flags are
+    absent. SELECTs only.
     """
     from signals.base import (
         PointInTimeData,
@@ -1351,9 +1270,8 @@ def read_flags(
                     BarVersion(r["recorded_at"], _num(r["close"]))
                 )
     settled_names = _settled_flap_names(conn, pit, versions, tenant_id=tenant_id, asof=asof)
-    # price_only: the four reads below feed only flags that reach no price cell (the fundamentals lag, the
-    # steward's insider history flag, the owed insider holds and the market cap's share count), so a
-    # price-only caller skips them
+    # price_only: the reads below feed only flags that reach no price cell, so a price-only caller
+    # skips them
     lags = (
         fundamentals_lags(conn, tenant_id=tenant_id, ids=ids, asof=asof, cache_dir=edgar_cache_dir)
         if live and not price_only
@@ -1455,11 +1373,10 @@ def fundamentals_missing(
     missing_unproven: Mapping[UUID, date | None],
     tenant_id: UUID,
 ) -> dict[UUID, NewlyMissing]:
-    """The ``fundamentals_newly_missing`` flag's companies among ``ids`` for ``read_flags``: the walk's own, plus the
-    unproven ones with stored fundamentals rows, minus the ones the steward decided gone for good
-    (``permanent_decisions``: those sit on Admin's quiet no-SEC-fundamentals line instead). Fail-open both ways the
-    loud side allows: a failed stored-rows read leaves the unproven companies out for this request (a flag cannot be
-    proven without it); a failed decisions read keeps every flag (loud beats hidden). Each failure is logged once.
+    """The ``fundamentals_newly_missing`` companies among ``ids``: the walk's own plus the unproven
+    ones with stored fundamentals rows, minus those with a permanent steward decision. A failed
+    stored-rows read leaves the unproven out; a failed decisions read keeps every flag (loud beats
+    hidden). Both are logged.
     """
     wanted = set(ids)
     missing = {s: m for s, m in newly_missing.items() if s in wanted}
@@ -1531,9 +1448,9 @@ def owed_holds(
     return owed, ciks
 
 
-# A company still loading its history (X1, ``security_onboarding``) is not judged: MEASURED 2026-10-24, 65 of the
-# 73 basket companies missing their latest report from OUR store were queued there. ``pipeline.onboarding``'s
-# own constant, copied so this read path does not import the onboarding job's graph; pinned equal by test.
+# A company still loading its history (``security_onboarding``) is not judged.
+# ``pipeline.onboarding``'s own constant, copied so this read path does not import the onboarding
+# job's graph; pinned equal by test.
 ONBOARDING_DONE = "done"
 
 _IDENTITY_SQL = """
@@ -1553,10 +1470,9 @@ def fundamentals_lags(
     asof: date,
     cache_dir: Path | None = None,
 ) -> dict[UUID, FundamentalsLag]:
-    """``security_id -> FundamentalsLag`` for the companies SEC's data is behind (``pipeline.fundamentals_lag``),
-    read from the EDGAR cache on disk — never a request. Judged: a company with a CIK, not a fund
-    (``instrument_kind = 'etf'``), and not still onboarding (a ``security_onboarding`` row that is not done;
-    no row = a legacy name, judged). Fail-open per company: an unreadable file is no flag."""
+    """``security_id -> FundamentalsLag`` for the companies SEC's data is behind, read from the
+    EDGAR cache on disk, never a request. Judges only a company with a CIK, not an ETF, and not
+    still onboarding (no onboarding row counts as done). An unreadable file is no flag."""
     if not ids:
         return {}
     with conn.cursor() as cur:
@@ -1581,10 +1497,9 @@ def fundamentals_lags(
 def predecessor_bases(
     conn: Any, ids: Sequence[UUID], *, cache_dir: Path | None = None
 ) -> dict[UUID, tuple[tuple[ShareBasis, ...], str]]:
-    """S31 PR 2 — ``security_id -> (the predecessors whose share counts are held out, its current CIK)`` for every
-    security with a confirmed predecessor (``securities.cik_lineage.ciks_for``: two SELECTs), judged from the
-    EDGAR cache on disk (``pipeline.predecessor_basis.read_bases``) — never a request. Absent when nothing is held
-    out. Fail-open per company: an unreadable file is no flag."""
+    """``security_id -> (predecessors whose share counts are held out, current CIK)`` for each
+    security with a confirmed predecessor, judged from the EDGAR cache on disk, never a request.
+    Absent when nothing is held out; an unreadable file is no flag."""
     from securities.cik_lineage import ciks_for  # lazy: the read path's only lineage read
 
     if not ids:
@@ -1610,11 +1525,9 @@ def _settled_flap_names(
     tenant_id: UUID,
     asof: date,
 ) -> set[UUID]:
-    """The live-view names whose flap T4's settle rule SETTLES (``split_basis.settle_flap`` — the newest
-    tape has no break and no night's history view reads two bases): the rule Admin's quiet settled line
-    uses, so the two surfaces agree. Judged only for a name with flap bars LEFT after the S2 per-bar rule
-    (``remaining_flaps``) — any other name draws no flap anyway — in ONE read of their public-clock versions
-    (``split_basis.read_public_tapes``). Empty on a history view (no ``versions``). SELECTs only."""
+    """The names whose flap ``split_basis.settle_flap`` settles, the rule Admin's settled line uses,
+    so the two agree. Judged only for names with flap bars left after ``remaining_flaps``, in one
+    read of their public-clock tapes. Empty when ``versions`` is empty. SELECTs only."""
     need: dict[UUID, tuple[date, ...]] = {}
     for sid, vs in versions.items():
         if not vs:

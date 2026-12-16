@@ -1,15 +1,10 @@
-"""EDGAR daily-index enumeration — the SPAC Radar's event spine (radar/spac.py).
+"""EDGAR daily-index enumeration: the SPAC radar's event spine (``radar/spac.py``).
 
-One ``master.{YYYYMMDD}.idx`` per posted day lists EVERY filing accepted that day
-(``CIK|Company Name|Form Type|Date Filed|Filename``). One fetch enumerates the whole market —
-deliberately NOT the EFTS full-text path (``ingest/edgar/fulltext.py``), so the radar can never
-drift the recall-gated discovery universe (INVARIANTS #9).
-
-Cache: today's (and a future) ``daily-index/master.<date>.idx`` is MUTABLE — the client's TTL applies,
-because today's index grows through the day. A FINISHED day's index is cached forever once a copy
-written after that day closed (06:00 ET the next day) is on disk (K1, ``ingest/edgar/client.py``
-``_DATED_INDEX``) — so a copy cached mid-day is refreshed once more, never frozen. Weekends/holidays have
-no index — the fetch 404s and the caller treats that date as a no-index day, not an error.
+One ``master.{YYYYMMDD}.idx`` per posted day lists every filing accepted that day, so one fetch
+enumerates the whole market. Deliberately not the full-text search path, so the radar never moves
+the recall-gated discovery universe (invariant #9). Today's index grows through the day, so it is
+mutably cached; a finished day's index is kept once a copy written after it closed is on disk
+(``ingest/edgar/client.py``). A weekend or holiday has no index.
 """
 
 from __future__ import annotations

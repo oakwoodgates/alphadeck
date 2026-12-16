@@ -1,28 +1,10 @@
-"""No secret URL in any log (W0/S5, 2026-11-30).
+"""No secret URL in any log: an incoming-webhook URL is a credential.
 
-An incoming-webhook URL is a credential, and ``httpx`` logs every request line at INFO with the FULL URL
-(``HTTP Request: POST https://hooks.slack.com/services/T.../B.../xxx "HTTP/1.1 200 OK"``). The cron's
-``python -m notify.page`` turns the root logger to INFO, so a page delivered through ``notify.post_text`` wrote the
-webhook into the cron's log. Two guards, both stdlib, both idempotent:
-
-- ``quiet_http_loggers()`` holds ``httpx`` and ``httpcore`` at WARNING: the per-request INFO line is never emitted
-  (a failure still logs at WARNING or above, from our own callers, by class name only).
-- ``install_redaction()`` replaces any webhook-shaped URL in a record's message, arguments and traceback with
-  ``[redacted webhook URL]``. It is the belt to the first guard's braces: a third-party library that interpolates a
-  URL into an exception still cannot reach the log with it.
-
-Where the belt sits: in the LOG RECORD FACTORY (``logging.setLogRecordFactory``), so every record is clean from the
-moment it is created, whatever logger made it and whatever handler later emits it. A handler filter alone was not
-enough: the backend calls ``install_redaction()`` at import, when uvicorn has already configured its own loggers
-(``uvicorn``, ``uvicorn.error``, ``uvicorn.access``, each with its own handler) and the root logger has NO handler,
-so a filter on the root's handlers attached to nothing, and an app module's warning reached stderr through
-``logging.lastResort`` unfiltered. A factory holds for uvicorn's access and error loggers, for ``lastResort``, and
-for a handler added at any later time. The handler filter is still added to the root's handlers (the cron's and the
-MCP server's ``basicConfig``), and it is a no-op on a record the factory already cleaned.
-
-An ordinary URL (an sec.gov fetch line, a vendor API host) is left exactly as it is: only the webhook shapes are
-redacted. Rotating a webhook that has already been logged is the operator's.
-"""
+``quiet_http_loggers()`` holds ``httpx`` and ``httpcore`` at WARNING, so their per-request INFO line
+(the full URL) is never emitted. ``install_redaction()`` replaces any webhook-shaped URL in a
+record's message, arguments and traceback with ``[redacted webhook URL]``, in the log record
+factory, so every record is clean from creation whatever logger or handler touches it (a handler
+filter alone missed uvicorn's loggers). Other URLs are left as they are."""
 
 from __future__ import annotations
 
@@ -76,11 +58,10 @@ _PLAIN_TYPES = (
 
 
 def _clean_arg(value: object) -> object:
-    """One format argument with any webhook URL redacted. Plain values pass unchanged (a ``%d`` still formats); a
-    str is redacted (``redact`` skips the pattern when there is no ``://``); any other object whose text holds a
-    webhook URL (an ``httpx.URL``, an exception) becomes its redacted text, so the argument tuple keeps its shape for
-    a formatter that reads it by position (uvicorn's access formatter). An object whose ``str()`` raises is passed
-    through as it is: one bad argument never stops the others being cleaned."""
+    """One format argument with any webhook URL redacted. Plain values pass unchanged; any other
+    value whose text holds a webhook URL becomes its redacted text, so the argument tuple keeps its
+    shape for a positional formatter (uvicorn's access formatter). A value whose ``str()`` raises
+    passes through as it is."""
     if isinstance(value, _PLAIN_TYPES):
         return value
     try:
@@ -110,20 +91,10 @@ def _args_text(args: object) -> str:
 
 
 def scrub(record: logging.LogRecord) -> None:
-    """Redact every webhook URL in ``record`` in place. Never raises; an unredacted line beats a lost one.
-
-    - With arguments: the message is FORMATTED first, with the original format string and the original arguments,
-      and the whole text is checked. That catches a URL wherever its pieces sit: in an argument, in the format
-      string, or split across both in either order. The format string is never redacted before formatting: that
-      could swallow a ``%s`` and leave an argument with no slot, and logging would then print that argument raw in
-      its "--- Logging error ---" report. When the text holds a URL, the arguments are cleaned one by one; if
-      formatting with the cleaned arguments gives the same redacted text, the record keeps its argument tuple or
-      mapping (uvicorn's access formatter reads the tuple by position), otherwise it collapses to the redacted
-      text with no arguments. A record whose format and arguments do not match is collapsed to the redacted text
-      of both, never left to that report.
-    - Without arguments: the message is redacted, whatever its type (``log.warning(exc)`` logs an exception object
-      whose text can name the URL).
-    - A traceback or stack text holding a URL is pre-formatted, redacted."""
+    """Redact every webhook URL in ``record`` in place; never raises. With arguments, the whole
+    formatted message is checked; when it holds a URL, the arguments are cleaned one by one, or the
+    record collapses to the redacted text when they would not reproduce it. Without arguments the
+    message is redacted; so is a traceback."""
     try:
         args = record.args
         if args:

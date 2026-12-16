@@ -1,19 +1,9 @@
-"""The SPAC Radar watcher (slices 1+2) — scan the EDGAR daily index for blank-check TRANSITION
-filings, lazily accrete the shell universe, persist events, and match DA-class filings against
-every thesis's term set.
+"""The SPAC Radar watcher: scan the EDGAR daily index for blank-check transition filings, accrete
+the shell universe, persist events and match DA-class filings against every thesis's term set.
 
-Universe = LAZY ACCRETION (options doc Rev 2), no prerequisite run:
-  (i)  rows already enriched (``security_master.sector = 'Blank Checks'`` — drafts keep adding);
-  (ii) on-demand: an UNKNOWN CIK filing a merger-specific form (425 / S-4 / merger proxy) gets ONE
-       cached submissions fetch; SIC says shell or not, and a shell's master row is durably
-       enriched (``enrich_for_ciks``) so the set accretes;
-  (iii) ``enrich_identity --universe`` stays an optional completeness backstop.
-The honest recall trade-off, by design: an 8-K from a never-seen shell is not resolved on demand
-(8-K volume is the whole market's; a DA virtually always brings a 425/S-4 that admits the CIK).
-
-Deterministic end-to-end (#3): forms, SIC, and item codes — no LLM anywhere. Fail-visible: a bad
-date/CIK/doc is recorded in the result's errors, never silently dropped (#9). Never imports
-``calls/`` — radar output is a tape + recommendations, not a trigger.
+The universe is rows already enriched ``Blank Checks`` plus any unknown CIK filing a merger-specific
+form, checked with one submissions fetch; an 8-K from a never-seen shell is not resolved. No LLM
+(invariant #3). A bad row goes on ``errors`` (invariant #9). Never imports ``calls/``.
 """
 
 from __future__ import annotations
@@ -102,9 +92,9 @@ class RadarRunResult:
 
 
 def _is_no_index_day(e: Exception) -> bool:
-    """A missing daily index (weekend/holiday). MEASURED live 2026-08-05: EDGAR's edge answers
-    **403 Forbidden** (not 404) for an absent master.idx date — treat both as the quiet no-index
-    skip, never an error (loudness marks the exception; a weekend is not one)."""
+    """A missing daily index (weekend or holiday): EDGAR answers 403 or 404, both a quiet skip,
+    never an error.
+    """
     return getattr(getattr(e, "response", None), "status_code", None) in (403, 404)
 
 
@@ -133,11 +123,12 @@ def _items_for(
     accession: str,
     submissions_by_cik: dict[str, dict[str, Any] | None],
 ) -> list[str] | None:
-    """The 8-K's item codes from the filer's submissions JSON (the ``items`` array parallels
-    ``accessionNumber``). None = unknown — the accession isn't in the (possibly TTL-stale) JSON
-    yet; the state derive treats unknown as contributing nothing (the Rev 2 honesty rule), and
-    the next run's re-scan versions the row when items resolve. The items-string parse itself is
-    the shared ``submissions.parse_item_codes`` (one parser, also the corporate-event ingest's)."""
+    """The 8-K's item codes from the filer's submissions JSON, parsed by
+    ``submissions.parse_item_codes``.
+
+    ``None`` means unknown (the accession is not in the JSON yet); the state derive counts unknown
+    as nothing, and a later re-scan versions the row.
+    """
     if cik10 not in submissions_by_cik:
         try:
             subs = fetch_submissions(client, cik10)
@@ -175,30 +166,18 @@ def run_spac_radar(
     notifier_for: Callable[[UUID], Notifier] | None = None,
     workspace: WorkspaceScope,
 ) -> RadarRunResult:
-    """One radar pass: scan the daily indexes for ``days`` days ending at ``until`` (default
-    today), accrete + persist + (optionally) match. Idempotent over a re-scan of the same window
-    (append-only if-changed). The caller may pass its own ``edgar_client`` (tests: a fixture-cache
-    client with ``allow_live=False``).
+    """One radar pass: scan the daily indexes for ``days`` days ending at ``until``, accrete,
+    persist and optionally match. Idempotent over a re-scan.
 
-    ``notifier`` (a single destination: tests, a future caller) or ``notifier_for`` (resolves a WORKSPACE id
-    to that workspace's own destination: the nightly passes it; the CLI passes neither) fires ONE
-    ANNOUNCED-only Slack page per announcement PER WORKSPACE, to that workspace's own destination (per
-    transitioned CIK and workspace, listing only that workspace's matched theses — Q13) when a shell's deal-state
-    transitions INTO ``announced`` this run AND its DA-class filing matched at least one thesis's term
-    set — deterministic (#3, ``deal_state``), loudness-marks-the-
-    exception (#7), and naturally idempotent (the baseline is the prior RECORDED state, so a re-scan over
-    already-stored events pages nothing). It runs AFTER the commits below and is fail-open, so a notify
-    fault can never roll back committed radar facts nor fail the run."""
-    # G1 — THE RECURRING TTL (five minutes): a RECURRING pass never reads a DAYTIME-warm mutable key (no
-    # exceptions on the nightly path; the full rationale, including why five minutes rather than zero — the
-    # same-pass re-read of one key must stay free — lives at ``ingest.edgar.client.RECURRING_CACHE_TTL_S``).
-    # Both keys this leg reads are mutable: TODAY's ``daily-index/master.<date>.idx`` GROWS through the
-    # day as filings are accepted, so a daytime scan cached an incomplete index that the 22:30 pass then
-    # served — the radar silently missed the evening's DAs; and ``submissions/CIK<10>.json`` is the same
-    # mutable index the call path enumerates from (item-code resolution here). Re-pulling costs the
-    # ``days``-wide index window (3 files) plus the per-CIK indexes the pass was already fetching (this leg
-    # also memoizes submissions per CIK in ``submissions_by_cik``, so it re-reads a key at most once);
-    # immutable ``forms/*`` documents still cache forever.
+    ``notifier`` (one destination) or ``notifier_for`` (per workspace) sends one page per
+    announcement per workspace when a shell moves into ``announced`` this run and its filing matched
+    a thesis (invariant #7). It runs after the commits and fails open.
+    """
+    # The recurring TTL: a recurring pass never reads a daytime-warm mutable key (rationale at
+    # ``ingest.edgar.client.RECURRING_CACHE_TTL_S``). Both keys this leg reads are mutable: today's
+    # daily index grows through the day, and ``submissions/CIK<10>.json`` gains item codes. This leg
+    # memoizes submissions per CIK in ``submissions_by_cik``; immutable ``forms/*`` documents still
+    # cache forever.
     client = edgar_client or EdgarClient(
         allow_live=allow_live, user_agent=user_agent, cache_ttl_s=RECURRING_CACHE_TTL_S
     )
@@ -356,10 +335,10 @@ def _match_events(
     tenant_id: UUID,
     workspace: WorkspaceScope,
 ) -> list[repo.SpacMatch]:
-    """Slice 2: run every thesis's term set over each DA-class filing in this window. A match row
-    is recorded only when ≥1 term hit (either tier); the append-if-changed keeps re-scans flat.
-    Returns EVERY match found this run (whether it appended or was unchanged) — the ANNOUNCED-only
-    notifier reads them to intersect a →announced transition with the theses that filing matched."""
+    """Run every thesis's term set over each DA-class filing in this window and record a match row
+    when any term hits (append-if-changed). Returns every match found this run, appended or not, for
+    the announced notifier.
+    """
     da_events = [
         e
         for e in events
@@ -413,17 +392,13 @@ def _notify_announced(
     tenant_id: UUID,
     workspace: WorkspaceScope,
 ) -> None:
-    """Emit ONE ANNOUNCED page per ANNOUNCEMENT PER WORKSPACE — a transitioned CIK — to that workspace's own
-    destination (``resolve``), listing only that workspace's theses it matched (Q13;
-    it used to be one page per (CIK, thesis): MEASURED over the tape, one announcement paged up to five times).
-    A CIK
-    transitioned when its deal-state moved INTO ``announced`` this run (prior != announced AND new ==
-    announced); ``new`` is the prior RECORDED history MERGED with this run's observed events (this run's
-    version wins per accession), so a re-scan over already-stored events yields prior == new and pages
-    nothing (idempotent). The intersection with ``matches`` (this run's DA-class term hits) makes loudness
-    mark the exception (#7): a transitioned-but-unmatched shell and an unchanged status both page nothing,
-    and terminated / completed moves never reach here (they are not → announced). Enrichment reads are
-    isolated so a fault never poisons the committed radar txn."""
+    """Emit one announced page per announcement per workspace, to that workspace's own destination,
+    listing only its matched theses.
+
+    A CIK transitioned when its deal state moved into ``announced`` this run, judged against the
+    prior recorded history merged with this run's events, so a re-scan pages nothing. Only a
+    transition that matched a thesis pages (invariant #7). Enrichment reads are isolated.
+    """
     new_by_cik: dict[str, dict[str, StateEvent]] = {c: dict(v) for c, v in prior_by_cik.items()}
     for ev in events:
         new_by_cik.setdefault(ev.cik, {})[ev.accession] = StateEvent(
@@ -504,10 +479,9 @@ def _notify_announced(
 def announcements(
     transitioned: set[str], matches: list[repo.SpacMatch]
 ) -> dict[str, list[repo.SpacMatch]]:
-    """Group this run's matches into ANNOUNCEMENTS (Q13): per transitioned CIK, ONE match per thesis — the
-    most informative (most terms) when the CIK filed more than one DA-class document this run — so a single
-    → announced transition is a single page however many theses (or documents) it matched. Pure: the radar
-    pass and the Q13 replay read the same grouping. CIKs with no match are absent."""
+    """Group this run's matches into announcements: per transitioned CIK, one match per thesis (the
+    one with the most terms), so one transition is one page. Pure. CIKs with no match are absent.
+    """
     best: dict[tuple[str, UUID], repo.SpacMatch] = {}
     for m in matches:
         if m.cik not in transitioned:

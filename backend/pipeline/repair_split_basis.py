@@ -1,55 +1,10 @@
-"""``python -m pipeline.repair_split_basis`` — S2: put the STORED price history of a split company back on ONE
-scale, the split list's (split plan S2; the split-tape diagnosis section 7).
+"""Put the stored price history of a split company back on one scale, the split list's.
 
-WHAT IT REPAIRS. Yahoo served some split histories on two scales and the price leg mirrored them bar for bar:
-14 companies carry stored bars on the unadjusted basis next to adjusted ones (cliffs, islands, a stale tail),
-PBM carries bars adjusted twice, ATRO bars adjusted by the wrong factor. The vendor still serves those very
-values (MEASURED: 0 differing bars across two pulls), and two have lost their Yahoo history, so a re-pull
-cannot fix them: the repair rescales the STORED bars (recipe B) — prices x the missing factor, volume / it.
-
-HOW (``pipeline.split_repair``, pure): every stored bar dated before a split in force is labeled RAW,
-ADJUSTED, OVER-ADJUSTED or MIS-FACTORED against the list's cumulative factor, by continuity with the bars
-after the split (islands found first, scale changes allowed only where a vendor makes them); the last two only
-from independent raw prints (``--spot-file``). Any bar that cannot be labeled refuses the WHOLE company — no
-partial repair. The splits used are only those IN FORCE on the list (confirmed, or announced with the first
-session arrived); a company whose split still needs review is shown "waiting for the split to be confirmed",
-never silently skipped.
-
-THE GATES, before ``--apply`` may write a company: the T4 monitor (``pipeline.split_basis.tape_findings``)
-clean on the repaired window, no step the size of a split left at a first session or an edge the repair drew,
-and every raw print within 1% or one tick of the repaired close (within 3% is reported as vendor noise).
-
-DRY RUN (the default) — a READ ONLY connection, no lock, no write of any kind. Per company: the splits (in
-force and waiting), the runs, before / after samples (the first and last changed bar and every island), T4
-before / after, the Cockpit columns before / after (the shipped display ``compute`` functions), the T5 holds
-on file, and what tonight's pull would do — the vendor's CACHED series (never fetched) run through the price
-leg's own rules (``split_normalize`` -> ``plan_overlap`` -> T5) with the list and without it.
-
-``--apply`` (needs ``--ticker``; every named company must pass, or nothing is written):
-
-- holds the REPAIR lock (``pipeline.run_lock.acquire_repair_lock``: the call-of-record lock, then W1's
-  fact-writer gate exclusively — no pass and no company writer runs beside it; exit 75 when either is held),
-  ONE transaction;
-- appends the corrected versions through the price writer (``eod_loader.ingest_prices``) stamped with ONE
-  database instant — never an UPDATE, never a DELETE on the fact table. A HISTORY view reads them from the
-  bar's settle on (a split re-scale is not new market information — ``db.public_clock``) and puts them on its
-  own day's scale (``domain.splits.on_view_scale``), so a view before a split reads the pre-split scale;
-- clears each repaired company's T5 hold through ``ingest_security.save_hold`` (operational state);
-- counts the stamped rows against the plan before committing (a mismatch rolls back);
-- writes a provenance JSON under ``data/repairs/`` (``/data/repairs`` in the container): per bar old -> new,
-  the factor, the split (accession), the code sha, the stamp. Idempotent: a re-run plans 0.
-
-``--revoke STAMP`` appends the prior values back as new versions (from that stamp's provenance file, refused
-unless every bar's newest version is still the repair's), under the same lock and count check. Nothing is
-deleted.
-
-Run ``--apply`` on prod only after a labeled backup and a clean nightly, from the deployed image, outside
-22:20-22:50 ET.
-
-    python -m pipeline.repair_split_basis                                    # dry run, every listed company
-    python -m pipeline.repair_split_basis --ticker BTOC,OPTT --spot-file pipeline/split_evidence/polygon_raw_2026-10.json
-    python -m pipeline.repair_split_basis --ticker BTOC,OPTT --spot-file ... --apply
-    python -m pipeline.repair_split_basis --revoke 2026-10-20T15:04:05.123456+00:00
+Labels every stored bar before a split in force (``pipeline.split_repair``, pure) and rescales the
+stored bars; a bar that cannot be labeled refuses the whole company. ``--apply`` (with ``--ticker``)
+must pass every gate for every named company, takes the repair lock, appends corrected versions
+stamped with one instant and clears the company's hold. ``--revoke STAMP`` appends the prior values
+back. Nothing is deleted.
 """
 
 from __future__ import annotations
@@ -868,7 +823,7 @@ def main(argv: list[str] | None = None) -> None:
 
 
 def _journal(conn: psycopg.Connection, action: str, result: ApplyResult, path: Any) -> None:
-    """S7 — the data-repair journal: one row per --apply / --revoke, under the repair lock."""
+    """The data-repair journal: one row per --apply / --revoke, under the repair lock."""
     who = ", ".join(result.companies[:5]) + (
         f" +{len(result.companies) - 5}" if len(result.companies) > 5 else ""
     )

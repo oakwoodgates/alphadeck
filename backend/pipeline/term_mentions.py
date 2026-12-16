@@ -1,55 +1,12 @@
-"""THE TERM-MENTIONS COUNT — how many EDGAR filings mention each card's SIGNAL terms, per month. DRY RUN by default.
+"""Count EDGAR filings that mention each live card's SIGNAL terms, per month. A dry run by default.
 
-The data the Narrative Adoption Curve dashboard reads (``docs/dashboards/narrative-adoption.md``): for
-every live card and every SIGNAL term in its persisted term set (``thesis.term_set``, ``tier = signal`` — the
-operator's seeds; BROAD terms are collision-prone and never counted), ONE EDGAR full-text search per calendar
-month, stored as ``fact_term_mentions`` (migration 0071): the documents that matched, split by who files them
-(reports / events / issuance / other), the distinct filer CIKs seen and how many of them no earlier stored month
-had. DISPLAY ONLY: it never feeds a call, never places a name (discovery is untouched), never calls the LLM.
+Feeds the Narrative Adoption Curve dashboard through ``fact_term_mentions``. Display only: never a
+call input or discovery. One EDGAR full-text request per (term, month), shared across cards. A
+failed request is listed, never stored as a zero. ``--weekly`` skips an empty table; ``--apply``
+refuses inside the nightly window or under another run's lock.
 
-    # DRY RUN (the default): the plan — what each mode would fetch, the requests the backfill needs NOW and the
-    # steady-state weekly count after it. No SEC request, nothing written.
-    python -m pipeline.term_mentions --backfill
-    python -m pipeline.term_mentions --weekly
-    # APPLY: fetch + write (store-on-diff) + a run artifact under data/term_mentions/
-    python -m pipeline.term_mentions --backfill --apply          # every window month not yet stored (resumable)
-    python -m pipeline.term_mentions --weekly --apply            # the same missing-month fill + re-fetch the
-                                                                 # current month and the one before
-    python -m pipeline.term_mentions --backfill --apply --thesis <id> --months 12 --no-live
-
-THE RULES (this docstring is the job's contract; the page's side is ``docs/dashboards/narrative-adoption.md``):
-
-- **One request per (term, month), across cards.** Cards that share a term (compared case-insensitively) share
-  its request; the parsed reply is fanned out to every card that needs that month and stored under each card's
-  own spelling. Through ``EdgarClient`` on the RECURRING lane (``RECURRING_CACHE_TTL_S``): the declared
-  User-Agent, the global SEC budget, the 429 pause — all inherited. A term's months are fetched concurrently
-  with a small pool (the budget bounds the rate), then computed in ascending month order.
-- **Honest counts.** ``documents`` is ``hits.total`` when exact, else (a capped "gte" total) the form
-  aggregation's total, which MEASURED equal to the exact total on all 126 cached exact replies. The four form
-  groups always sum to ``documents``. ``filers`` is exact only when the reply shows every filer (the page holds
-  every document, or the entity aggregation lists every filer with its CIK); else ``filers_sampled`` ("at least").
-- **A failure is never a zero.** A failed request (after the client's retries, an error reply included) leaves
-  the month unstored (or its older version standing) and is LISTED in the run report and the artifact. When a
-  month that is NOT stored fails, that card-term's LATER months are deferred this run, so ``new_filers`` is never
-  computed across a gap.
-- **Store-on-diff.** A re-fetched month appends a new version only when a stored value changed; a re-run appends
-  nothing (idempotency is proven by counting the table). A stored month is never re-fetched on a backfill; the
-  weekly re-fetches exactly two months per term. ``new_filers`` is derived from the stored CIK sets, so when an
-  earlier month is filled after a later one was stored, the later month's count is re-derived (no request).
-- **Never the first backfill by itself.** ``--weekly`` with an EMPTY table for the tenant is a no-op line: the
-  first backfill (~an hour of SEC requests) is the operator's call — cost is the operator's to spend.
-- **First month, new and removed terms.** ``new_filers`` is NULL for a term's first stored month (no earlier month
-  to compare with), never "all new". A term added to a card, or respelled (case included), is a new term: its window
-  is fetched on the next run that fills missing months. A term removed from a card stays stored (history is never
-  deleted); the page shows the card's current terms.
-
-THE WEEKLY JOB. The cron sidecar fires ``--weekly --apply --run-kind cron`` every Saturday at 10:00 market time
-(``term_mentions_loop`` in ``scripts/daily_cron.sh``), plus once at boot with ``--if-stale-days 7``. An
-``--apply`` run REFUSES (exit 75, one line, nothing written) inside the nightly window, while another run holds
-its lock (advisory id 6), or while a pass holds the call-of-record lock (a ``pg_locks`` probe — never taken); it
-re-checks the window and the probe between terms and STOPS cleanly (exit 75, the rest listed deferred; the terms
-already written are kept). It never takes the fact-writer gate and writes no ``data_repair`` journal row: this is
-ordinary display data flow, not a repair (a journal row would start a Scoreboard editions repair trial).
+    python -m pipeline.term_mentions --backfill [--apply]
+    python -m pipeline.term_mentions --weekly [--apply]
 """
 
 from __future__ import annotations
@@ -93,8 +50,8 @@ TABLE = "fact_term_mentions"
 BACKFILL = "backfill"
 WEEKLY = "weekly"
 DEFAULT_MONTHS = 36
-# EFTS returns 100 hits per page (MEASURED: every cached reply's ``query.size`` and page length) — the "page holds
-# every document" rule for an exact filer count reads it
+# EFTS returns 100 hits per page; the "page holds every document" rule for an exact filer count
+# reads it
 PAGE_SIZE = 100
 # A term's months are fetched by a small pool: the client's per-client cap and the global SEC budget bound the
 # rate, so more threads would only queue
@@ -185,10 +142,8 @@ _ISSUANCE_FORMS = frozenset(
 
 
 def form_group(form: str) -> str:
-    """The form group of one form type: ``reports`` (10-K / 10-Q / 20-F / 40-F / 6-K, 10-KT / 10-QT), ``events``
-    (8-K), ``issuance`` (S-1 / S-3 / F-1 / F-3 / S-11 and their MEF / ASR variants, every 424B*, FWP) or
-    ``other``. An amendment (``/A``) sits with its form. (EFTS's ``form_filter`` aggregates on ``root_forms``,
-    which already rolls an amendment into its root — MEASURED: no ``/A`` key in any cached reply.)
+    """The form group of one form type: ``reports``, ``events`` (8-K), ``issuance`` or ``other``. An
+    amendment (``/A``) sits with its form.
     """
     f = " ".join(form.split()).upper()
     root = f[:-2] if f.endswith("/A") else f
@@ -243,18 +198,11 @@ def _buckets(agg: Any, name: str) -> tuple[list[tuple[str, int]], int]:
 
 
 def parse_month(doc: Any, *, page_size: int = PAGE_SIZE) -> MonthCount:
-    """One EFTS reply -> its ``MonthCount``. PURE. Raises ``EftsErrorBody`` (not a search-results page) or
-    ``MonthParseError`` (counts that cannot be stated honestly).
+    """One EFTS reply -> its ``MonthCount``. Pure. Raises ``EftsErrorBody`` or ``MonthParseError``.
 
-    - ``documents``: ``hits.total.value`` when its relation is ``eq``; when ``gte`` (EFTS caps the total at
-      10,000) the ``form_filter`` aggregation's total (its buckets + ``sum_other_doc_count``), which is not capped
-      — never below the reported floor.
-    - groups: ``form_filter``'s buckets by ``form_group``; ``other`` = documents minus the three named groups, so
-      ``sum_other_doc_count`` lands in other and the four sum to documents. Named groups above documents fail.
-    - ``filer_ciks``: the first page's ``_source.ciks`` UNION the CIKs embedded in ``entity_filter``'s keys.
-      Exact (``filers_sampled = False``) when the page holds every document (``documents <= len(page)``,
-      ``page_size`` at most) OR the entity aggregation lists every filer (``sum_other_doc_count == 0``) and every
-      bucket key carries a CIK; else "at least".
+    ``documents`` is the exact total, or for a capped (``gte``) total the ``form_filter``
+    aggregation's total. ``other`` = documents minus the three named groups. ``filer_ciks`` is exact
+    only when the page holds every document or the entity aggregation lists every filer with a CIK.
     """
     _check_efts_page(doc)
     hits = doc["hits"]
@@ -499,17 +447,11 @@ def _same(stored: Mapping[str, Any], row: Mapping[str, Any]) -> bool:
 def target_rows(
     target: Target, results: Mapping[date, Fetched], *, tenant_id: UUID
 ) -> TargetOutcome:
-    """The rows one card-term appends this run. PURE over its stored months and this run's replies.
+    """The rows one card-term appends this run. Pure over its stored months and this run's replies.
 
-    Walks every month the card-term has (stored or planned) in ascending order, carrying the union of the
-    EARLIER months' filer CIKs (``None`` until a first month is seen, so the first month's ``new_filers`` is NULL):
-
-    - a planned month that came back: its row (store-on-diff: identical to the stored version -> no row);
-    - a planned month that FAILED: listed; if it is stored, its older version stands and the walk goes on; if it
-      is NOT stored, every later planned month that came back is DEFERRED (held back, unwritten) and the walk
-      stops (no count across a gap);
-    - a stored month not fetched this run: its ``new_filers`` re-derived from the stored CIK sets — a new version
-      only when it changed (an earlier month filled after it was stored).
+    Months walk in ascending order; the first month's ``new_filers`` is NULL. A failed month that is
+    not stored defers every later month (no count across a gap). A stored month not fetched gets a
+    new version only when its re-derived ``new_filers`` changed.
     """
     out = TargetOutcome()
     planned = set(target.planned)

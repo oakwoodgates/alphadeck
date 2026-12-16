@@ -1,29 +1,10 @@
-"""The chain drafter's pick list for a name whose exact matches are all lines of ONE company (S32).
+"""The chain drafter's pick list for a name whose exact matches are all lines of one company.
 
-Warrants, preferreds, units, rights and share classes share their issuer's exact legal name, so a proposed name
-for such a company that arrives without a usable ticker always lands AMBIGUOUS. It stays AMBIGUOUS: nothing here
-picks a line, and the person still clicks (INVARIANT #10 and #11). This module only ORDERS the list it is given and
-LABELS each line of that company with what it is; it never adds, drops or caps a candidate (INVARIANT #9).
-
-What a line is comes from the SEC ticker file's own conventions (``securities.sec_tickers.line_form``), the only
-instrument evidence the master holds (it stores no security title and no FIGI type). Each label needs a positive
-reading; where the data can't tell, the label says so:
-
-- ``preferred`` / ``warrant`` / ``unit`` / ``right``: the ticker form says so (XPRF-PA; QRYAW beside QRYA).
-- ``share_class``: the SEC's dash-letter class form (XMPL-A, XMPL-B, KLMN-B), and the bare ticker it extends (KLMN
-  beside KLMN-B). A company with share classes has no single common line, so none is called common.
-- ``common``: the company's ONLY plain line, when no line is in the class form (every other line reads as one of
-  the kinds above).
-- ``other``: every plain line when there are several, or a plain line beside share classes it does not belong to.
-  A dual-class Nasdaq issuer's lines, tracking stocks under one CIK, a foreign ordinary beside its ADR (XOPTF
-  beside XOPT), a bankruptcy line and a plain-ticker preferred, warrant or note all read the same, so "other
-  line" is the honest label, and the note says why none goes first.
-
-``is_primary`` is deliberately not read: for a dual class it follows SEC file order, which would quietly put one
-class or one tracker first. A flag beats a wrong value marked correct.
-
-Pure: no database, no network, no clock.
-"""
+Such a name stays AMBIGUOUS: nothing here picks a line (invariant #10, invariant #11). This module
+only orders the list and labels each line from the SEC ticker form
+(``securities.sec_tickers.line_form``): ``preferred``, ``warrant``, ``unit``, ``right``,
+``share_class``, ``common`` (the only plain line) or ``other`` (the data cannot tell). It never
+adds, drops or caps a candidate (invariant #9). ``is_primary`` is not read. Pure."""
 
 from __future__ import annotations
 
@@ -111,15 +92,10 @@ def _note(cik: str, exact: Sequence[Security], kinds: dict[UUID, LineKind]) -> s
 def order_one_company(
     exact: Sequence[Security], net: Sequence[Security]
 ) -> tuple[list[Security], dict[UUID, LineKind], str | None]:
-    """The pick list for a name: ``exact`` (the exact-name rows) then ``net`` (the ranked substring net, already
-    deduped against ``exact``), as rows, with each company line's kind and a one-line note.
-
-    When the exact-name rows are two or more lines of ONE CIK, they are stably sorted common first, then the other
-    share lines (by ticker, as given), then preferred, unit, warrant and right, and every candidate with that CIK
-    (a same-CIK net row included) is labeled; the net rows keep their order after them. Otherwise the list comes
-    back exactly as given, unlabeled, with no note. Either way the result is a permutation of ``exact + net``:
-    never a row added, dropped or cut.
-    """
+    """The pick list for a name: ``exact`` then ``net`` (already deduped), with each company line's
+    kind and a one-line note. When ``exact`` holds two or more lines of one CIK, they sort stably by
+    kind and every same-CIK candidate is labeled; otherwise the list comes back as given, unlabeled.
+    Always a permutation of ``exact + net``."""
     cik = one_company_cik(exact)
     if cik is None:
         return [*exact, *net], {}, None

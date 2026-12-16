@@ -1,11 +1,8 @@
-"""The one shape a ticker may take before it reaches the shared security master (security hardening PR 1a).
+"""The one shape a ticker may take before it reaches the shared security master.
 
-A ticker typed into a request becomes a master row, an OpenFIGI request and a cache FILENAME
-(``securities/figi.map_ticker``), so it is held to a strict pattern first: an uppercase letter or digit, then up to
-eleven more letters, digits, dots or hyphens (``BRK-B``, ``BF.B``). No path separator, no space, no NUL, nothing
-longer than twelve characters. The request models (``ResolveEtfRequest`` / ``FundAttachRequest``) and
-``map_ticker`` share this one check, so no caller can bypass it.
-"""
+A typed ticker becomes a master row, an OpenFIGI request and a cache filename, so it is held to a
+strict pattern first: an uppercase letter or digit, then up to eleven letters, digits, dots or
+hyphens. The request models and ``securities/figi.map_ticker`` share this one check."""
 
 from __future__ import annotations
 

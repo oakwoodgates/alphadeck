@@ -1,24 +1,10 @@
-"""§2.3 — the 52-week / long-base breakout: the STRUCTURAL confirmation behind the 5–10x (R9).
+"""The 52-week breakout: a structural CONFIRMATION (arms a co-located conviction), grade CORE.
 
-A Key-2 CONFIRMATION (it ARMS a co-located conviction), fixed CORE grade. Fires when the close makes a
-fresh **52-week closing high** AND RVOL >= ``breakout_52w_volume_mult`` x the ~50-day average volume — the
-year-high-on-volume structural breakout, distinct from the 8-day momentum tool in ``volume_breakout`` (which
-stays intact). Both emit ``kind=Kind.TECHNICAL_BREAKOUT`` (a VARIANT — NO new Kind, so no OpenAPI change),
-so a name can fire BOTH; the assembler's confirmation grade is the STRONGEST of the co-firing confirmations
-(``call_grade`` = max), so a co-firing flip 8-day breakout never drags a core 52-week breakout down to flip.
-
-Rule (R9, ratified):
-  * fresh 52-week CLOSING high: ``close_i > max(close over the ~252 trading bars before i)``
-  * volume gate:              ``RVOL = vol_i / mean(vol over the ~50 bars before i) >= breakout_52w_volume_mult``
-  * role=entry_trigger · kind=TECHNICAL_BREAKOUT (variant) · grade=CORE (structural) · liveness 45d.
-
-Honesty (#9/#6): the min-base-bars gate DECLINES (returns None) rather than assert a "52-week high" on less
-than ~a year of tape; a bar with no volume (or a zero base) declines the volume gate rather than fabricate a
-volume-backed breakout. Reads EOD bars via the point-in-time view, so it runs identically live and in replay
-(no new fact table — the same ``fact_price_eod`` ``volume_breakout`` and ``range_52w`` already read).
-
-Fire-date-anchored at the breakout bar (``asof`` = that bar's date, not the query asof), mirroring
-``volume_breakout``: the firing is sticky across a consolidation until it decays out of its liveness window.
+Fires when a close beats the max close of the ``breakout_52w_base_bars`` before it and its RVOL
+(volume over the mean of the ``breakout_52w_vol_base_bars`` before it) is at least
+``breakout_52w_volume_mult``. Emits ``Kind.TECHNICAL_BREAKOUT`` like ``volume_breakout``, so both
+can fire. Too short a tape, or a missing volume, declines rather than fabricate a breakout. Dated at
+the breakout bar, so the firing is sticky until it leaves its liveness window.
 """
 
 from __future__ import annotations
@@ -72,13 +58,9 @@ def score(
     asof: date,
     cfg: CallConfig = DEFAULT_CONFIG,
 ) -> SignalEvent | None:
-    """Pure CORE 52-week breakout over ascending EOD bars (last bar = the asof bar), or None.
-
-    Reports the MOST-RECENT bar still inside its alpha-liveness window whose close makes a fresh 52-week
-    closing high AND clears the volume gate — stamped with THAT bar's own date. So the firing is sticky
-    across a consolidation and re-anchors when a fresher 52-week breakout prints; the freshness floor
-    mirrors the assembler's liveness, so a reported breakout is always live and a long-decayed one is
-    never resurrected (the ``volume_breakout`` idiom, with a 52-week base and a 50-day volume reference).
+    """Pure CORE 52-week breakout over ascending EOD bars, or None: the most recent bar still inside
+    the liveness window that makes a fresh 52-week closing high and clears the volume gate, dated at
+    that bar.
     """
     bars = [b for b in bars if b.get("close") is not None]
     earliest = cfg.breakout_52w_min_base_bars
@@ -159,6 +141,6 @@ DETECTOR = register_detector(
         name=DETECTOR_NAME,
         detect=detect,
         horizons=horizons,
-        price_trigger="52-week breakout",  # S5 — a price-path trigger: held on split night
+        price_trigger="52-week breakout",  # a price-path trigger: held on split night
     )
 )

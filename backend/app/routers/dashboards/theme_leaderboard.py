@@ -1,14 +1,9 @@
-"""The Theme Leaderboard dashboard's API (``docs/dashboards/theme-leaderboard.md``): one GET over every live card, at the
-as-of dial. It READS the cards counted at the as-of with their rosters then (``dashboards/baskets.py``), the ``calls``
-log (the one recorded card in effect per card), the counting names' display-member readings through the same
-point-in-time view the Cockpit builds (``baskets.per_company``), one theme-breadth reading per card (each name's
-closes read once, ``dashboards.breadth.read_breadths``) and each card's term-mention months, and hands everything to
-the pure compute in ``dashboards/theme_leaderboard.py``, where every rule lives. The request's one
-``serve_view(asof)`` pair is threaded into every read: the roster, the data-flag read, IWM's bars, each company's
-view, the breadth read and the term-mention view. It never calls
-``call_for_thesis``: the keys are the RECORD. The whole read is cached per (clock, as-of) in the shared dashboard cache
-(``dashboards/cache.py``, ``docs/DASHBOARDS.md`` rule 7); the filters, sorts, percentiles and score are the page's. Its
-wire models live here, not in ``app/schemas_api.py`` (rule 8)."""
+"""The Theme Leaderboard dashboard's API (``docs/dashboards/theme-leaderboard.md``): one GET
+over every live card, at the as-of dial. It reads the counted cards, the ``calls`` log (never
+the live call), the counting names' display readings, one theme-breadth reading per card and
+each card's term-mention months, and hands them to the pure compute in
+``dashboards/theme_leaderboard.py``, where every rule lives. The read is cached per (clock,
+as-of); the filters, sorts, percentiles and score are the page's."""
 
 from __future__ import annotations
 
@@ -309,11 +304,10 @@ def read_tape(
     flag: str | None,
     withhold: Mapping[str, Any] | None = None,
 ) -> CompanyTape:
-    """One company's tape from the point-in-time view: the four display members and its approximate cap (the Peer
-    Table's inputs and rule). A company whose data flags reach its price readings has its price members left
-    unread (``flag`` names why); the insider member stays. ``withhold`` = the company's standing withhold row
-    (``platform_values.stale.withhold_rows``; None on a history view): a share count the steward withheld blanks
-    the cap (``withheld``)."""
+    """One company's tape: the display members and its approximate cap. A flagged company
+    (``flag`` names why) has its price members left unread; the insider member stays.
+    ``withhold`` is the company's standing withhold row (None on a history view): a withheld
+    share count blanks the cap."""
     if flag is not None:
         insider = members[insider_flow.MEMBER_NAME](pit, sid, asof)
         return company_tape(
@@ -361,11 +355,10 @@ def read_board(
     *,
     workspace: UUID,
 ) -> Leaderboard:
-    """The heavy read the cache holds: every counted card's row, off the counting names' tapes, one breadth reading
-    per card (``dashboards.breadth.read_breadths``: the reading the Cockpit's basket header makes, over the card's
-    counting names whose price history is not flagged; a card with none has no reading), the recorded card in
-    effect and the card's term-mention months. Reads only; the request's ``known_at`` + ``clock`` ride into the
-    roster read, the data-flag read, IWM's bars, every company's view, the breadth read and the term-mention view.
+    """The heavy read the cache holds: every counted card's row, built from the counting
+    names' tapes, one breadth reading per card (``dashboards.breadth.read_breadths``), the
+    recorded card in effect and the card's term-mention months. Reads only, on the request's
+    ``known_at`` + ``clock``.
     """
     counted = cards_as_of(conn, asof, known_at, workspace=workspace)
     memberships = memberships_of(counted.cards)

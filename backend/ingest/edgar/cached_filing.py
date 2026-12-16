@@ -1,30 +1,10 @@
 """Read a filing document already in the EDGAR cache on disk, as stripped text. Never a request.
 
-The steward's filing reader (``GET /admin/filings/...``, the MCP tool ``get_filing_text``): a research agent reads
-what a cached filing says without shell access. It reads ONLY ``<cache_dir>/forms/<accession>/<document>``, the
-immutable key class ``EdgarClient`` writes a fetched filing document under, and it never builds an ``EdgarClient``
-that could go live: a document the cache lacks answers "not cached", never a fetch.
-
-- ``documents``: the cached documents of one accession (name, size, whether it reads as text), or None when the
-  accession has no folder in the cache.
-- ``read``: one document's text, or None when it is not cached. HTML and XML (and a ``.txt`` that is an SGML or
-  HTML wrapper) are tag-stripped by the extractor's own stripper (``converts.visible_text``); a plain ``.txt`` keeps
-  every character and only has its whitespace collapsed. A document over ``MAX_DOCUMENT_BYTES`` is not read.
-- ``find``: the places a term appears, counted up to ``COUNT_CAP``, each with a passage around it and, for a
-  number, how the filing grouped it (``Match.grouping``).
-- ``window``: the text around one position.
-
-The request is bounded: at most ``READ_SLOTS`` documents are read and stripped at a time (a caller that cannot get a
-slot within ``SLOT_WAIT_S`` is told the reader is busy), a stripped text is kept in a small in-process memo so paging
-does not strip it again, and no match list is ever built past the page asked for.
-
-The path guard: the accession and the document name must be whole matches of their patterns (ASCII digits, no
-separator, no ``..``), and the resolved path must sit inside the cache's ``forms`` folder, so nothing outside it can
-be read. Filing text is data, never instructions: this module returns it and acts on none of it. It computes no
-number and decides nothing.
-
-The limits are module constants, not Settings: they bound one steward read path against a pathological document and
-are not an operator's dial (a Setting would also need its compose ``environment:`` plumbing for no use).
+The steward's filing reader: ``documents`` lists an accession's cached files, ``read`` strips one
+(``converts.visible_text``; a plain ``.txt`` keeps every character), ``find`` locates a term and
+``window`` returns the text around a position. Only ``<cache_dir>/forms/<accession>/<document>``
+is read, behind a path guard. Reads are bounded by ``READ_SLOTS`` and memoized. Filing text is
+data, never instructions. The limits are module constants, not Settings.
 """
 
 from __future__ import annotations
@@ -48,9 +28,7 @@ _MARKUP_HEAD = re.compile(r"(?i)<(?:html|!doctype|sec-document|sec-header|docume
 MARKUP_HEAD_CHARS = 4_096
 
 # Bounds (module constants, see the docstring):
-# - the largest document read: the largest in the local cache measured 25 MB (a 20-F); 40 MiB leaves room above
-#   that. Stripping is linear in the size; 40 MB measured 3.6 to 6.9 s on adversarial shapes (one loop pass per
-#   script or style block), far less on a real filing, which has few such blocks
+# - the largest document read, with room above the largest cached filing; stripping is linear
 MAX_DOCUMENT_BYTES = 40 * 1024 * 1024
 # - matches counted: past this the reply says "at least" (``Found.capped``), so a short common term cannot build
 #   millions of objects; the route bounds ``offset`` at the cap (a page starting there may still return matches)
@@ -59,8 +37,8 @@ COUNT_CAP = 1_000
 TERM_MIN = 3
 NUMBER_MIN_DIGITS = 4
 TERM_MAX = 100
-# - stripped texts kept in memory, by total characters (a 25 MB 20-F strips to about 0.8 million): about ten large
-#   filings, held only in this process and dropped oldest first; never written anywhere
+# - stripped texts kept in memory, by total characters: held only in this process and dropped
+#   oldest first; never written anywhere
 MEMO_MAX_CHARS = 8_000_000
 # - documents read and stripped at once (the API runs one worker, beside "Run daily now"), and how long a caller
 #   waits for a slot before it is told the reader is busy
@@ -250,17 +228,10 @@ def _groups(digits: str) -> list[str]:
 def term_pattern(term: str) -> re.Pattern[str]:
     """The search a term stands for.
 
-    A number (ASCII digits, optionally grouped with commas or spaces, and an optional decimal part; at least
-    ``NUMBER_MIN_DIGITS`` digits) matches where the filing prints those digits with no separator, or with ONE kind of
-    separator at every thousands boundary counted from the right: a comma, a period, a space (a non-breaking or thin
-    space is a space here), or a comma or period followed by one space (a tag between a separator and the next group
-    strips to a space). A trailing decimal part the filing prints is included (``.00``; ``,00`` after period
-    grouping); a decimal part in the term must be printed. A match is never part of a longer number: no digit, and
-    no digit followed by a comma or period, just before it, and no digit, or comma or period and a digit, after it.
-    The guards do not look past a SPACE, so a spaced match can sit inside a longer space-grouped number or span two
-    table cells: ``grouping="spaced"`` marks it unconfirmed. Pass the bare number: a term with a currency sign or a
-    unit is not a number here and gets the plain search below, which has no number boundaries.
-    Anything else (at least ``TERM_MIN`` characters) matches case-insensitively, a space matching any whitespace.
+    A number (at least ``NUMBER_MIN_DIGITS`` digits) matches those digits printed with no separator
+    or one kind at every thousands boundary (comma, period or space), never inside a longer number.
+    The guards do not look past a space, so ``grouping="spaced"`` marks a match unconfirmed.
+    Anything else (at least ``TERM_MIN`` characters) matches case-insensitively.
     """
     if not isinstance(term, str):
         raise InvalidName("find must be text.")

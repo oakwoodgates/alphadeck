@@ -1,15 +1,10 @@
-"""The ``user_meta`` table (migration 0079, docs/AUTH.md §Settings page): per-USER preferences, 1:1 with ``app_user``.
+"""The ``user_meta`` table (docs/AUTH.md, Settings page): per-user preferences, 1:1 with
+``app_user``.
 
-One typed column per setting, NULL = unset, a missing row = every setting unset. Settings state, not a fact: no
-``tenant_id`` (keyed on the user), no bitemporal columns, plain upserts. The caller owns the transaction (commits).
-
-The Slack webhook URL is a credential: no reader here returns it to a route; ``get`` hands the API only whether it
-is set (``SlackWebhookOut``), and the one reader that returns URLs is the nightly's ``webhooks_by_workspace``.
-
-The last Slack delivery (migration 0239): ``record_slack_delivery`` updates the newest attempt in place
-(operational state, not a fact: no history is kept); ``set_slack_webhook`` clears it when the URL changes, so the
-record never describes a webhook other than the one saved.
-"""
+One typed column per setting, NULL = unset; settings state, not a fact (no tenant, no bitemporal
+columns). The Slack webhook URL is a credential: ``get`` returns only whether it is set, and only
+``webhooks_by_workspace`` returns URLs. ``record_slack_delivery`` updates the last delivery in
+place; ``set_slack_webhook`` clears it when the URL changes. The caller owns the transaction."""
 
 from __future__ import annotations
 
@@ -109,12 +104,10 @@ def record_slack_delivery(
     delivered: bool,
     detail: str,
 ) -> int:
-    """Record one delivery attempt to ``url`` as the newest for each of ``user_ids`` whose saved webhook is STILL
-    ``url`` (a user who replaced or removed it mid-flight is left alone: the attempt was not to their webhook).
-    An in-place UPDATE of the newest attempt (operational state, migration 0239); ``updated_at`` (when the
-    webhook was saved) is untouched. ``detail`` is a machine-safe class only (``http_<status>``, ``timeout``,
-    ``connection_failed``, ``error``): anything else raises ``ValueError`` before any write. Returns the rows
-    updated. The caller commits, in its own short transaction AFTER the POST returned."""
+    """Record one delivery attempt to ``url`` as the newest for each of ``user_ids`` whose saved
+    webhook is still ``url``; an in-place UPDATE that leaves ``updated_at`` alone. ``detail`` must
+    be a machine-safe class (``http_<status>``, ``timeout``, ``connection_failed``, ``error``), else
+    ``ValueError`` before any write. Returns the rows updated."""
     if kind not in SLACK_KINDS:
         raise ValueError(f"not a Slack delivery kind: {kind!r}")
     if not _DETAIL_RE.fullmatch(detail):  # fullmatch: ``$`` alone also accepts a trailing newline

@@ -1,45 +1,9 @@
-"""Chain Wave (``docs/dashboards/chain-wave.md``): ONE card's links in its chain order down the side, calendar weeks
-across, each cell that link's weekly return minus SPY's, so a move traveling along the chain shows as a diagonal.
-Below the chain: the card's counting names as one row, and one row per context role the card has set (payers
-first). Follows the as-of dial.
-
-PURE: the router reads the card's roster as of the as-of (``thesis_repo.get_asof``, today's roster standing in
-before its first snapshot), every company's closes and SPY's through the point-in-time view and the price flags,
-and hands them to ``wave_inputs(...)``, which builds every row's weekly cells for all ``WEEKS`` weeks ONCE (cached
-per card and as-of, ``dashboards/cache.py``), Context and Bench included. ``chain_wave(...)`` then slices the
-window and applies the Context/Bench toggle per request. Display only: nothing here feeds a call, scores an idea
-or writes anything (rule 1).
-
-The rules, in one place. This is our own simple measure, stated here and on the page; not a published method.
-- **The rows.** The card's real links in its chain order (``thesis.segments`` as loaded: today's chain,
-  Discovered wherever it sits), each link = its companies on the roster at the as-of, each ONCE (by
-  ``security_id``; a row with no resolved security by its ticker). A roster row whose link is not on the card
-  today gets its own row under the old label, after the real links ("not a link today"); rows with no link make
-  one "No link" row after those. Context and Bench are out of the chain unless ``include_silent``, which adds them
-  as the last two chain rows. Then **Counting names** (every company that counts toward the call: every row not
-  in Context or Bench, each once) and one row per **context role** the card has set, in ``ROLE_ORDER`` (payers
-  first), each company once, Context and Bench names included whatever the toggle says (that is where the roles
-  live). Every row is shown: there is no name floor.
-- **The weeks.** Calendar weeks, Monday to Sunday, on the shared session calendar (``dashboards/series.py``:
-  SPY's bar dates, plus any company bar after SPY's last; with no SPY tape, the companies'), read from the Monday
-  ``WEEKS`` weeks before the as-of's week. A week's close = its last session in the calendar. The last column is
-  the week holding the as-of ("to date" when the as-of falls before that week's Friday). ``WEEKS`` columns are
-  built; a window is the last 13, 26 (default) or 52 of them.
-- **The line.** Each row's equal-weighted line, rebalanced daily, through the shared chain (``series.chain``);
-  SPY's runs through the same chain (one member).
-- **The cell** = the row's weekly return minus SPY's, in percentage points. A weekly return = the line's level at
-  this week's close ÷ its level at last week's close (the last session before this week's Monday) − 1. "—"
-  (``gap``) when the week has no session (``no_session``), when the line had not started by last week's close
-  (``not_started``: ``series.line_start``), when no member contributed a daily return that week (``no_return``: a
-  fully flat week is not a 0% week), or when SPY has no return that week (``no_spy``).
-- **Priced and thin.** A name is priced in a window when it contributed a daily return in one of the window's
-  weeks. A row with fewer than ``THIN_BELOW`` priced names is ``thin`` (drawn at reduced strength, never hidden).
-- **A flagged price history.** A company whose data flags reach its price readings at the as-of
-  (``dashboards.baskets.price_flags``) never contributes a return and its bars never shape the calendar. It still
-  counts in its rows' names, never in priced, and is named with its reason (the Rotation Quadrant's rule).
-- **The readout.** Only when the card has payers: each of the payers' and the counting names' lines from the close
-  before the last ``READOUT_WEEKS`` week columns to the last session, minus SPY's over the same span, in pp.
-  Numbers only.
+"""Chain Wave (``docs/dashboards/chain-wave.md``): one card's links in chain order down the side,
+calendar weeks across, each cell that link's weekly return minus the benchmark's (``BENCHMARK``) in
+points, so a move traveling along the chain shows as a diagonal. Below the chain: the card's
+counting names as one row, and one row per set context role. ``wave_inputs`` builds every row's
+cells for ``WEEKS`` weeks once; ``chain_wave`` slices the window per request. A flagged company's
+bars are never read. Display only.
 """
 
 from __future__ import annotations
@@ -364,10 +328,10 @@ def wave_inputs(
     roster_fallback: bool = False,
     flagged: Mapping[UUID, str] | None = None,
 ) -> WaveInputs:
-    """Every row's weekly cells for one card. ``segments`` = its chain order (link labels as loaded);
-    ``memberships`` = its roster rows at the as-of (``baskets.memberships_of``); ``closes`` = each company's
-    ``{day: close}`` up to the as-of; ``spy`` = SPY's (empty = no tape); ``flagged`` = the companies whose data
-    flags reach their price readings, with the reason (``baskets.price_flags``): their closes are never read.
+    """Every row's weekly cells for one card. ``segments``: its chain order; ``memberships``: its
+    roster rows at the as-of; ``closes``: each company's ``{day: close}`` up to the as-of; ``spy``:
+    the benchmark's (empty = no tape); ``flagged``: companies whose data flags reach their price
+    readings, with the reason. Flagged closes are never read.
     """
     flags = dict(flagged or {})
     rows_in = list(memberships)

@@ -1,42 +1,11 @@
-"""C1 — the CROSS-PROCESS run lock: one call-of-record writer at a time.
+"""The cross-process run lock: one call-of-record writer at a time.
 
-``record_if_changed`` is read-compare-append with no lock (the ``calls`` log is immutable and its
-``(thesis_id, asof)`` index is non-unique, so an UPSERT is impossible). Two passes that overlap both read
-"no row yet / a different row" and both append — MEASURED: real overlaps on 2026-09-01 and 2026-09-09
-(the sidecar's late pass and an Admin "Run daily now" ran concurrently; 17 rows for one night across 12
-theses). The Admin's in-process single slot (``pipeline/daily_job.py``) could never see the sidecar's run
-in its own container, and the sidecar could never see the Admin's. This module is the guard both share.
-
-THE MECHANISM — a Postgres SESSION-LEVEL advisory lock, held on a DEDICATED connection for the whole pass:
-
-- **Session-level, never transaction-level.** ``pg_try_advisory_lock`` is held by the SESSION until it is
-  explicitly released or the session ends. So a pass that is killed (``docker kill``, an OOM, a WSL VM
-  death — the 10-12 shape) loses its connection and Postgres releases the lock with it: a crash can never
-  leave a stale lock behind to block the next night. No lock file, no PID file, no TTL to tune.
-- **A dedicated connection, in AUTOCOMMIT.** The lock must outlive every per-thesis commit/rollback of the
-  pass's working connections, and an autocommit session holds no snapshot and is never "idle in
-  transaction" (which would pin ``xmin`` for the whole pass and could be reaped by
-  ``idle_in_transaction_session_timeout``).
-- **TRY, never wait.** ``pg_try_advisory_lock`` returns at once. A second pass does not queue behind the
-  first (a queued pass would run the whole night again the moment the first finished): it raises
-  ``PassAlreadyRunning`` with the holder's identity, prints one loud line, writes nothing, and exits with
-  its own code (``EXIT_ALREADY_RUNNING``) — see ``pipeline.daily``'s exit-code contract.
-- **Scoped to the database.** Postgres keys advisory locks on (database, key), so prod and dev (two
-  databases on two servers anyway) and every per-worker test DB are isolated by construction.
-
-WHO TAKES IT: every writer of the call-of-record — ``pipeline.daily.run_daily_pass`` (the nightly pass,
-its retries and catch-ups, the Admin "Run daily now") and ``pipeline.backfill`` (it writes ``calls`` rows
-too) — and every fact REPAIR, through ``acquire_repair_lock`` (below). The Workbench's on-promote ingest and
-the CLI ingest do NOT: they write facts, never calls, and are serialized PER COMPANY instead (W1,
-``db/write_lock.py``) — so a Workbench ingest can never make a pass exit 75.
-
-THE LOCK ORDER (W1; ``db/write_lock.py`` has the full rule): **this lock -> the fact-writer gate -> a company
-lock**, never the reverse. The nightly pass holds this lock and takes gate(shared)+company per company; a
-repair holds this lock and then the gate (exclusive); nothing holding a company lock ever waits for this
-lock. Every acquisition is a TRY (a bounded poll at most), so no session ever blocks in Postgres on these.
-
-LAYERING: this module imports only ``db.session`` / ``db.write_lock`` + psycopg, so ``pipeline.backfill``
-(whose import guard forbids ``pipeline.daily``, ``notify``, ``ingest`` …) can take the same lock.
+A Postgres session-level advisory lock held on a dedicated autocommit connection, so a killed pass
+releases it with its session. Every acquisition is a TRY: a second pass raises
+``PassAlreadyRunning`` and exits ``EXIT_ALREADY_RUNNING`` without writing. Taken by the daily pass,
+the backfill and every fact repair (``acquire_repair_lock``). Lock order: this lock, then the
+fact-writer gate, then a company lock (``db/write_lock.py``). Imports only ``db`` and psycopg so
+``pipeline.backfill`` can use it.
 """
 
 from __future__ import annotations
@@ -61,9 +30,8 @@ LOCK_NAMESPACE = 0x41444B
 LOCK_ID_CALL_OF_RECORD = 1
 # The ids taken in the same namespace: 2 = the fact-writer gate (``db.write_lock.FACT_GATE_ID``), 3 = the
 # staged onboarding job (``pipeline.onboarding.ONBOARD_LOCK_ID``), 4 = the Scoreboard editions nightly page job
-# (``editions.nightly``; holder ``editions``). The editions build plan named id 2 for it, but 2 is the gate:
-# an exclusive editions lock there would stall every company writer and every repair, so it took the next free
-# id. The editions job only ever PROBES id 1 (``describe_holder``), never takes it. 5 = the weekly company-list
+# (``editions.nightly``; holder ``editions``). The editions job only ever PROBES id 1
+# (``describe_holder``), never takes it. 5 = the weekly company-list
 # refresh (``pipeline.populate_master --apply``; holder ``master-refresh``), which likewise only PROBES id 1.
 # 6 = the weekly EDGAR term-mentions count (``pipeline.term_mentions --apply``; holder ``term-mentions``), which
 # likewise only PROBES id 1 and never takes the fact-writer gate (id 2): it writes display data only.
@@ -97,10 +65,9 @@ class PassAlreadyRunning(RuntimeError):
 
 
 class FactWritersBusy(PassAlreadyRunning):
-    """W1 — a REPAIR took the call-of-record lock, but company writers (a Workbench ingest, a CLI ingest) were
-    still mid-company when its bounded wait for the fact-writer gate ran out. A ``PassAlreadyRunning`` on
-    purpose: every repair already turns that into "nothing was written, exit 75" — the same retry-later
-    outcome, with a message naming the writer instead of a pass."""
+    """A repair holds the call-of-record lock, but company writers were still writing when its
+    bounded wait for the fact-writer gate ran out. Subclasses ``PassAlreadyRunning`` so repairs exit
+    75 with nothing written, naming the writer instead of a pass."""
 
     def __init__(self, holder: str | None, waited_s: float) -> None:
         self.holder = holder
@@ -187,16 +154,12 @@ def describe_holder(
 
 
 def acquire_pass_lock(*, holder: str, conninfo: str | None = None) -> PassLock:
-    """TRY to take the call-of-record lock on a fresh, dedicated, autocommit connection; return the held
-    ``PassLock``. Raises ``PassAlreadyRunning`` (the connection closed, nothing written) when another
-    session holds it. ``holder`` names this pass in ``pg_stat_activity`` (``alphadeck-pass:<holder>``) —
-    the run kind (``cron`` / ``manual``) or ``backfill``. ``conninfo`` targets an explicit database (a repair's
-    ``--database-url``) — a lock is per DATABASE, so it must be taken on the one being written; default
-    ``DATABASE_URL``.
+    """TRY to take the call-of-record lock on a fresh dedicated autocommit connection.
 
-    A DB that cannot be reached raises the connect error unchanged: a pass with no database can record
-    nothing, and the caller's crash path (``run_daily_pass``'s H3 page, the CLI's non-zero exit) is the
-    honest report — this function never fails open into an unlocked pass."""
+    Raises ``PassAlreadyRunning`` (connection closed) when another session holds it, and the connect
+    error unchanged when the database is unreachable: it never fails open. ``holder`` names the pass
+    in ``pg_stat_activity`` as ``alphadeck-pass:<holder>``. ``conninfo`` targets the database being
+    written (locks are per database); default ``DATABASE_URL``."""
     conn = psycopg.connect(conninfo, row_factory=dict_row) if conninfo else connect()
     try:
         conn.autocommit = True
@@ -223,16 +186,12 @@ def acquire_repair_lock(
     conninfo: str | None = None,
     poll_s: float = 0.5,
 ) -> PassLock:
-    """W1 — the lock a FACT REPAIR takes before it writes: the call-of-record lock (a repair must never run
-    beside a pass — exactly as before), THEN the fact-writer gate EXCLUSIVELY (``db/write_lock.py``), so no
-    company writer — a Workbench on-promote ingest, the Workbench price pull, a CLI ingest — runs while the
-    repair reads its tables up front and rewrites them, and none starts until it is done (they wait, bounded,
-    and report the repair as the holder). The lock order is the documented one: call-of-record -> gate.
+    """The lock a fact repair takes before it writes: the call-of-record lock, then the fact-writer
+    gate exclusively, so no company writer runs during the repair.
 
-    The gate is TRIED for up to ``wait_s`` (default ``Settings.repair_lock_wait_s``) while the writers in
-    flight finish their current company; if they do not drain, both locks are given back and
-    ``FactWritersBusy`` (a ``PassAlreadyRunning``) is raised — nothing written, the repair's usual exit 75.
-    ``conninfo`` as ``acquire_pass_lock``. Release with ``PassLock.release()`` (both locks)."""
+    The gate is polled for up to ``wait_s`` (default ``Settings.repair_lock_wait_s``); if writers do
+    not drain, both locks are released and ``FactWritersBusy`` is raised. ``PassLock.release()``
+    frees both."""
     if wait_s is None:
         # lazy: keeps the pass-lock import surface what it was (db.session + db.write_lock only)
         from domain.settings import get_settings
@@ -272,11 +231,10 @@ def repair_lock_or_exit(*, holder: str, conninfo: str | None = None) -> PassLock
 
 
 def probe_pass_lock() -> str | None:
-    """Is the lock free RIGHT NOW? ``None`` = free (the probe took it and released it at once); else the
-    holder description (``"another session"`` when it cannot be named). The Admin "Run daily now" uses
-    this to answer 409 across processes before it starts a job; the job's own pass then takes the lock
-    for real, so the probe is a courtesy, never the guard (a race between the two is lost VISIBLY — the
-    job fails with ``PassAlreadyRunning``). Raises the connect error when the DB is unreachable."""
+    """Whether the call-of-record lock is free right now: ``None`` when free (taken and released at
+    once), else the holder description (``"another session"`` when unnamed). A courtesy check, never
+    the guard: the pass itself takes the lock. Raises the connect error when the database is
+    unreachable."""
     try:
         lock = acquire_pass_lock(holder="probe")
     except PassAlreadyRunning as exc:

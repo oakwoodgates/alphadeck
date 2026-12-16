@@ -1,94 +1,10 @@
-"""T7 — the SUCCESSOR-CIK detector: a basket member whose company now files under a NEW CIK.
+"""The successor-CIK detector and the predecessor link.
 
-THE GAP (MEASURED read-only on prod, 2026-10-17). Every filing leg reads ``fetch_submissions(client,
-sec.cik)`` (``pipeline/ingest_thesis.py``), and nothing ever changes a stored CIK. Two signed-off members
-re-registered under a successor issuer (Rule 12g-3) and kept their ticker:
-
-- **UROY** — stored CIK 0001711570 (now "Uranium Royalty Corp. /CA", ``tickers=[]``, a 15-12G 2026-07-31);
-  the live CIK is 0002143673 (8-K12B 2026-07-28). Missed: the CEO's open-market Form 4 buy (2026-07-30),
-  two 8-Ks, a 13D, the 10-K / 10-K/A / 10-Q.
-- **REAX** — stored CIK 0001862461 (``tickers=[]``, a 15-12G 2026-09-04); the live CIK is 0002136387 "Real
-  REMAX Group Inc." (8-K12B 2026-08-24). Missed: 25 Form 4s + 6 Form 4/As, an 8-K, a 13D.
-
-Nothing alerted: the tape monitor only reads ``edgar_tickers`` for a STALE tape, and both tapes were fresh
-(the price feed follows the ticker, not the CIK). The master still said ``recent_foreign_form=40-F`` /
-``files_domestic_forms=false``, so the app told the operator insider flow was structurally unavailable.
-
-THE RULE — for EVERY member the pass ingested (fresh tapes included), flag it when BOTH hold:
-
-  (a) the STORED CIK's submissions list NO tickers (``NameResult.edgar_tickers == ()`` — read tonight
-      by the ingest from the cached doc, zero extra fetches); AND
-  (b) SEC's ticker map assigns the member's ``ticker`` or ``price_symbol`` to a DIFFERENT CIK.
-
-(a) alone also matches a closed name (acquired / delisted — the ticker leaves the map with it), a
-no-ticker filer that still files (UCLE, KAYS) and a never-listed one (WONDF); (b) is what separates the
-successor: SEC itself now assigns OUR symbol to another registrant. MEASURED across prod's 688 basket
-securities: exactly UROY and REAX, no false positive.
-
-THE EVIDENCE (display, never a gate): the old CIK's deregistration (15-12B / 15-12G / 15-15D), its
-current entity name and ``formerNames`` (EDGAR re-labels a predecessor — "Uranium Royalty Corp. /CA"), and
-the successor's 8-K12B / 8-K12G3, entity name, ``formerNames`` and symbols. The successor's IDENTITY
-(``parse_identity`` — the ``enrich_identity`` derivation, not a fork) rides the row too, so the operator's
-Adopt can refresh the CIK-dependent identity fields with NO fetch of its own.
-
-WHAT THIS IS, AND IS NOT:
-
-- **A pending RECOMMENDATION, never applied (#3).** It writes no row anywhere. The operator's Adopt on the
-  Admin "Price feed repairs" panel re-points ``security_master.cik`` in place (``app/routers/
-  admin_price_feed.py`` -> ``repositories/cik_change_repo.py``), with an exact Undo.
-- **Bounded cost.** ONE request for SEC's ticker map (only on a night some member lists no tickers), plus
-  ONE submissions fetch per flagged candidate CIK (two today). The old CIK's evidence is re-read from the
-  cache the ingest just filled (a cache-only client — zero requests).
-- **Pages ONCE.** A row whose key (security + successor CIK) is absent from the carried inventory — each
-  thesis as the newest scanned pass that covered it saw it, a skipped-thesis catch-up included
-  (``carried_successors``) — is NEW and pages through the R4 health event; a known row is one quiet report
-  line and stays on Admin.
-- **Fail-open for the pass, loud for the operator.** Any fault returns ``evaluated=False`` with the
-  ``error`` (printed loud, shown on Admin) — never an exception into the cron, never a lost record.
-
-S31 — THE PREDECESSOR LINK (the other half of a succession). A member whose OWN submissions list a succession
-report (8-K12B / 8-K12G3 / 8-K15D5 — read by the ingest's stop facts, ``NameResult.succession_filings``, zero
-extra fetches) IS a successor issuer: EDGAR keeps its company's earlier filings under the predecessor's CIK, so
-every reader keyed by its CIK sees a company born on the succession date. Unless its lineage already names a
-predecessor (``securities/cik_lineage.py``: a confirmed link, or a standing T7 adopt's prior CIK), it gets a
-LINK ROW — a pending recommendation (#10), never applied:
-
-- **recommended** = the ONE sibling master row on another CIK holding the member's ticker or price symbol whose
-  CIK SEC's ticker map no longer lists (exact identifiers only, #11 — the predecessor's master row from before
-  the company list inserted the successor's). Its Form 15 and EDGAR name ride along as evidence, never a gate.
-- **predecessor unknown** = no sibling qualifies (or more than one does): the row shows the member's succession
-  report and the steward types the CIK. The 8-K12B's own words are never matched.
-
-The steward confirms on Admin ("Successor CIK", ``POST /admin/price-feed/{id}/link-predecessor``); nothing
-links until then. A link row pages ONCE through the same carry-forward (``carried_successors``). Cost: one
-ticker-map read on a night some link row has a sibling (shared with the rule above), plus one submissions read
-per sibling candidate (the cache first).
-
-S31 RELEVANCE (operator decision 2026-12-08). A link row is LOUD and OWED only when it is worth a steward's time;
-every other row stays listed in the panel's quiet fold with its reason, still linkable (WB#2, #6, #7). From data
-the pass already holds (``NameResult.succession_context``, the same cached submissions; zero extra fetches):
-
-1. **Time limit.** Its newest succession report was filed on or after (the pass's asof minus
-   ``predecessor_link_relevance_days``, 1461 by default); the boundary day stays loud. An older one is quiet:
-   ``quiet_reason = "stale_report"``. Judged on the pass's asof, never the wall clock (#1).
-2. **Own history.** The member's own CIK filed a periodic report (``succession.PERIODIC_FORMS``) STRICTLY BEFORE
-   that report: its earlier history already sits on its own CIK, so ``quiet_reason = "own_history"``. A window
-   too short to tell (``history_window_short``) stays loud.
-3. **Wrong direction.** The member's own CIK filed a Form 15 / 25 (``succession.EXIT_FORMS``) on or after that
-   report: it looks like the PREDECESSOR (its successor files under another CIK). ``wrong_direction`` is LOUD
-   whatever rules 1 and 2 say, with no Link recommendation: the name needs moving to its successor. UNLESS the
-   CIK's reporting carried on (operator decision 2026-12-09): it filed a periodic report (``CARRY_ON_FORMS``, no
-   amendments) strictly after its NEWEST exit form AND its own submissions still list a ticker
-   (``reporting_after_exit``). Both signs are required; either one missing or unknown keeps the flag up. In a
-   holding-company reorganization or a redomicile that keeps the CIK, the forms retiring the old shares (or a class
-   of warrants or notes) land on that CIK while the company keeps reporting. A stood-down row falls through to
-   rules 1 and 2 like a row with no exit form, and keeps its exit form and the report that outlived it as evidence.
-
-A steward's "No link needed" (``predecessor_link_ack``, migration 0234) quiets a row too: keyed by the security,
-its CIK and the newest succession accession, so a NEW succession report reopens it. ``owed`` = loud by the rules
-and not acknowledged. Only an owed row pages; a quiet one prints one summary line. The row ``key`` is unchanged:
-a row turning quiet never re-pages, and a row the pass wrote quiet is not "already told" (if it turns loud it
-pages once). No call input moves: these rules only sort the steward's queue; a link itself is unchanged.
+A successor row: the stored CIK lists no tickers and SEC's ticker map assigns the member's symbol to
+another CIK (``successor_ciks``). A link row: the member's submissions list a succession report and
+its lineage names no predecessor. Both are pending recommendations (invariant 10). A link row is
+quiet when its report is stale (rule 1) or its history is on its own CIK (rule 2); a wrong-direction
+row (rule 3) is always loud.
 """
 
 from __future__ import annotations
@@ -153,10 +69,10 @@ def successor_ciks(
     listed: tuple[str, ...] | None,
     ticker_map: Mapping[str, frozenset[str]],
 ) -> dict[str, tuple[str, ...]]:
-    """THE RULE (module docstring), pure: ``{successor CIK: (our symbols SEC maps to it)}`` — empty when the
-    member is not a successor case. ``listed`` is EDGAR's symbol list for the STORED CIK as read tonight
-    (``None`` = not read: no verdict, never a guess). Condition (a) is ``listed == ()``; condition (b) is a
-    ticker-map entry for ``ticker`` or ``price_symbol`` naming a CIK other than ``stored_cik``."""
+    """The successor rule, pure: ``{successor CIK: (our symbols SEC maps to it)}``, empty when the
+    member is not a successor case. ``listed`` is EDGAR's symbol list for the stored CIK (``None`` =
+    not read: no verdict). Both must hold: ``listed == ()``, and the ticker map assigns ``ticker``
+    or ``price_symbol`` to a CIK other than ``stored_cik``."""
     stored = cik10(stored_cik)
     if stored is None or listed is None or listed != ():
         return {}
@@ -207,11 +123,9 @@ class SuccessorCandidate:
 
 @dataclass(frozen=True)
 class SuccessorRow:
-    """One flagged member: who it is (``security_id`` is the key, never the ticker), the CIK the master
-    holds, the theses that hold it, the OLD CIK's evidence (its current EDGAR name, ``formerNames`` and
-    deregistration filings — read from the cache the ingest filled), and each successor candidate.
-    ``recommended`` = the one candidate when there is exactly one (``None`` when SEC's map is ambiguous:
-    shown, never adoptable — the operator repairs that by hand)."""
+    """One flagged member (keyed by ``security_id``, never the ticker): the stored CIK, the old
+    CIK's evidence from the cache, and each successor candidate. ``recommended`` is the one
+    candidate when there is exactly one, else ``None`` (shown, never adoptable)."""
 
     security_id: UUID
     ticker: str | None
@@ -237,7 +151,7 @@ class SuccessorRow:
 
     @property
     def label(self) -> str:
-        """``"UROY -> CIK 0002143673 (8-K12B 2026-07-28)"`` — the page / report line for one row."""
+        """The page and report line: the ticker, then each candidate CIK and its filing."""
         who = self.ticker or str(self.security_id)
         bits = []
         for c in self.candidates:
@@ -269,10 +183,10 @@ class SuccessorRow:
 
 @dataclass(frozen=True)
 class PredecessorCandidate:
-    """One sibling master row (S31): another CIK holding the member's ticker or price symbol on our master,
-    with what SEC's ticker map lists for that CIK tonight (``listed``: ``()`` = none, it no longer trades under
-    it; ``None`` = not read) and the evidence read from its submissions (its EDGAR name, ``formerNames`` and
-    deregistration filings; ``error`` when that read failed)."""
+    """One sibling master row: another CIK holding the member's ticker or price symbol on our
+    master, with what SEC's ticker map lists for that CIK tonight (``listed``: ``()`` = none, it no
+    longer trades under it; ``None`` = not read) and the evidence read from its submissions (its
+    EDGAR name, ``formerNames`` and deregistration filings; ``error`` when that read failed)."""
 
     cik: str
     security_id: UUID | None = None
@@ -307,10 +221,10 @@ class PredecessorCandidate:
 
 @dataclass(frozen=True)
 class PredecessorRow:
-    """One member that is a successor issuer with no linked predecessor (S31): who it is, its CIK as the master
-    holds it (``member_cik``, the link's drift check), its own succession reports, the theses that hold it, and
-    each sibling candidate. ``recommended`` = the ONE qualifying candidate's CIK, else ``None`` (the steward
-    types the predecessor's CIK)."""
+    """One member that is a successor issuer with no linked predecessor: who it is, its CIK as the
+    master holds it (``member_cik``, the link's drift check), its own succession reports, the theses
+    that hold it, and each sibling candidate. ``recommended`` = the ONE qualifying candidate's CIK,
+    else ``None`` (the steward types the predecessor's CIK)."""
 
     security_id: UUID
     ticker: str | None
@@ -320,8 +234,8 @@ class PredecessorRow:
     succession_filings: tuple[FilingRef, ...]
     candidates: tuple[PredecessorCandidate, ...] = ()
     theses: tuple[tuple[UUID, str], ...] = ()
-    # S31 relevance (module docstring): the own-submissions context, rule 1's verdict and window, and whether an
-    # active steward "No link needed" matched this row's ack key when the pass ran
+    # relevance (module docstring): the own-submissions context, rule 1's verdict and window, and
+    # whether an active steward "No link needed" matched this row's ack key when the pass ran
     context: SuccessionContext | None = None
     relevant: bool = True
     relevance_days: int | None = None
@@ -410,8 +324,7 @@ class PredecessorRow:
 
     @property
     def label(self) -> str:
-        """``"XOM: successor issuer (8-K12B 2026-07-01), link predecessor CIK 0000034088"``, the page / report
-        line for one row (``predecessor unknown`` when none is recommended)."""
+        """The page and report line (``predecessor unknown`` when none is recommended)."""
         who = self.ticker or str(self.security_id)
         ev = self.succession_filings[0] if self.succession_filings else None
         what = f" ({ev.form} {ev.filed.isoformat()})" if ev else ""
@@ -459,12 +372,10 @@ class PredecessorRow:
 
 @dataclass
 class SuccessorScan:
-    """One pass's successor-CIK outcome — the artifact's ``successor_cik`` block, the printed report and
-    the R4 page. ``evaluated`` = the scan ran (a live pass whose reads succeeded — including the common
-    night with nothing flagged); ``error`` = why it did not, on a live pass. ``judged`` = members whose
-    stored CIK's symbol list was read tonight; ``no_ticker`` = of those, the ones listing none (condition
-    (a)); ``new`` = rows absent from the previous evaluated pass (what PAGES, once); ``fetches`` = SEC
-    requests the scan itself made (the ticker map + one per successor read)."""
+    """One pass's successor-CIK outcome. ``evaluated``: the scan ran; ``error``: why it did not on a
+    live pass. ``judged``: members whose stored CIK's symbol list was read; ``no_ticker``: those
+    listing none. ``new``: rows absent from the previous evaluated pass (what pages, once).
+    ``fetches``: SEC requests the scan made."""
 
     evaluated: bool = False
     rows: tuple[SuccessorRow, ...] = ()
@@ -474,7 +385,7 @@ class SuccessorScan:
     no_ticker: int = 0
     fetches: int = 0
     duration_s: float = 0.0
-    # S31 — the successor issuers with no linked predecessor (``PredecessorRow``), and the NEW ones (they page)
+    # the successor issuers with no linked predecessor, and the NEW ones (they page)
     links: tuple[PredecessorRow, ...] = ()
     new_links: tuple[PredecessorRow, ...] = ()
 
@@ -484,7 +395,7 @@ class SuccessorScan:
 
     @property
     def owed_links(self) -> tuple[PredecessorRow, ...]:
-        """S31 relevance — the link rows the steward owes (loud by the rules, not acknowledged)."""
+        """The link rows the steward owes (loud by the rules, not acknowledged)."""
         return tuple(r for r in self.links if r.owed)
 
     @property
@@ -500,8 +411,8 @@ class SuccessorScan:
         return tuple(r.label for r in self.new) + tuple(r.label for r in self.new_links)
 
     def payload(self) -> dict:
-        """The run artifact's ``successor_cik`` key (ONE nested object, like ``rename_probe``). Readers use
-        ``.get``: an artifact written before T7 lacks it and reads as "not evaluated", never an alarm.
+        """The run artifact's ``successor_cik`` key (one nested object). Readers use ``.get``: an
+        artifact without it reads as "not evaluated", never an alarm.
         """
         return {
             "successor_cik": {
@@ -619,17 +530,11 @@ def run_successor_scan(
     asof: date | None = None,
     relevance_days: int | None = None,
 ) -> SuccessorScan:
-    """The nightly unit (module docstring): judge every ingested member, fetch SEC's ticker map ONCE when
-    some member lists no tickers, read each flagged candidate's evidence, diff against the previous
-    evaluated pass. FAIL-OPEN for the pass. A ``--no-live`` pass does not scan (its symbol lists are cache
-    reads, and it must never become the diff baseline). ``previous`` is called only after a successful
-    scan. The clients are seams (tests inject a cache dir); by default the network client carries the
-    recurring TTL and the evidence client is cache-only. S31 — the same pass judges every member whose own
-    submissions list a succession report and whose lineage names no predecessor (``PredecessorRow``): its
-    sibling master rows, SEC's ticker map (read once, shared) and each qualifying sibling's evidence. S31 relevance
-    — each link row is judged on the PASS's ``asof`` (rule 1; ``None`` = not judged, every row relevant) with
-    ``relevance_days`` (default: the setting ``predecessor_link_relevance_days``), and matched to the steward's
-    active "No link needed" acknowledgments (one SELECT on the same read-only connection).
+    """The nightly unit: judge every ingested member for a successor CIK and, when unlinked, a
+    predecessor link, then diff against the previous evaluated pass. Fail-open for the pass; a
+    ``--no-live`` pass does not scan. Link rows are judged on ``asof`` (``None``: every row
+    relevant) with ``relevance_days`` (default: the setting ``predecessor_link_relevance_days``) and
+    matched to the steward's acknowledgments.
     """
     if not allow_live:
         return SuccessorScan()
@@ -659,7 +564,7 @@ def run_successor_scan(
                     True  # the scan reads the master; structurally it cannot write a row
                 )
                 stored = _read_master(conn, [m.security_id for m in (*empty, *succ)])
-                # S31 — a successor issuer whose lineage already names a predecessor needs no link
+                # a successor issuer whose lineage already names a predecessor needs no link
                 linked = cik_lineage.predecessor_ciks(conn, [m.security_id for m in succ])
                 unlinked = [
                     m for m in succ if m.security_id in stored and m.security_id not in linked
@@ -800,8 +705,8 @@ SELECT s.id AS member_id, o.id, o.cik, o.ticker, o.name
 
 
 def _read_siblings(conn: psycopg.Connection, ids: list[UUID]) -> dict[UUID, list[dict]]:
-    """S31 — ``member id -> its sibling master rows``: the rows of ANOTHER CIK in the member's tenant holding its
-    ticker or price symbol (exact symbol equality, never a name). One SELECT."""
+    """``member id -> its sibling master rows``: the rows of ANOTHER CIK in the member's tenant
+    holding its ticker or price symbol (exact symbol equality, never a name). One SELECT."""
     if not ids:
         return {}
     out: dict[UUID, list[dict]] = {}
@@ -880,10 +785,9 @@ def _told(row: Mapping) -> bool:
 
 
 def is_scan_pass(doc: Mapping) -> bool:
-    """May this artifact CONTRIBUTE to the baseline (and the Admin inventory)? A LIVE, FINISHED (M1) pass
-    whose scan was ``evaluated`` (a pre-T7 artifact or a failed scan carries no inventory — read as "nothing
-    flagged" it would re-page every known row). A partial ``--catch-up`` (M2) qualifies too, but only for
-    the theses it covered: WHICH rows count is ``carried_successors``' per-thesis rule, never this test.
+    """May this artifact contribute to the baseline and the Admin inventory? A live, finished pass
+    whose scan was ``evaluated``; an artifact without one would re-page every known row. Which rows
+    count is ``carried_successors``' per-thesis rule, not this test.
     """
     from pipeline.cron_run_log import is_finished  # lazy: cron_run_log imports this module
 
@@ -898,10 +802,9 @@ def is_scan_pass(doc: Mapping) -> bool:
 
 @dataclass(frozen=True)
 class CarriedSuccessors:
-    """The successor-CIK inventory a baseline reads (``carried_successors``): ``newest`` = the newest pass
-    whose scan ran (the night the inventory is "as of"); ``rows`` = each carried row paired with the pass
-    that wrote it, one per security (the newest pass's row wins), in the order the passes are read.
-    ``links`` (S31) = the predecessor-link rows (``PredecessorRow``), carried by the same rule.
+    """The successor-CIK inventory a baseline reads: ``newest`` is the newest scanned pass; ``rows``
+    and ``links`` pair each carried row with the pass that wrote it, one per security (the newest
+    wins).
     """
 
     newest: Mapping
@@ -918,7 +821,7 @@ class CarriedSuccessors:
         return next(((r, d) for r, d in self.rows if str(r.get("security_id")) == sid), None)
 
     def link_source_of(self, security_id: object) -> tuple[Mapping, Mapping] | None:
-        """S31 — ``(link row, the pass that wrote it)`` for one security, or ``None``."""
+        """``(link row, the pass that wrote it)`` for one security, or ``None``."""
         sid = str(security_id)
         return next(((r, d) for r, d in self.links if str(r.get("security_id")) == sid), None)
 
@@ -943,27 +846,11 @@ def _row_theses(row: Mapping) -> set[str]:
 
 
 def carried_successors(payloads: Iterable[Mapping]) -> CarriedSuccessors | None:
-    """THE PER-THESIS CARRY-FORWARD for the successor-CIK rows (2026-10-17) — the rule the page-once diff
-    (``previous_successor_keys``) AND the Admin panel (``admin_price_feed.successor_doc``) read, so the panel
-    lists exactly what the next pass treats as already told. ``payloads`` are parsed artifacts NEWEST-FIRST.
-
-    The scan judges only the members a pass INGESTED, so a ``--catch-up`` that skipped theses (M2) judges
-    none of their members. The old FULL-ROSTER baseline skipped such a pass entirely: a row it first flagged
-    paged there and AGAIN at the next full pass (which diffed against the pass before the catch-up), and a
-    row it saw CLEAR stayed "already told", so its return never paged. Now — the stale-tape / name-error
-    rule, ``cron_run_log.carried_inventory``, applied to these rows — each thesis on the newest scanned
-    pass's roster contributes the rows ATTRIBUTED to it (``SuccessorRow.theses``, which names exactly the
-    ingested theses that hold the member) on the newest scanned pass that COVERED it. A thesis the catch-up
-    skipped keeps its rows from the last pass that covered it; the look-back ends at the newest full-roster
-    scanned pass; a thesis off the roster takes its rows with it. One row per security, the newest pass's.
-    S31 — the predecessor-link rows (the block's ``links``) are carried by the very same rule, apart.
-
-    OLD ARTIFACTS read as covering only what they list: a row with no thesis attribution covers no thesis,
-    so it counts only when its pass is the NEWEST scanned pass (today's whole-artifact reading); it is never
-    carried for a thesis a later catch-up skipped — that flag then pages again (loud, never a silent miss).
-    ``None`` = no scanned pass at all (the first pass after T7 deploys pages its inventory once). KNOWN LIMIT
-    (shared with the twins): a member held by a thesis the catch-up skipped AND by one it covered and saw
-    clear stays in the skipped thesis's carried rows until a full pass reads both. Pure — no I/O."""
+    """The per-thesis carry-forward of successor-CIK and link rows, read by the page-once diff and
+    the Admin panel alike. ``payloads`` are parsed artifacts, newest first. Each thesis contributes
+    the rows attributed to it on the newest scanned pass that covered it
+    (``cron_run_log.carried_inventory``); a row with no thesis counts only from the newest pass.
+    ``None`` when no pass has scanned. Pure."""
     from pipeline.cron_run_log import carried_inventory  # lazy: cron_run_log imports this module
 
     scanned = [d for d in payloads if isinstance(d, Mapping) and is_scan_pass(d)]
@@ -994,11 +881,9 @@ def carried_successors(payloads: Iterable[Mapping]) -> CarriedSuccessors | None:
 def previous_successor_keys(
     *, base_dir: Path | None = None, runs: Iterable[Mapping] | None = None
 ) -> set[str] | None:
-    """The row keys of the carried successor-CIK inventory (``carried_successors``) — what the next pass
-    diffs against so a row pages ONCE, across a skipped-thesis catch-up too. ``None`` (distinct from an empty
-    set) when no pass has scanned yet: the first pass after T7 deploys pages its whole inventory ONCE.
-    Fail-open per artifact. Pure file read. ``runs`` is the pass's shared ``cron_run_log.RunLogs`` view;
-    ``None`` reads the history fresh."""
+    """The row keys of the carried inventory (``carried_successors``), so a row pages once. ``None``
+    (distinct from an empty set) when no pass has scanned yet. ``runs`` is the pass's shared
+    ``cron_run_log.RunLogs`` view; ``None`` reads the history fresh."""
     from pipeline.cron_run_log import list_run_logs  # lazy: cron_run_log imports this module
 
     inv = carried_successors(list_run_logs(base_dir=base_dir) if runs is None else runs)
@@ -1049,7 +934,7 @@ def report_lines(scan: SuccessorScan) -> list[str]:
 
 
 def _link_lines(scan: SuccessorScan) -> list[str]:
-    """S31 — the predecessor-link part of the printed block: NEW rows LOUD, known ones ONE quiet line."""
+    """The predecessor-link part of the printed block: NEW rows loud, known ones one quiet line."""
     lines: list[str] = []
     if scan.new_links:
         lines.append(

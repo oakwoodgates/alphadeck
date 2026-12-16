@@ -1,12 +1,9 @@
-"""The dashboard registry: the eight MONITOR dashboards ``read_dashboard`` can read, as plain data.
+"""The dashboard registry: the MONITOR dashboards ``read_dashboard`` can read, as plain data.
 
-Each entry names the dashboard, what it answers, whether it is dated, the settings the API's route takes (the allowed
-values mirror the route's own enums, read from the router), the sections its reply can be narrowed to and which
-narrowing parameters (``thesis``, ``group``) it takes. ``view_module`` is the module that shapes the API's JSON
-(``view(payload, req)``, pure). Nothing here does I/O; ``list_dashboards`` serves this table as it stands.
-
-A ``Dashboard`` is a ``tool_args.Contract`` (its ``name`` is the slug) with a purpose and a view on top; the
-``Setting`` type lives in ``tool_args`` and is re-exported here.
+Each entry names the dashboard, what it answers, whether it is dated, the settings its API route
+takes (allowed values read from the router), its sections and narrowings, and ``view_module``, the
+pure module that shapes the API's JSON. A ``Dashboard`` is a ``tool_args.Contract`` whose ``name``
+is the slug. No I/O; ``list_dashboards`` serves this table as it stands.
 """
 
 from __future__ import annotations

@@ -1,33 +1,9 @@
-"""``get_splits``: the steward's split list (``GET /admin/splits``, undated, read live from the shared data layer).
+"""``get_splits``: the steward's split list (``GET /admin/splits``, undated, read live).
 
-``review_reason`` (the API's: sources_differ, extractor_abstained or one_source) rides every needs-review row,
-``counts.needs_review_by_reason`` counts it and ``reason=`` narrows ``section=needs_review`` to one value.
-The default reply keeps the counts, the whole needs-review list (the panel's loud one) and the first unlisted jumps;
-a section pages one bucket in the API's order; ``one`` with a ticker reads that ticker's every entry and jump in full,
-each open entry (needs review, announced) with ``tape``: the API's stored window around its first session (``GET
-/admin/splits/{version_id}/tape``, read by the server for at most ``TAPE_READS`` entries a call, from the cursor on;
-``tape_error`` names a read that failed).
-Every value is copied from the API's JSON: the view never sorts, derives a date or a ratio, or decides whether the two
-sources agree (the model reads the two side by side; ``confirm_options`` is the API's statement of what can be
-confirmed). ``name`` is the shared master's company name, which the Admin panel shows. A split the steward confirmed
-with cited values (``value_source`` ``steward``) carries the API's ``cited_url`` and ``tape_override`` in every reply.
-An open entry (needs review, announced) carries the API's ``first_bar`` (the first stored bar: a split on or before it
-adjusts no tape) and ``shares_rescaled`` (the share count a confirm puts on the new scale) in every reply, when stated.
-The brief ``polygon`` block carries Massive.com's ``adjustment_type`` label when the API states one (W6-1).
-F1-4: ``unplaced`` is the API's SEC filings about a split the list could not place (newest filing first), each with
-``listed_near`` (the split on the list it most likely concerns, as the API states it) and the steward's standing
-dismissal, if any. The default reply counts them (``unplaced_on_list``: ``listed_near`` cites the filing or states its
-ratio) and briefs the first ``UNPLACED_SHOWN``, dropped before any needs-review row when the reply is too large;
-``section=unplaced`` pages the listed then the dismissed ones; ``one`` adds the ticker's, in full.
-F8-3: an open entry carries the API's ``same_ratio_listed`` when stated (the other splits on the list of its exact
-ratio within 180 days of its first session, nearest first, at most two), each brief like ``listed_near`` in every
-reply but ``one``, which carries it whole: display only, which one went ahead is the steward's.
-F10: an entry of any status carries the API's ``called_off`` when stated (the filings that call its split off, those
-stating its ratio first), each brief like an unplaced filing (no URL or document) in every reply but ``one``, which
-carries it whole. The default reply counts those entries (``counts.called_off``) and lists them in the API's bucket
-order (``called_off``: each entry's names beside its briefs), kept whole while the needs-review rows are cut (cut
-itself only once those are at one row and the jumps at none, so the reply never fails on it): display only, whether
-the split stands is the steward's.
+The default reply keeps the counts, the needs-review list, the first unlisted jumps, the first
+unplaced filings and the called-off entries; a ``section`` pages one bucket; ``one`` reads a
+ticker's entries in full, each open entry with its stored ``tape`` window. Every value is copied
+from the API's JSON: the view never sorts, derives a date or ratio, or judges the sources.
 """
 
 from __future__ import annotations
@@ -96,11 +72,11 @@ UNPLACED_BRIEF_KEYS = (
     "source",
     "seen_on",
 )
-# the brief ``listed_near`` (and each brief ``same_ratio_listed`` entry, F8-3): the version id and key date ride
-# section=one's full row only
+# the brief ``listed_near`` (and each brief ``same_ratio_listed`` entry): the version id and key
+# date ride section=one's full row only
 NEAR_BRIEF_KEYS = ("effective_date", "label", "status", "same_ratio", "cites_filing", "days_from")
-# F10: a brief ``called_off`` entry (the passage cut beside its length; the URL and document ride section=one), and
-# the names of an entry the default reply lists it under
+# a brief ``called_off`` entry (the passage cut beside its length; the URL and document ride
+# section=one), and the names of an entry the default reply lists it under
 CALLED_OFF_BRIEF_KEYS = (
     "accession",
     "form",
@@ -154,26 +130,26 @@ def _brief_entry(e: dict[str, Any], bucket: str) -> dict[str, Any]:
         else {
             "execution_date": poly.get("execution_date"),
             "ratio_label": poly.get("ratio_label"),
-            # W6-1: Massive.com's own label, copied when stated
+            # Massive.com's own label, copied when stated
             **({"adjustment_type": poly["adjustment_type"]} if poly.get("adjustment_type") else {}),
         }
     )
     out["confirm_options"] = [o.get("label") for o in e.get("confirm_options") or []]
     out["actions"] = e.get("actions") or []
-    # the steward's cited values (D3): the document and the tape override
+    # the steward's cited values: the document and the tape override
     if e.get("cited_url") is not None:
         out["cited_url"] = e.get("cited_url")
         out["tape_override"] = e.get("tape_override")
     out.update(_hints(e))
-    # F8-3: the other listed splits of its exact ratio near it, as the API states them (an open entry, when any)
+    # the other listed splits of its exact ratio near it, as the API states them (when any)
     same = e.get("same_ratio_listed")
     if same:
         out["same_ratio_listed"] = [{k: s.get(k) for k in NEAR_BRIEF_KEYS} for s in same]
-    # F10: the filings that call its split off, as the API states them (any status, when any)
+    # the filings that call its split off, as the API states them (any status, when any)
     called = _called_off(e)
     if called:
         out["called_off"] = called
-    # 2026-12-08: a steward-decided split newer evidence goes against, as the API states it (when any)
+    # a steward-decided split newer evidence goes against, as the API states it (when any)
     if e.get("needs_attention"):
         out["needs_attention"] = list(e["needs_attention"])
     if bucket == "set_aside":
@@ -225,11 +201,11 @@ def _on_list(u: dict[str, Any]) -> bool:
 
 
 def _fit_default(reply: dict[str, Any]) -> dict[str, Any]:
-    """The default reply within the budget, the quiet unplaced briefs cut first: the needs-review rows and the jumps
-    are fitted without them (their cursor as before); only when every one of those fits do the unplaced briefs take
-    what room is left (a cut names ``unplaced``, the cursor section=unplaced continues from). F10: the
-    ``called_off`` list rides whole while those are cut, and is cut last (``counts.called_off`` counts it whole;
-    the bucket sections carry each row's), so a long one never fails the reply."""
+    """The default reply within the budget, the quiet unplaced briefs cut first.
+
+    The needs-review rows, jumps and ``called_off`` (cut last) are fitted without the unplaced
+    briefs; only when all of those fit do the unplaced briefs take the room left.
+    """
     loud = fit(
         {**reply, "unplaced": []},
         BUDGET,
@@ -275,7 +251,7 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
     unplaced_gone = payload.get("unplaced_dismissed") or []
     reply = header(req)
     if req.section is None:
-        # F10: every entry the API names a call-off for, any bucket, in the API's order
+        # every entry the API names a call-off for, any bucket, in the API's order
         called = [e for rows in lists.values() for e in rows if e.get("called_off")]
         reply["counts"] = {
             **{b: len(rows) for b, rows in lists.items()},

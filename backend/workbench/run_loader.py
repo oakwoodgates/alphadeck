@@ -1,25 +1,10 @@
-"""Read saved draft-run artifacts back for the run-loader picker (the DISCOVER-stage cost-saver).
+"""Read saved draft-run artifacts back for the run-loader picker, so a saved run can seed the editor
+instead of a fresh draft.
 
-The counterpart to ``draft_run_log`` (the WRITER): a small, READ-ONLY reader that lets a gated picker load a
-saved run back into the editable workbench instead of paying for a fresh Opus draft. Deliberately kept OUT of
-``draft_run_log`` so the writer's "write-only-on-the-spine-path" bound stays legible, and it lives in the same
-``workbench`` package so it shares the writer's single path source.
-
-INVARIANT-GRADE BOUNDS (a file is a seed, not a fact):
-
-- **Non-spine.** Reading a run and handing it to the editor seeds FE state only. Nothing here writes a fact or
-  a placement; the operator's promote stays the ONLY spine writer. This module never opens a DB connection.
-- **Plain dicts, one-way layering.** Returns plain dicts / lists — it never imports the ``app`` wire schema
-  (``ChainDraftOut`` lives in ``app.schemas_api``); the ROUTER validates the returned draft dict into the wire
-  model. Same one-way layering ``draft_run_log`` keeps.
-- **Fail-open read.** A corrupt / partial artifact is skipped (list) or a missing/absent one is ``None``
-  (detail) — never a 500 from a bad file on disk.
-- **Traversal-safe.** ``read_run`` serves only a ``run_id`` that is an ACTUAL entry in the runs dir (a
-  membership check — a ``../`` id can never match a listed filename).
-
-The path source is ``draft_run_log._DEFAULT_RUNS`` read at CALL TIME, so the app-suite conftest's autouse
-redirect (which monkeypatches that attribute) covers this reader too — one store, one source.
-"""
+Read-only and non-spine: it seeds editor state only and opens no database connection. Returns plain
+dicts and never imports the ``app`` wire schema. A corrupt artifact is skipped, a missing one is
+``None``. ``read_run`` serves only a ``run_id`` that is an actual entry in the runs dir. The path is
+``draft_run_log._DEFAULT_RUNS``, read at call time."""
 
 from __future__ import annotations
 

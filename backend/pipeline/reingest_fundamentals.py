@@ -1,70 +1,12 @@
-"""``pipeline.reingest_fundamentals`` — re-parse every active basket company's companyfacts under the CURRENT
-revenue-label rule and append the versions the old first-present rule never stored.
+"""Re-parse every active basket company's companyfacts under the current revenue-label rule and
+append the versions the old first-present rule never stored.
 
-WHAT IT REPAIRS. Until 2026-10-20 the fundamentals ingest kept the FIRST revenue label present
-(``us-gaap:Revenues`` before the two ``RevenueFromContractWithCustomer*`` tags). Most filers moved off
-``Revenues`` around ASC 606 (~2018), so a company kept only its dead series: MEASURED on prod (read-only,
-2026-10-20), 163 of 495 active basket companies with revenue had a revenue series ending more than a year
-before their share counts (AMD's stopped at 2017-09-30, HON's in 2012, NEE's in 2013), and the Key-1
-``revenue_acceleration`` trigger could not fire on their real recent quarters. ``ingest.fundamentals
-.select_revenue`` now picks the company's CURRENT label.
+Writes only what the nightly's own parse would (``ingest.fundamentals.plan_versions``), stamped with
+this run's ``recorded_at`` and dated at each filing; screened rows are printed, never stored. Dry
+run (default) is read-only and cache-only; ``--apply`` fetches only uncached documents, holds the
+repair lock and commits only when the table count grows by the plan. Idempotent.
 
-THE NIGHTLY WOULD DO THIS ON ITS OWN. Its fundamentals leg re-parses every basket company's CACHED
-companyfacts each pass (the Q17 gate decides only whether to re-PULL), so the first nightly after the fix
-deploys appends exactly these versions. This CLI is the same parse run deliberately: a dry run to see every
-company's change first, then an ``--apply`` at a moment the operator chooses (before the Edition 1 re-run),
-under the lock, counted.
-
-WHAT IT WRITES — exactly what the nightly's own parse would (``ingest.fundamentals.plan_versions``, the writer
-``store_quarters`` uses), never anything else:
-
-- the current label's quarters not yet stored, each dated at its filing (``valid_from = filed``, R17) and
-  stamped with the honest database instant of the run (``recorded_at``, migration 0057 — see "The stamp");
-- where a stored old-label number sits on a filing the current label reports differently, the current
-  label's number as a RE-PARSE of that same filing, naming the version it replaces (``supersedes``,
-  migration 0060; it is what the read picks there) — unless the stored number is one the current label
-  itself reports for that period later (kept, so it stays dated at the filing that first made it public);
-- any missing share-count version the same parse yields (normally none: the nightly keeps those current).
-
-Never a row the data-quality screen rejects (a fiscal-year total under a quarter context; a derived Q4 across
-a restatement — ``ingest.fundamentals.ScreenedRow``): each is counted and PRINTED, dry run and apply alike.
-
-Nothing is updated or deleted (the table is append-only). The trigger's rule is untouched; it reads the
-right numbers.
-
-THE STAMP. Every appended row carries the honest ``recorded_at`` of this run (``ingest.fundamentals
-.append_planned`` — the same writer, the same stamp as the nightly's), never a backdated one. History is judged
-on the PUBLIC clock: a fundamentals version counts from its filing (``valid_from``), and the read dates and
-picks it there (``db.bitemporal.first_knowable_versions`` — the latest FILING wins; ``knowable_from`` is the
-first filing of the run), so a re-stored number from an EXISTING filing is public at that filing's date. That
-is correct, and it is how a past (public-clock) view gets the right revenue. ``recorded_at`` is bookkeeping:
-it never dates a quarter, so years of re-ingested history never read as fresh.
-
-SAFETY (the ``repair_benchmark_bars`` / ``backfill`` shape):
-
-- **Dry-run is the DEFAULT.** Its connection is READ ONLY and it never goes to the network: a company whose
-  companyfacts is not cached is reported (``--apply`` fetches it) and a known 404 is reported as such. It
-  prints, per company: the label chosen (and the old rule's), the versions to add, the stored revenue series
-  end and the series end after, and every screened row (reason, quarter, filing, value vs its reference).
-- **The cache first.** ``--apply`` reads each company's companyfacts from the EDGAR cache where it is cached
-  (whatever its age — the nightly's Q17 gate keeps it current, and this CLI never refreshes it) and fetches
-  only an uncached one, through the ordinary client (declared User-Agent, rate limit). A company with a cached
-  404 marker is left to the nightly's gate. ``--no-live`` makes ``--apply`` cache-only too.
-- **One transaction, counted.** ``--apply`` holds the REPAIR lock for the whole run
-  (``pipeline/run_lock.acquire_repair_lock``, W1: the call-of-record lock, then the fact-writer gate
-  exclusively, so no Workbench / onboarding / CLI company writer interleaves with its read-compare-append) —
-  exit 75 when a nightly pass, a backfill or a draining company writer holds it — counts
-  ``fact_fundamentals`` before and after inside ONE transaction, and commits only when the difference equals
-  the planned versions.
-- **Idempotent.** A second run plans and appends zero (count the table).
-- **Provenance.** ``--apply`` writes one JSON under ``data/repairs/`` (fail-open).
-- Run ``--apply`` on prod only after a labeled backup, from the deployed image, outside 21:30-00:00 ET.
-
-    python -m pipeline.reingest_fundamentals                      # dry run, every active basket company
-    python -m pipeline.reingest_fundamentals --thesis <uuid>      # one thesis's basket
-    python -m pipeline.reingest_fundamentals --ticker AMD,HON     # named companies only
-    python -m pipeline.reingest_fundamentals --apply              # append (fetches only uncached documents)
-    python -m pipeline.reingest_fundamentals --apply --no-live    # append from the cache alone
+    python -m pipeline.reingest_fundamentals --apply
 """
 
 from __future__ import annotations
@@ -166,8 +108,8 @@ class ReingestResult:
         return sum(len(c.planned) for c in self.companies)
 
 
-# The tags the OLD rule knew: the first three ``REVENUE_CONCEPTS`` (the two appended on 2026-10-20 were never
-# read before, so nothing was ever stored from them).
+# The tags the OLD rule knew: the first three ``REVENUE_CONCEPTS`` (it never read the later ones, so
+# nothing was ever stored from them).
 _OLD_RULE_CONCEPTS = REVENUE_CONCEPTS[:3]
 
 
@@ -246,11 +188,10 @@ Loaded = tuple[dict[str, Any] | None, str, str | None]
 
 
 def lineage_document(cik: str, predecessors: Sequence[str], docs: dict[str, Loaded]) -> Loaded:
-    """S31 PR 2 — the document the nightly parses for a successor issuer: its own companyfacts merged with each
-    confirmed predecessor's (``ingest.edgar.lineage_facts.merge_companyfacts``, the nightly's own merge), from the
-    documents already loaded into ``docs``. A predecessor with a cached 404 adds nothing (the nightly's rule); one
-    not cached or failed makes the COMPANY unloadable here (``(None, source, error)``), because a plan from part
-    of the lineage could choose another revenue label than the nightly. With no predecessor: ``docs[cik]``.
+    """The document the nightly parses for a successor issuer: its companyfacts merged with each
+    confirmed predecessor's (``merge_companyfacts``). A predecessor with a known 404 adds nothing;
+    one not loaded makes the company unloadable (``(None, source, error)``), since part of a lineage
+    could pick another revenue label than the nightly. With no predecessor: ``docs[cik]``.
     """
     doc, source, err = docs[cik]
     if doc is None or not predecessors:
@@ -274,10 +215,10 @@ def plan_company(
     stored: dict | None = None,
     cache_dir: Path | None = None,
 ) -> CompanyPlan:
-    """PURE (but for cached header reads): one company's plan from its companyfacts and what the store holds for
-    it. F7: the points are dated exactly as the nightly ingest dates them (``ingest.fundamentals.dated_points``)
-    — a new filing by its trusted acceptance from ``listings`` (the cached submissions index), a stored filing by
-    its ``stored`` dating — so this CLI never appends a second dating of a stored filing."""
+    """One company's plan from its companyfacts and what the store holds (pure but for cached header
+    reads). Points are dated as the nightly dates them: a new filing by its acceptance from
+    ``listings``, a stored filing by its ``stored`` dating, so this never appends a second dating of
+    a stored filing."""
     sel = select_revenue(doc)
     points = date_revenue_points(sel.points + extract_share_points(doc), listings or {}, cache_dir)
     points = carry_stored_acceptance(points, stored or {})
@@ -319,17 +260,16 @@ def reingest_fundamentals(
 ) -> ReingestResult:
     """Plan (and with ``apply``, append) the current-label versions for every active basket company.
 
-    Documents are loaded BEFORE the write transaction (no transaction stays open across a fetch); the plan
-    and the appends then run in ONE transaction that counts the table before and after and commits only
-    when the difference equals the plan (a mismatch rolls back and raises). Everything else rolls back. The
-    caller owns the connection (a dry run should hand in a READ ONLY one) and, for ``apply``, the lock.
+    Documents load before the write transaction; the appends commit only when the table count grows
+    by exactly the plan (else roll back and raise). The caller owns the connection (read-only for a
+    dry run) and, for ``apply``, the lock.
     """
     started = datetime.now(timezone.utc)
     result = ReingestResult(applied=apply, started_at=started)
     # cache-first whatever the age (an infinite TTL): this CLI never refreshes a cached document
     client = client or EdgarClient(allow_live=fetch, cache_ttl_s=math.inf)
     secs = active_securities(conn, thesis_id=thesis_id, tickers=tickers)
-    # S31 PR 2 — each successor issuer's confirmed predecessors: their documents join its own (the nightly's merge)
+    # each successor issuer's confirmed predecessors: their documents join its own (as the nightly)
     preds = cik_lineage.predecessor_ciks(conn, [s.id for s in secs if s.cik])
     conn.rollback()  # no transaction stays open across the document loads
 
@@ -582,7 +522,7 @@ def main(argv: list[str] | None = None) -> None:
                 conn, apply=args.apply, fetch=fetch, thesis_id=thesis_id, tickers=tickers
             )
             provenance = write_payload(build_payload(result)) if args.apply else None
-            if args.apply:  # S7 — the data-repair journal: one row per --apply, under the lock
+            if args.apply:  # the data-repair journal: one row per --apply, under the lock
                 data_repair_repo.journal(
                     conn,
                     tool="reingest_fundamentals",

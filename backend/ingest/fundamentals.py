@@ -1,87 +1,9 @@
-"""§2.2 fundamentals ingest — the quarterly REVENUE series behind the acceleration-inflection detector.
+"""Fundamentals ingest: quarterly revenue and share-count series from SEC ``companyfacts``.
 
-Pulls a name's SEC ``companyfacts`` (XBRL) ONCE — which returns the FULL multi-year history, each period
-carrying its own ``filed`` / ``accn`` / ``end`` — and reconstructs the honest historical knowability on the
-EVENT axis: every quarter is stamped ``valid_from = its filing acceptance (``filed``) date`` (R17), never the
-period end and never today, so a past-as-of read sees each quarter EXACTLY when it was filed (invariant #1,
-no-lookahead) and a detector dates it by that filing (``knowable_from``, D3a). The TRANSACTION axis is the
-honest one too: ``recorded_at`` is the database instant THIS system stored the row (since migration 0057; it
-used to be backdated to ``filed 00:00 UTC`` — see ``store_quarters``). A DETERMINISTIC parse — the LLM never
-sources the number (#3).
-
-REUSE (one source of truth): it reads the SAME companyfacts client the Workbench AUTO tier uses and the SAME
-revenue concepts (``ingest.edgar.extract.REVENUE_CONCEPTS`` — ``us-gaap:Revenues``, the two
-``RevenueFromContractWithCustomer*`` tags, and since 2026-10-20 a utility's and a bank's total-revenue tag
-appended after them), so "which XBRL tag IS revenue" can never drift between the extractor and this ingest.
-
-WHICH LABEL — the company's CURRENT one (``select_revenue``; the 2026-10-20 label-switch fix). Most filers
-reported ``Revenues`` until ASC 606 (~2018) and then moved to a ``RevenueFromContractWithCustomer*`` tag. The
-old rule kept the FIRST label present, so such a company kept only its dead series (MEASURED on prod: 163 of
-495 active companies with revenue had a revenue series ending more than a year before their share counts —
-AMD's stopped at 2017-09-30), and ``revenue_acceleration`` could never fire on its real recent quarters. Now:
-
-  * the CURRENT label is the one whose newest extractable quarter ends LATEST. When two end on the same date,
-    the one with MORE quarters (MEASURED: 81 basket companies tie, and the list order kept TTMI on a
-    ``Revenues`` tag 4 quarters old beside a contract tag of 70) — but never a tag another tied tag
-    DOMINATES on their shared filings (a part of revenue cannot exceed the whole, ``_dominated``); then the
-    ``REVENUE_CONCEPTS`` order. Each stored revenue row names its tag (``source = companyfacts:<concept>``);
-  * the series is that ONE label's quarters — never a per-period join of two labels. A join splices two
-    definitions of revenue and fakes an acceleration at the switch: MEASURED on the dev copy (2026-10-20),
-    of the 533 filings on which a switched company reported a quarter under both labels, 127 disagree, some
-    by 30-99% (a ``Revenues`` that is total revenue beside a contract-revenue subset, or the reverse). Even
-    the narrowest join — an older label's EARLIER periods, only where the two agree exactly on every shared
-    filing — rescued none of the 107 companies whose latest quarter the detector cannot evaluate, and its one
-    live change was a phantom (TTMI: a Q2-2025 quarter dated at its 2026-08-05 comparative).
-
-A label switch can leave a stored old-label number on the SAME filing the current label reports differently
-(the store's key is the filing, not the label — MEASURED: 302 such filings in 40 companies). ``plan_versions``
-then appends the current label's number as a RE-PARSE of that filing — a new version naming the one it
-replaces (``supersedes``; migration 0060 admits exactly that link and still refuses any plain duplicate),
-stamped with the pass's honest ``recorded_at`` and so the filing's latest-recorded version (``valid_from``
-unchanged, so its knowability is unchanged) — and the read picks it: within one filing the series never mixes
-the two labels, and the number is dated at the filing that first reported it — not at a year-later comparative
-(the D3 phantom; D3a's run counts each filing once, ``db.bitemporal.first_knowable_versions``). The one exception: a held number the current label itself reports
-for that period on a LATER filing is kept (it IS the current definition's number, public since this filing;
-24 of the 302, so 278 are superseded). The stored history is kept, never rewritten. Only the revenue metric
-does this; the share series keep their skip-on-key behavior.
-
-What is NOT re-labeled: periods only the old label ever reported stay in the store as they were (append-only;
-for a pre-2018 switch they lie years before any live read).
-
-THE DATA-QUALITY SCREEN (``_label_series``, 2026-10-20). Two row shapes no genuine quarter can have are kept
-out of the series — counted and reported (``ScreenedRow``; the re-ingest CLI prints each), never stored:
-a fiscal-year total under a quarter context (``_fy_total_in_quarter`` — VICR's FY2025 10-K tags Q3-2025 as
-the year's $407.7M; LHX's 10-Ks put the year under a Q4 context), and a derived Q4 whose FY total was
-restated onto a basis its 9-month YTD never reached (``_same_basis`` — LFMD's $5.5M "Q4" against ~$50M
-quarters; HON's Solstice recast). Every judgment uses only rows filed on or before the judged row's own
-filing — a later filing never decides whether a public quarter exists. The nightly counts the rejections on
-its summary line and records each on the run artifact (``pipeline.daily`` / ``pipeline.cron_run_log``). Rows
-ALREADY stored by the old ingest are not touched by the screen (append-only) and remain in the store; the ones
-the screen rejects are SET ASIDE on read (``pipeline.set_aside_fundamentals`` runs this same screen over them;
-migration 0062, ``db.set_aside``), so every read skips them — reversibly, the rows kept.
-
-The quarterly series is:
-  * every NATIVE ~3-month duration fact (Q1/Q2/Q3 arrive natively, each with its own ``filed``/``accn`` —
-    clean per-row knowability and clean restatement-versioning), PLUS
-  * a DERIVED Q4 = the fiscal-year 12-month total − the same-fiscal-year 9-month YTD, where no native Q4
-    exists — so the FY/Q4 report (the NVDA-Jan-2024 tell) is not blind. A derived Q4's knowability is the
-    LATER of its two source filings (you cannot know Q4 until the 10-K is filed), so it stamps the FY 10-K's
-    ``filed`` and ``accn`` (the honest later-of knowability; provenance = the 10-K).
-
-Missing / degenerate periods are simply ABSENT — the detector DECLINES, never fabricates (#9/#3).
-
-§2.4 DEFERRED (margin / FCF): a later gross-margin or FCF inflection is a VARIANT over this same
-``fact_fundamentals`` family — it adds ROWS under a new ``metric_key`` (needing COGS / OCF / capex concepts),
-never a column. The (metric_key, value, unit) shape here is built for exactly that; only revenue ships now.
-
-Band 03 S4 (share-count creep) adds the first sibling family: the quarterly SHARES-OUTSTANDING series —
-three XBRL instant concepts stored as three metric_keys (``_xbrl``-suffixed to keep them verbally distinct
-from the operator-ratified ``fact_shares_outstanding`` Workbench table). ALL THREE are stored (evidence is
-complete, #9 — measured on the real 475-name basket no single concept covers everyone: dei 419 present /
-us-gaap outstanding 361 / issued 372); the ``share_creep`` detector walks a fixed ladder on READ and never
-mixes concepts inside one computation (issued vs outstanding differ by treasury stock). Instants carry no
-``start``, so there is no span/derived-Q4 machinery — every point is 'native', stamped at its OWN ``filed``
-(the same XBRL knowability trap + fix as revenue: knowable at 10-Q/K acceptance, never the instant date).
+One pull returns a name's full XBRL history. Each point is dated at its own filing's public date
+(invariant #1), never the period end. Revenue uses one current label (``select_revenue``): native
+quarters plus a derived Q4, with impossible rows screened out (``_label_series``). All three share
+concepts are stored; the ``share_creep`` detector picks one on read.
 """
 
 from __future__ import annotations
@@ -105,15 +27,12 @@ from ingest.edgar.extract import REVENUE_CONCEPTS, companyfacts_url
 from ingest.edgar.lineage_facts import ShareBasis, lineage_listings, merge_companyfacts
 from securities import cik_lineage
 
-# The metric_key the revenue series is stored under (the detector filters on the same literal — see
-# ``signals.revenue_acceleration._REVENUE_METRIC``; kept a plain string so the pure detector needs no ingest
-# import). §2.4 adds sibling keys (e.g. 'gross_margin', 'fcf') under this same family — rows, not columns.
+# The metric_key the revenue series is stored under. The detector repeats the literal
+# (``signals.revenue_acceleration._REVENUE_METRIC``) so it needs no ingest import.
 REVENUE_METRIC = "revenue"
 
-# Band 03 S4 — the shares-outstanding metric_keys (the ``share_creep`` detector mirrors these literals as
-# its concept ladder; kept plain strings for the same no-ingest-import reason). ``_xbrl``-suffixed so the
-# keys can never be confused with the operator-ratified ``fact_shares_outstanding`` table (a different
-# store: ratified Workbench facts vs this deterministic companyfacts parse).
+# The shares-outstanding metric_keys; the ``share_creep`` detector repeats these literals. The
+# ``_xbrl`` suffix keeps them distinct from the ratified ``fact_shares_outstanding`` table.
 SHARES_OUT_METRIC = (
     "shares_out_xbrl"  # us-gaap:CommonStockSharesOutstanding (balance-sheet instant)
 )
@@ -138,9 +57,8 @@ _YTD9_MAX_DAYS = 295
 _ANNUAL_MIN_DAYS = 350  # ~12 months (the fiscal-year total on the 10-K)
 _ANNUAL_MAX_DAYS = 380
 
-# The data-quality screen's one tolerance (2026-10-20): two totals within 0.5% are "the same total" — a
-# quarter row equal to its fiscal year's FY total, and an FY total not MATERIALLY restated (a rounding
-# re-report stays on its basis). A data-parse dial like the spans above, never call-engine tuning.
+# The data-quality screen's tolerance: two totals within 0.5% are "the same total". A data-parse
+# dial like the spans above, never call-engine tuning.
 _SAME_TOTAL_TOL = 0.005
 # ...and "the year's other quarters are a material share of it" (shape 1's guard): at least 5% of the total.
 # Below that, a quarter equal to the year is a year earned in one quarter (a milestone beside a $30K
@@ -159,10 +77,9 @@ SCREEN_RESTATED_FY_Q4 = (
 
 @dataclass(frozen=True)
 class QuarterPoint:
-    """One knowable quarterly metric point: the value, its fiscal period END, and the SINGLE filing that made
-    it knowable (``filed`` = the acceptance date, ``accession`` = provenance). ``basis`` = 'native' (a
-    standalone XBRL quarter) | 'derived' (FY − 9moYTD). A restatement of the same period is a DISTINCT point
-    (a later ``filed``), so the store versions it rather than dropping it."""
+    """One quarterly metric point and the single filing that made it knowable. ``basis`` is
+    'native' (a standalone XBRL quarter) or 'derived' (FY minus 9-month YTD). A restatement of the
+    same period is a distinct point with a later ``filed``."""
 
     metric_key: str
     period_end: date
@@ -173,15 +90,14 @@ class QuarterPoint:
     fiscal_period: str | None
     fiscal_year: int | None
     unit: str = (
-        "USD"  # 'USD' (revenue) | 'shares' (the S4 share-count series) — the stored unit column
+        "USD"  # 'USD' (revenue) | 'shares' (the share-count series) — the stored unit column
     )
-    # the XBRL concept a revenue point was read from (``select_revenue`` stamps it). Stored in the ``source``
-    # column as ``companyfacts:<concept>``, so a card citing an accession can say WHICH tag's number it used
-    # — two tags can share one accession (#6). Not a D3a value column: dating never reads it.
+    # the XBRL concept a revenue point was read from, stored as ``companyfacts:<concept>``: two tags
+    # can share one accession, so a card can say which tag's number it used (#6). Dating never reads
+    # it.
     concept: str | None = None
-    # F7 (rule ``2026-11-filings-dated-by-acceptance``): SEC's trusted acceptance of ``accession`` — stamped on
-    # a REVENUE point by ``date_revenue_points`` (request-free, the cached submissions index); ``None`` = not
-    # known, and the point is dated by ``filed`` exactly as before
+    # SEC's trusted acceptance of ``accession`` (``date_revenue_points``); ``None`` = not known, and
+    # the point is dated by ``filed``
     accepted: datetime | None = None
 
     @property
@@ -202,24 +118,18 @@ class FundamentalsResult:
     appended: int
     skipped: int
     screened: tuple[ScreenedRow, ...] = ()
-    # S31 PR 2 — the predecessors whose share-denominated rows were HELD OUT of this read (their share basis not
-    # shown 1:1, ``ingest.edgar.lineage_facts.share_basis``): counted on the nightly line, flagged on read
+    # the predecessors whose share-denominated rows were held out (share basis not shown 1:1,
+    # ``ingest.edgar.lineage_facts.share_basis``)
     held_out: tuple[ShareBasis, ...] = ()
 
 
 @dataclass(frozen=True)
 class ScreenedRow:
-    """One revenue row the data-quality screen kept OUT of the quarterly series — counted and reported (the
-    re-ingest CLI prints each), never stored. ``value`` is what the row would have stored as the quarter,
-    ``reference`` the figure it was judged against (the FY total; for ``year_in_q4_context`` the 9-month
-    YTD it reaches), ``accession`` the filing that carried it.
+    """One revenue row the data-quality screen kept out of the series: reported, never stored.
 
-    - ``fy_total_in_quarter``: a quarter-span row carrying its fiscal year's FY total (MEASURED: LHX's 2026
-      10-K puts FY2024's $21.325B under a Q4 context; VICR's FY2025 10-K tags Q3-2025 as $407.7M, the year).
-    - ``year_in_q4_context``: an annual report's Q4-context row at least the year's 9-month YTD, the filing
-      stating no FY total (MEASURED: LHX's FY2025 $21.865B).
-    - ``q4_restated_fy_basis``: FY − 9-month where the FY total was materially restated after the 9-month
-      was filed (MEASURED: LFMD's $5.5M Q4-2024 from a continuing-operations FY and a pre-restatement 9-month).
+    ``value`` is what the row would have stored as the quarter; ``reference`` is the figure it was
+    judged against (the FY total, or for ``year_in_q4_context`` the 9-month YTD). ``reason`` is one
+    of the ``SCREEN_*`` constants.
     """
 
     reason: str
@@ -255,13 +165,9 @@ def _stampable_usd_duration_rows(node: dict[str, Any] | None) -> list[dict[str, 
 
 @dataclass(frozen=True)
 class RevenueSelection:
-    """``select_revenue``'s answer: the company's CURRENT revenue label and its series.
-
-    - ``concept`` — the chosen us-gaap concept name (``None`` when no label yields a single quarter).
-    - ``points`` — that label's quarterly points (native + derived Q4), sorted — the series to store.
-    - ``labels`` — per label with at least one quarter: ``(quarters, first period end, last period end)``,
-      in ``REVENUE_CONCEPTS`` order (the re-ingest CLI reports it).
-    - ``screened`` — the chosen label's rows the data-quality screen rejected (``ScreenedRow``)."""
+    """``select_revenue``'s answer: the current revenue label (``None`` when no label yields a
+    quarter), its sorted points, ``labels`` mapping each label with a quarter to ``(quarters, first
+    period end, last period end)``, and the chosen label's screened rows."""
 
     concept: str | None
     points: list[QuarterPoint]
@@ -270,14 +176,13 @@ class RevenueSelection:
 
 
 def select_revenue(companyfacts: dict[str, Any]) -> RevenueSelection:
-    """Pure, deterministic (no LLM, #3): which revenue label is this company's CURRENT one, and its series.
+    """Pick the company's current revenue label and its series (pure).
 
-    The rule (module docstring): among the ``REVENUE_CONCEPTS`` labels that yield at least one quarter (after
-    the data-quality screen), the one whose newest quarter ends LATEST; when two end on the same date, the
-    one with MORE quarters; then the ``REVENUE_CONCEPTS`` order. The series is that one label's quarters,
-    never joined with another's. A label whose rows yield no quarter (only an odd span, a lone annual) is
-    never chosen — MEASURED: the old first-present rule picked such a ``Revenues`` node for 13 basket
-    companies (LHX, TDY, STX, AEIS …) and stored no revenue for them at all."""
+    Among labels that yield a quarter after the screen: the newest last quarter wins; on a tie, drop
+    a tag another tied tag dominates (``_dominated``), then the most quarters, then
+    ``REVENUE_CONCEPTS`` order. The series is that one label's quarters, never joined with
+    another's.
+    """
     facts = companyfacts.get("facts", {})
     per: dict[str, tuple[list[QuarterPoint], list[ScreenedRow]]] = {}
     for tax, concept in REVENUE_CONCEPTS:
@@ -306,12 +211,9 @@ def select_revenue(companyfacts: dict[str, Any]) -> RevenueSelection:
 
 
 def _dominated(part: list[QuarterPoint], whole: list[QuarterPoint]) -> bool:
-    """Is tag ``part`` a SUBSET of tag ``whole``? True when they share at least one filing of a period and
-    ``whole`` reports at least ``part``'s number on every shared filing (within 0.5%) and more on at least
-    one. A component of revenue can never exceed the total, so on a tie the dominated tag is never chosen,
-    however long its history. MEASURED on the dev copy: 6 ties go to the whole over a longer part (KOPN, LUNR,
-    AEE, NRXP, MELI, SOFI); KOPN's 178-quarter ``Revenues`` carried a $3.0M partial Q2-2025 beside the total
-    tag's $8.45M, a fake +322% YoY that was a live trigger."""
+    """Is tag ``part`` a subset of tag ``whole``? True when they share a (period, filing) and
+    ``whole`` reports at least ``part``'s number on every shared one (within 0.5%) and more on at
+    least one. A component of revenue cannot exceed the total."""
     mine = {(p.period_end, p.filed): p.value for p in part}
     pairs = [(mine[k], q.value) for q in whole if (k := (q.period_end, q.filed)) in mine]
     if not pairs:
@@ -354,24 +256,10 @@ def _fy_total_in_quarter(
     annuals: list[dict[str, Any]],
     ytd9: list[dict[str, Any]],
 ) -> tuple[str, float] | None:
-    """Is quarter-span row ``r`` a FISCAL-YEAR total filed under a quarter context? -> ``(reason, the figure it
-    was judged against)``, else ``None``. Two shapes, neither of which a genuine quarter can have:
-
-    1. ``fy_total_in_quarter`` — ``r`` equals (within 0.5%) a positive FY total whose period contains it, AND
-       the year's OTHER quarters add up to a material share of that total (``_OTHER_QUARTERS_MIN_SHARE``), so
-       the quarters would sum well past the year. A year earned almost all in one quarter — a milestone
-       payment beside a $30K quarter — keeps that quarter: then it IS (nearly) the year.
-    2. ``year_in_q4_context`` — ``r`` closes a fiscal year (it starts within a week after that year's 9-month
-       YTD ends), comes from an annual report that carries NO FY total for that year, and is at least the
-       9-month YTD. An annual report always states the year; when its only full-year-sized revenue figure
-       sits in a quarter context, that figure is the year (MEASURED: LHX's FY2025 10-K — the $21.865B year
-       under a Q4 context, no FY row — where shape 1 has no total to compare against). A genuine Q4 bigger
-       than the first three quarters still passes, because its 10-K states the year beside it.
-
-    Both judge ``r`` ONLY against rows filed on or before ``r``'s own filing: a later filing must never decide
-    whether a quarter that was already public exists (else the store would depend on when a company was
-    first ingested, and a replay before that later filing would miss a public number). Every measured catch
-    rests on rows the bad row's own annual report — or an earlier one — carried."""
+    """Is quarter-span row ``r`` a fiscal-year total under a quarter context? -> ``(reason,
+    reference)`` or ``None``. Either ``r`` equals a containing FY total while the other quarters are
+    a material share of it, or an annual report with no FY total carries a year-closing ``r`` at
+    least the 9-month YTD. Only rows filed by ``r``'s filing count."""
     val = float(r["val"])
     known = r["filed"]
     for a in annuals:
@@ -420,10 +308,10 @@ def _fy_total_in_quarter(
 
 
 def _value_run(row: dict[str, Any], same_period: list[dict[str, Any]]) -> tuple[str, str | None]:
-    """For ``row``'s value, among the versions of the same period filed on or before it: ``(the filing that
-    established that value, the filing of the version before it)`` — the trailing run of near-equal (0.5%)
-    values, D3a's run with the screen's tolerance. The second is ``None`` when the value was never
-    materially changed (the run reaches the first version)."""
+    """For ``row``'s value, among the versions of the same period filed on or before it: ``(the
+    filing that established that value, the filing of the version before it)``, using the trailing
+    run of near-equal (0.5%) values. The second is ``None`` when the value never materially changed.
+    """
     hist = sorted((x["filed"], float(x["val"])) for x in same_period if x["filed"] <= row["filed"])
     value = float(row["val"])
     i = len(hist) - 1
@@ -433,14 +321,9 @@ def _value_run(row: dict[str, Any], same_period: list[dict[str, Any]]) -> tuple[
 
 
 def _same_basis(a: dict[str, Any], y: dict[str, Any], annuals, ytd9) -> bool:
-    """Can FY row ``a`` and 9-month row ``y`` (same fiscal year) be subtracted? Yes when the FY total was
-    never materially restated (the original rule). After a restatement, only if ``y``'s value was established
-    AFTER the FY total's previous value was filed — i.e. the 9-month moved to the new basis too (a recast
-    reaches the 10-Q's 9-month before the 10-K's year, so ``y`` may predate ``a``). MEASURED: LFMD's FY2024
-    restated to $154.8M (continuing operations) on 2026-03-10, after its 9-month last moved together with the
-    PREVIOUS FY restatement on 2025-11-17 — $154.8M − $149.3M made a $5.5M "Q4" (screened); HON's FY2023
-    recast for the Solstice spin on 2026-02-17 against a never-recast 9-month — a $5.8B "Q4" (screened); TTMI's
-    FY2019 recast on 2021-02-22 after its 9-month was recast on 2020-11-04 — a plausible Q4, kept.
+    """Can FY row ``a`` and 9-month row ``y`` (same fiscal year) be subtracted? Yes when the FY
+    total was never materially restated; otherwise only if ``y``'s value was established after the
+    FY total's previous value was filed, so the 9-month moved to the new basis too.
     """
     _fy_set, fy_prev = _value_run(
         a, [x for x in annuals if x["start"] == a["start"] and x["end"] == a["end"]]
@@ -456,11 +339,10 @@ def _same_basis(a: dict[str, Any], y: dict[str, Any], annuals, ytd9) -> bool:
 def _label_series(
     rows: list[dict[str, Any]],
 ) -> tuple[list[QuarterPoint], list[ScreenedRow]]:
-    """ONE label's stampable USD duration rows -> (its quarterly points, the rows the data-quality screen
-    rejected): native ~3-month facts + a derived Q4 (FY − same-year 9-month YTD) where no native quarter ends
-    at the FY end. Never mixes labels. Two screens, each a shape a genuine quarter cannot have
-    (``ScreenedRow``): a fiscal-year total under a quarter context, and a derived Q4 whose FY and 9-month rows
-    sit on different restatement bases. A screened row is never a quarter: it is reported, not stored.
+    """One label's rows -> (its quarterly points, the screened rows). Native ~3-month facts plus a
+    derived Q4 (FY minus same-year 9-month YTD) where no native quarter ends at the FY end. Screens
+    a fiscal-year total under a quarter context and a derived Q4 whose FY and 9-month rows sit on
+    different restatement bases.
     """
     # dedup by (period_end, filed) — companyfacts can repeat a fact; the first wins (deterministic).
     points: dict[tuple[date, date], QuarterPoint] = {}
@@ -512,7 +394,7 @@ def _label_series(
         if not cands:
             continue
         y = max(cands, key=lambda r: r["filed"])
-        # ...and on the FY total's own basis (the same start date alone is not enough — the LFMD Q4)
+        # ...and on the FY total's own basis (the same start date alone is not enough)
         if not _same_basis(a, y, annuals, ytd9):
             screened.append(
                 ScreenedRow(
@@ -547,16 +429,10 @@ def _label_series(
 
 
 def extract_share_points(companyfacts: dict[str, Any]) -> list[QuarterPoint]:
-    """Pure, deterministic (Band 03 S4): a companyfacts dict -> the shares-outstanding instant points for
-    ALL THREE share concepts (``SHARE_CONCEPTS``), each stamped at its OWN filing. Instants carry no
-    ``start`` so there is no span classification and no derived Q4 — every point is 'native':
-    ``period_end`` = the instant's ``end`` (balance-sheet date / cover "as of" date), knowability =
-    ``filed``. Only rows carrying every field the knowability stamp needs (end/val/filed/accn) are kept
-    (the same honesty rule as revenue: an unstampable row is not fabricated into one). Degenerate values
-    (a literal 0-share XBRL row) are STORED as-is — the evidence tape is honest and complete (#9); the
-    ``share_creep`` detector is where garbage is screened, never the ingest (the threshold/guard is the
-    detector's cut, never an ingest filter). Dedup per (metric, end, filed) — a restatement (same end,
-    later filed) is a DISTINCT version the store keeps."""
+    """A companyfacts dict -> the instant points for all three ``SHARE_CONCEPTS`` (pure), each
+    'native' and dated at its own filing. Rows missing end/val/filed/accn are dropped; degenerate
+    values are kept as-is, since the ``share_creep`` detector screens them. Deduped per (metric,
+    end, filed)."""
     facts = companyfacts.get("facts", {})
     points: dict[tuple[str, date, date], QuarterPoint] = {}
     for metric_key, tax, concept in SHARE_CONCEPTS:
@@ -653,8 +529,8 @@ def fundamentals_row(
         # a revenue row names its XBRL tag (``select_revenue`` stamps ``concept``) — two tags can share one
         # accession, so the accession alone cannot say which tag's number a card cites (#6)
         "source": f"companyfacts:{q.concept}" if q.concept else "companyfacts",
-        # KNOWABILITY: the PUBLIC date — the acceptance's market-time date when known (F7), else the filing
-        # date — never the period end, never today
+        # KNOWABILITY: the PUBLIC date — the acceptance's market-time date when known, else the
+        # filing date — never the period end, never today
         "valid_from": q.valid_from,
         "accepted": q.accepted,
     }
@@ -674,28 +550,12 @@ def _acceptance_utc(dt: datetime | None) -> datetime:
 def plan_versions(
     held: dict[tuple[str, date, date], HeldFiling], quarters: Iterable[QuarterPoint]
 ) -> tuple[list[PlannedVersion], int]:
-    """PURE: which of ``quarters`` to append over what the store ``held`` -> (the versions, skipped count).
+    """Which of ``quarters`` to append over ``held`` -> (versions, skipped count). Pure.
 
-    - A filing not held -> append (``valid_from`` = its filing date, R17).
-    - A filing held with the same number -> skip (the idempotency rule: a re-run appends ZERO).
-    - A REVENUE filing held with a DIFFERENT number -> the label-switch case: append the current label's
-      number as a RE-PARSE of that same filing, naming the version it replaces (``supersedes`` = the held
-      pick's id — migration 0060's chain). ``valid_from`` stays the filing date, so its knowable date is the
-      filing's (D3a); the writer's honest stamp is later than every version already held, so it is the
-      latest-recorded version of that filing and the read picks it. A label that later switches BACK is one
-      more link of the chain (old -> new -> old), never refused.
-    - ...EXCEPT when the held number is one ``quarters`` reports for that period on a LATER filing: then it
-      is the current label's own number, first made public on THIS filing under the old tag, and
-      superseding it would date it at the later filing instead (MEASURED on the dev copy: PSQH's Q2-2024,
-      $5,985,228 under ``Revenues`` on 2024-08-14 and under the contract tag only from 2025-08-12 — the
-      contract tag said $2,290,574 on the 2024 filing; superseded, a swept event was dated a year late).
-      Skipped; the read keeps the number and D3a dates it at this filing.
-    - A share filing held with a different number -> skip (unchanged behavior for those series).
-    - Multiple incoming points sharing the same ``(metric_key, period_end, valid_from)`` (e.g. a daytime filing
-      and a same-evening amendment whose F7 acceptance rolls ``valid_from`` back to the same public date) are
-      collapsed to the single latest filing before planning; earlier duplicates count toward ``skipped``.
-
-    ``held`` is not mutated."""
+    Duplicate storage keys collapse to the latest filing. A filing not held is appended; a same
+    number or a share filing is skipped. A revenue filing held with a different number is appended
+    as a re-parse superseding it, unless ``quarters`` reports the held number on a later filing.
+    """
     held = dict(held)
     quarters = list(quarters)
     # (metric, period_end) -> every (filed, value) the incoming series reports for it
@@ -715,8 +575,8 @@ def plan_versions(
     out: list[PlannedVersion] = []
     skipped = len(quarters) - len(deduped)
     for q in deduped:
-        # the stored filing key: its PUBLIC date (``valid_from`` — the filing date unless F7 dated it by its
-        # acceptance; a stored filing keeps its stored dating, ``carry_stored_acceptance``)
+        # the stored filing key: its PUBLIC date (``valid_from``; a stored filing keeps its stored
+        # dating, ``carry_stored_acceptance``)
         key = (q.metric_key, q.period_end, q.valid_from)
         prior = held.get(key)
         if prior is None:
@@ -743,25 +603,11 @@ def append_planned(
     *,
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> int:
-    """Append each planned version as a bitemporal fact: ``valid_from = filed`` (its public knowability —
-    R17) and ``recorded_at`` = the DATABASE instant this call stored it (the honest transaction time).
-    Append-only; the caller owns the txn (no commit here).
+    """Append each planned version and return the count; the caller commits.
 
-    THE STAMP (migration 0057, 2026-10-21; the §2.4 acceptance bar — "no backdated recorded_at on the live
-    path"). ``recorded_at`` is honest bookkeeping — when THIS system stored the row — never the history gate
-    (history is judged on the public clock, ``valid_from`` here; INVARIANTS.md §1). Before 0057 every row was
-    stamped ``recorded_at = filed 00:00 UTC``, wrong as bookkeeping (MEASURED on prod: all 120,876 rows; a
-    lower bound on the backdate puts the median at ~6.2 years, 108,919 rows over a year, since a name's whole
-    history is written on the night it joins a basket). Those rows stay exactly as written (no rewrite of
-    history; moot under the public clock); every NEW row carries the honest stamp. What keeps the CALL
-    unmoved is on the read side (``db.bitemporal``): a quarter dates by its filing (``knowable_from``), and
-    the pick is the latest FILING — so a name's full history written in one transaction (one shared stamp)
-    dates and picks exactly as before.
-
-    ONE stamp for the batch, read from the database clock (``db.clock.db_now`` — the one-clock rule, the D1
-    benchmark precedent) right before the appends, i.e. after the companyfacts pull: the instant the rows
-    were in hand. Not injectable — a production writer with a stamp argument is the backdating door this
-    closes.
+    ``recorded_at`` is one database-clock stamp for the batch (``db.clock.db_now``), read only when
+    something is new: bookkeeping, never the history axis. Not injectable, so a writer cannot
+    backdate it.
     """
     n = 0
     stamp: datetime | None = None
@@ -770,23 +616,18 @@ def append_planned(
             stamp = db_now(conn)
         row = {**fundamentals_row(security_id, v.point, tenant_id=tenant_id), "recorded_at": stamp}
         if v.supersedes is not None:
-            row["supersedes"] = v.supersedes  # a re-parse names the version it replaces (0060)
+            row["supersedes"] = v.supersedes  # a re-parse names the version it replaces
         append_fact(conn, "fact_fundamentals", row)
         n += 1
     return n
 
 
-# --- F7: a revenue filing dated by its SEC acceptance (rule ``2026-11-filings-dated-by-acceptance``) ----------
+# --- A revenue filing dated by its SEC acceptance -------------------------------------------------
 #
-# A 10-Q / 10-K submitted after 17:30 ET carries the NEXT business day's filing date (Regulation S-T 13(a)(2))
-# although EDGAR disseminated it that evening — and companyfacts' ``filed`` is that filing date. A REVENUE point
-# whose filing's acceptance is trusted (``ingest.edgar.acceptance.resolve_listed_filing`` over the CACHED
-# submissions index — request-free) is stored with it in ``accepted`` and dated by its market-time date
-# (``QuarterPoint.valid_from``), so the revenue detector reads it the night it appeared. Share series are not
-# re-dated (the declared rule names revenue). A filing ALREADY stored keeps its stored dating — the acceptance
-# its versions carry, ``None`` for one stored before F7 (``carry_stored_acceptance``): the nightly never
-# re-dates a stored filing; ``pipeline.repair_filing_dates`` does (a re-dated twin + a set-aside of the old
-# versions, so one filing is never read at two dates).
+# A filing submitted after 17:30 ET carries the next business day's filing date, although EDGAR
+# disseminated it that evening. A revenue point whose acceptance is trusted (the cached submissions
+# index) is dated by the acceptance's market-time date. Share series are not re-dated. A filing
+# already stored keeps its stored dating (``carry_stored_acceptance``).
 
 
 def date_revenue_points(
@@ -854,10 +695,9 @@ def dated_points(
     tenant_id: UUID = DEFAULT_TENANT_ID,
     predecessors: Sequence[str] = (),
 ) -> list[QuarterPoint]:
-    """``date_revenue_points`` from the CACHED submissions index, then ``carry_stored_acceptance`` — the dating
-    every fundamentals writer applies before it plans (the nightly ingest, ``pipeline.reingest_fundamentals``).
-    S31 PR 2: ``predecessors`` adds each predecessor CIK's cached index (``lineage_listings``; the current CIK's
-    listing wins an accession both list), so a predecessor's filing is dated by its own acceptance.
+    """``date_revenue_points`` from the cached submissions index, then ``carry_stored_acceptance``:
+    the dating every fundamentals writer applies before it plans. ``predecessors`` adds each
+    predecessor CIK's cached index; the current CIK's listing wins an accession both list.
     """
     listings = lineage_listings(cache_dir, [c for c in (cik, *predecessors) if c])
     dated = date_revenue_points(points, listings, cache_dir)
@@ -871,11 +711,8 @@ def store_quarters(
     *,
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> FundamentalsResult:
-    """Append each quarter as a bitemporal fact per ``plan_versions``: ``valid_from = filed`` (its public
-    knowability — R17) and ``recorded_at`` = the honest database instant of this batch (``append_planned``).
-    Idempotent: a filing already held with the same number is skipped, so a re-run appends ZERO — and the
-    table's UNIQUE on the filing (migration 0057) makes a duplicate a loud error, never a silent extra row.
-    Append-only; the caller owns the txn (no commit here)."""
+    """Append the quarters ``plan_versions`` picks over what is stored; the caller commits.
+    Idempotent: a re-run appends nothing."""
     planned, skipped = plan_versions(held_versions(conn, security_id, tenant_id), quarters)
     return FundamentalsResult(
         append_planned(conn, security_id, planned, tenant_id=tenant_id), skipped
@@ -903,19 +740,12 @@ def ingest_fundamentals_for_security(
     tenant_id: UUID = DEFAULT_TENANT_ID,
     predecessor_clients: Mapping[str, EdgarClient] | None = None,
 ) -> FundamentalsResult:
-    """Fetch this security's companyfacts (cache-first via the injected client), extract the quarterly
-    revenue series AND the S4 shares-outstanding series (both ride the SAME single pull — zero extra SEC
-    traffic), and store them. A CIK-less security contributes nothing (like the Form-4 leg's no-CIK
-    mirror). The multi-year backfill is intrinsic: companyfacts returns the full history in one pull, so a
-    single call reconstructs every historical quarter at its own ``filed`` date.
+    """Fetch a security's companyfacts, extract its revenue and share-count series, and store them.
+    A CIK-less security contributes nothing.
 
-    S31 PR 2 — THE CIK LINEAGE (``securities/cik_lineage.py``): a successor issuer's confirmed predecessors' companyfacts
-    are read too (one pull each, through ``predecessor_clients[cik]`` when given, else ``client``) and merged before
-    the parse (``ingest.edgar.lineage_facts.merge_companyfacts``: the current CIK first, one copy per filing; a
-    predecessor's share rows only when its share basis is shown 1:1). Each row keeps its own filing date and
-    accession, so a predecessor quarter counts from its own filing. A predecessor with no companyfacts (404) adds
-    nothing; any other fetch failure fails the name (fail-visible, retried next pass). With no predecessor it reads
-    exactly as before."""
+    Confirmed predecessor CIKs (``securities.cik_lineage``) are read too, through
+    ``predecessor_clients[cik]`` or ``client``, and merged before the parse. A predecessor with no
+    companyfacts (404) adds nothing; any other fetch failure fails the name."""
     if not sec.cik:
         return FundamentalsResult(0, 0)
     cf = client.get_json(
@@ -928,8 +758,8 @@ def ingest_fundamentals_for_security(
         cf, [(p, _companyfacts_or_none(readers.get(p, client), p)) for p in preds]
     )
     sel = select_revenue(merged.doc)
-    # F7: a revenue filing is dated by its trusted acceptance (the CACHED submissions index — the nightly re-pulled
-    # it this pass, ahead of this step; no request here); a stored filing keeps its stored dating
+    # a revenue filing is dated by its trusted acceptance (the cached submissions index; no request
+    # here); a stored filing keeps its stored dating
     points = dated_points(
         conn,
         sec.id,

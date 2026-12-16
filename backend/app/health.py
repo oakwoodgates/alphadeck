@@ -1,14 +1,9 @@
-"""The ``/health`` payload + the boot-visibility guard for the SEC User-Agent.
+"""The ``/health`` payload and the boot-visibility guard for the SEC User-Agent.
 
-Split out of ``app.main`` so the logic is a PURE, directly-unit-testable unit (no DB, no ``TestClient``) —
-the same discipline as ``workbench.draft_jobs.assert_single_worker``. The route and the app lifespan are
-thin callers of the two functions here.
-
-Fail-OPEN by default (the config philosophy, spec §1): a missing ``ALPHADECK_USER_AGENT`` does NOT stop
-boot — the live SEC/EDGAR pull is skipped and the rest of the app works. The guard makes the misconfig
-VISIBLE at boot (a loud ERROR log + a ``degraded`` flag on ``/health``) instead of surfacing 11 filings
-deep at the first EDGAR call — the exact worktree-``.env`` gap this hardens. Opt into fail-CLOSED with
-``ALPHADECK_REQUIRE_UA=true`` (a prod-strict assert).
+Pure functions (no database), called by the route and the app lifespan. Fail-open by default: a
+missing ``ALPHADECK_USER_AGENT`` does not stop boot, but logs an ERROR and marks ``/health``
+degraded so the gap shows at boot rather than at the first EDGAR call. ``ALPHADECK_REQUIRE_UA=true``
+makes it fail-closed.
 """
 
 from __future__ import annotations
@@ -43,10 +38,8 @@ def compute_health(user_agent: str | None) -> HealthResponse:
 
 
 def enforce_boot_visibility(user_agent: str | None, *, require_ua: bool) -> None:
-    """Boot-time UA visibility. A missing/blank UA logs a loud ERROR so the misconfig shows at BOOT, not
-    at the first EDGAR call. Default fail-OPEN (returns — the app still boots, the live pull is skipped).
-    With ``require_ua`` (``ALPHADECK_REQUIRE_UA=true``) it is fail-CLOSED: raise so uvicorn exits non-zero.
-    Pure — no env read here; the caller passes the resolved values, so this is directly testable."""
+    """Log an ERROR at boot when the User-Agent is missing or blank; with ``require_ua`` also raise,
+    so the process exits. Reads no environment: the caller passes the resolved values."""
     if not _user_agent_missing(user_agent):
         return
     _log.error(

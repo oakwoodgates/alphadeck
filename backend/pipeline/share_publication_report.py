@@ -1,22 +1,9 @@
-"""``pipeline.share_publication_report`` — READ-ONLY: which steward-set share counts count from the click although a
-filing on file states them (S13).
+"""Read-only report: steward-set share counts dated by the click although a filing states them.
 
-A share count a steward approved or fixed before S13 stores no filing when no companyfacts cover row carried it (a
-20-F cover count, a filing's own inline count companyfacts had not caught up with), so on history views it counts
-from the steward's click (``db.public_clock``: late, never early). This report lists every such version that a
-filing on file now dates, with the basis, the filing and how many days earlier it would count, so the operator can
-decide on a repair. It writes NOTHING and has no apply: a repair would be its own reviewed change (an appended
-restating version, the ``pipeline.repair_filing_dates`` shape).
-
-WHAT IT READS. The data tenant's ``fact_shares_outstanding`` versions whose ``ratified_by`` is a steward's email and
-whose ``filing_accepted`` is NULL, not set aside (an undone approve or fix), with the decision that wrote each
-(``approve`` / ``correct``, the Admin page's Fix). For each, the EDGAR cache ON DISK only, never a request, through
-the writer's own function (``ingest.shares.publication_bases``): ``companyfacts`` (a companyfacts cover row with the
-same count and date), ``cited-cover`` (the cited filing's own inline cover states it) or ``cited-text`` (the cited
-annual filing's printed cover prints it beside exactly that date), the earliest when more than one. A
-version with neither is listed as ``none`` (a derived count, or nothing cached), and stays at its click.
-
-Its connection is READ ONLY. ``DATABASE_URL`` names the database (``db/session.py`` defaults to prod: name dev).
+Lists each data-tenant ``fact_shares_outstanding`` version ratified by a steward, with no
+``filing_accepted`` and not set aside, plus the earliest filing basis on the on-disk EDGAR cache
+(``ingest.shares.publication_bases``) and how many days earlier it would count; ``none`` when no
+basis is found. Never fetches, writes nothing and has no apply.
 """
 
 from __future__ import annotations

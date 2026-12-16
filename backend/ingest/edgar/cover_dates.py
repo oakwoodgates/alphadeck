@@ -1,33 +1,9 @@
-"""Each count on a filing's cover, paired with its own date (steward W3, S18 and S10).
+"""Each count on a filing's cover, paired with its own date.
 
-A 20-F cover can print more than one count, each as of a different date: the period end and a later day (SHMD: "On
-December 31, 2025, the issuer had 43,062,427 ordinary shares ... As of the day of the filing of this annual report, the
-issuer had 57,800,864"; XNDU's "As of April 2, 2026"; SGBAF's "On 19 March 2026"). Before this module the annual reader
-offered the FIRST count and dated it to the period of report, so a later count was skipped or paired with the wrong
-date. ``date_cover`` reads the cleaned cover segment and pairs every count with the date its own sentence states;
-``CoverDating.newest`` is the reading to offer.
-
-THE RULE (rule zero): a count is dated only by a date in its own sentence or table row, never by the document's date.
-
-- A date counts when "as of" or "as at" introduces it anywhere, or "On" / "At" opens the sentence (or follows a colon).
-  "effective on April 21,2025" (DDC's reverse split) is not a count date. A list after the cue ("as of December 31, 2025
-  and March 25, 2026", PRZO) gives each listed date.
-- "the day of the filing" / "the date of this (annual) report" / "the date hereof" resolve to the filing date, marked
-  ``filing-day`` so the caller flags it.
-- One distinct date in a sentence dates all of its counts (TIGR and GDS repeat it per row; CDRO per item).
-- Two or more distinct dates: "respectively" pairs them by position when the numbers of dates and counts match (PRZO);
-  otherwise each count takes the date that follows it, or each the date before it, when exactly one of the two orders
-  dates every count (BOSC: "7,028,934 ... as of December 31, 2025 and 7,049,810 ... as of March 15, 2026"). Anything
-  else is AMBIGUOUS: its counts get no date.
-- A sentence with counts and no date leaves them UNDATED (VIK, LAES: the cover answers the SEC instruction with a bare
-  count). The caller dates them only from a second source that states the date (the financial statements), else
-  flags them.
-- A reading dated after its filing is refused (``after_filing``): a count is never public before its filing.
-
-Sentences split at "." or ";" followed by a capital letter, a digit or "(", never after an abbreviation ("No.",
-"Inc.", "U.S.") nor after a month's abbreviation before its day (TAC's "At Dec. 31, 2025"). The segment is cut before "Indicate by check mark", and the SEC instruction's own tail ("... covered by
-the annual report:") is dropped so its "as of the close of the period" is never read as a date. Pure and deterministic:
-regular expressions only, no model (invariant 3), every reading with its text span (invariant 6).
+A cover can print several counts, each as of a different date. ``date_cover`` pairs every count
+with the date its own sentence states, never the document's date; ``CoverDating.newest`` is the
+reading to offer. "The day of the filing" resolves to the filing date. Undated counts stay
+undated, unpairable ones are ambiguous, and a date after the filing is refused. Pure regex.
 """
 
 from __future__ import annotations
@@ -37,7 +13,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Literal
 
-# A share count with grouped thousands, both separators (``385,417,665`` and NVS's ``1 908 151 679``); the same shape
+# A share count with grouped thousands, both separators (``385,417,665`` and ``1 908 151 679``);
+# the same shape
 # as ``annual_shares._COUNT_RE``. A four-digit year never matches: ``\d{1,3}`` cannot span it and no digit triplet
 # follows its separator.
 COUNT_RE = re.compile(r"\b\d{1,3}(?:[,\s\u00a0]\d{3})+\b")
@@ -69,7 +46,7 @@ _MONTHS = {
     "dec": 12,
 }
 _MONTH = r"(?:" + "|".join(sorted(_MONTHS, key=len, reverse=True)) + r")\.?"
-# "December 31, 2025", "December 31 , 2025" (XP), "April 21,2025"; "19 March 2026" (SGBAF), "31st of March, 2026"
+# "December 31, 2025", "December 31 , 2025", "April 21,2025"; "19 March 2026", "31st of March, 2026"
 _MDY = rf"(?P<m1>{_MONTH})\s+(?P<d1>\d{{1,2}})(?:st|nd|rd|th)?\s*,?\s*(?P<y1>\d{{4}})"
 _DMY = rf"(?P<d2>\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<m2>{_MONTH})\s*,?\s*(?P<y2>\d{{4}})"
 _DATE = rf"(?:{_MDY}|{_DMY})"
@@ -233,7 +210,7 @@ def sentences(text: str) -> list[tuple[int, int]]:
             and token.lower().rstrip(".") in _MONTH_ABBREVIATIONS
             and _DAY_AFTER_RE.match(text, m.end())
         ):
-            continue  # "At Dec. 31, 2025" (TAC): a month's abbreviation before its day
+            continue  # "At Dec. 31, 2025": a month's abbreviation before its day
         spans.append((start, m.start() + 1))
         start = m.end()
     if start < len(text):
@@ -295,7 +272,9 @@ def _counts_in(sentence: str, base: int, dates: list[CoverDate]) -> list[CoverCo
 def _pair(
     sentence: str, counts: list[CoverCount], dates: list[CoverDate]
 ) -> list[tuple[CoverCount, CoverDate]] | None:
-    """Each count with its date (the module docstring's rules), or None when the sentence is ambiguous."""
+    """Each count with its date, or None when ambiguous. One distinct date dates every count;
+    "respectively" pairs by position; else each count takes the date after it, or the date before
+    it, when only one of those orders dates every count or both give the same days."""
     if len({d.day for d in dates}) == 1:
         return [(c, dates[0]) for c in counts]
     if _RESPECTIVELY_RE.search(sentence):
@@ -315,10 +294,9 @@ def _pair(
 
 
 def date_cover(segment: str, filed: date, *, annual: bool = True) -> CoverDating:
-    """Pair every count on a cover segment with its own date. ``segment`` is the cleaned text after the SEC cover
-    instruction (``annual``: cut by ``cover_body``), or any cleaned cover text with ``annual=False`` (a 10-Q passage,
-    read whole). ``filed`` is the filing date: what "the day of the filing" means, and the bound no reading may pass.
-    Spans are offsets in ``segment``."""
+    """Pair every count on a cover segment with its own date. ``annual`` cuts ``segment`` with
+    ``cover_body``; ``annual=False`` reads it whole (a 10-Q passage). ``filed`` is what "the day of
+    the filing" means and the bound no reading may pass. Spans are offsets in ``segment``."""
     text = _clean(segment)
     body, offset = cover_body(text) if annual else (text, 0)
     by_day: dict[date, list[tuple[CoverCount, CoverDate, int, int]]] = {}
@@ -356,7 +334,8 @@ def date_cover(segment: str, filed: date, *, annual: bool = True) -> CoverDating
 
 def date_of_count(text: str, shown: str, filed: date) -> CoverDate | None:
     """The date the sentence holding the first printed ``shown`` count states for it (a 10-Q cover's printed "as of"
-    date, S10), or None when that count is not printed, its sentence states no date or is ambiguous. ``text`` is the
+    date), or None when that count is not printed, its sentence states no date or is ambiguous.
+    ``text`` is the
     located cover passage or the cleaned cover."""
     dating = date_cover(text, filed, annual=False)
     for r in (*dating.readings, *dating.after_filing):

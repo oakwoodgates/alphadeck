@@ -1,47 +1,12 @@
-"""``pipeline.relink_amendments`` — the R8 linker fix (2026-10-21): RE-LINK the stored Form 4/As the old cascade
-linked to the wrong original, append-only.
+"""Re-link stored Form 4/As whose stored link the fixed 4/A linker cascade would change,
+append-only.
 
-WHAT IT REPAIRS. The 4/A linker (``domain.insider_amendments._cascade``) trusted ``dateOfOriginalSubmission``
-alone in step 1. IEHC 0001174947-26-000336 states its OWN filing date there (2026-03-10; its footnote names the
-real original, "filed on July 1, 2025"), so step 1 linked it to the owner's only Form 4 filed that day,
-``-000338`` (two March 2026 sales) — a filing SEC accepted 49 seconds AFTER the 4/A. The fixed cascade refuses
-any candidate made public after the amendment (``made_public_after``) and settles an ambiguous candidate set
-when exactly one candidate holds a row the amendment accounts for by exact shape (``row_tie_break`` — SKYT).
-New 4/As link under the fixed cascade at ingest; this CLI moves the STORED links those two rules change
-(``relink_rule``) and nothing else.
+Moves only links changed by the linker's rules (``relink_rule``): an original made public after its
+amendment, an ambiguous set one row settles, or held rows the old link did not see. Other drift is
+reported, never moved; operator-decided amendments are never touched. Reads the EDGAR cache only.
+Dry run by default; ``--apply`` takes the repair lock and checks table counts.
 
-THE HELD ROWS (rule ``2026-11-amendment-linker-sees-held-rows``, 2026-11-12). The linker now reads an original's
-HELD Form 4 rows (``insider_txn_hold`` — a row whose date cannot be true) as rows of that filing
-(``ingest.edgar.form4a.stored_rows_by_accession``). A stored link computed without them can be wrong: a 4/A that
-corrects only the held row was read as a whole correction of the filing's other, real rows, or its match replaced
-a real row instead of the held one. The third rule (``RELINK_HELD``, ``[sees-held-rows]``) moves such a link: the
-cascade over the stored rows ALONE says what the stored link says, and seeing the held rows changes the link, the
-system's pick or the rows its decision replaces. Each line prints the rows the old and the new system decision
-replace (``whole`` = the whole original). Same mechanics as below; each company re-linked gets a change stamp.
-
-HOW — append-only, the existing mechanics (``repositories.insider_amendment_repo.relink``): per amendment a NEW
-``insider_amendment_link`` version, a SYSTEM ``revoke`` (basis ``system:relink``) of the standing system decision
-that was computed against the wrong original, and the system's decision against the new original when it
-resolves one — every row stamped at the re-link (``recorded_at = now``), so a read pinned before it sees exactly
-what the system held then (#1). An amendment the operator ever decided or linked is NEVER touched (listed as
-"operator's — untouched"). A stored link the fixed cascade reads differently for any OTHER reason (rows or
-filing dates stored since) is reported as drift and never moved here.
-
-THE FILING DATES. Step 1 matches ``dateOfOriginalSubmission`` against each stored Form 4's EDGAR filing date,
-which only the company's submissions index holds — read from the EDGAR cache, CACHE-ONLY (``allow_live=False``:
-no SEC request, ever): the very document the nightly Form 4 / 4/A legs fetched. A security with no cached index
-is listed and not judged.
-
-SAFETY (the ``repair_benchmark_bars`` shape):
-- **Dry-run is the DEFAULT** — a READ ONLY connection (it physically cannot write), no lock, prints the plan.
-- ``--apply`` holds the call-of-record advisory lock (``pipeline/run_lock.py`` — exit 75 if a nightly pass or a
-  backfill holds it), appends everything in ONE transaction and COUNTS THE TABLES before commit (link and
-  decision row counts must grow by exactly the planned appends, else it rolls back).
-- **Idempotent** — once applied, the stored link IS the fixed cascade's, so a second run plans nothing.
-- Run ``--apply`` on prod only after a labeled backup, from the deployed image.
-
-    python -m pipeline.relink_amendments                  # dry run (default): the plan, nothing written
-    python -m pipeline.relink_amendments --apply          # append the re-links
+    python -m pipeline.relink_amendments --apply
 """
 
 from __future__ import annotations
@@ -249,7 +214,7 @@ def run(
                 f"{len(result.skipped)} · insider_amendment_link {links_before} -> {links_after}, "
                 f"insider_amendment_decision {decisions_before} -> {decisions_after}"
             )
-            # S7 — the data-repair journal: one row per --apply, under the lock
+            # the data-repair journal: one row per --apply, under the lock
             data_repair_repo.journal(
                 conn,
                 tool="relink_amendments",

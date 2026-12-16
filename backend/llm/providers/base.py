@@ -1,22 +1,10 @@
 """The provider contract: what ``LLMClient`` asks of a model API, in terms no vendor owns.
 
-A provider turns two calls into one vendor's wire format and back:
-
-- ``draft_structured``: one FORCED tool call whose arguments come back as a dict (the structured-output path of
-  every drafting seam). The tool is a ``ToolSpec``, a name, a description and a plain JSON Schema; each provider
-  translates it into its own tool shape.
-- ``research``: a pass in which the model MAY run up to ``max_searches`` web searches and returns its synthesized
-  text. The search tool is the provider's own (a server-side tool on Anthropic), so the caller names only the
-  budget, never a vendor's tool dict.
-
-A provider may also offer ``check_model(model, *, timeout_s) -> ModelCheck``: one GET of its models listing that
-asks whether a model id exists there. It is no model call and costs nothing; it never raises. It is optional and
-not part of the protocol: ``llm.providers.check_model`` treats a provider without it as ``unverified``.
-
-Model and output ceiling are per call (one provider instance could serve several models); the connection dials
-(key, timeout, base URL, retries) are fixed when the provider is built, as they are on an SDK client. The offline
-gate is split the same way: ``LLMClient`` refuses when live calls are disabled, the provider refuses when it has
-no key. Both raise ``LLMUnavailable``, which every caller turns into fail-open.
+``draft_structured`` is one forced tool call (a ``ToolSpec``) whose arguments come back as a dict.
+``research`` lets the model run up to ``max_searches`` of the provider's own web searches and
+returns text. An optional ``check_model`` asks whether a model id exists. Model and output ceiling
+are per call; key, timeout, base URL and retries are fixed at build. No key raises
+``LLMUnavailable``.
 """
 
 from __future__ import annotations
@@ -31,16 +19,12 @@ class LLMUnavailable(RuntimeError):
 
 
 class LLMTruncated(RuntimeError):
-    """The model's reply was cut off before it finished: the output ceiling was reached (Anthropic
-    ``max_tokens``, Responses ``incomplete`` for ``max_output_tokens``, Chat Completions ``finish_reason`` =
-    ``length``), or Anthropic paused the turn (``pause_turn``; there is no continuation loop, so a paused turn is
-    treated as cut off).
+    """The model's reply was cut off: the output ceiling was reached, or Anthropic paused the turn.
 
-    ``partial`` carries what did arrive, when there is any: the tool's argument dict for ``draft_structured``,
-    the text for ``research``; ``None`` otherwise. A partial is never complete, so a caller that keeps it must
-    mark what it shows as truncated (#9); every caller catches this BEFORE its broad fail-open ``except``.
-    Deliberately NOT an ``LLMUnavailable``: that one means "no call was possible", this one means "the call ran
-    and its answer is incomplete"."""
+    ``partial`` carries what arrived (the tool's argument dict or the research text), else ``None``;
+    a caller that keeps it must mark what it shows as truncated (invariant #9). Not an
+    ``LLMUnavailable``: the call ran and its answer is incomplete.
+    """
 
     def __init__(self, message: str, *, partial: Any = None) -> None:
         super().__init__(message)
@@ -102,13 +86,13 @@ def not_found_words(provider: str, model: str) -> str:
 
 @dataclass(frozen=True)
 class ModelCheck:
-    """Whether a provider knows a model id, asked of its models listing (one GET, never a model call).
+    """Whether a provider knows a model id, asked of its models listing (one GET, never a model
+    call).
 
-    ``found``: the provider answered that the id exists. ``not_found``: the provider answered, with its documented
-    not-found answer, that it does not: the only status that means the id is wrong. ``unverified``: the check could
-    not be completed (no key, a timeout, a transport error, an auth error, an endpoint with no models route, any
-    other answer). ``detail`` is one short plain sentence a person reads; it never holds the key or a provider's
-    response body."""
+    ``not_found`` is the only status that means the id is wrong; ``unverified`` means the check
+    could not be completed. ``detail`` is one plain sentence that never holds the key or a response
+    body.
+    """
 
     status: ModelCheckStatus
     detail: str

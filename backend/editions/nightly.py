@@ -1,67 +1,10 @@
-"""THE NIGHTLY PAGE (editions S5) — ``python -m editions.run nightly [--apply]``.
+"""The nightly page: ``python -m editions.run nightly [--apply]``.
 
-An edition is cut once (``editions.run publish``) and then GROWS: every night the CURRENT edition (the newest,
-not closed) gains one page per live thesis for every market session it has no page for yet. This module is
-that job. The cron sidecar fires it after the nightly backup (``scripts/daily_cron.sh``, the scheduling layer
-like ``pipeline.backup``), never inside ``run_daily_pass`` — so the Admin "Run daily now" never fires it, and
-nothing on the call-of-record path imports it (the import-graph tests).
-
-WHAT ONE RUN DOES, in order (S7 put step 2b, the automatic cut, between the locks and the read):
-
-1. **The gate.** It runs only when the newest run artifact (``data/cron_runs``) is a FINISHED, LIVE, NIGHTLY
-   pass; that pass's as-of is the night it pages through (``end``). A running / crashed pass, an onboarding
-   or other non-nightly artifact, a cache-only (``--no-live``) pass or no artifact at all: nothing runs, the
-   reason is printed (and, for ``--apply``, written to the artifact). ``--end`` bypasses it (a manual run).
-2. **The locks.** Its own advisory lock (``pipeline.run_lock.LOCK_ID_EDITIONS``, holder ``editions``); it
-   REFUSES (exit 75) while another editions job holds it, and while the call-of-record lock (a daily pass, a
-   backfill, a repair) is held — read from ``pg_locks``, never taken. The probe runs again just before the
-   write, so a pass that started mid-run costs this run, never the pass.
-2b. **The automatic cut** (S7, ``editions.cut`` has the whole contract): did the rules change, or did a data
-   repair run, since the current edition's cut (or its last no-change trial)? No: nothing runs. Yes: the trial
-   — and either a ``trial_no_change`` event (then the steps below run as usual) or a NEW edition, which already
-   holds tonight, so the run stops paging: only the self-check runs, on the new edition. A trial fault is
-   reported on the artifact and the run goes on (fail-open). It runs on ``trial_workers`` (default 4).
-3. **One consistent read** (``engine.consistent_snapshot``, ``REPEATABLE READ`` read-only): the public-clock
-   mirror cut at ``known_by`` = the database instant this job started, the join dates (``editions.entry``), the
-   edition's own pages and frozen join dates, the onboarding queue. Never ``calls``.
-4. **The roster per night** is the engine's (``engine.night_members``): the latest ``basket_snapshot`` taken by
-   the night's cap — exactly ``thesis_repo.get_asof``'s rule — so a company added by a promote joins from that
-   night and one removed drops off from the night it left. A company NEW to the edition (a promote after the
-   cut, or a whole thesis created after it) gets its join date frozen as an ``edition_entry`` (method
-   ``snapshot``, exact); a company already in the edition keeps the join date the edition was cut with.
-5. **The missing sessions, per thesis**: every real session (the engine's rule: a date with bars on the
-   thesis's tape that is also a session on the calendar — a market holiday has no page, F5) after the thesis's own newest page, through
-   ``end``; a thesis with no page yet starts at its first join date, which is never before it existed (a
-   join date is never earlier than the thesis's creation). Tonight's page is ``nightly``; an earlier missed
-   session is ``catchup``. One run pages at most ``MAX_NIGHTS_PER_RUN`` sessions per thesis, the oldest
-   first, so a catch-up too big for one run's timeout still finishes over the next nights (listed as
-   ``behind``). An ARCHIVED thesis gets no new page at all (the live pass no longer records it); a deleted one
-   is gone with its pages (the FK cascade).
-6. **The hold.** A thesis with any member on those nights whose history is still loading (a
-   ``security_onboarding`` row not ``done`` — a COLD name, X1) gets NO page: on the public clock its page
-   would be computed on a partial filing history and then frozen. It is listed as held (the artifact, the
-   Admin line); the next run's catch-up fills every night it missed once the name is loaded. An ORDINARY
-   ingest fault (a name's leg errored tonight) is not held: the page is computed and the fault noted.
-7. **The pages** — the engine's own assembly (``engine.run_jobs`` over the mirror), each stamped with its
-   watermark and engine fingerprint, appended in ONE transaction with any new join dates and a ``paged``
-   event. Every append is ``ON CONFLICT DO NOTHING`` on its unique key: a second run the same night appends
-   0 rows (the tests count the table).
-8. **The ink** (migration 0064): every episode whose signal window ENDED (``exit_by``, the window end — the
-   operator's decision, never the de-arm) and whose closes are all in (the market tape has printed a session
-   past ``exit_by``, and the window reads complete) is scored once and frozen in ``edition_outcome``; the
-   Scoreboard's edition read uses it from then on. An episode still waiting on prices is listed, not inked.
-9. **The self-check** (``editions.selfcheck.live_edge``): tonight's page against tonight's recorded call of
-   record — canonical full-card equality, money to the cent. A row recorded under another policy or build
-   than the running engine (a deploy day) is SKIPPED and says why; a held thesis and a night only one side has
-   (a holiday row) are reported, never compared; a real mismatch pages through ``notify_health`` (an ops
-   alarm, never a call alert; counts only, no thesis names).
-10. **The artifact** (``pipeline.edition_run_log``): ``data/edition_runs/<started>.json`` — timings, pages per
-   thesis, held and noted theses, the ink, the self-check, the table counts — and ONE plain-English line the
-   Admin page shows (``admin_line``).
-
-DRY-RUN by default: the connection stays READ-ONLY throughout, nothing is written to the database, nothing
-pages, and the artifact is marked ``dry_run`` (the Admin reads only applied runs). The ``calls`` table is only
-ever read.
+Each night the current edition gains one page per live thesis for every session it lacks. It runs
+only after a finished live nightly pass, under its own lock, refusing while the call-of-record lock
+is held. Steps: the automatic cut (``editions.cut``), one consistent read, the missing sessions
+(capped by ``MAX_NIGHTS_PER_RUN``), held theses skipped, idempotent page appends, ended episodes
+inked, the self-check and the run artifact. Dry run by default.
 """
 
 from __future__ import annotations
@@ -107,9 +50,9 @@ from scoreboard.record import EditionSource, derive_thesis_record
 
 HOLDER = "editions"
 _WORK_DIR = Path(__file__).resolve().parents[2] / "data" / "editions" / "nightly"
-# One run pages at most this many sessions per thesis, the OLDEST first — the pages are written only at the
-# end of a run, so a catch-up too big for the cron's timeout must still make progress every night rather than
-# never finish. MEASURED on dev (2026-10-23): ~1.2 s per page on one worker, so 30 nights x 20 theses ≈ 12 min.
+# One run pages at most this many sessions per thesis, the OLDEST first: the pages are written only
+# at the end of a run, so a catch-up too big for the cron's timeout must still make progress every
+# night.
 MAX_NIGHTS_PER_RUN = 30
 
 
@@ -225,11 +168,9 @@ def plan_pages(
     tenant_id: UUID = DEFAULT_TENANT_ID,
     max_nights: int = MAX_NIGHTS_PER_RUN,
 ) -> Plan:
-    """Read everything tonight's pages need inside ONE consistent snapshot (see the module docstring, steps
-    3-6): the current edition, its pages and frozen join dates, the onboarding queue, the public-clock mirror
-    at ``known_by`` and the join dates as known then; then build one engine job per thesis that has missing
-    sessions and is not held — at most ``max_nights`` of them per thesis, oldest first (a thesis further
-    behind is listed in ``behind`` and finishes over the next runs). Writes only ``mirror_dir``."""
+    """Read everything tonight's pages need inside one consistent snapshot, then build one engine
+    job per live thesis with missing sessions and no loading member: at most ``max_nights`` per
+    thesis, oldest first (the rest listed in ``behind``). Writes only ``mirror_dir``."""
     with consistent_snapshot(conn) as snapshot_at:
         if known_by > snapshot_at:
             raise ValueError(
@@ -397,11 +338,9 @@ def plan_ink(
 def ink_running_at_close(
     conn: psycopg.Connection, edition: Edition, *, tenant_id: UUID = DEFAULT_TENANT_ID
 ) -> int:
-    """When an edition CLOSES (S7 cuts a newer one), ink every episode it has not inked yet, as of its last
-    night: a matured one as ``matured`` (with whatever its window holds by then), a running one as
-    ``running_at_close``. Reading a closed edition then touches only stored rows (G13). Writes inside the
-    CALLER's transaction; idempotent (the episode key). Returns the rows written. The caller is the cut's one
-    write (``editions.run.store_edition`` with ``close=``), in the same transaction as the new edition.
+    """When an edition closes, ink every episode it has not inked yet as of its last night: matured
+    ones as ``matured``, running ones as ``running_at_close``. Writes inside the caller's
+    transaction; idempotent on the episode key. Returns the rows written.
     """
     if edition.last_night is None:
         return 0
@@ -527,9 +466,7 @@ class NightlyResult:
     finished_at: datetime | None = None
     reason: str | None = None
     artifact_path: str | None = None
-    cut: dict[str, Any] = field(
-        default_factory=dict
-    )  # S7 — the automatic cut's result (``CutResult``)
+    cut: dict[str, Any] = field(default_factory=dict)  # the automatic cut's result (``CutResult``)
     tenant_id: UUID | None = None
     batch_id: str | None = None
 
@@ -751,7 +688,7 @@ def run_nightly(
         result.counts_before = editions_repo.table_counts(conn)
         conn.commit()
 
-        # 2b — the automatic cut (S7): an event since the current edition's cut? the trial; a new edition?
+        # the automatic cut: an event since the current edition's cut? the trial; a new edition?
         t0 = time.perf_counter()
         cut = _automatic_cut(
             conn,

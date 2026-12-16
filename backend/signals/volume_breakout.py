@@ -31,9 +31,8 @@ def _score(
         raw = min(0.6 * base + 0.4 * vol_leg, 0.95)
     else:
         raw = min(0.55 * base, 0.5)  # momentum-only: real but kept below a volume-backed score
-    # §3.1 follow-through (R13): a weak close and/or a failed next-day hold multiply the score DOWN — the
-    # false-breakout tell. follow_factor == 1.0 (a clean or still-fresh breakout) leaves the score exactly
-    # as before, so a clean breakout is numerically unchanged.
+    # Follow-through: a weak close and/or a failed next-day hold multiply the score DOWN — the
+    # false-breakout tell. follow_factor == 1.0 (a clean or still-fresh breakout) changes nothing.
     return round(min(raw * follow_factor, 0.95), 4)
 
 
@@ -63,8 +62,8 @@ def _next_bar_held(bars: list[dict[str, Any]], idx: int, level: float) -> bool |
 
 
 def _follow_factor(strength: float | None, held: bool | None, cfg: CallConfig) -> float:
-    """The §3.1 score multiplier: 1.0 for a clean (or still-fresh) breakout, cut for a weak close and/or a
-    confirmed failed hold. The two cuts stack; floored at 0."""
+    """The follow-through score multiplier: 1.0 for a clean (or still-fresh) breakout, cut for a
+    weak close and/or a confirmed failed hold. The two cuts stack; floored at 0."""
     factor = 1.0
     if strength is not None and strength < cfg.breakout_close_strength_min:
         factor -= cfg.breakout_weak_close_penalty
@@ -79,22 +78,11 @@ def score(
     asof: date,
     cfg: CallConfig = DEFAULT_CONFIG,
 ) -> SignalEvent | None:
-    """Pure Key-2 breakout over ascending EOD bars (last bar = the asof bar). Deliberately minimal.
+    """Pure Key-2 breakout over ascending EOD bars (last bar = the asof bar).
 
-    Reports the MOST-RECENT breakout bar still inside its alpha-liveness window — a bar whose close makes a
-    new ``breakout_base_window``-day CLOSING high AND is up at least ``breakout_min_return`` over
-    ``breakout_return_days`` sessions — stamped with **that bar's own date**, not the query ``asof``.
-    So the firing is sticky across a consolidation (it keeps reporting the breakout until it decays)
-    and re-anchors when a fresher breakout prints; the assembler decides whether it is still live.
-    The freshness floor mirrors the assembler's liveness, so a reported breakout is always live and a
-    long-decayed one is never resurrected. **Volume grades the confirmation:** volume-backed
-    (vol >= ``breakout_volume_mult`` x base average) is CORE-quality; a momentum thrust on weak volume
-    still arms but is FLIP-grade. **§3.1 follow-through (R13) SHARPENS the SCORE:** the breakout still
-    fires and its grade stays volume-based, but a weak close (outside the top
-    ``breakout_close_strength_min`` of the day range) and/or a failed next-day hold multiply the score
-    DOWN — that lower score IS the rejected false breakout. A still-fresh breakout with no next bar yet is
-    never penalized (unknown, not failed). Grading a weak-CLOSE breakout DOWN to flip is a separate dial
-    (``breakout_weak_close_grade_down``, default ON). A clearly-minimal placeholder for richer breakout logic.
+    Reports the latest live bar making a new ``breakout_base_window``-day closing high, up at least
+    ``breakout_min_return`` over ``breakout_return_days``, dated at that bar. Volume-backed is CORE,
+    else FLIP. A weak close or a failed next-day hold cuts the score.
     """
     bars = [b for b in bars if b.get("close") is not None]
     need = max(cfg.breakout_base_window, cfg.breakout_return_days, cfg.breakout_min_base_bars) + 1
@@ -102,7 +90,7 @@ def score(
         return None
     closes = [float(b["close"]) for b in bars]
     earliest = max(cfg.breakout_base_window, cfg.breakout_return_days)
-    window = breakout_window(cfg)  # calendar days today; sessions under F4's dormant dial
+    window = breakout_window(cfg)  # calendar days or sessions, per the config dial
 
     idx = None
     for i in range(len(bars) - 1, earliest - 1, -1):
@@ -133,12 +121,10 @@ def score(
     volume_backed = vol_ratio >= cfg.breakout_volume_mult
     quality = "Volume-backed" if volume_backed else "Momentum-only"
 
-    # §3.1 follow-through / hold quality (R13): a weak close and/or a failed next-day hold multiply the SCORE
-    # DOWN — the "rejected" false breakout; a clean or still-fresh breakout keeps its full score. GRADE:
-    # volume-backed => CORE, momentum-only => FLIP. The GRADE-DOWN (a weak CLOSE also caps a volume-backed
-    # breakout at FLIP) is its own dial, cfg.breakout_weak_close_grade_down (default ON; False => grade stays
-    # volume-only, byte-unchanged). ON: a weak-close breakout is a quick-trade, not a structural hold — it
-    # re-verdicts the UNH flagship (CORE_ENTRY -> starter) + theme-arm eligibility + member ranking.
+    # Follow-through: a weak close and/or a failed next-day hold multiply the SCORE DOWN; a clean
+    # or still-fresh breakout keeps its full score. GRADE: volume-backed => CORE, momentum-only =>
+    # FLIP; with cfg.breakout_weak_close_grade_down a weak CLOSE also caps a volume-backed breakout
+    # at FLIP: a weak-close breakout is a quick trade, not a structural hold.
     strength = _close_strength(bar)
     held = _next_bar_held(bars, idx, base_high)
     follow_factor = _follow_factor(strength, held, cfg)
@@ -197,6 +183,6 @@ DETECTOR = register_detector(
         name=DETECTOR_NAME,
         detect=detect,
         horizons=horizons,
-        price_trigger="Breakout",  # S5 — a price-path trigger: held on split night
+        price_trigger="Breakout",  # a price-path trigger: held on split night
     )
 )

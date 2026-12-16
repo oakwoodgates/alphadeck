@@ -1,58 +1,10 @@
-"""Share-count creep / ATM detection (Band 03, Slice S4) — the slow-motion dilution risk signal.
+"""Share-count creep: the slow at-the-market dilution risk signal.
 
-An **at-the-market program quietly draining into the tape** shows up as shares outstanding rising
-quarter-over-quarter with no loud raise event to explain it: ATM sales are registered (S-3 shelf +
-424B5) and file NO per-sale 8-K — that is exactly what makes the drip quiet. This detector reads the
-quarterly XBRL shares series (``fact_fundamentals``, the S4 metric-key extension of the §2.2 revenue
-ingest) and fires a RISK signal on a **sustained trailing drip**: every quarter-over-quarter step in
-the window strictly positive, cumulative rise at/above the configured floor. A deterministic
-companyfacts parse end to end — the LLM never fires (#3).
-
-``kind=DILUTION_RISK`` — REUSED, not a new Kind (operator-confirmed 2026-08-17): share-count creep
-and ``dilution_clock``'s convert overhang are two lenses on ONE phenomenon — REALIZED issuance vs
-POTENTIAL conversion — where the per-risk-family kind splits (INSIDER_SELL, CORPORATE_RISK) separated
-genuinely different phenomena. Grade-blind like dilution (``grade=None``, no ``dearm_grade`` — this
-is not a de-arm); no contract regen (the Kind enum is in the OpenAPI schema; reuse leaves it be).
-
-**The concept ladder (fork 2, operator-confirmed).** Three XBRL share concepts are STORED (evidence
-is complete, #9 — measured on the real 475-name basket, no single concept covers everyone); the
-detector walks a fixed AVAILABILITY ladder — balance-sheet ``shares_out_xbrl`` (period-end aligned,
-the cleanest QoQ cadence) → cover-page ``shares_out_cover_xbrl`` (dei; broadest presence, irregular
-"latest practicable date" spacing) → ``shares_issued_xbrl`` — and takes the FIRST concept with a
-fresh trailing chain of consecutive quarters. The verdict (ceiling / positivity / floor) then comes
-from THAT series alone — **never concept-shopping past a computable window's honest "no creep"**, and
-never mixing concepts inside one computation (issued vs outstanding differ by treasury stock).
-Accepted consequence, documented: a concept-specific artifact in the preferred series can mask a
-clean fallback — visible in the lab, re-orderable in code with zero re-ingest.
-
-**The pair ceiling (measurement-driven).** The real basket's top single-quarter "rises" are not ATMs:
-forward splits, recaps, and XBRL scale artifacts (a literal 1-share row; thousands-vs-units errors
-reading +100,000%). A step at/above ``share_creep_pair_ceiling_pct`` makes the window NOT-creep — the
-detector declines rather than mislabeling a structural event as ATM drainage. A one-off jump with
-flat neighbors (the discrete explained-raise shape) is likewise declined by the strict-positivity
-drip rule: a flat or shrinking quarter breaks the run.
-
-**Named recall holes (#9 — honest, not silent).** Measured on the real basket: FPIs/ADRs on 20-F
-annual cadence, fresh IPOs (series too short), and dual-class filers whose per-class dei dimensions
-companyfacts DROPS (HIMS: no usable series at all — its convertible notes remain ``dilution_clock``'s
-territory, potential-not-realized dilution) have no quarterly series; the detector DECLINES on them,
-never fabricates. The annual-YoY and cover-parse extensions are deferred, named in the S4 plan.
-
-Freshness is DETECTOR-ENFORCED (the assembler never ages risk signals): the chain must be anchored on
-a point whose ``filed`` is within ``share_creep_liveness_days`` of asof, so a gone-dark series drops
-out of the re-derived stream and replay stays honest. Fire-date-anchored at the newest point's
-``filed`` (the honest knowability, #1); provenance carries every window point's accession + count and
-the computation summary (#6). ``filed`` / accession are each point's FIRST knowability (D3a — the as-of
-read's ``knowable_from`` / ``knowable_accession``): every 10-Q re-reports the prior fiscal year-end
-balance sheet, so the latest VERSION of an old count is dated at a later filing; that comparative is not
-a fresh print and must not anchor freshness.
-
-MASTER SWITCH (``share_creep_enabled``) — **DEFAULT ON since the operator flip of 2026-08-19**, on the
-sig-lab pass (shipped OFF behind the insider_sell / corporate-pair precedent). Measured safe on real
-prod data before the flip: 61 fires across 5 theses with ZERO arm-withholdings — and sub-veto BY
-CONSTRUCTION (``share_creep_score`` 0.50 sits strictly below ``risk_block_severity`` 0.70). ``detect``
-remains GATED: set the dial False and it no-ops (registered either way). The pure ``score`` is UNGATED;
-``replay.run``'s ``--share-creep`` / ``ALPHADECK_SHARE_CREEP`` set it explicitly for the backtest.
+ATM sales file no per-sale 8-K, so the drip shows only as shares outstanding rising each quarter.
+An ungraded ``DILUTION_RISK`` fires when every step in the trailing window is positive and below
+``share_creep_pair_ceiling_pct`` and the cumulative rise clears the floor. The series is the first
+concept in ``_CONCEPT_LADDER`` with a fresh consecutive chain. Dated at the newest point's first
+knowability. ``detect`` is gated by ``share_creep_enabled``.
 """
 
 from __future__ import annotations
@@ -72,7 +24,7 @@ from signals.registry import register_detector
 
 DETECTOR_NAME = "share_creep"
 
-# The fact_fundamentals metric_keys the S4 ingest writes (ingest.fundamentals.SHARES_*_METRIC) — kept
+# The fact_fundamentals metric_keys the ingest writes (ingest.fundamentals.SHARES_*_METRIC) — kept
 # literals here so the pure detector needs no ingest import (the _REVENUE_METRIC convention), in the
 # LADDER order the availability walk tries them.
 _CONCEPT_LADDER: tuple[str, ...] = (
@@ -96,11 +48,9 @@ _QUARTER_MAX_GAP_DAYS = 130
 
 @dataclass(frozen=True)
 class _P:
-    """One as-of share-count instant (already the latest version per period_end via the bitemporal
-    read — a restatement supersedes). ``filed`` = the knowability / freshness-anchor date — the count's
-    FIRST knowability (the read's ``knowable_from``, D3a), and ``accession`` the filing that first made it
-    knowable. A balance-sheet count re-reported unchanged as the next 10-Q's comparative is not a fresh
-    print, so it can no longer keep a gone-dark series looking fresh."""
+    """One as-of share-count instant. ``filed`` is the count's first knowability (the freshness
+    anchor) and ``accession`` the filing that first made it knowable, so a comparative re-reported
+    unchanged cannot keep a gone-dark series looking fresh."""
 
     period_end: date
     value: float
@@ -109,13 +59,9 @@ class _P:
 
 
 def _points(rows: list[dict[str, Any]], metric_key: str) -> list[_P]:
-    """The share-count points for ONE concept from the as-of fundamentals rows, sorted by period_end.
-    Other metric keys (revenue, the sibling share concepts) are skipped; a row missing
-    value/period_end — or a non-positive count (a literal 0-share XBRL row: garbage that
-    can never be an honest ratio base, #3) — is skipped. The INGEST stores such rows regardless (the
-    tape is honest); this screen is the detector's read-side cut. ``knowable_from`` /
-    ``knowable_accession`` are read STRICTLY, never falling back to ``valid_from`` (the revenue
-    detector's rule: a row without them skipped the first-knowability walk and must fail loud)."""
+    """The share-count points for one concept, sorted by period_end. Rows of other keys, missing
+    value or period_end, or a non-positive count are skipped. The first-knowability keys are read
+    strictly, never falling back to ``valid_from``."""
     out: list[_P] = []
     for r in rows:
         if r.get("metric_key") != metric_key:
@@ -174,10 +120,8 @@ def score(
 ) -> SignalEvent | None:
     """Pure: the as-of fundamentals rows -> ONE share-creep RISK SignalEvent (or None).
 
-    The ladder walk is an AVAILABILITY gate only (enough points, consecutive cadence, fresh anchor);
-    the first concept passing it is the name's series, and the VERDICT — pair ceiling, strict
-    positivity, cumulative floor — evaluates on that series alone (no concept shopping). UNGATED by
-    the master switch (``detect`` holds the gate)."""
+    The ladder walk gates only on availability (a fresh consecutive chain); the verdict then runs on
+    that one series, never shopping another concept. Ungated by ``share_creep_enabled``."""
     chain: list[_P] | None = None
     metric_key = ""
     for key in _CONCEPT_LADDER:
@@ -251,9 +195,7 @@ def detect(
     cfg: CallConfig = DEFAULT_CONFIG,
 ) -> SignalEvent | None:
     """Risk signal — quarterly share-count creep (ATM detection). Reads ``fact_fundamentals`` via the
-    point-in-time view (the SAME accessor the revenue detector uses — zero protocol changes). MASTER
-    SWITCH — **DEFAULT ON since 2026-08-19**: gated on ``cfg.share_creep_enabled``, so setting it
-    False still no-ops the detector."""
+    point-in-time view. Returns ``None`` when ``cfg.share_creep_enabled`` is off."""
     if not cfg.share_creep_enabled:
         return None
     return score(pit.fundamentals_facts(security_id), security_id, asof, cfg)
