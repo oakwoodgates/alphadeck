@@ -28,7 +28,7 @@ window.FLOWCHART_STAMPS = {
   "discovery-to-basket": {
     "state": "verified",
     "date": "2026-12-16",
-    "count": 27,
+    "count": 29,
     "changed": []
   },
   "editions": {

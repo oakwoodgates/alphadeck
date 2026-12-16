@@ -4,7 +4,7 @@
 
 How one card's call is assembled from signals, traced from the code: the point-in-time view, the 13 registered detectors run on every voting member, the theme broadcast and the laggard, the two keys, the risk veto and the de-arm, and how the card's state, grades, verdict, `exit_by`, setup strength and counter-case are decided, ending at the returned `CallCard` and the advisory gate. Read this companion beside the interactive chart, [call-assembly.html](./call-assembly.html); the owning docs are `docs/CALL_LOGIC.md` and `docs/DETECTORS.md`.
 
-In one line: every entry trigger whose window is still live turns a key by its kind; a member arms only when both keys sit on it, no grade-blind risk scoring 0.7 or more sits on it and no breakdown matching its entry grade has fired since it armed; the card is Managing with an open position, Armed when some member is actionable, Warming with any live trigger, else Incubating; and only an Armed card gives the go-signal.
+In one line: every entry trigger whose window is still live turns a key by its kind (`revenue_acceleration` alone by its detector name); a member arms only when both keys sit on it, no grade-blind risk scoring 0.7 or more sits on it and no breakdown matching its entry grade has fired since it armed; the card is Managing with an open position, Armed when some member is actionable, Warming with any live trigger, else Incubating; and only an Armed card gives the go-signal.
 
 Upstream, [price-data.md](./price-data.md) covers the bars. The breakout detectors in detail are [breakout-to-call.md](./breakout-to-call.md). Recording the card and pushing a move are the `record-and-push` chart.
 
@@ -33,7 +33,7 @@ How one card's call is assembled from signals, end to end, on every read and eve
   - `HELD` Price Triggers Read Pre-Step Bars: On a held member each detector that declares `price_trigger` (the 8-day and 52-week breakouts, both breakdowns) runs twice ...
 - **2. Every Registered Detector, per Voting Member** (pipeline/core.py::assemble_from_pit · signals/registry.py · signals/__init__.py (registration order))
   - `LOOP` 13 Detectors on Every Voting Member: Each registered detector is called as `detector(pit, security_id, asof, cfg)` and returns at most one `SignalEvent` or nothing.
-  - `K1` Insider, Catalyst, Revenue, 13D, 8-K: Five registered detectors turn Key 1, each from a filing or a person's entry, never from price.
+  - `K1` Insider, Catalyst, Revenue, 13D, 8-K: Five registered detectors turn Key 1, each from a filing or a person's entry, never from price; the ...
   - `K2` The Two Breakouts: The registered confirmations are price-path triggers. `volume_breakout`: a close above the prior 8 closes, up 8%+ over 10 ...
   - `RISKS` Grade-Blind Risks: Ungraded risks that carry no window: each detector stops emitting once stale.
   - `BREAKDOWN` Breakdowns: Core and Flip: Two price-path risks that carry the grade of entry they de-arm. `breakdown_core` (`dearm_grade` core): the close is below ...
@@ -90,13 +90,13 @@ How one card's call is assembled from signals, end to end, on every read and eve
 
 1. Both keys core on one name: `LOAD -> VOTING -> CATVIEW -> D_HOLD [no hold] -> LOOP [the member stream] -> K1 -> K2 -> THEME [then] -> LAG [events + held lines] -> PART [fired entry triggers] -> D_LIVE [live] -> D_COLOC [both keys, same name] -> D_VETO [clear] -> D_DEARM [no matching break] -> RANK [can_arm] -> D_STATE -> MEMBERS -> GRADES [same scope] -> CLOCKS -> VERDICT [Armed] -> CONF -> EXPR -> CALLCARD [read by the user] -> GATE`
 2. The card's theme conviction arms a breakout: `LOAD -> VOTING -> CATVIEW -> D_HOLD [no hold] -> LOOP [the member stream] -> K2 [core confirmation qualifies] -> THEME [then] -> LAG [events + held lines] -> PART [fired entry triggers] -> D_LIVE [live] -> D_COLOC [both keys, same name] -> D_VETO [clear] -> D_DEARM [no matching break] -> RANK [can_arm] -> D_STATE -> MEMBERS -> GRADES -> VERDICT [Armed] -> CONF -> EXPR -> CALLCARD`
-3. An 8-K non-reliance withholds the arm: `LOAD -> VOTING -> CATVIEW -> D_HOLD [no hold] -> LOOP [the member stream] -> K1 -> K2 -> RISKS -> THEME [then] -> LAG [events + held lines] -> PART [fired entry triggers] -> D_LIVE [live] -> D_COLOC [both keys, same name] -> D_VETO [withhold] -> WITHHELD [risk_blocked] -> D_STATE -> GRADES -> VERDICT -> EXPR -> MISSING_CC -> CALLCARD [read by the user] -> GATE`
-4. A severe convert overhang: `LOAD -> LOOP -> RISKS [one of them] -> DILUTION -> PART [risks, no dearm_grade] -> D_COLOC [both keys, same name] -> D_VETO [withhold] -> WITHHELD [risk_blocked] -> D_STATE -> MISSING_CC -> CALLCARD`
-5. A flip entry breaks down: `LOOP -> K1 -> K2 -> BREAKDOWN -> PART [fired entry triggers] -> D_LIVE [live] -> D_COLOC [both keys, same name] -> D_VETO [clear] -> D_DEARM [de-arm] -> DEARMED [dearmed] -> D_STATE -> EXPR -> CALLCARD`
+3. An 8-K non-reliance withholds the arm: `LOAD -> VOTING -> CATVIEW -> D_HOLD [no hold] -> LOOP [the member stream] -> K1 -> K2 -> RISKS -> THEME [then] -> LAG [events + held lines] -> PART [fired entry triggers] -> D_LIVE [live] -> D_COLOC [both keys, same name] -> D_VETO [withhold] -> WITHHELD [risk_blocked] -> D_STATE [absent keys, blocking risks] -> GRADES -> VERDICT -> EXPR -> MISSING_CC -> CALLCARD [read by the user] -> GATE`
+4. A severe convert overhang: `LOAD -> VOTING -> CATVIEW -> D_HOLD [no hold] -> LOOP [the member stream] -> K1 -> K2 -> RISKS [one of them] -> DILUTION -> THEME [then] -> LAG [events + held lines] -> PART [fired entry triggers] -> D_LIVE [live] -> D_COLOC [both keys, same name] -> D_VETO [withhold] -> WITHHELD [risk_blocked] -> D_STATE [absent keys, blocking risks] -> MISSING_CC -> CALLCARD`
+5. A flip entry breaks down: `LOOP [the member stream] -> K1 -> K2 -> BREAKDOWN -> THEME [then] -> LAG [events + held lines] -> PART [fired entry triggers] -> D_LIVE [live] -> D_COLOC [both keys, same name] -> D_VETO [clear] -> D_DEARM [de-arm] -> DEARMED [dearmed] -> D_STATE -> GRADES -> VERDICT -> EXPR -> CALLCARD`
 6. Keys on two different names: `LOOP [the member stream] -> K1 -> K2 -> THEME [then] -> LAG [events + held lines] -> PART [fired entry triggers] -> D_LIVE [live] -> D_COLOC [one key] -> WATCH -> D_STATE -> GRADES -> VERDICT -> EXPR -> CALLCARD`
-7. A position is open: `LOAD -> LOOP -> PART -> D_STATE [position open] -> MANAGING -> MEMBERS -> GRADES -> VERDICT -> EXPR -> CALLCARD`
+7. A position is open: `D_STATE [position open] -> MANAGING -> MEMBERS -> GRADES -> VERDICT -> EXPR -> CALLCARD`
 8. A split-shaped step is held: `LOAD -> VOTING -> CATVIEW -> D_HOLD [held] -> HELD [pre-step bars] -> LOOP -> K2 -> HOLDNOTE [held lines] -> MISSING_CC -> CALLCARD`
-9. Nothing live: `LOOP -> K1 -> PART [fired entry triggers] -> D_LIVE [window over] -> LAPSED -> D_STATE -> VERDICT -> EXPR -> CALLCARD`
+9. Nothing live: `LOOP [the member stream] -> K1 -> THEME [then] -> LAG [events + held lines] -> PART [fired entry triggers] -> D_LIVE [window over] -> LAPSED [nothing live] -> D_STATE -> GRADES -> VERDICT -> EXPR -> CALLCARD`
 
 ## Code
 
@@ -108,9 +108,9 @@ How one card's call is assembled from signals, end to end, on every read and eve
 | Split-night hold | `backend/signals/split_hold.py, domain/split_hold.py` | `find_holds, HeldPriceView, identity, notes, hold_for` | `D_HOLD` |
 | Registration | `backend/signals/registry.py, signals/__init__.py` | `register_detector, registered_detectors` | `LOOP` |
 | Key 1 detectors | `backend/signals/insider_conviction.py, catalyst_conviction.py, revenue_acceleration.py, activist_stake.py, corporate_catalyst.py` | `score, detect` | `K1` |
-| Key 2 detectors | `backend/signals/volume_breakout.py, breakout_52w.py, laggard.py` | `score, detect` | `K2` |
+| Key 2 detectors | `backend/signals/volume_breakout.py, breakout_52w.py` | `score, detect` | `K2` |
 | Risks and the dilution overhang | `backend/signals/dilution_clock.py, corporate_risk.py, insider_sell.py, share_creep.py, breakdown.py` | `overhang_pct, score, core_score, flip_score` | `RISKS` |
-| Theme conviction | `backend/signals/theme_conviction.py` | `detect_fact, broadcast, strongest_live_fact` | `THEME` |
+| Thesis-level readers after the loop (not registered detectors) | `backend/signals/theme_conviction.py, laggard.py` | `detect_fact, broadcast, strongest_live_fact, detect` | `THEME` |
 | Two keys, veto, de-arm, ranking, state, verdict, clocks, expression | `backend/calls/assembler.py` | `assemble_call, _is_conviction, _is_confirmation, _is_dearming, rank_members, _member_call, _state, _verdict, _clock, _missing, _expression` | `PART` |
 | Grades, setup strength, counter-case | `backend/calls/grading.py, confidence.py, counter_case.py` | `call_grade, weaker_grade, confidence, deterministic_counter_case` | `GRADES` |
 | Liveness and window ends | `backend/signals/common.py` | `entry_signal_is_live, window_end` | `D_LIVE` |
@@ -124,7 +124,7 @@ How one card's call is assembled from signals, end to end, on every read and eve
 |---|---|---|
 | Assembling a card (every card read, the nightly, replay, editions, backtest) | Machine | `pipeline.core.assemble_from_pit`; no person or model sets a trigger, grade or state |
 | A counting catalyst entry (Key 1 on named members, or the theme conviction) | The card's user, own workspace | `docs/CALL_LOGIC.md`, section 3c |
-| Logging a take, pass, close or void (Managing; the gate's record) | The card's user, own workspace | `post_decision` in `app/routers/theses.py` |
+| Logging a take, pass, close or void: an open take makes the card Managing, and each row stores the latest recorded call's state and verdict | The card's user, own workspace | `post_decision` in `app/routers/theses.py` |
 | Changing a dial | Operator, by PR with a rule-log entry | `domain/config.py`, `domain/rule_log.py`; the editions cut |
 
 ## Settings

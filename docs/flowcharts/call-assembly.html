@@ -178,7 +178,7 @@ window.FLOWCHART_DATA = {
     {
       id: "K1", stage: "S2", kind: "trigger", x: 84, y: 590, w: 400, h: 110,
       kicker: "KEY 1 · CONVICTION (ENTRY TRIGGERS)", title: "Insider, Catalyst, Revenue, 13D, 8-K", sub: "kinds insider · catalyst · activist_stake",
-      summary: "Five registered detectors turn Key 1, each from a filing or a person's entry, never from price. Each carries its own window from its fire date; the window, not the grade, decides how long it can wait for a confirmation.",
+      summary: "Five registered detectors turn Key 1, each from a filing or a person's entry, never from price; the sixth Key 1 source, `theme_conviction`, is not a detector but the card-level broadcast in stage 3. Each carries its own window from its fire date; the window, not the grade, decides how long it can wait for a confirmation.",
       details: [
         "`insider_conviction` (`insider`): open-market buys within 30 days of the latest; core when a senior insider is in it and either 2+ distinct buyers total $100k+ or the total reaches $500k, else flip from $10k. Window 180 days core, 18 flip, from the night the filing was public.",
         "`catalyst_conviction` (`catalyst`): the strongest live platform catalyst or counting entry on the member (core first, then the later night, then platform); grade from the fact; score 0.9 core, 0.5 flip; window to the agreement term, else 365 days.",
@@ -195,6 +195,7 @@ window.FLOWCHART_DATA = {
       summary: "The registered confirmations are price-path triggers. `volume_breakout`: a close above the prior 8 closes, up 8%+ over 10 bars; core when volume-backed (1.5x) with a strong close, else flip; 10-day window. `breakout_52w`: a close above the prior 252 closes on 1.5x volume; always core; 45 days. The third confirmation, the laggard, runs in stage 3.",
       details: [
         "The fire rules, scores and grade are drawn in full in the `breakout-to-call` chart; this chart does not repeat them.",
+        "A fired breakout stays live for its whole window even after the close falls back under the base: `volume_breakout` never re-checks later closes (a failed next-day hold only cuts its score). The give-back is `breakdown_flip`'s to report.",
         "Both are held on a split night (stage 1)."
       ],
       invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
@@ -218,7 +219,7 @@ window.FLOWCHART_DATA = {
       kicker: "RISK WITH dearm_grade · 0.8", title: "Breakdowns: Core and Flip", sub: "breakdown_core · breakdown_flip (kind breakdown)",
       summary: "Two price-path risks that carry the grade of entry they de-arm. `breakdown_core` (`dearm_grade` core): the close is below the 200-day average and the last cross was downward. `breakdown_flip` (flip): the latest 8-day breakout still in its window has been given back below its base.",
       details: [
-        "Both score `breakdown_severity` (0.8). `breakdown_dearm_enabled` gates both; the dormant `breakdown_dearm_scope = core_only` silences the flip one.",
+        "Both score `breakdown_severity` (0.8). With `breakdown_dearm_enabled` off neither detector emits, so a breakdown then adds no counter-case line and no haircut either; the dormant `breakdown_dearm_scope = core_only` silences the flip one the same way.",
         "Fire rules: the `breakout-to-call` chart."
       ],
       invariants: ["#5 Advisory only", "#14 Behavior keys on the property"],
@@ -227,7 +228,7 @@ window.FLOWCHART_DATA = {
     {
       id: "DILUTION", stage: "S2", kind: "process", x: 1020, y: 760, w: 440, h: 100,
       kicker: "INVARIANT 8 · COMPUTED ONCE", title: "The Dilution Overhang", sub: "dilution_clock · overhang_pct",
-      summary: "The as-converted shares of every unmatured convertible note, over the latest shares-outstanding basis, as a percent. Score `min(pct / 25, 1) x 0.80` (capped at 0.95), so it withholds from about 21.9% overhang. The Workbench dilution meter reads the same `overhang_pct`.",
+      summary: "The as-converted shares of every unmatured convertible note, over the latest shares-outstanding basis, as a percent. Score `min(pct / 25, 1) x 0.80`, so it withholds from about 21.9% overhang; the code's 0.95 ceiling binds only if `dilution_severe_score` is raised above it. The Workbench dilution meter reads the same `overhang_pct`.",
       details: [
         "No live converts or no shares basis: no event and no fake zero.",
         "Fire date: the latest note's issue date. It stops only when the notes mature.",
@@ -308,7 +309,7 @@ window.FLOWCHART_DATA = {
     {
       id: "D_COLOC", stage: "S4", kind: "decision", x: 560, y: 1480, w: 380, h: 80,
       kicker: "DECISION · TWO KEYS, ONE NAME", title: "Conviction and Confirmation Co-Located?", sub: "arming pool = conv_secs & conf_secs",
-      summary: "A member enters the arming pool only when a live Key 1 and a live Key 2 sit on the same security (`arming_requires_confirmation`, on). Key 1 is `conviction_kinds` (insider, catalyst, theme_conviction, activist_stake); Key 2 is `confirmation_kinds` (technical_breakout, laggard); `revenue_acceleration` is placed by detector name (`revenue_accel_key`).",
+      summary: "A member enters the arming pool only when a live Key 1 and a live Key 2 sit on the same security (`arming_requires_confirmation`, on). Key 1 is `conviction_kinds` (insider, catalyst, activist_stake from the five registered detectors, plus the broadcast's theme_conviction); Key 2 is `confirmation_kinds` (technical_breakout, laggard); `revenue_acceleration` is placed by detector name (`revenue_accel_key`).",
       details: [
         "With `arming_requires_confirmation` off, conviction alone would arm when no member has both keys.",
         "Under the dormant `computed_conviction_requires_core_confirmation`, a member whose only convictions are computed screens (provenance source `xbrl`) also needs a core confirmation (`_key1_requirement_met`)."
@@ -320,7 +321,9 @@ window.FLOWCHART_DATA = {
       id: "WATCH", stage: "S4", kind: "event", x: 84, y: 1480, w: 400, h: 80,
       kicker: "ONE KEY ONLY", title: "Warming Input; Watch Tier if Key 2 Only", sub: "watch_members = conf_secs - conv_secs",
       summary: "A member with a confirmation and no conviction joins the watch tier, sorted core first: its grades and clocks, no verdict, no setup strength. A conviction-only member shows only in `triggers_fired`. Either counts toward Warming.",
-      details: [],
+      details: [
+        "A risk scoring 0.7 or more on a watch member leaves it in the watch tier: the risk shows in `risk_signals` and the counter-case, but adds no \"Risk must clear\" line, which is only for arming-pool members."
+      ],
       invariants: ["#4 Timing, not thesis", "#7 Inverse loudness"],
       code: ["backend/calls/assembler.py::assemble_call", "backend/calls/assembler.py::_confirmation_grade"]
     },
@@ -348,7 +351,8 @@ window.FLOWCHART_DATA = {
       summary: "A breakdown de-arms a pool member only when it clears `risk_block_severity`, its `dearm_grade` equals the member's entry grade (the weaker of its two keys) and it fired strictly after the member's arm date, the latest fire date among its live entry triggers.",
       details: [
         "So a flip breakdown never shakes a core entry, and a break already true when the member armed never counts.",
-        "A de-arming breakdown also adds a \"Risk must clear before arming\" line."
+        "A de-arming breakdown also adds a \"Risk must clear before arming\" line.",
+        "A breakdown whose `dearm_grade` does not match de-arms nothing but stays among the member's risks: a counter-case line, and the 0.10 x score setup-strength haircut."
       ],
       invariants: ["#5 Advisory only", "#14 Behavior keys on the property"],
       code: ["backend/calls/assembler.py::_is_dearming", "backend/calls/assembler.py::_entry_grade", "backend/calls/assembler.py::_arm_date"]
@@ -439,8 +443,9 @@ window.FLOWCHART_DATA = {
     {
       id: "CONF", stage: "S5", kind: "process", x: 84, y: 2390, w: 400, h: 84,
       kicker: "SETUP STRENGTH · ARMED ONLY", title: "confidence", sub: "noisy-OR by kind · caps · risk haircut",
-      summary: "Computed only when the card is Armed, over the headline member's live entry triggers and risks; `None` otherwise. A noisy-OR of the strongest score per trigger kind, capped at 0.80 when one kind fired and at 0.55 when the entry grade is flip (a starter), minus 0.10 x the strongest score of each risk kind.",
+      summary: "Computed only when the card is Armed, over the headline member's live entry triggers and risks; `None` otherwise. A noisy-OR of the strongest score per trigger kind, capped at 0.80 when one kind fired and at 0.55 when the entry grade is flip (a starter); the caps apply first, then 0.10 x the strongest score of each risk kind comes off, floored at 0.",
       details: [
+        "Each armed member in `armed_members` also gets its own value, the same formula over its own triggers and risks; a held member under Managing gets `None`.",
         "One haircut per risk kind: `dilution_clock` and `share_creep` share `dilution_risk`.",
         "A relative reading of the trigger mix, not a probability or a sizing input."
       ],
@@ -492,7 +497,7 @@ window.FLOWCHART_DATA = {
       kicker: "ADVISORY GATE · INVARIANT 5", title: "The Go-Signal, Given or Withheld", sub: "post_decision logs the stance · never blocks",
       summary: "The gate is not a separate check; it is the card. Only an Armed card gives the go-signal; any other state withholds it. Nothing blocks the user: a take against a card that is not Armed is appended like any other, with the latest recorded call's state and verdict on the row, and the Scoreboard counts it as an override.",
       details: [
-        "`post_decision` refuses only a future date, a second open take on the thesis, a close with nothing open and a bad void; it never reads the call to refuse.",
+        "`post_decision` refuses only a future date, a second open take on the thesis, a close with nothing open and a bad void; it never reads the call to refuse, and it does not check that the take's `security_id` is on the card.",
         "The stance comes from the latest `calls` row of record, not a fresh assembly; a thesis with no record stores none.",
         "`attach_operator_track` marks an override when a take answered no armed episode and its stance was neither `armed` nor `managing`."
       ],
@@ -555,6 +560,8 @@ window.FLOWCHART_DATA = {
     { id: "e_GRADES_VERDICT", from: "GRADES", to: "VERDICT", pts: [[750,2334],[750,2390]] },
     { id: "e_VERDICT_CONF", from: "VERDICT", to: "CONF", label: "Armed", labelPos: [522,2422], pts: [[560,2432],[484,2432]] },
     { id: "e_VERDICT_EXPR", from: "VERDICT", to: "EXPR", pts: [[750,2474],[750,2530]] },
+    { id: "e_STATE_MISSING", from: "D_STATE", to: "MISSING_CC", label: "absent keys, blocking risks", labelPos: [1380,2310], pts: [[900,2194],[900,2236],[1300,2236],[1300,2390]] },
+    { id: "e_LAPSED_STATE", from: "LAPSED", to: "D_STATE", dashed: true, label: "nothing live", labelPos: [140,1456], pts: [[84,1410],[64,1410],[64,2100],[700,2100],[700,2110]] },
     { id: "e_HOLDNOTE_MISSING", from: "HOLDNOTE", to: "MISSING_CC", label: "held lines", labelPos: [1470,1600], pts: [[1400,1070],[1400,1110],[1520,1110],[1520,2432],[1460,2432]] },
 
     // Stage 5 -> Stage 6
@@ -594,7 +601,7 @@ window.FLOWCHART_DATA = {
       dot: "red",
       summary: "Both keys are live on one member, but an 8-K item 4.02 filed four months ago sits on it: `corporate_risk` at 0.80. The member is withheld: in neither tier, with \"Risk must clear before arming\" in `missing[]`. No other member is actionable, so the card is Warming with \"Entry withheld on risk/timing\", verdict `not_yet` for a core conviction, no setup strength. The go-signal is withheld; a take logged anyway is recorded with stance `warming` and counted as an override.",
       steps: ["LOAD","VOTING","CATVIEW","D_HOLD","LOOP","K1","K2","RISKS","THEME","LAG","PART","D_LIVE","D_COLOC","D_VETO","WITHHELD","D_STATE","GRADES","VERDICT","EXPR","MISSING_CC","CALLCARD","GATE"],
-      edges: ["e_LOAD_VOTING","e_VOTING_CAT","e_CAT_HOLD","e_HOLD_NO","e_LOOP_K1","e_LOOP_K2","e_LOOP_RISKS","e_LOOP_THEME","e_THEME_LAG","e_LAG_PART","e_PART_LIVE","e_PART_VETO","e_LIVE_YES","e_COLOC_YES","e_VETO_YES","e_WITHHELD_STATE","e_STATE_GRADES","e_GRADES_VERDICT","e_VERDICT_EXPR","e_EXPR_CARD","e_MISSING_CARD","e_CARD_GATE"]
+      edges: ["e_LOAD_VOTING","e_VOTING_CAT","e_CAT_HOLD","e_HOLD_NO","e_LOOP_K1","e_LOOP_K2","e_LOOP_RISKS","e_LOOP_THEME","e_THEME_LAG","e_LAG_PART","e_PART_LIVE","e_PART_VETO","e_LIVE_YES","e_COLOC_YES","e_VETO_YES","e_WITHHELD_STATE","e_STATE_GRADES","e_GRADES_VERDICT","e_VERDICT_EXPR","e_STATE_MISSING","e_EXPR_CARD","e_MISSING_CARD","e_CARD_GATE"]
     },
     {
       id: "dilution_overhang",
@@ -602,8 +609,8 @@ window.FLOWCHART_DATA = {
       tone: "drop",
       dot: "red",
       summary: "A seeded member has unmatured converts worth 30% of its shares outstanding: `dilution_clock` scores `min(30 / 25, 1) x 0.80` = 0.80, at or above 0.7. With both keys live it is withheld exactly like the 8-K case. Below about 21.9% the same overhang only cuts setup strength and feeds the counter-case. On real data the table is empty, so this path is the demo seed's.",
-      steps: ["LOAD","LOOP","RISKS","DILUTION","PART","D_COLOC","D_VETO","WITHHELD","D_STATE","MISSING_CC","CALLCARD"],
-      edges: ["e_LOOP_RISKS","e_RISKS_DIL","e_PART_VETO","e_COLOC_YES","e_VETO_YES","e_WITHHELD_STATE","e_MISSING_CARD"]
+      steps: ["LOAD","VOTING","CATVIEW","D_HOLD","LOOP","K1","K2","RISKS","DILUTION","THEME","LAG","PART","D_LIVE","D_COLOC","D_VETO","WITHHELD","D_STATE","MISSING_CC","CALLCARD"],
+      edges: ["e_LOAD_VOTING","e_VOTING_CAT","e_CAT_HOLD","e_HOLD_NO","e_LOOP_K1","e_LOOP_K2","e_LOOP_RISKS","e_RISKS_DIL","e_LOOP_THEME","e_THEME_LAG","e_LAG_PART","e_PART_LIVE","e_PART_VETO","e_LIVE_YES","e_COLOC_YES","e_VETO_YES","e_WITHHELD_STATE","e_STATE_MISSING","e_MISSING_CARD"]
     },
     {
       id: "flip_dearm",
@@ -611,8 +618,8 @@ window.FLOWCHART_DATA = {
       tone: "drop",
       dot: "red",
       summary: "A member armed on a flip insider buy and a momentum-only breakout (entry grade flip). Two sessions later its close falls back below the 8-day base: `breakdown_flip` fires (0.8, `dearm_grade` flip, after the arm date) and de-arms it. Alone on the card, the card is Warming with the fast-breakdown copy, a signal-validity event, not a sell. Had the entry been core, only `breakdown_core` could de-arm it.",
-      steps: ["LOOP","K1","K2","BREAKDOWN","PART","D_LIVE","D_COLOC","D_VETO","D_DEARM","DEARMED","D_STATE","EXPR","CALLCARD"],
-      edges: ["e_LOOP_K1","e_LOOP_K2","e_LOOP_BREAKDOWN","e_PART_LIVE","e_PART_DEARM","e_LIVE_YES","e_COLOC_YES","e_VETO_NO","e_DEARM_YES","e_DEARMED_STATE","e_EXPR_CARD"]
+      steps: ["LOOP","K1","K2","BREAKDOWN","THEME","LAG","PART","D_LIVE","D_COLOC","D_VETO","D_DEARM","DEARMED","D_STATE","GRADES","VERDICT","EXPR","CALLCARD"],
+      edges: ["e_LOOP_K1","e_LOOP_K2","e_LOOP_BREAKDOWN","e_LOOP_THEME","e_THEME_LAG","e_LAG_PART","e_PART_LIVE","e_PART_DEARM","e_LIVE_YES","e_COLOC_YES","e_VETO_NO","e_DEARM_YES","e_DEARMED_STATE","e_STATE_GRADES","e_GRADES_VERDICT","e_VERDICT_EXPR","e_EXPR_CARD"]
     },
     {
       id: "keys_apart",
@@ -629,7 +636,7 @@ window.FLOWCHART_DATA = {
       tone: "good",
       dot: "purple",
       summary: "The user logged a take on one member last week. Whatever the triggers say, the card is Managing, verdict `managing`, no setup strength; the held member's call leads `armed_members` with verdict `managing` and no entry-window flag. The expression says Alpha Deck is monitoring through `exit_by`.",
-      steps: ["LOAD","LOOP","PART","D_STATE","MANAGING","MEMBERS","GRADES","VERDICT","EXPR","CALLCARD"],
+      steps: ["D_STATE","MANAGING","MEMBERS","GRADES","VERDICT","EXPR","CALLCARD"],
       edges: ["e_STATE_MANAGE","e_STATE_MEMBERS","e_STATE_GRADES","e_GRADES_VERDICT","e_VERDICT_EXPR","e_MEMBERS_CARD","e_EXPR_CARD"]
     },
     {
@@ -647,8 +654,8 @@ window.FLOWCHART_DATA = {
       tone: "warn",
       dot: "gray",
       summary: "The card's last trigger, an 18-day flip insider buy, lapsed tonight: the next session is after its window end, so the detector stops emitting it (the assembler's live filter would drop it anyway). No entry trigger is live, so the card is Incubating, verdict `watching`, \"Watching — banked idea, nothing to act on.\"",
-      steps: ["LOOP","K1","PART","D_LIVE","LAPSED","D_STATE","VERDICT","EXPR","CALLCARD"],
-      edges: ["e_LOOP_K1","e_PART_LIVE","e_LIVE_NO","e_VERDICT_EXPR","e_EXPR_CARD"]
+      steps: ["LOOP","K1","THEME","LAG","PART","D_LIVE","LAPSED","D_STATE","GRADES","VERDICT","EXPR","CALLCARD"],
+      edges: ["e_LOOP_K1","e_LOOP_THEME","e_THEME_LAG","e_LAG_PART","e_PART_LIVE","e_LIVE_NO","e_LAPSED_STATE","e_STATE_GRADES","e_GRADES_VERDICT","e_VERDICT_EXPR","e_EXPR_CARD"]
     }
   ],
   dataRows: [
@@ -687,9 +694,9 @@ window.FLOWCHART_DATA = {
     { resp: "Split-night hold", mod: "backend/signals/split_hold.py, domain/split_hold.py", sym: "find_holds, HeldPriceView, identity, notes, hold_for", node: "D_HOLD" },
     { resp: "Registration", mod: "backend/signals/registry.py, signals/__init__.py", sym: "register_detector, registered_detectors", node: "LOOP" },
     { resp: "Key 1 detectors", mod: "backend/signals/insider_conviction.py, catalyst_conviction.py, revenue_acceleration.py, activist_stake.py, corporate_catalyst.py", sym: "score, detect", node: "K1" },
-    { resp: "Key 2 detectors", mod: "backend/signals/volume_breakout.py, breakout_52w.py, laggard.py", sym: "score, detect", node: "K2" },
+    { resp: "Key 2 detectors", mod: "backend/signals/volume_breakout.py, breakout_52w.py", sym: "score, detect", node: "K2" },
     { resp: "Risks and the dilution overhang", mod: "backend/signals/dilution_clock.py, corporate_risk.py, insider_sell.py, share_creep.py, breakdown.py", sym: "overhang_pct, score, core_score, flip_score", node: "RISKS" },
-    { resp: "Theme conviction", mod: "backend/signals/theme_conviction.py", sym: "detect_fact, broadcast, strongest_live_fact", node: "THEME" },
+    { resp: "Thesis-level readers after the loop (not registered detectors)", mod: "backend/signals/theme_conviction.py, laggard.py", sym: "detect_fact, broadcast, strongest_live_fact, detect", node: "THEME" },
     { resp: "Two keys, veto, de-arm, ranking, state, verdict, clocks, expression", mod: "backend/calls/assembler.py", sym: "assemble_call, _is_conviction, _is_confirmation, _is_dearming, rank_members, _member_call, _state, _verdict, _clock, _missing, _expression", node: "PART" },
     { resp: "Grades, setup strength, counter-case", mod: "backend/calls/grading.py, confidence.py, counter_case.py", sym: "call_grade, weaker_grade, confidence, deterministic_counter_case", node: "GRADES" },
     { resp: "Liveness and window ends", mod: "backend/signals/common.py", sym: "entry_signal_is_live, window_end", node: "D_LIVE" },
@@ -701,7 +708,7 @@ window.FLOWCHART_DATA = {
     title: "Call assembly flowchart",
     lead: [
       "How one card's call is assembled from signals, traced from the code: the point-in-time view, the 13 registered detectors run on every voting member, the theme broadcast and the laggard, the two keys, the risk veto and the de-arm, and how the card's state, grades, verdict, `exit_by`, setup strength and counter-case are decided, ending at the returned `CallCard` and the advisory gate. Read this companion beside the interactive chart, [call-assembly.html](./call-assembly.html); the owning docs are `docs/CALL_LOGIC.md` and `docs/DETECTORS.md`.",
-      "In one line: every entry trigger whose window is still live turns a key by its kind; a member arms only when both keys sit on it, no grade-blind risk scoring 0.7 or more sits on it and no breakdown matching its entry grade has fired since it armed; the card is Managing with an open position, Armed when some member is actionable, Warming with any live trigger, else Incubating; and only an Armed card gives the go-signal.",
+      "In one line: every entry trigger whose window is still live turns a key by its kind (`revenue_acceleration` alone by its detector name); a member arms only when both keys sit on it, no grade-blind risk scoring 0.7 or more sits on it and no breakdown matching its entry grade has fired since it armed; the card is Managing with an open position, Armed when some member is actionable, Warming with any live trigger, else Incubating; and only an Armed card gives the go-signal.",
       "Upstream, [price-data.md](./price-data.md) covers the bars. The breakout detectors in detail are [breakout-to-call.md](./breakout-to-call.md). Recording the card and pushing a move are the `record-and-push` chart."
     ],
     dataColumn: "Card field or event",
@@ -710,7 +717,7 @@ window.FLOWCHART_DATA = {
       rows: [
         ["Assembling a card (every card read, the nightly, replay, editions, backtest)", "Machine", "`pipeline.core.assemble_from_pit`; no person or model sets a trigger, grade or state"],
         ["A counting catalyst entry (Key 1 on named members, or the theme conviction)", "The card's user, own workspace", "`docs/CALL_LOGIC.md`, section 3c"],
-        ["Logging a take, pass, close or void (Managing; the gate's record)", "The card's user, own workspace", "`post_decision` in `app/routers/theses.py`"],
+        ["Logging a take, pass, close or void: an open take makes the card Managing, and each row stores the latest recorded call's state and verdict", "The card's user, own workspace", "`post_decision` in `app/routers/theses.py`"],
         ["Changing a dial", "Operator, by PR with a rule-log entry", "`domain/config.py`, `domain/rule_log.py`; the editions cut"]
       ]
     },
