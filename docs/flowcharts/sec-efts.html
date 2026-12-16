@@ -441,7 +441,98 @@ window.FLOWCHART_DATA = {
     { resp: "Vendor share filing search, nightly runner & weekly sweep", mod: "backend/pipeline/vendor_share_filing_search.py, vendor_share_evidence.py, vendor_share_check.py, backend/scripts/daily_cron.sh", sym: "run_filing_search, differing, unsearched, not_searched_reason, run_vendor_share_evidence, main, vendor_share_check_loop", node: "T_VS" },
     { resp: "Vendor filing search store, steward views & Admin/MCP routes", mod: "backend/repositories/vendor_share_repo.py, backend/platform_values/vendor_evidence.py, backend/app/routers/admin_platform_values.py, backend/agent_tools/views/admin/shared_facts.py", sym: "append_filing_search, filing_searches, search_of, load, evidence, filing_hits, disagreements", node: "UI_STEW" },
     { resp: "Display-only & non-consumer architectural guards", mod: "backend/db/bitemporal.py, backend/ingest/edgar/dailyindex.py, backend/tests/replay/test_display_only_tables.py, test_vendor_share_schedule.py", sym: "DISPLAY_ONLY_FACT_TABLES, fetch_daily_index", node: "BOUNDARY" }
-  ]
+  ],
+  doc: {
+    title: "SEC Full-Text Search (EFTS) processing flowchart",
+    lead: [
+      "End-to-end processing of SEC EDGAR Full-Text Search (`https://efts.sec.gov/LATEST/search-index`) across all four consumers in Alpha Deck: Build Studio pre-flight term probing, Build Studio and Workbench discovery enumeration, weekly monthly term-mention counting for Narrative Adoption dashboards, and single-company vendor share-count filing searches for steward evidence. Plain users trigger interactive term probes and discovery jobs inside their own workspace and view Narrative Adoption dashboards; the machine runs weekly term mentions, nightly steward-queue filing searches, and Saturday vendor sweeps through the cron sidecar; the operator runs dry-run or `--apply` backfills and `--filings-only` checks; the steward views vendor filing search hits on Admin screens and the steward MCP tool. EFTS never feeds a call detector, Replay mirror, Editions cut, platform value writer, or whole-market radar (invariants #3, #4, #9, #10, #11). Read this companion alongside [sec-efts.html](./sec-efts.html) and the owning docs (`docs/DISCOVERY.md`, `docs/BUILD_STUDIO.md`, `docs/DATA_SOURCES.md`, `docs/FILINGS.md`, `docs/VENDOR_SHARE_CHECK.md`, `docs/dashboards/narrative-adoption.md`, `docs/CRON_SIDECAR.md`)."
+    ],
+    dataColumn: "Stored target",
+    access: {
+      head: ["Entry point, route, or CLI", "Who", "Enforced by"],
+      rows: [
+        [
+          "`POST /build/blueprint`, `POST /build/commit-blueprint`, `POST /build/theses/{id}/terms/probe`, `POST /build/theses/{id}/discover`",
+          "Anyone signed in (own workspace)",
+          "`require_user`, `get_thesis_or_404`, `_require_discovery_slot` (409 and 429 before allowance), `allowance.charge(\"term_run\")` (blueprint) / `allowance.charge(\"chain_draft\")` (discover; probe is uncounted); plain users never write `security_master` (`steward=user.is_super_admin`)"
+        ],
+        [
+          "`POST /workbench/theses/{id}/draft-chain`",
+          "Anyone signed in (own workspace)",
+          "`require_user`, `require_draft_room` (global 429 before allowance), `allowance.charge(\"chain_draft\")`, `get_thesis_or_404`; response-only in memory (`workbench/draft_jobs.py`) plus `data/draft_runs/` log; plain users overlay identity in memory only"
+        ],
+        [
+          "`GET /dashboards/narrative-adoption/{thesis_id}`, `/dashboards/narrative-adoption/cards`, `/dashboards/forming-quietly`, `/dashboards/theme-leaderboard`",
+          "Anyone signed in (own workspace) or `system` warm-up",
+          "`require_user` + `get_workspace` (`X-Alphadeck-Workspace` honored only for `system` principal)"
+        ],
+        [
+          "`GET /admin/platform-values/...`, `GET /admin/issues` (read-only), and steward `get_shared_facts` MCP tool (vendor filing search hits, degraded discovery reports, cron step status)",
+          "Steward",
+          "`require_super_admin` (`app/main.py`, `app/routers/admin_issues.py`, `tests/app/test_admin_platform_values_vendor_api.py`); plain users never see vendor readings, filing searches, or ops issues"
+        ],
+        [
+          "`python -m pipeline.term_mentions` (`--backfill` / `--weekly`, `--apply`) and cron `term_mentions_loop`",
+          "Operator (CLI) / Machine (weekly cron + boot catch-up)",
+          "Dry run by default (`conn.read_only = True`); `--apply` takes `LOCK_ID_TERM_MENTIONS` (6), yields to nightly window and call-of-record lock 1 (exit 75); cron records `data/cron_steps/term_mentions.json` via `note_step` for Admin Issues and calls `warm_dashboards` on success"
+        ],
+        [
+          "`python -m pipeline.vendor_share_check` (`--apply`, `--filings-only`), nightly `vendor_share_evidence`, and cron `vendor_share_check_loop`",
+          "Operator (CLI) / Machine (nightly last step & weekly cron)",
+          "Dry run by default (`conn.read_only = True`); CLI refuses/stops inside nightly window (exit 75) and ignores superseded audit findings when ranking queue reasons; cron records `data/cron_steps/vendor_share_check.json` via `note_step` for Admin Issues; nightly stops within `RESERVE_S` of `cron_run_timeout_s`; writes `DATA_TENANT_ID` only (`require_write_tenant`)"
+        ]
+      ]
+    },
+    settings: {
+      head: ["Knob", "Owner", "Passed by compose?"],
+      rows: [
+        [
+          "`ALPHADECK_USER_AGENT`, `ALPHADECK_SEC_GLOBAL_RATE_PER_SEC`, `ALPHADECK_CRON_AT`, `ALPHADECK_CRON_RUN_TIMEOUT_S`",
+          "`backend/domain/settings.py`",
+          "Yes (API and cron)"
+        ],
+        [
+          "`ALPHADECK_DISCOVERY_HIT_CAP`, `ALPHADECK_DISCOVERY_BROAD_HIT_CAP`",
+          "`backend/domain/settings.py`",
+          "Yes (API only)"
+        ],
+        [
+          "`ALPHADECK_DISCOVERY_MAX_WORKERS`, `ALPHADECK_DISCOVERY_DEGRADED_RATIO`, `ALPHADECK_EDGAR_RATE_PER_SEC`, `ALPHADECK_HTTP_TIMEOUT_S`, `ALPHADECK_ONBOARD_WINDOW_BEFORE_MIN`, `ALPHADECK_ONBOARD_WINDOW_AFTER_MIN`, `ALPHADECK_DRAFT_JOB_RUNNING_TTL_S`, `ALPHADECK_SEC_ARCHIVES_BASE`",
+          "`backend/domain/settings.py`",
+          "No (Settings defaults only)"
+        ],
+        [
+          "`ALPHADECK_DRAFT_JOBS_MAX_RUNNING`, `ALPHADECK_ALLOWANCE_CHAIN_DRAFT_PER_DAY`, `ALPHADECK_ALLOWANCE_TERM_RUN_PER_DAY`",
+          "`backend/domain/settings.py`",
+          "Yes (API only)"
+        ],
+        [
+          "`ALPHADECK_VENDOR_SHARE_FILING_SEARCH_MAX_NAMES`, `ALPHADECK_VENDOR_SHARE_CHECK_THRESHOLD_PCT`, `ALPHADECK_VENDOR_SHARE_EVIDENCE_MAX_NAMES`, `ALPHADECK_VENDOR_SHARE_EVIDENCE_FRESH_DAYS`",
+          "`backend/domain/settings.py`",
+          "Yes (API and cron)"
+        ],
+        [
+          "`TERM_MENTIONS`, `TERM_MENTIONS_DOW`, `TERM_MENTIONS_AT`, `TERM_MENTIONS_TIMEOUT_S`, `VENDOR_SHARE_CHECK`, `VENDOR_SHARE_CHECK_DOW`, `VENDOR_SHARE_CHECK_AT`, `VENDOR_SHARE_CHECK_TIMEOUT_S`",
+          "`backend/scripts/daily_cron.sh` (host vars `ALPHADECK_TERM_MENTIONS*`, `ALPHADECK_VENDOR_SHARE_CHECK*`)",
+          "Yes (cron only)"
+        ],
+        ["`TERM_MENTIONS_RETRY_S`, `TERM_MENTIONS_RETRIES`", "`backend/scripts/daily_cron.sh`", "No (script defaults)"]
+      ]
+    },
+    limits: [
+      "The global SEC budget (`sec_request_budget`) is scoped per Postgres database; prod and a dev stack running on the same host share an outbound IP without sharing a budget row.",
+      "EFTS full-text enumeration covers US-filing CIKs present in `security_master`; foreign-only and unlisted names are omitted by EFTS and rely on Build Studio's ETF holdings and directed web tail-sweep nets.",
+      "Per-tier hit caps (`discovery_hit_cap`, `discovery_broad_hit_cap`) truncate deep pages on high-volume terms; truncated terms are always surfaced in `capped_terms` rather than hidden.",
+      "Narrative Adoption and the cross-card dashboards sum `fact_term_mentions` counts across a card's SIGNAL terms at read time (so a filing matching two terms counts under both); each stored row marks `filers_sampled=True` whenever neither the `PAGE_SIZE` page-0 slice nor `entity_filter` covers every matching filer.",
+      "`vendor_share_filing_search` issues one page-0 query per `(company, vendor, searched_count)` with no date filter and keeps up to `_PHRASE_HITS_KEPT` newest hits; a hit proves the comma-formatted digits appear in the filing, never that the filing labels them as a share count.",
+      "`POST /build/theses/{id}/terms/probe` bounds each call via `ProbeTermsRequest` in `app/routers/build_studio.py` and `build_thesis_blueprint` caps live probing at `MAX_PROBED_TERMS_PER_LINK` per link, keeping unprobed terms visible in `cut_notes`."
+    ],
+    related: [
+      "- Interactive flowchart: [sec-efts.html](./sec-efts.html)",
+      "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",
+      "- Owning repo docs: `docs/DISCOVERY.md`, `docs/BUILD_STUDIO.md`, `docs/DATA_SOURCES.md`, `docs/FILINGS.md`, `docs/VENDOR_SHARE_CHECK.md`, `docs/dashboards/narrative-adoption.md`, `docs/CRON_SIDECAR.md`, `docs/INVARIANTS.md`"
+    ]
+  }
 };
 </script>
 <script src="./_assets/flowchart.js"></script>

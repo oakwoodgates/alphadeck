@@ -1,5 +1,6 @@
 /* Shared zero-dependency interactive flowchart engine (portable over file:// and http://).
- * Each page sets `window.FLOWCHART_DATA = { meta, overview, stats, stages, nodes, edges, scenarios, dataRows, decisionRows, codeRows }`
+ * Each page sets `window.FLOWCHART_DATA = { meta, overview, stats, stages, nodes, edges, scenarios, dataRows, decisionRows, codeRows, doc }`
+ * (`doc` holds the Markdown-only text; this renderer ignores it, and `scripts/flowcharts.py` writes `<slug>.md` from the whole block)
  * and loads this script via `<script src="./_assets/flowchart.js"></script>`.
  */
 (function () {

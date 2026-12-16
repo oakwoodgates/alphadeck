@@ -555,7 +555,93 @@ window.FLOWCHART_DATA = {
     { resp: "New IPOs read-time filter", mod: "backend/radar/ipos.py", sym: "read_new_ipos, IPO_FORMS, PERIODIC_FORMS", node: "IPO_READ" },
     { resp: "Radar & Fund Launch HTTP routes (read + reversible attach/inbox)", mod: "backend/app/routers/radar.py, backend/app/routers/fund_radar.py", sym: "spac_tape, spac_attach, radar_send_to_inbox, ipo_tape, fund_tape, fund_launches, fund_attach", node: "UI_RADAR" },
     { resp: "Build Studio Discovery Net 2/4 & Thesis Gardener consumers", mod: "backend/workbench/discovery_v2.py, backend/pipeline/gardener.py", sym: "_run_corpus_net, _run_radar_nets, run_gardener", node: "UI_STUDIO" }
-  ]
+  ],
+  doc: {
+    title: "SEC daily index processing flowchart",
+    lead: [
+      "End-to-end processing of the EDGAR daily master filing index (`daily-index/YYYY/QTR#/master.YYYYMMDD.idx`) from scheduled and CLI triggers through finished-day cache freshness rules, stateless pipe parsing, and fan-out across all three codebase consumers: the SPAC Radar (`radar/spac.py`), the Fund Launch Radar (`radar/funds.py`), and the Business-Description Corpus daily delta (`pipeline/business_corpus.py --daily`). One HTTP fetch enumerates every filing accepted across the market on a posted day without touching EFTS full-text search, keeping whole-market radar scans decoupled from recall-sacred discovery (invariant #9). The machine runs the SPAC shell sweep, SPAC Radar, and Fund Launch Radar as fail-open passenger legs at the end of each live nightly pass (also triggered by steward \"Run daily now\" or manual live `pipeline.daily`); the operator runs backfill and corpus CLIs; signed-in users read `/radar` and the Cockpit line and trigger reversible attach or Build Studio inbox actions. Every output here is display or discovery only and never feeds a call detector or LLM decision (invariants #3, #4, #10). Read this companion alongside [daily-index.html](./daily-index.html) and the owning docs (`docs/FUND_RADAR.md`, `docs/DATA_SOURCES.md`, `docs/FEED_LOOP.md`, `docs/CRON_SIDECAR.md`, `docs/FILINGS.md`)."
+    ],
+    dataColumn: "Stored column or target",
+    access: {
+      head: ["Entry point, route, or CLI", "Who", "Enforced by"],
+      rows: [
+        [
+          "Nightly passenger legs (`shell_sweep`, `spac_radar`, `fund_radar`, followed by `audit_submissions`, `platform_extraction`, and `vendor_share_evidence` in `pipeline/daily.py`)",
+          "Machine (cron sidecar), Steward (`POST /admin/run-daily`), or Operator (live `pipeline.daily`)",
+          "`backend/scripts/daily_cron.sh`, `require_super_admin`; fail-open on own connections while Lock ID 1 (`LOCK_ID_CALL_OF_RECORD`) is held; subprocess `sys.modules` guard in `tests/radar/test_fund_match.py::test_the_radar_never_imports_the_call_machinery` and AST guard in `tests/radar/test_shell_sweep.py::test_shell_sweep_cannot_touch_the_call_path_or_the_llm`"
+        ],
+        [
+          "`GET /radar/spac`, `GET /radar/funds`, `GET /radar/ipos`, `GET /radar/lifecycle`, `GET /theses/{thesis_id}/fund-launches`",
+          "Anyone signed in (own workspace)",
+          "`require_user` (`app/main.py`), `get_workspace`, `get_thesis_or_404`; `tests/app/test_workspace_isolation.py`"
+        ],
+        [
+          "`POST /radar/spac/attach`, `/detach`, `POST /radar/send-to-inbox`, `/remove-from-inbox`",
+          "Anyone signed in (own workspace)",
+          "`require_user`, `get_workspace` (`workspace_caps.check` on `POST /radar/spac/attach`); never mutates `security_master`"
+        ],
+        [
+          "`POST /radar/funds/attach`, `/detach`",
+          "Anyone signed in (role-split on master write)",
+          "`require_user`, `silent_conflicts`, `fund_conflicts`, `workspace_caps.check`; plain user limited to existing `instrument_kind='etf'` master rows (404 otherwise), steward may `resolve_etf`"
+        ],
+        [
+          "`python -m pipeline.spac_radar`, `python -m pipeline.fund_radar` (`--since`, `--report`)",
+          "Operator",
+          "Shell access; live by default (`--no-live` cache-only; `--report` read-only); exit 1 on errors"
+        ],
+        [
+          "`python -m pipeline.spac_sweep`",
+          "Operator",
+          "Shell access; cache-only by default (`--live` opt-in); exit 1 when `--live` enriches 0 of >0 attempted"
+        ],
+        [
+          "`python -m pipeline.business_corpus --daily`",
+          "Operator",
+          "Shell access; dry-run by default (`--apply` writes under `DATA_TENANT_ID`, exit 1 on errors); not scheduled by `daily_cron.sh`"
+        ]
+      ]
+    },
+    settings: {
+      head: ["Knob", "Owner", "Passed by compose?"],
+      rows: [
+        ["`ALPHADECK_USER_AGENT`", "`backend/domain/settings.py`", "Yes (API and cron)"],
+        ["`ALPHADECK_SEC_GLOBAL_RATE_PER_SEC`", "`backend/domain/settings.py`", "Yes (API and cron)"],
+        ["`ALPHADECK_MARKET_TZ`", "`backend/domain/settings.py`", "Yes (API and cron)"],
+        ["`ALPHADECK_EMBEDDING_PROVIDER`, `VOYAGE_API_KEY`", "`backend/domain/settings.py`", "Yes (API and cron)"],
+        [
+          "`SLACK_WEBHOOK_URL`",
+          "`backend/domain/settings.py`",
+          "Yes (API and cron; super-admin workspace fallback for SPAC pushes and ops repeat-failure alerts in `_record_passengers`)"
+        ],
+        [
+          "`OPENAI_API_KEY`, `ALPHADECK_EMBEDDING_MODEL`, `ALPHADECK_CRON_STATEMENT_TIMEOUT_S`",
+          "`backend/corpus/embedder.py`, `backend/domain/settings.py`",
+          "No"
+        ],
+        [
+          "`ALPHADECK_SEC_DAILY_INDEX_BASE`, `ALPHADECK_SEC_ARCHIVES_BASE`, `ALPHADECK_SEC_DATA_BASE`, `ALPHADECK_SEC_COMPANY_TICKERS_MF_URL`",
+          "`backend/domain/settings.py`",
+          "No"
+        ],
+        ["`ALPHADECK_EDGAR_RATE_PER_SEC`, `ALPHADECK_HTTP_TIMEOUT_S`", "`backend/domain/settings.py`", "No"]
+      ]
+    },
+    limits: [
+      "An 8-K from a never-seen SPAC shell whose CIK is neither `Blank Checks` in `security_master` nor already in `fact_spac_event` is skipped on demand (whole-market 8-K volume prevents per-8-K submissions lookups); the pre-radar shell sweep and merger-specific `ACCRETE_FORMS` close this gap.",
+      "`fact_spac_match` captures matched terms at scan time (a later card term-set edit does not retroactively re-match stored filings without re-running `pipeline.spac_radar`).",
+      "Neither `company_tickers_mf.json` nor the Nasdaq Trader symbol directories carry historical dates, so `fact_fund_symbol` dates each symbol to the night first observed and a `--since` backfill marks symbols once on the night it runs.",
+      "Nasdaq listing sightings match only symbols already discovered via SEC's ticker file or a filing header, so an out-of-order backfill can date an older listing to the night its ticker first appeared.",
+      "Name-only 1933 Act ETP rows (`S-1`/`F-1` without a `<SERIES>` block) carry `series_id=NULL`, so symbol legs cannot track them automatically to `ticker` or `listed` stages; they surface as `filed` and queue to Build Studio Inbox as `unresolved`.",
+      "`pipeline.business_corpus --daily` is an operator CLI and does not run automatically inside `daily_cron.sh`; off-master CIKs in the daily index are ignored by `--daily` because `security_business_profile` requires a canonical `security_master` foreign key.",
+      "A DA full-submission document exceeding `_MAX_RAW` or `_MAX_TEXT` is truncated before regex matching (marked `truncated=true` on `fact_spac_match` so the cap is visible)."
+    ],
+    related: [
+      "- Interactive flowchart: [daily-index.html](./daily-index.html)",
+      "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",
+      "- Owning repo docs: `docs/FUND_RADAR.md`, `docs/DATA_SOURCES.md`, `docs/FEED_LOOP.md`, `docs/CRON_SIDECAR.md`, `docs/FILINGS.md`, `docs/INVARIANTS.md`"
+    ]
+  }
 };
 </script>
 <script src="./_assets/flowchart.js"></script>

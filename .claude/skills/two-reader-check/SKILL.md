@@ -35,8 +35,8 @@ they differ, a source is wrong, and that source is what gets fixed.
    the doc leaves out. Ask for counts first.
 4. Compare. For each difference, open the code yourself and settle it before you tell anyone. A reader's
    finding you did not check is passed on as "reported, not checked".
-5. Fix every wrong source in one change: the doc, the chart (both the `.md` and the `.html` data), and
-   the docstring. A different agent than the readers makes the fix, and confirms each finding in code
+5. Fix every wrong source in one change: the doc, the chart (its `.html` data, then
+   `python scripts/flowcharts.py --write` regenerates the `.md`), and the docstring. A different agent than the readers makes the fix, and confirms each finding in code
    before changing the text.
 6. Tell the operator the settled answer in plain words first, then what was wrong and where.
 

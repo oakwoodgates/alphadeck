@@ -543,7 +543,72 @@ window.FLOWCHART_DATA = {
     { resp: "Admin Price Feed Repairs panel & steward writes", mod: "backend/app/routers/admin_price_feed.py, admin.py", sym: "price_repairs_out, adopt_successor, set_symbol, acknowledge_unpriceable, mark_limited_history", node: "ADM_PANEL" },
     { resp: "Cockpit data flags & Track Record ended companies", mod: "backend/pipeline/data_flags.py, app/routers/dashboards/track_record.py", sym: "stopped_flag, stop_readings, run_reads, ended_companies", node: "FLAGS_TR" },
     { resp: "Secondary consumers (Gardener, Stale Companies, Succession, SPAC)", mod: "backend/gardener/detectors.py, platform_values/stale.py, ingest/edgar/succession.py, radar/spac.py", sym: "make_form25_checker, detect_lifecycle_events, propose, succession_context, KNOWN_ONLY_FORMS", node: "OTHER_CONS" }
-  ]
+  ],
+  doc: {
+    title: "Form 25 / 25-NSE and Form 15 processing flowchart",
+    lead: [
+      "End-to-end processing of SEC delisting notifications (`25-NSE`, `25`) and deregistration forms (`15-12B`, `15-12G`, plus `15-15D` and `15F-*` for unpriceable evidence and secondary consumers). Unlike signal tapes, these forms are never written into a signal fact table and never feed a `CallCard`. Instead, the machine derives stopped-tape classifications on read during each live nightly pass from already-cached EDGAR submissions JSON, fetches Form 25 documents at most once into the immutable `forms/` cache to verify the delisted security class, excuses expected vendor 404s, and writes the inventory to the cron run artifact. The steward triages open rows on Admin Price Feed Repairs, while users see derived stopped-feed status through Cockpit data flags and Track Record. Read this companion alongside the interactive visual flowchart in [form-25-and-15.html](./form-25-and-15.html) and the owning docs (`docs/FEED_MONITORS.md`, `docs/ADMIN.md`, `docs/DATA_SOURCES.md`, `docs/FILINGS.md`)."
+    ],
+    dataColumn: "Derived or artifact field",
+    access: {
+      head: ["Route, control, or CLI", "Who", "Enforced by"],
+      rows: [
+        [
+          "Nightly stopped-tape classification, Form 25 class read, Massive.com reference, rename probe, artifact write, health page",
+          "Machine (cron sidecar), steward (`POST /admin/run-daily`), or operator (`python -m pipeline.daily`)",
+          "Runs on live passes (`allow_live=True`) inside `pipeline.daily.run_daily_pass`; admin trigger guarded by `require_super_admin`"
+        ],
+        [
+          "`GET /admin/status` (Feed Freshness `_tape_out` incl. plain stale gaps; Price Feed Repairs `price_repairs_out` for closed/renamed/unpriceable)",
+          "Steward",
+          "`require_super_admin` on admin routers (`backend/app/main.py`, pinned by `tests/app/test_auth_gate.py`)"
+        ],
+        [
+          "`/admin/price-feed/{id}/adopt`, `/set-symbol`, `/acknowledge`, `/limited-history`, `/changes/{change_id}/undo`, `/acks/{ack_id}/revoke`, `/limitations/{mark_id}/revoke`",
+          "Steward",
+          "`require_super_admin` (`backend/app/main.py`); append-only tables (`price_symbol_change`, `price_feed_ack`) with exact Undo/Revoke (WB#1)"
+        ],
+        [
+          "Basket removal for deregistered unpriceable names",
+          "User (own workspace) or steward",
+          "Standard basket editor routes (no delete path inside Admin Price Feed Repairs)"
+        ],
+        [
+          "Cockpit `price_feed_stopped` data flag and Track Record `ended_companies`",
+          "Any signed-in user (own workspace)",
+          "`require_user`; display and evaluation read only"
+        ]
+      ]
+    },
+    settings: {
+      head: ["Knob", "Owner", "Passed by compose?"],
+      rows: [
+        ["`ALPHADECK_TAPE_STALE_DAYS`, `ALPHADECK_FUND_SHARES_STALE_DAYS`", "`backend/domain/settings.py`", "No"],
+        [
+          "`ALPHADECK_TAPE_CLOSED_BEFORE_DAYS`, `ALPHADECK_TAPE_CLOSED_AFTER_DAYS`",
+          "`backend/domain/settings.py`",
+          "No"
+        ],
+        ["`ALPHADECK_PRICE_FEED_CROSS_CLASS_ADOPT`", "`backend/domain/settings.py`", "No"],
+        ["`ALPHADECK_MASSIVE_REFERENCE_MAX_NAMES`", "`backend/domain/settings.py`", "Yes"],
+        ["`ALPHADECK_SEC_GLOBAL_RATE_PER_SEC`, `ALPHADECK_USER_AGENT`", "`backend/domain/settings.py`", "Yes"]
+      ]
+    },
+    limits: [
+      "Only `filings.recent` (~1,000 newest filings) on the security's current CIK is walked for delisting and deregistration forms; older `filings.files[]` archive pages and predecessor CIKs are not walked for stopped-tape classification.",
+      "`DELISTING_FORMS` in `classify_stop` includes `25-NSE`, `25`, `15-12B`, and `15-12G`; `15-15D` and foreign-issuer `15F-*` forms are covered by `submissions.DEREGISTRATION_FORMS` (unpriceable evidence, Gardener, Stale Companies), while `ingest/edgar/succession.py` defines its own `EXIT_FORMS` for succession checks.",
+      "Form 25 class parsing (`form25.py`) reads leading phrases per `;`-separated segment. A description that leads with another class and lists common stock after a comma (`\"Warrants, Common Stock\"`), or a company name carrying a class word (`\"Preferred Bank Common Stock\"`), reads `OTHER` (erring toward the loud direction so a genuine close stays visible rather than silencing a gap).",
+      "Because `domain/market_time.py` deliberately has no trading calendar, `tape_stale_days` counts calendar days; a rare two-session market closure adjacent to a weekend can trip a live tape for one night before clearing on the next session.",
+      "A never-priced company (`edge is None`) can never be classified closed by proximity, even with a Form 15 on file: it remains a loud unpriceable row carrying `deregistered` evidence until the steward acknowledges it or removes it in the basket editor.",
+      "The nightly price fetch still executes for closed and acknowledged names (costing one vendor request per name per night) so a relisted security or a vendor that starts serving bars clears itself automatically.",
+      "Cockpit `stopped_flag` borrows today's carried nightly classification only on the live record view (`clock == \"record\"`, never on history views, invariant #1). Track Record `ended_companies` checks `r.closed_at <= asof and r.edge == reads[sid].since` against `flags_reader.run_reads()` without a separate `clock == \"record\"` gate."
+    ],
+    related: [
+      "- Interactive flowchart: [form-25-and-15.html](./form-25-and-15.html)",
+      "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",
+      "- Owning repo docs: `docs/FEED_MONITORS.md`, `docs/ADMIN.md`, `docs/DATA_SOURCES.md`, `docs/FILINGS.md`, `docs/STALE_COMPANIES.md`, `docs/INVARIANTS.md`"
+    ]
+  }
 };
 </script>
 <script src="./_assets/flowchart.js"></script>
