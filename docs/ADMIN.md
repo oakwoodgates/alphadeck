@@ -101,9 +101,11 @@ The first card, from `GET /admin/status`.
   live pass covering each card, with that pass's thresholds. Loud rows, one per security; closed tapes quiet. A plain
   gap is repaired by setting `security_master.price_symbol` ([DATA_SOURCES](DATA_SOURCES.md), "Prices (Yahoo)");
   renamed, never-priced and closed names move to Price feed repairs. Open rows carry `massive_traded` and
-  `massive_ref` ([FEED_MONITORS](FEED_MONITORS.md)).
+  `massive_ref` on the API, but this block draws neither: an open issue for the operator
+  ([FEED_MONITORS](FEED_MONITORS.md), "Massive.com's word on a stale row").
 - **Missing closes:** one quiet line each night; loud only for a close still missing after the next session's pass;
-  never a page and never the verdict. Beside it, `crosscheck` (the Massive.com cross-check).
+  never a page and never the verdict. The status read carries `crosscheck` (the Massive.com cross-check) beside it,
+  but no component draws it: the cross-check's findings are on no Admin page, an open issue for the operator.
 - **Split-basis defects:** loud rows per name and kind, marking those that paged; flaps no reader sees are one
   quiet settled line. They never change the verdict.
 
