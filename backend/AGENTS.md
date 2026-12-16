@@ -53,6 +53,7 @@ Run from `backend/` with this checkout's venv (`bash scripts/ensure-venv.sh` fro
 - **SEC requests share one global budget** (`ingest/sec_budget.py`, held in Postgres, fair-shared by lane; a 429 pauses every process). `ALPHADECK_INGEST_FETCH_CONCURRENCY=1` turns the concurrent fetch off. A declared User-Agent, a polite rate and an aggressive cache are correctness requirements (`docs/DATA_SOURCES.md` "EDGAR etiquette").
 - **A new setting or default changes compose too:** a Setting reaches a container only through its service's `environment:` list, and a compose fallback equals the Settings default (`tests/domain/test_settings.py`).
 - **Never edit an applied migration,** even a comment.
+- **Docstrings and comments are short and current.** Say what the thing is for, the contract the code cannot show (units, what `None` means, what callers rely on, the invariant it protects) and one line of why for a surprising choice. A docstring states only what the body or a test shows. No dates, PR numbers, plan or decision labels, measured results, named companies or a retelling of the body: git holds the history and `docs/flowcharts` holds the flow. `python scripts/check_docstrings.py` enforces it against a baseline that only shrinks; `--same-code <ref>` proves a cleanup changed no code.
 
 ## LLM key
 
