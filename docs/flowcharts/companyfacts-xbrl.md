@@ -8,7 +8,9 @@ platform-value extraction, call composition, dashboards, replay export, and oper
 The machine runs nightly step 1b, nightly platform extraction, and onboarding tail loads; the
 steward triggers on-demand platform extraction and ratifies flagged values; users trigger read-only
 interactive Workbench purity extraction and read calls, dashboards, and data flags; the operator runs
-repair and re-ingest CLIs. Read this companion alongside the interactive visual flowchart in
+repair and re-ingest CLIs. The share counts and cash shown on screen (`fact_shares_outstanding`,
+`fact_cash_burn`) come from a different path, [periodic-filings.md](./periodic-filings.md), and are not call
+inputs; the XBRL numbers that do reach calls are the `fact_fundamentals` rows this chart stores. Read this companion alongside the interactive visual flowchart in
 [companyfacts-xbrl.html](./companyfacts-xbrl.html) and the owning docs (`docs/FILINGS.md`,
 `docs/DATA_SOURCES.md`, `docs/DETECTORS.md`, `docs/EXTRACTOR.md`, `docs/PLATFORM_EXTRACTION.md`).
 
@@ -16,7 +18,7 @@ repair and re-ingest CLIs. Read this companion alongside the interactive visual 
 
 | Piece | Module and symbols |
 |---|---|
-| Nightly step 1b orchestration, failure tracking, and Admin issues | `backend/pipeline/daily.py` (`_refresh_fundamentals`), `backend/pipeline/fundamentals_failures.py` (`record_on_artifact`, `consecutive_failures`, `EVALUATED_KEY`), `backend/pipeline/nightly_issues.py`, `backend/agent_tools/views/admin/status.py` |
+| Nightly step 1b orchestration, failure tracking, and Admin issues | `backend/pipeline/daily.py` (`_refresh_fundamentals`), `backend/pipeline/fundamentals_failures.py` (`pass_outcomes`, `assess`, `histories`, `last_failures`, `newly_missing`, `no_facts`, `FundamentalsPage`, `EVALUATED_KEY`), `backend/pipeline/nightly_issues.py`, `backend/agent_tools/views/admin/status.py` |
 | Concurrent prefetch pool, pass memo, serial writer, CLI | `backend/pipeline/ingest_fundamentals.py` (`ingest_fundamentals_for_securities`, `_prefetch_companyfacts`, `_pull_companyfacts`, `_readers`, `_Settled`, `PassMemo`, `ingest_fundamentals`) |
 | Onboarding tail leg, nightly extraction, and Workbench triggers | `backend/pipeline/onboarding.py` (`TAIL_LEGS`, `_run_leg`, `_extraction_step`), `backend/pipeline/nightly_extraction.py` (`run_nightly_extraction`), `backend/pipeline/extract_values.py`, `backend/app/deps.py` (`get_platform_sec_client`), `backend/app/routers/workbench.py` (`extract_scoring_facts`) |
 | Filing-gated SEC client, negative cache, global budget | `backend/ingest/edgar/client.py` (`EdgarClient`, `_FILING_GATED_PREFIXES`, `RECURRING_CACHE_TTL_S`, `CachedNotFound`, `InvalidBody`, `would_fetch`), `backend/ingest/sec_budget.py` |
@@ -44,11 +46,13 @@ flowchart TD
         PASS_SERIAL["Serial writer: PassMemo + acquire_company_lock + _readers()"]
 
         T_NIGHT --> D_PREF
-        D_PREF -- "Yes (pool)" --> PREF_PLAN -- "outcomes" --> PASS_SERIAL
+        D_PREF -- "Yes (pool)" --> PREF_PLAN
+        PREF_PLAN -- "pool read of due CIKs" --> D_MODE
+        PREF_PLAN -- "outcomes; not-due CIKs" --> PASS_SERIAL
         D_PREF -- "No (serial)" --> PASS_SERIAL
         T_ONB -- "fundamentals (workers=1)" --> PASS_SERIAL
         T_ONB -. "extract_one" .-> D_MODE
-        PASS_SERIAL -- "recurring" --> D_MODE
+        PASS_SERIAL -- "cache-only if pooled, else recurring" --> D_MODE
         T_WB -- "interactive" --> D_MODE
     end
 
@@ -92,8 +96,8 @@ flowchart TD
         CACHE_HIT -.-> SH_PUB
         CACHE_HIT -.-> PV_EXT
         LIN_MERGE -- "USD revenue" --> PARSE_REV -- "rev points" --> DATE_CLK
-        LIN_MERGE -- "shares (if 1:1 proven)" --> PARSE_SH -- "share points" --> DATE_CLK
-        LIN_MERGE -. "share-basis flag" .-> UI_OUT
+        LIN_MERGE -- "current CIK shares; predecessor shares if 1:1 proven" --> PARSE_SH -- "share points" --> DATE_CLK
+        LIN_MERGE -. "held_out (flag derived on read)" .-> UI_OUT
         DATE_CLK --> DB_FUND
     end
 
@@ -154,22 +158,23 @@ flowchart TD
 | Fetch | Recurring filing-gated class | `cache_ttl_s <= RECURRING_CACHE_TTL_S` and key under `companyfacts/` | Enables `companyfacts_due` and `.404` negative cache (`LANE_RECURRING`); interactive clients use 12h TTL (`LANE_INTERACTIVE`) | `RECURRING_CACHE_TTL_S` |
 | Fetch | Disk-only filing gate | Age `>= BACKSTOP_S` (6.5d), OR missing/unreadable submissions index, OR any `XBRL_FORMS` row accepted `> fetched_at - ACCEPTANCE_GRACE_S` (24h) or undatable | DUE triggers live fetch; otherwise serves cached JSON or raises `CachedNotFound` from `.404` | `BACKSTOP_S`, `ACCEPTANCE_GRACE_S`, `XBRL_FORMS` |
 | Fetch | HTTP 404 and `InvalidBody` guard | SEC returns 404, OR 2xx JSON carries top-level `errorType` | 404 writes `<key>.404`, records as `absent` (never a refresh failure; clears earlier `fundamentals_refresh_failed`), and raises; `InvalidBody` raises without caching or incrementing `live_completed` | None |
-| Nightly | Refresh failure tracking and newly missing 404s | Live step 1b failure on 2nd consecutive evaluated as-of, OR company previously clean / holding stored fundamentals returns 404 | Writes `fundamentals_evaluated`, `fundamentals_failures`, `fundamentals_clean`, `fundamentals_absent` on run artifact (lock-busy omitted); pages once on 2nd consecutive failing night (`fundamentals_failed_new`, `fundamentals_thesis_errors_new`, `fundamentals_missing_new`); raises `fundamentals_refresh_failed` or `fundamentals_newly_missing` (`fundamentals_newly_missing` suppressed under a standing permanent Stale decision, restored on reopen) and surfaces on Admin Overview Nightly issues and steward MCP status | Fixed (`pipeline/fundamentals_failures.py`, `pipeline/nightly_issues.py`) |
-| Merge | Predecessor 1:1 share basis and 404 isolation | Independent current-CIK filing agrees on `(concept, end)` across `BASIS_CONCEPTS` with zero disagreements; or predecessor CIK returns 404 | `proven` joins share rows; `differs` or `unproven` holds predecessor share rows out (USD revenue still joins) and raises `predecessor_share_basis` flag; a successor CIK whose predecessor 404s is still read and refreshed | Fixed (invariant #9) |
+| Nightly | Refresh failure tracking and newly missing 404s | Live step 1b failure, OR company previously clean / holding stored fundamentals returns 404 | Writes `fundamentals_evaluated`, `fundamentals_failures`, `fundamentals_clean`, `fundamentals_absent` on run artifact (lock-busy omitted); `fundamentals_refresh_failed` goes up on the first failing night (`last_failures`: the newest live pass that listed the company decides); the Slack page waits for the 2nd consecutive failing as-of and goes out once (`assess`: `fundamentals_failed_new`, `fundamentals_thesis_errors_new`, `fundamentals_missing_new`); a 404 raises `fundamentals_newly_missing` (`fundamentals_newly_missing` suppressed under a standing permanent Stale decision, restored on reopen) and surfaces on Admin Overview Nightly issues and steward MCP status | Fixed (`pipeline/fundamentals_failures.py`, `pipeline/nightly_issues.py`) |
+| Nightly | When a new filing can first change a call | Live pass; the thesis's ingest re-pulled its members' submissions indexes | Step 1b refreshes companyfacts per thesis right after that re-pull and before the thesis's call is assembled, so a new 10-Q can change that night's call if SEC has already added it to companyfacts; otherwise a later pass picks it up | None |
+| Merge | Predecessor 1:1 share basis and 404 isolation | Independent current-CIK filing agrees on `(concept, end)` across `BASIS_CONCEPTS` with zero disagreements; or predecessor CIK returns 404 | The current CIK's share rows always join; `proven` joins the predecessor's share rows; `differs` or `unproven` holds them out (USD revenue still joins) and returns them in `held_out`, raising nothing; the `predecessor_share_basis` flag is derived on read (`pipeline.predecessor_basis.read_bases` over the disk cache); a successor CIK whose predecessor 404s is still read and refreshed | Fixed (invariant #9) |
 | Parse | Current revenue label and 3 screens | Multiple `REVENUE_CONCEPTS` present, OR row matches `fy_total_in_quarter`, `year_in_q4_context`, or `q4_restated_fy_basis` | Selects one current non-dominated label; rejects invalid rows into `ScreenedRow` without storing | `REVENUE_CONCEPTS`, `_SAME_TOTAL_TOL` |
 | Store | Idempotency and label-switch re-parse | Same `(metric_key, period_end, valid_from)` held with equal value vs different revenue value | Equal value skips (0 rows appended); different revenue appends `supersedes` link unless held value appears later under current label | None |
 | Detect | Revenue acceleration inflection | Fresh quarter (`knowable_from - period_end <= max_quarter_age_days`), consecutive QoQ and YoY, `a_prev <= 0 < a_q`, clears acceleration and YoY floors, live window | Emits `ENTRY_TRIGGER` (`Kind.CATALYST`, `CatalystType.EARNINGS`); otherwise declines (`None`) | `CallConfig.revenue_accel_*` |
 | Detect | Share-count creep switch and drip | `share_creep_enabled` on, first fresh ladder concept, every pair `> 0` and `< pair_ceiling_pct`, cumulative `>= cum_min_pct` | Emits `RISK_SIGNAL` (`Kind.DILUTION_RISK`, ungraded sub-veto); otherwise declines (`None`) | `CallConfig.share_creep_*` |
 | Values | Cover share publication and hold | Exact `(shares, as_of)` cover match (refusing `cover_after_filing`); `new_filing` held for `platform_extraction_hold_h` hours | Stamps `filing_accession` and `filing_accepted` on `fact_shares_outstanding`; waits for SEC XBRL lag before background extraction | `Settings.platform_extraction_hold_h` |
-| Call | Computed Key-1 and collapsed dilution haircut | `revenue_acceleration` live; `share_creep` co-live with `dilution_clock` | Key-1 conviction WARMS alone and ARMS with Key-2 breakout; confidence takes one max haircut per `Kind.DILUTION_RISK` | `CallConfig.revenue_accel_key`, `computed_conviction_requires_core_confirmation` |
+| Call | Computed Key-1 and collapsed dilution haircut | `revenue_acceleration` live; `share_creep` co-live with `dilution_clock` | Key-1 conviction WARMS alone and ARMS with a Key-2 breakout (`revenue_accel_key` and the core-confirmation dial can change that; both off by default); confidence takes ONE haircut per `Kind.DILUTION_RISK` (the max score) | `CallConfig.revenue_accel_key`, `computed_conviction_requires_core_confirmation` |
 
 ## Trace scenarios
 
-1. **Nightly 10-Q triggers revenue acceleration:** `T_NIGHT -> D_PREF (Yes) -> PREF_PLAN -> PASS_SERIAL -> D_MODE (Yes) -> GATE (Due) -> SEC_FETCH -> D_HTTP (2xx) -> WRITE_CACHE -> LIN_MERGE -> PARSE_REV -> DATE_CLK -> DB_FUND -> PIT_FK -> DET_REV (Yes) -> SIG_REV -> ASM -> UI_OUT`.
+1. **Nightly 10-Q triggers revenue acceleration:** the pool pulls first, `T_NIGHT -> D_PREF (Yes) -> PREF_PLAN -> D_MODE (Yes) -> GATE (Due) -> SEC_FETCH -> D_HTTP (2xx) -> WRITE_CACHE`; then the serial writer reads that copy through a cache-only client, `PREF_PLAN -> PASS_SERIAL -> D_MODE (No) -> INTER_TTL (Fresh) -> CACHE_HIT -> LIN_MERGE -> PARSE_REV -> DATE_CLK -> DB_FUND -> PIT_FK -> DET_REV (Yes) -> SIG_REV -> ASM -> UI_OUT`.
 2. **Quiet night cache hit triggers share creep:** `T_NIGHT -> D_PREF (Yes) -> PREF_PLAN -> PASS_SERIAL -> D_MODE (Yes) -> GATE (Fresh JSON) -> CACHE_HIT -> LIN_MERGE -> PARSE_SH -> DATE_CLK -> DB_FUND -> PIT_FK -> DET_CREEP (Yes) -> SIG_CREEP -> ASM -> UI_OUT`.
 3. **Known 404 answered from negative cache:** `T_NIGHT -> D_PREF (Yes) -> PREF_PLAN -> PASS_SERIAL -> D_MODE (Yes) -> GATE (Fresh .404) -> NEG_404` (zero SEC requests; `known_absent=True`).
 4. **Live 404 writes `.404` marker:** `T_ONB -> PASS_SERIAL -> D_MODE (Yes) -> GATE (Due / miss) -> SEC_FETCH -> D_HTTP (HTTP 404) -> MARK_404`.
-5. **Successor CIK lineage with held-out share basis:** `T_ONB -> PASS_SERIAL -> D_MODE (Yes) -> GATE (Fresh JSON) -> CACHE_HIT -> LIN_MERGE -> PARSE_REV -> DATE_CLK -> DB_FUND -> UI_OUT`, with `LIN_MERGE` flagging `predecessor_share_basis` on `UI_OUT` while predecessor USD revenue still joins.
+5. **Successor CIK lineage with held-out share basis:** `T_ONB -> PASS_SERIAL -> D_MODE (Yes) -> GATE (Fresh JSON) -> CACHE_HIT -> LIN_MERGE -> PARSE_REV -> DATE_CLK -> DB_FUND -> UI_OUT`, with `LIN_MERGE` holding the predecessor's share rows out (`held_out`) while its USD revenue still joins; `UI_OUT` shows the `predecessor_share_basis` flag, derived on read.
 6. **Recurring platform extraction and cover dating:** `T_ONB -. "extract_one" .-> D_MODE (Yes) -> GATE (Due) -> SEC_FETCH -> D_HTTP (2xx) -> WRITE_CACHE -> PV_EXT` and `SH_PUB -> PV_STORE -> UI_OUT` (interactive Workbench `GET .../extract` is read-only and returns in-memory only).
 7. **Operator date repair and honest detector decline:** `REPAIR -> DB_FUND` and `REPAIR -> SH_PUB -> PV_STORE`, while `DB_FUND -> PIT_FK -> DET_REV (No / stale) -> NOOP_DET` demonstrates stale comparatives declining cleanly.
 
@@ -203,6 +208,9 @@ flowchart TD
 - `share_creep` evaluates only the first concept on its availability ladder that carries a fresh trailing window; a concept-specific anomaly in `shares_out_xbrl` can mask a clean fallback series.
 - `first_knowable_versions` requires exact numeric equality across consecutive versions; a rounding or precision restatement counts as new knowledge at the later filing.
 - Predecessor CIKs are not prefetched on the nightly worker pool; they are fetched serially under the company write lock only after the current CIK succeeds.
+- Step 1b runs only on a live pass, and skips any name whose ingest was blocked by a busy company lock (`lock_busy`) or deferred past the onboarding cap (`onboarding_deferred`); those names wait for a later pass.
+- A share filing already held with a different value is skipped, never superseded; only revenue appends a `supersedes` re-parse (`plan_versions`).
+- `shares_publication` dates a platform share count by the earliest of three disk-only bases (the companyfacts cover row through `count_publication`, the cited filing's inline cover, the cited annual filing's printed cover), so the date can come from a filing other than the companyfacts row this chart reads.
 - `companyfacts_due` scans `filings.recent` only; a newly introduced XBRL form outside `XBRL_FORMS` waits up to `BACKSTOP_S` (6.5 days) to trigger a re-pull.
 
 ## Related

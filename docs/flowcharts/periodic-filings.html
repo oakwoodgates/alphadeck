@@ -20,7 +20,7 @@ window.FLOWCHART_DATA = {
     worldHeight: 2360
   },
   overview: {
-    description: "End-to-end processing of SEC periodic and annual reports (`10-Q`, `10-K`, `20-F`, `40-F`) and inline-XBRL foreign interim reports (tagged `6-K`). Feeds shared platform values (shares outstanding and cash/burn), nightly cache-only share-count auditing, the business-description corpus for Discovery, and the targeted wide-form split fallback. Platform values are display-only and never feed a call detector (invariant #4).",
+    description: "End-to-end processing of SEC periodic and annual reports (`10-Q`, `10-K`, `20-F`, `40-F`) and inline-XBRL foreign interim reports (tagged `6-K`). Feeds shared platform values (shares outstanding and cash/burn), nightly cache-only share-count auditing, the business-description corpus for Discovery, and the targeted wide-form split fallback. The platform values (`fact_shares_outstanding`, `fact_cash_burn`) are display-only: no signal detector can read either table (`signals/base.py::SignalPointInTimeData` exposes neither), and a market-cap tier drawn from them is a slicing dimension only (invariant #4). The same filing's XBRL numbers do reach calls by a separate path: `fact_fundamentals`, read by `share_creep` and `revenue_acceleration` (`./companyfacts-xbrl.html`).",
     invariants: [
       "#1 No lookahead",
       "#3 Deterministic triggers",
@@ -62,7 +62,7 @@ window.FLOWCHART_DATA = {
         "Onboarding step (`pipeline/onboarding.py::_extraction_step`): runs after the queue batch with all company locks released, taking never-extracted live-card names up to `platform_extraction_onboard_max_names`.",
         "Steward 'Extract now' (`POST /admin/platform-values/{id}/extract`, `require_super_admin`): runs `extract_one(..., run_kind='steward')` immediately on any extractable security with a CIK in `security_master` (not only live-card companies), bypassing `due()`.",
         "Operator CLIs: `python -m pipeline.extract_values` (dry-run cost plan by default; `--apply` takes job lock 7 `LOCK_ID_EXTRACTION`, yields to nightly window or active pass, unlocks `backfill_applied`, supports `--rescan awaiting` and `--rescan annual` shares-only) and `python -m pipeline.nightly_extraction --apply` (checks nightly window / active pass without taking lock 7).",
-        "Workbench interactive (`GET /workbench/securities/{id}/extract`): read-only — never calls `extract_one`, `due()`, or `machine.record_extraction` and writes nothing to Postgres. Plain users pass `require_own_security` + `allowance.charge('extract')` and receive purity-only (`extract_purity_for_security`); stewards bypass ownership/allowance checks and receive read-only `extract_with_annual_fallback` plus optional LLM `propose_purity`."
+        "Workbench interactive (`GET /workbench/securities/{id}/extract`): read-only for values — never calls `extract_one`, `due()`, or `machine.record_extraction`; its only write is a plain user's allowance unit (a `user_action_count` row). Plain users pass `require_own_security` + `allowance.charge('extract')` and receive purity-only (`extract_purity_for_security`); stewards bypass ownership/allowance checks and receive read-only `extract_with_annual_fallback` plus optional LLM `propose_purity`."
       ],
       invariants: ["#4 Opinionated on timing", "#12 DATA tenant"],
       code: ["backend/pipeline/audit_submissions.py", "backend/pipeline/nightly_extraction.py", "backend/pipeline/share_audit.py", "backend/pipeline/onboarding.py::_extraction_step", "backend/pipeline/extract_values.py", "backend/app/routers/admin_platform_values.py::extract_now", "backend/app/routers/workbench.py::extract_scoring_facts"]
@@ -236,7 +236,7 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "CB_EMPTY", stage: "S3", kind: "skip", x: 1180, y: 1198, w: 300, h: 84,
-      kicker: "ABSTAIN / EMPTY REASON", title: "Empty or Generative State", sub: "cash-generative | financials-in-exhibit | ambiguous",
+      kicker: "ABSTAIN / EMPTY REASON", title: "Empty or Generative State", sub: "cash-generative | financials-in-exhibit | exhibit-ambiguous | unlocated",
       summary: "Fail-closed non-value outcomes recorded honestly with a distinct `runway_empty_reason` or `empty_reason` so nothing is fabricated.",
       details: [
         "`cash-generative`: positive operating cash flow (runway does not apply).",
@@ -252,7 +252,7 @@ window.FLOWCHART_DATA = {
     {
       id: "D_TIER", stage: "S4", kind: "decision", x: 540, y: 1442, w: 440, h: 84,
       kicker: "DECISION · PLAN TIER", title: "Plan Tier & Annual Auto Rule", sub: "machine.plan() · annual_shares_auto_eligible (pre-lock)",
-      summary: "Maps each value type (shares, cash/burn) to `auto`, `flag`, or `nothing` before taking the company write lock. `flag` and `nothing` route straight to the candidate queue; `auto` enters the locked action gate where split-basis `settle()` runs.",
+      summary: "Maps each value type (shares, cash/burn) to `auto`, `flag`, or `nothing` before taking the company write lock. Under the company lock, split-basis `settle()` runs on every share-count reading, FLAG included, before the flag/auto branch; `flag` and `nothing` then go to the candidate queue, and `auto` enters the action gate.",
       details: [
         "Ignores any LLM `estimate_source` (invariant #3; `machine.py` imports nothing from `llm`).",
         "Annual share-count rule (`annual_shares_auto_eligible`): promotes an `annual-cover` FLAG share count to `auto` ONLY when `statements-agree` is present, all other flags are in `{annual-cover, stale-cover}`, ADS status is `None` or (`known` with `ads_ratio >= 1`; fractional ADS ratios carry `ads_ratio=None` and `ads-ratio-fraction`), and `0 <= age_days <= annual_shares_auto_max_age_days` (`event_date <= today`).",
@@ -327,7 +327,7 @@ window.FLOWCHART_DATA = {
       kicker: "STEWARD CURATION · INVARIANT #10", title: "Admin Steward Queue & Stale Tab", sub: "approve · correct (Fix) · dismiss · undo · pin · stale",
       summary: "Super-admin routes (`require_super_admin`) review flagged candidates, user Value Flags, audit findings, vendor share checks, and stale companies under the company write lock.",
       details: [
-        "`platform_values/steward.py`: `approve` (refused if held for basis -> requires Fix), `correct` (Fix; checks `correction_wins` and re-verifies `_verify_shown` before commit), `dismiss`, `undo` (sets aside version, WB#1), `pin` / `unpin`. Approve, Fix, and closing an audit finding (`kept`/`fixed`) require a note of at least `DECISION_NOTE_MIN` characters (`domain/text_types.py`) stored ONLY on `platform_value_decision.reason` (steward-only; Fix never writes the steward note onto the shared fact row's `note`).",
+        "`platform_values/steward.py`: `approve` (refused if held for basis -> requires Fix), `correct` (Fix; checks `correction_wins` and re-verifies `_verify_shown` before commit), `dismiss`, `undo` (sets aside version, WB#1), `pin` / `unpin`. Approve and Fix require a note of at least `DECISION_NOTE_MIN` characters (`domain/text_types.py`) stored ONLY on `platform_value_decision.reason` (steward-only; Fix never writes the steward note onto the shared fact row's `note`). Closing an audit finding (`kept`/`fixed`) needs a note of the same minimum, stored on `value_flag.outcome_note`; `kept` writes no decision row.",
         "Nightly share-count audit (`platform_values/audit.py`, `pipeline/share_audit.py`, `app/routers/admin_share_audit.py`): read-only, cache-only (`live_fetches == 0`, falls back to cached complete submissions via `ingest/edgar/submission.py::submission_documents`) pass writes `data/share_audit/latest.json` (`must_see`, `needs_reader`, `unaudited`; `vendor-gap` 2x Massive.com check). Served via `GET /admin/share-audit`, `GET /admin/share-audit/rows`, `POST /admin/share-audit/raise` (refused in nightly window / active pass / stale / old code), and steward `get_shared_facts` MCP tool. Migration `0241` keys open audit findings per `fact_id` so superseded findings stay visible in a quiet fold without blocking new findings.",
         "Steward writes stamp `ratified_by=<steward email>`, never overwrite history, and enforce ADS pairing, currency/investment bounds, and split-basis guards. Admin company and cash pages distinguish missing market caps (`unknown` vs. `withheld`).",
         "`platform_values/stale.py`: proposes `deregistered` (Form 15/15F) or `delisted` (Form 25/25-NSE) from `fact_filing_index` for counts past `shares_max_age_days`; steward decides `keep`, `withhold` (hides from live meters only, never past views), `successor`, or `reopen`."
@@ -421,7 +421,7 @@ window.FLOWCHART_DATA = {
 
     // Stage 4
     { id: "e_TIER_ACT", from: "D_TIER", to: "D_ACT", label: "AUTO / annual-agree", labelPos: [848, 1569], pts: [[760, 1526], [760, 1612]] },
-    { id: "e_TIER_CAND", from: "D_TIER", to: "CAND_Q", label: "FLAG / nothing", labelPos: [1160, 1484], pts: [[980, 1484], [1315, 1484], [1315, 1612]] },
+    { id: "e_TIER_CAND", from: "D_TIER", to: "CAND_Q", label: "FLAG / nothing (basis settled first)", labelPos: [1160, 1484], pts: [[980, 1484], [1315, 1484], [1315, 1612]] },
     { id: "e_ACT_SKIP", from: "D_ACT", to: "SKIP_WR", label: "skip (on file / older)", labelPos: [468, 1654], pts: [[570, 1654], [366, 1654]] },
     { id: "e_ACT_CAND", from: "D_ACT", to: "CAND_Q", label: "pinned / held / no-basis", labelPos: [1050, 1654], pts: [[950, 1654], [1150, 1654]] },
     { id: "e_ACT_DB", from: "D_ACT", to: "DB_PV", label: "apply (auto)", labelPos: [824, 1756], pts: [[760, 1696], [760, 1790]] },
@@ -435,8 +435,10 @@ window.FLOWCHART_DATA = {
     { id: "e_DB_UI", from: "DB_PV", to: "UI_WB", label: "live user_view", labelPos: [560, 1958], pts: [[660, 1882], [660, 1958], [460, 1958], [460, 2060]] },
     { id: "e_DB_REPLAY", from: "DB_PV", to: "REPLAY", label: "public clock / export", labelPos: [960, 1958], pts: [[840, 1882], [840, 1958], [1080, 1958], [1080, 2060]] },
     { id: "e_UI_STEW", from: "UI_WB", to: "STEW", dashed: true, label: "value flag", labelPos: [1315, 1940], pts: [[716, 2096], [798, 2096], [798, 1982], [1315, 1982], [1315, 1882]] },
-    { id: "e_FDOM_CORP", from: "F_DOM", to: "CORPUS", dashed: true, label: "forms/ primary doc", labelPos: [110, 1348], pts: [[120, 540], [30, 540], [30, 2252], [96, 2252]] },
-    { id: "e_FANN_SPLT", from: "F_ANN", to: "SPLITS", dashed: true, label: "WIDE_FORMS primary", labelPos: [1460, 1966], pts: [[1440, 540], [1562, 540], [1562, 2252], [1480, 2252]] }
+    { id: "e_FDOM_CORP", from: "F_DOM", to: "CORPUS", dashed: true, label: "10-K (corpus CLI)", labelPos: [110, 1348], pts: [[120, 540], [30, 540], [30, 2252], [96, 2252]] },
+    { id: "e_FANN_SPLT", from: "F_ANN", to: "SPLITS", dashed: true, label: "20-F / 40-F (split CLI)", labelPos: [1460, 1966], pts: [[1440, 540], [1562, 540], [1562, 2252], [1480, 2252]] },
+    { id: "e_FANN_CORP", from: "F_ANN", to: "CORPUS", dashed: true, label: "20-F / 40-F (corpus CLI)", labelPos: [700, 2190], pts: [[1440, 552], [1552, 552], [1552, 2190], [406, 2190], [406, 2210]] },
+    { id: "e_FDOM_SPLT", from: "F_DOM", to: "SPLITS", dashed: true, label: "10-Q / 10-K (split CLI)", labelPos: [1000, 2172], pts: [[120, 540], [30, 540], [30, 2172], [1180, 2172], [1180, 2210]] }
   ],
   scenarios: [
     {
@@ -498,9 +500,9 @@ window.FLOWCHART_DATA = {
       name: "Secondary: Corpus & Wide Splits",
       tone: "good",
       dot: "blue",
-      summary: "Independent of `G1`/`LIN`/`D_PATH`, the same immutable `forms/` primary documents (domestic and foreign) power two secondary pipelines: `corpus/extract_sections.py` extracts 10-K Item 1 / 20-F Item 4 / segment chunks for Discovery embeddings, and `backfill_splits.py` checks `WIDE_FORMS` primary docs to confirm unmatched Massive.com splits.",
+      summary: "Independent of `G1`/`LIN`/`D_PATH`, two operator CLIs make their own reads of the same form families through the `forms/` cache: `python -m pipeline.business_corpus` (`corpus/extract_sections.py`) extracts 10-K Item 1 / 20-F Item 4 / 40-F Business Overview / S-1 and F-1 / segment chunks for Discovery embeddings, and `python -m pipeline.backfill_splits` reads 10-Q, 10-K, 20-F and 40-F primary documents among the `WIDE_FORMS` to confirm unmatched Massive.com splits.",
       steps: ["F_DOM", "F_ANN", "CORPUS", "SPLITS"],
-      edges: ["e_FDOM_CORP", "e_FANN_SPLT"]
+      edges: ["e_FDOM_CORP", "e_FANN_CORP", "e_FDOM_SPLT", "e_FANN_SPLT"]
     }
   ],
   dataRows: [
@@ -516,7 +518,8 @@ window.FLOWCHART_DATA = {
     { src: "Deliberately excluded / never auto-sourced", raw: "LLM purity/value guesses (`estimate_source`), untagged press-release 6-Ks, generic long-term investments", col: "(ignored by machine writer)", note: "Invariant #3: `machine.py` imports nothing from `llm` and ignores any fact carrying `estimate_source`.", node: "D_TIER", ignored: true }
   ],
   decisionRows: [
-    { stage: "Select", name: "Due gate & companyfacts hold", cond: "New periodic or tagged 6-K public < `hold_h` hours, ETF, or `retry_max` unattended errors", out: "Skip this run (`held`, `waiting`, `up to date`); steward clicks exempt from `retry_max`", dial: "Settings.platform_extraction_hold_h, platform_extraction_retry_max", node: "G1" },
+    { stage: "Select", name: "Due gate & companyfacts hold", cond: "New periodic or tagged 6-K public < `hold_h` hours, ETF, or `retry_max` unattended errors", out: "Skip this run (`held`, `waiting`, `up to date`); a steward's failed clicks do not count toward the cap", dial: "Settings.platform_extraction_hold_h, platform_extraction_retry_max", node: "G1" },
+    { stage: "Select", name: "Company with no CIK", cond: "Company carries no CIK", out: "`due()` does not check the CIK; then `extract_one` skips it before any fetch and still appends a `skipped` attempt row (`no CIK`)", dial: "—", node: "SKIP_DUE" },
     { stage: "Select", name: "Backfill unlock gate", cond: "Company has never been extracted and no `done` backfill attempt exists", out: "Withhold `never` companies from nightly and onboarding until backfill runs once", dial: "platform_values.extraction.backfill_applied", node: "G1" },
     { stage: "Select", name: "Predecessor CIK fallback", cond: "Current CIK has no 10-Q/10-K/20-F/40-F; confirmed predecessor does", out: "Read newest predecessor CIK; force every AUTO candidate to FLAG (`predecessor-filing`)", dial: "Fixed (invariant #10)", node: "LIN" },
     { stage: "Select", name: "Domestic vs annual path", cond: "Newest periodic filing by public time (`_public_at`) is 20-F or 40-F (or none)", out: "Route to annual path (`annual_facts_for_security`), tolerating companyfacts 404", dial: "Fixed (invariant #1)", node: "D_PATH" },
@@ -526,14 +529,15 @@ window.FLOWCHART_DATA = {
     { stage: "Cash", name: "Domestic cash & burn AUTO guards", cond: "Reconciled cash on `period_end`, burn span within quarter window ending on `period_end`, no `possible-one-time`", out: "Emit `Tier.AUTO`; any breach or missing input (`None`) emits `Tier.FLAG`", dial: "ExtractorConfig.quarterly_span_*, one_time_line_fraction, investments_reconcile_tolerance", node: "CB_GUARD" },
     { stage: "Cash", name: "Annual exhibit resolution", cond: "Primary 20-F/40-F lacks cash + OCF row signature", out: "Scan up to `exhibit_scan_max` EX-99 docs; >1 match stops chain (`exhibit-ambiguous`)", dial: "ExtractorConfig.exhibit_scan_max", node: "CB_ANN" },
     { stage: "Store", name: "Annual share-count auto rule", cond: "`annual-cover` share count has `statements-agree`, only annual flags, ADS `None` or `known` with `ads_ratio >= 1`, `0 <= age <= cap`", out: "Promote to `auto` plan; annual cash/burn never auto-applies", dial: "ExtractorConfig.annual_shares_auto_max_age_days", node: "D_TIER" },
-    { stage: "Store", name: "Split-basis settle hold", cond: "Live split sits after count date with no settled basis, or split not yet in force (`settle()` under company lock)", out: "Hold as `FLAG` (`count-basis-open` / `count-basis-unread`); `p.held == 'auto'` skips `already_on_file`/`older` before queuing; Approve refused until steward Fix", dial: "Fixed (platform_values.basis)", node: "D_ACT" },
-    { stage: "Store", name: "Machine action & pin protection", cond: "`(security_id, fact_type)` is `pinned`, filing `already_on_file` (incl. set-aside), `older_than_on_file`, or `after_today`", out: "Queue `pinned` candidate or skip write; shares and cash/burn pin independently and never overwrite a standing steward decision", dial: "Fixed (invariant #10)", node: "D_ACT" },
-    { stage: "Steward", name: "Mandatory decision note & isolation", cond: "Steward clicks Approve, Fix (`correct`), or closes an audit finding (`kept`/`fixed`) on shares or cash/burn", out: "Requires note >= `DECISION_NOTE_MIN` chars stored only on `platform_value_decision.reason` (steward-only); Fix never copies note onto shared fact row", dial: "DECISION_NOTE_MIN (domain/text_types.py)", node: "STEW" },
+    { stage: "Store", name: "Split-basis settle hold", cond: "Live split sits after count date with no settled basis, or split not yet in force (`settle()` under company lock, on every share-count reading, FLAG included, before the flag/auto branch)", out: "Hold as `FLAG` (`count-basis-open` / `count-basis-unread`); `p.held == 'auto'` skips `already_on_file`/`older` before queuing; a FLAG reading can come out with an open basis, and steward Approve is then refused (`no_basis`) until a Fix names the basis", dial: "Fixed (platform_values.basis)", node: "D_ACT" },
+    { stage: "Store", name: "Machine action & pin protection", cond: "`(security_id, fact_type)` is `pinned`, filing `already_on_file` (incl. set-aside), `older_than_on_file`, or `after_today`", out: "Queue `pinned` candidate or skip write; shares and cash/burn pin independently; otherwise a strictly newer filing the machine settles replaces a steward-verified value unless that company's fact type is pinned (`machine_action` rule 5)", dial: "Fixed (invariant #10)", node: "D_ACT" },
+    { stage: "Store", name: "Candidate dedup", cond: "Reading repeats the company's newest candidate for that fact type, or matches a flagged reading a steward already decided (approve, Fix or dismiss)", out: "Not queued again; an undone decision decides nothing, so its reading queues again (WB#1)", dial: "—", node: "CAND_Q" },
+    { stage: "Steward", name: "Mandatory decision note & isolation", cond: "Steward clicks Approve or Fix (`correct`) on shares or cash/burn, or closes an audit finding (`kept`/`fixed`)", out: "Approve and Fix require a note >= `DECISION_NOTE_MIN` chars stored only on `platform_value_decision.reason` (steward-only); Fix never copies note onto shared fact row. Closing an audit finding needs a note of the same minimum, stored on `value_flag.outcome_note`; `kept` writes no decision row, `fixed` names the Fix decision", dial: "DECISION_NOTE_MIN (domain/text_types.py)", node: "STEW" },
     { stage: "Audit", name: "Nightly share-count audit & cache warm", cond: "Standing share count re-checked cache-only (`live_fetches == 0`) with complete-submission fallback (`audit_submissions` warms missing `.txt`)", out: "Classifies loud values into `must_see` (incl. `vendor-gap`), `needs_reader`, `quiet`; writes `data/share_audit/latest.json`; open findings key per `fact_id` (`0241`)", dial: "SHARE_AUDIT, SHARE_AUDIT_TIMEOUT_S, MAX_FETCHES_PER_NIGHT, VENDOR_GAP_FACTOR", node: "STEW" }
   ],
   codeRows: [
     { resp: "Due gate, work list, rescans & per-company runner", mod: "backend/platform_values/extraction.py", sym: "due, inputs_key, work_list, rescan_list, annual_rescan_list, extract_one, run_extraction", node: "G1" },
-    { resp: "Nightly legs (submission warm, extraction), onboarding & CLI", mod: "backend/pipeline/audit_submissions.py, nightly_extraction.py, onboarding.py, extract_values.py", sym: "run_audit_submissions, run_nightly_extraction, _extraction_step, run, plan_company", node: "T1" },
+    { resp: "Nightly legs (submission warm, extraction), onboarding & CLI", mod: "backend/pipeline/audit_submissions.py, nightly_extraction.py, onboarding.py, extract_values.py", sym: "audit_submissions.run, run_nightly_extraction, _extraction_step, run, plan_company", node: "T1" },
     { resp: "Domestic 10-Q/10-K extractor, lineage & purity", mod: "backend/ingest/edgar/extract.py", sym: "extract_with_annual_fallback, extract_for_security, _shares, _cash_burn, lineage_filer, from_predecessor, extract_purity_for_security", node: "SH_DOM" },
     { resp: "Inline XBRL, class economics, cover dates & statements", mod: "backend/ingest/edgar/inline_xbrl.py, class_economics.py, cover_dates.py, cover_statements.py", sym: "read_cover, eps_share_base, weigh, date_cover, cross_check, decide", node: "SH_DOM" },
     { resp: "Annual 20-F/40-F shares, ADS ratio & tagged 6-K", mod: "backend/ingest/edgar/annual_shares.py, ads_ratio.py, interim_6k.py, share_age.py", sym: "extract_annual_shares, with_interim, read_changes, fetch_interim, apply_age_limit", node: "SH_ANN" },
