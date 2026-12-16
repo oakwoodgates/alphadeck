@@ -1,40 +1,10 @@
-"""Business-type resolution — WHAT a company DOES, derived on read from stored identity.
+"""Business-type resolution: what a company does, derived on read from stored identity.
 
-The MONITOR taxonomy (Business-Type M1): the master's raw ``sector`` (EDGAR ``sicDescription``,
-stored verbatim) rolls up to a two-level characterization — a ``BusinessType`` LEAF ("miner",
-"utilities", …) and its ``BusinessSupersector`` ("materials", "energy_utilities", …) — plus the
-royalty/streaming OVERLAY (a company-NAME tell: UROY/RPRX-class royalty houses sit in unrelated SIC
-buckets, so SIC alone cannot see them). The cockpit watches the basket through it ("are the
-utilities moving?").
-
-DERIVE-ON-READ by design (the ``securities/origin.py`` ladder's shape): no computed label is stored
-on the master — the stored row keeps the raw evidence (``sector``), and the classification can be
-re-tuned with zero re-enrich. The ONE stored exception is the operator's per-security re-tag
-(``security_master.business_type``, migration 0033 — the ``price_symbol`` store-on-diff idiom),
-which is passed in here as ``override`` and always wins.
-
-THE DATA IS NOT IN THIS MODULE. The maps live beside it as operator-editable files (the
-``llm/prompts/*.md`` pattern — see README.md in this folder):
-
-- ``sic_map.csv``          — SIC description -> leaf (all live strings, grouped + commented)
-- ``supersectors.csv``     — leaf -> super-sector (must be TOTAL over ``BusinessType``)
-- ``royalty_patterns.txt`` — the overlay's company-name regexes
-- ``overrides.csv``        — string-/ticker-level preference exceptions (e.g. ERII)
-- ``runway_not_meaningful.csv`` — the SIC strings and tickers a runway means nothing for (V2 C1:
-  banks, brokers, exchanges, insurers, asset managers, lenders, fund trusts, SPACs); ``runway_applies``
-
-This module LOADS + VALIDATES them at import: an unknown leaf/super, a duplicate key, or a gap in
-the super map raises immediately (fail LOUD on drift — a broken data file must never resolve
-quietly). Precedence: DB override > ticker override > SIC-string override > the SIC map > ``OTHER``
-(sector present but unmapped — the visible tail, #9) > ``None`` (no sector — unclassified, the
-honest abstain; the same hedged honesty as the origin chip).
-
-Machine-derived SURFACE identity, never a fact (#3 governs numbers, not identity strings): never
-enters a fact_* table, never feeds a number on a call card, never a call input, and NOT a display
-signal (those live in ``signals/display/``) — this module is pure and imports nothing from the call
-path. It TAGS, never filters (#9): every name still surfaces; the operator's re-tag is the decision
-(#10 — the map recommends, the operator can overrule per name).
-"""
+The master's raw ``sector`` (EDGAR ``sicDescription``) rolls up to a ``BusinessType`` leaf and its
+``BusinessSupersector``, plus a royalty overlay from company-name patterns. The maps are
+operator-editable files beside this module, validated at import: drift raises. Precedence: the
+stored re-tag > ticker override > SIC-string override > the SIC map > ``OTHER`` > ``None`` (no
+sector). It tags, never filters, and is never a call input."""
 
 from __future__ import annotations
 
@@ -208,16 +178,11 @@ RUNWAY_NA_TICKERS, RUNWAY_NA_SICS = load_runway_not_meaningful(
 
 
 def runway_applies(*, sector: str | None, ticker: str | None, instrument_kind: str | None) -> bool:
-    """THE RUNWAY RULE (V2 C1): does a runway (cash divided by quarterly burn) mean anything for this company?
-    ``False`` for a fund (``instrument_kind == "etf"``), a ticker listed in ``runway_not_meaningful.csv`` or a
-    company whose SIC description (``sector``) is listed there: a bank, insurer, broker, exchange, asset manager,
-    lender or fund trust, whose operating cash flow moves with customer money, loans or fund flows, or a SPAC,
-    whose cash in trust cannot fund operations. ``True``
-    otherwise, including when nothing is known (no SIC, an unmapped string): runway applies by default, so
-    nothing disappears by accident. Pure; keyed on the SIC string, never on the business-type leaf (the finance
-    leaf also holds crypto miners, whose runway is real). Every screen that shows a runway asks this one function
-    (the Workbench scoring, the Peer Table, the user's shared-values read); display only, never a call input.
-    """
+    """Does a runway (cash divided by quarterly burn) mean anything for this company? ``False`` for
+    a fund (``instrument_kind == "etf"``) or a ticker or SIC description listed in
+    ``runway_not_meaningful.csv``; ``True`` otherwise, including when nothing is known. Keyed on the
+    SIC string, never the business-type leaf (the finance leaf also holds crypto miners). Display
+    only, never a call input."""
     if instrument_kind == "etf":
         return False
     if ticker and ticker.strip().upper() in RUNWAY_NA_TICKERS:
@@ -242,13 +207,10 @@ def resolve_business_type(
     ticker: str | None = None,
     override: str | None = None,
 ) -> BusinessTypeRead:
-    """The pure resolution. ``sector``/``name``/``ticker`` are the master row's stored identity;
-    ``override`` is the operator's stored per-security re-tag (0033) and always wins. No I/O, no
-    inference beyond the loaded maps — mapped, visibly ``OTHER``, or an honest ``None``.
-
-    The royalty overlay derives from the NAME patterns or a royalty-by-SIC string, never from the
-    leaf and never overridable (operator ruling: derive-only in v1) — measured over the full live
-    master: 32 hits, all genuine royalty/streaming houses, zero false positives."""
+    """The pure resolution over the master row's stored ``sector``, ``name`` and ``ticker``;
+    ``override`` is the operator's stored re-tag and wins when it is a known leaf. The royalty
+    overlay comes from a royalty SIC string or the name patterns, never from the leaf or an
+    override."""
     sec = norm_sic(sector) if sector else ""
     royalty = bool(sec and sec in ROYALTY_SICS) or bool(
         name and any(p.search(name) for p in ROYALTY_PATTERNS)

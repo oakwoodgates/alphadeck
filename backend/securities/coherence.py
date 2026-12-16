@@ -1,16 +1,9 @@
-"""Identity coherence — does a row's SHOWN ticker agree with the security it is BOUND to?
+"""Identity coherence: does a row's shown ticker agree with the security it is bound to?
 
-The misbind class (diagnosed 2026-07-12): EFTS joint-filing display mispairing put one company's label on
-another company's ``security_id`` (KLAC↔LRCX, SIMO↔MXL — merger counterparties), and the unflagged-primary
-master bound arbitrary siblings (ASML→ASMLF, Blaize→its warrant). The parse fix and the primary backfill
-kill the *sources*; this module is the STANDING check that a recurrence — any future path that pairs a
-label with an id — is LOUD, never silent: the promote write-guard and the read-side audit
-(``pipeline.audit_identity``) both classify through here, so shown-vs-bound disagreement has ONE definition.
-
-Display/diagnosis only (#3): a finding is never a fact, never a number, and never mutates anything — the
-caller decides (reject, align, or surface for the operator's pick; #10: the system recommends, the operator
-decides).
-"""
+The standing check that a path pairing a label with the wrong id is loud, never silent: the promote
+write-guard and the read-side audit (``pipeline.audit_identity``) both classify through here, so
+shown-vs-bound disagreement has one definition. Diagnosis only: a finding mutates nothing; the
+caller decides."""
 
 from __future__ import annotations
 
@@ -65,16 +58,11 @@ def classify_members(
     *,
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> list[CoherenceFinding]:
-    """Classify ``(shown_ticker, security_id)`` pairs against THIS tenant's master, order-preserving.
-
-    Per pair: no id → UNBOUND; id without a master row → MISSING_ROW; no shown ticker, or shown equals the
-    bound row's ticker → OK; the shown ticker is the bound row's FORMER ticker (the company-list refresh
-    renamed it in place, ``security_ticker_history``) → RENAMED (the same row under an old label —
-    alignable). Otherwise the shown ticker is looked up across the master: any row carrying it with the SAME
-    CIK as the bound row → SIBLING (right company, different line — alignable); rows carrying it under only
-    OTHER CIKs → CROSS_COMPANY (the misbind class — never silently acceptable); carried by no current row at
-    all → LABEL_DRIFT (a label nothing current answers to). Batch reads (three queries), read-only, judges
-    nothing it can't show (#6: the finding carries both identities)."""
+    """Classify ``(shown_ticker, security_id)`` pairs against this tenant's master,
+    order-preserving: UNBOUND (no id), MISSING_ROW, OK (no shown ticker, or it matches), RENAMED (a
+    former ticker of the row), SIBLING (same CIK, another line), CROSS_COMPANY (only other CIKs
+    carry it) or LABEL_DRIFT (no current row carries it). Read-only; each finding carries both
+    identities."""
     sids = [sid for _, sid in pairs if sid is not None]
     secs = master.get_many(conn, sids, tenant_id=tenant_id)
     shown_set = {t.strip().upper() for t, sid in pairs if t and sid is not None}

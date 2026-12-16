@@ -1,23 +1,10 @@
-"""Multi-net Link Discovery & Single Filing-Grounded Synthesis (Build Studio).
+"""Multi-net link discovery and single filing-grounded synthesis (Build Studio).
 
-Orchestrates five recall-sacred discovery nets, deterministic 3-tier funnel stratification (zero silent drops,
-Invariant #9), parallel identity enrichment + cached web tail-sweep, and a single batched filing-grounded LLM
-synthesis pass over Tier 1 and Tier 2 candidates:
-
-1. **Net 1 — Link-Scoped EFTS**: upgraded ``ingest.edgar.fulltext.discover`` carrying operating/non-operating
-   hit counts, forms, latest filing date, and up to 3 sample SEC filing links per CIK.
-2. **Net 2 — Local SEC Business Corpus Hybrid Search**: queries ``corpus.search.hybrid_search`` over Item 1 /
-   Item 4 / Segment chunks (fail-open when the corpus module or table is empty).
-3. **Net 3 — ETF N-PORT Holdings**: resolves attached thematic ETFs via ``fund_tickers`` + ``nport`` +
-   OpenFIGI + ``etf_overlap`` (fail-open per ETF).
-4. **Net 4 — SPAC & Fund Radar Matches**: reads persisted SPAC DA matches and fund launches (fail-open).
-5. **Net 5 — Parallel Identity Enrichment + Cached Tail-Sweep**: runs EDGAR submissions identity reads and
-   the directed web tail-sweep concurrently via ``ThreadPoolExecutor(max_workers=2)`` without sharing a
-   database connection across threads.
-
-Nothing is auto-placed into live voting or written to ``fact_revenue_mix``: every returned payload lands in
-``state='inbox'`` (or ``state='unresolved'`` for unbound foreign/private names — Invariant #11).
-"""
+Five recall-sacred discovery nets (link-scoped EFTS, the local SEC business corpus, ETF N-PORT
+holdings, SPAC and fund radar matches, identity enrichment with the cached tail-sweep), a
+deterministic tier stratification that never drops a name (invariant #9), and one batched
+filing-grounded LLM synthesis over Tier 1 and Tier 2. Nothing is auto-placed: every payload lands in
+``state='inbox'``, or ``'unresolved'`` for an unbound name (invariant #11)."""
 
 from __future__ import annotations
 
@@ -92,9 +79,10 @@ _TAIL_NO_TICKER_RE = re.compile(
     r"^(?:no\s+us\s+ticker|no\s+ticker|n/a|private|delisted|unlisted|foreign[\s-]+only)\b",
     re.IGNORECASE,
 )
-# Exchange labels that mean a US-tradeable symbol: only these bind by exact ticker against the master. A symbol
-# under another exchange (``TSX: ABC``) is a different market's symbol: binding it to a US row of the same
-# symbol would guess an identity (#11), so it stays unresolved with its listing kept as evidence.
+# Exchange labels that mean a US-tradeable symbol: only these bind by exact ticker against the
+# master. A symbol under another exchange (``TSX: ABC``) is a different market's symbol: binding it
+# to a US row of the same symbol would guess an identity (invariant #11), so it stays unresolved
+# with its listing kept as evidence.
 _US_EXCHANGES = frozenset(
     {
         "NASDAQ",
@@ -177,15 +165,9 @@ def is_etf_or_etp(
     sector: str | None,
     discovery_sources: Iterable[str],
 ) -> bool:
-    """Return True for ETFs, spot crypto/commodity ETPs, and 1933 Act commodity grantor trusts.
-
-    - ``instrument_kind == "etf"`` (enum or string, case-insensitive), OR
-    - ``"fund_radar"`` is the sole discovery source, OR
-    - ``company_name`` matches ``\\bETF\\b`` (case-insensitive), OR
-    - ``sector == "Commodity Contracts Brokers & Dealers"`` AND ``company_name`` ends with
-      ``Trust`` or ``Fund`` (catches 1933 Act grantor trusts such as SPDR Gold Trust / Franklin
-      Ethereum Trust without catching REITs whose sector is ``Real Estate Investment Trusts``).
-    """
+    """True for ETFs, spot crypto/commodity ETPs and commodity grantor trusts: ``instrument_kind``
+    is ``etf``, ``fund_radar`` is the sole discovery source, the name matches ``ETF`` as a word, or
+    the sector is ``Commodity Contracts Brokers & Dealers`` and the name ends with Trust or Fund."""
     kind_val = (
         instrument_kind.value if hasattr(instrument_kind, "value") else str(instrument_kind or "")
     )
@@ -246,16 +228,10 @@ def _parse_iso_date(val: date | str | None) -> date | None:
 
 
 def stratify_tier(candidate_signals: CandidateSignals | Mapping[str, Any]) -> int:
-    """Deterministically stratify one candidate into Tier 1, Tier 2, or Tier 3 (NEVER drops).
-
-    - **Tier 1 (Core Business):** matched in ``corpus_fts``/``corpus_semantic`` (``item1``/``segment``), OR
-      ``operating_hits >= 2`` on SIGNAL terms, OR ``etf_holdings`` overlap.
-    - **Tier 2 (Operating Mention / New Entrant):** ``operating_hits >= 1`` (SIGNAL or BROAD with an operating
-      filing), OR ``spac_radar`` / ``tail_sweep`` / recent IPO (``S-1``/``F-1``).
-    - **Tier 3 (Peripheral / Noise — collapsed, never dropped):** ETFs/ETPs/commodity grantor trusts
-      (``is_etf_or_etp``), blank-check shells without a DA, stale EFTS-only mentions (>24 months before
-      ``market_today()``), or non-operating-only forms (``424B2``/``497``/``N-PORT``/``13F``/``DEF 14A``).
-    """
+    """Stratify one candidate into Tier 1 (core business: corpus Item 1 / segment, two or more
+    operating SIGNAL hits, or ETF holdings), Tier 2 (an operating mention or a new entrant) or Tier
+    3 (peripheral, collapsed: ETFs, shells without a DA, stale EFTS-only mentions, non-operating
+    forms). Never drops."""
     if isinstance(candidate_signals, Mapping):
         sig = CandidateSignals(
             discovery_sources=candidate_signals.get("discovery_sources", ()),
@@ -339,19 +315,8 @@ def stratify_tier(candidate_signals: CandidateSignals | Mapping[str, Any]) -> in
 
 
 def classify_inbox_sub_tier(candidate_signals: CandidateSignals) -> SubTier:
-    """Classify one Inbox candidate into the deterministic 8-tier decision matrix (``1a``..``3c``).
-
-    See ``docs/BUILD_STUDIO.md`` ("Inbox decision matrix") for the full specification:
-    - ``1a``: Core Pure-Plays (Item 1/Segment corpus, >=2 op hits on SIGNAL, or 2+ nets; LLM agrees; <$25B)
-    - ``1b``: Large-Cap / Context Proxies (same strong evidence + LLM agrees; market_cap >= $25B)
-    - ``2a``: Verify — Broad & Early-Signal Winners (BROAD-only, SIGNAL=1, ETF-only, New IPO, SPAC DA,
-              tail-sweep; LLM agrees)
-    - ``2b``: Conflict — Signal Hit, LLM Disagrees (SIGNAL / ETF / corpus / >=2 BROAD op hit, off_thesis=True,
-              not a junk-tell collision)
-    - ``3a``: ETFs & Funds (including spot crypto/commodity ETPs and 1933 Act commodity grantor trusts)
-    - ``3b``: Shells, Stale (>24m) & Uninvestable (Blank Checks no DA, inactive listing, no ticker)
-    - ``3c``: Noise & Collisions (BROAD-only + LLM disagrees, non-operating boilerplate, off-thesis + junk tell)
-    """
+    """Classify one Inbox candidate into the deterministic 8-tier matrix (``1a``..``3c``); the full
+    specification is ``docs/BUILD_STUDIO.md``, "Inbox decision matrix"."""
     sig = candidate_signals
     sources = {str(s).lower() for s in sig.discovery_sources}
     sections = {str(s).lower() for s in sig.corpus_sections}
@@ -952,9 +917,9 @@ def _run_radar_nets(
 
 @dataclass(frozen=True)
 class _TailEntry:
-    """One company line of the tail-sweep. ``ticker`` binds by exact match against the master (#11); ``listing``
-    is a no-ticker marker or a non-US listing kept as evidence; ``raw`` is set (clipped) when the line did not
-    parse, so a person can read what the model wrote."""
+    """One company line of the tail-sweep. ``ticker`` binds by exact match against the master
+    (invariant #11); ``listing`` is a no-ticker marker or a non-US listing kept as evidence; ``raw``
+    is set (clipped) when the line did not parse."""
 
     name: str
     ticker: str | None
@@ -964,12 +929,10 @@ class _TailEntry:
 
 
 def _parse_ticker_spec(content: str) -> tuple[str | None, str | None] | None:
-    """Read one parenthetical as a ticker spec: ``(ticker, listing)``, or ``None`` when it is not one.
-
-    ``(ACMB)``, ``(NASDAQ: ACMB)``, ``(NYSE:ACMB)``, ``(ACMB, NASDAQ)`` and ``(OTC: XXXXF)`` give a bindable
-    ticker; a no-ticker marker (``PRIVATE``, ``DELISTED``, ``NO US TICKER``) gives ``(None, marker)``; a symbol
-    under a non-US exchange (``TSX: ABC``) gives ``(None, "TSX: ABC")``. Several specs split by ``;`` or `` / ``
-    (or ``,`` between two ``EXCHANGE: TICKER`` pairs) prefer the first US-bindable one."""
+    """Read one parenthetical as a ticker spec, ``(ticker, listing)``, or ``None`` when it is not
+    one. A bare or US-exchange ticker binds; a no-ticker marker gives ``(None, marker)``; a non-US
+    exchange symbol gives ``(None, "TSX: ABC")``. Of several specs, the first US-bindable one wins.
+    """
     text = content.strip()
     if not text:
         return None
@@ -1012,15 +975,10 @@ def _clean_tail_name(text: str) -> str:
 
 
 def _parse_tail_line(body: str, raw: str) -> _TailEntry:
-    """One bullet's body -> an entry. The role separator is the first dash or colon OUTSIDE parentheses.
-
-    - The LAST recognized parenthetical BEFORE the separator is the ticker (or marker or listing); earlier ones stay
-      part of the name (``Acme (UK) Ltd (ACMB)``, ``Acme Robotics (AI) (ACMB)``). A security-type label beside
-      another ticker (``Acme (ACMB) (ADR)``) is dropped from the choice and from the name, so it never binds (#11).
-    - With none before it, a no-ticker marker AFTER the separator still reads (``Name — role (PRIVATE)``); a
-      ticker-shaped parenthetical only after it could be another company named in the role, so the line stays
-      unread (unresolved, raw kept) rather than bind a guess.
-    - Anything else is unread: a cleaned name, no ticker, the raw line kept."""
+    """One bullet's body -> an entry. The role separator is the first dash or colon outside
+    parentheses; the last recognized parenthetical before it is the ticker (a security-type label
+    beside another ticker never binds, invariant #11). With none before it, only a no-ticker marker
+    after it reads; anything else is unread: a cleaned name, no ticker, the raw line kept."""
     parens = list(_TAIL_PAREN_RE.finditer(body))
     masked = _TAIL_PAREN_RE.sub(lambda m: "\0" * len(m.group(0)), body)
     sep = _TAIL_SEP_RE.search(masked)
@@ -1065,12 +1023,10 @@ def _parse_tail_line(body: str, raw: str) -> _TailEntry:
 
 
 def _parse_tail_sweep_lines(synthesis: str | None) -> tuple[list[_TailEntry], list[str]]:
-    """Extract the company lines of a tail-sweep synthesis, and the raw lines of the KEPT entries that did not
-    parse (so the count equals the entries that carry one).
-
-    A bullet line is a company line (``_parse_tail_line``). One that does not parse is NEVER skipped: it becomes an
-    entry with a cleaned name, no ticker and its raw line (#9). Non-bullet lines (headings, prose) are ignored.
-    Entries dedup by ticker, else by name, case-insensitively."""
+    """Extract the company lines of a tail-sweep synthesis, and the raw lines of the kept entries
+    that did not parse. An unparsed bullet is never skipped: it becomes an entry with a cleaned
+    name, no ticker and its raw line (invariant #9). Entries dedup by ticker, else name,
+    case-insensitively."""
     if not synthesis or not synthesis.strip():
         return [], []
     out: list[_TailEntry] = []
@@ -1417,7 +1373,8 @@ def run_multinet_discovery(
     else:
         report.enriched_count = len(fetched_identities)
 
-    # Resolve tail-sweep names strictly via exact ticker allowlist (Invariant #11 — never fuzzy bind).
+    # Resolve tail-sweep names strictly via exact ticker allowlist (invariant #11: never fuzzy
+    # bind).
     if tail_sweep.synthesis:
         tail_entries, _ = _parse_tail_sweep_lines(tail_sweep.synthesis)
         carried: list[str] = []  # the unread lines, one per unresolved row that carries it

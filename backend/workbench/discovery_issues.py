@@ -1,22 +1,9 @@
-"""Degraded discovery runs for the steward's issue log (``db/ops_issue.py``, area ``discovery``), decided here.
+"""Degraded discovery runs for the steward's issue log (``db/ops_issue.py``, area ``discovery``).
 
-A chain draft (``app/routers/workbench.py``) and a Build Studio discovery (``app/routers/build_studio.py``) already
-name every recall-loss mode on their own run report (docs/DISCOVERY.md "The run report", docs/BUILD_STUDIO.md). When
-the run's final state is stored, the caller hands that report here, and a run with any gap is ONE report: the user
-who ran it (their id) and what kind of gap, with its counts. A clean run reports nothing.
-
-PRIVACY (invariant 12; the workspace is one user's private tenant): the message is built from integers and fixed
-words ONLY. Never a card or thesis name, a thesis id, a term, a seed, a company, a sweep line or a ticker; the
-report's term lists are COUNTED, never read. The subject is one of the two fixed run names the registry declares.
-
-What counts as a gap: search pages that still failed after the retry, terms that hit their cap, a tail-sweep that
-was cut off, failed or did not run because another run held it (``skipped`` is a chosen or keyless state, never a
-gap), sweep lines the parser could not read, a model batch that failed or was cut off (thesis-fit lines, the
-organize call, grounding). Empty terms are an answer, not a gap. A run that FAILED on too many search pages
-(``DiscoveryDegraded``) is its own kind, with its counts.
-
-``ops_issue.report`` only enqueues and never raises; neither does anything here.
-"""
+When a chain draft's or Build Studio discovery's final state is stored, the caller hands its run
+report here; a run with any gap (failed search pages, capped terms, a cut-off or failed tail-sweep,
+unread sweep lines, a failed model batch) is one report. Privacy (invariant #12): the message holds
+integers and fixed words only, never a name, term or ticker. Never raises."""
 
 from __future__ import annotations
 

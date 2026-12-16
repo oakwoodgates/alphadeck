@@ -1,20 +1,10 @@
-"""The steward's DISMISS of a split filing the nightly could not place (migration 0218, framework completion F1-2):
-the append-only log behind the unplaced split filings (``pipeline.split_unplaced``) on the Admin Splits panel.
-The shape and the verbs are ``split_jump_repo``'s, keyed by the filing ``(security_id, accession)`` instead of the
-jump's session.
+"""The steward's dismiss of a split filing the nightly could not place: the append-only log behind
+the unplaced split filings on the Admin Splits panel, keyed by ``(security_id, accession)``.
 
-THE VERBS, each with its visible inverse (WB#1):
-
-- ``dismiss``: the steward says the filing is not a split to list. It leaves the default list and is listed as
-  dismissed (WB#2: hidden, never gone). Refused while a dismissal of that filing stands.
-- ``undo``: the Undo of a standing dismissal. It appends an ``undo`` row naming it; the filing is back on the list.
-
-DISPLAY ONLY. Nothing here is a call input: the split detector, the split list and the split-night hold never read
-this table, and no editions engine source names it. No ``mark_changed``: no dashboard shows unplaced filings.
-The table is DATA scope (``domain.scopes``): every write names the data tenant (``require_write_tenant``) and every
-read names one tenant. Every write is append-only, names its author (``operator:*``) and runs under a per-filing
-advisory lock (two clicks serialize). The caller owns the transaction.
-"""
+``dismiss`` (refused while one stands) hides the filing from the default list (WB#2); ``undo``
+appends a row naming it (WB#1). Display only, never a call input. DATA scope; every write is
+append-only, names its author and runs under a per-filing advisory lock. The caller owns the
+transaction."""
 
 from __future__ import annotations
 

@@ -1,26 +1,10 @@
-"""Basket-overlap classification for an ETF's N-PORT holdings (ETF Sleeve, Slice 2a). PURE — no I/O.
+"""Basket-overlap classification for an ETF's N-PORT holdings. Pure, no I/O.
 
-Partitions the fund's holdings against the operator's world into exactly three buckets:
-- ``held``       — matched to a master row that IS in this thesis's basket (the ETF confirms a pick);
-- ``available``  — matched to a master row NOT in the basket (an includable discovery candidate —
-                   the include *button* is Slice 2b; here it is display);
-- ``unresolved`` — no master match. SHOWN, never dropped (#9): a surfaced holding is prunable by the
-                   operator, a dropped one is invisible. With the measured identifier coverage (some
-                   filers put no ticker on any equity holding), this bucket legitimately DOMINATES for
-                   some funds until the CUSIP→ticker upgrade (2b) — honest sparsity, not a bug.
-
-The match key is the holding's EFFECTIVE ticker — its N-PORT ``ticker`` identifier when the filer
-stamped one, else its CUSIP resolved to a US ticker via OpenFIGI (``figi.map_cusip``, passed in as
-``cusip_tickers`` — the caller does the I/O; this stays pure). The CUSIP leg is what makes the overlap
-resolve at all: most filers stamp NO ticker on equity holdings (measured: SMH/URA/LIT all 0; only
-ARK-style filers do), but a CUSIP rides essentially every US-line holding. Both keys are EXACT
-identifier maps (INVARIANT #11 — never a fuzzy name-guess), and the match target is the master's
-ticker map — NEVER the master ``cusip`` column (effectively always NULL: a CUSIP join silently returns
-nothing — the #9 trap the plan pins).
-
-Display/context only: nothing here writes, nothing reaches ``calls/`` (#4/#6 — a holding never fires,
-arms, or vetoes anything).
-"""
+Each holding lands in exactly one bucket: ``held`` (a master row in this basket), ``available`` (a
+master row not in it) or ``unresolved`` (no match, shown, never dropped: invariant #9). The match
+key is the holding's N-PORT ticker, else its CUSIP resolved by OpenFIGI (``cusip_tickers``, the
+caller's I/O); both are exact identifier maps (invariant #11), matched against the master's ticker
+map, never its ``cusip`` column. Display only."""
 
 from __future__ import annotations
 
@@ -65,15 +49,10 @@ def classify(
     basket_sids: set[UUID],
     cusip_tickers: Mapping[str, str] | None = None,
 ) -> OverlapResult:
-    """Place every holding in EXACTLY ONE bucket — the #9 recall bound is structural (asserted below:
-    the buckets always sum to the input; nothing can be silently dropped).
-
-    ``master_ids`` is ticker→security_id (``master.ids_for_tickers`` — already upper-keyed);
-    ``basket_sids`` the thesis's bound member ids; ``cusip_tickers`` the OpenFIGI CUSIP→US-ticker
-    crosswalk for holdings the filer left ticker-less (the caller batch-resolves; omitted/empty keeps
-    2a's ticker-only behavior). A holding with neither key — or whose CUSIP OpenFIGI can't place —
-    lands in ``unresolved``: visible, prunable, honest.
-    """
+    """Place every holding in exactly one bucket (asserted: the buckets sum to the input).
+    ``master_ids`` is ticker -> security_id; ``basket_sids`` the thesis's member ids;
+    ``cusip_tickers`` the CUSIP -> US ticker crosswalk for ticker-less holdings. A holding with no
+    key lands in ``unresolved``."""
     held: list[tuple[Holding, UUID]] = []
     available: list[tuple[Holding, UUID]] = []
     unresolved: list[Holding] = []

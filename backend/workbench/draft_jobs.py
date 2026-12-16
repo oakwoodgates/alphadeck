@@ -1,30 +1,11 @@
-"""In-process job registry for the narrative→chain draft — kick-off → poll, so a multi-minute draft is never a
-held-open request.
+"""In-process job registry for the narrative-to-chain draft: kick off, then poll, so a multi-minute
+draft is never a held-open request.
 
-The draft pipeline (EDGAR discovery + the Opus web-search tail-sweep + Sonnet decompose + narrate) takes
-minutes; held open, it blew past nginx's 300s ``proxy_read_timeout`` — the browser 504'd while the backend kept
-churning (abandoned work billing). So the POST KICKS OFF a job (returns 202 + ``job_id`` immediately) and the FE
-POLLS a status endpoint. The draft LOGIC is unchanged — only the delivery.
-
-This mirrors ``workbench.research_runner`` EXACTLY: a module-level registry + a ``threading.Lock``, an ATOMIC
-check-and-claim (one running job per thesis → ``DraftInFlight`` → HTTP 409), and a ``finally``-release so a
-failed/timed-out job never strands a thesis permanently in-flight. Single-process is authoritative: uvicorn runs
-ONE worker (the ``Dockerfile`` CMD pins an explicit ``--workers 1``) and the job runs in a daemon thread in that
-process, so a module-level dict + a ``threading.Lock`` is correct. The assumption is GUARDED at startup:
-``assert_single_worker`` (below, called from the app lifespan) refuses to boot when ``WEB_CONCURRENCY`` /
-``UVICORN_WORKERS`` asks for >1 — with multiple workers the 409 guard evaporates and polls 404 on the wrong
-worker, SILENTLY. (If >1 worker is ever truly needed, this needs a shared store — a DB-backed ``draft_jobs``
-table — the same caveat as ``research_runner``.)
-
-The result (a ``ChainDraftOut``) lives ONLY in memory and is RESPONSE-ONLY: the draft writes no fact and no
-promote (INVARIANT #11/#3). The one exception is deliberately NOT a fact: a successful job fires the caller's
-``on_success`` hook (the route passes ``write_draft_run_log`` — the write-only run-of-record artifact,
-``workbench/draft_run_log.py``), AFTER the result is published and structurally unable to fail the draft. A
-restart wipes the registry — an in-flight poll then 404s, which the FE shows as a visible "draft was lost"
-failure (never an infinite spinner). The reaper bounds the registry: a finished job is
-dropped after its TTL, and a still-running job past the running TTL is flipped to ``failed`` (the abandoned-job
-backstop — the real cost bound is the Opus client's ``max_retries=0`` + 300s SDK timeout, one bounded pass).
-"""
+An atomic check-and-claim (one running job per thesis, ``DraftInFlight`` -> 409) and a ``finally``
+release. Single-process by design, guarded at startup by ``assert_single_worker``. The result lives
+only in memory and writes no fact; a successful job fires ``on_success`` (the run-of-record
+artifact), fail-open. The reaper drops finished jobs past their TTL and fails running jobs past
+theirs."""
 
 from __future__ import annotations
 
@@ -82,9 +63,8 @@ class DraftInFlight(RuntimeError):
 
 
 class DraftCapReached(RuntimeError):
-    """``Settings.draft_jobs_max_running`` drafts are already running across all theses (security hardening PR 2):
-    each holds a database connection, so a new one waits. The kick-off endpoint maps it to HTTP 429.
-    """
+    """``Settings.draft_jobs_max_running`` drafts are already running across all theses; each holds
+    a database connection, so a new one waits. The kick-off endpoint maps it to HTTP 429."""
 
 
 class DraftError(Exception):
@@ -94,16 +74,11 @@ class DraftError(Exception):
 
 
 def assert_single_worker(env: Mapping[str, str]) -> None:
-    """REFUSE to boot with >1 web worker — the in-process registries (this module + ``research_runner``) are
-    per-process, so at ``--workers>1`` the 409 in-flight guard evaporates and job polls 404 on whichever worker
-    didn't run the draft, SILENTLY. Called from the app lifespan with ``os.environ``.
-
-    Checks the env-driven scaling knobs (``WEB_CONCURRENCY`` — the PaaS convention — and ``UVICORN_WORKERS``);
-    an unparseable value only WARNS (uvicorn ignores it under the Dockerfile's explicit ``--workers 1`` anyway).
-    HONEST LIMITATION: a hand-typed CLI ``--workers 2`` with no env var is invisible here (each worker's
-    lifespan runs but cannot see the flag) — the explicit ``--workers 1`` pinned in the Dockerfile CMD is the
-    production mitigation, and this guard catches the env-driven platforms. Takes a mapping (deploy vars, not
-    an ``ALPHADECK_`` setting) so the check is pure and directly testable."""
+    """Refuse to boot with more than one web worker: the in-process registries (this module and
+    ``research_runner``) are per-process, so the 409 guard and job polls would break silently.
+    Checks ``WEB_CONCURRENCY`` and ``UVICORN_WORKERS`` (an unparseable value warns); a CLI
+    ``--workers`` flag is invisible here, so the Dockerfile pins ``--workers 1``. Takes a mapping so
+    it is pure."""
     for var in ("WEB_CONCURRENCY", "UVICORN_WORKERS"):
         raw = env.get(var)
         if raw is None or not raw.strip():
@@ -178,12 +153,10 @@ def start_draft_job(
     executor: _Executor | None = None,
     on_success: Callable[[DraftJob, Any], None] | None = None,
 ) -> str:
-    """Claim the thesis's draft slot ATOMICALLY and start the job; return its ``job_id``. Raises ``DraftInFlight``
-    if a draft for this thesis is already running, and ``DraftCapReached`` when ``Settings.draft_jobs_max_running``
-    drafts are running across all theses (0 = no cap). ``run`` (the slow pipeline) executes in the executor — a daemon
-    thread in prod, inline under tests — OUTSIDE the lock (the inline executor re-enters ``_run_job`` → ``_lock``,
-    so the executor must never be called while holding it). ``on_success`` is the completed-run hook (see
-    ``_run_job``): called with ``(job, result)`` on a done job only, fail-open."""
+    """Claim the thesis's draft slot atomically and start the job; return its ``job_id``.
+    ``DraftInFlight`` when a draft for this thesis runs; ``DraftCapReached`` at
+    ``Settings.draft_jobs_max_running`` (0 = no cap). ``run`` executes in the executor outside the
+    lock. ``on_success`` is called with ``(job, result)`` on a done job only, fail-open."""
     tid = str(thesis_id)
     job = DraftJob(job_id=uuid4().hex, thesis_id=tid, on_success=on_success)
     with _lock:

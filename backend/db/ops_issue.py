@@ -1,59 +1,9 @@
-"""The steward's ISSUE LOG (migration 0240, ``ops_issue``): "the platform noticed something went wrong".
+"""The steward's issue log (``ops_issue``): "the platform noticed something went wrong".
 
-The rule it serves: every issue the platform notices must be visible to the steward on an Admin page; a log line or
-a Slack line is not enough. A caller that catches a failure it will not raise (a model call, an operator Slack
-post, a scheduled job, a change stamp) also calls ``report``, and the issue is counted here: one row per kind,
-dedupe key and hour, its ``n`` raised by every repeat.
-
-HOW TO CALL IT::
-
-    from db import ops_issue
-
-    ops_issue.report("model_call_failed", subject="decompose", message=type(exc).__name__)
-
-- ``kind`` must be in ``KINDS`` (an unknown kind is logged and dropped).
-- ``message`` and ``subject`` are an exception CLASS NAME or a fixed phrase. NEVER ``str(exc)`` (it can carry a URL,
-  a key or a filing's text) and NEVER free user text: never an email, a password, a hash, a token, a webhook URL,
-  typed sign-in text, a card or thesis name or a discovery term.
-- The writer enforces what it can on top of that discipline: ``message``, ``subject`` and an explicit
-  ``dedupe_key`` are flattened to one line, any URL (and a scheme-less ``hooks.slack.com`` path) becomes ``<url>``,
-  an argon2 hash and any run of 24 or more characters of the hex or base64-url alphabet become ``<redacted>``
-  (unless the run is a plain CamelCase class name, a snake_case identifier or a UUID), then they are cut to ``MESSAGE_MAX`` / ``SUBJECT_MAX`` /
-  ``DEDUPE_KEY_MAX``. A ``subject`` or ``dedupe_key`` containing ``@`` (an email, or typed text) is replaced by
-  None / the default key, and the report is kept. "Plain CamelCase" is letters only, every capital followed by at
-  least one lowercase letter (``IdleInTransactionSessionTimeout``): a url-safe token that merely starts with a
-  capital is never kept. The cost, accepted: a long class name with an acronym or a digit (``HTTPStatusError``
-  past 24 characters) is redacted too.
-- A kind marked ``workspace_sourced`` (it comes from a user's workspace) keeps no ``security_id`` (it is stripped,
-  the report kept: a user beside a company would reveal a basket member), and its ``subject`` must be one of the
-  fixed phrases the registry declares for it (the LLM seam names for the model kinds); anything else becomes None.
-- A ``user_id`` or ``security_id`` the database does not know (a foreign-key violation) is retried once with both
-  ids NULL: a report is never lost to an id.
-
-``report`` NEVER raises and ONLY enqueues (microseconds), so it is safe from any thread and from async code. The
-bounded in-process queue is drained by one lazily started daemon thread on its own connection, so a report never
-joins, commits or disturbs a caller's transaction. ``report_now`` writes synchronously on a short connection of its
-own (one-shot CLIs). ``flush`` drains the queue (tests and process exit; one ``atexit`` hook flushes for at most
-``ATEXIT_FLUSH_S``). A forked child starts with an empty queue, zeroed counters and no thread.
-
-THE PROD GUARD: ``db/session.py`` defaults ``DATABASE_URL`` to the PROD database, so with no ``DATABASE_URL`` in the
-environment nothing is written (a warning at most once a minute instead): a host CLI or script can never write to
-prod by accident. The drain thread checks it again before every connection.
-
-The write is ONE statement, ``INSERT ... ON CONFLICT (kind, dedupe_key, bucket) DO UPDATE SET n = n + 1``: exact
-across processes, bounded at one row per issue per hour. Operational bookkeeping, never a fact (invariant #1 is
-not involved): the counter is updated in place. The nightly prune (``db/housekeeping.py``) calls ``prune``, which
-keeps ``DEFAULT_KEEP_DAYS`` days.
-
-THE SINK: every report passes through the module's sink (``DatabaseSink`` in production). The test suite swaps in a
-``MemorySink`` for every test (``tests/conftest.py``); a test that needs the real table opts back in with the
-``ops_issue_db`` marker.
-
-LAYERING: like ``db/change_stamp.py``, this module imports only psycopg and ``db.session``. Importing it opens no
-connection and starts no thread.
-
-CLI: ``python -m db.ops_issue list [--days 7]`` and ``python -m db.ops_issue prune [--keep-days 30]``.
-"""
+Every issue the platform notices must show on an Admin page. A caller that catches a failure it will
+not raise calls ``report``: one row per kind, dedupe key and hour, its ``n`` raised by every repeat.
+``message`` and ``subject`` are a class name or a fixed phrase, never ``str(exc)`` or user text.
+``report`` never raises and only enqueues. With no ``DATABASE_URL`` nothing is written."""
 
 from __future__ import annotations
 
@@ -672,13 +622,10 @@ def list_recent(
     split_kind: str | None = None,
     split_after: datetime | None = None,
 ) -> list[IssueSummary]:
-    """The issues seen in the last ``days`` (clamped to 1..``max_days``), one per (kind, dedupe_key) across its
-    hourly buckets, newest first. Read-only, on the caller's connection (and transaction).
-
-    With ``split_kind`` and ``split_after`` (the Admin Issues tab's change stamps and the newest finished pass's
-    end), that kind's buckets whose ``last_at`` is after ``split_after`` form their own summary (``after_split``
-    true; counted and dated from those buckets only, read whatever their age within the kept rows), and its older
-    buckets the usual one. Without them the result is exactly the plain read."""
+    """The issues seen in the last ``days`` (clamped to 1..``max_days``), one per (kind, dedupe_key)
+    across its hourly buckets, newest first; read-only. With ``split_kind`` and ``split_after``,
+    that kind's buckets last seen after ``split_after`` form their own summary (``after_split``
+    true)."""
     span = max(1, min(int(days), int(max_days)))
     params = {
         "span": span,

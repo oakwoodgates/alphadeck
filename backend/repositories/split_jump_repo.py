@@ -1,16 +1,10 @@
-"""The operator's DISMISS of an "is this real?" card (migration 0068, 2026-10-24) — the append-only log behind the
-Admin Splits panel's released, unlisted split-shaped jumps (``pipeline.split_jumps``).
+"""The operator's dismiss of an "is this real?" card: the append-only log behind the Admin Splits
+panel's unlisted split-shaped jumps (``pipeline.split_jumps``).
 
-THE VERBS, each with its visible inverse (WB#1):
-
-- ``dismiss`` — the operator says the jump was a REAL MOVE: the card leaves the default list and is listed under
-  the panel's "dismissed" filter (WB#2 — hidden, never gone). Refused while a dismissal of that jump stands.
-- ``undo`` — the Undo of a standing dismissal: appends an ``undo`` row naming it; the card is back on the list.
-
-DISPLAY ONLY. Nothing here is a call input: the split-night hold never reads this table (``signals/split_hold.py``)
-— a dismissal neither lists nor rejects a split, and changes no card. Every write is append-only, names its author
-(``operator:*``), and runs under a per-jump advisory lock (two clicks serialize). The caller owns the transaction.
-"""
+``dismiss`` (the jump was a real move; refused while one stands) hides the card from the default
+list (WB#2); ``undo`` appends a row naming it (WB#1). Display only, never a call input. Every write
+is append-only, names its author and runs under a per-jump advisory lock. The caller owns the
+transaction."""
 
 from __future__ import annotations
 

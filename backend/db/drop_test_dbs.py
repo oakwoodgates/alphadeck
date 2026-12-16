@@ -1,19 +1,10 @@
 """Opt-in cleanup for per-worktree test DBs: drop every IDLE database the test hook derives.
 
-It does not know which worktrees are live: it drops the test database of a deleted worktree AND of a live one
-that is not running tests right now (a live worktree's is created again on its next run). NEVER automatic:
-dropping is a deliberate, operator-run maintenance step (``python -m db.drop_test_dbs``, a sibling of
-``db.migrate``; the ``prune-stale`` skill). A DB currently in use is logged and SKIPPED — this never
-force-terminates a peer worktree's sessions.
-
-WHAT IT MAY DROP is the exact form ``db.testdb.resolve_test_db_name`` derives, and nothing else:
-``alphadeck_test_`` + 8 hex characters, with an optional ``_gw<N>`` worker suffix (``is_derived_test_db``).
-A prefix match is not enough: an old fork named ``testbed`` owns a REAL database ``alphadeck_testbed``. Any
-other name that starts with the prefix (the bare legacy ``alphadeck_test``, a hand-pinned
-``ALPHADECK_TEST_DB`` name such as ``alphadeck_test_<word>``, a fork's) is listed as left alone and is the
-operator's call. Prod's ``alphadeck`` on 5544 cannot fit the form, and ``_drop`` checks the form again on the
-one line that drops. Importing this module has no side effects and opens no connection.
-"""
+Operator-run only (``python -m db.drop_test_dbs``). A database in use is logged and skipped, never
+force-terminated. It may drop only the exact form ``db.testdb.resolve_test_db_name`` derives
+(``is_derived_test_db``: ``alphadeck_test_`` + 8 hex characters, an optional ``_gw<N>`` suffix),
+checked again on the line that drops; any other name with the prefix is listed and left alone.
+Importing it opens no connection."""
 
 from __future__ import annotations
 

@@ -1,36 +1,10 @@
-"""Price-symbol resolution — WHICH vendor symbol a name is priced under, decided deterministically.
+"""Price-symbol resolution: which vendor symbol a name is priced under, decided deterministically.
 
-The OTC price-symbol fix's BRAIN: ``security_master.ticker`` is the SEC's canonical ticker (FDCT), but the
-price vendor indexes the full history under a different symbol (FDCTD: 251 bars vs 16). The suffix rule is
-impossible (FDCT->FDCTD, VREOD->VREOF, CURLD->CURLF), so the symbol is RESOLVED from a Yahoo symbol search,
-never guessed (#3 — the LLM/heuristic never sources a symbol). This module is the PURE decider: it takes the
-raw search payload(s) + pre-probed bar counts and returns a proposal (a symbol + a tier), NO I/O. The I/O
-orchestration (search + history probe) lives in ``ingest/prices/resolve_symbol.py``; the write lives in
-``securities/master.set_price_symbol``. Pure and import-light, like ``origin.py`` / ``filer_coverage.py`` —
-it imports nothing from the ingest or call path, so it is structurally unable to touch a fact or a call.
-
-The selection (all four gates required for AUTO):
-
-1. **quoteType == EQUITY** — a mutualfund (FDCTX) / ETF / index share the ticker's stem but are not the
-   operating equity; filtered out.
-2. **US venue** — Yahoo ranks a foreign listing ABOVE the US one (search "Curaleaf" → ``CURA.TO`` scores
-   higher than ``CURLF``), so NEVER take the top score. A US Yahoo symbol carries no dotted suffix; a foreign
-   venue does (``.TO`` Toronto, ``.CN``/``.NE`` Canada, ``.F``/``.DE``/``.DU``/``.MU``/``.SG`` Germany, …) —
-   rejected.
-3. **exact normalized company-name match** to the master name — the resolution is the SAME issuer's US
-   listing, so its name matches (legal-form suffixes normalized away; descriptive words kept, so two
-   different companies never collapse).
-4. **longer history confirms** — the resolved symbol must return MATERIALLY more bars than the canonical
-   ticker (history confirms the pick; it never SELECTS it — the name/venue filters do the selecting).
-
-Tiers (recall is sacred, #9 — a name is NEVER dropped, only classified):
-
-- **AUTO** — exactly one US-EQUITY exact-name match WITH longer history → adopt it (the #2 self-heal writes it).
-- **FLAG** — candidates exist but are ambiguous (more than one match) or unverified (a lone match without
-  longer history) → surfaced for the operator to ``--adopt``, nothing auto-written.
-- **NONE** — no usable US-EQUITY exact-name quotes (a genuinely-uncovered name like PMBHF) → keep the name,
-  priced under its canonical ticker; the thin-history flag (#1) still marks it starved.
-"""
+The canonical ticker is the SEC's, but the vendor may index the full history under another symbol
+that no suffix rule predicts, so the symbol is resolved from a Yahoo symbol search, never guessed
+(invariant #3). This module is the pure decider over search payloads and pre-probed bar counts
+(``propose_price_symbol``); the I/O lives in ``ingest/prices/resolve_symbol.py``, the write in
+``securities/master.set_price_symbol``."""
 
 from __future__ import annotations
 
@@ -81,19 +55,10 @@ def normalize_company_name(name: str | None) -> str:
 
 
 def shortened_name_queries(name: str | None) -> list[str]:
-    """SHORTENED search queries derived from the master name, in priority order — a RECALL aid only (the
-    match gate is unchanged: candidates are still exact-normalize-matched to the FULL master name). Yahoo's
-    search surfaces the US listing for a shorter query where the full legal name misses it ("Curaleaf
-    Holdings, Inc." finds nothing, but "Curaleaf" cleanly returns CURLF). Preserves original-ish case (the
-    search is case-insensitive; the display casing is kept for readable provenance):
-
-    1. the name with punctuation + trailing legal-form suffixes stripped ("Curaleaf Holdings, Inc." →
-       "Curaleaf Holdings");
-    2. the first two significant tokens ("Curaleaf Holdings");
-    3. the first token ("Curaleaf").
-
-    De-duplicated, blanks dropped. The caller additionally skips any query equal to the ticker or the full
-    name (already searched), so this never re-issues a redundant search."""
+    """Shortened search queries from the master name, in priority order: a recall aid only
+    (candidates still exact-match the full name). The name with punctuation, a leading "The" and
+    trailing legal-form suffixes stripped, its first two tokens, its first token; de-duplicated,
+    blanks dropped."""
     if not name:
         return []
     tokens = re.sub(r"[^A-Za-z0-9 ]+", " ", name).split()
@@ -152,21 +117,10 @@ def propose_price_symbol(
     canonical_bars: int = 0,
     candidate_bars: Mapping[str, int] | None = None,
 ) -> PriceSymbolProposal:
-    """The pure decider. Try each search in PRIORITY ORDER — ticker → full name → each shortened-name
-    search (``extra_searches``, a RECALL aid: "Curaleaf Holdings, Inc." misses, "Curaleaf" finds CURLF) —
-    filtering every result through the SAME strict ``us_equity_name_matches`` gate (US-equity + exact-
-    normalize-match to the FULL master name) and dropping any self-match. The first search that yields a
-    usable match wins; the match CRITERION never loosens (a shorter query only changes which candidates
-    Yahoo returns, not what counts as a match). Then:
-
-    - 0 matches → NONE (keep the name, priced under its canonical ticker — #9).
-    - >1 match → FLAG (ambiguous — the operator picks; two genuine exact-name matches never auto-adopt).
-    - exactly 1 match ``C``:
-        - ``candidate_bars[C] > canonical_bars + _MIN_HISTORY_GAIN`` → AUTO (longer history confirms).
-        - else → FLAG (unverified — a lone match without materially longer history).
-
-    ``canonical_bars`` / ``candidate_bars`` are the pre-probed history depths (``fetch_eod`` bar counts) — the
-    confirmation basis; the orchestration fetches them, this only compares."""
+    """The pure decider. Each search in priority order (ticker, full name, then ``extra_searches``)
+    is filtered through the same ``us_equity_name_matches`` gate, self-matches dropped; the first
+    with a match wins. No match is NONE; several are FLAG; one is AUTO when its bars beat
+    ``canonical_bars`` by more than ``_MIN_HISTORY_GAIN``, else FLAG."""
     tkr = (ticker or "").upper()
     candidate_bars = candidate_bars or {}
 

@@ -1,25 +1,9 @@
-"""The steward's Slack message for a user's FLAG on a platform value (V2 W5b; the W5 plan's Q5, decisions B4 and
-W-c; ``docs/VALUE_FLAGS.md``).
+"""The steward's Slack message for a user's flag on a platform value (``docs/VALUE_FLAGS.md``).
 
-One message per raised flag (none on a withdrawal, a close or a reopen), sent AFTER the row is committed and after
-the user's answer (the route's background task), so Slack never holds a click and never decides it:
-
-    Flag from a user: ACME (Acme Corp), share count
-    Current when flagged: 52,113,000 shares, from the filing, dated 2026-09-30
-    Note: the cover lists two classes; this looks like class A only
-    Open: https://deck.example.com/admin/facts/<security id>
-
-It says "a user": NEVER an email, a user id, a workspace, a card count or a queue rank (the steward reads who on
-the company page, decision B4 (a)); a steward's email in ``ratified_by`` is printed as "verified by the steward". A
-value awaiting the steward prints no number (decision B1 (b)), and a cash value prints none either (its currency
-rule lives on the steward's page). Every interpolated value is flattened with ``one_line`` (the note is cut at its
-default cap; the steward reads the whole note on the page), and the chokepoint (``notify.post_text``) escapes
-``& < >``, so a note cannot ping a channel, link anywhere or forge a line.
-
-Where: the steward's flag webhook (``ALPHADECK_STEWARD_SLACK_WEBHOOK_URL``), else the env webhook
-(``SLACK_WEBHOOK_URL``), else one log line. A 5-second timeout; a failure or an exception is logged without the URL
-(a credential) and never raised.
-"""
+One message per raised flag. It says "a user", never an email, a user id or a workspace. Only a
+share count prints a number, and not while it awaits the steward. Every interpolated value is
+flattened with ``one_line``. Where: ``ALPHADECK_STEWARD_SLACK_WEBHOOK_URL``, else
+``SLACK_WEBHOOK_URL``, else one log line. A failure is logged without the URL and never raised."""
 
 from __future__ import annotations
 

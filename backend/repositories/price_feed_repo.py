@@ -1,38 +1,11 @@
-"""The price-feed REPAIR log (migration 0046, T2 + Q8) — the operator's ratified repairs of a name's price
-feed, each with an EXACT inverse (WB#1).
+"""The price-feed repair log: the operator's repairs of a name's price feed, each with an exact
+inverse (WB#1).
 
-Two append-only tables, two pairs of verbs:
-
-- ``price_symbol_change`` — ``apply_change`` (an Adopt of a verified successor, or a Set of a symbol the
-  operator typed) and ``undo_change``. ``security_master.price_symbol`` is UPDATE-in-place identity with no
-  history of its own (0032), so every change row records the master's PRIOR and NEW values of each column
-  it touched — ``price_symbol``, ``price_symbol_basis``, and (an Adopt that refreshed it) ``name`` — and an
-  undo puts exactly the prior values back, appending an ``undo`` row that names the change it reversed.
-- ``price_feed_ack`` — ``acknowledge`` ("keep this unpriceable name, unpriced") and ``revoke``; and
-  (0056) ``mark_limited_history`` — a KNOWN FEED LIMITATION: "the vendor serves no history for this
-  symbol; its tape builds one bar per night and can never be restated or backfilled" — revoked the same
-  way. The two kinds are distinct ``action`` values, so nothing that reads acknowledgments (the nightly
-  pass's quiet-unpriceable set and expected-404 excuse) can ever pick a limitation up: a limitation quiets
-  NOTHING on the nightly path — a stopped tape on a marked name stays a loud stale row. It is read only by
-  the places that would otherwise be loud SOLELY because the vendor lacks history (the named-bar repair's
-  ``no_vendor_bar``), and by the quiet display note on the name panel.
-
-EXACTNESS RULES (why an undo can be trusted to restore what was there):
-
-1. Every write locks the master row ``FOR UPDATE`` first, so two clicks on one name serialize.
-2. An undo applies only to the security's STANDING change — the newest adopt/set that no undo reverses —
-   and only while the master still holds exactly that change's NEW values. If anything else moved the
-   master since (the ``--adopt`` CLI, the finalize self-heal, a later change), the undo REFUSES
-   (``RepairConflict``) rather than clobber a value it did not write.
-3. The restore writes the stored prior values VERBATIM (``master.restore_price_symbol`` / ``set_name``) —
-   no ticker-coercion, no re-derivation — so ``(price_symbol, price_symbol_basis, name)`` come back
-   byte-for-byte.
-
-Value-free by design (the repository discipline): it stores and returns decisions; it judges nothing. Which
-names are renamed / unpriceable is the tape monitor's (``pipeline/tape_health.py``); whether a symbol is a
-good successor is the probe's (``pipeline/rename_probe.py``) and the operator's. The caller owns the
-transaction (commit after a successful write; roll back on an exception).
-"""
+``price_symbol_change``: ``apply_change`` (an Adopt or a Set) records the master's prior and new
+values of each touched column; ``undo_change`` writes the prior values back verbatim, only for the
+standing change and only while the master still holds its new values. ``price_feed_ack``:
+``acknowledge``, ``mark_limited_history`` and ``revoke``; a limitation quiets nothing on the nightly
+path. Every write locks the master row ``FOR UPDATE``."""
 
 from __future__ import annotations
 
@@ -172,12 +145,10 @@ def apply_change(
     new_name: str | None = None,
     detail: dict[str, Any] | None = None,
 ) -> PriceSymbolChange:
-    """Point one name's price leg at ``symbol`` (an ``adopt`` or a ``set``) through the EXISTING writer
-    ``master.set_price_symbol(basis=...)``, optionally refreshing the master's display ``name``, and record
-    the change with the master's prior + new values (read back after the write, so the row records what is
-    actually stored). ``RepairConflict`` when it would change nothing; ``LookupError`` for an unknown
-    security; ``ValueError`` for an unknown action or a blank symbol/basis. The caller owns the
-    transaction."""
+    """Point one name's price leg at ``symbol`` through ``master.set_price_symbol``, optionally
+    refreshing its display ``name``, and record the master's prior and new values as stored.
+    ``RepairConflict`` when it would change nothing; ``LookupError`` for an unknown security;
+    ``ValueError`` for an unknown action or a blank symbol or basis."""
     if action not in ACTIONS_CHANGE:
         raise ValueError(f"action must be one of {ACTIONS_CHANGE}, got {action!r}")
     if not symbol or not symbol.strip() or not basis.strip():
@@ -237,11 +208,10 @@ def standing_change_for(conn: psycopg.Connection, security_id: UUID) -> PriceSym
 
 
 def undo_change(conn: psycopg.Connection, change_id: UUID, *, basis: str) -> PriceSymbolChange:
-    """Reverse one adopt/set EXACTLY (see the module docstring's rules): restore the prior
-    ``price_symbol`` / ``price_symbol_basis`` (and ``name``, when the change refreshed it) verbatim, and
-    append an ``undo`` row naming the change. ``LookupError`` for an unknown change or an undo row;
-    ``RepairConflict`` when it is already undone, a later change stands, or the master no longer holds its
-    values. The caller owns the transaction."""
+    """Reverse one adopt/set exactly: restore the prior ``price_symbol``, ``price_symbol_basis``
+    (and ``name`` when refreshed) verbatim and append an ``undo`` row. ``LookupError`` for an
+    unknown change; ``RepairConflict`` when already undone, a later change stands, or the master
+    moved."""
     with conn.cursor() as cur:
         cur.execute("SELECT * FROM price_symbol_change WHERE id = %s", (change_id,))
         row = cur.fetchone()
@@ -339,12 +309,9 @@ def mark_limited_history(
     basis: str,
     detail: dict[str, Any] | None = None,
 ) -> tuple[PriceFeedAck, bool]:
-    """Mark one name's price feed with a KNOWN LIMITATION (0056): the vendor serves no history for its
-    symbol, so its tape builds one bar per night and can never be restated or backfilled. Same contract as
-    ``acknowledge`` (idempotent under the master row lock — an active mark is returned with ``False``;
-    ``LookupError`` unknown security; ``ValueError`` blank reason / basis). Whether the vendor really serves
-    no history is the CALLER's evidence (the Admin endpoint's vendor pull, stored in ``detail``); this only
-    records the operator's decision. The caller owns the transaction."""
+    """Mark one name's price feed with a known limitation: the vendor serves no history for its
+    symbol. Same contract as ``acknowledge`` (idempotent: an active mark returns with ``False``;
+    ``LookupError``; ``ValueError``). The vendor evidence is the caller's, in ``detail``."""
     return _decide(
         conn, security_id, ACK_LIMITED_HISTORY, reason=reason, basis=basis, detail=detail
     )
@@ -396,11 +363,9 @@ def revoke(
     basis: str,
     action: str = ACK_ACKNOWLEDGE,
 ) -> PriceFeedAck:
-    """Withdraw one ACTIVE decision row of ``action`` (an acknowledgment by default — the name is loud
-    again from the next pass; or a ``limited_history`` mark — the limitation note goes away) by appending a
-    ``revoke`` row that names it. ``LookupError`` when no active row of that action has that id (unknown,
-    already revoked, a row of the OTHER kind, or itself a revoke) — the DB's trigger + unique index refuse
-    the same shapes a second time. The caller owns the transaction."""
+    """Withdraw one active decision row of ``action`` (an acknowledgment by default, or a
+    ``limited_history`` mark) by appending a ``revoke`` row naming it. ``LookupError`` when no
+    active row of that action has that id."""
     if action not in ACK_DECISIONS:
         raise ValueError(f"action must be one of {ACK_DECISIONS}, got {action!r}")
     if not reason.strip() or not basis.strip():
@@ -444,11 +409,9 @@ _LIMITATION_SQL = """
 
 
 def feed_limitations(conn: psycopg.Connection) -> list[FeedLimitation]:
-    """The Admin "Known feed limitations" list: the NEWEST ``limited_history`` mark per security — its
-    standing mark when one is active (``mark_limited_history`` keeps at most one active, and a new mark is
-    possible only once the last was revoked, so the newest is the standing one), else the last undone one
-    (kept, grayed, so "Mark again" stays one click away — the inverse never vanishes). Active first, then
-    ticker order. Read-only."""
+    """The Admin "Known feed limitations" list: the newest ``limited_history`` mark per security
+    (the standing one, else the last revoked, kept grayed so "Mark again" stays one click away).
+    Active first, then by ticker. Read-only."""
     with conn.cursor() as cur:
         cur.execute(
             f"""SELECT * FROM (

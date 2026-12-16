@@ -1,24 +1,10 @@
-"""The narrative→chain drafter's RESOLVER (Slice 5a) — the exact-membership decider.
+"""The narrative-to-chain drafter's resolver: the exact-membership decider.
 
-S5 (the LLM decomposition, Slice 5b) proposes value-chain segments and the names that sit in them. A
-proposed name is a **discovery suggestion, never a decision** (INVARIANT #11): the model's name/ticker is a
-key, never an id. This module runs every proposed name through THIS tenant's security master and decides:
-
-- **PLACED** — a unique EXACT ticker match OR a unique EXACT name match → the master row's ``security_id``
-  is assigned (auto-place as a drafted member). Exact membership, never a fuzzy judgment.
-- **AMBIGUOUS** — several / partial / token-only matches, OR a ticker/name CONTRADICTION (the exact ticker
-  and the exact name resolve to DIFFERENT rows) → the operator PICKS from the candidates (each shown with
-  ticker + CIK so a homonym is disambiguated by sight). A lone substring match is **deliberately here, not
-  PLACED** — a token overlap is the homonym-trap heuristic ("$48B Oklo Technologies"), and auto-place must
-  never rest on a judgment call. When every exact-name match is a line of ONE company (its common, preferreds,
-  warrants, classes), the pick list puts the common first and labels each line, and the name STAYS AMBIGUOUS:
-  the operator still clicks (``workbench.pick_list``).
-- **ABSENT** — no master row → surfaced as "suggested, not in your universe", never guessed onto a ticker.
-
-It is **read-only** (it never ingests, never writes) and it sources **no number**: a PLACED name is still
-UNSCORED until the operator runs the existing extract→ratify loop on it. The eventual persistence is the
-operator's promote (which re-checks membership — `app/routers/workbench.py`); nothing here touches the spine.
-"""
+A name the LLM decomposition proposes is a discovery suggestion, never a decision (invariant #11).
+Each runs through this tenant's security master: PLACED on a unique exact ticker or exact name
+match; AMBIGUOUS on several, partial or token-only matches or a ticker/name contradiction (the
+operator picks); ABSENT with no master row. Read-only, and it sources no number: a placed name stays
+unscored until the operator ratifies it."""
 
 from __future__ import annotations
 
@@ -164,20 +150,17 @@ class ResolvedPlacement(DomainModel):
     category: str | None = (
         None  # EDGAR filer category (maturity/size tell) — machine-parsed identity, #3
     )
-    # WHERE the name is from — derived on read (``securities.origin.resolve_origin``) from the master's raw
-    # 0028 locator ingredients, set in ``_carry_identity_and_gate`` beside sector/exchange. Display-only
-    # identity like the rest of this block: never a number (#3), never promoted onto a ``BasketMember`` (#11),
-    # never a call input. It TAGS, never filters (#9 — the foreign name stays in the draft; the operator's
-    # existing prune is the decision, #10). ``None`` = unknown → the FE renders NOTHING (honest abstain).
+    # WHERE the name is from: derived on read (``securities.origin.resolve_origin``) from the
+    # master's raw locator ingredients, set in ``_carry_identity_and_gate`` beside sector/exchange.
+    # Display-only identity, never a number, never promoted onto a ``BasketMember``, never a call
+    # input. It TAGS, never filters (invariant #9). ``None`` = unknown: the FE renders nothing.
     origin: str | None = None
-    # WHAT the company DOES — the two-level business type (Business-Type M1), DERIVED ON READ via
-    # ``resolve_business_type`` over the BOUND master row's stored ``sector`` + name + ticker, with the
-    # operator's stored 0033 re-tag winning when present (``_carry_identity_and_gate`` passes it as
-    # ``override``). ``business_type`` is the EFFECTIVE leaf; MONITOR display identity like the block above —
-    # never a number (#3), never promoted onto a ``BasketMember`` (#11), never a call input (#4). ``None`` =
-    # no sector on the bound row (un-enriched → the FE renders NO chip, the honest abstain) or the row is
-    # UNBOUND (AMBIGUOUS / ABSENT — no master identity to derive from). ``BusinessType.OTHER`` (a sector on
-    # file the maps don't cover) DOES render — the visible tail (#9), not a guess.
+    # WHAT the company DOES: the two-level business type, derived on read via
+    # ``resolve_business_type`` over the BOUND master row's stored ``sector`` + name + ticker, with
+    # the operator's stored re-tag winning when present. ``business_type`` is the effective leaf;
+    # display identity, never a call input. ``None`` = no sector on the bound row, or the row is
+    # UNBOUND (AMBIGUOUS / ABSENT). ``BusinessType.OTHER`` (a sector the maps don't cover) DOES
+    # render: the visible tail, not a guess.
     business_type: BusinessType | None = None
     # The royalty/streaming OVERLAY (a company-NAME tell; a SIC-invisible class) — co-exists with the leaf,
     # derive-only. Honest loudness: the FE marks ONLY when True (measured live: 32 of 8,106 names).
@@ -229,25 +212,10 @@ def _carry_identity_and_gate(
     tenant_id: UUID,
     identity: Mapping[UUID, SecurityIdentity] | None = None,
 ) -> None:
-    """Carry machine-parsed IDENTITY (name / sector / exchange / listing status / derived origin) from the
-    master onto each resolved placement (display-only), and apply the STATUS-GATE: a PLACED name whose
-    master row reads ``"inactive"`` (no current listing found in EDGAR) is DOWNGRADED to AMBIGUOUS — never auto-placed — with its
-    own row as the single pick (a frictionless rescue; one click re-places it). ``listing_status`` rides the
-    placement so the FE shows a HEDGED flag, never a hard "delisted" verdict — precision is the operator deleting
-    a visible flag, never a silent drop (#9). DB-only (no network — the resolver stays pure); a placement whose
-    row is un-enriched or absent keeps ``listing_status=None`` (no flag, no gate — the honest fallback).
-
-    BIND-THEN-LABEL the NAME (not just the ticker): every placement that resolved to a master row (any PLACED /
-    VERIFY — i.e. carries a ``security_id``) takes that row's SEC ``name`` for display, replacing the organizer's
-    free-text echo. This is the SINGLE chokepoint over BOTH resolution paths (the EDGAR-CIK match and the
-    off-universe ``_resolve_one``), so the shown name is factual (the SEC master row), deterministic, and current
-    — never a model token. A name with NO single binding (AMBIGUOUS candidates / ABSENT) has no master row here
-    and keeps the proposed name (there is no factual name to use — the operator picks / it's shown-not-placed).
-
-    ``identity`` (a plain user's draft, security hardening PR 1b): submissions-parsed identity per master id, laid
-    over the stored row for THIS response only (``workbench.enrichment.overlay_identity``), so the carry and the
-    status gate read exactly what a stored enrichment would give, and the shared master is never written.
-    """
+    """Carry the master's identity (name, sector, exchange, listing status, origin) onto each
+    resolved placement, display only, and gate: a PLACED name whose row reads ``"inactive"`` is
+    downgraded to AMBIGUOUS with its own row as the single pick. Every placement bound to a master
+    row takes that row's SEC name. ``identity`` overlays parsed identity for this response only."""
     secs = master.get_many(
         conn, [p.security_id for p in placements if p.security_id is not None], tenant_id=tenant_id
     )
@@ -312,31 +280,33 @@ def _resolve_one(
     ticker = (p.ticker or "").strip().upper()
     name = p.name.strip()
 
-    # Two independent EXACT, UNIQUE signals. `ids_for_tickers` is an exact lookup (one row per ticker), so a
-    # ticker hit is unique by construction; a name hit is unique only if exactly one master name equals it
-    # (two rows sharing it — e.g. a dual-class pair — is NOT unique, so by_name stays None → the pick). The
-    # exact-name rows come from their OWN uncapped query, never from the capped substring net below: a cut
-    # there could hide the only exact row, or a second one that makes the name non-unique (S30, #11 / #9).
+    # Two independent EXACT, UNIQUE signals. `ids_for_tickers` is an exact lookup (one row per
+    # ticker), so a ticker hit is unique by construction; a name hit is unique only if exactly one
+    # master name equals it (two rows sharing it, e.g. a dual-class pair, is NOT unique, so by_name
+    # stays None and the operator picks). The exact-name rows come from their OWN uncapped query,
+    # never from the capped substring net below: a cut there could hide the only exact row, or a
+    # second one that makes the name non-unique (invariant #11, invariant #9).
     by_ticker = (
         master.ids_for_tickers(conn, [ticker], tenant_id=tenant_id).get(ticker) if ticker else None
     )
     name_exact = master.exact_name_matches(conn, name, tenant_id=tenant_id)
     by_name = name_exact[0].id if len(name_exact) == 1 else None
 
-    # The pick list when nothing resolves uniquely: every exact-name row first, then the RANKED substring net
-    # (exact ticker, ticker prefix, name-word prefix, other substring), deduped. It orders, never decides — the
-    # operator picks; only the two exact signals above ever place a name. When the exact rows are all lines of
-    # ONE company, ``order_one_company`` puts its common line first and labels each line (S32); it permutes the
-    # list, never adds, drops or cuts a row (#9).
+    # The pick list when nothing resolves uniquely: every exact-name row first, then the RANKED
+    # substring net (exact ticker, ticker prefix, name-word prefix, other substring), deduped. It
+    # orders, never decides: the operator picks; only the two exact signals above ever place a name.
+    # When the exact rows are all lines of ONE company, ``order_one_company`` puts its common line
+    # first and labels each line; it permutes the list, never adds, drops or cuts a row
+    # (invariant #9).
     net = master.search(conn, name, tenant_id=tenant_id, limit=_CANDIDATE_LIMIT, ranked=True)
     exact_ids = {c.id for c in name_exact}
     candidates, kinds, pick_note = order_one_company(
         name_exact, [c for c in net if c.id not in exact_ids]
     )
 
-    # A ticker/name CONTRADICTION (both resolve, to DIFFERENT rows) is not a confident match — choosing one
-    # would be a judgment call (we can't know which the model meant) — so it goes to the operator's pick,
-    # never auto-placed (INVARIANT #11). Surface BOTH rows for the pick.
+    # A ticker/name CONTRADICTION (both resolve, to DIFFERENT rows) is not a confident match:
+    # choosing one would be a judgment call, so it goes to the operator's pick, never auto-placed
+    # (invariant #11). Surface BOTH rows for the pick.
     if by_ticker is not None and by_name is not None and by_ticker != by_name:
         return ResolvedPlacement(
             **base,
@@ -371,15 +341,10 @@ def resolve_placements(
     *,
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> ResolvedChain:
-    """Resolve every proposed name against THIS tenant's master (INVARIANT #11: the model is a discovery NET;
-    exact master membership DECIDES). Read-only — never ingests, never writes, sources no number.
-
-    Per name: a unique EXACT ticker match OR a unique EXACT name match → PLACED with the master row's id
-    (auto-place); if BOTH fire and resolve to DIFFERENT rows, that contradiction → AMBIGUOUS, never
-    auto-placed (choosing one would be a judgment call). Several / partial / token-only matches → AMBIGUOUS
-    (the operator picks; ticker + CIK disambiguate a homonym). No master row → ABSENT. A PLACED name is
-    always drafted, prunable, and UNSCORED until the operator extract→ratifies it.
-    """
+    """Resolve every proposed name against this tenant's master (invariant #11: the model is a
+    discovery net; exact master membership decides). PLACED on a unique exact ticker or name match;
+    AMBIGUOUS when the two resolve to different rows or matches are several, partial or token-only;
+    ABSENT with no master row. Read-only; sources no number."""
     return ResolvedChain(
         segments=[ResolvedSegment(label=s.label, descriptor=s.descriptor) for s in segments],
         placements=[
@@ -429,29 +394,11 @@ def resolve_discovered_chain(
     tenant_id: UUID = DEFAULT_TENANT_ID,
     identity: Mapping[UUID, SecurityIdentity] | None = None,
 ) -> ResolvedChain:
-    """Resolve the organizer's layout against the EDGAR-first discovered universe (the chain reconciler, Slice
-    4a). The deterministic discovery layer OWNS COMPLETENESS; the organizer (LLM) owns only LAYOUT — so:
-
-    - An organizer placement that matches a discovered CIK (exact ticker / name) is PLACED or VERIFY by that
-      CIK's ``security_id`` (the cleanest INVARIANT #11 — CIK-exact membership), carrying the organizer's segment
-      (``prose`` arrives empty since the prose reroute — the narration step downstream authors it). The CIK is
-      recorded as EMITTED.
-    - A placement that matches NO discovered CIK is a tail-sweep / off-universe name → the existing master
-      resolver (``_resolve_one``: PLACED / AMBIGUOUS / ABSENT). The organizer never sources a number (#3).
-    - **The draft never writes Context, ETFs or Bench.** Those three links are the OPERATOR's silent links (a
-      name there never counts toward the call, so only the operator may put one there). A segment the organizer
-      proposes
-      under a reserved label (any case) is not emitted; its names — the CIK-matched and the off-universe ones
-      alike — are filed under 'Discovered' instead, where they still count and the operator can move them. No
-      name is dropped (#9), the reroute is WARNed with its count (never silent), and the result carries at most
-      ONE 'Discovered' segment (merged with the organizer's own and with the dropped-CIK bucket below).
-    - **The completeness guarantee — per-CIK, not a count heuristic:** after the layout pass, EVERY in-master
-      discovered CIK NOT emitted is appended to a synthetic 'Discovered' segment by its CIK. A single name the
-      organizer silently dropped — invisible to an eyeball among a plausible-looking many — is caught
-      structurally. The organizer's mistakes cost segment arrangement, never a lost name.
-
-    Read-only — no write, no number; a PLACED/VERIFY name is still UNSCORED until the operator extract→ratifies.
-    """
+    """Resolve the organizer's layout against the EDGAR-discovered universe: discovery owns
+    completeness, the organizer only layout. A placement matching a discovered CIK is placed by that
+    CIK's ``security_id``; any other goes through ``_resolve_one``. Names under a reserved
+    silent-link label go to 'Discovered', as does every discovered CIK not emitted, so no name is
+    dropped. Read-only."""
     by_ticker, by_name = _discovered_lookup(universe)
     emitted: set[str] = set()
     placements: list[ResolvedPlacement] = []
@@ -548,17 +495,10 @@ def resolve_discovered_chain(
 
 
 def proposed_from_decomposition(raw: dict | None) -> list[ProposedSegment]:
-    """Parse the LLM decomposition's tool output (``{"segments": [...]}``) into proposed segments,
-    DEFENSIVELY (fail-open): a missing / non-dict / malformed payload yields ``[]`` (an empty draft, never an
-    error), and a single malformed segment is skipped without losing the rest. The resolver then decides
-    membership; this only shapes the input.
-
-    THE SINGLE LLM-OUTPUT DOOR also enforces the prose reroute here: the organizer's schema declares no
-    ``prose``, but a model may emit one anyway — any stray ``prose`` key is STRIPPED before validation, so
-    "narration is the sole prose author" and "off_thesis reaches every placed/verify name" hold by
-    construction (a carried organizer sentence would skip narration and dodge the judge). Never silently
-    (#9): a stripped field is wasted output tokens AND a prompt not holding, so the count is WARNed.
-    """
+    """Parse the decomposition's tool output (``{"segments": [...]}``) into proposed segments,
+    fail-open: a malformed payload yields ``[]`` and a malformed segment is skipped. Any stray
+    ``prose`` key is stripped before validation, and the count is warned, so narration stays the
+    sole prose author."""
     if not isinstance(raw, dict):
         return []
     out: list[ProposedSegment] = []

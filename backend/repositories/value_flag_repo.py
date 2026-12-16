@@ -1,18 +1,10 @@
-"""The ONE repository of flags on platform values (``value_flag``, migrations 0202, 0210, 0211 and 0228; V2 W5b,
-W5c): a user's flag (``origin='user'``) or an audit finding (``origin='audit'``, raised by the share-count audit
-under the steward who ran it).
+"""The one repository of flags on platform values (``value_flag``): a user's flag
+(``origin='user'``) or an audit finding (``origin='audit'``).
 
-A flag is private to the user who raised it and the steward. Every user-side read here filters by the user's id IN
-SQL (``user_id = %s``), never after the fetch, and reads only ``origin = 'user'`` rows (an audit finding is never a
-user's own flag); ``tests/app/test_value_flag_guard.py`` fails when another product
-file queries the table, or when a user-side read here loses its filter. The steward-side reads (``company_open``,
-``company_closed``, ``reopened_as``, ``open_counts``, ``open_audit_rows``, ``flag``) are for steward routes only: they name users
-(``steward_weeks`` is steward-side too, and counts only). The
-user-side reads select ``_COLS``, which never carries ``closed_by`` or ``reopened_by`` (who the steward is).
-
-No commit here: the caller (``platform_values.flags``, then the route) owns the transaction. Rows are dicts. The
-closed-once trigger (0202) refuses any update of a closed row, so every close below updates only an open one.
-"""
+A flag is private to its raiser and the steward: every user-side read filters by user id in SQL,
+reads only ``origin = 'user'`` rows and selects ``_COLS`` (never who the steward is); a test
+enforces the filter. The steward-side reads serve steward routes only. The closed-once trigger
+refuses any update of a closed row. The caller owns the transaction."""
 
 from __future__ import annotations
 
@@ -147,11 +139,10 @@ def insert(
     reopened_by: str | None = None,
     seen_withheld: bool = False,
 ) -> dict:
-    """Append one OPEN flag of ``origin`` (``user`` or ``audit``; the column has no default, 0228). The partial
-    unique index refuses a second open flag on the same (user, value) (``UniqueViolation``); 0210's trigger (0228)
-    refuses a reopen that changes the identity or the origin; 0211's check refuses a reopener on a row that reopens
-    nothing. ``seen_withheld`` (0233): the share count ``seen_fact_id`` names was withheld from users then.
-    """
+    """Append one open flag of ``origin`` (``user`` or ``audit``). The database refuses a second
+    open flag on the same (user, value), a reopen that changes the identity or origin, and a
+    reopener on a row that reopens nothing. ``seen_withheld``: the share count ``seen_fact_id``
+    names was withheld from users then."""
     if origin not in ORIGINS:
         raise ValueError(f"unknown flag origin {origin!r}")
     row = _one(
@@ -228,7 +219,7 @@ _STEWARD_FROM = "FROM value_flag f LEFT JOIN app_user u ON u.id = f.user_id "
 
 
 def company_open(conn: psycopg.Connection, security_id: UUID) -> list[dict]:
-    """A company's open flags of every origin, oldest first, each with the raiser's email (decision B4 (a)); the
+    """A company's open flags of every origin, oldest first, each with the raiser's email; the
     caller splits them by ``origin``."""
     return _all(
         conn,
@@ -354,13 +345,9 @@ def kept_with_note_prefix(
 
 
 def steward_weeks(conn: psycopg.Connection, tz: str, since: Any) -> list[dict]:
-    """Steward side (the Admin decisions-per-week card): one row per week and origin (``week_start``, its Monday on
-    the ``tz`` clock, and ``origin``: a user's flag or an audit finding, two rows of the card) from ``since`` on,
-    with ``made`` = flags the steward closed in it (``fixed`` or ``kept``;
-    ``withdrawn`` is the user's own) and ``undone`` = flags reopened in it. A closed row can never be edited again
-    (0202's closed-once trigger), so ``closed_at`` is when it was closed; a reopen is a NEW row naming the closed
-    one (``reopens``), stamped ``opened_at``. Counts only: names no user and no company. One statement.
-    """
+    """Steward side (the Admin decisions-per-week card): one row per week (its Monday on ``tz``) and
+    origin from ``since`` on, with ``made`` = flags the steward closed ``fixed`` or ``kept`` and
+    ``undone`` = flags reopened. Counts only: names no user and no company. One statement."""
     return _all(
         conn,
         "SELECT origin, week_start, sum(made)::int AS made, sum(undone)::int AS undone FROM ("

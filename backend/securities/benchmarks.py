@@ -1,24 +1,10 @@
-"""The benchmark family — SPY + IWM as reference ``security_master`` rows (Signals §2.1).
+"""The benchmark family: SPY and IWM as reference ``security_master`` rows.
 
-The relative-strength column (``signals/display/relative_strength.py``) prices each basket member
-AGAINST a market benchmark, so the benchmark's EOD tape has to live in ``fact_price_eod`` the same
-way a member's does. A benchmark is NOT a basket member (it floats free of any thesis, invariant #2
-notwithstanding — it is reference data, never a name the operator is judging), so it is seeded here
-as a small, idempotent set of master rows rather than through the promote/basket path.
-
-- ``instrument_kind='etf'`` — a benchmark IS a fund (SPY/IWM are ETFs); the RS accessor resolves the
-  reference series by ``(tenant, ticker, etf)`` so it can never collide with an operating company that
-  happens to share a ticker.
-- No ``cik`` — an ETF is a fund-trust series, not an operating-company CIK (the same ``cik=None`` an
-  ETF sleeve carries); nothing here files Form 4s, so the missing CIK strands no facts.
-- Idempotent by ``(tenant, ticker)`` — a re-seed inserts nothing (count-the-table safe), so the
-  ``pipeline.ingest_benchmarks`` CLI can call it on every run.
-
-The PRICE backfill (the one-shot deep history) lives in ``pipeline.ingest_benchmarks``; this module
-owns only the identity rows. The RS display module hand-keeps its OWN ``BENCHMARKS`` tuple equal to
-these tickers (the seam cannot import ``securities`` cleanly) — ``test_relative_strength`` drift-guards
-the two lists so they can never diverge.
-"""
+The relative-strength column prices each basket member against a benchmark, so the benchmark's tape
+lives in ``fact_price_eod`` like a member's. A benchmark is reference data, not a basket member, so
+it is seeded here as idempotent master rows: ``instrument_kind='etf'``, no ``cik``. The price
+backfill lives in ``pipeline.ingest_benchmarks``. ``test_relative_strength`` keeps the display
+module's own ``BENCHMARKS`` tuple equal to these tickers."""
 
 from __future__ import annotations
 
@@ -73,13 +59,9 @@ def seed_benchmarks(
     *,
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> dict[str, UUID]:
-    """Ensure the benchmark ETF rows (SPY, IWM) exist in ``tenant_id``'s master — idempotent by
-    ``(tenant, ticker)``. Returns ``{ticker: security_id}`` for the ingest to price against.
-
-    Reference securities, NOT basket members (#2 governs the thesis spine; a benchmark floats free).
-    Resolves an existing row before inserting, so a re-seed appends nothing — the master does not grow
-    on re-run (the seeder is called on every ``ingest_benchmarks`` pass). The caller commits.
-    """
+    """Ensure the benchmark ETF rows exist in ``tenant_id``'s master, idempotent by ``(tenant,
+    ticker)``: an existing row is read back, never re-inserted. Returns ``{ticker: security_id}``.
+    The caller commits."""
     out: dict[str, UUID] = {}
     with conn.cursor() as cur:
         for ticker, name in BENCHMARKS.items():

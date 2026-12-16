@@ -1,30 +1,10 @@
-"""The steward's ACTIONS on a company-list conflict (migration 0227, S28 PR 2) — the one writer of both tables and
-their reads. The price-feed repair log (``price_feed_repo.py``) and the CIK change log (``cik_change_repo.py``)
-are the templates.
+"""The steward's actions on a company-list conflict: the one writer of both tables and their reads.
 
-Two append-only tables, two pairs of verbs, each with an exact inverse (WB#1):
-
-- ``company_list_conflict_ack`` — ``acknowledge`` ("seen, keep as is") and ``revoke``. A FLAG, never a fix: it
-  writes nothing else. It names the conflict by its key (``pipeline.populate_master.ack_key``); the read that
-  lists conflicts (``app/company_list_conflicts.py``) matches an active acknowledgment by key equality only.
-- ``security_ticker_change`` — ``apply_rename`` (the refresh's OWN unapplied rename, written through the refresh's
-  own writers ``master_refresh.write_rename`` and ``pin_rename``) and ``undo_rename``.
-
-EXACTNESS RULES for a rename (the T2 / T7 rules, kept):
-
-1. Every rename write takes the company-list refresh's advisory key as a transaction try-lock (a refresh that is
-   running wins: ``RepairConflict``), then locks our row and every holder row ``FOR UPDATE``.
-2. A rename applies only while our row still holds the old ticker on the conflict's CIK and every holder row still
-   holds the wanted ticker on the CIK the refresh saw; else ``RepairConflict``, nothing written.
-3. An undo applies only to the security's STANDING rename (the newest no undo reverses), and only while the master
-   still holds exactly that rename's NEW values (``master.RENAME_COLUMNS``). The price pin it made is undone
-   through the repair log (``price_feed_repo.undo_change``, which refuses when a later price change stands, such
-   as the nightly auto-adopt). The identity columns come back verbatim (``master.restore_ticker_identity``).
-
-Value-free by design: which conflict may be renamed is the read model's (``app/company_list_conflicts.py``) and the
-steward's; this module stores decisions and checks only that the master still is what the decision saw. The caller
-owns the transaction (commit after a successful write; roll back on an exception).
-"""
+``company_list_conflict_ack``: ``acknowledge`` ("seen, keep as is") and ``revoke``, a flag that
+writes nothing else. ``security_ticker_change``: ``apply_rename`` (the refresh's own unapplied
+rename, through its own writers) and ``undo_rename``. A rename write takes the refresh's advisory
+try-lock, locks the rows ``FOR UPDATE`` and applies only while the master still is what the decision
+saw (``RepairConflict`` otherwise). The caller owns the transaction."""
 
 from __future__ import annotations
 
@@ -263,14 +243,11 @@ def apply_rename(
     actor: str,
     detail: dict[str, Any] | None = None,
 ) -> TickerChange:
-    """Apply the refresh's own unapplied rename of ``security_id`` (``old_ticker`` -> ``new_ticker``, the ticker
-    SEC's file gives ``cik``), through ``master_refresh.write_rename`` and, when the row has stored bars and no price
-    symbol, ``pin_rename``: exactly what the refresh writes for any rename. ``name`` / ``exchange`` are SEC's for
-    the line (``None`` keeps the row's own). ``holders`` are the rows holding ``new_ticker`` as
-    ``(security id, their CIK when the refresh saw them)``: each must still hold it on that CIK. The holder rows
-    are never written. Records the master's prior and new values. ``RepairConflict`` when a refresh is running or
-    the master moved (rule 2), or when the write would leave the CIK with two primary rows; ``LookupError`` for an
-    unknown security; ``ValueError`` for a blank key or actor. The caller owns the transaction."""
+    """Apply the refresh's own unapplied rename of ``security_id`` (``old_ticker`` ->
+    ``new_ticker``) through ``master_refresh.write_rename``, and ``pin_rename`` when the row has
+    stored bars and no price symbol. ``holders`` (``(security id, CIK)``) must still hold
+    ``new_ticker``; they are never written. ``RepairConflict`` when a refresh runs, the master
+    moved, or the CIK would hold two primaries; ``LookupError``; ``ValueError``."""
     if not key or not actor.strip():
         raise ValueError("a rename needs the conflict's key and the steward who made it")
     _refresh_lock(conn)
@@ -379,11 +356,10 @@ def standing_renames(conn: psycopg.Connection) -> list[StandingTickerChange]:
 
 
 def undo_rename(conn: psycopg.Connection, change_id: UUID, *, actor: str) -> TickerChange:
-    """Reverse one steward rename EXACTLY (the module docstring's rule 3): undo its price pin through the repair
-    log, put the prior ticker, name, exchange and primary flag back verbatim, append the reverse pair to
-    ``security_ticker_history`` and an ``undo`` row naming the rename. ``LookupError`` for an unknown change or an
-    undo row; ``RepairConflict`` when a refresh is running, it is already undone, a later rename stands, or the
-    master no longer holds its values. The caller owns the transaction."""
+    """Reverse one steward rename exactly: undo its price pin through the repair log, put the prior
+    values back verbatim, append the reverse pair to ``security_ticker_history`` and an ``undo``
+    row. ``LookupError`` for an unknown change; ``RepairConflict`` when a refresh runs, it is
+    already undone, a later rename stands, or the master moved."""
     if not actor.strip():
         raise ValueError("an undo needs the steward who made it")
     with conn.cursor() as cur:

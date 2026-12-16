@@ -1,13 +1,9 @@
-"""The MODEL ROUTING store (migrations 0237 and 0238): the steward's append-only route per LLM seam.
+"""The model routing store: the steward's append-only route per LLM seam (``llm_seam_route``).
 
-One table, ``llm_seam_route``, platform-wide (``domain.scopes.UNSCOPED_TABLES``: ``platform``, no tenant). The
-route in force for a seam is its newest row (``recorded_at``, then ``id``); a row with ``model_setting`` NULL is a
-clear. Value-free: it stores and returns rows and decides nothing. The rules (which seam, which provider, the
-research capability, the ceiling's range) are ``app.llm_routing``'s; the caller owns the transaction (no commit
-here). Nothing updates or deletes a row (the table's ``no_update`` trigger). A row's model check (0238:
-``model_check`` ``found`` or ``unverified``, and its one-sentence detail) is written at insert with the row; a clear
-and every older row carry NULL.
-"""
+Platform-wide, no tenant. The route in force for a seam is its newest row (``recorded_at``, then
+``id``); a row with ``model_setting`` NULL is a clear. A row's ``model_check`` and detail are
+written with it. The rules are ``app.llm_routing``'s; this stores and returns rows. The caller owns
+the transaction."""
 
 from __future__ import annotations
 

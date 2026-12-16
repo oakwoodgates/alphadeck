@@ -85,30 +85,11 @@ def resolve(
     instrument_kind: InstrumentKind = InstrumentKind.EQUITY,
     end_read_before_fetch: bool = False,
 ) -> Security:
-    """Resolve a ticker to a canonical Security, INSERTING it into the master if new (this path only ever
-    inserts — idempotent, never updates).
-
-    FIGI/name come from OpenFIGI, CIK from SEC company_tickers — both cache-first, live only behind
-    ``allow_live`` (the caller wires the env flag). Idempotent: an already-resolved ticker is read
-    back from the master, never re-inserted.
-
-    ``instrument_kind`` stamps the CREATE case only (ETF Sleeve, Slice 1): the surface-ETF flow passes
-    ``ETF`` so a fund absent from SEC (a thematic ETF is a fund-trust series, not an operating-company CIK —
-    ``cik`` resolves to ``None``, which this path already handles) is inserted as an ``etf`` from birth. An
-    ALREADY-present row is read back UNCHANGED (this path never updates); the caller stamps it via
-    ``mark_instrument_kind`` (the surface-ETF endpoint does exactly this — resolve-then-mark covers both the
-    hit and the create case).
-
-    Coexists with ``populate_universe`` (the bulk broadener): both set ``cik``, so neither double-inserts the
-    other's rows (resolve dedups by ticker via ``_lookup``; the broadener by ``(cik, ticker)``). NOTE: the
-    master is NOT append-only — the broadener UPDATEs a name in place (the id stays stable); see
-    ``populate_universe``. Post-broadener the universe is already loaded, so this path rarely inserts.
-
-    ``end_read_before_fetch=True`` rolls back after the lookup, before the OpenFIGI / SEC calls, so the connection
-    is not idle in a transaction across the network. Only a caller whose transaction holds nothing but that lookup
-    may pass it (the API's resolve-etf route, which ends its own read first); the default leaves the transaction
-    alone.
-    """
+    """Resolve a ticker to a canonical Security, inserting it into the master if new; an existing
+    row is read back unchanged (this path never updates). FIGI and name come from OpenFIGI, CIK from
+    SEC company_tickers, both cache-first and live only behind ``allow_live``. ``instrument_kind``
+    stamps the create case only. ``end_read_before_fetch=True`` rolls back after the lookup, before
+    the network calls."""
     ticker = ticker.upper()
     existing = _lookup(conn, ticker, tenant_id)
     if existing is not None:
@@ -156,36 +137,10 @@ def populate_universe(
     tenant_id: UUID = DEFAULT_TENANT_ID,
     effective_date: date | None = None,
 ) -> dict[str, int]:
-    """Refresh THIS tenant's master from the SEC universe — the broadener that lifts the loop from "the seeded
-    basket" to "any name you just thought of". Idempotent; the caller commits. Returns the original
-    ``{"inserted", "updated", "skipped"}`` counts (a rename counts as an update of its row).
-
-    The plan + apply live in ``securities/master_refresh.py`` (``plan_refresh`` / ``apply_plan``), which the
-    company-list CLI (``python -m pipeline.populate_master``, dry-run by default) calls directly so it can print
-    the plan first. ONE RECORD PER COMPANY: a CIK whose primary ticker SEC no longer lists has that row RENAMED
-    IN PLACE to the file's primary ticker (the id stays, so every fact stays attached; the old -> new pair is
-    kept in ``security_ticker_history``); any other new ticker on a known CIK is inserted non-primary; a new
-    CIK is inserted; at most one ``is_primary`` per CIK in the file after a run; a ticker another CIK holds is a
-    surfaced CONFLICT, never re-keyed; a CIK SEC no longer lists is left as it is.
-
-    Two identity attributes ride the row beyond the mapping itself:
-    - ``exchange`` — the SEC's PER-INSTRUMENT venue (ASML=Nasdaq vs ASMLF=OTC). This is the authoritative
-      value; the submissions enrichment only fills it when NULL (its ``exchanges[0]`` is company-level and
-      stamped the wrong sibling — the ASMLF="Nasdaq" bug).
-    - ``is_primary`` — the CIK's ONE canonical instrument (``sec_tickers.flag_primaries``, the composite rank
-      validated against every multi-row CIK). ``ids_for_ciks`` resolves to it; promote re-asserts it.
-
-    INVARIANT #11 by construction: only EXACT SEC mappings are written, never a fuzzy guess
-    (the ``search`` discovery net still only suggests; the operator still picks the exact id). Identity is
-    keyed on the stable CIK (the extractor keys on CIK; renames preserve it). The seeded names reconcile for
-    free — their ``(cik, ticker)`` is already present, so their ids are reused, never duplicated, and their
-    facts stay linked.
-
-    Legal: the ``no_update`` trigger guards the *fact* tables, NOT ``security_master``. Safe: nothing reads the
-    master as-of, so overwriting the prior name / ticker leaks into no point-in-time read (the ticker's history
-    is kept beside it). Necessary: many tables FK ``security_id`` -> ``security_master(id)``, so the id MUST
-    stay stable or those facts orphan — an in-place UPDATE keeps it.
-    """
+    """Refresh this tenant's master from the SEC universe through ``securities.master_refresh``
+    (``plan_refresh`` / ``apply_plan``). Returns ``{"inserted", "updated", "skipped"}`` counts (a
+    rename counts as an update). Only exact SEC mappings are written (invariant #11); a renamed row
+    keeps its id, so its facts stay attached. The caller commits."""
     from securities import master_refresh  # lazy: master_refresh's apply imports a repository
 
     plan = master_refresh.plan_refresh(
@@ -203,25 +158,11 @@ def enrich(
     source: str,
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> bool:
-    """Enrich one master row with machine-parsed IDENTITY (sector/status/category + the 0028 origin
-    ingredients, exchange fill-if-null) from EDGAR submissions — UPDATE-in-place, the same
-    identity-mutable pattern as ``populate_universe``'s name-update. The id stays stable (the fact tables that FK ``security_id`` never orphan); nothing reads
-    the master as-of, so overwriting a stale value leaks into no point-in-time read. Idempotent — a re-run
-    overwrites, never appends.
-
-    ``exchange`` only FILLS a NULL, never overwrites: the submissions value is ``exchanges[0]`` — a
-    COMPANY-level attribute — while the populate path writes the SEC table's PER-INSTRUMENT venue, which is
-    authoritative for the row (the company-level overwrite is how the ASMLF foreign ordinary got stamped
-    "Nasdaq" — a wrong tradeable attribute on the exact sibling the canonical rank must demote).
-
-    ``source`` is the ENRICHMENT BASIS stored alongside (e.g. ``submissions:CIK0001849056``). Identity carries
-    a basis, NEVER the facts' ``ratified_by`` — so machine-parsed identity can't masquerade as an
-    operator-vouched fact (#3: identity is not a number on a call card). ``identity.former_names`` is NOT
-    persisted here — its planned consumer (the identity bridge) was dropped.
-
-    Returns whether a row was updated: a foreign/unknown id under this tenant updates nothing (fail-closed, the
-    same write-side tenant boundary as ``exists``). The caller commits (so an enrichment pass can batch).
-    """
+    """Update one master row's identity (sector, status, category, the origin and filer-form
+    ingredients) from EDGAR submissions, in place. ``exchange`` only fills a NULL: the submissions
+    value is company-level, the stored one per instrument. ``source`` is the enrichment basis, never
+    a ``ratified_by``. Returns whether a row was updated (an id foreign to the tenant updates
+    nothing). The caller commits."""
     with conn.cursor() as cur:
         cur.execute(
             "UPDATE security_master SET sector = %s, exchange = COALESCE(exchange, %s), "
@@ -258,16 +199,9 @@ def mark_instrument_kind(
     *,
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> bool:
-    """Stamp one master row's ``instrument_kind`` — UPDATE-in-place (the surface-ETF flow marks an
-    ALREADY-present row as ``etf``; the SPY/GLD hit case). The same identity-mutable pattern as ``enrich`` /
-    ``populate_universe``: the id stays stable (FK'd facts never orphan), nothing reads the master as-of so
-    overwriting leaks into no point-in-time read, and it is idempotent (a re-mark to the same value is a
-    no-op UPDATE, never an append — count-the-table safe).
-
-    IDENTITY, not a fact: ``instrument_kind`` never enters a fact_* table, never feeds a number on a call
-    card, and never gates the call path (#4/#6 — the sleeve is an EXPRESSION). Returns whether a row was
-    updated: a foreign/unknown id under this tenant updates nothing (fail-closed, the same write-side tenant
-    boundary as ``exists`` / ``enrich``). The caller commits."""
+    """Stamp one master row's ``instrument_kind`` in place. Identity, not a fact: it never feeds a
+    number on a call card. Returns whether a row was updated (an id foreign to the tenant updates
+    nothing). The caller commits."""
     with conn.cursor() as cur:
         cur.execute(
             "UPDATE security_master SET instrument_kind = %s WHERE tenant_id = %s AND id = %s",
@@ -284,22 +218,10 @@ def set_price_symbol(
     basis: str,
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> bool:
-    """Stamp one master row's RESOLVED PRICE SYMBOL (migration 0032) — UPDATE-in-place, the SAME
-    identity-mutable pattern as ``mark_instrument_kind`` / ``enrich``: the id stays stable (FK'd facts never
-    orphan), nothing reads the master as-of so overwriting leaks into no point-in-time read, and it is
-    idempotent (a re-write of the same value is a no-op UPDATE, never an append — count-the-table safe).
-
-    NEVER writes ``ticker`` — the SEC form is canon (the whole point of the fix). ``price_symbol`` is the
-    vendor symbol to price under, stored ONLY when it DIFFERS from the canonical ticker: a value equal to the
-    row's ticker (case-insensitive) is coerced to NULL (the healthy "priced under the canonical ticker" state)
-    so the column stays the honest EXCEPTION marker. ``price_symbol=None`` clears the resolution (the
-    correction path). ``basis`` is the provenance stored alongside (resolver:auto / operator:adopt), the
-    identity-basis discipline — never a fact's ``ratified_by`` (#3: a resolved symbol is identity, not a number).
-
-    IDENTITY, not a fact: ``price_symbol`` never enters a fact_* table, never feeds a number on a call card,
-    and never gates the call path (#3/#4). Returns whether a row was updated: a foreign/unknown id under
-    this tenant updates nothing (fail-closed, the same write-side boundary as ``exists`` / ``mark_instrument_kind``).
-    The caller commits."""
+    """Stamp one master row's resolved vendor price symbol in place; never writes ``ticker``. A
+    symbol equal to the row's ticker (case-insensitive) is stored as NULL, so the column marks only
+    the exception; ``None`` clears it. ``basis`` is the provenance stored alongside. Returns whether
+    a row was updated (an id foreign to the tenant updates nothing). The caller commits."""
     with conn.cursor() as cur:
         # coerce a symbol that equals the canonical ticker to NULL — the column is stored ONLY when it differs
         # (``NULLIF(upper(%s), upper(ticker))`` maps FDCTD!=FDCT -> FDCTD, but FDCT==FDCT -> NULL). A None input
@@ -323,15 +245,10 @@ def restore_price_symbol(
     *,
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> bool:
-    """Put back a PRIOR ``(price_symbol, price_symbol_basis)`` pair VERBATIM — the exact-undo writer for
-    the price-feed repair log (``repositories/price_feed_repo.undo_change``, migration 0046).
-
-    Deliberately NOT ``set_price_symbol``: that one normalizes (upper-cases, coerces a ticker-equal value to
-    NULL) and always stamps a basis, so routing a restore through it could not reproduce a prior state that
-    was, say, a NULL symbol with a NULL basis. The values here were READ from this very row before the
-    change being undone, so they are already in the stored form; writing them as-is is what makes the undo
-    byte-exact. Same identity-mutable UPDATE as its sibling (nothing reads the master as-of). Returns
-    whether a row was updated (fail-closed under a foreign tenant). The caller commits."""
+    """Put back a prior ``(price_symbol, price_symbol_basis)`` pair verbatim: the exact-undo writer
+    for ``repositories/price_feed_repo.undo_change``. Not ``set_price_symbol``, which normalizes and
+    could not reproduce, say, a NULL symbol with a NULL basis. Returns whether a row was updated.
+    The caller commits."""
     with conn.cursor() as cur:
         cur.execute(
             "UPDATE security_master SET price_symbol = %s, price_symbol_basis = %s "
@@ -348,13 +265,8 @@ def set_name(
     *,
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> bool:
-    """Set one master row's display ``name`` — UPDATE-in-place identity, the same pattern as
-    ``populate_universe``'s name refresh (the id stays stable; nothing reads the master as-of). Written
-    ONLY by an operator's price-feed Adopt (refreshing a renamed company's name from EDGAR's current entity
-    name) and by that Adopt's exact Undo (restoring the prior name verbatim), both recorded in
-    ``price_symbol_change`` — and by the successor-CIK Adopt (T7, the successor's entity name), recorded in
-    ``security_cik_change`` (its Undo restores the name through ``restore_cik_identity``). Never a fact,
-    never a call input. The caller commits."""
+    """Set one master row's display ``name`` in place: written by the price-feed and successor-CIK
+    Adopts and their Undos. Never a fact, never a call input. The caller commits."""
     with conn.cursor() as cur:
         cur.execute(
             "UPDATE security_master SET name = %s WHERE tenant_id = %s AND id = %s",
@@ -414,17 +326,10 @@ def set_cik(
     *,
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> bool:
-    """RE-POINT one master row's ``cik`` IN PLACE (T7) — the ONE writer that changes a stored CIK. Written
-    ONLY by the operator's successor-CIK Adopt (``repositories/cik_change_repo.adopt``), which records the
-    prior value for an exact Undo; nothing automatic ever calls it (#3).
-
-    In place is the point: the row id stays, so the price tape, every fact row, the basket links and the
-    sign-off all stay attached (8+ tables FK ``security_id``), and the filing legs read the successor's
-    submissions from the next pass. NOT ``populate_universe``: it keys on ``(cik, ticker)`` and would insert
-    a second row for the successor instead. The same identity-mutable UPDATE as ``set_price_symbol`` /
-    ``enrich`` (nothing reads the master as-of). ``cik`` must be the 10-digit zero-padded form the master
-    stores (``ValueError`` otherwise, before any write). Returns whether a row was updated (fail-closed under
-    a foreign tenant). The caller commits."""
+    """Re-point one master row's ``cik`` in place: the one writer that changes a stored CIK, called
+    by the operator's successor-CIK Adopt (``repositories/cik_change_repo.adopt``). The row id
+    stays, so every fact and link stays attached. ``cik`` must be 10 zero-padded digits
+    (``ValueError`` before any write). Returns whether a row was updated. The caller commits."""
     if not (isinstance(cik, str) and len(cik) == 10 and cik.isdigit() and int(cik) > 0):
         raise ValueError(f"a CIK must be 10 zero-padded digits, got {cik!r}")
     with conn.cursor() as cur:
@@ -442,13 +347,10 @@ def restore_cik_identity(
     *,
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> bool:
-    """Put back a PRIOR set of ``CIK_IDENTITY_COLUMNS`` values VERBATIM — the exact-undo writer for the CIK
-    change log (``repositories/cik_change_repo.undo``, migration 0049). Every column is written as given
-    (``values`` must carry all of them — ``KeyError`` otherwise, before any write): no normalization and no
-    COALESCE, because these are the values READ from this very row before the change being undone, so writing
-    them as-is is what makes the undo byte-exact (``enrich``'s exchange fill-if-null could not restore a NULL).
-    Same identity-mutable UPDATE as its siblings. Returns whether a row was updated (fail-closed under a
-    foreign tenant). The caller commits."""
+    """Put back a prior set of ``CIK_IDENTITY_COLUMNS`` values verbatim: the exact-undo writer for
+    ``repositories/cik_change_repo.undo``. ``values`` must carry every column (``KeyError`` before
+    any write); no normalization and no COALESCE, so a NULL is restored. Returns whether a row was
+    updated. The caller commits."""
     params = {c: values[c] for c in CIK_IDENTITY_COLUMNS}
     params.update(tenant=tenant_id, sid=security_id)
     with conn.cursor() as cur:
@@ -494,13 +396,10 @@ def restore_ticker_identity(
     *,
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> bool:
-    """Put back a PRIOR set of ``TICKER_IDENTITY_COLUMNS`` values VERBATIM — the exact-undo writer for the steward's
-    rename log (``repositories/company_list_repo.undo_rename``, migration 0227). Every column is written as given
-    (``KeyError`` before any write when one is missing): no normalization, because these are the values READ from
-    this very row before the rename being undone. ``recorded_at`` is stamped now, as every rename stamps it (the
-    newest row answers a ticker lookup; bookkeeping is never backdated). Same identity-mutable UPDATE as its
-    siblings. Returns whether a row was updated (fail-closed under a foreign tenant). The caller commits.
-    """
+    """Put back a prior set of ``TICKER_IDENTITY_COLUMNS`` values verbatim: the exact-undo writer
+    for ``repositories/company_list_repo.undo_rename``. ``KeyError`` before any write when a column
+    is missing. ``recorded_at`` is stamped now, as every rename stamps it. Returns whether a row was
+    updated. The caller commits."""
     params = {c: values[c] for c in TICKER_IDENTITY_COLUMNS}
     params.update(tenant=tenant_id, sid=security_id)
     with conn.cursor() as cur:
@@ -520,25 +419,11 @@ def set_business_type(
     basis: str,
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> bool:
-    """Stamp one master row's BUSINESS-TYPE RE-TAG (migration 0033) — UPDATE-in-place, the SAME
-    identity-mutable pattern as ``set_price_symbol``: the id stays stable, nothing reads the master
-    as-of, and it is idempotent (a re-write of the same value is a no-op UPDATE, never an append —
-    count-the-table safe).
-
-    ``business_type`` must be a ``BusinessType`` value (fail loud on an unknown leaf — the write seam
-    is where out-of-contract values are stopped); ``None`` clears the re-tag (the visible revert back
-    to the derived classification, principle #1). STORE-ON-DIFF like ``set_price_symbol``: a re-tag
-    equal to what the maps already DERIVE for this row (sector + name + ticker, no override) is
-    coerced to NULL — the column stays the honest exception marker, and the maps stay the single
-    source for the agreeing majority. (Corollary, inherited from the price_symbol precedent: an
-    agreement stored as NULL follows the maps if they are later re-tuned — identity metadata, not a
-    ratified fact.) ``basis`` is the provenance stored alongside (``operator:retag``), identity-basis
-    discipline — never a fact's ``ratified_by`` (#3).
-
-    IDENTITY, not a fact: never enters a fact_* table, never feeds a number on a call card, never
-    gates the call path (#3/#4 — MONITOR display only). Returns whether a row was updated: a
-    foreign/unknown id under this tenant updates nothing (fail-closed, the same write-side boundary
-    as ``exists`` / ``set_price_symbol``). The caller commits."""
+    """Stamp one master row's business-type re-tag in place. ``business_type`` must be a
+    ``BusinessType`` value (``ValueError`` otherwise); ``None`` clears the re-tag. A re-tag equal to
+    what the maps derive for the row is stored as NULL, so the column marks only the exception.
+    Returns whether a row was updated (an unknown or foreign id writes nothing). The caller commits.
+    """
     stored: str | None = None
     if business_type is not None:
         leaf = BusinessType(business_type)  # unknown leaf -> ValueError, loud, before any write
@@ -586,34 +471,10 @@ def identity_for(
     *,
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> dict[UUID, dict[str, str | bool | None]]:
-    """Map security ids -> display identity (company ``name`` + the enrichment strings ``sector`` /
-    ``exchange`` / ``category`` + the derived ``origin``) for READ surfaces — the scored view joins it so a
-    row shows who the company IS, not just its ticker. Display-only (#11): never promoted onto a
-    ``BasketMember``; ids with no master row are omitted.
-
-    ``origin`` is DERIVED ON READ via ``resolve_origin`` from the stored 0028 locator ingredients — the same
-    discipline as the draft path (``chain_draft._carry_identity_and_gate``): the RAW ingredients stay off the
-    wire, only the display string travels, and the ladder can be tuned with zero re-enrich. ``None`` on an
-    un-enriched row (the honest abstain — no chip).
-
-    ``foreign_filer_form`` is DERIVED the same way via ``foreign_filer_form`` from the stored 0031 filer-form
-    ingredients (the raw ``recent_foreign_form`` / ``files_domestic_forms`` stay off the wire): "20-F" / "40-F"
-    for a §16-exempt no-Form-4 foreign filer, else ``None``.
-
-    ``price_symbol`` is the STORED resolved vendor symbol (migration 0032) — carried verbatim (NOT derived):
-    the exception symbol a name is priced under when it differs from the canonical ticker (FDCT -> "FDCTD"),
-    or ``None`` (priced under the canonical ticker — the healthy common case). Display identity like the
-    above, never a call input (#3): the FE renders a "Priced under {price_symbol}" note only when set.
-
-    ``business_type`` / ``business_supersector`` / ``royalty`` are DERIVED ON READ via
-    ``resolve_business_type`` (Business-Type M1) — the two-level MONITOR characterization over the stored
-    ``sector`` + company name + ticker, with the stored 0033 re-tag winning when present (carried alongside
-    as ``business_type_override`` so the FE can mark "your tag" and offer the revert). ``instrument_kind``
-    rides verbatim (an ETF's sleeve label keys on it, not on the maps — a fund has no SIC). Display
-    identity like everything here, never a call input (#3/#4). ``None``/``False`` on an un-enriched row.
-    ``runway_applies`` is the runway rule (``securities.business_type.runway_applies``, V2 C1): ``False`` for a
-    bank, insurer, broker, exchange, asset manager, lender or fund, whose runway means nothing.
-    """
+    """Map security ids to display identity for read surfaces: name, sector, exchange, category, the
+    derived ``origin`` and ``foreign_filer_form``, the stored ``price_symbol``, the derived business
+    type (a stored re-tag wins), ``instrument_kind`` and ``runway_applies``. Display only, never a
+    call input; ids with no master row are omitted."""
     ids = list({sid for sid in security_ids})
     if not ids:
         return {}
@@ -698,23 +559,10 @@ def ids_for_ciks(
     *,
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> dict[str, UUID]:
-    """Map CIKs -> their CANONICAL security id (the inverse of ``ciks_for``). The EDGAR-first discovery path:
-    EFTS returns the CIKs of US filers in a theme; this resolves each to an EXACT master member (INVARIANT #11,
-    the cleanest form — CIK is the stable identity, so a rename / DBA / ticker change can't break the match).
-
-    One id per CIK: the ``is_primary`` row (``sec_tickers.flag_primaries`` — the composite rank: instrument
-    class > exchange > F-ordinary demotion > SEC file order), so a multi-sibling CIK (dual-class, ADR vs
-    foreign ordinary, warrants) resolves to the instrument the operator actually trades — ASML never ASMLF,
-    KTTA never KTTAW — and resolves the SAME way every run (the old bare recorded_at ORDER tied on
-    byte-identical timestamps and picked an ARBITRARY sibling, so a re-draft could resolve a different
-    instrument than the one the operator confirmed). ``NULLS LAST`` + the trailing ``id`` keep the pick
-    deterministic even before a populate has flagged the universe. CIKs with no master row are omitted
-    (foreign / no US ticker -> the tail-sweep's job, not placeable here).
-
-    The master stores CIKs as the EDGAR zero-padded 10-digit string (``sec_tickers`` writes ``f"{int:010d}"``);
-    EFTS returns the same form, so the match is direct. We zero-pad numeric inputs anyway so an unpadded caller
-    can't silently miss (a format mismatch would return nothing — the invisible-failure class). Keys returned
-    are the normalized 10-digit form."""
+    """Map CIKs to their canonical security id (the inverse of ``ciks_for``): the ``is_primary``
+    row, then the newest, then the lowest id, so a multi-sibling CIK resolves the same way every
+    run. Numeric inputs are zero-padded to 10 digits and the keys come back in that form; CIKs with
+    no master row are omitted."""
     wanted = {(c.zfill(10) if c.isdigit() else c) for c in ciks if c}
     if not wanted:
         return {}
@@ -733,13 +581,8 @@ def all_cik_primary_ids(
     *,
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> dict[str, UUID]:
-    """EVERY CIK in THIS tenant's master -> its CANONICAL security id — the universe-wide form of
-    ``ids_for_ciks`` (same ``is_primary DESC NULLS LAST, recorded_at DESC, id`` pick, so a multi-sibling CIK
-    resolves to the instrument the operator actually trades). The identity-enrich command's ``--universe``
-    scope resolver: identity is COMPANY-level (one submissions doc per CIK), so enrichment targets one row
-    per CIK — the primary, the row every CIK->id read resolves to. Tenant-scoped like every master read
-    (invariant #12: scope resolution stays inside the tenant-filtered accessors, never a raw query).
-    """
+    """Every CIK in this tenant's master mapped to its canonical security id, by the same pick as
+    ``ids_for_ciks``: the identity-enrich command's ``--universe`` scope, one row per CIK."""
     with conn.cursor() as cur:
         cur.execute(
             "SELECT DISTINCT ON (cik) cik, id FROM security_master "
@@ -756,12 +599,9 @@ def canonicalize_ids(
     *,
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> dict[UUID, tuple[UUID, str]]:
-    """Map each given security id to its CIK's CANONICAL sibling — ``{given_id: (primary_id, primary_ticker)}``,
-    entries ONLY where the canonical row differs from the given one. The promote write-guard's second half:
-    ``exists`` proves the id is *a* master row; this proves the spine stores the *right* sibling (the same
-    ``is_primary DESC NULLS LAST, recorded_at DESC, id`` pick as ``ids_for_ciks``, so draft-time and
-    promote-time resolution can never disagree). Ids with no CIK (a resolve()-era row) or no sibling map to
-    nothing and are stored as-is."""
+    """Map each given security id to its CIK's canonical sibling, ``{given_id: (primary_id,
+    primary_ticker)}``, only where the two differ: the promote write-guard, by the same pick as
+    ``ids_for_ciks``. Ids with no CIK or no sibling are omitted."""
     id_list = [i for i in ids if i is not None]
     if not id_list:
         return {}
@@ -782,18 +622,10 @@ def canonicalize_ids(
 
 
 def primary_flag_gaps(conn: psycopg.Connection) -> list[dict]:
-    """The canonical-primary HEALTH CHECK: per tenant, how many multi-row CIKs the master carries vs how many
-    rows are flagged ``is_primary`` — ``[{tenant_id, multi_row_ciks, flagged_rows}]``, one entry per tenant
-    that HAS multi-row CIKs (a single-instrument-only master needs no flags and reports nothing).
-
-    ``flagged_rows == 0`` with ``multi_row_ciks > 0`` is the SILENT DEGRADED STATE this guard exists for:
-    ``ids_for_ciks`` / ``canonicalize_ids`` order ``is_primary DESC NULLS LAST, recorded_at DESC, id``, so an
-    entirely-unflagged master resolves every multi-sibling CIK to an ARBITRARY row — a warrant, a preferred
-    line, the OTC foreign ordinary (the live finding: 10,366 rows / 0 flags / 1,449 multi-row CIKs → ASML
-    bound to ASMLF, Blaize to its BZAIW warrant). The state is invisible to every read (nothing errors), so
-    the daily cron surfaces it LOUDLY instead; the fix is one command — ``python -m pipeline.populate_master
-    --live --apply`` (a re-run stamps the flags; the refresh updates on the is_primary diff). Cross-tenant
-    deliberately: the guard must not miss a tenant the caller didn't think to name."""
+    """The canonical-primary health check: per tenant with multi-row CIKs, ``[{tenant_id,
+    multi_row_ciks, flagged_rows}]``. ``flagged_rows == 0`` with multi-row CIKs means every
+    multi-sibling CIK resolves to an arbitrary row, which no read shows. Cross-tenant on purpose, so
+    no tenant is missed."""
     with conn.cursor() as cur:
         cur.execute(
             "WITH multi AS ("
@@ -840,25 +672,13 @@ def search(
     include_former: bool = False,
     ranked: bool = False,
 ) -> list[Security]:
-    """Discovery net over the per-tenant master: the securities whose ticker or name contains ``query``
-    (case-insensitive), latest row per ticker, for the operator to PICK from when authoring a basket.
-    ``include_former`` also matches a row by a FORMER ticker (``security_ticker_history``, written when the
-    company-list refresh renamed it in place) — the Workbench company search sets it, so typing "SVAC" finds
-    the company SEC now lists as GFUZ.
-
-    ``ranked`` orders by how well the query matches, BEFORE the ``limit`` cuts: 0 the exact ticker (or an exact
-    former ticker), 1 a ticker that starts with it, 2 a company-name word that starts with it, 3 any other
-    substring; alphabetical by ticker within a rank. The default (False) keeps the plain alphabetical order.
-    A capped net never decides an exact match: the chain drafter reads that from ``exact_name_matches``.
-
-    INVARIANT #11 by construction — "fuzzy is a discovery net, never a decider": every row returned is an
-    EXACT master member; the operator picks the exact ``security_id``. **Read-only** — it never ingests
-    (cf. ``resolve``'s ``allow_live`` live path) and never conjures an unknown ticker into existence. A
-    blank query matches all (capped at ``limit``); no match returns ``[]``. Tenant-scoped like every
-    master read.
-    """
-    # the query is a LITERAL substring: ``%``, ``_`` and the escape character itself are escaped, so a typed
-    # ``%`` or ``_`` matches only itself (never every row) (security hardening PR 3)
+    """Discovery net over the tenant's master: securities whose ticker or name contains ``query``
+    (case-insensitive, a literal substring), latest row per ticker, for the operator to pick from.
+    ``include_former`` also matches a former ticker. ``ranked`` orders exact ticker, ticker prefix,
+    name-word prefix, then any substring, before ``limit`` cuts. Read-only; every row is an exact
+    master member (invariant #11)."""
+    # the query is a LITERAL substring: ``%``, ``_`` and the escape character itself are escaped, so
+    # a typed ``%`` or ``_`` matches only itself (never every row)
     q = query.strip().upper()
     lit = like_literal(q)
     like = f"%{lit}%"
@@ -918,15 +738,10 @@ def exact_name_matches(
     *,
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> list[Security]:
-    """Every master row whose CURRENT name equals ``name`` exactly (case- and edge-whitespace-insensitive), latest
-    row per ticker, alphabetical by ticker. The chain drafter's exact-name signal: it decides a placement only when
-    exactly one row comes back, so it must see every exact row in the master, never a capped slice of a substring
-    net (a cut could hide a second exact row or the only one; S30, INVARIANT #11 and #9).
-
-    Uncapped on purpose: an exact name is shared only by a company's own classes and warrants, a handful. A former
-    name of a ticker (an older row) does not match. A blank ``name`` returns ``[]``: no name, no exact signal.
-    Read-only and tenant-scoped like every master read.
-    """
+    """Every master row whose current name equals ``name`` (case- and edge-whitespace-insensitive),
+    latest row per ticker, by ticker. Uncapped on purpose: the chain drafter decides a placement
+    only when exactly one row comes back, so it must see every exact row (invariant #9,
+    invariant #11). A blank ``name`` returns ``[]``."""
     q = name.strip()
     if not q:
         return []

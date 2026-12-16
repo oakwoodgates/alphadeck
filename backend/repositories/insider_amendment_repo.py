@@ -1,53 +1,12 @@
-"""The Form 4/A amendment log (migration 0050, R8-A / R8-B) — the Admin panel's reads, the operator's decisions,
-and the nightly SWEEP that applies the filer's own corrections.
+"""The Form 4/A amendment log: the Admin panel's reads, the operator's decisions and the system's
+writes.
 
-Three append-only tables (``insider_amendment`` as filed, ``insider_amendment_link``, the
-``insider_amendment_decision`` log); this module reads them and writes decisions — plus, for the R8 linker fix's
-re-link only, a new LINK version (through the ingest's own ``write_link``). The ingest writes the filings and
-links (``ingest.edgar.form4a``, with the system's ``apply`` for every resolvable one since R8-B);
-the read path resolves against all three (``db.insider_resolution`` -> ``domain.insider_amendments``).
-
-THE VERBS, each with its visible inverse (WB#1):
-
-- ``decide(..., "apply")`` — ratify: a VOID / DUPLICATES keeps its suppression (now ratified), a routed
-  restatement's rows replace the original's. ``decide(..., "keep")`` — the original stands; the amendment
-  changes nothing (the AZTA power-of-attorney 4/A). Since R8-B ``keep`` is also the exact UNDO of a SYSTEM
-  application (and of a correction applied by its link): it stands OVER the system's ``apply`` without revoking
-  it, so revoking the keep restores the system's application.
-- ``link_candidate`` — an AMBIGUOUS amendment's original, picked by the operator from the candidates the
-  cascade found; the disposition against it is computed HERE (against the full stored rows) and STORED on the
-  decision, so a read never recomputes it from a windowed row set.
-- ``revoke`` — the Undo of any standing decision: appends a ``revoke`` row naming it.
-- ``undo_pick`` — the Undo of the SYSTEM's pick (rule 2b): revokes the system's verdict under it, then its link —
-  the amendment is ambiguous again, every candidate linkable by the operator (who now owns it: the sweep never
-  picks again).
-- ``sweep`` (R8-B, a SYSTEM write) — appends a system ``apply`` for every resolvable amendment that has NO
-  decision at all (a pre-R8-B link left pending), and the system's PICK (rule 2b) for every ambiguous one it
-  settles. Idempotent by construction: it never touches an amendment anything was ever decided on.
-- ``relink`` (the R8 linker fix, a SYSTEM write — ``pipeline.relink_amendments``) — appends a new link version
-  for a stored link the fixed cascade moves (an original made public after its amendment; an ambiguous set the
-  row tie-break settles), the system's ``revoke`` (``system:relink``) of its stale decision and its decision
-  against the new original — never on an amendment the operator decided or linked. Idempotent: once applied
-  the stored link IS the fixed cascade's.
-- ``rederive`` (the R8 re-derivation, a SYSTEM write — ``pipeline.rederive_amendment_matches``) — for a LEGACY
-  system ``apply`` written before the row match (``replaced_rows`` NULL on a matched disposition) whose row match
-  changes the read, appends the system's ``revoke`` (``system:rederive``) of it and the system's ``apply``
-  carrying the row match — never on an amendment the operator ever decided. Idempotent: a re-derived decision
-  carries its row match, so a re-run finds nothing.
-
-EXACTNESS RULES (why a decision can be trusted):
-
-1. Every write locks the amendment's link rows ``FOR UPDATE`` first, so two clicks on one amendment
-   serialize (and the sweep serializes with a click).
-2. At most ONE standing link decision and ONE standing OPERATOR verdict per amendment: a second is refused
-   (``AmendmentConflict`` — undo the first), and a link cannot be undone while a verdict decided under it
-   stands. The one sanctioned stack is the operator's ``keep`` over a standing SYSTEM ``apply`` (R8-B); the
-   pure resolver's "newest standing verdict" is then the operator's keep — the one the operator meant.
-3. Nothing judges the filing here: which disposition an amendment has is the linker's
-   (``domain.insider_amendments``); this module only refuses a verdict that the disposition does not admit.
-
-The caller owns the transaction (commit after a successful write; roll back on an exception).
-"""
+Reads ``insider_amendment``, ``insider_amendment_link`` and ``insider_amendment_decision`` and
+appends decisions; every decision has a visible inverse (WB#1: ``revoke``, ``undo_pick``). The
+system writes (``sweep``, ``relink``, ``rederive``) never touch an amendment the operator decided.
+Every write locks the amendment's link rows ``FOR UPDATE`` first, so two writes on one amendment
+serialize. A verdict the disposition (``domain.insider_amendments``) does not admit is refused. The
+caller owns the transaction."""
 
 from __future__ import annotations
 
@@ -173,33 +132,35 @@ class AmendmentItem:
     auto_resolved: bool = False
     in_window: tuple[str, ...] = ()
     touches_buy: bool = False
-    # R8-B — the basis of the standing verdict (``system:*`` = the system applied it, ``operator:*`` = yours);
-    # does a changed signal row sit inside the review horizon at the read's asof; where it sits in the
-    # operator's review (``domain.insider_amendments.review_bucket``)
+    # the basis of the standing verdict (``system:*`` = the system applied it, ``operator:*`` =
+    # yours); does a changed signal row sit inside the review horizon at the read's asof; where it
+    # sits in the operator's review (``domain.insider_amendments.review_bucket``)
     verdict_basis: str | None = None
     in_review: bool = False
     review: str = REVIEW_OWED
-    # R8-B — a MATCHED disposition's row match against the FULL stored originals (``match_rows``): which original
-    # rows it accounts for, which STAND, and whether it is unresolved (owed); ``None`` for any other disposition
+    # a MATCHED disposition's row match against the FULL stored originals (``match_rows``): which
+    # original rows it accounts for, which STAND, and whether it is unresolved (owed); ``None`` for
+    # any other disposition
     match: RowMatch | None = None
     # the original rows (``row_key``) this amendment does not replace — they STAND beside it: when applied, the
     # originals its stored match did not account for (none for a whole-original replacement); else its match's
     kept_rows: tuple[str, ...] = ()
-    # R8-B revised — a void's reading (``void_reading``), and what the SYSTEM records for it now (the sweep's
-    # input; ``None`` = nothing — the operator's, or inert)
+    # a void's reading (``void_reading``), and what the SYSTEM records for it (the sweep's input;
+    # ``None`` = nothing: the operator's, or inert)
     void: VoidReading | None = None
     resolution: SystemResolution | None = None
-    # rule 2b (2026-10-24) — the SYSTEM's pick: ``system_link`` = the standing link decision is the system's
-    # (``system:sole-match``); ``pick`` = that pick's evidence, or — for an ambiguous amendment nothing was ever
-    # decided on — the pick the next sweep records (``pick_standing`` False); ``coverage`` = per candidate, how
-    # many of the 4/A's rows it matches by shares + price (same owner)
+    # the SYSTEM's pick: ``system_link`` = the standing link decision is the system's
+    # (``system:sole-match``); ``pick`` = that pick's evidence, or, for an ambiguous amendment
+    # nothing was ever decided on, the pick the next sweep records (``pick_standing`` False);
+    # ``coverage`` = per candidate, how many of the 4/A's rows it matches by shares + price (same
+    # owner)
     system_link: bool = False
     pick: SystemPick | None = None
     pick_standing: bool = False
     coverage: dict[str, int] = field(default_factory=dict)
-    # the plain-English card (2026-10-24): who filed it, in what role; what each Table I group says; each
-    # original's filing date (``None`` = not on file); each button's effect on the read; the dollar total of the
-    # 4/A's buys / sells; and whether ANY answer on the card can change a call (the review line's test)
+    # the plain-English card: who filed it, in what role; what each Table I group says; each
+    # original's filing date (``None`` = not on file); each button's effect on the read; the dollar
+    # total of the 4/A's buys / sells; and whether ANY answer on the card can change a call
     owner_name: str | None = None
     owner_role: str | None = None
     trades: list[TradeGroup] = field(default_factory=list)
@@ -234,15 +195,13 @@ class AmendmentItem:
 
     @property
     def needs_operator(self) -> bool:
-        """OWED an operator decision (R8-B): an ambiguous link touching a signal row inside the review horizon,
-        an operator-linked one awaiting its verdict, or one the operator took back with an Undo. Never a
-        system application, never a historical ambiguous one."""
+        """Owed an operator decision (``review == REVIEW_OWED``, from
+        ``domain.insider_amendments.review_bucket``)."""
         return self.review == REVIEW_OWED
 
     @property
     def system_basis(self) -> str | None:
-        """The basis of the standing SYSTEM application, or ``None`` (not applied by the system, or a
-        correction applied by its link alone — a pre-R8-B link the sweep has not recorded yet)."""
+        """The standing verdict's basis when the system applied it, else ``None``."""
         return self.verdict_basis if is_system_basis(self.verdict_basis) else None
 
 
@@ -315,19 +274,11 @@ def decide(
     reason: str,
     basis: str,
 ) -> dict[str, Any]:
-    """Append the operator's verdict on one amendment (R8-B revised, 2026-10-21) — one of three, each undoable:
-
-    - ``apply`` — **Use the correction**: the amendment as filed REPLACES its whole original (a void / duplicates
-      removes its targets) — stored with ``replaced_rows`` NULL;
-    - ``keep`` — **Keep the original**: the amendment changes nothing;
-    - ``add`` — **Add to the original**: every original row stands and the amendment's rows are added — stored
-      as an ``apply`` that replaces nothing (``replaced_rows = []``); a partial / consolidation / addition /
-      restatement / field change only (a zero-row 4/A has nothing to add).
-
-    An operator verdict may stand OVER a standing SYSTEM decision (the system's apply or keep stays on record;
-    the newest standing verdict wins, so revoking the operator's restores the system's) — never over another
-    operator verdict (``AmendmentConflict`` — undo it first). ``LookupError`` for an unknown amendment.
-    """
+    """Append the operator's verdict on one amendment: ``apply`` replaces the whole original
+    (``replaced_rows`` NULL), ``keep`` changes nothing, ``add`` keeps every original row and adds
+    the amendment's (stored as an ``apply`` with ``replaced_rows = []``). It may stand over a SYSTEM
+    verdict, never over another operator verdict (``AmendmentConflict``). ``LookupError`` for an
+    unknown amendment."""
     if action not in (ACTION_APPLY, ACTION_KEEP, ACTION_ADD):
         raise ValueError(f"action must be one of apply / keep / add, got {action!r}")
     if not reason.strip() or not basis.strip():
@@ -367,7 +318,7 @@ def decide(
                 "disposition": disp,
                 "status_before": eff.status,
                 "verdict": action,
-                # the system decision this verdict stands over (its Undo restores it) — R8-B
+                # the system decision this verdict stands over (its Undo restores it)
                 **({"over_system_decision": str(verdict["id"])} if over_system else {}),
             },
         },
@@ -466,12 +417,11 @@ def revoke(
 def undo_pick(
     conn: psycopg.Connection, security_id: UUID, accession: str, *, reason: str, basis: str
 ) -> dict[str, Any]:
-    """Undo the SYSTEM's pick of an ambiguous amendment's original (rule 2b): append a ``revoke`` of the system's
-    standing verdict under the pick (if any), then of its ``link`` decision — so the amendment reads ambiguous
-    again, its candidates' rows standing, and the operator can link any candidate (the inverse — WB#1). Both
-    revokes name the operator (``basis``), so the sweep never picks it again: anything the operator did stays
-    the operator's. ``LookupError`` when no standing SYSTEM pick exists; ``AmendmentConflict`` when an OPERATOR
-    verdict stands over the pick (undo that one first). Returns the link's revoke."""
+    """Undo the SYSTEM's pick of an ambiguous amendment's original (WB#1): revoke the system's
+    standing verdict under it (if any), then its ``link`` decision. Both revokes carry the
+    operator's ``basis``, so the sweep never picks it again. ``LookupError`` when no system pick
+    stands; ``AmendmentConflict`` when an operator verdict stands over it. Returns the link's
+    revoke."""
     if not reason.strip() or not basis.strip():
         raise ValueError("an undo needs a reason and a basis")
     links = _lock(conn, security_id, accession)
@@ -543,23 +493,11 @@ def items(
     filing_dates: FilingDates | None = None,
     cards: bool = True,
 ) -> list[AmendmentItem]:
-    """Every linked amendment (optionally of these securities) with its CURRENT effective state and where it
-    sits in the operator's review (R8-B ``review``) — the Admin panel's whole read, the nightly scan's and the
-    sweep's. Ordered by URGENCY: owed a decision AND changing a signal row inside a signal's live read horizon
-    at ``asof`` first (``in_window``), then the rest by ticker and acceptance (newest first). ``horizons`` is
-    ``{code: days}`` from the detectors' own declarations (``signals.horizons.insider_signal_codes``; its keys
-    are the signal codes) — derived when omitted; without ``asof`` nothing is in-window.
-
-    THE REVIEW LINE (what is owed vs "unresolved — historical", and the cards' "This changes no call."):
-    ``line`` when given; else a FLAT ``review_days`` horizon when one is passed (``None`` = unbounded — the
-    sweep's time-free plan); else the line IN FORCE (``review_line_in_force`` — derived from the earliest edition
-    night and the detectors' read windows, or the pinned dial) — judged at ``asof``, else today's market day.
-
-    THE CARD (2026-10-24, plain English): each item carries who filed it, what each Table I group says, each
-    original's filing date (``filing_dates`` — the submissions index, for the cards that ask something; else
-    what the link proves), each button's effect on the read (``domain.insider_amendment_cards.card_actions``),
-    and ``changes_no_call`` — skipped with ``cards=False`` (the sweep and the nightly scan never render one).
-    Read-only."""
+    """Every linked amendment (optionally of these securities) with its effective state and review
+    bucket. Owed items in a live read window sort first, then by ticker and newest acceptance.
+    ``horizons`` defaults to ``default_horizons``; without ``asof`` nothing is in-window. The review
+    line is ``line``, else a flat ``review_days`` horizon when passed (``None`` = unbounded), else
+    ``review_line_in_force``. ``cards=False`` skips the card fields."""
     if horizons is None:
         horizons = default_horizons()
     codes = frozenset(horizons)
@@ -630,8 +568,9 @@ def items(
                 | set(eff.voided_accessions)
             )
             amend_rows = list(f.get("rows") or [])
-            # R8-B — the row match against the FULL stored originals; what an APPLIED one replaces is what its
-            # decision stored (whole originals for a pre-R8-B decision), else what the match accounts for
+            # the row match against the FULL stored originals; what an APPLIED one replaces is what
+            # its decision stored (whole originals for a legacy decision), else what the match
+            # accounts for
             text = filer_text(f.get("remarks"), f.get("footnotes"))
             match = match_for(
                 eff.disposition, eff.original_accessions, held, amend_rows, codes, text
@@ -819,10 +758,9 @@ def review_line_in_force(
     horizons: Mapping[str, int | None] | None = None,
     tenant_id: UUID | None = None,
 ) -> ReviewLine:
-    """The review line at ``asof`` (operator decision 2026-10-24): the pinned dial's flat horizon when set
-    (``pinned_review_days``), else DERIVED — per signal code, ``min(asof, the earliest edition night) - its read
-    window`` (``domain.insider_amendments.review_line``; the windows are the detectors' own,
-    ``default_horizons``). Read-only."""
+    """The review line at ``asof``: the pinned dial's flat horizon when set
+    (``pinned_review_days``), else derived per signal code from the earliest edition night and its
+    read window (``domain.insider_amendments.review_line``). Read-only."""
     pinned = pinned_review_days()
     return review_line(
         asof,
@@ -842,11 +780,9 @@ def pending_keys(
     horizons: Mapping[str, int | None] | None = None,
     review_days: int | None = _UNSET,
 ) -> dict[str, AmendmentItem]:
-    """``"<security_id>:<accession>" -> item`` for every amendment OWED an operator decision among these
-    securities — the nightly scan's inventory (it pages the NEW ones once), urgency-ordered (``items``). R8-B:
-    only ambiguous links that touch a signal row inside the review horizon (plus operator-linked ones awaiting
-    a verdict, and any the operator took back) — a system application and a historical ambiguous link are
-    never here and never paged."""
+    """``"<security_id>:<accession>" -> item`` for every amendment owed an operator decision among
+    these securities (``AmendmentItem.needs_operator``), in ``items`` order: the nightly scan's
+    inventory."""
     return {
         f"{i.security_id}:{i.accession}": i
         for i in items(
@@ -861,7 +797,7 @@ def pending_keys(
     }
 
 
-# --- the SYSTEM's sweep (R8-B) ------------------------------------------------------------------------------
+# --- the SYSTEM's sweep ------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -879,12 +815,9 @@ class SweepResult:
 
 
 def sweep_plan(found: Iterable[AmendmentItem]) -> list[tuple[AmendmentItem, SystemResolution]]:
-    """PURE over ``items`` output — ``(item, resolution)`` for every amendment the system resolves now: no
-    decision ever recorded on it, and a system resolution (``domain.insider_amendments.system_resolution`` —
-    an ``apply`` carrying its row match, or a void's ``keep``). An ambiguous link, an unresolved row match, an
-    inert one, and anything the operator (or the system) ever decided are left exactly as they are (an ambiguous
-    one rule 2b settles is ``pick_plan``'s).
-    """
+    """Pure over ``items`` output: ``(item, resolution)`` for every amendment the system resolves
+    now (``domain.insider_amendments.sweep_resolution``, given whether anything was ever decided on
+    it)."""
     out: list[tuple[AmendmentItem, SystemResolution]] = []
     for it in found:
         res = sweep_resolution(
@@ -920,21 +853,11 @@ def sweep(
     security_ids: Iterable[UUID] | None = None,
     signal_codes: Collection[str] | None = None,
 ) -> SweepResult:
-    """R8-B — APPLY every resolvable amendment a pre-R8-B ingest left without a decision: append one SYSTEM
-    ``apply`` each (basis ``system:filer-correction``, or ``system:no-signal-effect`` when it changes no signal
-    row — ``domain.insider_amendments.system_basis``; a matched disposition carries its row match, so only the
-    original rows it accounts for are replaced), stamped ``recorded_at = now()`` — so a read pinned
-    before tonight still sees the state the system held then (pending; a void suppressing): no rewrite of the
-    past. Every security when ``security_ids`` is None (the resolver reads amendments for any security).
-
-    RULE 2b (2026-10-24): every stored AMBIGUOUS amendment with no decision whose rows one candidate alone covers
-    (``pick_plan``) gets the system's pick — its ``link`` decision (``system:sole-match``) and its resolution
-    against the picked filing (``ingest.edgar.form4a.write_pick``, the ingest's own write), at ``now()``.
-
-    IDEMPOTENT — re-running appends nothing: an amendment is swept only while it has NO decision row at all,
-    re-checked under the amendment's ``FOR UPDATE`` lock (so a click racing the sweep wins or waits, never
-    doubles). Never touches an operator decision, an operator link, or an Undo (an amendment the operator took
-    back stays the operator's). The caller owns the transaction."""
+    """Append the system's decisions for every amendment with no decision row: one ``apply`` or
+    ``keep`` per ``sweep_plan`` item and the system's pick (``ingest.edgar.form4a.write_pick``) per
+    ``pick_plan`` item. Each is re-checked under the amendment's ``FOR UPDATE`` lock, so a re-run or
+    a racing click never doubles it. Every security when ``security_ids`` is None. The caller owns
+    the transaction."""
     codes = frozenset(signal_codes) if signal_codes is not None else frozenset(default_horizons())
     # the plan is time-free (no asof, an unbounded review horizon): WHETHER the system applies an amendment
     # depends on its disposition and decisions only, never on a date window
@@ -1004,7 +927,7 @@ def sweep(
     )
 
 
-# --- the R8 linker fix's RE-LINK (2026-10-21) ---------------------------------------------------------------
+# --- the RE-LINK ------------------------------------------------------------
 
 
 # one security's submissions index as the linker reads it: ``({accession: filed}, {accession: accepted})``
@@ -1069,14 +992,11 @@ def relink_plan(
     security_ids: Iterable[UUID] | None = None,
     signal_codes: Collection[str] | None = None,
 ) -> RelinkPlan:
-    """READ-ONLY — re-run the FIXED cascade over every stored amendment (the latest link of each) against the
-    security's stored Form 4 rows (``stored_rows_by_accession`` — the ingest's own input) and its filing-date
-    index (``index(security_id, cik)`` -> ``({accession: filed}, {accession: accepted})`` — the submissions
-    index the ingest reads; ``None`` = not available, the security is not judged). A link moves only by
-    ``relink_rule`` (made public after the amendment; the row tie-break; the held rows — rule
-    ``2026-11-amendment-linker-sees-held-rows``: the same cascade over the stored rows ALONE, the view the link
-    was computed on, agrees with the stored link, and seeing the held rows changes the link, the system's pick or
-    the rows its decision replaces) and only when NOTHING the operator did touches the amendment."""
+    """Read-only: re-run the linker cascade over each amendment's latest stored link against the
+    security's stored Form 4 rows and its filing-date index (``index`` returns ``None`` when
+    unavailable: the security is not judged). A link moves only when ``relink_rule`` says so; an
+    amendment with any operator decision goes to ``operator_held``, any other changed link to
+    ``drift``."""
     codes = frozenset(signal_codes) if signal_codes is not None else frozenset(default_horizons())
     sid_filter = list(security_ids) if security_ids is not None else None
     where = "" if sid_filter is None else " WHERE x.security_id = ANY(%(ids)s)"
@@ -1178,15 +1098,10 @@ def relink(
     *,
     signal_codes: Collection[str] | None = None,
 ) -> RelinkResult:
-    """APPEND the planned re-links (the caller owns the transaction): for each item, under the amendment's
-    ``FOR UPDATE`` lock and re-checked against the state it was planned on, (1) a NEW link version, (2) a
-    SYSTEM ``revoke`` (basis ``system:relink``) of the standing system verdict that was computed against the
-    wrong original, (3) the system's decision against the new original when it resolves one (``write_link`` —
-    the ingest's own write). All stamped ``recorded_at = now()`` (the transaction's), so a read pinned before
-    the re-link still sees exactly what the system held then: no rewrite of the past (#1). Idempotent: once
-    applied, the stored link IS the fresh one, so a re-plan finds nothing. Never touches an amendment the
-    operator decided or linked. Each company it re-links gets a change stamp (``db.change_stamp.mark_changed``)
-    in the same transaction, so dashboards re-read its insider rows."""
+    """Append the planned re-links under each amendment's ``FOR UPDATE`` lock, skipping an item
+    whose state moved since the plan: the system's ``revoke`` (``system:relink``) of the standing
+    verdict and of the standing pick, then the new link version and its decision (``write_link``).
+    Each re-linked company gets a change stamp. The caller owns the transaction."""
     codes = frozenset(signal_codes) if signal_codes is not None else frozenset(default_horizons())
     n_links = n_rev = n_dec = 0
     applied: list[str] = []
@@ -1286,16 +1201,14 @@ def relink(
     )
 
 
-# --- the R8 RE-DERIVATION of the legacy whole-original decisions (2026-10-21) --------------------------------
+# --- the RE-DERIVATION of the legacy whole-original decisions ------------------------------------
 
 
 @dataclass(frozen=True)
 class RederiveItem:
-    """One LEGACY system ``apply`` (``replaced_rows`` NULL on a matched disposition — ``is_legacy_whole``) and
-    what R8-B records for it instead: its row match against the FULL stored originals and the filer's words
-    (``match_rows`` — ``replaced_rows`` it replaces, ``kept_rows`` that stand beside it, ``added`` amendment rows
-    that match no original row, the ``reading`` and the ``passage`` that settled the leftovers) and the system
-    basis under that match (``signal_effect`` — does it change a row a call signal reads)."""
+    """One legacy system ``apply`` (``is_legacy_whole``) and what the row match records for it
+    instead: the rows it replaces and keeps, how many amendment rows match no original (``added``),
+    the ``reading`` and ``passage`` that settled it, and the system basis under that match."""
 
     security_id: UUID
     ticker: str | None
@@ -1314,12 +1227,10 @@ class RederiveItem:
 
 @dataclass
 class RederivePlan:
-    """What a re-derivation pass would do. ``items`` = the legacy decisions to re-derive (an original they
-    amend reads differently under the row match — ``rederive_scope``); ``unchanged`` = legacy decisions whose
-    row match changes no read (left exactly as they are); ``unresolved`` = legacy decisions whose row match is
-    UNRESOLVED (R8-B would owe the operator; never moved here — reported); ``operator_held`` = legacy decisions
-    on an amendment the operator ever decided (never touched). ``gained`` / ``lost`` = the rows the read gains /
-    loses once ``items`` are re-derived, ``(ticker, security_id, row)``."""
+    """What a re-derivation pass would do: ``items`` change a read (``rederive_scope``);
+    ``unchanged`` change none; ``unresolved`` have an unresolved row match (reported, never moved);
+    ``operator_held`` sit on an amendment the operator ever decided. ``gained`` / ``lost`` are the
+    rows the read gains or loses, ``(ticker, security_id, row)``."""
 
     considered: int = 0
     items: list[RederiveItem] = field(default_factory=list)
@@ -1354,12 +1265,10 @@ def rederive_plan(
     security_ids: Iterable[UUID] | None = None,
     signal_codes: Collection[str] | None = None,
 ) -> RederivePlan:
-    """READ-ONLY — every LEGACY system ``apply`` (a matched disposition applied with ``replaced_rows`` NULL —
-    ``is_legacy_whole``: the first live night wrote them before the row match existed) with what R8-B records for
-    it instead (``match_for`` against the FULL stored originals with the filer's words, the basis by the
-    signal effect under that match — ``system_resolution``), and the scope: only a decision whose row match
-    changes the read of an original it amends is re-derived (``rederive_scope``, over the full history).
-    """
+    """Read-only: every legacy system ``apply`` (``is_legacy_whole``: a matched disposition applied
+    with ``replaced_rows`` NULL) with its row match against the full stored originals and its basis
+    under that match. Only a decision whose row match changes the read of an original it amends goes
+    to ``items``."""
     codes = frozenset(signal_codes) if signal_codes is not None else frozenset(default_horizons())
     sid_filter = list(security_ids) if security_ids is not None else None
     where = "" if sid_filter is None else " WHERE x.security_id = ANY(%(ids)s)"
@@ -1484,14 +1393,10 @@ def rederive(
     *,
     signal_codes: Collection[str] | None = None,
 ) -> RederiveResult:
-    """APPEND the planned re-derivations (the caller owns the transaction): for each item, under the amendment's
-    ``FOR UPDATE`` lock and re-checked against the state it was planned on (the legacy decision is still the
-    standing verdict, still NULL, and the operator never decided the amendment), (1) the SYSTEM's ``revoke``
-    (basis ``system:rederive``) of the legacy decision, (2) the system's ``apply`` carrying the row match
-    (``system_decision_values`` — the ingest's and the sweep's own shape, ``via`` = ``rederive``). Both stamped
-    ``recorded_at = now()`` (the transaction's), so a read pinned before sees exactly what the system held then:
-    no rewrite of the past (#1). Idempotent: the re-derived decision carries its row match, so a re-plan finds
-    nothing."""
+    """Append the planned re-derivations under each amendment's ``FOR UPDATE`` lock, skipping an
+    item whose legacy decision no longer stands with ``replaced_rows`` NULL or whose amendment the
+    operator decided: the system's ``revoke`` (``system:rederive``) of it, then a system ``apply``
+    carrying the row match. The caller owns the transaction."""
     codes = frozenset(signal_codes) if signal_codes is not None else frozenset(default_horizons())
     n_rev = n_dec = 0
     applied: list[str] = []
