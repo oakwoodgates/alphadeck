@@ -31,9 +31,9 @@ from ingest.skips import SCHEDULE13_IDENTITY, SCHEDULE13_OUTBOUND, clip_reason, 
 @dataclass(frozen=True)
 class Schedule13Result:
     """One security's 13D/G ingest outcome. ``appended``: new filings stored; ``reversioned``:
-    new versions of stored filings whose surface changed; ``identity_skipped``: rows stored with
-    NULL filer after an identity failure; ``subject_skipped``: 13D-family filings not stored
-    because they name another subject. ``outbound`` and ``identity_failures`` hold
+    new versions of stored filings whose surface changed; ``identity_skipped``: filings whose
+    identity read failed this run, kept with NULL filer; ``subject_skipped``: 13D-family filings
+    not stored because they name another subject. ``outbound`` and ``identity_failures`` hold
     ``(accession, reason)`` pairs so the cron can count repeat skips.
     """
 

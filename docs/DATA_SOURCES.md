@@ -130,8 +130,9 @@ rule; every leg that stores an acceptance, and both repairs, call it.
   `2026-11-filings-dated-by-acceptance`). A filing submitted after 17:30 market time carries the next business
   day's filing date, though EDGAR shows it that evening. Trust the listed time when the Form 4 test passes or
   when it is that roll (the business day before the filing date, 17:30-22:00); otherwise the header from the
-  cache only; otherwise nothing is stored and the filing date stands, late but never early. `public_date` makes
-  a trusted time's market-time night the row's `valid_from`.
+  cache only; for an 8-K or 13D/G re-version, otherwise the time its stored version of the same filing date
+  holds (`form8k.filing_acceptance`); otherwise nothing is stored and the filing date stands, late but never
+  early. `public_date` makes a trusted time's market-time night the row's `valid_from`.
 - **Share counts** (`count_publication`). A count is public from the acceptance of the earliest filing whose
   companyfacts cover row states exactly that count on that date, else the end of that filing's date. The machine
   writer and the steward's write (`platform_values/machine.py`, `platform_values/steward.py`) stamp it from the

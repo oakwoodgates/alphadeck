@@ -162,7 +162,7 @@ class NameResult:
     form8k_reversioned: int = 0
     # the 13D/G activist-stake leg: new ownership schedules stored on the tape; a
     # reversion = a stored filing whose filer identity RESOLVED (or surface changed); an
-    # identity_skipped = a row stored THIS run with NULL filer (fetch/parse failed — never a
+    # identity_skipped = a filing whose filer read failed THIS run, kept with NULL filer (never a
     # dropped row, #9). All loud only when nonzero
     sched13_appended: int = 0
     sched13_reversioned: int = 0

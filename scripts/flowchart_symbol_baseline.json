@@ -1,8 +1,4 @@
 {
-  "schedule-13d-13g": [
-    "symbol _OnboardingBudget (row 'Onboarding gate, nightly budget, fast-lane job')",
-    "symbol backend/pipeline/daily.py::_OnboardingBudget"
-  ],
   "sec-efts": [
     "module test_vendor_share_schedule.py (row 'Display-only & non-consumer architectural guards')"
   ]

@@ -33,7 +33,8 @@ window.FLOWCHART_DATA = {
     outputs: [
       "Table: `fact_activist_stake` (`DATA_TENANT_ID`, `no_update` trigger; append-only on ingest and date repairs).",
       "Signal: `SignalEvent(role=ENTRY_TRIGGER, kind=ACTIVIST_STAKE, grade=CORE)` — dials in `domain/config.py`.",
-      "Call effect: Key-1 conviction — WARMS alone, ARMS with a co-located Key-2 breakout."
+      "Call effect: Key-1 conviction — WARMS alone; ARMS with a co-located Key-2 confirmation (`TECHNICAL_BREAKOUT` or `LAGGARD`) unless a risk signal withholds it.",
+      "Reaches a call only through `signals/activist_stake.py` (a live, unscreened 13D-family original). Display only: every 13G, every amendment, screened and stale originals, on the filings dashboards and episode drawers."
     ]
   },
   stats: [
@@ -57,7 +58,7 @@ window.FLOWCHART_DATA = {
       summary: "Invokes `_schedule13_leg` per resolved basket member, writing into the shared `DATA_TENANT_ID` so a company held in multiple workspaces is ingested once.",
       details: [
         "Nightly pass (`pipeline/daily.py` -> `ingest_thesis.py`) runs Form 4, 8-K, then Schedule 13D/G in isolated per-leg transactions under the company advisory lock (`db/write_lock.py`). Under `nightly_walk_once`, `WalkMemo` reuses a company's walk across theses unless `sched13_identity_skipped > 0`.",
-        "Cold-name onboarding (`pipeline/onboarding.py`) runs under the company lock and treats `schedule13` as one of the three `HISTORY_LEGS` (`form4`, `form8k`, `schedule13`) that gate `done`.",
+        "Cold-name onboarding (`pipeline/onboarding.py`) runs under the company lock and treats `schedule13` as one of the three `HISTORY_LEGS` (`form4`, `form8k`, `schedule13`) that gate `done`; it walks the full `recent` list (no window).",
         "Fast-lane Workbench promote (`onboarding.plan_promote` + `routers/workbench.py`) runs when outside the nightly window, cold names `<= onboard_fast_lane_max`, `ingest_jobs.has_room`, and within the plain user's daily allowance (stewards exempt). It launches a background daemon-thread job (`workbench/ingest_jobs.py::start_ingest_job`) and marks rows via `onboarding.mark_from_results`.",
         "Predecessor backfill CLI (`pipeline/backfill_predecessor_filings.py`) is dry-run by default; `--apply` takes the global repair lock (`repair_lock_or_exit`, exit 75 if busy), runs `_schedule13_leg`, and writes a `data_repair` journal row."
       ],
@@ -65,18 +66,40 @@ window.FLOWCHART_DATA = {
       code: ["backend/pipeline/ingest_thesis.py::_schedule13_leg", "backend/pipeline/onboarding.py::HISTORY_LEGS", "backend/workbench/ingest_jobs.py::start_ingest_job", "backend/pipeline/backfill_predecessor_filings.py"]
     },
     {
-      id: "E1", stage: "S1", kind: "process", x: 432, y: 78, w: 264, h: 74,
+      id: "E4", stage: "S1", kind: "decision", x: 432, y: 78, w: 272, h: 74,
+      kicker: "DECISION · NIGHTLY ONLY", title: "Still Onboarding Tonight?", sub: "OnboardingWindow: full, windowed or deferred",
+      summary: "Decided per company before its lock is taken. On the nightly pass a name still queued, in progress or failed in `security_onboarding` gets a windowed walk, up to `onboard_nightly_max_names` distinct names per pass; later ones are deferred. Every other run (and every warm name) walks the full list.",
+      details: [
+        "Windowed names: `filed_since` = `asof` minus `onboard_nightly_window_days`, so recent filings that could arm are read tonight.",
+        "Past `onboard_nightly_max_names`: `OnboardingWindow(defer=True)` and the company is not walked tonight (`onboarding_deferred=True`: no lock, no submissions fetch, no leg, no write).",
+        "Full history loads separately in `pipeline/onboarding.py` outside the nightly window; the thesis records `ingest_fresh = false` until done."
+      ],
+      invariants: ["#1 No lookahead", "#9 Recall is sacred"],
+      code: ["backend/domain/onboarding.py::OnboardingWindow", "backend/pipeline/daily.py::_OnboardingPlan", "backend/pipeline/ingest_thesis.py::ingest_thesis"]
+    },
+    {
+      id: "DEFER", stage: "S1", kind: "skip", x: 96, y: 214, w: 264, h: 68,
+      kicker: "DEFERRED TONIGHT", title: "Not Walked Tonight", sub: "onboarding_deferred · listed, not an error",
+      summary: "A cold name past the pass's onboarding cap is listed on the result with its onboarding status and skipped; its 13D/G filings load when the onboarding job or a later pass walks it.",
+      details: [
+        "`WalkMemo.is_clean` never reuses a deferred result, so a later thesis does not inherit the skip as a clean walk."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/pipeline/ingest_thesis.py::ingest_thesis", "backend/pipeline/walk_memo.py::is_clean"]
+    },
+    {
+      id: "E1", stage: "S1", kind: "process", x: 776, y: 78, w: 264, h: 74,
       kicker: "LINEAGE", title: "Resolve CIK Lineage", sub: "_filers(conn, sec)",
       summary: "Enumerates every CIK belonging to the security's lineage, current CIK first, so re-registrations and reorganizations do not hide historical stakes. Returns `()` (zero fetches) when `sec.cik` is empty.",
       details: [
         "Includes: current `security_master.cik`, prior CIKs from standing steward successor-CIK adopts (`security_cik_change`), and standing steward predecessor links (`security_predecessor`).",
-        "Each CIK in the lineage is treated as `owner_cik` for its own submissions feed, storing filings once per `(tenant_id, security_id, accession)`."
+        "Each CIK in the lineage is treated as `owner_cik` for its own submissions feed; all rows land under the one `security_id`, compared per `(tenant_id, security_id, accession)`."
       ],
       invariants: ["#9 Recall is sacred", "#11 Exact membership"],
       code: ["backend/securities/cik_lineage.py", "backend/pipeline/ingest_thesis.py::_filers"]
     },
     {
-      id: "E2", stage: "S1", kind: "external", x: 768, y: 78, w: 296, h: 74,
+      id: "E2", stage: "S1", kind: "external", x: 1112, y: 78, w: 320, h: 74,
       kicker: "SEC SUBMISSIONS", title: "Submissions JSON", sub: "submissions/CIK{10}.json (shared cache)",
       summary: "Reads the company's own EDGAR submissions index. Because EDGAR indexes every 13D/G under both the filer and the subject, the subject's own submissions JSON lists every stake filed about it at zero extra enumeration fetches.",
       details: [
@@ -88,7 +111,7 @@ window.FLOWCHART_DATA = {
       code: ["backend/ingest/edgar/client.py::EdgarClient", "backend/ingest/edgar/submissions.py::fetch_submissions", "backend/pipeline/fetch_ahead.py"]
     },
     {
-      id: "E3", stage: "S1", kind: "process", x: 1136, y: 78, w: 308, h: 74,
+      id: "E3", stage: "S1", kind: "process", x: 1112, y: 214, w: 320, h: 68,
       kicker: "ENUMERATE", title: "Match 8 Form Strings", sub: "SC/SCHEDULE 13D, 13D/A, 13G, 13G/A",
       summary: "Filters `filings.recent` against `SCHEDULE13_FORMS` across both EDGAR naming eras so the Dec 2024 structured-XML rename never silently drops filings.",
       details: [
@@ -100,21 +123,9 @@ window.FLOWCHART_DATA = {
       code: ["backend/ingest/edgar/submissions.py::schedule13_filings", "backend/ingest/edgar/submissions.py::SCHEDULE13_FORMS"]
     },
     {
-      id: "E4", stage: "S1", kind: "decision", x: 604, y: 214, w: 272, h: 68,
-      kicker: "DECISION", title: "Still Onboarding in Nightly?", sub: "OnboardingWindow (windowed or deferred)",
-      summary: "During a nightly pass, a cold name still queued, in progress, or failed in `security_onboarding` gets a windowed walk (up to `onboard_nightly_max_names` distinct names per pass); names past that cap are deferred before the leg runs.",
-      details: [
-        "Windowed names: `filed_since` set to `onboard_nightly_window_days` before `asof` so recent filings that could arm are captured.",
-        "Beyond `onboard_nightly_max_names`: `OnboardingWindow(defer=True)` skips the company completely tonight (`onboarding_deferred=True` — no lock, no submissions fetch, no leg, no write).",
-        "Full history loads separately in `pipeline/onboarding.py` outside the nightly window; the thesis records `ingest_fresh = false` until done."
-      ],
-      invariants: ["#1 No lookahead"],
-      code: ["backend/domain/onboarding.py::OnboardingWindow", "backend/pipeline/daily.py::_OnboardingBudget", "backend/pipeline/ingest_thesis.py::ingest_thesis"]
-    },
-    {
-      id: "E5", stage: "S1", kind: "process", x: 1096, y: 214, w: 320, h: 68,
-      kicker: "WINDOW FILTER", title: "Filter filed >= filed_since", sub: "filed_on_or_after() (unparseable kept)",
-      summary: "Keeps only schedules filed on or after `filed_since` for the windowed nightly pass. Unparseable `filed` strings pass this filter (#9) so they are not silently dropped; `ingest_schedule13` then raises `ValueError` on `date.fromisoformat`, rolling back only the leg into `leg_errors`.",
+      id: "E5", stage: "S1", kind: "process", x: 590, y: 214, w: 300, h: 68,
+      kicker: "WINDOW FILTER", title: "Filter filed >= filed_since", sub: "filed_on_or_after() (no window: all kept)",
+      summary: "Always runs: with no window (`filed_since = None`) every schedule passes; for a windowed onboarding name only those filed on or after `filed_since` pass. Unparseable `filed` strings pass (#9); `ingest_schedule13` then raises `ValueError` on `date.fromisoformat`, rolling back only the leg into `leg_errors`.",
       details: [
         "Shared pure helper `filed_on_or_after` used identically across the per-filing legs.",
         "Once `pipeline/onboarding.py` finishes the full walk, older historical filings land with their true public dates."
@@ -217,8 +228,9 @@ window.FLOWCHART_DATA = {
     {
       id: "P_ERR", stage: "S2", kind: "skip", x: 780, y: 954, w: 340, h: 66,
       kicker: "RECALL-SAFE FALLBACK", title: "Keep Row with NULL Identity", sub: "identity_skipped++ · retry next pass",
-      summary: "Stores the filing with NULL filer fields instead of dropping it, increments `identity_skipped`, and records a `SCHEDULE13_IDENTITY` skip.",
+      summary: "Keeps the filing with NULL filer fields instead of dropping it, increments `identity_skipped`, and records a `SCHEDULE13_IDENTITY` skip.",
       details: [
+        "A new accession is appended with NULL filer; an accession already stored with NULL filer matches its stored surface and appends nothing, but the failed read is still counted.",
         "Printed once per unique `(kind, accession)` across passes (`known_skips` dedup in `ingest/skips.py`).",
         "Because `prior.filer_cik` and `prior.filer_name` remain NULL, future passes automatically retry `_fetch_identity` and append a new version when it resolves."
       ],
@@ -438,11 +450,11 @@ window.FLOWCHART_DATA = {
     {
       id: "ANCHOR", stage: "S4", kind: "process", x: 116, y: 2472, w: 360, h: 76,
       kicker: "ANCHOR + ENRICH", title: "Pick Anchor & Enrich Provenance", sub: "Newest (valid_from, acc) + 13G->13D switch",
-      summary: "Selects the newest surviving original by `(valid_from, accession)` (deterministic tie-break for live/replay parity), collects all subsequent 13D/A rows into provenance, and applies two display enrichments.",
+      summary: "Selects the newest surviving original by `(valid_from, accession)` (deterministic tie-break for live/replay parity), collects every 13D-family filing from the anchor on (amendments and other originals) into provenance, and applies two display enrichments.",
       details: [
         "Episode provenance: anchor + every 13D-family filing with `valid_from >= anchor.valid_from` (and `<= asof`), sorted chronologically, including labeled holder-screened originals in that span.",
         "13G -> 13D Switch (`_switch_from_13g`): finds earliest non-misattributed prior 13G by the SAME resolved `filer_cik` at least `activist_switch_min_gap_days` earlier. Prepends 13G to provenance and appends `' — ESCALATED from a prior 13G passive stake filed <YYYY-MM-DD>'` to label without altering fire, grade, or score.",
-        "Screened note: appends `'; N 13D not counted — Name (control holder|insider)'` for screened originals inside the episode."
+        "Screened note: appends `'; N 13D(s) not counted — Name (control holder|insider)'` for screened originals inside the episode."
       ],
       invariants: ["#6 Explainability", "#13 Pure & deterministic"],
       code: ["backend/signals/activist_stake.py::score", "backend/signals/activist_stake.py::_switch_from_13g"]
@@ -463,15 +475,16 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "ASM", stage: "S5", kind: "process", x: 556, y: 2692, w: 360, h: 86,
-      kicker: "CALL COMPOSITION", title: "Call Assembler (Key 1)", sub: "WARMS alone · ARMS with Key 2 breakout",
+      kicker: "CALL COMPOSITION", title: "Call Assembler (Key 1)", sub: "WARMS alone · ARMS with a Key-2 confirmation",
       summary: "Because `Kind.ACTIVIST_STAKE` is in `conviction_kinds` and `own_conviction_kinds`, it plugs directly into the two-key call gate with zero special-casing.",
       details: [
-        "A lone 13D conviction WARMS the name (quiet); arming requires a co-located Key 2 confirmation (breakout).",
-        "Contributes to `call_grade = max(...)` and `own_conviction_kinds` member ranking.",
+        "A lone 13D conviction WARMS the name (quiet); arming needs a co-located Key-2 confirmation (`confirmation_kinds`: `TECHNICAL_BREAKOUT` or `LAGGARD`) on the same member, and a risk signal at or above `risk_block_severity` (or a de-arming breakdown) withholds the arm.",
+        "Its CORE grade is the conviction key's grade (`call_grade`, the highest fired); the entry grade is the weaker of the two keys (#14).",
+        "Its liveness (`alpha_liveness_days = activist_13d_liveness_days`) from the anchor's `valid_from` sets the conviction hold clock `exit_by`; it ranks as an own conviction above the theme fallback.",
         "Pure and deterministic (#13); no DB or ambient clock."
       ],
       invariants: ["#4 Opinionated on timing", "#5 Advisory only", "#7 Inverse loudness", "#13 Pure & deterministic", "#14 Property-keyed behavior"],
-      code: ["backend/calls/assembler.py", "backend/domain/config.py::CallConfig.conviction_kinds"]
+      code: ["backend/calls/assembler.py", "backend/calls/grading.py::call_grade", "backend/domain/config.py::CallConfig.conviction_kinds", "backend/domain/config.py::CallConfig.confirmation_kinds"]
     },
     {
       id: "CALL_OUT", stage: "S5", kind: "ui", x: 996, y: 2692, w: 436, h: 86,
@@ -486,11 +499,11 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "DIRECT", stage: "S5", kind: "ui", x: 116, y: 2816, w: 1316, h: 68,
-      kicker: "DIRECT TAPE READERS (ALL 13D & 13G ROWS)", title: "Filings Dashboards · Episode Drawers · Replay Mirror Export", sub: "dashboards/filings.py (Evidence Ledger, Chain Map, Read-Throughs, Ticker Lookup) · overlays.py (WB#2) · replay/export.py",
-      summary: "Display and export consumers read `fact_activist_stake` directly without fire-policy filtering so users and replay mirrors see every 13D, 13G, amendment, and screened filing.",
+      kicker: "DIRECT TAPE READERS (ALL 13D & 13G ROWS)", title: "Filings Dashboards · Episode Drawers · Replay Mirror Export", sub: "dashboards/filings.py (Evidence Ledger, Filing Stream, Chain Map, Read-Throughs, Ticker Lookup) · overlays.py (WB#2) · replay/export.py",
+      summary: "Display and export consumers read `fact_activist_stake` directly without fire-policy filtering so users and replay mirrors see every 13D, 13G, amendment, and screened filing. None of these feeds a call.",
       details: [
-        "Filings readers (`dashboards/filings.py::rows_from_stakes`, dated by `filed` fallback `valid_from`): powers Evidence Ledger, Chain Map (`last_filing`), Read-Throughs (`last_filing`), and Ticker Lookup filings table; deduplicates against `fact_filing_index` so the richer stake row wins.",
-        "Ticker Lookup & Scoreboard Episode Drawer (`scoreboard/overlays.py::episode_activist_stakes`, dated by `valid_from`): runs `holder_screen` on the same as-of tape + Form 4s to label `'control holder'` / `'insider'`; UI grays 13G passive rows and screened rows without hiding them (WB#2).",
+        "Filings readers (`dashboards/filings.py::rows_from_stakes`, dated by `filed` fallback `valid_from`): powers Evidence Ledger, Filing Stream, Chain Map (`last_filing`), Read-Throughs (`last_filing`), and Ticker Lookup filings table; deduplicates against `fact_filing_index` so the richer stake row wins. The Daily Digest and Insider Tracker read Form 4 rows only.",
+        "Ticker Lookup, the dashboards' company drawer and the Scoreboard Episode Drawer (`scoreboard/overlays.py::episode_activist_stakes`, dated by `valid_from`): runs `holder_screen` on the same as-of tape + Form 4s to label `'control holder'` / `'insider'`; UI grays 13G passive rows and screened rows without hiding them (WB#2).",
         "Replay Mirror Export (`replay/export.py::FACT_TABLES`): exports `fact_activist_stake` to Parquet for `replay/pit.py` (call-cache invalidation in prod runs via `security_change` / `data_repair`, not a direct table scan)."
       ],
       invariants: ["#6 Explainability", "#9 Recall is sacred", "WB#2 Keep it visible"],
@@ -499,13 +512,13 @@ window.FLOWCHART_DATA = {
   ],
   edges: [
     // Stage 1
-    { id: "e_T1_E1", from: "T1", to: "E1", pts: [[360,115],[432,115]] },
-    { id: "e_E1_E2", from: "E1", to: "E2", pts: [[696,115],[768,115]] },
-    { id: "e_E2_E3", from: "E2", to: "E3", pts: [[1064,115],[1136,115]] },
-    { id: "e_E3_E4", from: "E3", to: "E4", pts: [[1290,152],[1290,183],[740,183],[740,214]] },
-    { id: "e_E4_E5", from: "E4", to: "E5", label: "Yes (windowed)", labelPos: [986,248], pts: [[876,248],[1096,248]] },
-    { id: "e_E4_P0", from: "E4", to: "P0", label: "No (full recent)", labelPos: [662,340], pts: [[740,282],[740,428]] },
-    { id: "e_E5_P0", from: "E5", to: "P0", pts: [[1256,282],[1256,340],[810,340],[810,428]] },
+    { id: "e_T1_E4", from: "T1", to: "E4", pts: [[360,115],[432,115]] },
+    { id: "e_E4_E1", from: "E4", to: "E1", label: "Walk", labelPos: [740,104], pts: [[704,115],[776,115]] },
+    { id: "e_E4_DEFER", from: "E4", to: "DEFER", label: "Deferred (past cap)", labelPos: [398,183], pts: [[568,152],[568,183],[228,183],[228,214]] },
+    { id: "e_E1_E2", from: "E1", to: "E2", pts: [[1040,115],[1112,115]] },
+    { id: "e_E2_E3", from: "E2", to: "E3", pts: [[1272,152],[1272,214]] },
+    { id: "e_E3_E5", from: "E3", to: "E5", pts: [[1112,248],[890,248]] },
+    { id: "e_E5_P0", from: "E5", to: "P0", pts: [[740,282],[740,428]] },
 
     // Stage 2
     { id: "e_P0_D1", from: "P0", to: "D1", pts: [[740,496],[740,556]] },
@@ -567,8 +580,8 @@ window.FLOWCHART_DATA = {
       tone: "good",
       dot: "green",
       summary: "An outside fund files a structured SCHEDULE 13D reporting >5% ownership. Fetched once, stored append-only with its trusted public date, passes all screens, and emits a CORE Key-1 conviction.",
-      steps: ["T1","E1","E2","E3","E4","P0","D1","D2","F_XML","D_ERR","D_OUT","D_CHG","CLK","DB","D_SW","PIT","SPLIT","HS","CAND","EXIT","D_ANY","ANCHOR","SIG","ASM","CALL_OUT"],
-      edges: ["e_T1_E1","e_E1_E2","e_E2_E3","e_E3_E4","e_E4_P0","e_P0_D1","e_D1_D2","e_D2_XML","e_XML_ERR","e_ERR_NO","e_OUT_CHG","e_CHG_CLK","e_CLK_DB","e_DB_SW","e_SW_PIT","e_PIT_SPLIT","e_SPLIT_HS","e_HS_CAND","e_CAND_EXIT","e_EXIT_ANY","e_ANY_ANC","e_ANC_SIG","e_SIG_ASM","e_ASM_OUT"]
+      steps: ["T1","E4","E1","E2","E3","E5","P0","D1","D2","F_XML","D_ERR","D_OUT","D_CHG","CLK","DB","D_SW","PIT","SPLIT","HS","CAND","EXIT","D_ANY","ANCHOR","SIG","ASM","CALL_OUT"],
+      edges: ["e_T1_E4","e_E4_E1","e_E1_E2","e_E2_E3","e_E3_E5","e_E5_P0","e_P0_D1","e_D1_D2","e_D2_XML","e_XML_ERR","e_ERR_NO","e_OUT_CHG","e_CHG_CLK","e_CLK_DB","e_DB_SW","e_SW_PIT","e_PIT_SPLIT","e_SPLIT_HS","e_HS_CAND","e_CAND_EXIT","e_EXIT_ANY","e_ANY_ANC","e_ANC_SIG","e_SIG_ASM","e_ASM_OUT"]
     },
     {
       id: "switch_13g_13d",
@@ -585,8 +598,8 @@ window.FLOWCHART_DATA = {
       tone: "drop",
       dot: "red",
       summary: "A basket member files a SCHEDULE 13D about ANOTHER company. EDGAR lists it in the member's own submissions feed, but `issuerCIK != owner_cik` drops it at ingest (`subject_skipped++`).",
-      steps: ["T1","E1","E2","E3","E4","P0","D1","D2","F_XML","D_ERR","D_OUT","DROP_OUT"],
-      edges: ["e_T1_E1","e_E1_E2","e_E2_E3","e_E3_E4","e_E4_P0","e_P0_D1","e_D1_D2","e_D2_XML","e_XML_ERR","e_ERR_NO","e_OUT_DROP"]
+      steps: ["T1","E4","E1","E2","E3","E5","P0","D1","D2","F_XML","D_ERR","D_OUT","DROP_OUT"],
+      edges: ["e_T1_E4","e_E4_E1","e_E1_E2","e_E2_E3","e_E3_E5","e_E5_P0","e_P0_D1","e_D1_D2","e_D2_XML","e_XML_ERR","e_ERR_NO","e_OUT_DROP"]
     },
     {
       id: "holder_screened",
@@ -612,8 +625,8 @@ window.FLOWCHART_DATA = {
       tone: "warn",
       dot: "gray",
       summary: "Non-XML passive 13G skips document fetch by design, stores with NULL filer on `fact_activist_stake` (#9), stays visible in UI drawers (grayed), and never anchors a fire.",
-      steps: ["T1","E1","E2","E3","E4","P0","D1","D2","P_13G","D_OUT","D_CHG","CLK","DB","DIRECT"],
-      edges: ["e_T1_E1","e_E1_E2","e_E2_E3","e_E3_E4","e_E4_P0","e_P0_D1","e_D1_D2","e_D2_13G","e_13G_OUT","e_OUT_CHG","e_CHG_CLK","e_CLK_DB","e_DB_DIRECT"]
+      steps: ["T1","E4","E1","E2","E3","E5","P0","D1","D2","P_13G","D_OUT","D_CHG","CLK","DB","DIRECT"],
+      edges: ["e_T1_E4","e_E4_E1","e_E1_E2","e_E2_E3","e_E3_E5","e_E5_P0","e_P0_D1","e_D1_D2","e_D2_13G","e_13G_OUT","e_OUT_CHG","e_CHG_CLK","e_CLK_DB","e_DB_DIRECT"]
     },
     {
       id: "fetch_fail_retry",
@@ -629,7 +642,7 @@ window.FLOWCHART_DATA = {
     { src: "submissions/CIK<10>.json", raw: "form", col: "form", note: "Matched across all 8 strings: `SC/SCHEDULE 13D`, `13D/A`, `13G`, `13G/A`.", node: "E3" },
     { src: "submissions/CIK<10>.json", raw: "accessionNumber", col: "accession", note: "Natural identity key with `(tenant_id, security_id)`; also builds `source_ref` EDGAR index URL.", node: "E3" },
     { src: "submissions/CIK<10>.json", raw: "filingDate", col: "filed", note: "Verbatim SEC filing date; fallback for `valid_from` when no trusted acceptance exists.", node: "CLK" },
-    { src: "submissions JSON / cached header", raw: "acceptanceDateTime / ACCEPTANCE-DATETIME", col: "accepted & valid_from", note: "Stored only when passing `listed_is_trusted_rolled` (06:00-22:00 ET on `filed` day, or 17:30-22:00 ET prior SEC business day). `valid_from = public_date(accepted, filed)`.", node: "CLK" },
+    { src: "submissions JSON / cached header", raw: "acceptanceDateTime / ACCEPTANCE-DATETIME", col: "accepted & valid_from", note: "Stored only when passing `listed_is_trusted_rolled` (06:00-22:00 ET on `filed` day, or 17:30-22:00 ET prior SEC business day), else the stored version's time when its `filed` matches, else NULL. `valid_from = public_date(accepted, filed)`.", node: "CLK" },
     { src: "primary_doc.xml (structured era)", raw: "reportingPersonName", col: "filer_name", note: "First non-empty element by localname (lead filer); NULL if absent or fetch/parse fails.", node: "F_XML" },
     { src: "primary_doc.xml (structured era)", raw: "reportingPersonCIK (fallback: cik)", col: "filer_cik", note: "First non-empty element by localname; normalized to 10-digit zero-padded string; NULL if non-numeric/absent.", node: "F_XML" },
     { src: "primary_doc.xml (structured era)", raw: "percentOfClass", col: "pct_owned", note: "Parsed float (strips `%`); NULL if non-numeric. Evidence plus deterministic input to `_is_misattributed`, `holder_screen`, and `_stake_exited`.", node: "F_XML" },
@@ -639,7 +652,7 @@ window.FLOWCHART_DATA = {
     { src: "Deliberately ignored", raw: "dateOfEvent (in-document crossing date)", col: "(never read)", note: "Predates SEC dissemination by up to 10 days; reading it would violate invariant `#1` (no lookahead).", node: "F_XML", ignored: true }
   ],
   decisionRows: [
-    { stage: "Ingest", name: "Onboarding nightly window / defer", cond: "Company onboarding in nightly pass", out: "Windowed to `onboard_nightly_window_days`, or deferred completely past `onboard_nightly_max_names`", dial: "Settings.onboard_nightly_window_days, onboard_nightly_max_names", node: "E4" },
+    { stage: "Ingest", name: "Onboarding nightly window / defer", cond: "Company still onboarding, nightly pass only (checked before the lock)", out: "Windowed to `onboard_nightly_window_days`, or not walked tonight past `onboard_nightly_max_names`", dial: "Settings.onboard_nightly_window_days, onboard_nightly_max_names", node: "E4" },
     { stage: "Ingest", name: "Cached identity reuse", cond: "Prior row has `filer_cik` or `filer_name`", out: "Reuse stored identity; 0 SEC fetches", dial: "—", node: "D1" },
     { stage: "Ingest", name: "Non-XML 13G depth cap", cond: "13G-family with blank or non-`.xml` `primary_doc`", out: "Skip fetch; store with NULL filer and `pct_owned`", dial: "Fixed by design", node: "D2" },
     { stage: "Ingest", name: "Identity fetch/parse fault", cond: "Exception in `_fetch_identity`", out: "Keep row with NULL filer (`#9`), `identity_skipped++`, retry next pass", dial: "—", node: "D_ERR" },
@@ -659,7 +672,7 @@ window.FLOWCHART_DATA = {
     { resp: "Cover/header parsing, outbound screen, append write", mod: "backend/ingest/edgar/schedule13.py", sym: "ingest_schedule13, _fetch_identity, parse_structured_cover, parse_sgml_filed_by, parse_sgml_subject_cik", node: "F_XML" },
     { resp: "Public acceptance clock", mod: "backend/ingest/edgar/acceptance.py", sym: "resolve_public_acceptance, listed_is_trusted_rolled, cached_header_acceptance, public_date", node: "CLK" },
     { resp: "Acceptance helper shared with 8-K", mod: "backend/ingest/edgar/form8k.py", sym: "filing_acceptance, filing_index_url", node: "CLK" },
-    { resp: "Onboarding gate, nightly budget, fast-lane job", mod: "backend/pipeline/onboarding.py, daily.py, workbench/ingest_jobs.py", sym: "HISTORY_LEGS, plan_promote, _OnboardingBudget, start_ingest_job", node: "E4" },
+    { resp: "Onboarding gate, nightly budget, fast-lane job", mod: "backend/pipeline/onboarding.py, daily.py, workbench/ingest_jobs.py", sym: "HISTORY_LEGS, plan_promote, _OnboardingPlan, start_ingest_job", node: "E4" },
     { resp: "Table schema & no_update trigger", mod: "backend/db/migrations/0039_fact_activist_stake.sql", sym: "fact_activist_stake (+ 0072 accepted column)", node: "DB" },
     { resp: "Detector, holder screen, exit termination, 13G switch", mod: "backend/signals/activist_stake.py", sym: "detect, score, holder_screen, _is_misattributed, _stake_exited, _switch_from_13g, horizons", node: "HS" },
     { resp: "Config dials & conviction kind membership", mod: "backend/domain/config.py", sym: "CallConfig (activist_* dials, conviction_kinds)", node: "D_SW" },
@@ -670,7 +683,9 @@ window.FLOWCHART_DATA = {
   doc: {
     title: "Schedule 13D and 13G processing flowchart",
     lead: [
-      "End-to-end processing of SEC beneficial ownership schedules (`SC 13D`, `SC 13D/A`, `SCHEDULE 13D`, `SCHEDULE 13D/A`, `SC 13G`, `SC 13G/A`, `SCHEDULE 13G`, `SCHEDULE 13G/A`) from submissions enumeration through `fact_activist_stake` storage, `activist_stake` detection, call composition, and UI overlays. The machine runs the ingest leg on the nightly pass, cold-name onboarding, and fast-lane promote; the operator runs repair and predecessor backfill CLIs; users see results through calls, filings dashboards, Ticker Lookup, and the Scoreboard drawer. Read this companion alongside the interactive visual flowchart in [schedule-13d-13g.html](./schedule-13d-13g.html) and the owning docs (`docs/FILINGS.md`, `docs/DETECTORS.md`, `docs/DATA_SOURCES.md`)."
+      "End-to-end processing of SEC beneficial ownership schedules (`SC 13D`, `SC 13D/A`, `SCHEDULE 13D`, `SCHEDULE 13D/A`, `SC 13G`, `SC 13G/A`, `SCHEDULE 13G`, `SCHEDULE 13G/A`) from submissions enumeration through `fact_activist_stake` storage, `activist_stake` detection, call composition, and UI overlays. The machine runs the ingest leg on the nightly pass, cold-name onboarding, and fast-lane promote; the operator runs repair and predecessor backfill CLIs; users see results through calls, filings dashboards, Ticker Lookup, and the Scoreboard drawer. Read this companion alongside the interactive visual flowchart in [schedule-13d-13g.html](./schedule-13d-13g.html) and the owning docs (`docs/FILINGS.md`, `docs/DETECTORS.md`, `docs/DATA_SOURCES.md`).",
+      "Where this filing reaches a call: only a live, unscreened 13D-family original, read point in time by `signals/activist_stake.py`, becomes a Key-1 conviction; its CORE grade and its liveness (`exit_by`) enter the call assembler. 13G rows and 13D/A amendments change a call only through that detector: a 13G enriches the label, a same-filer 13D/A under 5% ends the fire, and a Form 4 role (read from the Form 4 tape) can screen an original out. Everything else is display only: the filings dashboards, Ticker Lookup and the episode drawers show every stored row, and none of them feeds a call.",
+      "Neighboring steps live in other charts: the submissions index and its cache in [submissions-json.md](./submissions-json.md); the Form 4 tape the holder screen reads in [form-4-and-4a.md](./form-4-and-4a.md); the shared acceptance helper (`filing_acceptance`) and the 8-K tape in [form-8k.md](./form-8k.md). The call assembler has no chart: `docs/CALL_LOGIC.md` owns it."
     ],
     dataColumn: "Stored column (`fact_activist_stake`)",
     access: {
@@ -724,6 +739,7 @@ window.FLOWCHART_DATA = {
       "Individual 13D/G identity documents are fetched serially inline during `_schedule13_leg`; `pipeline/fetch_ahead.py` prefetches only the submissions JSON (and Form 4/4A), not 13D/G covers or SGML headers.",
       "Group filings record only the lead reporting person (`reportingPersonName` or first `FILED BY` block); other group members are visible via the EDGAR provenance URL and cannot be matched individually by `holder_screen`.",
       "Non-XML 13G filings keep NULL filer identity by design and do not participate in 13G-to-13D switch matching.",
+      "The outbound screen checks 13D-family filings only: a structured-era 13G that a member files about another company is stored on the member's own tape and shows in its filings rows as a stake about it. It never fires, and `_is_misattributed` keeps a self-filed one out of the switch.",
       "A filer whose Form 4 rows were collapsed under a co-reporter (`domain/insider_joint_reports.py`) has no Form 4 row under its own CIK for the insider half of `holder_screen`.",
       "Standard backtest mirrors exported with `identity=False` return `None` from `ReplayPointInTimeData.security_cik()`, disabling the self-filed half of `_is_misattributed` while keeping the sub-5% half (edition mirrors pass `identity=True` for full parity).",
       "A malformed `filed` string passes `filed_on_or_after` (invariant #9) and then fails `date.fromisoformat` inside `ingest_schedule13`, rolling back the leg into `leg_errors` rather than skipping only that row."
@@ -731,6 +747,7 @@ window.FLOWCHART_DATA = {
     related: [
       "- Interactive flowchart: [schedule-13d-13g.html](./schedule-13d-13g.html)",
       "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",
+      "- Neighboring charts: [submissions-json.md](./submissions-json.md) (enumeration and the shared cache), [form-4-and-4a.md](./form-4-and-4a.md) (the Form 4 tape the holder screen reads), [form-8k.md](./form-8k.md) (the shared acceptance helper)",
       "- Owning repo docs: `docs/FILINGS.md`, `docs/DETECTORS.md`, `docs/DATA_SOURCES.md`, `docs/INGEST.md`, `docs/CALL_LOGIC.md`, `docs/INVARIANTS.md`"
     ]
   }
