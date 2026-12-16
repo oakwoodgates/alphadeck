@@ -178,5 +178,5 @@ How a thesis becomes a placed basket in Build Studio. The Blueprint drafts links
 
 - Interactive flowchart: [discovery-to-basket.html](./discovery-to-basket.html)
 - Flowchart hub: [README.md](./README.md) · [index.html](./index.html)
-- Underneath: [sec-efts.md](./sec-efts.md) (EFTS search and the probe), [form-nport.md](./form-nport.md) (ETF holdings), [daily-index.md](./daily-index.md) (the SPAC and fund radars). Downstream: the `onboarding` chart (the member load).
+- Underneath: [sec-efts.md](./sec-efts.md) (EFTS search and the probe), [form-nport.md](./form-nport.md) (ETF holdings), [daily-index.md](./daily-index.md) (the SPAC and fund radars). Downstream: [onboarding.md](./onboarding.md), the `onboarding` chart (the member load).
 - Owning repo docs: `docs/BUILD_STUDIO.md`, `docs/DISCOVERY.md`, `docs/WORKBENCH.md`, `docs/INVARIANTS.md`

@@ -29,6 +29,10 @@ Owning subsystem docs live in `docs/FILINGS.md`, `docs/INGEST.md`, `docs/DATA_SO
 | Call assembly | Call logic | [call-assembly.html](./call-assembly.html) | [call-assembly.md](./call-assembly.md) | Every detector and risk, the grades, confidence, the counter-case, the gate; ends at the `CallCard` |
 | Record and push | Call logic | [record-and-push.html](./record-and-push.html) | [record-and-push.md](./record-and-push.md) | The recording gate, the `calls` log, notifications, logged decisions |
 | The nightly pass | Nightly | [nightly-pass.html](./nightly-pass.html) | [nightly-pass.md](./nightly-pass.md) | Every step of a night in order, what fails open, where a failure shows |
+| Discovery to basket | Thesis and basket | [discovery-to-basket.html](./discovery-to-basket.html) | [discovery-to-basket.md](./discovery-to-basket.md) | Blueprint, the five nets, the Inbox, triage; ends at a basket add |
+| Onboarding | Thesis and basket | [onboarding.html](./onboarding.html) | [onboarding.md](./onboarding.md) | The fast lane and the staged job, from a basket add to a loaded member |
+| Scoreboard | Score | [scoreboard.html](./scoreboard.html) | [scoreboard.md](./scoreboard.md) | Computed when read from the `calls` log or an edition |
+| Editions | Score | [editions.html](./editions.html) | [editions.md](./editions.md) | The cut decision, what a cut writes, reset and purge |
 
 ## Directory layout and portability
 
