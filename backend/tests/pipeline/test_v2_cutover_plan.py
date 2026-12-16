@@ -139,7 +139,9 @@ def test_every_action_names_a_mapped_table():
     assert C.CUTOVER_ACTION["fact_cash_burn"] == "move→data"
     assert C.CUTOVER_ACTION["fact_revenue_mix"] == "move→founding"
     # V1's history is KEPT (operator decision 2026-11-19, "keep the history"): no table is reset
-    for t in ("calls", "call_annotation") + tuple(t for t in SCOPE_OF if t.startswith("edition")):
+    # (`edition_reset`, 0242, is newer than the cutover: it takes the default `keep`)
+    v1_editions = tuple(t for t in SCOPE_OF if t.startswith("edition") and t != "edition_reset")
+    for t in ("calls", "call_annotation") + v1_editions:
         assert (
             C.CUTOVER_ACTION[t]
             == C.HISTORY_KEPT
@@ -148,6 +150,7 @@ def test_every_action_names_a_mapped_table():
     assert len([t for t, a in C.CUTOVER_ACTION.items() if a == C.HISTORY_KEPT]) == 8
     assert "reset" not in set(C.CUTOVER_ACTION.values())
     assert C.plan_of("security_master") == "keep"  # the default
+    assert C.plan_of("edition_reset") == "keep"
     # W10a: nothing is converted or pruned by the cutover; the labels say what happens instead
     assert C.CUTOVER_ACTION["fact_catalyst"] == "keep (feed rows; a workspace row refuses)"
     assert (

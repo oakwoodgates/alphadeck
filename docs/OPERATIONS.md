@@ -289,6 +289,8 @@ container's are not visible from the API (its step files cover a failed job).
   never a bare `docker compose up` when you mean another stack.
 - A deploy, a restore and any `--apply` of a repair CLI on prod are the operator's, each after a backup (the
   `data-repair` skill).
+- An `--apply` of `editions.run reset` on prod is the operator's too, after a backup. It retires one named
+  workspace's editions and deletes nothing ([EDITIONS](EDITIONS.md#resetting-a-workspace-to-edition-0)).
 
 ## Contracts
 

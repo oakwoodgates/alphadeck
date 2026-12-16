@@ -33,7 +33,7 @@ doc. Run from `backend/` with the checkout's own venv (`bash scripts/ensure-venv
 | `pipeline.schedule` | `is-session`: is a date a market session (pure) | machine (shell) | no | [CRON_SIDECAR](CRON_SIDECAR.md) |
 | `notify.page` | sends the failure page when a night or a backup failed for good | machine (shell) | no (Slack) | [CRON_SIDECAR](CRON_SIDECAR.md#failure-handling) |
 | `pipeline.backup` | takes, lists and prunes `pg_dump` snapshots | machine; operator | dump files, never the DB | [CRON_SIDECAR](CRON_SIDECAR.md#backups) |
-| `editions.run` | `trial`, `publish`, `nightly`, `cut` over the editions engine | `nightly`: machine; `cut`, `publish`: operator; `trial`: operator or developer | `trial`: a run directory; the others: DB on apply | [EDITIONS](EDITIONS.md#trial-and-publish) |
+| `editions.run` | `trial`, `publish`, `nightly`, `cut` over the editions engine; `reset` retires one workspace's editions | `nightly`: machine; `cut`, `publish`, `reset`: operator; `trial`: operator or developer | `trial`: a run directory; the others: DB on apply | [EDITIONS](EDITIONS.md#trial-and-publish) |
 | `pipeline.warm_dashboards` | reads each heavy dashboard's default view once per workspace | machine | a run artifact, no DB | [DASHBOARDS](DASHBOARDS.md#7-cache-warm-up-and-shared-readers) |
 | `db.change_stamp` | prunes the per-company change log | machine | DB (deletes) | [CRON_SIDECAR](CRON_SIDECAR.md) |
 | `db.housekeeping` | prunes expired sign-in rows and old issue-log rows | machine | DB (deletes) | [AUTH](AUTH.md#housekeeping-the-nightly-prune) |

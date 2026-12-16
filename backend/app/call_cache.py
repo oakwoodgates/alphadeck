@@ -106,7 +106,10 @@ SELECT
      WHERE edition_id IN (SELECT id FROM edition WHERE tenant_id = %(workspace)s)) AS edition_outcome_tok,
     (SELECT count(*)::text || ':' || coalesce(max(at)::text, '')
      FROM edition_event
-     WHERE edition_id IN (SELECT id FROM edition WHERE tenant_id = %(workspace)s)) AS edition_event_tok
+     WHERE edition_id IN (SELECT id FROM edition WHERE tenant_id = %(workspace)s)) AS edition_event_tok,
+    (SELECT coalesce(max(generation), 0)::text
+     FROM edition_reset
+     WHERE tenant_id = %(workspace)s) AS edition_reset_tok
 """
 
 # Pytest-only addendum: some integration tests insert directly into fact/master tables via raw SQL

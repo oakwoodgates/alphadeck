@@ -32,6 +32,9 @@ Flags: each module's `--help` (read its argparse block).
     list before `--apply`.
   - Refuse an unset `DATABASE_URL`: `dedup_identical_versions`, `repair_catalyst_dates`,
     `repair_impossible_txn_dates`.
+- Not a repair, but the operator's on the same terms: `editions.run reset --workspace <id> --apply` retires
+  one workspace's editions back to Edition 0. It deletes nothing and writes no journal row; take a backup
+  first ([EDITIONS], "Resetting a workspace to Edition 0").
 - The journal (`repositories/data_repair_repo.py`): one row per write or revoke, even one that changed
   nothing (`split_history` only when it appended, as `backfill_splits`). It holds tool, action,
   `applied_at`, summary, counts, `rows_changed`, a deletes flag and a provenance path. A row that changed
@@ -107,5 +110,6 @@ Why the journal matters, the editions cut's repair trial: [SCOREBOARD](../../../
 [DATA_SOURCES]: ../../../docs/DATA_SOURCES.md
 [DISCOVERY]: ../../../docs/DISCOVERY.md
 [INVARIANTS]: ../../../docs/INVARIANTS.md
+[EDITIONS]: ../../../docs/EDITIONS.md
 [CALL_LOGIC]: ../../../docs/CALL_LOGIC.md
 [PLATFORM_VALUES]: ../../../docs/PLATFORM_VALUES.md
