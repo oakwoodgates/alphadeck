@@ -185,10 +185,10 @@ def cached_at(cache_dir: Path | None = None) -> datetime | None:
 
 
 def fetch_raw(user_agent: str | None = None) -> dict:
-    """ONE live GET of SEC's CURRENT ``company_tickers_exchange.json`` (declared User-Agent, the global SEC
-    budget) — returned, NOT cached: the company-list refresh caches it only after its plan is applied
-    (``store_raw``), so the on-disk copy always matches what the master was refreshed from. Raises on any
-    HTTP or shape failure (a payload without a ``fields`` / ``data`` list is not the file)."""
+    """ONE live GET of SEC's current ``company_tickers_exchange.json`` (declared User-Agent, the global
+    SEC budget), returned, not cached: the refresh caches it after its plan is applied (``store_raw``).
+    ``_load_rows`` also fills a missing copy when live pulls are on. Raises on an HTTP or shape failure
+    (no ``fields`` / ``data`` list)."""
     raw = _fetch_live(user_agent)
     if not isinstance(raw, dict) or not isinstance(raw.get("fields"), list):
         raise ValueError("SEC company_tickers_exchange.json: unexpected shape (no fields list)")

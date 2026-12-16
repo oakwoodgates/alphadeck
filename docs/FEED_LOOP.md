@@ -278,7 +278,7 @@ run-lock namespace is `0x41444B`:
 | 2 | Fact-writer gate | Shared by every company writer; exclusive for a repair (`run_lock.acquire_repair_lock`) |
 | 3 | Onboarding job | `pipeline.onboarding` |
 | 4 | Editions nightly | `editions.run` |
-| 5 | Company-list refresh | `pipeline.populate_master --apply` |
+| 5 | Company-list refresh | `pipeline.populate_master --apply`; the steward's company-list rename and its undo (a transaction try-lock) |
 | 6 | Term mentions | `pipeline.term_mentions --apply` |
 | 7 | Platform-value backfill | `pipeline.extract_values --apply` |
 
