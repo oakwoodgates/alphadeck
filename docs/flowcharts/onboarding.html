@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Onboarding — Alpha Deck Flowchart</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./_assets/flowchart.css">
+</head>
+<body>
+<script>
+window.FLOWCHART_DATA = {
+  verified: {
+    date: "2026-12-16",
+    fingerprint: "d1c1cb97f53e8c18",
+    files: {
+      "backend/app/allowance.py": "735240807424",
+      "backend/app/routers/admin_onboarding.py": "7a62ba9a6177",
+      "backend/app/routers/build_studio.py": "b539313d0660",
+      "backend/app/routers/fund_radar.py": "830a00e70088",
+      "backend/app/routers/radar.py": "08781e8f02f1",
+      "backend/app/routers/workbench.py": "a8e5abd1647f",
+      "backend/domain/data_flags.py": "e9b0c5c28194",
+      "backend/domain/onboarding.py": "cbbb7fb88da4",
+      "backend/editions/cut.py": "13b2f0d80437",
+      "backend/editions/nightly.py": "8299dd52a913",
+      "backend/ingest/edgar/client.py": "295e18489286",
+      "backend/ingest/edgar/form4a.py": "f02bb4ffc5d0",
+      "backend/ingest/edgar/submissions.py": "8524ab7726fc",
+      "backend/ingest/funds/ingest_security.py": "9cccf64a9084",
+      "backend/ingest/prices/ingest_security.py": "bb00ee4294e8",
+      "backend/ingest/prices/source.py": "1a2c11acbd73",
+      "backend/pipeline/backfill_splits.py": "b4e8eb86e624",
+      "backend/pipeline/cron_steps.py": "9d5eb537739b",
+      "backend/pipeline/daily.py": "7d8f0829b1d2",
+      "backend/pipeline/data_flags.py": "22c56e741da1",
+      "backend/pipeline/ingest_fundamentals.py": "ca109c8e2153",
+      "backend/pipeline/ingest_thesis.py": "791e6ccb0b3d",
+      "backend/pipeline/missing_closes.py": "bc2bb040d695",
+      "backend/pipeline/onboarding.py": "e6dc8958f5b2",
+      "backend/pipeline/split_history.py": "82d74548ce64",
+      "backend/pipeline/walk_memo.py": "dd3bca2993f7",
+      "backend/repositories/calls_repo.py": "df306e0be381",
+      "backend/scripts/daily_cron.sh": "22fb13b577b6",
+      "backend/workbench/ingest_jobs.py": "ed4d16343517",
+    }
+  },
+  meta: {
+    badge: "INGEST · NEW NAMES",
+    title: "Onboarding Flowchart",
+    subtitle: "From a write that adds companies to a card until each one's history is loaded (app/routers/workbench.py::start_member_load · pipeline/onboarding.py · pipeline/daily.py)",
+    mdHref: "./onboarding.md",
+    worldWidth: 1540,
+    worldHeight: 1850
+  },
+  overview: {
+    description: "What happens between a write that adds companies to a card and those companies having their filing history loaded. Every basket writer calls `start_member_load` after its commit. A name no other live card holds is cold and gets a `security_onboarding` row. A few cold names, outside the nightly window, with room under the global ingest cap and (for a plain user) enough of today's allowance, take the fast lane: a background, cache-first `ingest_thesis` scoped to the new names. Otherwise the cold names wait for the staged onboarding job, which the cron sidecar fires every 30 minutes outside the nightly window: it fills split history, then runs each queued name's legs with a checkpoint after each. A name is `done` when its three history legs (Form 4 and 4/A, 8-K, 13D/G) succeed; price, filing index, fund shares and fundamentals are tail legs that never block it. Until then the nightly reads only the name's last 30 days of Form 4 and 13D/G filings and records its cards with `ingest_fresh=false`.",
+    invariants: [
+      "#1 No lookahead",
+      "#7 Inverse loudness",
+      "#9 Recall is sacred",
+      "#12 Two tenant scopes",
+      "WB#1 Reversibility",
+      "WB#3 Honest loudness"
+    ],
+    outputs: [
+      "`security_onboarding` (DATA, operational state updated in place): one row per company, `queued`, `in_progress`, `done` or `failed`, with `legs_done`, `attempts` and `last_error`.",
+      "The facts the legs append (`fact_insider_txn`, `fact_corporate_event`, `fact_activist_stake`, `fact_filing_index`, `fact_price_eod`, `fact_fundamentals`, fund shares) and the split list (`security_split`, `security_split_history`), all DATA and append-only.",
+      "Run records: the job's artifact under `data/onboard_runs/`, the fast-lane job's in-memory poll result, and `ingest_fresh=false` on the call rows of cards holding a name not yet `done`."
+    ]
+  },
+  stats: [
+    { label: "Fast lane", value: "At most `onboard_fast_lane_max` (5) cold names, outside the nightly window, under `ingest_jobs_max_running` (4), one `price_pull` unit per new name for a plain user" },
+    { label: "Staged job", value: "Every `ONBOARD_EVERY_S` (1800 s) after the last run ends; 50 names or 1500 s a run, 200 names attempted a market day; refuses 21:30 to 23:30 market time by default" },
+    { label: "Done when", value: "Form 4 (and 4/A), 8-K and 13D/G legs all succeeded; a failure re-queues, three failed runs mark `failed`" },
+    { label: "Meanwhile", value: "The nightly windows Form 4 and 13D/G to 30 days, skips 4/A, caps the treatment at 300 names, and records `ingest_fresh=false`" }
+  ],
+  stages: [
+    { id: "S1", shortLabel: "1. The lane", label: "1. A write adds companies: which lane", sub: "app/routers/workbench.py::start_member_load · pipeline/onboarding.py::plan_promote", x: 56, y: 20, w: 1428, h: 300 },
+    { id: "S2", shortLabel: "2. Fast lane", label: "2. The fast lane: a background ingest now", sub: "workbench/ingest_jobs.py · pipeline/ingest_thesis.py · onboarding.mark_from_results", x: 56, y: 360, w: 1428, h: 300 },
+    { id: "S3", shortLabel: "3. Staged job", label: "3. The staged onboarding job", sub: "scripts/daily_cron.sh::onboard_loop · pipeline/onboarding.py::run_batch · pipeline/split_history.py", x: 56, y: 700, w: 1428, h: 440 },
+    { id: "S4", shortLabel: "4. Nightly", label: "4. The nightly meets a name not yet loaded", sub: "pipeline/daily.py::_OnboardingPlan · domain/onboarding.py · editions/nightly.py", x: 56, y: 1180, w: 1428, h: 300 },
+    { id: "S5", shortLabel: "5. Seen & ready", label: "5. Where it shows, and when it is ready", sub: "Workbench notes · Admin Onboarding · the next full walk", x: 56, y: 1520, w: 1428, h: 300 }
+  ],
+  nodes: [
+    // STAGE 1
+    {
+      id: "ADD", stage: "S1", kind: "trigger", x: 84, y: 80, w: 300, h: 88,
+      kicker: "RUN TRIGGER · AFTER THE COMMIT", title: "A Write Adds Companies", sub: "promote · Build Studio adds · fund and SPAC attach",
+      summary: "Every basket writer that adds companies calls `start_member_load` with the ids it added, after its own commit, so the job's connection sees the new basket rows. A write that adds nothing starts nothing.",
+      details: [
+        "Callers: the Workbench save (`promote`, new ids = incoming minus the stored basket, by `security_id`), five Build Studio add paths, the fund radar attach and the SPAC radar attach.",
+        "The load never fails the write: every fault inside it is logged and the write stands; `(None, None)` is returned when nothing was added or the kick failed open."
+      ],
+      invariants: ["#9 Recall is sacred", "WB#1 Reversibility"],
+      code: ["backend/app/routers/workbench.py::promote", "backend/app/routers/workbench.py::start_member_load", "backend/app/routers/build_studio.py", "backend/app/routers/fund_radar.py", "backend/app/routers/radar.py"]
+    },
+    {
+      id: "PLAN", stage: "S1", kind: "decision", x: 440, y: 80, w: 300, h: 88,
+      kicker: "DECISION · COLD OR WARM", title: "Queue the Cold Names, Pick a Lane", sub: "plan_promote · cold_ids · enqueue_cold",
+      summary: "A new name is cold when its queue row is queued, in progress or failed, or when it has no row and no other live card (any workspace) holds it. Cold names are queued. No cold name, or at most `onboard_fast_lane_max` of them outside the nightly window: the fast lane. Otherwise they wait for the job, with the reason.",
+      details: [
+        "A `done` row is warm; with no row, a name held by another live card is warm (its history is taken as loaded). The promoting card itself is excluded from \"another\".",
+        "The window check comes after the cold check: a write that adds only warm names takes the fast lane at any hour, inside the nightly window too.",
+        "A fault writing the queue rolls back and falls open to the fast lane for every new name (`_plan_lane`); the write is already committed."
+      ],
+      invariants: ["#9 Recall is sacred", "#12 Two tenant scopes"],
+      code: ["backend/pipeline/onboarding.py::plan_promote", "backend/pipeline/onboarding.py::cold_ids", "backend/pipeline/onboarding.py::enqueue_cold", "backend/pipeline/onboarding.py::window_bounds", "backend/app/routers/workbench.py::_plan_lane"]
+    },
+    {
+      id: "QUEUE", stage: "S1", kind: "store", x: 796, y: 80, w: 300, h: 88,
+      kicker: "STORE · DATA · OPERATIONAL", title: "The Onboarding Queue", sub: "security_onboarding · one row per company",
+      summary: "One row per (DATA tenant, company): status, `legs_done` (the checkpoint), `attempts`, `last_error`, `source` and the thesis that queued it. Insert is idempotent: a company that already has a row keeps it as it is.",
+      details: [
+        "Shared DATA: one load per company, whatever workspace added it. Updated in place; the facts it leads to stay append-only.",
+        "A row stays after `done` and is never deleted by this flow, so a later add of the same company finds it warm."
+      ],
+      invariants: ["#12 Two tenant scopes"],
+      code: ["backend/pipeline/onboarding.py::enqueue", "backend/pipeline/onboarding.py::OnboardingRow", "backend/pipeline/onboarding.py::rows"]
+    },
+    {
+      id: "CLI", stage: "S1", kind: "trigger", x: 1152, y: 80, w: 300, h: 88,
+      kicker: "BY HAND", title: "Operator CLI and Steward Retry", sub: "pipeline.onboarding --enqueue-thesis · --retry-failed · Admin Retry",
+      summary: "`--enqueue-thesis` queues a card's cold members (for a name added without a basket writer); `--retry-failed` and the Admin Retry put a `failed` name back to `queued` with its attempts reset and its checkpoint kept.",
+      details: [
+        "Admin Retry answers 409 when the name is not failed and 404 when it has no row.",
+        "`--status` prints the queue, read-only."
+      ],
+      invariants: ["WB#1 Reversibility"],
+      code: ["backend/pipeline/onboarding.py::main", "backend/pipeline/onboarding.py::retry", "backend/app/routers/admin_onboarding.py::retry_onboarding"]
+    },
+    {
+      id: "LANE", stage: "S1", kind: "decision", x: 440, y: 210, w: 300, h: 88,
+      kicker: "DECISION · ROOM AND ALLOWANCE", title: "Room for a Fast-Lane Job?", sub: "ingest_jobs.has_room · allowance.consume",
+      summary: "Two more checks, in order: the global ingest cap (`ingest_jobs_max_running` jobs across all cards; a card with a running job always has room, its new names merge into one follow-up run), then a plain user's `price_pull` allowance, one unit per new name, warm ones included. A steward and the system principal are not counted.",
+      details: [
+        "The allowance is all or nothing: when today's units cannot cover every new name, none is taken and the lane closes.",
+        "The units are committed before the kick. If the last slot goes between the check and the kick (`IngestCapReached`), the names go to the queue and the units stay spent.",
+        "An unexpected kick fault is logged and swallowed: no job, no onboarding note; the cold rows stay queued for the job."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/workbench/ingest_jobs.py::has_room", "backend/workbench/ingest_jobs.py::IngestCapReached", "backend/app/allowance.py::consume", "backend/app/allowance.py::exempt", "backend/app/routers/workbench.py::_kick_member_ingest"]
+    },
+    {
+      id: "WAITQ", stage: "S1", kind: "skip", x: 796, y: 210, w: 300, h: 88,
+      kicker: "QUEUED · SAID WHY", title: "Names Wait for the Job", sub: "PromoteOut.onboarding · queued, new_members, reason",
+      summary: "No fast-lane job starts. The response carries `onboarding` (how many were queued and the reason in plain words: inside the nightly window, more than the fast lane takes, too many loads running, or today's limit used up), which the Workbench's note shows.",
+      details: [
+        "Only cold names are queued. A warm new name in a closed lane gets no load now; the nightly walks it like any member.",
+        "The write itself never fails over the lane."
+      ],
+      invariants: ["#7 Inverse loudness", "#9 Recall is sacred"],
+      code: ["backend/app/routers/workbench.py::FAST_LANE_ALLOWANCE_SPENT", "backend/app/routers/workbench.py::INGEST_AT_CAPACITY", "backend/pipeline/onboarding.py::PromotePlan"]
+    },
+
+    // STAGE 2
+    {
+      id: "FJOB", stage: "S2", kind: "process", x: 84, y: 420, w: 300, h: 88,
+      kicker: "BACKGROUND · IN MEMORY", title: "The Fast-Lane Job", sub: "ingest_jobs.start_ingest_job · own connection",
+      summary: "A daemon thread in the backend runs the job on its own connection (the job timeouts, named `alphadeck-writer:workbench-ingest`). One job per card; a second write's names merge into one queued follow-up that the same thread runs next.",
+      details: [
+        "The job's state lives in the backend's memory only: a restart loses it (the poll answers 404), but the queue rows it did not finish stay pending and the staged job resumes them.",
+        "Reaped after `ingest_job_running_ttl_s`; a finished result stays pollable for `ingest_job_finished_ttl_s`."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/workbench/ingest_jobs.py::start_ingest_job", "backend/app/routers/workbench.py::_run_member_ingest"]
+    },
+    {
+      id: "FWALK", stage: "S2", kind: "external", x: 440, y: 420, w: 300, h: 88,
+      kicker: "SEC + YAHOO · CACHE-FIRST", title: "Scoped ingest_thesis", sub: "only_security_ids = the new names · fetch-ahead",
+      summary: "The nightly's per-card unit, scoped to the new names, each under its company lock: Form 4 and 4/A, 8-K, 13D/G and the filing index from the submissions JSON, the price leg (Yahoo, 2y, cache-first) and fund shares for an ETF.",
+      details: [
+        "Defaults: `allow_live=True`, `force_refresh=False`. The EDGAR client is the interactive one (12-hour cache, the SEC budget's interactive lane); every request still takes a slot in the one global SEC budget (`sec_global_rate_per_sec`).",
+        "The filing legs read the submissions JSON's `filings.recent` list: every Form 4 there, every 4/A, every 8-K item tape and 13D/G. Older pages of that index are not walked.",
+        "A company another writer holds is waited for up to `ingest_lock_wait_s`, then reported `lock_busy` (not ingested here)."
+      ],
+      invariants: ["#1 No lookahead", "#12 Two tenant scopes"],
+      code: ["backend/pipeline/ingest_thesis.py::ingest_thesis", "backend/pipeline/ingest_thesis.py::_ingest_one", "backend/ingest/edgar/form4a.py::form4_leg_filings", "backend/ingest/edgar/submissions.py::filings_of"]
+    },
+    {
+      id: "FMARK", stage: "S2", kind: "decision", x: 796, y: 420, w: 300, h: 88,
+      kicker: "DECISION · MARK THE ROWS", title: "History Legs Clean?", sub: "onboarding.mark_from_results",
+      summary: "For each new name with a pending row: legs that did not fail are checkpointed; when Form 4, 8-K and 13D/G all succeeded the row is `done`, with any failed tail leg noted in `last_error`. Bookkeeping that fails is rolled back and logged; the staged job resumes those rows.",
+      details: [
+        "Checkpointed by the fast lane: form4, form8k, schedule13, filing_index, price, fund_shares. Never fundamentals: that leg is not in `ingest_thesis`.",
+        "A lock-busy name, a name missing from the master, or a failed history leg is left pending, attempts unchanged."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/pipeline/onboarding.py::mark_from_results", "backend/pipeline/onboarding.py::mark_leg_done", "backend/pipeline/onboarding.py::finish"]
+    },
+    {
+      id: "FRES", stage: "S2", kind: "ui", x: 1152, y: 420, w: 300, h: 88,
+      kicker: "USER · POLLS", title: "The Job's Result", sub: "GET /workbench/theses/{id}/ingest/jobs/{job_id} · IngestNote",
+      summary: "Done: a summary of rows appended per leg. Partial: \"ingested N of M\", each failed ticker with its legs in plain words, and the names another writer held. The raw leg errors are logged under a reference and shown to a steward only.",
+      details: [
+        "A failed fast lane never fails the write; the names stay pending for the staged job and the nightly."
+      ],
+      invariants: ["#6 Explainability", "WB#3 Honest loudness"],
+      code: ["backend/app/routers/workbench.py::get_member_ingest_job", "backend/workbench/ingest_jobs.py::IngestJobError"]
+    },
+    {
+      id: "FSKIP", stage: "S2", kind: "skip", x: 440, y: 550, w: 300, h: 88,
+      kicker: "NOT IN THIS LANE", title: "What the Fast Lane Skips", sub: "the nightly runs these; the fast lane does not",
+      summary: "No split detection before the price leg, no gap fill (no gap source), no forced Yahoo re-pull, no fundamentals (companyfacts), no monitors and no call. The name's split history comes from the next onboarding batch; its fundamentals from the next nightly.",
+      details: [
+        "The price leg is the shared `ingest_bars_for_security`: settle guard, split normalization against the list as it stands, restatement compare and append. See `price-data`."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/ingest/prices/ingest_security.py::ingest_bars_for_security"]
+    },
+    {
+      id: "FPEND", stage: "S2", kind: "skip", x: 796, y: 550, w: 300, h: 88,
+      kicker: "LEFT PENDING", title: "Not Finished Here", sub: "history leg failed · company busy · job lost",
+      summary: "The row stays `queued` with whatever legs were checkpointed. The staged job picks it up on its next run outside the nightly window, skipping the legs already done.",
+      details: [],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/pipeline/onboarding.py::work_list"]
+    },
+
+    // STAGE 3
+    {
+      id: "CRON", stage: "S3", kind: "trigger", x: 84, y: 760, w: 300, h: 88,
+      kicker: "RUN TRIGGER · SECOND SCHEDULE", title: "The Sidecar's Onboarding Loop", sub: "onboard_loop · python -m pipeline.onboarding --run-kind cron",
+      summary: "In the cron sidecar's background, started after its boot block: one run, then a wait of `ONBOARD_EVERY_S` (1800 s) after it ends, forever. Each run is wrapped in `timeout` (`ONBOARD_TIMEOUT_S`, 2700 s); a timeout or a failure is one log line and the loop goes on.",
+      details: [
+        "`ONBOARD_EVERY_S=0` turns the loop off. Each run's exit is noted as the `onboarding` step, which the Admin Issues tab judges on an interval cadence.",
+        "No heartbeat: Admin reads a stalled queue from the table and the run artifacts."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/scripts/daily_cron.sh::onboard_loop", "backend/pipeline/cron_steps.py::CADENCE"]
+    },
+    {
+      id: "GUARD", stage: "S3", kind: "decision", x: 440, y: 760, w: 300, h: 88,
+      kicker: "DECISION · MAY IT RUN", title: "Outside the Window, Alone?", sub: "window_bounds · ONBOARD_LOCK_ID · pass_holder",
+      summary: "Refuses inside the nightly window (`onboard_window_before_min` to `onboard_window_after_min` around `RUN_AT`, 21:30 to 23:30 market time by default), when another batch holds the job's lock (advisory id 3), or when a pass holds the call-of-record lock (read from `pg_locks`, never taken).",
+      details: [
+        "A refusal prints one `onboarding: not started` line, writes no artifact and skips both the split-history and the extraction steps."
+      ],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/pipeline/onboarding.py::run_batch", "backend/pipeline/onboarding.py::window_bounds", "backend/pipeline/onboarding.py::pass_holder", "backend/pipeline/onboarding.py::ONBOARD_LOCK_ID"]
+    },
+    {
+      id: "SPLITH", stage: "S3", kind: "external", x: 796, y: 760, w: 300, h: 88,
+      kicker: "MASSIVE.COM + SEC · EVERY RUN", title: "Split History for Joining Names", sub: "pipeline/split_history.py::fill · since 2024-10-01",
+      summary: "Before the queue, every run: each live basket member with no `security_split_history` row (or an incomplete one with fewer than 3 attempts) gets Massive.com's splits executed since `DEFAULT_SINCE` (2024-10-01), checked against its SEC filings with the nightly's matcher, appended to the split list under its company lock.",
+      details: [
+        "It reads the baskets, not the queue, so a fast-lane name and a warm name both get it; it runs even when nothing is queued.",
+        "Fail-open: no `MASSIVE_API_KEY` reads `off`, a failed pull `polygon_failed`, a fault is caught and the batch continues. It stops between companies at the window or a running pass. The split decision itself: `price-data`."
+      ],
+      invariants: ["#3 Deterministic triggers", "#9 Recall is sacred"],
+      code: ["backend/pipeline/onboarding.py::_split_history_step", "backend/pipeline/split_history.py::fill", "backend/pipeline/split_history.py::needing", "backend/pipeline/backfill_splits.py::DEFAULT_SINCE"]
+    },
+    {
+      id: "WORK", stage: "S3", kind: "process", x: 1152, y: 760, w: 300, h: 88,
+      kicker: "THE WORK LIST · BOUNDED", title: "Queued Names a Live Card Holds", sub: "work_list · attempted_since · daily cap",
+      summary: "Queued and in-progress rows whose company a live card holds, a resumed row first, then the oldest. A row no live card holds is parked, never loaded. Bounds: `onboard_batch_max_names` (50) and `onboard_batch_budget_s` (1500 s) a run, `onboard_daily_max_names` (200) attempted a market day.",
+      details: [
+        "Nothing queued, or the day's cap already reached: refused (`nothing_queued`, `daily_cap`), no artifact; the extraction step still runs after it.",
+        "The EDGAR client is built on the recurring TTL (5 minutes), so its requests take the SEC budget's recurring lane."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/pipeline/onboarding.py::work_list", "backend/pipeline/onboarding.py::_queue_batch", "backend/pipeline/onboarding.py::attempted_since", "backend/pipeline/onboarding.py::_edgar_client", "backend/ingest/edgar/client.py::RECURRING_CACHE_TTL_S"]
+    },
+    {
+      id: "REFUSE", stage: "S3", kind: "skip", x: 84, y: 890, w: 300, h: 88,
+      kicker: "NOT STARTED", title: "Refused", sub: "window · already_running · pass_running",
+      summary: "The run ends at once with one printed line. The names keep their rows and checkpoints; the next run, 30 minutes after this one ended, tries again.",
+      details: [],
+      invariants: ["#7 Inverse loudness"],
+      code: ["backend/pipeline/onboarding.py::BatchOutcome"]
+    },
+    {
+      id: "LEGT", stage: "S3", kind: "external", x: 440, y: 890, w: 300, h: 88,
+      kicker: "TAIL LEGS · NEVER BLOCK DONE", title: "Filing Index, Price, Fund Shares, Fundamentals", sub: "_run_leg · the nightly's own leg functions",
+      summary: "The filing index (display only), the price leg (Yahoo, 2 years, forced re-pull, no gap source, so no gap fill and no split detection), fund shares for an ETF, and the companyfacts fundamentals. A failure is recorded and the name can still be `done`.",
+      details: [
+        "Same functions the nightly runs (`ingest_bars_for_security`, `ingest_fund_shares_for_security`, `ingest_fundamentals_for_securities`), so the append rules cannot fork. A fundamentals result that is `known_absent` is not a failure.",
+        "Price detail (settle guard, scale, restatement, the first-night rescale): `price-data`."
+      ],
+      invariants: ["#1 No lookahead", "#9 Recall is sacred"],
+      code: ["backend/pipeline/onboarding.py::_run_leg", "backend/pipeline/onboarding.py::TAIL_LEGS", "backend/ingest/prices/source.py::YahooPriceSource", "backend/pipeline/ingest_fundamentals.py::ingest_fundamentals_for_securities", "backend/ingest/funds/ingest_security.py::ingest_fund_shares_for_security"]
+    },
+    {
+      id: "LEGH", stage: "S3", kind: "external", x: 796, y: 890, w: 300, h: 88,
+      kicker: "HISTORY LEGS · DECIDE DONE", title: "Form 4 and 4/A, 8-K, 13D/G", sub: "_run_leg · no window",
+      summary: "Each leg runs in full (no `filed_since`): every Form 4 and 4/A the submissions JSON's recent list holds, the 8-K item tape, and every 13D/G about the company, across its CIK lineage. Each leg commits, then its checkpoint commits.",
+      details: [
+        "A leg already in `legs_done` is skipped, so a crash or a yield resumes at the next leg.",
+        "Per-filing detail: `form-4-and-4a`, `form-8k`, `schedule-13d-13g`, `submissions-json`."
+      ],
+      invariants: ["#1 No lookahead", "#9 Recall is sacred"],
+      code: ["backend/pipeline/onboarding.py::HISTORY_LEGS", "backend/pipeline/ingest_thesis.py::_form4_leg", "backend/pipeline/ingest_thesis.py::_form8k_leg", "backend/pipeline/ingest_thesis.py::_schedule13_leg", "backend/pipeline/ingest_thesis.py::_filing_index_leg"]
+    },
+    {
+      id: "ONE", stage: "S3", kind: "process", x: 1152, y: 890, w: 300, h: 88,
+      kicker: "PER NAME · UNDER ITS LOCK", title: "Onboard One Name", sub: "onboard_one · company lock tried once",
+      summary: "Takes the company's write lock without waiting (a held company is `busy`, skipped this run), re-reads the row, marks it `in_progress` (which counts toward the daily cap), and runs the legs not yet checkpointed in order, checking before each leg whether to stop.",
+      details: [
+        "Stop reasons: the nightly window opened, the run's time budget is spent, or a pass holds the call-of-record lock. A stopped name stays `in_progress` and is first on the next run's list.",
+        "A name missing from the master counts as a failed history leg."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/pipeline/onboarding.py::onboard_one", "backend/pipeline/onboarding.py::mark_started", "backend/pipeline/onboarding.py::_run_work"]
+    },
+    {
+      id: "EXTRACT", stage: "S3", kind: "process", x: 440, y: 1020, w: 300, h: 88,
+      kicker: "AFTER THE QUEUE · FAIL-OPEN", title: "Platform Values for New Companies", sub: "_extraction_step · platform_values.extraction",
+      summary: "After every company lock is released, the run extracts share counts and cash for never-extracted companies on a live card, within what is left of its time budget. Its outcome rides the run and never changes the batch's names.",
+      details: [
+        "Detail: `docs/PLATFORM_EXTRACTION.md`, \"The onboarding job's step\", and the `periodic-filings` chart."
+      ],
+      invariants: ["#3 Deterministic triggers"],
+      code: ["backend/pipeline/onboarding.py::_extraction_step"]
+    },
+    {
+      id: "FINISH", stage: "S3", kind: "decision", x: 796, y: 1020, w: 300, h: 88,
+      kicker: "DECISION · CLOSE THE RUN", title: "Every History Leg Succeeded?", sub: "onboarding.finish · onboard_max_attempts",
+      summary: "Yes: `done`, with any tail-leg failure noted in `last_error`. No: one attempt counted and the name back to `queued`; after `onboard_max_attempts` (3) failed runs it is `failed`. A yield or a busy company is not an attempt.",
+      details: [
+        "The run's artifact (`data/onboard_runs/<started>.json`, `pass_kind: onboard`) lists each name's outcome, legs run and failed, rows appended and the stop reason."
+      ],
+      invariants: ["#7 Inverse loudness", "#9 Recall is sacred"],
+      code: ["backend/pipeline/onboarding.py::finish", "backend/pipeline/onboarding.py::NameOutcome"]
+    },
+    {
+      id: "YIELD", stage: "S3", kind: "skip", x: 1152, y: 1020, w: 300, h: 88,
+      kicker: "RESUMES NEXT RUN", title: "Yielded or Busy", sub: "window · budget_time · pass_running · busy",
+      summary: "The batch stops at the stop reason and names it on the artifact. The name keeps its checkpoint; a busy company is tried again next run. Neither counts as a failed attempt.",
+      details: [],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/pipeline/onboarding.py::onboard_one"]
+    },
+
+    // STAGE 4
+    {
+      id: "PEND", stage: "S4", kind: "process", x: 84, y: 1240, w: 300, h: 88,
+      kicker: "THE PASS READS THE QUEUE ONCE", title: "Names Not Yet Loaded", sub: "_pending_onboarding · _OnboardingPlan",
+      summary: "The nightly reads every `queued`, `in_progress` and `failed` row once. The first `onboard_nightly_max_names` (300) distinct such names it meets get the windowed walk; later ones are deferred. A failed read warns and walks every member in full.",
+      details: [
+        "A `failed` name counts as not loaded: it keeps the windowed treatment every night until a Retry and a `done` run."
+      ],
+      invariants: ["#9 Recall is sacred"],
+      code: ["backend/pipeline/daily.py::_pending_onboarding", "backend/pipeline/daily.py::_OnboardingPlan", "backend/pipeline/onboarding.py::pending_status"]
+    },
+    {
+      id: "WIN", stage: "S4", kind: "process", x: 440, y: 1240, w: 300, h: 88,
+      kicker: "WINDOWED WALK", title: "Recent Filings Only", sub: "OnboardingWindow.filed_since = asof minus 30 days",
+      summary: "Form 4 and 13D/G read only filings filed within `onboard_nightly_window_days` (30) of the as-of, and no 4/A (its original may not be stored yet). The 8-K tape, the filing index, split detection, the price leg with its gap fill, fund shares and fundamentals run as for any name.",
+      details: [
+        "30 days equals the insider cluster window, so the recent filings that can arm are read. The fetch-ahead plans exactly the same documents (`form4_leg_filings`).",
+        "The walk-once memo never reuses a windowed walk for another card. Full step order: `nightly-pass`."
+      ],
+      invariants: ["#1 No lookahead", "#9 Recall is sacred"],
+      code: ["backend/domain/onboarding.py::OnboardingWindow", "backend/pipeline/ingest_thesis.py::ingest_thesis", "backend/ingest/edgar/submissions.py::filed_on_or_after", "backend/pipeline/walk_memo.py::WalkMemo"]
+    },
+    {
+      id: "RGATE", stage: "S4", kind: "decision", x: 796, y: 1240, w: 300, h: 88,
+      kicker: "DECISION · THE RECORDING GATE", title: "Record, Marked Not Fresh", sub: "withheld_reason · ingest_fresh",
+      summary: "A name still onboarding is never an error and never withholds the call. The card records as usual (withheld only for a no-live pass, an ingest that raised, or every name erroring), and `ingest_fresh` is false when any of its names is onboarding, deferred included.",
+      details: [
+        "The same false marks a name another writer held past the lock wait, or a partial failure. Gate detail: `record-and-push`."
+      ],
+      invariants: ["#6 Explainability", "#9 Recall is sacred"],
+      code: ["backend/pipeline/daily.py::_run_daily_pass_locked", "backend/repositories/calls_repo.py::record_if_changed"]
+    },
+    {
+      id: "CALLROW", stage: "S4", kind: "store", x: 1152, y: 1240, w: 300, h: 88,
+      kicker: "STORE · WORKSPACE · APPEND-ONLY", title: "Call Row with ingest_fresh=false", sub: "calls · one quiet report line",
+      summary: "The call is assembled from whatever is stored, so a name with a partial history can still fire on its recent filings and prices. The row says the night rested on a name not fully loaded; the pass prints one quiet line naming the onboarding names.",
+      details: [
+        "Facts loaded later keep their own public times, so history views and replays see the full history once it lands (invariant 1); only the rows of those nights differ."
+      ],
+      invariants: ["#1 No lookahead", "#7 Inverse loudness"],
+      code: ["backend/pipeline/daily.py::print_onboarding"]
+    },
+    {
+      id: "DEFER", stage: "S4", kind: "skip", x: 84, y: 1370, w: 300, h: 88,
+      kicker: "PAST THE PASS'S CAP", title: "Deferred Tonight", sub: "onboarding_deferred · no lock, fetch or write",
+      summary: "Listed as onboarding, but no leg runs: no lock, no fetch, no fundamentals and no fetch-ahead job. Its tape and fund-shares edges are not judged for staleness tonight.",
+      details: [],
+      invariants: ["#7 Inverse loudness", "#9 Recall is sacred"],
+      code: ["backend/pipeline/daily.py::_refresh_fundamentals"]
+    },
+    {
+      id: "MONEX", stage: "S4", kind: "skip", x: 440, y: 1370, w: 300, h: 88,
+      kicker: "MONITORS LEAVE IT OUT", title: "Not Judged Yet", sub: "missing closes · fundamentals lag flag",
+      summary: "Missing closes excludes a name still onboarding (windowed or deferred). The fundamentals-lag data flag skips a company whose queue row is not `done`. A windowed name's price tape is still judged by the stopped-tape monitor.",
+      details: [],
+      invariants: ["#7 Inverse loudness", "WB#3 Honest loudness"],
+      code: ["backend/pipeline/missing_closes.py::run_missing_closes", "backend/pipeline/data_flags.py::fundamentals_lags", "backend/pipeline/data_flags.py::ONBOARDING_DONE"]
+    },
+    {
+      id: "EDHOLD", stage: "S4", kind: "skip", x: 796, y: 1370, w: 300, h: 88,
+      kicker: "EDITIONS WAIT", title: "Editions Hold the Card", sub: "editions.nightly.loading_names · cut.new_run",
+      summary: "The editions nightly builds no page for a card with any member whose row is not `done` (failed included), and an editions cut stops after its read while any roster member is still loading. The pages catch up once every member is `done`.",
+      details: [],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/editions/nightly.py::loading_names", "backend/editions/nightly.py::plan_pages", "backend/editions/cut.py::new_run"]
+    },
+
+    // STAGE 5
+    {
+      id: "UNOTE", stage: "S5", kind: "ui", x: 84, y: 1580, w: 300, h: 88,
+      kicker: "USER · WORKBENCH", title: "The Onboarding Note", sub: "GET /workbench/theses/{id}/onboarding · OnboardingNote",
+      summary: "Shown when the write's response carried `onboarding`. It polls the card's slice of the queue: quiet while names wait or load and once all are loaded; loud only when a name failed (\"Retry on the Admin page\") or the poll itself fails.",
+      details: [
+        "The slice: rows for the card's members that are still pending, or that this card queued. A member loaded long ago for another card is absent."
+      ],
+      invariants: ["#7 Inverse loudness", "WB#3 Honest loudness"],
+      code: ["backend/app/routers/workbench.py::get_thesis_onboarding", "backend/pipeline/onboarding.py::readout"]
+    },
+    {
+      id: "ADMIN", stage: "S5", kind: "ui", x: 440, y: 1580, w: 300, h: 88,
+      kicker: "STEWARD · ADMIN", title: "Admin Onboarding Panel", sub: "GET /admin/onboarding · Users and Issues tabs",
+      summary: "Counts by status, the nightly window, the latest run and why it stopped; each pending name with its checkpoint. Loud: failed names (with Retry) and a stalled queue (names waiting and no finished run for `onboard_stalled_after_h`, 6 h). Quiet: paused at the daily cap, parked names.",
+      details: [
+        "The Users tab shows each workspace's count of companies still queued or in progress; the Issues tab judges the sidecar's `onboarding` step.",
+        "`python -m pipeline.onboarding --status` prints the same."
+      ],
+      invariants: ["#7 Inverse loudness", "WB#2 Keep it visible", "WB#3 Honest loudness"],
+      code: ["backend/app/routers/admin_onboarding.py::get_onboarding", "backend/pipeline/onboarding.py::waiting_by_workspace", "backend/pipeline/onboarding.py::is_parked"]
+    },
+    {
+      id: "FAILED", stage: "S5", kind: "event", x: 796, y: 1580, w: 300, h: 88,
+      kicker: "LOUD · NEEDS A PERSON", title: "Failed After Three Runs", sub: "status failed · last_error",
+      summary: "The job stops trying. The nightly keeps the windowed walk for it, so every card holding it records `ingest_fresh=false` and its editions pages wait, until a steward's Retry and a run that ends `done`.",
+      details: [
+        "Retry keeps the checkpoint: the legs already done are not re-run."
+      ],
+      invariants: ["#7 Inverse loudness", "#9 Recall is sacred"],
+      code: ["backend/pipeline/onboarding.py::finish", "backend/pipeline/onboarding.py::retry"]
+    },
+    {
+      id: "READY", stage: "S5", kind: "event", x: 1152, y: 1580, w: 300, h: 88,
+      kicker: "READY · ROW IS DONE", title: "History Loaded", sub: "status done · the next pass walks it in full",
+      summary: "From the next nightly the name is walked like any member (incremental, with 4/A), its cards can record `ingest_fresh=true`, missing closes and the fundamentals-lag flag judge it, and the editions nightly builds its cards' pages.",
+      details: [
+        "Done says nothing about prices: a failed price leg rides `last_error` and the nightly prices the name anyway. Under one year of stored tape the Cockpit shows the quiet `short_price_history` note.",
+        "No gate keeps a call off a name before it is done; `ingest_fresh=false` is the only mark."
+      ],
+      invariants: ["#6 Explainability", "#7 Inverse loudness"],
+      code: ["backend/pipeline/onboarding.py::finish", "backend/domain/data_flags.py::SHORT_HISTORY"]
+    },
+    {
+      id: "HAND", stage: "S5", kind: "event", x: 1152, y: 1710, w: 300, h: 88,
+      kicker: "HAND-OFF", title: "The Nightly Keeps It Current", sub: "nightly-pass · price-data · record-and-push",
+      summary: "From here the name is an ordinary member: the nightly pass's legs, split detection and gap fill keep it current, and its cards' calls are recorded and pushed. Those are their own charts.",
+      details: [],
+      invariants: ["#1 No lookahead"],
+      code: ["backend/pipeline/daily.py::_run_daily_pass_locked"]
+    }
+  ],
+  edges: [
+    // Stage 1
+    { id: "e_ADD_PLAN", from: "ADD", to: "PLAN", label: "new ids", labelPos: [412,110], pts: [[384,124],[440,124]] },
+    { id: "e_PLAN_QUEUE", from: "PLAN", to: "QUEUE", label: "cold", labelPos: [768,110], pts: [[740,124],[796,124]] },
+    { id: "e_CLI_QUEUE", from: "CLI", to: "QUEUE", dashed: true, label: "enqueue, retry", labelPos: [1124,110], pts: [[1152,124],[1096,124]] },
+    { id: "e_PLAN_LANE", from: "PLAN", to: "LANE", label: "fast-lane eligible", labelPos: [520,190], pts: [[590,168],[590,210]] },
+    { id: "e_PLAN_WAIT", from: "PLAN", to: "WAITQ", label: "too many, or in window", labelPos: [800,190], pts: [[700,168],[700,190],[900,190],[900,210]] },
+    { id: "e_LANE_WAIT", from: "LANE", to: "WAITQ", label: "no room", labelPos: [768,240], pts: [[740,254],[796,254]] },
+    { id: "e_LANE_FJOB", from: "LANE", to: "FJOB", label: "kick the job", labelPos: [380,390], pts: [[480,298],[480,390],[234,390],[234,420]] },
+    { id: "e_QUEUE_WORK", from: "QUEUE", to: "WORK", label: "queued rows", labelPos: [1470,600], pts: [[1060,168],[1060,190],[1470,190],[1470,804],[1452,804]] },
+    { id: "e_WAIT_PEND", from: "WAITQ", to: "PEND", dashed: true, label: "the nightly reads the queue", labelPos: [24,800], pts: [[946,298],[946,340],[24,340],[24,1284],[84,1284]] },
+
+    // Stage 2
+    { id: "e_FJOB_FWALK", from: "FJOB", to: "FWALK", pts: [[384,464],[440,464]] },
+    { id: "e_FWALK_FMARK", from: "FWALK", to: "FMARK", label: "results", labelPos: [768,450], pts: [[740,464],[796,464]] },
+    { id: "e_FMARK_FRES", from: "FMARK", to: "FRES", label: "poll", labelPos: [1124,450], pts: [[1096,464],[1152,464]] },
+    { id: "e_FWALK_FSKIP", from: "FWALK", to: "FSKIP", dashed: true, label: "not run here", labelPos: [650,529], pts: [[590,508],[590,550]] },
+    { id: "e_FMARK_FPEND", from: "FMARK", to: "FPEND", label: "history leg failed", labelPos: [1000,529], pts: [[946,508],[946,550]] },
+    { id: "e_FMARK_READY", from: "FMARK", to: "READY", label: "done", labelPos: [1124,529], pts: [[1096,490],[1124,490],[1124,1560],[1302,1560],[1302,1580]] },
+    { id: "e_FPEND_WORK", from: "FPEND", to: "WORK", label: "the job resumes it", labelPos: [1230,680], pts: [[946,638],[946,680],[1302,680],[1302,760]] },
+
+    // Stage 3
+    { id: "e_CRON_GUARD", from: "CRON", to: "GUARD", pts: [[384,804],[440,804]] },
+    { id: "e_GUARD_SPLITH", from: "GUARD", to: "SPLITH", label: "runs", labelPos: [768,790], pts: [[740,804],[796,804]] },
+    { id: "e_GUARD_REFUSE", from: "GUARD", to: "REFUSE", label: "refused", labelPos: [380,870], pts: [[500,848],[500,870],[234,870],[234,890]] },
+    { id: "e_SPLITH_WORK", from: "SPLITH", to: "WORK", pts: [[1096,804],[1152,804]] },
+    { id: "e_WORK_ONE", from: "WORK", to: "ONE", label: "per name", labelPos: [1350,869], pts: [[1302,848],[1302,890]] },
+    { id: "e_ONE_LEGH", from: "ONE", to: "LEGH", pts: [[1152,934],[1096,934]] },
+    { id: "e_LEGH_LEGT", from: "LEGH", to: "LEGT", label: "then", labelPos: [768,920], pts: [[796,934],[740,934]] },
+    { id: "e_LEGT_FINISH", from: "LEGT", to: "FINISH", pts: [[590,978],[590,1000],[860,1000],[860,1020]] },
+    { id: "e_ONE_YIELD", from: "ONE", to: "YIELD", label: "stop or busy", labelPos: [1360,999], pts: [[1302,978],[1302,1020]] },
+    { id: "e_FINISH_EXTRACT", from: "FINISH", to: "EXTRACT", label: "after the queue", labelPos: [768,1090], pts: [[796,1064],[740,1064]] },
+    { id: "e_FINISH_FAILED", from: "FINISH", to: "FAILED", label: "3 failed runs", labelPos: [768,1500], pts: [[820,1108],[820,1140],[768,1140],[768,1560],[880,1560],[880,1580]] },
+    { id: "e_FINISH_READY", from: "FINISH", to: "READY", label: "done", labelPos: [1124,1500], pts: [[1096,1080],[1124,1080],[1124,1560],[1302,1560],[1302,1580]] },
+
+    // Stage 4
+    { id: "e_PEND_WIN", from: "PEND", to: "WIN", label: "first 300", labelPos: [412,1270], pts: [[384,1284],[440,1284]] },
+    { id: "e_PEND_DEFER", from: "PEND", to: "DEFER", label: "past the cap", labelPos: [290,1349], pts: [[234,1328],[234,1370]] },
+    { id: "e_WIN_MONEX", from: "WIN", to: "MONEX", label: "monitors", labelPos: [640,1349], pts: [[590,1328],[590,1370]] },
+    { id: "e_DEFER_MONEX", from: "DEFER", to: "MONEX", dashed: true, pts: [[384,1414],[440,1414]] },
+    { id: "e_WIN_RGATE", from: "WIN", to: "RGATE", pts: [[740,1284],[796,1284]] },
+    { id: "e_RGATE_CALL", from: "RGATE", to: "CALLROW", label: "records", labelPos: [1124,1270], pts: [[1096,1284],[1152,1284]] },
+    { id: "e_RGATE_EDHOLD", from: "RGATE", to: "EDHOLD", dashed: true, label: "and editions", labelPos: [1010,1349], pts: [[946,1328],[946,1370]] },
+
+    // Stage 5
+    { id: "e_FAILED_ADMIN", from: "FAILED", to: "ADMIN", label: "Retry", labelPos: [768,1610], pts: [[796,1624],[740,1624]] },
+    { id: "e_FAILED_UNOTE", from: "FAILED", to: "UNOTE", label: "loud on the Workbench", labelPos: [590,1690], pts: [[946,1668],[946,1690],[234,1690],[234,1668]] },
+    { id: "e_READY_HAND", from: "READY", to: "HAND", pts: [[1302,1668],[1302,1710]] }
+  ],
+  scenarios: [
+    {
+      id: "few_cold_fast",
+      name: "A User Adds Three New Names at Midday",
+      tone: "good",
+      dot: "green",
+      summary: "Three companies no other live card holds, saved at 14:00 by a plain user with allowance left. They are queued, the lane is open, three `price_pull` units are spent and a background job walks them: filings from the submissions JSON's recent list, prices cache-first. Each row whose three history legs succeeded is marked `done`. The next onboarding batch fills their split history; the next nightly adds fundamentals, split detection and gap fill.",
+      steps: ["ADD","PLAN","QUEUE","LANE","FJOB","FWALK","FMARK","FRES","READY","HAND"],
+      edges: ["e_ADD_PLAN","e_PLAN_QUEUE","e_PLAN_LANE","e_LANE_FJOB","e_FJOB_FWALK","e_FWALK_FMARK","e_FMARK_FRES","e_FMARK_READY","e_READY_HAND"]
+    },
+    {
+      id: "big_add",
+      name: "Forty New Names Go to the Staged Job",
+      tone: "good",
+      dot: "blue",
+      summary: "Forty cold names exceed the fast lane's 5, so they are queued and the response says why. The sidecar's next run, outside the nightly window, fills their split history, then loads up to 50 names: each one's history legs, then its tail legs, a checkpoint after each. A name whose history legs succeed is `done`.",
+      steps: ["ADD","PLAN","QUEUE","WAITQ","CRON","GUARD","SPLITH","WORK","ONE","LEGH","LEGT","FINISH","READY","HAND"],
+      edges: ["e_ADD_PLAN","e_PLAN_QUEUE","e_PLAN_WAIT","e_QUEUE_WORK","e_CRON_GUARD","e_GUARD_SPLITH","e_SPLITH_WORK","e_WORK_ONE","e_ONE_LEGH","e_LEGH_LEGT","e_LEGT_FINISH","e_FINISH_READY","e_READY_HAND"]
+    },
+    {
+      id: "nightly_meets",
+      name: "The Nightly Reaches a Name Still Loading",
+      tone: "warn",
+      dot: "amber",
+      summary: "A card saved at 22:00 (inside the window) queues its cold names. Tonight's pass gives them the windowed walk: Form 4 and 13D/G from the last 30 days, no 4/A, everything else as usual. Missing closes leaves them out, the card records with `ingest_fresh=false`, and the editions nightly skips the card. The job loads them after 23:30.",
+      steps: ["ADD","PLAN","QUEUE","WAITQ","PEND","WIN","MONEX","RGATE","CALLROW","EDHOLD"],
+      edges: ["e_ADD_PLAN","e_PLAN_QUEUE","e_PLAN_WAIT","e_WAIT_PEND","e_PEND_WIN","e_WIN_MONEX","e_WIN_RGATE","e_RGATE_CALL","e_RGATE_EDHOLD"]
+    },
+    {
+      id: "allowance_spent",
+      name: "A Plain User's Daily Limit Is Spent",
+      tone: "warn",
+      dot: "gray",
+      summary: "Two cold names, but today's `price_pull` units cannot cover them. No unit is taken, no job starts, and the response's note says the history loads outside the nightly window. The cold names wait for the staged job; a warm new name waits for the nightly.",
+      steps: ["ADD","PLAN","QUEUE","LANE","WAITQ","UNOTE"],
+      edges: ["e_ADD_PLAN","e_PLAN_QUEUE","e_PLAN_LANE","e_LANE_WAIT"]
+    },
+    {
+      id: "history_fails",
+      name: "A History Leg Fails Three Runs",
+      tone: "drop",
+      dot: "red",
+      summary: "The Form 4 leg raises on three runs in a row. Each run counts an attempt and re-queues the name; the third marks it `failed`. Admin lists it loud with Retry and the Workbench note turns loud. Until Retry and a run that ends `done`, the nightly keeps the windowed walk and every card holding it records `ingest_fresh=false`.",
+      steps: ["WORK","ONE","LEGH","LEGT","FINISH","FAILED","ADMIN","UNOTE"],
+      edges: ["e_WORK_ONE","e_ONE_LEGH","e_LEGH_LEGT","e_LEGT_FINISH","e_FINISH_FAILED","e_FAILED_ADMIN","e_FAILED_UNOTE"]
+    },
+    {
+      id: "window_yield",
+      name: "The Job Runs Into the Nightly Window",
+      tone: "warn",
+      dot: "purple",
+      summary: "A run starts at 21:10 with a long queue. At 21:30 the window opens: the check before the next leg stops the name, which stays `in_progress` with its checkpoint. The batch ends, naming the reason. Runs fired between 21:30 and 23:30 are refused; the first run after resumes that name first.",
+      steps: ["CRON","GUARD","SPLITH","WORK","ONE","YIELD","REFUSE"],
+      edges: ["e_CRON_GUARD","e_GUARD_SPLITH","e_SPLITH_WORK","e_WORK_ONE","e_ONE_YIELD","e_GUARD_REFUSE"]
+    }
+  ],
+  dataRows: [
+    { src: "The write's new ids", raw: "security_id added to a live card", col: "security_onboarding (tenant_id = DATA, security_id, status queued, source, thesis_id, enqueued_at)", note: "Only cold ids. Idempotent: an existing row is left as it is.", node: "QUEUE" },
+    { src: "Each leg that completed", raw: "leg name", col: "security_onboarding.legs_done (appended once), updated_at", note: "The checkpoint a resumed run reads; committed after the leg's own writes.", node: "ONE" },
+    { src: "A run's close for one name", raw: "history and tail failures", col: "security_onboarding.status, attempts, last_error (clipped to 2000 characters), finished_at", note: "done, queued (attempt counted) or failed.", node: "FINISH" },
+    { src: "Plain user's fast lane", raw: "one unit per new name", col: "user_action_count (user_id, action price_pull, market_day, count)", note: "Committed before the kick; all or nothing.", node: "LANE" },
+    { src: "Massive.com split reference and SEC filings", raw: "splits since 2024-10-01", col: "security_split versions; security_split_history (since, complete, attempts, appended)", note: "One fill per joining company; incomplete fills retried up to 3 runs.", node: "SPLITH" },
+    { src: "The run", raw: "names, outcomes, legs, appended rows, stop reason, timings, split-history and extraction outcomes", col: "data/onboard_runs/<started>.json", note: "Written running, then finished or crashed. A refused run writes none.", node: "FINISH" },
+    { src: "The nightly's treatment", raw: "onboarding status, filed_since, deferred", col: "calls.ingest_fresh = false; NameResult.onboarding on the pass artifact", note: "Never an error; the name stays listed.", node: "RGATE" }
+  ],
+  decisionRows: [
+    { stage: "Lane", name: "Cold", cond: "A queued, in-progress or failed row, or no row and no other live card holds the name", out: "Queued; counts toward the fast-lane limit", dial: "Fixed", node: "PLAN" },
+    { stage: "Lane", name: "Fast lane", cond: "No cold name, or at most the limit of cold names and outside the nightly window", out: "Background ingest now, else wait for the job", dial: "Settings.onboard_fast_lane_max, onboard_window_before_min, onboard_window_after_min, cron_run_at", node: "PLAN" },
+    { stage: "Lane", name: "Global ingest cap", cond: "Fewer running ingest jobs than the cap, or this card already has one", out: "Kick or merge, else wait for the job", dial: "Settings.ingest_jobs_max_running", node: "LANE" },
+    { stage: "Lane", name: "Allowance", cond: "A plain user has one `price_pull` unit left per new name", out: "Units taken and the job kicked, else none taken and wait", dial: "Settings.allowance_price_pull_per_day", node: "LANE" },
+    { stage: "Job", name: "May it run", cond: "Outside the window, no other batch, no pass holding the call-of-record lock", out: "Run, else refused with one line", dial: "Settings.onboard_window_before_min, onboard_window_after_min", node: "GUARD" },
+    { stage: "Job", name: "Batch bounds", cond: "Names this run, wall time, names attempted today", out: "Stop between names or legs; the rest resume next run", dial: "Settings.onboard_batch_max_names, onboard_batch_budget_s, onboard_daily_max_names", node: "WORK" },
+    { stage: "Job", name: "Done", cond: "Form 4, 8-K and 13D/G legs all succeeded", out: "done; else re-queued, failed after the attempts", dial: "Settings.onboard_max_attempts", node: "FINISH" },
+    { stage: "Nightly", name: "Windowed walk", cond: "Row queued, in progress or failed; among the first names met", out: "Form 4 and 13D/G since asof minus the window, no 4/A", dial: "Settings.onboard_nightly_window_days, onboard_nightly_max_names", node: "WIN" },
+    { stage: "Nightly", name: "Fresh", cond: "No error, no busy company and no onboarding name on the card", out: "`ingest_fresh` true, else false", dial: "Fixed", node: "RGATE" },
+    { stage: "Admin", name: "Stalled", cond: "Names waiting, oldest past the limit, no finished run within it, daily cap not reached", out: "Loud stalled line on Admin", dial: "Settings.onboard_stalled_after_h", node: "ADMIN" }
+  ],
+  codeRows: [
+    { resp: "The one load lane for added companies", mod: "backend/app/routers/workbench.py", sym: "start_member_load, _plan_lane, _kick_member_ingest, _run_member_ingest, get_thesis_onboarding, get_member_ingest_job", node: "ADD" },
+    { resp: "Fast-lane jobs and the global cap", mod: "backend/workbench/ingest_jobs.py", sym: "start_ingest_job, has_room, IngestCapReached, IngestJobError", node: "FJOB" },
+    { resp: "Daily allowance", mod: "backend/app/allowance.py", sym: "consume, take, exempt", node: "LANE" },
+    { resp: "Queue, lanes, the job and the readout", mod: "backend/pipeline/onboarding.py", sym: "plan_promote, cold_ids, enqueue_cold, mark_from_results, run_batch, onboard_one, _run_leg, finish, retry, readout, pending_status", node: "WORK" },
+    { resp: "The legs", mod: "backend/pipeline/ingest_thesis.py", sym: "ingest_thesis, _ingest_one, _form4_leg, _form8k_leg, _schedule13_leg, _filing_index_leg", node: "LEGH" },
+    { resp: "Split history for joining names", mod: "backend/pipeline/split_history.py, backfill_splits.py", sym: "fill, needing, DEFAULT_SINCE", node: "SPLITH" },
+    { resp: "The nightly's treatment", mod: "backend/pipeline/daily.py, backend/domain/onboarding.py", sym: "_pending_onboarding, _OnboardingPlan, print_onboarding, OnboardingWindow", node: "PEND" },
+    { resp: "Who else reads the queue", mod: "backend/pipeline/missing_closes.py, data_flags.py, backend/editions/nightly.py, cut.py", sym: "run_missing_closes, fundamentals_lags, loading_names, new_run", node: "MONEX" },
+    { resp: "Steward readout and Retry", mod: "backend/app/routers/admin_onboarding.py", sym: "get_onboarding, retry_onboarding", node: "ADMIN" },
+    { resp: "The sidecar loop", mod: "backend/scripts/daily_cron.sh", sym: "onboard_loop", node: "CRON" }
+  ],
+  doc: {
+    title: "Onboarding flowchart",
+    lead: [
+      "What happens between a write that adds companies to a card and those companies having their history loaded, traced from the code. Every basket writer calls `start_member_load`. Cold names (no other live card holds them, or their load is still pending) are queued; a few, outside the nightly window, load at once in a background fast lane, and the rest wait for the staged onboarding job the cron sidecar fires every 30 minutes outside the window. A name is ready when its row is `done`: its Form 4 and 4/A, 8-K and 13D/G legs all succeeded. Until then the nightly reads only its recent filings and marks its cards' call rows `ingest_fresh=false`.",
+      "Where this reaches a call: it does not gate one. The call is assembled every night from whatever is stored, so a partly loaded name can still fire on recent filings and prices; `ingest_fresh=false` is the only mark, and the editions nightly holds the card. The price leg, split detection and gap fill have their own chart (`price-data`), as do the nightly's steps (`nightly-pass`) and the recording gate (`record-and-push`). Read this companion beside the interactive chart, [onboarding.html](./onboarding.html), and the owning docs (`docs/INGEST.md`, `docs/WORKBENCH.md`, `docs/ADMIN.md`, `docs/AUTH.md`)."
+    ],
+    dataColumn: "Stored column or target",
+    access: {
+      head: ["Route, control, or CLI", "Who", "Enforced by"],
+      rows: [
+        ["A write that adds companies (Workbench save, Build Studio adds, fund and SPAC attach)", "Any signed-in user, for a card in their workspace", "`require_user`; the workspace caps; the `price_pull` allowance for the fast lane (a steward and the system principal are exempt)"],
+        ["`GET /workbench/theses/{thesis_id}/onboarding`, `GET /workbench/theses/{thesis_id}/ingest/jobs/{job_id}`", "Any signed-in user, own card", "`require_user`; the card must be in the caller's workspace; raw leg errors shown to a steward only"],
+        ["`GET /admin/onboarding`, `POST /admin/onboarding/{security_id}/retry`", "Steward", "`require_super_admin` on the router (`backend/app/main.py`)"],
+        ["`python -m pipeline.onboarding` (`--status`, `--enqueue-thesis`, `--retry-failed`)", "The cron sidecar's loop; the operator", "Refuses inside the nightly window, beside another batch, or while a pass holds the call-of-record lock"],
+        ["`python -m pipeline.split_history --apply`", "The operator", "Runs under the onboarding job's lock and rules (`run_split_history_now`)"]
+      ]
+    },
+    settings: {
+      head: ["Knob", "Owner", "Passed by compose?"],
+      rows: [
+        ["`ALPHADECK_ONBOARD_FAST_LANE_MAX`, `_WINDOW_BEFORE_MIN`, `_WINDOW_AFTER_MIN`, `_BATCH_MAX_NAMES`, `_BATCH_BUDGET_S`, `_DAILY_MAX_NAMES`, `_MAX_ATTEMPTS`, `_NIGHTLY_WINDOW_DAYS`, `_NIGHTLY_MAX_NAMES`, `_STALLED_AFTER_H`", "`backend/domain/settings.py`", "No"],
+        ["`ALPHADECK_ONBOARD_EVERY_S` (backend, for Admin Issues) and the sidecar's `ONBOARD_EVERY_S`, `ONBOARD_TIMEOUT_S`", "`backend/domain/settings.py`; `backend/scripts/daily_cron.sh`", "Yes (backend; cron from the same host variable)"],
+        ["`ALPHADECK_CRON_AT` (the window's anchor)", "`backend/domain/settings.py` (`cron_run_at`)", "Yes (backend, cron)"],
+        ["`ALPHADECK_INGEST_JOBS_MAX_RUNNING`, `ALPHADECK_ALLOWANCE_PRICE_PULL_PER_DAY`", "`backend/domain/settings.py`", "Yes (backend)"],
+        ["`ALPHADECK_INGEST_LOCK_WAIT_S`, `ALPHADECK_INGEST_JOB_RUNNING_TTL_S`, `ALPHADECK_INGEST_JOB_FINISHED_TTL_S`", "`backend/domain/settings.py`", "No"],
+        ["`ALPHADECK_SEC_GLOBAL_RATE_PER_SEC`, `ALPHADECK_YAHOO_RATE_PER_SEC`, `MASSIVE_API_KEY`", "`backend/domain/settings.py`", "Yes (backend, cron)"]
+      ]
+    },
+    limits: [
+      "\"History\" is what the company's submissions JSON lists under `filings.recent`; the filing legs do not walk its older pages, so a heavy filer's oldest Form 4s are not loaded.",
+      "Split history reaches back to 2024-10-01 (`DEFAULT_SINCE`), not the company's whole life, and needs `MASSIVE_API_KEY`.",
+      "The fast lane runs no split detection, no gap fill and no fundamentals; a fast-lane name gets those from the next onboarding batch (split history) and the next nightly.",
+      "A warm new name in a closed lane (window, cap or allowance) gets no load until the nightly. A write that adds only warm names takes the fast lane even inside the nightly window.",
+      "The cold test takes another live card's membership as proof the history is loaded; a name added to that card by a path that queued nothing is the exception. `--enqueue-thesis` queues one by hand.",
+      "A `failed` name keeps the windowed walk and `ingest_fresh=false` on every card holding it, and holds those cards' editions pages, until a steward's Retry.",
+      "The fast-lane job's state is in the backend's memory: a restart loses the poll, though the queue rows resume in the staged job.",
+      "Nothing gates a call on readiness: a partly loaded name is assembled into the call each night, marked only by `ingest_fresh=false`."
+    ],
+    questions: [
+      "A plain user saves a card at 14:00 adding three companies no other live card holds. Which lane loads them, what does that lane skip that the nightly runs, and when is each name `done`? (The fast lane, if the ingest cap has room and three `price_pull` units are left; it skips split detection, gap fill, the forced re-pull and fundamentals; each row is `done` when its Form 4, 8-K and 13D/G legs succeeded. Split history comes from the next onboarding batch.)",
+      "The same save at 22:00. What happens tonight and after? (Inside the default 21:30 to 23:30 window the cold names are queued and the response says why. Tonight's pass walks them windowed, Form 4 and 13D/G from the last 30 days and no 4/A, and records the card with `ingest_fresh=false`; the job loads them after 23:30.)",
+      "A name's Form 4 leg fails on three onboarding runs. Where does anyone see it, and what does the nightly do with it meanwhile? (It is `failed`: loud on Admin with Retry and loud in the Workbench note. The nightly keeps the windowed walk, every card holding it records `ingest_fresh=false`, and the editions nightly holds those cards until Retry and a `done` run.)",
+      "A batch of 400 cold names is queued. What does tonight's pass do with them? (The first 300 distinct ones it meets get the windowed walk; the rest are deferred: listed as onboarding, no lock, fetch, write or fundamentals, and left out of the stale-feed judgment. Their cards record with `ingest_fresh=false`.)",
+      "A name's price leg fails in the onboarding job but its history legs succeed. Is it ready? (Yes, `done`; the price failure rides `last_error` and the nightly prices it. Readiness is the three history legs only.)"
+    ],
+    related: [
+      "- Interactive flowchart: [onboarding.html](./onboarding.html)",
+      "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",
+      "- Step detail: [price-data.md](./price-data.md) (the price leg, split history and detection, gap fill), [nightly-pass.md](./nightly-pass.md) (the pass's steps), [record-and-push.md](./record-and-push.md) (the recording gate and `ingest_fresh`), [submissions-json.md](./submissions-json.md), [form-4-and-4a.md](./form-4-and-4a.md), [form-8k.md](./form-8k.md), [schedule-13d-13g.md](./schedule-13d-13g.md), [companyfacts-xbrl.md](./companyfacts-xbrl.md), [periodic-filings.md](./periodic-filings.md) (the extraction step)",
+      "- Owning repo docs: `docs/INGEST.md`, `docs/WORKBENCH.md`, `docs/ADMIN.md`, `docs/AUTH.md`, `docs/FEED_LOOP.md`, `docs/PLATFORM_EXTRACTION.md`"
+    ]
+  }
+};
+</script>
+<script src="./_assets/stamps.js"></script>
+<script src="./_assets/flowchart.js"></script>
+</body>
+</html>

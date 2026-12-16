@@ -55,6 +55,12 @@ window.FLOWCHART_STAMPS = {
     "count": 57,
     "changed": []
   },
+  "onboarding": {
+    "state": "verified",
+    "date": "2026-12-16",
+    "count": 29,
+    "changed": []
+  },
   "periodic-filings": {
     "state": "verified",
     "date": "2026-12-16",
