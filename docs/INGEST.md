@@ -168,18 +168,20 @@ natural key is one version per filing plus re-parses (migrations 0057, 0060), an
 
 ### Cold names (onboarding)
 
-A cold name is a company never loaded: no `security_onboarding` row (migration 0059) and no other live basket
-holds it. Its first ingest walks its whole filing history, which is far too slow for the nightly window, so the
-history loads outside it. The queue is one row per company on the DATA tenant, `queued`, `in_progress`, `done`
+A cold name is a company whose history is not loaded (`onboarding.cold_ids`): its `security_onboarding` row
+(migration 0059) is queued, in progress or failed, or it has no row and no other live basket holds it. A `done`
+row is warm. Its first ingest walks every filing of each leg's forms in the submissions JSON's `filings.recent`
+window (`submissions.filings_of`; the legs list no filing from the older pages), which is far too slow for the nightly window, so the history loads outside it. The queue is one row per company on the DATA tenant, `queued`, `in_progress`, `done`
 or `failed`, with a per-leg checkpoint (`legs_done`); it is operational state, updated in place, while the facts
 it leads to stay append-only.
 
 - **The promote's lane** (`onboarding.plan_promote`). A promote enqueues its cold names. With at most
   `onboard_fast_lane_max` of them, outside the nightly window, it takes the fast lane: the background on-promote
-  load (`ingest_thesis`, fetch-ahead included) loads them now and marks each row from its results. Otherwise
-  the names are queued and the response carries `onboarding` instead of the ingest job. A plain user's fast
+  load (`ingest_thesis`, fetch-ahead included) loads every new name now and marks each row from its results. A
+  promote that adds no cold name takes the fast lane at any hour, the nightly window included. Otherwise
+  the cold names are queued and the response carries `onboarding` instead of the ingest job. A plain user's fast
   lane spends their daily allowance of new names ([AUTH](AUTH.md), "User-triggered fetches"); without enough
-  left, the names queue. The SPAC and fund radar attaches use the same helper (`start_member_load`). A queue
+  left, the cold names queue and a warm new name waits for the nightly. The SPAC and fund radar attaches use the same helper (`start_member_load`). A queue
   fault falls back to loading every new name at once. Why the limit: its worst case must finish inside the
   on-promote job's reaper TTL and before the window opens (the setting's comment).
 - **The job** (`python -m pipeline.onboarding`, fired by the sidecar every `ONBOARD_EVERY_S`). It walks queued
@@ -215,7 +217,9 @@ it leads to stay append-only.
   whole history (invariant 1); only the call rows those nights wrote differ, which is why they say
   `ingest_fresh=false`. The editions nightly holds a thesis with a member still onboarding.
 - **The run record:** `data/onboard_runs/<started>.json` (`pass_kind: onboard`), a separate folder from the
-  nightly's, so no nightly reader mistakes it for a pass. A refusal or an idle run writes nothing.
+  nightly's, so no nightly reader mistakes it for a pass. A refusal before the batch (the nightly window, another
+  batch, a running pass) writes nothing. A run with nothing queued, or past the daily cap, writes no run record
+  but still runs the split-history fill and the extraction step.
 
 ## Contracts
 
