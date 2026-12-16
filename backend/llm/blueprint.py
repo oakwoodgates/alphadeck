@@ -1,21 +1,11 @@
-"""Web-grounded Thesis Blueprint and single-pass Filing-Grounded Synthesis LLM seams.
+"""Two structured LLM seams on ``LLMClient``: the web-grounded Thesis Blueprint and the
+filing-grounded synthesis.
 
-Two structured seams built on ``llm.client.LLMClient``:
-1. ``draft_blueprint`` — optional bounded web search (``max_uses <= 3``, fail-open) followed by one forced
-   structured tool call (``propose_thesis_blueprint``) returning value-chain links, link-scoped and card-wide
-   terms, suggested thematic ETFs, non-counting draft catalysts, and qualitative kill criteria.
-2. ``ground_candidates`` — single batched, bounded-parallel (batch size 10, max 4 workers, fail-open per batch)
-   filing-grounded pass taking each candidate's real SEC evidence (metadata, matched terms, Item 1 / Item 4
-   excerpt, segment footnote excerpt) and returning a concise number-free ``fit_summary``, ``off_thesis``
-   recommendation, and — strictly when supported by explicit segment and total revenue figures in the supplied
-   ``segment_excerpt`` — an ephemeral unverified ``est_purity_pct``.
-
-THE BOUNDS (Invariants #3 and #10):
-- Every prose field passes the deterministic ``sanitize_no_numbers`` post-filter so no model-sourced numeric
-  figure can ever leak into prose.
-- Draft catalysts always carry ``counting=False`` (never auto-counting).
-- Ephemeral purity estimates are structurally gated in Python on a non-empty ``segment_excerpt`` plus explicit
-  ``purity_grounded=True`` and range-checked to ``[0, 100]`` — never stored in ``fact_revenue_mix``.
+``draft_blueprint`` runs an optional bounded web search, then one forced tool call that proposes
+links, terms, ETFs, non-counting draft catalysts and kill criteria. ``ground_candidates`` reads each
+candidate's SEC evidence in batches and returns a number-free fit summary, an off-thesis
+recommendation and, only when the segment excerpt grounds it, an unverified purity estimate. Every
+prose field passes ``sanitize_no_numbers`` (invariant #3).
 """
 
 from __future__ import annotations

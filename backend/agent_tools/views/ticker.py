@@ -1,26 +1,10 @@
-"""``lookup_ticker``: everything the platform holds on one company (``GET /dashboards/ticker-lookup/{id}``).
+"""``lookup_ticker``: everything the platform holds on one company.
 
-The default reply keeps who the company is, the cards it sits on (its link and ``context_role`` per card, the
-recorded call in effect there), the triggers the recorded calls show on it (each source's ``detail`` dropped), its
-tape figures (the sparkline series dropped), the next five catalysts of its cards, the operator's decisions and a
-filings summary; ``insider_history_flag`` (every reply, only when the steward set one: insider rows dated before
-its cutoff may include other securities' trades of the same issuer; each trigger it reaches carries
-``insider_history_mixed``, each Form 4 row the tag). ``section="filings"`` lists the filing rows newest first,
-``section="triggers"`` every trigger event of record on the name, ``section="catalysts"`` every upcoming catalyst of its cards, ``section="cards"`` every
-card row and ``section="decisions"`` every decision, 25 to a page (each section's list is the default reply's list,
-in the same order).
-
-The default reply's floor: when it is over ``BUDGET`` the size rule shortens, in ``TRIM_ORDER``, the trigger events,
-the newest filings, the next catalysts, the archived cards, the exclusions, the decisions and the card rows, each
-down to none if it must. Every list it shortens is named in ``trimmed`` (its path to the section that reads the
-whole list from cursor = its start plus what it shows) and keeps its total beside it (``triggers.events_total``,
-``filings.listed``, ``card_catalysts_upcoming``, ``cards.archived_total``, ``cards.excluded_total``,
-``decisions_total``, ``cards.rows_total``). What stays is bounded: the identity, the card counts, the tape figures
-(at most one per ``dashboards.ticker_lookup._SPECS`` row) and the filing counts; ``test_views.py`` holds that floor
-under ``BUDGET`` on a worst-case page. ``cache``
-passes through; the API's ``compute_ms`` rides as ``compute_ms`` only when this read computed the page, else as
-``cold_compute_ms`` (what a cold read costs), the dashboards' header rule. Every value is copied from the API's JSON;
-``count_by_form`` only counts the listed rows.
+The default reply keeps who the company is, its cards and their recorded calls, their triggers on
+it, its tape figures, upcoming catalysts, decisions and a filings summary. A ``section`` lists one
+of those in full, 25 to a page. Over ``BUDGET``, the size rule shortens lists in ``TRIM_ORDER``,
+names each in ``trimmed`` and keeps its total beside it. Every value is copied from the API's JSON;
+the view only counts.
 """
 
 from __future__ import annotations

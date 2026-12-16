@@ -1,18 +1,10 @@
-"""``get_triage``: a card's meters and what is left on it (``GET /workbench/theses/{id}/scored``, dated;
-compute-on-read), with each member's two SHARED values in their state's words (``GET /platform-values/theses/{id}``,
-current; V2 W5d, the W5 plan's Q9).
+"""``get_triage``: a card's meters and what is left on it (``GET /workbench/theses/{id}/scored``,
+dated), with each member's two shared values in words (``GET /platform-values/theses/{id}``).
 
-The default reply keeps the funnel per segment, the counts and the ONE paged list of member rows in the API's order
-(never sorted). A row whose runway means nothing for its kind of company (a bank, insurer, broker, exchange, asset
-manager, lender or fund trust; V2 C1) carries ``runway_not_applicable``, the sentence. Each row carries ``values``: the share count's and the cash's ``state`` and ``words`` (the API's
-``label``, from ``platform_values.words``; a newer filing awaiting the steward rides as ``pending``), never a figure
-the steward has not checked (approved B1 (b)) and never who set it beyond a kind. They are the CURRENT state, not as of
-the asof (``values_asof`` says so). ``section="member"`` reads one name in full with every meter's provenance;
-``segment``, ``awaiting`` (a shared value awaiting the steward or missing), ``needs_purity`` (no purity yet: the
-user's own to set) and ``silent`` page the member rows that match. A silent segment is recognized by its FIXED label
-(``domain.thesis``): a comparison, not a judgment. Nothing here is a call input. A shared value is set by the platform
-and the steward; a user who thinks one is wrong flags it in the Workbench; purity is the user's own. Every value is
-copied from the API's JSON; this module counts entries, filters rows on a copied field and cuts strings.
+The default reply keeps the funnel per segment, the counts and one paged member list in the API's
+order. Each row's ``values`` carry state and words, never an unchecked figure; they are the current
+state, not as of the as-of (``values_asof``). ``section`` reads one member or pages a filter.
+Nothing here is a call input.
 """
 
 from __future__ import annotations

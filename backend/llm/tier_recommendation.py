@@ -1,16 +1,9 @@
-"""The tier RECOMMENDER (INVARIANT #10) — the model recommends a tier per term, a person decides.
+"""The tier recommender: the model recommends a tier per term, a person decides (invariant #10).
 
-Given a thesis's narrative + its term set, recommend ``signal``/``broad`` per term WITH a one-line reason. This
-is a **recommendation, not a decision**: it is VISIBLE + PENDING and changes nothing until the operator confirms
-via the existing tier toggle (where ``stamp_edited_term_set`` stamps ``operator_edited``). It rides DISPLAY-ONLY
-to the FE (like ``matched_terms``), is never persisted, and never mutates ``authored_by``. INVARIANT #10: "The
-model recommends; a person decides."
-
-It catches the nuclear flood at edit time (recommend BROAD for "nuclear power" / "decarbonization" / SMR BEFORE
-they place 380 junk names) and surfaces discriminating terms the operator didn't seed (recommend SIGNAL — the
-offense). It is OFF ``produce_term_set``'s determinism path (``assign_tier`` is untouched) — advisory metadata,
-never a tier the producer applies. It sources NO number (#3 — a tier label + a reason string). Fail-open: any
-trouble -> ``[]`` (the chips render with no recommendation, exactly as today).
+Given a narrative and its term set, recommend ``signal`` or ``broad`` per term with a one-line
+reason. The recommendation is display-only and pending: never persisted, never applied by
+``produce_term_set``, and it never changes ``authored_by``. A person confirms through the tier
+toggle. It sources no number (invariant #3). Any failure returns ``[]``.
 """
 
 from __future__ import annotations
@@ -67,12 +60,11 @@ TIER_REC_TOOL = ToolSpec(
 
 
 def recommend_tiers(client: Any, narrative: str, terms: list[str]) -> list[dict[str, str]]:
-    """Recommend ``{term, tier, reason}`` per term, or ``[]`` on ANY failure (fail-open, like
-    ``generate_keywords``). Advisory metadata ONLY — never persisted (#10), never a number (#3), and OFF
-    ``produce_term_set``'s determinism path. The model judges each term INDEPENDENTLY of its current tier (the FE
-    does the agree/disagree compare). Malformed / duplicate / out-of-enum rows are dropped defensively, never
-    raised. ``client`` only needs a ``draft_structured(system, user, tool)`` method (the real ``LLMClient`` or a
-    test fake)."""
+    """Recommend ``{term, tier, reason}`` per term, or ``[]`` on any failure.
+
+    Each term is judged independently of its current tier. Malformed, duplicate or out-of-enum rows
+    are dropped. ``client`` needs only a ``draft_structured(system, user, tool)`` method.
+    """
     clean = _clean(terms)
     if not narrative or not narrative.strip() or not clean:
         return []

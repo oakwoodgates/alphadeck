@@ -1,11 +1,9 @@
-"""The ONE size rule: ``fit`` shortens named lists until the compact reply fits its budget.
+"""The one size rule: ``fit`` shortens named lists until the compact reply fits its budget.
 
-Every view builds its whole reply (one page of one list, from the caller's ``cursor``), then calls ``fit``. ``fit``
-measures the compact encoding and, rule by rule, keeps the longest prefix of the named list that fits (never fewer
-than the rule's minimum). It sets ``next_cursor`` to the first dropped index of the FIRST list it cut (absolute in
-the full list: the rule's ``start`` plus what it kept) and names that list in ``next_cursor_for``; the tool's
-``cursor`` parameter restarts there. A reply that still does not fit with every list at its minimum raises
-``OutputTooLarge`` naming the parameter that would shrink it. Pure: no I/O, no clock.
+Every view builds its whole reply, then calls ``fit``. ``next_cursor`` is the first dropped index of
+the first list cut (absolute in the full list) and ``next_cursor_for`` names that list; the tool's
+``cursor`` parameter restarts there. A reply that does not fit with every list at its minimum raises
+``OutputTooLarge``. Pure: no I/O, no clock.
 """
 
 from __future__ import annotations

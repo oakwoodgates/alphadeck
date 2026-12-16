@@ -1,13 +1,11 @@
-"""``get_build_studio``: a card's Build Studio state (``GET /build/theses/{id}/studio?asof=`` and
-``GET /build/theses/{id}/runs``, dated; live read).
+"""``get_build_studio``: a card's Build Studio state (``GET /build/theses/{id}/studio`` and
+``/runs``, dated; live read).
 
-The default reply carries the card readiness strip, candidate funnel counts, 8-tier inbox breakdown
-(Active Basket Alerts plus 1a-3c sub-tiers), attached playbooks, active discovery job, saved run count,
-and ONE paged candidate list in the API's order (never sorted). ``section="candidate"`` (needs ``t``)
-reads one candidate in full; ``alerts`` pages Active Basket Alerts (voting/silent names with a
-``lifecycle_alert`` or ``mention_drop``); ``terms`` pages scoped and umbrella terms with probe stats;
-``runs`` pages saved ``v1``/``v2`` discovery runs. Every value is copied from the API's JSON; this
-module only counts entries, filters on copied fields, and cuts strings.
+The default reply carries the readiness strip, funnel counts, the 8-tier inbox breakdown, attached
+playbooks, the active discovery job, the saved run count and one paged candidate list in the API's
+order. ``section`` reads one candidate (``t``), or pages ``alerts``, ``terms`` or ``runs``. Every
+value is copied from the API's JSON; this module only counts, filters on copied fields and cuts
+strings.
 """
 
 from __future__ import annotations

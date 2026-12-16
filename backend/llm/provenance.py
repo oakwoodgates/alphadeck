@@ -1,16 +1,9 @@
-"""Which provider, model and prompt text produced a run: the provenance a run log records per LLM seam.
+"""Which provider, model and prompt text produced a run: the ``llm`` block a run log records per
+seam.
 
-A seam's model setting may name another provider (``provider:model``), so the raw setting string no longer says
-who answered. This module builds the additive ``llm`` block a run log carries next to its raw dials::
-
-    {"decompose": {"provider": "anthropic", "model": "claude-sonnet-4-6",
-                   "prompts": {"chain_decompose": "<sha256>", "chain_narrate": "<sha256>"}},
-     "research":  {"provider": ..., "model": ..., "prompts": {"tail_sweep": "<sha256>"}}}
-
-The provider and model come from the client object the run really used (``getattr``, because test fakes may
-lack them, which records ``None``); with no client in scope they resolve from the seam's setting. The prompt
-hash is the SHA-256 of ``load_prompt(name)``'s output, the exact text the feature module sends as the system
-prompt. Value-free: nothing here sources a number (invariant 3).
+The provider and model come from the client object the run used (``None`` when a test fake lacks
+them); with no client, they resolve from the seam's setting. A prompt hash is the SHA-256 of
+``load_prompt(name)``'s output. Nothing here sources a number (invariant #3).
 """
 
 from __future__ import annotations

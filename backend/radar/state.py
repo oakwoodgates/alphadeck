@@ -1,18 +1,9 @@
-"""The SPAC deal-state machine — a pure, golden-tested READ-TIME derive over a CIK's event history.
+"""The SPAC deal-state machine: a pure, read-time derive over a CIK's event history, never stored,
+so the rules can change with no backfill.
 
-State is never stored (0030 keeps facts only: form + items + dates), so these rules can be retuned
-with zero backfill. The v1 rules, from the options doc (Rev 2 — announcement and termination are a
-PAIR; a dead deal must never read live):
-
-- ``searching``   — events exist but none marks a deal (e.g. an extension proxy, or an 8-K whose
-                    items are unknown/other — an unclassified 8-K contributes NOTHING to state).
-- ``announced``   — a deal marker: 8-K item 1.01, or any of 425 / S-4 / DEFM14A / PREM14A. For a
-                    pre-close blank check an item 1.01 is overwhelmingly the combination agreement;
-                    the approximation over-announces rather than misses (recall over precision) and
-                    every row links its filing so the operator sees exactly what fired.
-- ``terminated``  — 8-K item 1.02 while announced. A LATER deal marker re-announces (deal #2).
-- ``completed``   — 8-K item 2.01 (completion of acquisition). TERMINAL: the shell became an
-                    operating company; later agreement churn is ordinary-corporate, not deal state.
+``searching``: events, none a deal marker. ``announced``: 8-K item 1.01, or a 425, S-4, DEFM14A or
+PREM14A; it over-announces rather than misses. ``terminated``: 8-K item 1.02 while announced; a
+later marker re-announces. ``completed``: 8-K item 2.01, terminal. An unclassified 8-K adds nothing.
 """
 
 from __future__ import annotations

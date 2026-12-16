@@ -1,36 +1,10 @@
-"""The OpenAI Responses API provider: ``POST {base_url}/responses``.
+"""The OpenAI Responses API provider (``openai-responses``): ``POST {base_url}/responses``.
 
-Registered as ``openai-responses``; a seam runs here when its model setting is written
-``openai-responses:<model>``. OpenAI's newest models refuse function tools with a reasoning effort on Chat
-Completions (the ``openai`` provider) and point to this API. The key (``ALPHADECK_LLM_OPENAI_API_KEY``, read
-late), the base URL (``Settings.openai_base_url``), the error class and the one POST are shared with the ``openai``
-provider (``openai_common.py``). Sent with httpx, imported lazily, so the suite runs with no key.
-
-What it relies on, from OpenAI's docs (read 2026-12-11; the function-calling, web search, reasoning and migration
-guides and the ``POST /v1/responses`` reference):
-
-- The system text goes in ``instructions`` and the user text in ``input`` (a string).
-- A function tool is flat: ``{"type": "function", "name", "description", "parameters", "strict"}``. Omitting
-  ``strict`` here ATTEMPTS strict mode (unlike Chat Completions, where functions are non-strict by default), and
-  strict mode needs ``additionalProperties: false`` and every property required, which our schemas are not
-  written for. So ``strict: false`` is sent explicitly, the same non-strict behavior the ``openai`` provider gets.
-- ``tool_choice: {"type": "function", "name": ...}`` forces that one function.
-- The call comes back as an ``output[]`` item of type ``function_call`` with ``name`` and ``arguments``, a JSON
-  STRING the model generated, so it can fail to parse; that returns ``None``, the same as no call.
-- The ceiling is ``max_output_tokens`` (it counts reasoning tokens too). A response cut off by it has
-  ``status: "incomplete"`` and ``incomplete_details.reason: "max_output_tokens"``.
-- The reasoning effort is ``reasoning: {"effort": ...}``, sent only when ``Settings.openai_reasoning_effort`` is
-  set (the one setting both OpenAI providers read).
-- Web search is the built-in tool ``{"type": "web_search"}``. ``max_tool_calls`` is "the maximum number of total
-  calls to built-in tools that can be processed in a response", and all built-in tools share it; web search is
-  the only one offered here, so ``max_searches`` is sent as ``max_tool_calls``. A web search call may be a
-  ``search``, ``open_page`` or ``find_in_page`` action; each counts as one call. The text is in ``output[]``
-  items of type ``message``, content parts of type ``output_text`` (``output_text`` on the response object is an
-  SDK-only convenience, not in the HTTP body). Those parts carry ``url_citation`` annotations, which are not read.
-
-Not streamed and no retries, as on the ``openai`` provider: the seam's timeout bounds the wait, and a paid call is
-never silently re-sent. ``store: false`` is always sent: the API stores responses by default, and the input
-carries a user's private thesis text.
+It shares the key, base URL, error class and POST with ``openai_common.py``. ``strict: false`` is
+sent explicitly, because omitting it attempts strict mode, which our schemas are not written for.
+``research`` offers the built-in web search with ``max_searches`` sent as ``max_tool_calls``. No
+streaming, no retries. ``store: false`` is always sent, because the input carries a user's private
+thesis text.
 """
 
 from __future__ import annotations

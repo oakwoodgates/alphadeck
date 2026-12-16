@@ -1,11 +1,8 @@
-"""Who is calling the tools: the scopes a request holds, set per request (hosted) or once at start (stdio).
+"""Who is calling the tools: the scopes a request holds, set per request (hosted) or once at start.
 
-Pure: no I/O, no tenant. A request's DATA scope is the API's business (its login door picks the caller's workspace);
-this module only says which TOOLS a caller may list and call. Every tool today is ``read``; ``steward`` is the scope
-a later phase's steward tools will need (held by a ``super_admin`` caller).
-
-``CURRENT_PRINCIPAL`` is a ``ContextVar``: each request runs in its own task context, so two callers' requests
-interleaved on one server never see each other's principal (tests/agent_tools/test_hosted.py proves it).
+Pure: no I/O, no tenant. The API's login picks the caller's workspace; this module only says which
+tools a caller may list and call. ``CURRENT_PRINCIPAL`` is a ``ContextVar``, so two callers'
+requests interleaved on one server never see each other's principal.
 """
 
 from __future__ import annotations

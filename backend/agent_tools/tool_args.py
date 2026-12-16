@@ -1,9 +1,9 @@
-"""The shared tool contract: what a tool takes, and the ONE check that turns a bad call into ``invalid_arguments``.
+"""The shared tool contract: what a tool takes, and the one check that turns a bad call into
+``invalid_arguments``.
 
-A tool declares a ``Contract`` (its sections, what each section needs, its narrowings and its settings); ``check``
-rejects a call the contract does not allow, naming what it does take, BEFORE any API request (the API's own 422 is only
-a backstop). Pure: no I/O, no clock. A new tool registers its contract with ``register`` so ``test_contract.py``
-covers it with no new test code.
+A tool declares a ``Contract``; ``check`` rejects a call the contract does not allow, naming what it
+does take, before any API request. Pure: no I/O, no clock. A tool registers its contract with
+``register``.
 """
 
 from __future__ import annotations

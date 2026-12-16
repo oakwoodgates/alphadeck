@@ -1,17 +1,9 @@
 """Daily bars to weekly bars, pure.
 
-A week is Monday to Sunday. open = the first session's open, high = the highest high, low = the lowest low,
-close = the last session's close, volume = the sum; the bar is dated by the week's last session present and
-carries ``sessions`` (how many daily bars it holds) and ``week_start`` (its Monday).
-
-A missing value is never filled: a week whose sessions lack a high (or low, or volume) has ``None`` for that
-field, because a max or sum over the sessions that report would be a guess about the one that does not. A
-missing first open or last close reads ``None`` the same way.
-
-Only the last week can be partial. The caller may say whether it is complete (``last_week_complete``); without
-that, the last week is partial unless it holds a Friday session. The Friday rule cannot see a holiday Friday
-(a week that ends Thursday reads partial until the next week's first bar arrives). The caller floors its read
-at a Monday so the first week is whole; this function does not trim a leading short week.
+A week runs Monday to Sunday, dated by its last session present, with ``sessions`` and
+``week_start``. A missing value is never filled: a week whose sessions lack a field has ``None``
+there. Only the last week can be partial; without ``last_week_complete`` it is partial unless it
+holds a Friday session. A leading short week is not trimmed; the caller floors its read at a Monday.
 """
 
 from __future__ import annotations

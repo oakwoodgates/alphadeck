@@ -1,32 +1,10 @@
-"""The OpenAI-compatible provider: any endpoint that speaks the OpenAI Chat Completions format.
+"""The OpenAI-compatible provider (``openai``): any endpoint that speaks Chat Completions.
 
-Registered as ``openai``; a seam runs here when its model setting is written ``openai:<model>``. One request
-shape, ``POST {base_url}/chat/completions``, sent with httpx (imported lazily inside the live path, as
-``EdgarClient`` and the corpus embedder do), so no vendor SDK is needed and the suite runs with no key.
-
-What it relies on, from OpenAI's Chat Completions reference:
-
-- A function tool is ``{"type": "function", "function": {"name", "description", "parameters"}}`` with the
-  parameters a JSON Schema object. ``strict`` is left unset (it defaults to false): strict mode needs
-  ``additionalProperties: false`` and every property required, which our schemas are not written for.
-- ``tool_choice: {"type": "function", "function": {"name": ...}}`` forces that one function.
-- The call comes back in ``choices[0].message.tool_calls[]``, its ``function.arguments`` a JSON STRING the model
-  generated, so it can fail to parse; that returns ``None``, the same as no call.
-- ``finish_reason == "length"`` means the output hit the ceiling: the arguments are cut off.
-- The ceiling field is ``max_completion_tokens`` on current OpenAI models (``max_tokens`` is deprecated and does
-  not work with its reasoning models); some compatible servers still read only ``max_tokens``. Which one is sent
-  is ``Settings.openai_max_tokens_field``.
-- ``reasoning_effort`` constrains a reasoning model's effort; some models refuse function tools unless it is
-  ``none``. It is sent only when ``Settings.openai_reasoning_effort`` is set.
-
-Not streamed: the reference says nothing about a long non-streaming request being dropped, and the seam's
-timeout bounds the wait. No retries: httpx does not retry, and this provider adds no loop, so a paid call is
-never silently re-sent (``max_retries`` is accepted for the common dials and has nothing to turn off).
-``research`` raises ``LLMUnavailable``: this endpoint family has no standard server-side web search, and every
-research caller fails open on that. OpenAI's Responses API (``openai-responses``, ``openai_responses.py``) has one.
-
-The key variable, the default base URL, the error class and the POST are shared with that provider
-(``openai_common.py``).
+One request shape, ``POST {base_url}/chat/completions``, sent with lazily imported httpx, no
+streaming and no retries, so a paid call is never re-sent. Functions are sent non-strict, because
+strict mode needs schemas ours are not written for. Arguments that fail to parse return ``None``.
+The ceiling field is ``Settings.openai_max_tokens_field``. ``research`` raises ``LLMUnavailable``:
+this API family has no standard web search.
 """
 
 from __future__ import annotations

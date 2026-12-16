@@ -1,14 +1,10 @@
-"""One pure entry point: ascending daily bars and bound specs in; drawn bars, lines, events, states, notes and
-basis out.
+"""One pure entry point: ascending daily bars and bound specs in; drawn bars, lines, events, states,
+notes and basis out.
 
-Everything is computed on the full bars given, then trimmed to the last ``points`` bars, so trimming never
-changes a value (the warm-up rule in ``kernel``). Bars dated after ``asof`` are dropped before anything is
-computed (invariant 1: nothing past the as-of reaches a value).
-
-Events and states are literal statements of the tape, stamped with the bar's date: "RSI(14) crossed below
-30", and a state "RSI(14) below 30" with the date its run began. They compare the rounded values a person
-sees, so a stated crossing always matches the printed numbers. A crossing is never stated across a gap (a
-blank slot): the run restarts after it.
+Values are computed on all bars given, then trimmed to the last ``points``, so trimming never
+changes a value. Bars after ``asof`` are dropped first (invariant #1). Events and states are literal
+statements of the tape, compared on the rounded values a person sees. A crossing is never stated
+across a blank slot.
 """
 
 from __future__ import annotations

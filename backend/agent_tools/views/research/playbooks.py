@@ -1,12 +1,10 @@
 """``get_playbooks``: Umbrella Playbooks index and roll-up detail (``GET /playbooks`` and
 ``GET /playbooks/{id}``, dated; live display-only read).
 
-Without ``playbook``, pages the workspace playbook index (``PlaybookListItemOut``). With ``playbook``
-(UUID or exact case-insensitive name), the default reply carries the playbook metadata, ordered sibling
-cards (Cross-Card Rotation Strip), counts (``universe_count``, ``etf_sleeves_count``,
-``catalysts_count``), and ONE paged ``universe`` list in the API's order. ``section="company"`` (needs
-``t``) reads one company from ``universe`` in full; ``etfs`` pages ``etf_sleeves``; ``catalysts`` pages
-``catalysts``. Every value is copied from the API's JSON; nothing is computed, ranked, or written.
+Without ``playbook``, pages the workspace index. With ``playbook`` (UUID or exact name), the reply
+carries its metadata, sibling cards, counts and one paged ``universe`` list in the API's order;
+``section`` reads one company or pages ``etfs`` or ``catalysts``. Every value is copied from the
+API's JSON; nothing is computed, ranked or written.
 """
 
 from __future__ import annotations

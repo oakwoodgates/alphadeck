@@ -1,17 +1,10 @@
-"""``get_extract``: the extractor's candidate scoring facts for one company (``GET /workbench/securities/{id}/extract``,
-undated; ``?thesis_id=`` only when the caller gave a card).
+"""``get_extract``: the extractor's candidate scoring facts for one company
+(``GET /workbench/securities/{id}/extract``, undated; ``?thesis_id=`` only with a card).
 
-WHO GETS WHAT (W7a): a plain user's token gets the PURITY candidate only (the route never fetches the share-count or
-cash documents for a user; an annual 20-F/40-F filer answers ``empty_reason="purity-not-covered"``); a steward's token
-also gets the share count and cash. The view copies whatever the API returned, so ``FACTS`` keeps all three types.
-
-The read SPENDS: up to 3 EDGAR requests for a user's token (4 for a steward's) when the filings are not cached and,
-with a card, one LLM call (the grounded purity proposal). The candidates are the extractor's LOCATIONS, not facts:
-only purity is the user's to ratify in the Workbench; a steward's share count and cash here are a fresh parse, not the
-SHARED values the platform and the steward set (a user who thinks one is wrong flags it in the Workbench;
-``get_triage`` reads their state). The extract is DB-free, so a candidate does not know whether its fact is already on file. The default reply keeps each
-fact with at most two passages, every excerpt cut at 300 characters with its full length beside it; ``section="passages"``
-with ``fact`` reads one fact's passages in full. Every value is copied from the API's JSON.
+A plain user's token gets the purity candidate only; a steward's also gets share count and cash.
+The read spends EDGAR requests when the filings are not cached and, with a card, one LLM call. The
+candidates are locations, not facts on file. The default reply keeps at most two passages per
+fact; ``section="passages"`` reads one fact's in full.
 """
 
 from __future__ import annotations

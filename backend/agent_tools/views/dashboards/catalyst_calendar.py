@@ -1,12 +1,9 @@
-"""``catalyst-calendar``: catalysts, entry-window ends and exit-by dates across every card, in time buckets
-(``GET /dashboards/catalyst-calendar``, UNDATED; display only).
+"""``catalyst-calendar``: catalysts, entry-window ends and exit-by dates across every card, in time
+buckets (``GET /dashboards/catalyst-calendar``, undated; display only).
 
-The API anchors it on today (``today``), so the reply states ``asof: null``. The default reply keeps the counts and a
-small bucket index (key, label, dates, item count) and ONE flat list of the bucket items in the API's order, each item
-carrying its ``bucket`` key; a cursor continues across buckets. Sections: ``bucket`` (with ``group`` = a bucket key:
-all its items), ``passed`` (the passed catalysts) and ``undated`` (the cards' catalysts with no date: counts per card,
-or with ``thesis`` that card's catalysts). Every value is copied from the API's JSON; entries are only counted and
-strings cut (with their full length).
+The API anchors it on today, so the reply states ``asof: null``. The default reply keeps the counts,
+a small bucket index and one flat paged list of bucket items, each carrying its ``bucket`` key.
+Sections: ``bucket``, ``passed`` and ``undated``. Every value is copied from the API's JSON.
 """
 
 from __future__ import annotations

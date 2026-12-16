@@ -1,13 +1,9 @@
-"""The DA-filing term matcher (slice 2) — deterministic, word-boundary matching of every thesis's
-persisted term set against a filing's text. The one thing discovery never had: a LOCAL text matcher
-(EFTS matches at the index; this matches the document we already fetched). #3-safe by construction:
-regex over cleaned text, never a model's reading.
+"""The filing term matcher: deterministic, word-boundary matching of every thesis's term set against
+a fetched filing's text; never a model's reading (invariant #3).
 
-Collision discipline (the ``assign_tier`` lesson — "IND" must not match inside "INDEX"):
-- every term matches at word boundaries;
-- an acronym-style single token (``[A-Z][A-Z0-9]{1,9}`` — HBM, DRAM, S-4-ish tickers) matches
-  CASE-SENSITIVELY (the all-caps form is the signal; "dram shop" is not DRAM);
-- a phrase matches case-insensitively with whitespace-flexible gaps (filings wrap lines).
+Every term matches at word boundaries, so "IND" never matches inside "INDEX". An acronym-style
+single token matches case-sensitively; a phrase matches case-insensitively with flexible whitespace,
+because filings wrap lines.
 """
 
 from __future__ import annotations
