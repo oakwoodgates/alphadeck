@@ -89,7 +89,7 @@ Alpha Deck end to end. A user seeds a thesis and runs discovery; the names it fi
   - `EDITION` Editions nightly: After a finished live pass and the backup, the job appends tonight's page to the current edition and ... Chart: [editions](./editions.md).
   - `ST_ED` The editions store: Frozen re-runs of the call rules over the workspace's history. Chart: [editions](./editions.md).
   - `SB` The Scoreboard: Computed on every read, never stored: from the `calls` log (Edition 0) or a stored edition. Chart: [scoreboard](./scoreboard.md).
-  - `SB_CALC` Episodes and metrics: Arm episodes scored to `exit_by`, seven metrics each gated at n >= 10 and read against IWM, decisions ... Chart: [scoreboard](./scoreboard.md).
+  - `SB_CALC` Episodes and metrics: Arm episodes scored to `exit_by`, seven metrics each gated at n >= 5, decisions beside them, the Track ... Chart: [scoreboard](./scoreboard.md).
 - **Under it all: sign-in and scopes**
   - Starts: every request. Reads: users, sessions, tokens. Writes: sessions, allowance use.
   - `SIGNIN` Sign-in and the gate: Every request is tied to one person by a session, a personal token, an OAuth token or the ... Chart: [sign-in-and-workspaces](./sign-in-and-workspaces.md).

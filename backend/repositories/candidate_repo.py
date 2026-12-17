@@ -948,6 +948,95 @@ def clear_lifecycle_alert(
     return _row_to_candidate(row) if row is not None else None
 
 
+def set_lifecycle_alert(
+    conn: psycopg.Connection,
+    *,
+    thesis_id: UUID,
+    security_id: UUID,
+    alert: Mapping[str, Any],
+    tenant_id: UUID,
+) -> bool:
+    """Set the Gardener's lifecycle alert on the candidate for ``(thesis_id, security_id)``.
+
+    Writes nothing when the stored ``evidence_json->'lifecycle_alert'`` already carries the same
+    ``(event_kind, accession)``, dismissed or not, so a dismissed filing never re-fires. Returns
+    whether a row changed.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE thesis_candidate
+            SET lifecycle_alert_json = %(alert)s,
+                evidence_json = COALESCE(evidence_json, '{}'::jsonb)
+                    || jsonb_build_object('lifecycle_alert', %(alert)s::jsonb),
+                updated_at = now()
+            WHERE tenant_id = %(tenant_id)s
+              AND thesis_id = %(thesis_id)s
+              AND security_id = %(security_id)s
+              AND (
+                  (evidence_json->'lifecycle_alert'->>'event_kind') IS DISTINCT FROM %(event_kind)s
+                  OR (evidence_json->'lifecycle_alert'->>'accession') IS DISTINCT FROM %(accession)s
+              )
+            """,
+            {
+                "alert": Json(dict(alert)),
+                "tenant_id": tenant_id,
+                "thesis_id": thesis_id,
+                "security_id": security_id,
+                "event_kind": alert.get("event_kind"),
+                "accession": alert.get("accession"),
+            },
+        )
+        return cur.rowcount > 0
+
+
+def set_mention_drop(
+    conn: psycopg.Connection,
+    *,
+    thesis_id: UUID,
+    security_id: UUID,
+    alert: Mapping[str, Any],
+    tenant_id: UUID,
+) -> bool:
+    """Set the Gardener's mention-drop badge in the candidate's ``evidence_json``.
+
+    Keyed on ``current_accession`` when the alert has one, otherwise on ``prior_matched_terms``: a
+    re-run over the same filings writes nothing, so the first ``detected_date`` stands. Returns
+    whether a row changed.
+    """
+    current_accession = alert.get("current_accession")
+    if current_accession:
+        unchanged = "(evidence_json->'mention_drop'->>'current_accession') IS DISTINCT FROM %(key)s"
+        key: Any = current_accession
+    else:
+        unchanged = (
+            "NOT (COALESCE(evidence_json, '{}'::jsonb) ? 'mention_drop'"
+            " AND (evidence_json->'mention_drop'->'prior_matched_terms') = %(key)s::jsonb)"
+        )
+        key = Json(list(alert.get("prior_matched_terms") or []))
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""
+            UPDATE thesis_candidate
+            SET evidence_json = COALESCE(evidence_json, '{{}}'::jsonb)
+                    || jsonb_build_object('mention_drop', %(alert)s::jsonb),
+                updated_at = now()
+            WHERE tenant_id = %(tenant_id)s
+              AND thesis_id = %(thesis_id)s
+              AND security_id = %(security_id)s
+              AND {unchanged}
+            """,  # noqa: S608 — static clause fragments
+            {
+                "alert": Json(dict(alert)),
+                "tenant_id": tenant_id,
+                "thesis_id": thesis_id,
+                "security_id": security_id,
+                "key": key,
+            },
+        )
+        return cur.rowcount > 0
+
+
 def delete_inbox_candidates(
     conn: psycopg.Connection,
     thesis_id: UUID,
