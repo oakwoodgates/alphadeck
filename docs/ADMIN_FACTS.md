@@ -90,6 +90,11 @@ The steward's way into shared share counts and cash/burn, from `GET /admin/platf
   the companies whose share count shown differs from Massive.com's latest stored reading, largest gap first. A
   share-count row with a reading carries a closed fold, "Evidence · Massive.com's reference", which also links
   the SEC filings the vendor's number appears in when it was searched. Steward evidence only; it decides nothing ([VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md), "Where it shows").
+- "Replaced by a newer filing", after it, is its own read (`GET /admin/platform-values/replaced`): each share count
+  or cash and burn the steward set that the machine has since replaced from a newer filing, newest first, with the
+  steward's value, the value shown now, its filing and when. A quiet collapsed fold with its count, shown only when
+  it lists something, never owed: the machine followed the rule ([PLATFORM_VALUES](PLATFORM_VALUES.md), "The
+  machine writer"). A company leaves it once the steward sets the value again. Read-only.
 - Fact coverage, under the queue, lists every live-card company with each value's state. It is quiet and asked for
   only when opened ([PLATFORM_VALUES](PLATFORM_VALUES.md), "Fact Coverage").
 
@@ -97,9 +102,9 @@ The steward's way into shared share counts and cash/burn, from `GET /admin/platf
 
 Each list (the four queue cards, the Discovered-pen list, Fact coverage) keeps its view in the URL, one prefix per
 card: `sc` Share count, `uf` User flags, `af` Audit findings, `afs` its fold of findings on a value since replaced (sorted by wait), `anr` and `aun` its
-audit folds (open, page and size), `vd` Massive.com disagrees (page and size only), `cb` Cash and burn, `cbr` its mid and large fold, `pen`, `fc`. A card's sort, order, flag filter, page and
+audit folds (open, page and size), `vd` Massive.com disagrees (page and size only), `rv` Replaced by a newer filing (open, page and size), `cb` Cash and burn, `cbr` its mid and large fold, `pen`, `fc`. A card's sort, order, flag filter, page and
 page size are `<card>.sort`, `.order`, `.flag`, `.page`, `.size` (`cb` and `cbr` sort by size by default);
-`pen.open`, `afs.open`, `anr.open`, `aun.open`, `cbr.open`, `fc.open`, `fc.value` and `fc.state` hold the rest. Back, a reload and a shared link restore the exact view.
+`pen.open`, `afs.open`, `rv.open`, `anr.open`, `aun.open`, `cbr.open`, `fc.open`, `fc.value` and `fc.state` hold the rest. Back, a reload and a shared link restore the exact view.
 
 - A default is written by deleting its param, and a malformed value reads as the default (the `?asof=` rule).
 - Every change replaces the history entry, like the Cockpit's `?name=`: each has its inverse on screen (WB#1), and
@@ -167,6 +172,7 @@ Every route is steward-only; wire shapes: `backend/openapi.json`.
 | `GET /admin/platform-values/queue` | Shared facts, Cash & burn | the queue; `limit` up to 200 |
 | `GET /admin/platform-values/coverage` | Fact coverage | each live-card company's value states; `limit` up to 200 |
 | `GET /admin/platform-values/vendor-disagrees` | Massive.com disagrees | share counts shown that differ from the vendor's stored reading; `limit` up to 200 |
+| `GET /admin/platform-values/replaced` | Replaced by a newer filing | steward-set values the machine has since replaced; `limit` up to 200 |
 | `GET /admin/platform-values/awaiting` | none (API only) | flagged candidates waiting, newest first |
 | `GET /admin/platform-values/{security_id}` | Company page | a company's values, flags, findings and split list |
 | `POST /admin/platform-values/candidates/{candidate_id}/approve`, `/dismiss` | Company page | decide a candidate |

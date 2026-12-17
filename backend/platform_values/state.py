@@ -22,6 +22,7 @@ from domain.platform_values import (
     FactType,
     ValueState,
     derive_state,
+    machine_replacement,
     open_flag,
     pick_current,
 )
@@ -324,9 +325,49 @@ def aged_share_counts(
     return out
 
 
+@dataclass(frozen=True)
+class ReplacedValue:
+    """A steward's value the machine has since replaced: ``steward`` the steward's newest version, ``machine`` the
+    machine version that replaced it (``domain.platform_values.machine_replacement``)."""
+
+    security_id: UUID
+    ticker: str | None
+    name: str | None
+    fact_type: FactType
+    steward: Mapping[str, Any]
+    machine: Mapping[str, Any]
+
+
+def replaced_steward_values(
+    conn: psycopg.Connection, *, asof: date | None = None
+) -> list[ReplacedValue]:
+    """Every company and type whose value shown on ``asof`` is the machine's, written over a value the steward
+    set, newest replacement first. Read-only; a fixed number of queries."""
+    day = asof or market_today()
+    out: list[ReplacedValue] = []
+    for ft in FACT_TYPES:
+        by_company: dict[UUID, list[dict]] = {}
+        for row in repo.versions_of_steward_set_companies(conn, ft):
+            by_company.setdefault(row["security_id"], []).append(row)
+        pairs = {
+            sid: pair
+            for sid, rows in by_company.items()
+            if (pair := machine_replacement(rows)) is not None
+        }
+        for sid, st in read_states(conn, list(pairs), ft, asof=day).items():
+            if st.value is None or st.ratifier != "machine":
+                continue  # the steward's value, or another person's, is shown again
+            old, new = pairs[sid]
+            out.append(ReplacedValue(sid, old.get("ticker"), old.get("name"), ft, old, new))
+    out.sort(key=lambda r: (r.machine["recorded_at"], str(r.machine["id"])), reverse=True)
+    return out
+
+
 __all__ = [
     "AgedValue",
     "aged_share_counts",
+    "ReplacedValue",
+    "replaced_steward_values",
     "CANDIDATES_SHOWN",
     "DECISIONS_SHOWN",
     "winners",

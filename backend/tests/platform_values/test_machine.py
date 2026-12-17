@@ -1603,3 +1603,125 @@ def test_an_older_decided_reading_read_again_beside_a_waiting_flag_names_its_dec
     st = state.read_state(db, sid, "shares_outstanding")
     db.rollback()
     assert st.awaiting is not None and st.awaiting["id"] == waiting.candidate_id  # Y still waits
+
+
+# --- a pinned company is offered each newer filing once ---------------------------------------------------------------
+
+Q3_REF = "https://www.sec.gov/Archives/edgar/data/7/0003-q3.htm"
+D3 = date(2026, 9, 30)
+_NOTE = "test: the filing cover states this count; vendor agrees"
+
+
+def _pinned_with_a_stewards_value(db, ticker: str) -> UUID:
+    """A company whose shown share count is the steward's Fix of the Q2 filing, then pinned."""
+    from platform_values import steward
+
+    sid = _company(db, ticker)
+    steward.correct(
+        db,
+        sid,
+        "shares_outstanding",
+        {"shares": 29_000_000},
+        source_ref=Q2_REF,
+        event_date=D2,
+        by=STEWARD,
+        wait_s=0,
+        cache_dir=Path("does-not-exist"),
+        note=_NOTE,
+    )
+    steward.pin(db, sid, "shares_outstanding", by=STEWARD, wait_s=0)
+    return sid
+
+
+def _queued_refs(db, sid: UUID) -> list[str]:
+    rows = [
+        a.candidate["source_ref"] for a in state.awaiting(db, limit=None) if a.security_id == sid
+    ]
+    db.rollback()
+    return rows
+
+
+def test_a_pinned_companys_filing_on_file_or_older_writes_nothing(db):
+    """A re-read of the filing shown, or of an older one, is never offered: Approve would refuse it."""
+    sid = _pinned_with_a_stewards_value(db, "PNOF")
+    only_shares = {"fact_types": ("shares_outstanding",)}
+    before = _counts(db, sid)
+    on_file = _record(db, sid, ExtractionResult(facts=[_shares()]), **only_shares)
+    older = _record(
+        db, sid, ExtractionResult(facts=[_shares(ref=Q1_REF, d=D1, value=5.0)]), **only_shares
+    )
+    assert (on_file["shares_outstanding"].reason, older["shares_outstanding"].reason) == (
+        "already_on_file",
+        "older_than_on_file",
+    )
+    assert _counts(db, sid) == before
+    assert _queued_refs(db, sid) == []
+
+
+def test_a_pinned_companys_newer_filing_waits_once_through_alternating_re_reads(db):
+    """The newer reading waits; re-reads of it and of the filing on file, in any order, append nothing and never
+    take it off the queue (the table's rows, not the read)."""
+    sid = _pinned_with_a_stewards_value(db, "PNAL")
+    only_shares = {"fact_types": ("shares_outstanding",)}
+    newer = ExtractionResult(facts=[_shares(ref=Q3_REF, d=D3, value=31_000_000.0)])
+    first = _record(db, sid, newer, **only_shares)["shares_outstanding"]
+    assert (first.reason, first.written) == ("pinned", True)
+    before = _counts(db, sid)
+    for _ in range(2):
+        _record(db, sid, ExtractionResult(facts=[_shares()]), **only_shares)
+        again = _record(db, sid, newer, **only_shares)["shares_outstanding"]
+        assert (again.reason, again.written, again.candidate_id) == (
+            "pinned",
+            False,
+            first.candidate_id,
+        )
+        assert _queued_refs(db, sid) == [Q3_REF]
+    assert _counts(db, sid) == before
+
+
+def test_a_pinned_filing_the_steward_dismissed_is_not_offered_again_even_read_differently(db):
+    from platform_values import steward
+
+    sid = _pinned_with_a_stewards_value(db, "PNDS")
+    only_shares = {"fact_types": ("shares_outstanding",)}
+    first = _record(
+        db, sid, ExtractionResult(facts=[_shares(ref=Q3_REF, d=D3, value=31e6)]), **only_shares
+    )["shares_outstanding"]
+    db.rollback()
+    steward.dismiss(db, first.candidate_id, by=STEWARD, reason="cover is stale", wait_s=0)
+    before = _counts(db, sid)
+    reread = ExtractionResult(facts=[_shares(ref=Q3_REF, d=D3, value=32e6)])
+    again = _record(db, sid, reread, **only_shares)["shares_outstanding"]
+    assert (again.written, again.candidate_id, again.decided_action) == (
+        False,
+        first.candidate_id,
+        "dismiss",
+    )
+    assert _counts(db, sid) == before
+
+
+def test_a_pinned_filing_hidden_behind_an_older_flag_is_offered_again(db):
+    """A newer filing offered earlier, then superseded by a flag on an older date (written before this rule): its
+    re-read offers it again, once, so it is back in the queue."""
+    sid = _pinned_with_a_stewards_value(db, "PNHD")
+    only_shares = {"fact_types": ("shares_outstanding",)}
+    newer = ExtractionResult(facts=[_shares(ref=Q3_REF, d=D3, value=31e6)])
+    first = _record(db, sid, newer, **only_shares)["shares_outstanding"]
+    repo.append_candidate(
+        db,
+        security_id=sid,
+        fact_type="shares_outstanding",
+        outcome="flag",
+        flags=["pinned"],
+        source="10-q-cover",
+        source_ref=Q1_REF,
+        event_date=D1,
+        shares=5,
+    )
+    db.commit()
+    assert _queued_refs(db, sid) == []
+    again = _record(db, sid, newer, **only_shares)["shares_outstanding"]
+    assert again.written and again.candidate_id != first.candidate_id
+    assert _queued_refs(db, sid) == [Q3_REF]
+    once_more = _record(db, sid, newer, **only_shares)["shares_outstanding"]
+    assert (once_more.written, once_more.candidate_id) == (False, again.candidate_id)

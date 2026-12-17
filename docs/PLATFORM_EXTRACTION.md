@@ -214,7 +214,7 @@ company gets its values from the next onboarding run or the nightly.
   value's newest candidate a standing steward decision closes (approve, correct or dismiss), since a changed
   candidate would re-queue over it (the dry run names them). The machine writer keeps every other
   decision standing: an identical candidate writes nothing, a steward's value of the same filing is
-  `already_on_file`, and a pinned company gets a `pinned` candidate. Attempts carry run kind `backfill`. A
+  `already_on_file`, and a pinned company gets a `pinned` candidate for a newer filing not already offered. Attempts carry run kind `backfill`. A
   re-extracted company still waits, so a rescan resumes with `--since`, which skips a company with a `done` attempt
   since that instant; a stopped or bounded rescan prints the instant.
 - **The annual rescan** (`--rescan annual`, `extraction.annual_rescan_list`): every annual-path company on a live

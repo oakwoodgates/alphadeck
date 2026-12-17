@@ -208,6 +208,7 @@ def test_a_plain_user_gets_403_on_every_route_and_writes_nothing(world, db):
         ("get", f"{BASE}/queue", None),
         ("get", f"{BASE}/coverage", None),
         ("get", f"{BASE}/vendor-disagrees", None),
+        ("get", f"{BASE}/replaced", None),
         ("get", f"{BASE}/{sid}", None),
         ("post", f"{BASE}/candidates/{cid}/approve", APPROVE_NOTE),
         ("post", f"{BASE}/{sid}/correct", _correct_body(asof)),
@@ -609,3 +610,78 @@ def test_a_share_count_candidate_with_no_value_offered_cannot_be_approved(world,
     assert r.status_code == 422, r.text
     assert r.json()["detail"].startswith(PLATFORM_VALUE_SENTENCES["no_value"])
     assert _counts(db) == before
+
+
+# --- the steward's values the machine has since replaced ----------------------------------------------------------
+
+LATER_REF = "https://www.sec.gov/Archives/edgar/data/7/0003-q3.htm"
+
+
+def _machine_reads(db, sid, ref: str, d: date, count: float):
+    from domain.extraction import ExtractedFact, ExtractionResult, Tier
+    from platform_values import machine
+
+    fact = ExtractedFact(
+        fact_type="shares_outstanding",
+        tier=Tier.AUTO,
+        source="10-q-cover",
+        source_ref=ref,
+        event_date=d,
+        value=count,
+        note="Cover-page shares outstanding (single class).",
+    )
+    out = machine.record_extraction(
+        db, sid, ExtractionResult(facts=[fact]), wait_s=0, fact_types=("shares_outstanding",)
+    )
+    return out["shares_outstanding"]
+
+
+def test_the_replaced_list_names_the_stewards_value_and_the_filing_that_replaced_it(world, db):
+    """The steward approves a count; the machine applies a newer filing over it: the list names both, writes
+    nothing, and drops the company once the steward sets the value again."""
+    s, sid, asof = world["s"], world["sid"], world["asof"]
+    cid = _flag(db, sid, asof - timedelta(days=40))
+    assert s.post(f"{BASE}/candidates/{cid}/approve", json=APPROVE_NOTE).status_code == 200
+    assert s.get(f"{BASE}/replaced").json()["total"] == 0
+    applied = _machine_reads(db, sid, LATER_REF, asof - timedelta(days=10), 31_000_000)
+    assert applied.applied
+    before = _counts(db)
+    body = s.get(f"{BASE}/replaced").json()
+    assert _counts(db) == before
+    (item,) = body["items"]
+    assert (item["security_id"], item["fact_type"], body["total"]) == (
+        str(sid),
+        "shares_outstanding",
+        1,
+    )
+    old, new = item["steward"], item["machine"]
+    assert (old["ratified_by"], old["shares"], old["source_ref"]) == ("s@pv.test", 30e6, NEW_REF)
+    assert (new["ratified_by"], new["shares"], new["source_ref"], new["id"]) == (
+        "auto",
+        31e6,
+        LATER_REF,
+        str(applied.fact_id),
+    )
+    fix = {
+        "fact_type": "shares_outstanding",
+        "shares": 31_500_000,
+        "source_ref": LATER_REF,
+        "event_date": (asof - timedelta(days=10)).isoformat(),
+        **APPROVE_NOTE,
+    }
+    assert s.post(f"{BASE}/{sid}/correct", json=fix).status_code == 200
+    assert s.get(f"{BASE}/replaced").json() == {
+        "items": [],
+        "total": 0,
+        "market_day": asof.isoformat(),
+    }
+
+
+def test_a_pinned_stewards_value_is_never_listed_as_replaced(world, db):
+    s, sid, asof = world["s"], world["sid"], world["asof"]
+    cid = _flag(db, sid, asof - timedelta(days=40))
+    assert s.post(f"{BASE}/candidates/{cid}/approve", json=APPROVE_NOTE).status_code == 200
+    assert s.post(f"{BASE}/{sid}/pin", json={"fact_type": "shares_outstanding"}).status_code == 200
+    held = _machine_reads(db, sid, LATER_REF, asof - timedelta(days=10), 31_000_000)
+    assert (held.applied, held.reason) == (False, "pinned")
+    assert s.get(f"{BASE}/replaced").json()["total"] == 0

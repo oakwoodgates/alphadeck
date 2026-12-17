@@ -14,10 +14,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "companyfacts-xbrl": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-17",
     "count": 54,
-    "changed": []
+    "changed": [
+      "backend/platform_values/machine.py"
+    ]
   },
   "daily-index": {
     "state": "verified",
@@ -80,16 +82,26 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "periodic-filings": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-17",
     "count": 57,
-    "changed": []
+    "changed": [
+      "backend/app/routers/admin_platform_values.py",
+      "backend/domain/platform_values.py",
+      "backend/platform_values/machine.py"
+    ]
   },
   "platform-values": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-17",
     "count": 41,
-    "changed": []
+    "changed": [
+      "backend/app/routers/admin_platform_values.py",
+      "backend/domain/platform_values.py",
+      "backend/platform_values/machine.py",
+      "backend/platform_values/state.py",
+      "backend/repositories/platform_value_repo.py"
+    ]
   },
   "price-data": {
     "state": "verified",
@@ -98,10 +110,13 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "product-map": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-17",
     "count": 40,
-    "changed": []
+    "changed": [
+      "backend/app/routers/admin_platform_values.py",
+      "backend/domain/platform_values.py"
+    ]
   },
   "record-and-push": {
     "state": "verified",
@@ -122,10 +137,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "sec-efts": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-17",
     "count": 38,
-    "changed": []
+    "changed": [
+      "backend/app/routers/admin_platform_values.py"
+    ]
   },
   "sec-ticker-files": {
     "state": "verified",

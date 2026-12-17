@@ -33,6 +33,7 @@ import { Pager } from "./Pager";
 import { panelLinkClick, usePanel, useRowNav, type RowNavProps } from "./panelRows";
 import { reasonWords } from "./staleWords";
 import { adminTabLabel } from "./tabs";
+import { ReplacedValues } from "./ReplacedValues";
 import { GapBadge, VendorDisagrees, VendorEvidence } from "./VendorCheck";
 import {
   lastPage,
@@ -904,6 +905,7 @@ function FactsQueue({ asof }: { asof: string | null }) {
           )}
           {elsewhere}
           <VendorDisagrees />
+          <ReplacedValues />
         </>
       ) : (
         <section className="adm-card">
@@ -924,6 +926,7 @@ function FactsQueue({ asof }: { asof: string | null }) {
       )}
       {/* with no queue card on screen the card still shows, under the calm one: it is its own read */}
       {!showSectionCards && <VendorDisagrees />}
+      {!showSectionCards && <ReplacedValues />}
 
       <PenCard penTotal={penTotal} asof={asof} section="facts" />
     </div>

@@ -21,8 +21,8 @@ import type {
 
 // "anr" / "aun": the share-count audit's two quiet folds on the Audit findings card (Needs a reader, Could not be
 // checked; AuditRun.tsx), open or closed only
-export type CardKey = "sc" | "uf" | "af" | "afs" | "vd" | "cb" | "cbr" | "pen" | "fc" | "anr" | "aun";
-export const CARD_KEYS: readonly CardKey[] = ["sc", "uf", "af", "afs", "vd", "cb", "cbr", "pen", "fc", "anr", "aun"];
+export type CardKey = "sc" | "uf" | "af" | "afs" | "vd" | "rv" | "cb" | "cbr" | "pen" | "fc" | "anr" | "aun";
+export const CARD_KEYS: readonly CardKey[] = ["sc", "uf", "af", "afs", "vd", "rv", "cb", "cbr", "pen", "fc", "anr", "aun"];
 export const isCardKey = (raw: string | null): raw is CardKey => CARD_KEYS.includes(raw as CardKey);
 
 export const PAGE_SIZES = [25, 50, 100] as const;

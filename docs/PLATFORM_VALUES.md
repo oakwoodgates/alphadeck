@@ -163,7 +163,7 @@ the extractor's parse into a value. It takes an already-fetched `ExtractionResul
 
 | Extractor result | Written |
 |---|---|
-| AUTO | `machine_action` decides: apply a fact; a `flag` candidate flagged `pinned` for a pinned company; or nothing (`already_on_file`, `older_than_on_file`, `after_today`) |
+| AUTO | `machine_action` decides: nothing (`after_today`, `already_on_file`, `older_than_on_file`); else a `flag` candidate flagged `pinned` for a pinned company, once per filing; else apply a fact |
 | an annual share count the annual rule accepts | treated as AUTO |
 | FLAG, AUTO with no number, or a predecessor's value | a `flag` candidate with raw values, flags, filing, date and located passages |
 | no value | a `nothing` candidate with the extractor's reason |
@@ -171,7 +171,13 @@ the extractor's parse into a value. It takes an already-fetched `ExtractionResul
 
 `already_on_file` counts every stored version of the filing, set-aside ones too, so an undone approve is never
 re-applied. The filing is matched by its accession as well as its URL (`domain/filing_refs.py`), so a Fix citing it
-under another URL form is the same filing. A strictly newer filing replaces a verified value unless the company is pinned. A candidate identical
+under another URL form is the same filing. A strictly newer filing replaces a verified value unless the company is pinned:
+approval settles a value for its filing; a pin holds a value across filings. Admin lists each steward's value replaced
+this way (`state.replaced_steward_values`, `GET /admin/platform-values/replaced`; the newest steward version and the
+first newer machine version after it, while the value shown is the machine's). A pinned company's reading of a filing
+already offered (a flag candidate cites it, by `filing_on_file`) writes nothing while that candidate waits, a standing
+decision closes it, or another flag dated on or after it waits; one left hidden behind an older-dated flag is offered
+again. A candidate identical
 to the newest one is not written again, nor one identical to a candidate a standing decision closes (approve,
 correct or dismiss): a dismissed reading never re-queues. Once that decision is undone, the reading queues again. Only the extractor's own parse is read: a fact with an `estimate_source` is
 ignored and the module imports nothing from `llm` (invariant 3;
@@ -220,7 +226,8 @@ words leave undecided leaves no value: [SHARE_CLASSES](SHARE_CLASSES.md).
 `platform_values/steward.py` holds the steward's six actions: approve a candidate (its own value),
 correct a value (the Admin page's **Fix**: the steward's value citing a filing, `source='ratified'`, optionally
 closing a candidate; the action key and route stay `correct`), dismiss
-a candidate (with a reason), undo a decision, pin and unpin (every filing reading of a pinned company waits, not only a newer one; one dated after today is still skipped). Each
+a candidate (with a reason), undo a decision, pin and unpin (every newer filing reading of a pinned company waits, once
+per filing; one on file, dated on or before the value shown, or dated after today writes nothing, as for any company). Each
 takes the company lock, re-reads the state, checks its rule, appends the fact then the decision or pin event,
 stamps and commits. `ratified_by` and `decided_by` are the signed-in steward's email, never a request body's. An
 action refuses a connection with an open transaction, so its write is the company's newest.
@@ -265,7 +272,7 @@ Refusals: `LookupError` 404, `PlatformValueConflict` 409, `PlatformValueInvalid`
 kind with one sentence in `app.errors.PLATFORM_VALUE_SENTENCES`; the steward also sees the blocking date and filing.
 
 **Routes** (`/admin/platform-values`, mounted with `require_super_admin`; bodies in `backend/openapi.json`): the
-awaiting list, the queue, the company read, the six actions, Extract now, and a flag's close and reopen. Every
+awaiting list, the queue, the company read, the replaced list, the six actions, Extract now, and a flag's close and reopen. Every
 write answers the company's new state. A plain user gets 403 on each
 (`tests/app/test_admin_platform_values_api.py`, real sign-ins). `POST /workbench/facts` also takes the steward's
 share-count and cash confirm, through `correct`.
@@ -371,7 +378,7 @@ Display only: the call path never imports it.
 | Route, control or CLI | Who | Enforced by |
 |---|---|---|
 | `GET /platform-values/...` | anyone signed in | `require_user` (`_USER`, `app/main.py`) |
-| `/admin/platform-values/*` (14 routes) | steward | `require_super_admin` (`_STEWARD`); `test_admin_platform_values_api.py` |
+| `/admin/platform-values/*` (15 routes) | steward | `require_super_admin` (`_STEWARD`); `test_admin_platform_values_api.py` |
 | `POST /workbench/facts`, share count or cash | steward | the route's `is_super_admin` check |
 | Nightly and onboarding extraction | machine | [PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md) |
 | `pipeline.extract_values`, the two repair CLIs | operator | by hand; dry run by default |

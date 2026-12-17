@@ -1086,10 +1086,12 @@ def test_the_RESCAN_re_extracts_up_to_date_companies_and_leaves_decisions_pins_a
     st = state.read_state(db, ids["STEW"], "shares_outstanding")
     db.rollback()
     assert (st.ratifier, st.value["ratified_by"]) == ("steward", STEWARD)
-    # a pinned company gets a 'pinned' candidate, never a fact
-    newest = vrepo.latest_candidate(db, ids["PIN"], "shares_outstanding")
+    # a pinned company's filing already offered and waiting: the waiting flag stands for it, nothing is written
+    shares_cands = vrepo.candidates_for(db, ids["PIN"], "shares_outstanding")
     db.rollback()
-    assert (newest["flags"], float(newest["shares"])) == (["pinned"], 31_000_000.0)
+    assert [(c["flags"], float(c["shares"])) for c in shares_cands] == [
+        (["dual-class"], 30_000_000.0)
+    ]
     assert after["PIN"]["fact_shares_outstanding"] == 0
     # a dismissal stands: DISM was never read and nothing of it changed
     assert after["DISM"] == before["DISM"]

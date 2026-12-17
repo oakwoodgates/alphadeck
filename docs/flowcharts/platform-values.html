@@ -233,8 +233,8 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "D_ACTION", stage: "S2", kind: "decision", x: 560, y: 820, w: 380, h: 90,
-      kicker: "DECISION · machine_action, IN ORDER", title: "After Today? Pinned? On File? Older?", sub: "read_state under the lock",
-      summary: "Dated after today: skip. Pinned: a flagged candidate with the flag `pinned`. Any stored version of the filing, set-aside ones included: skip. Dated on or before the value shown: skip, unless an annual cover replaces the machine's own same-day quarterly count. Otherwise apply, whoever set the value shown.",
+      kicker: "DECISION · machine_action, IN ORDER", title: "After Today? On File? Older? Pinned?", sub: "read_state under the lock",
+      summary: "Dated after today: skip. Any stored version of the filing, set-aside ones included: skip. Dated on or before the value shown: skip, unless an annual cover replaces the machine's own same-day quarterly count. Pinned: a flagged candidate with the flag `pinned`, once per filing. Otherwise apply, whoever set the value shown.",
       details: [
         "So a strictly newer filing replaces a steward's or carried value unless the company is pinned; the same-day annual tie never replaces one.",
         "The pinned check comes before the on-file and older checks, so a pinned company's re-read of a filing already on file, or an older one, still queues a `pinned` candidate.",
@@ -345,7 +345,7 @@ window.FLOWCHART_DATA = {
     {
       id: "PIN", stage: "S4", kind: "process", x: 1144, y: 1690, w: 320, h: 90,
       kicker: "PIN / UNPIN", title: "Hold Every Future Value", sub: "per company and value type",
-      summary: "A pinned value is never replaced by the machine: every AUTO reading becomes a `pinned` candidate for the steward. Unpin is its inverse.",
+      summary: "A pinned value is never replaced by the machine: an AUTO reading of a newer filing becomes a `pinned` candidate for the steward, once per filing. Approval settles a value for its filing; a pin holds it across filings. Unpin is its inverse.",
       details: [],
       invariants: ["WB#1 Reversibility"],
       code: ["backend/platform_values/steward.py::pin", "backend/platform_values/steward.py::unpin", "backend/app/routers/admin_platform_values.py::pin_value", "backend/app/routers/admin_platform_values.py::unpin_value"]
@@ -799,7 +799,7 @@ window.FLOWCHART_DATA = {
     { stage: "Machine", name: "Plan", cond: "AUTO with a finite value; FLAG; no fact", out: "auto, flag or nothing", dial: "Fixed", node: "PLAN" },
     { stage: "Machine", name: "Annual rule", cond: "annual-cover, statements-agree, only annual flags, ADS ratio known at least 1 or absent, age within the cap", out: "A FLAG annual count plans auto", dial: "ExtractorConfig.annual_shares_auto_max_age_days", node: "ANNUAL" },
     { stage: "Machine", name: "Share basis", cond: "The named basis against the live split list; no basis with a split after the count's date", out: "Basis stored as the split's first session, or held as a candidate", dial: "Fixed (platform_values/basis.py)", node: "SETTLE" },
-    { stage: "Machine", name: "machine_action", cond: "After today; pinned; filing on file; on or before the value shown (unless the same-day annual tie)", out: "skip, a pinned candidate, skip, skip, else apply over any setter", dial: "steward_pin", node: "D_ACTION" },
+    { stage: "Machine", name: "machine_action", cond: "After today; filing on file; on or before the value shown (unless the same-day annual tie); pinned", out: "skip, skip, skip, a pinned candidate once per filing, else apply over any setter", dial: "steward_pin", node: "D_ACTION" },
     { stage: "State", name: "The one pick", cond: "Latest valid_from, then the newest write, never after today", out: "The value shown and its state", dial: "Fixed", node: "STATE" },
     { stage: "Steward", name: "Correction rule", cond: "Dated on or after the value shown from another filing, not after today; the new row is the meter's pick after the write", out: "Written, else 409 / 422", dial: "Fixed", node: "CORR_RULE" },
     { stage: "Flag", name: "Raise", cond: "On the user's own card; no open flag on the value; an allowance unit left; not the steward", out: "One value_flag row, else 403 / 404 / 409 / 429", dial: "ALPHADECK_ALLOWANCE_FLAG_PER_DAY", node: "D_FLAG" },
@@ -813,10 +813,10 @@ window.FLOWCHART_DATA = {
     { resp: "The pass's call to the step", mod: "backend/pipeline/daily.py", sym: "_platform_extraction_leg", node: "IN_PASS" },
     { resp: "The gate, the work list, one company, a run", mod: "backend/platform_values/extraction.py", sym: "due, inputs_key, work_list, extract_one, run_extraction, backfill_applied, KILL_SWITCHED", node: "WORKLIST" },
     { resp: "The machine writer", mod: "backend/platform_values/machine.py", sym: "plan, settle, record_extraction, _decide_and_write, _record_candidate, _apply", node: "D_ACTION" },
-    { resp: "Pure rules: pick, state, machine rule, annual rule, correction rule", mod: "backend/domain/platform_values.py", sym: "pick_current, derive_state, open_flag, machine_action, annual_cover_replaces, annual_shares_auto_eligible, correction_wins", node: "STATE" },
-    { resp: "The one reader and the queue's inputs", mod: "backend/platform_values/state.py", sym: "read_states, read_state, awaiting, aged_share_counts", node: "STATE" },
+    { resp: "Pure rules: pick, state, machine rule, annual rule, correction rule", mod: "backend/domain/platform_values.py", sym: "pick_current, derive_state, open_flag, machine_action, machine_replacement, annual_cover_replaces, annual_shares_auto_eligible, correction_wins", node: "STATE" },
+    { resp: "The one reader and the queue's inputs", mod: "backend/platform_values/state.py", sym: "read_states, read_state, awaiting, aged_share_counts, replaced_steward_values", node: "STATE" },
     { resp: "The steward's actions", mod: "backend/platform_values/steward.py", sym: "approve, correct, dismiss, undo, pin, unpin, stale_decide, stale_reopen", node: "D_CLICK" },
-    { resp: "Steward routes: queue, company, actions, flags, Extract now", mod: "backend/app/routers/admin_platform_values.py", sym: "list_queue, get_company_values, approve_candidate, correct_value, dismiss_candidate, undo_decision, pin_value, unpin_value, close_flag, reopen_flag, extract_now, list_vendor_disagrees", node: "QUEUE" },
+    { resp: "Steward routes: queue, company, actions, flags, Extract now", mod: "backend/app/routers/admin_platform_values.py", sym: "list_queue, get_company_values, approve_candidate, correct_value, dismiss_candidate, undo_decision, pin_value, unpin_value, close_flag, reopen_flag, extract_now, list_vendor_disagrees, list_replaced_steward_values", node: "QUEUE" },
     { resp: "Value flags and audit findings", mod: "backend/platform_values/flags.py", sym: "raise_flag, withdraw, steward_close, close, reopen, raise_audit_finding, audit_findings_by_company", node: "FLAGSTORE" },
     { resp: "The user's flag routes", mod: "backend/app/routers/value_flags.py", sym: "raise_flag, list_my_flags, withdraw_flag", node: "USER" },
     { resp: "Massive.com evidence", mod: "backend/pipeline/vendor_share_evidence.py, backend/pipeline/vendor_share_check.py, backend/platform_values/vendor_check.py", sym: "run_vendor_share_evidence, covered, run, compare, compare_row", node: "COMPARE" },
@@ -859,8 +859,7 @@ window.FLOWCHART_DATA = {
       ]
     },
     limits: [
-      "A strictly newer filing replaces a steward's or carried value unless the company is pinned; a pin is the only way to keep a steward's value against the machine.",
-      "The pinned check runs before the on-file and older checks, so a re-read of a pinned company (a rescan, Extract now) queues a `pinned` candidate even for a filing already on file or older than the value shown.",
+      "A strictly newer filing replaces a steward's or carried value unless the company is pinned; a pin is the only way to keep a steward's value against the machine. Admin lists each steward's value replaced this way (Replaced by a newer filing).",
       "A company whose last attempt is `done` on today's filings is not retaken until a new periodic filing; the steward presses Extract now.",
       "Cash and burn store no filing acceptance: a history view counts them from when they were written.",
       "The user's read is current only; a dated view must not use it to explain an old meter.",

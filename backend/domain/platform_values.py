@@ -290,22 +290,44 @@ def machine_action(
     pinned: bool,
     today: date,
 ) -> MachineDecision:
-    """The AUTO rule, in order: skip a date after ``today``; a pinned company gets a candidate; skip
-    a filing with any stored version, set-aside ones included (``stored_refs``, matched by
-    ``filing_on_file``); skip a date on or before the shown value's unless
-    ``annual_cover_replaces``; otherwise apply, whoever set the shown value. ``source`` is
-    ``ExtractedFact.source``.
-    """
+    """The AUTO rule, in order: skip a date after ``today``; skip a filing with any stored version
+    (``stored_refs``, set-aside ones included, by ``filing_on_file``); skip a date on or before the
+    shown value's unless ``annual_cover_replaces``; a pinned company gets a candidate; otherwise
+    apply. The skips come first, so a pin never offers a reading Approve would refuse."""
     if event_date > today:
         return MachineDecision("skip", "after_today", ())
-    if pinned:
-        return MachineDecision("candidate", "pinned", ("pinned",))
     if filing_on_file(source_ref, stored_refs):
         return MachineDecision("skip", "already_on_file", ())
     if shown is not None and event_date <= shown["valid_from"]:
         if not annual_cover_replaces(source=source, event_date=event_date, shown=shown):
             return MachineDecision("skip", "older_than_on_file", ())
+    if pinned:
+        return MachineDecision("candidate", "pinned", ("pinned",))
     return MachineDecision("apply", None, ())
+
+
+def machine_replacement(
+    versions: Iterable[Mapping[str, Any]],
+) -> tuple[Mapping[str, Any], Mapping[str, Any]] | None:
+    """The steward's newest version and the first machine version written after it and dated after
+    it, or None. ``versions``: one company's versions of one type in write order, set-aside ones left
+    out. A steward write was shown when made (``correction_wins``); whether it is still off screen is
+    the caller's read."""
+    rows = list(versions)
+    last = max(
+        (i for i, r in enumerate(rows) if ratifier_kind(r.get("ratified_by")) == "steward"),
+        default=None,
+    )
+    if last is None:
+        return None
+    steward_row = rows[last]
+    for r in rows[last + 1 :]:
+        if (
+            ratifier_kind(r.get("ratified_by")) == "machine"
+            and r["valid_from"] > steward_row["valid_from"]
+        ):
+            return steward_row, r
+    return None
 
 
 def annual_cover_replaces(*, source: str, event_date: date, shown: Mapping[str, Any]) -> bool:
@@ -391,6 +413,7 @@ __all__ = [
     "correction_wins",
     "MachineDecision",
     "machine_action",
+    "machine_replacement",
     "annual_cover_replaces",
     "ANNUAL_COVER_SOURCE",
     "QUARTERLY_COVER_SOURCE",

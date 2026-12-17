@@ -2542,6 +2542,26 @@ export function useVendorDisagrees(offset: number, limit: number) {
   });
 }
 
+export type ReplacedStewardValuesOut = components["schemas"]["ReplacedStewardValuesOut"];
+export type ReplacedStewardValueOut = components["schemas"]["ReplacedStewardValueOut"];
+
+// "Replaced by a newer filing" (its own quiet card on Admin Facts & flags): the values the steward set that the
+// machine has since replaced from a newer filing, newest first. A READ only, steward-only, its own request; the
+// company page's writes invalidate ["admin-replaced-values"], so a company leaves once its value is set again.
+export function useReplacedStewardValues(offset: number, limit: number) {
+  return useQuery({
+    queryKey: ["admin-replaced-values", offset, limit] as const,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/admin/platform-values/replaced", {
+        params: { query: { limit, offset } },
+      });
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
 export type ShareAuditOut = components["schemas"]["ShareAuditOut"];
 export type ShareAuditRowOut = components["schemas"]["ShareAuditRowOut"];
 export type ShareAuditRaiseOut = components["schemas"]["ShareAuditRaiseOut"];
@@ -2683,6 +2703,7 @@ function usePlatformAction<TVars extends { securityId: string }, TOut = CompanyV
       qc.invalidateQueries({ queryKey: ["admin-platform-queue"] });
       qc.invalidateQueries({ queryKey: ["admin-platform-coverage"] });
       qc.invalidateQueries({ queryKey: ["admin-vendor-disagrees"] });
+      qc.invalidateQueries({ queryKey: ["admin-replaced-values"] });
       qc.invalidateQueries({ queryKey: ["admin-status"] });
       qc.invalidateQueries({ queryKey: ["workbench-scored"] });
       // the user's read of the same value (the steward sees it in the Workbench block too)

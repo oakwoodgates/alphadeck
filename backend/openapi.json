@@ -7324,6 +7324,64 @@
         }
       }
     },
+    "/admin/platform-values/replaced": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Replaced Steward Values",
+        "description": "REPLACED BY A NEWER FILING: each share count or cash and burn the steward set that the machine has since\nreplaced from a newer filing (the value shown is the machine's), newest first, with both values. Approval\nsettles a value for its filing; only a pin holds it across filings. ``limit`` 1-200, ``offset`` 0-100,000;\n**422** out of bounds. Read-only.",
+        "operationId": "list_replaced_steward_values_admin_platform_values_replaced_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100000,
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplacedStewardValuesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/platform-values/flags/{flag_id}/close": {
       "post": {
         "tags": [
@@ -55861,6 +55919,87 @@
         },
         "type": "object",
         "title": "ReplaceTermsRequest"
+      },
+      "ReplacedStewardValueOut": {
+        "properties": {
+          "security_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Security Id"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "fact_type": {
+            "type": "string",
+            "enum": [
+              "shares_outstanding",
+              "cash_burn"
+            ],
+            "title": "Fact Type"
+          },
+          "steward": {
+            "$ref": "#/components/schemas/PlatformAppliedValueOut"
+          },
+          "machine": {
+            "$ref": "#/components/schemas/PlatformAppliedValueOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "security_id",
+          "fact_type",
+          "steward",
+          "machine"
+        ],
+        "title": "ReplacedStewardValueOut",
+        "description": "One value the steward set that the machine has since replaced from a newer filing: ``steward`` the steward's\nnewest version (``ratified_by`` the email), ``machine`` the version that replaced it (``source_ref`` the filing,\n``recorded_at`` when). ``fact_type`` says which value."
+      },
+      "ReplacedStewardValuesOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReplacedStewardValueOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "market_day": {
+            "type": "string",
+            "format": "date",
+            "title": "Market Day"
+          }
+        },
+        "type": "object",
+        "required": [
+          "market_day"
+        ],
+        "title": "ReplacedStewardValuesOut",
+        "description": "The values the steward set that the machine has since replaced: ``items`` one page, newest replacement first;\n``total`` all of them; ``market_day`` the day the values shown are read on."
       },
       "ResolveEtfRequest": {
         "properties": {

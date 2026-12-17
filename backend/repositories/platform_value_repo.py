@@ -18,7 +18,14 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from db.set_aside import active_ids_sql
-from domain.platform_values import CLOSING_ACTIONS, SETTLED_NOTHING_REASONS, TABLE_OF, FactType
+from domain.platform_values import (
+    CARRIED,
+    CLOSING_ACTIONS,
+    MACHINE,
+    SETTLED_NOTHING_REASONS,
+    TABLE_OF,
+    FactType,
+)
 from domain.scopes import DATA_TENANT_ID, require_write_tenant
 
 # The candidate columns a writer may set (``extraction_candidate``, 0200). ``id`` / ``tenant_id`` /
@@ -176,6 +183,20 @@ def decided_candidates_for(
         "  ORDER BY c.id, d.recorded_at DESC, d.id DESC"
         ") x ORDER BY x.recorded_at DESC, x.id DESC",
         (DATA_TENANT_ID, security_id, fact_type, sorted(CLOSING_ACTIONS)),
+    )
+
+
+def flag_candidate_filings(
+    conn: psycopg.Connection, security_id: UUID, fact_type: FactType
+) -> list[dict]:
+    """Every flag candidate for (company, type) with its ``id``, ``source_ref`` and ``event_date``, newest first;
+    one query. The machine writer reads it so a pinned company is offered each filing once."""
+    return _all(
+        conn,
+        "SELECT id, source_ref, event_date FROM extraction_candidate "
+        "WHERE tenant_id = %s AND security_id = %s AND fact_type = %s AND outcome = 'flag' "
+        "ORDER BY recorded_at DESC, id DESC",
+        (DATA_TENANT_ID, security_id, fact_type),
     )
 
 
@@ -425,6 +446,27 @@ def versions(conn: psycopg.Connection, security_id: UUID, fact_type: FactType) -
         table=sql.Identifier(table),
     )
     return _all(conn, query, (DATA_TENANT_ID, security_id))
+
+
+def versions_of_steward_set_companies(conn: psycopg.Connection, fact_type: FactType) -> list[dict]:
+    """Every active (not set-aside) version, in the data tenant, of each company with a version set by someone
+    other than the machine or a V1 carry-over, with the company's ``ticker`` and ``name``; ordered by company,
+    then ``recorded_at`` and ``id``. One query; the caller tells a steward's email by
+    ``domain.platform_values.ratifier_kind``."""
+    table = TABLE_OF[fact_type]
+    query = sql.SQL(
+        "SELECT f.*, m.ticker, m.name FROM {table} f JOIN security_master m ON m.id = f.security_id "
+        "WHERE f.tenant_id = %(t)s AND f.id NOT IN ({aside}) AND f.security_id IN ("
+        "  SELECT security_id FROM {table} WHERE tenant_id = %(t)s"
+        "  AND ratified_by IS NOT NULL AND ratified_by NOT IN (%(machine)s, %(carried)s)"
+        ") ORDER BY f.security_id, f.recorded_at, f.id"
+    ).format(
+        table=sql.Identifier(table),
+        aside=sql.SQL(
+            active_ids_sql(table)
+        ),  # a module constant (db.set_aside), never caller input
+    )
+    return _all(conn, query, {"t": DATA_TENANT_ID, "machine": MACHINE, "carried": CARRIED})
 
 
 def stored_source_refs(
