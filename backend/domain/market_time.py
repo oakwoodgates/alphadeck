@@ -16,8 +16,11 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from domain.settings import get_settings
 from domain.trading_days import last_expected_asof, next_scheduled_day, parse_run_at
 
-# EDGAR's filing day opens at 06:00 ET (it accepts 06:00-22:00): the end of a night (``next_edgar_open``).
+# EDGAR accepts filings 06:00-22:00 ET. The open ends a night (``next_edgar_open``); the close is the
+# latest a filing dated that day can have been accepted, so a filing with no known acceptance counts
+# from it (never early).
 EDGAR_OPEN = time(6, 0)
+EDGAR_CLOSE = time(22, 0)
 
 
 def market_tz() -> ZoneInfo:

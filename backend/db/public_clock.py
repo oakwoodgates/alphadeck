@@ -10,13 +10,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, time
 from typing import Any, Literal
 
 from psycopg import sql
 
 from db.set_aside import exclusion_sql, has_set_aside
-from domain.market_time import EDGAR_OPEN, market_tz
+from domain.market_time import EDGAR_CLOSE, EDGAR_OPEN, market_tz
 from domain.settings import get_settings
 from domain.splits import LIVE_STATUSES
 from domain.splits import STORE_THROUGH_COL as _STORE_THROUGH
@@ -36,10 +36,12 @@ class PublicTime:
     # the source column: a DATE (date / settle kinds), a timestamptz (instant / filing / dated / published),
     # ``recorded_at`` (recorded)
     column: str
-    # the DATE column a filing / dated instant falls back to (06:00 market time of that date,
-    # ``_start_of_day``) when no acceptance
-    # is stored — ``None`` for every other kind
+    # the DATE column a filing / dated instant falls back to when no acceptance is stored — ``None``
+    # for every other kind
     fallback: str | None = None
+    # the market time of the fallback date it counts from: EDGAR's open (``_start_of_day``) unless the
+    # table names its close
+    fallback_at: time = EDGAR_OPEN
 
 
 PUBLIC_TIME: dict[str, PublicTime] = {
@@ -47,7 +49,8 @@ PUBLIC_TIME: dict[str, PublicTime] = {
     "fact_insider_txn": PublicTime("instant", "accepted"),
     "fact_corporate_event": PublicTime("filing", "accepted", "filed"),
     "fact_activist_stake": PublicTime("filing", "accepted", "filed"),
-    "fact_filing_index": PublicTime("date", "filed"),
+    # the SEC acceptance, else EDGAR's close on the filing date (the latest it can have been accepted)
+    "fact_filing_index": PublicTime("filing", "accepted", "filed", EDGAR_CLOSE),
     "fact_fundamentals": PublicTime("dated", "accepted", "valid_from"),
     "fact_catalyst": PublicTime("date", "valid_from"),
     "fact_dilution": PublicTime("date", "valid_from"),
@@ -124,13 +127,13 @@ def _ceil(col: sql.Composable, ceiling: bool) -> sql.Composable:
     return sql.SQL(" AND {} <= {}").format(col, sql.Placeholder(CEILING_PARAM))
 
 
-def _start_of_day(col: sql.Composable) -> sql.Composable:
-    """A DATE column as the first instant of that date's night: 06:00 market time, EDGAR's open
-    (``domain.market_time.EDGAR_OPEN``). Every date-only public instant goes through here. Not
-    00:00: a night runs to 06:00 on the next weekday, so a 00:00 anchor would count a date-only fact
-    a night early wherever no valid-time gate exists (the split list, a 4/A with no acceptance)."""
+def _start_of_day(col: sql.Composable, at: time = EDGAR_OPEN) -> sql.Composable:
+    """A DATE column as the instant ``at`` (default EDGAR's open, 06:00) of that date in market
+    time. Every date-only public instant goes through here. Not 00:00: a night runs to 06:00 on the
+    next weekday, so a 00:00 anchor would count a date-only fact a night early wherever no
+    valid-time gate exists (the split list, a 4/A with no acceptance)."""
     return sql.SQL("(({}::date + {}::time) AT TIME ZONE %(pc_tz)s)").format(
-        col, sql.Literal(EDGAR_OPEN.isoformat())
+        col, sql.Literal(at.isoformat())
     )
 
 
@@ -216,19 +219,20 @@ def public_time_sql(
     if spec.kind == "recorded":
         return rec
     if spec.kind == "dated":
-        # the version's own acceptance, else 06:00 of its public date (``_start_of_day``)
+        # the version's own acceptance, else its public date at the table's fallback time
         return sql.SQL("COALESCE({}, {})").format(
-            col, _start_of_day(sql.Identifier(alias, spec.fallback or "valid_from"))
+            col,
+            _start_of_day(sql.Identifier(alias, spec.fallback or "valid_from"), spec.fallback_at),
         )
     if spec.kind == "filing":
         # the FACT's acceptance on every version (the newest stored statement: one filing, one
-        # publication; a re-dated version moves the older ones with it), else 06:00 of its filing
-        # day
+        # publication; a re-dated version moves the older ones with it), else its filing day at
+        # the table's fallback time
         newest = sql.SQL(
             "first_value({col}) OVER (pc ORDER BY ({col} IS NULL), {rec} DESC, {id} DESC)"
         ).format(col=col, rec=rec, id=sql.Identifier(alias, "id"))
         return sql.SQL("COALESCE({}, {})").format(
-            newest, _start_of_day(sql.Identifier(alias, spec.fallback or "filed"))
+            newest, _start_of_day(sql.Identifier(alias, spec.fallback or "filed"), spec.fallback_at)
         )
     if spec.kind == "published":
         return _published_sql(table, alias, ceiling)

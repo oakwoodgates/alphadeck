@@ -26,7 +26,7 @@ from db.bitemporal import append_fact, as_of
 from db.session import DEFAULT_TENANT_ID
 from domain.scopes import FOUNDING_WORKSPACE_ID
 from ingest.edgar import client as edgar_client
-from ingest.edgar.form8k import ingest_form8k
+from ingest.edgar.form8k import filing_index_url, ingest_form8k
 from ingest.edgar.schedule13 import ingest_schedule13
 from ingest.fundamentals import QuarterPoint, dated_points, store_quarters
 from ingest.shares import ingest_shares_outstanding
@@ -187,6 +187,60 @@ def test_an_evening_13g_is_re_dated(db, security_id, tmp_path):
     assert _count(db, "fact_activist_stake") == n + 1
     (row,) = _read(db, "fact_activist_stake", security_id, MON)
     assert (row["valid_from"], row["form"], row["accepted"]) == (MON, "SC 13G", _utc(EVENING))
+
+
+def _old_index_row(db, sid, accession: str, cik: str) -> None:
+    """A filing-index row as the ingest stored it before evening acceptances were kept: no acceptance,
+    ``valid_from`` = its filing date."""
+    append_fact(
+        db,
+        "fact_filing_index",
+        {
+            "tenant_id": T,
+            "security_id": sid,
+            "form": "8-K",
+            "accession": accession,
+            "filed": TUE,
+            "primary_doc": "k.htm",
+            "accepted": None,
+            "is_xbrl": False,
+            "source_ref": filing_index_url(cik, accession),
+            "valid_from": TUE,
+        },
+    )
+
+
+def test_an_evening_filing_index_row_is_re_dated_under_its_own_filer(db, security_id, tmp_path):
+    """The index row keeps its acceptance; a predecessor's filing (another CIK in its ``source_ref``) is judged
+    under that filer's listing, not the security's current CIK."""
+    _old_index_row(db, security_id, "IDX-EVE", CIK)
+    _old_index_row(db, security_id, "IDX-DAY", CIK)
+    _old_index_row(db, security_id, "IDX-PRED", "0007654321")
+    db.commit()
+    _cache(tmp_path, [("IDX-EVE", "2026-10-27", EVENING), ("IDX-DAY", "2026-10-27", DAYTIME)])
+    cache = _cache(tmp_path, [("IDX-PRED", "2026-10-27", EVENING)], cik="0007654321")
+    late = datetime(2026, 10, 27, 4, tzinfo=UTC)  # Monday's night, 00:00 EDT Tuesday
+    assert _read(db, "fact_filing_index", security_id, MON, known_at=late, clock="public") == []
+
+    result = R.scan(db, cache_dir=cache, groups=(R.INDEX,))
+    assert _status(result, R.INDEX) == {
+        "IDX-EVE": R.MOVE,
+        "IDX-DAY": R.SAME_DAY,
+        "IDX-PRED": R.MOVE,
+    }
+    n = _count(db, "fact_filing_index")
+    R.apply(db, result)
+    assert _count(db, "fact_filing_index") == n + 2
+    pub = _read(db, "fact_filing_index", security_id, MON, known_at=late, clock="public")
+    assert {r["accession"]: (r["valid_from"], r["filed"]) for r in pub} == {
+        "IDX-EVE": (MON, TUE),
+        "IDX-PRED": (MON, TUE),
+    }
+    # idempotent: an applied row is no longer listed, and a second run appends nothing
+    again = R.scan(db, cache_dir=cache, groups=(R.INDEX,))
+    assert _status(again, R.INDEX) == {"IDX-DAY": R.SAME_DAY}
+    R.apply(db, again)
+    assert _count(db, "fact_filing_index") == n + 2
 
 
 # --- revenue: a twin at the acceptance date, the old-date versions set aside ----------------------------------

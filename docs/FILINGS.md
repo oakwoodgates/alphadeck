@@ -283,9 +283,14 @@ located passage verbatim.
 
 `fact_filing_index` (migration 0070) stores every row of a company's `filings.recent` (any form), one per
 accession, from the cached submissions document: zero extra requests. It is insert-only: a stored accession is
-never re-versioned, because SEC's listed fields drift. `valid_from` is the filing date; `accepted` is set only
-when the listed time is trusted. It is display only: research dashboards read it, no detector does, it is kept
-out of the replay mirror (`db.bitemporal.DISPLAY_ONLY_FACT_TABLES`), and its failure never withholds a call.
+never re-versioned, because SEC's listed fields drift. `accepted` is the listed time when trusted on the filing
+date or on the evening before it (a filing accepted after 17:30 ET carries the next business day's date), and
+`valid_from` is that acceptance's night, else the filing date. On the public clock a row counts from its
+acceptance, else from EDGAR's close, 22:00 ET on its filing date (`domain.market_time.EDGAR_CLOSE`): the latest
+it can have been accepted. Rows stored before evening acceptances were kept carry none;
+`pipeline.repair_filing_dates --tables index` re-dates them from the cache. It is display only: research
+dashboards read it, no detector does, it is kept out of the replay mirror
+(`db.bitemporal.DISPLAY_ONLY_FACT_TABLES`), and its failure never withholds a call.
 
 ## Contracts
 
