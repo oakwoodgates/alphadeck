@@ -1,6 +1,6 @@
 # Product map
 
-> **Code changed since last check** (verified 2026-12-17). Changed since then: `backend/app/routers/admin_platform_values.py`, `backend/domain/platform_values.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
+> **Verified against code, 2026-12-17.** The 40 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 Read this first. It is the whole product in the order data moves, one line per box, each naming the chart that owns its detail. Read the map, then the stage chart a box names, then a filing type's chart. Each stage says who starts it and which stores it reads and writes. The interactive map is [product-map.html](./product-map.html); the hub is [index.html](./index.html).
 
@@ -73,7 +73,7 @@ Alpha Deck end to end. A user seeds a thesis and runs discovery; the names it fi
   - Starts: the nightly's late steps; a steward click. Reads: cached periodic filings. Writes: `fact_shares_outstanding`, `fact_cash_burn` (DATA).
   - `PERIODIC` Periodic filings: The deterministic extractor reads share counts, cash and burn from the periodic filings. Chart: [periodic-filings](./periodic-filings.md).
   - `EXTRACT` Extract platform values: Late in the pass, after every call of record is committed and after the monitors, the self-audit and ... Chart: [platform-values](./platform-values.md).
-  - `SETTLE` Settle or queue: A clean value is applied as `auto`; a flagged reading, a held basis or a pinned company becomes ... Chart: [platform-values](./platform-values.md).
+  - `SETTLE` Settle or queue: A clean value is applied as `auto`; a flagged reading, a held basis or a pinned company's newer ... Chart: [platform-values](./platform-values.md).
   - `STEWARD` Curate the queue: The steward works a queue of candidates, users' value flags and audit findings; each click appends a row. Chart: [platform-values](./platform-values.md).
   - `ST_VALUES` Platform values: One shown share count and cash-and-burn per company, for everyone. Chart: [platform-values](./platform-values.md).
 - **8. Read and decide**

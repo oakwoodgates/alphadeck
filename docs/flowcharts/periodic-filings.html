@@ -13,9 +13,9 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-17",
-    fingerprint: "f04a93961007715b",
+    fingerprint: "3f277afd43d9fe9a",
     files: {
-      "backend/app/routers/admin_platform_values.py": "7d7ef83cdb08",
+      "backend/app/routers/admin_platform_values.py": "f467993e9700",
       "backend/app/routers/admin_share_audit.py": "96939b6f8535",
       "backend/app/routers/admin_stale_companies.py": "8e30e1a25e4b",
       "backend/app/routers/platform_values.py": "b751cea61fdd",
@@ -32,7 +32,7 @@ window.FLOWCHART_DATA = {
       "backend/db/migrations/0241_value_flag_open_finding_per_fact.sql": "3b8cead89363",
       "backend/db/public_clock.py": "22085a0e1daf",
       "backend/db/write_lock.py": "3df247e9a935",
-      "backend/domain/platform_values.py": "dbcbba8ff21b",
+      "backend/domain/platform_values.py": "7cd59d5b85b2",
       "backend/domain/text_types.py": "129f95415370",
       "backend/ingest/cash_burn.py": "bb3976e73064",
       "backend/ingest/edgar/ads_ratio.py": "6f3addd37645",
@@ -63,7 +63,7 @@ window.FLOWCHART_DATA = {
       "backend/platform_values/basis.py": "031156989f9d",
       "backend/platform_values/extraction.py": "c7a28ca7e1a2",
       "backend/platform_values/flags.py": "aa95831d407f",
-      "backend/platform_values/machine.py": "79380a1c1a10",
+      "backend/platform_values/machine.py": "4b9edcd07d4c",
       "backend/platform_values/market_cap.py": "6a4a7b4ba3a4",
       "backend/platform_values/stale.py": "28d37ded56d6",
       "backend/platform_values/steward.py": "bc2bbacc5c99",
@@ -342,9 +342,9 @@ window.FLOWCHART_DATA = {
       details: [
         "Split-basis settle (`settle` + `platform_values/basis.py`), for a share count after its count date: when the filing names a split basis, a named split already in force stores that split's first session as the basis; a named split not yet in force, or a named date no live split matches, holds as `count-basis-unread`. When the count names no basis, a split after its date that was already listed when the filing was accepted, or one not yet in force, or (no acceptance on file) any listed split after its date holds as `count-basis-open`. A split listed only after the filing was accepted and already in force holds nothing.",
         "1. `event_date > today` -> skip (`after_today`).",
-        "2. `(security_id, fact_type)` is `pinned` (`steward_pin`, scoped per fact type — shares and cash/burn pin independently) -> queue as `flag` candidate (`pinned`).",
-        "3. Filing has any stored version -> skip (`already_on_file`), unless active stored count lacks a share basis (`_on_file_without_basis` -> queues one `count-basis-open` candidate).",
-        "4. `event_date <= shown.valid_from` -> skip (`older_than_on_file`), except same-day `annual-cover` replacing machine-written `10-q-cover` (`annual_cover_replaces`).",
+        "2. Filing has any stored version -> skip (`already_on_file`), unless active stored count lacks a share basis (`_on_file_without_basis` -> queues one `count-basis-open` candidate).",
+        "3. `event_date <= shown.valid_from` -> skip (`older_than_on_file`), except same-day `annual-cover` replacing machine-written `10-q-cover` (`annual_cover_replaces`).",
+        "4. `(security_id, fact_type)` is `pinned` (`steward_pin`, scoped per fact type — shares and cash/burn pin independently) -> queue as `flag` candidate (`pinned`), once per filing (`_already_offered`).",
         "5. `decision.action == 'apply'` with `p.held == 'auto'` -> redirect to `CAND_Q` as `flag`; otherwise -> `apply` (strictly newer clean filing replaces even a verified older value unless that fact type is pinned)."
       ],
       invariants: ["#1 No lookahead", "#10 Person decides", "#12 DATA tenant"],

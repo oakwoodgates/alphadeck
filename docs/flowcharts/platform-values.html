@@ -13,16 +13,16 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-17",
-    fingerprint: "af26c2dac84ad7a7",
+    fingerprint: "883db20e10f2c7f3",
     files: {
       "backend/app/allowance.py": "735240807424",
-      "backend/app/routers/admin_platform_values.py": "7d7ef83cdb08",
+      "backend/app/routers/admin_platform_values.py": "f467993e9700",
       "backend/app/routers/admin_share_audit.py": "96939b6f8535",
       "backend/app/routers/admin_stale_companies.py": "8e30e1a25e4b",
       "backend/app/routers/platform_values.py": "b751cea61fdd",
       "backend/app/routers/value_flags.py": "686c0dabbf65",
       "backend/dashboards/market_cap.py": "bdcdd9b43d08",
-      "backend/domain/platform_values.py": "dbcbba8ff21b",
+      "backend/domain/platform_values.py": "7cd59d5b85b2",
       "backend/ingest/cash_burn.py": "bb3976e73064",
       "backend/ingest/edgar/extract.py": "86d4cfd051a0",
       "backend/ingest/shares.py": "cc3c9481cdd9",
@@ -42,15 +42,15 @@ window.FLOWCHART_DATA = {
       "backend/platform_values/basis.py": "031156989f9d",
       "backend/platform_values/extraction.py": "c7a28ca7e1a2",
       "backend/platform_values/flags.py": "aa95831d407f",
-      "backend/platform_values/machine.py": "79380a1c1a10",
+      "backend/platform_values/machine.py": "4b9edcd07d4c",
       "backend/platform_values/market_cap.py": "6a4a7b4ba3a4",
-      "backend/platform_values/state.py": "85a74ff7815a",
+      "backend/platform_values/state.py": "4c3de1be1c8f",
       "backend/platform_values/steward.py": "bc2bbacc5c99",
       "backend/platform_values/user_view.py": "3bbbbfe5f053",
       "backend/platform_values/vendor_check.py": "9bac1ed12b9d",
       "backend/platform_values/vendor_evidence.py": "e20cedbf7595",
       "backend/repositories/platform_extraction_repo.py": "825a010aefa7",
-      "backend/repositories/platform_value_repo.py": "5acf43076d2b",
+      "backend/repositories/platform_value_repo.py": "be61094ee9f3",
       "backend/repositories/stale_company_repo.py": "6fb60a81c8f3",
       "backend/repositories/value_flag_repo.py": "968f855540b7",
       "backend/repositories/vendor_share_repo.py": "917672acbe76",
@@ -67,7 +67,7 @@ window.FLOWCHART_DATA = {
     worldHeight: 3700
   },
   overview: {
-    description: "How a company's share count or its cash and burn comes to be shown. Late in the nightly pass, after every call of record is committed, `pipeline.nightly_extraction` walks the due companies on live cards (a new filing past the hold, a retry, a CIK change, or never extracted) and runs the deterministic extractor on each. The machine writer (`platform_values.machine`) then decides per value type: a clean AUTO value is applied as a fact stamped `auto`, even over a steward's value when its filing is strictly newer, unless the company is pinned; a flagged reading, a held share basis or a pinned company's reading becomes a candidate for the steward; no value becomes a \"nothing\" candidate; a filing already on file, an older date or a date after today writes nothing. The one pick and the four states (`domain.platform_values`) decide what every reader shows. The steward works a queue that unions waiting candidates, users' flags, audit findings and counts past the age limit, and each click (Approve, Fix, Dismiss, Undo, Pin, a stale-company decision, Close as kept or fixed) appends a row under the company write lock; nothing is updated or deleted. Massive.com's share count and the nightly share audit are evidence only: they never write a value. The result reaches users through the read-only user view, the Workbench meters and the dashboards' approximate market cap, which is withheld, with its reason, whenever the count or the price cannot be trusted. No call input reads these tables; two risk detectors read share counts from their own stores (`share_creep` from `fact_fundamentals`, the dilution overhang from `fact_dilution`).",
+    description: "How a company's share count or its cash and burn comes to be shown. Late in the nightly pass, after every call of record is committed, `pipeline.nightly_extraction` walks the due companies on live cards (a new filing past the hold, a retry, a CIK change, or never extracted) and runs the deterministic extractor on each. The machine writer (`platform_values.machine`) then decides per value type: a clean AUTO value is applied as a fact stamped `auto`, even over a steward's value when its filing is strictly newer, unless the company is pinned; a flagged reading, a held share basis or a pinned company's newer reading becomes a candidate for the steward; no value becomes a \"nothing\" candidate; a filing already on file, an older date or a date after today writes nothing. The one pick and the four states (`domain.platform_values`) decide what every reader shows. The steward works a queue that unions waiting candidates, users' flags, audit findings and counts past the age limit, and each click (Approve, Fix, Dismiss, Undo, Pin, a stale-company decision, Close as kept or fixed) appends a row under the company write lock; nothing is updated or deleted. Massive.com's share count and the nightly share audit are evidence only: they never write a value. The result reaches users through the read-only user view, the Workbench meters and the dashboards' approximate market cap, which is withheld, with its reason, whenever the count or the price cannot be trusted. No call input reads these tables; two risk detectors read share counts from their own stores (`share_creep` from `fact_fundamentals`, the dilution overhang from `fact_dilution`).",
     invariants: [
       "#1 No lookahead",
       "#3 Model never sources a number",
@@ -85,7 +85,7 @@ window.FLOWCHART_DATA = {
   stats: [
     { label: "The machine applies", value: "A clean AUTO value (or an eligible annual cover count) from a filing not on file, dated on or before today and after the value shown, for a company not pinned, with its share basis settled" },
     { label: "Over a steward's value", value: "Yes, when the filing is strictly newer and the company is not pinned; a same-day annual cover replaces only the machine's own quarterly count" },
-    { label: "The steward decides", value: "Every flagged reading, held basis, pinned reading and user flag; Approve and Fix write only a value that will be shown" },
+    { label: "The steward decides", value: "Every flagged reading, held basis, pinned newer reading and user flag; Approve and Fix write only a value that will be shown" },
     { label: "A call input?", value: "Not these tables: the detector protocol has no accessor for them. Two risk detectors read share counts from other stores (`share_creep`: XBRL series in `fact_fundamentals`; the dilution overhang: `fact_dilution`); no call reads a cash value" }
   ],
   stages: [
@@ -237,7 +237,7 @@ window.FLOWCHART_DATA = {
       summary: "Dated after today: skip. Any stored version of the filing, set-aside ones included: skip. Dated on or before the value shown: skip, unless an annual cover replaces the machine's own same-day quarterly count. Pinned: a flagged candidate with the flag `pinned`, once per filing. Otherwise apply, whoever set the value shown.",
       details: [
         "So a strictly newer filing replaces a steward's or carried value unless the company is pinned; the same-day annual tie never replaces one.",
-        "The pinned check comes before the on-file and older checks, so a pinned company's re-read of a filing already on file, or an older one, still queues a `pinned` candidate.",
+        "The pinned check comes after the on-file and older checks, so a pinned company is offered only a newer filing, once (`_already_offered`): a re-read writes nothing while its candidate waits or is decided.",
         "A filing on file with no basis while the reading now names one becomes a `count-basis-open` candidate asking for a Fix; the machine never writes a filing on file again."
       ],
       invariants: ["#1 No lookahead", "#10 Model recommends; person decides"],
@@ -812,7 +812,7 @@ window.FLOWCHART_DATA = {
     { resp: "The nightly step and its hand run", mod: "backend/pipeline/nightly_extraction.py", sym: "run_nightly_extraction, leg_budget, skipped_no_live_block, error_block, main", node: "D_RUN" },
     { resp: "The pass's call to the step", mod: "backend/pipeline/daily.py", sym: "_platform_extraction_leg", node: "IN_PASS" },
     { resp: "The gate, the work list, one company, a run", mod: "backend/platform_values/extraction.py", sym: "due, inputs_key, work_list, extract_one, run_extraction, backfill_applied, KILL_SWITCHED", node: "WORKLIST" },
-    { resp: "The machine writer", mod: "backend/platform_values/machine.py", sym: "plan, settle, record_extraction, _decide_and_write, _record_candidate, _apply", node: "D_ACTION" },
+    { resp: "The machine writer", mod: "backend/platform_values/machine.py", sym: "plan, settle, record_extraction, _decide_and_write, _record_candidate, _already_offered, _apply", node: "D_ACTION" },
     { resp: "Pure rules: pick, state, machine rule, annual rule, correction rule", mod: "backend/domain/platform_values.py", sym: "pick_current, derive_state, open_flag, machine_action, machine_replacement, annual_cover_replaces, annual_shares_auto_eligible, correction_wins", node: "STATE" },
     { resp: "The one reader and the queue's inputs", mod: "backend/platform_values/state.py", sym: "read_states, read_state, awaiting, aged_share_counts, replaced_steward_values", node: "STATE" },
     { resp: "The steward's actions", mod: "backend/platform_values/steward.py", sym: "approve, correct, dismiss, undo, pin, unpin, stale_decide, stale_reopen", node: "D_CLICK" },
@@ -837,7 +837,7 @@ window.FLOWCHART_DATA = {
       rows: [
         ["The nightly extraction step", "Machine (cron sidecar, prod only)", "`pipeline.daily`; the pass's lock"],
         ["`python -m pipeline.nightly_extraction --apply`, `pipeline.extract_values --apply`", "Operator, by hand", "Refuse in the nightly window or during a pass (exit 75)"],
-        ["`/admin/platform-values/*` (queue, company page, Approve, Fix, Dismiss, Undo, Pin, Unpin, flag close and reopen, Extract now)", "Steward", "`require_super_admin`"],
+        ["`/admin/platform-values/*` (queue, company page, the replaced list, Approve, Fix, Dismiss, Undo, Pin, Unpin, flag close and reopen, Extract now)", "Steward", "`require_super_admin`"],
         ["`/admin/stale-companies/*`", "Steward", "`require_super_admin`"],
         ["`POST /admin/share-audit/raise`", "Steward", "`require_super_admin`; refused in the nightly window and during a pass"],
         ["`GET /platform-values/...`", "Any signed-in user", "`require_user`; current only"],
