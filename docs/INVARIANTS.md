@@ -274,7 +274,8 @@ orphan purity rows in `fact_revenue_mix`, and only with `--orphan-purity delete`
 byte-identical `CallCard`. No database, network or clock inside it; the as-of is always a parameter.
 
 - The `calls` table is the accountability record, never the read path: the API recomputes the card live. The
-  nightly appends a row only when the card changed (`repositories/calls_repo.record_if_changed`) and keeps no
+  first pass of a night always appends a row, which is how a missed night is told from a quiet one; a later
+  pass that night appends only when the card changed (`repositories/calls_repo.record_if_changed`). It keeps no
   mutable signal or score cache. The log is immutable (`no_update` trigger).
 - Each row names the policy it ran under: `config_hash`, `code_sha` (null when unknown, never invented) and
   `run_kind`, kept outside the change compare so a dial edit alone never re-records an unchanged call.
