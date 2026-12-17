@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-17",
-    fingerprint: "e261cc69aad03a05",
+    fingerprint: "f8b2eb7652a1cfdd",
     files: {
       "backend/app/main.py": "71d1f7965892",
       "backend/app/routers/admin_company_list.py": "4151e8a4e768",
@@ -38,7 +38,7 @@ window.FLOWCHART_DATA = {
       "backend/gardener/detectors.py": "5815aec8c911",
       "backend/pipeline/business_corpus.py": "11a56bcfcf43",
       "backend/pipeline/daily.py": "1b46188cb534",
-      "backend/pipeline/gardener.py": "75b62c3d5e27",
+      "backend/pipeline/gardener.py": "d342faf2dabd",
       "backend/pipeline/populate_master.py": "1a448f3329aa",
       "backend/pipeline/run_lock.py": "fe138873ff80",
       "backend/pipeline/term_mentions.py": "0cb72835c441",
@@ -52,7 +52,7 @@ window.FLOWCHART_DATA = {
       "backend/radar/repo.py": "818ee5ad1a22",
       "backend/radar/spac.py": "a698a4d95662",
       "backend/replay/export.py": "6ed8405d7b93",
-      "backend/repositories/candidate_repo.py": "a425eaa6b5a4",
+      "backend/repositories/candidate_repo.py": "bf76a13ddbc7",
       "backend/repositories/corpus_repo.py": "21d3cd14a3cd",
       "backend/repositories/data_repair_repo.py": "5336a2ccfb29",
       "backend/repositories/playbook_repo.py": "89ea68d6d74a",
@@ -384,17 +384,19 @@ window.FLOWCHART_DATA = {
       id: "GD_WRITE", stage: "S3", kind: "store", x: 440, y: 1036, w: 300, h: 88,
       kicker: "WRITES · BOTH SCOPES",
       title: "Shared Fact, Workspace Alerts",
-      sub: "_record_lifecycle_fact · thesis_candidate",
-      summary: "A lifecycle event appends `fact_security_lifecycle` under the data tenant (shared). Alerts, mention drops and quiet Inbox rows go on the card's `thesis_candidate` rows in its workspace.",
+      sub: "record_lifecycle_event · candidate_repo",
+      summary: "A lifecycle event appends `fact_security_lifecycle` under the data tenant (shared) through the scope-checked writer; an event already recorded is skipped. Alerts, mention drops and quiet Inbox rows go on the card's `thesis_candidate` rows in its workspace, through `candidate_repo`.",
       details: [
+        "A user's click may cause shared facts to be derived from public filings by fixed code; only a steward sets or corrects a shared value.",
         "An alert lands only on a member that already has a candidate row; an Inbox write never changes a decided row.",
-        "Each check commits per name; a failure is listed and the run goes on."
+        "Each check commits per name; a failure is listed and the run goes on. A count of written rows rises only for a row that changed."
       ],
       invariants: ["#12 Two tenant scopes"],
       code: [
         "backend/pipeline/gardener.py::_record_lifecycle_fact",
-        "backend/pipeline/gardener.py::_write_lifecycle_alert",
-        "backend/pipeline/gardener.py::_write_mention_drop_alert",
+        "backend/repositories/corpus_repo.py::record_lifecycle_event",
+        "backend/repositories/candidate_repo.py::set_lifecycle_alert",
+        "backend/repositories/candidate_repo.py::set_mention_drop",
         "backend/pipeline/gardener.py::_upsert_inbox_entrant"
       ]
     },

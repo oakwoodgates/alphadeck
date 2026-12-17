@@ -181,29 +181,17 @@ def test_detect_mention_drop_flags_only_when_prior_hit_drops_to_zero() -> None:
 
 
 def test_write_mention_drop_alert_persists_detected_date(monkeypatch) -> None:
-    import json
-
     from gardener.detectors import MentionDropSignal
 
     captured: list[dict] = []
 
-    class _FakeCur:
-        def __enter__(self):
-            return self
+    def _capture(_conn, *, alert, **_kw):
+        captured.append(dict(alert))
+        return True
 
-        def __exit__(self, *args):
-            return False
-
-        def execute(self, sql, params):
-            captured.append(json.loads(params[0]))
-
-    class _FakeConn:
-        def cursor(self):
-            return _FakeCur()
-
-    monkeypatch.setattr(gardener_cli, "_load_candidate_repo", lambda: None)
+    monkeypatch.setattr(gardener_cli.candidate_repo, "set_mention_drop", _capture)
     gardener_cli._write_mention_drop_alert(
-        _FakeConn(),
+        None,
         thesis_id=uuid4(),
         tenant_id=uuid4(),
         security_id=uuid4(),
@@ -217,6 +205,56 @@ def test_write_mention_drop_alert_persists_detected_date(monkeypatch) -> None:
     assert len(captured) == 1
     assert captured[0]["detected_date"] == "2026-11-30"
     assert captured[0]["prior_matched_terms"] == ["psilocybin"]
+
+
+def test_upsert_inbox_radar_reports_no_write_for_unresolved_security() -> None:
+    from gardener.detectors import RadarInboxSignal
+
+    sig = RadarInboxSignal(
+        thesis_id=uuid4(),
+        source="spac_radar",
+        badge="SPAC DA",
+        triage_tier=2,
+        proposed_segment=None,
+        security_id=None,
+        cik="0009199009",
+        title="Unresolved Acquisition Corp",
+        matched_terms=("quantum lattice",),
+        filed=date(2026, 5, 1),
+        accession="000919-26-000999",
+        source_ref="https://sec.gov/x",
+    )
+    # conn is never touched for an unresolved security (invariant #11).
+    assert (
+        gardener_cli._upsert_inbox_radar(None, thesis_id=uuid4(), tenant_id=uuid4(), signal=sig)
+        is False
+    )
+
+
+def test_record_lifecycle_fact_goes_through_the_scope_checked_writer(monkeypatch) -> None:
+    from domain.scopes import DATA_TENANT_ID
+    from gardener.detectors import LifecycleSignal
+
+    seen: list[dict] = []
+
+    def _record(_conn, **kw):
+        seen.append(kw)
+        return None
+
+    monkeypatch.setattr(gardener_cli.corpus_repo, "record_lifecycle_event", _record)
+    sig = LifecycleSignal(
+        event_kind=EVENT_DELISTING_FORM25,
+        form="25-NSE",
+        accession="0009100001-26-000010",
+        filed=date(2026, 5, 1),
+        accepted_at=None,
+        source_ref="https://sec.gov/f25",
+        cik="0009100001",
+        detail="Form 25",
+    )
+    assert gardener_cli._record_lifecycle_fact(None, uuid4(), sig) is False
+    assert seen and seen[0]["tenant_id"] == DATA_TENANT_ID
+    assert seen[0]["detail"] == "Form 25"
 
 
 # ---------------------------------------------------------------------------
@@ -501,6 +539,7 @@ def _insert_profile(
 def test_run_gardener_does_not_refire_dismissed_lifecycle_alert_until_new_accession(
     db, monkeypatch
 ) -> None:
+    from domain.scopes import DATA_TENANT_ID
     from domain.thesis import BasketMember, Segment, Thesis
     from repositories import candidate_repo, thesis_repo
     from tests.workspaces import new_workspace
@@ -553,12 +592,32 @@ def test_run_gardener_does_not_refire_dismissed_lifecycle_alert_until_new_access
         gardener_cli, "make_form25_checker", lambda _client, _subs, label="": (lambda _a: False)
     )
 
+    def _fact_rows() -> list[tuple]:
+        with db.cursor() as cur:
+            cur.execute(
+                "SELECT tenant_id, event_kind, accession FROM fact_security_lifecycle "
+                "WHERE security_id = %s ORDER BY accession",
+                (sid,),
+            )
+            return [(r["tenant_id"], r["event_kind"], r["accession"]) for r in cur.fetchall()]
+
     # Run 1: populates lifecycle_alert_json and records evidence_json->lifecycle_alert.
     r1 = gardener_cli.run_gardener(
         db, apply=True, allow_live=False, thesis_id=thesis.id, today=date(2026, 5, 10)
     )
     assert r1.errors == []
     assert r1.lifecycle_alerts_written == 1
+    assert r1.lifecycle_facts_recorded == 1
+    assert _fact_rows() == [(DATA_TENANT_ID, EVENT_DELISTING_FORM25, "0009100001-26-000010")]
+
+    # Same check again, same filing: no second shared row (counted on the table, not the read).
+    r1b = gardener_cli.run_gardener(
+        db, apply=True, allow_live=False, thesis_id=thesis.id, today=date(2026, 5, 10)
+    )
+    assert r1b.errors == []
+    assert r1b.lifecycle_facts_recorded == 0
+    assert r1b.lifecycle_alerts_written == 0
+    assert len(_fact_rows()) == 1
     c1 = candidate_repo.get_candidate(db, thesis.id, cand.id, ws)
     assert c1 is not None and c1.lifecycle_alert_json is not None
     assert c1.lifecycle_alert_json["accession"] == "0009100001-26-000010"
@@ -602,6 +661,8 @@ def test_run_gardener_does_not_refire_dismissed_lifecycle_alert_until_new_access
     )
     assert r3.errors == []
     assert r3.lifecycle_alerts_written == 1
+    assert r3.lifecycle_facts_recorded == 1
+    assert len(_fact_rows()) == 2
     c3 = candidate_repo.get_candidate(db, thesis.id, cand.id, ws)
     assert c3 is not None and c3.lifecycle_alert_json is not None
     assert c3.lifecycle_alert_json["accession"] == "0009100001-26-000020"
@@ -995,6 +1056,9 @@ def test_run_gardener_aligns_fund_and_spac_matching_and_uses_launches_only(
     )
     assert res.errors == []
     assert seen_launches_only == [True]
+    # One fund launch and one SPAC DA, both resolved to a security: each counted once as written.
+    assert res.radar_matches_detected == 2
+    assert res.radar_matches_written == 2
 
     cands = {c.security_id: c for c in candidate_repo.list_candidates(db, thesis.id, ws)}
     # Company-name match IS detected; ETF member is NOT falsely matched as a company.

@@ -6,19 +6,19 @@
     python -m pipeline.gardener --no-live                # cache-only EDGAR reads
 
 Deterministic: no LLM, no Slack push (invariants #3 and #7). Writes quiet ``thesis_candidate`` Inbox
-items through ``candidate_repo`` and shared lifecycle facts under ``DATA_TENANT_ID``.
+items through ``candidate_repo`` and shared lifecycle facts through ``corpus_repo.record_lifecycle_event``
+(scope-checked; docs/TENANT_SCOPES.md).
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import sys
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from db.session import connect
 from domain.enums import TermTier
@@ -42,7 +42,7 @@ from ingest.edgar.client import RECURRING_CACHE_TTL_S, EdgarClient
 from ingest.edgar.submissions import fetch_submissions
 from radar import fund_cards, fund_repo, fund_stage
 from radar import repo as spac_repo
-from repositories import thesis_repo
+from repositories import candidate_repo, corpus_repo, thesis_repo
 from securities import master
 
 _log = logging.getLogger("alphadeck.pipeline.gardener")
@@ -56,6 +56,7 @@ class GardenerRunResult:
     theses_scanned: int = 0
     lifecycle_events_detected: int = 0
     lifecycle_alerts_written: int = 0
+    lifecycle_facts_recorded: int = 0
     mention_drops_detected: int = 0
     mention_drops_written: int = 0
     entrants_detected: int = 0
@@ -72,7 +73,8 @@ class GardenerRunResult:
         parts = [
             f"gardener ({verb})",
             f"{self.theses_scanned} theses",
-            f"lifecycle={self.lifecycle_events_detected} ({self.lifecycle_alerts_written} written)",
+            f"lifecycle={self.lifecycle_events_detected} ({self.lifecycle_alerts_written} written,"
+            f" {self.lifecycle_facts_recorded} facts recorded)",
             f"mention_drops={self.mention_drops_detected} ({self.mention_drops_written} written)",
             f"entrants={self.entrants_detected} ({self.entrants_written} written)",
             f"radar={self.radar_matches_detected} ({self.radar_matches_written} written)",
@@ -83,15 +85,6 @@ class GardenerRunResult:
         if self.errors:
             parts.append(f"{len(self.errors)} ERRORS")
         return " · ".join(parts)
-
-
-def _load_candidate_repo() -> Any | None:
-    try:
-        from repositories import candidate_repo
-
-        return candidate_repo
-    except ImportError:
-        return None
 
 
 def _load_term_repo() -> Any | None:
@@ -137,18 +130,10 @@ def _load_existing_candidate_sids(conn: Any, thesis: Any) -> set[UUID]:
     sids: set[UUID] = {m.security_id for m in thesis.basket if m.security_id is not None}
     sids.update(ex.security_id for ex in (thesis.exclusions or []) if ex.security_id is not None)
 
-    repo = _load_candidate_repo()
-    if repo is not None and thesis.tenant_id is not None:
-        list_fn = getattr(repo, "list_candidates", None)
-        if list_fn is not None:
-            for r in list_fn(conn, thesis.id, thesis.tenant_id):
-                sid = (
-                    r.get("security_id") if isinstance(r, dict) else getattr(r, "security_id", None)
-                )
-                if sid is not None:
-                    sids.add(sid)
-            return sids
-
+    if thesis.tenant_id is not None:
+        for c in candidate_repo.list_candidates(conn, thesis.id, thesis.tenant_id):
+            if c.security_id is not None:
+                sids.add(c.security_id)
     return sids
 
 
@@ -223,43 +208,21 @@ def _load_two_latest_annual_item1s(conn: Any, security_id: UUID) -> tuple[str, s
 
 
 def _record_lifecycle_fact(conn: Any, security_id: UUID, signal: LifecycleSignal) -> bool:
-    """Append one deterministic lifecycle event to ``fact_security_lifecycle`` under ``DATA_TENANT_ID``."""
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT 1 FROM fact_security_lifecycle
-            WHERE tenant_id = %s
-              AND security_id = %s
-              AND event_kind = %s
-              AND accession = %s
-            LIMIT 1
-            """,
-            (DATA_TENANT_ID, security_id, signal.event_kind, signal.accession),
-        )
-        if cur.fetchone() is not None:
-            return False
-        cur.execute(
-            """
-            INSERT INTO fact_security_lifecycle (
-                id, tenant_id, security_id, cik, event_kind, form,
-                accession, source_ref, valid_from, accepted_at
-            )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """,
-            (
-                uuid4(),
-                DATA_TENANT_ID,
-                security_id,
-                signal.cik,
-                signal.event_kind,
-                signal.form,
-                signal.accession,
-                signal.source_ref,
-                signal.filed,
-                signal.accepted_at,
-            ),
-        )
-    return True
+    """Append one lifecycle event to the shared ``fact_security_lifecycle``; ``False`` when already recorded."""
+    row = corpus_repo.record_lifecycle_event(
+        conn,
+        security_id=security_id,
+        cik=signal.cik,
+        event_kind=signal.event_kind,
+        form=signal.form,
+        accession=signal.accession,
+        source_ref=signal.source_ref,
+        valid_from=signal.filed,
+        detail=signal.detail,
+        accepted_at=signal.accepted_at,
+        tenant_id=DATA_TENANT_ID,
+    )
+    return row is not None
 
 
 def _write_lifecycle_alert(
@@ -278,47 +241,13 @@ def _write_lifecycle_alert(
         "source_ref": signal.source_ref,
         "detail": signal.detail,
     }
-    repo = _load_candidate_repo()
-    if repo is not None:
-        for fn_name in ("set_lifecycle_alert", "update_lifecycle_alert"):
-            fn = getattr(repo, fn_name, None)
-            if fn is not None:
-                res = fn(
-                    conn,
-                    thesis_id=thesis_id,
-                    security_id=security_id,
-                    alert=payload,
-                    tenant_id=tenant_id,
-                )
-                return True if res is None else bool(res)
-
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            UPDATE thesis_candidate
-            SET lifecycle_alert_json = %s::jsonb,
-                evidence_json = COALESCE(evidence_json, '{}'::jsonb) || jsonb_build_object('lifecycle_alert', %s::jsonb),
-                updated_at = now()
-            WHERE tenant_id = %s
-              AND thesis_id = %s
-              AND security_id = %s
-              AND (
-                  (evidence_json->'lifecycle_alert'->>'event_kind') IS DISTINCT FROM %s
-                  OR (evidence_json->'lifecycle_alert'->>'accession') IS DISTINCT FROM %s
-              )
-            """,
-            (
-                json.dumps(payload),
-                json.dumps(payload),
-                tenant_id,
-                thesis_id,
-                security_id,
-                signal.event_kind,
-                signal.accession,
-            ),
-        )
-        rc = getattr(cur, "rowcount", None)
-        return True if rc is None else rc > 0
+    return candidate_repo.set_lifecycle_alert(
+        conn,
+        thesis_id=thesis_id,
+        security_id=security_id,
+        alert=payload,
+        tenant_id=tenant_id,
+    )
 
 
 def _write_mention_drop_alert(
@@ -340,55 +269,13 @@ def _write_mention_drop_alert(
     }
     if current_accession:
         payload["current_accession"] = current_accession
-    repo = _load_candidate_repo()
-    if repo is not None and hasattr(repo, "set_mention_drop"):
-        res = repo.set_mention_drop(
-            conn,
-            thesis_id=thesis_id,
-            security_id=security_id,
-            alert=payload,
-            tenant_id=tenant_id,
-        )
-        return True if res is None else bool(res)
-
-    with conn.cursor() as cur:
-        if current_accession:
-            cur.execute(
-                """
-                UPDATE thesis_candidate
-                SET evidence_json = COALESCE(evidence_json, '{}'::jsonb) || jsonb_build_object('mention_drop', %s::jsonb),
-                    updated_at = now()
-                WHERE tenant_id = %s
-                  AND thesis_id = %s
-                  AND security_id = %s
-                  AND (evidence_json->'mention_drop'->>'current_accession') IS DISTINCT FROM %s
-                """,
-                (json.dumps(payload), tenant_id, thesis_id, security_id, current_accession),
-            )
-        else:
-            cur.execute(
-                """
-                UPDATE thesis_candidate
-                SET evidence_json = COALESCE(evidence_json, '{}'::jsonb) || jsonb_build_object('mention_drop', %s::jsonb),
-                    updated_at = now()
-                WHERE tenant_id = %s
-                  AND thesis_id = %s
-                  AND security_id = %s
-                  AND NOT (
-                      COALESCE(evidence_json, '{}'::jsonb) ? 'mention_drop'
-                      AND (evidence_json->'mention_drop'->'prior_matched_terms') = %s::jsonb
-                  )
-                """,
-                (
-                    json.dumps(payload),
-                    tenant_id,
-                    thesis_id,
-                    security_id,
-                    json.dumps(list(drop.prior_matched_terms)),
-                ),
-            )
-        rc = getattr(cur, "rowcount", None)
-        return True if rc is None else rc > 0
+    return candidate_repo.set_mention_drop(
+        conn,
+        thesis_id=thesis_id,
+        security_id=security_id,
+        alert=payload,
+        tenant_id=tenant_id,
+    )
 
 
 def _upsert_inbox_entrant(
@@ -404,71 +291,28 @@ def _upsert_inbox_entrant(
         "source_url": entrant.source_url,
         "filing_accession": entrant.filing_accession,
     }
-    repo = _load_candidate_repo()
-    if repo is not None and hasattr(repo, "upsert_candidates"):
-        sec = master.get(conn, entrant.security_id, tenant_id=DATA_TENANT_ID)
-        repo.upsert_candidates(
-            conn,
-            thesis_id,
-            tenant_id,
-            [
-                repo.CandidateUpsert(
-                    security_id=entrant.security_id,
-                    ticker=sec.ticker if sec else None,
-                    company_name=(sec.name or "") if sec else "",
-                    state="inbox",
-                    triage_tier=entrant.triage_tier,
-                    proposed_segments=list(entrant.matched_segments),
-                    discovery_sources=["gardener"],
-                    matched_terms=list(entrant.matched_terms),
-                    latest_filing_date=entrant.filing_date,
-                    latest_form=entrant.form,
-                    evidence_json=evidence,
-                    seen_by_user=False,
-                )
-            ],
-        )
-        return
-
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            INSERT INTO thesis_candidate (
-                id, thesis_id, tenant_id, security_id, state, triage_tier,
-                proposed_segments, discovery_sources, matched_terms,
-                latest_filing_date, latest_form, evidence_json,
-                first_seen_at, updated_at, seen_by_user
+    sec = master.get(conn, entrant.security_id, tenant_id=DATA_TENANT_ID)
+    candidate_repo.upsert_candidates(
+        conn,
+        thesis_id,
+        tenant_id,
+        [
+            candidate_repo.CandidateUpsert(
+                security_id=entrant.security_id,
+                ticker=sec.ticker if sec else None,
+                company_name=(sec.name or "") if sec else "",
+                state="inbox",
+                triage_tier=entrant.triage_tier,
+                proposed_segments=list(entrant.matched_segments),
+                discovery_sources=["gardener"],
+                matched_terms=list(entrant.matched_terms),
+                latest_filing_date=entrant.filing_date,
+                latest_form=entrant.form,
+                evidence_json=evidence,
+                seen_by_user=False,
             )
-            VALUES (
-                %s, %s, %s, %s, 'inbox', %s,
-                %s, ARRAY['gardener'], %s,
-                %s, %s, %s::jsonb,
-                now(), now(), false
-            )
-            ON CONFLICT (thesis_id, security_id)
-            WHERE security_id IS NOT NULL
-            DO UPDATE SET
-                matched_terms = EXCLUDED.matched_terms,
-                proposed_segments = EXCLUDED.proposed_segments,
-                latest_filing_date = EXCLUDED.latest_filing_date,
-                latest_form = EXCLUDED.latest_form,
-                evidence_json = COALESCE(thesis_candidate.evidence_json, '{}'::jsonb) || EXCLUDED.evidence_json,
-                updated_at = now()
-            WHERE thesis_candidate.state = 'inbox'
-            """,
-            (
-                uuid4(),
-                thesis_id,
-                tenant_id,
-                entrant.security_id,
-                entrant.triage_tier,
-                list(entrant.matched_segments),
-                list(entrant.matched_terms),
-                entrant.filing_date,
-                entrant.form,
-                json.dumps(evidence),
-            ),
-        )
+        ],
+    )
 
 
 def _upsert_inbox_radar(
@@ -477,9 +321,10 @@ def _upsert_inbox_radar(
     thesis_id: UUID,
     tenant_id: UUID,
     signal: RadarInboxSignal,
-) -> None:
+) -> bool:
+    """Upsert one radar match into the Inbox; ``False`` (nothing written) for an unresolved security."""
     if signal.security_id is None:
-        return  # Invariant #11: never guess a security_id; unresolved radar rows stay out of bound inbox
+        return False  # Invariant #11: never guess a security_id; unresolved radar rows stay out of bound inbox
     evidence = {
         "gardener_badge": signal.badge,
         "radar_title": signal.title,
@@ -488,70 +333,29 @@ def _upsert_inbox_radar(
         "symbols": list(signal.symbols),
     }
     proposed = [signal.proposed_segment] if signal.proposed_segment else []
-    repo = _load_candidate_repo()
-    if repo is not None and hasattr(repo, "upsert_candidates"):
-        sec = master.get(conn, signal.security_id, tenant_id=DATA_TENANT_ID)
-        repo.upsert_candidates(
-            conn,
-            thesis_id,
-            tenant_id,
-            [
-                repo.CandidateUpsert(
-                    security_id=signal.security_id,
-                    ticker=sec.ticker if sec else (signal.symbols[0] if signal.symbols else None),
-                    company_name=(sec.name or signal.title) if sec else signal.title,
-                    state="inbox",
-                    triage_tier=signal.triage_tier,
-                    proposed_segments=proposed,
-                    discovery_sources=[signal.source, "gardener"],
-                    matched_terms=list(signal.matched_terms),
-                    latest_filing_date=signal.filed,
-                    latest_form=signal.badge,
-                    evidence_json=evidence,
-                    seen_by_user=False,
-                )
-            ],
-        )
-        return
-
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            INSERT INTO thesis_candidate (
-                id, thesis_id, tenant_id, security_id, state, triage_tier,
-                proposed_segments, discovery_sources, matched_terms,
-                latest_filing_date, latest_form, evidence_json,
-                first_seen_at, updated_at, seen_by_user
+    sec = master.get(conn, signal.security_id, tenant_id=DATA_TENANT_ID)
+    candidate_repo.upsert_candidates(
+        conn,
+        thesis_id,
+        tenant_id,
+        [
+            candidate_repo.CandidateUpsert(
+                security_id=signal.security_id,
+                ticker=sec.ticker if sec else (signal.symbols[0] if signal.symbols else None),
+                company_name=(sec.name or signal.title) if sec else signal.title,
+                state="inbox",
+                triage_tier=signal.triage_tier,
+                proposed_segments=proposed,
+                discovery_sources=[signal.source, "gardener"],
+                matched_terms=list(signal.matched_terms),
+                latest_filing_date=signal.filed,
+                latest_form=signal.badge,
+                evidence_json=evidence,
+                seen_by_user=False,
             )
-            VALUES (
-                %s, %s, %s, %s, 'inbox', %s,
-                %s, %s, %s,
-                %s, %s, %s::jsonb,
-                now(), now(), false
-            )
-            ON CONFLICT (thesis_id, security_id)
-            WHERE security_id IS NOT NULL
-            DO UPDATE SET
-                matched_terms = EXCLUDED.matched_terms,
-                latest_filing_date = EXCLUDED.latest_filing_date,
-                evidence_json = COALESCE(thesis_candidate.evidence_json, '{}'::jsonb) || EXCLUDED.evidence_json,
-                updated_at = now()
-            WHERE thesis_candidate.state = 'inbox'
-            """,
-            (
-                uuid4(),
-                thesis_id,
-                tenant_id,
-                signal.security_id,
-                signal.triage_tier,
-                proposed,
-                [signal.source, "gardener"],
-                list(signal.matched_terms),
-                signal.filed,
-                signal.badge,
-                json.dumps(evidence),
-            ),
-        )
+        ],
+    )
+    return True
 
 
 def run_gardener(
@@ -701,8 +505,7 @@ def run_gardener(
             result.lifecycle_events_detected += len(events)
             if apply:
                 try:
-                    for ev in events:
-                        _record_lifecycle_fact(conn, sid, ev)
+                    facts = sum(_record_lifecycle_fact(conn, sid, ev) for ev in events)
                     wrote = _write_lifecycle_alert(
                         conn,
                         thesis_id=thesis.id,
@@ -711,6 +514,7 @@ def run_gardener(
                         signal=events[0],
                     )
                     conn.commit()
+                    result.lifecycle_facts_recorded += facts
                     if wrote:
                         result.lifecycle_alerts_written += 1
                 except Exception as exc:  # noqa: BLE001
@@ -777,9 +581,12 @@ def run_gardener(
         if apply and radar_signals:
             for sig in radar_signals:
                 try:
-                    _upsert_inbox_radar(conn, thesis_id=thesis.id, tenant_id=ws_id, signal=sig)
+                    wrote = _upsert_inbox_radar(
+                        conn, thesis_id=thesis.id, tenant_id=ws_id, signal=sig
+                    )
                     conn.commit()
-                    result.radar_matches_written += 1
+                    if wrote:
+                        result.radar_matches_written += 1
                 except Exception as exc:  # noqa: BLE001
                     conn.rollback()
                     result.errors.append(f"radar write {thesis.id}/{sig.accession}: {exc}")
