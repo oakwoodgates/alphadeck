@@ -1,11 +1,12 @@
 """The filing index (migration 0070) through the point-in-time view — NO LOOKAHEAD on either clock (invariant
 #1). ``PointInTimeData.filing_index`` inherits both clocks from ``_rows``: the RECORD clock (the live read:
-``valid_from <= asof AND recorded_at <= known_at``) and the PUBLIC clock (a history view: from the row's ``filed``
-date). Display only: the accessor is deliberately off the detectors' protocol. DB-backed."""
+``valid_from <= asof AND recorded_at <= known_at``) and the PUBLIC clock (a history view: from the row's SEC
+acceptance, else EDGAR's close, 22:00 ET, on its filing date). Display only: the accessor is deliberately off the
+detectors' protocol. DB-backed. Dates: 2026-06-01 is a Monday; EDT (UTC-4)."""
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from db.session import DEFAULT_TENANT_ID
 from domain.market_time import known_at_for_asof
@@ -16,13 +17,13 @@ CIK = "0001234567"
 _ASOF = date(2026, 6, 5)
 
 
-def _row(form, accession, filed):
+def _row(form, accession, filed, accepted_raw=""):
     return {
         "form": form,
         "accession": accession,
         "primary_doc": f"{accession}.htm",
         "filed": filed,
-        "accepted_raw": "",
+        "accepted_raw": accepted_raw,
     }
 
 
@@ -80,6 +81,73 @@ def test_the_PUBLIC_clock_sees_what_was_FILED_by_the_as_of_never_a_later_filing(
         workspace=DEFAULT_TENANT_ID,
     )
     assert _accessions(pit.filing_index(security_id)) == {"ON-TIME", "LATE-HELD", "AFTER"}
+
+
+def _public(db, sid, asof: date, known_at: datetime) -> set[str]:
+    pit = PointInTimeData(
+        db, asof=asof, known_at=known_at, clock="public", workspace=DEFAULT_TENANT_ID
+    )
+    return _accessions(pit.filing_index(sid))
+
+
+def _edt(d: date, hour: int, minute: int = 0) -> datetime:
+    return datetime(d.year, d.month, d.day, hour, minute, tzinfo=timezone(timedelta(hours=-4)))
+
+
+_WED, _THU = date(2026, 6, 3), date(2026, 6, 4)
+_LATE = datetime(2026, 6, 20, tzinfo=timezone.utc)  # every row stored long after it was public
+
+
+def test_an_AFTERNOON_acceptance_is_public_from_that_instant_not_from_the_morning(db, security_id):
+    ingest_filing_index(
+        db,
+        security_id,
+        CIK,
+        [_row("S-1", "AFTERNOON", "2026-06-03", "2026-06-03T19:00:00.000Z")],  # 15:00 EDT
+        recorded_at=_LATE,
+    )
+    db.commit()
+    assert _public(db, security_id, _WED, _edt(_WED, 14, 59)) == set()
+    assert _public(db, security_id, _WED, _edt(_WED, 15)) == {"AFTERNOON"}
+
+
+def test_an_EVENING_acceptance_is_stored_and_public_that_evening_before_its_filing_date(
+    db, security_id
+):
+    """Accepted 19:00 EDT Wednesday, so SEC dates it Thursday: the acceptance is kept and the row counts on
+    Wednesday's night."""
+    ingest_filing_index(
+        db,
+        security_id,
+        CIK,
+        [_row("8-K", "EVENING", "2026-06-04", "2026-06-03T23:00:00.000Z")],  # 19:00 EDT Wed
+        recorded_at=_LATE,
+    )
+    db.commit()
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT accepted, filed, valid_from FROM fact_filing_index WHERE security_id = %s",
+            (security_id,),
+        )
+        row = cur.fetchone()
+    assert (row["accepted"], row["filed"], row["valid_from"]) == (
+        datetime(2026, 6, 3, 23, tzinfo=timezone.utc),
+        _THU,
+        _WED,
+    )
+    assert _public(db, security_id, _WED, _edt(_WED, 18, 59)) == set()
+    assert _public(db, security_id, _WED, known_at_for_asof(_WED)) == {"EVENING"}
+
+
+def test_an_UNKNOWN_acceptance_is_public_from_EDGARs_close_on_its_filing_date(db, security_id):
+    """No acceptance stored: 22:00 ET on the filing date, the latest it can have been accepted, never 06:00."""
+    ingest_filing_index(
+        db, security_id, CIK, [_row("DEF 14A", "UNKNOWN", "2026-06-03")], recorded_at=_LATE
+    )
+    db.commit()
+    assert _public(db, security_id, _WED, _edt(_WED, 6)) == set()
+    assert _public(db, security_id, _WED, _edt(_WED, 21, 59)) == set()
+    assert _public(db, security_id, _WED, _edt(_WED, 22)) == {"UNKNOWN"}
 
 
 def test_the_accessor_is_OFF_the_detectors_protocol():

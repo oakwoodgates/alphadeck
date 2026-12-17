@@ -200,9 +200,9 @@ def test_a_malformed_row_is_SKIPPED_AND_COUNTED_with_its_reason_and_the_rest_sto
 
 
 def test_an_UNTRUSTED_listed_acceptance_is_stored_NULL_and_counted(db, security_id):
-    """The listed SEC time is stored only when its ET date is the filing date within EDGAR's hours
-    (``acceptance.trusted_listed``); otherwise NULL, and the set-aside is counted. A blank listed time is
-    simply NULL (nothing was set aside)."""
+    """The listed SEC time is stored only when it falls on the filing date within EDGAR's hours, or on the
+    evening before it (``acceptance.listed_is_trusted_rolled``); otherwise NULL, and the set-aside is counted.
+    A blank listed time is simply NULL (nothing was set aside)."""
     rows = index_filings(
         _subs(
             [
@@ -233,6 +233,41 @@ def test_an_UNTRUSTED_listed_acceptance_is_stored_NULL_and_counted(db, security_
         "A-2": None,
         "A-3": None,
         "A-4": None,
+    }
+
+
+def test_an_EVENING_acceptance_is_stored_and_dates_the_row_by_its_night(db, security_id):
+    """Accepted after 17:30 ET, SEC dates a filing the next business day: the listed time is SEC's own and is
+    kept; ``valid_from`` is the acceptance's night, ``filed`` stays SEC's date."""
+    rows = index_filings(
+        _subs(
+            [
+                ("8-K", "A-EVE", "k.htm", "2026-06-02"),  # 18:30 EDT Mon 06-01, filed Tue
+                ("S-1", "A-DAY", "s1.htm", "2026-06-02"),  # 10:00 EDT on its filing date
+            ],
+            accepts=["2026-06-01T22:30:00.000Z", "2026-06-02T14:00:00.000Z"],
+        )
+    )
+    out = ingest_filing_index(db, security_id, CIK, rows)
+    db.commit()
+    assert out.appended == 2 and out.accepted_set_aside == 0
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT accession, accepted, filed, valid_from FROM fact_filing_index WHERE security_id = %s",
+            (security_id,),
+        )
+        got = {r["accession"]: (r["accepted"], r["filed"], r["valid_from"]) for r in cur.fetchall()}
+    assert got == {
+        "A-EVE": (
+            datetime(2026, 6, 1, 22, 30, tzinfo=timezone.utc),
+            date(2026, 6, 2),
+            date(2026, 6, 1),
+        ),
+        "A-DAY": (
+            datetime(2026, 6, 2, 14, tzinfo=timezone.utc),
+            date(2026, 6, 2),
+            date(2026, 6, 2),
+        ),
     }
 
 

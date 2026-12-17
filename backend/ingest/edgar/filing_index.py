@@ -1,10 +1,10 @@
 """The filing-index ingest: one ``fact_filing_index`` row per filing a company's EDGAR index lists.
 
-Reads the submissions JSON the filing legs already read: no extra request. Insert-only: a stored
+Reads the submissions JSON the filing legs already read. Insert-only: a stored
 accession is never re-versioned, since listed fields drift. A row missing an accession, a form or
-a readable date is skipped and counted. ``accepted`` is the listed time only when trusted
-(``acceptance.trusted_listed``), else NULL and counted; ``is_xbrl`` is the row's ``isXBRL``
-(NULL never counts as tagged). ``valid_from = filed`` (invariant #1).
+a readable date is skipped and counted. ``accepted`` is the listed time when trusted
+(``acceptance.resolve_public_acceptance``), else NULL and counted; ``valid_from`` is its night, else
+the filing date (invariant #1). ``is_xbrl`` is the row's ``isXBRL`` (NULL never counts as tagged).
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ import psycopg
 from psycopg import sql
 
 from db.session import DEFAULT_TENANT_ID
-from ingest.edgar.acceptance import parse_filing_date, trusted_listed
+from ingest.edgar.acceptance import parse_filing_date, public_date, resolve_public_acceptance
 from ingest.edgar.form8k import filing_index_url
 
 TABLE = "fact_filing_index"
@@ -108,7 +108,7 @@ def ingest_filing_index(
             skipped.append((label, SKIP_LISTED_TWICE))
             continue
         raw_accepted = str(r.get("accepted_raw") or "").strip()
-        accepted = trusted_listed(raw_accepted, filed) if raw_accepted else None
+        accepted = resolve_public_acceptance(raw_accepted, filed).at if raw_accepted else None
         if raw_accepted and accepted is None:
             set_aside += 1  # a listed time we do not trust: stored NULL, counted
         values: dict[str, Any] = {
@@ -121,7 +121,7 @@ def ingest_filing_index(
             "accepted": accepted,
             "is_xbrl": parse_is_xbrl(r.get("is_xbrl")),
             "source_ref": filing_index_url(cik, accession),
-            "valid_from": filed,
+            "valid_from": public_date(accepted, filed),
         }
         if recorded_at is not None:
             values["recorded_at"] = recorded_at
