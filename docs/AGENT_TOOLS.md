@@ -306,7 +306,8 @@ when `ALPHADECK_PUBLIC_ORIGIN` is set. Each user reads only their own workspace.
 An MCP client keeps the tool schemas it loaded when it connected. After a tool changes (a new argument, a renamed
 field, a new tool), reconnect the server in the client (in Claude Code, `/mcp` then reconnect, or a new session).
 The advertised version (`server.VERSION`, pinned in `test_server.py`) changes with the contract: a tool or prompt
-added or removed, or a description whose meaning changes, bumps the MINOR. 2.34.0: the steward prompt `predecessor-research`
+added or removed, or a description whose meaning changes, bumps the MINOR. 2.35.0: `get_triage` rows with no dilution pip carry `dilution_read` (`no_data`, `none_live`,
+`unmeasured`), and Build Studio candidates carry it too. 2.34.0: the steward prompt `predecessor-research`
 ([SUCCESSION](SUCCESSION.md)). 2.33.0: `get_shared_facts`'s default
 queue read carries `share_audit` (the scheduled share-count audit's header: when it ran and its counts), with
 `section=audit_must_see` listing the values that may show a wrong number (the owed first, each with why one is not

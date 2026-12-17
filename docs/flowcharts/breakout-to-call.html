@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-17",
-    fingerprint: "fff602db9a6ed242",
+    fingerprint: "481be58f77a5eebf",
     files: {
       "backend/calls/assembler.py": "13c37d59e279",
       "backend/calls/confidence.py": "6e01537aeed2",
@@ -38,7 +38,7 @@ window.FLOWCHART_DATA = {
       "backend/signals/common.py": "3791dab9f4ab",
       "backend/signals/corporate_catalyst.py": "a9aca158e510",
       "backend/signals/corporate_risk.py": "ff523c66ec36",
-      "backend/signals/dilution_clock.py": "c68378306240",
+      "backend/signals/dilution_clock.py": "81dbc6755475",
       "backend/signals/insider_conviction.py": "23c8d6f73636",
       "backend/signals/insider_sell.py": "650d295aa53c",
       "backend/signals/laggard.py": "3b0611ed4f98",
@@ -573,7 +573,7 @@ window.FLOWCHART_DATA = {
     { src: "fact_price_eod (252 prior bars, 50 volume bars)", raw: "close, volume", col: "detail.high_52w, detail.rvol, detail.base_bars", note: "52-week breakout inputs; fixed grade core; window 45 days.", node: "B52" },
     { src: "fact_price_eod (every voting member, 420 days)", raw: "close", col: "detail.ret, median, threshold, sma, leader_breakout_date", note: "Laggard inputs; the event is dated at the freshest leader breakout.", node: "LAG" },
     { src: "fact_price_eod (200-day average)", raw: "close", col: "breakdown_core detail.close, sma, sma_window", note: "Dated at the downward cross; `dearm_grade` core.", node: "BREAKDOWN" },
-    { src: "fact_dilution", raw: "terms (principal, conversion rate, maturity), shares_outstanding", col: "dilution_clock score and provenance", note: "Written only by the demo seed today; the veto reads it and the Workbench meter shares `overhang_pct`.", node: "RISK_GB" },
+    { src: "fact_dilution", raw: "terms (principal, conversion rate, maturity), shares_outstanding", col: "dilution_clock score and provenance", note: "Written only by the demo seed today; the veto reads it and every dilution display shares `overhang_read`, which names no dilution data when no row is on file.", node: "RISK_GB" },
     { src: "operator_decision (decisions log)", raw: "take / close / void", col: "Thesis.position", note: "Read as of both time axes in `call_for_thesis`, outside the pure assembler.", node: "MANAGING" },
     { src: "Not read", raw: "intraday prices, options, borrow", col: "(none)", note: "No detector on this path reads anything but stored end-of-day bars and filings.", node: "IN_BARS", ignored: true }
   ],
