@@ -1023,8 +1023,8 @@ def _run_daily_loop(
             )
             if entry is not None:
                 digest.setdefault(thesis.tenant_id, []).append(entry)
-            # a thesis that left Armed is never pushed; the digest names it and what it held armed
-            gone = push_policy.left_entry(conn, thesis, prior, card)
+            # leaving Armed, or a de-arm no push named, is never pushed; the digest names the names
+            gone = push_policy.left_entry(conn, thesis, prior, card, evented=evt is not None)
             if gone is not None:
                 left.setdefault(thesis.tenant_id, []).append(gone)
         except Exception as e:  # noqa: BLE001 — one thesis's call never aborts the cron

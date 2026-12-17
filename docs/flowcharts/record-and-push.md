@@ -1,6 +1,6 @@
 # Record and push flowchart
 
-> **Verified against code, 2026-12-16.** The 13 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-17.** The 13 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 What happens to an assembled call, traced from the code: which nights and theses a pass records, the recording gate, what `calls_repo.record_if_changed` counts as a change, how a state or verdict move, a newly armed name or an Armed first call becomes a loud, quiet or never-sent push, the pass-end digest, where each workspace's pushes go, and how the live card, the record and the user's decision log relate. Read this companion beside the interactive chart, [record-and-push.html](./record-and-push.html); the owning docs are `docs/FEED_LOOP.md` and `docs/BOARD.md`.
 
@@ -135,10 +135,10 @@ What happens to a `CallCard` once it is assembled. The nightly pass (`pipeline.d
 
 ## Known limits
 
-- With the verdict held, an Armed card builds an event only when a name newly armed: a grade change or a dropped name alone is not pushed at all.
+- With the verdict held, an Armed card builds an event only when a name newly armed: a grade change alone is not pushed at all, and a dropped name alone reaches the user only as a digest line.
 - The names direction compares counts, so a name swapped in for one that de-armed is a quiet `changed` push; the new name reaches the user through the digest.
 - A first call is judged against no row at or before its as-of: an Armed one is pushed loud, any other is not.
-- Every move to a non-Armed state is record-only, including Armed to Managing after a logged take and the de-arm of a card's last armed name; leaving Armed reaches the user only as a digest line.
+- Every move to a non-Armed state is record-only; leaving Armed reaches the user only as a digest line, save Armed to Managing after a logged take, which only the card and the record show.
 - A push is sent after its record commits; a process that dies in between loses that push, and the next pass does not resend it (the baseline is the committed row).
 - The decision row's stance is the newest recorded row, which can lag the live card the user acted on until the next pass.
 - The server has no override action and never checks the state on a take; the gate is the UI's friction copy plus the stance on the row.

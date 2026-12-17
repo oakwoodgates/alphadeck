@@ -253,15 +253,24 @@ def left_entry(
     thesis: Thesis,
     prior: CallCard | None,
     card: CallCard,
+    *,
+    evented: bool,
 ) -> DigestLeft | None:
-    """This thesis's "no longer armed" line for the pass-end digest when ``prior`` was Armed and
-    ``card`` is not, else ``None``. Lists every name ``prior`` held armed, each with the de-arm
-    signal ``card`` carries for it. Called after the thesis's commit; never raises (a failed identity
-    read lists the names by security id)."""
+    """This thesis's "No longer armed" digest line, or ``None``. ``prior`` Armed and ``card`` neither
+    Armed nor Managing (a taken trade is not news): every name ``prior`` held armed. Both Armed with
+    no event built (``evented`` false): the names that de-armed. Each name carries ``card``'s de-arm
+    signal. Called after the commit; never raises (a failed identity read lists security ids)."""
     try:
-        if prior is None or prior.state is not State.ARMED or card.state is State.ARMED:
+        if prior is None or prior.state is not State.ARMED or card.state is State.MANAGING:
             return None
-        sids = armed_ids(prior)
+        if card.state is State.ARMED:
+            if evented:
+                return None  # the push names what it lost
+            sids = [s for s in armed_ids(prior) if s not in set(armed_ids(card))]
+            if not sids:
+                return None
+        else:
+            sids = armed_ids(prior)
         try:
             ident = identities(conn, sids, tenant_id=DATA_TENANT_ID) if sids else {}
             conn.commit()  # end the read transaction it opened (the record is already committed)

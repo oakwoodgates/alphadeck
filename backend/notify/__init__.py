@@ -171,9 +171,9 @@ class DigestThesis:
 
 @dataclass(frozen=True)
 class DigestLeft:
-    """One thesis that left Armed tonight: where it went, and every name the prior card held armed,
-    each with the de-arm signal the new card carries for it (``"MSTR (structural break)"``), never a
-    count (invariant #9)."""
+    """One thesis whose armed names went unannounced tonight: it left Armed (every name the prior card
+    held armed), or it stayed Armed with no push and lost names (those names). Each name carries the
+    de-arm signal the new card has for it (``"MSTR (structural break)"``), never a count (#9)."""
 
     thesis_id: UUID
     thesis_name: str
@@ -184,8 +184,9 @@ class DigestLeft:
 
     @property
     def move(self) -> str:
-        """``"armed → warming (core_entry → watching)"``; the verdict part only when it moved."""
-        arrow = f"armed → {self.to_state}"
+        """``"armed → warming (core_entry → watching)"``, or ``"still armed"``; the verdict part only
+        when it moved."""
+        arrow = "still armed" if self.to_state == "armed" else f"armed → {self.to_state}"
         if self.from_verdict != self.to_verdict:
             arrow += f" ({self.from_verdict} → {self.to_verdict})"
         return arrow

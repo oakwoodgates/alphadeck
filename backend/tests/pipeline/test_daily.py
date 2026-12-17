@@ -1910,6 +1910,87 @@ def test_leaving_ARMED_is_never_pushed_and_is_a_digest_line_once(db, security_id
     assert len(_calls(db, tid)) == 2
 
 
+def _two_armed_then_one(db, security_id, monkeypatch):
+    """A thesis Armed on DEVCO + OTHR (06-05), then Armed on DEVCO alone with the verdict held and a fast
+    breakdown on OTHR: a name de-armed on a card that stayed Armed, nothing newly armed."""
+    other = uuid.uuid4()
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO security_master (id, tenant_id, ticker, cik, valid_from) "
+            "VALUES (%s, %s, 'OTHR', '0007654321', '2026-01-01')",
+            (other, DEFAULT_TENANT_ID),
+        )
+    db.commit()
+    tid = _thesis(db, "AI Memory", members=[("DEVCO", security_id), ("OTHR", other)])
+
+    def both(thid, asof):
+        card = _armed_card(thid, security_id, asof)
+        second = card.armed_members[0].model_copy(update={"security_id": other})
+        return card.model_copy(update={"armed_members": [*card.armed_members, second]})
+
+    def one(thid, asof):
+        card = _armed_card(thid, security_id, asof)
+        brk = TriggerRef(label="Fast breakdown: close 1.00", kind=Kind.BREAKDOWN, security_id=other)
+        return card.model_copy(update={"risk_signals": [brk]})
+
+    with monkeypatch.context() as m:
+        m.setattr(daily, "call_for_thesis", lambda conn, thid, asof, **k: both(thid, asof))
+        daily.run_daily(db, asof=date(2026, 6, 5), allow_live=True)
+    monkeypatch.setattr(daily, "call_for_thesis", lambda conn, thid, asof, **k: one(thid, asof))
+    return tid
+
+
+def test_a_name_de_arming_on_a_card_that_STAYS_armed_is_a_digest_line_not_a_push(
+    db, security_id, monkeypatch
+):
+    """Verdict held, nothing newly armed, one name de-armed: no push; the digest's "No longer armed" section
+    names it with its reason. A second pass the same night adds nothing."""
+    _no_network(monkeypatch)
+    _tonight(monkeypatch, _ASOF)  # its pushes read as tonight's
+    tid = _two_armed_then_one(db, security_id, monkeypatch)
+
+    cap = _DigestCapture()
+    daily.run_daily(db, asof=_ASOF, allow_live=True, notifier=cap)
+    assert cap.events == []
+    (digest,) = cap.digests
+    (left,) = digest.left
+    assert (left.thesis_id, left.names) == (tid, ("OTHR (fast breakdown)",))
+    assert SlackNotifier._format_digest(digest) == (
+        "No longer armed\nAI Memory: still armed: OTHR (fast breakdown)"
+    )
+
+    again = _DigestCapture()
+    daily.run_daily(db, asof=_ASOF, allow_live=True, notifier=again)
+    assert again.events == [] and again.digests == []
+
+
+def test_armed_to_MANAGING_is_neither_pushed_nor_in_the_digest(db, security_id, monkeypatch):
+    """The user took the trade: Armed to Managing is recorded (logged, never posted) and is not a "No longer
+    armed" line."""
+    _no_network(monkeypatch)
+    _tonight(monkeypatch, _ASOF)  # its pushes read as tonight's
+    _thesis(db, "AI Memory", members=[("DEVCO", security_id)])
+    with monkeypatch.context() as m:
+        m.setattr(
+            daily,
+            "call_for_thesis",
+            lambda conn, thid, asof, **k: _armed_card(thid, security_id, asof),
+        )
+        daily.run_daily(db, asof=date(2026, 6, 5), allow_live=True)
+    monkeypatch.setattr(
+        daily,
+        "call_for_thesis",
+        lambda conn, thid, asof, **k: _armed_card(thid, security_id, asof).model_copy(
+            update={"state": State.MANAGING}
+        ),
+    )
+    cap = _DigestCapture()
+    daily.run_daily(db, asof=_ASOF, allow_live=True, notifier=cap)
+    (evt,) = cap.events
+    assert (evt.from_state, evt.to_state, evt.push_kind) == ("armed", "managing", "record_only")
+    assert cap.digests == []
+
+
 def test_slack_posts_the_left_ARMED_digest_and_not_the_move(db, security_id, monkeypatch):
     """Through the real Slack adapter (the webhook faked): the move out of Armed posts nothing; the digest
     line is the one post."""

@@ -297,8 +297,9 @@ RULE_LOG: tuple[RuleEntry, ...] = (
             "The nightly push now follows three more changes against the call of record at or before the "
             "night. A name newly armed on a card Armed on both rows is pushed with the verdict held too (loud "
             "when the armed-name count rose and nothing fell). A thesis's first call is pushed loud when it is "
-            "Armed. A thesis leaving Armed is still never pushed; the pass-end digest names it and the names it "
-            "held armed. A second pass on the same night still never re-announces. No call input or recorded "
+            "Armed. A thesis leaving Armed (save for Managing, a taken trade) is still never pushed, nor is a name "
+            "de-arming on a card that stays Armed with no push; the pass-end digest names each such name and "
+            "why. A second pass on the same night still never re-announces. No call input or recorded "
             "card changes."
         ),
     ),

@@ -1,6 +1,6 @@
 # Nightly pass flowchart
 
-> **Code changed since last check** (verified 2026-12-16). Changed since then: `backend/notify/__init__.py`, `backend/pipeline/daily.py`, `backend/pipeline/push_policy.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
+> **Verified against code, 2026-12-17.** The 57 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 What one night does, in order, traced from the code: what starts it (the cron sidecar, `backend/scripts/daily_cron.sh`, with its retry and catch-ups), the CLI's guards, the call-of-record lock and the run artifact, every step of `run_daily_pass` in the order it runs, what the sidecar runs after the pass and on its other schedules, and where the operator sees each failure. A step that has its own chart links there instead of repeating it.
 
@@ -54,7 +54,7 @@ The cron sidecar fires `python -m pipeline.daily` at `RUN_AT` on every market se
   - `CALL` Assemble and Record: Assembles the card without writing, compares it with the latest call of record at or before the as-of ...
   - `PUSH` Push the Move: Once the record is committed, the move goes to the card's own workspace destinations under the push policy.
   - `WITHHELD` Withheld: No Record: The thesis joins the results with its reason and no call step.
-  - `DIGEST` Newly-armed Digest: After the last thesis, one quiet digest per workspace when a name newly armed or a thesis left ...
+  - `DIGEST` Newly-armed Digest: After the last thesis, one quiet digest per workspace when a name newly armed or a name is ...
 - **5. After the loop: the monitors (each fail-open, before the artifact)** (split_basis · missing_closes · tape_crosscheck · massive_evidence · split_jumps · rename_probe · successor_cik · insider_*_scan)
   - `DIFFS` Stale, Failing and Skipped Diffs: Prints the fundamentals and filing-index lines, then diffs tonight's stale feeds, failing (name, leg) pairs and skipped filings ...
   - `SPLITSCAN` Split-basis Scan: One windowed read of the basket union's stored tapes for a mixed split basis.

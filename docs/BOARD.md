@@ -231,7 +231,7 @@ The nightly pass (machine) records a call only when it changed and pushes a tran
 
 A plain user's workspace never reaches the deployment's channel. How loud a push is follows `notify/policy.py`
 (invariant 7): entering Armed, an Armed first call or an armed upgrade (more armed names or a higher grade, verdict moved or not) is loud, a
-weaker armed move quiet, a de-arm a line in the pass's quiet digest, and any other move short of Armed is
+weaker armed move quiet, a de-arm (not a taken trade) a line in the pass's quiet digest, and any other move short of Armed is
 recorded, never pushed.
 
 ## Contracts

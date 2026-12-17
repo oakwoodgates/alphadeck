@@ -213,7 +213,9 @@ re-announces.
 | Move | Push |
 |---|---|
 | Into Armed from any other state, or a first call that is Armed | Loud |
-| Out of Armed | Never pushed; a line in the digest naming the names it held armed and why |
+| Out of Armed, save to Managing | Never pushed; a digest line naming the names it held armed and why |
+| Armed to Managing (the user took the trade) | Recorded, never pushed, not in the digest |
+| A name de-armed on a card that stayed Armed, with no event built | Never pushed; a digest line ("still armed") naming it and why |
 | Any other move short of Armed | Recorded, never pushed |
 | Armed to Armed, grade or armed-name count rose and nothing fell | Loud upgrade |
 | Armed to Armed, something fell and nothing rose | Quiet downgrade, naming the names no longer armed and why |

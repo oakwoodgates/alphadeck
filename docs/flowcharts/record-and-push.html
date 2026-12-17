@@ -12,19 +12,19 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-16",
-    fingerprint: "c1c653a2d016b70f",
+    date: "2026-12-17",
+    fingerprint: "ecc54ea96309e255",
     files: {
       "backend/app/call_cache.py": "e722dbd66a86",
       "backend/app/routers/theses.py": "66ff24e4d508",
-      "backend/domain/market_time.py": "2b36874ba8c3",
-      "backend/notify/__init__.py": "3469c3d6a192",
+      "backend/domain/market_time.py": "2729a07a94b8",
+      "backend/notify/__init__.py": "dadbd11047fc",
       "backend/notify/policy.py": "fb943fe8701c",
       "backend/pipeline/call_for_thesis.py": "51e2e51e173d",
       "backend/pipeline/cron_run_log.py": "87d466cb7ffb",
-      "backend/pipeline/daily.py": "e026cbd43217",
+      "backend/pipeline/daily.py": "1b46188cb534",
       "backend/pipeline/night_coverage.py": "9ba6cc09bb88",
-      "backend/pipeline/push_policy.py": "cd90fcfa437f",
+      "backend/pipeline/push_policy.py": "65c8d3e3b781",
       "backend/repositories/calls_repo.py": "df306e0be381",
       "backend/repositories/decisions_repo.py": "1092c321f29c",
       "backend/repositories/user_meta_repo.py": "047e7bf96856",
@@ -279,7 +279,7 @@ window.FLOWCHART_DATA = {
     {
       id: "RECORD_ONLY", stage: "S4", kind: "skip", x: 84, y: 1610, w: 400, h: 90,
       kicker: "record_only · LOGGED, NEVER POSTED", title: "Any Move to a Non-Armed State", sub: "Armed -> Warming, Warming -> Incubating, Armed -> Managing, ...",
-      summary: "The notifier writes one `TRANSITION` log line and posts nothing. A card leaving Armed (a lapse, a risk veto, the de-arm of its last armed name, a logged take moving it to Managing) is not pushed; it gets a line in the pass-end digest. Any other move short of Armed shows only on the card and in the record.",
+      summary: "The notifier writes one `TRANSITION` log line and posts nothing. A card leaving Armed (a lapse, a risk veto, the de-arm of its last armed name) is not pushed; it gets a line in the pass-end digest. Armed to Managing (a logged take) and any other move short of Armed show only on the card and in the record.",
       details: [],
       invariants: ["#7 Inverse loudness"],
       code: ["backend/notify/__init__.py::SlackNotifier.notify", "backend/notify/__init__.py::LogNotifier.notify"]
@@ -307,7 +307,7 @@ window.FLOWCHART_DATA = {
     {
       id: "DIGEST", stage: "S4", kind: "event", x: 84, y: 1740, w: 400, h: 90,
       kicker: "AFTER THE COMMIT · EVERY RECORDED THESIS", title: "Digest Lines: Newly Armed, Left Armed", sub: "push_policy.digest_entry · newly_armed · left_entry",
-      summary: "When the baseline and the new card are both Armed, the names armed now that were not armed on the baseline become this thesis's digest line, in card rank order, unless a loud push already listed them. When the baseline was Armed and the card is not, the thesis gets a \"No longer armed\" line: its move and every name the baseline held armed, each with the breakdown label the new card carries for it. A card entering Armed is the transition's news, not the digest's.",
+      summary: "When the baseline and the new card are both Armed, the names armed now that were not armed on the baseline become this thesis's digest line, in card rank order, unless a loud push already listed them. When the baseline was Armed and the card is neither Armed nor Managing (a taken trade), the thesis gets a \"No longer armed\" line: its move and every name the baseline held armed, each with the breakdown label the new card carries for it. When both are Armed and no event was built, the names that de-armed get a \"still armed\" line the same way. A card entering Armed is the transition's news, not the digest's.",
       details: [
         "Runs whether or not a transition was built; a name a quiet push did not list (a swap, a mixed move) or a loud push that went out thesis-only reaches the user here.",
         "Never raises: a failed identity read lists the names by security id."
@@ -636,10 +636,10 @@ window.FLOWCHART_DATA = {
       ]
     },
     limits: [
-      "With the verdict held, an Armed card builds an event only when a name newly armed: a grade change or a dropped name alone is not pushed at all.",
+      "With the verdict held, an Armed card builds an event only when a name newly armed: a grade change alone is not pushed at all, and a dropped name alone reaches the user only as a digest line.",
       "The names direction compares counts, so a name swapped in for one that de-armed is a quiet `changed` push; the new name reaches the user through the digest.",
       "A first call is judged against no row at or before its as-of: an Armed one is pushed loud, any other is not.",
-      "Every move to a non-Armed state is record-only, including Armed to Managing after a logged take and the de-arm of a card's last armed name; leaving Armed reaches the user only as a digest line.",
+      "Every move to a non-Armed state is record-only; leaving Armed reaches the user only as a digest line, save Armed to Managing after a logged take, which only the card and the record show.",
       "A push is sent after its record commits; a process that dies in between loses that push, and the next pass does not resend it (the baseline is the committed row).",
       "The decision row's stance is the newest recorded row, which can lag the live card the user acted on until the next pass.",
       "The server has no override action and never checks the state on a take; the gate is the UI's friction copy plus the stance on the row.",
