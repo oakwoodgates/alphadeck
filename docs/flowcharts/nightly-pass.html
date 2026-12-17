@@ -650,7 +650,7 @@ window.FLOWCHART_DATA = {
       summary: "Assembles the card without writing, compares it with the latest call of record at or before the as-of, then appends with `record_if_changed` and commits.",
       details: [
         "Unchanged card, no row (`recorded=false`). The row carries `ingest_fresh`, `ingest_errors`, the code sha, the config hash and the run kind.",
-        "A state or verdict move builds a transition event; it is sent only after the commit.",
+        "A state or verdict move, a name newly armed on an Armed card or an Armed first call builds a transition event; it is sent only after the commit.",
         "A raise rolls back and is caught on the thesis (`call: ...`): the record is never claimed.",
         "Detail: the `call-assembly` and `record-and-push` charts (being drawn now); what fires: the `breakout-to-call` chart."
       ],
@@ -675,7 +675,7 @@ window.FLOWCHART_DATA = {
       summary: "Once the record is committed, the move goes to the card's own workspace destinations under the push policy.",
       details: [
         "A push that fails never touches the record; a record that failed sends no push.",
-        "Names newly armed inside an already-armed thesis are kept for the digest."
+        "Names newly armed inside an already-armed thesis that no loud push listed, and a thesis that left Armed, are kept for the digest."
       ],
       invariants: ["#7 Inverse loudness"],
       code: ["backend/pipeline/daily.py::_send_transition", "backend/pipeline/push_policy.py::digest_entry"]
@@ -709,7 +709,7 @@ window.FLOWCHART_DATA = {
       kicker: "EVENT · ONCE PER PASS",
       title: "Newly-armed Digest",
       sub: "push_policy.send_digest",
-      summary: "After the last thesis, one quiet digest per workspace when a name newly armed.",
+      summary: "After the last thesis, one quiet digest per workspace when a name newly armed or a thesis left Armed.",
       details: ["Fail-open: a digest fault never costs a record or another push."],
       invariants: ["#7 Inverse loudness"],
       code: ["backend/pipeline/push_policy.py::send_digest"]

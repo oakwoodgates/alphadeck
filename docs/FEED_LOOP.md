@@ -76,7 +76,7 @@ For each thesis in `thesis_repo.list_all` (every workspace; archived theses are 
 | 1 | Refresh facts: `ingest_thesis` with a recurring EDGAR client and `force_refresh`, walking only the companies no earlier thesis walked cleanly this pass | [INGEST](INGEST.md); [Walk each company once](#walk-each-company-once). A thesis-level raise is captured on the thesis |
 | 1b | Refresh its members' fundamentals (filing-gated `companyfacts`), pulling the due documents on a pool first | Live passes only; [The fundamentals prefetch](#the-fundamentals-prefetch). A fault lands on `fundamentals_error`, never `error`, so it never withholds the call; failures: [FEED_MONITORS](FEED_MONITORS.md), "The run artifact" |
 | 2 | Assemble the call without writing: `call_for_thesis(record=False)` at the as-of, `known_at` now | The same assembler every read uses (invariant 13) |
-| 3 | Detect a transition | The state or verdict differs from the latest call of record at or before this as-of. The event is built here; its enrichment read sits in a savepoint |
+| 3 | Detect a transition | Against the latest call of record at or before this as-of: the state or verdict moved, a card Armed on both gained a newly armed name, or there is no such row and the card is Armed. The event is built here; its enrichment read sits in a savepoint |
 | 4 | Record with `record_if_changed` | Gated ([Recording the call](#recording-the-call)); committed per thesis |
 | 5 | Push the transition | Only after step 4's commit and outside any open transaction, to the thesis's workspace destinations under the push policy ([Notifications](#notifications)). A record that fails sends no push; a push that fails never touches the record |
 
@@ -206,14 +206,19 @@ and carry counts and labels, never a card name; the labels name companies from e
 
 The push policy (`notify/policy.py`, pure; inverse loudness, invariant 7):
 
+An event (`push_policy.pushable`) is a state or verdict move, a name newly armed on a card Armed on both rows,
+or an Armed first call, each against the row at or before the as-of: a second pass the same night never
+re-announces.
+
 | Move | Push |
 |---|---|
-| Into Armed from any other state | Loud |
-| Out of Armed, or any move short of it | Recorded, never pushed |
+| Into Armed from any other state, or a first call that is Armed | Loud |
+| Out of Armed | Never pushed; a line in the digest naming the names it held armed and why |
+| Any other move short of Armed | Recorded, never pushed |
 | Armed to Armed, grade or armed-name count rose and nothing fell | Loud upgrade |
 | Armed to Armed, something fell and nothing rose | Quiet downgrade, naming the names no longer armed and why |
 | Armed to Armed, moves in opposite directions or neither moved | Quiet, both stated |
-| Names newly armed inside a thesis that stayed Armed | One quiet digest per workspace per pass, first-time arms before re-arms (`push_policy._EVER_ARMED_SQL`) |
+| Names newly armed inside a thesis that stayed Armed, not listed by a loud push | The digest (one quiet message per workspace per pass), first-time arms before re-arms (`push_policy._EVER_ARMED_SQL`) |
 
 A push is sent only after its record commits, so a process that dies between the two, or a push that still fails
 after its one retry, loses that push: the record and the Board are the truth, the push is a courtesy.

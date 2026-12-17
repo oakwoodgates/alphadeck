@@ -6,11 +6,11 @@
     },
     {
       "question": "An Armed card gains a second armed name and its verdict stays `core_entry`. What is sent?",
-      "answer": "No transition push; one quiet pass-end digest line for the new name, marked \"(re-arm)\" if it was armed on an earlier honest row."
+      "answer": "A loud upgrade push (\"ARMED ↑ +1 name\") listing every armed name; the digest does not repeat them."
     },
     {
       "question": "A card goes from Armed to Warming after a breakdown. Is anyone told?",
-      "answer": "Only the log: the move classifies `record_only` and is never posted."
+      "answer": "No push: the move classifies `record_only`. The pass-end quiet digest carries a \"No longer armed\" line naming the name it held armed and its breakdown."
     },
     {
       "question": "A workspace has no user webhook and no super admin. Where does its loud push go?",

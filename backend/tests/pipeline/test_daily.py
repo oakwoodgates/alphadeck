@@ -28,7 +28,7 @@ from domain.settings import get_settings
 from ingest.edgar.client import RECURRING_CACHE_TTL_S, EdgarClient
 from ingest.edgar.form4 import ingest_form4
 from ingest.edgar.submissions import DelistingFiling
-from notify import ArmedName, LogNotifier
+from notify import ArmedName, LogNotifier, SlackNotifier
 from pipeline import audit_submissions, cron_run_log, daily
 from pipeline.cron_run_log import write_cron_run_log
 from pipeline.ingest_thesis import NameResult
@@ -1836,6 +1836,110 @@ def test_a_same_day_second_pass_does_NOT_re_notify_the_nights_transition(
     assert evening.events == []  # the same move is announced ONCE
     assert by[tid].transition is None
     assert len(_calls(db, tid)) == rows_after_morning  # ...and nothing was appended either
+
+
+class _DigestCapture(_Capture):
+    def __init__(self):
+        super().__init__()
+        self.digests = []
+
+    def notify_digest(self, event):
+        self.digests.append(event)
+
+
+def test_an_ARMED_first_call_is_pushed_LOUD_once(db, security_id, monkeypatch):
+    """A thesis's first call of record has no baseline; when it is Armed it is pushed loud, naming every armed
+    name. A second pass the same night compares against that first row and announces nothing again.
+    """
+    _no_network(monkeypatch)
+    _tonight(monkeypatch, _ASOF)  # its pushes read as tonight's
+    tid = _thesis(db, "AI Memory", members=[("DEVCO", security_id)])
+    monkeypatch.setattr(
+        daily, "call_for_thesis", lambda conn, thid, asof, **k: _armed_card(thid, security_id, asof)
+    )
+    first = _DigestCapture()
+    by = {r.thesis_id: r for r in daily.run_daily(db, asof=_ASOF, allow_live=True, notifier=first)}
+
+    (evt,) = first.events
+    assert evt.first_call and evt.push_kind == "armed" and evt.loud
+    assert by[tid].transition == "AI Memory: first call → armed"
+    assert SlackNotifier._format(evt) == (
+        "🔴 AI Memory — ARMED (first call)\nDEVCO armed\nDEVCO insider buy, breakout"
+    )
+    assert first.digests == []  # the push listed the name; a first call is never digest news
+    assert len(_calls(db, tid)) == 1
+
+    again = _DigestCapture()
+    daily.run_daily(db, asof=_ASOF, allow_live=True, notifier=again)
+    assert again.events == [] and again.digests == []
+    assert len(_calls(db, tid)) == 1
+
+
+def test_leaving_ARMED_is_never_pushed_and_is_a_digest_line_once(db, security_id, monkeypatch):
+    """Armed one night, the real fact-less assembler the next: the move out of Armed is recorded and never
+    posted, and the pass-end digest names the thesis, its move and the name it held armed. A second pass the
+    same night adds nothing."""
+    _no_network(monkeypatch)
+    _tonight(monkeypatch, _ASOF)  # its pushes read as tonight's
+    tid = _thesis(db, "AI Memory", members=[("DEVCO", security_id)])
+    with monkeypatch.context() as m:
+        m.setattr(
+            daily,
+            "call_for_thesis",
+            lambda conn, thid, asof, **k: _armed_card(thid, security_id, asof),
+        )
+        daily.run_daily(db, asof=date(2026, 6, 5), allow_live=True)  # the Armed first call
+
+    cap = _DigestCapture()
+    daily.run_daily(db, asof=_ASOF, allow_live=True, notifier=cap)
+    (evt,) = cap.events
+    assert (evt.from_state, evt.to_state) == ("armed", "incubating")
+    assert evt.push_kind == "record_only"  # logged by the notifier, never posted
+    (digest,) = cap.digests
+    assert digest.theses == ()
+    (left,) = digest.left
+    assert (left.thesis_id, left.names) == (tid, ("DEVCO",))
+    assert SlackNotifier._format_digest(digest) == (
+        "No longer armed\nAI Memory: armed → incubating (core_entry → watching): DEVCO"
+    )
+    assert len(_calls(db, tid)) == 2
+
+    again = _DigestCapture()
+    daily.run_daily(db, asof=_ASOF, allow_live=True, notifier=again)
+    assert again.events == [] and again.digests == []
+    assert len(_calls(db, tid)) == 2
+
+
+def test_slack_posts_the_left_ARMED_digest_and_not_the_move(db, security_id, monkeypatch):
+    """Through the real Slack adapter (the webhook faked): the move out of Armed posts nothing; the digest
+    line is the one post."""
+    import httpx
+
+    _no_network(monkeypatch)
+    _tonight(monkeypatch, _ASOF)  # its pushes read as tonight's
+    _thesis(db, "AI Memory", members=[("DEVCO", security_id)])
+    with monkeypatch.context() as m:
+        m.setattr(
+            daily,
+            "call_for_thesis",
+            lambda conn, thid, asof, **k: _armed_card(thid, security_id, asof),
+        )
+        daily.run_daily(db, asof=date(2026, 6, 5), allow_live=True)
+    posted: list[str] = []
+
+    def fake_post(url, **kw):
+        posted.append(kw["json"]["text"])
+        return httpx.Response(200, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    daily.run_daily(
+        db,
+        asof=_ASOF,
+        allow_live=True,
+        notifier=SlackNotifier(["https://hooks.slack.example/T/B/x"]),
+    )
+    (text,) = posted
+    assert text.startswith("No longer armed\nAI Memory: armed → incubating")
 
 
 def test_a_genuine_intraday_MOVE_still_notifies_against_the_same_day_row(
