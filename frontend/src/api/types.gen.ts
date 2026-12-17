@@ -3506,6 +3506,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/platform-values/replaced": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Replaced Steward Values
+         * @description REPLACED BY A NEWER FILING: each share count or cash and burn the steward set that the machine has since
+         *     replaced from a newer filing (the value shown is the machine's), newest first, with both values. Approval
+         *     settles a value for its filing; only a pin holds it across filings. ``limit`` 1-200, ``offset`` 0-100,000;
+         *     **422** out of bounds. Read-only.
+         */
+        get: operations["list_replaced_steward_values_admin_platform_values_replaced_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/platform-values/flags/{flag_id}/close": {
         parameters: {
             query?: never;
@@ -24141,6 +24164,49 @@ export interface components {
             terms?: components["schemas"]["TermWriteIn"][];
         };
         /**
+         * ReplacedStewardValueOut
+         * @description One value the steward set that the machine has since replaced from a newer filing: ``steward`` the steward's
+         *     newest version (``ratified_by`` the email), ``machine`` the version that replaced it (``source_ref`` the filing,
+         *     ``recorded_at`` when). ``fact_type`` says which value.
+         */
+        ReplacedStewardValueOut: {
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /** Ticker */
+            ticker?: string | null;
+            /** Name */
+            name?: string | null;
+            /**
+             * Fact Type
+             * @enum {string}
+             */
+            fact_type: "shares_outstanding" | "cash_burn";
+            steward: components["schemas"]["PlatformAppliedValueOut"];
+            machine: components["schemas"]["PlatformAppliedValueOut"];
+        };
+        /**
+         * ReplacedStewardValuesOut
+         * @description The values the steward set that the machine has since replaced: ``items`` one page, newest replacement first;
+         *     ``total`` all of them; ``market_day`` the day the values shown are read on.
+         */
+        ReplacedStewardValuesOut: {
+            /** Items */
+            items?: components["schemas"]["ReplacedStewardValueOut"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Market Day
+             * Format: date
+             */
+            market_day: string;
+        };
+        /**
          * ResolveEtfRequest
          * @description Body for ``POST /workbench/securities/resolve-etf`` (ETF Sleeve, Slice 1; steward only) — the ETF ticker
          *     to surface as a ``fund`` sleeve. Just the ticker: the server resolves it (lookup-or-create) and marks it
@@ -33046,6 +33112,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VendorDisagreesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_replaced_steward_values_admin_platform_values_replaced_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplacedStewardValuesOut"];
                 };
             };
             /** @description Validation Error */

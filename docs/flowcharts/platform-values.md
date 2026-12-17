@@ -12,14 +12,14 @@ This is the overview. Each step's full detail, the fields extracted and every br
 
 ## Overview
 
-How a company's share count or its cash and burn comes to be shown. Late in the nightly pass, after every call of record is committed, `pipeline.nightly_extraction` walks the due companies on live cards (a new filing past the hold, a retry, a CIK change, or never extracted) and runs the deterministic extractor on each. The machine writer (`platform_values.machine`) then decides per value type: a clean AUTO value is applied as a fact stamped `auto`, even over a steward's value when its filing is strictly newer, unless the company is pinned; a flagged reading, a held share basis or a pinned company's reading becomes a candidate for the steward; no value becomes a "nothing" candidate; a filing already on file, an older date or a date after today writes nothing. The one pick and the four states (`domain.platform_values`) decide what every reader shows. The steward works a queue that unions waiting candidates, users' flags, audit findings and counts past the age limit, and each click (Approve, Fix, Dismiss, Undo, Pin, a stale-company decision, Close as kept or fixed) appends a row under the company write lock; nothing is updated or deleted. Massive.com's share count and the nightly share audit are evidence only: they never write a value. The result reaches users through the read-only user view, the Workbench meters and the dashboards' approximate market cap, which is withheld, with its reason, whenever the count or the price cannot be trusted. No call input reads these tables; two risk detectors read share counts from their own stores (`share_creep` from `fact_fundamentals`, the dilution overhang from `fact_dilution`).
+How a company's share count or its cash and burn comes to be shown. Late in the nightly pass, after every call of record is committed, `pipeline.nightly_extraction` walks the due companies on live cards (a new filing past the hold, a retry, a CIK change, or never extracted) and runs the deterministic extractor on each. The machine writer (`platform_values.machine`) then decides per value type: a clean AUTO value is applied as a fact stamped `auto`, even over a steward's value when its filing is strictly newer, unless the company is pinned; a flagged reading, a held share basis or a pinned company's newer reading becomes a candidate for the steward; no value becomes a "nothing" candidate; a filing already on file, an older date or a date after today writes nothing. The one pick and the four states (`domain.platform_values`) decide what every reader shows. The steward works a queue that unions waiting candidates, users' flags, audit findings and counts past the age limit, and each click (Approve, Fix, Dismiss, Undo, Pin, a stale-company decision, Close as kept or fixed) appends a row under the company write lock; nothing is updated or deleted. Massive.com's share count and the nightly share audit are evidence only: they never write a value. The result reaches users through the read-only user view, the Workbench meters and the dashboards' approximate market cap, which is withheld, with its reason, whenever the count or the price cannot be trusted. No call input reads these tables; two risk detectors read share counts from their own stores (`share_creep` from `fact_fundamentals`, the dilution overhang from `fact_dilution`).
 
 - `fact_shares_outstanding` and `fact_cash_burn` in the data tenant: append-only versions stamped `auto` (the machine), a steward's email, or `operator` (carried over from V1).
 - `extraction_candidate` (flag or nothing), `platform_value_decision` (approve, correct, dismiss, undo), `steward_pin`, `stale_company_decision` and `platform_extraction_attempt`: the working rows beside the values, never a fact.
 - `value_flag` (users' flags and audit findings), `vendor_share_reading` and `vendor_share_filing_search` (evidence), and the share audit's stored run `data/share_audit/latest.json`.
 - The machine applies: A clean AUTO value (or an eligible annual cover count) from a filing not on file, dated on or before today and after the value shown, for a company not pinned, with its share basis settled
 - Over a steward's value: Yes, when the filing is strictly newer and the company is not pinned; a same-day annual cover replaces only the machine's own quarterly count
-- The steward decides: Every flagged reading, held basis, pinned reading and user flag; Approve and Fix write only a value that will be shown
+- The steward decides: Every flagged reading, held basis, pinned newer reading and user flag; Approve and Fix write only a value that will be shown
 - A call input?: Not these tables: the detector protocol has no accessor for them. Two risk detectors read share counts from other stores (`share_creep`: XBRL series in `fact_fundamentals`; the dilution overhang: `fact_dilution`); no call reads a cash value
 - Invariants: #1 No lookahead, #3 Model never sources a number, #4 Deferential on the thesis, #6 Explainability, #10 Model recommends; person decides, #12 Two tenant scopes
 
@@ -40,7 +40,7 @@ How a company's share count or its cash and burn comes to be shown. Late in the 
   - `PLAN` Plan: AUTO, Flag or Nothing: The extractor's own fact for the type:
   - `ANNUAL` An Annual Cover Count Applied as AUTO: A 20-F or 40-F cover count always comes as FLAG.
   - `SETTLE` Is the Count's Share Basis Settled?: A basis naming a split's legal date is stored as the split's listed first session.
-  - `D_ACTION` After Today? Pinned? On File? Older?: Dated after today: skip.
+  - `D_ACTION` After Today? On File? Older? Pinned?: Dated after today: skip.
   - `SKIP` after_today · already_on_file · older_than_on_file: The value shown stands.
   - `APPLY` Write a Fact Stamped auto: The extractor's values, source, filing URL, date and note, `ratified_by='auto'`, in the data tenant: one value for every ...
   - `FACTS` fact_shares_outstanding · fact_cash_burn: The values themselves.
@@ -53,7 +53,7 @@ How a company's share count or its cash and burn comes to be shown. Late in the 
   - `DISMISS` Close a Candidate, No Value: A `dismiss` decision closes the candidate; no fact changes.
   - `APPROVE` The Candidate's Own Value: Writes the candidate's own values, filing, acceptance and note as the value.
   - `FIX` The Steward's Own Value: The steward's values, `source='ratified'`, citing a filing URL and dated by the steward.
-  - `PIN` Hold Every Future Value: A pinned value is never replaced by the machine: every AUTO reading becomes a `pinned` candidate for the ...
+  - `PIN` Hold Every Future Value: A pinned value is never replaced by the machine: an AUTO reading of a newer filing becomes a ...
   - `UNDO` Revoke a Decision: Every read skips the fact version an undone approve or correct wrote and falls back to the version ...
   - `CORR_RULE` Would the New Value Be Shown?: Its date must be on or after the value shown from any other filing and not after today ...
   - `PINSTORE` steward_pin: The newest event per company and type decides; the machine and the state read it.
@@ -99,7 +99,7 @@ How a company's share count or its cash and burn comes to be shown. Late in the 
 | Plan | AUTO with a finite value; FLAG; no fact | auto, flag or nothing | `PLAN` |
 | Annual rule | annual-cover, statements-agree, only annual flags, ADS ratio known at least 1 or absent, age within the cap | A FLAG annual count plans auto | `ANNUAL` |
 | Share basis | The named basis against the live split list; no basis with a split after the count's date | Basis stored as the split's first session, or held as a candidate | `SETTLE` |
-| machine_action | After today; pinned; filing on file; on or before the value shown (unless the same-day annual tie) | skip, a pinned candidate, skip, skip, else apply over any setter | `D_ACTION` |
+| machine_action | After today; filing on file; on or before the value shown (unless the same-day annual tie); pinned | skip, skip, skip, a pinned candidate once per filing, else apply over any setter | `D_ACTION` |
 | The one pick | Latest valid_from, then the newest write, never after today | The value shown and its state | `STATE` |
 | Correction rule | Dated on or after the value shown from another filing, not after today; the new row is the meter's pick after the write | Written, else 409 / 422 | `CORR_RULE` |
 | Raise | On the user's own card; no open flag on the value; an allowance unit left; not the steward | One value_flag row, else 403 / 404 / 409 / 429 | `D_FLAG` |
@@ -125,11 +125,11 @@ How a company's share count or its cash and burn comes to be shown. Late in the 
 | The nightly step and its hand run | `backend/pipeline/nightly_extraction.py` | `run_nightly_extraction, leg_budget, skipped_no_live_block, error_block, main` | `D_RUN` |
 | The pass's call to the step | `backend/pipeline/daily.py` | `_platform_extraction_leg` | `IN_PASS` |
 | The gate, the work list, one company, a run | `backend/platform_values/extraction.py` | `due, inputs_key, work_list, extract_one, run_extraction, backfill_applied, KILL_SWITCHED` | `WORKLIST` |
-| The machine writer | `backend/platform_values/machine.py` | `plan, settle, record_extraction, _decide_and_write, _record_candidate, _apply` | `D_ACTION` |
-| Pure rules: pick, state, machine rule, annual rule, correction rule | `backend/domain/platform_values.py` | `pick_current, derive_state, open_flag, machine_action, annual_cover_replaces, annual_shares_auto_eligible, correction_wins` | `STATE` |
-| The one reader and the queue's inputs | `backend/platform_values/state.py` | `read_states, read_state, awaiting, aged_share_counts` | `STATE` |
+| The machine writer | `backend/platform_values/machine.py` | `plan, settle, record_extraction, _decide_and_write, _record_candidate, _already_offered, _apply` | `D_ACTION` |
+| Pure rules: pick, state, machine rule, annual rule, correction rule | `backend/domain/platform_values.py` | `pick_current, derive_state, open_flag, machine_action, machine_replacement, annual_cover_replaces, annual_shares_auto_eligible, correction_wins` | `STATE` |
+| The one reader and the queue's inputs | `backend/platform_values/state.py` | `read_states, read_state, awaiting, aged_share_counts, replaced_steward_values` | `STATE` |
 | The steward's actions | `backend/platform_values/steward.py` | `approve, correct, dismiss, undo, pin, unpin, stale_decide, stale_reopen` | `D_CLICK` |
-| Steward routes: queue, company, actions, flags, Extract now | `backend/app/routers/admin_platform_values.py` | `list_queue, get_company_values, approve_candidate, correct_value, dismiss_candidate, undo_decision, pin_value, unpin_value, close_flag, reopen_flag, extract_now, list_vendor_disagrees` | `QUEUE` |
+| Steward routes: queue, company, actions, flags, Extract now | `backend/app/routers/admin_platform_values.py` | `list_queue, get_company_values, approve_candidate, correct_value, dismiss_candidate, undo_decision, pin_value, unpin_value, close_flag, reopen_flag, extract_now, list_vendor_disagrees, list_replaced_steward_values` | `QUEUE` |
 | Value flags and audit findings | `backend/platform_values/flags.py` | `raise_flag, withdraw, steward_close, close, reopen, raise_audit_finding, audit_findings_by_company` | `FLAGSTORE` |
 | The user's flag routes | `backend/app/routers/value_flags.py` | `raise_flag, list_my_flags, withdraw_flag` | `USER` |
 | Massive.com evidence | `backend/pipeline/vendor_share_evidence.py, backend/pipeline/vendor_share_check.py, backend/platform_values/vendor_check.py` | `run_vendor_share_evidence, covered, run, compare, compare_row` | `COMPARE` |
@@ -143,7 +143,7 @@ How a company's share count or its cash and burn comes to be shown. Late in the 
 |---|---|---|
 | The nightly extraction step | Machine (cron sidecar, prod only) | `pipeline.daily`; the pass's lock |
 | `python -m pipeline.nightly_extraction --apply`, `pipeline.extract_values --apply` | Operator, by hand | Refuse in the nightly window or during a pass (exit 75) |
-| `/admin/platform-values/*` (queue, company page, Approve, Fix, Dismiss, Undo, Pin, Unpin, flag close and reopen, Extract now) | Steward | `require_super_admin` |
+| `/admin/platform-values/*` (queue, company page, the replaced list, Approve, Fix, Dismiss, Undo, Pin, Unpin, flag close and reopen, Extract now) | Steward | `require_super_admin` |
 | `/admin/stale-companies/*` | Steward | `require_super_admin` |
 | `POST /admin/share-audit/raise` | Steward | `require_super_admin`; refused in the nightly window and during a pass |
 | `GET /platform-values/...` | Any signed-in user | `require_user`; current only |
@@ -165,8 +165,7 @@ How a company's share count or its cash and burn comes to be shown. Late in the 
 
 ## Known limits
 
-- A strictly newer filing replaces a steward's or carried value unless the company is pinned; a pin is the only way to keep a steward's value against the machine.
-- The pinned check runs before the on-file and older checks, so a re-read of a pinned company (a rescan, Extract now) queues a `pinned` candidate even for a filing already on file or older than the value shown.
+- A strictly newer filing replaces a steward's or carried value unless the company is pinned; a pin is the only way to keep a steward's value against the machine. Admin lists each steward's value replaced this way (Replaced by a newer filing).
 - A company whose last attempt is `done` on today's filings is not retaken until a new periodic filing; the steward presses Extract now.
 - Cash and burn store no filing acceptance: a history view counts them from when they were written.
 - The user's read is current only; a dated view must not use it to explain an old meter.

@@ -32,6 +32,7 @@ from domain.platform_values import (
     correction_wins,
     derive_state,
     machine_action,
+    machine_replacement,
     open_flag,
     pick_current,
     ratifier_kind,
@@ -507,6 +508,22 @@ def test_machine_writes_a_pinned_candidate_instead():
     )
 
 
+@pytest.mark.parametrize(
+    ("ref", "d", "reason"),
+    [
+        (A, date(2026, 9, 30), "already_on_file"),
+        (B, date(2026, 3, 31), "older_than_on_file"),
+        (B, date(2026, 6, 30), "older_than_on_file"),
+        (B, date(2026, 12, 31), "after_today"),
+    ],
+    ids=["on-file", "older", "same-day", "after-today"],
+)
+def test_a_pinned_company_is_never_offered_a_reading_it_could_not_approve(ref, d, reason):
+    """The pin still holds every newer filing for the steward, but a filing on file, a date on or before the value
+    shown or a date after today writes nothing, pinned or not."""
+    assert tuple(auto(ref, d, stored={A}, shown=SHOWN, pinned=True)) == ("skip", reason, ())
+
+
 def test_machine_never_writes_a_value_dated_after_today():
     assert tuple(auto(B, date(2026, 12, 31))) == ("skip", "after_today", ())
 
@@ -737,3 +754,36 @@ def test_a_count_with_no_finite_number_is_not_eligible(value):
 def test_the_cap_is_the_callers_dial():
     assert annual_shares_auto_eligible(annual(450), TODAY, 500)
     assert not annual_shares_auto_eligible(annual(300), TODAY, 200)
+
+
+# --- a steward's value the machine replaced ------------------------------------------------------------------------
+
+STEWARD_ROW = row(A, date(2026, 6, 30), at=1, rid=1, by="s@x.test")
+
+
+def test_the_first_newer_machine_version_after_the_stewards_replaces_it():
+    first = row(B, date(2026, 9, 30), at=2, rid=2)
+    later = row("https://www.sec.gov/Archives/c.htm", date(2026, 10, 31), at=3, rid=3)
+    assert machine_replacement([row(A, date(2026, 3, 31)), STEWARD_ROW, first, later]) == (
+        STEWARD_ROW,
+        first,
+    )
+
+
+@pytest.mark.parametrize(
+    "versions",
+    [
+        [row(A, date(2026, 3, 31)), row(B, date(2026, 6, 30), at=2, rid=2)],
+        [STEWARD_ROW],
+        [STEWARD_ROW, row(B, date(2026, 6, 30), at=2, rid=2)],
+        [STEWARD_ROW, row(B, date(2026, 9, 30), at=2, rid=2, by="operator")],
+        [
+            STEWARD_ROW,
+            row(B, date(2026, 9, 30), at=2, rid=2),
+            row(B, date(2026, 9, 30), at=3, rid=3, by="s@x.test"),
+        ],
+    ],
+    ids=["no-steward", "nothing-after", "same-day", "carried-after", "steward-again"],
+)
+def test_no_replacement(versions):
+    assert machine_replacement(versions) is None

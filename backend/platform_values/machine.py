@@ -29,6 +29,7 @@ from domain.market_time import market_today
 from domain.platform_values import (
     FACT_TYPES,
     MACHINE,
+    DerivedState,
     FactType,
     annual_shares_auto_eligible,
     machine_action,
@@ -496,6 +497,9 @@ def _decide_and_write(
         fid = _apply(conn, security_id, p)
         return MachineOutcome(ft, True, "applied", fact_id=fid, written=True)
     if decision.action == "candidate":
+        offered = _already_offered(conn, security_id, f, st)
+        if offered is not None:
+            return _queued(ft, "pinned", offered)
         cols = _candidate_columns(p, "flag", decision.flags)
         return _queued(ft, "pinned", _record_candidate(conn, security_id, ft, cols))
     if (
@@ -509,6 +513,32 @@ def _decide_and_write(
         )
         return _queued(ft, "flagged", _record_candidate(conn, security_id, ft, cols))
     return MachineOutcome(ft, False, decision.reason)  # type: ignore[arg-type] — a skip reason
+
+
+def _already_offered(
+    conn: psycopg.Connection, security_id: UUID, f: ExtractedFact, st: DerivedState
+) -> _Recorded | None:
+    """For a pinned reading of a filing a flag candidate already cites: that candidate, so nothing is written, while
+    it waits, a standing decision closes it, or a flag dated on or after the reading waits. None offers the reading:
+    a filing hidden behind an older-dated flag is offered again."""
+    offered = [
+        c
+        for c in repo.flag_candidate_filings(conn, security_id, f.fact_type)
+        if filing_on_file(f.source_ref, [c["source_ref"]])
+    ]
+    if not offered:
+        return None
+    ids = [c["id"] for c in offered]
+    waiting = st.awaiting if st.awaiting is not None else st.pending
+    if waiting is not None and waiting["id"] in ids:
+        return _Recorded(waiting["id"], False)
+    standing = repo.standing_decisions_for_candidates(conn, ids)
+    decided = next((c for c in offered if c["id"] in standing), None)
+    if decided is not None:
+        return _Recorded(decided["id"], False, standing[decided["id"]]["action"])
+    if waiting is not None and waiting["event_date"] >= f.event_date:
+        return _Recorded(offered[0]["id"], False)
+    return None
 
 
 def _no_basis_sentence(f: ExtractedFact) -> str:

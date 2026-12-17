@@ -28,6 +28,7 @@ const h = vi.hoisted(() => ({ items: [] as MockRow[] }));
 
 vi.mock("../../api/hooks", () => ({
   useVendorDisagrees: () => ({ data: undefined, isLoading: true, isError: false, error: null }),
+  useReplacedStewardValues: () => ({ data: undefined, isLoading: true, isError: false, error: null }),
   useShareAudit: () => ({ data: undefined, isLoading: true, isError: false, error: null }),
   useShareAuditRows: () => ({ data: undefined, isLoading: true, isError: false, error: null }),
   useRaiseAuditFindings: () => ({ mutate: () => {}, isPending: false, isError: false, data: undefined, error: null }),

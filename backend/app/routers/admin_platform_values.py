@@ -1,8 +1,8 @@
 """The steward's platform-values routes (``docs/PLATFORM_VALUES.md``): a company's share count and
 cash/burn, one value per company for everyone, read and decided by the steward.
 
-Reads: the awaiting candidates, the queue, Fact Coverage, vendor disagreements and one company's
-values with its users' flags. Writes go through ``platform_values.steward`` and answer the
+Reads: the awaiting candidates, the queue, Fact Coverage, vendor disagreements, the steward's values
+the machine replaced and one company's values with its users' flags. Writes go through ``platform_values.steward`` and answer the
 company's new state; this router maps their errors to ``app.errors``. Steward only, on the DATA
 tenant, never the caller's workspace. Request models carry ``domain/text_types.py``'s bounded types.
 """
@@ -726,6 +726,28 @@ class PlatformCoverageOut(BaseModel):
     items: list[PlatformCoverageItemOut] = Field(default_factory=list)
     total: int = 0
     totals: PlatformCoverageTotalsOut = Field(default_factory=PlatformCoverageTotalsOut)
+    market_day: date
+
+
+class ReplacedStewardValueOut(BaseModel):
+    """One value the steward set that the machine has since replaced from a newer filing: ``steward`` the steward's
+    newest version (``ratified_by`` the email), ``machine`` the version that replaced it (``source_ref`` the filing,
+    ``recorded_at`` when). ``fact_type`` says which value."""
+
+    security_id: UUID
+    ticker: str | None = None
+    name: str | None = None
+    fact_type: FactTypeIn
+    steward: PlatformAppliedValueOut
+    machine: PlatformAppliedValueOut
+
+
+class ReplacedStewardValuesOut(BaseModel):
+    """The values the steward set that the machine has since replaced: ``items`` one page, newest replacement first;
+    ``total`` all of them; ``market_day`` the day the values shown are read on."""
+
+    items: list[ReplacedStewardValueOut] = Field(default_factory=list)
+    total: int = 0
     market_day: date
 
 
@@ -2200,6 +2222,38 @@ def list_vendor_disagrees(
             oldest_read_on=found.oldest_read_on,
             newest_read_on=found.newest_read_on,
             threshold_pct=threshold,
+            market_day=day,
+        )
+    finally:
+        conn.rollback()
+
+
+@router.get("/replaced", response_model=ReplacedStewardValuesOut)
+def list_replaced_steward_values(
+    limit: int = Query(QUEUE_LIMIT_DEFAULT, ge=1, le=QUEUE_LIMIT_MAX),
+    offset: int = Query(0, ge=0, le=QUEUE_OFFSET_MAX),
+    conn: psycopg.Connection = Depends(get_conn),
+) -> ReplacedStewardValuesOut:
+    """REPLACED BY A NEWER FILING: each share count or cash and burn the steward set that the machine has since
+    replaced from a newer filing (the value shown is the machine's), newest first, with both values. Approval
+    settles a value for its filing; only a pin holds it across filings. ``limit`` 1-200, ``offset`` 0-100,000;
+    **422** out of bounds. Read-only."""
+    try:
+        day = market_today()
+        found = state.replaced_steward_values(conn, asof=day)
+        return ReplacedStewardValuesOut(
+            items=[
+                ReplacedStewardValueOut(
+                    security_id=r.security_id,
+                    ticker=r.ticker,
+                    name=r.name,
+                    fact_type=r.fact_type,
+                    steward=PlatformAppliedValueOut(**_value_fields(r.steward)),
+                    machine=PlatformAppliedValueOut(**_value_fields(r.machine)),
+                )
+                for r in found[offset : offset + limit]
+            ],
+            total=len(found),
             market_day=day,
         )
     finally:

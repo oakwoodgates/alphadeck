@@ -79,6 +79,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock("../../api/hooks", () => ({
   useVendorDisagrees: () => ({ data: undefined, isLoading: true, isError: false, error: null }),
+  useReplacedStewardValues: () => ({ data: undefined, isLoading: true, isError: false, error: null }),
   useShareAudit: () => ({
     data: h.run,
     isLoading: h.run === undefined && h.runError === null,

@@ -13,19 +13,19 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-17",
-    fingerprint: "416982bca47894b2",
+    fingerprint: "38c1f38241de3c1e",
     files: {
       "backend/app/allowance.py": "735240807424",
       "backend/app/auth.py": "48792ed50fcb",
       "backend/app/deps.py": "1a3014d214d2",
-      "backend/app/routers/admin_platform_values.py": "7d7ef83cdb08",
+      "backend/app/routers/admin_platform_values.py": "f467993e9700",
       "backend/app/routers/build_studio.py": "1d690d4ca48b",
       "backend/app/routers/scoreboard.py": "9567268e56f1",
       "backend/app/routers/theses.py": "66ff24e4d508",
       "backend/app/routers/workbench.py": "a8e5abd1647f",
       "backend/calls/assembler.py": "13c37d59e279",
       "backend/dashboards/cache.py": "17ef95e3e39c",
-      "backend/domain/platform_values.py": "dbcbba8ff21b",
+      "backend/domain/platform_values.py": "7cd59d5b85b2",
       "backend/domain/scopes.py": "3e18c4f2d4ab",
       "backend/editions/nightly.py": "8299dd52a913",
       "backend/ingest/edgar/form4.py": "1d6db5980437",
@@ -363,7 +363,7 @@ window.FLOWCHART_DATA = {
     {
       id: "SETTLE", stage: "S7", kind: "decision", x: 568, y: 1648, w: 220, h: 80, chart: "platform-values",
       kicker: "THE MACHINE", title: "Settle or queue", sub: "clean auto, else the steward",
-      summary: "A clean value is applied as `auto`; a flagged reading, a held basis or a pinned company becomes a candidate for the steward.",
+      summary: "A clean value is applied as `auto`; a flagged reading, a held basis or a pinned company's newer filing becomes a candidate for the steward.",
       code: ["backend/domain/platform_values.py::machine_action"]
     },
     {
