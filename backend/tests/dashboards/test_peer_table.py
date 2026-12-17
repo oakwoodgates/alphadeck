@@ -404,12 +404,14 @@ def test_overhang_is_the_dilution_clocks_own_percent_to_one_decimal():
     assert two.value == 6.8
 
 
-def test_overhang_is_blank_with_no_live_convert_never_a_zero_and_a_matured_one_is_not_live():
+def test_overhang_blank_says_no_dilution_data_apart_from_a_matured_convert_never_a_zero():
+    # no convertible-note row on file is unknown, not "no overhang"
     none = overhang_cell([], ASOF)
-    assert (none.value, none.gap, none.note) == (None, "no_convert", None)
+    assert (none.value, none.gap, none.note) == (None, "no_dilution_data", None)
     matured = overhang_cell([convert_fact(maturity=date(2026, 9, 1))], ASOF)
     assert (matured.value, matured.gap) == (None, "no_convert")
-    assert matured.note and "none live" in matured.note
+    no_basis = overhang_cell([{**convert_fact(), "shares_outstanding": None}], ASOF)
+    assert (no_basis.value, no_basis.gap) == (None, "overhang_unmeasured")
 
 
 def test_purity_is_the_largest_mix_line_with_its_segment():
@@ -1093,7 +1095,7 @@ def test_the_router_wire_shape(stub_client):
     )
     assert a["sma50"] == {"value": 5.0, "gap": None, "note": None}
     assert a["insider"]["gap"] == "no_form4" and a["purity"]["gap"] == "no_mix"
-    assert a["overhang"]["gap"] == "no_convert"
+    assert a["overhang"]["gap"] == "no_dilution_data"
     assert a["cards"][0]["thesis_name"] == "Grid" and a["cards"][0]["links"] == ["Turbines"]
     d = body["companies"][3]
     assert d["flag"] == MIXED and d["cap"]["gap"] == "flagged" and d["silent_only"] is True
@@ -1421,7 +1423,7 @@ def test_a_fact_published_after_a_past_asof_never_reaches_a_cell(db, pinned_toda
     assert (b["revenue"]["gap"], b["runway"]["gap"], b["overhang"]["gap"], b["purity"]["gap"]) == (
         "no_revenue",
         "no_burn",
-        "no_convert",
+        "no_dilution_data",
         "no_mix",
     )
     assert b["insider"]["gap"] == "no_form4" and b["workbench_facts"] is False

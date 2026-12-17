@@ -41,6 +41,17 @@ _FIT_BY_PURITY = {
 }
 _FIT_FUNDING_RISK_PIP = 1  # runway pips <= this -> "funding risk"
 _FIT_DILUTION_RISK_PIP = 3  # dilution pips >= this -> "dilution risk"
+# the prefix of the dilution meter's why-no-figure entry: ``dilution:no_data`` | ``none_live`` | ``unmeasured``
+DILUTION_READ_REF = "dilution:"
+
+
+def dilution_read_status(figure: ScoredFigure) -> str | None:
+    """The status a dilution figure carries when it has no overhang (``dilution_clock.OverhangStatus``), else
+    ``None``."""
+    for p in figure.provenance:
+        if p.source == "computed" and p.ref.startswith(DILUTION_READ_REF):
+            return p.ref[len(DILUTION_READ_REF) :]
+    return None
 
 
 def _bucket(value: float, cutoffs: tuple[float, ...]) -> int:
@@ -176,13 +187,20 @@ def _catalysts(pit: PointInTimeData, sid, cfg: CallConfig) -> ScoredFigure:
 
 
 def _dilution(pit: PointInTimeData, sid, cfg: CallConfig) -> ScoredFigure:
-    """Convert-overhang PRESSURE — reuses the back half's dilution clock. The raw ``overhang_pct`` (one
-    source of overhang); the 4-pip bar reuses ``dilution_overhang_severe_pct``. No convert fact -> "—".
+    """Convert-overhang PRESSURE — reuses the back half's dilution clock. The raw overhang from
+    ``overhang_read`` (one source of overhang); the 4-pip bar reuses ``dilution_overhang_severe_pct``. With
+    no figure, no pips and one ``dilution:<status>`` entry carrying why (no fake zero).
     """
     facts = pit.dilution_facts(sid)
-    pct = dilution_clock.overhang_pct(facts, pit.asof)
+    read = dilution_clock.overhang_read(facts, pit.asof)
+    pct = read.pct
     if pct is None:
-        return ScoredFigure()  # "—": no convert data (no fake zero)
+        why = Provenance(
+            source="computed",
+            ref=f"{DILUTION_READ_REF}{read.status}",
+            detail={"note": words.DILUTION_READ_WORDS[read.status]},
+        )
+        return ScoredFigure(provenance=[why])
     cutoffs = (*cfg.dilution_pip_pct, cfg.dilution_overhang_severe_pct)
     sig = dilution_clock.score(facts, sid, pit.asof, cfg)  # reuse for the rich convert provenance
     prov = list(sig.provenance) if sig is not None else []

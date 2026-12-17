@@ -41,7 +41,9 @@ Gap = Literal[
     "no_prior_year",  # a revenue print but no row for the same period a year earlier in the read
     "no_burn",  # no cash/burn fact
     "not_applicable",  # a runway means nothing for this company (``runway_applies``); not a missing value
-    "no_convert",  # no live convertible-note overhang on file
+    "no_dilution_data",  # no convertible-note row on file: the overhang is unknown, not zero
+    "no_convert",  # convertible notes on file, none live (all matured)
+    "overhang_unmeasured",  # live convertible notes on file but no share basis or conversion figure
     "no_mix",  # no revenue-mix fact
     "no_form4",  # no Form 4 ingested for the name
     "no_spy",  # SPY has no bars at the as-of

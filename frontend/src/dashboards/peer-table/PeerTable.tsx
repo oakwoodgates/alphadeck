@@ -28,6 +28,7 @@ import {
   insiderCell,
   nextSort,
   numberCell,
+  overhangCell,
   optionsFor,
   plural,
   resolveScope,
@@ -211,11 +212,7 @@ function cellsOf(c: PeerCompanyOut): Record<Exclude<SortKey, "company" | "cards"
     revenue: revenueCell(c.revenue),
     yoy: yoyCell(c.yoy),
     runway: runwayCell(c.runway),
-    overhang: numberCell(
-      c.overhang,
-      (v) => `${v.toFixed(1)}%`,
-      (v) => `Convertible-note overhang: ${v.toFixed(1)}% of shares outstanding, the dilution clock's own number`,
-    ),
+    overhang: overhangCell(c.overhang),
     purity: numberCell(
       { value: c.purity.value, gap: c.purity.gap, note: null },
       (v) => `${Math.round(v)}%`,

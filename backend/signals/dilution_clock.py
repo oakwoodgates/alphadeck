@@ -8,8 +8,9 @@ from ``fact_dilution``; the score scales with the gross overhang against
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from domain.config import DEFAULT_CONFIG, CallConfig
@@ -63,13 +64,45 @@ def _pct(terms: list[tuple[ConvertTerms, str]], shares_out: float) -> float | No
     return 100.0 * conv_shares / shares_out
 
 
-def overhang_pct(facts: list[dict[str, Any]], asof: date) -> float | None:
-    """The raw convert-overhang %, the one source shared by the risk veto and the Workbench dilution
-    meter (invariant #8); never backed out of the clamped risk score. ``None`` when there are no
-    live converts or no shares, never a fake zero.
+OverhangStatus = Literal["measured", "no_data", "none_live", "unmeasured"]
+
+
+@dataclass(frozen=True)
+class OverhangRead:
+    """The overhang read every display shares: ``pct`` only when ``measured``. ``no_data`` = no
+    convertible-note row on file as of the night (unknown, not zero); ``none_live`` = every note on
+    file has matured; ``unmeasured`` = live notes on file with no share basis or conversion figure.
     """
-    live = _live_converts(facts, asof)
-    return _pct(*live) if live is not None else None
+
+    status: OverhangStatus
+    pct: float | None = None
+
+
+def overhang_read(facts: list[dict[str, Any]], asof: date) -> OverhangRead:
+    """The raw convert overhang with why it is missing, the one source shared by the risk veto and
+    every dilution display (invariant #8); never backed out of the clamped risk score."""
+    on_file = [
+        f
+        for f in facts
+        if f.get("instrument_kind") == "convertible_notes"
+        and (f.get("valid_from") is None or f["valid_from"] <= asof)
+    ]
+    if not on_file:
+        return OverhangRead("no_data")
+    live = _live_converts(on_file, asof)
+    if live is None:
+        any_live = any(
+            ConvertTerms.model_validate(f["terms"]).maturity_date >= asof for f in on_file
+        )
+        return OverhangRead("unmeasured" if any_live else "none_live")
+    pct = _pct(*live)
+    return OverhangRead("unmeasured") if pct is None else OverhangRead("measured", pct)
+
+
+def overhang_pct(facts: list[dict[str, Any]], asof: date) -> float | None:
+    """The raw convert-overhang % (``overhang_read``'s figure); ``None`` when it is not measured,
+    never a fake zero."""
+    return overhang_read(facts, asof).pct
 
 
 def score(

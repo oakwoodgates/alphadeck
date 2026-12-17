@@ -28,7 +28,7 @@ import { useResolveSecurities, type ContextRole } from "../api/hooks";
 import { LIMITS } from "../api/limits";
 import { CatalystEditor, KillCriteriaEditor } from "../cockpit/SpineListEditors";
 import { ErrorToast } from "../components/ErrorToast";
-import { businessTypeLabel, errText, formatMarketCap } from "../workbench/format";
+import { businessTypeLabel, errText, formatMarketCap, overhangText } from "../workbench/format";
 import { BENCH, CONTEXT, DISCOVERED, ETFS, isSilentLink } from "../workbench/useChainDraft";
 import { BlueprintWizard } from "./BlueprintWizard";
 import { CandidateInspectorRail, type CandidateUndoMeta } from "./CandidateInspectorRail";
@@ -2484,10 +2484,11 @@ export function BuildStudio({
                                   ? `${Math.round(c.runway_months)} mo`
                                   : "—"}
                             </td>
-                            <td className="bs-num">
-                              {c.dilution_overhang_pct != null
-                                ? `${c.dilution_overhang_pct.toFixed(1)}%`
-                                : "—"}
+                            <td
+                              className="bs-num"
+                              title={overhangText(c.dilution_overhang_pct, c.dilution_read).title}
+                            >
+                              {overhangText(c.dilution_overhang_pct, c.dilution_read).text}
                             </td>
                             <td>
                               {c.confirmed_purity_pct != null ? (

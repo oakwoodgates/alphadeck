@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-17",
-    fingerprint: "c51be47f222c6fe4",
+    fingerprint: "1ed27da565db54c0",
     files: {
       "backend/app/routers/admin_price_feed.py": "284fa3452f6a",
       "backend/app/routers/admin_splits.py": "4cac06e3cfdf",
@@ -73,7 +73,7 @@ window.FLOWCHART_DATA = {
       "backend/signals/corporate_catalyst.py": "a9aca158e510",
       "backend/signals/corporate_events.py": "5410dbfbd7b6",
       "backend/signals/corporate_risk.py": "ff523c66ec36",
-      "backend/signals/dilution_clock.py": "c68378306240",
+      "backend/signals/dilution_clock.py": "81dbc6755475",
     }
   },
   meta: {
@@ -552,14 +552,15 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "DIL_SIG", stage: "S5", kind: "event", x: 972, y: 2300, w: 540, h: 86,
-      kicker: "SINGLE DILUTION OVERHANG (#8)", title: "dilution_clock & Workbench Meter", sub: "overhang_pct() ONCE -> DILUTION_RISK (veto if severe) + meter",
-      summary: "Computes gross convertible overhang % ONCE (`overhang_pct`, invariant #8) over non-matured `fact_dilution` rows (`maturity_date >= asof`), feeding both the Workbench dilution meter and `SignalEvent(Role.RISK_SIGNAL, Kind.DILUTION_RISK)` into the Call Assembler.",
+      kicker: "SINGLE DILUTION OVERHANG (#8)", title: "dilution_clock & Workbench Meter", sub: "overhang_read() ONCE -> DILUTION_RISK (veto if severe) + meter",
+      summary: "Computes gross convertible overhang % ONCE (`overhang_read`, invariant #8) over non-matured `fact_dilution` rows (`maturity_date >= asof`), feeding both the Workbench dilution meter and `SignalEvent(Role.RISK_SIGNAL, Kind.DILUTION_RISK)` into the Call Assembler.",
       details: [
         "Uses the latest shares basis ordered by `(valid_from, accession)` for live/replay byte parity.",
+        "With no figure the read names why: no convertible-note row on file shows \"no dilution data\" (unknown, never \"no overhang\"), every note matured, or no share basis.",
         "Scales overhang against `dilution_overhang_severe_pct` and `dilution_severe_score` (capped at 0.95); score `>= risk_block_severity` withholds the Armed call on timing; provenance cites `'8-k'` accession."
       ],
       invariants: ["#3 Deterministic triggers", "#6 Explainability", "#8 Single dilution overhang"],
-      code: ["backend/signals/dilution_clock.py::overhang_pct", "backend/signals/dilution_clock.py::score"]
+      code: ["backend/signals/dilution_clock.py::overhang_read", "backend/signals/dilution_clock.py::score"]
     },
     {
       id: "DIRECT", stage: "S5", kind: "ui", x: 92, y: 2456, w: 1420, h: 84,

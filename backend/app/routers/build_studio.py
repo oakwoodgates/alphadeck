@@ -124,6 +124,7 @@ from workbench.blueprint import (
     TermProbeOut,
     build_thesis_blueprint,
 )
+from workbench.scoring import dilution_read_status
 from workbench.term_probe import probe_terms
 
 _log = logging.getLogger("alphadeck.build_studio")
@@ -466,6 +467,8 @@ class CandidateOut(BaseModel):
     cash_generative: bool = False
     dilution_overhang_pct: float | None = None
     dilution_pips: int | None = None
+    # why no overhang is shown (``dilution_clock.OverhangStatus``): ``no_data`` is unknown, never "no overhang"
+    dilution_read: Literal["no_data", "none_live", "unmeasured"] | None = None
     # Confirmed workspace purity (fact_revenue_mix ONLY — never populated from ~est).
     confirmed_purity_pct: float | None = None
     confirmed_purity_segment: str | None = None
@@ -999,6 +1002,7 @@ def _enrich_candidates(
         # Dilution (from read_scored when available)
         dilution_overhang_pct = scored.dilution.value if scored is not None else None
         dilution_pips = scored.dilution.pips if scored is not None else None
+        dilution_read = dilution_read_status(scored.dilution) if scored is not None else None
 
         # Confirmed purity (fact_revenue_mix ONLY — never ~est!)
         pur = purity_map.get(sid) if sid is not None else None
@@ -1155,6 +1159,7 @@ def _enrich_candidates(
                 cash_generative=cash_generative,
                 dilution_overhang_pct=dilution_overhang_pct,
                 dilution_pips=dilution_pips,
+                dilution_read=dilution_read,
                 confirmed_purity_pct=confirmed_purity_pct,
                 confirmed_purity_segment=confirmed_purity_segment,
                 confirmed_purity_pips=confirmed_purity_pips,

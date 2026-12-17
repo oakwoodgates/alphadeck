@@ -25086,6 +25086,22 @@
             ],
             "title": "Dilution Pips"
           },
+          "dilution_read": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_data",
+                  "none_live",
+                  "unmeasured"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dilution Read"
+          },
           "confirmed_purity_pct": {
             "anyOf": [
               {
@@ -39128,7 +39144,9 @@
                   "no_prior_year",
                   "no_burn",
                   "not_applicable",
+                  "no_dilution_data",
                   "no_convert",
+                  "overhang_unmeasured",
                   "no_mix",
                   "no_form4",
                   "no_spy",
@@ -48043,7 +48061,9 @@
               "no_prior_year",
               "no_burn",
               "not_applicable",
+              "no_dilution_data",
               "no_convert",
+              "overhang_unmeasured",
               "no_mix",
               "no_form4",
               "no_spy",
@@ -48103,7 +48123,9 @@
                   "no_prior_year",
                   "no_burn",
                   "not_applicable",
+                  "no_dilution_data",
                   "no_convert",
+                  "overhang_unmeasured",
                   "no_mix",
                   "no_form4",
                   "no_spy",
@@ -48328,7 +48350,9 @@
                   "no_prior_year",
                   "no_burn",
                   "not_applicable",
+                  "no_dilution_data",
                   "no_convert",
+                  "overhang_unmeasured",
                   "no_mix",
                   "no_form4",
                   "no_spy",
@@ -48360,7 +48384,7 @@
           "note"
         ],
         "title": "PeerCellOut",
-        "description": "A number cell: ``value`` is stated, or ``gap`` says why it is blank (``flagged`` | ``no_price`` |\n``no_reading`` | ``no_shares`` | ``ads_unread`` | ``basis_unsettled`` | ``no_cap`` | ``no_revenue`` |\n``no_prior_year`` | ``no_burn`` | ``no_convert`` | ``no_mix`` | ``no_form4`` | ``no_spy`` | ``ends_differ``)\nand ``note`` is the reader's own words (a display member's \"n/a: 120/200 bars\", the flags' labels). Blank is never zero. The unit is the\ncolumn's: 52-week-high and the two averages in percent, RVOL as a ratio, dollar volume in USD, overhang in\npercent of shares."
+        "description": "A number cell: ``value`` is stated, or ``gap`` says why it is blank (``flagged`` | ``no_price`` |\n``no_reading`` | ``no_shares`` | ``ads_unread`` | ``basis_unsettled`` | ``no_cap`` | ``no_revenue`` |\n``no_prior_year`` | ``no_burn`` | ``no_dilution_data`` | ``no_convert`` | ``overhang_unmeasured`` | ``no_mix`` | ``no_form4`` | ``no_spy`` | ``ends_differ``)\nand ``note`` is the reader's own words (a display member's \"n/a: 120/200 bars\", the flags' labels). Blank is never zero. The unit is the\ncolumn's: 52-week-high and the two averages in percent, RVOL as a ratio, dollar volume in USD, overhang in\npercent of shares."
       },
       "PeerCompanyOut": {
         "properties": {
@@ -48741,7 +48765,9 @@
                   "no_prior_year",
                   "no_burn",
                   "not_applicable",
+                  "no_dilution_data",
                   "no_convert",
+                  "overhang_unmeasured",
                   "no_mix",
                   "no_form4",
                   "no_spy",
@@ -48863,7 +48889,9 @@
                   "no_prior_year",
                   "no_burn",
                   "not_applicable",
+                  "no_dilution_data",
                   "no_convert",
+                  "overhang_unmeasured",
                   "no_mix",
                   "no_form4",
                   "no_spy",
@@ -48928,7 +48956,9 @@
                   "no_prior_year",
                   "no_burn",
                   "not_applicable",
+                  "no_dilution_data",
                   "no_convert",
+                  "overhang_unmeasured",
                   "no_mix",
                   "no_form4",
                   "no_spy",
@@ -49019,7 +49049,9 @@
                   "no_prior_year",
                   "no_burn",
                   "not_applicable",
+                  "no_dilution_data",
                   "no_convert",
+                  "overhang_unmeasured",
                   "no_mix",
                   "no_form4",
                   "no_spy",
@@ -49311,7 +49343,9 @@
                   "no_prior_year",
                   "no_burn",
                   "not_applicable",
+                  "no_dilution_data",
                   "no_convert",
+                  "overhang_unmeasured",
                   "no_mix",
                   "no_form4",
                   "no_spy",
@@ -49660,7 +49694,9 @@
                   "no_prior_year",
                   "no_burn",
                   "not_applicable",
+                  "no_dilution_data",
                   "no_convert",
+                  "overhang_unmeasured",
                   "no_mix",
                   "no_form4",
                   "no_spy",
@@ -63444,7 +63480,9 @@
                   "no_prior_year",
                   "no_burn",
                   "not_applicable",
+                  "no_dilution_data",
                   "no_convert",
+                  "overhang_unmeasured",
                   "no_mix",
                   "no_form4",
                   "no_spy",

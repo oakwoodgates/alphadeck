@@ -37,12 +37,12 @@ describe("meterValueLabel", () => {
     expect(meterValueLabel("runway", { pips: 2, value: 18, provenance: [] })).toBe(
       "18 mo at last quarter's pace",
     );
-    // runway null = cash-generative (top pip, no months); dilution null = no convert data
+    // runway null = cash-generative (top pip, no months); dilution null with no reason = no dilution data
     expect(meterValueLabel("runway", { pips: 4, value: null, provenance: [] })).toBe(
       "cash-generative last quarter",
     );
     expect(meterValueLabel("dilution", { pips: null, value: null, provenance: [] })).toBe(
-      "no convert data",
+      "no dilution data",
     );
     expect(meterValueLabel("catalysts", { pips: 0, value: 0, provenance: [] })).toBe("0 live");
     expect(

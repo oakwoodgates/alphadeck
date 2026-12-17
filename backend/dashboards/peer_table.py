@@ -38,7 +38,7 @@ from domain.cash_currency import currency_symbol
 from domain.enums import ContextRole
 from domain.thesis import SILENT_LABELS
 from platform_values import words
-from signals.dilution_clock import overhang_pct
+from signals.dilution_clock import overhang_read
 from signals.display.base import DisplaySignal
 
 ScopeKind = Literal["business_type", "supersector", "card", "all"]
@@ -312,17 +312,20 @@ def runway_cell(fact: Mapping[str, Any] | None, *, applies: bool = True) -> Runw
 
 def overhang_cell(facts: Sequence[Mapping[str, Any]], asof: date) -> Cell:
     """The dilution clock's own convert-overhang percent over the as-of dilution facts (rounded to one decimal, as
-    the Workbench meter shows it); ``no_convert`` when none is live or no share basis exists (never a 0).
+    the Workbench meter shows it); with none, the gap names the clock's reason (never a 0).
     """
-    pct = overhang_pct([dict(f) for f in facts], asof)
-    if pct is None:
-        return Cell(
-            gap="no_convert",
-            note=(
-                "convertible-note facts on file, none live with a share basis" if facts else None
-            ),
-        )
-    return Cell(value=round(pct, 1))
+    read = overhang_read([dict(f) for f in facts], asof)
+    if read.pct is None:
+        return Cell(gap=_OVERHANG_GAP[read.status])
+    return Cell(value=round(read.pct, 1))
+
+
+# the dilution clock's reason for no overhang -> the cell's gap ("no data" is never "no overhang")
+_OVERHANG_GAP: dict[str, Gap] = {
+    "no_data": "no_dilution_data",
+    "none_live": "no_convert",
+    "unmeasured": "overhang_unmeasured",
+}
 
 
 def purity_cell(facts: Sequence[Mapping[str, Any]]) -> PurityCell:
