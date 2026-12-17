@@ -10,7 +10,7 @@
     },
     {
       "question": "Four eligible episodes have matured. What does the page show for the arm-timing metric?",
-      "answer": "No number: n < 5 sets `insufficient_n`; the strip folds every gated metric into one line (\"N of 7 metrics await n ≥ 5\"), beside the eligible count and the countdown."
+      "answer": "No number: n < 10 sets `insufficient_n`; the strip folds every gated metric into one line (\"N of 7 metrics await n ≥ 10\"), beside the eligible count and the countdown."
     },
     {
       "question": "A user logs a take on a Warming card and no episode covers that date. How is it scored?",

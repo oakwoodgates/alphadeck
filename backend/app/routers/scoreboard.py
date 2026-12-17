@@ -20,6 +20,7 @@ from app.schemas_api import (
     InsiderSellOut,
     LateNightOut,
     PriceBar,
+    ScoreboardCellOut,
     ScoreboardEditionDiffResponse,
     ScoreboardEditionOut,
     ScoreboardEditionsResponse,
@@ -39,6 +40,7 @@ from domain.thesis import Thesis
 from pipeline.schedule import expected_runs_behind, last_expected_asof, parse_run_at
 from repositories import calls_repo, editions_repo, split_repo
 from scoreboard.assemble import assemble_scoreboard
+from scoreboard.comparison import COMPARISON
 from scoreboard.diff import edition_diff
 from scoreboard.overlays import (
     SMA_WARMUP_DAYS,
@@ -223,6 +225,12 @@ def read_scoreboard(
                         summary=m.summary,
                         detail=m.detail,
                         note=m.note,
+                        comparison=COMPARISON.get(m.name, ""),
+                        vs_iwm=(
+                            ScoreboardCellOut.model_validate(summary.vs_iwm[m.name])
+                            if summary and m.name in summary.vs_iwm
+                            else None
+                        ),
                     )
                     for m in (summary.metrics if summary else [])
                 ],

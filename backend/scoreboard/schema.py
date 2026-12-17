@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from domain.call import TriggerRef
 from replay.metrics import MetricResult
 from replay.schema import Episode, Outcome
+from scoreboard.cells import CellStats
 
 # The Scoreboard's analytical output records — the ``replay/schema.py`` posture: plain records, not
 # the domain core. An episode/outcome pair is exactly replay's models (reused, never forked); the
@@ -248,6 +249,9 @@ class ScoreboardSummary(BaseModel):
     n_eligible: int = 0
     record_began: date | None = None
     metrics: list[MetricResult] = []
+    # metric name -> its cell against IWM (``scoreboard.comparison``); a metric absent here compares the
+    # record with itself
+    vs_iwm: dict[str, CellStats] = {}
     # the maturity horizon (all derived from episodes' exit_by vs asof):
     next_maturity: date | None = None  # min FUTURE exit_by, ledger-wide (flagged/censored too)
     n_maturing_30d: int = 0  # future maturities within asof + 30d

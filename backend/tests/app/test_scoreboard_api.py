@@ -56,25 +56,50 @@ def _seed_one_open_censored(db, security_id):
     return thesis
 
 
-def _seed_five_matured_cycles(db, security_id):
-    """Five arm->aged-out cycles on one thesis, a warming row first (so cycle 1 isn't censored):
-    5 matured, non-censored episodes — enough to clear MIN_N for the pooled metrics."""
+_CYCLE_CLOSES = [(100.0, 105.0), (100.0, 98.0), (100.0, 110.0), (100.0, 99.0), (100.0, 104.0)]
+
+
+def _seed_matured_cycles(db, security_id, fires: list[date], closes):
+    """One arm->aged-out cycle per fire date on one thesis, a warming row first (so cycle 1 isn't
+    censored): each a matured, non-censored episode, entry on the fire date, exit two days on."""
     thesis = persist_thesis(db, security_id)
+    warm_day = fires[0] - timedelta(days=3)
     warm = [
-        insider_event(security_id=security_id, liveness=3).model_copy(
-            update={"asof": date(2026, 5, 29)}
-        )
+        insider_event(security_id=security_id, liveness=3).model_copy(update={"asof": warm_day})
     ]
-    record_day(db, thesis, warm, date(2026, 5, 29))
-    closes = [(100.0, 105.0), (100.0, 98.0), (100.0, 110.0), (100.0, 99.0), (100.0, 104.0)]
-    for i, (entry, exit_) in enumerate(closes):
-        fire = date(2026, 6, 1) + timedelta(days=7 * i)
+    record_day(db, thesis, warm, warm_day)
+    for fire, (entry, exit_) in zip(fires, closes, strict=True):
         conv, conf = keys_fired(security_id, fire, conv_liveness=3, conf_liveness=3)
         record_day(db, thesis, [conv, conf], fire)  # armed; exit_by = fire+3
         record_day(db, thesis, [conv], fire + timedelta(days=4))  # aged out -> de-arm row
         bar(db, security_id, fire, entry)
         bar(db, security_id, fire + timedelta(days=2), exit_)
     return thesis
+
+
+def _seed_five_matured_cycles(db, security_id):
+    """Five matured, non-censored episodes, weekly from 2026-06-01: under MIN_N (10)."""
+    fires = [date(2026, 6, 1) + timedelta(days=7 * i) for i in range(5)]
+    return _seed_matured_cycles(db, security_id, fires, _CYCLE_CLOSES)
+
+
+# ten fires five days apart, 2026-04-29 to 06-13: all before the freeze window
+_TEN_FIRES = [date(2026, 4, 29) + timedelta(days=5 * i) for i in range(10)]
+
+
+def _seed_ten_matured_cycles(db, security_id):
+    """Ten matured, non-censored episodes: enough to clear MIN_N (10) for the pooled metrics."""
+    return _seed_matured_cycles(db, security_id, _TEN_FIRES, _CYCLE_CLOSES * 2)
+
+
+def _seed_iwm(db, closes: dict[date, float]) -> None:
+    """IWM as the benchmark master row the comparison resolves, with these closes."""
+    from securities.benchmarks import seed_benchmarks
+
+    iwm = seed_benchmarks(db, tenant_id=DEFAULT_TENANT_ID)["IWM"]
+    for d, c in closes.items():
+        bar(db, iwm, d, c)
+    db.commit()
 
 
 def test_scoreboard_shape_counts_and_provenance(client, db, security_id):
@@ -123,20 +148,64 @@ def test_scoreboard_asof_scrub_is_point_in_time(client, db, security_id):
     assert t["first_call_asof"] is None and t["episodes"] == []
 
 
-def test_metrics_clear_the_gate_at_min_n_matured_episodes(client, db, security_id):
+def test_metrics_stay_gated_under_min_n(client, db, security_id):
+    """Five matured episodes are under the shared cutoff (10): computed and marked, never shown."""
     _seed_five_matured_cycles(db, security_id)
 
     s = client.get("/scoreboard", params={"asof": ASOF}).json()["summary"]
-    assert s["n_episodes"] == 5 and s["n_matured"] == 5 and s["n_censored"] == 0
-    assert s["n_eligible"] == 5
+    assert s["min_n"] == 10 and "gate n<10" in s["banner"]
     by_name = {m["name"]: m for m in s["metrics"]}
     arm = by_name["arm_timing_forward_return"]
-    assert arm["n"] == 5 and arm["insufficient_n"] is False
+    assert arm["n"] == 5 and arm["insufficient_n"] is True
+    assert arm["summary"]["median"] is not None  # the server still computes it
+
+
+def test_metrics_clear_the_gate_at_min_n_matured_episodes(client, db, security_id):
+    _seed_ten_matured_cycles(db, security_id)
+
+    s = client.get("/scoreboard", params={"asof": ASOF}).json()["summary"]
+    assert s["n_episodes"] == 10 and s["n_matured"] == 10 and s["n_censored"] == 0
+    assert s["n_eligible"] == 10 and s["min_n"] == 10
+    by_name = {m["name"]: m for m in s["metrics"]}
+    arm = by_name["arm_timing_forward_return"]
+    assert arm["n"] == 10 and arm["insufficient_n"] is False
     assert arm["summary"]["median"] is not None
     false_arm = by_name["false_arm_rate"]
-    assert false_arm["n"] == 5 and false_arm["summary"]["adverse"] == 2.0
+    assert false_arm["n"] == 10 and false_arm["summary"]["adverse"] == 4.0
     # calibration stays gated: one grade bucket can never establish monotonicity
     assert by_name["grade_confidence_calibration"]["insufficient_n"] is True
+    # no IWM tape: every span is counted as having no comparison, never priced from a nearby day
+    assert arm["vs_iwm"]["n"] == 0 and arm["vs_iwm"]["no_comparison"] == 10
+
+
+def test_return_metrics_compare_against_iwm_over_the_same_dates(client, db, security_id):
+    """Each return metric carries the Track Record's cell against IWM: the name's return minus IWM's
+    between the same entry and exit bar dates. The relative metrics name what they compare instead.
+    """
+    _seed_ten_matured_cycles(db, security_id)
+    # IWM +2% over every window but the last, which has no exit bar: that span has no comparison
+    closes = {}
+    for fire in _TEN_FIRES[:-1]:
+        closes[fire] = 200.0
+        closes[fire + timedelta(days=2)] = 204.0
+    closes[_TEN_FIRES[-1]] = 200.0
+    _seed_iwm(db, closes)
+
+    s = client.get("/scoreboard", params={"asof": ASOF}).json()["summary"]
+    by_name = {m["name"]: m for m in s["metrics"]}
+    arm = by_name["arm_timing_forward_return"]
+    cell = arm["vs_iwm"]
+    assert arm["comparison"] == "minus IWM over the same entry and exit dates"
+    # names: +5, -2, +10, -1, +4 twice; the tenth (+4%) has no IWM exit bar
+    assert cell["n"] == 9 and cell["no_comparison"] == 1
+    assert cell["too_small"] is True  # 9 is under MIN_N: the page prints n only
+    excess = sorted(r - 0.02 for r in [0.05, -0.02, 0.10, -0.01, 0.04, 0.05, -0.02, 0.10, -0.01])
+    assert cell["median"] == pytest.approx(excess[4])
+    assert cell["held"] == sum(1 for e in excess if e > 0)
+    assert cell["bench_median"] == pytest.approx(0.02)
+    assert by_name["false_arm_rate"]["vs_iwm"]["n"] == 9
+    calib = by_name["grade_confidence_calibration"]
+    assert calib["vs_iwm"] is None and calib["comparison"].startswith("relative:")
 
 
 def _second_security(db) -> uuid.UUID:
@@ -438,14 +507,15 @@ def test_maturity_horizon_countdown_and_projection(client, db, security_id):
     """next_maturity/n_maturing_30d are LEDGER-WIDE (a flagged episode still matures first); the
     n>=MIN_N projection counts only non-censored, non-flagged candidates — a flagged immature
     episode does NOT advance it. Arms 2026-07-01 (pre-freeze); asof 2026-07-15."""
-    for liveness in (19, 25, 30, 40, 61):  # exit_by: 07-20, 07-26, 07-31, 08-10, 08-31
+    # exit_by: 07-20, 07-23, 07-26, 07-29, 07-31, 08-03, 08-06, 08-10, 08-20, 08-31
+    for liveness in (19, 22, 25, 28, 30, 33, 36, 40, 50, 61):
         _seed_open_immature(db, security_id, date(2026, 7, 1), liveness)
     _seed_open_immature(db, security_id, date(2026, 7, 1), 17, flagged=True)  # exit_by 07-18
 
     s = client.get("/scoreboard", params={"asof": ASOF}).json()["summary"]
     assert s["next_maturity"] == "2026-07-18"  # the flagged one still matures first
-    assert s["n_maturing_30d"] == 5  # <= 08-14: everything but the 08-31 tail
-    # eligible = 0, so need = MIN_N = 5: the 5th CLEAN future maturity — the flagged 07-18 is
+    assert s["n_maturing_30d"] == 9  # <= 08-14: everything but the 08-20 and 08-31 tail
+    # eligible = 0, so need = MIN_N = 10: the 10th CLEAN future maturity — the flagged 07-18 is
     # skipped, which pushes the projection out to 08-31 (honest, not optimistic)
     assert s["projected_min_n_date"] == "2026-08-31"
     assert s["n_ingest_flagged"] == 1
@@ -465,10 +535,10 @@ def test_maturity_projection_none_when_unreachable(client, db, security_id):
 def test_maturity_horizon_quiet_when_cleared_and_nothing_future(client, db, security_id):
     """need <= 0 (the strip already shows real metrics) and no future exit_by: every horizon field
     is quiet — None/0, never a stale countdown."""
-    _seed_five_matured_cycles(db, security_id)
+    _seed_ten_matured_cycles(db, security_id)
 
     s = client.get("/scoreboard", params={"asof": ASOF}).json()["summary"]
-    assert s["n_eligible"] == 5  # cleared: need <= 0
+    assert s["n_eligible"] == 10  # cleared: need <= 0
     assert s["projected_min_n_date"] is None
     assert s["next_maturity"] is None and s["n_maturing_30d"] == 0
 

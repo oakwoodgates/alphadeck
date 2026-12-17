@@ -5,8 +5,8 @@ The Scoreboard's default view is Edition 0, the original record: the calls log r
 timeline-source seam under ``scoreboard/record.py``; this test pins that Edition 0 through the seam returns the
 SAME JSON the endpoint returned before the seam existed.
 
-The golden (``tests/fixtures/scoreboard/edition0_golden.json``) was written from the pre-S4 code by running
-this file with ``ALPHADECK_WRITE_GOLDEN=1``. Only three things are dropped before the compare: ``generated_at``
+The golden (``tests/fixtures/scoreboard/edition0_golden.json``) is written by running this file with
+``ALPHADECK_WRITE_GOLDEN=1``; rewrite it only for an intended payload change, and diff it key by key. Only three things are dropped before the compare: ``generated_at``
 (the read's own wall-clock stamp), the ``edition`` block S4 adds (asserted to name Edition 0; the rest of it
 is tested in ``test_scoreboard_editions_api.py``) and the per-episode ``edition_join`` S4 adds (asserted
 null: the record has no join dates). Every pre-existing key must match exactly. Everything the seed touches
@@ -52,7 +52,7 @@ def _security(db, sid: uuid.UUID, ticker: str, cik: str, name: str) -> None:
 
 
 def seed(db) -> None:
-    """Two theses. T1: a warming row then five matured arm cycles (enough to clear MIN_N), stamped with a run
+    """Two theses. T1: a warming row then five matured arm cycles (under MIN_N), stamped with a run
     identity and ingest health. T2: a late re-version, a reconstructed night
     and an open arm — every set-aside reading has something to say."""
     _security(db, S1, "GOLDA", "0000000101", "Golden A Inc.")

@@ -12,42 +12,44 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-16",
-    fingerprint: "774ce688c8e128e6",
+    date: "2026-12-17",
+    fingerprint: "93fc583039e22697",
     files: {
       "backend/app/routers/dashboards/track_record.py": "1d03e966d114",
       "backend/app/routers/record.py": "f13cb380c489",
-      "backend/app/routers/scoreboard.py": "99d4bf03dde3",
+      "backend/app/routers/scoreboard.py": "9567268e56f1",
       "backend/backtest/nulls.py": "61baf7435775",
-      "backend/dashboards/track_record.py": "190caaa6b414",
+      "backend/dashboards/track_record.py": "782e9d45fe3f",
       "backend/domain/market_cap.py": "452d487d6756",
       "backend/pipeline/night_coverage.py": "9ba6cc09bb88",
       "backend/replay/episodes.py": "ce741e0e2413",
-      "backend/replay/metrics.py": "bc09657d1c68",
+      "backend/replay/metrics.py": "17cbfae8c4ec",
       "backend/replay/scoring.py": "73f0a3fb0304",
       "backend/repositories/calls_repo.py": "df306e0be381",
       "backend/repositories/decisions_repo.py": "1092c321f29c",
       "backend/repositories/editions_repo.py": "0bf5a37eb259",
       "backend/repositories/thesis_repo.py": "3607d6258681",
-      "backend/scoreboard/assemble.py": "01f1b4573aa2",
+      "backend/scoreboard/assemble.py": "1c841d9daabd",
+      "backend/scoreboard/cells.py": "9b64908d61d2",
+      "backend/scoreboard/comparison.py": "4556f2103ab5",
       "backend/scoreboard/decisions.py": "d7d0dd08ca11",
       "backend/scoreboard/late.py": "a86b2c51c858",
       "backend/scoreboard/prices.py": "f4cd96456d35",
       "backend/scoreboard/provenance.py": "79dcc313ba3d",
       "backend/scoreboard/record.py": "73f705ea4625",
-      "backend/scoreboard/schema.py": "6511143624fc",
+      "backend/scoreboard/schema.py": "05af3d989198",
     }
   },
   meta: {
     badge: "SCORE · Scoreboard",
     title: "Scoreboard and Track Record Flowchart",
-    subtitle: "GET /scoreboard -> which edition -> which rows count -> arm episodes and flags -> forward returns -> eligibility, metrics and the n >= 5 gate -> the user's decisions -> the Track Record by cap tier (app/routers/scoreboard.py · scoreboard/ · replay/episodes.py · replay/scoring.py · replay/metrics.py · dashboards/track_record.py)",
+    subtitle: "GET /scoreboard -> which edition -> which rows count -> arm episodes and flags -> forward returns -> eligibility, metrics, their IWM comparison and the n >= 10 gate -> the user's decisions -> the Track Record by cap tier (app/routers/scoreboard.py · scoreboard/ · replay/episodes.py · replay/scoring.py · replay/metrics.py · dashboards/track_record.py)",
     mdHref: "./scoreboard.md",
     worldWidth: 1560,
     worldHeight: 3120
   },
   overview: {
-    description: "How the platform scores itself, computed on every read and never stored. `GET /scoreboard` picks one edition: Edition 0 is the `calls` log (what the platform said), a stored Edition N is a frozen re-run (the `editions` chart). For Edition 0 it drops reconstructed rows always and late rows under the late policy, keeps the final card per thesis-night, and cuts the timeline into arm episodes: one company's contiguous run in `armed_members`. Each episode is scored over its own horizon, from the first close on or after the arm date to the last bar on or before `exit_by`, on prices capped at the as-of. Only matured, uncensored, clean-ingest episodes with a price result feed the seven claim-tied metrics, and each metric reports `insufficient_n` below five. The user's decision log rides beside the episodes it answered. The Track Record dashboard reads the same episodes and slices what the tape did after each arm by market-cap tier at the event, at 5, 10, 20 and 60 sessions and `exit_by`, against IWM and SPY, with n and how often it held; a cell under ten is too small to read. Neither read computes a null baseline: the random-draw nulls belong to the backtest.",
+    description: "How the platform scores itself, computed on every read and never stored. `GET /scoreboard` picks one edition: Edition 0 is the `calls` log (what the platform said), a stored Edition N is a frozen re-run (the `editions` chart). For Edition 0 it drops reconstructed rows always and late rows under the late policy, keeps the final card per thesis-night, and cuts the timeline into arm episodes: one company's contiguous run in `armed_members`. Each episode is scored over its own horizon, from the first close on or after the arm date to the last bar on or before `exit_by`, on prices capped at the as-of. Only matured, uncensored, clean-ingest episodes with a price result feed the seven claim-tied metrics, and each metric reports `insufficient_n` below ten, the Track Record's cutoff. Each metric states its comparison: the three return metrics carry the Track Record's cell against IWM over the same dates, the other four compare the record with itself. The user's decision log rides beside the episodes it answered. The Track Record dashboard reads the same episodes and slices what the tape did after each arm by market-cap tier at the event, at 5, 10, 20 and 60 sessions and `exit_by`, against IWM and SPY, with n and how often it held; a cell under ten is too small to read. Neither read computes a null baseline: the random-draw nulls belong to the backtest.",
     invariants: [
       "#1 No lookahead",
       "#4 Deferential on the thesis",
@@ -72,7 +74,7 @@ window.FLOWCHART_DATA = {
     { id: "S2", shortLabel: "2. Rows", label: "2. Which Rows Count", sub: "scoreboard/record.py::scoreboard_records · calls_repo.latest_records_for_theses · scoreboard/late.py", x: 56, y: 400, w: 1428, h: 450 },
     { id: "S3", shortLabel: "3. Episodes", label: "3. Arm Episodes and Their Flags", sub: "replay/episodes.py::derive_episodes · scoreboard/provenance.py · record._assemble_thesis_record", x: 56, y: 900, w: 1428, h: 300 },
     { id: "S4", shortLabel: "4. Returns", label: "4. Forward Returns", sub: "replay/scoring.py::score_episode · scoreboard/prices.py::PgRealizedPrices · record.inked_outcome", x: 56, y: 1250, w: 1428, h: 330 },
-    { id: "S5", shortLabel: "5. Metrics", label: "5. Eligibility, Metrics and the n >= 5 Gate", sub: "scoreboard/assemble.py::assemble_scoreboard · replay/metrics.py::compute_metrics · MIN_N", x: 56, y: 1630, w: 1428, h: 450 },
+    { id: "S5", shortLabel: "5. Metrics", label: "5. Eligibility, Metrics and the n >= 10 Gate", sub: "scoreboard/assemble.py::assemble_scoreboard · replay/metrics.py::compute_metrics · scoreboard/comparison.py · MIN_N", x: 56, y: 1630, w: 1428, h: 450 },
     { id: "S6", shortLabel: "6. Decisions", label: "6. The User's Decisions and Overrides", sub: "scoreboard/decisions.py::spans_and_passes · attach_operator_track · _priced", x: 56, y: 2130, w: 1428, h: 450 },
     { id: "S7", shortLabel: "7. Track Record", label: "7. Track Record by Cap Tier", sub: "dashboards/track_record.py · app/routers/dashboards/track_record.py · domain/market_cap.py", x: 56, y: 2630, w: 1428, h: 450 }
   ],
@@ -359,7 +361,7 @@ window.FLOWCHART_DATA = {
       kicker: "NOT IN THIS READ", title: "No Null Baseline", sub: "the random-draw nulls live in the backtest",
       summary: "Neither the Scoreboard nor the Track Record draws a null: the timing null (random entry sessions) and the name-selection null (random other members) run only in a backtest pass, which is never pooled with the record.",
       details: [
-        "The Track Record's comparisons are IWM and SPY over the same two dates; the Scoreboard's return has no comparison."
+        "The Track Record's comparisons are IWM and SPY over the same two dates; the Scoreboard's return metrics are compared against IWM only."
       ],
       invariants: ["#6 Explainability"],
       code: ["backend/backtest/nulls.py::draw_nulls"]
@@ -377,29 +379,31 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "D_GATE", stage: "S5", kind: "decision", x: 560, y: 1950, w: 380, h: 90,
-      kicker: "DECISION · THE n >= 5 GATE", title: "n Below MIN_N?", sub: "MIN_N = 5 · calibration needs 5 in each graded bucket",
-      summary: "Every metric carries its `n` and `insufficient_n`; below five the page withholds the number. Calibration is insufficient unless both the core and the flip buckets hold five each.",
+      kicker: "DECISION · THE n >= 10 GATE", title: "n Below MIN_N?", sub: "MIN_N = 10, the Track Record's · calibration needs 10 in each graded bucket",
+      summary: "Every metric carries its `n` and `insufficient_n`; below ten the page withholds the number. Calibration is insufficient unless both the core and the flip buckets hold ten each. The IWM cell has its own `n` and `too_small` against the same cutoff.",
       details: [
         "A presentation safeguard against over-reading a tiny sample, not an evidence threshold: clearing it makes no metric conclusive."
       ],
       invariants: ["#6 Explainability", "#7 Inverse loudness"],
-      code: ["backend/replay/metrics.py::MIN_N", "backend/replay/metrics.py::_result"]
+      code: ["backend/scoreboard/cells.py::MIN_N", "backend/replay/metrics.py::_result", "backend/scoreboard/assemble.py::assemble_scoreboard"]
     },
     {
       id: "INSUFF_N", stage: "S5", kind: "skip", x: 84, y: 1950, w: 400, h: 90,
       kicker: "insufficient_n · NUMBER WITHHELD", title: "An Instrument, Not a Claim", sub: "the n is shown, the statistic is not",
-      summary: "The metric still ships with its n and summary on the wire. The page hides every gated metric and folds them into one quiet line, \"N of 7 metrics await n ≥ 5 (largest today: n=…)\", beside the banner's eligible count and the countdown.",
+      summary: "The metric still ships with its n and summary on the wire. The page hides every gated metric and folds them into one quiet line, \"N of 7 metrics await n ≥ 10 (largest today: n=…)\", beside the banner's eligible count and the countdown.",
       details: [],
       invariants: ["#7 Inverse loudness"],
       code: ["backend/replay/metrics.py::MetricResult"]
     },
     {
       id: "SHOWN", stage: "S5", kind: "ui", x: 1020, y: 1950, w: 440, h: 90,
-      kicker: "n >= 5", title: "The Metric, With Its n", sub: "median, mean, min, max or the metric's own summary",
-      summary: "Shown with the claim it tests, its n and its detail rows. The read names its edition and late policy; quote both with the number.",
-      details: [],
+      kicker: "n >= 10", title: "The Metric, With Its n and Comparison", sub: "its summary, then minus IWM or what it compares",
+      summary: "Shown with the claim it tests, its n and its detail rows, and a line saying what it is compared against: for a return metric the IWM cell's median excess and how many beat IWM (n only when that cell is under ten), else the relative text. The read names its edition and late policy; quote both with the number.",
+      details: [
+        "`vs_iwm` is the Track Record's `cell_stats` over the metric's own observations: the name's return minus IWM's between the same entry and exit bar dates, read through the Scoreboard's price reader. A span IWM has no bar for counts in `no_comparison`."
+      ],
       invariants: ["#6 Explainability"],
-      code: ["backend/app/routers/scoreboard.py::read_scoreboard"]
+      code: ["backend/app/routers/scoreboard.py::read_scoreboard", "backend/scoreboard/comparison.py::comparisons", "backend/scoreboard/cells.py::cell_stats"]
     },
 
     // STAGE 6
@@ -542,7 +546,7 @@ window.FLOWCHART_DATA = {
         "The page re-tables client side with the same arithmetic (`recordView.ts`)."
       ],
       invariants: ["#6 Explainability", "#7 Inverse loudness"],
-      code: ["backend/dashboards/track_record.py::cell_stats", "backend/dashboards/track_record.py::table_rows", "backend/dashboards/track_record.py::MIN_N"]
+      code: ["backend/scoreboard/cells.py::cell_stats", "backend/dashboards/track_record.py::table_rows", "backend/scoreboard/cells.py::MIN_N"]
     },
     {
       id: "RECSTART", stage: "S7", kind: "ui", x: 84, y: 2820, w: 400, h: 90,
@@ -596,8 +600,8 @@ window.FLOWCHART_DATA = {
     { id: "e_MET_NONULL", from: "METRICS", to: "NONULL", dashed: true, pts: [[560,1865],[484,1865]] },
     { id: "e_MET_SUMMARY", from: "METRICS", to: "SUMMARY", pts: [[940,1885],[1020,1885]] },
     { id: "e_MET_GATE", from: "METRICS", to: "D_GATE", pts: [[750,1910],[750,1950]] },
-    { id: "e_GATE_INSUFF", from: "D_GATE", to: "INSUFF_N", label: "n < 5", labelPos: [522,1985], pts: [[560,1995],[484,1995]] },
-    { id: "e_GATE_SHOWN", from: "D_GATE", to: "SHOWN", label: "n >= 5", labelPos: [980,1985], pts: [[940,1995],[1020,1995]] },
+    { id: "e_GATE_INSUFF", from: "D_GATE", to: "INSUFF_N", label: "n < 10", labelPos: [522,1985], pts: [[560,1995],[484,1995]] },
+    { id: "e_GATE_SHOWN", from: "D_GATE", to: "SHOWN", label: "n >= 10", labelPos: [980,1985], pts: [[940,1995],[1020,1995]] },
 
     // Stage 6
     { id: "e_DLOG_SPANS", from: "DLOG", to: "SPANS", pts: [[484,2235],[560,2235]] },
@@ -698,7 +702,7 @@ window.FLOWCHART_DATA = {
     { src: "calls stamps, fact_insider_txn (accepted)", raw: "ingest_fresh, the freeze window, Form 4 disclosure lag", col: "arm_ingest_fresh, freeze_era, thaw_lag_days, ingest_flagged, ingest_note", note: "Edition 0 only; composed after scoring.", node: "PROV" },
     { src: "fact_price_eod (DATA)", raw: "OHLCV, d <= asof, recorded_at <= known_at", col: "Outcome: forward_return, warm_return, arm_until_return, peak and trough, wicks, path, truncated, tape_behind_market", note: "Computed on read, never stored (an edition's ink excepted).", node: "SCORE" },
     { src: "edition_outcome", raw: "the frozen Outcome", col: "ScoredEpisode.outcome, inked", note: "Applies once matured at the as-of, or from the close night.", node: "INKED" },
-    { src: "eligible outcomes", raw: "matured, uncensored, clean, priced", col: "ScoreboardSummary.metrics (name, claim, n, insufficient_n, summary, detail)", note: "MIN_N = 5.", node: "METRICS" },
+    { src: "eligible outcomes", raw: "matured, uncensored, clean, priced", col: "ScoreboardSummary.metrics (name, claim, n, insufficient_n, summary, detail); ScoreboardSummary.vs_iwm", note: "MIN_N = 10.", node: "METRICS" },
     { src: "operator_decision", raw: "action, decision_date, security_id, price, reason, voids, call_state, call_verdict", col: "EpisodeOperator; OperatorSpan; n_takes, n_passes, n_overrides, n_voided; decision_anomaly", note: "Voided and post-as-of rows left out of the math.", node: "D_MATCH" },
     { src: "bars, share facts, cover counts, splits (DATA, point in time)", raw: "close before the arm, shares public before it, 20-session volume", col: "RecordRow.cap (tier, source), adv_usd, liquidity", note: "Unpinned when no count; approximate.", node: "TR_CAP" },
     { src: "IWM and SPY bars", raw: "closes on the entry and end dates", col: "Span.iwm, Span.spy; CellStats", note: "Blank when the benchmark has no bar on either date.", node: "TR_SPAN" },
@@ -712,7 +716,7 @@ window.FLOWCHART_DATA = {
     { stage: "Episode", name: "Ingest flagged", cond: "Partial ingest on the arm row, arm in FREEZE_WINDOW, or a cited Form 4 disclosed > THAW_LAG_DAYS late", out: "Badge; ledger only", dial: "THAW_LAG_DAYS, FREEZE_WINDOW (code)", node: "PROV" },
     { stage: "Score", name: "Ink", cond: "Edition only: matured ink once exit_by <= asof; running_at_close from its night", out: "Frozen outcome, else score on read", dial: "Fixed", node: "D_INK" },
     { stage: "Metric", name: "Eligible", cond: "matured and not censored_start and not ingest_flagged, with a price result", out: "Into the seven metrics", dial: "Fixed", node: "D_ELIG" },
-    { stage: "Metric", name: "The n >= 5 gate", cond: "n < MIN_N; calibration needs MIN_N in core and in flip", out: "insufficient_n: number withheld", dial: "MIN_N (code)", node: "D_GATE" },
+    { stage: "Metric", name: "The n >= 10 gate", cond: "n < MIN_N; calibration needs MIN_N in core and in flip", out: "insufficient_n: number withheld", dial: "MIN_N = 10 (code, shared with the Track Record)", node: "D_GATE" },
     { stage: "Decision", name: "Operator slot", cond: "Earliest take inside an episode's window on the same company; else a pass inside it (thesis-level pass: the headline)", out: "took / passed / null; else an off-record span", dial: "Fixed", node: "D_MATCH" },
     { stage: "Decision", name: "Override", cond: "Off-record span whose take stance was neither armed nor managing", out: "override true; counted in n_overrides", dial: "Fixed", node: "OFFREC" },
     { stage: "Track Record", name: "Left out", cond: "Flagged price; stopped feed on a trading company; censored; ingest flag", out: "Counted, not in any cell", dial: "Settings.tape_stale_days", node: "D_LEFTOUT" },
@@ -728,10 +732,12 @@ window.FLOWCHART_DATA = {
     { resp: "Provenance flags and the run-identity caption", mod: "backend/scoreboard/provenance.py", sym: "derive_episode_provenance, thaw_lags, run_identity_note, FREEZE_WINDOW, THAW_LAG_DAYS", node: "PROV" },
     { resp: "Scoring and realized prices", mod: "backend/replay/scoring.py, backend/scoreboard/prices.py", sym: "score_episode, PgRealizedPrices, market_tape_edge", node: "SCORE" },
     { resp: "Eligibility, banner, countdown", mod: "backend/scoreboard/assemble.py", sym: "assemble_scoreboard, _censor_leading_warming", node: "D_ELIG" },
-    { resp: "The metric set and the gate", mod: "backend/replay/metrics.py", sym: "compute_metrics, MIN_N, MetricResult, _withheld_arm, _calibration, _false_arm, _name_selection", node: "METRICS" },
+    { resp: "The metric set and the gate", mod: "backend/replay/metrics.py", sym: "compute_metrics, MetricResult, scored_outcomes, judged_outcomes, _withheld_arm, _calibration, _false_arm, _name_selection", node: "METRICS" },
+    { resp: "Each metric's comparison", mod: "backend/scoreboard/comparison.py", sym: "COMPARISON, comparisons, read_iwm, vs_iwm", node: "SHOWN" },
     { resp: "The operator track", mod: "backend/scoreboard/decisions.py", sym: "spans_and_passes, attach_operator_track, _priced", node: "D_MATCH" },
     { resp: "Edition pages and ink reads", mod: "backend/repositories/editions_repo.py", sym: "newest, get_by_number, pages_for_theses, outcomes_by_thesis, entries_by_thesis", node: "PAGES" },
-    { resp: "Track Record compute", mod: "backend/dashboards/track_record.py", sym: "SESSION_HORIZONS, BENCHMARKS, MIN_N, entry_index, session_span, exit_by_span, event_cap, event_adv, liquidity_band, left_out_of, cell_stats, table_rows", node: "TR_CELL" },
+    { resp: "Track Record compute", mod: "backend/dashboards/track_record.py", sym: "SESSION_HORIZONS, BENCHMARKS, entry_index, session_span, exit_by_span, event_cap, event_adv, liquidity_band, left_out_of, table_rows", node: "TR_CELL" },
+    { resp: "The comparison cell both pages share", mod: "backend/scoreboard/cells.py", sym: "MIN_N, Benchmarks, cell_stats, excess, quantile", node: "TR_CELL" },
     { resp: "Track Record route", mod: "backend/app/routers/dashboards/track_record.py", sym: "track_record, read_record", node: "TR_IN" },
     { resp: "The cap bands", mod: "backend/domain/market_cap.py", sym: "CapTier, cap_tier", node: "TR_CAP" },
     { resp: "The backtest's null draws (not this read)", mod: "backend/backtest/nulls.py", sym: "draw_nulls", node: "NONULL" }
@@ -739,8 +745,8 @@ window.FLOWCHART_DATA = {
   doc: {
     title: "Scoreboard and Track Record flowchart",
     lead: [
-      "How the platform scores itself, traced from the code: which edition a read serves, which rows of the `calls` log count, how the record is cut into arm episodes, how each is scored and flagged, which episodes enter the seven metrics behind the n >= 5 gate, how a user's decisions and overrides ride beside them, and how the Track Record slices the same episodes by market-cap tier. Read this companion beside the interactive chart, [scoreboard.html](./scoreboard.html); the owning docs are `docs/SCOREBOARD.md` and `docs/dashboards/track-record.md`.",
-      "In one line: the Scoreboard scores what the platform said, never a recompute; an episode is one company's armed run scored to its own `exit_by` on prices capped at the as-of; only matured, uncensored, clean episodes shape a number, and below five the number is withheld.",
+      "How the platform scores itself, traced from the code: which edition a read serves, which rows of the `calls` log count, how the record is cut into arm episodes, how each is scored and flagged, which episodes enter the seven metrics behind the n >= 10 gate, how a user's decisions and overrides ride beside them, and how the Track Record slices the same episodes by market-cap tier. Read this companion beside the interactive chart, [scoreboard.html](./scoreboard.html); the owning docs are `docs/SCOREBOARD.md` and `docs/dashboards/track-record.md`.",
+      "In one line: the Scoreboard scores what the platform said, never a recompute; an episode is one company's armed run scored to its own `exit_by` on prices capped at the as-of; only matured, uncensored, clean episodes shape a number, a return metric is read against IWM, and below ten the number is withheld.",
       "Upstream, [record-and-push.md](./record-and-push.md) covers how a `calls` row and a decision row are written. A stored edition, the other source a read can serve, is [editions.md](./editions.md)."
     ],
     dataColumn: "Read model field",
@@ -764,11 +770,10 @@ window.FLOWCHART_DATA = {
       ]
     },
     limits: [
-      "The Scoreboard's forward return has no comparison and neither read computes a null baseline; the Track Record compares IWM and SPY only, and the random-draw nulls exist only in a backtest.",
+      "Neither read computes a null baseline: the Scoreboard compares its return metrics against IWM only, the Track Record against IWM and SPY, and the random-draw nulls exist only in a backtest.",
       "The withheld-arm metric's warming-run timelines are not provenance-filtered.",
       "A take with no company never fills an episode's slot: it always rides off-record, unpriced.",
       "`n_overrides` counts only off-record spans; a take inside an armed window is never an override, whatever stance its row carries.",
-      "The Scoreboard's gate is n >= 5 and the Track Record's is n >= 10: the two pages withhold at different sizes.",
       "Edition 0's descriptor dates its first night with `calls_repo.record_first`, which counts reconstructed rows, while `GET /record/start` and the banner's `record_began` count honest rows only.",
       "A night recorded only late reads as a gap here and as covered on the Admin page, by design."
     ],

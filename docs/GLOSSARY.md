@@ -126,8 +126,9 @@ Each domain term: what it means, its owning module, and the doc with the rules. 
   `editions/`; [REPLAY](REPLAY.md#the-arm-episode), [EDITIONS](EDITIONS.md#what-an-edition-is).
 - **Reconstructed, late row**: a rebuilt missed night is reported, never scored; a late row defines no episode by
   default. [SCOREBOARD](SCOREBOARD.md#reconstructed-rows).
-- **n >= 5 gate**: a metric under five samples is withheld; a display safeguard, not evidence.
-  [SCOREBOARD](SCOREBOARD.md#setup-strength-and-the-n--5-gate).
+- **n >= 10 gate**: a metric under ten samples is withheld; a display safeguard, not evidence. The Scoreboard and
+  the Track Record share the one cutoff.
+  [SCOREBOARD](SCOREBOARD.md#setup-strength-and-the-n--10-gate).
 - **Replay, mirror, backtest**: replay re-runs the call pipeline over a Parquet mirror of the facts; a backtest scores
   such a run's episodes and ranks no thesis. `replay/`, `backtest/`; [REPLAY](REPLAY.md), [BACKTEST](BACKTEST.md).
 - **Dashboard, Board, Cockpit**: a dashboard is a display-only page over many cards; the Board is the home dashboard,
@@ -145,7 +146,7 @@ Each domain term: what it means, its owning module, and the doc with the rules. 
 | conviction | signal conviction, Key 1 in `calls/` | `BasketMember.conviction`: a stored weight the call never reads |
 | role | `SignalEvent.role` | `BasketMember.role` (prose), `context_role`, the user's role |
 | flag | a value flag | the extractor's FLAG tier, a candidate's `outcome='flag'`, a data flag, an audit finding (`value_flag.origin='audit'`) |
-| gate | the call card's advisory gate | the sign-in gate, the n >= 5 gate, the fact-writer gate |
+| gate | the call card's advisory gate | the sign-in gate, the n >= 10 gate, the fact-writer gate |
 | watch | `CallCard.watch_members`, the confirmation-only members | a silent link or a meta index card |
 | `DEFAULT_TENANT_ID` | the tests' and seed's id, equal to `DATA_TENANT_ID` | a workspace; demo cards go to `FOUNDING_WORKSPACE_ID` |
 | Massive.com | the vendor's name | a reason to rename `polygon_*` identifiers |
