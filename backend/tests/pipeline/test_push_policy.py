@@ -219,29 +219,46 @@ def test_a_real_opposite_direction_move_is_QUIET_with_both_sides_stated(db, monk
 # --- O4: the nightly digest on real nights ----------------------------------------------------------------
 
 
-def test_the_real_2026_10_16_pass_sends_ONE_digest_grouped_by_thesis(db, monkeypatch):
-    """The 2026-10-16 nightly pass: Modern Defense (armed, verdict held) gained LMT + HONA, The Everything
-    Exchange (armed, verdict held) gained FIS — no thesis-level push for either, so before Q13 these three
-    arms pushed nothing. Navy Shipbuilding Rebuild ENTERED Armed the same pass: its loud push (unchanged)
-    lists its own names, and a thesis that was not already Armed is never digest news. ONE digest message for
-    the pass, grouped by thesis, in the compact #309 shape. LMT and FIS are FIRST-TIME arms; HONA is a RE-ARM
-    (armed on Modern Defense's 09-22 row, seq 1170), so it is marked and follows LMT."""
+def test_the_real_2026_10_16_pass_pushes_each_newly_armed_name_with_the_verdict_held(
+    db, monkeypatch
+):
+    """The 2026-10-16 nightly pass: Modern Defense (armed, verdict held) gained LMT + HONA and lost MTUS (4 -> 5
+    names), The Everything Exchange (armed, verdict held) gained FIS and lost API + AGNT (5 -> 4). A name newly
+    armed on a card Armed on both rows is an event even with the verdict held: Modern Defense's count rose and
+    nothing fell, a LOUD upgrade listing every armed name; The Everything Exchange's count fell, a QUIET
+    downgrade naming what left, so FIS, which no push listed, reaches the digest. Navy Shipbuilding Rebuild
+    ENTERED Armed the same pass: its loud push lists its own names."""
     nxt = _seed(db, (1404, 1416), (1410, 1422), (1406, 1418), history=(1170,))
     cap = _Capture()
     ran = datetime(2026, 10, 16, 22, 36, tzinfo=_NY)
     _run(db, monkeypatch, nxt, asof=date(2026, 10, 16), now=ran, cap=cap)
 
-    (evt,) = cap.events  # only Navy moved state/verdict
-    assert evt.thesis_name == "Navy Shipbuilding Rebuild" and evt.push_kind == "armed" and evt.loud
-    assert SlackNotifier._format(evt).startswith(
+    by_name = {e.thesis_name: e for e in cap.events}
+    assert set(by_name) == {
+        "Modern Defense",
+        "The Everything Exchange",
+        "Navy Shipbuilding Rebuild",
+    }
+    navy = by_name["Navy Shipbuilding Rebuild"]
+    assert navy.push_kind == "armed" and navy.loud
+    assert SlackNotifier._format(navy).startswith(
         "🔴 Navy Shipbuilding Rebuild — ARMED (warming → armed)"
     )
+    defense = by_name["Modern Defense"]
+    assert defense.push_kind == "upgrade" and defense.loud
+    assert SlackNotifier._format(defense).splitlines()[:2] == [
+        "🔴 Modern Defense — ARMED ↑ +1 name (core_entry)",
+        "FEIM, TPCS, LMT, BUKS, HONA armed",
+    ]
+    exchange = by_name["The Everything Exchange"]
+    assert exchange.push_kind == "downgrade" and not exchange.loud
+    assert SlackNotifier._format(exchange).startswith(
+        "The Everything Exchange — still armed, weaker: 5 → 4 names (core_entry)\nno longer armed: API"
+    )
     (digest,) = cap.digests
-    assert digest.timing == "current" and sum(len(t.all_names) for t in digest.theses) == 3
+    assert digest.timing == "current" and digest.left == ()
     assert SlackNotifier._format_digest(digest) == (
-        "Newly armed in already-armed theses\n"
-        "Modern Defense: LMT catalyst, breakout · HONA (re-arm) insider buy, breakout\n"
-        "The Everything Exchange: FIS insider buy, breakout"
+        "Newly armed in already-armed theses\n" "The Everything Exchange: FIS insider buy, breakout"
     )
 
     # a same-day SECOND pass (an Admin "Run daily now" after the nightly): the baseline is the night's own
@@ -268,7 +285,13 @@ def test_the_real_late_catch_up_of_2026_10_12_labels_its_digest(db, monkeypatch)
         cap=cap,
     )
 
-    assert cap.events == []  # no thesis moved state or verdict
+    # no verdict moved, but each card swapped one armed name for another: a quiet "changed" push each (the
+    # count held, so no rise), and the new names, which no push listed, reach the digest
+    assert sorted((e.thesis_name, e.push_kind, e.loud) for e in cap.events) == [
+        ("Nuclear Buildout", "changed", False),
+        ("Rainbow Rush", "changed", False),
+        ("The Everything Exchange", "changed", False),
+    ]
     (digest,) = cap.digests
     assert digest.timing == "late"
     text = SlackNotifier._format_digest(digest)
@@ -309,8 +332,22 @@ def test_a_real_flapping_nuclear_name_is_a_RE_ARM_and_the_first_time_arm_comes_F
         cap=cap,
     )
 
-    assert cap.events == []  # core_entry held: no thesis-level push
-    (digest,) = cap.digests
+    # core_entry held, but three names newly armed (2 -> 5): a LOUD upgrade that lists every armed name, so the
+    # digest does not repeat them
+    (evt,) = cap.events
+    assert evt.push_kind == "upgrade" and evt.loud
+    assert SlackNotifier._format(evt).splitlines()[:2] == [
+        "🔴 Nuclear Buildout — ARMED ↑ +3 names (core_entry)",
+        "D, WSTRF, UUUU, J, URG armed",
+    ]
+    assert cap.digests == []
+
+    # the digest's first-time / re-arm split on the same real rows, when no loud push lists the names
+    thesis = thesis_repo.get(db, _card(729).thesis_id, workspace=WORKSPACE_ANY)
+    entry = push_policy.digest_entry(db, thesis, _card(720), _card(729), covered=False)
+    digest = push_policy.send_digest(
+        db, _Capture(), [entry], asof=date(2026, 8, 19), timing="current"
+    )
     (line,) = digest.theses
     assert [n.ticker for n in line.names] == ["URG"] and [n.ticker for n in line.rearms] == [
         "UUUU",
@@ -328,7 +365,7 @@ def test_a_failed_history_read_labels_every_name_FIRST_TIME_and_drops_none(db, m
     and the failure is logged."""
     import logging
 
-    nxt = _seed(db, (1404, 1416), history=(1170,))
+    nxt = _seed(db, (1330, 1372), history=(1270,))
 
     def _boom(*a, **k):
         raise RuntimeError("history read down")
@@ -340,20 +377,22 @@ def test_a_failed_history_read_labels_every_name_FIRST_TIME_and_drops_none(db, m
             db,
             monkeypatch,
             nxt,
-            asof=date(2026, 10, 16),
-            now=datetime(2026, 10, 16, 22, 36, tzinfo=_NY),
+            asof=date(2026, 10, 12),
+            now=datetime(2026, 10, 12, 22, 36, tzinfo=_NY),
             cap=cap,
         )
 
     (digest,) = cap.digests
     (line,) = digest.theses
-    assert [n.ticker for n in line.names] == ["LMT", "HONA"] and line.rearms == ()
+    assert [n.ticker for n in line.names] == [
+        "CYCN"
+    ] and line.rearms == ()  # a re-arm, read first-time
     assert any("re-arm history read failed" in r.getMessage() for r in caplog.records)
 
 
 def test_the_digest_send_is_its_own_X5_pass_leg(db, monkeypatch):
     """On a metered pass the digest's history read + push is timed as the pass-level ``digest`` leg."""
-    nxt = _seed(db, (1404, 1416), history=(1170,))
+    nxt = _seed(db, (1410, 1422))
     timer = pass_timings.PassTimer()
     token = pass_timings.activate(timer)
     try:
@@ -372,7 +411,7 @@ def test_the_digest_send_is_its_own_X5_pass_leg(db, monkeypatch):
 
 
 def test_the_re_arm_read_IS_one_query_for_the_pass(db, monkeypatch):
-    nxt = _seed(db, (1404, 1416), (1410, 1422), history=(1170,))
+    nxt = _seed(db, (1329, 1371), (1330, 1372), history=(1270,))
     calls: list[set] = []
     real = push_policy.ever_armed
 
@@ -385,11 +424,11 @@ def test_the_re_arm_read_IS_one_query_for_the_pass(db, monkeypatch):
         db,
         monkeypatch,
         nxt,
-        asof=date(2026, 10, 16),
-        now=datetime(2026, 10, 16, 22, 36, tzinfo=_NY),
+        asof=date(2026, 10, 12),
+        now=datetime(2026, 10, 12, 22, 36, tzinfo=_NY),
         cap=_Capture(),
     )
-    assert calls == [{_card(1416).thesis_id, _card(1422).thesis_id}]
+    assert calls == [{_card(1371).thesis_id, _card(1372).thesis_id}]
 
 
 # --- fail-open: a digest fault never costs a record or another push -----------------------------------------

@@ -1,11 +1,9 @@
 """The push policy's CallCard side: what the daily cron reads off two consecutive calls of record to
-build a ``TransitionEvent`` and the pass-end digest.
+build a ``TransitionEvent`` (``pushable`` says when) and the pass-end digest.
 
-The rule itself is pure and lives in ``notify.policy``; this module only enriches (grades, armed
-names by identity, never counts, and the card-carried reasons). Fail-open everywhere:
-``transition_event`` runs inside the per-thesis transaction, so its read sits in a savepoint and a
-fault degrades the event, never the call of record; ``digest_entry`` and ``send_digest`` never
-raise.
+The class rule is pure, in ``notify.policy``; this module enriches (grades, armed names by
+identity, card-carried reasons). Fail-open: ``transition_event`` reads in a savepoint inside the
+record's transaction; the digest functions never raise.
 """
 
 from __future__ import annotations
@@ -22,8 +20,10 @@ from domain.enums import Kind, State
 from domain.scopes import DATA_TENANT_ID
 from domain.thesis import Thesis
 from notify import (
+    NO_PRIOR,
     ArmedName,
     DigestEvent,
+    DigestLeft,
     DigestThesis,
     Notifier,
     Timing,
@@ -108,22 +108,34 @@ def _reasons(
     return tuple(out)
 
 
+def pushable(prior: CallCard | None, card: CallCard) -> bool:
+    """Does ``prior`` -> ``card`` earn a ``TransitionEvent``? A state or verdict move, a name newly
+    armed on a card Armed on both, or (no ``prior``) an Armed first call. ``prior`` is the row at or
+    before the as-of, so a second pass on the same night compares against the first pass's row and
+    never re-announces it."""
+    if prior is None:
+        return card.state is State.ARMED
+    if prior.state is not card.state or prior.verdict is not card.verdict:
+        return True
+    return bool(newly_armed(prior, card))
+
+
 def transition_event(
     conn: psycopg.Connection,
     thesis: Thesis,
-    prior: CallCard,
+    prior: CallCard | None,
     card: CallCard,
     *,
     asof: date,
     timing: Timing,
 ) -> TransitionEvent:
-    """The ``TransitionEvent`` for a state or verdict move ``prior`` -> ``card`` (the caller decided
-    it is one): the grade and armed-name count the policy classifies on, plus, fail-open, the armed
-    names when the new card is armed and, on an armed -> armed move, the reasons a quiet push
-    states."""
+    """The ``TransitionEvent`` for ``prior`` -> ``card`` (the caller decided it is one, ``pushable``):
+    the grade and armed-name count the policy classifies on, plus, fail-open, the armed names when
+    the new card is armed and, on an armed -> armed move, the reasons a quiet push states. No
+    ``prior`` is a first call: from ``NO_PRIOR``, no grade, no armed names."""
     prior_ids = armed_ids(prior)
     card_ids = armed_ids(card)
-    both_armed = prior.state is State.ARMED and card.state is State.ARMED
+    both_armed = prior is not None and prior.state is State.ARMED and card.state is State.ARMED
     dropped = [s for s in prior_ids if s not in set(card_ids)] if both_armed else []
     armed_payload: tuple[ArmedName, ...] = ()
     reasons: tuple[str, ...] = ()
@@ -135,7 +147,7 @@ def transition_event(
                 ident = identities(conn, [*card_ids, *dropped], tenant_id=DATA_TENANT_ID)
             if card.state is State.ARMED:
                 armed_payload = tuple(_armed_name(m, ident) for m in card.armed_members)
-            if both_armed:
+            if both_armed and prior is not None:
                 reasons = _reasons(prior, card, dropped, ident)
         except Exception:  # noqa: BLE001 — enrichment never risks the record
             _log.warning(
@@ -143,7 +155,12 @@ def transition_event(
             )
             armed_payload = ()
             reasons = ()
-    if both_armed and not reasons and prior.confirmation_grade != card.confirmation_grade:
+    if (
+        both_armed
+        and prior is not None
+        and not reasons
+        and prior.confirmation_grade != card.confirmation_grade
+    ):
         # the confirmation detail needs no DB — keep it even when the identity read failed
         detail = card.key_confirmation.detail
         reasons = (detail,) if detail else ()
@@ -151,17 +168,18 @@ def transition_event(
         thesis_id=thesis.id,
         thesis_name=thesis.name,
         asof=asof,
-        from_state=prior.state.value,
+        from_state=prior.state.value if prior is not None else NO_PRIOR,
         to_state=card.state.value,
-        from_verdict=prior.verdict.value,
+        from_verdict=prior.verdict.value if prior is not None else NO_PRIOR,
         to_verdict=card.verdict.value,
         armed=armed_payload,
         timing=timing,
-        from_grade=_grade(prior),
+        from_grade=_grade(prior) if prior is not None else None,
         to_grade=_grade(card),
         from_armed=len(prior_ids),
         to_armed=len(card_ids),
         reasons=reasons,
+        first_call=prior is None,
     )
 
 
@@ -230,6 +248,59 @@ def digest_entry(
         return None
 
 
+def left_entry(
+    conn: psycopg.Connection,
+    thesis: Thesis,
+    prior: CallCard | None,
+    card: CallCard,
+    *,
+    evented: bool,
+) -> DigestLeft | None:
+    """This thesis's "No longer armed" digest line, or ``None``. ``prior`` Armed and ``card`` neither
+    Armed nor Managing (a taken trade is not news): every name ``prior`` held armed. Both Armed with
+    no event built (``evented`` false): the names that de-armed. Each name carries ``card``'s de-arm
+    signal. Called after the commit; never raises (a failed identity read lists security ids)."""
+    try:
+        if prior is None or prior.state is not State.ARMED or card.state is State.MANAGING:
+            return None
+        if card.state is State.ARMED:
+            if evented:
+                return None  # the push names what it lost
+            sids = [s for s in armed_ids(prior) if s not in set(armed_ids(card))]
+            if not sids:
+                return None
+        else:
+            sids = armed_ids(prior)
+        try:
+            ident = identities(conn, sids, tenant_id=DATA_TENANT_ID) if sids else {}
+            conn.commit()  # end the read transaction it opened (the record is already committed)
+        except (
+            Exception
+        ):  # noqa: BLE001 — an unresolved name is still LISTED (by id), never dropped
+            conn.rollback()
+            _log.warning(
+                "left-armed identity read failed for %s (fail-open)", thesis.id, exc_info=True
+            )
+            ident = {}
+        names: list[str] = []
+        for sid in sids:
+            ticker, name = ident.get(sid, (None, None))
+            who = name_label(ticker, name, sid)
+            why = _dearm_reason(card, sid)
+            names.append(f"{who} ({why})" if why else who)
+        return DigestLeft(
+            thesis_id=thesis.id,
+            thesis_name=thesis.name,
+            to_state=card.state.value,
+            from_verdict=prior.verdict.value,
+            to_verdict=card.verdict.value,
+            names=tuple(names),
+        )
+    except Exception:  # noqa: BLE001 — the digest never costs the pass anything
+        _log.warning("left-armed digest entry failed for %s (fail-open)", thesis.id, exc_info=True)
+        return None
+
+
 # The one definition of "ever armed before": a name is a re-arm in thesis T on night D when it is an
 # armed member of an armed, non-reconstructed call of record of T at an as-of on or before D,
 # earlier than this pass's own row (the newest row for (T, D), which this pass appended); otherwise
@@ -295,25 +366,30 @@ def send_digest(
     *,
     asof: date,
     timing: Timing,
+    left: Iterable[DigestLeft] = (),
 ) -> DigestEvent | None:
-    """Emit one quiet digest for the pass, or nothing when no name newly armed. Reads the re-arm
-    history once (``ever_armed``); if that read fails, every name is a first-time arm and the
-    failure is logged. Returns the event sent, or ``None``. Never raises."""
+    """Emit one quiet digest for the pass, or nothing when no name newly armed and no thesis left
+    Armed. Reads the re-arm history once (``ever_armed``) when a name newly armed; if that read
+    fails, every name is a first-time arm and the failure is logged. Returns the event sent, or
+    ``None``. Never raises."""
     try:
         entries = tuple(e for e in entries if e.all_names)
-        if not entries:
+        left = tuple(left)
+        if not entries and not left:
             return None
-        try:
-            ever = ever_armed(conn, {e.thesis_id for e in entries}, asof=asof)
-            conn.commit()  # end the read transaction (every record of the pass is already committed)
-        except Exception:  # noqa: BLE001 — unlabeled, never dropped
-            conn.rollback()
-            _log.warning(
-                "digest re-arm history read failed (fail-open: every name reads first-time)",
-                exc_info=True,
-            )
-            ever = set()
-        event = DigestEvent(asof=asof, theses=split_rearms(entries, ever), timing=timing)
+        ever: set[tuple[UUID, UUID]] = set()
+        if entries:
+            try:
+                ever = ever_armed(conn, {e.thesis_id for e in entries}, asof=asof)
+                conn.commit()  # end the read transaction (every record of the pass is already committed)
+            except Exception:  # noqa: BLE001 — unlabeled, never dropped
+                conn.rollback()
+                _log.warning(
+                    "digest re-arm history read failed (fail-open: every name reads first-time)",
+                    exc_info=True,
+                )
+                ever = set()
+        event = DigestEvent(asof=asof, theses=split_rearms(entries, ever), timing=timing, left=left)
         notifier.notify_digest(event)
         return event
     except Exception:  # noqa: BLE001 — a digest fault never costs a record or another push

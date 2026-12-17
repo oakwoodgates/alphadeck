@@ -71,6 +71,9 @@ REARM = "(re-arm)"
 
 Timing = Literal["current", "past", "late"]
 
+# ``TransitionEvent.from_state`` / ``from_verdict`` of a thesis's first call: there is no prior row
+NO_PRIOR = "none"
+
 
 def _timing_note(timing: Timing, asof: date) -> str:
     """``"(asof <date>, recorded late)"`` / ``"(asof <date>)"`` for a late or past night; ``""`` for
@@ -84,7 +87,8 @@ def _timing_note(timing: Timing, asof: date) -> str:
 
 @dataclass(frozen=True)
 class TransitionEvent:
-    """One thesis's state/verdict move between consecutive calls-of-record."""
+    """One thesis's change between consecutive calls of record that the push policy reads: a state or
+    verdict move, a name newly armed on a card Armed on both, or an Armed first call."""
 
     thesis_id: UUID
     thesis_name: str
@@ -113,9 +117,14 @@ class TransitionEvent:
     # and the confirmation key's own detail when its grade moved. Deterministic text off the card, never an
     # LLM's (#3); empty when the card carries no reason — then the push says only what moved.
     reasons: tuple[str, ...] = ()
+    # The thesis's first call of record (no row at or before its as-of): ``from_state`` and
+    # ``from_verdict`` hold ``NO_PRIOR``; the cron builds one only for an Armed first call.
+    first_call: bool = False
 
     @property
     def label(self) -> str:
+        if self.first_call:
+            return f"{self.thesis_name}: first call → {self.to_state}"
         arrow = f"{self.from_state} → {self.to_state}"
         if self.from_verdict != self.to_verdict:
             arrow += f" ({self.from_verdict} → {self.to_verdict})"
@@ -161,14 +170,38 @@ class DigestThesis:
 
 
 @dataclass(frozen=True)
+class DigestLeft:
+    """One thesis whose armed names went unannounced tonight: it left Armed (every name the prior card
+    held armed), or it stayed Armed with no push and lost names (those names). Each name carries the
+    de-arm signal the new card has for it (``"MSTR (structural break)"``), never a count (#9)."""
+
+    thesis_id: UUID
+    thesis_name: str
+    to_state: str
+    from_verdict: str
+    to_verdict: str
+    names: tuple[str, ...] = ()
+
+    @property
+    def move(self) -> str:
+        """``"armed → warming (core_entry → watching)"``, or ``"still armed"``; the verdict part only
+        when it moved."""
+        arrow = "still armed" if self.to_state == "armed" else f"armed → {self.to_state}"
+        if self.from_verdict != self.to_verdict:
+            arrow += f" ({self.from_verdict} → {self.to_verdict})"
+        return arrow
+
+
+@dataclass(frozen=True)
 class DigestEvent:
     """The pass-end QUIET digest: the names that newly armed inside theses already Armed, grouped by
-    thesis (``DigestThesis``), first-time arms before re-arms. A catch-up or late pass carries its
-    timing label, like a transition push."""
+    thesis (``DigestThesis``), first-time arms before re-arms, then the theses that left Armed
+    (``DigestLeft``). A catch-up or late pass carries its timing label, like a transition push."""
 
     asof: date
     theses: tuple[DigestThesis, ...]
     timing: Timing = "current"
+    left: tuple[DigestLeft, ...] = ()
 
     @property
     def timing_note(self) -> str:
@@ -176,13 +209,24 @@ class DigestEvent:
 
     @property
     def label(self) -> str:
-        parts = [
-            f"{t.thesis_name}: "
-            + ", ".join([n.display for n in t.names] + [f"{n.display} {REARM}" for n in t.rearms])
-            for t in self.theses
-        ]
         note = f" {self.timing_note}" if self.timing_note else ""
-        return f"newly armed in already-armed theses{note}: " + " · ".join(parts)
+        sections: list[str] = []
+        if self.theses:
+            parts = [
+                f"{t.thesis_name}: "
+                + ", ".join(
+                    [n.display for n in t.names] + [f"{n.display} {REARM}" for n in t.rearms]
+                )
+                for t in self.theses
+            ]
+            sections.append(f"newly armed in already-armed theses{note}: " + " · ".join(parts))
+        if self.left:
+            parts = [
+                f"{t.thesis_name}: {t.move}" + (f": {', '.join(t.names)}" if t.names else "")
+                for t in self.left
+            ]
+            sections.append(f"no longer armed{note}: " + " · ".join(parts))
+        return " ; ".join(sections)
 
 
 @dataclass(frozen=True)
@@ -580,6 +624,13 @@ def _name_tail(a: ArmedName, mark: str = "") -> str:
     return f"{who} {', '.join(one_line(_kind_label(k)) for k in a.trigger_kinds)}"
 
 
+def _verdicts(event: TransitionEvent) -> str:
+    """The verdict part of an armed -> armed header: ``"a → b"`` when it moved, else the verdict alone."""
+    if event.from_verdict == event.to_verdict:
+        return one_line(event.to_verdict)
+    return f"{one_line(event.from_verdict)} → {one_line(event.to_verdict)}"
+
+
 def _improved(event: TransitionEvent) -> str:
     """What an armed -> armed UPGRADE improved, for its loud header: ``"now core"``, ``"+2 names"``, or both."""
     bits: list[str] = []
@@ -801,7 +852,7 @@ class SlackNotifier:
         guards the seam too). FAIL-OPEN like the others."""
         self._log_sink.notify_digest(event)
         try:
-            if not event.theses:
+            if not event.theses and not event.left:
                 return
             text = self._format_digest(event)
         except Exception:  # noqa: BLE001 — a formatting fault never breaks the cron
@@ -901,10 +952,9 @@ class SlackNotifier:
             return SlackNotifier._format_quiet(event)
         thesis = one_line(event.thesis_name)
         if kind == "upgrade":
-            head = (
-                f"🔴 {thesis} — ARMED ↑ {_improved(event)} "
-                f"({one_line(event.from_verdict)} → {one_line(event.to_verdict)})"
-            )
+            head = f"🔴 {thesis} — ARMED ↑ {_improved(event)} ({_verdicts(event)})"
+        elif event.first_call:
+            head = f"🔴 {thesis} — ARMED (first call)"
         else:  # entering Armed — exactly the pre-Q13 header
             head = (
                 f"🔴 {thesis} — ARMED ({one_line(event.from_state)} → {one_line(event.to_state)})"
@@ -934,7 +984,7 @@ class SlackNotifier:
         head = f"{one_line(event.thesis_name)} — still armed, {word}"
         if parts:
             head += ": " + "; ".join(one_line(p) for p in parts)
-        head += f" ({one_line(event.from_verdict)} → {one_line(event.to_verdict)})"
+        head += f" ({_verdicts(event)})"
         if event.timing_note:
             head += f" {event.timing_note}"
         if not event.reasons:
@@ -943,28 +993,61 @@ class SlackNotifier:
 
     @staticmethod
     def _format_digest(event: DigestEvent) -> str:
-        """The quiet digest: a plain header (plus its timing note), then one line per thesis listing
-        its first-time arms, then its re-arms marked "(re-arm)". Names past the message cap are
-        summed as "+N more", never silently cut (invariant #9)."""
-        head = "Newly armed in already-armed theses"
-        if event.timing_note:
-            head += f" {event.timing_note}"
-        lines = [head]
+        """The quiet digest: a header (plus timing note), one line per thesis with its first-time
+        arms, then its re-arms marked "(re-arm)"; then under "No longer armed" one line per thesis
+        that left Armed. Names past the cap are summed as "+N more", never cut (invariant #9)."""
+        note = f" {event.timing_note}" if event.timing_note else ""
+        # one section per kind of news: (header, [(line prefix, items, name count)])
+        sections: list[tuple[str, list[tuple[str, list[str], int]]]] = []
+        if event.theses:
+            sections.append(
+                (
+                    f"Newly armed in already-armed theses{note}",
+                    [
+                        (
+                            f"{one_line(t.thesis_name)}: ",
+                            [_name_tail(n) for n in t.names]
+                            + [_name_tail(n, REARM) for n in t.rearms],
+                            len(t.all_names),
+                        )
+                        for t in event.theses
+                    ],
+                )
+            )
+        if event.left:
+            sections.append(
+                (
+                    f"No longer armed{note}",
+                    [
+                        (
+                            f"{one_line(t.thesis_name)}: {one_line(t.move)}"
+                            + (": " if t.names else ""),
+                            [one_line(n) for n in t.names],
+                            len(t.names),
+                        )
+                        for t in event.left
+                    ],
+                )
+            )
+        lines: list[str] = []
         # Fit the message under the chokepoint's cap AS SENT: each thesis line lists as many names as the room
         # left allows, then "+N more"; theses past the room are summed in one last line. Never a silent cut (#9).
-        room = DIGEST_BUDGET - sent_length(head)
-        for i, t in enumerate(event.theses):
-            items = [_name_tail(n) for n in t.names] + [_name_tail(n, REARM) for n in t.rearms]
-            prefix = f"{one_line(t.thesis_name)}: "
-            space = room - 1 - sent_length(prefix)
-            if space < _DIGEST_MIN_LINE:
-                rest = event.theses[i:]
-                names = sum(len(x.all_names) for x in rest)
-                lines.append(f"+{len(rest)} more theses ({names} names)")
-                break
-            line = prefix + listed(items, space, sep=" · ")
-            lines.append(line)
-            room -= 1 + sent_length(line)
+        room = DIGEST_BUDGET
+        for head, rows in sections:
+            room -= (1 if lines else 0) + sent_length(head)
+            lines.append(head)
+            for i, (prefix, items, _) in enumerate(rows):
+                space = room - 1 - sent_length(prefix)
+                if space < _DIGEST_MIN_LINE:
+                    rest = rows[i:]
+                    names = sum(r[2] for r in rest)
+                    line = f"+{len(rest)} more theses ({names} names)"
+                    lines.append(line)
+                    room -= 1 + sent_length(line)
+                    break
+                line = prefix + listed(items, space, sep=" · ")
+                lines.append(line)
+                room -= 1 + sent_length(line)
         return "\n".join(lines)
 
     @staticmethod

@@ -12,8 +12,8 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-16",
-    fingerprint: "9d8bbce88d023a8a",
+    date: "2026-12-17",
+    fingerprint: "2f2691707b584fb3",
     files: {
       "backend/app/routers/admin.py": "b0c6a171aaa2",
       "backend/app/routers/admin_issues.py": "35f40c93917f",
@@ -24,7 +24,7 @@ window.FLOWCHART_DATA = {
       "backend/editions/nightly.py": "8299dd52a913",
       "backend/ingest/edgar/client.py": "295e18489286",
       "backend/ingest/prices/gap_fill.py": "9ec3bb1ddd22",
-      "backend/notify/__init__.py": "524338a235c6",
+      "backend/notify/__init__.py": "dadbd11047fc",
       "backend/notify/page.py": "8c95f7b0d099",
       "backend/pipeline/audit_submissions.py": "b31d9b347f58",
       "backend/pipeline/backup.py": "5b706e94b410",
@@ -32,7 +32,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/call_for_thesis.py": "51e2e51e173d",
       "backend/pipeline/cron_run_log.py": "87d466cb7ffb",
       "backend/pipeline/cron_steps.py": "9d5eb537739b",
-      "backend/pipeline/daily.py": "7d8f0829b1d2",
+      "backend/pipeline/daily.py": "1b46188cb534",
       "backend/pipeline/daily_job.py": "d428a1e584e0",
       "backend/pipeline/detect_splits.py": "1021694a5ead",
       "backend/pipeline/edgar_coverage.py": "c97aa05a3232",
@@ -50,7 +50,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/onboarding.py": "e6dc8958f5b2",
       "backend/pipeline/populate_master.py": "1a448f3329aa",
       "backend/pipeline/price_feed.py": "f5464810e3da",
-      "backend/pipeline/push_policy.py": "1a93bd14c468",
+      "backend/pipeline/push_policy.py": "65c8d3e3b781",
       "backend/pipeline/rename_probe.py": "8a1fef44a48f",
       "backend/pipeline/run_lock.py": "fe138873ff80",
       "backend/pipeline/schedule.py": "1ca2d566d1c5",
@@ -650,7 +650,7 @@ window.FLOWCHART_DATA = {
       summary: "Assembles the card without writing, compares it with the latest call of record at or before the as-of, then appends with `record_if_changed` and commits.",
       details: [
         "Unchanged card, no row (`recorded=false`). The row carries `ingest_fresh`, `ingest_errors`, the code sha, the config hash and the run kind.",
-        "A state or verdict move builds a transition event; it is sent only after the commit.",
+        "A state or verdict move, a name newly armed on an Armed card or an Armed first call builds a transition event; it is sent only after the commit.",
         "A raise rolls back and is caught on the thesis (`call: ...`): the record is never claimed.",
         "Detail: the `call-assembly` and `record-and-push` charts (being drawn now); what fires: the `breakout-to-call` chart."
       ],
@@ -675,7 +675,7 @@ window.FLOWCHART_DATA = {
       summary: "Once the record is committed, the move goes to the card's own workspace destinations under the push policy.",
       details: [
         "A push that fails never touches the record; a record that failed sends no push.",
-        "Names newly armed inside an already-armed thesis are kept for the digest."
+        "Names newly armed that no loud push listed, and names no longer armed that no push named (not a move to Managing), are kept for the digest."
       ],
       invariants: ["#7 Inverse loudness"],
       code: ["backend/pipeline/daily.py::_send_transition", "backend/pipeline/push_policy.py::digest_entry"]
@@ -709,7 +709,7 @@ window.FLOWCHART_DATA = {
       kicker: "EVENT · ONCE PER PASS",
       title: "Newly-armed Digest",
       sub: "push_policy.send_digest",
-      summary: "After the last thesis, one quiet digest per workspace when a name newly armed.",
+      summary: "After the last thesis, one quiet digest per workspace when a name newly armed or a name is no longer armed, unannounced.",
       details: ["Fail-open: a digest fault never costs a record or another push."],
       invariants: ["#7 Inverse loudness"],
       code: ["backend/pipeline/push_policy.py::send_digest"]

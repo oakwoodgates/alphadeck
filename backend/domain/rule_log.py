@@ -289,6 +289,20 @@ RULE_LOG: tuple[RuleEntry, ...] = (
             "call did records no change instead of cutting an edition."
         ),
     ),
+    RuleEntry(
+        id="2026-12-push-newly-armed-names",
+        date=date(2026, 12, 16),
+        label="a newly armed name, an Armed first call and leaving Armed reach the user",
+        description=(
+            "The nightly push now follows three more changes against the call of record at or before the "
+            "night. A name newly armed on a card Armed on both rows is pushed with the verdict held too (loud "
+            "when the armed-name count rose and nothing fell). A thesis's first call is pushed loud when it is "
+            "Armed. A thesis leaving Armed (save for Managing, a taken trade) is still never pushed, nor is a name "
+            "de-arming on a card that stays Armed with no push; the pass-end digest names each such name and "
+            "why. A second pass on the same night still never re-announces. No call input or recorded "
+            "card changes."
+        ),
+    ),
 )
 
 

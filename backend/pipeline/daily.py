@@ -42,6 +42,7 @@ from ingest.prices.gap_fill import GapSource, default_gap_source
 from notify import (
     Delivery,
     DeliveryRecorder,
+    DigestLeft,
     DigestThesis,
     HealthEvent,
     Notifier,
@@ -774,6 +775,7 @@ def _run_daily_loop(
     digest: dict[UUID, list[DigestThesis]] = (
         {}
     )  # by the card's workspace: each group goes to its own channel
+    left: dict[UUID, list[DigestLeft]] = {}  # the theses that left Armed, by workspace likewise
     out: list[ThesisRunResult] = []
     # X5 — `per_thesis` makes each thesis a timing scope on a metered pass (a pass-through otherwise)
     theses = thesis_repo.list_all(conn, workspace=WORKSPACE_ANY)
@@ -968,11 +970,11 @@ def _run_daily_loop(
             card = timed("call")(call_for_thesis)(
                 conn, thesis.id, asof, known_at=known_at, cfg=cfg, record=False
             )
-            # (4) TRANSITION DETECTION (the notify seam): compare state/verdict against the
-            # call-of-record AT OR BEFORE this as-of — the material-change line (trigger churn /
-            # provenance noise version the log via record_if_changed without being transitions; a
-            # state or verdict MOVE is what an operator would want to be told about). First-ever
-            # call = no prior = no event. Delivery is the adapter's concern.
+            # (4) TRANSITION DETECTION (the notify seam): compare against the call-of-record AT OR
+            # BEFORE this as-of. An event is a state or verdict move, a name newly armed on a card
+            # Armed on both rows, or an Armed first call (`push_policy.pushable`); other churn
+            # versions the log via record_if_changed without an event. Delivery is the adapter's
+            # concern.
             #
             # `<=`, NOT `<`: THE BASELINE IS THE LATEST RECORD AT OR BEFORE THIS AS-OF, so a
             # second pass on the same day does not re-push a move the first already announced. It
@@ -980,9 +982,7 @@ def _run_daily_loop(
             # and "unchanged card -> no page" are one rule. It includes `reconstructed` rows.
             prior = calls_repo.latest_at_or_before(conn, thesis.id, asof)
             evt: TransitionEvent | None = None
-            if prior is not None and (
-                prior.state is not card.state or prior.verdict is not card.verdict
-            ):
+            if push_policy.pushable(prior, card):
                 # The event carries what the Q13 push policy classifies on (grade + armed-name count, off
                 # the two cards) and, enriched FAIL-OPEN inside a SAVEPOINT, the company-level detail and a
                 # quiet push's card-carried reasons (`pipeline/push_policy.py` — the SAVEPOINT-in-the-cron-
@@ -1023,6 +1023,10 @@ def _run_daily_loop(
             )
             if entry is not None:
                 digest.setdefault(thesis.tenant_id, []).append(entry)
+            # leaving Armed, or a de-arm no push named, is never pushed; the digest names the names
+            gone = push_policy.left_entry(conn, thesis, prior, card, evented=evt is not None)
+            if gone is not None:
+                left.setdefault(thesis.tenant_id, []).append(gone)
         except Exception as e:  # noqa: BLE001 — one thesis's call never aborts the cron
             conn.rollback()
             # `recorded` is set before the commit: a commit that raised rolled the row back, so the result
@@ -1041,16 +1045,17 @@ def _run_daily_loop(
             res.transition = committed_evt.label
             _send_transition(ws_notifiers.for_workspace(thesis.tenant_id), committed_evt)
         out.append(res)
-    # O4 (Q13) — ONE quiet digest per pass, after the loop, only when a name newly armed (fail-open: a digest
-    # fault never costs a record or another push). A catch-up / late pass carries N1's label.
-    for workspace_id, entries in digest.items():
+    # O4 (Q13) — ONE quiet digest per pass, after the loop, only when a name newly armed or a thesis left Armed
+    # (fail-open: a digest fault never costs a record or another push). A catch-up / late pass carries N1's label.
+    for workspace_id in dict.fromkeys([*digest, *left]):
         # X5 — its own pass-level leg (the re-arm history read + the push), one digest PER WORKSPACE
         timed("digest")(push_policy.send_digest)(
             conn,
             ws_notifiers.for_workspace(workspace_id),
-            entries,
+            digest.get(workspace_id, []),
             asof=asof,
             timing=_push_timing(asof),
+            left=left.get(workspace_id, []),
         )
     return out
 

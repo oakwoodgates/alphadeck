@@ -1,6 +1,6 @@
 # Volume breakout to call flowchart
 
-> **Verified against code, 2026-12-16.** The 33 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-17.** The 33 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How a volume breakout on one basket member becomes a call, traced from the code: the settled end-of-day bars a detector reads, the three detectors that supply the confirmation key, the convictions it needs on the same name, the risks that withhold or de-arm it, the member call and the card it rolls into, and the record and the push. Read this companion beside the interactive chart, [breakout-to-call.html](./breakout-to-call.html); the owning docs are `docs/CALL_LOGIC.md` and `docs/DETECTORS.md`.
 
@@ -16,11 +16,11 @@ How a volume breakout on one basket member becomes (or does not become) an Armed
 
 - `CallCard` (state, verdict, conviction / confirmation / entry grade, `exit_by`, `arm_until`, `confidence`, `armed_members`, `watch_members`, `missing`, `counter_case`), recomputed on every read by `pipeline.core.assemble_from_pit`.
 - The `calls` log of record: the nightly pass appends one row per as-of; a re-run of the same as-of appends only when the card differs in substance (`calls_repo.record_if_changed`).
-- Pushes: a `TransitionEvent` on a state or verdict move (loud only for `armed` and `upgrade`), and one quiet pass-end digest of names newly armed inside already-armed cards.
+- Pushes: a `TransitionEvent` on a state or verdict move, a newly armed name on an Armed card or an Armed first call (loud only for `armed` and `upgrade`), and one quiet pass-end digest of names newly armed that no loud push listed and of names no longer armed that no push named.
 - Key 2 producers: `volume_breakout` (core or flip, 10-day window), `breakout_52w` (core, 45-day window), `laggard` (flip, 15-day window from the leader's breakout)
 - Key 1 producers: `insider_conviction`, `catalyst_conviction` (platform catalysts and the card's own counting entries), `revenue_acceleration`, `activist_stake`, `corporate_catalyst` (off by default), the `theme_conviction` broadcast
 - What withholds or de-arms: A grade-blind risk scoring at or above `risk_block_severity` (0.7) withholds; a `breakdown_core` / `breakdown_flip` whose `dearm_grade` matches the member's entry grade and fires after its arm de-arms
-- Loudness: Into Armed or an armed -> armed upgrade: loud push. Anything else: logged or a quiet push; a card leaving Armed is record-only
+- Loudness: Into Armed or an armed -> armed upgrade: loud push. Anything else: logged or a quiet push; a card leaving Armed is never pushed, only a digest line
 - Invariants: #1 No lookahead, #3 Deterministic triggers, #4 Timing, not thesis, #6 Explainability, #7 Inverse loudness, #8 Dilution computed once, #13 Pure assembler, #14 Behavior keys on the property
 
 ## Path
@@ -59,7 +59,7 @@ How a volume breakout on one basket member becomes (or does not become) an Armed
   - `CARD_ARMED` Armed: Headline plus Menu: The card carries the headline member's grades, verdict, clocks and setup strength, the ranked armed menu, the watch ...
   - `MANAGING` Managing: An open position overrides the triggers.
   - `RECORD` Nightly Record if Changed: The nightly pass assembles the card without writing, then appends it to `calls` when no row exists for ...
-  - `NOTIFY` Loud Only for a Real Arm: A state or verdict move against the prior record builds a `TransitionEvent`, sent only after the record commits.
+  - `NOTIFY` Loud Only for a Real Arm: A state or verdict move against the prior record, a name newly armed on a card Armed on ...
   - `SCREEN` Board, Decision Queue, Member Rows: The Board and the Decision Queue read the recomputed card: the headline member with a `+N` count, the ...
 
 ## Decisions and guards
@@ -78,16 +78,16 @@ How a volume breakout on one basket member becomes (or does not become) an Armed
 | Verdict | Entry grade and whether any conviction window >= 90 days | `flip_only`, `starter_entry` or `core_entry` | `MEMBER_ARM` |
 | Setup strength caps | One trigger kind; entry grade flip | Capped at 0.80; capped at 0.55; minus 0.10 x each risk kind's top score | `MEMBER_ARM` |
 | State order | Open position; any member actionable; >= 1 live entry trigger | Managing, Armed, Warming, else Incubating | `D_STATE` |
-| Loudness | Into Armed; armed -> armed with grade or name count up and nothing down | Loud `armed` / `upgrade`; other armed moves quiet; non-armed targets record-only | `NOTIFY` |
+| Loudness | Into Armed or an Armed first call; armed -> armed with grade or name count up and nothing down | Loud `armed` / `upgrade`; other armed moves quiet; non-armed targets record-only | `NOTIFY` |
 
 ## Scenarios
 
 1. Volume breaks out, no first key: `IN_BARS -> D_HOLD [no hold] -> VB_SCAN [breakout bar] -> VB_GRADE [vol >= 1.5x, strong close] -> VB_CORE -> D_LIVE [live] -> D_COLOC [one key] -> WATCH -> D_STATE [none actionable] -> CARD_WARM -> RECORD`
-2. First key three weeks ago, breakout tonight: `IN_BARS -> D_HOLD [no hold] -> VB_SCAN [breakout bar] -> VB_GRADE [vol >= 1.5x, strong close] -> VB_CORE -> K1 -> D_LIVE [live] -> D_COLOC [both keys, same name] -> D_VETO [clear] -> D_DEARM [no matching break] -> MEMBER_ARM -> D_STATE [a member actionable] -> CARD_ARMED [read path] -> RECORD [state or verdict moved] -> NOTIFY -> SCREEN`
+2. First key three weeks ago, breakout tonight: `IN_BARS -> D_HOLD [no hold] -> VB_SCAN [breakout bar] -> VB_GRADE [vol >= 1.5x, strong close] -> VB_CORE -> K1 -> D_LIVE [live] -> D_COLOC [both keys, same name] -> D_VETO [clear] -> D_DEARM [no matching break] -> MEMBER_ARM -> D_STATE [a member actionable] -> CARD_ARMED [read path] -> RECORD [an event] -> NOTIFY -> SCREEN`
 3. Breakout fires but the risk veto holds: `IN_BARS -> D_HOLD [no hold] -> VB_SCAN [breakout bar] -> VB_GRADE [vol >= 1.5x, strong close] -> VB_CORE -> K1 -> D_LIVE [live] -> D_COLOC [both keys, same name] -> RISK_GB [score >= 0.7?] -> D_VETO [withhold] -> WITHHELD -> D_STATE [none actionable] -> CARD_WARM -> RECORD`
 4. An armed name breaks down: `IN_BARS [same bars] -> D_HOLD [no hold] -> VB_SCAN [breakout bar] -> VB_GRADE [momentum-only or weak close] -> VB_FLIP -> K1 -> D_LIVE [live] -> D_COLOC [both keys, same name] -> D_VETO [clear] -> BREAKDOWN [dearm_grade] -> D_DEARM [de-arm] -> DEARMED -> D_STATE [none actionable] -> CARD_WARM -> RECORD`
-5. Core conviction, momentum-only breakout: `IN_BARS -> D_HOLD [no hold] -> VB_SCAN [breakout bar] -> VB_GRADE [momentum-only or weak close] -> VB_FLIP -> K1 -> D_LIVE [live] -> D_COLOC [both keys, same name] -> D_VETO [clear] -> D_DEARM [no matching break] -> MEMBER_ARM -> D_STATE [a member actionable] -> CARD_ARMED -> RECORD [state or verdict moved] -> NOTIFY`
-6. A laggard with its own conviction: `IN_BARS -> D_HOLD [no hold] -> VB_SCAN [breakout bar] -> VB_GRADE [momentum-only or weak close] -> VB_FLIP [any breakout leads] -> LAG -> K1 -> D_LIVE [live] -> D_COLOC [both keys, same name] -> D_VETO [clear] -> D_DEARM [no matching break] -> MEMBER_ARM -> D_STATE [a member actionable] -> CARD_ARMED -> RECORD [state or verdict moved] -> NOTIFY`
+5. Core conviction, momentum-only breakout: `IN_BARS -> D_HOLD [no hold] -> VB_SCAN [breakout bar] -> VB_GRADE [momentum-only or weak close] -> VB_FLIP -> K1 -> D_LIVE [live] -> D_COLOC [both keys, same name] -> D_VETO [clear] -> D_DEARM [no matching break] -> MEMBER_ARM -> D_STATE [a member actionable] -> CARD_ARMED -> RECORD [an event] -> NOTIFY`
+6. A laggard with its own conviction: `IN_BARS -> D_HOLD [no hold] -> VB_SCAN [breakout bar] -> VB_GRADE [momentum-only or weak close] -> VB_FLIP [any breakout leads] -> LAG -> K1 -> D_LIVE [live] -> D_COLOC [both keys, same name] -> D_VETO [clear] -> D_DEARM [no matching break] -> MEMBER_ARM -> D_STATE [a member actionable] -> CARD_ARMED -> RECORD [an event] -> NOTIFY`
 7. A split-shaped jump is held: `IN_BARS -> D_HOLD [held] -> HELD [pre-step bars] -> VB_SCAN [no] -> VB_NONE`
 8. A breakout ages out: `IN_BARS -> D_HOLD [no hold] -> VB_SCAN [breakout bar] -> VB_GRADE [momentum-only or weak close] -> VB_FLIP -> D_LIVE [window over] -> LAPSED`
 
@@ -168,7 +168,7 @@ How a volume breakout on one basket member becomes (or does not become) an Armed
 - The laggard treats any `technical_breakout`, the 52-week one included, as the leader, and anchors on the freshest leader date across the basket; a laggard anchored on a breakout older than 15 days is emitted and then dropped by the live filter.
 - A member with both keys that a risk withholds or a breakdown de-arms is in neither `armed_members` nor `watch_members`; it is visible only through `triggers_fired`, `risk_signals` and `missing[]`.
 - The dilution veto reads `fact_dilution`, which only the demo seed writes; no nightly leg parses converts, so on prod the veto that can fire is the 8-K item 4.02 or 1.03 one.
-- A card leaving Armed (a lapse, a withhold, a de-arm of its last armed name) is record-only: logged, never pushed.
+- A card leaving Armed (a lapse, a withhold, a de-arm of its last armed name) is never pushed; it reaches the user as a line in the quiet digest.
 - Windows count calendar days, so the sessions an 8-day breakout's 10-day window gives depend on the fire weekday; the session-count dials that would change that are dormant.
 - `missing[]` names the absent second key as "Volume-confirmed breakout" even though a laggard or a momentum-only breakout also turns it.
 

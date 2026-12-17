@@ -1,6 +1,6 @@
 # Product map
 
-> **Verified against code, 2026-12-16.** The 40 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-17.** The 40 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 Read this first. It is the whole product in the order data moves, one line per box, each naming the chart that owns its detail. Read the map, then the stage chart a box names, then a filing type's chart. Each stage says who starts it and which stores it reads and writes. The interactive map is [product-map.html](./product-map.html); the hub is [index.html](./index.html).
 
