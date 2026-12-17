@@ -10,12 +10,12 @@ owner docs; history lives in git and `backend/domain/rule_log.py`. An idea nobod
 > No dial has been fitted to outcomes. Defaults are priors; the one tuning pass changed nothing; pre-registered
 > backtests promoted nothing; the forward record has accrued since 2026-07-10. The nightly pass feeding itself is
 > a data loop, not forward validation. Setup strength (wire field `confidence`) is experimental and not a
-> probability until matured Scoreboard outcomes support calibration. The Scoreboard's `n >= 5` gate only stops a
+> probability until matured Scoreboard outcomes support calibration. The Scoreboard's `n >= 10` gate only stops a
 > tiny sample being over-read; passing it is not evidence.
 
 The verdict of each pass is in `docs/archive/BACKTEST_PASSES.md`. How a dial may change:
 [CALL_LOGIC](CALL_LOGIC.md), "Changing a rule or a dial". The gate: [SCOREBOARD](SCOREBOARD.md), "Setup strength
-and the n >= 5 gate". Other docs link here and do not restate it.
+and the n >= 10 gate". Other docs link here and do not restate it.
 
 ## Open decision
 

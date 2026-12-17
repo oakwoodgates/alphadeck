@@ -1,10 +1,10 @@
 # Scoreboard and Track Record flowchart
 
-> **Verified against code, 2026-12-16.** The 21 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-17.** The 23 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
-How the platform scores itself, traced from the code: which edition a read serves, which rows of the `calls` log count, how the record is cut into arm episodes, how each is scored and flagged, which episodes enter the seven metrics behind the n >= 5 gate, how a user's decisions and overrides ride beside them, and how the Track Record slices the same episodes by market-cap tier. Read this companion beside the interactive chart, [scoreboard.html](./scoreboard.html); the owning docs are `docs/SCOREBOARD.md` and `docs/dashboards/track-record.md`.
+How the platform scores itself, traced from the code: which edition a read serves, which rows of the `calls` log count, how the record is cut into arm episodes, how each is scored and flagged, which episodes enter the seven metrics behind the n >= 10 gate, how a user's decisions and overrides ride beside them, and how the Track Record slices the same episodes by market-cap tier. Read this companion beside the interactive chart, [scoreboard.html](./scoreboard.html); the owning docs are `docs/SCOREBOARD.md` and `docs/dashboards/track-record.md`.
 
-In one line: the Scoreboard scores what the platform said, never a recompute; an episode is one company's armed run scored to its own `exit_by` on prices capped at the as-of; only matured, uncensored, clean episodes shape a number, and below five the number is withheld.
+In one line: the Scoreboard scores what the platform said, never a recompute; an episode is one company's armed run scored to its own `exit_by` on prices capped at the as-of; only matured, uncensored, clean episodes shape a number, a return metric is read against IWM, and below ten the number is withheld.
 
 Upstream, [record-and-push.md](./record-and-push.md) covers how a `calls` row and a decision row are written. A stored edition, the other source a read can serve, is [editions.md](./editions.md).
 
@@ -12,7 +12,7 @@ This is the overview. Each step's full detail, the fields extracted and every br
 
 ## Overview
 
-How the platform scores itself, computed on every read and never stored. `GET /scoreboard` picks one edition: Edition 0 is the `calls` log (what the platform said), a stored Edition N is a frozen re-run (the `editions` chart). For Edition 0 it drops reconstructed rows always and late rows under the late policy, keeps the final card per thesis-night, and cuts the timeline into arm episodes: one company's contiguous run in `armed_members`. Each episode is scored over its own horizon, from the first close on or after the arm date to the last bar on or before `exit_by`, on prices capped at the as-of. Only matured, uncensored, clean-ingest episodes with a price result feed the seven claim-tied metrics, and each metric reports `insufficient_n` below five. The user's decision log rides beside the episodes it answered. The Track Record dashboard reads the same episodes and slices what the tape did after each arm by market-cap tier at the event, at 5, 10, 20 and 60 sessions and `exit_by`, against IWM and SPY, with n and how often it held; a cell under ten is too small to read. Neither read computes a null baseline: the random-draw nulls belong to the backtest.
+How the platform scores itself, computed on every read and never stored. `GET /scoreboard` picks one edition: Edition 0 is the `calls` log (what the platform said), a stored Edition N is a frozen re-run (the `editions` chart). For Edition 0 it drops reconstructed rows always and late rows under the late policy, keeps the final card per thesis-night, and cuts the timeline into arm episodes: one company's contiguous run in `armed_members`. Each episode is scored over its own horizon, from the first close on or after the arm date to the last bar on or before `exit_by`, on prices capped at the as-of. Only matured, uncensored, clean-ingest episodes with a price result feed the seven claim-tied metrics, and each metric reports `insufficient_n` below ten, the Track Record's cutoff. Each metric states its comparison: the three return metrics carry the Track Record's cell against IWM over the same dates, the other four compare the record with itself. The user's decision log rides beside the episodes it answered. The Track Record dashboard reads the same episodes and slices what the tape did after each arm by market-cap tier at the event, at 5, 10, 20 and 60 sessions and `exit_by`, against IWM and SPY, with n and how often it held; a cell under ten is too small to read. Neither read computes a null baseline: the random-draw nulls belong to the backtest.
 
 - `ScoreboardResponse`: one `ThesisRecord` per thesis (archived included by default) with its scored episodes, their flags, evidence and the user's operator slot, the off-record spans, and a summary: counts, the seven metrics with n and `insufficient_n`, the banner, the maturity countdown, the reconstructed and late nights, the record's freshness and the edition served.
 - `GET /dashboards/track-record`: one row per episode with its cap and liquidity at the event and both entry rules' horizon spans, the left-out counts, and the opening table (next-session entry, excess over IWM, by cap tier, unpinned, then pooled last).
@@ -52,16 +52,16 @@ How the platform scores itself, computed on every read and never stored. `GET /s
   - `SCORE` score_episode over [arm_date, exit_by]: `forward_return` is the window's last close over the entry close.
   - `INSUFF` insufficient_prices: The episode stays on the ledger with no return, worded as awaiting a bar or as a window ...
   - `STATUS` ScoredEpisode: The episode, its outcome (inked or on read) and its flags, plus the evidence and the operator slot.
-- **5. Eligibility, Metrics and the n >= 5 Gate** (scoreboard/assemble.py::assemble_scoreboard · replay/metrics.py::compute_metrics · MIN_N)
+- **5. Eligibility, Metrics and the n >= 10 Gate** (scoreboard/assemble.py::assemble_scoreboard · replay/metrics.py::compute_metrics · scoreboard/comparison.py · MIN_N)
   - `D_ELIG` Matured, Uncensored, Clean?: Only an episode whose own `exit_by` has passed can shape a number, so a running return never drifts ...
   - `LEDGER` Not Yet Matured, Censored or Flagged: These rows still carry their running return and badges.
   - `WITHHELD` Withheld-Arm Counterfactual: For a thesis with one member, the move over each warming-with-conviction run the gate withheld: first close on ...
   - `METRICS` compute_metrics: Arm-timing forward return; early-vs-armed delta (warm return minus arm return); grade calibration (core median vs flip median); name-selection ...
   - `NONULL` No Null Baseline: Neither the Scoreboard nor the Track Record draws a null: the timing null (random entry sessions) and the ...
   - `SUMMARY` ScoreboardSummary: The banner names when the record began and how many episodes are eligible. `next_maturity`, `n_maturing_30d` and `projected_min_n_date` turn ...
-  - `D_GATE` n Below MIN_N?: Every metric carries its `n` and `insufficient_n`; below five the page withholds the number.
+  - `D_GATE` n Below MIN_N?: Every metric carries its `n` and `insufficient_n`; below ten the page withholds the number.
   - `INSUFF_N` An Instrument, Not a Claim: The metric still ships with its n and summary on the wire.
-  - `SHOWN` The Metric, With Its n: Shown with the claim it tests, its n and its detail rows.
+  - `SHOWN` The Metric, With Its n and Comparison: Shown with the claim it tests, its n and its detail rows, and a line saying what it ...
 - **6. The User's Decisions and Overrides** (scoreboard/decisions.py::spans_and_passes · attach_operator_track · _priced)
   - `DLOG` operator_decision: Each row carries the action, `decision_date`, company (or none for the thesis), shares, price, reason, `voids`, and the ...
   - `SPANS` Spans and Passes: Voided rows are left out of all math and counted; rows dated after the as-of are ignored.
@@ -92,7 +92,7 @@ How the platform scores itself, computed on every read and never stored. `GET /s
 | Ingest flagged | Partial ingest on the arm row, arm in FREEZE_WINDOW, or a cited Form 4 disclosed > THAW_LAG_DAYS late | Badge; ledger only | `PROV` |
 | Ink | Edition only: matured ink once exit_by <= asof; running_at_close from its night | Frozen outcome, else score on read | `D_INK` |
 | Eligible | matured and not censored_start and not ingest_flagged, with a price result | Into the seven metrics | `D_ELIG` |
-| The n >= 5 gate | n < MIN_N; calibration needs MIN_N in core and in flip | insufficient_n: number withheld | `D_GATE` |
+| The n >= 10 gate | n < MIN_N; calibration needs MIN_N in core and in flip | insufficient_n: number withheld | `D_GATE` |
 | Operator slot | Earliest take inside an episode's window on the same company; else a pass inside it (thesis-level pass: the headline) | took / passed / null; else an off-record span | `D_MATCH` |
 | Override | Off-record span whose take stance was neither armed nor managing | override true; counted in n_overrides | `OFFREC` |
 | Left out | Flagged price; stopped feed on a trading company; censored; ingest flag | Counted, not in any cell | `D_LEFTOUT` |
@@ -100,7 +100,7 @@ How the platform scores itself, computed on every read and never stored. `GET /s
 
 ## Scenarios
 
-1. A clean arm matures on the record: `IN_READ -> D_EDITION [Edition 0] -> REC_SRC -> CALLS -> D_RECON [honest] -> D_LATE [kept] -> WINNER [ascending snapshots] -> EPIS [Edition 0] -> PROV -> D_CENSOR [every episode is scored] -> D_INK [score on read] -> SCORE -> STATUS -> D_ELIG [eligible] -> METRICS -> D_GATE [n < 5] -> INSUFF_N`
+1. A clean arm matures on the record: `IN_READ -> D_EDITION [Edition 0] -> REC_SRC -> CALLS -> D_RECON [honest] -> D_LATE [kept] -> WINNER [ascending snapshots] -> EPIS [Edition 0] -> PROV -> D_CENSOR [every episode is scored] -> D_INK [score on read] -> SCORE -> STATUS -> D_ELIG [eligible] -> METRICS -> D_GATE [n < 10] -> INSUFF_N`
 2. A night recorded only after the host woke: `IN_READ -> D_EDITION [Edition 0] -> REC_SRC -> CALLS -> D_RECON [honest] -> D_LATE [yes] -> LATE_SKIP`
 3. Reading a stored edition with an inked score: `IN_READ -> D_EDITION [Edition N] -> ED_SRC -> PAGES -> EPIS -> D_CENSOR [every episode is scored] -> D_INK [inked] -> INKED -> STATUS -> D_ELIG [eligible] -> METRICS`
 4. Already armed on the record's first card: `EPIS -> D_CENSOR [yes] -> CENSORED [censored_start] -> D_ELIG [no] -> LEDGER`
@@ -122,10 +122,12 @@ How the platform scores itself, computed on every read and never stored. `GET /s
 | Provenance flags and the run-identity caption | `backend/scoreboard/provenance.py` | `derive_episode_provenance, thaw_lags, run_identity_note, FREEZE_WINDOW, THAW_LAG_DAYS` | `PROV` |
 | Scoring and realized prices | `backend/replay/scoring.py, backend/scoreboard/prices.py` | `score_episode, PgRealizedPrices, market_tape_edge` | `SCORE` |
 | Eligibility, banner, countdown | `backend/scoreboard/assemble.py` | `assemble_scoreboard, _censor_leading_warming` | `D_ELIG` |
-| The metric set and the gate | `backend/replay/metrics.py` | `compute_metrics, MIN_N, MetricResult, _withheld_arm, _calibration, _false_arm, _name_selection` | `METRICS` |
+| The metric set and the gate | `backend/replay/metrics.py` | `compute_metrics, MetricResult, scored_outcomes, judged_outcomes, _withheld_arm, _calibration, _false_arm, _name_selection` | `METRICS` |
+| Each metric's comparison | `backend/scoreboard/comparison.py` | `COMPARISON, comparisons, read_iwm, vs_iwm` | `SHOWN` |
 | The operator track | `backend/scoreboard/decisions.py` | `spans_and_passes, attach_operator_track, _priced` | `D_MATCH` |
 | Edition pages and ink reads | `backend/repositories/editions_repo.py` | `newest, get_by_number, pages_for_theses, outcomes_by_thesis, entries_by_thesis` | `PAGES` |
-| Track Record compute | `backend/dashboards/track_record.py` | `SESSION_HORIZONS, BENCHMARKS, MIN_N, entry_index, session_span, exit_by_span, event_cap, event_adv, liquidity_band, left_out_of, cell_stats, table_rows` | `TR_CELL` |
+| Track Record compute | `backend/dashboards/track_record.py` | `SESSION_HORIZONS, BENCHMARKS, entry_index, session_span, exit_by_span, event_cap, event_adv, liquidity_band, left_out_of, table_rows` | `TR_CELL` |
+| The comparison cell both pages share | `backend/scoreboard/cells.py` | `MIN_N, Benchmarks, cell_stats, excess, quantile` | `TR_CELL` |
 | Track Record route | `backend/app/routers/dashboards/track_record.py` | `track_record, read_record` | `TR_IN` |
 | The cap bands | `backend/domain/market_cap.py` | `CapTier, cap_tier` | `TR_CAP` |
 | The backtest's null draws (not this read) | `backend/backtest/nulls.py` | `draw_nulls` | `NONULL` |
@@ -151,11 +153,10 @@ How the platform scores itself, computed on every read and never stored. `GET /s
 
 ## Known limits
 
-- The Scoreboard's forward return has no comparison and neither read computes a null baseline; the Track Record compares IWM and SPY only, and the random-draw nulls exist only in a backtest.
+- Neither read computes a null baseline: the Scoreboard compares its return metrics against IWM only, the Track Record against IWM and SPY, and the random-draw nulls exist only in a backtest.
 - The withheld-arm metric's warming-run timelines are not provenance-filtered.
 - A take with no company never fills an episode's slot: it always rides off-record, unpriced.
 - `n_overrides` counts only off-record spans; a take inside an armed window is never an override, whatever stance its row carries.
-- The Scoreboard's gate is n >= 5 and the Track Record's is n >= 10: the two pages withhold at different sizes.
 - Edition 0's descriptor dates its first night with `calls_repo.record_first`, which counts reconstructed rows, while `GET /record/start` and the banner's `record_began` count honest rows only.
 - A night recorded only late reads as a gap here and as covered on the Admin page, by design.
 

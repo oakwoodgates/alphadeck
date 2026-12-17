@@ -1665,6 +1665,7 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .sb-metric { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
 .sb-mname { font-size: 9px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--txt-3); }
 .sb-mval { font-family: var(--mono); font-size: 11px; color: var(--txt); margin-top: 2px; }
+.sb-mcmp { font-family: var(--mono); font-size: 10px; color: var(--txt-3); margin-top: 2px; }
 .sb-gated { font-family: var(--mono); font-size: 10px; color: var(--txt-4); }
 /* the maturity-horizon countdown (2e) — the quiet line beside the metrics gate, same muted mono */
 .sb-horizon { font-family: var(--mono); font-size: 10px; color: var(--txt-4); cursor: help; }

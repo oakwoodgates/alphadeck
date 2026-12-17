@@ -21,7 +21,7 @@ horizon, comparison, n and how often it held. Rule 6: what happened, never that 
 
 | Piece | Where |
 |---|---|
-| Compute | `backend/dashboards/track_record.py` |
+| Compute | `backend/dashboards/track_record.py`; the cell and `MIN_N`: `backend/scoreboard/cells.py` |
 | Route | `GET /dashboards/track-record` (`edition`, `include_late`) |
 | Shared readers | `market_cap`, `baskets` price flags, `scoreboard_records` |
 | Cache key | `(edition number, not exclude_late, clock)`; the warm-up names no edition |
@@ -49,6 +49,7 @@ Bars, share counts and flags read on the public clock (`serve_view`). An unmatur
   (`shares_at_event`), else unpinned: counted, never guessed. Why: a later filing is lookahead.
 - Liquidity: 20-session mean close times volume before `arm_date` (`LIQUIDITY_BANDS`); under 20 bars is unpinned.
 - `cell_stats` and its `recordView.ts` mirror run the same vectors (the page re-tables with no request).
+- The Scoreboard reuses `MIN_N` and `cell_stats` ([SCOREBOARD](../SCOREBOARD.md), "Comparison").
 
 ## Known limits
 

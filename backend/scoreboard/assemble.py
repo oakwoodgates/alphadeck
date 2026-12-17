@@ -7,10 +7,12 @@ import psycopg
 
 from domain.enums import State
 from domain.scopes import DATA_TENANT_ID, WorkspaceScope
-from replay.metrics import MIN_N, compute_metrics
+from replay.metrics import compute_metrics
 from replay.schema import CallSnapshot
 from repositories import calls_repo
 from repositories.editions_repo import Edition
+from scoreboard.cells import MIN_N
+from scoreboard.comparison import comparisons
 from scoreboard.late import late_nights
 from scoreboard.prices import PgRealizedPrices
 from scoreboard.record import scoreboard_records
@@ -152,7 +154,9 @@ def assemble_scoreboard(
         timeline=trimmed,
         realized=_RoutedPrices(conn, sid_tenant, asof, known_at, reader=prices),
         single_name_security=single_name,
+        min_n=MIN_N,
     )
+    vs_iwm = comparisons(conn, prices, eligible, metrics.metrics)
     record_began = min(
         (t.first_call_asof for t in result.theses if t.first_call_asof), default=None
     )
@@ -193,6 +197,7 @@ def assemble_scoreboard(
             n_eligible=len(eligible),
             record_began=record_began,
             metrics=metrics.metrics,
+            vs_iwm=vs_iwm,
             next_maturity=future[0] if future else None,
             n_maturing_30d=sum(1 for d in future if d <= asof + timedelta(days=30)),
             projected_min_n_date=candidates[need - 1] if 0 < need <= len(candidates) else None,
@@ -212,6 +217,7 @@ def assemble_scoreboard(
         n_eligible=len(eligible),
         record_began=record_began,
         metrics=metrics.metrics,
+        vs_iwm=vs_iwm,
         next_maturity=future[0] if future else None,
         n_maturing_30d=sum(1 for d in future if d <= asof + timedelta(days=30)),
         projected_min_n_date=candidates[need - 1] if 0 < need <= len(candidates) else None,

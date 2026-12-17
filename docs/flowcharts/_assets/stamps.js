@@ -57,7 +57,7 @@ window.FLOWCHART_STAMPS = {
   },
   "form-nport": {
     "state": "verified",
-    "date": "2026-12-16",
+    "date": "2026-12-17",
     "count": 19,
     "changed": []
   },
@@ -81,7 +81,7 @@ window.FLOWCHART_STAMPS = {
   },
   "periodic-filings": {
     "state": "verified",
-    "date": "2026-12-16",
+    "date": "2026-12-17",
     "count": 57,
     "changed": []
   },
@@ -117,8 +117,8 @@ window.FLOWCHART_STAMPS = {
   },
   "scoreboard": {
     "state": "verified",
-    "date": "2026-12-16",
-    "count": 21,
+    "date": "2026-12-17",
+    "count": 23,
     "changed": []
   },
   "sec-efts": {

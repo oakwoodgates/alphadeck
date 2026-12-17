@@ -294,6 +294,18 @@ export function metricHeadline(m: ScoreboardMetricOut): string {
   return `${pick} ${text} · n=${m.n}`;
 }
 
+/** What a shown metric is compared against, one quiet line. A return metric reads its cell against
+ *  IWM (the Track Record's calculation, server-side); a cell under min_n prints its n only, and a
+ *  metric that compares the record with itself names what against what. */
+export function metricComparison(m: ScoreboardMetricOut, minN: number): string {
+  const c = m.vs_iwm;
+  if (!c) return m.comparison;
+  const missing = c.no_comparison > 0 ? ` · ${c.no_comparison} without an IWM bar` : "";
+  if (c.n === 0) return `vs IWM: no IWM bar for these dates${missing}`;
+  if (c.too_small) return `vs IWM: n=${c.n} is under ${minN}, too small to read${missing}`;
+  return `vs IWM median ${fmtReturn(c.median).text} · beat IWM ${c.held} of ${c.n}${missing}`;
+}
+
 /** The thesis group's hint line: record span, plus any OPEN warming-with-conviction run — an
  *  accruing withheld window is worth a quiet mark whether or not episodes already exist
  *  (mockup proposal ⑩, operator-approved). */

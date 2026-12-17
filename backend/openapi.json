@@ -56920,6 +56920,107 @@
         "title": "SavedRunSummary",
         "description": "One saved draft-run artifact's summary for the run-loader picker (the cheap label fields \u2014 never the\ndraft itself; the detail endpoint returns the inner ``ChainDraftOut``). RUN metadata only: no score, no\nnumber (#3). ``run_id`` is the artifact's filename stem (the detail-endpoint path segment)."
       },
+      "ScoreboardCellOut": {
+        "properties": {
+          "n": {
+            "type": "integer",
+            "title": "N"
+          },
+          "held": {
+            "type": "integer",
+            "title": "Held"
+          },
+          "hit_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hit Rate"
+          },
+          "median": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median"
+          },
+          "q1": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q1"
+          },
+          "q3": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q3"
+          },
+          "name_median": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Median"
+          },
+          "bench_median": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bench Median"
+          },
+          "no_comparison": {
+            "type": "integer",
+            "title": "No Comparison"
+          },
+          "too_small": {
+            "type": "boolean",
+            "title": "Too Small"
+          }
+        },
+        "type": "object",
+        "required": [
+          "n",
+          "held",
+          "hit_rate",
+          "median",
+          "q1",
+          "q3",
+          "name_median",
+          "bench_median",
+          "no_comparison",
+          "too_small"
+        ],
+        "title": "ScoreboardCellOut",
+        "description": "A metric's cell against IWM (``scoreboard.cells.CellStats``, the Track Record's arithmetic): n, how\nmany beat IWM (``held``) and the hit rate, the median and quartiles of the excess, the medians of the\nnames' and IWM's raw returns, ``no_comparison`` = spans IWM had no bar for. ``too_small`` = n is under\n``min_n``: read nothing from it."
+      },
       "ScoreboardEditionDiffResponse": {
         "properties": {
           "before": {
@@ -57715,6 +57816,21 @@
             "type": "string",
             "title": "Note",
             "default": ""
+          },
+          "comparison": {
+            "type": "string",
+            "title": "Comparison",
+            "default": ""
+          },
+          "vs_iwm": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScoreboardCellOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -57725,7 +57841,7 @@
           "insufficient_n"
         ],
         "title": "ScoreboardMetricOut",
-        "description": "One claim-tied metric (the replay set, computed over eligible live outcomes). ``claim``\nnames which system claim it tests \u2014 never a generic hit-rate; below ``n``/``insufficient_n``\nthe summary must not be read as a claim (the FE renders it quiet)."
+        "description": "One claim-tied metric over eligible outcomes. ``claim`` names the system claim it tests; with\n``insufficient_n`` the summary is not a claim (the page hides it). ``comparison`` says what the\nnumber is compared against; ``vs_iwm`` is the Track Record's cell against IWM for a return\nmetric, ``null`` otherwise and on a backtest."
       },
       "ScoreboardPriceWindowOut": {
         "properties": {

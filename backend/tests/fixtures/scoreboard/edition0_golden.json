@@ -2,7 +2,7 @@
  "default": {
   "asof": "2026-07-31",
   "summary": {
-   "banner": "FORWARD RECORD, NOT A CLAIM \u2014 record began 2026-05-29; 4 episodes eligible for metrics (matured + non-censored + clean-ingest; gate n<5); open, immature, censored, and ingest-flagged episodes are ledger-only.",
+   "banner": "FORWARD RECORD, NOT A CLAIM \u2014 record began 2026-05-29; 4 episodes eligible for metrics (matured + non-censored + clean-ingest; gate n<10); open, immature, censored, and ingest-flagged episodes are ledger-only.",
    "days_behind": 11,
    "expected_asof": "2026-07-31",
    "late_nights": [
@@ -21,6 +21,7 @@
    "metrics": [
     {
      "claim": "timing (the flaw patched): the realized return over the hold window from when it armed",
+     "comparison": "minus IWM over the same entry and exit dates",
      "detail": [],
      "insufficient_n": true,
      "n": 4,
@@ -31,10 +32,23 @@
       "mean": 0.015,
       "median": 0.015,
       "min": -0.02
+     },
+     "vs_iwm": {
+      "bench_median": null,
+      "held": 0,
+      "hit_rate": null,
+      "median": null,
+      "n": 0,
+      "name_median": null,
+      "no_comparison": 4,
+      "q1": null,
+      "q3": null,
+      "too_small": false
      }
     },
     {
      "claim": "preserve the edge: how much of the move already visible at the WARM the arm-timing wait gave up",
+     "comparison": "relative: the warm entry against the arm entry, to the same exit",
      "detail": [],
      "insufficient_n": true,
      "n": 1,
@@ -45,10 +59,12 @@
       "mean": 0.0,
       "median": 0.0,
       "min": 0.0
-     }
+     },
+     "vs_iwm": null
     },
     {
      "claim": "timing-quality discrimination: do higher-grade arms track better realized outcomes (monotonic)?",
+     "comparison": "relative: core-grade arms against flip-grade arms",
      "detail": [
       {
        "entry_grade": "core",
@@ -62,15 +78,17 @@
      "insufficient_n": true,
      "n": 4,
      "name": "grade_confidence_calibration",
-     "note": "calibration needs >= MIN_N per grade bucket; at seed N read the per-bucket n, not the medians.",
+     "note": "calibration needs >= 10 per grade bucket; at seed N read the per-bucket n, not the medians.",
      "summary": {
       "core_median": 0.015,
       "flip_median": null,
       "monotonic": 0.0
-     }
+     },
+     "vs_iwm": null
     },
     {
      "claim": "name-selection (the flaw patched): did the ranked headline outperform the rest of the basket?",
+     "comparison": "relative: the headline against the rest of its basket",
      "detail": [],
      "insufficient_n": true,
      "n": 0,
@@ -78,10 +96,12 @@
      "note": "relative (isolates selection from theme beta); on the seed this is ~1 theme decision \u2014 a case, not a rate.",
      "summary": {
       "median_lift": null
-     }
+     },
+     "vs_iwm": null
     },
     {
      "claim": "timing precision: arms whose realized hold-window return was adverse (the gate firing wrongly)",
+     "comparison": "minus IWM over the same entry and exit dates",
      "detail": [],
      "insufficient_n": true,
      "n": 4,
@@ -91,10 +111,23 @@
       "adverse": 2.0,
       "rate": 0.5,
       "total": 4.0
+     },
+     "vs_iwm": {
+      "bench_median": null,
+      "held": 0,
+      "hit_rate": null,
+      "median": null,
+      "n": 0,
+      "name_median": null,
+      "no_comparison": 4,
+      "q1": null,
+      "q3": null,
+      "too_small": false
      }
     },
     {
      "claim": "timing's false-negative side: the move during windows the gate WITHHELD (a gate that never fires is useless)",
+     "comparison": "minus IWM over the same entry and exit dates",
      "detail": [],
      "insufficient_n": true,
      "n": 0,
@@ -105,10 +138,23 @@
       "mean": null,
       "median": null,
       "min": null
+     },
+     "vs_iwm": {
+      "bench_median": null,
+      "held": 0,
+      "hit_rate": null,
+      "median": null,
+      "n": 0,
+      "name_median": null,
+      "no_comparison": 0,
+      "q1": null,
+      "q3": null,
+      "too_small": false
      }
     },
     {
      "claim": "timing (the exit side): does the edge persist to exit_by, or decay earlier? (the liveness dials)",
+     "comparison": "relative: the exit against the window's own peak",
      "detail": [],
      "insufficient_n": true,
      "n": 4,
@@ -117,10 +163,11 @@
      "summary": {
       "median_days_exit_after_peak": 1.0,
       "median_return_given_up": 0.005
-     }
+     },
+     "vs_iwm": null
     }
    ],
-   "min_n": 5,
+   "min_n": 10,
    "n_censored": 0,
    "n_eligible": 4,
    "n_episodes": 7,
@@ -822,7 +869,7 @@
  "include_late": {
   "asof": "2026-07-31",
   "summary": {
-   "banner": "FORWARD RECORD, NOT A CLAIM \u2014 record began 2026-05-29; 4 episodes eligible for metrics (matured + non-censored + clean-ingest; gate n<5); open, immature, censored, and ingest-flagged episodes are ledger-only.",
+   "banner": "FORWARD RECORD, NOT A CLAIM \u2014 record began 2026-05-29; 4 episodes eligible for metrics (matured + non-censored + clean-ingest; gate n<10); open, immature, censored, and ingest-flagged episodes are ledger-only.",
    "days_behind": 11,
    "expected_asof": "2026-07-31",
    "late_nights": [
@@ -841,6 +888,7 @@
    "metrics": [
     {
      "claim": "timing (the flaw patched): the realized return over the hold window from when it armed",
+     "comparison": "minus IWM over the same entry and exit dates",
      "detail": [],
      "insufficient_n": true,
      "n": 4,
@@ -851,10 +899,23 @@
       "mean": 0.015,
       "median": 0.015,
       "min": -0.02
+     },
+     "vs_iwm": {
+      "bench_median": null,
+      "held": 0,
+      "hit_rate": null,
+      "median": null,
+      "n": 0,
+      "name_median": null,
+      "no_comparison": 4,
+      "q1": null,
+      "q3": null,
+      "too_small": false
      }
     },
     {
      "claim": "preserve the edge: how much of the move already visible at the WARM the arm-timing wait gave up",
+     "comparison": "relative: the warm entry against the arm entry, to the same exit",
      "detail": [],
      "insufficient_n": true,
      "n": 1,
@@ -865,10 +926,12 @@
       "mean": 0.0,
       "median": 0.0,
       "min": 0.0
-     }
+     },
+     "vs_iwm": null
     },
     {
      "claim": "timing-quality discrimination: do higher-grade arms track better realized outcomes (monotonic)?",
+     "comparison": "relative: core-grade arms against flip-grade arms",
      "detail": [
       {
        "entry_grade": "core",
@@ -882,15 +945,17 @@
      "insufficient_n": true,
      "n": 4,
      "name": "grade_confidence_calibration",
-     "note": "calibration needs >= MIN_N per grade bucket; at seed N read the per-bucket n, not the medians.",
+     "note": "calibration needs >= 10 per grade bucket; at seed N read the per-bucket n, not the medians.",
      "summary": {
       "core_median": 0.015,
       "flip_median": null,
       "monotonic": 0.0
-     }
+     },
+     "vs_iwm": null
     },
     {
      "claim": "name-selection (the flaw patched): did the ranked headline outperform the rest of the basket?",
+     "comparison": "relative: the headline against the rest of its basket",
      "detail": [],
      "insufficient_n": true,
      "n": 0,
@@ -898,10 +963,12 @@
      "note": "relative (isolates selection from theme beta); on the seed this is ~1 theme decision \u2014 a case, not a rate.",
      "summary": {
       "median_lift": null
-     }
+     },
+     "vs_iwm": null
     },
     {
      "claim": "timing precision: arms whose realized hold-window return was adverse (the gate firing wrongly)",
+     "comparison": "minus IWM over the same entry and exit dates",
      "detail": [],
      "insufficient_n": true,
      "n": 4,
@@ -911,10 +978,23 @@
       "adverse": 2.0,
       "rate": 0.5,
       "total": 4.0
+     },
+     "vs_iwm": {
+      "bench_median": null,
+      "held": 0,
+      "hit_rate": null,
+      "median": null,
+      "n": 0,
+      "name_median": null,
+      "no_comparison": 4,
+      "q1": null,
+      "q3": null,
+      "too_small": false
      }
     },
     {
      "claim": "timing's false-negative side: the move during windows the gate WITHHELD (a gate that never fires is useless)",
+     "comparison": "minus IWM over the same entry and exit dates",
      "detail": [],
      "insufficient_n": true,
      "n": 0,
@@ -925,10 +1005,23 @@
       "mean": null,
       "median": null,
       "min": null
+     },
+     "vs_iwm": {
+      "bench_median": null,
+      "held": 0,
+      "hit_rate": null,
+      "median": null,
+      "n": 0,
+      "name_median": null,
+      "no_comparison": 0,
+      "q1": null,
+      "q3": null,
+      "too_small": false
      }
     },
     {
      "claim": "timing (the exit side): does the edge persist to exit_by, or decay earlier? (the liveness dials)",
+     "comparison": "relative: the exit against the window's own peak",
      "detail": [],
      "insufficient_n": true,
      "n": 4,
@@ -937,10 +1030,11 @@
      "summary": {
       "median_days_exit_after_peak": 1.0,
       "median_return_given_up": 0.005
-     }
+     },
+     "vs_iwm": null
     }
    ],
-   "min_n": 5,
+   "min_n": 10,
    "n_censored": 0,
    "n_eligible": 4,
    "n_episodes": 6,

@@ -1632,10 +1632,31 @@ def _scoreboard_thesis_out(
     )
 
 
+class ScoreboardCellOut(BaseModel):
+    """A metric's cell against IWM (``scoreboard.cells.CellStats``, the Track Record's arithmetic): n, how
+    many beat IWM (``held``) and the hit rate, the median and quartiles of the excess, the medians of the
+    names' and IWM's raw returns, ``no_comparison`` = spans IWM had no bar for. ``too_small`` = n is under
+    ``min_n``: read nothing from it."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    n: int
+    held: int
+    hit_rate: float | None
+    median: float | None
+    q1: float | None
+    q3: float | None
+    name_median: float | None
+    bench_median: float | None
+    no_comparison: int
+    too_small: bool
+
+
 class ScoreboardMetricOut(BaseModel):
-    """One claim-tied metric (the replay set, computed over eligible live outcomes). ``claim``
-    names which system claim it tests — never a generic hit-rate; below ``n``/``insufficient_n``
-    the summary must not be read as a claim (the FE renders it quiet)."""
+    """One claim-tied metric over eligible outcomes. ``claim`` names the system claim it tests; with
+    ``insufficient_n`` the summary is not a claim (the page hides it). ``comparison`` says what the
+    number is compared against; ``vs_iwm`` is the Track Record's cell against IWM for a return
+    metric, ``null`` otherwise and on a backtest."""
 
     name: str
     claim: str
@@ -1644,6 +1665,8 @@ class ScoreboardMetricOut(BaseModel):
     summary: dict[str, float | None] = {}
     detail: list[dict[str, Any]] = []
     note: str = ""
+    comparison: str = ""
+    vs_iwm: ScoreboardCellOut | None = None
 
 
 class LateNightOut(BaseModel):

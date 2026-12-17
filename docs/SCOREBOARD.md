@@ -18,6 +18,8 @@ doc describes Edition 0.
 |---|---|
 | The record read; `RecordSource` (Edition 0) and `EditionSource` | `scoreboard/record.py` |
 | Summary, metrics gate, maturity horizon, late and reconstructed lists | `scoreboard/assemble.py` |
+| Each metric's comparison: IWM through the Track Record's cell, or the record against itself | `scoreboard/comparison.py` |
+| The cell and `MIN_N`, shared with the Track Record | `scoreboard/cells.py` |
 | Record models (`ScoredEpisode`, the flags) | `scoreboard/schema.py`; wire models in `app/schemas_api.py` |
 | Ingest provenance flags and the run-identity caption | `scoreboard/provenance.py` |
 | The late-row judge | `scoreboard/late.py`, on `pipeline/night_coverage.is_late` |
@@ -154,17 +156,34 @@ the call path imports it, so a clean, a flagged and a legacy-null episode score 
   the horizon working (`test_maturity_judged_only_at_exit_by`): `exit_vs_peak_days` can read negative and
   `dearm_index` is null.
 
-### Setup strength and the n >= 5 gate
+### Setup strength and the n >= 10 gate
 
 The per-call display is setup strength (wire field `confidence`): an experimental, relative read of trigger
 composition and risk, not a probability of success ([CALL_LOGIC](CALL_LOGIC.md) section 7). Only matured
 forward outcomes can calibrate it.
 
-Every aggregate metric carries its `n` and `insufficient_n`; below `MIN_N` (5, `replay/metrics.py`) the page
-withholds the number. The gate is a presentation safeguard against over-reading a tiny sample, not an
-evidence threshold: clearing n >= 5 makes no metric conclusive, establishes no calibration, and turns setup
-strength into no probability. Sample composition, per-bucket counts, censoring and stability over a much
+Every aggregate metric carries its `n` and `insufficient_n`; below `MIN_N` the page withholds the number.
+`MIN_N` is 10, defined once in `scoreboard/cells.py` and shared with the Track Record, so the two
+pages withhold at the same size; the server computes and marks the number, the page hides it. A backtest
+keeps replay's own default (5, `replay/metrics.py`). The gate is a presentation safeguard against
+over-reading a tiny sample, not an evidence threshold: clearing n >= 10 makes no metric conclusive,
+establishes no calibration, and turns setup strength into no probability. Sample composition, per-bucket counts, censoring and stability over a much
 larger record still decide what a number means. The platform's trust state is in [ROADMAP](ROADMAP.md).
+
+### Comparison
+
+Every metric states what it is compared against (`comparison` on the wire, `scoreboard/comparison.py`).
+
+- The three return metrics (`arm_timing_forward_return`, `false_arm_rate`, `withheld_arm_counterfactual`)
+  carry `vs_iwm`: the Track Record's cell (`cell_stats`) over the metric's own observations, each the name's
+  return minus IWM's over the same entry and exit bar dates. IWM's closes come through the Scoreboard's own
+  price reader, under the same as-of and `known_at` caps as the names. A span IWM has no bar for is counted
+  in `no_comparison`, never priced from a nearby day. The cell has its own `n` and `too_small` (n under
+  `MIN_N`); the page then prints its n only. For `false_arm_rate`, `held` is how many beat IWM.
+- An outcome's entry bar is the scorer's: the first close on or after the arm date. The withheld metric's
+  rows carry their own entry and exit bar dates.
+- The other four compare the record with itself (warm entry against arm entry, core against flip, headline
+  against basket, exit against peak), and their `comparison` text says so. They carry no index.
 
 ### Prices
 
@@ -297,6 +316,8 @@ The edition switcher and the "what changed" drawer are in [EDITIONS](EDITIONS.md
 
 - The withheld-arm metric's warming-run timelines are not provenance-filtered; episodes are the provenance
   unit.
+- No random-day baseline: IWM is the only index a metric is compared against.
+- The withheld metric's IWM comparison reads its rounded return (4 decimals) from the metric's rows.
 - The earliest record rests on the July 2026 cache freeze. `freeze_era` and `thaw_lag_days` mark those arms;
   they stay on the ledger.
 - Admin's per-night coverage and this page disagree on late-only nights by design; Admin names them.

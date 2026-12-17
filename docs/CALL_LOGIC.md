@@ -269,8 +269,8 @@ the headline member's live triggers and risks; each armed member carries its own
   grade flip, whichever key is weak), so a provisional call never reads loud; the caps compose by minimum.
 - Minus `risk_penalty_per_signal` times the strongest score of each active risk kind.
 
-It stays experimental until matured forward outcomes support calibration; the Scoreboard's n ≥ 5 gate is a
-display safeguard, not evidence ([SCOREBOARD](SCOREBOARD.md), "Setup strength and the n >= 5 gate").
+It stays experimental until matured forward outcomes support calibration; the Scoreboard's n ≥ 10 gate is a
+display safeguard, not evidence ([SCOREBOARD](SCOREBOARD.md), "Setup strength and the n >= 10 gate").
 
 ### 8. Counter-case
 

@@ -24558,6 +24558,35 @@ export interface components {
             segment_count: number;
         };
         /**
+         * ScoreboardCellOut
+         * @description A metric's cell against IWM (``scoreboard.cells.CellStats``, the Track Record's arithmetic): n, how
+         *     many beat IWM (``held``) and the hit rate, the median and quartiles of the excess, the medians of the
+         *     names' and IWM's raw returns, ``no_comparison`` = spans IWM had no bar for. ``too_small`` = n is under
+         *     ``min_n``: read nothing from it.
+         */
+        ScoreboardCellOut: {
+            /** N */
+            n: number;
+            /** Held */
+            held: number;
+            /** Hit Rate */
+            hit_rate: number | null;
+            /** Median */
+            median: number | null;
+            /** Q1 */
+            q1: number | null;
+            /** Q3 */
+            q3: number | null;
+            /** Name Median */
+            name_median: number | null;
+            /** Bench Median */
+            bench_median: number | null;
+            /** No Comparison */
+            no_comparison: number;
+            /** Too Small */
+            too_small: boolean;
+        };
+        /**
          * ScoreboardEditionDiffResponse
          * @description What changed from the EARLIER edition (``before``) to the LATER one (``after``), computed on read:
          *     grouped thesis -> company, compared through ``through`` (the earlier of the two editions' last nights)
@@ -24826,9 +24855,10 @@ export interface components {
         };
         /**
          * ScoreboardMetricOut
-         * @description One claim-tied metric (the replay set, computed over eligible live outcomes). ``claim``
-         *     names which system claim it tests — never a generic hit-rate; below ``n``/``insufficient_n``
-         *     the summary must not be read as a claim (the FE renders it quiet).
+         * @description One claim-tied metric over eligible outcomes. ``claim`` names the system claim it tests; with
+         *     ``insufficient_n`` the summary is not a claim (the page hides it). ``comparison`` says what the
+         *     number is compared against; ``vs_iwm`` is the Track Record's cell against IWM for a return
+         *     metric, ``null`` otherwise and on a backtest.
          */
         ScoreboardMetricOut: {
             /** Name */
@@ -24858,6 +24888,12 @@ export interface components {
              * @default
              */
             note: string;
+            /**
+             * Comparison
+             * @default
+             */
+            comparison: string;
+            vs_iwm?: components["schemas"]["ScoreboardCellOut"] | null;
         };
         /**
          * ScoreboardPriceWindowOut

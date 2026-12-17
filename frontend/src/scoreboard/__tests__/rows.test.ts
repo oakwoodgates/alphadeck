@@ -22,6 +22,7 @@ import {
   ingestProvenanceLine,
   ledgerColCount,
   maturityHorizon,
+  metricComparison,
   metricHeadline,
   operatorLine,
   pathTitle,
@@ -589,6 +590,45 @@ describe("metricHeadline", () => {
   });
   it("falls back to n when the summary has no known key", () => {
     expect(metricHeadline(metric({ n: 4, summary: {} }))).toBe("n=4");
+  });
+});
+
+describe("metricComparison", () => {
+  const cell = (over: Partial<NonNullable<ScoreboardMetricOut["vs_iwm"]>> = {}) => ({
+    n: 12,
+    held: 7,
+    hit_rate: 7 / 12,
+    median: 0.021,
+    q1: -0.01,
+    q3: 0.05,
+    name_median: 0.04,
+    bench_median: 0.012,
+    no_comparison: 0,
+    too_small: false,
+    ...over,
+  });
+  it("reads the IWM cell's median excess and how often it beat IWM", () => {
+    expect(metricComparison(metric({ vs_iwm: cell() }), 10)).toBe(
+      "vs IWM median +2.1% · beat IWM 7 of 12",
+    );
+  });
+  it("a cell under min_n prints its n only", () => {
+    expect(metricComparison(metric({ vs_iwm: cell({ n: 8, too_small: true }) }), 10)).toBe(
+      "vs IWM: n=8 is under 10, too small to read",
+    );
+  });
+  it("counts the spans IWM had no bar for", () => {
+    expect(metricComparison(metric({ vs_iwm: cell({ no_comparison: 2 }) }), 10)).toContain(
+      "· 2 without an IWM bar",
+    );
+    expect(
+      metricComparison(metric({ vs_iwm: cell({ n: 0, too_small: false, no_comparison: 3 }) }), 10),
+    ).toBe("vs IWM: no IWM bar for these dates · 3 without an IWM bar");
+  });
+  it("a relative metric names what it compares", () => {
+    expect(
+      metricComparison(metric({ vs_iwm: null, comparison: "relative: core against flip" }), 10),
+    ).toBe("relative: core against flip");
   });
 });
 
