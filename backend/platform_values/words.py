@@ -1,5 +1,5 @@
 """The words a user reads about a share count or cash/burn: state labels, missing-value reasons, who set a value
-(a kind, never an email) and the lines beside a value.
+(a kind, never an email) and the lines beside a value; also why a dilution overhang is not shown.
 
 Pure: no database, no clock. It lives outside ``domain/`` because the editions fingerprint hashes ``domain/`` and
 a wording change is not a rule change.
@@ -120,6 +120,19 @@ CAP_ADS_UNREAD = (
     "is withheld rather than guessed at 1:1. The steward sets the ratio."
 )
 
+# why no convert overhang is shown, keyed by ``signals.dilution_clock.OverhangStatus``; "no data" is never "no overhang"
+DILUTION_READ_WORDS: dict[str, str] = {
+    "no_data": (
+        "No dilution data: no convertible-note terms are on file for this company, so its overhang is unknown, "
+        "not zero."
+    ),
+    "none_live": "No live convertible notes: every note on file has matured.",
+    "unmeasured": (
+        "Overhang not measured: live convertible notes are on file, but no share count or conversion figure to "
+        "measure them against."
+    ),
+}
+
 
 def set_by_line(kind: SetBy, on: date | None = None) -> str:
     """A dashboard row's line naming who set a stored value, never an email. ``on`` is the day the steward set it,
@@ -148,6 +161,7 @@ __all__ = [
     "CAP_NO_SHARES",
     "CAP_SHARES_WITHHELD",
     "CARRIED_LINE",
+    "DILUTION_READ_WORDS",
     "FROM_FILING_LINE",
     "NO_VALUE",
     "NO_VALUE_WORDS",

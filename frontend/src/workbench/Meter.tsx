@@ -1,4 +1,5 @@
 import type { ScoredFigureOut } from "../api/hooks";
+import { DILUTION_READ_SHORT, dilutionRead } from "./format";
 
 interface Props {
   label: string;
@@ -18,14 +19,24 @@ interface Props {
 const SLOTS = [0, 1, 2, 3];
 
 /** A 0-4 pip meter. `pips == null` is NO DATA — a bare "—", structurally distinct (no pip track) from
- *  a measured zero (four empty slots). That distinction is the no-fake-zeros rule made visual. */
+ *  a measured zero (four empty slots). That distinction is the no-fake-zeros rule made visual. A blank
+ *  dilution meter says which blank it is ("no data", "none live", "not measured"), its sentence on hover. */
 export function Meter({ label, figure, risk, title, notApplicable }: Props) {
   const pips = figure.pips;
+  const dilution = pips == null && !notApplicable ? dilutionRead(figure) : null;
   return (
-    <div className={`wb-meter${risk ? " risk" : ""}`} title={title} data-testid={`wb-meter-${label}`}>
+    <div
+      className={`wb-meter${risk ? " risk" : ""}`}
+      title={title ?? dilution?.words}
+      data-testid={`wb-meter-${label}`}
+    >
       <span className="ml">{label}</span>
       {pips == null && notApplicable ? (
         <span className="wb-nodata">{notApplicable}</span>
+      ) : dilution ? (
+        <span className="wb-nodata" data-testid="wb-dilution-read">
+          {DILUTION_READ_SHORT[dilution.status]}
+        </span>
       ) : pips == null ? (
         <span className="wb-nodata" title="no data">
           —

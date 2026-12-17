@@ -9,7 +9,7 @@ window.FLOWCHART_STAMPS = {
   },
   "call-assembly": {
     "state": "verified",
-    "date": "2026-12-16",
+    "date": "2026-12-17",
     "count": 34,
     "changed": []
   },
@@ -153,7 +153,7 @@ window.FLOWCHART_STAMPS = {
   },
   "views-and-decisions": {
     "state": "verified",
-    "date": "2026-12-16",
+    "date": "2026-12-17",
     "count": 27,
     "changed": []
   }

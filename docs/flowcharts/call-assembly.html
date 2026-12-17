@@ -12,8 +12,8 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-16",
-    fingerprint: "dfb40b6837a1d73e",
+    date: "2026-12-17",
+    fingerprint: "51fa71c8f2d11290",
     files: {
       "backend/app/routers/theses.py": "66ff24e4d508",
       "backend/calls/assembler.py": "13c37d59e279",
@@ -37,7 +37,7 @@ window.FLOWCHART_DATA = {
       "backend/signals/conviction_source.py": "31c4f055d439",
       "backend/signals/corporate_catalyst.py": "a9aca158e510",
       "backend/signals/corporate_risk.py": "ff523c66ec36",
-      "backend/signals/dilution_clock.py": "c68378306240",
+      "backend/signals/dilution_clock.py": "81dbc6755475",
       "backend/signals/horizons.py": "f088099ad0a3",
       "backend/signals/insider_conviction.py": "23c8d6f73636",
       "backend/signals/insider_sell.py": "650d295aa53c",
@@ -228,15 +228,15 @@ window.FLOWCHART_DATA = {
     {
       id: "DILUTION", stage: "S2", kind: "process", x: 1020, y: 760, w: 440, h: 100,
       kicker: "INVARIANT 8 · COMPUTED ONCE", title: "The Dilution Overhang", sub: "dilution_clock · overhang_pct",
-      summary: "The as-converted shares of every unmatured convertible note, over the latest shares-outstanding basis, as a percent. Score `min(pct / 25, 1) x 0.80`, so it withholds from about 21.9% overhang; the code's 0.95 ceiling binds only if `dilution_severe_score` is raised above it. The Workbench dilution meter reads the same `overhang_pct`.",
+      summary: "The as-converted shares of every unmatured convertible note, over the latest shares-outstanding basis, as a percent. Score `min(pct / 25, 1) x 0.80`, so it withholds from about 21.9% overhang; the code's 0.95 ceiling binds only if `dilution_severe_score` is raised above it. The Workbench dilution meter, the Peer Table and Build Studio read the same overhang through `overhang_read`.",
       details: [
-        "No live converts or no shares basis: no event and no fake zero.",
+        "No live converts or no shares basis: no event and no fake zero. `overhang_read` names why for the displays: no convertible-note row on file is \"no dilution data\" (unknown, never \"no overhang\"), every note matured, or no share basis.",
         "Fire date: the latest note's issue date. It stops only when the notes mature.",
         "It shares kind `dilution_risk` with `share_creep`, so the two take one setup-strength haircut between them (stage 5).",
         "Its table is written only by the demo seed, so on real data this veto has nothing to fire on."
       ],
       invariants: ["#8 Dilution computed once", "#4 Timing, not thesis"],
-      code: ["backend/signals/dilution_clock.py::score", "backend/signals/dilution_clock.py::overhang_pct", "backend/signals/dilution_clock.py::_pct"]
+      code: ["backend/signals/dilution_clock.py::score", "backend/signals/dilution_clock.py::overhang_read", "backend/signals/dilution_clock.py::_pct"]
     },
 
     // STAGE 3
@@ -664,7 +664,7 @@ window.FLOWCHART_DATA = {
     { src: "fact_thesis_catalyst (counting entries)", raw: "valid_from, relevant_until, grade, members, citation", col: "catalyst_conviction or theme_conviction event", note: "Members named: a catalyst conviction on those members of this card. None named: the theme conviction.", node: "CATVIEW" },
     { src: "fact_price_eod, split list", raw: "close, volume, splits", col: "missing[] held lines", note: "Through the hold; the held view feeds the price triggers.", node: "D_HOLD" },
     { src: "every registered detector", raw: "its facts", col: "SignalEvent (role, kind, grade, dearm_grade, score, alpha_liveness_days, asof, provenance)", note: "At most one per detector per member per read; `asof` is the fire date.", node: "LOOP" },
-    { src: "fact_dilution", raw: "principal, conversion rate, maturity, shares outstanding", col: "dilution_clock score; Workbench meter", note: "`overhang_pct` is the one number both read. Written only by the demo seed.", node: "DILUTION" },
+    { src: "fact_dilution", raw: "principal, conversion rate, maturity, shares outstanding", col: "dilution_clock score; Workbench meter", note: "`overhang_read` is the one number both read, with why it is missing. Written only by the demo seed.", node: "DILUTION" },
     { src: "live entry triggers in scope", raw: "grade", col: "conviction_grade, confirmation_grade, entry_grade", note: "Highest per key; entry is the weaker.", node: "GRADES" },
     { src: "live entry triggers in scope", raw: "asof, alpha_liveness_days", col: "exit_by, arm_until", note: "Latest window end per key.", node: "CLOCKS" },
     { src: "headline member's live triggers and risks", raw: "kind, score", col: "confidence", note: "Armed only; caps 0.80 and 0.55; 0.10 haircut per risk kind.", node: "CONF" },

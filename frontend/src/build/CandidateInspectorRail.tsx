@@ -23,6 +23,7 @@ import {
   originWithFiler,
   shortMoney,
 } from "../workbench/format";
+import { overhangText } from "../workbench/format";
 import { SharedValues } from "../workbench/SharedValues";
 import { BENCH, CONTEXT, ETFS, isSilentLink } from "../workbench/useChainDraft";
 import "./build.css";
@@ -714,10 +715,11 @@ export function CandidateInspectorRail({
           </div>
           <div className="bs-metric-box">
             <span className="bs-metric-k">Dilution overhang</span>
-            <span className="bs-metric-v">
-              {candidate.dilution_overhang_pct != null
-                ? `${candidate.dilution_overhang_pct.toFixed(1)}%`
-                : "—"}
+            <span
+              className="bs-metric-v"
+              title={overhangText(candidate.dilution_overhang_pct, candidate.dilution_read).title}
+            >
+              {overhangText(candidate.dilution_overhang_pct, candidate.dilution_read, true).text}
             </span>
             <MiniPips pips={candidate.dilution_pips} risk />
           </div>

@@ -158,7 +158,9 @@ export const GAP_WORDS: Record<Gap, string> = {
   no_prior_year: "no row for the same period a year earlier in the stored series",
   no_burn: `${NO_SHARED_CASH} (it comes from a filing or the steward; ${FLAG_IT_WORDS})`,
   not_applicable: "runway does not apply to this kind of company",
-  no_convert: "no live convertible-note overhang is on file",
+  no_dilution_data: "no convertible-note data is on file for this company, so its overhang is unknown, not zero",
+  no_convert: "every convertible note on file has matured",
+  overhang_unmeasured: "live convertible notes are on file, but no share count or conversion figure to measure them against",
   no_mix: "no revenue-mix fact is on file",
   no_form4: "no Form 4 is ingested for this company",
   no_spy: "SPY has no price history at the as-of, so there is nothing to subtract",
@@ -179,7 +181,9 @@ export const GAP_SHORT: Record<Gap, string> = {
   no_prior_year: "no prior year",
   no_burn: "no cash/burn fact",
   not_applicable: "runway does not apply",
+  no_dilution_data: "no dilution data",
   no_convert: "no live convert",
+  overhang_unmeasured: "overhang not measured",
   no_mix: "no revenue-mix fact",
   no_form4: "no Form 4",
   no_spy: "no SPY history",
@@ -298,6 +302,17 @@ export function numberCell(
 ): Cell {
   if (c.gap || c.value == null) return blank(c.gap ?? "no_reading", c.note);
   return plain(text(c.value), title(c.value), signed ? tone(c.value) : null);
+}
+
+/** The convert overhang: the dilution clock's own percent, or its blank. "no dilution data" and "overhang not measured"
+ *  are said in words in the cell, never a "—" that reads as no overhang; matured notes keep the quiet "—". */
+export function overhangCell(c: { value: number | null; gap: Gap | null; note: string | null }): Cell {
+  if (c.gap === "no_dilution_data" || c.gap === "overhang_unmeasured") return blank(c.gap, c.note, GAP_SHORT[c.gap]);
+  return numberCell(
+    c,
+    (v) => `${v.toFixed(1)}%`,
+    (v) => `Convertible-note overhang: ${v.toFixed(1)}% of shares outstanding, the dilution clock's own number`,
+  );
 }
 
 /** The 50d / 200d mark: above, below or at the average, with the percent on hover. */

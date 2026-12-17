@@ -303,6 +303,17 @@ RULE_LOG: tuple[RuleEntry, ...] = (
             "card changes."
         ),
     ),
+    RuleEntry(
+        id="2026-12-dilution-no-data",
+        date=date(2026, 12, 17),
+        label="a company with no dilution data says so",
+        description=(
+            "The dilution clock now tells a company with no convertible-note data on file apart from one whose "
+            "notes all matured or cannot be measured, so the dilution meter, the Peer Table and Build Studio say "
+            "no dilution data instead of a blank that reads as no overhang. When the dilution veto fires, its "
+            "score and every recorded card are unchanged."
+        ),
+    ),
 )
 
 

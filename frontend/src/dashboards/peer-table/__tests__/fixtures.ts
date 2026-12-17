@@ -131,7 +131,7 @@ export const company = (key: string, over: Partial<PeerCompanyOut> = {}): PeerCo
   revenue: revenue(null, undefined, "no_revenue"),
   yoy: yoy(null, "no_revenue"),
   runway: runway({ months: null, cash_usd: null, burn_usd: null, as_of: null, gap: "no_burn" }),
-  overhang: blank("no_convert"),
+  overhang: blank("no_dilution_data"),
   purity: purity(null, null, "no_mix"),
   off_high: blank("no_price"),
   sma50: blank("no_price"),
@@ -248,7 +248,7 @@ export const COVERAGE: PeerCoverageOut[] = [
   cov("revenue", 4, 4),
   cov("yoy", 3, 4, [{ gap: "no_prior_year", n: 1 }]),
   cov("runway", 3, 4, [{ gap: "no_burn", n: 1 }]),
-  cov("overhang", 1, 4, [{ gap: "no_convert", n: 3 }]),
+  cov("overhang", 1, 4, [{ gap: "no_dilution_data", n: 3 }]),
   cov("purity", 1, 4, [{ gap: "no_mix", n: 3 }]),
   cov("off_high", 1, 4, [
     { gap: "flagged", n: 1 },

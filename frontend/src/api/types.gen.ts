@@ -11589,6 +11589,8 @@ export interface components {
             dilution_overhang_pct?: number | null;
             /** Dilution Pips */
             dilution_pips?: number | null;
+            /** Dilution Read */
+            dilution_read?: ("no_data" | "none_live" | "unmeasured") | null;
             /** Confirmed Purity Pct */
             confirmed_purity_pct?: number | null;
             /** Confirmed Purity Segment */
@@ -17477,7 +17479,7 @@ export interface components {
             value: number | null;
             tier: components["schemas"]["CapTier"] | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_dilution_data" | "no_convert" | "overhang_unmeasured" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
             /** Note */
             note: string | null;
             /** Close */
@@ -21043,7 +21045,7 @@ export interface components {
              * Gap
              * @enum {string}
              */
-            gap: "flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ";
+            gap: "flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_dilution_data" | "no_convert" | "overhang_unmeasured" | "no_mix" | "no_form4" | "no_spy" | "ends_differ";
             /** N */
             n: number;
         };
@@ -21059,7 +21061,7 @@ export interface components {
             value: number | null;
             tier: components["schemas"]["CapTier"] | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_dilution_data" | "no_convert" | "overhang_unmeasured" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
             /** Note */
             note: string | null;
             /** Close */
@@ -21118,7 +21120,7 @@ export interface components {
          * PeerCellOut
          * @description A number cell: ``value`` is stated, or ``gap`` says why it is blank (``flagged`` | ``no_price`` |
          *     ``no_reading`` | ``no_shares`` | ``ads_unread`` | ``basis_unsettled`` | ``no_cap`` | ``no_revenue`` |
-         *     ``no_prior_year`` | ``no_burn`` | ``no_convert`` | ``no_mix`` | ``no_form4`` | ``no_spy`` | ``ends_differ``)
+         *     ``no_prior_year`` | ``no_burn`` | ``no_dilution_data`` | ``no_convert`` | ``overhang_unmeasured`` | ``no_mix`` | ``no_form4`` | ``no_spy`` | ``ends_differ``)
          *     and ``note`` is the reader's own words (a display member's "n/a: 120/200 bars", the flags' labels). Blank is never zero. The unit is the
          *     column's: 52-week-high and the two averages in percent, RVOL as a ratio, dollar volume in USD, overhang in
          *     percent of shares.
@@ -21127,7 +21129,7 @@ export interface components {
             /** Value */
             value: number | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_dilution_data" | "no_convert" | "overhang_unmeasured" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
             /** Note */
             note: string | null;
         };
@@ -21272,7 +21274,7 @@ export interface components {
             /** Buyers */
             buyers: number | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_dilution_data" | "no_convert" | "overhang_unmeasured" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
             /** Note */
             note: string | null;
         };
@@ -21307,7 +21309,7 @@ export interface components {
             /** Segment */
             segment: string | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_dilution_data" | "no_convert" | "overhang_unmeasured" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
         };
         /**
          * PeerRevenueOut
@@ -21319,7 +21321,7 @@ export interface components {
             /** Period End */
             period_end: string | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_dilution_data" | "no_convert" | "overhang_unmeasured" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
         };
         /**
          * PeerRunwayOut
@@ -21342,7 +21344,7 @@ export interface components {
             /** As Of */
             as_of: string | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_dilution_data" | "no_convert" | "overhang_unmeasured" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
             /** Ytd Quarterly Burn Usd */
             ytd_quarterly_burn_usd: number | null;
             /** Ytd Months */
@@ -21425,7 +21427,7 @@ export interface components {
             /** Last Close */
             last_close: string | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_dilution_data" | "no_convert" | "overhang_unmeasured" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
             /** Note */
             note: string | null;
         };
@@ -21540,7 +21542,7 @@ export interface components {
             /** Prior Period End */
             prior_period_end: string | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_dilution_data" | "no_convert" | "overhang_unmeasured" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
         };
         /**
          * PlacementStatus
@@ -27211,7 +27213,7 @@ export interface components {
             value: number | null;
             tier: components["schemas"]["CapTier"] | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_dilution_data" | "no_convert" | "overhang_unmeasured" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
             /** Note */
             note: string | null;
             /** Close */
