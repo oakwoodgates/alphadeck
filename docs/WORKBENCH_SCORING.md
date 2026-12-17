@@ -31,7 +31,7 @@ cutoff. How a filed value is parsed: [EXTRACTOR](EXTRACTOR.md). The shared share
 | purity | the largest revenue-line `mix_pct` among the user's own purity facts; the basis rides `source` | `fact_revenue_mix` (workspace) |
 | runway | months at last quarter's pace: `cash_usd` over a third of `quarterly_burn_usd`, from the one picked value (`pick_current`); a burn of 0 or less reads the top pip | `fact_cash_burn` (platform value) |
 | catalysts | the count of live catalysts (`catalyst_conviction.liveness`, the call's own window) and their grade: none 0, one flip 1, one core 2, then the multi and dense counts | `fact_catalyst` |
-| dilution | the raw convertible overhang (`dilution_clock.overhang_pct`); the top bar reuses the risk veto's `dilution_overhang_severe_pct`; converts below the first bar read 0, no converts "—" | `fact_dilution` |
+| dilution | the raw convertible overhang (`dilution_clock.overhang_read`); the top bar reuses the risk veto's `dilution_overhang_severe_pct`; converts below the first bar read 0. With no figure the meter has no pips and says why: "no data" (no convertible-note row on file: unknown, not zero), "none live" (every note matured) or "not measured" (no share basis), from a `dilution:<status>` provenance entry | `fact_dilution` |
 | market cap (a figure, no pips) | the latest close times the picked share count, divided by its ADS ratio (`domain.ads.ads_divisor`) and put on the close's split scale | `fact_price_eod`, `fact_shares_outstanding`, the split list |
 
 With one input missing, market cap shows the other with a note naming the gap. Every cap path reads the ADS ratio

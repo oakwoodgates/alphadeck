@@ -2,16 +2,20 @@
 // cites. Never edit by hand. CI runs `--check`.
 window.FLOWCHART_STAMPS = {
   "breakout-to-call": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-17",
     "count": 33,
-    "changed": []
+    "changed": [
+      "backend/signals/dilution_clock.py"
+    ]
   },
   "call-assembly": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-16",
     "count": 34,
-    "changed": []
+    "changed": [
+      "backend/signals/dilution_clock.py"
+    ]
   },
   "companyfacts-xbrl": {
     "state": "verified",
@@ -26,16 +30,20 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "discovery-to-basket": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-17",
     "count": 29,
-    "changed": []
+    "changed": [
+      "backend/app/routers/build_studio.py"
+    ]
   },
   "editions": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-17",
     "count": 20,
-    "changed": []
+    "changed": [
+      "backend/domain/rule_log.py"
+    ]
   },
   "form-25-and-15": {
     "state": "verified",
@@ -50,16 +58,21 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "form-8k": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-17",
     "count": 59,
-    "changed": []
+    "changed": [
+      "backend/signals/dilution_clock.py"
+    ]
   },
   "form-nport": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-17",
     "count": 19,
-    "changed": []
+    "changed": [
+      "backend/agent_tools/views/research/build_studio.py",
+      "backend/app/routers/build_studio.py"
+    ]
   },
   "monitors-to-admin": {
     "state": "verified",
@@ -74,22 +87,30 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "onboarding": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-17",
     "count": 29,
-    "changed": []
+    "changed": [
+      "backend/app/routers/build_studio.py"
+    ]
   },
   "periodic-filings": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-17",
     "count": 57,
-    "changed": []
+    "changed": [
+      "backend/platform_values/market_cap.py",
+      "backend/workbench/scoring.py"
+    ]
   },
   "platform-values": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-17",
     "count": 41,
-    "changed": []
+    "changed": [
+      "backend/platform_values/market_cap.py",
+      "backend/workbench/scoring.py"
+    ]
   },
   "price-data": {
     "state": "verified",
@@ -98,10 +119,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "product-map": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-17",
     "count": 40,
-    "changed": []
+    "changed": [
+      "backend/app/routers/build_studio.py"
+    ]
   },
   "record-and-push": {
     "state": "verified",
@@ -122,10 +145,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "sec-efts": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-17",
     "count": 38,
-    "changed": []
+    "changed": [
+      "backend/app/routers/build_studio.py"
+    ]
   },
   "sec-ticker-files": {
     "state": "verified",
@@ -134,10 +159,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "side-flows": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-17",
     "count": 44,
-    "changed": []
+    "changed": [
+      "backend/app/routers/build_studio.py"
+    ]
   },
   "sign-in-and-workspaces": {
     "state": "verified",
@@ -152,9 +179,11 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "views-and-decisions": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-16",
     "count": 27,
-    "changed": []
+    "changed": [
+      "backend/agent_tools/server.py"
+    ]
   }
 };

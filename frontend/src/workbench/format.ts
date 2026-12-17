@@ -308,7 +308,7 @@ export function sleevePriceLabel(m: { market_cap: ScoredFigureOut }): string {
 
 /** The "behind the scores" value headline for a meter — the real computed figure, honestly. A null
  *  value is meter-specific: runway null = cash-generative (top pip, no months figure); dilution null
- *  = no convert data ("—"). Market cap with ONE input on file says which half is missing — a bare "—"
+ *  = why no overhang is measured (`dilutionRead`; "no dilution data" is never "no overhang"). Market cap with ONE input on file says which half is missing — a bare "—"
  *  over a ratified shares fact read as "the confirm did nothing" (the gate-3 finding). */
 export function meterValueLabel(meter: string, figure: ScoredFigureOut): string {
   const v = figure.value;
@@ -324,8 +324,11 @@ export function meterValueLabel(meter: string, figure: ScoredFigureOut): string 
       return v == null ? "cash-generative last quarter" : `${v} mo at last quarter's pace`;
     case "catalysts":
       return `${v ?? 0} live`;
-    case "dilution":
-      return v == null ? "no convert data" : `${v}% overhang`;
+    case "dilution": {
+      if (v != null) return `${v}% overhang`;
+      const read = dilutionRead(figure);
+      return DILUTION_READ_LABEL[read?.status ?? "no_data"];
+    }
     case "market cap": {
       if (v == null && figure.provenance.length > 0) {
         // the ADS-ratio withheld state (spec §10): BOTH inputs are on file but the ordinary-per-ADS
@@ -454,6 +457,61 @@ export function runwayPaceWords(figure: ScoredFigureOut): { ytd: string; caveat:
       ? `Year-to-date pace: ${shortMoney(pace, sym)} burn a quarter${months != null ? `, ${months} mo of runway` : ""}`
       : `Year-to-date pace: cash-generative, ${shortMoney(pace, sym)} a quarter`;
   return { ytd, caveat: dstr(d, "pace_caveat") ?? null };
+}
+
+/** Why a dilution overhang is not shown (`signals.dilution_clock.OverhangStatus` less `measured`). `no_data` is
+ *  unknown, never "no overhang". */
+export type DilutionRead = "no_data" | "none_live" | "unmeasured";
+
+/** The scored read's dilution entry when no overhang is measured: `dilution:<status>` (`workbench.scoring`). */
+export const DILUTION_READ_REF = "dilution:";
+
+/** In the meter, in place of its "—". */
+export const DILUTION_READ_SHORT: Record<DilutionRead, string> = {
+  no_data: "no data",
+  none_live: "none live",
+  unmeasured: "not measured",
+};
+
+/** The value label beside a blank dilution meter or overhang cell. */
+export const DILUTION_READ_LABEL: Record<DilutionRead, string> = {
+  no_data: "no dilution data",
+  none_live: "no live convertible notes",
+  unmeasured: "overhang not measured",
+};
+
+/** The hover, where the read carries no sentence of its own (the backend's `DILUTION_READ_WORDS` say the same). */
+export const DILUTION_READ_WORDS: Record<DilutionRead, string> = {
+  no_data:
+    "No dilution data: no convertible-note terms are on file for this company, so its overhang is unknown, not zero.",
+  none_live: "No live convertible notes: every note on file has matured.",
+  unmeasured:
+    "Overhang not measured: live convertible notes are on file, but no share count or conversion figure to measure them against.",
+};
+
+/** Why a dilution figure has no overhang, with its sentence, from the scored read; `null` when one is measured. */
+export function dilutionRead(figure: ScoredFigureOut): { status: DilutionRead; words: string } | null {
+  const p = figure.provenance.find((x) => x.source === "computed" && x.ref.startsWith(DILUTION_READ_REF));
+  if (!p) return null;
+  const status = p.ref.slice(DILUTION_READ_REF.length);
+  if (!(status in DILUTION_READ_SHORT)) return null;
+  const s = status as DilutionRead;
+  return { status: s, words: dstr(p.detail, "note") ?? DILUTION_READ_WORDS[s] };
+}
+
+/** A Build Studio candidate's overhang: the figure, or why there is none in short words with its sentence on hover;
+ *  a bare "—" only when the candidate was not scored. */
+export function overhangText(
+  pct: number | null | undefined,
+  read: DilutionRead | null | undefined,
+  long = false,
+): { text: string; title?: string } {
+  if (pct != null) return { text: `${pct.toFixed(1)}%` };
+  if (!read) return { text: "—" };
+  return {
+    text: (long ? DILUTION_READ_LABEL : DILUTION_READ_SHORT)[read],
+    title: DILUTION_READ_WORDS[read],
+  };
 }
 
 /** The scored read's provenance ref for a company a runway means nothing for (V2 C1: a bank, insurer, broker,

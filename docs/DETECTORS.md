@@ -125,7 +125,8 @@ the convert terms parsed from the 8-K, and the shares-outstanding basis. Only th
 (`pipeline/seed.py`); no nightly leg parses converts, so it fires only for a seeded name. **Score** scales with the gross
 overhang as a share of shares outstanding and saturates at `dilution_severe_score` from
 `dilution_overhang_severe_pct` up; that score sits above `risk_block_severity`, so a severe overhang withholds
-the member. Tests:
+the member. `overhang_read` gives every display the same overhang or the reason it has none: no row on file
+reads "no dilution data", never "no overhang". Tests:
 `tests/signals/test_dilution_clock.py`.
 
 ### `revenue_acceleration`

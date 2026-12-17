@@ -1,6 +1,6 @@
 # Form 8-K family processing flowchart
 
-> **Verified against code, 2026-12-17.** The 59 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Code changed since last check** (verified 2026-12-17). Changed since then: `backend/signals/dilution_clock.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
 
 End-to-end processing of the SEC Form 8-K family (`8-K`, `8-K/A`, `8-K12B`, `8-K12B/A`, `8-K12G3`, `8-K12G3/A`, `8-K15D5`, `8-K15D5/A`) across all four platform pipelines: the zero-fetch item-code tape (`fact_corporate_event`) feeding `corporate_risk` and `corporate_catalyst`, nightly succession and predecessor-link scans (`security_predecessor`), full-submission stock-split extraction and call-off guards (`security_split`), and convertible-note term parsing (`fact_dilution` and `dilution_clock`). The machine runs the item-tape leg, stop-facts reads, succession scan, and split detection on the nightly pass and onboarding jobs; stewards ratify predecessor links and split reviews on Admin; the operator runs repair and backfill CLIs; users see results on calls, filings dashboards, Ticker Lookup, and the Scoreboard drawer. Read this companion alongside the interactive visual flowchart in [form-8k.html](./form-8k.html) and the owning docs (`docs/FILINGS.md`, `docs/DETECTORS.md`, `docs/DATA_SOURCES.md`, `docs/CALL_LOGIC.md`).
 
@@ -65,7 +65,7 @@ Current reports (`8-K`, `8-K/A`) and successor-issuer reports (`8-K12B`, `8-K12G
 - **5. Converts & Display** (ingest/edgar/converts.py · signals/dilution_clock.py · dashboards/filings.py · overlays.py)
   - `CONV_SCAN` Convertible-Note 8-K Parser: Deterministically parses boilerplate convertible senior notes issuance 8-Ks (and pricing press releases) into `ConvertTerms` via plain regex (`clean_filing_text` ...
   - `DB_DIL` Append to fact_dilution: Appends parsed `ConvertTerms` JSON (`instrument_kind='convertible_notes'`) plus `shares_outstanding` basis to `fact_dilution` (migration 0004, `no_update`) and stamps `mark_changed`.
-  - `DIL_SIG` dilution_clock & Workbench Meter: Computes gross convertible overhang % ONCE (`overhang_pct`, invariant #8) over non-matured `fact_dilution` rows (`maturity_date >= asof`), feeding both the Workbench ...
+  - `DIL_SIG` dilution_clock & Workbench Meter: Computes gross convertible overhang % ONCE (`overhang_read`, invariant #8) over non-matured `fact_dilution` rows (`maturity_date >= asof`), feeding both the Workbench ...
   - `DIRECT` Filings Dashboards · Episode Drawers · Replay Mirror · SPAC Radar: Display and export readers read `fact_corporate_event` and `fact_dilution` through the as-of view with no item cut and no ...
 
 ## Decisions and guards

@@ -1,6 +1,6 @@
 # Call assembly flowchart
 
-> **Verified against code, 2026-12-16.** The 34 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Code changed since last check** (verified 2026-12-16). Changed since then: `backend/signals/dilution_clock.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
 
 How one card's call is assembled from signals, traced from the code: the point-in-time view, the 13 registered detectors run on every voting member, the theme broadcast and the laggard, the two keys, the risk veto and the de-arm, and how the card's state, grades, verdict, `exit_by`, setup strength and counter-case are decided, ending at the returned `CallCard` and the advisory gate. Read this companion beside the interactive chart, [call-assembly.html](./call-assembly.html); the owning docs are `docs/CALL_LOGIC.md` and `docs/DETECTORS.md`.
 

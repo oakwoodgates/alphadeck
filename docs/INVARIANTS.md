@@ -137,9 +137,10 @@ and only entering Armed or an armed upgrade earns the loud header (`LOUD_KINDS`;
 ## 8. The dilution overhang is computed once
 
 `signals/dilution_clock.py` computes the raw convertible-note overhang once (`_live_converts`, `_pct`). The risk
-veto (`score`) and the Workbench dilution meter (`overhang_pct`, read by `workbench/scoring._dilution`) both use
-that computation; the meter never recovers the overhang from the risk severity. With no live converts the meter
-shows a dash, never a zero.
+veto (`score`) and every dilution display (`overhang_read`: the Workbench meter through `workbench/scoring._dilution`,
+the Peer Table, Build Studio) use that computation; the meter never recovers the overhang from the risk severity.
+With no figure the read names why, never a zero: no convertible-note data on file (unknown, shown as "no dilution
+data"), every note matured, or no share basis.
 
 Why: severity saturates at the severe bar (`dilution_overhang_severe_pct`), so above it the overhang cannot be
 recovered from it.

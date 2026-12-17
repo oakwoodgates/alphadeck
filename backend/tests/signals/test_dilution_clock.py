@@ -64,6 +64,27 @@ def test_dilution_clock_silent_when_absent_or_matured():
     assert dilution_clock.score([matured], SID, date(2026, 6, 1), DEFAULT_CONFIG) is None
 
 
+def test_overhang_read_tells_no_data_from_no_overhang():
+    """No convertible-note row is unknown (``no_data``), never "no overhang"; matured notes are
+    ``none_live``; live notes with no share basis are ``unmeasured``; the figure rides only ``measured``.
+    """
+    asof = date(2026, 6, 1)
+    assert dilution_clock.overhang_read([], asof) == dilution_clock.OverhangRead("no_data")
+    other_kind = {**_fact(), "instrument_kind": "warrants"}
+    assert dilution_clock.overhang_read([other_kind], asof).status == "no_data"
+    future = _fact(issued=asof + timedelta(days=1))
+    assert dilution_clock.overhang_read([future], asof).status == "no_data"
+    matured = _fact(maturity=date(2025, 1, 1))
+    assert dilution_clock.overhang_read([matured], asof) == dilution_clock.OverhangRead("none_live")
+    no_basis = {**_fact(), "shares_outstanding": None}
+    assert dilution_clock.overhang_read([no_basis], asof) == dilution_clock.OverhangRead(
+        "unmeasured"
+    )
+    read = dilution_clock.overhang_read([_fact()], asof)
+    assert read.status == "measured" and read.pct == dilution_clock.overhang_pct([_fact()], asof)
+    assert read.pct == pytest.approx(5.97, abs=0.01)
+
+
 def test_multi_offering_uses_latest_shares_basis_independent_of_row_order():
     older = _fact(
         issued=date(2025, 1, 15),

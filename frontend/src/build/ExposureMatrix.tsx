@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 
 import type { CandidateOut } from "../api/buildHooks";
-import { formatMarketCap, shortMoney } from "../workbench/format";
+import { formatMarketCap, overhangText, shortMoney } from "../workbench/format";
 import "./build.css";
 
 export interface ExposureMatrixProps {
@@ -368,10 +368,11 @@ export function ExposureMatrix({
                           ? `${Math.round(c.runway_months)} mo`
                           : "—"}
                     </td>
-                    <td className="bs-num">
-                      {c.dilution_overhang_pct != null
-                        ? `${c.dilution_overhang_pct.toFixed(1)}%`
-                        : "—"}
+                    <td
+                      className="bs-num"
+                      title={overhangText(c.dilution_overhang_pct, c.dilution_read).title}
+                    >
+                      {overhangText(c.dilution_overhang_pct, c.dilution_read).text}
                     </td>
                   </tr>
                 );

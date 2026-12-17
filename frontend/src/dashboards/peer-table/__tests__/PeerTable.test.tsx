@@ -142,7 +142,9 @@ describe("PeerTable — the table", () => {
     expect(b[5].querySelector(".pt-cell")?.getAttribute("title")).toContain("no row for the same period a year earlier");
     expect(b[6].textContent).toBe("cash-positive");
     expect(cells(lines()[2])[6].textContent).toBe("—"); // no cash/burn fact
-    expect(cells(lines()[2])[7].querySelector(".pt-cell")?.getAttribute("title")).toContain("no live convertible-note overhang");
+    // no convertible-note data on file: said in the cell, never a dash that reads as no overhang
+    expect(cells(lines()[2])[7].textContent).toBe("no dilution data");
+    expect(cells(lines()[2])[7].querySelector(".pt-cell")?.getAttribute("title")).toContain("unknown, not zero");
   });
 
   it("shows the tape: the 52w high, two marks for the averages, RVOL, dollar volume and vs SPY", () => {

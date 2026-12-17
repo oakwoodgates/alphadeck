@@ -15,9 +15,10 @@ from ingest.catalyst import ingest_catalyst
 from ingest.edgar.converts import ConvertTerms, ingest_convert_terms
 from ingest.revenue_mix import ingest_revenue_mix
 from ingest.shares import ingest_shares_outstanding
+from platform_values import words
 from signals.base import PointInTimeData
 from workbench import scoring
-from workbench.scoring import score_member
+from workbench.scoring import dilution_read_status, score_member
 
 _KNOWN = datetime(2100, 1, 1, tzinfo=timezone.utc)
 _ASOF = date(2026, 6, 2)
@@ -375,6 +376,11 @@ def test_no_data_reads_dash_not_zero(db, security_id):
     assert sm.dilution.pips is None and sm.market_cap.pips is None
     assert sm.catalysts.pips == 0
     assert sm.fit == "unrated"  # no purity data
+    # no convertible-note row on file: the meter says "no dilution data", never a blank that reads clean
+    assert sm.dilution.value is None and dilution_read_status(sm.dilution) == "no_data"
+    (why,) = sm.dilution.provenance
+    assert why.source == "computed" and why.ref == "dilution:no_data"
+    assert why.detail["note"] == words.DILUTION_READ_WORDS["no_data"]
 
 
 def test_vouched_is_provenance_not_a_scoring_input(db, security_id):

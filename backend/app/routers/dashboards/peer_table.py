@@ -134,7 +134,7 @@ class PeerScopesOut(_Wire):
 class PeerCellOut(_Wire):
     """A number cell: ``value`` is stated, or ``gap`` says why it is blank (``flagged`` | ``no_price`` |
     ``no_reading`` | ``no_shares`` | ``ads_unread`` | ``basis_unsettled`` | ``no_cap`` | ``no_revenue`` |
-    ``no_prior_year`` | ``no_burn`` | ``no_convert`` | ``no_mix`` | ``no_form4`` | ``no_spy`` | ``ends_differ``)
+    ``no_prior_year`` | ``no_burn`` | ``no_dilution_data`` | ``no_convert`` | ``overhang_unmeasured`` | ``no_mix`` | ``no_form4`` | ``no_spy`` | ``ends_differ``)
     and ``note`` is the reader's own words (a display member's "n/a: 120/200 bars", the flags' labels). Blank is never zero. The unit is the
     column's: 52-week-high and the two averages in percent, RVOL as a ratio, dollar volume in USD, overhang in
     percent of shares."""

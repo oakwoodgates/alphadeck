@@ -179,6 +179,7 @@ CANDIDATE_FULL_KEYS = (
     "cash_generative",
     "dilution_overhang_pct",
     "dilution_pips",
+    "dilution_read",
     "confirmed_purity_pct",
     "confirmed_purity_segment",
     "confirmed_purity_pips",

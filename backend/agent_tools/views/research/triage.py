@@ -70,6 +70,7 @@ VALUES_ASOF = "current: the shared values' state today, not as of asof"
 
 # the scored read's runway entry for a company a runway means nothing for (V2 C1, ``workbench.scoring``)
 RUNWAY_NA_REF = "runway:not-applicable"
+DILUTION_READ_REF = "dilution:"  # ``workbench.scoring.DILUTION_READ_REF``
 
 NAME_CUT = 30
 DESCRIPTOR_CUT = 80
@@ -97,6 +98,16 @@ def runway_not_applicable(m: dict[str, Any]) -> str | None:
     for p in (m.get("runway") or {}).get("provenance") or []:
         if p.get("ref") == RUNWAY_NA_REF:
             return str((p.get("detail") or {}).get("note") or "") or None
+    return None
+
+
+def dilution_read(m: dict[str, Any]) -> str | None:
+    """Why the dilution meter has no figure (``no_data`` | ``none_live`` | ``unmeasured``), from the scored read;
+    ``None`` when an overhang is measured. ``no_data`` is unknown, never "no overhang"."""
+    for p in (m.get("dilution") or {}).get("provenance") or []:
+        ref = p.get("ref") or ""
+        if p.get("source") == "computed" and ref.startswith(DILUTION_READ_REF):
+            return ref[len(DILUTION_READ_REF) :]
     return None
 
 
@@ -159,6 +170,9 @@ def _row(m: dict[str, Any], values: dict[str, dict[str, Any]] | None = None) -> 
     na = runway_not_applicable(m)
     if na:  # only where it is so (honest loudness): the empty runway pip is not missing data
         out["runway_not_applicable"] = na
+    dil = dilution_read(m)
+    if dil:  # a blank dilution pip is not "no overhang": say which blank it is
+        out["dilution_read"] = dil
     out["sources"] = _sources(m)
     said = _values_of(m, values)
     if said:
