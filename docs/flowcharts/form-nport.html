@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-17",
-    fingerprint: "1c2c56d6a629a197",
+    fingerprint: "7ea843031b350a99",
     files: {
       "backend/agent_tools/views/research/build_studio.py": "7dab2ea2aaf8",
       "backend/app/allowance.py": "735240807424",
@@ -32,7 +32,7 @@ window.FLOWCHART_DATA = {
       "backend/securities/fund_tickers.py": "b2aabf3b1163",
       "backend/securities/master.py": "7d250c0bf9f3",
       "backend/signals/display/etf_flow.py": "0d396eddfc52",
-      "backend/workbench/discovery_v2.py": "486bf51fb4a2",
+      "backend/workbench/discovery_v2.py": "8fe2c60f6f24",
       "backend/workbench/etf_overlap.py": "fd0a14268976",
     }
   },
@@ -168,7 +168,7 @@ window.FLOWCHART_DATA = {
       summary: "Non-1940-Act vehicles (such as 1933 Act spot commodity/crypto grantor trusts) and brand-new unrefreshed funds have no row in `company_tickers_mf.json`.",
       details: [
         "Workbench: returns 404 (`<ticker> is not in the SEC fund file`) when absent, or 502 `FUND_FILE_UNREADABLE` on network/User-Agent failure.",
-        "Build Studio Net 3: skips this ETF fail-open and proceeds to remaining attached ETFs."
+        "Build Studio Net 3: skips this ETF fail-open, names it with the reason in the run report's `etf_unread`, and proceeds to remaining attached ETFs."
       ],
       invariants: ["#11 Exact membership"],
       code: ["backend/app/routers/workbench.py::etf_holdings", "backend/workbench/discovery_v2.py::_run_etf_net"]
@@ -227,7 +227,7 @@ window.FLOWCHART_DATA = {
       summary: "Stops cleanly when no N-PORT is knowable at `asof` or when SEC `browse-edgar` returns an error.",
       details: [
         "Workbench: 404 (`no N-PORT on file for series <seriesId> [as of <asof>]`) on `None`; 502 `NPORT_UNREADABLE` on HTTP/XML exception.",
-        "Build Studio Net 3: skips this ETF fail-open; no filing in the feed skips with no log line, while an exception (a feed or fetch fault) logs one warning."
+        "Build Studio Net 3: skips this ETF fail-open and names it in the run report's `etf_unread` (no filing, or a read fault); an exception also logs one warning."
       ],
       invariants: ["#6 Explainability"],
       code: ["backend/app/routers/workbench.py::etf_holdings", "backend/workbench/discovery_v2.py::_run_etf_net"]
@@ -276,7 +276,7 @@ window.FLOWCHART_DATA = {
       summary: "Aborts processing of this filing if `primary_doc.xml` fails to fetch/parse or carries a mismatched or missing `seriesId`.",
       details: [
         "Workbench: raises HTTP 502 (`N-PORT series mismatch: wanted ..., document carries ...` or `NPORT_UNREADABLE`).",
-        "Build Studio Net 3: skips the ETF fail-open without tainting other discovery nets; a series mismatch skips with no log line, a fetch or parse exception logs one warning."
+        "Build Studio Net 3: skips the ETF fail-open without tainting other discovery nets and names it in the run report's `etf_unread` (another series, or a read fault); a fetch or parse exception also logs one warning."
       ],
       invariants: ["#6 Explainability"],
       code: ["backend/app/routers/workbench.py::etf_holdings", "backend/workbench/discovery_v2.py::_run_etf_net"]
@@ -391,7 +391,7 @@ window.FLOWCHART_DATA = {
         "`stratify_tier` puts an ETF hit in pre-grounding Tier 1 (enrichment and LLM grounding priority) unless it is itself a fund or ETP (Tier 3) or a blank-check shell with no announced deal (Tier 3).",
         "`classify_inbox_sub_tier` then stores: `3a` for a fund or ETP; `3b` for an inactive listing, a blank ticker or a shell with no deal; `1a` when corroborated (corpus core, two or more operating hits with a SIGNAL term, or a second independent net); else `2a`. An `off_thesis` grounding answer gives `2b` (or `3c` on a junk-tell collision).",
         "Discovery stores `1a` only: it passes no market cap. The Inbox read (`GET /build/theses/{id}/studio`, `_enrich_candidates`) re-derives the sub-tier with market cap and shows `1b` at or above `LARGE_CAP_CONTEXT_USD`; the coarse `triage_tier` is 1 either way.",
-        "Unmatched (`unresolved`, skipping blank `name`, deduped case-insensitively by `name` across all the run's ETFs, first ETF wins): staged as `CandidatePayload(security_id=None, state='unresolved', triage_tier=2, discovery_sources=['etf_holdings'])`, keeping a filing ticker when the holding had one, with `cusip`/`isin`/`source_ref` in `evidence_json['etf_weights'][0]` (#9, #11). The API's `EtfWeightOut` serves only `etf_ticker`, `pct_val`, `report_date` and `source_ref`, so the stored CUSIP and ISIN are not shown.",
+        "Unmatched (`unresolved`; a blank `name` is skipped and counted in `etf_nameless_count`; merged across the run's ETFs on the Inbox's key for an unbound row, the filing ticker and the name, case-insensitive): staged as `CandidatePayload(security_id=None, state='unresolved', triage_tier=2, discovery_sources=['etf_holdings'])`, keeping a filing ticker when the holding had one, with one `{etf_ticker, pct_val, cusip, isin, source_ref}` entry per fund in `evidence_json['etf_weights']` (#9, #11). The API's `EtfWeightOut` serves only `etf_ticker`, `pct_val`, `report_date` and `source_ref`, so the stored CUSIP and ISIN are not shown.",
         "Human-decided states (`voting`, `silent`, `excluded`, `retired`) are never overwritten."
       ],
       invariants: ["#6 Explainability", "#9 Recall is sacred", "#11 Exact membership", "#12 DATA & WORKSPACE scopes"],

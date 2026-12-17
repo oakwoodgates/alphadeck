@@ -15,6 +15,7 @@ from ingest.edgar.fulltext import (
     DiscoveryDegraded,
     EftsErrorBody,
     Filer,
+    _cache_key,
     _check_efts_page,
     _parse_display,
     ciks_for_keyword,
@@ -883,3 +884,18 @@ def test_through_the_real_client_OFFLINE_a_poisoned_page_is_a_failed_term_not_an
     assert run.coverage.failed_terms == ["kw"]
     assert run.empty_terms == []
     assert set(run.filers) == {_cik(42)}
+
+
+def test_two_terms_that_differ_only_in_punctuation_never_share_a_cache_file():
+    """One cache file per distinct keyword: a slug alone maps ``"a.b"`` and ``"a b"`` to one file, and the second
+    term would read the first term's page as its own."""
+    keys = {
+        _cache_key(k, 0)
+        for k in ("widget.lattice", "widget lattice", "widget_lattice", "widget,lattice")
+    }
+    assert len(keys) == 4
+    # a plain term (letters, digits, spaces, hyphens) keeps its key, so the cache already on disk stays valid
+    assert _cache_key("widget lattice", 0) == "efts/widget_lattice_0.json"
+    assert _cache_key("5-HT2A", 100) == "efts/5-HT2A_100.json"
+    assert _cache_key("widget.lattice", 0) == _cache_key("widget.lattice", 0)  # stable
+    assert _cache_key("widget.lattice", 0) != _cache_key("widget.lattice", 100)

@@ -1194,6 +1194,18 @@ describe("PuritySprintModal — reactive queue advancement", () => {
       { grounding_attempted: 85 },
       /80 of 85 LLM-screened.*5 names not screened/i,
     ],
+    [
+      "a failed net",
+      { failed_nets: ["business-text search (1 of 3 queries)", "SPAC radar"] },
+      /Search failed: business-text search \(1 of 3 queries\), SPAC radar/i,
+    ],
+    [
+      "an attached ETF not read",
+      { etf_unread: ["ZZQE: no N-PORT holdings filing found"] },
+      /1 attached ETF not read \(ZZQE: no N-PORT holdings filing found\)/i,
+    ],
+    ["a corpus hit with no id", { corpus_no_id_count: 2 }, /2 business-text hits with no company id/i],
+    ["a nameless fund holding", { etf_nameless_count: 1 }, /1 fund holding with no name/i],
   ])("%s is a gap: the strip goes loud (#9)", (label, patch, text) => {
     const base = makeStudio([makeCandidate({ id: "c1", state: "inbox", sub_tier: "1a" })]);
     h.studioData = {
@@ -1229,5 +1241,46 @@ describe("PuritySprintModal — reactive queue advancement", () => {
     const strip = screen.getByTestId("discovery-honesty-strip");
     expect(strip.className).toContain("warn");
     expect(strip).toHaveTextContent(text);
+  });
+
+  it("names left out for having no master row are counted on the quiet line, never loud (#9, WB#3)", () => {
+    const base = makeStudio([makeCandidate({ id: "c1", state: "inbox", sub_tier: "1a" })]);
+    h.studioData = {
+      ...base,
+      latest_job: {
+        job_id: "job-unbound",
+        thesis_id: "thesis-1",
+        job_kind: "discovery",
+        status: "done",
+        stage: "done",
+        progress_json: {},
+        result_json: {
+          efts_pages_ok: 24,
+          efts_pages_attempted: 24,
+          grounded_count: 80,
+          tail_sweep_status: "ran",
+          capped_terms: [],
+          empty_terms: [],
+          efts_failed_terms: [],
+          efts_unbound_count: 37,
+          spac_unbound_count: 0,
+          fund_unbound_count: 2,
+        },
+        error: null,
+        created_at: "2026-05-10T00:00:00Z",
+        updated_at: "2026-05-10T00:01:00Z",
+        finished_at: "2026-05-10T00:01:00Z",
+      },
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BuildStudio thesisId="thesis-1" asof="2026-05-10" />
+      </QueryClientProvider>,
+    );
+    const strip = screen.getByTestId("discovery-honesty-strip");
+    expect(strip.className).toContain("quiet");
+    expect(strip).toHaveTextContent(
+      /39 not in the company master, left out \(filing search 37, fund radar 2\)/i,
+    );
   });
 });

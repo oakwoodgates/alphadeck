@@ -1,0 +1,347 @@
+"""Every name Build Studio's discovery leaves out is counted on its run report (#9), never guessed (#11).
+
+Pure unit tests (no DB, no network): fake connections and monkeypatched readers. Companies, tickers and terms
+are made up.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from types import SimpleNamespace
+from typing import Any
+from uuid import uuid4
+
+from domain.enums import TermTier
+from domain.market_time import market_today
+from domain.scopes import DATA_TENANT_ID
+from domain.security import Security
+from domain.thesis import Segment, TermSetEntry, Thesis
+from ingest.edgar import nport
+from ingest.edgar.fulltext import _cache_key
+from radar.fund_repo import SOURCE_SEC, SeriesView, SymbolRow
+from securities.fund_tickers import FundIdentity
+from workbench import discovery_issues, discovery_v2
+from workbench.discovery_v2 import MultiNetRunReport, run_multinet_discovery
+
+
+class _Efts:
+    allow_live = False
+
+    def __init__(self, pages: dict[str, dict[str, Any]]) -> None:
+        self.pages = pages
+
+    def get_json(self, url: str, cache_key: str, *, validate: Any = None) -> dict[str, Any]:
+        return self.pages.get(cache_key, {"hits": {"total": {"value": 0}, "hits": []}})
+
+
+class _Conn:
+    """A cursor that answers every query with ``rows``, or raises when ``fail`` is set."""
+
+    def __init__(self, rows: list[dict[str, Any]] | None = None, *, fail: bool = False) -> None:
+        self.rows = rows or []
+        self.fail = fail
+
+    def cursor(self) -> Any:
+        conn = self
+
+        class _Cur:
+            def __enter__(self) -> Any:
+                return self
+
+            def __exit__(self, *args: Any) -> bool:
+                return False
+
+            def execute(self, sql: str, params: Any = None) -> None:
+                if conn.fail:
+                    raise RuntimeError("simulated read fault")
+
+            def fetchall(self) -> list[dict[str, Any]]:
+                return list(conn.rows)
+
+        return _Cur()
+
+
+def _hit(cik: str, name: str, ticker: str) -> dict[str, Any]:
+    return {
+        "_source": {
+            "ciks": [cik],
+            "display_names": [f"{name}  ({ticker})  (CIK {cik})"],
+            "form": "10-K",
+            "file_date": market_today().isoformat(),
+            "adsh": f"{cik}-26-000001",
+        }
+    }
+
+
+def test_an_efts_filer_with_no_master_row_is_counted_never_bound(monkeypatch):
+    bound_cik, unbound_cik = "0000003001", "0000003002"
+    sid = uuid4()
+    pages = {
+        _cache_key("widget lattice", 0): {
+            "hits": {
+                "total": {"value": 2},
+                "hits": [
+                    _hit(bound_cik, "Bound Widgets Inc", "BWGT"),
+                    _hit(unbound_cik, "Stray Widgets Inc", "SWGT"),
+                ],
+            }
+        }
+    }
+    sec = Security(
+        id=sid, tenant_id=DATA_TENANT_ID, ticker="BWGT", name="Bound Widgets Inc", cik=bound_cik
+    )
+    monkeypatch.setattr(
+        discovery_v2.master,
+        "ids_for_ciks",
+        lambda conn, ciks, tenant_id=DATA_TENANT_ID: {c: sid for c in ciks if c == bound_cik},
+    )
+    monkeypatch.setattr(
+        discovery_v2.master, "get_many", lambda conn, ids, tenant_id=DATA_TENANT_ID: {sid: sec}
+    )
+    monkeypatch.setattr(discovery_v2, "identities_for_ciks", lambda edgar, ciks: {})
+    monkeypatch.setattr(discovery_v2, "_run_corpus_net", lambda *a, **kw: 0)
+    monkeypatch.setattr(discovery_v2, "_run_radar_nets", lambda *a, **kw: (0, 0))
+    monkeypatch.setattr(discovery_v2, "_load_corpus_profiles", lambda *a, **kw: {})
+    monkeypatch.setattr(discovery_v2, "ground_candidates", lambda *a, **kw: {})
+
+    res = run_multinet_discovery(
+        object(),  # type: ignore[arg-type]
+        edgar=_Efts(pages),
+        research_llm=None,
+        decompose_llm=None,
+        thesis=Thesis(id=uuid4(), name="Widgets", narrative="n", tenant_id=DATA_TENANT_ID),
+        terms=[TermSetEntry(term="widget lattice", tier=TermTier.SIGNAL)],
+        include_tail_sweep=False,
+    )
+    assert [c.ticker for c in res.candidates] == ["BWGT"]  # the stray filer is never guessed (#11)
+    assert res.report.efts_unbound_count == 1  # ... and never silent (#9)
+
+
+def test_business_text_hits_with_no_id_and_a_failed_query_are_on_the_report(monkeypatch):
+    sid = uuid4()
+
+    def fake_hybrid(conn, query_text, tenant_id=None):
+        if "Link B" in query_text:
+            raise RuntimeError("search down")
+        return [{"security_id": sid, "source": "corpus_fts"}, {"security_id": None}]
+
+    monkeypatch.setattr(
+        discovery_v2.importlib,
+        "import_module",
+        lambda name: SimpleNamespace(hybrid_search=fake_hybrid),
+    )
+    thesis = Thesis(
+        id=uuid4(),
+        name="Widgets",
+        narrative="n",
+        tenant_id=DATA_TENANT_ID,
+        segments=[Segment(label="Link A"), Segment(label="Link B")],
+    )
+    report = MultiNetRunReport()
+    accums: dict[Any, Any] = {}
+    hits = discovery_v2._run_corpus_net(
+        object(),  # type: ignore[arg-type]
+        thesis,
+        [],
+        scope_segment=None,
+        data_tenant_id=DATA_TENANT_ID,
+        accums=accums,
+        report=report,
+    )
+    assert hits == 1 and set(accums) == {sid}
+    assert report.corpus_no_id_count == 1
+    assert report.failed_nets == [f"business-text search (1 of {len(thesis.segments)} queries)"]
+
+
+def _radar_fakes(monkeypatch, *, fund_fails: bool = False) -> uuid4:
+    bound = uuid4()
+    views = [
+        SeriesView(
+            accession="0009999999-26-000001",
+            form="485APOS",
+            filer_name="Example Trust",
+            filer_ciks=["0009999999"],
+            public_date=date(2026, 10, 1),
+            private_to_public=False,
+            effectiveness_date=None,
+            series_key="S000099991",
+            series_id="S000099991",
+            series_name="Example Widget Lattice ETF",
+            kind="new",
+        )
+    ]
+    symbols = [
+        SymbolRow("S000099991", "C000099991", "wglx", SOURCE_SEC, date(2026, 10, 2)),
+        SymbolRow("S000099991", "C000099992", "wgly", SOURCE_SEC, date(2026, 10, 2)),
+    ]
+
+    def series_views(c, *, tenant_id, launches_only=True):
+        if fund_fails:
+            raise RuntimeError("fund table down")
+        return views
+
+    monkeypatch.setattr(discovery_v2.fund_repo, "series_views", series_views)
+    monkeypatch.setattr(discovery_v2.fund_repo, "symbol_rows", lambda c, *, tenant_id: symbols)
+    monkeypatch.setattr(
+        discovery_v2.master,
+        "ids_for_tickers",
+        lambda c, tkrs, *, tenant_id: {t: bound for t in tkrs if t == "WGLX"},
+    )
+    monkeypatch.setattr(
+        discovery_v2.master,
+        "ids_for_ciks",
+        lambda c, ciks, *, tenant_id: {k: bound for k in ciks if k == "0000004001"},
+    )
+    return bound
+
+
+def test_radar_matches_with_no_master_row_are_counted(monkeypatch):
+    _radar_fakes(monkeypatch)
+    rows = [
+        {"cik": "0000004001", "accession": "a1", "matched_signal": ["widget lattice"]},
+        {"cik": "0000004002", "accession": "a2", "matched_signal": ["widget lattice"]},
+        {"cik": None, "accession": "a3", "matched_signal": []},
+    ]
+    report = MultiNetRunReport()
+    spac_hits, fund_hits = discovery_v2._run_radar_nets(
+        _Conn(rows),  # type: ignore[arg-type]
+        Thesis(id=uuid4(), name="Widgets", narrative="n", tenant_id=DATA_TENANT_ID),
+        [discovery_v2._NormalizedTerm(term="widget lattice", tier=TermTier.SIGNAL)],
+        data_tenant_id=DATA_TENANT_ID,
+        workspace_tenant_id=DATA_TENANT_ID,
+        accums={},
+        report=report,
+    )
+    assert (spac_hits, fund_hits) == (1, 1)
+    assert report.spac_unbound_count == 2
+    assert report.fund_unbound_count == 1  # WGLY: the launch's other class, not in the master
+    assert report.failed_nets == []
+
+
+def test_a_failed_radar_read_is_named_not_only_logged(monkeypatch):
+    _radar_fakes(monkeypatch, fund_fails=True)
+    report = MultiNetRunReport()
+    assert discovery_v2._run_radar_nets(
+        _Conn(fail=True),  # type: ignore[arg-type]
+        Thesis(id=uuid4(), name="Widgets", narrative="n", tenant_id=DATA_TENANT_ID),
+        [discovery_v2._NormalizedTerm(term="widget lattice", tier=TermTier.SIGNAL)],
+        data_tenant_id=DATA_TENANT_ID,
+        workspace_tenant_id=DATA_TENANT_ID,
+        accums={},
+        report=report,
+    ) == (0, 0)
+    assert report.failed_nets == ["SPAC radar", "fund radar"]
+
+
+def _holding(name: str | None, *, ticker: str | None, cusip: str | None, pct: float) -> Any:
+    return nport.Holding(
+        name=name, cusip=cusip, isin=None, ticker=ticker, val_usd=None, pct_val=pct
+    )
+
+
+def test_the_etf_net_reports_unread_funds_and_keeps_every_funds_weight(monkeypatch):
+    """Each attached ETF the net cannot read is named with its reason; a nameless holding is counted; an
+    unresolved holding held by two funds keeps both weights; two holdings that share a name but carry different
+    tickers stay two rows (the Inbox keys an unbound row on ticker and name)."""
+    ids = {k: uuid4() for k in ("good1", "good2", "noseries", "nofiling", "absent", "broken")}
+    secs = {
+        sid: Security(id=sid, tenant_id=DATA_TENANT_ID, ticker=k.upper()[:5], name=f"{k} fund")
+        for k, sid in ids.items()
+        if k != "absent"
+    }
+    holdings = {
+        "S1": [
+            _holding("Zeta Gadgets Ltd", ticker=None, cusip="Z00000001", pct=2.0),
+            _holding("   ", ticker=None, cusip=None, pct=0.5),
+            _holding("Omega Parts", ticker="OMGX", cusip=None, pct=1.0),
+        ],
+        "S2": [
+            _holding("ZETA GADGETS LTD", ticker=None, cusip="Z00000001", pct=3.0),
+            _holding("Omega Parts", ticker="OMGY", cusip=None, pct=1.5),
+        ],
+    }
+    series = {"GOOD1": "S1", "GOOD2": "S2", "NOFIL": "S3", "BROKE": "S4"}
+
+    def resolve(ticker, *, allow_live=False):
+        sid = series.get(ticker)
+        return FundIdentity(trust_cik="0000005000", series_id=sid, class_id="C1") if sid else None
+
+    def latest(edgar, series_id):
+        if series_id == "S3":
+            return None
+        if series_id == "S4":
+            raise RuntimeError("feed down")
+        return nport.NportFilingRef(
+            accession=f"acc-{series_id}",
+            filed=date(2026, 9, 1),
+            trust_cik="0000005000",
+            is_amendment=False,
+            index_url=f"https://www.sec.gov/{series_id}",
+        )
+
+    monkeypatch.setattr(
+        discovery_v2.master,
+        "get_many",
+        lambda conn, wanted, tenant_id=DATA_TENANT_ID: {i: secs[i] for i in wanted if i in secs},
+    )
+    monkeypatch.setattr(discovery_v2.master, "ids_for_tickers", lambda *a, **kw: {})
+    monkeypatch.setattr(discovery_v2.fund_tickers, "resolve", resolve)
+    monkeypatch.setattr(discovery_v2.nport, "latest_nport_accession", latest)
+    monkeypatch.setattr(discovery_v2.nport, "fetch_nport", lambda edgar, cik, acc: acc)
+    monkeypatch.setattr(
+        discovery_v2.nport,
+        "parse_nport_holdings",
+        lambda xml: nport.NportReport(
+            series_id=xml.removeprefix("acc-"),
+            report_date=date(2026, 8, 31),
+            series_name=None,
+            holdings=holdings[xml.removeprefix("acc-")],
+        ),
+    )
+    monkeypatch.setattr(discovery_v2.figi, "map_cusip", lambda cusips, allow_live=False: {})
+
+    report = MultiNetRunReport()
+    hits, unresolved = discovery_v2._run_etf_net(
+        object(),  # type: ignore[arg-type]
+        _Efts({}),
+        list(ids.values()),
+        data_tenant_id=DATA_TENANT_ID,
+        accums={},
+        report=report,
+    )
+    assert hits == 0
+    rows = {(u.ticker, u.name): u for u in unresolved}
+    assert set(rows) == {
+        (None, "Zeta Gadgets Ltd"),
+        ("OMGX", "Omega Parts"),
+        ("OMGY", "Omega Parts"),
+    }
+    weights = rows[(None, "Zeta Gadgets Ltd")].evidence_json["etf_weights"]
+    assert [(w["etf_ticker"], w["pct_val"]) for w in weights] == [("GOOD1", 2.0), ("GOOD2", 3.0)]
+    assert report.etf_nameless_count == 1
+    assert report.etf_unread == [
+        "NOSER: no fund series found for the ticker",
+        "NOFIL: no N-PORT holdings filing found",
+        "an attached ETF: not in the company master",
+        "BROKE: the holdings could not be read",
+    ]
+
+
+def test_the_new_counts_reach_the_issue_log_as_counts_only():
+    report = MultiNetRunReport(
+        efts_unbound_count=40,
+        failed_nets=["SPAC radar"],
+        etf_unread=["SECRT: no N-PORT holdings filing found"],
+        corpus_no_id_count=2,
+        etf_nameless_count=1,
+    )
+    gaps = discovery_issues.build_studio_gaps(report)
+    assert gaps == [
+        "failed: SPAC radar",
+        "1 attached ETF not read",
+        "2 business-text hits with no id",
+        "1 fund holding with no name",
+    ]
+    assert not any("SECRT" in g for g in gaps)  # a ticker never reaches the steward's log
+    # a name dropped for having no master row is expected on most runs: on the report only, never a gap
+    assert discovery_issues.build_studio_gaps(MultiNetRunReport(efts_unbound_count=40)) == []

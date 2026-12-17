@@ -1110,7 +1110,24 @@ export function BuildStudio({
         const tailUnparsedLines = Array.isArray(r.tail_unparsed_lines)
           ? (r.tail_unparsed_lines as string[])
           : [];
+        const num = (v: unknown) => (typeof v === "number" ? v : 0);
+        // names a net found with no company-master row: dropped, never guessed (#11), counted (#9).
+        // Expected on most runs, so they ride the quiet summary and never make the strip loud (WB#3).
+        const unbound: [string, number][] = [
+          ["filing search", num(r.efts_unbound_count)],
+          ["SPAC radar", num(r.spac_unbound_count)],
+          ["fund radar", num(r.fund_unbound_count)],
+        ];
+        const unboundTotal = unbound.reduce((s, [, n]) => s + n, 0);
+        const failedNets = Array.isArray(r.failed_nets) ? (r.failed_nets as string[]) : [];
+        const etfUnread = Array.isArray(r.etf_unread) ? (r.etf_unread as string[]) : [];
+        const corpusNoId = num(r.corpus_no_id_count);
+        const etfNameless = num(r.etf_nameless_count);
         const hasGap =
+          failedNets.length > 0 ||
+          etfUnread.length > 0 ||
+          corpusNoId > 0 ||
+          etfNameless > 0 ||
           cappedTerms.length > 0 ||
           emptyTerms.length > 0 ||
           failedTerms.length > 0 ||
@@ -1133,6 +1150,14 @@ export function BuildStudio({
         }
         if (tailStatus) {
           summaryParts.push(`tail-sweep ${tailStatus}`);
+        }
+        if (unboundTotal > 0) {
+          summaryParts.push(
+            `${unboundTotal} not in the company master, left out (${unbound
+              .filter(([, n]) => n > 0)
+              .map(([src, n]) => `${src} ${n}`)
+              .join(", ")})`,
+          );
         }
         if (!hasGap && summaryParts.length === 0) return null;
         return (
@@ -1185,6 +1210,39 @@ export function BuildStudio({
                     {tailUnparsed} tail-sweep line{tailUnparsed === 1 ? "" : "s"} not read
                   </strong>{" "}
                   (kept under Unresolved)
+                </>
+              )}
+              {failedNets.length > 0 && (
+                <>
+                  {" · "}
+                  <strong>
+                    Search failed: {failedNets.join(", ")}; names it would have found may be missing
+                  </strong>
+                </>
+              )}
+              {etfUnread.length > 0 && (
+                <>
+                  {" · "}
+                  <strong title={etfUnread.join("\n")}>
+                    {etfUnread.length} attached ETF{etfUnread.length === 1 ? "" : "s"} not read
+                  </strong>{" "}
+                  ({etfUnread.join("; ")})
+                </>
+              )}
+              {corpusNoId > 0 && (
+                <>
+                  {" · "}
+                  <strong>
+                    {corpusNoId} business-text hit{corpusNoId === 1 ? "" : "s"} with no company id, left out
+                  </strong>
+                </>
+              )}
+              {etfNameless > 0 && (
+                <>
+                  {" · "}
+                  <strong>
+                    {etfNameless} fund holding{etfNameless === 1 ? "" : "s"} with no name, left out
+                  </strong>
                 </>
               )}
             </span>

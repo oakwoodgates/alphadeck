@@ -1,9 +1,10 @@
 """Degraded discovery runs for the steward's issue log (``db/ops_issue.py``, area ``discovery``).
 
 When a chain draft's or Build Studio discovery's final state is stored, the caller hands its run
-report here; a run with any gap (failed search pages, capped terms, a cut-off or failed tail-sweep,
-unread sweep lines, a failed model batch) is one report. Privacy (invariant #12): the message holds
-integers and fixed words only, never a name, term or ticker. Never raises."""
+report here; a run with any gap (``chain_draft_gaps``, ``build_studio_gaps``) is one report. A
+name dropped for having no master row is not a gap: it rides the run report only. Privacy
+(invariant #12): the message holds integers and fixed words only, never a name, term or ticker.
+Never raises."""
 
 from __future__ import annotations
 
@@ -96,6 +97,19 @@ def build_studio_gaps(report: Any) -> list[str]:
     unread = _n(getattr(report, "tail_unparsed_count", 0))
     if unread:
         parts.append(f"{_plural(unread, 'sweep line', 'sweep lines')} not read")
+    # each entry is fixed words and counts (``discovery_v2``): never a term, a name or a ticker
+    failed_nets = [n for n in (getattr(report, "failed_nets", None) or []) if isinstance(n, str)]
+    if failed_nets:
+        parts.append("failed: " + ", ".join(failed_nets))
+    etf_unread = len(getattr(report, "etf_unread", None) or [])
+    if etf_unread:
+        parts.append(f"{_plural(etf_unread, 'attached ETF', 'attached ETFs')} not read")
+    no_id = _n(getattr(report, "corpus_no_id_count", 0))
+    if no_id:
+        parts.append(f"{_plural(no_id, 'business-text hit', 'business-text hits')} with no id")
+    nameless = _n(getattr(report, "etf_nameless_count", 0))
+    if nameless:
+        parts.append(f"{_plural(nameless, 'fund holding', 'fund holdings')} with no name")
     attempted, grounded = _n(getattr(report, "grounding_attempted", 0)), _n(
         getattr(report, "grounded_count", 0)
     )

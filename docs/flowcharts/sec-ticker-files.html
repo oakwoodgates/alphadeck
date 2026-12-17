@@ -12,8 +12,8 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-16",
-    fingerprint: "4514712f72f5470d",
+    date: "2026-12-17",
+    fingerprint: "5f3d1d819ee64bf4",
     files: {
       "backend/app/company_list_conflicts.py": "f43b3dbddb46",
       "backend/app/routers/admin.py": "b0c6a171aaa2",
@@ -48,7 +48,7 @@ window.FLOWCHART_DATA = {
       "backend/securities/master.py": "7d250c0bf9f3",
       "backend/securities/master_refresh.py": "d8eb3ecf709b",
       "backend/securities/sec_tickers.py": "7ccaaa64fa14",
-      "backend/workbench/discovery_v2.py": "486bf51fb4a2",
+      "backend/workbench/discovery_v2.py": "8fe2c60f6f24",
       "backend/workbench/pick_list.py": "f2c9df2b776c",
     }
   },
@@ -387,7 +387,7 @@ window.FLOWCHART_DATA = {
       kicker: "EXACT BINDS · INVARIANT #11", title: "A Name With No Master Row", sub: "ids_for_ciks / ids_for_tickers omit it · dropped or unresolved",
       summary: "Every downstream bind looks a CIK or ticker up exactly in `security_master` (`ids_for_ciks`, `ids_for_tickers`), which omit a name with no row. Each step then either drops it or shows it as unresolved; none guesses a row (invariant #11), and a drop is a recall gap (invariant #9).",
       details: [
-        "Dropped, uncounted: an EFTS filer CIK with no master row at the discovery bind (Build Studio Net 1 `_merge_efts_into_accum`, the legacy draft, the term probe). Owner: the SEC EFTS chart.",
+        "Dropped: an EFTS filer CIK with no master row at the discovery bind (Build Studio Net 1 `_merge_efts_into_accum`, counted on its run report; the legacy draft and the term probe, uncounted). Owner: the SEC EFTS chart.",
         "Never profiled: the business corpus profiles only master CIKs (`run_corpus_ingest`: `ids_for_ciks` on `--daily`, else `all_cik_primary_ids`), so Net 2 cannot surface an unmastered company. Owner: the SEC Daily Index chart.",
         "Skipped in Discovery Net 4 (`_run_radar_nets`): a SPAC match CIK or a fund launch symbol with no master row adds no candidate; the radar rows themselves keep a `NULL` `security_id` and stay on `/radar`. Owner: the SEC Daily Index chart.",
         "Shown, never dropped: an ETF holding with no master row lands in the `unresolved` bucket (Workbench holdings and Net 3, `etf_overlap.classify`; owner: the Form N-PORT chart), and a tail-sweep name in the Build Studio `unresolved` drawer.",
@@ -525,7 +525,7 @@ window.FLOWCHART_DATA = {
       name: "A Company With No Master Row Downstream",
       tone: "drop",
       dot: "red",
-      summary: "A company SEC's company file does not list (and no steward resolve added) has no `security_master` row: discovery drops its EFTS CIK uncounted, the corpus never profiles it, the radar nets skip it, ETF holdings and the tail-sweep show it as unresolved, and search, Ticker Lookup and the promote cannot reach it.",
+      summary: "A company SEC's company file does not list (and no steward resolve added) has no `security_master` row: discovery drops its EFTS CIK (Build Studio counts the drop), the corpus never profiles it, the radar nets skip it (counted), ETF holdings and the tail-sweep show it as unresolved, and search, Ticker Lookup and the promote cannot reach it.",
       steps: ["CONS_ID", "DROP"],
       edges: ["e_CONS_DROP"]
     }
@@ -581,7 +581,7 @@ window.FLOWCHART_DATA = {
     title: "SEC ticker files processing flowchart",
     lead: [
       "End-to-end processing of SEC's two published ticker files: `company_tickers_exchange.json` (operating companies with per-instrument exchange) and `company_tickers_mf.json` (mutual funds and ETFs keyed by trust CIK and series ID). The machine runs the weekly company-list refresh, boot catch-up, nightly tape-health rename guard, rename auto-adoption, successor-CIK scan, and Fund Radar symbol leg; the operator runs dry-run plans or manual `--live --apply` refreshes; the steward curates ticker-reuse conflicts, successor-CIK adopts, and predecessor links on Admin; plain users search former tickers, view canonical securities, and trigger on-the-fly ETF holdings resolution. Identity writes never enter a fact table or feed a call detector (invariant #3). Read this companion alongside the interactive visual flowchart in [sec-ticker-files.html](./sec-ticker-files.html) and the owning docs (`docs/DATA_SOURCES.md`, `docs/ADMIN.md`, `docs/FEED_MONITORS.md`, `docs/CRON_SIDECAR.md`, `docs/FUND_RADAR.md`, `docs/DISCOVERY.md`).",
-      "What depends on the security master: entity resolution is an exact allowlist (invariant #11), and `security_master` is the list. A name becomes a known security only when a row exists for it: the weekly refresh inserts every exact row of SEC's company file, and the steward's ETF resolve (`master.resolve`) is the only other route that inserts one (the benchmark and dev seeds aside). Every later step binds by exact CIK or ticker (`ids_for_ciks`, `ids_for_tickers`), so a company with no row is dropped or shown as unresolved where it is bound, never guessed. Dropped: an EFTS filer CIK at the discovery bind, uncounted ([sec-efts.md](./sec-efts.md)); a daily-index CIK the business corpus would profile, and a SPAC match or fund launch symbol in Discovery Net 4 ([daily-index.md](./daily-index.md)). Shown as unresolved: an ETF holding in the Workbench overlap and Discovery Net 3 ([form-nport.md](./form-nport.md)). The filing legs ([submissions-json.md](./submissions-json.md)) read only members that already have a row. Search, Ticker Lookup and the promote reach master rows only."
+      "What depends on the security master: entity resolution is an exact allowlist (invariant #11), and `security_master` is the list. A name becomes a known security only when a row exists for it: the weekly refresh inserts every exact row of SEC's company file, and the steward's ETF resolve (`master.resolve`) is the only other route that inserts one (the benchmark and dev seeds aside). Every later step binds by exact CIK or ticker (`ids_for_ciks`, `ids_for_tickers`), so a company with no row is dropped or shown as unresolved where it is bound, never guessed. Dropped: an EFTS filer CIK at the discovery bind, counted on Build Studio's run report only ([sec-efts.md](./sec-efts.md)); a daily-index CIK the business corpus would profile, and a SPAC match or fund launch symbol in Discovery Net 4 ([daily-index.md](./daily-index.md)). Shown as unresolved: an ETF holding in the Workbench overlap and Discovery Net 3 ([form-nport.md](./form-nport.md)). The filing legs ([submissions-json.md](./submissions-json.md)) read only members that already have a row. Search, Ticker Lookup and the promote reach master rows only."
     ],
     dataColumn: "Stored column or target",
     access: {
@@ -664,7 +664,7 @@ window.FLOWCHART_DATA = {
       "A ticker-reuse conflict blocked by a delisted CIK never clears automatically on subsequent refreshes: each refresh lists it again. An acknowledgment only moves it to the quiet fold (still listed, with Revoke); a steward Apply rename (when eligible) clears it at the next refresh.",
       "The boot catch-up (`--if-stale-days 7`) measures from the newest APPLIED artifact, a failed one included, so a refresh that failed within the week suppresses the catch-up until the next scheduled run.",
       "The cached `company_tickers_exchange.json` has writers besides the refresh: `cik_for` and `load_all` fetch and cache it when it is missing and live pulls are on (`_load_rows`), so on a fresh box the cached copy can predate any applied refresh.",
-      "A company with no `security_master` row is invisible to every exact bind: discovery drops its EFTS CIK uncounted, the corpus never profiles it and the radar nets skip it. Only the weekly refresh (from SEC's company file) or the steward's ETF resolve creates the row; there is no other path for a plain user.",
+      "A company with no `security_master` row is invisible to every exact bind: discovery drops its EFTS CIK (counted on Build Studio's run report, not the legacy draft's), the corpus never profiles it and the radar nets skip it. Only the weekly refresh (from SEC's company file) or the steward's ETF resolve creates the row; there is no other path for a plain user.",
       "Two independent caches hold `company_tickers_mf.json` (`data/sec_cache/company_tickers_mf.json` for `fund_tickers.py` and `EdgarClient`'s `fund-tickers/company_tickers_mf.json` for `radar/funds.py`), and `pipeline/successor_cik.py` reads `company_tickers_exchange.json` under `EdgarClient`'s `files/company_tickers_exchange.json` rather than `sec_tickers.py`'s cache."
     ],
     questions: [

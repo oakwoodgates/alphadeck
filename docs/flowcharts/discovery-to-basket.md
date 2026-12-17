@@ -6,7 +6,7 @@ How a thesis becomes a placed basket in Build Studio, traced from the code: the 
 
 In one line: the nets only find, exact CIK or ticker binds, the matrix tiers every bound name without dropping it, the model may write a fit summary, an off-thesis flag, a proposed link and an unverified purity estimate and nothing else, every result lands `inbox` or `unresolved`, and only a person's action writes the basket (a transition, manual add, commit, link edit, spin-out, radar attach or Workbench save).
 
-Where a name leaves silently (invariant 9): an EFTS filer, SPAC match or fund-radar ticker with no `security_master` row, an attached ETF the net cannot read, a nameless holding, a corpus hit with no security id, and a typed anchor not in the master are skipped and not counted anywhere. Every other name a net finds is kept as an `inbox` or `unresolved` row. Other uncounted gaps are in the limits below. The SEC sources underneath are [sec-efts.md](./sec-efts.md), [form-nport.md](./form-nport.md) and [daily-index.md](./daily-index.md).
+Where a name leaves, it is counted (invariant 9): an EFTS filer, SPAC match or fund-radar ticker with no `security_master` row, an attached ETF the net cannot read, a nameless holding and a corpus hit with no security id are skipped and counted on the run report; a typed anchor not in the master is named in the Blueprint's `cut_notes`. Every other name a net finds is kept as an `inbox` or `unresolved` row. The uncounted gaps left are in the limits below. The SEC sources underneath are [sec-efts.md](./sec-efts.md), [form-nport.md](./form-nport.md) and [daily-index.md](./daily-index.md).
 
 This is the overview. Each step's full detail, the fields extracted and every branch are in the interactive chart, [discovery-to-basket.html](./discovery-to-basket.html) (its inspector, Data Extracted and Decisions tabs). Generated from that page's data block by `python scripts/flowcharts.py --write`: edit the data, never this file.
 
@@ -19,7 +19,7 @@ How a thesis becomes a placed basket in Build Studio. The Blueprint drafts links
 - The run report on the `draft_job` row, a run log file under `data/draft_runs/`, and one steward issue-log event when the run had a gap.
 - Five nets, in run order: EFTS (`efts`), business corpus (`corpus_fts`, `corpus_semantic`), ETF holdings (`etf_holdings`), radars, one net with two sources (`spac_radar`, `fund_radar`), tail-sweep (`tail_sweep`); the Gardener writes `gardener` rows outside the job
 - Bounds in the job: `_MAX_ENRICH_CIKS` 200 identity fetches, `_MAX_GROUND_CANDIDATES` 250 names screened, batches of 10 on 4 workers; EFTS caps per term (`discovery_hit_cap`, `discovery_broad_hit_cap`)
-- Where a name leaves uncounted: In the run: an EFTS filer, SPAC match or fund-radar ticker with no `security_master` row; an attached ETF the net cannot read; a holding with no name; a corpus hit with no security id. At the commit: a typed anchor not in the master
+- Where a left-out name is counted: The run report: EFTS filers, SPAC matches and fund-radar tickers with no `security_master` row; attached ETFs the net cannot read, with the reason; nameless holdings; corpus hits with no security id; failed nets. The Blueprint's `cut_notes`: typed anchors not in the master and boilerplate model terms
 - Candidate states: `inbox`, `unresolved` (machine) · `voting`, `silent`, `excluded`, `retired` (human, never overwritten by a later run)
 - Invariants: #2 Every feature attaches to a thesis, #3 The model never sources a number, #9 Recall is sacred, #10 The model recommends; a person decides, #11 Exact allowlist, #12 Two tenant scopes
 
@@ -31,8 +31,8 @@ How a thesis becomes a placed basket in Build Studio. The Blueprint drafts links
   - `BP_GATE` Keep, Demote or Drop Each Term?: Every term is probed once against EFTS page 0 (hits, operating share, cap flags, sample tickers).
   - `D_ANCHOR` Is Each Anchor in the Master?: The commit resolves every anchor ticker and anchor ETF by exact ticker against the shared `security_master`.
   - `COMMIT` Commit: One Card or a Playbook: The user's edited Blueprint is written in one transaction: the card with its links plus the three fixed ...
-  - `TERM_DROPPED` Boilerplate Model Term Removed: A model-proposed term in the boilerplate list never reaches the user's Blueprint and is not named in `cut_notes`.
-  - `ANCHOR_DROP` Anchor Not in the Master: An anchor ticker with no master row is skipped: no member, no candidate row, no message.
+  - `TERM_DROPPED` Boilerplate Model Term Removed: A model-proposed term in the boilerplate list never reaches the user's Blueprint; it is named in `cut_notes`, which ...
+  - `ANCHOR_DROP` Anchor Not in the Master: An anchor ticker with no master row is skipped: no member, no candidate row.
   - `TERMS` thesis_term, Mirrored to term_set: Terms are stored per card in `thesis_term` (term, tier, link scope, authorship, source, last probe stats) and mirrored ...
   - `ANCHOR_ADD` Anchors Become Members: Each resolved anchor new to the card becomes a basket member signed off by the user and a ...
 - **2. Terms and the Discovery Job** (build_studio.py::start_discovery · _require_discovery_slot · workbench.py term routes · discovery_v2._normalize_terms)
@@ -48,10 +48,10 @@ How a thesis becomes a placed basket in Build Studio. The Blueprint drafts links
   - `NET3` Holdings of the Card's ETFs: For each ETF in the card's ETFs link: resolve its series, read its latest N-PORT, map CUSIP-only holdings ...
   - `D_CIK` Does the Filer's CIK Have a Master Row?: Each EFTS filer binds to its CIK's primary `security_master` row, or to nothing.
   - `NET4` SPAC Matches and Fund Launches: SPAC deal matches already stored for this card bind by exact CIK (source `spac_radar`, with the DA flag ...
-  - `ETF_SKIP` An ETF the Net Cannot Read: An attached ETF with no ticker, no resolvable series, no N-PORT filing or a mismatched series is skipped ...
-  - `CIK_DROP` EFTS Filer With No Master Row: The filer is dropped at the bind: no row, no count on the run report.
+  - `ETF_SKIP` An ETF the Net Cannot Read: An attached ETF not in the master, or with no ticker, no resolvable series, no N-PORT filing, a ...
+  - `CIK_DROP` EFTS Filer With No Master Row: The filer is dropped at the bind, never guessed, and counted in the run report's `efts_unbound_count`, shown on ...
   - `RADAR_DROP` Radar Match Not in the Master: A SPAC match whose CIK has no master row, or a fund-launch ticker with no master row, is ...
-  - `ETF_UNRES` Holding Not in the Master: A named holding with no master match becomes an `unresolved` row carrying its ETF, weight, CUSIP and ISIN ...
+  - `ETF_UNRES` Holding Not in the Master: A named holding with no master match becomes an `unresolved` row carrying its ETF, weight, CUSIP and ISIN.
   - `PRE_TIER` Rank Before Enriching: Every bound name is given a coarse tier from its master identity before any SEC fetch, so obvious ...
   - `ENRICH` Sector, Exchange, Status from SEC: Each queued CIK's submissions JSON gives sector, exchange, listing status and filer category.
   - `SWEEP` The Tail-Sweep: A web-search model pass gets the narrative and every name found so far and lists what is missing ...
@@ -64,7 +64,7 @@ How a thesis becomes a placed basket in Build Studio. The Blueprint drafts links
   - `UNSCREENED` No Model Verdict: A name the model did not screen keeps `off_thesis` false and `evidence_json.grounded` false, so a strong one still ...
   - `SUBTIER` Which Sub-Tier, 1a to 3c?: Checked in order, so the 3a to 3c rules win over `off_thesis`: 3a funds; 3b shells with no ...
   - `PERSIST` Upsert: inbox or unresolved: A new bound name is inserted `inbox`; an unbound one `unresolved`.
-  - `RUNLOG` Report, Run Log, Issue Log: The job row stores `MultiNetRunReport` (tier counts, unresolved, EFTS pages, failed, capped and empty terms, per-net hits, sweep ...
+  - `RUNLOG` Report, Run Log, Issue Log: The job row stores `MultiNetRunReport` (tier counts, unresolved, EFTS pages, failed, capped and empty terms, per-net hits, names ...
 - **5. The Inbox and the Per-Name Reads** (build_studio.py::get_build_studio · _enrich_candidates · extract_candidate_purity · pipeline/gardener.py · load_saved_run)
   - `GARDENER` Thesis Gardener: On the user's click (or the CLI), the Gardener checks one card with no model: new corpus entrants ...
   - `INBOX` The Inbox Read: Every candidate row is joined to master identity, price and 20-day dollar volume, shares, cash and burn, confirmed ...
@@ -92,10 +92,10 @@ How a thesis becomes a placed basket in Build Studio. The Blueprint drafts links
 | Decision or guard | Condition | Outcome | Node |
 |---|---|---|---|
 | Term gate | Boilerplate; bare short acronym; SIGNAL over 300 hits or capped | Dropped; demoted to BROAD; demoted to BROAD | `BP_GATE` |
-| Anchor resolution | Exact ticker in the master | Member and manual candidate; else skipped uncounted | `D_ANCHOR` |
+| Anchor resolution | Exact ticker in the master | Member and manual candidate; else skipped (named in the Blueprint's cut_notes) | `D_ANCHOR` |
 | Start | Discovery already running on the card; running jobs at the cap | 409; 429; else 202 and one chain_draft unit | `DISC_START` |
 | Term source | Any thesis_term rows; a link scope | thesis_term else term_set; scoped terms else card-wide | `TERM_SRC` |
-| CIK bind | EFTS filer CIK has a master row | Bound; else dropped uncounted | `D_CIK` |
+| CIK bind | EFTS filer CIK has a master row | Bound; else dropped and counted (`efts_unbound_count`) | `D_CIK` |
 | Enrichment queue | Pre-tier 1 or 2 with a CIK, best first | Enriched up to 200; rest kept un-enriched | `PRE_TIER` |
 | Tail-sweep bind | Bare or US-exchange ticker in the master | Bound with source tail_sweep; else unresolved | `D_TAIL` |
 | Who is screened | Tier 1 or 2, status not inactive, top 250 by evidence | Sent in batches of 10; else `evidence_json.grounded` false | `POOL` |
@@ -158,9 +158,9 @@ How a thesis becomes a placed basket in Build Studio. The Blueprint drafts links
 
 ## Known limits
 
-- An EFTS filer, a SPAC match or a fund-radar ticker with no master row is dropped and not counted on the run report; an attached ETF with no ticker, series or N-PORT filing adds nothing and is not reported either.
-- A typed anchor not in the master is skipped by the commit; the response gives only a count of anchors added.
-- Also uncounted: a corpus or radar read fault (logged only), the names past the 200 enrichment cap (the report gives `enriched_count`, not the shortfall), a boilerplate model term the Blueprint gate drops, and a saved-run load's unresolved rows and ids no longer in the master.
+- A typed anchor not in the master is named in the Blueprint's `cut_notes`, but the commit's response gives only a count of anchors added, so an anchor typed into a request that skipped the Blueprint is skipped with no message.
+- Still uncounted: the names past the 200 enrichment cap (the report gives `enriched_count`, not the shortfall) and a saved-run load's unresolved rows and ids no longer in the master.
+- Unresolved holdings with one name and no ticker share one Inbox row even when their CUSIPs differ (the Inbox keys an unbound row on ticker and name); every weight is kept on the row with its CUSIP and ISIN.
 - A later run never re-binds an `unresolved` row: once the company binds, it gets a second row and the unresolved one stays. A manual add of it does the same.
 - The corpus net builds one query per link, the three fixed silent links included, and never adds the card-wide terms to a query when the card has links.
 - The job reads `thesis_term` when the card has any rows; terms edited in the legacy Workbench editor reach `term_set` only and are then not searched by Build Studio.

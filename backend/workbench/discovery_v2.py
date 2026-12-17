@@ -467,6 +467,16 @@ class MultiNetRunReport(DomainModel):
     etf_hits: int = 0
     spac_hits: int = 0
     fund_hits: int = 0
+    # found by a net but with no company-master row: dropped, never guessed (invariant #11), and counted (#9)
+    efts_unbound_count: int = 0  # full-text-search filers
+    spac_unbound_count: int = 0  # SPAC radar matches
+    fund_unbound_count: int = 0  # fund radar tickers
+    corpus_no_id_count: int = 0  # business-text hits that carried no company id
+    etf_nameless_count: int = 0  # unresolved fund holdings with no name to show
+    # attached ETFs whose holdings were not read, one "TICKER: reason" line each
+    etf_unread: list[str] = Field(default_factory=list)
+    # searches that failed in this run, in fixed plain words: the names they would have found are missing
+    failed_nets: list[str] = Field(default_factory=list)
     tail_sweep_status: TailSweepStatus = "skipped"
     # bullet lines of the tail-sweep that did not parse: each still surfaced as an unresolved name (#9)
     tail_unparsed_count: int = 0
@@ -562,10 +572,13 @@ def _merge_efts_into_accum(
     signal_set: set[str],
     broad_set: set[str],
     term_to_segments: Mapping[str, set[str]],
-) -> None:
+) -> int:
+    """Bind each EFTS filer by exact CIK; returns how many filers had no master row (dropped, invariant #11)."""
+    unbound = 0
     for cik, filer in run.filers.items():
         sid = cik_to_sid.get(cik)
         if sid is None:
+            unbound += 1
             continue
         acc = accums.get(sid)
         if acc is None:
@@ -594,6 +607,7 @@ def _merge_efts_into_accum(
         for kw in sorted(filer.keywords):
             for seg in sorted(term_to_segments.get(kw.casefold(), ())):
                 acc.add_segment(seg)
+    return unbound
 
 
 def _run_corpus_net(
@@ -604,14 +618,18 @@ def _run_corpus_net(
     scope_segment: str | None,
     data_tenant_id: UUID,
     accums: dict[UUID, _CandidateAccum],
+    report: MultiNetRunReport | None = None,
 ) -> int:
-    """Net 2: Local SEC business corpus hybrid search (fail-open if corpus module/table missing or empty)."""
+    """Net 2: Local SEC business corpus hybrid search. Fail-open: a failed or missing search is named in
+    ``report.failed_nets`` and a hit with no company id is counted, never dropped silently (#9)."""
     try:
         search_mod = importlib.import_module("corpus.search")
         hybrid_search = getattr(search_mod, "hybrid_search", None)
     except Exception:  # noqa: BLE001 — corpus module may not be present in isolated unit tests
-        return 0
+        hybrid_search = None
     if not callable(hybrid_search):
+        if report is not None:
+            report.failed_nets.append("business-text search (not available)")
         return 0
 
     # Build one query per target link (or one narrative query when the card has no links yet).
@@ -637,9 +655,10 @@ def _run_corpus_net(
         )
 
     hits_count = 0
-    for seg_label, query_text in queries:
-        if not query_text.strip():
-            continue
+    run_queries = [(seg, q) for seg, q in queries if q.strip()]
+    failed_queries = 0
+    no_id = 0
+    for seg_label, query_text in run_queries:
         try:
             with _savepoint(conn):
                 hits = hybrid_search(conn, query_text, tenant_id=data_tenant_id)
@@ -649,9 +668,11 @@ def _run_corpus_net(
                     hits = hybrid_search(conn, query_text)
             except Exception as exc:  # noqa: BLE001
                 _log.warning("discovery_v2: corpus search failed (fail-open): %s", exc)
+                failed_queries += 1
                 continue
         except Exception as exc:  # noqa: BLE001
             _log.warning("discovery_v2: corpus search failed (fail-open): %s", exc)
+            failed_queries += 1
             continue
 
         for h in hits or []:
@@ -659,6 +680,7 @@ def _run_corpus_net(
                 h.get("security_id") if isinstance(h, Mapping) else getattr(h, "security_id", None)
             )
             if not isinstance(sid, UUID):
+                no_id += 1
                 continue
             hits_count += 1
             acc = accums.setdefault(sid, _CandidateAccum(security_id=sid))
@@ -707,6 +729,12 @@ def _run_corpus_net(
             if isinstance(snippet, str) and snippet.strip() and not acc.corpus_snippet:
                 acc.corpus_snippet = snippet.strip()[:400]
             acc.add_segment(seg_label)
+    if report is not None:
+        report.corpus_no_id_count += no_id
+        if failed_queries:
+            report.failed_nets.append(
+                f"business-text search ({failed_queries} of {len(run_queries)} queries)"
+            )
     return hits_count
 
 
@@ -717,31 +745,46 @@ def _run_etf_net(
     *,
     data_tenant_id: UUID,
     accums: dict[UUID, _CandidateAccum],
+    report: MultiNetRunReport | None = None,
 ) -> tuple[int, list[CandidatePayload]]:
-    """Net 3: ETF N-PORT holdings overlap for attached thematic ETFs (fail-open per ETF)."""
+    """Net 3: ETF N-PORT holdings overlap for attached thematic ETFs (fail-open per ETF).
+
+    An ETF whose holdings are not read is named with its reason in ``report.etf_unread``; a nameless
+    unresolved holding is counted in ``report.etf_nameless_count`` (#9). Unresolved holdings merge on
+    the Inbox's own key for an unbound row (ticker and name, case-insensitive), keeping every fund's
+    weight."""
     if not etf_ids or edgar is None:
         return 0, []
     allow_live = bool(getattr(edgar, "allow_live", False))
     etf_secs = master.get_many(conn, etf_ids, tenant_id=data_tenant_id)
     hits_count = 0
-    unresolved_out: list[CandidatePayload] = []
-    seen_unresolved: set[str] = set()
+    unresolved_by_key: dict[tuple[str, str], CandidatePayload] = {}
+    unread: list[str] = []
+    nameless = 0
 
-    for etf_sid, sec in etf_secs.items():
+    for etf_sid in dict.fromkeys(etf_ids):
+        sec = etf_secs.get(etf_sid)
+        if sec is None:
+            unread.append("an attached ETF: not in the company master")
+            continue
         if not sec.ticker:
+            unread.append(f"{sec.name or 'an attached ETF'}: no ticker")
             continue
         try:
             ident = fund_tickers.resolve(sec.ticker, allow_live=allow_live)
             if ident is None:
+                unread.append(f"{sec.ticker}: no fund series found for the ticker")
                 continue
             ref = nport.latest_nport_accession(edgar, ident.series_id)
             if ref is None:
+                unread.append(f"{sec.ticker}: no N-PORT holdings filing found")
                 continue
             xml = nport.fetch_nport(edgar, ref.trust_cik, ref.accession)
-            report = nport.parse_nport_holdings(xml)
-            if report.series_id != ident.series_id:
+            holdings_report = nport.parse_nport_holdings(xml)
+            if holdings_report.series_id != ident.series_id:
+                unread.append(f"{sec.ticker}: the latest N-PORT filing is for another fund series")
                 continue
-            cusips = [h.cusip for h in report.holdings if not h.ticker and h.cusip]
+            cusips = [h.cusip for h in holdings_report.holdings if not h.ticker and h.cusip]
             cusip_tickers: dict[str, str] = {}
             if cusips:
                 try:
@@ -752,19 +795,22 @@ def _run_etf_net(
                     _log.warning(
                         "discovery_v2: OpenFIGI CUSIP map failed for %s: %s", sec.ticker, exc
                     )
-            tickers = [h.ticker for h in report.holdings if h.ticker] + list(cusip_tickers.values())
+            tickers = [h.ticker for h in holdings_report.holdings if h.ticker] + list(
+                cusip_tickers.values()
+            )
             if tickers:
                 with _savepoint(conn):
                     master_ids = master.ids_for_tickers(conn, tickers, tenant_id=data_tenant_id)
             else:
                 master_ids = {}
             overlap = etf_overlap.classify(
-                report.holdings, master_ids, set(), cusip_tickers=cusip_tickers
+                holdings_report.holdings, master_ids, set(), cusip_tickers=cusip_tickers
             )
         except Exception as exc:  # noqa: BLE001 — fail-open per ETF
             _log.warning(
                 "discovery_v2: ETF N-PORT net failed for %s (%s): %s", sec.ticker, etf_sid, exc
             )
+            unread.append(f"{sec.ticker}: the holdings could not be read")
             continue
 
         for holding, sid in (*overlap.held, *overlap.available):
@@ -775,40 +821,44 @@ def _run_etf_net(
                 {
                     "etf_ticker": sec.ticker,
                     "pct_val": holding.pct_val,
-                    "report_date": report.report_date.isoformat() if report.report_date else None,
+                    "report_date": (
+                        holdings_report.report_date.isoformat()
+                        if holdings_report.report_date
+                        else None
+                    ),
                     "source_ref": ref.index_url,
                 }
             )
         for holding in overlap.unresolved:
             h_name = (holding.name or "").strip()
             if not h_name:
+                nameless += 1
                 continue
-            ukey = h_name.casefold()
-            if ukey in seen_unresolved:
+            weight = {
+                "etf_ticker": sec.ticker,
+                "pct_val": holding.pct_val,
+                "cusip": holding.cusip,
+                "isin": holding.isin,
+                "source_ref": ref.index_url,
+            }
+            ukey = ((holding.ticker or "").strip().upper(), h_name.casefold())
+            existing = unresolved_by_key.get(ukey)
+            if existing is not None:
+                existing.evidence_json["etf_weights"].append(weight)
                 continue
-            seen_unresolved.add(ukey)
-            unresolved_out.append(
-                CandidatePayload(
-                    security_id=None,
-                    ticker=holding.ticker,
-                    name=h_name,
-                    state="unresolved",
-                    triage_tier=2,
-                    discovery_sources=["etf_holdings"],
-                    evidence_json={
-                        "etf_weights": [
-                            {
-                                "etf_ticker": sec.ticker,
-                                "pct_val": holding.pct_val,
-                                "cusip": holding.cusip,
-                                "isin": holding.isin,
-                                "source_ref": ref.index_url,
-                            }
-                        ]
-                    },
-                )
+            unresolved_by_key[ukey] = CandidatePayload(
+                security_id=None,
+                ticker=holding.ticker,
+                name=h_name,
+                state="unresolved",
+                triage_tier=2,
+                discovery_sources=["etf_holdings"],
+                evidence_json={"etf_weights": [weight]},
             )
-    return hits_count, unresolved_out
+    if report is not None:
+        report.etf_unread.extend(unread)
+        report.etf_nameless_count += nameless
+    return hits_count, list(unresolved_by_key.values())
 
 
 def _run_radar_nets(
@@ -819,8 +869,10 @@ def _run_radar_nets(
     data_tenant_id: UUID,
     workspace_tenant_id: UUID,
     accums: dict[UUID, _CandidateAccum],
+    report: MultiNetRunReport | None = None,
 ) -> tuple[int, int]:
-    """Net 4: SPAC Radar DA matches and Fund Radar launches (DB-only, fail-open)."""
+    """Net 4: SPAC Radar DA matches and Fund Radar launches (DB-only, fail-open). A match with no
+    master row is counted and a failed read is named in ``report.failed_nets`` (#9)."""
     spac_hits = 0
     fund_hits = 0
 
@@ -850,6 +902,8 @@ def _run_radar_nets(
                 cik = r.get("cik")
                 sid = cik_ids.get(cik) if cik else None
                 if sid is None:
+                    if report is not None:
+                        report.spac_unbound_count += 1
                     continue
                 spac_hits += 1
                 acc = accums.setdefault(sid, _CandidateAccum(security_id=sid, cik=cik))
@@ -869,6 +923,8 @@ def _run_radar_nets(
                         acc.latest_filing_date = ds
     except Exception as exc:  # noqa: BLE001 — fail-open
         _log.warning("discovery_v2: SPAC radar net skipped (%s: %s)", type(exc).__name__, exc)
+        if report is not None:
+            report.failed_nets.append("SPAC radar")
 
     # --- Fund Radar launches matching the card's active terms ---
     try:
@@ -899,6 +955,8 @@ def _run_radar_nets(
                     if matched_tickers
                     else {}
                 )
+            if report is not None:
+                report.fund_unbound_count += sum(1 for t in matched_tickers if t not in tkr_ids)
             for tkr, sid in tkr_ids.items():
                 sig_hit, brd_hit, sref = matched_tickers[tkr]
                 fund_hits += 1
@@ -911,6 +969,8 @@ def _run_radar_nets(
                 acc.matched_broad_terms.update(brd_hit)
     except Exception as exc:  # noqa: BLE001 — fail-open
         _log.warning("discovery_v2: Fund radar net skipped (%s: %s)", type(exc).__name__, exc)
+        if report is not None:
+            report.failed_nets.append("fund radar")
 
     return spac_hits, fund_hits
 
@@ -1198,7 +1258,7 @@ def run_multinet_discovery(
         report.empty_terms = list(efts_run.empty_terms)
 
         cik_to_sid = master.ids_for_ciks(conn, efts_run.filers.keys(), tenant_id=data_tenant_id)
-        _merge_efts_into_accum(
+        report.efts_unbound_count = _merge_efts_into_accum(
             accums,
             efts_run,
             cik_to_sid,
@@ -1218,6 +1278,7 @@ def run_multinet_discovery(
         scope_segment=scope_segment,
         data_tenant_id=data_tenant_id,
         accums=accums,
+        report=report,
     )
 
     # ------------------------------------------------------------------
@@ -1226,7 +1287,7 @@ def run_multinet_discovery(
     if etf_ids:
         _emit("etf_holdings", {"etf_count": len(etf_ids)})
         etf_hits, etf_unresolved = _run_etf_net(
-            conn, edgar, etf_ids, data_tenant_id=data_tenant_id, accums=accums
+            conn, edgar, etf_ids, data_tenant_id=data_tenant_id, accums=accums, report=report
         )
         report.etf_hits = etf_hits
         unresolved.extend(etf_unresolved)
@@ -1242,6 +1303,7 @@ def run_multinet_discovery(
         data_tenant_id=data_tenant_id,
         workspace_tenant_id=ws_tenant,
         accums=accums,
+        report=report,
     )
     report.spac_hits = spac_hits
     report.fund_hits = fund_hits
