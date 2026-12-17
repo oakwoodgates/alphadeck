@@ -1,6 +1,6 @@
 # Form N-PORT (ETF holdings) processing flowchart
 
-> **Verified against code, 2026-12-16.** The 19 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-17.** The 19 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 End-to-end processing of SEC Form N-PORT filings (`NPORT-P` and `NPORT-P/A`) from on-the-fly fund series resolution (`company_tickers_mf.json`) through SEC `browse-edgar` series discovery, immutable `primary_doc.xml` parsing, OpenFIGI CUSIP-to-ticker crosswalk, exact `security_master` overlap partitioning, Workbench sleeve display, and Build Studio Discovery Net 3 staging. Plain users and stewards trigger interactive pulls on ETF sleeves (bounded for plain users by own-card ownership and daily allowances) or run multi-net discovery jobs; the cron sidecar refreshes the cached SEC fund roster weekly. Every N-PORT number is display and discovery context: none enters `calls/` or `signals/`. A holding reaches a call only when a person adds the company to a voting link (`CALL_GATE`), and then only through that company's own signals. Read this companion alongside the interactive visual flowchart in [form-nport.html](./form-nport.html) and the owning docs (`docs/DATA_SOURCES.md`, `docs/BUILD_STUDIO.md`, `docs/AUTH.md`, `docs/FUND_RADAR.md`).
 

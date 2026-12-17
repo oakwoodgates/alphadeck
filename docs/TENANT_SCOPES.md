@@ -27,7 +27,7 @@ without one, as `platform` or `user-keyed`. Together they name every table the s
 
 | Scope | Tables | Who writes | Who reads |
 |---|---|---|---|
-| DATA | `security_master`; the ingested facts (`fact_insider_txn`, `fact_price_eod`, `fact_dilution`, `fact_fundamentals`, `fact_corporate_event`, `fact_activist_stake`, `fact_fund_shares`, `fact_spac_event`, `fact_filing_index`, `fact_fund_filing`, `fact_fund_series`, `fact_fund_symbol`); the split, ticker and CIK history (`security_split`, `split_vendor_pull`, `security_split_history`, `security_ticker_history`, `security_cik_change`, `security_predecessor`); the steward's insider history flag (`insider_history_data_flag`); `security_onboarding`; the price-feed repairs (`price_symbol_change`, `price_feed_ack`, `price_restatement_hold`, `price_bar_fill`); the Form 4/A tables (`insider_amendment`, `insider_amendment_link`, `insider_amendment_decision`); `insider_txn_hold`, `insider_txn_hold_decision`; `fundamentals_set_aside`; `split_jump_dismissal`, `split_filing_dismissal`; `data_repair`; `security_change`; the platform values (`fact_shares_outstanding`, `fact_cash_burn`, `fact_catalyst`) and their workflow (`extraction_candidate`, `steward_pin`, `platform_value_decision`, `platform_extraction_attempt`); the vendor share readings (`vendor_share_reading`, `vendor_share_filing_search`) | the machine (the nightly, the on-promote ingest, the onboarding job, background extraction, the weekly jobs, the repair CLIs) and the steward (Admin, the steward's Workbench writes); never a plain user's typed value | every workspace |
+| DATA | `security_master`; the ingested facts (`fact_insider_txn`, `fact_price_eod`, `fact_dilution`, `fact_fundamentals`, `fact_corporate_event`, `fact_activist_stake`, `fact_fund_shares`, `fact_spac_event`, `fact_filing_index`, `fact_fund_filing`, `fact_fund_series`, `fact_fund_symbol`, `fact_security_lifecycle`); the split, ticker and CIK history (`security_split`, `split_vendor_pull`, `security_split_history`, `security_ticker_history`, `security_cik_change`, `security_predecessor`); the steward's insider history flag (`insider_history_data_flag`); `security_onboarding`; the price-feed repairs (`price_symbol_change`, `price_feed_ack`, `price_restatement_hold`, `price_bar_fill`); the Form 4/A tables (`insider_amendment`, `insider_amendment_link`, `insider_amendment_decision`); `insider_txn_hold`, `insider_txn_hold_decision`; `fundamentals_set_aside`; `split_jump_dismissal`, `split_filing_dismissal`; `data_repair`; `security_change`; the platform values (`fact_shares_outstanding`, `fact_cash_burn`, `fact_catalyst`) and their workflow (`extraction_candidate`, `steward_pin`, `platform_value_decision`, `platform_extraction_attempt`); the vendor share readings (`vendor_share_reading`, `vendor_share_filing_search`) | the machine (the nightly, the on-promote ingest, the onboarding job, background extraction, the weekly jobs, the repair CLIs) and the steward (Admin, the steward's Workbench writes); never a plain user's typed value | every workspace |
 | WORKSPACE | `thesis` and its children (`basket_member`, `evidence`, `catalyst`, `kill_criterion`, `thesis_exclusion`, `basket_snapshot`); `calls`, `call_annotation`, `operator_decision`; the editions store (`edition`, `edition_event`, `edition_entry`, `edition_call`, `edition_outcome`, `edition_cause`, `edition_reset`, `edition_purge`); `fact_thesis_catalyst`, `fact_theme_conviction`, `fact_term_mentions`, `fact_spac_match`; `fact_revenue_mix` (purity) | the owner through the app, and the nightly on the owner's behalf | the owner |
 | unscoped, `platform` | `tenant`, `sec_request_budget`, `schema_migrations`, `llm_seam_route` (the steward's model routing), `ops_issue` (the steward's issue log) | the platform | the platform |
 | unscoped, `user-keyed` | `app_user`, `user_session`, `api_token`, `user_meta`, the six `oauth_*` tables, `user_action_count`, `value_flag`, `account_audit` (the steward's account writes on the Users tab) | per user | per user |
@@ -36,6 +36,12 @@ without one, as `platform` or `user-keyed`. Together they name every table the s
 every workspace should read the same, so they are DATA: read from the data tenant only, with no fallback to any
 workspace and no union. Purity is a user's judgment: two users may ratify different numbers and neither may feed
 the other's view (invariants 4 and 6), so it is WORKSPACE, written and read in the caller's workspace only.
+
+**What a user's action may write to DATA.** A user's action may cause shared facts to be fetched or derived from
+public filings by fixed code; only a steward sets, corrects or curates a shared value. The Gardener check
+(`POST /build/theses/{id}/gardener-check`, any signed-in user on their own card) is one such action: it appends SEC
+lifecycle events (bankruptcy, merger close, Form 25, Form 15) to `fact_security_lifecycle` through
+`corpus_repo.record_lifecycle_event`, which calls `require_write_tenant` and skips an event already recorded.
 
 ### The tenants
 
@@ -122,6 +128,7 @@ tenant as a workspace) are [invariant 12](INVARIANTS.md#12-two-tenant-scopes-eve
 | Name a workspace with `X-Alphadeck-Workspace` | the system principal only | `get_workspace` |
 | Write a share count or cash/burn by hand | the steward | `POST /workbench/facts`'s steward check; `/admin/platform-values` under `require_super_admin` |
 | Write DATA from a filing or a feed | the machine | `require_write_tenant` |
+| Cause DATA to be derived from a public filing (the Gardener check) | any user, on their own card; fixed code writes | `get_thesis_or_404`; `require_write_tenant` in the writer |
 | `python -m pipeline.ratify_revenue_mix --workspace <uuid>` | the operator, in a shell | the CLI's required flag |
 | Read every workspace (`WORKSPACE_ANY`) | system code only | grep guard in `test_workspace_isolation.py` |
 
