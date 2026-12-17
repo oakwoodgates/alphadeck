@@ -2,12 +2,12 @@
 acceptance.
 
 Reads the EDGAR cache only and judges with the ingest's own functions; a filing the cache cannot
-place keeps its filing date. ``--apply`` appends versions, never updates: 8-K and 13D/G re-dated
-versions, revenue twins with the old-date versions set aside, and restating share-count versions
-(data tenant only; steward-decided facts untouched). Dry run by default; ``--apply`` takes the
-repair lock.
+place keeps its filing date. ``--apply`` appends versions, never updates: 8-K, 13D/G and filing-index
+re-dated versions, revenue twins with the old-date versions set aside, and restating share-count
+versions (data tenant only; steward-decided facts untouched). Dry run by default; ``--apply`` takes
+the repair lock.
 
-    python -m pipeline.repair_filing_dates --tables 8k,13d,revenue,shares
+    python -m pipeline.repair_filing_dates --tables 8k,13d,revenue,shares,index
 """
 
 from __future__ import annotations
@@ -63,19 +63,21 @@ EIGHT_K = "8k"
 THIRTEEN_D = "13d"
 REVENUE = "revenue"
 SHARES = "shares"
-GROUPS = (EIGHT_K, THIRTEEN_D, REVENUE, SHARES)
+INDEX = "index"
+GROUPS = (EIGHT_K, THIRTEEN_D, REVENUE, SHARES, INDEX)
 TABLE_OF = {
     EIGHT_K: "fact_corporate_event",
     THIRTEEN_D: "fact_activist_stake",
     REVENUE: "fact_fundamentals",
     SHARES: "fact_shares_outstanding",
+    INDEX: "fact_filing_index",
 }
+# the groups whose rows are one filing each, judged by ``scan_filings`` (``--same-day`` applies to them)
+FILING_GROUPS = (EIGHT_K, THIRTEEN_D, INDEX)
 
 # A row's decision.
 MOVE = "move"  # the acceptance falls on an earlier market day: --apply appends the re-dated version
-SAME_DAY = (
-    "same_day"  # the acceptance is on the stored day: written only with --same-day (8-K / 13D/G)
-)
+SAME_DAY = "same_day"  # the acceptance is on the stored day: written only with --same-day (filings)
 DATED = "dated"  # already carries an acceptance / publication (an earlier --apply, or the ingest): nothing to do
 UNTRUSTED = "untrusted"  # the listed time fails the trust test and no cached header passes: the filing date stays
 NOT_LISTED = (
@@ -103,7 +105,7 @@ _ALWAYS_SHOWN = (STEWARD, OUTSIDE)
 
 @dataclass
 class Row:
-    """One decision: a filing (8-K / 13D/G / revenue) or a share fact, and what ``--apply`` does with it."""
+    """One decision: a filing (8-K / 13D/G / index / revenue) or a share fact, and what ``--apply`` does with it."""
 
     group: str
     status: str
@@ -141,7 +143,7 @@ class RepairResult:
 
     def planned(self, group: str) -> list[Row]:
         writes = {MOVE, PUBLISH} | (
-            {SAME_DAY} if self.same_day and group in (EIGHT_K, THIRTEEN_D) else set()
+            {SAME_DAY} if self.same_day and group in FILING_GROUPS else set()
         )
         return [r for r in self.rows if r.group == group and r.status in writes]
 
@@ -224,20 +226,25 @@ def _fetch(conn: psycopg.Connection, query: str, params: Any = None) -> list[dic
 
 
 def scan_filings(conn: psycopg.Connection, group: str, cache: Cache, result: RepairResult) -> None:
-    """8-K / 13D/G: the latest version of every stored filing, judged."""
+    """8-K / 13D/G / filing index: the latest version of every stored filing, judged. The index
+    lists only the filings with no acceptance stored (it holds every form, too many to list whole)
+    and reads each under the filer its ``source_ref`` names (a predecessor's filings sit under the
+    successor's security)."""
     table = TABLE_OF[group]
     versions = _fetch(
         conn,
         f"SELECT count(*) AS n FROM {table}",  # noqa: S608 — a module constant
     )
     result.versions_scanned[group] = int(versions[0]["n"])
-    rows = _fetch(
-        conn,
+    latest = (
         f"SELECT DISTINCT ON (t.tenant_id, t.security_id, t.accession) t.*, "  # noqa: S608
         "sm.ticker AS _ticker, sm.cik AS _cik "
         f"FROM {table} t LEFT JOIN security_master sm ON sm.id = t.security_id AND sm.tenant_id = t.tenant_id "
-        "ORDER BY t.tenant_id, t.security_id, t.accession, t.recorded_at DESC, t.id DESC",
+        "ORDER BY t.tenant_id, t.security_id, t.accession, t.recorded_at DESC, t.id DESC"
     )
+    if group == INDEX:
+        latest = f"SELECT * FROM ({latest}) z WHERE z.accepted IS NULL"  # noqa: S608
+    rows = _fetch(conn, latest)
     for r in rows:
         base = Row(
             group=group,
@@ -255,7 +262,8 @@ def scan_filings(conn: psycopg.Connection, group: str, cache: Cache, result: Rep
             base.accepted = r["accepted"]
             result.rows.append(base)
             continue
-        cik = r["_cik"] or cik_of_source_ref(r.get("source_ref") or "")
+        filer = cik_of_source_ref(r.get("source_ref") or "")
+        cik = (filer or r["_cik"]) if group == INDEX else (r["_cik"] or filer)
         status, at, source, listed, new = judge_filing(
             cache, cik, r["accession"], r["filed"], r["valid_from"]
         )
@@ -416,7 +424,7 @@ def scan(
     cache = Cache(cache_dir or EdgarClient(allow_live=False).cache_dir)
     result = RepairResult(groups=groups, same_day=same_day)
     for g in groups:
-        if g in (EIGHT_K, THIRTEEN_D):
+        if g in FILING_GROUPS:
             scan_filings(conn, g, cache, result)
         elif g == REVENUE:
             scan_revenue(conn, cache, result)
@@ -681,9 +689,9 @@ def _groups(raw: str) -> tuple[str, ...]:
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(
-        description="Give stored 8-K / 13D/G / revenue rows their public date (SEC acceptance, F7) and share "
-        "counts their filing's acceptance (F9). Dry-run by default (read-only, cache only); --apply appends "
-        "versions under the repair lock."
+        description="Give stored 8-K / 13D/G / filing-index / revenue rows their public date (SEC acceptance) "
+        "and share counts their filing's acceptance. Dry-run by default (read-only, cache only); --apply "
+        "appends versions under the repair lock."
     )
     p.add_argument("--apply", action="store_true", help="append the versions (default: dry-run)")
     p.add_argument(
@@ -695,7 +703,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument(
         "--same-day",
         action="store_true",
-        help="also store the acceptance on 8-K / 13D/G rows whose day does not change",
+        help="also store the acceptance on 8-K / 13D/G / index rows whose day does not change",
     )
     p.add_argument(
         "--cache-dir", type=Path, default=None, help="the EDGAR cache to read (default: the app's)"

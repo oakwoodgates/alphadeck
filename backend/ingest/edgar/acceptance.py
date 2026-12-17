@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from domain.market_time import edgar_night
+from domain.market_time import EDGAR_CLOSE, EDGAR_OPEN, edgar_night
 from domain.settings import get_settings
 from ingest import CacheMiss
 from ingest.edgar.client import InvalidBody
@@ -33,8 +33,8 @@ from ingest.edgar.submissions import (
 # whatever zone this deployment's trading day is configured in.
 EDGAR_TZ = ZoneInfo("America/New_York")
 # EDGAR accepts filings 06:00-22:00 ET (both ends inclusive here: a listed 22:00:00 is trusted, 22:00:01 is not)
-EDGAR_OPENS = time(6, 0)
-EDGAR_CLOSES = time(22, 0)
+EDGAR_OPENS = EDGAR_OPEN
+EDGAR_CLOSES = EDGAR_CLOSE
 
 # Where a resolved acceptance came from.
 SOURCE_LISTED = "listed"  # the submissions list's time, consistent with its filing date

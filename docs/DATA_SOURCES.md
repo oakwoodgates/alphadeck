@@ -134,12 +134,15 @@ rule; every leg that stores an acceptance, and both repairs, call it.
   cache only; for an 8-K or 13D/G re-version, otherwise the time its stored version of the same filing date
   holds (`form8k.filing_acceptance`); otherwise nothing is stored and the filing date stands, late but never
   early. `public_date` makes a trusted time's market-time night the row's `valid_from`.
+- **The filing index** (`resolve_public_acceptance` on the listed time only, request-free). The same trust as
+  8-K; with no trusted time a row counts on the public clock from EDGAR's close, 22:00 on its filing date
+  ([FILINGS](FILINGS.md#the-filing-index)).
 - **Share counts** (`count_publication`). A count is public from the acceptance of the earliest filing whose
   companyfacts cover row states exactly that count on that date, else the end of that filing's date. The machine
   writer and the steward's write (`platform_values/machine.py`, `platform_values/steward.py`) stamp it from the
   cache at write time; a count no cover row states counts from when it was written.
 - **No leg re-dates a stored row.** `pipeline.backfill_accepted --drift` re-dates Form 4 and 4/A acceptance
-  times; `pipeline.repair_filing_dates` re-dates 8-K, 13D/G, revenue and share-count rows. Both are dry runs by
+  times; `pipeline.repair_filing_dates` re-dates 8-K, 13D/G, filing-index, revenue and share-count rows. Both are dry runs by
   default and append versions (the `data-repair` skill).
 
 ## Prices (Yahoo)

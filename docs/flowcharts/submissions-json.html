@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-16",
-    fingerprint: "faf83319ae1ce051",
+    fingerprint: "e4834bfae0efcdad",
     files: {
       "backend/app/deps.py": "1a3014d214d2",
       "backend/dashboards/filings.py": "ca12f7fd64ad",
@@ -21,13 +21,13 @@ window.FLOWCHART_DATA = {
       "backend/db/migrations/0058_sec_request_budget.sql": "360788d01ce9",
       "backend/db/migrations/0070_fact_filing_index.sql": "882256103e26",
       "backend/db/migrations/0221_filing_index_is_xbrl.sql": "41a16d87c271",
-      "backend/db/public_clock.py": "9d27ac7d49cd",
+      "backend/db/public_clock.py": "22085a0e1daf",
       "backend/ingest/__init__.py": "9805e0b99257",
-      "backend/ingest/edgar/acceptance.py": "0b75eeb6b019",
+      "backend/ingest/edgar/acceptance.py": "5d7597cbc941",
       "backend/ingest/edgar/client.py": "295e18489286",
       "backend/ingest/edgar/companyfacts_gate.py": "3b4f9a410336",
       "backend/ingest/edgar/extract.py": "86d4cfd051a0",
-      "backend/ingest/edgar/filing_index.py": "c8a0a02baafc",
+      "backend/ingest/edgar/filing_index.py": "40a9b38544c3",
       "backend/ingest/edgar/form4a.py": "f02bb4ffc5d0",
       "backend/ingest/edgar/form8k.py": "b7c5a870d2da",
       "backend/ingest/edgar/schedule13.py": "5817a5cfeca1",
@@ -344,10 +344,10 @@ window.FLOWCHART_DATA = {
       summary: "Loads `SELECT DISTINCT accession FROM fact_filing_index` for `(tenant_id, security_id)` once, validates each row's accession, form, and ISO filing date, and skips already-stored accessions (insert-only: first sighting wins).",
       details: [
         "Insert-only policy avoids nightly table churn from SEC's drifting listed `acceptanceDateTime` values (residual: a later correction of a listed form or primary_doc is not re-versioned).",
-        "Checks listed `accepted_raw` via request-free `trusted_listed(raw, filed)` (06:00-22:00 ET on `filed` day); untrusted times store NULL and increment `accepted_set_aside`."
+        "Checks listed `accepted_raw` via request-free `resolve_public_acceptance(raw, filed)`: trusted on the `filed` day within 06:00-22:00 ET, or 17:30-22:00 ET on the business day before it (an evening filing SEC dates the next day). Untrusted times store NULL and increment `accepted_set_aside`."
       ],
       invariants: ["#1 No lookahead", "#9 Recall is sacred"],
-      code: ["backend/ingest/edgar/filing_index.py::ingest_filing_index", "backend/ingest/edgar/filing_index.py::stored_accessions", "backend/ingest/edgar/acceptance.py::trusted_listed"]
+      code: ["backend/ingest/edgar/filing_index.py::ingest_filing_index", "backend/ingest/edgar/filing_index.py::stored_accessions", "backend/ingest/edgar/acceptance.py::resolve_public_acceptance"]
     },
     {
       id: "FI_SKIP", stage: "S4", kind: "skip", x: 84, y: 1612, w: 236, h: 74,
@@ -362,12 +362,12 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "FI_DB", stage: "S4", kind: "store", x: 520, y: 1764, w: 340, h: 86,
-      kicker: "DISPLAY-ONLY FACT TABLE (DATA)", title: "Batched Insert -> fact_filing_index", sub: "executemany · valid_from = filed · no_update",
-      summary: "Executes one batched `INSERT INTO fact_filing_index` per filer CIK (`DATA_TENANT_ID`, `no_update` trigger, `valid_from = filed`, `recorded_at = now()`, `source_ref = filing_index_url`). Registered in `DISPLAY_ONLY_FACT_TABLES` so detectors and replay mirrors never read it. On the public clock a row counts from 06:00 ET of its filing date (`db/public_clock.py`: `PublicTime('date', 'filed')`), not from the stored `accepted`.",
+      kicker: "DISPLAY-ONLY FACT TABLE (DATA)", title: "Batched Insert -> fact_filing_index", sub: "executemany · valid_from = acceptance night · no_update",
+      summary: "Executes one batched `INSERT INTO fact_filing_index` per filer CIK (`DATA_TENANT_ID`, `no_update` trigger, `valid_from = public_date(accepted, filed)`, `recorded_at = now()`, `source_ref = filing_index_url`). Registered in `DISPLAY_ONLY_FACT_TABLES` so detectors and replay mirrors never read it. On the public clock a row counts from its stored SEC acceptance, else from EDGAR's close (22:00 ET) on its filing date.",
       details: [
         "Columns (migrations `0070` + `0221`): `id`, `tenant_id`, `security_id`, `form`, `accession`, `filed`, `primary_doc`, `accepted`, `is_xbrl`, `source_ref`, `valid_from`, `valid_to`, `recorded_at`.",
         "Unique constraint: `(tenant_id, security_id, accession, recorded_at)` — serves both the as-of read and `stored_accessions` without a separate as-of index.",
-        "Public clock (`db/public_clock.py`): `PublicTime('date', 'filed')`. Excluded from `replay.export.FACT_TABLES` via `DISPLAY_ONLY_FACT_TABLES`."
+        "Public clock (`db/public_clock.py`): `PublicTime('filing', 'accepted', 'filed', EDGAR_CLOSE)`. Rows stored before evening acceptances were kept carry NULL; `pipeline.repair_filing_dates --tables index` re-dates them from the cache. Excluded from `replay.export.FACT_TABLES` via `DISPLAY_ONLY_FACT_TABLES`."
       ],
       invariants: ["#1 No lookahead", "#6 Explainability", "#12 DATA tenant"],
       code: ["backend/db/migrations/0070_fact_filing_index.sql", "backend/db/migrations/0221_filing_index_is_xbrl.sql", "backend/db/bitemporal.py::DISPLAY_ONLY_FACT_TABLES"]
@@ -579,7 +579,7 @@ window.FLOWCHART_DATA = {
   dataRows: [
     { src: "submissions/CIK<10>.json (filings.recent)", raw: "form, accessionNumber, filingDate, primaryDocument", col: "fact_filing_index + all filing legs", note: "Parallel reverse-chronological arrays (~1,000 newest filings / >= 1 year); walked once per leg off the same disk cache.", node: "F_RECENT" },
     { src: "submissions/CIK<10>.json (filings.recent)", raw: "reportDate", col: "filings_of()['report_date']", note: "Period-of-report date distinct from `filingDate`; used by share-count cover staleness checks.", node: "F_RECENT" },
-    { src: "submissions/CIK<10>.json (filings.recent)", raw: "acceptanceDateTime", col: "accepted & valid_from (per leg trust rule)", note: "Validated before storage: `resolve_filing_acceptance` (Form 4/4A), `resolve_public_acceptance` (8-K, 13D/G), request-free `trusted_listed` (`fact_filing_index`), and `request_free_acceptance` (`companyfacts_gate`).", node: "FI_VALID" },
+    { src: "submissions/CIK<10>.json (filings.recent)", raw: "acceptanceDateTime", col: "accepted & valid_from (per leg trust rule)", note: "Validated before storage: `resolve_filing_acceptance` (Form 4/4A), `resolve_public_acceptance` (8-K, 13D/G, and request-free for `fact_filing_index`), and `request_free_acceptance` (`companyfacts_gate`).", node: "FI_VALID" },
     { src: "submissions/CIK<10>.json (filings.recent)", raw: "items", col: "fact_corporate_event.items + deregistration / rename", note: "Comma-joined 8-K item codes parsed via `parse_item_codes` (`None` when unresolved, never `[]`).", node: "L_8K" },
     { src: "submissions/CIK<10>.json (filings.recent)", raw: "isXBRL", col: "fact_filing_index.is_xbrl (migration 0221)", note: "Boolean (`1`/`true` -> True, `0`/`false` -> False, blank -> NULL); lets the extraction gate identify tagged foreign 6-Ks without extra fetches.", node: "FI_DB" },
     { src: "submissions/CIK<10>.json (top-level)", raw: "cik, name, tickers, exchanges, sicDescription, category, formerNames, addresses.business, stateOfIncorporationDescription", col: "SecurityIdentity & NameResult monitor fields", note: "Descriptive identity and stop/rename/deregistration evidence (`parse_identity`, `_stop_facts`); HTML `<br>` stripped from `category`; never a call-triggering number (#3).", node: "STOP_FACTS" },
@@ -691,7 +691,7 @@ window.FLOWCHART_DATA = {
     },
     limits: [
       "Normal nightly legs read `filings.recent` only (~1,000 newest filings or at least one year); older `filings.files[]` archive pages are fetched only by `pipeline.backfill_accepted --deep --live` (and read from disk by `acceptance.cached_listings`), so a filing that scrolled out of `recent` before a leg read it is never stored, and nothing counts or flags the miss (the deep backfill fills acceptance times on stored Form 4 rows only; it adds no filing).",
-      "`fact_filing_index` counts on the public clock from 06:00 ET of its filing date although it stores the acceptance time, so a history view shows a filing accepted that afternoon some hours before it was public (display only; no detector reads the table).",
+      "A `fact_filing_index` row with no trusted acceptance counts on the public clock from 22:00 ET on its filing date, so a history view can show such a filing hours after it was public, never before (display only; no detector reads the table).",
       "Freshness is the file's age, not the pass: a fetch-ahead worker may fetch a company's index well before the writer reaches it, and any read more than `RECURRING_CACHE_TTL_S` (300 s) after that fetch goes to SEC again, so a slow walk can cost a second request for the same index.",
       "`filings_of`, `form8k_filings` and `schedule13_filings` index the accession and date arrays without a length check, so a `filings.recent` whose parallel arrays are shorter than `form` raises `IndexError` and fails the Form 4, 8-K or 13D/G leg (fail-visible on `leg_errors`), while the filing index, the stop facts and the companyfacts gate read the same document without error.",
       "`fact_filing_index` is insert-only (first sighting wins) to avoid nightly churn from SEC's drifting listed acceptance times; a later SEC correction to a filing's listed form or `primary_doc` is not re-versioned, and rows stored before migration `0221` keep `is_xbrl = NULL` (never counted as tagged).",
