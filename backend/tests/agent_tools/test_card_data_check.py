@@ -2,7 +2,7 @@
 in-process MCP SDK client against a fake API: ``get_triage`` once, ``get_thesis`` once and
 ``get_discovery(section="ambiguous")`` because the card has a saved run. At most 3 calls and 24,000 characters in all,
 on the synthetic card; ``get_extract`` is never called (it spends). No prompt tells anyone to ratify a share count or
-a cash value: those are shared values, set by the platform and the steward; a user flags one in the Workbench.
+a cash value: those are shared values, set by the platform and the steward; a user flags one on the card's Build tab.
 """
 
 from __future__ import annotations
@@ -85,7 +85,9 @@ def test_the_prompt_says_the_extract_spends_and_that_nothing_is_set_by_the_agent
 
 def test_the_prompt_ends_with_the_flag_and_never_says_ratify_or_unconfirmed():
     text = PROMPT_FILE.read_text(encoding="utf-8")
-    assert text.rstrip().endswith("To dispute a shared value, flag it in the Workbench.")
+    assert text.rstrip().endswith(
+        "To dispute a shared value, flag it on the card's Build tab (the name's Shared values / Flag)."
+    )
     assert "ratif" not in text.lower() and "unconfirmed" not in text.lower()
     assert not (PROMPTS_DIR / "ratify-queue.md").exists()
 

@@ -48,16 +48,30 @@
 # couldn't actually be re-run after a discovery change. This fixture makes the
 # #9 recall re-score reproducible.
 #
-# HOW TO USE: run the discovery pipeline against the psychedelic thesis and
-# score placed+verify names against ANSWER — AT CIK LEVEL (a CIK carries
-# several master ticker rows — common + warrants, e.g. KTTAW/PBMWW — and
-# ids_for_ciks resolves to one of them arbitrarily; compare a company's
-# ticker GROUP against ALL tickers of each surfaced CIK, or ticker-string
-# scoring miscounts). The bar is 30/30 on ANSWER. Separately, CHECK and
-# REPORT (never assume, never count) whether each SURFACED_ONLY_CANARY name
-# appears anywhere on the draft (any status — the Couldn't-resolve drawer
-# included). A name in ANSWER that does NOT appear in discovery output is a
-# #9 failure (a silent drop) and must be investigated, never waved through.
+# THE BUILD STUDIO RULING (operator, 2026-12-18): the baseline is now a Build
+# Studio discovery run (POST /build/theses/{id}/discover), not the retired
+# Workbench chain draft. The results above were measured on the chain draft;
+# the first clean Build Studio re-score is the new baseline.
+#
+# HOW TO USE (the recall-rescore skill has the steps): run Build Studio's
+# discovery on this card, whole card, tail sweep on, and score THAT RUN'S OWN
+# saved file (data/draft_runs/<card>/<stamp>-<job_id>.json), never the Inbox,
+# which holds earlier runs. Every candidate in the file counts as surfaced,
+# whatever its state or tier. Score AT CIK LEVEL: each bound candidate carries
+# its `cik`; a CIK carries several master ticker rows (common + warrants, e.g.
+# KTTAW/PBMWW), so compare a company's ticker GROUP against ALL tickers of
+# each surfaced CIK, or ticker-string scoring miscounts. An unresolved row
+# has no `cik`: match its ticker. A clean run, from the file's `report`: every
+# page read (efts_pages_ok == efts_pages_attempted), no efts_failed_terms, no
+# capped_terms, no failed_nets, no etf_unread, tail_sweep_status "ran", and
+# scope_segment null. The bar is 30/30 on ANSWER. Separately, CHECK and REPORT
+# (never assume, never count) whether each SURFACED_ONLY_CANARY name appears
+# anywhere in the file, any state: a canary with no master row reaches a run
+# only through the tail sweep, as an unresolved row; one that keeps its master
+# row binds by CIK like any company (an inactive or ticker-less listing is
+# sorted to Inbox sub-tier 3b, still in the run). A name in ANSWER
+# that does NOT appear in the run is a #9 failure (a silent drop) and must be
+# investigated, never waved through.
 #
 # MAINTENANCE: this is a reference fixture, not a live-data snapshot. It changes
 # only if the ground-truth membership genuinely changes (a company delists,
@@ -86,8 +100,9 @@ SEEDS: list[str] = [
 # rebrands / dual tickers on one CIK, e.g. Cybin CYBN/HELP, MindMed→Definium
 # MNMD/DFTX). 30 placeable companies: the CORE psychedelic developers + the
 # ADJACENT CNS bracket (esketamine/ketamine names — NBIX/ALKS/AXSM/ANRO/…). A
-# company is "recalled" if ANY ticker in its set appears in discovery's
-# PLACED+VERIFY. (PRTG and ATAI moved to SURFACED_ONLY_CANARY — the rulings above.)
+# company is "recalled" if ANY ticker in its set matches a ticker of a CIK the
+# run surfaced, any state (HOW TO USE above). (PRTG and ATAI moved to
+# SURFACED_ONLY_CANARY — the rulings above.)
 ANSWER: list[set[str]] = [
     {"CMPS"},
     {"CYBN", "HELP"},

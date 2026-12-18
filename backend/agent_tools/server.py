@@ -89,7 +89,7 @@ from .views.ticker import view_ticker
 from .window import NightlyState
 
 NAME = "alphadeck"
-VERSION = "2.35.0"
+VERSION = "2.36.0"
 DEFAULT_BACKEND = "http://127.0.0.1:8001"
 path_seg = segment  # a tool parameter named ``segment`` shadows the path-segment encoder inside its handler
 log = logging.getLogger("agent_tools")
@@ -1113,7 +1113,7 @@ def build_server(
         "HUMAN (located only, never auto-valued), with the passages that back it (each excerpt cut at 300 "
         "characters; section=passages with fact reads one fact's passages in full). A user's token reads purity "
         "ONLY: a share count and cash are shared values the platform and the steward set (read their state with "
-        "get_triage; a user who thinks one is wrong flags it in the Workbench), and a company that files annual "
+        "get_triage; a user who thinks one is wrong flags it on the card's Build tab), and a company that files annual "
         "reports on Form 20-F or 40-F answers empty_reason purity-not-covered (purity is set by hand from its "
         "annual report). A steward's token also reads the share count (market cap) and cash burn (runway) "
         "candidates, each AUTO (a clean value) or FLAG (a raw value, a detected risk and a located passage): a "
@@ -1123,7 +1123,7 @@ def build_server(
         "extract is DB-free: a candidate does not know whether its fact is already on file (get_triage "
         "section=member does). " + QUARTERLY_BURN_SIGN + ". A fact with more "
         "passages than shown carries more: the section call that reads them all. Nothing here is stored. Only "
-        "purity is the user's to ratify in the Workbench.",
+        "purity is the user's to ratify, on the card's Build tab.",
     )
     async def get_extract(
         t: Annotated[str, Field(description="The ticker (a former ticker also resolves).")],

@@ -54,6 +54,9 @@ page-0 SEC EDGAR Full-Text Search (EFTS) probe before any card is saved. Every L
 - **Step 2 defaults:** `BlueprintWizard.tsx` starts `0`-hit probed terms and `will_cap_broad` collision terms
   unchecked (reversible in one click) and persists probe hit counts, operating ratios, and sample tickers onto
   `thesis_term` during `POST /build/commit-blueprint`.
+- **Quick Create:** step 1's "Quick Create (skip Blueprint)" drafts nothing: it sends `POST /build/commit-blueprint`
+  in `single_card` mode with only the name and narrative, which writes the card with its three fixed links and no
+  terms, members, catalysts or kill criteria. It spends no allowance and starts no discovery.
 
 ### Multi-net discovery and grounding
 
@@ -109,7 +112,9 @@ Nothing enters live `voting` or `fact_revenue_mix` during discovery or Gardener 
 
 Each completed Build Studio discovery job writes a fail-open `build_studio_v2` JSON record under
 `data/draft_runs/<thesis_id>/` via `draft_run_log.write_build_discovery_run_log`, alongside legacy Workbench `v1`
-draft artifacts. `GET /build/theses/{thesis_id}/runs` lists both `v2` and legacy `v1` runs newest-first via
+draft artifacts. The record holds the run's report and every row the run found, whatever state the Inbox later gives
+it; each row carries its `cik` (`null` on an unresolved row), which `thesis_candidate` does not store. The recall
+re-score (invariant 9, the `recall-rescore` skill) scores this file at CIK level, never the Inbox. `GET /build/theses/{thesis_id}/runs` lists both `v2` and legacy `v1` runs newest-first via
 `run_loader.list_build_runs`, and `POST /build/theses/{thesis_id}/runs/{run_id}/load` replays a saved run into
 `thesis_candidate` (`state='inbox'`) with two modes:
 

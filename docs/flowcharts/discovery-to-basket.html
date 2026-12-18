@@ -13,9 +13,9 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-18",
-    fingerprint: "0125d0db1f2e5f3f",
+    fingerprint: "977b86d646dfd4f9",
     files: {
-      "backend/app/routers/build_studio.py": "1d690d4ca48b",
+      "backend/app/routers/build_studio.py": "8b877d60f150",
       "backend/app/routers/fund_radar.py": "830a00e70088",
       "backend/app/routers/radar.py": "08781e8f02f1",
       "backend/app/routers/workbench.py": "a8e5abd1647f",
@@ -37,7 +37,7 @@ window.FLOWCHART_DATA = {
       "backend/workbench/chain_draft.py": "6c928abd81be",
       "backend/workbench/discovery.py": "f581d7b49ee9",
       "backend/workbench/discovery_issues.py": "107ca9045b2e",
-      "backend/workbench/discovery_v2.py": "8fe2c60f6f24",
+      "backend/workbench/discovery_v2.py": "90d1244f6c3e",
       "backend/workbench/draft_run_log.py": "f0a52e2d3585",
       "backend/workbench/enrichment.py": "2db555c8c230",
       "backend/workbench/etf_overlap.py": "fd0a14268976",
@@ -55,7 +55,7 @@ window.FLOWCHART_DATA = {
     worldHeight: 3120
   },
   overview: {
-    description: "How a thesis becomes a placed basket in Build Studio. The Blueprint drafts links, terms, catalysts and kill criteria for the user to edit; the commit writes the card, its term set and any typed anchors. A discovery job (`run_multinet_discovery`) then runs five nets in order (SEC full-text search, the local business corpus, the attached ETFs' N-PORT holdings, the radars, SPAC and fund counted as one net, and a web tail-sweep, run beside identity enrichment, which finds nothing itself), binds every company by exact CIK or ticker, stratifies each into a tier, has one batched model pass screen the top 250, and lands every result in `thesis_candidate` as `inbox` (bound) or `unresolved` (unbound). Nothing is placed automatically: a person moves a candidate to `voting`, `silent`, `excluded` or `retired`, and a basket add starts the member load, where the `onboarding` chart takes over.",
+    description: "How a thesis becomes a placed basket in Build Studio. The Blueprint drafts links, terms, catalysts and kill criteria for the user to edit; the commit writes the card, its term set and any typed anchors. A discovery job (`run_multinet_discovery`) then runs five nets in order (SEC full-text search, the local business corpus, the attached ETFs' N-PORT holdings, the radars, SPAC and fund counted as one net, and a web tail-sweep, run beside identity enrichment, which finds nothing itself), binds every company by exact CIK or ticker, stratifies each into a tier, has the model screen the top 250 in batches, and lands every result in `thesis_candidate` as `inbox` (bound) or `unresolved` (unbound). Nothing is placed automatically: a person moves a candidate to `voting`, `silent`, `excluded` or `retired`, and a basket add starts the member load, where the `onboarding` chart takes over.",
     invariants: [
       "#2 Every feature attaches to a thesis",
       "#3 The model never sources a number",
@@ -138,7 +138,8 @@ window.FLOWCHART_DATA = {
       details: [
         "Playbook mode: anchors and catalysts go to the first card only; kill criteria go to every card.",
         "Workspace caps are checked before the write (409, nothing written). An upgrade keeps the card's existing terms and drops an exclusion for any anchor re-added.",
-        "The commit runs no discovery."
+        "The commit runs no discovery.",
+        "Quick Create (skip Blueprint) is this commit in single-card mode with only the name and narrative: the card and its three fixed links, no terms, no members."
       ],
       invariants: ["#2 Every feature attaches to a thesis", "#12 Two tenant scopes"],
       code: ["backend/app/routers/build_studio.py::commit_blueprint", "backend/app/routers/build_studio.py::_commit_single_card", "backend/repositories/playbook_repo.py::create_playbook", "backend/app/workspace_caps.py::check"]
@@ -323,7 +324,8 @@ window.FLOWCHART_DATA = {
       kicker: "DROPPED · COUNTED", title: "Radar Match Not in the Master", sub: "SPAC CIK or fund ticker unbound",
       summary: "A SPAC match whose CIK has no master row, or a fund-launch ticker with no master row, is skipped and counted in `spac_unbound_count` or `fund_unbound_count`. `spac_hits` and `fund_hits` count only bound names.",
       details: [
-        "A fund series that matches the terms but has no symbol on file is skipped with no count."
+        "A fund series that matches the terms but has no symbol on file is skipped with no count.",
+        "A series flagged private-to-public is never matched at all, also with no count."
       ],
       invariants: ["#9 Recall is sacred", "#11 Exact allowlist"],
       code: ["backend/workbench/discovery_v2.py::_run_radar_nets"]
@@ -372,7 +374,8 @@ window.FLOWCHART_DATA = {
       kicker: "KEPT · UNRESOLVED", title: "Sweep Name Not in the Master", sub: "state unresolved · stored tier 2, no sub-tier · tail_sweep",
       summary: "A line with no ticker, a non-US listing, a ticker not in the master, or a line the parser could not read becomes an `unresolved` row with its role, listing and raw line. Unread lines are counted in `tail_unparsed_count`.",
       details: [
-        "Deduplicated by name against the ETF net's unresolved rows: a sweep name that matches one adds nothing to that row, so its role and line are not kept."
+        "Deduplicated by name against the ETF net's unresolved rows: a sweep name that matches one adds nothing to that row, so its role, line and `tail_sweep` source are not kept.",
+        "`tail_unparsed_count` counts bullets that did not parse; a line that is not a bullet is not read at all and is not counted."
       ],
       invariants: ["#9 Recall is sacred", "#11 Exact allowlist"],
       code: ["backend/workbench/discovery_v2.py::run_multinet_discovery", "backend/workbench/discovery_v2.py::_parse_tail_sweep_lines"]
@@ -380,9 +383,10 @@ window.FLOWCHART_DATA = {
     {
       id: "D_TAIL", stage: "S3", kind: "decision", x: 1020, y: 1480, w: 440, h: 84,
       kicker: "DECISION · EXACT US TICKER", title: "Does the Line's Ticker Bind?", sub: "_parse_tail_sweep_lines · master.ids_for_tickers",
-      summary: "Each bullet is parsed tolerantly into name, ticker and role. Only a bare or US-exchange ticker binds, by exact match against the master; a bound name joins the pool with source `tail_sweep` and its role.",
+      summary: "Each bullet is parsed tolerantly into name, ticker and role; a line that is not a bullet is never read and never counted. Only a bare or US-exchange ticker binds, by exact match against the master; a bound name joins the pool with source `tail_sweep` and its role.",
       details: [
-        "A non-US symbol (an exchange prefix outside the US list) never binds to a US row of the same symbol."
+        "A non-US symbol (an exchange prefix outside the US list) never binds to a US row of the same symbol.",
+        "A name bound here is never enriched: the enrichment queue was fixed before the sweep ran."
       ],
       invariants: ["#11 Exact allowlist"],
       code: ["backend/workbench/discovery_v2.py::_parse_tail_sweep_lines", "backend/securities/master.py::ids_for_tickers"]
@@ -403,7 +407,9 @@ window.FLOWCHART_DATA = {
       id: "POOL", stage: "S4", kind: "decision", x: 560, y: 1680, w: 380, h: 84,
       kicker: "DECISION · WHO IS SCREENED", title: "Tier 1 or 2, Not Inactive, Top 250?", sub: "_MAX_GROUND_CANDIDATES",
       summary: "Only Tier 1 and 2 names whose master status is not inactive are screened, sorted by tier, then SIGNAL, corpus or ETF evidence first, then operating hits. The first 250 are sent; the run report gives `grounding_attempted`.",
-      details: [],
+      details: [
+        "Discovery does not skip names a person already decided: an excluded name or a member is screened again and takes a place in the 250."
+      ],
       invariants: ["#9 Recall is sacred"],
       code: ["backend/workbench/discovery_v2.py::run_multinet_discovery", "backend/workbench/discovery_v2.py::_MAX_GROUND_CANDIDATES"]
     },
@@ -447,7 +453,8 @@ window.FLOWCHART_DATA = {
       details: [
         "An unresolved row is stored with `triage_tier` 2 and no sub-tier. It counts only in `unresolved_count` and the Inbox's unresolved count, never in the tier counts.",
         "An unresolved row matches an earlier one only by ticker and name, never by security. A later run that binds the company, or a manual add of it, writes a second row; the unresolved one stays.",
-        "An Inbox row a later run no longer finds stays as it was."
+        "An Inbox row a later run no longer finds stays as it was.",
+        "A name this run did not screen brings no fit and no flag, so it keeps an earlier run's fit summary and `off_thesis` even though this run tiered it as on-thesis."
       ],
       invariants: ["#10 The model recommends; a person decides", "#12 Two tenant scopes", "#9 Recall is sacred"],
       code: ["backend/repositories/candidate_repo.py::upsert_candidates", "backend/repositories/candidate_repo.py::HUMAN_STATES"]
@@ -455,10 +462,11 @@ window.FLOWCHART_DATA = {
     {
       id: "RUNLOG", stage: "S4", kind: "process", x: 1020, y: 1960, w: 440, h: 84,
       kicker: "THE RUN'S RECORD", title: "Report, Run Log, Issue Log", sub: "complete_job · write_build_discovery_run_log · report_degraded",
-      summary: "The job row stores `MultiNetRunReport` (tier counts, unresolved, EFTS pages, failed, capped and empty terms, per-net hits, names left out with no master row, ETFs not read, nameless holdings, id-less corpus hits, failed nets, sweep status and unread lines, enriched, grounded of attempted). A run log file is written; a run with any gap is one steward issue-log event with counts only.",
+      summary: "The job row stores `MultiNetRunReport` (tier counts, unresolved, EFTS pages, failed, capped and empty terms, per-net hits, names left out with no master row, ETFs not read, nameless holdings, id-less corpus hits, failed nets, sweep status and unread lines, enriched, grounded of attempted). A run log file is written with every row the run found, each with its CIK (what the recall re-score scores); a run with any gap is one steward issue-log event with counts only.",
       details: [
         "The names left out with no master row ride the strip's quiet line and are not an issue-log gap: most runs have some. A failed net, an unread ETF, a nameless holding or an id-less hit makes the strip loud and is a gap.",
-        "What the report does not count: the shortfall past the 200 enrichment cap (those names stay, not enriched; it gives `enriched_count`) and a fund series with no symbol. Anchors are resolved by the commit, not the run."
+        "What the report does not count: the shortfall past the 200 enrichment cap (those names stay, not enriched; it gives `enriched_count`), a fund series with no symbol or flagged private-to-public, and a tail-sweep line that is not a bullet. Anchors are resolved by the commit, not the run.",
+        "A bound row carries its CIK in the file; an unresolved row's CIK is null. Each row's `state` is what the run proposed (`inbox` or `unresolved`), not the state stored after the upsert."
       ],
       invariants: ["#9 Recall is sacred", "#12 Two tenant scopes"],
       code: ["backend/workbench/discovery_v2.py::MultiNetRunReport", "backend/workbench/draft_run_log.py::write_build_discovery_run_log", "backend/workbench/discovery_issues.py::report_degraded"]
@@ -532,7 +540,7 @@ window.FLOWCHART_DATA = {
     {
       id: "UNRES_STUCK", stage: "S6", kind: "skip", x: 84, y: 2500, w: 400, h: 84,
       kicker: "CANNOT MOVE · NO SECURITY", title: "Unresolved Rows Stay Unresolved", sub: "CandidateTransitionError (422) · bulk: skipped",
-      summary: "An `unresolved` row can only be re-marked `unresolved` (seen). Accepting or excluding it is refused because there is no security to bind; a bulk action lists it under `skipped`. The company reaches the basket only once it has a master row: by a manual add or the Workbench save of that row, or a later run that binds it. Each writes a second row; the unresolved one stays.",
+      summary: "An `unresolved` row can only be re-marked `unresolved` (seen). Accepting or excluding it is refused because there is no security to bind; a bulk action lists it under `skipped`. The company reaches the basket only once it has a master row: by a manual add, by an anchor ticker typed into a Blueprint upgrade of the card, or by a later run that binds it. Each writes a second, bound row; the unresolved one stays. The Workbench save writes no candidate row and no screen calls it.",
       details: [
         "Nothing deletes an unresolved row."
       ],
@@ -566,7 +574,7 @@ window.FLOWCHART_DATA = {
       kicker: "EXCLUDED · RETIRED · BACK TO INBOX", title: "The Row Leaves the Basket", sub: "_sync_exclusions",
       summary: "`excluded` removes any member rows and adds a `thesis_exclusion` with the reason. `retired` removes the member rows, keeps every basket snapshot, records the reason and source and clears the lifecycle alert. `inbox` removes the member rows and any exclusion.",
       details: [
-        "A later discovery run keeps all three of these states as they are."
+        "A later discovery run never moves an `excluded` or `retired` row. A row sent back to `inbox` is an ordinary Inbox row again: a later run refreshes its tier and links."
       ],
       invariants: ["#9 Recall is sacred", "#10 The model recommends; a person decides"],
       code: ["backend/repositories/candidate_repo.py::transition_candidate"]
@@ -612,7 +620,7 @@ window.FLOWCHART_DATA = {
     {
       id: "PROMOTE", stage: "S6", kind: "process", x: 1020, y: 2780, w: 440, h: 84,
       kicker: "THE OTHER BASKET WRITER", title: "Workbench Save", sub: "POST /workbench/theses (promote)",
-      summary: "Saves a whole structured card (Build Studio's Quick Create calls it; the Workbench editor that also did is retired): every placed id must exist in the master, is moved to its CIK's primary line, and must agree with its shown ticker, and the same silent, fund, role and cap rules apply. It writes no `thesis_candidate` row.",
+      summary: "Saves a whole structured card. No screen calls it: the Workbench editor is retired and Quick Create commits through `POST /build/commit-blueprint`. Every placed id must exist in the master, is moved to its CIK's primary line, and must agree with its shown ticker, and the same silent, fund, role and cap rules apply. It writes no `thesis_candidate` row.",
       details: [],
       invariants: ["#11 Exact allowlist", "#10 The model recommends; a person decides"],
       code: ["backend/app/routers/workbench.py::promote"]
@@ -765,7 +773,7 @@ window.FLOWCHART_DATA = {
       name: "The model calls a strong name off-thesis",
       tone: "warn",
       dot: "amber",
-      summary: "A corpus hit in Item 1 is screened `off_thesis` by the model. With strong evidence and no junk tell it lands in `2b` (Conflict), coarse tier 2, still in the Inbox. The user reads the evidence and excludes it, or accepts it anyway; the model's flag decides neither.",
+      summary: "A corpus hit in Item 1 is screened `off_thesis` by the model. With strong evidence and no junk tell it lands in `2b` (Conflict), coarse tier 2, still in the Inbox. The user reads the evidence and here excludes it (accepting it anyway is the other path); the model's flag decides neither.",
       steps: ["TERM_SRC","NET2","NET4","PRE_TIER","ENRICH","TIER","POOL","GROUND","SUBTIER","PERSIST","INBOX","D_TRANS","OFF_BASKET","BASKET"],
       edges: ["e_SRC_NET2","e_NET2_NET4","e_NET4_TIER","e_TIER_ENRICH","e_ENRICH_TIER","e_TIER_POOL","e_POOL_GROUND","e_GROUND_SUB","e_SUB_PERSIST","e_PERSIST_INBOX","e_INBOX_TRANS","e_TRANS_OFF","e_OFF_BASKET"]
     },
@@ -775,7 +783,7 @@ window.FLOWCHART_DATA = {
       tone: "good",
       dot: "purple",
       summary: "The user drafts a Blueprint, keeps four links and their terms, and types three anchor tickers. Two are in the master: they become signed-off voting members with `manual` candidate rows and start the member load. The third has no master row: the Blueprint names it in `cut_notes`, and the commit skips it, its response counting only the two anchors added.",
-      steps: ["BP_REQ","BP_DRAFT","BP_GATE","COMMIT","D_ANCHOR","ANCHOR_ADD","ANCHOR_DROP","TERMS","MEMBER_LOAD","ONBOARD"],
+      steps: ["BP_REQ","BP_DRAFT","BP_GATE","COMMIT","TERMS","D_ANCHOR","ANCHOR_DROP","ANCHOR_ADD","MEMBER_LOAD","ONBOARD"],
       edges: ["e_REQ_DRAFT","e_DRAFT_GATE","e_GATE_COMMIT","e_COMMIT_ANCHOR","e_ANCHOR_ADD","e_ANCHOR_DROP","e_COMMIT_TERMS","e_ANCHOR_LOAD","e_LOAD_ONBOARD"]
     },
     {
@@ -792,7 +800,7 @@ window.FLOWCHART_DATA = {
       name: "A member is retired, then found again",
       tone: "warn",
       dot: "gray",
-      summary: "The user retires a member after a lifecycle alert: its member rows leave the basket, its snapshots stay, the alert clears, and with no id new to the card no load starts. A later run finds the company again; the upsert keeps it `retired` with its tier, links, seen flag and reason, and refreshes the rest of the row as the upsert node lists.",
+      summary: "The user retires a member after a lifecycle alert: its member rows leave the basket, its snapshots stay, the alert clears, and with no id new to the card the load hands off nothing. A later run finds the company again; the upsert keeps it `retired` with its tier, links, seen flag and reason, and refreshes the rest of the row as the upsert node lists.",
       steps: ["INBOX","D_TRANS","OFF_BASKET","BASKET","MEMBER_LOAD","NOLOAD"],
       edges: ["e_INBOX_TRANS","e_TRANS_OFF","e_OFF_BASKET","e_BASKET_LOAD","e_LOAD_NONE"]
     }
@@ -821,7 +829,7 @@ window.FLOWCHART_DATA = {
     { stage: "Nets", name: "Enrichment queue", cond: "Pre-tier 1 or 2 with a CIK, best first", out: "Enriched up to 200; rest kept un-enriched", dial: "`_MAX_ENRICH_CIKS`", node: "PRE_TIER" },
     { stage: "Nets", name: "Tail-sweep bind", cond: "Bare or US-exchange ticker in the master", out: "Bound with source tail_sweep; else unresolved", dial: "`llm_research_cache_ttl_s`, force_fresh_sweep", node: "D_TAIL" },
     { stage: "Model", name: "Who is screened", cond: "Tier 1 or 2, status not inactive, top 250 by evidence", out: "Sent in batches of 10; else `evidence_json.grounded` false", dial: "`_MAX_GROUND_CANDIDATES`", node: "POOL" },
-    { stage: "Matrix", name: "Sub-tier", cond: "Fund; shell, inactive, no ticker, stale; boilerplate; off_thesis; core evidence; cap", out: "3a; 3b; 3c; 2b (Conflict) or 3c; 1a (1b only on the Inbox read, which has the cap); else 2a (Verify) or 3c", dial: "`LARGE_CAP_CONTEXT_USD`, `_STALE_DAYS`", node: "SUBTIER" },
+    { stage: "Matrix", name: "Sub-tier", cond: "Fund; shell, inactive, no ticker, stale; boilerplate; off_thesis; core evidence; cap", out: "3a; 3b; 3c; 2b (Conflict) or 3c; 1a (1b, market cap $25B or more, only on the Inbox read, which has the market cap); else 2a (Verify) or 3c", dial: "`LARGE_CAP_CONTEXT_USD`, `_STALE_DAYS`", node: "SUBTIER" },
     { stage: "Write", name: "Upsert", cond: "Row exists; its state is human", out: "State kept (and tier, links if human); evidence refreshed", dial: "Fixed", node: "PERSIST" },
     { stage: "Triage", name: "Placement", cond: "Real link on the card; one silent link; no conflict; under caps", out: "Basket written; else 422 or 409, nothing written", dial: "Workspace caps", node: "D_PLACE" },
     { stage: "Load", name: "Member load", cond: "Ids new to the card", out: "Fast lane or onboarding queue; none when nothing new", dial: "`onboard_fast_lane_max`, `ingest_jobs_max_running`, `allowance_price_pull_per_day`", node: "MEMBER_LOAD" }
@@ -845,7 +853,7 @@ window.FLOWCHART_DATA = {
     lead: [
       "How a thesis becomes a placed basket in Build Studio, traced from the code: the Blueprint and the commit that create a card and its term set, the discovery job (`run_multinet_discovery`) with its five nets, entity resolution, tiers and the model's screen, how a name lands in the Inbox and in which state, the per-name reads, and triage through every candidate state into the basket. It ends where a basket add starts the member load, which the `onboarding` chart draws. Read this companion beside the interactive chart, [discovery-to-basket.html](./discovery-to-basket.html); the owning docs are `docs/BUILD_STUDIO.md` and `docs/DISCOVERY.md`.",
       "In one line: the nets only find, exact CIK or ticker binds, the matrix tiers every bound name without dropping it, the model may write a fit summary, an off-thesis flag, a proposed link and an unverified purity estimate and nothing else, every result lands `inbox` or `unresolved`, and only a person's action writes the basket (a transition, manual add, commit, link edit, spin-out, radar attach or Workbench save).",
-      "Where a name leaves, it is counted (invariant 9): an EFTS filer, SPAC match or fund-radar ticker with no `security_master` row, an attached ETF the net cannot read, a nameless holding and a corpus hit with no security id are skipped and counted on the run report; a typed anchor not in the master is named in the Blueprint's `cut_notes`. Every other name a net finds is kept as an `inbox` or `unresolved` row. The uncounted gaps left are in the limits below. The SEC sources underneath are [sec-efts.md](./sec-efts.md), [form-nport.md](./form-nport.md) and [daily-index.md](./daily-index.md)."
+      "Where a name leaves, it is counted (invariant 9), with the few exceptions listed in the limits: an EFTS filer, SPAC match or fund-radar ticker with no `security_master` row, an attached ETF the net cannot read, a nameless holding and a corpus hit with no security id are skipped and counted on the run report; a typed anchor not in the master is named in the Blueprint's `cut_notes`. Every other name a net finds is kept as an `inbox` or `unresolved` row. The uncounted gaps left are in the limits below. The SEC sources underneath are [sec-efts.md](./sec-efts.md), [form-nport.md](./form-nport.md) and [daily-index.md](./daily-index.md)."
     ],
     dataColumn: "Stored field or output",
     access: {
@@ -875,7 +883,7 @@ window.FLOWCHART_DATA = {
     },
     limits: [
       "A typed anchor not in the master is named in the Blueprint's `cut_notes`, but the commit's response gives only a count of anchors added, so an anchor typed into a request that skipped the Blueprint is skipped with no message.",
-      "Still uncounted: a fund launch whose series matches the terms but has no symbol on file is skipped with no count; a saved-run load's unresolved rows and ids no longer in the master. The names past the 200 enrichment cap stay in the run, but the report gives `enriched_count`, not the shortfall.",
+      "Still uncounted: a fund launch whose series matches the terms but has no symbol on file, or whose series is flagged private-to-public, is skipped with no count; a tail-sweep line that is not a bullet is never read; a saved-run load's unresolved rows and ids no longer in the master. The names past the 200 enrichment cap stay in the run, but the report gives `enriched_count`, not the shortfall.",
       "Unresolved holdings with one name and no ticker share one Inbox row even when their CUSIPs differ (the Inbox keys an unbound row on ticker and name); every weight is kept on the row with its CUSIP and ISIN.",
       "A later run never re-binds an `unresolved` row: once the company binds, it gets a second row and the unresolved one stays. A manual add of it does the same.",
       "The corpus net builds one query per link, the three fixed silent links included, and never adds the card-wide terms to a query when the card has links.",

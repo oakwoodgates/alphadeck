@@ -97,13 +97,13 @@ Use when asked to prune stale worktrees, branches or test databases, or to tidy 
 
 ## recall-rescore
 
-Use when a change touches discovery, classification, filters, caps or term tiers, or when asked to re-score recall or run the answer key. Runs a live draft on dev for the psychedelic thesis and scores it at CIK level.
+Use when a change touches discovery, classification, filters, caps or term tiers, or when asked to re-score recall or run the answer key. Runs Build Studio discovery on dev and scores the saved run at CIK level.
 
 `.claude/skills/recall-rescore/SKILL.md`
 
 ## seed-thesis
 
-Use when seeding a thesis card on the dev stack from a spec: create it, set its term set, run the chain draft and grade the result through the app's routes with a dev token. Prod needs the operator's go.
+Use when seeding a thesis card on the dev stack from a spec: create it with its terms, run Build Studio discovery and grade the result through the app's routes with a dev token. Prod needs the operator's go.
 
 `.claude/skills/seed-thesis/SKILL.md`
 

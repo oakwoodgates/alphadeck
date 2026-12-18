@@ -93,7 +93,8 @@ def write_build_discovery_run_log(
 ) -> Path | None:
     """Dump one completed Build Studio discovery run to
     ``<base>/<thesis_id>/<utc-timestamp>-<job_id>.json``. ``dials["llm"]`` records the provider,
-    model and prompt hashes of the seams used (research only when the sweep was requested).
+    model and prompt hashes of the seams used (research only when the sweep was requested). The
+    candidates are every row the run found, each with its ``cik``: the recall re-score reads them.
     Fail-open: any fault is logged and ``None``."""
     try:
         s = get_settings()

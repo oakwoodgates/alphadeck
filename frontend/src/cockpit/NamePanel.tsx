@@ -92,8 +92,8 @@ const AUTHOR_TAG: Record<string, string> = {
 
 /** The per-name panel — a fixed, NON-MODAL slide-over (no scrim: the table stays clickable, so
  *  switching names is one click on the next row; the table itself never unmounts). READ-ONLY by
- *  design: every value is a wire field this page already fetched — sizing, facts, and re-tag
- *  decisions live in the Workbench. Esc / ✕ / re-clicking the row closes it. */
+ *  design: every value is a wire field this page already fetched — purity, focus weight and flags
+ *  live on the card's Build tab. Esc / ✕ / re-clicking the row closes it. */
 export function NamePanel({
   row,
   def,
@@ -489,8 +489,8 @@ export function NamePanel({
 
       <div className="np-note">
         {embedded
-          ? "Read-only — sizing, facts, and business-type re-tags live in the Workbench; acting, passing, and undo live in the Cockpit. Closing returns the dashboard exactly as you left it."
-          : "Read-only — sizing, facts, and business-type re-tags live in the Workbench; acting, passing, and undo live on the thesis rail. Closing returns the table exactly as you left it."}
+          ? "Read-only — purity, focus weight and flags live on the card's Build tab; acting, passing, and undo live in the Cockpit. Closing returns the dashboard exactly as you left it."
+          : "Read-only — purity, focus weight and flags live on the card's Build tab; acting, passing, and undo live on the thesis rail. Closing returns the table exactly as you left it."}
       </div>
     </>
   );
@@ -535,7 +535,7 @@ function SharedLines({
   }
   // a fund has no purity; a set purity needs no line
   if (scored.instrument_kind !== "etf" && scored.purity.value == null)
-    lines.push("Purity: not set yet (yours to set in the Workbench)");
+    lines.push("Purity: not set yet (yours to set on the card's Build tab)");
   if (lines.length === 0) return null;
   return (
     <div className="np-shared">
