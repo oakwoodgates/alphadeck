@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import date, timedelta
 from typing import Any
@@ -446,7 +447,48 @@ def test_commit_blueprint_single_card_playbook_and_caps(env):
     assert r_cap.status_code == 409, r_cap.text
 
 
-def test_studio_read_enrichment_terms_probe_and_discovery_lifecycle(env, monkeypatch):
+def test_quick_create_is_a_bare_single_card_commit(env):
+    """The wizard's Quick Create: a single-card commit with only a name and narrative. It writes the card
+    with the three fixed links and nothing else, kicks no load and spends no allowance."""
+    db = env["db"]
+    r = env["a"].post(
+        "/build/commit-blueprint",
+        json={
+            "mode": "single_card",
+            "name": "Bare Card",
+            "narrative": "A hunch with no blueprint yet.",
+            "links": [],
+            "umbrella_terms": [],
+            "anchor_tickers": [],
+            "anchor_etfs": [],
+            "draft_catalysts": [],
+            "draft_kill_criteria": [],
+        },
+    )
+    assert r.status_code == 200, r.text
+    card = r.json()["cards"][0]
+    assert card["terms_count"] == 0 and card["anchors_added"] == 0
+    assert card["ingest"] is None and card["onboarding"] is None
+    tid = uuid.UUID(card["thesis_id"])
+    stored = thesis_repo.get(db, tid, workspace=env["w_a"])
+    assert stored is not None
+    assert [s.label for s in stored.segments] == ["Context", "ETFs", "Bench"]
+    assert stored.basket == [] and stored.catalysts == [] and stored.kill_criteria == []
+    assert env["kicked"] == []
+    with db.cursor() as cur:
+        cur.execute("SELECT count(*) AS n FROM thesis_term WHERE thesis_id = %s", (tid,))
+        assert cur.fetchone()["n"] == 0
+        cur.execute("SELECT count(*) AS n FROM thesis_candidate WHERE thesis_id = %s", (tid,))
+        assert cur.fetchone()["n"] == 0
+        cur.execute("SELECT term_set FROM thesis WHERE id = %s", (tid,))
+        assert cur.fetchone()["term_set"] == []
+        cur.execute("SELECT count(*) AS n FROM user_action_count")
+        assert cur.fetchone()["n"] == 0
+
+
+def test_studio_read_enrichment_terms_probe_and_discovery_lifecycle(
+    env, monkeypatch, draft_runs_dir
+):
     db = env["db"]
     tid = _commit_sample_card(env)
     # Also create a second card holding CMPS to verify cross-card `other_cards` overlap.
@@ -562,6 +604,18 @@ def test_studio_read_enrichment_terms_probe_and_discovery_lifecycle(env, monkeyp
     r_job = env["a"].get(f"/build/theses/{tid}/jobs/{job_id}")
     assert r_job.status_code == 200 and r_job.json()["status"] == "done"
     assert env["a"].get(f"/build/theses/{tid}/jobs/active").json() is None
+
+    # The run's saved artifact holds every row it found, the card's own voting member included, each with
+    # its CIK: what the recall re-score scores (invariant #9).
+    saved = list((draft_runs_dir / str(tid)).glob(f"*-{job_id}.json"))
+    assert len(saved) == 1
+    run_cands = json.loads(saved[0].read_text(encoding="utf-8"))["candidates"]
+    cik_by_ticker = {c["ticker"]: c["cik"] for c in run_cands if c["security_id"]}
+    assert cik_by_ticker == {
+        "CMPS": "0001816590",
+        "MNMD": "0001813814",
+        "NOIS": "0001999111",
+    }
 
     # Shared security_master untouched by plain user's discovery.
     with db.cursor() as cur:

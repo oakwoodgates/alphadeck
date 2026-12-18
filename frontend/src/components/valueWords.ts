@@ -20,7 +20,7 @@ export const SHARES_WITHHELD = "share count withheld by the steward";
 /** The same for cash and burn. */
 export const NO_SHARED_CASH = "no shared cash value yet";
 /** Where a user goes about a blank or wrong shared value: they flag it; they never set it. */
-export const FLAG_IT_WORDS = "flag it in the Workbench if it looks wrong";
+export const FLAG_IT_WORDS = "flag it on the card's Build tab if it looks wrong";
 
 /** A day as a person reads it: "Sep 30, 2026" (the server's `day_words`), from an ISO date or timestamp's date part. */
 export function fmtDay(iso: string | null | undefined): string {

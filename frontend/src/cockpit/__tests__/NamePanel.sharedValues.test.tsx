@@ -152,12 +152,12 @@ describe("NamePanel — quiet lines under the meters (V2 W5e)", () => {
     ).toBeInTheDocument();
   });
 
-  it("a blank purity: 'Purity: not set yet (yours to set in the Workbench)'; a set purity: no line", () => {
+  it("a blank purity: 'Purity: not set yet (yours to set on the card's Build tab)'; a set purity: no line", () => {
     const { unmount } = renderPanel(
       scored({ purity: fig(null, null) }),
       company(sharesFromFiling(), sharesFromFiling({ fact_type: "cash_burn" })),
     );
-    expect(screen.getByText("Purity: not set yet (yours to set in the Workbench)")).toBeInTheDocument();
+    expect(screen.getByText("Purity: not set yet (yours to set on the card's Build tab)")).toBeInTheDocument();
     unmount();
     const { container } = renderPanel(
       scored(),

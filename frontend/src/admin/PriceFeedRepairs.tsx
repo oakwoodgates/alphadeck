@@ -544,7 +544,7 @@ export function PriceFeedRepairs({ repairs }: { repairs: AdminPriceRepairsOut })
                       Remove from basket →
                     </a>
                     {dereg && <RecommendedMark />}
-                    <span className="adm-sub">(Workbench: open {thesesText(u)} → ✎ Edit the basket)</span>
+                    <span className="adm-sub">(Build tab: open {thesesText(u)} → Chain &amp; Basket → the name → Retire)</span>
                   </>
                 );
                 return (

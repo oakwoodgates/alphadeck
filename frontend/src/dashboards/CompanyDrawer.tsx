@@ -1012,8 +1012,8 @@ export function CompanyDrawer({
 
           <div className="cd-footer">
             {onOpenCockpit
-              ? "Read-only — sizing, facts, and business-type re-tags live in the Workbench; acting, passing, and undo live in the Cockpit. Closing returns the dashboard exactly as you left it."
-              : "Read-only — sizing, facts, and business-type re-tags live in the Workbench; acting, passing, and undo live in the Call rail."}
+              ? "Read-only — purity, focus weight and flags live on the card's Build tab; acting, passing, and undo live in the Cockpit. Closing returns the dashboard exactly as you left it."
+              : "Read-only — purity, focus weight and flags live on the card's Build tab; acting, passing, and undo live in the Call rail."}
           </div>
         </div>
       ) : null}
@@ -1045,7 +1045,7 @@ function SharedLines({
     }
   }
   if (scored.instrument_kind !== "etf" && scored.purity.value == null)
-    lines.push("Purity: not set yet (yours to set in the Workbench)");
+    lines.push("Purity: not set yet (yours to set on the card's Build tab)");
   if (lines.length === 0) return null;
   return (
     <div className="np-shared">

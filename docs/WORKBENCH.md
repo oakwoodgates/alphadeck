@@ -25,7 +25,6 @@ before you change the save route, the fixed links, roles, purity or authorship.
 
 | Route | Caller |
 |---|---|
-| `POST /workbench/theses` (the save) | Build Studio's Quick Create |
 | `GET /workbench/theses/{id}/scored` | the Cockpit |
 | `GET /workbench/securities` (master search) | Ticker Lookup, Build Studio, the steward's Admin fact search |
 | `POST /workbench/facts` | Build Studio's candidate rail and purity sprint |
@@ -34,7 +33,8 @@ before you change the save route, the fixed links, roles, purity or authorship.
 
 ### Routes no screen calls
 
-The draft (`draft-chain` and its job poll), the term routes (`terms`, `terms/edit`, `recommend-tiers`), the saved-run
+The save (`POST /workbench/theses`; Build Studio's Quick Create commits through `POST /build/commit-blueprint`),
+the draft (`draft-chain` and its job poll), the term routes (`terms`, `terms/edit`, `recommend-tiers`), the saved-run
 loader (`runs`), the autosaved session (`triage-session`), the member-load polls (`ingest/jobs/{job_id}`,
 `onboarding`), the fund holdings (`etf-holdings`), the price pull (`ingest-prices`), the business-type re-tag
 (`business-type`) and resolve-ETF (`resolve-etf`) answer requests but serve no screen since the Workbench screen was

@@ -75,9 +75,11 @@ Mechanical gates:
 
 When the diff touches `backend/llm/` or a seam's prompt or schema: fake-client tests prove wiring only. Confirm
 against live Anthropic on dev, never prod (it needs `ANTHROPIC_API_KEY`), and report what the call returned. Use
-`POST /workbench/theses/<id>/draft-chain` for the chain seam (a plain user's token for the thesis's workspace; it
-spends a `chain_draft` allowance) or `POST /workbench/facts/explain` for the flag seam (a steward's token). Mint
-the token and call the route as `recall-rescore` steps 2 and 3 do, keeping the token out of the transcript.
+`POST /build/theses/<id>/discover` with `{"include_tail_sweep": true, "force_fresh_sweep": true}` for the
+discovery seams, the tail sweep and filing grounding (a plain user's token for the card's workspace; it spends a
+`chain_draft` allowance), `POST /build/blueprint` for the Blueprint seam (spends `term_run`), or
+`POST /workbench/facts/explain` for the flag seam (a steward's token). Mint the token and call the route as
+`recall-rescore` steps 2 and 4 do, keeping the token out of the transcript.
 
 ## Stop and ask when
 

@@ -11,7 +11,6 @@ import {
   type ProbedTermOut,
 } from "../api/buildHooks";
 import { api } from "../api/client";
-import { usePromoteThesis } from "../api/hooks";
 import { LIMITS } from "../api/limits";
 import { ErrorToast } from "../components/ErrorToast";
 import { errText } from "../workbench/format";
@@ -135,7 +134,9 @@ export function BlueprintWizard({
   const qc = useQueryClient();
   const generate = useGenerateBlueprint();
   const commit = useCommitBlueprint();
-  const quickPromote = usePromoteThesis();
+  // Quick Create is a single-card commit with nothing but the name and narrative: its own mutation, so its
+  // pending and error states stay apart from the full Blueprint commit's.
+  const quickCreate = useCommitBlueprint();
 
   const canGenerate = name.trim().length > 0 && narrative.trim().length > 0 && !generate.isPending;
 
@@ -205,17 +206,21 @@ export function BlueprintWizard({
 
   const handleQuickCreate = async () => {
     try {
-      const created = await quickPromote.mutateAsync({
-        id: null,
+      const out = await quickCreate.mutateAsync({
+        mode: "single_card",
         name: name.trim(),
         narrative: narrative.trim(),
-        ticker: null,
-        basket: [],
-        segments: [],
+        links: [],
+        umbrella_terms: [],
+        anchor_tickers: [],
+        anchor_etfs: [],
+        draft_catalysts: [],
+        draft_kill_criteria: [],
       });
-      onCreated({ primaryThesisId: created.id, playbookId: null });
+      const primaryThesisId = out.cards?.[0]?.thesis_id;
+      if (primaryThesisId) onCreated({ primaryThesisId, playbookId: null });
     } catch {
-      // Error surfaced via quickPromote.error.
+      // Error surfaced via quickCreate.error.
     }
   };
 
@@ -481,8 +486,8 @@ export function BlueprintWizard({
             {generate.isError && (
               <ErrorToast>Couldn&apos;t generate blueprint — {errText(generate.error)}.</ErrorToast>
             )}
-            {quickPromote.isError && (
-              <ErrorToast>Couldn&apos;t create card — {errText(quickPromote.error)}.</ErrorToast>
+            {quickCreate.isError && (
+              <ErrorToast>Couldn&apos;t create card — {errText(quickCreate.error)}.</ErrorToast>
             )}
 
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
@@ -499,10 +504,10 @@ export function BlueprintWizard({
                 <button
                   type="button"
                   className="bs-btn"
-                  disabled={!name.trim() || !narrative.trim() || quickPromote.isPending || generate.isPending}
+                  disabled={!name.trim() || !narrative.trim() || quickCreate.isPending || generate.isPending}
                   onClick={handleQuickCreate}
                 >
-                  {quickPromote.isPending ? "Creating…" : "Quick Create (skip Blueprint)"}
+                  {quickCreate.isPending ? "Creating…" : "Quick Create (skip Blueprint)"}
                 </button>
               )}
 

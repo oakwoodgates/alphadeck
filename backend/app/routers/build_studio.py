@@ -2095,7 +2095,11 @@ def start_discovery(
                 thesis,
                 job_id=job_id,
                 terms=active_terms,
-                candidates=upserts,
+                # the stored rows plus each one's CIK, which ``thesis_candidate`` does not hold
+                candidates=[
+                    {**u.model_dump(mode="json"), "cik": cp.cik}
+                    for u, cp in zip(upserts, res.candidates, strict=True)
+                ],
                 report=res.report,
                 scope_segment=body.scope_segment,
                 research_llm=research_llm,

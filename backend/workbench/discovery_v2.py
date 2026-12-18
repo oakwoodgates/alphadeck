@@ -429,6 +429,9 @@ class CandidatePayload(DomainModel):
     """Structured candidate upsert payload ready for ``thesis_candidate`` persistence."""
 
     security_id: UUID | None = None
+    # the bound company's SEC CIK, 10 digits; ``None`` on an unresolved row. Not stored on ``thesis_candidate``: the
+    # saved run carries it so a recall re-score can match companies at CIK level (invariant #9)
+    cik: str | None = None
     ticker: str | None = None
     name: str
     state: Literal["inbox", "unresolved"] = "inbox"
@@ -1730,6 +1733,7 @@ def run_multinet_discovery(
         candidates.append(
             CandidatePayload(
                 security_id=acc.security_id,
+                cik=acc.cik or (sec.cik if sec is not None else None),
                 ticker=acc.ticker,
                 name=acc.name or (acc.ticker or str(acc.security_id)),
                 state="inbox",

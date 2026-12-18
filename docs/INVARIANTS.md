@@ -170,9 +170,11 @@ was a plausible local fix that passed its own tests and was caught only by a rec
 
 Enforced by: the answer-key re-score on every discovery-touching change (the `recall-rescore` skill): every
 name in `ANSWER` (`tests/fixtures/recall_answer_key.py`) must surface; `SURFACED_ONLY_CANARY` names are reported,
-never counted. Each draft carries its coverage report and capped terms (`ingest/edgar/fulltext.DiscoveryRun`);
-`workbench/chain_draft.resolve_discovered_chain` brings every discovered in-master company to the draft; the
-VERIFY tier keeps low-confidence names visible. Detail: `docs/DISCOVERY.md`.
+never counted. The re-score runs Build Studio's discovery and scores that run's saved file at CIK level. Each run
+carries its report (pages, failed and capped terms, failed nets, the tail sweep's state;
+`workbench/discovery_v2.MultiNetRunReport`); `run_multinet_discovery` tiers every discovered in-master company
+without dropping one and keeps an unbound tail-sweep or fund-holding name as an `unresolved` row; tier 3 keeps
+low-confidence names visible. Detail: `docs/BUILD_STUDIO.md`, `docs/DISCOVERY.md`.
 
 ## 10. The model recommends; a person decides
 

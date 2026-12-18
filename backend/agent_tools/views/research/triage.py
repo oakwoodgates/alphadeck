@@ -151,7 +151,7 @@ def awaits(m: dict[str, Any], values: dict[str, dict[str, Any]]) -> bool:
 
 
 def needs_purity(m: dict[str, Any]) -> bool:
-    """No purity yet (no pip and no value): the user's own to set in the Workbench."""
+    """No purity yet (no pip and no value): the user's own to set on the card's Build tab."""
     purity = m.get("purity") or {}
     return purity.get("pips") is None and purity.get("value") is None
 

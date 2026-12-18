@@ -30,7 +30,6 @@ const h = vi.hoisted(() => ({
   ratifyPurityMutateAsync: vi.fn(),
   generateBlueprintMutateAsync: vi.fn(),
   commitBlueprintMutateAsync: vi.fn(),
-  promoteMutateAsync: vi.fn(),
   apiPost: vi.fn(),
 }));
 
@@ -140,12 +139,6 @@ vi.mock("../../api/buildHooks", () => ({
 
 vi.mock("../../api/hooks", () => ({
   useResolveSecurities: () => ({ data: [], isFetching: false }),
-  usePromoteThesis: () => ({
-    mutateAsync: h.promoteMutateAsync,
-    isPending: false,
-    isError: false,
-    error: null,
-  }),
   usePutCatalysts: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
   usePutKillCriteria: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
   useUserCompanyValues: () => ({ data: undefined, isLoading: false, error: null }),
@@ -901,6 +894,38 @@ describe("BlueprintWizard — single-card vs Playbook commit", () => {
     expect(screen.getByText(/web research cut off at the token limit/i)).toBeInTheDocument();
     expect(screen.getByDisplayValue("Uranium Fuel")).toBeInTheDocument(); // the partial is kept
     expect(screen.getByTestId("blueprint-cut-notes")).toHaveTextContent(/kept but not probed/);
+  });
+
+  it("Quick Create commits one bare card through commit-blueprint, never the old promote", async () => {
+    const user = userEvent.setup();
+    const onCreated = vi.fn();
+    h.commitBlueprintMutateAsync.mockResolvedValueOnce({
+      mode: "single_card",
+      playbook_id: null,
+      playbook_name: null,
+      cards: [{ thesis_id: "quick-1", name: "Bare Card", terms_count: 0, anchors_added: 0 }],
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BlueprintWizard mode="create" onCreated={onCreated} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await user.type(screen.getByLabelText("Blueprint thesis name"), "  Bare Card ");
+    await user.type(screen.getByLabelText("Blueprint thesis narrative"), "A narrative.");
+    await user.click(screen.getByRole("button", { name: /Quick Create/i }));
+    await waitFor(() => expect(h.commitBlueprintMutateAsync).toHaveBeenCalledTimes(1));
+    expect(h.commitBlueprintMutateAsync).toHaveBeenCalledWith({
+      mode: "single_card",
+      name: "Bare Card",
+      narrative: "A narrative.",
+      links: [],
+      umbrella_terms: [],
+      anchor_tickers: [],
+      anchor_etfs: [],
+      draft_catalysts: [],
+      draft_kill_criteria: [],
+    });
+    expect(onCreated).toHaveBeenCalledWith({ primaryThesisId: "quick-1", playbookId: null });
   });
 
   it("commits blueprint as a single card or splits into a Playbook of N sibling cards", async () => {

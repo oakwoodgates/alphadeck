@@ -1141,7 +1141,7 @@ export function FundamentalsSection({ d }: { d: TickerLookupOut }) {
     }
   }
   if (isLive && scored && scored.instrument_kind !== "etf" && scored.purity.value == null) {
-    sharedNotes.push("Purity: not set yet (yours to set in the Workbench)");
+    sharedNotes.push("Purity: not set yet (yours to set on the card's Build tab)");
   }
 
   return (
