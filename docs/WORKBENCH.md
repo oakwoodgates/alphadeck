@@ -1,157 +1,63 @@
 # Workbench
 
-The Workbench is where a user builds a thesis card: create it, draft its companies from the narrative, cut the
-draft down, save the basket (which starts loading the new companies' data), arrange the value chain, set purity and
-sign off the names they endorse. A plain user works on the cards in their own workspace; a steward has the same
-screen plus a few controls that write shared platform data (listed under "Who can do what"). How the draft finds
-its names is [DISCOVERY](DISCOVERY.md); how a member is scored is [WORKBENCH_SCORING](WORKBENCH_SCORING.md); the
-unified Build Studio Inbox decision matrix, Blueprint term gate, Thesis Gardener, and Playbooks live in
-[BUILD_STUDIO](BUILD_STUDIO.md). Read this before you change the editor, the scored view, the save route or
-authorship.
+The Workbench screen is retired: `/workbench` in the app redirects to Build Studio, where a user now creates a card,
+cuts its candidates to a basket and arranges its links ([BUILD_STUDIO](BUILD_STUDIO.md)). What remains is the
+`/workbench` route family on the backend, and the card rules it enforces: the save that replaces a basket, the fixed
+links, context roles, purity, sign-off and authorship. Some of those routes still serve a live screen or the agent
+tools; the rest serve no screen and are listed under "Routes no screen calls". How a member is scored is
+[WORKBENCH_SCORING](WORKBENCH_SCORING.md); the legacy draft's discovery is [DISCOVERY](DISCOVERY.md). Read this
+before you change the save route, the fixed links, roles, purity or authorship.
 
 ## Code
 
 | Piece | Module |
 |---|---|
-| The page and the scored view | `frontend/src/workbench/Workbench.tsx`, `ScoredRow.tsx`, `DDRail.tsx` |
-| The editor: draft, buckets, prune, save | `frontend/src/workbench/ChainEditor.tsx`, `useChainDraft.ts` |
-| Value-chain edits on the scored view | `frontend/src/workbench/chainOps.ts` |
-| Junk tells | `frontend/src/workbench/junkTells.ts` |
-| Autosaved session | `frontend/src/workbench/triageSession.ts`, `backend/workbench/triage_store.py` |
-| Purity panel; shared values | `frontend/src/workbench/FactsPanel.tsx`, `SharedValues.tsx` |
-| Save and the member load | `backend/app/routers/workbench.py` (`promote`, `start_member_load`) |
+| The routes | `backend/app/routers/workbench.py` (`promote`, `start_member_load`, `read_scored`, `ratify_fact`) |
 | Fixed links and roles | `backend/domain/thesis.py` (`with_silent_links`, `silent_conflicts`, `fund_conflicts`, `context_role_conflicts`) |
+| The shared link labels and role labels in the app | `frontend/src/workbench/useChainDraft.ts`, `frontend/src/workbench/format.ts` |
+| The shared values block (Build Studio's candidate rail) | `frontend/src/workbench/SharedValues.tsx` |
 | Exclusions | `backend/app/routers/theses.py` (`put_exclusions`) |
+| Autosaved session store | `backend/workbench/triage_store.py` |
 
 ## How it works
 
-### Two screens
+### Who calls what
 
-The editor (opened with "Edit the basket") owns membership: draft, add, remove and prune, then Save. The scored
-view owns the value chain (the links and where each name sits), the silent links, context roles and purity; each
-edit there saves at once. Both write through the same full-replace save, `POST /workbench/theses`, and re-read
-after the other writes.
+| Route | Caller |
+|---|---|
+| `POST /workbench/theses` (the save) | Build Studio's Quick Create |
+| `GET /workbench/theses/{id}/scored` | the Cockpit |
+| `GET /workbench/securities` (master search) | Ticker Lookup, Build Studio, the steward's Admin fact search |
+| `POST /workbench/facts` | Build Studio's candidate rail and purity sprint |
+| `POST /workbench/facts/explain` | the steward's Admin company page |
+| `GET /workbench/securities/{id}/extract` | the MCP `get_extract` tool |
 
-### Create and edit
+### Routes no screen calls
 
-- "+ New thesis" takes a name and a narrative and saves with `id: null`, the save's create branch. The card starts
-  Incubating with an empty basket (`Workbench.create.test.tsx`).
-- Editing the narrative resends the stored basket and segments: the save is a full replace, so an edit that sent
-  empty lists would wipe the chain (`Workbench.edit.test.tsx`). The editor suggests a re-draft and never re-drafts on
-  its own.
-- The save never carries the term set, catalysts, kill criteria, exclusions or the meta-index switch. Each has its
-  own writer, so a save cannot blank them.
+The draft (`draft-chain` and its job poll), the term routes (`terms`, `terms/edit`, `recommend-tiers`), the saved-run
+loader (`runs`), the autosaved session (`triage-session`), the member-load polls (`ingest/jobs/{job_id}`,
+`onboarding`), the fund holdings (`etf-holdings`), the price pull (`ingest-prices`), the business-type re-tag
+(`business-type`) and resolve-ETF (`resolve-etf`) answer requests but serve no screen since the Workbench screen was
+retired. Their rules stay in force while they exist: [DISCOVERY](DISCOVERY.md) for the draft and terms, "Who can do
+what" below for the rest.
 
-### Draft
+### Value-chain links
 
-- The term-set drawer produces, recommends and edits terms ([DISCOVERY](DISCOVERY.md) "The term set").
-- "Draft from narrative" (full) and "Quick draft (seeds only)" start the draft job on a click, never on render. Quick
-  is disabled, with the reason, while the card has no SIGNAL seeds.
-- A draft merges into the editor (`useChainDraft.loadDraft`): new segments append and placements are added, deduped
-  by `security_id`. Existing members are never replaced.
-- The load mode is a three-way select. Left alone, a quick draft loads in pick mode and a full draft auto-loads; an
-  explicit choice wins for both. In pick mode, new PLACED names go to a Recommended pile instead of the basket. The
-  mode redirects only that append-new branch, so existing members take the normal merge untouched
-  (`ChainEditor.cherrypick.test.tsx`).
-- A model never places a name in Context, ETFs or Bench.
-
-| Bucket | Holds | How a name enters the basket |
-|---|---|---|
-| Placed | PLACED names | already in it (pick mode: from the pile) |
-| Recommended (pick mode) | new PLACED names held back | check to add |
-| To Review | VERIFY and tail-sweep names | check to add; the row moves up to Placed |
-| Couldn't resolve | AMBIGUOUS and ABSENT names | an explicit CIK pick for AMBIGUOUS (lines of one company come labeled, common first: [DISCOVERY](DISCOVERY.md) "The organizer and the reconciler"); ABSENT is never placeable |
-
-There is no "skip": a candidate is added or stays in the queue. A skip that removed the row was a silent loss.
-
-Matched terms, off-thesis flags and the To-Review queues are run state. Reopening a saved card restores the saved
-basket, not that context; a re-draft, or a saved run when the run loader is on, brings it back.
-
-### The cheap cut
-
-The first cut costs nothing: the user judges on what each row already shows (name, ticker, identity chips, matched
-terms, the off-thesis flag).
-
-- The confidence ladder is Excluded, Included, Signed off; excluded wins. A drafted name starts included
-  ([invariant 9](INVARIANTS.md#9-recall-is-sacred)); unchecking excludes it, and an excluded row stays visible,
-  grayed, one click from coming back. Save persists the included names only.
-- The placed list has two gestures:
-
-| Mode | Start state | Checking a name | What Save writes |
-|---|---|---|---|
-| Research | every name included | unchecking excludes it (a durable no) | the included names and the exclusion set |
-| Pick | every name open and un-picked | picks it into the basket | the picked names; earlier exclusions carried forward, minus names picked now |
-
-  In Pick an un-picked name is available, not rejected, and nothing new is excluded. Switching modes resets working
-  state, never to an all-checked list: entering Research returns to the fresh state with stored exclusions grayed,
-  because checking everything would withdraw every stored exclusion on the next Save
-  (`ChainEditor.placedMode.test.tsx`).
-- Bulk actions (Research only): include all, exclude all, clear not signed-off.
-- The find bar sorts and filters the list and can compact it. The view never changes what Save persists: Save is the
-  whole draft minus excluded names, whatever is filtered out (`ChainEditor.test.tsx`, "the VIEW never changes what
-  Save persists"). A name in several links is one row with one chip per link.
-- Placed partitions show only when they discriminate: Placed, Placed flagged (off-thesis), and Placed low quality
-  (off-thesis and a junk tell from `JUNK_TELLS`), which starts collapsed with an "exclude all" action. The model's
-  flag is the recall guard: a junk tell alone never demotes a name. A new tell is one registry entry
-  (`junkTells.test.ts`).
-- To Review highlights the rare keeper rather than flagging the common junk
-  ([invariant 7](INVARIANTS.md#7-inverse-loudness)): keepers (on-thesis, with a ticker) at the top; off-thesis names
-  split into "Low signal" (two or more matched terms) and "Lowest signal" (one or none, with zero-term off-universe
-  names first); names with no listed ticker in their own drawer, add disabled. Precedence: off-thesis, then no
-  ticker, then keeper. An empty drawer does not render.
-- Exclusions are durable. Save writes the exclusion set, each with an optional reason, through
-  `PUT /theses/{id}/exclusions`, its own writer. The next session or re-draft shows those names grayed. Discovery
-  never filters on exclusions: a no is an editor default, never a recall cut. Exclusions key on `security_id`; an
-  unresolved name's set-aside stays in the session.
-
-### Save
-
-- Save writes the exclusion set first, then sends the included basket through the save route (see "The save
-  contract"); if the exclusion write fails, the basket is not sent.
-- The companies a save adds load through `start_member_load`, the same lane a fund or SPAC attach from the Radar
-  uses. Cold names (history not loaded: an onboarding row still queued, in progress or failed, or no row and no
-  other live card holds them) queue for the staged onboarding job ([INGEST](INGEST.md) "Cold names
-  (onboarding)"); a few, outside the nightly window, take the fast lane as a background ingest
-  (`onboard_fast_lane_max`). A save that adds no cold name takes the fast lane at any hour. Past the global ingest cap, or when a plain user's daily allowance of
-  new names loaded at once (`price_pull`, one unit per new name) cannot cover them all, they wait for onboarding and
-  the nightly. A save that adds nothing starts nothing, and the load never fails the save
-  (`tests/app/test_workbench_ingest_kick.py`; `tests/app/test_user_fetches.py`).
-- The response's `ingest` or `onboarding` field drives the note under the card (`IngestNote.tsx`,
-  `OnboardingNote.tsx`), which polls `GET .../ingest/jobs/{job_id}` or `GET .../onboarding`.
-- There is no per-name or per-section "get data" control (`Workbench.noGetData.test.tsx`). Share counts and cash/burn
-  are platform values filled by background extraction and the steward ([PLATFORM_VALUES](PLATFORM_VALUES.md));
-  prices arrive through the member load, onboarding and the nightly.
-- The editor autosaves its whole working state to the server (`PUT /workbench/theses/{id}/triage-session`): one
-  mutable file per card, failing loudly so "Not saved" is honest, and writing no basket or fact row
-  (`test_session_put_writes_no_spine_rows`). A session older than `STALE_SESSION_DAYS` (`Workbench.tsx`) asks before
-  it drives the editor. A save keeps the session; the user's "start over" deletes it. On restore, the saved card's
-  context roles win over the session's, even where the card says unset.
-
-### Arranging the value chain
-
-- On the scored view's rail, a multi-select of links moves a company between links; a company in N links is N
-  `basket_member` rows sharing a `security_id`. The link editor renames (the new label cascades to members),
-  reorders, removes and adds links. Each action saves at once through the pure transforms in `chainOps.ts`, which
-  mirror `useChainDraft` and never edit it.
-- A name with no real link (cleared, its last link removed, or an orphan label) shows under Discovered, never
-  nowhere; the save payload heals orphans to Discovered. A real link is structure only and never changes the call.
-- ETF sleeves show funds with their price. `GET /workbench/securities/{id}/etf-holdings` lists a fund's holdings, and
-  including one adds it to the basket.
+A company in N links is N `basket_member` rows sharing a `security_id`. A name with no real link (cleared, its last
+link removed, or an orphan label) shows under Discovered, never nowhere; the save payload heals orphans to
+Discovered. A real link is structure only and never changes the call.
 
 ### Context, ETFs and Bench
 
 - Every card ends with three fixed links, Context, ETFs and Bench, in that order. They cannot be renamed, deleted or
   reordered, and no other link may take their names. A name there is on the card but never counts toward the call
   ([CALL_LOGIC](CALL_LOGIC.md) section 1). The labels and descriptors live in `useChainDraft.ts` and `domain/thesis.py`.
-- A company is in a silent link or in the chain, never both, and holds one row there; moving it into a silent link
-  collapses its rows.
+- A company is in a silent link or in the chain, never both, and holds one row there.
 - ETFs holds funds (`instrument_kind = 'etf'`) and only funds, and every fund goes there. Why: a fund's own breakout
-  once voted from the Discovered floor and armed a card. Adding a fund files it in ETFs; a company is never offered
-  ETFs.
-- Only a person places a name in a silent link. The checkbox is the way back (WB#1): unchecking Context sends the name
-  to Discovered, not to its earlier links.
+  once voted from the Discovered floor and armed a card.
+- Only a person places a name in a silent link; a model never does.
 - Never call any of them "watch": `CallCard.watch_members` means something else.
-- They hide when empty except in the editors and stay quiet. The Board side is [BOARD](BOARD.md).
+- The Board side is [BOARD](BOARD.md).
 
 ### Context roles
 
@@ -161,18 +67,17 @@ terms, the off-thesis flag).
 - It is per company per card: it rides every row of the company, NULL means unset, and it is allowed in any link.
   The save refuses two different roles on one company with a 422 and writes nothing; a NULL row beside a set role
   inherits it; clearing is NULL on every row.
-- The user sets it on the rail ("none" clears it); it shows as a quiet lowercase tag only when set.
+- It shows as a quiet lowercase tag only when set.
 - It is never a call input and never written by a model: a golden test assembles one card with and without roles
   and gets identical cards (`tests/pipeline/test_context_roles_seam.py`). A roster snapshot carries the role only
   when set, so a role-less roster's hash is unchanged.
 
 ### Purity and shared values
 
-- Purity is the user's own judgment. `FactsPanel.tsx` runs the extract on a click
-  (`GET /workbench/securities/{id}/extract`, with the card's id): the located filing passage and, when the model can
-  ground it, an estimate. The user confirms or overrides it, and `POST /workbench/facts` writes `revenue_mix` in the
-  user's own workspace with `ratified_by` set to their email and `vouched` recording confirm or override.
-- A plain user's extract is purity only (`extract_purity_for_security`); an annual-report filer answers
+- Purity is the user's own judgment. `POST /workbench/facts` writes `revenue_mix` in the user's own workspace with
+  `ratified_by` set to their email and `vouched` recording confirm or override.
+- `GET /workbench/securities/{id}/extract` returns the located filing passage and, when the model can ground it, an
+  estimate. A plain user's extract is purity only (`extract_purity_for_security`); an annual-report filer answers
   "purity not covered". How the extractor reads a filing is [EXTRACTOR](EXTRACTOR.md).
 - An estimate or candidate is never stored as a `fact_*` row
   ([invariant 3](INVARIANTS.md#3-the-model-augments-it-never-sources-a-number-or-a-firing)). Why: the as-of read has
@@ -184,15 +89,11 @@ terms, the off-thesis flag).
 
 ### Sign-off and authorship
 
-- Sign-off (`BasketMember.signed_off`) endorses the company. It never sets authorship, never gates Save (include
-  does), and never feeds the call or a score ([invariant 4](INVARIANTS.md#4-opinionated-on-timing-deferential-on-the-thesis)).
-  It carries across a re-draft, and a signed-off name is never dropped.
-- A hand-add (the master search, a holdings include, a surfaced fund) enters signed off: the pick is the endorsement.
-  A To-Review add or a pile pick enters included but not signed off; "Sign off all picked" endorses that picked set
-  in one act and shows only when some picked name is unendorsed.
+- Sign-off (`BasketMember.signed_off`) endorses the company. It never sets authorship, never gates a save, and never
+  feeds the call or a score ([invariant 4](INVARIANTS.md#4-opinionated-on-timing-deferential-on-the-thesis)).
 - Authorship (`authored_by`) records who wrote the member's description, `thesis_fit`: `system_drafted` ("model
   draft") until the user edits the text, then `operator_edited` ("your words"). Nothing else changes it, and editing
-  does not sign off. Only an edited description pins a name against a re-draft's re-roll.
+  does not sign off.
 - `operator_set` is retired for members. The save translates a stray one to `signed_off = true` and `system_drafted`
   (`test_promote_translates_the_legacy_operator_set`). In the term set it still marks a seed.
 - `thesis_fit` is distinct from `detail` (the Board's met cell) and from a segment's descriptor.
@@ -201,7 +102,9 @@ terms, the off-thesis flag).
 
 ### The save contract
 
-`promote` runs these checks in order; a refusal writes nothing.
+The save is a full replace: a caller resends the stored basket and segments, and the save never carries the term set,
+catalysts, kill criteria, exclusions or the meta-index switch (each has its own writer). `promote` runs these checks in
+order; a refusal writes nothing.
 
 1. Normalize the fixed links: drop any payload segment named Context, ETFs or Bench and append the three; respell a
    member's label to the exact one.
@@ -219,14 +122,22 @@ terms, the off-thesis flag).
 9. Workspace caps on live cards and companies: 409 under the workspace's caps lock.
 10. Upsert and commit (another workspace's card id is a 404), then `start_member_load` for the new companies.
 
-Scores are never sent and never stored; they derive on read.
+`id: null` takes the create branch: the card starts Incubating. Scores are never sent and never stored; they derive
+on read.
+
+The companies a save adds load through `start_member_load`, the same lane Build Studio's adds and a fund or SPAC
+attach from the Radar use. Cold names queue for the staged onboarding job ([INGEST](INGEST.md) "Cold names
+(onboarding)"); a few, outside the nightly window, take the fast lane as a background ingest
+(`onboard_fast_lane_max`). Past the global ingest cap, or when a plain user's `price_pull` allowance cannot cover them
+all, they wait for onboarding and the nightly. A save that adds nothing starts nothing, and the load never fails the
+save (`tests/app/test_workbench_ingest_kick.py`; `tests/app/test_user_fetches.py`).
 
 ## Contracts
 
-- `POST /workbench/theses` is the only writer of `basket_member` and replaces the whole basket.
+- `POST /workbench/theses` replaces the whole basket. It writes `basket_member` alongside Build Studio's transitions,
+  adds and commit ([BUILD_STUDIO](BUILD_STUDIO.md)).
 - The draft, the autosaved session and the run loader write no `basket_member` or `fact_*` row.
 - `PromoteOut.ingest` or `PromoteOut.onboarding` names the member load, never both.
-- The session blob's `SCHEMA_VERSION` (`triageSession.ts`) stays put: new fields are additive, and old blobs restore.
 
 ## Who can do what
 
@@ -234,9 +145,9 @@ Every route sits behind `require_user` on its router; a card route uses `get_the
 card is a 404. The steward-only routes below are swept by
 `tests/app/test_auth_gate.py::test_a_plain_user_gets_403_on_every_steward_route`.
 
-| Route or control | Who | Enforced by |
+| Route | Who | Enforced by |
 |---|---|---|
-| Create, edit, Save, scored-view edits (`POST /workbench/theses`) | any signed-in user, own workspace; workspace caps | `get_workspace`, `workspace_caps.check`; `tests/app/test_workspace_caps.py` |
+| Save (`POST /workbench/theses`) | any signed-in user, own workspace; workspace caps | `get_workspace`, `workspace_caps.check`; `tests/app/test_workspace_caps.py` |
 | Exclusions, session autosave, member-load polls | any signed-in user, own card | `get_thesis_or_404` |
 | Term set, drafts, saved runs | see [DISCOVERY](DISCOVERY.md) "Who can do what" | |
 | Master search (`GET /workbench/securities`) | anyone signed in; read only | `require_user` |
@@ -245,9 +156,9 @@ card is a 404. The steward-only routes below are swept by
 | Set a share count or cash/burn by hand | steward | in-route check; `test_a_plain_users_share_count_or_cash_confirm_is_refused` |
 | ETF holdings | any signed-in user, a fund on their own card; `holdings` allowance | `require_own_security`, `allowance.charge("holdings")` |
 | Price pull (`POST .../ingest-prices`) | steward | `require_super_admin`; `test_the_price_pull_is_steward_only` |
-| Flag explainer (`POST /workbench/facts/explain`) | steward, from the Admin company page, not the Workbench | `require_super_admin`; `test_the_flag_explainer_is_steward_only` |
-| Business-type re-tag (`POST .../business-type`) | steward; the rail shows no control to a user | `require_super_admin`; `Workbench.tsx` passes `onRetag` only to a steward |
-| Surface an ETF (`POST /workbench/securities/resolve-etf`) | steward | `require_super_admin`; `test_a_plain_users_resolve_etf_is_403_and_writes_nothing`, `SurfaceEtf.test.tsx` |
+| Flag explainer (`POST /workbench/facts/explain`) | steward | `require_super_admin`; `test_the_flag_explainer_is_steward_only` |
+| Business-type re-tag (`POST .../business-type`) | steward | `require_super_admin` |
+| Surface an ETF (`POST /workbench/securities/resolve-etf`) | steward | `require_super_admin`; `test_a_plain_users_resolve_etf_is_403_and_writes_nothing` |
 
 ## Cost and limits
 
@@ -262,8 +173,6 @@ ingests running at once.
 
 | Knob | Owner | Passed by compose? |
 |---|---|---|
-| `STALE_SESSION_DAYS` | `frontend/src/workbench/Workbench.tsx` | n/a (code) |
-| `DRAFT_POLL_TIMEOUT_MS` | `frontend/src/workbench/ChainEditor.tsx` | n/a (code) |
 | `onboard_fast_lane_max` | `domain/settings.py` | no |
 | `ingest_jobs_max_running` | `domain/settings.py` | yes |
 | `allowance_*_per_day`, `workspace_cap_*_default` | `domain/settings.py` ([AUTH](AUTH.md)) | yes |
@@ -271,14 +180,13 @@ ingests running at once.
 ## Known limits
 
 - No control sets `BasketMember.conviction`; it is stored and shown, and stays unset on new members.
-- Unchecking a silent link sends a multi-link company to Discovered, not back to its earlier links.
-- Draft run state (matched terms, flags, the To-Review queues) is not restored when a saved card reopens.
-- An unresolved name's exclusion stays in the session; only resolved names persist one.
+- The routes under "Routes no screen calls" still answer, spend allowances and write what they wrote before.
 - `GET .../extract` and `GET .../etf-holdings` spend an allowance on a GET request; see [AUTH](AUTH.md).
 
 ## Related
 
-- [DISCOVERY](DISCOVERY.md): term sets, the draft pipeline, identity.
+- [BUILD_STUDIO](BUILD_STUDIO.md): where a user builds a card now.
+- [DISCOVERY](DISCOVERY.md): term sets, the legacy draft pipeline, identity.
 - [WORKBENCH_SCORING](WORKBENCH_SCORING.md): the meters.
 - [PLATFORM_VALUES](PLATFORM_VALUES.md), [EXTRACTOR](EXTRACTOR.md), [VALUE_FLAGS](VALUE_FLAGS.md).
 - [CALL_LOGIC](CALL_LOGIC.md) section 1 and [BOARD](BOARD.md): what the silent links and roles mean downstream.

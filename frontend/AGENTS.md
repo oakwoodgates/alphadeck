@@ -6,7 +6,7 @@ Rules for work under `frontend/`. The root `AGENTS.md` safety rules and conventi
 
 Rules for the user-facing editor, separate from the invariants. Invariants protect trust: the system must never lie, drop or auto-decide, and breaking one corrupts a decision. These protect workflow: the editor must be reversible, honest and non-vanishing, and breaking one is friction. Code cites them as WB#1, WB#2 and WB#3.
 
-**WB#1 Reversibility: every user action has a visible inverse.** Every state change the user makes in the Workbench has a visible way back. No action strands the user in a state they cannot leave without a re-roll, which costs API credits, or a full restart. The way back returns to the prior state and never destroys data: include and exclude, sign off and withdraw the sign-off, add (To-Review to Placed) and send back (Placed to To-Review). If a new action cannot be undone, it is not done.
+**WB#1 Reversibility: every user action has a visible inverse.** Every state change the user makes in an editor (Build Studio, the Cockpit) has a visible way back. No action strands the user in a state they cannot leave without a re-roll, which costs API credits, or a full restart. The way back returns to the prior state and never destroys data: include and exclude, sign off and withdraw the sign-off, add and send back. If a new action cannot be undone, it is not done.
 
 **WB#2 Keep it visible: pruning hides, it never vanishes.** Excluding, skipping or de-selecting a name grays it and keeps it on screen, reversible in one click. It does not delete the row. The user is judging a universe and needs to see what they set aside. This is invariant 9 applied to the interface: invariant 9 keeps the system from dropping names, this keeps the interface from dropping them. A true hide-from-view is only ever an explicit, reversible filter, never the default and never a delete.
 
@@ -16,7 +16,7 @@ Rules for the user-facing editor, separate from the invariants. Invariants prote
 
 ## The save is a full replace
 
-A narrative edit resends the stored basket and segments. Sending empty lists would wipe the authored chain, so the editor never does (`docs/WORKBENCH.md`, "Create and edit"). Value-chain edits on the scored view go through the pure `chainOps` transforms, which mirror `useChainDraft` and never edit it.
+The save (`POST /workbench/theses`) replaces the whole basket, so a caller resends the stored basket and segments. Sending empty lists would wipe the authored chain (`docs/WORKBENCH.md`, "The save contract").
 
 ## State, links and types
 

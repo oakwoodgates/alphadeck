@@ -21,7 +21,7 @@ export const MONITOR_STALE_MS = 10 * 60 * 1000; // 10 minutes
  *
  *  `refetchOnWindowFocus: false` is a CLIENT-WIDE default: alt-tabbing back to the app must not
  *  recompute the Board. Deliberately the only default set here — `staleTime` stays per-hook,
- *  because the Workbench's triage-session restore and the job-poll hooks depend on mount-refetch
+ *  because the job-poll hooks depend on mount-refetch
  *  semantics that a global staleTime would silently break. */
 export function createQueryClient(): QueryClient {
   return new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } });

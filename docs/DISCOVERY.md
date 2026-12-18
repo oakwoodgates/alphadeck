@@ -1,11 +1,12 @@
 # Discovery
 
-How the Workbench finds the companies for a thesis: the card's term set drives an EDGAR full-text search keyed
-by CIK, the hits are classified PLACED or VERIFY, a model organizes and narrates them, and the result comes back
-as a draft. A user runs it from the Workbench on their own card; a steward's draft also stores each company's
-identity on the shared master; the nightly never runs discovery or identity enrichment. Read this before you
+How the legacy Workbench draft finds the companies for a thesis: the card's term set drives an EDGAR full-text
+search keyed by CIK, the hits are classified PLACED or VERIFY, a model organizes and narrates them, and the result
+comes back as a draft. The draft routes still answer a user on their own card, but no screen calls them since the
+Workbench screen was retired; Build Studio runs its own discovery ([BUILD_STUDIO](BUILD_STUDIO.md)). A steward's
+draft also stores each company's identity on the shared master; the nightly never runs discovery or identity enrichment. Read this before you
 change the term set, the enumerator, the caps, the draft job, a model step in the draft, the run log or identity
-enrichment. What a user does with the draft is [WORKBENCH](WORKBENCH.md); the recall rules are
+enrichment. The save and card rules are [WORKBENCH](WORKBENCH.md); the recall rules are
 [invariant 9](INVARIANTS.md#9-recall-is-sacred).
 
 ## Code
@@ -22,7 +23,6 @@ enrichment. What a user does with the draft is [WORKBENCH](WORKBENCH.md); the re
 | Draft jobs; run log; run loader | `backend/workbench/draft_jobs.py`, `draft_run_log.py`, `run_loader.py` |
 | Identity | `backend/ingest/edgar/submissions.py` (`parse_identity`), `backend/workbench/enrichment.py`, `securities/master.enrich` |
 | Canonical primary | `backend/securities/sec_tickers.py`, `master.ids_for_ciks`, `master.canonicalize_ids` |
-| Editor side | `frontend/src/workbench/ChainEditor.tsx`, `DraftStatusStrip.tsx`, `RunPicker.tsx` |
 
 ## How it works
 
@@ -60,12 +60,11 @@ model recall: a discovery that cannot enumerate the universe fails.
 - `POST /workbench/theses/{id}/terms` produces the set. Every user-authored entry is kept verbatim, new seeds join as
   SIGNAL, and only the `system_drafted` terms re-roll. When the model drafts nothing (no key, a timeout, an error, a
   cut-off reply), the stored `system_drafted` terms are kept verbatim instead of deleted, and the reply's `term_run`
-  says how many were kept and why; the term drawer shows that one line and stays quiet after a good re-roll
-  (`test_produce_terms_failed_reroll_keeps_drafted_terms`).
+  says how many were kept and why (`test_produce_terms_failed_reroll_keeps_drafted_terms`).
 - `PUT /workbench/theses/{id}/terms/edit` saves the user's edit with no model call; the server stamps authorship by
   diffing the stored set (`stamp_edited_term_set`). A blank or duplicate term is a 422; an empty list clears the set.
 - `POST /workbench/theses/{id}/recommend-tiers` returns a model's tier and reason per term on its own wire type and
-  calls no writer; the user adopts one through the edit toggle
+  calls no writer; a person adopts one through the term edit
   ([invariant 10](INVARIANTS.md#10-the-model-recommends-a-person-decides)).
 - `thesis_repo.set_term_set` is the only writer; `upsert` never names `term_set`, so a save cannot blank it
   (`tests/repositories/test_thesis_repo.py::test_upsert_cannot_blank_a_persisted_term_set`).
@@ -161,14 +160,13 @@ name it surfaces carries `discovery_source="off_universe"`: its origin, not a cl
   429 when `draft_jobs_max_running` drafts run across all cards (checked before the allowance is charged) or when a
   user's daily `chain_draft` allowance is spent.
 - `GET .../draft-chain/jobs/{job_id}` polls `running`, `done` with the draft, or `failed` with a message. A job lost
-  to expiry or a restart is a 404, shown as a lost draft. The editor polls every 2.5 s and stops at
-  `DRAFT_POLL_TIMEOUT_MS` (`ChainEditor.tsx`), below the reaper's running TTL.
+  to expiry or a restart is a 404.
 - A discovery that cannot run ends the job `failed`, with counts where there are any: no term set
   (`DiscoveryNoTerms`), nothing placeable (`DiscoveryEmpty`), too many failed pages (`DiscoveryDegraded`), or a
   seeds-only draft with no SIGNAL seeds (`DiscoveryNoSeeds`, before any EFTS fetch). The model steps fail open.
   Without `ANTHROPIC_API_KEY` they produce nothing, and seeds, EFTS, classification and hand-authoring still work.
 - A seeds-only draft enumerates SIGNAL seeds only and skips the tail-sweep. The scope rides the report, the run log
-  and a badge on the status strip: a chosen state, never a silent substitute for a full draft.
+  a chosen state, never a silent substitute for a full draft.
 - The job opens its own connection and writes no `basket_member` or `fact_*` row
   (`tests/app/test_workbench_api.py::test_draft_endpoint_writes_nothing`). Its only writes are a steward's identity
   enrichment and the run log file.
@@ -183,9 +181,7 @@ name it surfaces carries `discovery_source="off_universe"`: its origin, not a cl
 
 Every draft carries `ChainDraftOut.report`: EFTS coverage and failed terms, capped and empty terms, the tail-sweep
 state, the narration fill (M of N), the scope, and `organize_truncated` (the organize call was cut off: its partial
-layout is kept and every name it missed is in Discovered). A cut-off narration batch counts as a failed batch. `DraftStatusStrip.tsx` shows one quiet line when the run is whole
-and a loud block on any gap, which also tells a done-but-empty draft from a failed one. It is run state, never
-stored on the card or in the term set.
+layout is kept and every name it missed is in Discovered). A cut-off narration batch counts as a failed batch. It is run state, never stored on the card or in the term set.
 
 A run with any gap is also one event in the steward's issue log when its final state is stored
 (`workbench/discovery_issues.py`, area `discovery`): failed search pages, capped terms, a tail-sweep cut off, failed
@@ -205,9 +201,8 @@ id, the run kind and the counts; never the card, a term, a seed or a company. A 
   model and prompt SHA-256; so does the Build Studio log.
 - The run loader reads those files back when `run_loader_enabled` is on; it is off by default.
   `GET /workbench/theses/{id}/runs` lists a card's runs and `GET .../runs/{run_id}` returns one as a `ChainDraftOut`
-  for the editor to load instead of paying for a fresh draft (`RunPicker.tsx`). Both are 404 when the setting is off
-  (the picker hides); a file that no longer validates is a 422. Loading seeds editor state only
-  (`test_run_loader_loads_artifacts_with_and_without_scope`).
+  instead of paying for a fresh draft. Both are 404 when the setting is off; a file that no longer validates is a
+  422. Loading writes nothing (`test_run_loader_loads_artifacts_with_and_without_scope`).
 
 ### Re-scope and `surfaced_terms`
 
@@ -219,8 +214,6 @@ id, the run kind and the counts; never the card, a term, a seed or a company. A 
 - `pipeline.backfill_surfaced_terms` fills members older than the column by re-running discovery: empty values only
   unless `--overwrite`; a card whose discovery fails is refused and the run continues. The "original" is the match
   against the current term set, so run it before a card's terms are refined; afterwards it cannot be recovered.
-- Re-scope (`startRescope` in `Workbench.tsx`) clears only the candidate pile, keeps the saved basket as it is, and
-  re-runs discovery on the current term set. A row shows its frozen terms and, apart, the terms that match it now.
 
 ### Identity enrichment
 
@@ -241,8 +234,7 @@ id, the run kind and the counts; never the card, a term, a seed or a company. A 
   add a field, extend `parse_identity` and the `master.enrich` UPDATE, then re-run it.
 - The nightly never enriches identity: the data barely changes, a failure there would sit on the call path, and a
   command with a receipt is safer than a side effect.
-- The scored view reads identity and a derived origin through `master.identity_for`; the editor prefers it over chips
-  captured at draft time. Business type is derived from the sector by the maps in `backend/securities/business_type/`
+- The scored view reads identity and a derived origin through `master.identity_for`. Business type is derived from the sector by the maps in `backend/securities/business_type/`
   (its [README](../backend/securities/business_type/README.md)). `former_names` is parsed and unused.
 - CIK keying absorbs renames and trade names, so there is no identity bridge: a redomicile that leaves two CIKs
   surfaces both, and merging them is bug-prone work for a cosmetic gain.
@@ -302,7 +294,7 @@ A setting reaches the stack only when compose passes it; otherwise the default i
 
 ## Related
 
-- [WORKBENCH](WORKBENCH.md): the user's flow on the draft.
+- [WORKBENCH](WORKBENCH.md): the save and the card rules.
 - [INVARIANTS](INVARIANTS.md) 3, 9, 10 and 11; [CALL_LOGIC](CALL_LOGIC.md) section 1 (the silent links).
 - [DATA_SOURCES](DATA_SOURCES.md) (EDGAR etiquette); [AUTH](AUTH.md) (allowances and workspace caps).
 - Skills: `recall-rescore` (the recall gate), `seed-thesis` (seed a card on dev).

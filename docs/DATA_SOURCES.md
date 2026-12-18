@@ -2,8 +2,8 @@
 
 Where Alpha Deck's data comes from and the rules every fetch keeps: vendors, EDGAR etiquette and the shared
 SEC budget, cache freshness, when a filing became public, prices, the company list, USASpending and
-Massive.com. The machine does most fetching (the nightly pass, onboarding, weekly jobs); the Workbench, a
-steward's Admin action and a CLI use the same clients. Cadence is end of day; there is no intraday tape. Read
+Massive.com. The machine does most fetching (the nightly pass, onboarding, weekly jobs); Build Studio, the
+`/workbench` routes, a steward's Admin action and a CLI use the same clients. Cadence is end of day; there is no intraday tape. Read
 this before you add a vendor call, a fetch client or a cache. What each SEC filing family stores is in
 [FILINGS](FILINGS.md); the ingest legs are in [INGEST](INGEST.md).
 

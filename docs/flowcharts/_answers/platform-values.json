@@ -17,7 +17,7 @@
       "answer": "A reading is stored, and the share audit lists the value MUST SEE (a factor of 2 or more is a vendor gap); nothing else: no flag, no value change, until the steward raises a finding and decides."
     },
     {
-      "question": "Why is a company's market cap blank on a dashboard while its share count is shown on the Workbench?",
+      "question": "Why is a company's market cap blank on a dashboard while its share count is shown in the Shared values block?",
       "answer": "A share count shown does not make a cap: the cap is withheld with its reason when the share basis is not settled across a split, the ADS ratio was not read or there is no close. A dashboard also blanks it as `flagged` when a data flag reaches the company's price readings, a check the Workbench figure does not make."
     },
     {

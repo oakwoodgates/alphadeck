@@ -9,8 +9,6 @@ vi.mock("../../api/hooks", () => ({
 }));
 
 import { CatalystEditor, KillCriteriaEditor } from "../../cockpit/SpineListEditors";
-import { AutoTextarea } from "../../workbench/AutoTextarea";
-import { ThesisFields } from "../../workbench/ThesisFields";
 import { LIMITS } from "../limits";
 
 // The API refuses a value over its input limit with a 422 (security hardening PR 3); the forms stop the user at the
@@ -18,12 +16,6 @@ import { LIMITS } from "../limits";
 const maxOf = (el: HTMLElement): number => (el as HTMLInputElement | HTMLTextAreaElement).maxLength;
 
 describe("form inputs carry the API's limits", () => {
-  it("the thesis name and narrative", () => {
-    render(<ThesisFields name="" narrative="" onName={() => {}} onNarrative={() => {}} />);
-    expect(maxOf(screen.getByLabelText("thesis name"))).toBe(LIMITS.line);
-    expect(maxOf(screen.getByLabelText("thesis narrative"))).toBe(LIMITS.narrative);
-  });
-
   it("the catalyst calendar's text fields and a kill criterion", async () => {
     const user = userEvent.setup();
     render(<CatalystEditor thesisId="t1" catalysts={[]} />);
@@ -35,10 +27,5 @@ describe("form inputs carry the API's limits", () => {
     render(<KillCriteriaEditor thesisId="t1" kills={[]} />);
     await user.click(screen.getByRole("button", { name: /add kill criteria/ }));
     expect(maxOf(screen.getByLabelText("kill criterion 1"))).toBe(LIMITS.prose);
-  });
-
-  it("the growing textarea passes a limit through", () => {
-    render(<AutoTextarea value="" onChange={() => {}} ariaLabel="note" maxLength={LIMITS.prose} />);
-    expect(maxOf(screen.getByLabelText("note"))).toBe(LIMITS.prose);
   });
 });

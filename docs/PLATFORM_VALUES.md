@@ -328,8 +328,8 @@ current, with no as-of: a dated view must not use it to explain an old meter.
 - **The words** live in `platform_values/words.py`, outside `domain/`, so a wording change does not move the
   editions fingerprint (`tests/platform_values/test_words.py`).
 
-A user never writes a share count or cash: the Workbench rail's Shared values block is read-only, and the purity
-panel (`FactsPanel.tsx`) is the user's own.
+A user never writes a share count or cash: the Shared values block on Build Studio's candidate rail is read-only, and
+purity is the user's own.
 
 ### Flags
 

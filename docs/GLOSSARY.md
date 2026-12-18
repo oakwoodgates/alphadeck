@@ -8,7 +8,7 @@ Each domain term: what it means, its owning module, and the doc with the rules. 
 - **Thesis**: a user's narrative with its basket, catalysts and kill criteria; a card lives in one workspace.
   `domain/thesis.py`; [INVARIANTS](INVARIANTS.md#2-every-feature-attaches-to-a-thesis).
 - **Basket, link**: the companies a thesis follows (`basket_member` rows); a link is a value-chain stage
-  (`segment`). A company in N links is N rows. [WORKBENCH](WORKBENCH.md#arranging-the-value-chain).
+  (`segment`). A company in N links is N rows. [WORKBENCH](WORKBENCH.md#value-chain-links).
 - **Lifecycle state**: Incubating, Warming, Armed, Managing, a loop. Managing means the user logged a position; it is
   monitoring, not risk management. `domain/enums.py`;
   [CALL_LOGIC](CALL_LOGIC.md#2-state-transition-rules).
@@ -94,8 +94,8 @@ Each domain term: what it means, its owning module, and the doc with the rules. 
 
 ## Workbench and discovery
 
-- **Workbench, cheap cut, save**: the Workbench is where a user drafts, cuts and signs off a basket; the cheap cut is
-  the free first cut; save (promote) fully replaces the basket. [WORKBENCH](WORKBENCH.md#the-save-contract).
+- **Workbench, save**: the `/workbench` routes; their screen is retired and `/workbench` opens Build Studio. The save
+  (promote) fully replaces the basket. [WORKBENCH](WORKBENCH.md#the-save-contract).
 - **Term set, EDGAR-first discovery**: names are found by EDGAR full-text search over a card's terms, never model
   recall; a SIGNAL term (the user's seed) places a company, a BROAD term only corroborates.
   `ingest/edgar/fulltext.py`; [DISCOVERY](DISCOVERY.md#the-term-set).

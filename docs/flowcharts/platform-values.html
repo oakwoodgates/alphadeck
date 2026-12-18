@@ -600,8 +600,8 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "SCREENS", stage: "S7", kind: "ui", x: 84, y: 3410, w: 400, h: 100,
-      kicker: "USER SCREENS", title: "Shared Values, Cockpit, Ticker Lookup", sub: "Workbench rail · Cockpit · company drawer · agent tools",
-      summary: "The Workbench rail's read-only Shared values block (with the Flag control), the Cockpit's name panel, the dashboards' company drawer and Ticker Lookup all read the user view. The Workbench runway meter and the scored read pick the same facts.",
+      kicker: "USER SCREENS", title: "Shared Values, Cockpit, Ticker Lookup", sub: "Build Studio rail · Cockpit · company drawer · agent tools",
+      summary: "Build Studio's candidate rail with its read-only Shared values block (with the Flag control), the Cockpit's name panel, the dashboards' company drawer and Ticker Lookup all read the user view. The scored read's runway meter picks the same facts.",
       details: [
         "Runway does not apply to a bank, insurer, fund trust or SPAC: a quiet n/a, never a warning."
       ],
@@ -610,8 +610,8 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "CAPSHOWN", stage: "S7", kind: "ui", x: 560, y: 3410, w: 380, h: 100,
-      kicker: "THE APPROXIMATE MARKET CAP", title: "Dashboards, Peer Table, Workbench, Queue", sub: "dashboards/market_cap.py · the steward queue's size sort",
-      summary: "The dashboards (Peer Table, Hot Board, Insider Tracker, Theme Leaderboard, Market Map) compute their cap with tier through `cap_cell`, the same `cap_of` rule, from the latest close and the Workbench count; the Market Map alone falls back to a recent 10-Q cover count (`pick_shares`) when there is no Workbench count. The steward queue's size column and company page read `live_caps`. The Workbench figure and Build Studio's rows read `workbench/scoring.py::_market_cap`, which shares the withhold, ADS and basis rules but not the data-flag blank, so it can state a cap a dashboard leaves blank. A tier is a slicing dimension only.",
+      kicker: "THE APPROXIMATE MARKET CAP", title: "Dashboards, Peer Table, Scored Read, Queue", sub: "dashboards/market_cap.py · the steward queue's size sort",
+      summary: "The dashboards (Peer Table, Hot Board, Insider Tracker, Theme Leaderboard, Market Map) compute their cap with tier through `cap_cell`, the same `cap_of` rule, from the latest close and the Workbench count; the Market Map alone falls back to a recent 10-Q cover count (`pick_shares`) when there is no Workbench count. The steward queue's size column and company page read `live_caps`. The scored read's figure and Build Studio's rows read `workbench/scoring.py::_market_cap`, which shares the withhold, ADS and basis rules but not the data-flag blank, so it can state a cap a dashboard leaves blank. A tier is a slicing dimension only.",
       details: [],
       invariants: ["#4 Deferential on the thesis"],
       code: ["backend/dashboards/market_cap.py::cap_cell", "backend/dashboards/market_cap.py::pick_shares", "backend/workbench/scoring.py::_market_cap"]
@@ -871,7 +871,7 @@ window.FLOWCHART_DATA = {
       "The extractor flags a cash value for a company with nothing shown. What does a user see, and what does the steward see?",
       "A user flags a share count they think is wrong. Does the value change, and who is told?",
       "Massive.com's count differs from the count shown by a factor of three. What happens without a click?",
-      "Why is a company's market cap blank on a dashboard while its share count is shown on the Workbench?",
+      "Why is a company's market cap blank on a dashboard while its share count is shown in the Shared values block?",
       "Does any call, grade or trigger read a share count or a cash value?"
     ],
     related: [

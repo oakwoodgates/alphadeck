@@ -81,7 +81,7 @@ window.FLOWCHART_DATA = {
     { id: "S2", shortLabel: "2. Fast lane", label: "2. The fast lane: a background ingest now", sub: "workbench/ingest_jobs.py · pipeline/ingest_thesis.py · onboarding.mark_from_results", x: 56, y: 360, w: 1428, h: 300 },
     { id: "S3", shortLabel: "3. Staged job", label: "3. The staged onboarding job", sub: "scripts/daily_cron.sh::onboard_loop · pipeline/onboarding.py::run_batch · pipeline/split_history.py", x: 56, y: 700, w: 1428, h: 440 },
     { id: "S4", shortLabel: "4. Nightly", label: "4. The nightly meets a name not yet loaded", sub: "pipeline/daily.py::_OnboardingPlan · domain/onboarding.py · editions/nightly.py", x: 56, y: 1180, w: 1428, h: 300 },
-    { id: "S5", shortLabel: "5. Seen & ready", label: "5. Where it shows, and when it is ready", sub: "Workbench notes · Admin Onboarding · the next full walk", x: 56, y: 1520, w: 1428, h: 300 }
+    { id: "S5", shortLabel: "5. Seen & ready", label: "5. Where it shows, and when it is ready", sub: "The per-card read · Admin Onboarding · the next full walk", x: 56, y: 1520, w: 1428, h: 300 }
   ],
   nodes: [
     // STAGE 1
@@ -145,7 +145,7 @@ window.FLOWCHART_DATA = {
     {
       id: "WAITQ", stage: "S1", kind: "skip", x: 796, y: 210, w: 300, h: 88,
       kicker: "QUEUED · SAID WHY", title: "Names Wait for the Job", sub: "PromoteOut.onboarding · queued, new_members, reason",
-      summary: "No fast-lane job starts. The response carries `onboarding` (how many were queued and the reason in plain words: inside the nightly window, more than the fast lane takes, too many loads running, or today's limit used up), which the Workbench's note shows.",
+      summary: "No fast-lane job starts. The response carries `onboarding` (how many were queued and the reason in plain words: inside the nightly window, more than the fast lane takes, too many loads running, or today's limit used up).",
       details: [
         "Only cold names are queued. A warm new name in a closed lane gets no load now; the nightly walks it like any member.",
         "The write itself never fails over the lane."
@@ -403,12 +403,12 @@ window.FLOWCHART_DATA = {
     // STAGE 5
     {
       id: "UNOTE", stage: "S5", kind: "ui", x: 84, y: 1580, w: 300, h: 88,
-      kicker: "USER · WORKBENCH", title: "The Onboarding Note", sub: "GET /workbench/theses/{id}/onboarding · OnboardingNote",
-      summary: "Shown only when the write's response carried `onboarding`, which a write gets only when its names did not take the fast lane: a fast-lane name never shows this note, not even failed. The note lives in the open page's state; nothing stores it. It polls the card's slice of the queue: quiet while names wait or load and once all are loaded; loud only when a name failed (\"Retry on the Admin page\") or the poll itself fails.",
+      kicker: "PER-CARD READ", title: "The Card's Onboarding Read", sub: "GET /workbench/theses/{id}/onboarding",
+      summary: "Returns the card's slice of the queue with its counts and each name's status, failed included. No screen polls it: the Workbench note that did is retired. Nothing stores it.",
       details: [
         "The slice: rows for the card's members that are still pending, or that this card queued. A member loaded long ago for another card is absent."
       ],
-      invariants: ["#7 Inverse loudness", "WB#3 Honest loudness"],
+      invariants: ["#7 Inverse loudness"],
       code: ["backend/app/routers/workbench.py::get_thesis_onboarding", "backend/pipeline/onboarding.py::readout"]
     },
     {
@@ -499,7 +499,7 @@ window.FLOWCHART_DATA = {
 
     // Stage 5
     { id: "e_FAILED_ADMIN", from: "FAILED", to: "ADMIN", label: "Retry", labelPos: [768,1610], pts: [[796,1624],[740,1624]] },
-    { id: "e_FAILED_UNOTE", from: "FAILED", to: "UNOTE", label: "loud in an open note", labelPos: [590,1690], pts: [[946,1668],[946,1690],[234,1690],[234,1668]] },
+    { id: "e_FAILED_UNOTE", from: "FAILED", to: "UNOTE", label: "failed in the card's read", labelPos: [590,1690], pts: [[946,1668],[946,1690],[234,1690],[234,1668]] },
     { id: "e_READY_HAND", from: "READY", to: "HAND", pts: [[1302,1668],[1302,1710]] }
   ],
   scenarios: [
@@ -535,7 +535,7 @@ window.FLOWCHART_DATA = {
       name: "A Plain User's Daily Limit Is Spent",
       tone: "warn",
       dot: "gray",
-      summary: "Two cold names, but today's `price_pull` units cannot cover them. No unit is taken, no job starts, and the response carries `onboarding`, so the Workbench note says today's limit is used up. The cold names wait for the staged job; a warm new name waits for the nightly.",
+      summary: "Two cold names, but today's `price_pull` units cannot cover them. No unit is taken, no job starts, and the response carries `onboarding`, which says today's limit is used up. The cold names wait for the staged job; a warm new name waits for the nightly.",
       steps: ["ADD","PLAN","QUEUE","LANE","WAITQ"],
       edges: ["e_ADD_PLAN","e_PLAN_QUEUE","e_PLAN_LANE","e_LANE_WAIT"]
     },
@@ -544,7 +544,7 @@ window.FLOWCHART_DATA = {
       name: "A History Leg Fails Three Runs",
       tone: "drop",
       dot: "red",
-      summary: "The Form 4 leg raises on three runs in a row. Each run counts an attempt and re-queues the name; the third marks it `failed`. Admin lists it loud with Retry, and a Workbench note still open from the save that queued it turns loud. Until Retry and a run that ends `done`, the nightly keeps the windowed walk and every card holding it records `ingest_fresh=false`.",
+      summary: "The Form 4 leg raises on three runs in a row. Each run counts an attempt and re-queues the name; the third marks it `failed`. Admin lists it loud with Retry, and the card's onboarding read reports it failed. Until Retry and a run that ends `done`, the nightly keeps the windowed walk and every card holding it records `ingest_fresh=false`.",
       steps: ["WORK","ONE","LEGH","LEGT","FINISH","FAILED","ADMIN","UNOTE"],
       edges: ["e_WORK_ONE","e_ONE_LEGH","e_LEGH_LEGT","e_LEGT_FINISH","e_FINISH_FAILED","e_FAILED_ADMIN","e_FAILED_UNOTE"]
     },
