@@ -46,11 +46,18 @@ their own work: a diff the session wrote itself gets no second reader.
 5. Review the diff yourself against the invariants (`invariant-review`). When the change decides how stored
    data is applied or hidden, run the builder's function on real rows and read the source text of each case it
    hides.
-6. Before the first review round, state when review stops: ship when no open finding can store a wrong value
+6. Test the charts the change touched. A builder's stamp says it read a chart, not that the chart is true: a
+   stamped chart has kept lines its change made false. For each chart in
+   `git diff --name-only <base>...<sha> -- docs/flowcharts/*.html`, when the change alters what the flow does,
+   run the flow's acceptance test (`two-reader-check`, "As a flow's acceptance test"): one reader sees only
+   the chart, one only the code, and the code settles a disagreement. Correct the chart on the builder's
+   branch before you push. Skip it for a change that alters no behavior (a rename, a test, wording), and say
+   in the report which charts were tested and which were only stamped.
+7. Before the first review round, state when review stops: ship when no open finding can store a wrong value
    with no person looking. Other findings go on a follow-up list, not into another round.
-7. Preview on dev and walk the changed screens (`deploy`). For a well-scoped goal the operator's one review
+8. Preview on dev and walk the changed screens (`deploy`). For a well-scoped goal the operator's one review
    is the finished change working on dev. A call-logic or invariant decision goes to them before the build.
-8. Push, open the PR when it is ready to merge, wait for CI with one background `gh pr checks <n> --watch`,
+9. Push, open the PR when it is ready to merge, wait for CI with one background `gh pr checks <n> --watch`,
    then land it (`land-pr`).
 
 ## Checks
@@ -60,6 +67,8 @@ their own work: a diff the session wrote itself gets no second reader.
   not allow. A builder's own token count leaves out its sub-agents: read the tree's totals.
 - Every claim you pass to the operator came from a command you ran or a diff you read, not from a builder's
   report alone.
+- Every chart the change touched was put through the acceptance test, or the report says why it was only
+  stamped.
 - The stop rule for review was stated before round one.
 - The pushed commits and the PR text name no card.
 
