@@ -1386,7 +1386,7 @@ def test_compose_forwards_every_llm_seam_dial_to_the_backend_at_the_settings_def
     backend = _compose_service_block(compose, "backend")
     cron = _compose_service_block(compose, "cron")
     fields = _llm_dial_fields()
-    assert len(fields) >= 3 * 6 + len(_LLM_EXTRA_DIALS)  # six seams today; a new one only adds
+    assert len(fields) >= 3 * 5 + len(_LLM_EXTRA_DIALS)  # five seams today; a new one only adds
     for field in fields:
         monkeypatch.delenv(f"ALPHADECK_{field.upper()}", raising=False)
     s = Settings()
