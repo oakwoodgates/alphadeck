@@ -18,7 +18,7 @@
     },
     {
       "question": "Why is a company's market cap blank on a dashboard while its share count is shown on the Workbench?",
-      "answer": "The cap is withheld with a reason, for example the share basis is not settled across a split, the ADS ratio was not read, or the price readings are held."
+      "answer": "A share count shown does not make a cap: the cap is withheld with its reason when the share basis is not settled across a split, the ADS ratio was not read or there is no close. A dashboard also blanks it as `flagged` when a data flag reaches the company's price readings, a check the Workbench figure does not make."
     },
     {
       "question": "Does any call, grade or trigger read a share count or a cash value?",

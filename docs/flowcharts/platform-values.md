@@ -1,6 +1,6 @@
 # Platform values flowchart
 
-> **Verified against code, 2026-12-17.** The 41 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-18.** The 41 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How a company's share count or its cash and burn comes to be shown, traced from the code: the nightly extraction step, what the machine writer applies by itself and what it sends to the steward, the state every reader shares, the steward's queue and each click with what it writes, a user's value flag, Massive.com's share evidence, the share audit, and every place the result and the approximate market cap are shown. Read this companion beside the interactive chart, [platform-values.html](./platform-values.html); the owning docs are `docs/PLATFORM_VALUES.md`, `docs/PLATFORM_EXTRACTION.md` and `docs/VALUE_FLAGS.md`.
 
@@ -69,7 +69,7 @@ How a company's share count or its cash and burn comes to be shown. Late in the 
   - `WITHDRAW` Withdraw: Closes the user's own open flag as `withdrawn`; the allowance unit is not given back.
   - `FLAGSTORE` value_flag: Users' flags and the share audit's findings.
   - `REOPEN` Reopen: A new open row copying the closed one, stamped `reopened_by`.
-  - `CLOSE` Close as Kept or Close as Fixed?: Kept: the value stands, with a note (a finding's note at least 20 characters).
+  - `CLOSE` Close as Kept or Close as Fixed?: Kept: the value stands, with a note.
   - `SLACK` A Message to the Steward: Names the company, the value and what was current (a share count's figure, never a figure for cash ...
 - **6. Massive.com Evidence and the Share Audit** (pipeline/vendor_share_evidence.py · pipeline/vendor_share_check.py · pipeline/share_audit.py · platform_values/audit.py)
   - `VENDOR_NIGHT` Massive.com Reads for the Queue: For the share-count queue's companies with no fresh reading, at most `vendor_share_evidence_max_names` reads, never-read first.
@@ -84,9 +84,9 @@ How a company's share count or its cash and burn comes to be shown. Late in the 
 - **7. Where the Result Is Shown, and the Withheld Market Cap** (platform_values/user_view.py · platform_values/market_cap.py · workbench/scoring.py · dashboards/)
   - `USERREAD` The User's Read: Each value's state in words, who set it as a kind (never an email), the applied value with ...
   - `CAP` Market Cap: Stated or Withheld?: Latest close times the picked count, divided by the ADS ratio and put on the close's split scale.
-  - `CAPWITHHELD` A Blank Cap with Its Reason: Flagged (the price readings cannot be trusted), withheld (the steward withheld the count), an ADS ratio not read ...
+  - `CAPWITHHELD` A Blank Cap with Its Reason: Flagged (a data flag reaches the price readings; on Admin, the price hold or a split awaiting review) ...
   - `SCREENS` Shared Values, Cockpit, Ticker Lookup: The Workbench rail's read-only Shared values block (with the Flag control), the Cockpit's name panel, the dashboards' company ...
-  - `CAPSHOWN` Dashboards, Peer Table, Workbench, Queue: The dashboards (Peer Table and the rest) with their tier and the steward queue's size column read `live_caps`.
+  - `CAPSHOWN` Dashboards, Peer Table, Workbench, Queue: The dashboards (Peer Table, Hot Board, Insider Tracker, Theme Leaderboard, Market Map) compute their cap with tier through ...
   - `DATAFLAGS` The Market-Cap Flag: The data flags read the same picked count (a withheld one reads as none) and raise a flag ...
   - `NOTCALL` No Detector or Call Reads These Tables: The detector protocol offers no share-count or cash accessor, and no module of `calls/`, the detectors or `pipeline/call_for_thesis.py` ...
 
@@ -103,10 +103,10 @@ How a company's share count or its cash and burn comes to be shown. Late in the 
 | The one pick | Latest valid_from, then the newest write, never after today | The value shown and its state | `STATE` |
 | Correction rule | Dated on or after the value shown from another filing, not after today; the new row is the meter's pick after the write | Written, else 409 / 422 | `CORR_RULE` |
 | Raise | On the user's own card; no open flag on the value; an allowance unit left; not the steward | One value_flag row, else 403 / 404 / 409 / 429 | `D_FLAG` |
-| Close | kept: a note; fixed: a standing approve or correct of this value made for this flag | Closed, else 409 / 422 | `CLOSE` |
+| Close | kept: a note; fixed: a standing approve or correct of this value, recorded at or after the flag opened, not the one the flag saw | Closed, else 409 / 422 | `CLOSE` |
 | Vendor compare | A listed reading with a count; the stored count converted by the cap's ADS and basis rules; no split since the reading | agrees, differs, not comparable, no reading | `COMPARE` |
 | Must see | DIFFERS, an unsettled split at acceptance, any other HIGH finding, a statements gap over 5%, a vendor gap | Listed MUST SEE; raisable as a finding | `ARTIFACT` |
-| Market cap | Price readings trusted; count not withheld; ADS ratio read; basis settled; a recent close; positive | Stated with its tier, else a gap with its reason | `CAP` |
+| Market cap | Price readings trusted (no data flag on a dashboard; no price hold or split review on Admin); count not withheld; ADS ratio read; basis settled; a close (within 14 days on Admin); positive | Stated with its tier, else a gap with its reason | `CAP` |
 
 ## Scenarios
 
