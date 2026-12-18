@@ -9,6 +9,7 @@ enumerate shallow, SIGNAL terms deep (``discover``).
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 import urllib.parse
@@ -224,8 +225,18 @@ def _pair_hit(src: dict[str, Any]) -> list[tuple[str, str, str | None]]:
     return rows
 
 
+_PLAIN_KEYWORD_RE = re.compile(r"[A-Za-z0-9 -]+")
+
+
 def _cache_key(keyword: str, frm: int) -> str:
-    return f"efts/{re.sub(r'[^A-Za-z0-9_-]', '_', keyword)}_{frm}.json"
+    """One key per distinct keyword, so ``"a.b"`` and ``"a b"`` never share a page. A keyword of
+    letters, digits, spaces and hyphens keeps its plain slug; any other adds a hash of the exact
+    keyword after a ``.``, which no plain slug holds."""
+    slug = re.sub(r"[^A-Za-z0-9_-]", "_", keyword)
+    if _PLAIN_KEYWORD_RE.fullmatch(keyword):
+        return f"efts/{slug}_{frm}.json"
+    digest = hashlib.sha1(keyword.encode("utf-8")).hexdigest()[:12]
+    return f"efts/{slug}.{digest}_{frm}.json"
 
 
 class _HitRow(tuple):

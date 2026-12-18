@@ -138,3 +138,74 @@ def test_a_normal_run_reports_no_cut():
         web_search=False,
     )
     assert bp is not None and bp.cut_notes == [] and bp.truncated is False
+
+
+def _no_probe(
+    monkeypatch, *, found: dict[str, Any] | None = None, lookup_fails: bool = False
+) -> None:
+    monkeypatch.setattr(wb_blueprint, "probe_terms", lambda *a, **kw: [])
+    monkeypatch.setattr(wb_blueprint, "_load_anchor_item1_texts", lambda *a, **kw: [])
+
+    def ids_for_tickers(conn, tickers, *, tenant_id=DATA_TENANT_ID):
+        if lookup_fails:
+            raise RuntimeError("master down")
+        return {t: v for t, v in (found or {}).items() if t in set(tickers)}
+
+    monkeypatch.setattr(wb_blueprint.master, "ids_for_tickers", ids_for_tickers)
+
+
+def test_a_boilerplate_model_term_is_named_in_cut_notes(monkeypatch):
+    _no_probe(monkeypatch)
+    out = wb_blueprint.build_thesis_blueprint(
+        object(),  # type: ignore[arg-type]
+        None,
+        _Llm(
+            {
+                "links": [_link("Link A", "widget lattice", "clinical trial")],
+                "umbrella_terms": [_term("clinical trial"), _term("gizmo")],
+            }
+        ),
+        object(),
+        narrative="A narrative",
+        web_search=False,
+    )
+    assert [t.term for t in out.links[0].terms] == ["widget lattice"]
+    assert [t.term for t in out.umbrella_terms] == ["gizmo"]
+    assert out.cut_notes == [
+        "1 model-proposed term(s) left out as generic filing boilerplate: clinical trial."
+    ]
+
+
+def test_a_typed_anchor_not_in_the_master_is_named_in_cut_notes(monkeypatch):
+    _no_probe(monkeypatch, found={"KNWN": object()})
+    out = wb_blueprint.build_thesis_blueprint(
+        object(),  # type: ignore[arg-type]
+        None,
+        _Llm({"links": [], "umbrella_terms": []}),
+        object(),
+        narrative="A narrative",
+        anchor_tickers=["knwn", "ZZQX"],
+        anchor_etfs=["ZZQE"],
+        web_search=False,
+    )
+    assert out.cut_notes == [
+        "2 anchor ticker(s) are not in the company master, so their filings are not read for terms and the "
+        "commit will not add them to the card: ZZQX, ZZQE."
+    ]
+
+
+def test_an_anchor_lookup_fault_is_said_not_hidden(monkeypatch):
+    _no_probe(monkeypatch, lookup_fails=True)
+    out = wb_blueprint.build_thesis_blueprint(
+        object(),  # type: ignore[arg-type]
+        None,
+        _Llm({"links": [], "umbrella_terms": []}),
+        object(),
+        narrative="A narrative",
+        anchor_tickers=["ZZQX"],
+        web_search=False,
+    )
+    assert out.cut_notes == [
+        "The anchor tickers could not be checked against the company master; one not found there will not "
+        "be added to the card."
+    ]

@@ -274,6 +274,29 @@ def _load_anchor_item1_texts(
     return out
 
 
+def _tickers_not_in_master(
+    conn: psycopg.Connection | None,
+    tickers: Sequence[str],
+    *,
+    tenant_id: UUID,
+) -> list[str] | None:
+    """The typed tickers with no exact ``security_master`` row, in input order (never guessed, invariant #11);
+    ``None`` when there is no connection or the lookup failed (fail-open)."""
+    clean = list(dict.fromkeys(t.strip().upper() for t in tickers if t and t.strip()))
+    if conn is None:
+        return None
+    if not clean:
+        return []
+    try:
+        with _savepoint(conn):
+            found = master.ids_for_tickers(conn, clean, tenant_id=tenant_id)
+    except Exception as exc:  # noqa: BLE001 — fail-open
+        _log.warning("blueprint: anchor master lookup skipped (%s: %s)", type(exc).__name__, exc)
+        return None
+    known = {k.upper() for k in found}
+    return [t for t in clean if t not in known]
+
+
 def extract_anchor_phrases(
     texts: Sequence[str],
     *,
@@ -416,11 +439,28 @@ def build_thesis_blueprint(
     for rp in reverse_phrases:
         _queue(rp)
 
+    missing_anchors = _tickers_not_in_master(
+        conn, [*anchor_tickers, *anchor_etfs], tenant_id=tenant_id
+    )
+    if missing_anchors:
+        cut_notes.append(
+            f"{len(missing_anchors)} anchor ticker(s) are not in the company master, so their filings are "
+            "not read for terms and the commit will not add them to the card: "
+            + ", ".join(missing_anchors)
+            + "."
+        )
+    elif missing_anchors is None and conn is not None:
+        cut_notes.append(
+            "The anchor tickers could not be checked against the company master; one not found there "
+            "will not be added to the card."
+        )
+
     probe_by_key: dict[str, TermProbeOut] = {}
     if all_terms and edgar is not None:
         for res in probe_terms(conn, edgar, all_terms, tenant_id=tenant_id):
             probe_by_key[res.term.casefold()] = TermProbeOut.from_result(res)
 
+    boilerplate: list[str] = []  # model-proposed terms the gate dropped, named in cut_notes (#9)
     umbrella_out: list[ProbedTermOut] = []
     seen_umbrella: set[str] = set()
     for s in clean_seeds:
@@ -442,6 +482,7 @@ def build_thesis_blueprint(
             probe = probe_by_key.get(k)
             gated_tier = _gate_blueprint_term(ut.term, ut.recommended_tier, probe)
             if gated_tier is None:
+                boilerplate.append(ut.term)
                 continue
             seen_umbrella.add(k)
             umbrella_out.append(
@@ -462,6 +503,7 @@ def build_thesis_blueprint(
                 probe = probe_by_key.get(lt.term.casefold())
                 gated_tier = _gate_blueprint_term(lt.term, lt.recommended_tier, probe)
                 if gated_tier is None:
+                    boilerplate.append(lt.term)
                     continue
                 link_terms.append(
                     ProbedTermOut(
@@ -481,6 +523,14 @@ def build_thesis_blueprint(
                     terms=link_terms,
                 )
             )
+
+    dropped = [t for t in dict.fromkeys(b.strip() for b in boilerplate) if t]
+    if dropped:
+        cut_notes.append(
+            f"{len(dropped)} model-proposed term(s) left out as generic filing boilerplate: "
+            + ", ".join(dropped)
+            + "."
+        )
 
     reverse_out = [
         ProbedTermOut(

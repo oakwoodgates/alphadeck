@@ -190,7 +190,9 @@ stored on the card or in the term set.
 A run with any gap is also one event in the steward's issue log when its final state is stored
 (`workbench/discovery_issues.py`, area `discovery`): failed search pages, capped terms, a tail-sweep cut off, failed
 or busy, unread sweep lines, a failed or cut-off model batch. A Build Studio run counts the same gaps from its own
-report, and a run that failed on too many pages (`DiscoveryDegraded`) is its own kind. The event names the user's
+report, plus a failed net, an attached ETF not read, and a corpus hit or fund holding left out for having no id or
+no name; a name left out for having no master row rides its run report only ([BUILD_STUDIO](BUILD_STUDIO.md)
+"Multi-net discovery and grounding"). A run that failed on too many pages (`DiscoveryDegraded`) is its own kind. The event names the user's
 id, the run kind and the counts; never the card, a term, a seed or a company. A clean run reports nothing.
 
 ### The run log and the run loader

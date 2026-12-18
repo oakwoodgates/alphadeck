@@ -35,7 +35,7 @@ page-0 SEC EDGAR Full-Text Search (EFTS) probe before any card is saved. Every L
 `_gate_blueprint_term` in `backend/workbench/blueprint.py` (operator-entered seeds bypass the gate):
 
 - **Boilerplate drop:** Terms in `workbench.term_set._DROP_TERMS` (universal SEC and generic clinical or regulatory
-  phrases) are dropped.
+  phrases) are dropped and named in `cut_notes`.
 - **Short bare acronym cap:** Bare 2 to 5 character alphanumeric tokens matching `workbench.term_set._SHORT_ABBREV_RE`
   (such as `CMC`, `LSD`, `DMT`) never default to `SIGNAL`; they demote to `BROAD`. Hyphenated chemical or technical
   codes (`5-MeO-DMT`, `5-HT2A`, `COMP360`) remain eligible for `SIGNAL`.
@@ -45,8 +45,9 @@ page-0 SEC EDGAR Full-Text Search (EFTS) probe before any card is saved. Every L
 - **Nothing cut silently:** the tool schema asks for at most six umbrella terms (`maxItems`, as the prompt
   invites), and the parser keeps every link and every umbrella term it is given; a link whose label repeats an earlier one has its terms merged into
   the first. Only the first `MAX_PROBED_TERMS_PER_LINK` (`12`, twice the prompt's upper bound) of one link's terms
-  are probed; the rest stay on the link unprobed. A link with no usable name and any unprobed term are named in
-  `cut_notes`, which the wizard shows.
+  are probed; the rest stay on the link unprobed. A link with no usable name, any unprobed term, a boilerplate
+  term the gate dropped and a typed anchor ticker or ETF with no exact `security_master` row (the commit skips it,
+  invariant 11) are named in `cut_notes`, which the wizard shows.
 - **Cut-off drafts:** a Blueprint draft cut off at the token limit is kept and marked `truncated`, and the wizard
   says links or terms may be missing; a cut-off web research pass reads `web_research_status = "truncated"` and its
   partial text is still used as context.
@@ -58,8 +59,23 @@ page-0 SEC EDGAR Full-Text Search (EFTS) probe before any card is saved. Every L
 
 `run_multinet_discovery` fuses five recall-preserving nets into `thesis_candidate` (`state='inbox'`, or
 `state='unresolved'` for an ETF-holding or tail-sweep name unbound in `security_master`, preserving Invariant #11).
-An EFTS filer CIK with no `security_master` row is skipped at the bind (`_merge_efts_into_accum`) and not counted on
-the run report; only the ETF net or the tail-sweep can bring that company back:
+
+Terms find companies and sort them into links, with the model's agree or disagree (`off_thesis`); the narrative is
+not a term, and the model reads it to write why a company matches (`fit_summary`). A term attached to no link
+(card-wide) runs in the filing full-text search on a full run, and stands in on a scoped run of a link with no terms
+of its own. The business-text search runs one query per link from that link's own label, description and terms, so
+a card-wide term never reaches it. Two searches still read the narrative: the business-text search of a card with
+no links (the narrative and its first ten terms) and the tail-sweep (below).
+
+The run report counts every name a net found and left out, with its reason (Invariant #9): an EFTS filer, a SPAC
+radar match or a fund-radar ticker with no `security_master` row is dropped, never guessed, and counted
+(`efts_unbound_count`, `spac_unbound_count`, `fund_unbound_count`); a corpus hit with no security id
+(`corpus_no_id_count`) and an unresolved fund holding with no name (`etf_nameless_count`) are counted; an attached
+ETF whose holdings were not read is named with its reason (`etf_unread`: no ticker, no fund series, no N-PORT
+filing, another series, a read fault, not in the master); and a corpus query or radar read that failed is named in
+`failed_nets`, not only logged. The discovery strip shows the unbound counts in its quiet line, since most runs have
+some, and goes loud on the rest. Unresolved fund holdings merge on the Inbox's own key for an unbound row (ticker and
+name, case-insensitive) and keep every fund's weight. The five nets:
 
 1. Link-scoped SEC EFTS (`ingest.edgar.fulltext.discover`) splitting operating filings (`10-K`, `10-Q`, `20-F`,
    `40-F`, `8-K`) from non-operating boilerplate (`424B2`, `497`, `N-PORT`, `13F`, `DEF 14A`).

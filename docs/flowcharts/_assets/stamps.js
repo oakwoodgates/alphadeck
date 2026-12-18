@@ -129,7 +129,7 @@ window.FLOWCHART_STAMPS = {
   },
   "sec-ticker-files": {
     "state": "verified",
-    "date": "2026-12-16",
+    "date": "2026-12-17",
     "count": 35,
     "changed": []
   },
