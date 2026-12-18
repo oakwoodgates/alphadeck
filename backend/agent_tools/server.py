@@ -89,7 +89,7 @@ from .views.ticker import view_ticker
 from .window import NightlyState
 
 NAME = "alphadeck"
-VERSION = "2.36.0"
+VERSION = "2.37.0"
 DEFAULT_BACKEND = "http://127.0.0.1:8001"
 path_seg = segment  # a tool parameter named ``segment`` shadows the path-segment encoder inside its handler
 log = logging.getLogger("agent_tools")
@@ -438,6 +438,18 @@ class AlphaDeckServer(MCPServer):
         if name in SCOPES and not _held(name, current_principal()):
             # the message never describes the tool: a caller without the scope learns only that it needs it
             return _failure_result(ToolFailure("forbidden", "This tool needs the steward scope."))
+        # an argument the tool does not declare is refused, never dropped: a dropped narrowing answers unnarrowed.
+        # asof is the one exception: an undated tool answers ``asof: null``, which says the date was not used
+        schema = self._tool_input_schema(name) or {}
+        declared = list((schema.get("properties") or {}).keys())
+        unknown = [k for k in arguments or {} if k not in declared and k != "asof"]
+        if schema and unknown:
+            takes = ", ".join(declared) or "no arguments"
+            return _failure_result(
+                ToolFailure(
+                    "invalid_arguments", f"`{name}` does not take {unknown[0]}; it takes {takes}."
+                )
+            )
         try:
             result = await super().call_tool(name, arguments, context)
         except UnexpectedToolError as exc:
@@ -1022,16 +1034,17 @@ def build_server(
 
     @tool(
         "get_discovery",
-        "A card's saved discovery draft (the newest run unless run names one): the report (coverage, the terms "
-        "whose hits were capped or came back empty, the tail sweep), the placements by status (placed = hit a "
-        "SIGNAL seed; verify = surfaced on BROAD terms, never dropped; ambiguous = needs the operator's explicit "
-        "pick; absent), by segment and by source, and the term set with its tiers. VERIFY and off-thesis are "
-        "recommendations, never deletions (recall is sacred). status and segment narrow the placements; "
-        "section=placement (needs t, a ticker or a name) reads one in full, ambiguous lists the names waiting for "
-        "a pick with their candidates, report adds the placements behind each capped, empty and failed term, "
-        "terms joins the term set with the run. status or segment alone gives the run's id, written_at and the "
-        "slice's own counts (section=report reads the run's report). An unknown run id is refused with the "
-        "card's run ids. A card with no saved run answers with a note.",
+        "What a card's saved Build Studio discovery run found (the newest unless run names one): the report "
+        "(EDGAR pages read of attempted, the terms whose hits were capped, came back empty or failed, the nets "
+        "that failed, the names a net found but could not bind to a company, the tail sweep and the grounding "
+        "pass), the rows counted by sub-tier (1a to 3c), source and proposed link, and the rows paged in the "
+        "run's order, each with its CIK. The tiers and off-thesis are recommendations, never deletions (recall "
+        "is sacred), and a row's state in the Inbox may have moved since the run. sub_tier and segment narrow "
+        "the rows; section=candidate (needs t, a ticker, name or CIK) reads one row in full, unresolved lists "
+        "the names found but not bound to a company with the role the tail sweep gave each, report adds the rows behind "
+        "each capped, empty and failed term, terms lists the run's own term set with each term's rows. A legacy "
+        "Workbench draft run is counted, never read; a card with no Build Studio run answers with a note. An "
+        "unknown run id is refused with the card's run ids.",
     )
     async def get_discovery(
         thesis: ThesisArg,
@@ -1045,25 +1058,25 @@ def build_server(
         section: Annotated[
             str | None,
             Field(
-                description="placement (needs t), ambiguous, report or terms.",
+                description="candidate (needs t), unresolved, report or terms.",
                 max_length=40,
             ),
         ] = None,
         cursor: CursorArg = 0,
-        status: Annotated[
+        sub_tier: Annotated[
             str | None,
             Field(
-                description="Narrow the placements: placed, verify, ambiguous or absent.",
-                max_length=20,
+                description="Narrow the rows to one sub-tier: 1a, 1b, 2a, 2b, 3a, 3b or 3c.",
+                max_length=10,
             ),
         ] = None,
         segment: Annotated[
             str | None,
-            Field(description="Narrow the placements to one segment label.", max_length=200),
+            Field(description="Narrow the rows to one proposed link label.", max_length=200),
         ] = None,
         t: Annotated[
             str | None,
-            Field(description="A placement's ticker or name (section=placement).", max_length=200),
+            Field(description="A row's ticker, name or CIK (section=candidate).", max_length=200),
         ] = None,
     ) -> Annotated[types.CallToolResult, ResearchReply]:
         client = client_for()
@@ -1072,38 +1085,34 @@ def build_server(
             asof=None,
             section=section,
             narrows={"run": run, "segment": segment, "t": t},
-            given={"status": status},
+            given={"sub_tier": sub_tier},
         )
         ref = await resolve_thesis(client, thesis)
-        base = f"/workbench/theses/{path_seg(ref['id'])}"
-        # a 404 here is the run loader being off (or an unknown run id below): the API's detail, as api_rejected
-        runs, _ = await client.get(f"{base}/runs")
-        draft = None
-        if runs:
-            if run is not None and run not in [r.get("run_id") for r in runs]:
-                known = ", ".join(str(r.get("run_id")) for r in runs[:5])
-                raise ToolFailure(
-                    "invalid_arguments", f"Unknown run {run}; this card's runs are: {known}."
-                )
-            run_id = run or runs[0]["run_id"]
-            draft, _ = await client.get(f"{base}/runs/{path_seg(run_id)}")
+        base = f"/build/theses/{path_seg(ref['id'])}"
+        missing = ToolFailure("unknown_thesis", "No thesis has this id.")
+        runs, _ = await client.get(f"{base}/runs", not_found=missing)
+        v2 = discovery_view.build_runs(runs)
         detail = None
-        if draft is not None and section == "terms":
-            detail, _ = await client.get(
-                f"/theses/{path_seg(ref['id'])}",
-                not_found=ToolFailure("unknown_thesis", "No thesis has this id."),
-            )
+        if v2:
+            if run is not None and run not in [r.get("run_id") for r in v2]:
+                raise ToolFailure(
+                    "invalid_arguments", discovery_view.unknown_run_message(run, runs)
+                )
+            run_id = run or v2[0]["run_id"]
+            detail, _ = await client.get(f"{base}/runs/{path_seg(run_id)}")
+        elif run is not None:
+            raise ToolFailure("invalid_arguments", discovery_view.unknown_run_message(run, runs))
         req = ResearchRequest(
             thesis=ref,
             section=section,
             cursor=cursor,
             segment=segment,
             t=t,
-            status=status,
+            sub_tier=sub_tier,
             run=run,
         )
         try:
-            return _result(discovery_view.view(runs, draft, detail, req))
+            return _result(discovery_view.view(runs, detail, req))
         except ViewError as error:
             raise ToolFailure("invalid_arguments", str(error)) from None
 
@@ -1214,7 +1223,8 @@ def build_server(
         "name) reads one candidate in full (including ~est purity basis, off_thesis_reason, lifecycle_alert, "
         "mention_drop, sample_filings, etf_weights and other_cards); section=alerts pages Active Basket Alerts "
         "(voting/silent members with a lifecycle_alert or mention_drop); section=terms pages scoped and "
-        "umbrella terms with probe stats; section=runs pages saved v1/v2 discovery runs. Read-only: transitions, "
+        "umbrella terms with probe stats; section=runs pages saved v1/v2 discovery runs (get_discovery reads one "
+        "run's rows and report). Read-only: transitions, "
         "discovery runs and purity confirmation stay in Build Studio.",
     )
     async def get_build_studio(

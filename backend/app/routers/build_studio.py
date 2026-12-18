@@ -18,8 +18,8 @@ from uuid import UUID, uuid4
 
 import psycopg
 from annotated_types import MaxLen
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field, ValidationError
 
 from app import allowance, errors, workspace_caps
 from app.auth import CurrentUser, require_user
@@ -618,6 +618,67 @@ class BuildSavedRunOut(BaseModel):
     candidate_count: int
     term_count: int
     scope_segment: str | None = None
+
+
+class BuildRunTermOut(BaseModel):
+    term: str
+    tier: str
+    scope_segment: str | None = None
+    authored_by: str | None = None
+    source: str | None = None
+
+
+class BuildRunCandidateOut(BaseModel):
+    """One row of a saved Build Studio run as recorded; the Inbox may have moved it since. ``sub_tier`` and
+    ``cik`` are ``None`` on an unresolved row (``cik`` also on older runs); ``quote`` only on a business-text
+    hit; ``tail_sweep_line`` only on a tail-sweep line discovery could not read."""
+
+    security_id: UUID | None = None
+    cik: str | None = None
+    ticker: str | None = None
+    company_name: str
+    state: str
+    triage_tier: int
+    sub_tier: str | None = None
+    proposed_segments: list[str] = Field(default_factory=list)
+    discovery_sources: list[str] = Field(default_factory=list)
+    matched_terms: list[str] = Field(default_factory=list)
+    matched_signal_terms: list[str] = Field(default_factory=list)
+    matched_broad_terms: list[str] = Field(default_factory=list)
+    grounded: bool = False
+    badges: list[str] = Field(default_factory=list)
+    filing_hit_count: int = 0
+    operating_hits: int = 0
+    non_operating_hits: int = 0
+    latest_filing_date: date | None = None
+    latest_form: str | None = None
+    sample_filings: list[SampleFilingOut] = Field(default_factory=list)
+    quote: str | None = None
+    fit_summary: str | None = None
+    off_thesis: bool = False
+    off_thesis_reason: str | None = None
+    est_purity_pct: float | None = None
+    est_purity_segment: str | None = None
+    est_purity_source_url: HttpUrlOut = None
+    est_purity_basis: str | None = None
+    tail_sweep_role: str | None = None
+    tail_sweep_listing: str | None = None
+    tail_sweep_line: str | None = None
+
+
+class BuildSavedRunDetailOut(BaseModel):
+    """One saved Build Studio (`v2`) discovery run: its terms and hit caps at run time, its report and every
+    row it found."""
+
+    run_id: str
+    written_at: str | None = None
+    job_id: str | None = None
+    scope_segment: str | None = None
+    signal_hit_cap: int | None = None
+    broad_hit_cap: int | None = None
+    term_set: list[BuildRunTermOut] = Field(default_factory=list)
+    report: discovery_v2.MultiNetRunReport
+    candidates: list[BuildRunCandidateOut] = Field(default_factory=list)
 
 
 class LoadSavedRunRequest(BaseModel):
@@ -2802,6 +2863,109 @@ def list_saved_runs(
 ) -> list[BuildSavedRunOut]:
     """List saved Build Studio (`v2`) and legacy Workbench (`v1`) discovery runs for this thesis."""
     return [BuildSavedRunOut(**item) for item in run_loader.list_build_runs(thesis.id)]
+
+
+SAVED_RUN_UNREADABLE = "This saved run could not be read in the current format."
+
+
+def _text_or_none(value: Any) -> str | None:
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def _run_candidate(raw: dict[str, Any]) -> BuildRunCandidateOut:
+    """A stored run row (a ``CandidateUpsert`` dump plus ``cik``) as the wire row: the evidence keys a reviewer
+    reads are lifted to fields, and an empty stored text is ``None``."""
+    ev = raw.get("evidence_json") if isinstance(raw.get("evidence_json"), dict) else {}
+    cik = raw.get("cik") if isinstance(raw.get("cik"), str) else None
+    filings = [
+        SampleFilingOut(
+            form=sf.get("form"),
+            filed=sf.get("filed"),
+            accession=sf.get("accession"),
+            url=sf.get("url") or source_url(sf.get("accession"), cik),
+        )
+        for sf in ev.get("sample_filings") or []
+        if isinstance(sf, dict)
+    ]
+    sub_tier = ev.get("sub_tier")
+    return BuildRunCandidateOut(
+        security_id=raw.get("security_id"),
+        cik=cik,
+        ticker=raw.get("ticker"),
+        company_name=str(raw.get("company_name") or ""),
+        state=str(raw.get("state") or "inbox"),
+        triage_tier=raw.get("triage_tier") if isinstance(raw.get("triage_tier"), int) else 2,
+        sub_tier=sub_tier if isinstance(sub_tier, str) else None,
+        proposed_segments=list(raw.get("proposed_segments") or []),
+        discovery_sources=list(raw.get("discovery_sources") or []),
+        matched_terms=list(raw.get("matched_terms") or []),
+        matched_signal_terms=list(ev.get("matched_signal_terms") or []),
+        matched_broad_terms=list(ev.get("matched_broad_terms") or []),
+        grounded=bool(ev.get("grounded")),
+        badges=list(ev.get("badges") or []),
+        filing_hit_count=raw.get("filing_hit_count") or 0,
+        operating_hits=raw.get("operating_hits") or 0,
+        non_operating_hits=raw.get("non_operating_hits") or 0,
+        latest_filing_date=raw.get("latest_filing_date"),
+        latest_form=raw.get("latest_form"),
+        sample_filings=filings,
+        quote=_text_or_none(ev.get("quote")),
+        fit_summary=_text_or_none(raw.get("fit_summary")),
+        off_thesis=bool(raw.get("off_thesis")),
+        off_thesis_reason=_text_or_none(raw.get("off_thesis_reason")),
+        est_purity_pct=raw.get("est_purity_pct"),
+        est_purity_segment=raw.get("est_purity_segment"),
+        est_purity_source_url=source_url(raw.get("est_purity_source_ref"), cik),
+        est_purity_basis=raw.get("est_purity_basis"),
+        tail_sweep_role=_text_or_none(ev.get("tail_sweep_role")),
+        tail_sweep_listing=_text_or_none(ev.get("tail_sweep_listing")),
+        tail_sweep_line=_text_or_none(ev.get("tail_sweep_line")),
+    )
+
+
+@router.get(
+    "/theses/{thesis_id}/runs/{run_id}",
+    response_model=BuildSavedRunDetailOut,
+    dependencies=[Depends(get_thesis_or_404)],
+)
+def get_saved_run(
+    run_id: str,
+    request: Request,
+    thesis: Thesis = Depends(get_thesis_or_404),
+) -> BuildSavedRunDetailOut:
+    """Read one saved Build Studio (`v2`) discovery run: every row it found, its report and its terms.
+
+    **404** for an unknown run id or a legacy Workbench (`v1`) run; **422** when the stored run no longer reads
+    in the current format.
+    """
+    payload = run_loader.read_build_run(thesis.id, run_id)
+    if payload is None or payload.get("format") != "v2":
+        raise HTTPException(status_code=404, detail="saved Build Studio run not found")
+    try:
+        report_raw = payload.get("report") if isinstance(payload.get("report"), dict) else {}
+        known = discovery_v2.MultiNetRunReport.model_fields
+        dials = payload.get("dials") if isinstance(payload.get("dials"), dict) else {}
+        return BuildSavedRunDetailOut(
+            run_id=run_id,
+            written_at=payload.get("written_at"),
+            job_id=payload.get("job_id"),
+            scope_segment=payload.get("scope_segment"),
+            signal_hit_cap=dials.get("discovery_hit_cap"),
+            broad_hit_cap=dials.get("discovery_broad_hit_cap"),
+            term_set=[
+                BuildRunTermOut.model_validate(t)
+                for t in payload.get("term_set") or []
+                if isinstance(t, dict)
+            ],
+            report=discovery_v2.MultiNetRunReport.model_validate(
+                {k: v for k, v in report_raw.items() if k in known}
+            ),
+            candidates=[
+                _run_candidate(c) for c in payload.get("candidates") or [] if isinstance(c, dict)
+            ],
+        )
+    except ValidationError as exc:
+        raise errors.fail(422, SAVED_RUN_UNREADABLE, exc, request=request) from exc
 
 
 @router.post(

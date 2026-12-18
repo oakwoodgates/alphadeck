@@ -1761,6 +1761,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/build/theses/{thesis_id}/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Saved Run
+         * @description Read one saved Build Studio (`v2`) discovery run: every row it found, its report and its terms.
+         *
+         *     **404** for an unknown run id or a legacy Workbench (`v1`) run; **422** when the stored run no longer reads
+         *     in the current format.
+         */
+        get: operations["get_saved_run_build_theses__thesis_id__runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/build/theses/{thesis_id}/runs/{run_id}/load": {
         parameters: {
             query?: never;
@@ -11195,6 +11218,128 @@ export interface components {
             /** Missing Ids */
             missing_ids?: string[];
         };
+        /**
+         * BuildRunCandidateOut
+         * @description One row of a saved Build Studio run as recorded; the Inbox may have moved it since. ``sub_tier`` and
+         *     ``cik`` are ``None`` on an unresolved row (``cik`` also on older runs); ``quote`` only on a business-text
+         *     hit; ``tail_sweep_line`` only on a tail-sweep line discovery could not read.
+         */
+        BuildRunCandidateOut: {
+            /** Security Id */
+            security_id?: string | null;
+            /** Cik */
+            cik?: string | null;
+            /** Ticker */
+            ticker?: string | null;
+            /** Company Name */
+            company_name: string;
+            /** State */
+            state: string;
+            /** Triage Tier */
+            triage_tier: number;
+            /** Sub Tier */
+            sub_tier?: string | null;
+            /** Proposed Segments */
+            proposed_segments?: string[];
+            /** Discovery Sources */
+            discovery_sources?: string[];
+            /** Matched Terms */
+            matched_terms?: string[];
+            /** Matched Signal Terms */
+            matched_signal_terms?: string[];
+            /** Matched Broad Terms */
+            matched_broad_terms?: string[];
+            /**
+             * Grounded
+             * @default false
+             */
+            grounded: boolean;
+            /** Badges */
+            badges?: string[];
+            /**
+             * Filing Hit Count
+             * @default 0
+             */
+            filing_hit_count: number;
+            /**
+             * Operating Hits
+             * @default 0
+             */
+            operating_hits: number;
+            /**
+             * Non Operating Hits
+             * @default 0
+             */
+            non_operating_hits: number;
+            /** Latest Filing Date */
+            latest_filing_date?: string | null;
+            /** Latest Form */
+            latest_form?: string | null;
+            /** Sample Filings */
+            sample_filings?: components["schemas"]["SampleFilingOut"][];
+            /** Quote */
+            quote?: string | null;
+            /** Fit Summary */
+            fit_summary?: string | null;
+            /**
+             * Off Thesis
+             * @default false
+             */
+            off_thesis: boolean;
+            /** Off Thesis Reason */
+            off_thesis_reason?: string | null;
+            /** Est Purity Pct */
+            est_purity_pct?: number | null;
+            /** Est Purity Segment */
+            est_purity_segment?: string | null;
+            /** Est Purity Source Url */
+            est_purity_source_url?: string | null;
+            /** Est Purity Basis */
+            est_purity_basis?: string | null;
+            /** Tail Sweep Role */
+            tail_sweep_role?: string | null;
+            /** Tail Sweep Listing */
+            tail_sweep_listing?: string | null;
+            /** Tail Sweep Line */
+            tail_sweep_line?: string | null;
+        };
+        /** BuildRunTermOut */
+        BuildRunTermOut: {
+            /** Term */
+            term: string;
+            /** Tier */
+            tier: string;
+            /** Scope Segment */
+            scope_segment?: string | null;
+            /** Authored By */
+            authored_by?: string | null;
+            /** Source */
+            source?: string | null;
+        };
+        /**
+         * BuildSavedRunDetailOut
+         * @description One saved Build Studio (`v2`) discovery run: its terms and hit caps at run time, its report and every
+         *     row it found.
+         */
+        BuildSavedRunDetailOut: {
+            /** Run Id */
+            run_id: string;
+            /** Written At */
+            written_at?: string | null;
+            /** Job Id */
+            job_id?: string | null;
+            /** Scope Segment */
+            scope_segment?: string | null;
+            /** Signal Hit Cap */
+            signal_hit_cap?: number | null;
+            /** Broad Hit Cap */
+            broad_hit_cap?: number | null;
+            /** Term Set */
+            term_set?: components["schemas"]["BuildRunTermOut"][];
+            report: components["schemas"]["MultiNetRunReport"];
+            /** Candidates */
+            candidates?: components["schemas"]["BuildRunCandidateOut"][];
+        };
         /** BuildSavedRunOut */
         BuildSavedRunOut: {
             /** Run Id */
@@ -20238,6 +20383,125 @@ export interface components {
             /** Blind Detectors */
             blind_detectors?: string[];
             split_table?: components["schemas"]["SplitTableInfo"] | null;
+        };
+        /**
+         * MultiNetRunReport
+         * @description Honesty report for one multi-net discovery run.
+         */
+        MultiNetRunReport: {
+            /**
+             * Tier1 Count
+             * @default 0
+             */
+            tier1_count: number;
+            /**
+             * Tier2 Count
+             * @default 0
+             */
+            tier2_count: number;
+            /**
+             * Tier3 Count
+             * @default 0
+             */
+            tier3_count: number;
+            /**
+             * Unresolved Count
+             * @default 0
+             */
+            unresolved_count: number;
+            /**
+             * Efts Pages Ok
+             * @default 0
+             */
+            efts_pages_ok: number;
+            /**
+             * Efts Pages Attempted
+             * @default 0
+             */
+            efts_pages_attempted: number;
+            /** Efts Failed Terms */
+            efts_failed_terms?: string[];
+            /** Capped Terms */
+            capped_terms?: string[];
+            /** Empty Terms */
+            empty_terms?: string[];
+            /**
+             * Corpus Hits
+             * @default 0
+             */
+            corpus_hits: number;
+            /**
+             * Etf Hits
+             * @default 0
+             */
+            etf_hits: number;
+            /**
+             * Spac Hits
+             * @default 0
+             */
+            spac_hits: number;
+            /**
+             * Fund Hits
+             * @default 0
+             */
+            fund_hits: number;
+            /**
+             * Efts Unbound Count
+             * @default 0
+             */
+            efts_unbound_count: number;
+            /**
+             * Spac Unbound Count
+             * @default 0
+             */
+            spac_unbound_count: number;
+            /**
+             * Fund Unbound Count
+             * @default 0
+             */
+            fund_unbound_count: number;
+            /**
+             * Corpus No Id Count
+             * @default 0
+             */
+            corpus_no_id_count: number;
+            /**
+             * Etf Nameless Count
+             * @default 0
+             */
+            etf_nameless_count: number;
+            /** Etf Unread */
+            etf_unread?: string[];
+            /** Failed Nets */
+            failed_nets?: string[];
+            /**
+             * Tail Sweep Status
+             * @default skipped
+             * @enum {string}
+             */
+            tail_sweep_status: "ran" | "truncated" | "failed" | "busy" | "skipped";
+            /**
+             * Tail Unparsed Count
+             * @default 0
+             */
+            tail_unparsed_count: number;
+            /** Tail Unparsed Lines */
+            tail_unparsed_lines?: string[];
+            /**
+             * Enriched Count
+             * @default 0
+             */
+            enriched_count: number;
+            /**
+             * Grounded Count
+             * @default 0
+             */
+            grounded_count: number;
+            /**
+             * Grounding Attempted
+             * @default 0
+             */
+            grounding_attempted: number;
         };
         /**
          * MultiplesBarOut
@@ -30876,6 +31140,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BuildSavedRunOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_saved_run_build_theses__thesis_id__runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                thesis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildSavedRunDetailOut"];
                 };
             };
             /** @description Validation Error */

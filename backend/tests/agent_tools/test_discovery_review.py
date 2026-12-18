@@ -1,7 +1,7 @@
-"""The ``discovery-review`` prompt's call plan on the 1,735-placement run, through the in-process MCP SDK client
-against a fake API: ``get_discovery`` (the report and the counts), ``section="terms"``, ``section="ambiguous"``
-because ``counts.by_status.ambiguous`` is above zero, and one slice (``status="verify"``). At most 4 calls and
-32,000 characters in all, on the synthetic run.
+"""The ``discovery-review`` prompt's call plan on the 600-row Build Studio run, through the in-process MCP SDK client
+against a fake API: ``get_discovery`` (the report and the counts), ``section="terms"``, ``section="unresolved"``
+because ``counts.unresolved`` is above zero, and one slice (``sub_tier="2a"``). At most 4 calls and 32,000
+characters in all, on the synthetic run.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ PROMPT_FILE = (
 
 def test_the_discovery_review_call_plan_costs_at_most_four_calls_and_32000_characters():
     spent: list[tuple[str, int]] = []
-    api = FakeApi(details={rfx.THESIS_ID: rfx.thesis_with_terms()})
+    api = FakeApi()
 
     async def steps(session):
         prompt = await session.get_prompt("discovery-review", {"thesis": rfx.THESIS_ID})
@@ -35,7 +35,7 @@ def test_the_discovery_review_call_plan_costs_at_most_four_calls_and_32000_chara
             assert not result.is_error, result.content[0].text
             spent.append(
                 (
-                    args.get("section") or args.get("status") or "default",
+                    args.get("section") or args.get("sub_tier") or "default",
                     len(result.content[0].text),
                 )
             )
@@ -43,12 +43,12 @@ def test_the_discovery_review_call_plan_costs_at_most_four_calls_and_32000_chara
 
         first = await read()  # 1
         terms = await read(section="terms")  # 2
-        ambiguous_count = first["counts"]["by_status"]["ambiguous"]
-        ambiguous = await read(section="ambiguous") if ambiguous_count else None  # 3
-        sliced = await read(status="verify")  # 4: one slice
-        return prompt.messages[0].content.text, first, terms, ambiguous, sliced
+        unresolved_count = first["counts"]["unresolved"]
+        unresolved = await read(section="unresolved") if unresolved_count else None  # 3
+        sliced = await read(sub_tier="2a")  # 4: one slice
+        return prompt.messages[0].content.text, first, terms, unresolved, sliced
 
-    prompt, first, terms, ambiguous, sliced = run_in_process(api, steps)
+    prompt, first, terms, unresolved, sliced = run_in_process(api, steps)
     assert rfx.THESIS_ID in prompt and "{{" not in prompt and len(prompt) <= 2_000
     assert len(spent) <= MAX_CALLS, spent
     assert sum(chars for _, chars in spent) <= MAX_CHARS, spent
@@ -63,18 +63,20 @@ def test_the_discovery_review_call_plan_costs_at_most_four_calls_and_32000_chara
     assert all(chars <= 8_000 for _, chars in spent)
     # what the report needs is in those reads
     report = first["run"]["report"]
-    assert report["capped_terms"] and report["empty_terms"] and report["failed_terms"]
-    assert first["counts"]["by_status"]["ambiguous"] == 27
+    assert report["capped_terms"] and report["empty_terms"] and report["efts_failed_terms"]
+    assert report["failed_nets"] and report["efts_unbound_count"]
+    assert first["counts"]["unresolved"] == rfx.RUN_UNRESOLVED
     assert terms["terms_total"] == 31 and any(t.get("capped") for t in terms["terms"])
-    assert ambiguous["placements_total"] == 27
-    assert sliced["narrowed"] == {"status": "verify"} and sliced["placements_total"] == 1_066
+    assert unresolved["unresolved_total"] == rfx.RUN_UNRESOLVED
+    assert sliced["narrowed"] == {"sub_tier": "2a"}
+    assert sliced["candidates_total"] == rfx.RUN_SUB_TIERS["2a"]
     # reads only: no write, no spending route
     assert not [r for r in api.requests if r[1].endswith("/extract")]
 
 
-def test_the_prompt_says_a_missing_run_is_a_finding_and_verify_is_not_a_rejection():
+def test_the_prompt_says_a_missing_run_is_a_finding_and_a_low_tier_is_not_a_rejection():
     raw = PROMPT_FILE.read_text("utf-8")
-    assert "No saved run" in raw and "not an error" in raw
-    assert "VERIFY means surfaced on BROAD terms and never dropped" in raw
+    assert "No saved Build Studio run" in raw and "not an error" in raw
+    assert "a sub-tier is a triage suggestion, not a verdict" in raw
     assert "the hits past the cap were not read" in raw
     assert "recall is sacred" in raw and len(raw) <= 2_000

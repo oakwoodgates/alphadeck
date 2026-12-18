@@ -124,25 +124,6 @@ def _thesis_values(api: FakeApi, query: dict[str, str], thesis_id: str):
     return 200, rfx.thesis_values()
 
 
-def _runs(api: FakeApi, query: dict[str, str], thesis_id: str):
-    if not _known(thesis_id):
-        return 404, {"detail": "thesis not found"}
-    if api.runs_disabled:
-        return 404, {"detail": "run loader is disabled"}
-    return 200, rfx.runs() if thesis_id == rfx.THESIS_ID else []
-
-
-def _run(api: FakeApi, query: dict[str, str], thesis_id: str, run_id: str):
-    if not _known(thesis_id):
-        return 404, {"detail": "thesis not found"}
-    if api.runs_disabled:
-        return 404, {"detail": "run loader is disabled"}
-    drafts = {rfx.RUN_LATEST_ID: rfx.run_latest, rfx.RUN_SMALL_ID: rfx.run_small}
-    if thesis_id != rfx.THESIS_ID or run_id not in drafts:
-        return 404, {"detail": "saved run not found"}
-    return 200, drafts[run_id]()
-
-
 def _extract(api: FakeApi, query: dict[str, str], security_id: str):
     if security_id != SECURITY_ID:
         return 404, {"detail": "security not found"}
@@ -170,6 +151,16 @@ def _build_runs(api: FakeApi, query: dict[str, str], thesis_id: str):
     if api.build_runs is not None:
         return 200, api.build_runs
     return 200, rfx.build_runs() if thesis_id == rfx.THESIS_ID else []
+
+
+def _build_run(api: FakeApi, query: dict[str, str], thesis_id: str, run_id: str):
+    """``GET /build/theses/{id}/runs/{run_id}``: a v2 run in full; 404 for an unknown or legacy v1 run, like the route."""
+    if not _known(thesis_id):
+        return 404, {"detail": "thesis not found"}
+    detail = {rfx.BUILD_RUN_ID: rfx.build_run, rfx.BUILD_RUN_SMALL_ID: rfx.build_run_small}
+    if thesis_id != rfx.THESIS_ID or run_id not in detail:
+        return 404, {"detail": "saved Build Studio run not found"}
+    return 200, detail[run_id]()
 
 
 def _playbooks(api: FakeApi, query: dict[str, str]):
@@ -361,15 +352,14 @@ ROUTES: tuple[tuple[str, str | re.Pattern[str], Callable[..., tuple[int, object]
     ("GET", re.compile(r"^/*workbench/theses/(?P<thesis_id>[^/]+)/scored$"), _scored),
     ("GET", re.compile(r"^/*workbench/theses/(?P<thesis_id>[^/]+)/onboarding$"), _onboarding),
     ("GET", re.compile(r"^/*platform-values/theses/(?P<thesis_id>[^/]+)$"), _thesis_values),
-    ("GET", re.compile(r"^/*workbench/theses/(?P<thesis_id>[^/]+)/runs$"), _runs),
-    (
-        "GET",
-        re.compile(r"^/*workbench/theses/(?P<thesis_id>[^/]+)/runs/(?P<run_id>[^/]+)$"),
-        _run,
-    ),
     ("GET", re.compile(r"^/*workbench/securities/(?P<security_id>[^/]+)/extract$"), _extract),
     ("GET", re.compile(r"^/*build/theses/(?P<thesis_id>[^/]+)/studio$"), _build_studio),
     ("GET", re.compile(r"^/*build/theses/(?P<thesis_id>[^/]+)/runs$"), _build_runs),
+    (
+        "GET",
+        re.compile(r"^/*build/theses/(?P<thesis_id>[^/]+)/runs/(?P<run_id>[^/]+)$"),
+        _build_run,
+    ),
     ("GET", "/playbooks", _playbooks),
     ("GET", re.compile(r"^/*playbooks/(?P<playbook_id>[^/]+)$"), _playbook_detail),
     ("GET", re.compile(r"^/*dashboards/(?P<slug>[^/]+)/*$"), _dashboard),
@@ -383,7 +373,6 @@ class FakeApi:
         theses: list[dict] | None = None,
         calls: dict[str, dict] | None = None,
         details: dict[str, dict] | None = None,
-        runs_disabled: bool = False,
         steward: bool = True,
         me_role: str | None = None,
         me_account_role: str | None = None,
@@ -422,7 +411,6 @@ class FakeApi:
         self.details = (
             details or {}
         )  # thesis id -> its GET /theses/{id} payload (default: fx.thesis_detail)
-        self.runs_disabled = runs_disabled  # the run loader off: the two /runs reads answer 404
         self.calls = (
             calls or {}
         )  # thesis id -> its /call payload (default: fx.call_payload for every card)

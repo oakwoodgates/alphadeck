@@ -13,13 +13,13 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-18",
-    fingerprint: "f45219f0c2c58181",
+    fingerprint: "7acb8c6237c32626",
     files: {
       "backend/agent_tools/budget.py": "a6ad9ed6edba",
       "backend/agent_tools/client.py": "a99213fd069d",
       "backend/agent_tools/hosted.py": "278e6300ff5f",
       "backend/agent_tools/principal.py": "1b6ae8c392ec",
-      "backend/agent_tools/server.py": "f05d11a99b75",
+      "backend/agent_tools/server.py": "6e8dadd0bebb",
       "backend/agent_tools/window.py": "838964cc5716",
       "backend/app/auth.py": "48792ed50fcb",
       "backend/app/call_cache.py": "e722dbd66a86",
@@ -53,7 +53,7 @@ window.FLOWCHART_DATA = {
     worldHeight: 2800
   },
   overview: {
-    description: "What each screen a user reads is built from, and when. Every screen (the Board, the Cockpit, the company drawer, each dashboard, Ticker Lookup) and every MCP tool reads the same API behind the same gate, scoped to the caller's workspace. The Board and the Cockpit show the LIVE call: `GET /theses/{id}/call` recomputes the card on every read with `record=False` and writes nothing; a per-process call cache keyed by the card, the as-of, the clock and a workspace token makes a repeat read cheap, and any write that changes the answer moves the token. The record (`calls`, written only by the nightly) is what `GET /theses?with_call=true`, the Scoreboard, Playbooks and every cross-card dashboard read for a card's state. Dashboards register themselves by module, compute from the record and the shared facts, and sit in their own generation-gated cache that the nightly warm-up and an in-process coordinator fill. What a user writes from these screens (a decision, the override, card edits, a flag on a shared value) goes to the workspace's own append-only or replace-only tables (a value flag is keyed by its user) and reaches the next read through the call-cache key or token.",
+    description: "What each screen a user reads is built from, and when. Every screen (the Board, the Cockpit, the company drawer, each dashboard, Ticker Lookup) and every MCP tool reads the same API behind the same gate, scoped to the caller's workspace. The Board and the Cockpit show the LIVE call: `GET /theses/{id}/call` recomputes the card on every read with `record=False` and writes nothing; a per-process call cache keyed by the card, the as-of, the clock and a workspace token makes a repeat read cheap, and any write that changes the answer moves the token. The record (`calls`, written by the nightly, and by the operator's `pipeline.run` and `pipeline.backfill` CLIs) is what `GET /theses?with_call=true`, the Scoreboard, Playbooks and every cross-card dashboard that shows a card's state read for it. Dashboards register themselves by module, compute from the record and the shared facts, and sit in their own generation-gated cache that the nightly warm-up and an in-process coordinator fill. What a user writes from these screens (a decision, the override, card edits, a flag on a shared value) goes to the workspace's own append-only or replace-only tables (a value flag is keyed by its user) and reaches the next read through the call-cache key or token.",
     invariants: [
       "#1 No lookahead",
       "#4 Deferential on the thesis",
@@ -166,7 +166,7 @@ window.FLOWCHART_DATA = {
     {
       id: "D_VIEW", stage: "S2", kind: "decision", x: 1020, y: 600, w: 440, h: 100,
       kicker: "DECISION · serve_view", title: "Live or Past As-Of?", sub: "(known_at, clock) · serve_decisions_asof",
-      summary: "On or after the current night: `(None, \"record\")`, today's knowledge (the clock is named `record`; it is not the `calls` record). Before it: the public clock, each fact counted from when it became public through the end of that night. Decisions read up to the action day (the market day a person acts on now) on a live view of a night before today, else up to the as-of.",
+      summary: "On or after the current night: `(None, \"record\")`, today's knowledge (the clock is named `record`; it is not the `calls` record). Before it: the public clock, each fact counted from when it became public through the end of that night. Decisions: when the as-of is the current night (before today), they are read up to the action day, the market day a person acts on now; any other as-of reads them up to the as-of, so a dial scrubbed to a past night does not show a take logged since.",
       details: [
         "So a fill logged this morning shows on last night's live card before tonight's pass.",
         "Live and past as-of share one route and one cache; they differ only in the key this decision writes."
@@ -281,7 +281,7 @@ window.FLOWCHART_DATA = {
     {
       id: "D_GEN", stage: "S4", kind: "decision", x: 560, y: 1480, w: 380, h: 100,
       kicker: "DECISION · dashboards.cache.cached", title: "Page Cached for This Generation?", sub: "key (workspace, slug, params, asof)",
-      summary: "The workspace is required in the key, so one workspace's page is never served to another. Each lookup reads the generation: a new cron run or `data_repair` row clears every page and piece; a roster snapshot, a live card's archive, name, meta index or term set, or new term mentions clears pages; a company's change stamp clears pages and that company's pieces.",
+      summary: "The workspace is required in the key, so one workspace's page is never served to another. Each lookup reads the generation: a new cron run artifact (a pass's start and its finish each move it) or `data_repair` row clears every page and piece; a roster snapshot, a live card's archive, name, meta index or term set, or new term mentions clears pages; a company's change stamp clears pages and that company's pieces.",
       details: [
         "Single flight per key; a value computed while the generation moved is returned but not stored.",
         "Nothing is deleted on a move: the next lookup drops the memory entries, and a disk file keyed by the old generation is never read again (old files are pruned by count).",
@@ -366,7 +366,8 @@ window.FLOWCHART_DATA = {
       kicker: "DECISION · THE TOOL REGISTRY", title: "Tool Held by the Caller's Scopes?", sub: "register_tool · CURRENT_PRINCIPAL",
       summary: "Each tool and prompt is registered with one scope, `read` or `steward`; a caller lists and calls only what its scopes hold. The principal is set per request, so two callers' requests never see each other's.",
       details: [
-        "A steward account whose bearer lacks `steward` sees the plain set; the server says why."
+        "A steward account whose bearer lacks `steward` sees the plain set; the server says why.",
+        "An argument the tool does not declare is refused as `invalid_arguments`, never dropped (`asof` is the one exception: an undated tool answers `asof: null`)."
       ],
       invariants: ["#12 Two tenant scopes"],
       code: ["backend/agent_tools/server.py::register_tool", "backend/agent_tools/server.py::build_server", "backend/agent_tools/principal.py::current"]
@@ -382,7 +383,7 @@ window.FLOWCHART_DATA = {
     {
       id: "MCP_GET", stage: "S5", kind: "process", x: 1020, y: 1990, w: 440, h: 100,
       kicker: "GET ONLY · THE CALLER'S OWN BEARER", title: "Read the Same Routes", sub: "ApiClient · in-process ASGI (hosted)",
-      summary: "Each tool GETs the routes the screens read (`/theses` with the record, `/theses/{id}/call`, display signals, data flags, decisions, Ticker Lookup, a dashboard, Workbench and Admin readouts) with the caller's bearer, so every read passes the same gate and workspace. No redirects, no proxy, one timeout.",
+      summary: "Each tool GETs the routes the screens read (`/theses` with the record, `/theses/{id}/call`, display signals, data flags, decisions, Ticker Lookup, a dashboard, Workbench, Build Studio and Admin readouts) with the caller's bearer, so every read passes the same gate and workspace. No redirects, no proxy, one timeout.",
       details: [
         "`get_extract` reads `GET /workbench/securities/{id}/extract`, which spends one extract allowance unit for a plain user."
       ],
@@ -521,7 +522,7 @@ window.FLOWCHART_DATA = {
     // Stage 6
     { id: "e_DECIDE_OVR", from: "DECIDE", to: "D_OVERRIDE", pts: [[484,2420],[560,2420]] },
     { id: "e_OVR_YES", from: "D_OVERRIDE", to: "OVERRIDE", label: "yes", labelPos: [980,2408], pts: [[940,2420],[1020,2420]] },
-    { id: "e_OVR_NO", from: "D_OVERRIDE", to: "DLOG", label: "no", labelPos: [780,2486], pts: [[750,2470],[750,2500]] },
+    { id: "e_OVR_NO", from: "D_OVERRIDE", to: "DLOG", label: "no: same row, same stance", labelPos: [780,2486], pts: [[750,2470],[750,2500]] },
     { id: "e_OVERRIDE_DLOG", from: "OVERRIDE", to: "DLOG", label: "stance", labelPos: [1000,2490], pts: [[1020,2455],[980,2455],[980,2530],[940,2530]] },
     { id: "e_DLOG_POS", from: "DLOG", to: "POSITION", pts: [[560,2550],[484,2550]] },
     { id: "e_DLOG_INV", from: "DLOG", to: "INVALIDATE", pts: [[750,2600],[750,2630]] },
@@ -535,9 +536,9 @@ window.FLOWCHART_DATA = {
       name: "The Board the morning after a night",
       tone: "good",
       dot: "green",
-      summary: "The user opens `/`. The app reads `GET /clock` (the current night) and the thesis list; both ask the coordinator to warm the workspace's calls and pages (the cron's warm-up filled only the dashboard pages, and the night's run moved the call-cache token). The batch read returns every warm card at once; each cold card gets its own `GET /theses/{id}/call`, which reads the live view (today's knowledge, decisions up to the action day), misses the cache, assembles with `record=False` and stores the result for the next reader.",
-      steps: ["SCREEN","GATE","BOARD","D_WARM","WARMHIT","CALL","D_VIEW","CACHE","ASSEMBLE"],
-      edges: ["e_SCREEN_GATE","e_GATE_BOARD","e_BOARD_WARM","e_WARM_HIT","e_WARM_CALL","e_CALL_VIEW","e_VIEW_CACHE","e_CACHE_ASSEMBLE"]
+      summary: "The user opens `/`. The app reads `GET /clock` (the current night) and the thesis list; both ask the coordinator to warm the workspace's calls and pages (the cron's warm-up filled only the dashboard pages, and the night's run moved the call-cache token). The batch read returns every warm card at once; each cold card gets its own `GET /theses/{id}/call`, which passes the ownership check, reads the live view (today's knowledge, decisions up to the action day), misses the cache, assembles with `record=False` and stores the result for the next reader.",
+      steps: ["SCREEN","GATE","BOARD","D_WARM","WARMHIT","D_OWN","CALL","D_VIEW","CACHE","ASSEMBLE"],
+      edges: ["e_SCREEN_GATE","e_GATE_BOARD","e_BOARD_WARM","e_WARM_HIT","e_WARM_CALL","e_GATE_OWN","e_OWN_CALL","e_CALL_VIEW","e_VIEW_CACHE","e_CACHE_ASSEMBLE"]
     },
     {
       id: "past_asof",
@@ -562,7 +563,7 @@ window.FLOWCHART_DATA = {
       name: "A dashboard after tonight's pass",
       tone: "good",
       dot: "blue",
-      summary: "The pass writes a new cron run, which clears every page. The cron's warm-up then reads the page's default view for each workspace with the system token and the workspace header: a miss, so the router reads the record and the pure compute fills the cache. The user's first visit in the morning is a hit.",
+      summary: "The pass writes a new cron run artifact at its start and again at its finish, and each clears every page. The cron's warm-up then reads the page's default view for each workspace with the system token and the workspace header: a miss, so the router reads the record and the pure compute fills the cache. The user's first visit in the morning is a hit.",
       steps: ["WARM_CRON","DASH","D_GEN","COMPUTE","DCACHE"],
       edges: ["e_CRON_DASH","e_DASH_GEN","e_GEN_COMPUTE","e_COMPUTE_DCACHE"]
     },
@@ -581,8 +582,8 @@ window.FLOWCHART_DATA = {
       tone: "good",
       dot: "purple",
       summary: "A connected app calls `get_call` on the hosted `/mcp`. The verifier asks `/auth/me` with the app's OAuth token, checks the token was issued for `/mcp`, and the tool registry finds `read` in its scopes. The tool GETs `/theses/{id}/call` in-process with the same token, so the gate, the workspace and the ownership check are the user's own; the reply is trimmed to its budget.",
-      steps: ["MCP_IN","MCP_VERIFY","MCP_SCOPE","MCP_GET","GATE","MCP_REPLY"],
-      edges: ["e_MCP_VERIFY","e_VERIFY_SCOPE","e_SCOPE_GET","e_GET_REPLY","e_GET_GATE"]
+      steps: ["MCP_IN","MCP_VERIFY","MCP_SCOPE","MCP_GET","GATE","D_OWN","CALL","MCP_REPLY"],
+      edges: ["e_MCP_VERIFY","e_VERIFY_SCOPE","e_SCOPE_GET","e_GET_REPLY","e_GET_GATE","e_GATE_OWN","e_OWN_CALL"]
     },
     {
       id: "early_entry",
@@ -590,7 +591,7 @@ window.FLOWCHART_DATA = {
       tone: "warn",
       dot: "amber",
       summary: "The user presses \"Override — log an early entry\". The server accepts the take like any other; the row carries the latest recorded stance. The new row moves the workspace token and the app refetches the call, so the next live read misses the cache, sees the open position and assembles Managing.",
-      steps: ["DECIDE","D_OVERRIDE","OVERRIDE","DLOG","POSITION","INVALIDATE","CALL"],
+      steps: ["DECIDE","D_OVERRIDE","OVERRIDE","DLOG","INVALIDATE","POSITION","CALL"],
       edges: ["e_DECIDE_OVR","e_OVR_YES","e_OVERRIDE_DLOG","e_DLOG_POS","e_DLOG_INV","e_POS_CALL"]
     }
   ],
@@ -671,6 +672,7 @@ window.FLOWCHART_DATA = {
       "The dashboards' soft generation reads every workspace's live cards, so a rename or an archive in one workspace clears every workspace's cached pages (never their data).",
       "A decision's `security_id` is stored as sent; the server does not check it is on the card.",
       "`GET /workbench/securities/{id}/extract` and `/etf-holdings` spend an allowance unit on a GET, so the MCP `get_extract` tool spends one too.",
+      "The dashboard generation does not watch `calls`: a row appended outside a cron run (`pipeline.run`, which records by default, or `pipeline.backfill`) reaches the record-reading pages only at the next cron run or `data_repair` row.",
       "Every MCP dashboard tool labels its reply `source: \"live\"` (`agent_tools/views/dashboards/common.py`), though most dashboard pages read the `calls` record."
     ],
     questions: [

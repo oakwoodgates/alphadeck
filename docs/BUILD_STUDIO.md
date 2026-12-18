@@ -115,7 +115,9 @@ Each completed Build Studio discovery job writes a fail-open `build_studio_v2` J
 draft artifacts. The record holds the run's report and every row the run found, whatever state the Inbox later gives
 it; each row carries its `cik` (`null` on an unresolved row), which `thesis_candidate` does not store. The recall
 re-score (invariant 9, the `recall-rescore` skill) scores this file at CIK level, never the Inbox. `GET /build/theses/{thesis_id}/runs` lists both `v2` and legacy `v1` runs newest-first via
-`run_loader.list_build_runs`, and `POST /build/theses/{thesis_id}/runs/{run_id}/load` replays a saved run into
+`run_loader.list_build_runs`; `GET /build/theses/{thesis_id}/runs/{run_id}` returns one `v2` run in full (its terms,
+hit caps, report and every row; 404 for a `v1` run), which the MCP tool `get_discovery` reads; and
+`POST /build/theses/{thesis_id}/runs/{run_id}/load` replays a saved run into
 `thesis_candidate` (`state='inbox'`) with two modes:
 
 - `replace_inbox` (default): clears existing `state='inbox'` rows via `candidate_repo.delete_inbox_candidates` before

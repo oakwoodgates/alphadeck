@@ -2,7 +2,7 @@
   "questions": [
     {
       "question": "Does opening the Board write anything to `calls`?",
-      "answer": "No: `GET /theses/{id}/call` and the batch read assemble with `record=False`; only the nightly writes the record."
+      "answer": "No: `GET /theses/{id}/call` and the batch read assemble with `record=False`; only the nightly and the operator's `pipeline.run` and `pipeline.backfill` CLIs write the record."
     },
     {
       "question": "A user logs a take at 9:00 on last night's card. When does the Board show Managing?",
@@ -10,7 +10,7 @@
     },
     {
       "question": "Which reads show the record rather than the live call?",
-      "answer": "`GET /theses?with_call=true` and the MCP `list_theses`, the Scoreboard, Playbooks, and every dashboard and Ticker Lookup: no dashboard route assembles a live call. Only `/theses/{id}/call` and the batch `/theses/calls` read live."
+      "answer": "`GET /theses?with_call=true` and the MCP `list_theses`, the Scoreboard, Playbooks, and every dashboard that shows a card's state, Ticker Lookup included: no dashboard route assembles a live call. Only `/theses/{id}/call` and the batch `/theses/calls` read live."
     },
     {
       "question": "Can a dashboard page computed for one workspace be served to another?",
@@ -18,7 +18,7 @@
     },
     {
       "question": "What clears the dashboard cache after a night?",
-      "answer": "The new cron run moves the hard generation; the cron's warm-up then refills each workspace's default views."
+      "answer": "The new cron run artifact (written at the pass's start and again at its finish) moves the hard generation, as a `data_repair` row would; the cron's warm-up then refills each workspace's default views."
     },
     {
       "question": "An AI client reads a call through `/mcp`. Whose workspace does it see?",

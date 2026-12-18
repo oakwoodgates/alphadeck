@@ -1,5 +1,5 @@
 """Synthetic API payloads for the research-stage tools at the MEASURED production sizes (2026-11-06, mcp-phase5 spec
-section 7): the scored view of a 79-member card, the saved draft runs, the extract of one name and the onboarding queue.
+section 7): the scored view of a 79-member card, the saved discovery runs, the extract of one name and the onboarding queue.
 
 Every name is synthetic (``Thesis 01``, ``TK01``, ``Segment 01``, ``term-01``); no card, company, segment or ticker from a
 live card. Each payload is built as a dict, VALIDATED through the API's own wire model (so a fixture cannot drift from the
@@ -11,13 +11,11 @@ from __future__ import annotations
 import random
 from typing import Any
 
-from app.routers.build_studio import BuildSavedRunOut, BuildStudioOut
+from app.routers.build_studio import BuildSavedRunDetailOut, BuildSavedRunOut, BuildStudioOut
 from app.routers.platform_values import UserThesisValuesOut
 from app.routers.playbooks import PlaybookDetailOut, PlaybookListItemOut
 from app.schemas_api import (
-    ChainDraftOut,
     OnboardingReadoutOut,
-    SavedRunSummary,
     ThesisDetail,
     WorkbenchScored,
 )
@@ -285,139 +283,197 @@ def onboarding() -> dict[str, Any]:
     )
 
 
-# --- GET /workbench/theses/{id}/runs and /runs/{run_id} -------------------------------------------------------------------
+# --- GET /build/theses/{id}/runs/{run_id}: saved Build Studio discovery runs ----------------------------------------------
 
-RUN_LATEST_ID = "2026-11-04T20-00-00_job-01"
-RUN_SMALL_ID = "2026-10-28T19-00-00_job-02"
+BUILD_RUN_ID = "2026-11-05T18-00-00_v2-01"
+BUILD_RUN_SMALL_ID = "2026-11-03T15-00-00_v2-02"
+LEGACY_RUN_ID = (
+    "2026-11-04T20-00-00_job-01"  # a Workbench v1 draft: listed, never read by get_discovery
+)
 TERM_COUNT = 31
+SIGNAL_COUNT = 8  # term-01..term-08 are SIGNAL, the rest BROAD
 CAPPED_TERMS = ["term-02", "term-05", "term-09", "term-14"]
 EMPTY_TERMS = ["term-27", "term-28"]
 FAILED_TERMS = ["term-31"]
-# the terms a placement can carry: every term except the ones that returned nothing or whose pages failed
+# the terms a row can carry: every term except the ones that returned nothing or whose pages failed
 HIT_POOL = [
     f"term-{k:02d}"
     for k in range(1, TERM_COUNT + 1)
     if f"term-{k:02d}" not in EMPTY_TERMS + FAILED_TERMS
 ]
-DRAFT_SEGMENTS = [f"Segment {k:02d}" for k in range(1, 7)] + ["Discovered"]
+RUN_SUB_TIERS = {"1a": 40, "1b": 12, "2a": 180, "2b": 60, "3a": 30, "3b": 18, "3c": 245}
+RUN_UNRESOLVED = 15
+RUN_OFF_THESIS = 260
+SOURCE_CYCLE = (["efts"], ["efts", "etf_holdings"], ["corpus_fts"], ["efts", "tail_sweep"])
+SIGNAL_TERMS = {f"term-{k:02d}" for k in range(1, SIGNAL_COUNT + 1)}
 
 
-def runs() -> list[dict[str, Any]]:
-    """MEASURED: 393 B; the newest first."""
-    return [
-        _dump(
-            SavedRunSummary,
-            {
-                "run_id": RUN_LATEST_ID,
-                "written_at": "2026-11-04T20:00:00+00:00",
-                "job_id": "job-01",
-                "placement_count": 1_735,
-                "segment_count": 7,
-            },
-        ),
-        _dump(
-            SavedRunSummary,
-            {
-                "run_id": RUN_SMALL_ID,
-                "written_at": "2026-10-28T19:00:00+00:00",
-                "job_id": "job-02",
-                "placement_count": 203,
-                "segment_count": 4,
-            },
-        ),
-    ]
+def _coarse(sub_tier: str) -> int:
+    return {"1": 1, "2": 2, "3": 3}[sub_tier[0]]
 
 
-def _placements(
-    n: int, labels: list[str], counts: dict[str, int], off_thesis: int, off_universe: int
-) -> list[dict[str, Any]]:
-    """``n`` placements with exactly ``counts`` statuses, ``off_thesis`` flagged and ``off_universe`` sourced."""
-    assert sum(counts.values()) == n
-    rng = random.Random(n)  # a fixed seed: the same scramble on every run, with every count exact
-    statuses = [s for s, c in counts.items() for _ in range(c)]
-    rng.shuffle(statuses)
-    flagged = set(rng.sample(range(n), off_thesis))
-    out = []
-    placed_seen = 0
-    for j in range(n):
-        status = statuses[j]
+def _run_rows(sub_tiers: dict[str, int], unresolved: int, off_thesis: int) -> list[dict[str, Any]]:
+    """Bound rows in sub-tier order, then the unresolved ones (the run's own order), with ``off_thesis`` flagged."""
+    tiers = [st for st, n in sub_tiers.items() for _ in range(n)]
+    rng = random.Random(
+        len(tiers)
+    )  # a fixed seed: the same flags on every run, with every count exact
+    flagged = set(rng.sample(range(len(tiers)), off_thesis))
+    rows: list[dict[str, Any]] = []
+    for j, st in enumerate(tiers):
         k = j + 1
-        terms = [HIT_POOL[(j * 3 + m) % len(HIT_POOL)] for m in range(1 + (j % 10 == 0) * 2)]
-        if j % 97 == 0:
-            terms = [HIT_POOL[(j + m) % len(HIT_POOL)] for m in range(20)]
-        row: dict[str, Any] = {
-            "name": f"Company {k:04d} synthetic holdings",
-            "ticker": None if status in ("ambiguous", "absent") and j % 2 else f"TK{k:04d}",
-            "prose": text(140, j),
-            "segment": labels[j % len(labels)],
-            "status": status,
-            "security_id": uid("sec", "run", j) if status in ("placed", "verify") else None,
-            "candidates": [],
-            "matched_terms": terms if status != "absent" else [],
-            "discovery_source": "edgar",
-            "sector": "Services",
-            "exchange": "Nasdaq",
-            "listing_status": "active",
-            "category": "Large Filer",
-            "origin": None,
-            "business_type": "software_it",
-            "royalty": False,
-            "off_thesis": j in flagged,
-        }
-        if status == "ambiguous":
-            row["candidates"] = [
-                {
-                    "security_id": uid("sec", "cand", j, c),
-                    "ticker": f"CD{k:04d}{'AB'[c]}",
-                    "name": f"Candidate {k:04d}{'AB'[c]} synthetic",
-                    "cik": f"{1_000_000 + j * 2 + c:010d}",
-                }
-                for c in range(2)
-            ]
-        if status == "placed":
-            placed_seen += 1
-            if placed_seen in (50, 150, 250)[:off_universe]:
-                row["discovery_source"] = "off_universe"
-                row["matched_terms"] = []
-        out.append(row)
-    return out
+        terms = [HIT_POOL[(j * 3 + m) % len(HIT_POOL)] for m in range(1 + (j % 10 == 0) * 4)]
+        segments = (
+            []
+            if j % 7 == 0
+            else REAL_LABELS[j % 4 : j % 4 + (2 if j % 11 == 0 else 1)] or [REAL_LABELS[0]]
+        )
+        rows.append(
+            {
+                "security_id": uid("sec", "buildrun", j),
+                "cik": None if j % 50 == 49 else f"{3_000_000 + j:010d}",
+                "ticker": f"RN{k:04d}",
+                "company_name": f"Run Company {k:04d} synthetic holdings",
+                "state": "inbox",
+                "triage_tier": _coarse(st),
+                "sub_tier": st,
+                "proposed_segments": segments,
+                "discovery_sources": SOURCE_CYCLE[j % len(SOURCE_CYCLE)],
+                "matched_terms": terms,
+                "matched_signal_terms": [t for t in terms if t in SIGNAL_TERMS],
+                "matched_broad_terms": [t for t in terms if t not in SIGNAL_TERMS],
+                "grounded": j % 5 != 0,
+                "badges": ["New IPO"] if j % 40 == 0 else [],
+                "filing_hit_count": 2 + j % 9,
+                "operating_hits": j % 6,
+                "non_operating_hits": j % 3,
+                "latest_filing_date": "2026-10-15",
+                "latest_form": "10-Q" if j % 2 else "10-K",
+                "sample_filings": [
+                    {"form": "10-Q", "filed": "2026-10-15", "accession": None, "url": FILING}
+                ],
+                # a business-text hit carries its quote; no other net does
+                "quote": (
+                    ("Synthetic filing quote: " + text(220, j))
+                    if "corpus_fts" in SOURCE_CYCLE[j % len(SOURCE_CYCLE)]
+                    else None
+                ),
+                "fit_summary": "Synthetic fit summary: " + text(140, j),
+                "off_thesis": j in flagged,
+                "off_thesis_reason": (
+                    ("Synthetic off-thesis reason: " + text(90, j)) if j in flagged else None
+                ),
+                "est_purity_pct": round(20.0 + j % 60, 1) if j % 3 == 0 else None,
+                "est_purity_segment": REAL_LABELS[j % 4] if j % 3 == 0 else None,
+                "est_purity_source_url": FILING if j % 3 == 0 else None,
+                "est_purity_basis": (
+                    ("Synthetic purity basis: " + text(80, j)) if j % 3 == 0 else None
+                ),
+            }
+        )
+    for u in range(unresolved):
+        rows.append(
+            {
+                "security_id": None,
+                "cik": None,
+                "ticker": f"UN{u:02d}" if u % 3 == 0 else None,
+                "company_name": f"Unresolved Synthetic Name {u + 1:02d}",
+                "state": "unresolved",
+                "triage_tier": 2,
+                "sub_tier": None,
+                "discovery_sources": ["tail_sweep"],
+                "tail_sweep_role": "Synthetic role " + text(40, u),
+                "tail_sweep_listing": "no ticker" if u % 5 == 0 else None,
+                # the raw line is kept only for a line discovery could not read
+                "tail_sweep_line": (
+                    (f"- Unresolved Synthetic Name {u + 1:02d}: " + text(120, u)) if u < 2 else None
+                ),
+            }
+        )
+    return rows
 
 
-def _draft(labels: list[str], placements: list[dict[str, Any]], pages: int) -> dict[str, Any]:
-    narrated = sum(1 for p in placements if p["status"] in ("placed", "verify"))
+def _build_run(
+    run_id: str,
+    sub_tiers: dict[str, int],
+    unresolved: int,
+    off_thesis: int,
+    *,
+    terms: int,
+    scope_segment: str | None,
+) -> dict[str, Any]:
+    rows = _run_rows(sub_tiers, unresolved, off_thesis)
+    tier_counts = {n: sum(c for st, c in sub_tiers.items() if _coarse(st) == n) for n in (1, 2, 3)}
+    grounded = sum(1 for r in rows if r.get("grounded"))
     return _dump(
-        ChainDraftOut,
+        BuildSavedRunDetailOut,
         {
-            "thesis_id": THESIS_ID,
-            "segments": [{"label": lbl, "descriptor": text(90, k)} for k, lbl in enumerate(labels)],
-            "placements": placements,
+            "run_id": run_id,
+            "written_at": f"{run_id[:10]}T{run_id[11:13]}:00:00+00:00",
+            "job_id": run_id.split("_")[1],
+            "scope_segment": scope_segment,
+            "signal_hit_cap": 400,
+            "broad_hit_cap": 100,
+            "term_set": [
+                {
+                    "term": f"term-{k:02d}",
+                    "tier": "signal" if k <= SIGNAL_COUNT else "broad",
+                    "scope_segment": scope_segment,
+                    "authored_by": "operator_set" if k <= SIGNAL_COUNT else "system_drafted",
+                    "source": "operator" if k <= SIGNAL_COUNT else "keyword_gen",
+                }
+                for k in range(1, terms + 1)
+            ],
             "report": {
-                "coverage": {
-                    "pages_ok": pages,
-                    "pages_attempted": pages + 5,
-                    "failed_terms": FAILED_TERMS,
-                },
+                "tier1_count": tier_counts[1],
+                "tier2_count": tier_counts[2],
+                "tier3_count": tier_counts[3],
+                "unresolved_count": unresolved,
+                "efts_pages_ok": 1_296,
+                "efts_pages_attempted": 1_301,
+                "efts_failed_terms": FAILED_TERMS,
                 "capped_terms": CAPPED_TERMS,
                 "empty_terms": EMPTY_TERMS,
-                "tail_sweep": "ran",
-                "narration_needed": narrated,
-                "narration_filled": narrated,
-                "scope": "full",
+                "corpus_hits": 140,
+                "etf_hits": 22,
+                "spac_hits": 0,
+                "fund_hits": 3,
+                "efts_unbound_count": 6,
+                "spac_unbound_count": 0,
+                "fund_unbound_count": 1,
+                "corpus_no_id_count": 2,
+                "etf_nameless_count": 1,
+                "etf_unread": ["ETF02: the holdings report could not be read"],
+                "failed_nets": ["the fund radar search failed"],
+                "tail_sweep_status": "ran",
+                "tail_unparsed_count": 2,
+                "tail_unparsed_lines": ["- " + text(100, 1), "- " + text(100, 2)],
+                "enriched_count": len(rows) - unresolved,
+                "grounded_count": grounded,
+                "grounding_attempted": grounded + 4,
             },
+            "candidates": rows,
         },
     )
 
 
-def run_latest() -> dict[str, Any]:
-    """MEASURED: 1.18 MB; 7 segments, 1,735 placements (640 placed / 1,066 verify / 27 ambiguous / 2 absent), 1,145
-    off-thesis, 3 off-universe, 4 capped terms, 1,296 pages."""
-    counts = {"placed": 640, "verify": 1_066, "ambiguous": 27, "absent": 2}
-    return _draft(DRAFT_SEGMENTS, _placements(1_735, DRAFT_SEGMENTS, counts, 1_145, 3), 1_296)
+def build_run() -> dict[str, Any]:
+    """The newest saved Build Studio run: 600 rows (585 bound across 1a-3c, 15 unresolved), 260 off-thesis, 31 terms,
+    4 capped."""
+    return _build_run(
+        BUILD_RUN_ID,
+        RUN_SUB_TIERS,
+        RUN_UNRESOLVED,
+        RUN_OFF_THESIS,
+        terms=TERM_COUNT,
+        scope_segment=None,
+    )
 
 
-def run_small() -> dict[str, Any]:
-    counts = {"placed": 90, "verify": 100, "ambiguous": 10, "absent": 3}
-    return _draft(DRAFT_SEGMENTS[:4], _placements(203, DRAFT_SEGMENTS[:4], counts, 120, 0), 190)
+def build_run_small() -> dict[str, Any]:
+    """An older run scoped to one link: 42 rows, none unresolved."""
+    tiers = {"1a": 4, "1b": 0, "2a": 20, "2b": 6, "3a": 2, "3b": 0, "3c": 10}
+    return _build_run(BUILD_RUN_SMALL_ID, tiers, 0, 5, terms=10, scope_segment=REAL_LABELS[0])
 
 
 def thesis_with_terms() -> dict[str, Any]:
@@ -801,16 +857,16 @@ def build_runs() -> list[dict[str, Any]]:
     """Synthetic ``list[BuildSavedRunOut]`` mixing v2 and v1 saved discovery runs."""
     items = [
         {
-            "run_id": "2026-11-05T18-00-00_v2-01",
+            "run_id": BUILD_RUN_ID,
             "written_at": "2026-11-05T18:00:00+00:00",
             "job_id": "v2-01",
             "format": "v2",
-            "candidate_count": 148,
-            "term_count": 40,
+            "candidate_count": 600,
+            "term_count": TERM_COUNT,
             "scope_segment": None,
         },
         {
-            "run_id": "2026-11-03T15-00-00_v2-02",
+            "run_id": BUILD_RUN_SMALL_ID,
             "written_at": "2026-11-03T15:00:00+00:00",
             "job_id": "v2-02",
             "format": "v2",
@@ -819,7 +875,7 @@ def build_runs() -> list[dict[str, Any]]:
             "scope_segment": "Segment 01",
         },
         {
-            "run_id": RUN_LATEST_ID,
+            "run_id": LEGACY_RUN_ID,
             "written_at": "2026-11-04T20:00:00+00:00",
             "job_id": "job-01",
             "format": "v1",

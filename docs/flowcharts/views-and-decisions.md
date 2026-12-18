@@ -12,7 +12,7 @@ This is the overview. Each step's full detail, the fields extracted and every br
 
 ## Overview
 
-What each screen a user reads is built from, and when. Every screen (the Board, the Cockpit, the company drawer, each dashboard, Ticker Lookup) and every MCP tool reads the same API behind the same gate, scoped to the caller's workspace. The Board and the Cockpit show the LIVE call: `GET /theses/{id}/call` recomputes the card on every read with `record=False` and writes nothing; a per-process call cache keyed by the card, the as-of, the clock and a workspace token makes a repeat read cheap, and any write that changes the answer moves the token. The record (`calls`, written only by the nightly) is what `GET /theses?with_call=true`, the Scoreboard, Playbooks and every cross-card dashboard read for a card's state. Dashboards register themselves by module, compute from the record and the shared facts, and sit in their own generation-gated cache that the nightly warm-up and an in-process coordinator fill. What a user writes from these screens (a decision, the override, card edits, a flag on a shared value) goes to the workspace's own append-only or replace-only tables (a value flag is keyed by its user) and reaches the next read through the call-cache key or token.
+What each screen a user reads is built from, and when. Every screen (the Board, the Cockpit, the company drawer, each dashboard, Ticker Lookup) and every MCP tool reads the same API behind the same gate, scoped to the caller's workspace. The Board and the Cockpit show the LIVE call: `GET /theses/{id}/call` recomputes the card on every read with `record=False` and writes nothing; a per-process call cache keyed by the card, the as-of, the clock and a workspace token makes a repeat read cheap, and any write that changes the answer moves the token. The record (`calls`, written by the nightly, and by the operator's `pipeline.run` and `pipeline.backfill` CLIs) is what `GET /theses?with_call=true`, the Scoreboard, Playbooks and every cross-card dashboard that shows a card's state read for it. Dashboards register themselves by module, compute from the record and the shared facts, and sit in their own generation-gated cache that the nightly warm-up and an in-process coordinator fill. What a user writes from these screens (a decision, the override, card edits, a flag on a shared value) goes to the workspace's own append-only or replace-only tables (a value flag is keyed by its user) and reaches the next read through the call-cache key or token.
 
 - Read-only replies: the live `CallCardResponse`, the record in effect, the member panel, display signals, data flags, each dashboard's page and Ticker Lookup, each for one workspace.
 - Two in-process caches with optional disk copies: the call cache (`app/call_cache.py`) and the dashboard cache (`dashboards/cache.py`); neither writes to the database.
@@ -90,13 +90,13 @@ What each screen a user reads is built from, and when. Every screen (the Board, 
 
 ## Scenarios
 
-1. The Board the morning after a night: `SCREEN -> GATE [list reads: the workspace filter] -> BOARD -> D_WARM [warm] -> WARMHIT -> CALL -> D_VIEW [key + token] -> CACHE [miss] -> ASSEMBLE`
+1. The Board the morning after a night: `SCREEN -> GATE [list reads: the workspace filter] -> BOARD -> D_WARM [warm] -> WARMHIT -> D_OWN [own card] -> CALL -> D_VIEW [key + token] -> CACHE [miss] -> ASSEMBLE`
 2. The user scrubs the dial to a past night: `CALL -> D_VIEW [key + token] -> CACHE [miss] -> ASSEMBLE`
 3. A thesis id from another workspace: `SCREEN -> GATE [/{thesis_id}] -> D_OWN [another workspace] -> NOTFOUND`
 4. A dashboard after tonight's pass: `WARM_CRON [system token + workspace header] -> DASH -> D_GEN [miss] -> COMPUTE [store] -> DCACHE`
 5. Ticker Lookup for a company on no card: `TICKER [heavy read] -> DCACHE -> LIVE`
-6. An AI client reads a card's call: `MCP_IN -> MCP_VERIFY [verified] -> MCP_SCOPE [held] -> MCP_GET [same gate, same workspace] -> GATE -> MCP_REPLY`
-7. The user logs an early entry on a Warming card: `DECIDE -> D_OVERRIDE [yes] -> OVERRIDE [stance] -> DLOG -> POSITION [next live read: Managing] -> INVALIDATE -> CALL`
+6. An AI client reads a card's call: `MCP_IN -> MCP_VERIFY [verified] -> MCP_SCOPE [held] -> MCP_GET [same gate, same workspace] -> GATE [/{thesis_id}] -> D_OWN [own card] -> CALL -> MCP_REPLY`
+7. The user logs an early entry on a Warming card: `DECIDE -> D_OVERRIDE [yes] -> OVERRIDE [stance] -> DLOG -> INVALIDATE -> POSITION [next live read: Managing] -> CALL`
 
 ## Code
 
@@ -149,6 +149,7 @@ What each screen a user reads is built from, and when. Every screen (the Board, 
 - The dashboards' soft generation reads every workspace's live cards, so a rename or an archive in one workspace clears every workspace's cached pages (never their data).
 - A decision's `security_id` is stored as sent; the server does not check it is on the card.
 - `GET /workbench/securities/{id}/extract` and `/etf-holdings` spend an allowance unit on a GET, so the MCP `get_extract` tool spends one too.
+- The dashboard generation does not watch `calls`: a row appended outside a cron run (`pipeline.run`, which records by default, or `pipeline.backfill`) reaches the record-reading pages only at the next cron run or `data_repair` row.
 - Every MCP dashboard tool labels its reply `source: "live"` (`agent_tools/views/dashboards/common.py`), though most dashboard pages read the `calls` record.
 
 ## Acceptance questions

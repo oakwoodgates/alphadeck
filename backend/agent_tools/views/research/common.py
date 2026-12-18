@@ -29,7 +29,6 @@ class ResearchRequest:
     cursor: int = 0
     segment: str | None = None
     t: str | None = None
-    status: str | None = None
     run: str | None = None
     fact: str | None = None
     reason: str | None = None

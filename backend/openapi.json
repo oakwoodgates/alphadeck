@@ -3531,6 +3531,59 @@
         }
       }
     },
+    "/build/theses/{thesis_id}/runs/{run_id}": {
+      "get": {
+        "tags": [
+          "build-studio"
+        ],
+        "summary": "Get Saved Run",
+        "description": "Read one saved Build Studio (`v2`) discovery run: every row it found, its report and its terms.\n\n**404** for an unknown run id or a legacy Workbench (`v1`) run; **422** when the stored run no longer reads\nin the current format.",
+        "operationId": "get_saved_run_build_theses__thesis_id__runs__run_id__get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "thesis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Thesis Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildSavedRunDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/build/theses/{thesis_id}/runs/{run_id}/load": {
       "post": {
         "tags": [
@@ -23881,6 +23934,420 @@
         ],
         "title": "BoardCallsResponse",
         "description": "Batched live/cached CallCards for the Board's active theses at one as-of date."
+      },
+      "BuildRunCandidateOut": {
+        "properties": {
+          "security_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security Id"
+          },
+          "cik": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cik"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          },
+          "company_name": {
+            "type": "string",
+            "title": "Company Name"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "triage_tier": {
+            "type": "integer",
+            "title": "Triage Tier"
+          },
+          "sub_tier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sub Tier"
+          },
+          "proposed_segments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Proposed Segments"
+          },
+          "discovery_sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Discovery Sources"
+          },
+          "matched_terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Matched Terms"
+          },
+          "matched_signal_terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Matched Signal Terms"
+          },
+          "matched_broad_terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Matched Broad Terms"
+          },
+          "grounded": {
+            "type": "boolean",
+            "title": "Grounded",
+            "default": false
+          },
+          "badges": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Badges"
+          },
+          "filing_hit_count": {
+            "type": "integer",
+            "title": "Filing Hit Count",
+            "default": 0
+          },
+          "operating_hits": {
+            "type": "integer",
+            "title": "Operating Hits",
+            "default": 0
+          },
+          "non_operating_hits": {
+            "type": "integer",
+            "title": "Non Operating Hits",
+            "default": 0
+          },
+          "latest_filing_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Filing Date"
+          },
+          "latest_form": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Form"
+          },
+          "sample_filings": {
+            "items": {
+              "$ref": "#/components/schemas/SampleFilingOut"
+            },
+            "type": "array",
+            "title": "Sample Filings"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "fit_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fit Summary"
+          },
+          "off_thesis": {
+            "type": "boolean",
+            "title": "Off Thesis",
+            "default": false
+          },
+          "off_thesis_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Off Thesis Reason"
+          },
+          "est_purity_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Purity Pct"
+          },
+          "est_purity_segment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Purity Segment"
+          },
+          "est_purity_source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Purity Source Url"
+          },
+          "est_purity_basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Purity Basis"
+          },
+          "tail_sweep_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tail Sweep Role"
+          },
+          "tail_sweep_listing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tail Sweep Listing"
+          },
+          "tail_sweep_line": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tail Sweep Line"
+          }
+        },
+        "type": "object",
+        "required": [
+          "company_name",
+          "state",
+          "triage_tier"
+        ],
+        "title": "BuildRunCandidateOut",
+        "description": "One row of a saved Build Studio run as recorded; the Inbox may have moved it since. ``sub_tier`` and\n``cik`` are ``None`` on an unresolved row (``cik`` also on older runs); ``quote`` only on a business-text\nhit; ``tail_sweep_line`` only on a tail-sweep line discovery could not read."
+      },
+      "BuildRunTermOut": {
+        "properties": {
+          "term": {
+            "type": "string",
+            "title": "Term"
+          },
+          "tier": {
+            "type": "string",
+            "title": "Tier"
+          },
+          "scope_segment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Segment"
+          },
+          "authored_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authored By"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "term",
+          "tier"
+        ],
+        "title": "BuildRunTermOut"
+      },
+      "BuildSavedRunDetailOut": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "written_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Written At"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "scope_segment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Segment"
+          },
+          "signal_hit_cap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signal Hit Cap"
+          },
+          "broad_hit_cap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Broad Hit Cap"
+          },
+          "term_set": {
+            "items": {
+              "$ref": "#/components/schemas/BuildRunTermOut"
+            },
+            "type": "array",
+            "title": "Term Set"
+          },
+          "report": {
+            "$ref": "#/components/schemas/MultiNetRunReport"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/BuildRunCandidateOut"
+            },
+            "type": "array",
+            "title": "Candidates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "report"
+        ],
+        "title": "BuildSavedRunDetailOut",
+        "description": "One saved Build Studio (`v2`) discovery run: its terms and hit caps at run time, its report and every\nrow it found."
       },
       "BuildSavedRunOut": {
         "properties": {
@@ -46000,6 +46467,163 @@
         ],
         "title": "MirrorInfo",
         "description": "The frozen Parquet mirror this run swept, and what it does NOT contain.\n\n``excluded_tables`` + ``blind_detectors`` are a pair on purpose: naming a table that was left out is\nonly half an answer, because the reader still has to work out what stopped firing. Saying both means a\nresult can never be read as \"that detector is inert on this tape\" when the truth is \"that detector had\nno tape\"."
+      },
+      "MultiNetRunReport": {
+        "properties": {
+          "tier1_count": {
+            "type": "integer",
+            "title": "Tier1 Count",
+            "default": 0
+          },
+          "tier2_count": {
+            "type": "integer",
+            "title": "Tier2 Count",
+            "default": 0
+          },
+          "tier3_count": {
+            "type": "integer",
+            "title": "Tier3 Count",
+            "default": 0
+          },
+          "unresolved_count": {
+            "type": "integer",
+            "title": "Unresolved Count",
+            "default": 0
+          },
+          "efts_pages_ok": {
+            "type": "integer",
+            "title": "Efts Pages Ok",
+            "default": 0
+          },
+          "efts_pages_attempted": {
+            "type": "integer",
+            "title": "Efts Pages Attempted",
+            "default": 0
+          },
+          "efts_failed_terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Efts Failed Terms"
+          },
+          "capped_terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Capped Terms"
+          },
+          "empty_terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Empty Terms"
+          },
+          "corpus_hits": {
+            "type": "integer",
+            "title": "Corpus Hits",
+            "default": 0
+          },
+          "etf_hits": {
+            "type": "integer",
+            "title": "Etf Hits",
+            "default": 0
+          },
+          "spac_hits": {
+            "type": "integer",
+            "title": "Spac Hits",
+            "default": 0
+          },
+          "fund_hits": {
+            "type": "integer",
+            "title": "Fund Hits",
+            "default": 0
+          },
+          "efts_unbound_count": {
+            "type": "integer",
+            "title": "Efts Unbound Count",
+            "default": 0
+          },
+          "spac_unbound_count": {
+            "type": "integer",
+            "title": "Spac Unbound Count",
+            "default": 0
+          },
+          "fund_unbound_count": {
+            "type": "integer",
+            "title": "Fund Unbound Count",
+            "default": 0
+          },
+          "corpus_no_id_count": {
+            "type": "integer",
+            "title": "Corpus No Id Count",
+            "default": 0
+          },
+          "etf_nameless_count": {
+            "type": "integer",
+            "title": "Etf Nameless Count",
+            "default": 0
+          },
+          "etf_unread": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Etf Unread"
+          },
+          "failed_nets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Failed Nets"
+          },
+          "tail_sweep_status": {
+            "type": "string",
+            "enum": [
+              "ran",
+              "truncated",
+              "failed",
+              "busy",
+              "skipped"
+            ],
+            "title": "Tail Sweep Status",
+            "default": "skipped"
+          },
+          "tail_unparsed_count": {
+            "type": "integer",
+            "title": "Tail Unparsed Count",
+            "default": 0
+          },
+          "tail_unparsed_lines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tail Unparsed Lines"
+          },
+          "enriched_count": {
+            "type": "integer",
+            "title": "Enriched Count",
+            "default": 0
+          },
+          "grounded_count": {
+            "type": "integer",
+            "title": "Grounded Count",
+            "default": 0
+          },
+          "grounding_attempted": {
+            "type": "integer",
+            "title": "Grounding Attempted",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "MultiNetRunReport",
+        "description": "Honesty report for one multi-net discovery run."
       },
       "MultiplesBarOut": {
         "properties": {

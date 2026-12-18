@@ -64,7 +64,7 @@ Each tool's description (served at `tools/list`) is its contract; this is the in
 | `list_dashboards` | none | the registry in code (no I/O) | `read` |
 | `read_dashboard` | `dashboard`, `asof`, `section`, `cursor`, `thesis`, `group`, `change`, `since`, `group_by`, `include_silent`, `rows`, `days`, `role` | `/dashboards/<slug>` | `read` |
 | `get_triage` | `thesis`, `asof`, `section`, `segment`, `t`, `cursor` | `/workbench/theses/{id}/scored`, `/platform-values/theses/{id}` | `read` |
-| `get_discovery` | `thesis`, `run`, `section`, `status`, `segment`, `t`, `cursor` | `/workbench/theses/{id}/runs[/{run}]` | `read` |
+| `get_discovery` | `thesis`, `run`, `section`, `sub_tier`, `segment`, `t`, `cursor` | `/build/theses/{id}/runs[/{run}]` | `read` |
 | `get_extract` | `t`, `thesis`, `section`, `fact`, `cursor` | `/workbench/securities/{id}/extract` | `read` |
 | `get_onboarding` | `thesis`, `section`, `cursor` | `/workbench/theses/{id}/onboarding` | `read` |
 | `get_build_studio` | `thesis`, `asof`, `section`, `sub_tier`, `state`, `t`, `cursor` | `/build/theses/{id}/studio`, `/build/theses/{id}/runs` | `read` |
@@ -101,8 +101,10 @@ thinks one is wrong flags it from the shared values block in Build Studio. For a
 only (a 20-F or 40-F filer answers `purity-not-covered`); a steward's token also gets the share-count and cash
 candidates, a fresh parse that is not the shared value. `get_extract` costs EDGAR requests when the filings are not
 cached (its description gives the count) and spends the allowance unit above; `get_triage` recomputes the scored
-view on every read, so a review reads it once. `get_discovery`, `get_extract` and `get_onboarding` take no `asof`
-and answer `asof: null`. `get_build_studio` reads a card's Build Studio state at `asof` (readiness, funnel counts,
+view on every read, so a review reads it once. `get_discovery` reads one saved Build Studio (`v2`) discovery run:
+its report, its rows by sub-tier, source and proposed link with each row's CIK, the names it could not bind
+(`section=unresolved`) and its own term set; a legacy Workbench (`v1`) run is counted in `legacy_runs` and never
+read. `get_discovery`, `get_extract` and `get_onboarding` take no `asof` and answer `asof: null`. `get_build_studio` reads a card's Build Studio state at `asof` (readiness, funnel counts,
 8-tier Inbox with Active Basket Alerts and `1a`–`3c` sub-tiers, scoped terms with probe stats, and `v1`/`v2` saved
 runs). `get_playbooks` lists Umbrella Playbooks or reads one playbook's rotation strip, combined universe, ETF
 sleeves and catalysts (display only).
@@ -306,7 +308,7 @@ when `ALPHADECK_PUBLIC_ORIGIN` is set. Each user reads only their own workspace.
 An MCP client keeps the tool schemas it loaded when it connected. After a tool changes (a new argument, a renamed
 field, a new tool), reconnect the server in the client (in Claude Code, `/mcp` then reconnect, or a new session).
 The advertised version (`server.VERSION`, pinned in `test_server.py`) changes with the contract: a tool or prompt
-added or removed, or a description whose meaning changes, bumps the MINOR. 2.36.0: `get_extract` and the `card-data-check` prompt send a user to the card's Build tab in Build Studio, not the retired Workbench screen, to ratify purity or flag a shared value. 2.35.0: `get_triage` rows with no dilution pip carry `dilution_read` (`no_data`, `none_live`,
+added or removed, or a description whose meaning changes, bumps the MINOR. 2.37.0: `get_discovery` reads saved Build Studio runs (`GET /build/theses/{id}/runs/{run_id}`), not the Workbench draft: `sub_tier` replaces `status`, `section=candidate` (a ticker, name or CIK) replaces `placement` and `section=unresolved` replaces `ambiguous`; the `card-data-check` prompt reads the Inbox's unresolved names with `get_build_studio`; an argument a tool does not declare is refused as `invalid_arguments` (`asof` alone is let through, and an undated reply says `asof: null`). 2.36.0: `get_extract` and the `card-data-check` prompt send a user to the card's Build tab in Build Studio, not the retired Workbench screen, to ratify purity or flag a shared value. 2.35.0: `get_triage` rows with no dilution pip carry `dilution_read` (`no_data`, `none_live`,
 `unmeasured`), and Build Studio candidates carry it too. 2.34.0: the steward prompt `predecessor-research`
 ([SUCCESSION](SUCCESSION.md)). 2.33.0: `get_shared_facts`'s default
 queue read carries `share_audit` (the scheduled share-count audit's header: when it ran and its counts), with
