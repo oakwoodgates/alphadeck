@@ -27,7 +27,7 @@ window.FLOWCHART_STAMPS = {
   },
   "discovery-to-basket": {
     "state": "verified",
-    "date": "2026-12-17",
+    "date": "2026-12-18",
     "count": 29,
     "changed": []
   },
@@ -87,7 +87,7 @@ window.FLOWCHART_STAMPS = {
   },
   "platform-values": {
     "state": "verified",
-    "date": "2026-12-17",
+    "date": "2026-12-18",
     "count": 41,
     "changed": []
   },
@@ -105,7 +105,7 @@ window.FLOWCHART_STAMPS = {
   },
   "record-and-push": {
     "state": "verified",
-    "date": "2026-12-17",
+    "date": "2026-12-18",
     "count": 13,
     "changed": []
   },
@@ -117,7 +117,7 @@ window.FLOWCHART_STAMPS = {
   },
   "scoreboard": {
     "state": "verified",
-    "date": "2026-12-17",
+    "date": "2026-12-18",
     "count": 23,
     "changed": []
   },

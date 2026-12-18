@@ -12,7 +12,7 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-17",
+    date: "2026-12-18",
     fingerprint: "5e12ada67595e356",
     files: {
       "backend/app/allowance.py": "735240807424",
@@ -105,7 +105,7 @@ window.FLOWCHART_DATA = {
       summary: "The pass runs the step after every thesis's call of record is written and committed, the artifact is finished and the passenger legs are done, so nothing it writes can move a call. Its block is added to the finished artifact and is the late steps' finished marker.",
       details: [
         "Fail-open: a fault is a `status: error` block and a passenger failure on Admin's Nightly issues, never a failed pass or another exit code.",
-        "Massive.com's share reads for the queue (stage 6) run after this step, so a candidate flagged tonight gets its vendor reading the same night."
+        "Massive.com's share reads for the queue (stage 6) run after this step, so a share-count candidate flagged tonight can get its vendor reading the same night, within the read cap and the time left; a cash candidate gets none."
       ],
       invariants: ["#1 No lookahead"],
       code: ["backend/pipeline/daily.py::_platform_extraction_leg", "backend/pipeline/nightly_issues.py::LATE_STEPS_MARKERS"]
@@ -475,7 +475,7 @@ window.FLOWCHART_DATA = {
     {
       id: "CLOSE", stage: "S5", kind: "decision", x: 560, y: 2590, w: 380, h: 90,
       kicker: "DECISION · UNDER THE COMPANY WRITE LOCK", title: "Close as Kept or Close as Fixed?", sub: "steward_close",
-      summary: "Kept: the value stands, with a note (a finding's note at least 20 characters). Fixed: names a standing approve or correct of this value, recorded at or after the flag opened and not the decision of the value the flag saw. An approve or correct never closes a flag by itself.",
+      summary: "Kept: the value stands, with a note. Fixed: names a standing approve or correct of this value, recorded at or after the first flag of its reopen chain opened and not the decision of the value the flag saw; a user's flag needs no note. An audit finding needs a note of at least 20 characters either way. An approve or correct never closes a flag by itself.",
       details: [
         "The user reads the outcome and the steward's note; never who closed it."
       ],
@@ -583,7 +583,7 @@ window.FLOWCHART_DATA = {
     {
       id: "CAP", stage: "S7", kind: "decision", x: 560, y: 3280, w: 380, h: 90,
       kicker: "DECISION · THE LIVE CAP RULE", title: "Market Cap: Stated or Withheld?", sub: "cap_of · live_caps",
-      summary: "Latest close times the picked count, divided by the ADS ratio and put on the close's split scale. Withheld when the steward withheld the count, the ADS ratio is not read or the share basis is not settled. `live_caps` also needs a close within `LIVE_CAP_PRICE_DAYS` (14) days, and withholds a stated cap when the price-hold rules hold it or a split awaits review (reported as `flagged`).",
+      summary: "Latest close times the picked count, divided by the ADS ratio and put on the close's split scale. Withheld when the steward withheld the count, the ADS ratio is not read or the share basis is not settled. A dashboard passes `cap_of` its latest close of any age and blanks the cap as `flagged` when a data flag reaches the company's price readings (the Market Map leaves that company off). `live_caps`, which only the steward's Admin pages read, instead needs a close within `LIVE_CAP_PRICE_DAYS` (14) days and reports `flagged` when the price-hold rules hold the cap or a split awaits review.",
       details: [
         "The live cap is cached per company until its change stamp, the as-of, the newest cron run or a repair moves."
       ],
@@ -593,7 +593,7 @@ window.FLOWCHART_DATA = {
     {
       id: "CAPWITHHELD", stage: "S7", kind: "skip", x: 1020, y: 3280, w: 440, h: 90,
       kicker: "WITHHELD, NEVER GUESSED", title: "A Blank Cap with Its Reason", sub: "flagged · withheld · ads_unread · basis_unsettled · no_price · no_shares · no_cap",
-      summary: "Flagged (the price readings cannot be trusted), withheld (the steward withheld the count), an ADS ratio not read, a share basis not settled, no recent price, no count, or a non-positive count or close.",
+      summary: "Flagged (a data flag reaches the price readings; on Admin, the price hold or a split awaiting review), withheld (the steward withheld the count), an ADS ratio not read, a share basis not settled, no recent price, no count, or a non-positive count or close.",
       details: [],
       invariants: ["#6 Explainability"],
       code: ["backend/platform_values/market_cap.py::cap_of", "backend/platform_values/market_cap.py::_price_hold"]
@@ -611,10 +611,10 @@ window.FLOWCHART_DATA = {
     {
       id: "CAPSHOWN", stage: "S7", kind: "ui", x: 560, y: 3410, w: 380, h: 100,
       kicker: "THE APPROXIMATE MARKET CAP", title: "Dashboards, Peer Table, Workbench, Queue", sub: "dashboards/market_cap.py · the steward queue's size sort",
-      summary: "The dashboards (Peer Table and the rest) with their tier and the steward queue's size column read `live_caps`. The Workbench figure and Build Studio's rows read `workbench/scoring.py::_market_cap`, which shares the withhold, ADS and basis rules but not the 14-day close window, the price hold or the split-review hold, so it can state a cap a dashboard leaves blank. A tier is a slicing dimension only.",
+      summary: "The dashboards (Peer Table, Hot Board, Insider Tracker, Theme Leaderboard, Market Map) compute their cap with tier through `cap_cell`, the same `cap_of` rule, from the latest close and the Workbench count; the Market Map alone falls back to a recent 10-Q cover count (`pick_shares`) when there is no Workbench count. The steward queue's size column and company page read `live_caps`. The Workbench figure and Build Studio's rows read `workbench/scoring.py::_market_cap`, which shares the withhold, ADS and basis rules but not the data-flag blank, so it can state a cap a dashboard leaves blank. A tier is a slicing dimension only.",
       details: [],
       invariants: ["#4 Deferential on the thesis"],
-      code: ["backend/dashboards/market_cap.py::cap_cell", "backend/workbench/scoring.py::_market_cap"]
+      code: ["backend/dashboards/market_cap.py::cap_cell", "backend/dashboards/market_cap.py::pick_shares", "backend/workbench/scoring.py::_market_cap"]
     },
     {
       id: "DATAFLAGS", stage: "S7", kind: "ui", x: 1020, y: 3410, w: 440, h: 100,
@@ -782,7 +782,7 @@ window.FLOWCHART_DATA = {
     { src: "ExtractionResult (FLAG, held, pinned)", raw: "values, flags, passages, filing", col: "extraction_candidate (outcome flag)", note: "Not written again when identical to the newest or to a decided one.", node: "CAND" },
     { src: "ExtractionResult (no value)", raw: "empty_reason / runway_empty_reason", col: "extraction_candidate (outcome nothing, reason)", note: "Carries no event_date today.", node: "CAND" },
     { src: "Each attempt", raw: "status, inputs key, reasons, error class, SEC requests", col: "platform_extraction_attempt", note: "One row per company per attempt.", node: "ATTEMPT" },
-    { src: "Approve / Fix", raw: "values, filing URL, date, note", col: "fact row (ratified_by the steward's email) + platform_value_decision", note: "The note lives on the decision only.", node: "WRITE" },
+    { src: "Approve / Fix", raw: "values, filing URL, date, note", col: "fact row (ratified_by the steward's email) + platform_value_decision", note: "The steward's note lives on the decision only; a Fix fact carries the closed candidate's machine note.", node: "WRITE" },
     { src: "Dismiss / Undo", raw: "reason, the decision revoked", col: "platform_value_decision (dismiss, undo)", note: "An undo sets the fact version aside on every read.", node: "DECISIONS" },
     { src: "Pin / Unpin", raw: "company, value type, note", col: "steward_pin", note: "The newest event decides.", node: "PINSTORE" },
     { src: "Stale companies tab", raw: "action, reason, note, successor", col: "stale_company_decision", note: "Applies only while its count is still picked.", node: "STALESTORE" },
@@ -803,10 +803,10 @@ window.FLOWCHART_DATA = {
     { stage: "State", name: "The one pick", cond: "Latest valid_from, then the newest write, never after today", out: "The value shown and its state", dial: "Fixed", node: "STATE" },
     { stage: "Steward", name: "Correction rule", cond: "Dated on or after the value shown from another filing, not after today; the new row is the meter's pick after the write", out: "Written, else 409 / 422", dial: "Fixed", node: "CORR_RULE" },
     { stage: "Flag", name: "Raise", cond: "On the user's own card; no open flag on the value; an allowance unit left; not the steward", out: "One value_flag row, else 403 / 404 / 409 / 429", dial: "ALPHADECK_ALLOWANCE_FLAG_PER_DAY", node: "D_FLAG" },
-    { stage: "Flag", name: "Close", cond: "kept: a note; fixed: a standing approve or correct of this value made for this flag", out: "Closed, else 409 / 422", dial: "Fixed", node: "CLOSE" },
+    { stage: "Flag", name: "Close", cond: "kept: a note; fixed: a standing approve or correct of this value, recorded at or after the flag opened, not the one the flag saw", out: "Closed, else 409 / 422", dial: "Fixed", node: "CLOSE" },
     { stage: "Evidence", name: "Vendor compare", cond: "A listed reading with a count; the stored count converted by the cap's ADS and basis rules; no split since the reading", out: "agrees, differs, not comparable, no reading", dial: "vendor_share_check_threshold_pct", node: "COMPARE" },
     { stage: "Evidence", name: "Must see", cond: "DIFFERS, an unsettled split at acceptance, any other HIGH finding, a statements gap over 5%, a vendor gap", out: "Listed MUST SEE; raisable as a finding", dial: "Fixed (STATEMENT_GAP_MUST_SEE_PCT, VENDOR_GAP_FACTOR)", node: "ARTIFACT" },
-    { stage: "Display", name: "Market cap", cond: "Price readings trusted; count not withheld; ADS ratio read; basis settled; a recent close; positive", out: "Stated with its tier, else a gap with its reason", dial: "LIVE_CAP_PRICE_DAYS", node: "CAP" }
+    { stage: "Display", name: "Market cap", cond: "Price readings trusted (no data flag on a dashboard; no price hold or split review on Admin); count not withheld; ADS ratio read; basis settled; a close (within 14 days on Admin); positive", out: "Stated with its tier, else a gap with its reason", dial: "LIVE_CAP_PRICE_DAYS (Admin only)", node: "CAP" }
   ],
   codeRows: [
     { resp: "The nightly step and its hand run", mod: "backend/pipeline/nightly_extraction.py", sym: "run_nightly_extraction, leg_budget, skipped_no_live_block, error_block, main", node: "D_RUN" },

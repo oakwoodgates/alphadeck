@@ -1,10 +1,10 @@
 # Record and push flowchart
 
-> **Verified against code, 2026-12-17.** The 13 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-18.** The 13 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
-What happens to an assembled call, traced from the code: which nights and theses a pass records, the recording gate, what `calls_repo.record_if_changed` counts as a change, how a state or verdict move, a newly armed name or an Armed first call becomes a loud, quiet or never-sent push, the pass-end digest, where each workspace's pushes go, and how the live card, the record and the user's decision log relate. Read this companion beside the interactive chart, [record-and-push.html](./record-and-push.html); the owning docs are `docs/FEED_LOOP.md` and `docs/BOARD.md`.
+What happens to an assembled call, traced from the code: which nights and theses a pass records, the recording gate, what `calls_repo.record_if_changed` counts as a change, how a state or verdict move, a newly armed name or an Armed first call becomes a loud, quiet or never-posted push, the pass-end digest, where each workspace's pushes go, and how the live card, the record and the user's decision log relate. Read this companion beside the interactive chart, [record-and-push.html](./record-and-push.html); the owning docs are `docs/FEED_LOOP.md` and `docs/BOARD.md`.
 
-In one line: a healthy night appends one row per thesis (a same-night re-run appends only when the card changed); a push follows a state or verdict move, a name newly armed on an Armed card or an Armed first call, after the commit, and only a move into Armed, an Armed first call or an armed upgrade is loud; every move to a non-Armed state is never sent, and leaving Armed is a line in the quiet digest.
+In one line: a healthy night appends one row per thesis (a same-night re-run appends only when the card changed); a push follows a state or verdict move, a name newly armed on an Armed card or an Armed first call, after the commit, and only a move into Armed, an Armed first call or an armed upgrade is loud; a move to a non-Armed state is never posted as its own push, and leaving Armed is told only as a line in the quiet digest.
 
 Upstream, the `call-assembly` chart covers everything before the `CallCard`; [breakout-to-call.md](./breakout-to-call.md) follows one signal family through to the card.
 
@@ -15,7 +15,7 @@ This is the overview. Each step's full detail, the fields extracted and every br
 What happens to a `CallCard` once it is assembled. The nightly pass (`pipeline.daily`) decides whether a night runs at all and whether a thesis's ingest was healthy enough to record; it assembles the card without writing, reads the latest call of record at or before the night as the baseline, and appends to the immutable `calls` log only when that night holds no row yet or the card differs in substance from the night's latest row. After the commit, a state or verdict move against the baseline, a name newly armed on a card Armed on both, or an Armed first call becomes a `TransitionEvent` that the pure push policy sorts into loud (into Armed, an Armed first call, or an armed upgrade), quiet (another armed-to-armed move) or record-only (every move to a non-Armed state); names newly armed inside a card that stayed Armed and not listed by a loud push, and every thesis that left Armed, go into one quiet digest per workspace at the end of the pass. Each workspace's pushes go to its users' own Slack webhooks, else the operator's channel when the workspace holds an enabled super admin, else the log. Separately, `GET /theses/{id}/call` recomputes the card live and never writes `calls` (it fills only the call cache), the Board's record view reads the row in effect, and a user's take, pass, close or void (a take on a card that is not Armed is the gate override) appends to the decision log, which the next read turns into a position.
 
 - The `calls` log of record: one appended row per thesis per recorded night (more only when a same-night re-run changes the card), with `ingest_fresh`, `ingest_errors`, `config_hash`, `code_sha` and `run_kind` stamped beside the card.
-- Pushes: a `TransitionEvent` per state or verdict move, newly armed name on an Armed card, or Armed first call (loud `armed` / `upgrade`, quiet `downgrade` / `mixed` / `changed`, never-sent `record_only`), and one quiet pass-end digest per workspace of names newly armed in already-Armed cards and of theses that left Armed.
+- Pushes: a `TransitionEvent` per state or verdict move, newly armed name on an Armed card, or Armed first call (loud `armed` / `upgrade`, quiet `downgrade` / `mixed` / `changed`, never-posted `record_only`), and one quiet pass-end digest per workspace of names newly armed in already-Armed cards and of theses that left Armed.
 - The decision log (`operator_decision`): append-only take, pass, close and void rows, each carrying the latest recorded state and verdict at logging time.
 - When a night records: A session night, not refused, not a catch-up no-op; per thesis, not skipped by a catch-up and not withheld (`--no-live`, or an ingest that raised or errored on every name)
 - What "changed" means: No row yet for (thesis, as-of), or `_canonical(card)` differs from that night's latest row; the provenance stamps are never compared
@@ -47,11 +47,11 @@ What happens to a `CallCard` once it is assembled. The nightly pass (`pipeline.d
   - `CALLS_LOG` calls: The accountability log under the thesis's workspace.
 - **4. Transition, Push Policy and Digest** (pipeline/push_policy.py · notify/policy.py::classify · notify/__init__.py::TransitionEvent)
   - `D_MOVE` An Event vs the Baseline?: An event exists when the state or the verdict differs from the baseline, when the baseline and the ...
-  - `NOPUSH` Recorded, Nothing Sent: The row (if any) is the only trace.
+  - `NOPUSH` Recorded, No Push: No transition push and no `TRANSITION` log line: the appended row is the move's trace.
   - `D_CLASS` Which Push Class?: Not into Armed: `record_only`.
   - `RECORD_ONLY` Any Move to a Non-Armed State: The notifier writes one `TRANSITION` log line and posts nothing.
   - `LOUD` Red Header, Every Armed Name: The compact company-level push: the thesis header, every armed name (ticker, else company name, else security id), then ...
-  - `QUIET` Still Armed, Weaker or Mixed: Line 1 states what moved ("flip -> core", "3 -> 2 names"), the verdict arrow (the verdict alone ...
+  - `QUIET` Still Armed, Weaker or Mixed: Line 1 states what moved ("core → flip", "3 → 2 names"; a grade rise appears only inside ...
   - `DIGEST` Digest Lines: Newly Armed, Left Armed: When the baseline and the new card are both Armed, the names armed now that were not armed ...
   - `SEND_DIGEST` The Quiet Digest: After the loop, each workspace with any lines gets one quiet digest: the newly armed names first, then ...
 - **5. Where a Push Goes** (notify/__init__.py::notifier_for_workspace · SlackNotifier · LogNotifier · user_meta_repo.webhooks_by_workspace)
@@ -77,18 +77,19 @@ What happens to a `CallCard` once it is assembled. The nightly pass (`pipeline.d
 | Catch-up skip | A non-reconstructed row for D recorded inside its on-time window | Skip the thesis entirely | `D_ONTIME` |
 | Recording gate | --no-live; the ingest raised; every name errored | Withheld: no card, row or push | `D_GATE` |
 | Record if changed | No row for (thesis, D), or `_canonical` differs from the newest one | Append one row; else nothing | `D_SAMEASOF` |
-| Transition | A baseline exists and its state or verdict differs | TransitionEvent, sent after the commit | `D_MOVE` |
+| Transition | State or verdict differs from the baseline; or both Armed and a name newly armed; or no baseline and the card Armed | TransitionEvent, sent after the commit | `D_MOVE` |
 | Push class | Target state; grade and armed-name directions on an armed-to-armed move | record_only, armed, upgrade, downgrade, mixed, changed | `D_CLASS` |
 | Digest line | Baseline and card both Armed; a name armed now and not on the baseline; not already listed by a loud push | One name on the workspace's pass-end digest | `DIGEST` |
-| Destination | Users' own webhooks; else the operator's URL if the workspace has an enabled super admin; else none | Slack adapter or log only | `DEST` |
+| Left-armed line | Baseline Armed and the card neither Armed nor Managing; or both Armed, no event built, and a name de-armed | One line under the digest's "No longer armed" heading: the move (or "still armed") and each name with its breakdown label | `DIGEST` |
+| Destination | Users' own webhooks; else the operator's URL if the workspace has an enabled super admin; else the log only | Slack adapter or log only | `DEST` |
 | Decision validity | Date not in the future; take needs flat, close needs open; void needs a real, unvoided, non-void target | Row appended, else 422 | `DECIDE` |
 
 ## Scenarios
 
 1. A card moves into Armed on tonight's pass: `IN_PASS -> D_ASOF [allowed] -> D_CATCHUP [run, lock held] -> D_ONTIME [no: ingest the thesis] -> D_GATE [record] -> CARD -> PRIOR -> D_SAMEASOF [none for D] -> APPEND [committed] -> CALLS_LOG -> D_MOVE [an event] -> D_CLASS [armed / upgrade] -> LOUD -> DEST [always] -> LOGLINE -> SLACK [a user's own URL] -> DELIV`
 2. A second pass the same night, card unchanged: `IN_PASS -> D_ASOF [allowed] -> D_CATCHUP [run, lock held] -> D_ONTIME [no: ingest the thesis] -> D_GATE [record] -> CARD -> PRIOR -> D_SAMEASOF [row for D exists] -> D_CANON [identical] -> NOROW`
-3. The last armed name de-arms: `IN_PASS -> D_ASOF [allowed] -> D_CATCHUP [run, lock held] -> D_ONTIME [no: ingest the thesis] -> D_GATE [record] -> CARD -> PRIOR -> D_SAMEASOF [none for D] -> APPEND [committed] -> CALLS_LOG -> D_MOVE [an event] -> D_CLASS [record_only] -> RECORD_ONLY [logged, never posted] -> DIGEST [pass end] -> SEND_DIGEST -> DEST [always] -> LOGLINE -> SLACK`
-4. A second name arms, verdict unchanged: `IN_PASS -> D_ASOF [allowed] -> D_CATCHUP [run, lock held] -> D_ONTIME [no: ingest the thesis] -> D_GATE [record] -> CARD -> PRIOR -> D_SAMEASOF [none for D] -> APPEND [committed] -> CALLS_LOG -> D_MOVE [an event] -> D_CLASS [armed / upgrade] -> LOUD -> DEST [always] -> LOGLINE -> SLACK`
+3. The last armed name de-arms: `IN_PASS -> D_ASOF [allowed] -> D_CATCHUP [run, lock held] -> D_ONTIME [no: ingest the thesis] -> D_GATE [record] -> CARD -> PRIOR -> D_SAMEASOF [none for D] -> APPEND [committed] -> CALLS_LOG -> D_MOVE [an event] -> D_CLASS [record_only] -> RECORD_ONLY [logged, never posted] -> DIGEST [pass end] -> SEND_DIGEST -> DEST [always] -> LOGLINE -> SLACK [a user's own URL] -> DELIV`
+4. A second name arms, verdict unchanged: `IN_PASS -> D_ASOF [allowed] -> D_CATCHUP [run, lock held] -> D_ONTIME [no: ingest the thesis] -> D_GATE [record] -> CARD -> PRIOR -> D_SAMEASOF [none for D] -> APPEND [committed] -> CALLS_LOG -> D_MOVE [an event] -> D_CLASS [armed / upgrade] -> LOUD -> DEST [always] -> LOGLINE -> SLACK [a user's own URL] -> DELIV`
 5. A cache-only run on a dev stack: `IN_PASS -> D_ASOF [allowed] -> D_CATCHUP [run, lock held] -> D_ONTIME [no: ingest the thesis] -> D_GATE [withhold] -> WITHHELD`
 6. A catch-up after the host was off: `IN_PASS -> D_ASOF [allowed] -> D_CATCHUP [run, lock held] -> D_ONTIME [yes] -> SKIPPED`
 7. The user logs an early entry on a Warming card: `DECIDE -> D_OVERRIDE [yes] -> OVERRIDE -> DLOG -> POSITION [next read] -> LIVE`
@@ -108,6 +109,7 @@ What happens to a `CallCard` once it is assembled. The nightly pass (`pipeline.d
 | Events, notifiers, delivery | `backend/notify/__init__.py` | `TransitionEvent, DigestEvent, DigestLeft, SlackNotifier, LogNotifier, notifier_for_workspace, deliver` | `DEST` |
 | Destinations and last delivery | `backend/repositories/user_meta_repo.py` | `webhooks_by_workspace, record_slack_delivery` | `DELIV` |
 | Live read, record read, decisions | `backend/app/routers/theses.py` | `get_call, read_call, list_theses, post_decision, list_decisions` | `LIVE` |
+| Live card cache | `backend/app/call_cache.py` | `CallCache` | `LIVE` |
 | Serve clock | `backend/domain/market_time.py` | `serve_view, serve_decisions_asof, market_clock` | `LIVE` |
 | Decision log and position | `backend/repositories/decisions_repo.py` | `append, list_for_thesis, derived_position, effective_position` | `DLOG` |
 
