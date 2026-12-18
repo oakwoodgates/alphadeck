@@ -241,7 +241,10 @@ def test_the_research_descriptions_say_what_the_new_fields_mean():
     tools = _listing(STEWARD_PRINCIPAL)
     assert "counts (members, voting, silent" in tools["get_thesis"].description
     assert "never needed a cold walk" in tools["get_onboarding"].description
-    assert "section=report reads the run's report" in tools["get_discovery"].description
+    assert (
+        "report adds the rows behind each capped, empty and failed term"
+        in tools["get_discovery"].description
+    )
     assert "more" in tools["get_extract"].description
 
 

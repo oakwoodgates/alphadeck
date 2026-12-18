@@ -13,9 +13,9 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-18",
-    fingerprint: "977b86d646dfd4f9",
+    fingerprint: "6ca99f80f20d2cc3",
     files: {
-      "backend/app/routers/build_studio.py": "8b877d60f150",
+      "backend/app/routers/build_studio.py": "e9d9d0eb777b",
       "backend/app/routers/fund_radar.py": "830a00e70088",
       "backend/app/routers/radar.py": "08781e8f02f1",
       "backend/app/routers/workbench.py": "a8e5abd1647f",
@@ -499,10 +499,11 @@ window.FLOWCHART_DATA = {
       kicker: "REPLAY A PAST RUN", title: "Load a Saved Run", sub: "POST .../runs/{run_id}/load · replace_inbox or merge",
       summary: "A saved run file is loaded back as `inbox` rows. `replace_inbox` first deletes the card's current `inbox` rows; `merge` keeps them. Human-state names are skipped and counted; unresolved rows of the run and ids no longer in the master are skipped without a count.",
       details: [
-        "Never touches `voting`, `silent`, `excluded`, `retired` or `unresolved` rows."
+        "Never touches `voting`, `silent`, `excluded`, `retired` or `unresolved` rows.",
+        "`GET .../runs/{run_id}` reads a `v2` run in full and writes nothing; the MCP tool `get_discovery` reads it."
       ],
       invariants: ["#9 Recall is sacred", "#10 The model recommends; a person decides"],
-      code: ["backend/app/routers/build_studio.py::load_saved_run", "backend/workbench/run_loader.py::read_build_run", "backend/repositories/candidate_repo.py::delete_inbox_candidates"]
+      code: ["backend/app/routers/build_studio.py::load_saved_run", "backend/app/routers/build_studio.py::get_saved_run", "backend/workbench/run_loader.py::read_build_run", "backend/repositories/candidate_repo.py::delete_inbox_candidates"]
     },
     {
       id: "PURITY", stage: "S5", kind: "process", x: 84, y: 2300, w: 400, h: 84,

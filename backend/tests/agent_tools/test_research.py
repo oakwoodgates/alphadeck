@@ -407,134 +407,155 @@ def test_onboarding_view_rejects_an_unknown_section_if_the_server_check_were_ski
 
 # --- get_discovery -----------------------------------------------------------------------------------------------------
 
-RUN = rfx.run_latest()
-PLACEMENTS = RUN["placements"]
+RUN = rfx.build_run()
+ROWS = RUN["candidates"]
+BOUND = [c for c in ROWS if c["state"] != "unresolved"]
 DISCOVERY = {"thesis": rfx.THESIS_ID}
 
 
-def by_status(rows):
-    return {s: sum(1 for p in rows if p["status"] == s) for s in discovery_view.STATUSES}
+def by_sub_tier(rows):
+    return {s: sum(1 for c in rows if c["sub_tier"] == s) for s in build_studio_view.SUB_TIERS}
 
 
-def test_discovery_default_carries_the_report_the_counts_and_the_first_page_of_placements():
+def test_discovery_default_carries_the_report_the_counts_and_the_first_page_of_rows():
     reply = call("get_discovery", **DISCOVERY)
     assert reply["thesis"] == THESIS and reply["asof"] is None and reply["source"] == "live"
-    assert [r["run_id"] for r in reply["runs"]] == [rfx.RUN_LATEST_ID, rfx.RUN_SMALL_ID]
-    assert reply["run"]["run_id"] == rfx.RUN_LATEST_ID and reply["run"]["scope"] == "full"
-    report = reply["run"]["report"]
-    assert report["pages_ok"] == 1_296 and report["pages_attempted"] == 1_301
+    # the Build Studio runs only, newest first; the legacy Workbench draft is counted, never read
+    assert [r["run_id"] for r in reply["runs"]] == [rfx.BUILD_RUN_ID, rfx.BUILD_RUN_SMALL_ID]
+    assert reply["runs_total"] == 2 and reply["legacy_runs"] == 1
+    run_ = reply["run"]
+    assert run_["run_id"] == rfx.BUILD_RUN_ID and run_["scope_segment"] is None
+    assert run_["signal_hit_cap"] == 400 and run_["broad_hit_cap"] == 100
+    report = run_["report"]
+    assert report["efts_pages_ok"] == 1_296 and report["efts_pages_attempted"] == 1_301
     assert report["capped_terms"] == rfx.CAPPED_TERMS  # the lists whole: the visibility rule
-    assert report["empty_terms"] == rfx.EMPTY_TERMS and report["failed_terms"] == rfx.FAILED_TERMS
-    assert report["tail_sweep"] == "ran" and report["narration_needed"] == 1_706
-    assert report["organize_truncated"] is False  # absent on an older run: whole
+    assert report["empty_terms"] == rfx.EMPTY_TERMS
+    assert report["efts_failed_terms"] == rfx.FAILED_TERMS
+    assert report["failed_nets"] == RUN["report"]["failed_nets"]
+    assert report["etf_unread"] == RUN["report"]["etf_unread"]
+    for key in ("efts_unbound_count", "fund_unbound_count", "corpus_no_id_count"):
+        assert report[key] == RUN["report"][key], key
+    assert report["tail_sweep_status"] == "ran" and report["tail_unparsed_count"] == 2
+    assert "tail_unparsed_lines" not in report  # section=report carries them
     counts = reply["counts"]
-    assert counts["placements_total"] == 1_735
-    assert counts["by_status"] == {"placed": 640, "verify": 1_066, "ambiguous": 27, "absent": 2}
-    assert counts["by_source"] == {"edgar": 1_732, "off_universe": 3}
-    assert counts["off_thesis"] == 1_145 and counts["with_candidates"] == 27
-    segments = reply["segments"]
-    assert [s["label"] for s in segments] == [s["label"] for s in RUN["segments"]]
-    assert sum(s["placements_total"] for s in segments) == 1_735
-    for s in segments:
-        rows = [p for p in PLACEMENTS if p["segment"] == s["label"]]
-        assert s["by_status"] == by_status(rows)
-        assert s["off_thesis"] == sum(1 for p in rows if p["off_thesis"])
-    first = reply["placements"][0]
-    assert (
-        first["name"] == PLACEMENTS[0]["name"][:30] and first["ticker"] == PLACEMENTS[0]["ticker"]
+    assert counts["candidates_total"] == 600 and counts["unresolved"] == rfx.RUN_UNRESOLVED
+    assert counts["by_sub_tier"] == rfx.RUN_SUB_TIERS
+    assert counts["off_thesis"] == rfx.RUN_OFF_THESIS
+    assert counts["ungrounded"] == sum(1 for c in BOUND if not c["grounded"])
+    assert counts["no_cik"] == sum(1 for c in BOUND if c["cik"] is None) > 0
+    assert counts["by_source"]["tail_sweep"] == sum(
+        1 for c in ROWS if "tail_sweep" in c["discovery_sources"]
     )
-    assert first["matched_terms"] == PLACEMENTS[0]["matched_terms"][:3]
-    assert first["matched_terms_total"] == len(PLACEMENTS[0]["matched_terms"])
-    assert reply["placements_total"] == 1_735 and reply["next_cursor_for"] == "placements"
-    assert reply["sections"]["placement"] == "t"
+    segments = {s["label"]: s for s in reply["segments"]}
+    assert discovery_view.NO_SEGMENT in segments
+    for label, s in segments.items():
+        rows = [c for c in ROWS if label in (c["proposed_segments"] or [discovery_view.NO_SEGMENT])]
+        assert s["candidates_total"] == len(rows)
+        assert s["off_thesis"] == sum(1 for c in rows if c["off_thesis"])
+    first = reply["candidates"][0]
+    assert first["name"] == ROWS[0]["name"][:30] and first["ticker"] == ROWS[0]["ticker"]
+    assert first["cik"] == ROWS[0]["cik"] and first["sub_tier"] == ROWS[0]["sub_tier"]
+    assert reply["candidates_total"] == 600 and reply["next_cursor_for"] == "candidates"
+    assert reply["sections"] == {
+        "candidate": "t",
+        "unresolved": None,
+        "report": None,
+        "terms": None,
+    }
 
 
-def test_discovery_rows_flag_only_the_exceptions():
-    rows = {p["ticker"]: p for p in walk("get_discovery", "placements", **DISCOVERY)[0]}
-    source = {p["ticker"]: p for p in PLACEMENTS}
-    plain = next(t for t, p in source.items() if p["status"] == "verify" and not p["off_thesis"])
-    assert not {"off_thesis", "source", "candidates"} & set(rows[plain])
-    flagged = next(t for t, p in source.items() if p["off_thesis"] and t in rows)
-    assert rows[flagged]["off_thesis"] is True
-    universe = [r for r in rows.values() if r.get("source") == "off_universe"]
-    assert len(universe) == 3
-    ambiguous = [r for r in rows.values() if r["status"] == "ambiguous"]
-    assert ambiguous and all(r["candidates"] == 2 for r in ambiguous)
-
-
-def test_discovery_default_cursor_walks_all_1735_placements_in_the_runs_order():
-    rows, pages = walk("get_discovery", "placements", **DISCOVERY)
-    assert len(rows) == 1_735 and pages < 60
-    assert [r["name"] for r in rows] == [p["name"][:30] for p in PLACEMENTS]
+def test_discovery_rows_cut_the_terms_and_flag_only_the_exceptions():
+    rows, pages = walk("get_discovery", "candidates", **DISCOVERY)
+    assert len(rows) == 600 and pages < 60
+    assert [r["name"] for r in rows] == [c["name"][:30] for c in ROWS]
+    wide = next(i for i, c in enumerate(BOUND) if len(c["matched_broad_terms"]) > 3)
+    assert len(rows[wide]["matched_broad_terms"]) == 3
+    assert rows[wide]["matched_broad_terms_total"] == len(BOUND[wide]["matched_broad_terms"])
+    plain = next(i for i, c in enumerate(BOUND) if not c["off_thesis"] and c["grounded"])
+    assert not {"off_thesis", "grounded"} & set(rows[plain])
+    assert sum(1 for r in rows if r.get("off_thesis")) == rfx.RUN_OFF_THESIS
+    assert sum(1 for r in rows if r.get("grounded") is False) == sum(
+        1 for c in BOUND if not c["grounded"]
+    )
     later = call("get_discovery", **DISCOVERY, cursor=30)
     assert "segments" not in later and "counts" not in later and "runs" not in later
-    assert later["run"] == {"run_id": rfx.RUN_LATEST_ID}  # a continuation names the run it walks
+    assert later["run"] == {"run_id": rfx.BUILD_RUN_ID}  # a continuation names the run it walks
 
 
 @pytest.mark.parametrize(
-    ("args", "expected"),
+    "args",
     [
-        ({"status": "placed"}, 640),
-        ({"status": "ambiguous"}, 27),
-        ({"segment": "Segment 03"}, None),
-        ({"status": "verify", "segment": "Segment 03"}, None),
+        {"sub_tier": "1a"},
+        {"sub_tier": "3c"},
+        {"segment": "Segment 03"},
+        {"sub_tier": "2a", "segment": "segment 02"},
     ],
 )
-def test_discovery_status_and_segment_narrow_the_placements(args, expected):
-    rows, _ = walk("get_discovery", "placements", **DISCOVERY, **args)
+def test_discovery_sub_tier_and_segment_narrow_the_rows(args):
+    rows, _ = walk("get_discovery", "candidates", **DISCOVERY, **args)
+    label = {"segment 02": "Segment 02"}.get(args.get("segment"), args.get("segment"))
     want = [
-        p
-        for p in PLACEMENTS
-        if p["status"] == args.get("status", p["status"])
-        and p["segment"] == args.get("segment", p["segment"])
+        c
+        for c in BOUND
+        if c["sub_tier"] == args.get("sub_tier", c["sub_tier"])
+        and (label is None or label in c["proposed_segments"])
     ]
-    assert [r["name"] for r in rows] == [p["name"][:30] for p in want]
-    if expected is not None:
-        assert len(rows) == expected
+    assert [r["name"] for r in rows] == [c["name"][:30] for c in want]
+    if "sub_tier" in args and "segment" not in args:
+        assert len(rows) == rfx.RUN_SUB_TIERS[args["sub_tier"]]
     reply = call("get_discovery", **DISCOVERY, **args)
-    assert reply["narrowed"] == args and reply["placements_total"] == len(want)
-    # A9: a slice's first page names the run and counts the slice; the whole report/segments/counts stay behind
-    assert reply["run"] == {"run_id": rfx.RUN_LATEST_ID, "written_at": "2026-11-04T20:00:00+00:00"}
-    assert reply["counts"]["rows_total"] == len(want)
-    assert sum(reply["counts"]["by_status"].values()) == len(want)
+    assert reply["narrowed"] == args and reply["candidates_total"] == len(want)
+    # a slice's first page names the run and counts the slice; the whole report and segments stay behind
+    assert reply["run"] == {"run_id": rfx.BUILD_RUN_ID, "written_at": RUN["written_at"]}
+    assert reply["counts"]["candidates_total"] == len(want)
+    assert sum(reply["counts"]["by_sub_tier"].values()) == len(want)
     assert "segments" not in reply and "report" not in reply["run"]
     assert "section=report" in reply["more"]
 
 
-def test_discovery_the_ambiguous_status_fits_one_page_and_the_section_lists_all_27_with_candidates():
-    reply = call("get_discovery", **DISCOVERY, status="ambiguous")
-    assert len(reply["placements"]) == 27 and reply["next_cursor"] is None
-    rows, _ = walk("get_discovery", "placements", **DISCOVERY, section="ambiguous")
-    assert len(rows) == 27
-    source = [p for p in PLACEMENTS if p["candidates"]]
-    assert [r["name"] for r in rows] == [p["name"] for p in source]
-    for row, p in zip(rows, source, strict=True):
-        assert row["candidates"] == [
-            {k: c[k] for k in ("security_id", "ticker", "name", "cik")} for c in p["candidates"]
-        ]
+def test_discovery_unresolved_section_lists_every_unbound_name_with_its_line():
+    rows, _ = walk("get_discovery", "unresolved", **DISCOVERY, section="unresolved")
+    source = [c for c in ROWS if c["state"] == "unresolved"]
+    assert len(rows) == rfx.RUN_UNRESOLVED == len(source)
+    assert [r["name"] for r in rows] == [c["name"] for c in source]
+    for row, c in zip(rows, source, strict=True):
+        assert row["tail_sweep_line"] == c["tail_sweep_line"]
+        assert row["tail_sweep_role"] == c["tail_sweep_role"]
+        assert row["discovery_sources"] == ["tail_sweep"]
 
 
-def test_discovery_placement_section_reads_one_in_full_by_ticker_or_name():
-    target = next(p for p in PLACEMENTS if p["status"] == "placed" and len(p["matched_terms"]) > 5)
-    by_ticker = call("get_discovery", **DISCOVERY, section="placement", t=target["ticker"].lower())
-    (got,) = by_ticker["placements"]
-    assert got["prose"] == target["prose"] and got["matched_terms"] == target["matched_terms"]
-    assert got["security_id"] == target["security_id"] and got["discovery_source"] == "edgar"
-    for key in ("sector", "exchange", "listing_status", "category", "origin", "business_type"):
+def test_discovery_candidate_section_reads_one_row_in_full_by_ticker_name_or_cik():
+    target = next(c for c in BOUND if c["off_thesis"] and c["est_purity_pct"] is not None)
+    by_ticker = call("get_discovery", **DISCOVERY, section="candidate", t=target["ticker"].lower())
+    (got,) = by_ticker["candidates"]
+    for key in (
+        "security_id",
+        "cik",
+        "sub_tier",
+        "matched_terms",
+        "matched_signal_terms",
+        "matched_broad_terms",
+        "sample_filings",
+        "off_thesis_reason",
+        "est_purity_pct",
+        "est_purity_source_url",
+    ):
         assert got[key] == target[key], key
-    nameless = next(p for p in PLACEMENTS if p["ticker"] is None and p["candidates"])
-    by_name = call("get_discovery", **DISCOVERY, section="placement", t=nameless["name"].upper())
-    assert by_name["placements"][0]["name"] == nameless["name"]
-    assert by_name["placements"][0]["candidates"] == [
-        {k: c[k] for k in ("security_id", "ticker", "name", "cik")} for c in nameless["candidates"]
-    ]
+    assert got["quote"] == target["quote"] and got["fit_summary"] == target["fit_summary"]
+    by_name = call("get_discovery", **DISCOVERY, section="candidate", t=target["name"].upper())
+    assert by_name["candidates"][0]["ticker"] == target["ticker"]
+    by_cik = call("get_discovery", **DISCOVERY, section="candidate", t=target["cik"].lstrip("0"))
+    assert by_cik["candidates"][0]["ticker"] == target["ticker"]
+    unresolved = next(c for c in ROWS if c["state"] == "unresolved" and c["ticker"] is None)
+    nameless = call("get_discovery", **DISCOVERY, section="candidate", t=unresolved["name"])
+    assert nameless["candidates"][0]["tail_sweep_line"] == unresolved["tail_sweep_line"]
 
 
-def test_discovery_report_section_counts_the_placements_behind_each_flagged_term():
+def test_discovery_report_section_carries_the_unread_lines_and_the_rows_behind_each_flagged_term():
     reply = call("get_discovery", **DISCOVERY, section="report")
-    assert (
-        reply["report"]["capped_terms"] == rfx.CAPPED_TERMS and reply["report"]["scope"] == "full"
-    )
+    report = reply["report"]
+    assert report["capped_terms"] == rfx.CAPPED_TERMS
+    assert report["tail_unparsed_lines"] == RUN["report"]["tail_unparsed_lines"]
     hits = reply["term_hits"]
     for kind, terms in (
         ("capped", rfx.CAPPED_TERMS),
@@ -543,12 +564,12 @@ def test_discovery_report_section_counts_the_placements_behind_each_flagged_term
     ):
         assert [h["term"] for h in hits[kind]] == terms
         for h in hits[kind]:
-            assert h["placements"] == sum(1 for p in PLACEMENTS if h["term"] in p["matched_terms"])
-    assert all(h["placements"] == 0 for h in hits["empty"] + hits["failed"])
+            assert h["candidates"] == sum(1 for c in ROWS if h["term"] in c["matched_terms"])
+    assert all(h["candidates"] == 0 for h in hits["empty"] + hits["failed"])
 
 
-def test_discovery_terms_section_joins_the_term_set_with_the_run_and_keeps_zero_hit_terms():
-    api = FakeApi(details={rfx.THESIS_ID: rfx.thesis_with_terms()})
+def test_discovery_terms_section_lists_the_runs_own_term_set_and_keeps_zero_hit_terms():
+    api = FakeApi()
 
     async def body(session):
         return await session.call_tool("get_discovery", {**DISCOVERY, "section": "terms"})
@@ -563,23 +584,14 @@ def test_discovery_terms_section_joins_the_term_set_with_the_run_and_keeps_zero_
     assert terms[0]["tier"] == "signal" and terms[20]["tier"] == "broad"
     assert terms[0]["authored_by"] == "operator_set" and terms[20]["source"] == "keyword_gen"
     for entry in terms:
-        assert entry["placements"] == sum(
-            1 for p in PLACEMENTS if entry["term"] in p["matched_terms"]
-        )
+        assert entry["candidates"] == sum(1 for c in ROWS if entry["term"] in c["matched_terms"])
     flags = {t["term"]: {k for k in ("capped", "empty", "failed") if t.get(k)} for t in terms}
     assert flags["term-02"] == {"capped"} and flags["term-27"] == {"empty"}
     assert flags["term-31"] == {"failed"} and flags["term-01"] == set()
-    zero = [t for t in terms if t["placements"] == 0]
+    zero = [t for t in terms if t["candidates"] == 0]
     assert {t["term"] for t in zero} == {"term-27", "term-28", "term-31"}  # listed, never dropped
-    reads = [r[1] for r in api.requests]
-    assert f"/theses/{rfx.THESIS_ID}" in reads  # the thesis is read only for this section
-    other = FakeApi()
-
-    async def plain(session):
-        return await session.call_tool("get_discovery", DISCOVERY)
-
-    run(other, plain)
-    assert f"/theses/{rfx.THESIS_ID}" not in [r[1] for r in other.requests]
+    # the run carries its own term set: the card is never re-read
+    assert f"/theses/{rfx.THESIS_ID}" not in [r[1] for r in api.requests]
 
 
 def test_discovery_a_card_with_no_saved_run_answers_with_a_note_not_an_error():
@@ -591,40 +603,57 @@ def test_discovery_a_card_with_no_saved_run_answers_with_a_note_not_an_error():
     result = run(api, body)
     assert not result.is_error
     reply = result.structured_content
-    assert reply["runs"] == [] and reply["note"] == "no saved draft run for this card"
-    assert "run" not in reply and "placements" not in reply and reply["next_cursor"] is None
+    assert reply["runs"] == [] and reply["note"] == discovery_view.NO_RUN_NOTE
+    assert "run" not in reply and "candidates" not in reply and reply["next_cursor"] is None
+    assert "legacy_runs" not in reply
     assert not [r for r in api.requests if "/runs/" in r[1]]
-    again = call("get_discovery", thesis=rfx.SECOND_THESIS_ID, section="ambiguous")
-    assert again["note"] == "no saved draft run for this card" and again["runs"] == []
+    again = call("get_discovery", thesis=rfx.SECOND_THESIS_ID, section="unresolved")
+    assert again["note"] == discovery_view.NO_RUN_NOTE and again["runs"] == []
 
 
-def test_discovery_a_disabled_run_loader_passes_the_apis_detail_and_an_unknown_run_names_the_known_ones():
-    err = failure("get_discovery", FakeApi(runs_disabled=True), **DISCOVERY)
-    assert err["code"] == "api_rejected" and err["message"] == "run loader is disabled"
+def test_discovery_a_card_with_only_legacy_runs_says_so_and_reads_none():
+    legacy_only = [r for r in rfx.build_runs() if r["format"] == "v1"]
+    api = FakeApi(build_runs=legacy_only)
+
+    async def body(session):
+        return await session.call_tool("get_discovery", DISCOVERY)
+
+    result = run(api, body)
+    assert not result.is_error
+    reply = result.structured_content
+    assert reply["runs"] == [] and reply["legacy_runs"] == 1
+    assert reply["note"] == discovery_view.LEGACY_ONLY_NOTE
+    assert not [r for r in api.requests if "/runs/" in r[1]]
+
+
+def test_discovery_refuses_an_unknown_or_legacy_run_naming_the_build_studio_ones():
     api = FakeApi()
     err = failure("get_discovery", api, **DISCOVERY, run="2026-01-01T00-00-00_nope")
     assert err["code"] == "invalid_arguments"
     assert err["message"] == (
-        f"Unknown run 2026-01-01T00-00-00_nope; this card's runs are: "
-        f"{rfx.RUN_LATEST_ID}, {rfx.RUN_SMALL_ID}."
+        "Unknown run 2026-01-01T00-00-00_nope; this card's Build Studio runs are: "
+        f"{rfx.BUILD_RUN_ID}, {rfx.BUILD_RUN_SMALL_ID}."
     )
     assert not [r for r in api.requests if "/runs/" in r[1]]  # refused before any run request
-    small = call("get_discovery", **DISCOVERY, run=rfx.RUN_SMALL_ID)
-    assert small["run"]["run_id"] == rfx.RUN_SMALL_ID
-    assert small["counts"]["placements_total"] == 203 and len(small["segments"]) == 4
+    err = failure("get_discovery", **DISCOVERY, run=rfx.LEGACY_RUN_ID)
+    assert err["code"] == "invalid_arguments" and "legacy Workbench draft" in err["message"]
+    small = call("get_discovery", **DISCOVERY, run=rfx.BUILD_RUN_SMALL_ID)
+    assert small["run"]["run_id"] == rfx.BUILD_RUN_SMALL_ID
+    assert small["run"]["scope_segment"] == "Segment 01"
+    assert small["counts"]["candidates_total"] == 42 and small["counts"]["unresolved"] == 0
 
 
 @pytest.mark.parametrize(
     ("args", "expect"),
     [
-        ({"status": "pending"}, "status must be one of: placed, verify, ambiguous, absent."),
+        ({"sub_tier": "9z"}, "sub_tier must be one of: 1a, 1b, 2a, 2b, 3a, 3b, 3c."),
         (
-            {"section": "placement"},
-            "section=placement of `get_discovery` needs t (a ticker, or a name",
+            {"section": "candidate"},
+            "section=candidate of `get_discovery` needs t (a row's ticker, name or CIK).",
         ),
         (
             {"section": "nope"},
-            "Unknown section 'nope'; `get_discovery` has: placement, ambiguous, report, terms.",
+            "Unknown section 'nope'; `get_discovery` has: candidate, unresolved, report, terms.",
         ),
     ],
 )
@@ -636,10 +665,10 @@ def test_discovery_rejections_name_the_rule_before_any_request(args, expect):
     assert api.requests == [], api.requests
 
 
-def test_discovery_an_unknown_segment_or_placement_is_invalid_arguments_naming_the_labels():
+def test_discovery_an_unknown_link_or_row_is_invalid_arguments_naming_the_labels():
     err = failure("get_discovery", **DISCOVERY, segment="Segment 99")
     assert err["code"] == "invalid_arguments" and "Segment 01" in err["message"]
-    err = failure("get_discovery", **DISCOVERY, section="placement", t="NOPE")
+    err = failure("get_discovery", **DISCOVERY, section="candidate", t="NOPE")
     assert err["code"] == "invalid_arguments" and "NOPE" in err["message"]
     assert failure("get_discovery", thesis="no such card")["code"] == "unknown_thesis"
 
@@ -923,15 +952,12 @@ def _key_checks():
         (tr.VALUES_BODY_KEYS, "app.routers.platform_values", "UserThesisValuesOut"),
         (tr.VALUES_MEMBER_KEYS, "app.routers.platform_values", "UserCompanyValuesOut"),
         (tr.VALUE_KEYS, "app.routers.platform_values", "UserValueOut"),
-        (ds.RUN_KEYS, schemas, "SavedRunSummary"),
-        (ds.PLACEMENT_KEYS, "workbench.chain_draft", "ResolvedPlacement"),
-        (ds.CANDIDATE_KEYS, "workbench.chain_draft", "SecurityCandidate"),
-        (ds.SEGMENT_KEYS, "workbench.chain_draft", "ResolvedSegment"),
-        (ds.REPORT_KEYS, schemas, "DraftReportOut"),
-        (ds.COVERAGE_KEYS, schemas, "DraftCoverageOut"),
-        (ds.BODY_KEYS, schemas, "ChainDraftOut"),
-        (ds.TERM_KEYS, "domain.thesis", "TermSetEntry"),
-        (ds.THESIS_KEYS, schemas, "ThesisDetail"),
+        (ds.RUN_KEYS, bs_router, "BuildSavedRunOut"),
+        (ds.DETAIL_KEYS, bs_router, "BuildSavedRunDetailOut"),
+        (ds.CANDIDATE_KEYS, bs_router, "BuildRunCandidateOut"),
+        (ds.UNRESOLVED_KEYS, bs_router, "BuildRunCandidateOut"),
+        (ds.FULL_REPORT_KEYS, "workbench.discovery_v2", "MultiNetRunReport"),
+        (ds.TERM_KEYS, bs_router, "BuildRunTermOut"),
         (ex.FACT_KEYS, "domain.extraction", "ExtractedFact"),
         (ex.PASSAGE_KEYS, "domain.extraction", "LocatedPassage"),
         (ex.BODY_KEYS, "domain.extraction", "ExtractionResult"),
@@ -1032,8 +1058,8 @@ def test_triage_a8_the_t_need_wording_is_the_tools_own():
     assert err["message"] == (
         "section=member of `get_triage` needs t (a member's ticker from the default reply)."
     )
-    err = failure("get_discovery", thesis=rfx.THESIS_ID, section="placement")
-    assert "t (a ticker, or a name for a placement without one)" in err["message"]
+    err = failure("get_discovery", thesis=rfx.THESIS_ID, section="candidate")
+    assert "t (a row's ticker, name or CIK)" in err["message"]
 
 
 def test_a5_the_extract_description_copies_the_domain_burn_sign_sentence():

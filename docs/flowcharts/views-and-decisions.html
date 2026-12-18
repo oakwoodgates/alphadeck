@@ -13,13 +13,13 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-18",
-    fingerprint: "f45219f0c2c58181",
+    fingerprint: "ea852c33f060406c",
     files: {
       "backend/agent_tools/budget.py": "a6ad9ed6edba",
       "backend/agent_tools/client.py": "a99213fd069d",
       "backend/agent_tools/hosted.py": "278e6300ff5f",
       "backend/agent_tools/principal.py": "1b6ae8c392ec",
-      "backend/agent_tools/server.py": "f05d11a99b75",
+      "backend/agent_tools/server.py": "9ed4cc6b5a89",
       "backend/agent_tools/window.py": "838964cc5716",
       "backend/app/auth.py": "48792ed50fcb",
       "backend/app/call_cache.py": "e722dbd66a86",
@@ -382,7 +382,7 @@ window.FLOWCHART_DATA = {
     {
       id: "MCP_GET", stage: "S5", kind: "process", x: 1020, y: 1990, w: 440, h: 100,
       kicker: "GET ONLY · THE CALLER'S OWN BEARER", title: "Read the Same Routes", sub: "ApiClient · in-process ASGI (hosted)",
-      summary: "Each tool GETs the routes the screens read (`/theses` with the record, `/theses/{id}/call`, display signals, data flags, decisions, Ticker Lookup, a dashboard, Workbench and Admin readouts) with the caller's bearer, so every read passes the same gate and workspace. No redirects, no proxy, one timeout.",
+      summary: "Each tool GETs the routes the screens read (`/theses` with the record, `/theses/{id}/call`, display signals, data flags, decisions, Ticker Lookup, a dashboard, Workbench, Build Studio and Admin readouts) with the caller's bearer, so every read passes the same gate and workspace. No redirects, no proxy, one timeout.",
       details: [
         "`get_extract` reads `GET /workbench/securities/{id}/extract`, which spends one extract allowance unit for a plain user."
       ],

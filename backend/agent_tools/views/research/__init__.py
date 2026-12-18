@@ -13,13 +13,6 @@ from . import build_studio, discovery, extract, onboarding, playbooks, triage
 __all__ = ["CONTRACTS"]
 
 
-def _status_rule(value: object) -> str | None:
-    """The rule text when ``status`` is not one of the four placement statuses."""
-    if value in discovery.STATUSES:
-        return None
-    return f"status must be one of: {', '.join(discovery.STATUSES)}."
-
-
 def _sub_tier_rule(value: object) -> str | None:
     """The rule text when ``sub_tier`` is not one of the seven Build Studio inbox sub-tiers."""
     return None if value in build_studio.SUB_TIERS else build_studio.SUB_TIER_RULE
@@ -30,14 +23,14 @@ def _state_rule(value: object) -> str | None:
     return None if value in build_studio.STATES else build_studio.STATE_RULE
 
 
-# the placements narrowed to one status: applied by the view, never sent to the API
-STATUS = Setting(
-    "status",
+# a saved run's rows narrowed to one sub-tier: applied by the view, never sent to the API
+RUN_SUB_TIER = Setting(
+    "sub_tier",
     "string",
-    discovery.STATUSES,
+    discovery.SUB_TIERS,
     None,
-    "narrows the default reply's placements",
-    _status_rule,
+    "narrows the default reply's run rows to one sub-tier",
+    _sub_tier_rule,
 )
 SUB_TIER = Setting(
     "sub_tier",
@@ -78,7 +71,8 @@ CONTRACTS: dict[str, Contract] = {
             False,
             discovery.SECTIONS,
             ("run", "segment", "t"),
-            (STATUS,),
+            (RUN_SUB_TIER,),
+            needs_text={"t": "t (a row's ticker, name or CIK)"},
         ),
         _contract("get_extract", False, extract.SECTIONS, ("thesis", "fact")),
         _contract("get_onboarding", False, onboarding.SECTIONS),

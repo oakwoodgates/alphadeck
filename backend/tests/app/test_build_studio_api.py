@@ -1173,6 +1173,27 @@ def test_saved_runs_history_and_load_v1_and_v2_preserves_decided_rows(
     assert runs[1]["term_count"] == 2
     v2_run_id = runs[0]["run_id"]
 
+    # 3b. GET /build/theses/{tid}/runs/{run_id} reads the v2 run in full; a v1 run, an unknown id, a traversal and
+    #     another workspace are 404
+    r_run = env["a"].get(f"/build/theses/{tid}/runs/{v2_run_id}")
+    assert r_run.status_code == 200, r_run.text
+    detail = r_run.json()
+    assert detail["run_id"] == v2_run_id and detail["scope_segment"] is None
+    assert {t["term"] for t in detail["term_set"]} >= {"psilocybin"}
+    assert detail["signal_hit_cap"] is not None and detail["broad_hit_cap"] is not None
+    rows = {c["ticker"]: c for c in detail["candidates"]}
+    assert set(rows) == {"MNMD", "NOIS"} and len(detail["candidates"]) == runs[0]["candidate_count"]
+    assert rows["MNMD"]["cik"] == "0001813814" and rows["MNMD"]["state"] == "inbox"
+    assert rows["MNMD"]["sub_tier"] in ("1a", "1b", "2a", "2b", "3a", "3b", "3c")
+    assert rows["MNMD"]["matched_terms"] == ["psilocybin"]
+    report = detail["report"]
+    assert report["tier1_count"] + report["tier2_count"] + report["tier3_count"] == 2
+    assert report["unresolved_count"] == 0 and report["tail_sweep_status"] == "skipped"
+    assert env["a"].get(f"/build/theses/{tid}/runs/{v1_run_id}").status_code == 404
+    assert env["a"].get(f"/build/theses/{tid}/runs/nonexistent").status_code == 404
+    assert env["a"].get(f"/build/theses/{tid}/runs/..%2Fsecret").status_code == 404
+    assert env["b"].get(f"/build/theses/{tid}/runs/{v2_run_id}").status_code == 404
+
     # Exclude NOIS so we verify excluded (human-decided) rows are NEVER touched by replace_inbox.
     studio_before = env["a"].get(f"/build/theses/{tid}/studio").json()
     nois_id = next(c["id"] for c in studio_before["candidates"] if c["ticker"] == "NOIS")

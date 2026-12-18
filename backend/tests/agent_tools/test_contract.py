@@ -205,4 +205,4 @@ def test_a8_a_contract_with_needs_text_names_it_and_one_without_falls_back_to_th
     by_name = {c.name: c for c in CONTRACTS}
     assert by_name["get_triage"].needs_text["t"] == "t (a member's ticker from the default reply)"
     assert by_name["get_splits"].needs_text["t"] == "t (a ticker on the split list)"
-    assert "get_discovery" in by_name and not by_name["get_discovery"].needs_text
+    assert by_name["get_discovery"].needs_text["t"] == "t (a row's ticker, name or CIK)"

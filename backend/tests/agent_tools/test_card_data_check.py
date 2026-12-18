@@ -1,6 +1,6 @@
 """The ``card-data-check`` prompt's call plan on the 79-member card (V2 W5d: was ``ratify-queue``), run through the
 in-process MCP SDK client against a fake API: ``get_triage`` once, ``get_thesis`` once and
-``get_discovery(section="ambiguous")`` because the card has a saved run. At most 3 calls and 24,000 characters in all,
+``get_build_studio(state="unresolved")`` for the names discovery could not bind. At most 3 calls and 24,000 characters in all,
 on the synthetic card; ``get_extract`` is never called (it spends). No prompt tells anyone to ratify a share count or
 a cash value: those are shared values, set by the platform and the steward; a user flags one on the card's Build tab.
 """
@@ -40,12 +40,12 @@ def test_the_card_data_check_call_plan_costs_at_most_three_calls_and_24000_chara
 
         triage = await read("get_triage", thesis=rfx.THESIS_ID, asof=rfx.ASOF)  # 1
         thesis = await read("get_thesis", thesis=rfx.THESIS_ID)  # 2
-        ambiguous = await read(  # 3: the card has a saved run
-            "get_discovery", thesis=rfx.THESIS_ID, section="ambiguous"
+        unresolved = await read(  # 3: the Inbox's unresolved names
+            "get_build_studio", thesis=rfx.THESIS_ID, asof=rfx.ASOF, state="unresolved"
         )
-        return prompt.messages[0].content.text, triage, thesis, ambiguous
+        return prompt.messages[0].content.text, triage, thesis, unresolved
 
-    prompt, triage, thesis, ambiguous = run_in_process(api, steps)
+    prompt, triage, thesis, unresolved = run_in_process(api, steps)
     assert rfx.THESIS_ID in prompt and rfx.ASOF in prompt and "{{" not in prompt
     assert len(prompt) <= 2_000
     assert len(spent) <= MAX_CALLS, spent
@@ -58,7 +58,7 @@ def test_the_card_data_check_call_plan_costs_at_most_three_calls_and_24000_chara
         "chars",
         spent,
     )
-    assert [tool for tool, _ in spent] == ["get_triage", "get_thesis", "get_discovery"]
+    assert [tool for tool, _ in spent] == ["get_triage", "get_thesis", "get_build_studio"]
     assert all(chars <= 8_000 for _, chars in spent)
     # what the report needs is in those three reads
     assert triage["counts"]["awaiting_members"] == len(rfx.AWAITING_SHARES | rfx.NOT_EXTRACTED_CASH)
@@ -70,7 +70,8 @@ def test_the_card_data_check_call_plan_costs_at_most_three_calls_and_24000_chara
         m["authored_by"] == "system_drafted" for s in thesis["segments"] for m in s["members"]
     )
     assert "exclusions_count" in thesis
-    assert ambiguous["placements_total"] == 27 and ambiguous["placements"][0]["candidates"]
+    assert unresolved["candidates_total"] == 2
+    assert all(c["state"] == "unresolved" for c in unresolved["candidates"])
     # the extract spends and is never part of the plan
     assert not [r for r in api.requests if r[1].endswith("/extract")]
 
