@@ -40,7 +40,7 @@ CANDIDATE_KEYS = (
     "security_id",
     "cik",
     "ticker",
-    "name",
+    "company_name",
     "state",
     "triage_tier",
     "sub_tier",
@@ -66,9 +66,18 @@ CANDIDATE_KEYS = (
     "est_purity_source_url",
     "est_purity_basis",
     "tail_sweep_role",
+    "tail_sweep_listing",
     "tail_sweep_line",
 )
-UNRESOLVED_KEYS = ("name", "ticker", "discovery_sources", "tail_sweep_role", "tail_sweep_line")
+# the tail sweep's role and listing for the name; the raw line only when discovery could not read it
+UNRESOLVED_KEYS = (
+    "company_name",
+    "ticker",
+    "discovery_sources",
+    "tail_sweep_role",
+    "tail_sweep_listing",
+    "tail_sweep_line",
+)
 # the report as the default reply carries it: every count and list but the unread tail-sweep lines (section=report)
 REPORT_KEYS = (
     "tier1_count",
@@ -176,10 +185,10 @@ def _terms_cut(out: dict[str, Any], key: str, terms: list[str]) -> None:
 
 
 def _row(c: dict[str, Any]) -> dict[str, Any]:
-    name = c.get("name")
+    name = c.get("company_name")
     out: dict[str, Any] = {
         "ticker": c.get("ticker"),
-        "name": name[:NAME_CUT] if isinstance(name, str) else name,
+        "company_name": name[:NAME_CUT] if isinstance(name, str) else name,
         "cik": c.get("cik"),
         "state": c.get("state"),
         "sub_tier": c.get("sub_tier"),
@@ -225,7 +234,7 @@ def _unresolved(c: dict[str, Any]) -> dict[str, Any]:
 
 def _matches(c: dict[str, Any], wanted: str) -> bool:
     """``wanted`` (casefolded) is the row's ticker or name, or its CIK with or without the leading zeros."""
-    if wanted in ((c.get("ticker") or "").casefold(), (c.get("name") or "").casefold()):
+    if wanted in ((c.get("ticker") or "").casefold(), (c.get("company_name") or "").casefold()):
         return True
     cik = (c.get("cik") or "").lstrip("0")
     return wanted.isdigit() and cik != "" and cik == wanted.lstrip("0")

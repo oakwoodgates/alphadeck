@@ -1028,6 +1028,90 @@ def test_spac_da_badge_retroactively_applied_on_read_for_existing_rows(env):
     assert spac["sub_tier"] == "2a"
 
 
+def test_a_saved_run_written_by_the_real_writer_reads_back_whole(env, draft_runs_dir):
+    """The run detail route reads the file ``write_build_discovery_run_log`` writes, in the shape discovery hands
+    it (``CandidateUpsert`` dumps plus ``cik``, a ``MultiNetRunReport``), so the reader cannot drift from the
+    writer."""
+    from repositories.candidate_repo import CandidateUpsert
+    from workbench import discovery_v2, draft_run_log
+
+    tid = _commit_sample_card(env)
+    thesis = thesis_repo.get(env["db"], tid, workspace=env["w_a"])
+    bound = CandidateUpsert(
+        security_id=env["s_core"],
+        ticker="CMPS",
+        company_name="Compass Pathways plc",
+        triage_tier=1,
+        proposed_segments=["Clinical Developers"],
+        discovery_sources=["corpus_fts", "efts"],
+        matched_terms=["psilocybin", "psychedelic therapy"],
+        operating_hits=3,
+        evidence_json={
+            "badges": [],
+            "sub_tier": "1a",
+            "matched_signal_terms": ["psilocybin"],
+            "matched_broad_terms": ["psychedelic therapy"],
+            "grounded": True,
+            "sample_filings": [
+                {"form": "10-K", "filed": "2026-03-01", "accession": "0001816590-26-000010"}
+            ],
+            "quote": "A clinical psilocybin program.",
+        },
+        fit_summary="Runs a psilocybin trial.",
+        est_purity_source_ref="0001816590-26-000010",
+    )
+    unbound = CandidateUpsert(
+        company_name="Private Psychedelic Co",
+        state="unresolved",
+        discovery_sources=["tail_sweep"],
+        evidence_json={
+            "tail_sweep_role": "private developer",
+            "tail_sweep_listing": "no ticker",
+            "tail_sweep_line": "- Private Psychedelic Co, private developer",
+        },
+    )
+    report = discovery_v2.MultiNetRunReport(
+        tier1_count=1,
+        unresolved_count=1,
+        capped_terms=["psychedelic therapy"],
+        efts_unbound_count=2,
+        failed_nets=["the fund radar search failed"],
+        tail_sweep_status="ran",
+    )
+    path = draft_run_log.write_build_discovery_run_log(
+        thesis,
+        job_id="writer01",
+        terms=thesis.term_set,
+        candidates=[
+            {**bound.model_dump(mode="json"), "cik": "0001816590"},
+            {**unbound.model_dump(mode="json"), "cik": None},
+        ],
+        report=report,
+        base_dir=draft_runs_dir,
+    )
+    assert path is not None
+    r = env["a"].get(f"/build/theses/{tid}/runs/{path.stem}")
+    assert r.status_code == 200, r.text
+    detail = r.json()
+    assert detail["report"] == report.model_dump(mode="json")
+    assert {t["term"] for t in detail["term_set"]} == {e.term for e in thesis.term_set}
+    assert detail["signal_hit_cap"] == get_settings().discovery_hit_cap
+    got, unres = detail["candidates"]
+    assert got["company_name"] == "Compass Pathways plc" and got["cik"] == "0001816590"
+    assert got["sub_tier"] == "1a" and got["grounded"] is True
+    assert got["matched_signal_terms"] == ["psilocybin"]
+    assert got["matched_broad_terms"] == ["psychedelic therapy"]
+    assert got["quote"] == "A clinical psilocybin program."
+    assert got["sample_filings"][0]["url"] and got["est_purity_source_url"]
+    assert got["off_thesis_reason"] is None  # stored as "": no empty text on the wire
+    assert unres["company_name"] == "Private Psychedelic Co" and unres["state"] == "unresolved"
+    assert unres["sub_tier"] is None and unres["cik"] is None
+    assert unres["tail_sweep_role"] == "private developer"
+    assert unres["tail_sweep_listing"] == "no ticker"
+    assert unres["tail_sweep_line"] == "- Private Psychedelic Co, private developer"
+    assert env["b"].get(f"/build/theses/{tid}/runs/{path.stem}").status_code == 404
+
+
 def test_saved_runs_history_and_load_v1_and_v2_preserves_decided_rows(
     env, draft_runs_dir, monkeypatch
 ):
@@ -1184,6 +1268,7 @@ def test_saved_runs_history_and_load_v1_and_v2_preserves_decided_rows(
     rows = {c["ticker"]: c for c in detail["candidates"]}
     assert set(rows) == {"MNMD", "NOIS"} and len(detail["candidates"]) == runs[0]["candidate_count"]
     assert rows["MNMD"]["cik"] == "0001813814" and rows["MNMD"]["state"] == "inbox"
+    assert all(c["company_name"] for c in detail["candidates"])
     assert rows["MNMD"]["sub_tier"] in ("1a", "1b", "2a", "2b", "3a", "3b", "3c")
     assert rows["MNMD"]["matched_terms"] == ["psilocybin"]
     report = detail["report"]

@@ -629,14 +629,14 @@ class BuildRunTermOut(BaseModel):
 
 
 class BuildRunCandidateOut(BaseModel):
-    """One row a saved Build Studio run found, as the run recorded it; the Inbox may have moved it since.
-    ``sub_tier`` is ``None`` on an unresolved row; ``cik`` is ``None`` on an unresolved row and on a run
-    written before rows carried it."""
+    """One row of a saved Build Studio run as recorded; the Inbox may have moved it since. ``sub_tier`` and
+    ``cik`` are ``None`` on an unresolved row (``cik`` also on older runs); ``quote`` only on a business-text
+    hit; ``tail_sweep_line`` only on a tail-sweep line discovery could not read."""
 
     security_id: UUID | None = None
     cik: str | None = None
     ticker: str | None = None
-    name: str
+    company_name: str
     state: str
     triage_tier: int
     sub_tier: str | None = None
@@ -662,6 +662,7 @@ class BuildRunCandidateOut(BaseModel):
     est_purity_source_url: HttpUrlOut = None
     est_purity_basis: str | None = None
     tail_sweep_role: str | None = None
+    tail_sweep_listing: str | None = None
     tail_sweep_line: str | None = None
 
 
@@ -2867,8 +2868,13 @@ def list_saved_runs(
 SAVED_RUN_UNREADABLE = "This saved run could not be read in the current format."
 
 
+def _text_or_none(value: Any) -> str | None:
+    return value if isinstance(value, str) and value.strip() else None
+
+
 def _run_candidate(raw: dict[str, Any]) -> BuildRunCandidateOut:
-    """A stored run row as the wire row: the evidence keys a reviewer reads are lifted to fields."""
+    """A stored run row (a ``CandidateUpsert`` dump plus ``cik``) as the wire row: the evidence keys a reviewer
+    reads are lifted to fields, and an empty stored text is ``None``."""
     ev = raw.get("evidence_json") if isinstance(raw.get("evidence_json"), dict) else {}
     cik = raw.get("cik") if isinstance(raw.get("cik"), str) else None
     filings = [
@@ -2886,7 +2892,7 @@ def _run_candidate(raw: dict[str, Any]) -> BuildRunCandidateOut:
         security_id=raw.get("security_id"),
         cik=cik,
         ticker=raw.get("ticker"),
-        name=str(raw.get("name") or ""),
+        company_name=str(raw.get("company_name") or ""),
         state=str(raw.get("state") or "inbox"),
         triage_tier=raw.get("triage_tier") if isinstance(raw.get("triage_tier"), int) else 2,
         sub_tier=sub_tier if isinstance(sub_tier, str) else None,
@@ -2903,16 +2909,17 @@ def _run_candidate(raw: dict[str, Any]) -> BuildRunCandidateOut:
         latest_filing_date=raw.get("latest_filing_date"),
         latest_form=raw.get("latest_form"),
         sample_filings=filings,
-        quote=ev.get("quote") if isinstance(ev.get("quote"), str) else None,
-        fit_summary=raw.get("fit_summary"),
+        quote=_text_or_none(ev.get("quote")),
+        fit_summary=_text_or_none(raw.get("fit_summary")),
         off_thesis=bool(raw.get("off_thesis")),
-        off_thesis_reason=raw.get("off_thesis_reason"),
+        off_thesis_reason=_text_or_none(raw.get("off_thesis_reason")),
         est_purity_pct=raw.get("est_purity_pct"),
         est_purity_segment=raw.get("est_purity_segment"),
         est_purity_source_url=source_url(raw.get("est_purity_source_ref"), cik),
         est_purity_basis=raw.get("est_purity_basis"),
-        tail_sweep_role=ev.get("tail_sweep_role"),
-        tail_sweep_line=ev.get("tail_sweep_line"),
+        tail_sweep_role=_text_or_none(ev.get("tail_sweep_role")),
+        tail_sweep_listing=_text_or_none(ev.get("tail_sweep_listing")),
+        tail_sweep_line=_text_or_none(ev.get("tail_sweep_line")),
     )
 
 

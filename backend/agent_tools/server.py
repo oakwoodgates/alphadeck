@@ -438,6 +438,18 @@ class AlphaDeckServer(MCPServer):
         if name in SCOPES and not _held(name, current_principal()):
             # the message never describes the tool: a caller without the scope learns only that it needs it
             return _failure_result(ToolFailure("forbidden", "This tool needs the steward scope."))
+        # an argument the tool does not declare is refused, never dropped: a dropped narrowing answers unnarrowed.
+        # asof is the one exception: an undated tool answers ``asof: null``, which says the date was not used
+        schema = self._tool_input_schema(name) or {}
+        declared = list((schema.get("properties") or {}).keys())
+        unknown = [k for k in arguments or {} if k not in declared and k != "asof"]
+        if schema and unknown:
+            takes = ", ".join(declared) or "no arguments"
+            return _failure_result(
+                ToolFailure(
+                    "invalid_arguments", f"`{name}` does not take {unknown[0]}; it takes {takes}."
+                )
+            )
         try:
             result = await super().call_tool(name, arguments, context)
         except UnexpectedToolError as exc:
@@ -1029,7 +1041,7 @@ def build_server(
         "run's order, each with its CIK. The tiers and off-thesis are recommendations, never deletions (recall "
         "is sacred), and a row's state in the Inbox may have moved since the run. sub_tier and segment narrow "
         "the rows; section=candidate (needs t, a ticker, name or CIK) reads one row in full, unresolved lists "
-        "the names found but not bound to a company with the line each came from, report adds the rows behind "
+        "the names found but not bound to a company with the role the tail sweep gave each, report adds the rows behind "
         "each capped, empty and failed term, terms lists the run's own term set with each term's rows. A legacy "
         "Workbench draft run is counted, never read; a card with no Build Studio run answers with a note. An "
         "unknown run id is refused with the card's run ids.",

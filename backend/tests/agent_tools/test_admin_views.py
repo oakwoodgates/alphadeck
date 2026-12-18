@@ -1032,8 +1032,8 @@ def test_a_bad_get_admin_status_call_is_rejected(args, message):
 
 
 def test_an_asof_argument_is_ignored_by_every_steward_tool_and_the_reply_is_undated():
-    # MEASURED: no steward tool advertises asof, so the SDK's argument model drops it silently (no error); the reply
-    # stays `asof: null`, like the research tools' undated reads
+    # no steward tool advertises asof; the server lets asof alone through undeclared (any other undeclared argument
+    # is refused) and the reply stays `asof: null`, like the research tools' undated reads
     for tool in (
         "get_splits",
         "get_admin_status",

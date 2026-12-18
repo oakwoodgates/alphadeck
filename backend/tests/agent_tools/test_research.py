@@ -453,7 +453,10 @@ def test_discovery_default_carries_the_report_the_counts_and_the_first_page_of_r
         assert s["candidates_total"] == len(rows)
         assert s["off_thesis"] == sum(1 for c in rows if c["off_thesis"])
     first = reply["candidates"][0]
-    assert first["name"] == ROWS[0]["name"][:30] and first["ticker"] == ROWS[0]["ticker"]
+    assert (
+        first["company_name"] == ROWS[0]["company_name"][:30]
+        and first["ticker"] == ROWS[0]["ticker"]
+    )
     assert first["cik"] == ROWS[0]["cik"] and first["sub_tier"] == ROWS[0]["sub_tier"]
     assert reply["candidates_total"] == 600 and reply["next_cursor_for"] == "candidates"
     assert reply["sections"] == {
@@ -467,7 +470,7 @@ def test_discovery_default_carries_the_report_the_counts_and_the_first_page_of_r
 def test_discovery_rows_cut_the_terms_and_flag_only_the_exceptions():
     rows, pages = walk("get_discovery", "candidates", **DISCOVERY)
     assert len(rows) == 600 and pages < 60
-    assert [r["name"] for r in rows] == [c["name"][:30] for c in ROWS]
+    assert [r["company_name"] for r in rows] == [c["company_name"][:30] for c in ROWS]
     wide = next(i for i, c in enumerate(BOUND) if len(c["matched_broad_terms"]) > 3)
     assert len(rows[wide]["matched_broad_terms"]) == 3
     assert rows[wide]["matched_broad_terms_total"] == len(BOUND[wide]["matched_broad_terms"])
@@ -500,7 +503,7 @@ def test_discovery_sub_tier_and_segment_narrow_the_rows(args):
         if c["sub_tier"] == args.get("sub_tier", c["sub_tier"])
         and (label is None or label in c["proposed_segments"])
     ]
-    assert [r["name"] for r in rows] == [c["name"][:30] for c in want]
+    assert [r["company_name"] for r in rows] == [c["company_name"][:30] for c in want]
     if "sub_tier" in args and "segment" not in args:
         assert len(rows) == rfx.RUN_SUB_TIERS[args["sub_tier"]]
     reply = call("get_discovery", **DISCOVERY, **args)
@@ -517,15 +520,20 @@ def test_discovery_unresolved_section_lists_every_unbound_name_with_its_line():
     rows, _ = walk("get_discovery", "unresolved", **DISCOVERY, section="unresolved")
     source = [c for c in ROWS if c["state"] == "unresolved"]
     assert len(rows) == rfx.RUN_UNRESOLVED == len(source)
-    assert [r["name"] for r in rows] == [c["name"] for c in source]
+    assert [r["company_name"] for r in rows] == [c["company_name"] for c in source]
     for row, c in zip(rows, source, strict=True):
         assert row["tail_sweep_line"] == c["tail_sweep_line"]
         assert row["tail_sweep_role"] == c["tail_sweep_role"]
+        assert row["tail_sweep_listing"] == c["tail_sweep_listing"]
         assert row["discovery_sources"] == ["tail_sweep"]
 
 
 def test_discovery_candidate_section_reads_one_row_in_full_by_ticker_name_or_cik():
-    target = next(c for c in BOUND if c["off_thesis"] and c["est_purity_pct"] is not None)
+    target = next(
+        c
+        for c in BOUND
+        if c["off_thesis"] and c["est_purity_pct"] is not None and c["quote"] is not None
+    )
     by_ticker = call("get_discovery", **DISCOVERY, section="candidate", t=target["ticker"].lower())
     (got,) = by_ticker["candidates"]
     for key in (
@@ -542,12 +550,18 @@ def test_discovery_candidate_section_reads_one_row_in_full_by_ticker_name_or_cik
     ):
         assert got[key] == target[key], key
     assert got["quote"] == target["quote"] and got["fit_summary"] == target["fit_summary"]
-    by_name = call("get_discovery", **DISCOVERY, section="candidate", t=target["name"].upper())
+    by_name = call(
+        "get_discovery", **DISCOVERY, section="candidate", t=target["company_name"].upper()
+    )
     assert by_name["candidates"][0]["ticker"] == target["ticker"]
     by_cik = call("get_discovery", **DISCOVERY, section="candidate", t=target["cik"].lstrip("0"))
     assert by_cik["candidates"][0]["ticker"] == target["ticker"]
-    unresolved = next(c for c in ROWS if c["state"] == "unresolved" and c["ticker"] is None)
-    nameless = call("get_discovery", **DISCOVERY, section="candidate", t=unresolved["name"])
+    unresolved = next(
+        c
+        for c in ROWS
+        if c["state"] == "unresolved" and c["ticker"] is None and c["tail_sweep_line"]
+    )
+    nameless = call("get_discovery", **DISCOVERY, section="candidate", t=unresolved["company_name"])
     assert nameless["candidates"][0]["tail_sweep_line"] == unresolved["tail_sweep_line"]
 
 
@@ -647,6 +661,7 @@ def test_discovery_refuses_an_unknown_or_legacy_run_naming_the_build_studio_ones
     ("args", "expect"),
     [
         ({"sub_tier": "9z"}, "sub_tier must be one of: 1a, 1b, 2a, 2b, 3a, 3b, 3c."),
+        ({"status": "placed"}, "`get_discovery` does not take status; it takes thesis, run,"),
         (
             {"section": "candidate"},
             "section=candidate of `get_discovery` needs t (a row's ticker, name or CIK).",

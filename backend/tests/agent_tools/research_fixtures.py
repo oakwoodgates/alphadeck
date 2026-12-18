@@ -333,7 +333,7 @@ def _run_rows(sub_tiers: dict[str, int], unresolved: int, off_thesis: int) -> li
                 "security_id": uid("sec", "buildrun", j),
                 "cik": None if j % 50 == 49 else f"{3_000_000 + j:010d}",
                 "ticker": f"RN{k:04d}",
-                "name": f"Run Company {k:04d} synthetic holdings",
+                "company_name": f"Run Company {k:04d} synthetic holdings",
                 "state": "inbox",
                 "triage_tier": _coarse(st),
                 "sub_tier": st,
@@ -352,7 +352,12 @@ def _run_rows(sub_tiers: dict[str, int], unresolved: int, off_thesis: int) -> li
                 "sample_filings": [
                     {"form": "10-Q", "filed": "2026-10-15", "accession": None, "url": FILING}
                 ],
-                "quote": "Synthetic filing quote: " + text(220, j),
+                # a business-text hit carries its quote; no other net does
+                "quote": (
+                    ("Synthetic filing quote: " + text(220, j))
+                    if "corpus_fts" in SOURCE_CYCLE[j % len(SOURCE_CYCLE)]
+                    else None
+                ),
                 "fit_summary": "Synthetic fit summary: " + text(140, j),
                 "off_thesis": j in flagged,
                 "off_thesis_reason": (
@@ -372,13 +377,17 @@ def _run_rows(sub_tiers: dict[str, int], unresolved: int, off_thesis: int) -> li
                 "security_id": None,
                 "cik": None,
                 "ticker": f"UN{u:02d}" if u % 3 == 0 else None,
-                "name": f"Unresolved Synthetic Name {u + 1:02d}",
+                "company_name": f"Unresolved Synthetic Name {u + 1:02d}",
                 "state": "unresolved",
                 "triage_tier": 2,
                 "sub_tier": None,
                 "discovery_sources": ["tail_sweep"],
                 "tail_sweep_role": "Synthetic role " + text(40, u),
-                "tail_sweep_line": f"- Unresolved Synthetic Name {u + 1:02d}: " + text(120, u),
+                "tail_sweep_listing": "no ticker" if u % 5 == 0 else None,
+                # the raw line is kept only for a line discovery could not read
+                "tail_sweep_line": (
+                    (f"- Unresolved Synthetic Name {u + 1:02d}: " + text(120, u)) if u < 2 else None
+                ),
             }
         )
     return rows

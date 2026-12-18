@@ -11220,9 +11220,9 @@ export interface components {
         };
         /**
          * BuildRunCandidateOut
-         * @description One row a saved Build Studio run found, as the run recorded it; the Inbox may have moved it since.
-         *     ``sub_tier`` is ``None`` on an unresolved row; ``cik`` is ``None`` on an unresolved row and on a run
-         *     written before rows carried it.
+         * @description One row of a saved Build Studio run as recorded; the Inbox may have moved it since. ``sub_tier`` and
+         *     ``cik`` are ``None`` on an unresolved row (``cik`` also on older runs); ``quote`` only on a business-text
+         *     hit; ``tail_sweep_line`` only on a tail-sweep line discovery could not read.
          */
         BuildRunCandidateOut: {
             /** Security Id */
@@ -11231,8 +11231,8 @@ export interface components {
             cik?: string | null;
             /** Ticker */
             ticker?: string | null;
-            /** Name */
-            name: string;
+            /** Company Name */
+            company_name: string;
             /** State */
             state: string;
             /** Triage Tier */
@@ -11298,6 +11298,8 @@ export interface components {
             est_purity_basis?: string | null;
             /** Tail Sweep Role */
             tail_sweep_role?: string | null;
+            /** Tail Sweep Listing */
+            tail_sweep_listing?: string | null;
             /** Tail Sweep Line */
             tail_sweep_line?: string | null;
         };
