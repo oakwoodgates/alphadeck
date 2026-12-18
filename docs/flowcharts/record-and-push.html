@@ -12,7 +12,7 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-17",
+    date: "2026-12-18",
     fingerprint: "ecc54ea96309e255",
     files: {
       "backend/app/call_cache.py": "e722dbd66a86",
@@ -50,7 +50,7 @@ window.FLOWCHART_DATA = {
     ],
     outputs: [
       "The `calls` log of record: one appended row per thesis per recorded night (more only when a same-night re-run changes the card), with `ingest_fresh`, `ingest_errors`, `config_hash`, `code_sha` and `run_kind` stamped beside the card.",
-      "Pushes: a `TransitionEvent` per state or verdict move, newly armed name on an Armed card, or Armed first call (loud `armed` / `upgrade`, quiet `downgrade` / `mixed` / `changed`, never-sent `record_only`), and one quiet pass-end digest per workspace of names newly armed in already-Armed cards and of theses that left Armed.",
+      "Pushes: a `TransitionEvent` per state or verdict move, newly armed name on an Armed card, or Armed first call (loud `armed` / `upgrade`, quiet `downgrade` / `mixed` / `changed`, never-posted `record_only`), and one quiet pass-end digest per workspace of names newly armed in already-Armed cards and of theses that left Armed.",
       "The decision log (`operator_decision`): append-only take, pass, close and void rows, each carrying the latest recorded state and verdict at logging time."
     ]
   },
@@ -258,8 +258,8 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "NOPUSH", stage: "S4", kind: "skip", x: 84, y: 1480, w: 400, h: 90,
-      kicker: "NO TRANSITION", title: "Recorded, Nothing Sent", sub: "no event, no log line",
-      summary: "The row (if any) is the only trace.",
+      kicker: "NO TRANSITION", title: "Recorded, No Push", sub: "no event, no log line",
+      summary: "No transition push and no `TRANSITION` log line: the appended row is the move's trace. A name that de-armed on a card still Armed still reaches the pass-end digest as a \"still armed\" line (DIGEST runs whether or not an event was built).",
       details: [],
       invariants: ["#7 Inverse loudness"],
       code: ["backend/pipeline/daily.py::_run_daily_loop"]
@@ -297,7 +297,7 @@ window.FLOWCHART_DATA = {
     {
       id: "QUIET", stage: "S4", kind: "event", x: 1020, y: 1740, w: 440, h: 90,
       kicker: "QUIET · downgrade / mixed / changed", title: "Still Armed, Weaker or Mixed", sub: "no emoji, no red header",
-      summary: "Line 1 states what moved (\"flip -> core\", \"3 -> 2 names\"), the verdict arrow (the verdict alone when it held) and any timing note; line 2 the card-carried reasons: each name no longer armed with its breakdown label, and the confirmation detail when that grade moved.",
+      summary: "Line 1 states what moved (\"core → flip\", \"3 → 2 names\"; a grade rise appears only inside a mixed move), the verdict arrow (the verdict alone when it held) and any timing note; line 2 the card-carried reasons: each name no longer armed with its breakdown label, and the confirmation detail when that grade moved.",
       details: [
         "Every dropped name is listed, never collapsed into a count. A name whose arm lapsed carries no breakdown label, so only the name is given."
       ],
@@ -334,7 +334,7 @@ window.FLOWCHART_DATA = {
       summary: "Read once before the loop: every enabled user's own Slack webhook from the Settings page, deduplicated; else the operator's `SLACK_WEBHOOK_URL`, only when the workspace holds an enabled super admin; else the log only. A plain user's workspace never reaches the operator's channel.",
       details: [
         "A workspace missing from that one read gets the log only, and a failed lookup leaves every workspace on the log: no push goes to an unconfirmed destination.",
-        "The transition is sent outside any open transaction, after the commit; a push that fails is logged and never touches the record. A process that dies between the commit and the send loses that push: the record and the Board are the truth."
+        "The transition is sent outside any open transaction, after the commit; a push that fails is logged and never touches the record. A process that dies between the commit and the send loses that push: the record and the Board are the truth. A record step that raised rolls back and sends nothing; the next pass compares against the same baseline and announces the move once."
       ],
       invariants: ["#7 Inverse loudness", "#12 Two tenant scopes"],
       code: ["backend/pipeline/daily.py::_WorkspaceNotifiers", "backend/pipeline/daily.py::_send_transition", "backend/notify/__init__.py::notifier_for_workspace", "backend/repositories/user_meta_repo.py::webhooks_by_workspace"]
@@ -519,8 +519,8 @@ window.FLOWCHART_DATA = {
       tone: "drop",
       dot: "red",
       summary: "A breakdown de-arms the card's only armed name and the card falls to Warming. The row appends; the move classifies `record_only` because its target is not Armed, so the notifier writes the log line and posts nothing. After the commit the thesis gets a \"No longer armed\" line naming the name it held armed and its breakdown; at the end of the pass the workspace's quiet digest carries it.",
-      steps: ["IN_PASS","D_ASOF","D_CATCHUP","D_ONTIME","D_GATE","CARD","PRIOR","D_SAMEASOF","APPEND","CALLS_LOG","D_MOVE","D_CLASS","RECORD_ONLY","DIGEST","SEND_DIGEST","DEST","LOGLINE","SLACK"],
-      edges: ["e_PASS_ASOF","e_ASOF_CATCHUP","e_CATCHUP_ONTIME","e_ONTIME_GATE","e_GATE_CARD","e_CARD_PRIOR","e_PRIOR_SAME","e_SAME_APPEND","e_APPEND_CALLS","e_APPEND_MOVE","e_MOVE_CLASS","e_CLASS_RECORDONLY","e_RECORDONLY_DEST","e_APPEND_DIGEST","e_DIGEST_SEND","e_SEND_DEST","e_DEST_LOG","e_DEST_SLACK"]
+      steps: ["IN_PASS","D_ASOF","D_CATCHUP","D_ONTIME","D_GATE","CARD","PRIOR","D_SAMEASOF","APPEND","CALLS_LOG","D_MOVE","D_CLASS","RECORD_ONLY","DIGEST","SEND_DIGEST","DEST","LOGLINE","SLACK","DELIV"],
+      edges: ["e_PASS_ASOF","e_ASOF_CATCHUP","e_CATCHUP_ONTIME","e_ONTIME_GATE","e_GATE_CARD","e_CARD_PRIOR","e_PRIOR_SAME","e_SAME_APPEND","e_APPEND_CALLS","e_APPEND_MOVE","e_MOVE_CLASS","e_CLASS_RECORDONLY","e_RECORDONLY_DEST","e_APPEND_DIGEST","e_DIGEST_SEND","e_SEND_DEST","e_DEST_LOG","e_DEST_SLACK","e_SLACK_DELIV"]
     },
     {
       id: "second_name_arms",
@@ -528,8 +528,8 @@ window.FLOWCHART_DATA = {
       tone: "good",
       dot: "green",
       summary: "An Armed card gains a second armed name; the headline and its verdict stay the same. A name newly armed on a card Armed on both rows is an event; the count rose and nothing fell, so it classifies `upgrade`: the log line is written first, then a loud \"ARMED ↑ +1 name\" push listing every armed name. The push listed the names, so the digest does not repeat them.",
-      steps: ["IN_PASS","D_ASOF","D_CATCHUP","D_ONTIME","D_GATE","CARD","PRIOR","D_SAMEASOF","APPEND","CALLS_LOG","D_MOVE","D_CLASS","LOUD","DEST","LOGLINE","SLACK"],
-      edges: ["e_PASS_ASOF","e_ASOF_CATCHUP","e_CATCHUP_ONTIME","e_ONTIME_GATE","e_GATE_CARD","e_CARD_PRIOR","e_PRIOR_SAME","e_SAME_APPEND","e_APPEND_CALLS","e_APPEND_MOVE","e_MOVE_CLASS","e_CLASS_LOUD","e_LOUD_DEST","e_DEST_LOG","e_DEST_SLACK"]
+      steps: ["IN_PASS","D_ASOF","D_CATCHUP","D_ONTIME","D_GATE","CARD","PRIOR","D_SAMEASOF","APPEND","CALLS_LOG","D_MOVE","D_CLASS","LOUD","DEST","LOGLINE","SLACK","DELIV"],
+      edges: ["e_PASS_ASOF","e_ASOF_CATCHUP","e_CATCHUP_ONTIME","e_ONTIME_GATE","e_GATE_CARD","e_CARD_PRIOR","e_PRIOR_SAME","e_SAME_APPEND","e_APPEND_CALLS","e_APPEND_MOVE","e_MOVE_CLASS","e_CLASS_LOUD","e_LOUD_DEST","e_DEST_LOG","e_DEST_SLACK","e_SLACK_DELIV"]
     },
     {
       id: "no_live_withheld",
@@ -545,7 +545,7 @@ window.FLOWCHART_DATA = {
       name: "A catch-up after the host was off",
       tone: "warn",
       dot: "purple",
-      summary: "The machine was asleep at `RUN_AT`; the sidecar wakes and runs `--catch-up` for the night. No finished live pass for it exists, so it runs under the lock. Theses holding an on-time row are skipped; the rest are ingested and recorded. A row written after 06:00 on the next weekday is late: the Scoreboard sets it aside, and any push for it says \"(asof D, recorded late)\".",
+      summary: "The machine was asleep at `RUN_AT`; the sidecar wakes and runs `--catch-up` for the night. No finished live pass for it exists, so it runs under the lock. Theses holding an on-time row are skipped (the path shown); the rest are ingested and recorded like a scheduled pass. A row written after 06:00 on the next weekday is late: the Scoreboard sets it aside, and any push for it says \"(asof D, recorded late)\".",
       steps: ["IN_PASS","D_ASOF","D_CATCHUP","D_ONTIME","SKIPPED"],
       edges: ["e_PASS_ASOF","e_ASOF_CATCHUP","e_CATCHUP_ONTIME","e_ONTIME_SKIP"]
     },
@@ -572,7 +572,7 @@ window.FLOWCHART_DATA = {
     { src: "CallCard (assembled)", raw: "the whole card", col: "calls.card (jsonb), calls.state, calls.verdict, calls.asof, calls.thesis_id", note: "Appended only when no row exists for (thesis, as-of) or `_canonical` differs.", node: "APPEND" },
     { src: "ThesisRunResult.ingested", raw: "per-name error, lock_busy, onboarding", col: "calls.ingest_fresh, calls.ingest_errors", note: "Fresh only with no errored, lock-held or onboarding name; errors = errored names.", node: "STAMPS" },
     { src: "CallConfig, Settings.image_sha, --run-kind", raw: "dials, image SHA, flag", col: "calls.config_hash, calls.code_sha, calls.run_kind", note: "Outside the compare; `code_sha` null when unknown.", node: "STAMPS" },
-    { src: "baseline card and new card", raw: "state, verdict, entry_grade, armed_members, risk_signals", col: "TransitionEvent (from/to state, verdict, grade, armed count, armed names, reasons, timing)", note: "Built only on a state or verdict move; never stored.", node: "D_MOVE" },
+    { src: "baseline card and new card", raw: "state, verdict, entry_grade, armed_members, risk_signals", col: "TransitionEvent (from/to state, verdict, grade, armed count, armed names, reasons, timing)", note: "Built on a state or verdict move, a name newly armed on a card Armed on both, or an Armed first call (`pushable`); never stored.", node: "D_MOVE" },
     { src: "calls (earlier honest armed rows)", raw: "card.armed_members", col: "DigestThesis.names / rearms", note: "Re-arm split, one read per pass.", node: "SEND_DIGEST" },
     { src: "Slack POST outcome", raw: "HTTP status or exception", col: "user_meta.slack_last_* (kind armed_call or digest)", note: "User webhooks only.", node: "DELIV" },
     { src: "POST /theses/{id}/decisions", raw: "action, decision_date, security_id, shares, price, reason, voids", col: "operator_decision row", note: "Append only; a void points at the row it undoes.", node: "DLOG" },
@@ -585,10 +585,11 @@ window.FLOWCHART_DATA = {
     { stage: "Thesis", name: "Catch-up skip", cond: "A non-reconstructed row for D recorded inside its on-time window", out: "Skip the thesis entirely", dial: "ALPHADECK_CRON_AT, the market zone", node: "D_ONTIME" },
     { stage: "Thesis", name: "Recording gate", cond: "--no-live; the ingest raised; every name errored", out: "Withheld: no card, row or push", dial: "--no-live", node: "D_GATE" },
     { stage: "Record", name: "Record if changed", cond: "No row for (thesis, D), or `_canonical` differs from the newest one", out: "Append one row; else nothing", dial: "Fixed", node: "D_SAMEASOF" },
-    { stage: "Push", name: "Transition", cond: "A baseline exists and its state or verdict differs", out: "TransitionEvent, sent after the commit", dial: "Fixed", node: "D_MOVE" },
+    { stage: "Push", name: "Transition", cond: "State or verdict differs from the baseline; or both Armed and a name newly armed; or no baseline and the card Armed", out: "TransitionEvent, sent after the commit", dial: "Fixed", node: "D_MOVE" },
     { stage: "Push", name: "Push class", cond: "Target state; grade and armed-name directions on an armed-to-armed move", out: "record_only, armed, upgrade, downgrade, mixed, changed", dial: "Fixed (`notify/policy.py`)", node: "D_CLASS" },
     { stage: "Push", name: "Digest line", cond: "Baseline and card both Armed; a name armed now and not on the baseline; not already listed by a loud push", out: "One name on the workspace's pass-end digest", dial: "Fixed", node: "DIGEST" },
-    { stage: "Push", name: "Destination", cond: "Users' own webhooks; else the operator's URL if the workspace has an enabled super admin; else none", out: "Slack adapter or log only", dial: "user_meta.slack_webhook_url, SLACK_WEBHOOK_URL", node: "DEST" },
+    { stage: "Push", name: "Left-armed line", cond: "Baseline Armed and the card neither Armed nor Managing; or both Armed, no event built, and a name de-armed", out: "One line under the digest's \"No longer armed\" heading: the move (or \"still armed\") and each name with its breakdown label", dial: "Fixed", node: "DIGEST" },
+    { stage: "Push", name: "Destination", cond: "Users' own webhooks; else the operator's URL if the workspace has an enabled super admin; else the log only", out: "Slack adapter or log only", dial: "user_meta.slack_webhook_url, SLACK_WEBHOOK_URL", node: "DEST" },
     { stage: "Decision", name: "Decision validity", cond: "Date not in the future; take needs flat, close needs open; void needs a real, unvoided, non-void target", out: "Row appended, else 422", dial: "Fixed", node: "DECIDE" }
   ],
   codeRows: [
@@ -602,14 +603,15 @@ window.FLOWCHART_DATA = {
     { resp: "Events, notifiers, delivery", mod: "backend/notify/__init__.py", sym: "TransitionEvent, DigestEvent, DigestLeft, SlackNotifier, LogNotifier, notifier_for_workspace, deliver", node: "DEST" },
     { resp: "Destinations and last delivery", mod: "backend/repositories/user_meta_repo.py", sym: "webhooks_by_workspace, record_slack_delivery", node: "DELIV" },
     { resp: "Live read, record read, decisions", mod: "backend/app/routers/theses.py", sym: "get_call, read_call, list_theses, post_decision, list_decisions", node: "LIVE" },
+    { resp: "Live card cache", mod: "backend/app/call_cache.py", sym: "CallCache", node: "LIVE" },
     { resp: "Serve clock", mod: "backend/domain/market_time.py", sym: "serve_view, serve_decisions_asof, market_clock", node: "LIVE" },
     { resp: "Decision log and position", mod: "backend/repositories/decisions_repo.py", sym: "append, list_for_thesis, derived_position, effective_position", node: "DLOG" }
   ],
   doc: {
     title: "Record and push flowchart",
     lead: [
-      "What happens to an assembled call, traced from the code: which nights and theses a pass records, the recording gate, what `calls_repo.record_if_changed` counts as a change, how a state or verdict move, a newly armed name or an Armed first call becomes a loud, quiet or never-sent push, the pass-end digest, where each workspace's pushes go, and how the live card, the record and the user's decision log relate. Read this companion beside the interactive chart, [record-and-push.html](./record-and-push.html); the owning docs are `docs/FEED_LOOP.md` and `docs/BOARD.md`.",
-      "In one line: a healthy night appends one row per thesis (a same-night re-run appends only when the card changed); a push follows a state or verdict move, a name newly armed on an Armed card or an Armed first call, after the commit, and only a move into Armed, an Armed first call or an armed upgrade is loud; every move to a non-Armed state is never sent, and leaving Armed is a line in the quiet digest.",
+      "What happens to an assembled call, traced from the code: which nights and theses a pass records, the recording gate, what `calls_repo.record_if_changed` counts as a change, how a state or verdict move, a newly armed name or an Armed first call becomes a loud, quiet or never-posted push, the pass-end digest, where each workspace's pushes go, and how the live card, the record and the user's decision log relate. Read this companion beside the interactive chart, [record-and-push.html](./record-and-push.html); the owning docs are `docs/FEED_LOOP.md` and `docs/BOARD.md`.",
+      "In one line: a healthy night appends one row per thesis (a same-night re-run appends only when the card changed); a push follows a state or verdict move, a name newly armed on an Armed card or an Armed first call, after the commit, and only a move into Armed, an Armed first call or an armed upgrade is loud; a move to a non-Armed state is never posted as its own push, and leaving Armed is told only as a line in the quiet digest.",
       "Upstream, the `call-assembly` chart covers everything before the `CallCard`; [breakout-to-call.md](./breakout-to-call.md) follows one signal family through to the card."
     ],
     dataColumn: "Stored column or event field",

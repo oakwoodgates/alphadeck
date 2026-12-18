@@ -1,6 +1,6 @@
 # Scoreboard and Track Record flowchart
 
-> **Verified against code, 2026-12-17.** The 23 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-18.** The 23 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How the platform scores itself, traced from the code: which edition a read serves, which rows of the `calls` log count, how the record is cut into arm episodes, how each is scored and flagged, which episodes enter the seven metrics behind the n >= 10 gate, how a user's decisions and overrides ride beside them, and how the Track Record slices the same episodes by market-cap tier. Read this companion beside the interactive chart, [scoreboard.html](./scoreboard.html); the owning docs are `docs/SCOREBOARD.md` and `docs/dashboards/track-record.md`.
 
@@ -19,7 +19,7 @@ How the platform scores itself, computed on every read and never stored. `GET /s
 - Nothing is written: no table, no cache row of record, no model call.
 - What counts (Edition 0): The final card per thesis-night, never a reconstructed row, and never a late row while the late policy excludes them (the default)
 - The horizon: Each episode's own `[arm_date, exit_by]`: entry is the first close on or after the arm date, exit the last bar inside the window
-- Enters a metric: Matured (`exit_by <= asof`), not `censored_start`, not `ingest_flagged`, with a price result; `insufficient_n` below 5
+- Enters a metric: Matured (`exit_by <= asof`), not `censored_start`, not `ingest_flagged`, with a price result; `insufficient_n` below 10
 - Track Record cell: Tier at the event, 5/10/20/60 sessions or `exit_by`, excess over IWM or SPY on the same two dates, hit = above zero; n < 10 prints n only
 - Invariants: #1 No lookahead, #4 Deferential on the thesis, #6 Explainability, #7 Inverse loudness, #12 Two tenant scopes
 
@@ -44,7 +44,7 @@ How the platform scores itself, computed on every read and never stored. `GET /s
   - `TRIG` Why It Armed, and What Followed: The company's own fired triggers on the arm card, the member's risk signals over the run (deduped by ...
   - `PROV` Ingest Provenance Flags: Flagged when the arm-night row says a partial ingest, the arm falls in the July 2026 EDGAR freeze ...
   - `D_CENSOR` Arm Date Unknowable?: Edition 0: an episode already armed on the thesis's first scored card began before the record did, so ...
-  - `CENSORED` Censored Start: The row stays on the ledger with its mark on the arm date.
+  - `CENSORED` Censored Start: A flag, not a detour: the episode is still scored like any other and only the eligibility gate ...
 - **4. Forward Returns** (replay/scoring.py::score_episode · scoreboard/prices.py::PgRealizedPrices · record.inked_outcome)
   - `D_INK` An Inked Score Applies?: An edition freezes a final score once: a `matured` ink applies once `exit_by <= asof`, a `running_at_close` ink from the ...
   - `INKED` The Edition's Inked Outcome: A later price correction never moves an inked score.
@@ -100,9 +100,9 @@ How the platform scores itself, computed on every read and never stored. `GET /s
 
 ## Scenarios
 
-1. A clean arm matures on the record: `IN_READ -> D_EDITION [Edition 0] -> REC_SRC -> CALLS -> D_RECON [honest] -> D_LATE [kept] -> WINNER [ascending snapshots] -> EPIS [Edition 0] -> PROV -> D_CENSOR [every episode is scored] -> D_INK [score on read] -> SCORE -> STATUS -> D_ELIG [eligible] -> METRICS -> D_GATE [n < 10] -> INSUFF_N`
+1. A clean arm matures on the record: `IN_READ -> D_EDITION [Edition 0] -> REC_SRC -> CALLS -> D_RECON [honest] -> D_LATE [kept] -> WINNER [ascending snapshots] -> EPIS [Edition 0] -> PROV -> D_CENSOR [not censored (a censored episode is scored too)] -> D_INK [score on read] -> SCORE -> STATUS -> D_ELIG [eligible] -> METRICS -> D_GATE [n < 10] -> INSUFF_N`
 2. A night recorded only after the host woke: `IN_READ -> D_EDITION [Edition 0] -> REC_SRC -> CALLS -> D_RECON [honest] -> D_LATE [yes] -> LATE_SKIP`
-3. Reading a stored edition with an inked score: `IN_READ -> D_EDITION [Edition N] -> ED_SRC -> PAGES -> EPIS -> D_CENSOR [every episode is scored] -> D_INK [inked] -> INKED -> STATUS -> D_ELIG [eligible] -> METRICS`
+3. Reading a stored edition with an inked score: `IN_READ -> D_EDITION [Edition N] -> ED_SRC -> PAGES -> EPIS -> D_CENSOR [not censored (a censored episode is scored too)] -> D_INK [inked] -> INKED -> STATUS -> D_ELIG [eligible] -> METRICS`
 4. Already armed on the record's first card: `EPIS -> D_CENSOR [yes] -> CENSORED [censored_start] -> D_ELIG [no] -> LEDGER`
 5. The user took an armed company: `DLOG -> SPANS [takes] -> D_MATCH [yes] -> TOOK`
 6. An early entry on a Warming card: `DLOG -> SPANS [takes] -> D_MATCH [no] -> OFFREC`
@@ -145,8 +145,8 @@ How the platform scores itself, computed on every read and never stored. `GET /s
 
 | Setting | Owner | Read by |
 |---|---|---|
-| `ALPHADECK_SCOREBOARD_EXCLUDE_LATE` (`Settings.scoreboard_exclude_late`) | Operator, env | `resolve_exclude_late` |
-| `ALPHADECK_SCOREBOARD_DEFAULT_EDITION` (`Settings.scoreboard_default_edition`) | Operator, env | `_default_edition` |
+| `ALPHADECK_SCOREBOARD_EXCLUDE_LATE` (`Settings.scoreboard_exclude_late`) | Operator, env; no compose file passes it, so a container keeps the default | `resolve_exclude_late` |
+| `ALPHADECK_SCOREBOARD_DEFAULT_EDITION` (`Settings.scoreboard_default_edition`) | Operator, env; no compose file passes it, so a container keeps the default | `_default_edition` |
 | `ALPHADECK_CRON_AT` (`Settings.cron_run_at`) | Operator, compose env | The freshness line's expected night |
 | `Settings.tape_stale_days` | Operator, env | The Track Record's path-ended test |
 | `MIN_N`, `THAW_LAG_DAYS`, `FREEZE_WINDOW`, `SESSION_HORIZONS`, the cap bands | Code, by PR | The gates, flags, horizons and tiers above |

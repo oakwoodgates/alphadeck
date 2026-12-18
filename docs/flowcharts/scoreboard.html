@@ -12,7 +12,7 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-17",
+    date: "2026-12-18",
     fingerprint: "93fc583039e22697",
     files: {
       "backend/app/routers/dashboards/track_record.py": "1d03e966d114",
@@ -66,7 +66,7 @@ window.FLOWCHART_DATA = {
   stats: [
     { label: "What counts (Edition 0)", value: "The final card per thesis-night, never a reconstructed row, and never a late row while the late policy excludes them (the default)" },
     { label: "The horizon", value: "Each episode's own `[arm_date, exit_by]`: entry is the first close on or after the arm date, exit the last bar inside the window" },
-    { label: "Enters a metric", value: "Matured (`exit_by <= asof`), not `censored_start`, not `ingest_flagged`, with a price result; `insufficient_n` below 5" },
+    { label: "Enters a metric", value: "Matured (`exit_by <= asof`), not `censored_start`, not `ingest_flagged`, with a price result; `insufficient_n` below 10" },
     { label: "Track Record cell", value: "Tier at the event, 5/10/20/60 sessions or `exit_by`, excess over IWM or SPY on the same two dates, hit = above zero; n < 10 prints n only" }
   ],
   stages: [
@@ -250,7 +250,7 @@ window.FLOWCHART_DATA = {
     {
       id: "CENSORED", stage: "S3", kind: "skip", x: 84, y: 1090, w: 400, h: 90,
       kicker: "FLAGGED · LEDGER ONLY", title: "Censored Start", sub: "scored, shown, kept out of every aggregate",
-      summary: "The row stays on the ledger with its mark on the arm date. The withheld-arm metric trims a warming run already open on the first card the same way.",
+      summary: "A flag, not a detour: the episode is still scored like any other and only the eligibility gate leaves it out. The row stays on the ledger with its mark on the arm date. The withheld-arm metric trims a warming run already open on the first card the same way.",
       details: [],
       invariants: ["#6 Explainability"],
       code: ["backend/scoreboard/assemble.py::_censor_leading_warming"]
@@ -351,6 +351,7 @@ window.FLOWCHART_DATA = {
       summary: "Arm-timing forward return; early-vs-armed delta (warm return minus arm return); grade calibration (core median vs flip median); name-selection lift (headline vs the rest of the basket); `false_arm_rate` (its summary gives the adverse count, the total and the rate; a return at or below zero is adverse; Managing closes left out); withheld-arm; exit-by vs rollover.",
       details: [
         "Each names the claim it tests, so none reads as a generic hit rate.",
+        "The three return metrics, compared against IWM, are arm timing, `false_arm_rate` and withheld-arm; the other four are relative.",
         "No descriptive field on an episode moves a metric."
       ],
       invariants: ["#3 Model never sources a number", "#4 Deferential on the thesis"],
@@ -435,7 +436,7 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "D_MATCH", stage: "S6", kind: "decision", x: 560, y: 2320, w: 380, h: 90,
-      kicker: "DECISION · EACH TAKE", title: "Take Inside an Episode on the Same Company?", sub: "arm_date <= take date <= de-arm (or the as-of)",
+      kicker: "DECISION · EACH TAKE", title: "Take Inside an Episode on the Same Company?", sub: "arm_date <= take date <= dearm_date (inclusive), or the as-of while still armed",
       summary: "The earliest take whose date falls in an episode's window on the same company fills that episode's operator slot. A take with no company never matches an episode.",
       details: [
         "Prices: a logged fill wins; a missing one is the close (first close on or after the take, last close through the close or the as-of), flagged `inferred`. Logged fills are put on the tape's split-adjusted scale for the return only.",
@@ -455,9 +456,10 @@ window.FLOWCHART_DATA = {
     {
       id: "OFFREC", stage: "S6", kind: "event", x: 84, y: 2320, w: 400, h: 90,
       kicker: "OFF-RECORD SPAN · THE OVERRIDE", title: "A Take That Answered No Arm", sub: "override = stance at the take not armed or managing",
-      summary: "The span rides `operator_spans` with the stance frozen on its take row. It is an override when that stance was recorded and was neither armed nor managing; `n_overrides` counts only these off-record overrides. A take on a company is priced by the same rule as a matched take (a logged fill, else the close, flagged `inferred`); a take with no company stays unpriced.",
+      summary: "The span rides `operator_spans` with the stance frozen on its take row. It is an override when that stance was recorded and was neither armed nor managing; `n_overrides` counts only these off-record overrides. A take on a company is priced by the same rule as a matched take (a logged fill, else the close, flagged `inferred`); a take with no company stays unpriced. The span's return is shown, never fed to a metric.",
       details: [
-        "The gate never blocked the take; the disagreement is written down and scored here."
+        "The gate never blocked the take; the disagreement is written down and scored here.",
+        "The stance is the newest recorded row when the take was logged, not the card on its `decision_date`: a back-dated take is judged by the later stance, and a take on a thesis with no recorded call is never an override."
       ],
       invariants: ["#5 Advisory only", "#6 Explainability"],
       code: ["backend/scoreboard/schema.py::OperatorSpan", "backend/scoreboard/decisions.py::attach_operator_track"]
@@ -529,7 +531,7 @@ window.FLOWCHART_DATA = {
     {
       id: "TR_SPAN", stage: "S7", kind: "process", x: 1020, y: 2820, w: 440, h: 90,
       kicker: "HORIZONS AND COMPARISONS", title: "Spans per Entry Rule", sub: "h5 · h10 · h20 · h60 · exit_by · IWM · SPY · raw",
-      summary: "Entry is the next session's close (default) or the arm night's (the Scoreboard's). Horizons count the name's own bars; `exit_by` takes the last bar on or before it. Excess is the return minus the benchmark's over the same two dates; when the benchmark lacks a bar on either date the episode leaves that cell and is counted in `no_comparison`.",
+      summary: "Entry is the next session's close (default) or the arm night's (the Scoreboard's). Horizons count the name's own bars; `exit_by` takes the last bar on or before it. Excess is the return minus the benchmark's over the same two dates; when the benchmark lacks a bar on the entry date or the end date the episode leaves that cell and is counted in `no_comparison`.",
       details: [
         "A missing bar reads `path_ended` only when the market has had those sessions and the tape stopped more than `stale_days` behind; else `maturing`, never counted.",
         "As traded, no dividends."
@@ -542,7 +544,7 @@ window.FLOWCHART_DATA = {
       kicker: "ONE CELL · RULE 6", title: "n, Held, Hit Rate, Median, Quartiles", sub: "hit = strictly above zero · n < 10 prints n only",
       summary: "Rows run nano to large, then unpinned, then pooled last, never first. Each cell gives n, how many held (excess strictly above zero), the hit rate, the median and quartiles of the excess (the raw return when the comparison is `raw`) and the medians of the name's return and the benchmark's; a cell with fewer than ten is too small to read.",
       details: [
-        "Its MIN_N is 10, not the Scoreboard's 5.",
+        "Its MIN_N is 10, the same cutoff the Scoreboard passes to its metrics (replay's own default is 5).",
         "The page re-tables client side with the same arithmetic (`recordView.ts`)."
       ],
       invariants: ["#6 Explainability", "#7 Inverse loudness"],
@@ -582,7 +584,7 @@ window.FLOWCHART_DATA = {
     { id: "e_CENS_YES", from: "D_CENSOR", to: "CENSORED", label: "yes", labelPos: [522,1125], pts: [[560,1135],[484,1135]] },
 
     // Stage 4
-    { id: "e_CENS_INK", from: "D_CENSOR", to: "D_INK", label: "every episode is scored", labelPos: [860,1230], pts: [[750,1180],[750,1310]] },
+    { id: "e_CENS_INK", from: "D_CENSOR", to: "D_INK", label: "not censored (a censored episode is scored too)", labelPos: [860,1230], pts: [[750,1180],[750,1310]] },
     { id: "e_INK_YES", from: "D_INK", to: "INKED", label: "inked", labelPos: [980,1345], pts: [[940,1355],[1020,1355]] },
     { id: "e_INK_SCORE", from: "D_INK", to: "SCORE", label: "score on read", labelPos: [830,1422], pts: [[750,1400],[750,1440]] },
     { id: "e_PRICES_SCORE", from: "PRICES", to: "SCORE", dashed: true, pts: [[484,1355],[520,1355],[520,1475],[560,1475]] },
@@ -699,13 +701,13 @@ window.FLOWCHART_DATA = {
     { src: "calls (final row per thesis-night)", raw: "card, ingest_fresh, ingest_errors, config_hash, code_sha, run_kind", col: "CallSnapshot timeline; health and identity by as-of", note: "Reconstructed rows always and late rows under the policy dropped before the pick.", node: "WINNER" },
     { src: "edition_call", raw: "card", col: "CallSnapshot timeline", note: "No filters: one page per night.", node: "PAGES" },
     { src: "armed_members on the arm card", raw: "verdict, entry_grade, conviction_grade, confidence, exit_by, arm_until, triggers", col: "Episode (arm_date, last_armed_date, dearm_date, close_reason, warm_date)", note: "Pure derivation; a re-arm is a new episode.", node: "EPIS" },
-    { src: "calls stamps, fact_insider_txn (accepted)", raw: "ingest_fresh, the freeze window, Form 4 disclosure lag", col: "arm_ingest_fresh, freeze_era, thaw_lag_days, ingest_flagged, ingest_note", note: "Edition 0 only; composed after scoring.", node: "PROV" },
+    { src: "calls stamps, fact_insider_txn (accepted)", raw: "ingest_fresh, the freeze window, Form 4 disclosure lag", col: "arm_ingest_fresh, freeze_era, thaw_lag_days, ingest_flagged, ingest_note", note: "Edition 0 only; derived per episode beside its score, never changing it.", node: "PROV" },
     { src: "fact_price_eod (DATA)", raw: "OHLCV, d <= asof, recorded_at <= known_at", col: "Outcome: forward_return, warm_return, arm_until_return, peak and trough, wicks, path, truncated, tape_behind_market", note: "Computed on read, never stored (an edition's ink excepted).", node: "SCORE" },
     { src: "edition_outcome", raw: "the frozen Outcome", col: "ScoredEpisode.outcome, inked", note: "Applies once matured at the as-of, or from the close night.", node: "INKED" },
     { src: "eligible outcomes", raw: "matured, uncensored, clean, priced", col: "ScoreboardSummary.metrics (name, claim, n, insufficient_n, summary, detail); ScoreboardSummary.vs_iwm", note: "MIN_N = 10.", node: "METRICS" },
     { src: "operator_decision", raw: "action, decision_date, security_id, price, reason, voids, call_state, call_verdict", col: "EpisodeOperator; OperatorSpan; n_takes, n_passes, n_overrides, n_voided; decision_anomaly", note: "Voided and post-as-of rows left out of the math.", node: "D_MATCH" },
     { src: "bars, share facts, cover counts, splits (DATA, point in time)", raw: "close before the arm, shares public before it, 20-session volume", col: "RecordRow.cap (tier, source), adv_usd, liquidity", note: "Unpinned when no count; approximate.", node: "TR_CAP" },
-    { src: "IWM and SPY bars", raw: "closes on the entry and end dates", col: "Span.iwm, Span.spy; CellStats", note: "Blank when the benchmark has no bar on either date.", node: "TR_SPAN" },
+    { src: "IWM and SPY bars", raw: "closes on the entry and end dates", col: "Span.iwm, Span.spy; CellStats", note: "Blank when the benchmark has no bar on the entry date or the end date.", node: "TR_SPAN" },
     { src: "Not written", raw: "every number on this chart", col: "(none)", note: "The Scoreboard owns no table; a test counts the tables.", node: "STATUS", ignored: true }
   ],
   decisionRows: [
@@ -762,8 +764,8 @@ window.FLOWCHART_DATA = {
     settings: {
       head: ["Setting", "Owner", "Read by"],
       rows: [
-        ["`ALPHADECK_SCOREBOARD_EXCLUDE_LATE` (`Settings.scoreboard_exclude_late`)", "Operator, env", "`resolve_exclude_late`"],
-        ["`ALPHADECK_SCOREBOARD_DEFAULT_EDITION` (`Settings.scoreboard_default_edition`)", "Operator, env", "`_default_edition`"],
+        ["`ALPHADECK_SCOREBOARD_EXCLUDE_LATE` (`Settings.scoreboard_exclude_late`)", "Operator, env; no compose file passes it, so a container keeps the default", "`resolve_exclude_late`"],
+        ["`ALPHADECK_SCOREBOARD_DEFAULT_EDITION` (`Settings.scoreboard_default_edition`)", "Operator, env; no compose file passes it, so a container keeps the default", "`_default_edition`"],
         ["`ALPHADECK_CRON_AT` (`Settings.cron_run_at`)", "Operator, compose env", "The freshness line's expected night"],
         ["`Settings.tape_stale_days`", "Operator, env", "The Track Record's path-ended test"],
         ["`MIN_N`, `THAW_LAG_DAYS`, `FREEZE_WINDOW`, `SESSION_HORIZONS`, the cap bands", "Code, by PR", "The gates, flags, horizons and tiers above"]
