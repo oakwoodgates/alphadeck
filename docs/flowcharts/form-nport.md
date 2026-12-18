@@ -10,19 +10,19 @@ This is the overview. Each step's full detail, the fields extracted and every br
 
 Quarterly portfolio holdings filed by registered investment companies per fund series (`NPORT-P` and `NPORT-P/A`, ~60 days lagged). Alpha Deck resolves an ETF ticker on the fly via `company_tickers_mf.json` (never writing the parent trust CIK into `security_master`), locates the series' latest filing via SEC `browse-edgar`, parses every holding and fund-level AUM figure from `primary_doc.xml`, and maps positions via exact identifiers (filing ticker or OpenFIGI CUSIP crosswalk) for Workbench sleeve overlap and Build Studio Discovery Net 3.
 
-- Workbench Sleeve Rail (`GET /workbench/securities/{id}/etf-holdings`): response-only `EtfHoldingsOut` (no fact, holdings or basket row is stored; the only write is a plain user's allowance count) with `report_date`, `source_ref`, AUM (`net_assets`, `total_assets`, `total_liabs`), and weight-sorted `held` / `available` / `unresolved` buckets.
+- The holdings route (`GET /workbench/securities/{id}/etf-holdings`), which no screen calls since the Workbench screen was retired: response-only `EtfHoldingsOut` (no fact, holdings or basket row is stored; the only write is a plain user's allowance count) with `report_date`, `source_ref`, AUM (`net_assets`, `total_assets`, `total_liabs`), and weight-sorted `held` / `available` / `unresolved` buckets.
 - Build Studio Discovery Net 3 (`POST /build/theses/{id}/discover`): merges `etf_holdings` + `etf_weights` into `thesis_candidate` (`stratify_tier` Tier 1 for enrichment/LLM grounding priority; stored sub-tier `2a` when ETF-only or `1a` when corroborated, the Inbox read splitting `1b` off by market cap; `state='unresolved'`, Tier 2 for unmatched positions).
-- Call boundary: N-PORT numbers (weights, values, AUM) never enter `calls/`, `signals/` or `dashboards/etfs.py`. A holding reaches a call only when a person adds it to a voting link (the Workbench `+ include`, or accepting the Inbox candidate); from then the call reads that company's own signals, never its N-PORT weight.
+- Call boundary: N-PORT numbers (weights, values, AUM) never enter `calls/`, `signals/` or `dashboards/etfs.py`. A holding reaches a call only when a person adds it to a voting link (accepting the Inbox candidate in Build Studio); from then the call reads that company's own signals, never its N-PORT weight.
 - Forms Matched (Prefix): `NPORT-P` and `NPORT-P/A` via `browse-edgar` (`type=NPORT-P`, `count=40`)
 - Storage Model: No `fact_*` table: Workbench is response-only; Discovery Net 3 stages into `thesis_candidate`
 - Disk Cache Classes: `company_tickers_mf.json` (weekly atomic refresh) · `browse-nport/{seriesId}.atom` (mutable) · `forms/{acc}/primary_doc.xml` (immutable) · `cusip-{CUSIP}.json` (permanent)
 - Public Clock: Workbench only: `filed <= asof` on the entry's `filing-date` (its `updated` timestamp is not read); `repPdDate` shown as the holdings vintage label. Net 3 always reads the latest filing
-- Invariants: #1 No lookahead, #2 Attaches to a thesis, #3 Deterministic triggers, #4 Deferential on thesis, #6 Explainability, #9 Recall is sacred, #11 Exact membership, #12 DATA & WORKSPACE scopes, WB#1 Reversibility
+- Invariants: #1 No lookahead, #2 Attaches to a thesis, #3 Deterministic triggers, #4 Deferential on thesis, #6 Explainability, #9 Recall is sacred, #11 Exact membership, #12 DATA & WORKSPACE scopes
 
 ## Path
 
 - **1. Triggers & Fund Series Resolution** (routers/workbench.py · build_studio.py · securities/fund_tickers.py)
-  - `T_WB` Workbench Sleeve Pull: Explicit user click in `SleeveRail.tsx` (`useEtfHoldings` with `enabled: false`, `refetch()` on button click).
+  - `T_WB` Holdings Route Pull: A direct request to the route; no screen calls it (the Workbench sleeve rail that did is retired).
   - `T_BS` Build Studio Discovery Net 3: Durable Postgres-backed discovery job (`draft_job_repo`, 202) passes every resolved member in the thesis's `ETFs` link (`ETFS_LABEL`) to `discovery_v2._run_etf_net` ...
   - `T_REF` Weekly Fund-File Refresh: Saturday cron (`master_refresh_loop`, plus boot catch-up `--if-stale-days 7`; prod only) calls `fund_tickers.refresh()` fail-open after applying `company_tickers_exchange.json`.
   - `G_REQ` Card, Ticker & Allowance OK?: Enforces workspace card ownership, daily plain-user allowance, security/ticker presence, and optional thesis visibility BEFORE opening any external HTTP ...
@@ -49,8 +49,8 @@ Quarterly portfolio holdings filed by registered investment companies per fund s
   - `M_LOOKUP` Exact security_master Lookup: Resolves collected effective tickers (`h.ticker` + OpenFIGI-mapped tickers) against `security_master` under `DATA_TENANT_ID` using exact uppercase ticker equality.
   - `BASKET_IN` Thesis Basket IDs: Supplies the thesis's bound `security_id` set (`basket_sids`) to split matched holdings into `held` vs. `available`.
   - `P_PART` Three-Way Overlap Partition: Pure function partitioning every holding into exactly one bucket using `effective_ticker(h, cusip_tickers)` and structurally asserting `len(held) + len(available) + len(unresolved) == len(holdings)` (invariant #9).
-- **5. Output, Staging & Consumers** (SleeveRail · thesis_candidate · Build Studio & MCP · isolation boundaries)
-  - `OUT_WB` Workbench Sleeve Rail (EtfHoldingsOut): Returns `EtfHoldingsOut` directly without persisting any fact, holding or basket row (the plain user's allowance count, charged at ...
+- **5. Output, Staging & Consumers** (Holdings response · thesis_candidate · Build Studio & MCP · isolation boundaries)
+  - `OUT_WB` Holdings Response (EtfHoldingsOut): Returns `EtfHoldingsOut` directly without persisting any fact, holding or basket row (the plain user's allowance count, charged at ...
   - `OUT_BS` Build Studio Inbox (thesis_candidate): Merges matched ETF holdings into discovery accumulators and stages unmatched positions as visible unresolved candidates, upserted into workspace-scoped ...
   - `OUT_MCP` Build Studio UI & MCP Research: Surfaces ETF discovery provenance across Build Studio Inbox rows, the candidate inspector rail, and read-only MCP candidate research ...
   - `NO_CALL` Non-Consumers of Form N-PORT: No N-PORT number (weight, value, AUM) is read by the call path, the ETFs cross-card dashboard or the ...
@@ -68,18 +68,18 @@ Quarterly portfolio holdings filed by registered investment companies per fund s
 | OpenFIGI fault policy | Exception during live OpenFIGI POST | Workbench raises 502 `CUSIP_UNRESOLVED`; Net 3 logs warning and degrades to filing-stamped tickers only | `D_FIGI` |
 | Exact master allowlist & partition | `effective_ticker` in `master.ids_for_tickers(DATA_TENANT_ID)` | Exact partition into `held`, `available`, and `unresolved` (never joins `master.cusip`, zero fuzzy name guesses, zero drops) | `P_PART` |
 | Build Studio stratification | Discovery Net 3 hit (`etf_holdings`) | `stratify_tier` Tier 1 for enrichment/LLM grounding; stores `2a` (Tier 2) if ETF-only or `1a` (Tier 1) if corroborated (`2b`/`3c` off-thesis, `3a` funds, `3b` inactive or shells); the Inbox read shows `1b` for a large cap; unmatched -> `state='unresolved'`, Tier 2 | `OUT_BS` |
-| A person's placement | `+ include` (unplaced) or accept to `voting` (a real link) | The company votes through its own signals; a `silent` placement or no click leaves the call untouched | `CALL_GATE` |
+| A person's placement | Accept to `voting` (a real link) | The company votes through its own signals; a `silent` placement or no click leaves the call untouched | `CALL_GATE` |
 
 ## Scenarios
 
-1. Workbench Pull (CUSIP ETF): `T_WB -> G_REQ [Pass + rollback()] -> MF_CACHE [cache-first lookup] -> D_MF [Found (trust_cik, series_id)] -> B_URL -> B_PARSE -> B_ASOF -> D_REF [Yes (NportFilingRef)] -> F_XML -> P_XML -> D_SER [Verified (seriesId)] -> D_TK [Yes (CUSIPs)] -> F_FIGI -> D_FIGI [No (mapped)] -> M_LOOKUP -> BASKET_IN [basket_sids] -> P_PART [Workbench click] -> OUT_WB [never enters calls/] -> NO_CALL`
-2. Workbench Pull (Tickered ETF): `T_WB -> G_REQ [Pass + rollback()] -> MF_CACHE [cache-first lookup] -> D_MF [Found (trust_cik, series_id)] -> B_URL -> B_PARSE -> B_ASOF -> D_REF [Yes (NportFilingRef)] -> F_XML -> P_XML -> D_SER [Verified (seriesId)] -> D_TK [No (0 FIGI)] -> M_LOOKUP -> BASKET_IN [basket_sids] -> P_PART [Workbench click] -> OUT_WB`
+1. Workbench Pull (CUSIP ETF): `T_WB -> G_REQ [Pass + rollback()] -> MF_CACHE [cache-first lookup] -> D_MF [Found (trust_cik, series_id)] -> B_URL -> B_PARSE -> B_ASOF -> D_REF [Yes (NportFilingRef)] -> F_XML -> P_XML -> D_SER [Verified (seriesId)] -> D_TK [Yes (CUSIPs)] -> F_FIGI -> D_FIGI [No (mapped)] -> M_LOOKUP -> BASKET_IN [basket_sids] -> P_PART [route response] -> OUT_WB [never enters calls/] -> NO_CALL`
+2. Workbench Pull (Tickered ETF): `T_WB -> G_REQ [Pass + rollback()] -> MF_CACHE [cache-first lookup] -> D_MF [Found (trust_cik, series_id)] -> B_URL -> B_PARSE -> B_ASOF -> D_REF [Yes (NportFilingRef)] -> F_XML -> P_XML -> D_SER [Verified (seriesId)] -> D_TK [No (0 FIGI)] -> M_LOOKUP -> BASKET_IN [basket_sids] -> P_PART [route response] -> OUT_WB`
 3. Build Studio Discovery Net 3: `T_BS -> MF_CACHE [cache-first lookup] -> D_MF [Found (trust_cik, series_id)] -> B_URL -> B_PARSE -> B_ASOF -> D_REF [Yes (NportFilingRef)] -> F_XML -> P_XML -> D_SER [Verified (seriesId)] -> D_TK [Yes (CUSIPs)] -> F_FIGI -> D_FIGI [No (mapped)] -> M_LOOKUP -> P_PART [Discovery Net 3] -> OUT_BS [discovery context only] -> OUT_MCP -> NO_CALL`
 4. OpenFIGI Fault (Net 3 Fallback): `D_TK [Yes (CUSIPs)] -> F_FIGI -> D_FIGI [Yes (fault)] -> ERR_FIGI [Net 3 fallback] -> M_LOOKUP -> P_PART [Discovery Net 3] -> OUT_BS`
 5. No Knowable N-PORT at asof: `T_WB -> G_REQ [Pass + rollback()] -> MF_CACHE [cache-first lookup] -> D_MF [Found (trust_cik, series_id)] -> B_URL -> B_PARSE -> B_ASOF -> D_REF [None / error] -> SKIP_REF`
 6. Series ID Mismatch Rejected: `B_URL -> B_PARSE -> B_ASOF -> D_REF [Yes (NportFilingRef)] -> F_XML -> P_XML -> D_SER [No / fault] -> ERR_SER`
 7. Missing MF Row / Weekly Refresh: `T_REF [atomic refresh] -> MF_CACHE [cache-first lookup] -> T_WB -> G_REQ [Pass + rollback()] -> D_MF [No / fault] -> SKIP_MF`
-8. A Person Adds a Holding (Reaches the Call): `OUT_WB [person: + include] -> OUT_BS -> OUT_MCP [person: accept] -> CALL_GATE`
+8. A Person Adds a Holding (Reaches the Call): `OUT_BS -> OUT_MCP [person: accept] -> CALL_GATE`
 
 ## Code
 
@@ -94,7 +94,7 @@ Quarterly portfolio holdings filed by registered investment companies per fund s
 | Pure three-way overlap partition | `backend/workbench/etf_overlap.py` | `classify, effective_ticker, OverlapResult` | `P_PART` |
 | Workbench ETF holdings route, resolve-ETF, own-card & allowance checks | `backend/app/routers/workbench.py, app/allowance.py` | `etf_holdings, resolve_etf, require_own_security, _holding_out, charge` | `T_WB` |
 | Build Studio Discovery Net 3, stratification & candidate staging | `backend/workbench/discovery_v2.py, app/routers/build_studio.py` | `_run_etf_net, stratify_tier, classify_inbox_sub_tier, start_discovery` | `OUT_BS` |
-| UI sleeve rail, Build Studio Inspector & MCP research view | `frontend/src/workbench/SleeveRail.tsx, frontend/src/build/, backend/agent_tools/views/research/build_studio.py` | `SleeveRail, useEtfHoldings, ETF_WEIGHT_KEYS` | `OUT_MCP` |
+| Build Studio Inspector & MCP research view | `frontend/src/build/, backend/agent_tools/views/research/build_studio.py` | `ETF_WEIGHT_KEYS` | `OUT_MCP` |
 | Isolated non-consumers (ETFs dashboard & Fund Launch Radar) | `backend/dashboards/etfs.py, backend/radar/funds.py` | `etf_inputs, etfs, run_symbol_legs, SEC_TICKER_CACHE_KEY` | `NO_CALL` |
 | The call seam and a person's placement | `backend/domain/thesis.py, backend/repositories/candidate_repo.py` | `voting_thesis, ETFS_LABEL, transition_candidate` | `CALL_GATE` |
 
@@ -135,11 +135,11 @@ Quarterly portfolio holdings filed by registered investment companies per fund s
 
 ## Acceptance questions
 
-1. A user pulls an ETF's holdings in the Workbench with an as-of date. Which N-PORT filing is used, and what if an amendment was filed the same day as the original?
+1. A user pulls an ETF's holdings through the holdings route with an as-of date. Which N-PORT filing is used, and what if an amendment was filed the same day as the original?
 2. Build Studio's Discovery Net 3 reads an ETF in the card's ETFs link. Does it read the holdings as of a past date or the latest filing?
-3. A holding has no ticker in the filing, only a CUSIP, and OpenFIGI cannot be reached. What does the Workbench pull do, and what does Discovery Net 3 do?
+3. A holding has no ticker in the filing, only a CUSIP, and OpenFIGI cannot be reached. What does the holdings route do, and what does Discovery Net 3 do?
 4. A holding cannot be matched to any company on the platform. Is it dropped, and where does it show?
-5. What does an N-PORT pull store, in the Workbench and in a discovery run?
+5. What does an N-PORT pull store, through the holdings route and in a discovery run?
 6. An ETF holds 8% of its assets in a company on the card. Can that weight change the card's call, and what would?
 
 ## Related

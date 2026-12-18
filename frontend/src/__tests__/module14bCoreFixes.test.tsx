@@ -16,7 +16,6 @@ import {
   usePutCatalysts,
   usePutKillCriteria,
   useRadarSendToInbox,
-  useThesisOnboarding,
   type BacktestRunSummaryOut,
   type BasketMember,
   type CallCardResponse,
@@ -347,59 +346,6 @@ describe("Group A — API hooks & caching fixes", () => {
       expect(invSpy).toHaveBeenCalledWith({ queryKey: ["build-inbox-counts"] }),
     );
     expect(invSpy).not.toHaveBeenCalledWith({ queryKey: ["inbox-counts"] });
-  });
-
-  it("useThesisOnboarding avoids spurious invalidations on initial fetch and across thesisId switches", async () => {
-    const qc = makeQc();
-    const invSpy = vi.spyOn(qc, "invalidateQueries");
-    let countA = 3;
-    const countB = 9;
-
-    vi.spyOn(api, "GET").mockImplementation((_path: string, init?: unknown) => {
-      const tid = (init as { params?: { path?: { thesis_id?: string } } })?.params?.path?.thesis_id;
-      const done = tid === "thesis-a" ? countA : countB;
-      return Promise.resolve({
-        data: { counts: { done, queued: 0, in_progress: 0 } },
-        error: undefined,
-      }) as never;
-    });
-
-    function Probe({ thesisId }: { thesisId: string }) {
-      const q = useThesisOnboarding(thesisId, true);
-      return (
-        <div>
-          <span data-testid="done">{q.data?.counts?.done ?? "loading"}</span>
-          <button type="button" onClick={() => void q.refetch()}>
-            refetch
-          </button>
-        </div>
-      );
-    }
-
-    const { rerender } = render(
-      <QueryClientProvider client={qc}>
-        <Probe thesisId="thesis-a" />
-      </QueryClientProvider>,
-    );
-
-    await waitFor(() => expect(screen.getByTestId("done")).toHaveTextContent("3"));
-    expect(invSpy).not.toHaveBeenCalled();
-
-    // Real increment on same thesis triggers invalidation
-    countA = 4;
-    fireEvent.click(screen.getByRole("button", { name: "refetch" }));
-    await waitFor(() => expect(screen.getByTestId("done")).toHaveTextContent("4"));
-    expect(invSpy).toHaveBeenCalledWith({ queryKey: ["call", "thesis-a"] });
-
-    // Switch to thesis-b with a higher initial done count -> no spurious invalidation
-    invSpy.mockClear();
-    rerender(
-      <QueryClientProvider client={qc}>
-        <Probe thesisId="thesis-b" />
-      </QueryClientProvider>,
-    );
-    await waitFor(() => expect(screen.getByTestId("done")).toHaveTextContent("9"));
-    expect(invSpy).not.toHaveBeenCalled();
   });
 
   it("useLogout cancels in-flight queries before clearing cache, and useCreateToken uses gcTime 0", async () => {

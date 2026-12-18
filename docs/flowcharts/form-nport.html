@@ -54,13 +54,12 @@ window.FLOWCHART_DATA = {
       "#6 Explainability",
       "#9 Recall is sacred",
       "#11 Exact membership",
-      "#12 DATA & WORKSPACE scopes",
-      "WB#1 Reversibility"
+      "#12 DATA & WORKSPACE scopes"
     ],
     outputs: [
-      "Workbench Sleeve Rail (`GET /workbench/securities/{id}/etf-holdings`): response-only `EtfHoldingsOut` (no fact, holdings or basket row is stored; the only write is a plain user's allowance count) with `report_date`, `source_ref`, AUM (`net_assets`, `total_assets`, `total_liabs`), and weight-sorted `held` / `available` / `unresolved` buckets.",
+      "The holdings route (`GET /workbench/securities/{id}/etf-holdings`), which no screen calls since the Workbench screen was retired: response-only `EtfHoldingsOut` (no fact, holdings or basket row is stored; the only write is a plain user's allowance count) with `report_date`, `source_ref`, AUM (`net_assets`, `total_assets`, `total_liabs`), and weight-sorted `held` / `available` / `unresolved` buckets.",
       "Build Studio Discovery Net 3 (`POST /build/theses/{id}/discover`): merges `etf_holdings` + `etf_weights` into `thesis_candidate` (`stratify_tier` Tier 1 for enrichment/LLM grounding priority; stored sub-tier `2a` when ETF-only or `1a` when corroborated, the Inbox read splitting `1b` off by market cap; `state='unresolved'`, Tier 2 for unmatched positions).",
-      "Call boundary: N-PORT numbers (weights, values, AUM) never enter `calls/`, `signals/` or `dashboards/etfs.py`. A holding reaches a call only when a person adds it to a voting link (the Workbench `+ include`, or accepting the Inbox candidate); from then the call reads that company's own signals, never its N-PORT weight."
+      "Call boundary: N-PORT numbers (weights, values, AUM) never enter `calls/`, `signals/` or `dashboards/etfs.py`. A holding reaches a call only when a person adds it to a voting link (accepting the Inbox candidate in Build Studio); from then the call reads that company's own signals, never its N-PORT weight."
     ]
   },
   stats: [
@@ -74,21 +73,21 @@ window.FLOWCHART_DATA = {
     { id: "S2", shortLabel: "2. Series Feed", label: "2. Series Feed & Filing Discovery", sub: "ingest/edgar/nport.py::browse_nport_url / latest_nport_accession", x: 56, y: 508, w: 1428, h: 304 },
     { id: "S3", shortLabel: "3. XML Parse", label: "3. N-PORT XML Fetch & Parsing", sub: "ingest/edgar/nport.py::fetch_nport / parse_nport_holdings", x: 56, y: 884, w: 1428, h: 312 },
     { id: "S4", shortLabel: "4. Resolve & Split", label: "4. Security Resolution & Overlap", sub: "securities/figi.py · master.py · workbench/etf_overlap.py", x: 56, y: 1268, w: 1428, h: 472 },
-    { id: "S5", shortLabel: "5. Consumers", label: "5. Output, Staging & Consumers", sub: "SleeveRail · thesis_candidate · Build Studio & MCP · isolation boundaries", x: 56, y: 1812, w: 1428, h: 326 }
+    { id: "S5", shortLabel: "5. Consumers", label: "5. Output, Staging & Consumers", sub: "Holdings response · thesis_candidate · Build Studio & MCP · isolation boundaries", x: 56, y: 1812, w: 1428, h: 326 }
   ],
   nodes: [
     // STAGE 1
     {
       id: "T_WB", stage: "S1", kind: "trigger", x: 84, y: 78, w: 280, h: 76,
-      kicker: "ON-DEMAND CLICK", title: "Workbench Sleeve Pull", sub: "GET /workbench/securities/{id}/etf-holdings",
-      summary: "Explicit user click in `SleeveRail.tsx` (`useEtfHoldings` with `enabled: false`, `refetch()` on button click). Optional `thesis_id` overlaps against that basket; optional `asof` enforces no-lookahead.",
+      kicker: "ON-DEMAND REQUEST", title: "Holdings Route Pull", sub: "GET /workbench/securities/{id}/etf-holdings",
+      summary: "A direct request to the route; no screen calls it (the Workbench sleeve rail that did is retired). Optional `thesis_id` overlaps against that basket; optional `asof` enforces no-lookahead.",
       details: [
         "ETFs enter `security_master` (`DATA_TENANT_ID`, `instrument_kind='etf'`) via steward-only `POST /workbench/securities/resolve-etf` (marks existing row in place, or creates with `cik=None` for fund-trust series absent from `company_tickers_exchange.json`) or via steward calls to `POST /radar/funds/attach` (plain users require an already-listed `instrument_kind='etf'` row; Add-a-name `GET /workbench/securities` is read-only).",
         "When `thesis_id` is omitted, every matched holding lands in `available` (holdings-only mode).",
-        "The route itself does not check `instrument_kind`: only the frontend limits the button to `etf` rows (the sleeve rail). A non-fund ticker answers 404 at the fund-file step."
+        "The route itself does not check `instrument_kind`: a non-fund ticker answers 404 at the fund-file step."
       ],
       invariants: ["#1 No lookahead", "#2 Attaches to a thesis", "#12 DATA & WORKSPACE scopes"],
-      code: ["backend/app/routers/workbench.py::etf_holdings", "backend/app/routers/workbench.py::resolve_etf", "frontend/src/workbench/SleeveRail.tsx"]
+      code: ["backend/app/routers/workbench.py::etf_holdings", "backend/app/routers/workbench.py::resolve_etf"]
     },
     {
       id: "T_BS", stage: "S1", kind: "trigger", x: 560, y: 78, w: 280, h: 76,
@@ -371,16 +370,14 @@ window.FLOWCHART_DATA = {
     // STAGE 5
     {
       id: "OUT_WB", stage: "S5", kind: "ui", x: 84, y: 1872, w: 420, h: 84,
-      kicker: "RESPONSE-ONLY · DISPLAY", title: "Workbench Sleeve Rail (EtfHoldingsOut)", sub: "AUM vitals · overlap buckets · reversible + include",
-      summary: "Returns `EtfHoldingsOut` directly without persisting any fact, holding or basket row (the plain user's allowance count, charged at admission, is the route's only write). `SleeveRail.tsx` renders AUM/assets/liabilities, bucket counts, EDGAR provenance link, and one-click reversible `+ include` / `included` controls (WB#1).",
+      kicker: "RESPONSE-ONLY", title: "Holdings Response (EtfHoldingsOut)", sub: "AUM vitals · overlap buckets",
+      summary: "Returns `EtfHoldingsOut` directly without persisting any fact, holding or basket row (the plain user's allowance count, charged at admission, is the route's only write): AUM/assets/liabilities, the three buckets and the EDGAR provenance link. No screen renders it.",
       details: [
-        "Surfaces `h.ticker or resolved_ticker` on matched rows (with `cusip`/`isin` on the wire in `EtfHoldingOut`; `SleeveRail.tsx` renders `CUSIP`/`ISIN` provenance on rows with no ticker).",
-        "The pulled list is cached per sleeve, thesis and as-of in the browser (`useEtfHoldings`, `enabled: false`, `retry: false`); re-selecting the sleeve shows it again without a new request.",
-        "Clicking `+ include` sends the whole basket plus the holding through the promote writer (`includeHolding`): no link (`segment: null`), signed off, role `—`. An unplaced member is a voting member (see `CALL_GATE`). Clicking `included` removes it (WB#1). Neither re-fetches N-PORT.",
+        "Surfaces `h.ticker or resolved_ticker` on matched rows, with `cusip`/`isin` on the wire in `EtfHoldingOut`.",
         "The fund-flow chip on the same rail is not N-PORT: it is the `etf_flow` display member over `fact_fund_shares` (shares outstanding times close), display only."
       ],
-      invariants: ["#6 Explainability", "#9 Recall is sacred", "WB#1 Reversibility"],
-      code: ["backend/app/schemas_api.py::EtfHoldingsOut", "backend/app/routers/workbench.py::_holding_out", "frontend/src/workbench/SleeveRail.tsx"]
+      invariants: ["#6 Explainability", "#9 Recall is sacred"],
+      code: ["backend/app/schemas_api.py::EtfHoldingsOut", "backend/app/routers/workbench.py::_holding_out"]
     },
     {
       id: "OUT_BS", stage: "S5", kind: "store", x: 576, y: 1872, w: 420, h: 84,
@@ -424,15 +421,14 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "CALL_GATE", stage: "S5", kind: "event", x: 1000, y: 2028, w: 452, h: 84,
-      kicker: "A PERSON'S CLICK · THE ONLY WAY IN", title: "Holding Becomes a Voting Member", sub: "Workbench + include · Build Studio accept (state voting)",
+      kicker: "A PERSON'S CLICK · THE ONLY WAY IN", title: "Holding Becomes a Voting Member", sub: "Build Studio accept (state voting)",
       summary: "A holding reaches the call only when a person adds the company to the card outside the silent links. From then the call reads that company's own signals like any member's; the N-PORT weight that surfaced it is never read (#3, #10).",
       details: [
-        "Workbench `+ include` appends the member unplaced (`segment: null`), which votes; the include is reversible from the same row (WB#1).",
         "Build Studio accept (`transition` to `voting`) places it in its proposed or chosen real link; `silent` places it in Context, ETFs or Bench, which never vote. An `unresolved` row cannot be accepted: it has no `security_id`.",
         "What the call does with a member is [CALL_LOGIC](../CALL_LOGIC.md) section 1; the rest of discovery is [sec-efts.md](./sec-efts.md) (Net 1)."
       ],
-      invariants: ["#3 Deterministic triggers", "#10 A person decides", "WB#1 Reversibility"],
-      code: ["frontend/src/workbench/Workbench.tsx", "backend/repositories/candidate_repo.py::transition_candidate", "backend/domain/thesis.py::voting_thesis"]
+      invariants: ["#3 Deterministic triggers", "#10 A person decides"],
+      code: ["backend/repositories/candidate_repo.py::transition_candidate", "backend/domain/thesis.py::voting_thesis"]
     }
   ],
   edges: [
@@ -476,14 +472,13 @@ window.FLOWCHART_DATA = {
     { id: "e_BASKET_PART", from: "BASKET_IN", to: "P_PART", dashed: true, label: "basket_sids", labelPos: [432,1676], pts: [[344,1676],[520,1676]] },
 
     // Stage 4 -> Stage 5 (gutter y=1740..1812)
-    { id: "e_PART_WB", from: "P_PART", to: "OUT_WB", label: "Workbench click", labelPos: [547,1776], pts: [[650,1716],[650,1776],[444,1776],[444,1872]] },
+    { id: "e_PART_WB", from: "P_PART", to: "OUT_WB", label: "route response", labelPos: [547,1776], pts: [[650,1716],[650,1776],[444,1776],[444,1872]] },
     { id: "e_PART_BS", from: "P_PART", to: "OUT_BS", label: "Discovery Net 3", labelPos: [786,1776], pts: [[786,1716],[786,1872]] },
 
     // Stage 5
     { id: "e_BS_MCP", from: "OUT_BS", to: "OUT_MCP", pts: [[996,1914],[1084,1914]] },
     { id: "e_WB_NOCALL", from: "OUT_WB", to: "NO_CALL", dashed: true, label: "never enters calls/", labelPos: [294,1980], pts: [[294,1956],[294,2028]] },
     { id: "e_BS_NOCALL", from: "OUT_BS", to: "NO_CALL", dashed: true, label: "discovery context only", labelPos: [700,1980], pts: [[700,1956],[700,2028]] },
-    { id: "e_WB_GATE", from: "OUT_WB", to: "CALL_GATE", label: "person: + include", labelPos: [880,2008], pts: [[460,1956],[460,2008],[1040,2008],[1040,2028]] },
     { id: "e_MCP_GATE", from: "OUT_MCP", to: "CALL_GATE", label: "person: accept", labelPos: [1268,1990], pts: [[1268,1956],[1268,2028]] }
   ],
   scenarios: [
@@ -555,9 +550,9 @@ window.FLOWCHART_DATA = {
       name: "A Person Adds a Holding (Reaches the Call)",
       tone: "good",
       dot: "green",
-      summary: "The only path from N-PORT to a call. The user clicks `+ include` on an `available` row, or accepts an ETF-sourced Inbox candidate into a real link. The company becomes a voting member; the call then reads its own signals, never the N-PORT weight that surfaced it.",
-      steps: ["OUT_WB","OUT_BS","OUT_MCP","CALL_GATE"],
-      edges: ["e_WB_GATE","e_BS_MCP","e_MCP_GATE"]
+      summary: "The only path from N-PORT to a call. The user accepts an ETF-sourced Inbox candidate into a real link. The company becomes a voting member; the call then reads its own signals, never the N-PORT weight that surfaced it.",
+      steps: ["OUT_BS","OUT_MCP","CALL_GATE"],
+      edges: ["e_BS_MCP","e_MCP_GATE"]
     }
   ],
   dataRows: [
@@ -582,7 +577,7 @@ window.FLOWCHART_DATA = {
     { stage: "Crosswalk", name: "OpenFIGI fault policy", cond: "Exception during live OpenFIGI POST", out: "Workbench raises 502 `CUSIP_UNRESOLVED`; Net 3 logs warning and degrades to filing-stamped tickers only", dial: "Fixed (#6, #9)", node: "D_FIGI" },
     { stage: "Match", name: "Exact master allowlist & partition", cond: "`effective_ticker` in `master.ids_for_tickers(DATA_TENANT_ID)`", out: "Exact partition into `held`, `available`, and `unresolved` (never joins `master.cusip`, zero fuzzy name guesses, zero drops)", dial: "Fixed (#9, #11)", node: "P_PART" },
     { stage: "Stage", name: "Build Studio stratification", cond: "Discovery Net 3 hit (`etf_holdings`)", out: "`stratify_tier` Tier 1 for enrichment/LLM grounding; stores `2a` (Tier 2) if ETF-only or `1a` (Tier 1) if corroborated (`2b`/`3c` off-thesis, `3a` funds, `3b` inactive or shells); the Inbox read shows `1b` for a large cap; unmatched -> `state='unresolved'`, Tier 2", dial: "LARGE_CAP_CONTEXT_USD (code constant)", node: "OUT_BS" },
-    { stage: "Call", name: "A person's placement", cond: "`+ include` (unplaced) or accept to `voting` (a real link)", out: "The company votes through its own signals; a `silent` placement or no click leaves the call untouched", dial: "Fixed (#3, #10)", node: "CALL_GATE" }
+    { stage: "Call", name: "A person's placement", cond: "Accept to `voting` (a real link)", out: "The company votes through its own signals; a `silent` placement or no click leaves the call untouched", dial: "Fixed (#3, #10)", node: "CALL_GATE" }
   ],
   codeRows: [
     { resp: "Fund ticker resolution & weekly atomic refresh", mod: "backend/securities/fund_tickers.py", sym: "resolve, refresh, FundIdentity, _fetch_live", node: "D_MF" },
@@ -594,7 +589,7 @@ window.FLOWCHART_DATA = {
     { resp: "Pure three-way overlap partition", mod: "backend/workbench/etf_overlap.py", sym: "classify, effective_ticker, OverlapResult", node: "P_PART" },
     { resp: "Workbench ETF holdings route, resolve-ETF, own-card & allowance checks", mod: "backend/app/routers/workbench.py, app/allowance.py", sym: "etf_holdings, resolve_etf, require_own_security, _holding_out, charge", node: "T_WB" },
     { resp: "Build Studio Discovery Net 3, stratification & candidate staging", mod: "backend/workbench/discovery_v2.py, app/routers/build_studio.py", sym: "_run_etf_net, stratify_tier, classify_inbox_sub_tier, start_discovery", node: "OUT_BS" },
-    { resp: "UI sleeve rail, Build Studio Inspector & MCP research view", mod: "frontend/src/workbench/SleeveRail.tsx, frontend/src/build/, backend/agent_tools/views/research/build_studio.py", sym: "SleeveRail, useEtfHoldings, ETF_WEIGHT_KEYS", node: "OUT_MCP" },
+    { resp: "Build Studio Inspector & MCP research view", mod: "frontend/src/build/, backend/agent_tools/views/research/build_studio.py", sym: "ETF_WEIGHT_KEYS", node: "OUT_MCP" },
     { resp: "Isolated non-consumers (ETFs dashboard & Fund Launch Radar)", mod: "backend/dashboards/etfs.py, backend/radar/funds.py", sym: "etf_inputs, etfs, run_symbol_legs, SEC_TICKER_CACHE_KEY", node: "NO_CALL" },
     { resp: "The call seam and a person's placement", mod: "backend/domain/thesis.py, backend/repositories/candidate_repo.py", sym: "voting_thesis, ETFS_LABEL, transition_candidate", node: "CALL_GATE" }
   ],
@@ -675,11 +670,11 @@ window.FLOWCHART_DATA = {
       "Net 3 takes no as-of: it always reads each fund's latest filing on file, so its evidence is today's holdings, not a point-in-time view."
     ],
     questions: [
-      "A user pulls an ETF's holdings in the Workbench with an as-of date. Which N-PORT filing is used, and what if an amendment was filed the same day as the original?",
+      "A user pulls an ETF's holdings through the holdings route with an as-of date. Which N-PORT filing is used, and what if an amendment was filed the same day as the original?",
       "Build Studio's Discovery Net 3 reads an ETF in the card's ETFs link. Does it read the holdings as of a past date or the latest filing?",
-      "A holding has no ticker in the filing, only a CUSIP, and OpenFIGI cannot be reached. What does the Workbench pull do, and what does Discovery Net 3 do?",
+      "A holding has no ticker in the filing, only a CUSIP, and OpenFIGI cannot be reached. What does the holdings route do, and what does Discovery Net 3 do?",
       "A holding cannot be matched to any company on the platform. Is it dropped, and where does it show?",
-      "What does an N-PORT pull store, in the Workbench and in a discovery run?",
+      "What does an N-PORT pull store, through the holdings route and in a discovery run?",
       "An ETF holds 8% of its assets in a company on the card. Can that weight change the card's call, and what would?"
     ],
     related: [

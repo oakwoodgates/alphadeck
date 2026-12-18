@@ -32,7 +32,7 @@ import { fmtDate, isPastAsof } from "../util/format";
 const FLAG_PLACEHOLDER = "What looks wrong? (optional)";
 const FLAG_PRIVACY = "Only you and the steward see this. It does not change the value.";
 
-/** The Workbench rail's SHARED VALUES block (V2 W5e): a company's share count and cash/burn as the platform holds
+/** The SHARED VALUES block (Build Studio's candidate rail): a company's share count and cash/burn as the platform holds
  *  them, READ-ONLY, one small quiet block per value. They are shared by every user, set by the platform or approved
  *  by the steward; a user never writes one. A value that looks wrong is FLAGGED (it tells the steward and changes
  *  nothing; withdrawing is the visible inverse). The steward gets no Flag and no form here: a link to the steward's

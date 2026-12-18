@@ -22,7 +22,7 @@ candidate: [PLATFORM_VALUES](PLATFORM_VALUES.md). When the machine runs it:
 | The year-to-date pace | `domain/burn_pace.py` |
 | Dials | `ExtractorConfig` in `domain/config.py` |
 | Model seams (prompts in `llm/prompts/`) | `llm/flag_explanation.py`, `llm/purity_estimate.py` |
-| Screens | user: `frontend/src/workbench/FactsPanel.tsx`; steward: `frontend/src/admin/CompanyFacts.tsx` |
+| Screens | user: `frontend/src/build/PuritySprintModal.tsx`, `CandidateInspectorRail.tsx`; steward: `frontend/src/admin/CompanyFacts.tsx` |
 
 ## Rules on every path
 
@@ -204,7 +204,7 @@ it. With `thesis_id`, `propose_purity` proposes an on-thesis percentage read onl
 `estimate_source='llm_proposed'`; a proposal not grounded, outside 0 to 100 or naming no segment is discarded, and any
 model failure leaves the candidate HUMAN. Fake-client tests prove the plumbing only; groundedness takes a live run.
 
-The user confirms or overrides in `FactsPanel.tsx` (`POST /workbench/facts`, their workspace; `vouched` is
+The user confirms or overrides purity in Build Studio (`POST /workbench/facts`, their workspace; `vouched` is
 provenance, never a scoring input): [WORKBENCH](WORKBENCH.md) "Purity and shared values".
 
 ## The explain seam

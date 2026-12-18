@@ -1,8 +1,8 @@
 # Workbench scoring
 
 How the Workbench scores a basket member: four 0-4 pip meters (purity, runway, catalysts, dilution) and the
-market-cap figure, re-derived on every read and never stored. A user sees them on the scored rows of their own cards,
-the Cockpit name panel and the `get_triage` agent tool. Read this before you change `workbench/scoring.py` or a pip
+market-cap figure, re-derived on every read and never stored. A user sees them in the Cockpit name panel and the
+`get_triage` agent tool. Read this before you change `workbench/scoring.py` or a pip
 cutoff. How a filed value is parsed: [EXTRACTOR](EXTRACTOR.md). The shared share count and cash:
 [PLATFORM_VALUES](PLATFORM_VALUES.md).
 
@@ -13,7 +13,7 @@ cutoff. How a filed value is parsed: [EXTRACTOR](EXTRACTOR.md). The shared share
 | The engine: `score_member`, `score_thesis`, `_fit` | `workbench/scoring.py` |
 | The cutoffs (`purity_pip_pct`, `runway_pip_months`, `catalyst_pip_*`, `dilution_pip_pct`) | `CallConfig` in `domain/config.py` |
 | The scored read: `GET /workbench/theses/{thesis_id}/scored` (`get_scored`, `read_scored`) | `app/routers/workbench.py` |
-| Screens | `frontend/src/workbench/ScoredRow.tsx`, `Meter.tsx` |
+| Screens | `frontend/src/cockpit/NamePanel.tsx`, `frontend/src/workbench/Meter.tsx` |
 
 ## How it works
 

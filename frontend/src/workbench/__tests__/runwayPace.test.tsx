@@ -1,17 +1,12 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import type { ScoredFigureOut, ScoredMemberOut } from "../../api/hooks";
-import { DDRail } from "../DDRail";
+import type { ScoredFigureOut } from "../../api/hooks";
 import { meterValueLabel, runwayCashWords, runwayPaceWords } from "../format";
 
 // V2 extractor correctness PR 3 (operator decision D3): the runway reads AT LAST QUARTER'S PACE; the year-to-date
 // pace and the runway it implies ride beside it when the stored note carries one (the scored read threads them
 // on the runway provenance's detail), and a quiet one-sentence caveat appears only when last quarter is far off that
 // pace. Display only: the pips never change.
-
-vi.mock("../FactsPanel", () => ({ FactsPanel: () => null }));
-vi.mock("../SharedValues", () => ({ SharedValues: () => null }));
 
 const UP_CAVEAT =
   "Last quarter's burn ($17.1M) is well below the year-to-date pace ($69.9M a quarter): runway reads 9.1 months at last quarter's pace and 2.2 months at the year-to-date pace.";
@@ -66,14 +61,6 @@ describe("the runway's figures in their own currency", () => {
     const unread = { ...YUAN, provenance: [{ ...YUAN.provenance[0], detail: d }] };
     expect(runwayCashWords(unread)).toBe("Cash ?1.2B, of which short-term investments ?300.0M; burn ?50.0M last quarter");
   });
-
-  it("shows the cash line quietly on the rail", () => {
-    render(<DDRail member={member(YUAN)} />);
-    expect(screen.getByTestId("dd-runway-cash")).toHaveTextContent(
-      "Cash CN¥1.2B, of which short-term investments CN¥300.0M; burn CN¥50.0M last quarter",
-    );
-    expect(screen.getByTestId("dd-runway-pace")).toHaveTextContent("CN¥40.0M");
-  });
 });
 
 describe("the runway label and its pace words", () => {
@@ -100,55 +87,5 @@ describe("the runway label and its pace words", () => {
   it("says nothing more for a value whose note carries no pace (a first quarter, an annual or hand-entered value)", () => {
     expect(runwayPaceWords(OLD)).toBeNull();
     expect(runwayPaceWords({ pips: null, value: null, provenance: [] })).toBeNull();
-  });
-});
-
-const fig = (pips: number | null, value: number | null) => ({ pips, value, provenance: [] });
-const member = (rw: ScoredFigureOut) =>
-  ({
-    security_id: "s-up",
-    ticker: "UP",
-    name: "Wheels Up",
-    sector: null,
-    exchange: null,
-    category: null,
-    origin: null,
-    foreign_filer_form: null,
-    price_symbol: null,
-    business_type: null,
-    business_supersector: null,
-    business_type_override: null,
-    royalty: false,
-    instrument_kind: "equity",
-    segment: null,
-    purity: fig(null, null),
-    runway: rw,
-    catalysts: fig(0, 0),
-    dilution: fig(null, null),
-    market_cap: fig(null, null),
-    fit: "unrated",
-    unconfirmed_estimates: 0,
-    thin_price_history: false,
-  }) as unknown as ScoredMemberOut;
-
-describe("DDRail — the scored runway's provenance", () => {
-  it("shows the label, the year-to-date pace and the caveat for UP", () => {
-    render(<DDRail member={member(UP)} />);
-    expect(screen.getByText("9.1 mo at last quarter's pace")).toBeInTheDocument();
-    expect(screen.getByTestId("dd-runway-pace")).toHaveTextContent("Year-to-date pace: $69.9M burn a quarter, 2.2 mo of runway");
-    expect(screen.getByTestId("dd-runway-caveat")).toHaveTextContent(UP_CAVEAT);
-  });
-
-  it("shows a steady burner's pace quietly, with no caveat", () => {
-    render(<DDRail member={member(STEADY)} />);
-    expect(screen.getByTestId("dd-runway-pace")).toBeInTheDocument();
-    expect(screen.queryByTestId("dd-runway-caveat")).toBeNull();
-  });
-
-  it("adds nothing for a value without a pace", () => {
-    render(<DDRail member={member(OLD)} />);
-    expect(screen.getByText("9.1 mo at last quarter's pace")).toBeInTheDocument();
-    expect(screen.queryByTestId("dd-runway-pace")).toBeNull();
-    expect(screen.queryByTestId("dd-runway-caveat")).toBeNull();
   });
 });

@@ -4,7 +4,7 @@ Read-only indicators computed from stored facts and shown beside the call: where
 averages, its trailing returns, its RSI and ATR, its volume, its insider flow, its fund flows, and two card-level
 readings, basket breadth and the sector rollup. They are never an input to the call (invariant 4). The machine
 computes them on each read; anyone signed in reads them for their own cards on the Board (the basket table, the
-name panel, the rotation strip), the Scoreboard's episode view and the Workbench's fund rail. Read this before you
+name panel, the rotation strip) and the Scoreboard's episode view. Read this before you
 add a member or a column that reads one.
 
 ## Code

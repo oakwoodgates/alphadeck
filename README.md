@@ -19,10 +19,10 @@ is good.
 
 | Stage | What happens | Who leads | Read |
 |---|---|---|---|
-| SEED | A user banks a narrative in their own words | User | [WORKBENCH](docs/WORKBENCH.md) |
+| SEED | A user banks a narrative in their own words | User | [BUILD_STUDIO](docs/BUILD_STUDIO.md) |
 | DISCOVER | Theme to companies: EDGAR full-text search over the card's term set; a model organizes and narrates, never recalls names | Deterministic code | [DISCOVERY](docs/DISCOVERY.md) |
 | SURFACE | Each name is filled in: identity, business type, share count, cash and burn from filings, a purity estimate to confirm | System recommends | [EXTRACTOR](docs/EXTRACTOR.md), [PLATFORM_VALUES](docs/PLATFORM_VALUES.md) |
-| TRIAGE | The user cuts the draft to a basket: include or exclude, sign off, arrange links, save | User | [WORKBENCH](docs/WORKBENCH.md) |
+| TRIAGE | The user cuts the draft to a basket: include or exclude, sign off, arrange links, save | User | [BUILD_STUDIO](docs/BUILD_STUDIO.md) |
 | MONITOR | The saved card is graded every night | Machine times, user decides | [BOARD](docs/BOARD.md), [CALL_LOGIC](docs/CALL_LOGIC.md), [FEED_LOOP](docs/FEED_LOOP.md) |
 | SCORE | The platform's calls and the user's decisions are scored over the nightly record | Machine judges | [SCOREBOARD](docs/SCOREBOARD.md), [EDITIONS](docs/EDITIONS.md) |
 

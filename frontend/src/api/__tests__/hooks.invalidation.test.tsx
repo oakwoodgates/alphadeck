@@ -17,20 +17,13 @@ import {
   useConfirmSplit,
   useConfirmSplitValues,
   usePutCatalysts,
-  usePutExclusions,
   usePutKillCriteria,
-  useRatifyFact,
   useSetArchived,
   useSetMetaIndex,
   useSpacCatalyst,
-  useThesisOnboarding,
   useDailyRunJob,
   useFundAttach,
-  useIngestJobStatus,
-  useIngestPrices,
   usePromoteThesis,
-  useResolveEtf,
-  useSetBusinessType,
   useSpacAttach,
 } from "../hooks";
 
@@ -98,33 +91,6 @@ describe("a basket edit re-derives the call and the tape", () => {
   });
 });
 
-describe("new bars re-derive everything that reads prices", () => {
-  it("useIngestPrices invalidates call + display-signals (all theses, all as-ofs)", async () => {
-    const { wrapper, keys } = harness();
-    const { result } = renderHook(() => useIngestPrices(), { wrapper });
-    await act(async () => {
-      await result.current.mutateAsync("sec-1");
-    });
-    has(keys(), ["call"]);
-    has(keys(), ["display-signals"]);
-    has(keys(), ["workbench-scored"]);
-  });
-});
-
-describe("a business-type re-tag moves the sector-RS grouping, not the call", () => {
-  it("useSetBusinessType invalidates display-signals but NEVER the call (#4)", async () => {
-    const { wrapper, keys } = harness();
-    const { result } = renderHook(() => useSetBusinessType(), { wrapper });
-    await act(async () => {
-      await result.current.mutateAsync({ securityId: "sec-1", businessType: "miner" });
-    });
-    has(keys(), ["display-signals"]);
-    has(keys(), ["workbench-scored"]);
-    // business type is DISPLAY identity — wiring it into the call would be a #4 violation
-    expect(keys()).not.toContain(JSON.stringify(["call"]));
-  });
-});
-
 describe("a background job that wrote facts invalidates on its terminal status", () => {
   it("useDailyRunJob: on done, theses + call + display-signals + scoreboard — exactly once", async () => {
     h.get.mockResolvedValue({ data: { job_id: "j1", status: "done" }, error: null });
@@ -145,16 +111,6 @@ describe("a background job that wrote facts invalidates on its terminal status",
     const { result } = renderHook(() => useDailyRunJob("j2"), { wrapper });
     await waitFor(() => expect(result.current.data?.status).toBe("running"));
     expect(keys()).toEqual([]);
-  });
-
-  it("useIngestJobStatus: on done, this thesis's call + tape + scored", async () => {
-    h.get.mockResolvedValue({ data: { job_id: "j3", status: "done" }, error: null });
-    const { wrapper, keys } = harness();
-    const { result } = renderHook(() => useIngestJobStatus("t7", "j3"), { wrapper });
-    await waitFor(() => expect(result.current.data?.status).toBe("done"));
-    has(keys(), ["call", "t7"]);
-    has(keys(), ["display-signals", "t7"]);
-    has(keys(), ["workbench-scored", "t7"]);
   });
 });
 
@@ -193,11 +149,7 @@ describe("a write that can change a dashboard marks dashboard queries stale", ()
     ["useFundAttach", () => useFundAttach(), { thesis_id: "t9", symbol: "TSTX" }],
     ["usePutCatalysts", () => usePutCatalysts("t1"), []],
     ["useSpacCatalyst", () => useSpacCatalyst(), { thesisId: "t1", label: "L" }],
-    ["usePutExclusions", () => usePutExclusions("t1"), []],
     ["usePutKillCriteria", () => usePutKillCriteria("t1"), []],
-    ["useIngestPrices", () => useIngestPrices(), "sec-1"],
-    ["useSetBusinessType", () => useSetBusinessType(), { securityId: "sec-1", businessType: "miner" }],
-    ["useRatifyFact", () => useRatifyFact(), {}],
     ["a price-feed repair (useAdoptPriceSymbol)", () => useAdoptPriceSymbol(), { securityId: "sec-1", symbol: "TSTX" }],
     ["an insider-amendment decision (useApplyAmendment)", () => useApplyAmendment(), { securityId: "sec-1", accession: "a-1" }],
     ["a split action (useConfirmSplit)", () => useConfirmSplit(), { versionId: "v1", source: "sec" }],
@@ -227,8 +179,6 @@ describe("a write that can change a dashboard marks dashboard queries stale", ()
         from_accession: "0001493152-26-052687",
       },
     ],
-    // the resolve can flip an existing company's master row to a fund
-    ["useResolveEtf", () => useResolveEtf(), "TSTX"],
   ];
   for (const [name, hook, vars] of cases) {
     it(`${name}: dashboards invalidated, an unrelated key untouched`, async () => {
@@ -248,7 +198,6 @@ describe("a write that can change a dashboard marks dashboard queries stale", ()
 describe("a finished background job marks dashboard queries stale, once", () => {
   const jobs: Array<[string, (id: string) => { data?: { status?: string } }]> = [
     ["useDailyRunJob", (id) => useDailyRunJob(id)],
-    ["useIngestJobStatus", (id) => useIngestJobStatus("t7", id)],
   ];
   for (const [name, hook] of jobs) {
     it(`${name}: on done, dashboards invalidated once; not again on re-render`, async () => {
@@ -275,26 +224,5 @@ describe("a finished background job marks dashboard queries stale, once", () => 
     const { result } = renderHook(() => useDailyRunJob("j2"), { wrapper });
     await waitFor(() => expect(result.current.data?.status).toBe("running"));
     expect(stale(DASH_KEY)).toBe(false);
-  });
-
-  it("useThesisOnboarding: more names done marks dashboards stale", async () => {
-    h.get.mockResolvedValue({ data: { counts: { done: 1, queued: 1 } }, error: null });
-    const { qc, wrapper } = harness();
-    const stale = seeded(qc);
-    const { result } = renderHook(() => useThesisOnboarding("t1", true), { wrapper });
-    await waitFor(() => expect(result.current.data?.counts?.done).toBe(1));
-    // (the poller counts the first load as growth from 0, so a fresh query may already be stale here;
-    // reset it to prove the NEXT growth does it)
-    await act(async () => {
-      await qc.resetQueries({ queryKey: DASH_KEY });
-    });
-    qc.setQueryData(DASH_KEY, { rows: [] });
-    expect(stale(DASH_KEY)).toBe(false);
-    h.get.mockResolvedValue({ data: { counts: { done: 2, queued: 0 } }, error: null });
-    await act(async () => {
-      await result.current.refetch();
-    });
-    await waitFor(() => expect(stale(DASH_KEY)).toBe(true));
-    expect(stale(OTHER_KEY)).toBe(false);
   });
 });

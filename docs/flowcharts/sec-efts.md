@@ -44,7 +44,7 @@ End-to-end processing of SEC EDGAR Full-Text Search (`https://efts.sec.gov/LATES
   - `DB_TM` Append Monthly Term Mentions: Appends versioned monthly counts under each card's workspace using store-on-diff per term transaction.
   - `DB_VS` Append Vendor Filing Search: Appends one immutable evidence row per `(company, vendor, searched_count)` under `DATA_TENANT_ID`, committing after each company.
 - **5. Surfaces & Boundaries** (Build Studio · Narrative Adoption & Dashboards · Steward Admin / MCP · Strict Non-Consumers (#3, #4, #9, #10))
-  - `UI_BS` Build Studio & Workbench Surfaces: Presents pre-flight probe metrics, stratified Inbox candidates, and EFTS honesty telemetry so the user decides every roster promotion.
+  - `UI_BS` Build Studio Surfaces: Presents pre-flight probe metrics, stratified Inbox candidates, and EFTS honesty telemetry so the user decides every roster promotion.
   - `UI_DASH` Narrative Adoption & Dashboards: Three read-only cross-card and single-card dashboards read `PointInTimeData.term_mentions` on the selected as-of date.
   - `UI_STEW` Steward Admin & Agent Tools: Surfaces stored vendor filing search matches with direct SEC archive document links strictly to stewards on Admin screens ...
   - `BOUNDARY` Never Feeds Calls, Replay, Editions, Platform Values, or Whole-Market Radars: Hard code and test boundaries isolate EFTS from every trading call, historical replay mirror, platform value writer, and ...

@@ -36,12 +36,7 @@ export type ScoredFigureOut = components["schemas"]["ScoredFigureOut"];
 export type Segment = components["schemas"]["Segment"];
 export type ProvenanceOut = components["schemas"]["ProvenanceOut"];
 export type PromoteThesisRequest = components["schemas"]["PromoteThesisRequest"];
-// the on-promote ingest kick (PR-4): the promote response's additive `ingest` ref + its poll body
-export type PromoteIngestRef = components["schemas"]["PromoteIngestRef"];
-export type IngestJobStatusOut = components["schemas"]["IngestJobStatusOut"];
-// X1 — the staged onboarding queue: the promote's additive `onboarding` ref (its cold names were queued, not
-// ingested at once) + the queue readout (Admin, and the Workbench's per-thesis progress read)
-export type PromoteOnboardingRef = components["schemas"]["PromoteOnboardingRef"];
+// the staged onboarding queue readout (Admin)
 export type OnboardingReadoutOut = components["schemas"]["OnboardingReadoutOut"];
 export type OnboardingNameOut = components["schemas"]["OnboardingNameOut"];
 export type SecurityMatchOut = components["schemas"]["SecurityMatchOut"];
@@ -49,48 +44,16 @@ export type BasketMember = components["schemas"]["BasketMember"];
 // the operator's per-company context role on a basket membership (display metadata only — never a call input)
 export type ContextRole = components["schemas"]["ContextRole"];
 export type ExtractedFact = components["schemas"]["ExtractedFact"];
-// the extract envelope (Retrieval Slice 1): candidates + the honest empty reason — the three empty
-// states are distinct ("no-annual-filing" = genuinely nothing on EDGAR; "cover-not-located" = an
-// annual filing exists but its cover couldn't be read: UNREAD, not empty)
-export type ExtractionResult = components["schemas"]["ExtractionResult"];
 export type LocatedPassage = components["schemas"]["LocatedPassage"];
 export type FlagExplanationOut = components["schemas"]["FlagExplanationOut"];
-// the ratify body is a discriminated union (one variant per fact type)
-export type RatifyFactBody =
-  | components["schemas"]["RatifyRevenueMix"]
-  | components["schemas"]["RatifyShares"]
-  | components["schemas"]["RatifyCashBurn"]
-  | components["schemas"]["RatifyCatalyst"];
 export type CatalystIn = components["schemas"]["CatalystIn"];
 export type KillCriterionIn = components["schemas"]["KillCriterionIn"];
 export type CatalystOut = components["schemas"]["Catalyst"];
 export type KillCriterionOut = components["schemas"]["KillCriterion"];
-export type ExclusionIn = components["schemas"]["ExclusionIn"];
 export type ExcludedName = components["schemas"]["ExcludedName"];
 // the narrative -> chain draft (S5): segments + each proposed name resolved to placed/ambiguous/absent
 export type ChainDraftOut = components["schemas"]["ChainDraftOut"];
-// the draft run's honesty report (the honest-discovery slice): EFTS coverage + capped terms + the tail-sweep
-// tri-state + the narration fill — display-only RUN state the status strip renders, never persisted
-export type DraftReportOut = components["schemas"]["DraftReportOut"];
-// the draft SCOPE (DraftChainIn): "full" (the whole pipeline, the default) vs "seeds_only" (the fast lane —
-// SIGNAL-seeds-only discovery, no tail-sweep); the report carries back which scope actually ran
-export type DraftScope = components["schemas"]["DraftChainIn"]["scope"];
-export type ResolvedPlacement = components["schemas"]["ResolvedPlacement"];
 export type ResolvedSegment = components["schemas"]["ResolvedSegment"];
-export type SecurityCandidate = components["schemas"]["SecurityCandidate"];
-export type TermSetEntry = components["schemas"]["TermSetEntry"];
-export type TermEdit = components["schemas"]["TermEdit"];
-export type TierRecommendation = components["schemas"]["TierRecommendation"];
-// the run-loader picker: one saved draft-run's summary (the detail endpoint returns a full ChainDraftOut)
-export type SavedRunSummary = components["schemas"]["SavedRunSummary"];
-export type TriageSessionPut = components["schemas"]["TriageSessionPut"];
-export type TriageSessionEnvelope = components["schemas"]["TriageSessionEnvelope"];
-// the per-security price pull's receipt (the finalize screen's decoupled price leg)
-export type PriceIngestOut = components["schemas"]["PriceIngestOut"];
-// the fund sleeve's N-PORT holdings + basket overlap (ETF Sleeve, Slice 2a) — response-only discovery
-// context: three buckets that PARTITION every holding (held / available / unresolved — nothing dropped)
-export type EtfHoldingOut = components["schemas"]["EtfHoldingOut"];
-export type EtfHoldingsOut = components["schemas"]["EtfHoldingsOut"];
 
 // F1 — the server's days (GET /clock): the current night (the app's default as-of), the action day, today.
 export type ClockOut = components["schemas"]["ClockOut"];
@@ -932,34 +895,6 @@ export function useResolveSecurities(query: string) {
   });
 }
 
-// Surface an operator-supplied ETF ticker as a `fund` sleeve's master row (ETF Sleeve, Slice 1): the server
-// resolves it (lookup-or-create) and marks it instrument_kind='etf', returning the SecurityMatchOut the FE
-// adds to the basket as the sleeve member (the master row's instrument_kind is its marker). An EXPLICIT
-// operator action (typing a ticker + click);
-// retry:false (a one-shot resolve, re-click on failure). No scored-view invalidation here — the caller fires the
-// existing ingest-prices (which re-derives the scored view) after adding the member. The dashboards ARE marked
-// stale: the resolve can flip an EXISTING company's master row to a fund, which moves what a dashboard shows for
-// it (the server stamps the company; this is the page's half). Unlike useResolveSecurities this
-// needs NO prior master match (a thematic ETF absent from the master is the point).
-async function postResolveEtf(ticker: string): Promise<SecurityMatchOut> {
-  const { data, error } = await api.POST("/workbench/securities/resolve-etf", {
-    body: { ticker },
-  });
-  if (error) throw error;
-  return data;
-}
-
-export function useResolveEtf() {
-  const qc = useQueryClient();
-  return useMutation({
-    retry: false,
-    mutationFn: postResolveEtf,
-    onSuccess: () => {
-      invalidateDashboards(qc);
-    },
-  });
-}
-
 // Promote/save a structured thesis (the app's only mutation): create/update via full-replace upsert,
 // then invalidate the Board list AND the scored read so the meters re-derive on the new structure.
 // Scores are never sent — they re-derive on read. `identity_overrides` is optional at the call sites
@@ -993,228 +928,6 @@ export function usePromoteThesis() {
   });
 }
 
-// Produce + persist the thesis's tiered discovery term set (the WRITER seam that discovery later READS): the
-// keyword-gen LLM PROPOSES candidates, a deterministic guard tiers them, and the operator's SEEDS are the only
-// SIGNAL. An EXPLICIT operator action (a mutation, fired by the "Produce term set" button — never on render).
-// A re-run REGENERATES (preserves operator seeds, re-rolls the LLM broad terms) — not an append. On success
-// invalidate the thesis so the stored `term_set` re-reads. This slice is PRODUCE + DISPLAY only; the edit UI
-// (re-tier / add / remove a term by hand) is a later slice on the same object.
-export function useProduceTerms(thesisId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async () => {
-      const { data, error } = await api.POST("/workbench/theses/{thesis_id}/terms", {
-        params: { path: { thesis_id: thesisId } },
-      });
-      if (error) throw error;
-      return data;
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["thesis", thesisId] });
-    },
-  });
-}
-
-// SAVE the operator's manually-edited term set — NO LLM (the writer seam with the LLM is `useProduceTerms`).
-// The caller sends the FULL edited set ({term, tier}); the server re-stamps authorship by diffing the stored
-// set (an untouched system_drafted term stays re-rollable). Returns the saved ThesisDetail — the caller adopts
-// its RE-STAMPED term_set as the next working set (never an optimistic copy: the next edit must diff against
-// the server's authorship, not a guessed one).
-export function useEditTerms(thesisId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (terms: TermEdit[]) => {
-      const { data, error } = await api.PUT("/workbench/theses/{thesis_id}/terms/edit", {
-        params: { path: { thesis_id: thesisId } },
-        body: { terms },
-      });
-      if (error) throw error;
-      return data;
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["thesis", thesisId] });
-    },
-  });
-}
-
-// The tier RECOMMENDER (INVARIANT #10): the LLM recommends signal/broad + a one-line reason per term; the
-// operator confirms via the EXISTING tier toggle. An explicit operator action (the "Recommend tiers" button) —
-// DISPLAY-ONLY: the result is stashed in component state, never persisted, never invalidates the thesis
-// (a recommendation changes nothing). retry:false — a Haiku one-shot, re-click on failure.
-export function useRecommendTiers(thesisId: string) {
-  return useMutation({
-    retry: false,
-    mutationFn: async () => {
-      const { data, error } = await api.POST("/workbench/theses/{thesis_id}/recommend-tiers", {
-        params: { path: { thesis_id: thesisId } },
-      });
-      if (error) throw error;
-      return data; // TierRecommendation[]
-    },
-  });
-}
-
-// The extract query's OPTIONS, shared by the hook and the section runner — one key, one fetcher, one
-// cache entry, however many observers (the row control, the FactsPanel, the section fan-out).
-export function extractQueryOptions(securityId: string, thesisId?: string) {
-  return {
-    queryKey: ["workbench-extract", securityId, thesisId ?? null] as const,
-    retry: false as const, // an explicit one-shot operator action — never auto-retry
-    queryFn: async () => {
-      // thesis_id is OPTIONAL + purity-only (SURFACE 1b): with it, the revenue_mix candidate carries a
-      // GROUNDED purity ESTIMATE; without it (or when the seam declines) purity is today's located-only HUMAN.
-      const { data, error } = await api.GET("/workbench/securities/{security_id}/extract", {
-        params: {
-          path: { security_id: securityId },
-          query: thesisId ? { thesis_id: thesisId } : {},
-        },
-      });
-      if (error) throw error;
-      return data;
-    },
-  };
-}
-
-// Auto-extract candidate scoring facts from a security's latest 10-Q/10-K (hybrid-1). An EXPLICIT operator
-// action: `enabled: false` so it NEVER fires on a render — the facts panel triggers it via `refetch()`.
-export function useExtract(securityId: string, thesisId?: string) {
-  return useQuery({ ...extractQueryOptions(securityId, thesisId), enabled: false });
-}
-
-// A fund sleeve's N-PORT holdings + basket overlap (ETF Sleeve, Slice 2a). `enabled: false` + fired by
-// the drawer toggle's `refetch()` — the pull is a DELIBERATE operator click on the sleeve (the cost
-// thread), never a render. Read-only server-side (response-only: no fact, no basket write); retry:false —
-// an explicit one-shot, the drawer offers a retry. `asof` threads the Workbench's as-of so the filing
-// picked is the one KNOWABLE then (#1); the response labels the holdings' report-period vintage.
-export function useEtfHoldings(securityId: string, thesisId?: string, asof?: string) {
-  return useQuery({
-    queryKey: ["etf-holdings", securityId, thesisId ?? null, asof ?? null] as const,
-    enabled: false,
-    retry: false,
-    queryFn: async () => {
-      const { data, error } = await api.GET("/workbench/securities/{security_id}/etf-holdings", {
-        params: {
-          path: { security_id: securityId },
-          query: {
-            ...(thesisId ? { thesis_id: thesisId } : {}),
-            ...(asof ? { asof } : {}),
-          },
-        },
-      });
-      if (error) throw error;
-      return data;
-    },
-  });
-}
-
-async function postIngestPrices(securityId: string): Promise<PriceIngestOut> {
-  const { data, error } = await api.POST("/workbench/securities/{security_id}/ingest-prices", {
-    params: { path: { security_id: securityId } },
-  });
-  if (error) throw error;
-  return data;
-}
-
-// Pull EOD bars for ONE security — the DECOUPLED price leg (writes fact_price_eod; incremental +
-// cache-first server-side). An explicit per-name action (retry:false); success re-derives the scored
-// view so the cap / "needs shares" label updates.
-export function useIngestPrices() {
-  const qc = useQueryClient();
-  return useMutation({
-    retry: false,
-    mutationFn: postIngestPrices,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["workbench-scored"] });
-      // New bars are an input to BOTH the call's price detectors and every price-based display
-      // member (SMA, trailing returns, RVOL, relative strength), so a price pull must not leave a
-      // 10-minute-stale card or tape behind it (PR-1a invalidation audit).
-      qc.invalidateQueries({ queryKey: ["call"] });
-      qc.invalidateQueries({ queryKey: ["display-signals"] });
-      invalidateDashboards(qc);
-    },
-  });
-}
-
-/** The leaf values the re-tag accepts (the generated BusinessType union, sans null). */
-export type BusinessTypeLeaf = NonNullable<
-  components["schemas"]["SetBusinessTypeRequest"]["business_type"]
->;
-
-async function postBusinessType(input: {
-  securityId: string;
-  businessType: BusinessTypeLeaf | null;
-}) {
-  const { data, error } = await api.POST("/workbench/securities/{security_id}/business-type", {
-    params: { path: { security_id: input.securityId } },
-    body: { business_type: input.businessType },
-  });
-  if (error) throw error;
-  return data;
-}
-
-// Re-tag ONE security's BUSINESS TYPE (Business-Type M1) — the operator overruling the SIC maps for
-// one name (#10); `businessType: null` CLEARS the re-tag (the visible revert, WB #1). Master-level
-// identity (durable across theses; the server stores it only when it differs from the derived leaf),
-// so success re-derives the scored surface everywhere it joins.
-export function useSetBusinessType() {
-  const qc = useQueryClient();
-  return useMutation({
-    retry: false,
-    mutationFn: postBusinessType,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["workbench-scored"] });
-      // The display `sector_rs` member GROUPS by business supersector, so a re-tag moves the
-      // rotation strip. NOT the call: business type is display identity, never a call input.
-      qc.invalidateQueries({ queryKey: ["display-signals"] });
-      invalidateDashboards(qc);
-    },
-  });
-}
-
-// The narrative -> chain drafter (S5, the SECOND LLM seam) — now a KICK-OFF + POLL job (the draft takes minutes;
-// held open as one request it 504'd at the proxy while the backend kept billing). `useStartDraft` POSTs and gets
-// a job_id back (202); `useDraftJobStatus` polls for the result. Response-only: the job returns a draft and
-// persists nothing; the operator ratifies + promotes.
-
-// Kick off the draft job. retry:false — an expensive Opus pass must NEVER auto-retry (the server 409s a parallel
-// run); the operator re-clicks on failure. `scope` is the optional fast lane (draft-scope PR-2): an OMITTED
-// scope posts NO body — byte-identical to the pre-scope kick-off (the backend defaults an absent body to
-// "full") — so the full-draft path's wire shape never moved; only an explicit scope rides as the body.
-export function useStartDraft(thesisId: string) {
-  return useMutation({
-    retry: false,
-    mutationFn: async (vars?: { scope?: DraftScope }) => {
-      const scope = vars?.scope;
-      const { data, error } = await api.POST("/workbench/theses/{thesis_id}/draft-chain", {
-        params: { path: { thesis_id: thesisId } },
-        ...(scope ? { body: { scope } } : {}),
-      });
-      if (error) throw error;
-      return data; // DraftJobRef { job_id, status: "running" }
-    },
-  });
-}
-
-// Poll a kicked-off draft job. Enabled only once a job_id exists; polls every 2.5s WHILE the job is "running"
-// and STOPS on a terminal status (done|failed). retry:false — a 404 (unknown/expired/restart-wiped job) is a
-// terminal, visible failure (never an infinite spinner), not something to retry.
-export function useDraftJobStatus(thesisId: string, jobId: string | null) {
-  return useQuery({
-    queryKey: ["workbench-draft-job", thesisId, jobId] as const,
-    enabled: !!jobId,
-    retry: false,
-    refetchInterval: (query) => (query.state.data?.status === "running" ? 2500 : false),
-    queryFn: async () => {
-      const { data, error } = await api.GET(
-        "/workbench/theses/{thesis_id}/draft-chain/jobs/{job_id}",
-        { params: { path: { thesis_id: thesisId, job_id: jobId as string } } },
-      );
-      if (error) throw error;
-      return data; // DraftJobStatus { job_id, status, result, error }
-    },
-  });
-}
-
 // A BACKGROUND JOB writes facts server-side, so nothing in the client's cache knows the data moved.
 // When its poll reaches the terminal `done`, invalidate what the job could have changed — ONCE per
 // job (a ref keyed on job_id: the poll keeps re-rendering, and an invalidate storm would re-fire the
@@ -1240,182 +953,8 @@ function useInvalidateOnJobDone(
   }, [jobId, status, qc]);
 }
 
-// Poll an on-promote new-member ingest job (PR-4): enabled only once a job_id exists; polls every 2.5s
-// while the job is queued/running and STOPS on a terminal status (done|failed). retry:false — a 404
-// (unknown/expired/restart-wiped job) is a terminal, VISIBLE failure line (the nightly cron remains the
-// backstop that ingests everything), never an infinite spinner.
-export function useIngestJobStatus(thesisId: string, jobId: string | null) {
-  const q = useQuery({
-    queryKey: ["workbench-ingest-job", thesisId, jobId] as const,
-    enabled: !!jobId,
-    retry: false,
-    refetchInterval: (query) => {
-      const s = query.state.data?.status;
-      return s === "queued" || s === "running" ? 2500 : false;
-    },
-    queryFn: async () => {
-      const { data, error } = await api.GET("/workbench/theses/{thesis_id}/ingest/jobs/{job_id}", {
-        params: { path: { thesis_id: thesisId, job_id: jobId as string } },
-      });
-      if (error) throw error;
-      return data; // IngestJobStatusOut { job_id, status, result, error }
-    },
-  });
-  // The job ingested Form 4 + EOD for the newly-promoted members: THIS thesis's card, tape, and
-  // scored view all read those facts (PR-1a invalidation audit).
-  useInvalidateOnJobDone(jobId, q.data?.status, [
-    ["call", thesisId],
-    ["display-signals", thesisId],
-    ["workbench-scored", thesisId],
-  ], { dashboards: true });
-  return q;
-}
-
-// X1 — the staged onboarding queue SCOPED to one thesis's members: what the Workbench polls after a promote
-// whose cold names were QUEUED (`PromoteOut.onboarding`). Polls every 15s while a name is still waiting
-// (queued / in progress) and stops once none is; each time more names finish loading, this thesis's card,
-// tape and scored view re-read (their facts just landed). retry:false — an error is a visible line.
-export function useThesisOnboarding(thesisId: string, enabled: boolean) {
-  const q = useQuery({
-    queryKey: ["workbench-onboarding", thesisId] as const,
-    enabled: enabled && !!thesisId,
-    retry: false,
-    refetchInterval: (query) => {
-      const c = query.state.data?.counts;
-      return c && (c.queued ?? 0) + (c.in_progress ?? 0) > 0 ? 15_000 : false;
-    },
-    queryFn: async () => {
-      const { data, error } = await api.GET("/workbench/theses/{thesis_id}/onboarding", {
-        params: { path: { thesis_id: thesisId } },
-      });
-      if (error) throw error;
-      return data;
-    },
-  });
-  const qc = useQueryClient();
-  const done = q.data?.counts?.done;
-  const seen = useRef<{ thesisId: string; done: number } | null>(null);
-  useEffect(() => {
-    if (done === undefined) return;
-    if (seen.current?.thesisId === thesisId && done > seen.current.done) {
-      for (const queryKey of [
-        ["call", thesisId],
-        ["display-signals", thesisId],
-        ["workbench-scored", thesisId],
-      ]) {
-        qc.invalidateQueries({ queryKey });
-      }
-      invalidateDashboards(qc);
-    }
-    seen.current = { thesisId, done };
-  }, [done, thesisId, qc]);
-  return q;
-}
-
-// --- Run loader (the saved-draft-run picker, a dev/test cost-saver) ---
-// List a thesis's saved draft runs, newest-first. GATED backend-side by ALPHADECK_RUN_LOADER_ENABLED: when the
-// loader is disabled the endpoint 404s -> this query `isError`, and the picker self-hides (the single flag drives
-// both). retry:false so a disabled endpoint isn't hammered; enabled only once a thesis id exists.
-export function useThesisRuns(thesisId: string) {
-  return useQuery({
-    queryKey: ["workbench-runs", thesisId] as const,
-    enabled: Boolean(thesisId),
-    retry: false,
-    queryFn: async () => {
-      const { data, error } = await api.GET("/workbench/theses/{thesis_id}/runs", {
-        params: { path: { thesis_id: thesisId } },
-      });
-      if (error) throw error;
-      return data; // SavedRunSummary[]
-    },
-  });
-}
-
-// Load ONE saved run on demand (the operator picked it): a GET-by-id as a MUTATION so the picker can
-// `mutateAsync(runId)` and hand the returned ChainDraftOut straight to the editor's applyDraft — no refetch
-// dance, no fire-on-render. retry:false — a stale/unknown run surfaces as a visible failure the operator retries.
-export function useLoadThesisRun(thesisId: string) {
-  return useMutation({
-    retry: false,
-    mutationFn: async (runId: string) => {
-      const { data, error } = await api.GET("/workbench/theses/{thesis_id}/runs/{run_id}", {
-        params: { path: { thesis_id: thesisId, run_id: runId } },
-      });
-      if (error) throw error;
-      return data; // ChainDraftOut — the same shape the draft endpoint returns
-    },
-  });
-}
-
-// --- Triage session (the resumable prune) — GET restore / PUT autosave / DELETE start-over ---
-// The editor's whole working state, one opaque blob per thesis. The FE owns the `state` shape (triageSession.ts);
-// the backend is a dumb store. See workbench/triage_store.py.
-
-// Restore this thesis's saved prune session. Enabled only in edit mode (the caller passes `enabled`), retry:false
-// so a load fault surfaces as `isError` (the editor shows a retry, NEVER seeds fresh — a transient error must not
-// look like "no session"). `session` is the envelope, or null for genuinely-absent (→ seed fresh).
-export function useTriageSession(thesisId: string, enabled: boolean) {
-  return useQuery({
-    queryKey: ["triage-session", thesisId] as const,
-    enabled: enabled && Boolean(thesisId),
-    retry: false,
-    queryFn: async () => {
-      const { data, error, response } = await api.GET(
-        "/workbench/theses/{thesis_id}/triage-session",
-        { params: { path: { thesis_id: thesisId } } },
-      );
-      // A 404 can NEVER mask a real saved session — an existing session is 200 {session:…} and "none yet" is
-      // 200 {session:null}. A 404 means route-missing (a backend/frontend deploy skew) or thesis-not-in-tenant
-      // (then you couldn't be editing it). So treat 404 as "no session" → mount fresh, NOT a hard block. Only
-      // 5xx/network (which CAN hide an existing prune) stay `isError` → the retry gate (fix #1).
-      if (response.status === 404) return { session: null };
-      if (error) throw error;
-      return data; // TriageSessionGet { session: TriageSessionEnvelope | null }
-    },
-  });
-}
-
-// Autosave (debounced by the caller). retry:2 — a transient blip retries quietly; a sustained failure surfaces
-// as `isError` (the loud "Not saved" indicator + manual retry).
-export function usePutTriageSession(thesisId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    retry: 2,
-    mutationFn: async (body: TriageSessionPut) => {
-      const { data, error } = await api.PUT("/workbench/theses/{thesis_id}/triage-session", {
-        params: { path: { thesis_id: thesisId } },
-        body,
-      });
-      if (error) throw error;
-      return data; // TriageSessionEnvelope
-    },
-    // Keep the RESTORE cache in sync with every autosave. Without this, the ["triage-session", id] query holds
-    // whatever the FIRST GET returned (often {session:null}, before any prune existed) and re-opening the editor
-    // restores THAT stale value — the prune appears gone even though the server has it. Writing the fresh envelope
-    // into the cache makes a re-open (SPA nav or edit-toggle, no full reload) restore the latest saved state.
-    onSuccess: (envelope) =>
-      qc.setQueryData(["triage-session", thesisId], { session: envelope }),
-  });
-}
-
-// Discard the saved session (the operator's explicit "start over"). Set the restore cache to null (not just
-// invalidate) so a same-mount remount seeds fresh immediately — no race with a refetch re-reading the session.
-export function useDeleteTriageSession(thesisId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    retry: false,
-    mutationFn: async () => {
-      const { error } = await api.DELETE("/workbench/theses/{thesis_id}/triage-session", {
-        params: { path: { thesis_id: thesisId } },
-      });
-      if (error) throw error;
-    },
-    onSuccess: () => qc.setQueryData(["triage-session", thesisId], { session: null }),
-  });
-}
-
 // The FLAG-explanation drafter (M4b — the ONE LLM seam): a plain-English read of a FLAG candidate, grounded
-// in its located passage, shown ALONGSIDE the raw text. Same explicit pattern as useExtract (`enabled: false`
+// in its located passage, shown ALONGSIDE the raw text. An explicit read (`enabled: false`
 // — fired by the "Explain" button via refetch(), never on a render; cached in-session per candidate). The
 // explanation is a DISPLAY aid only: it carries no value and never rides the ratify body. Fail-open — the
 // endpoint never 5xxs, returning {grounded:false} when the LLM is unavailable, so the panel works as today.
@@ -1427,29 +966,6 @@ export function useExplainFlag(candidate: ExtractedFact) {
       const { data, error } = await api.POST("/workbench/facts/explain", { body: candidate });
       if (error) throw error;
       return data;
-    },
-  });
-}
-
-// Ratify a confirmed scoring fact (hybrid-2a) — the operator's FINAL values written via ingest_*. On success
-// invalidate the scored read so the meter re-derives (Option B; nothing persists in the UI).
-export function useRatifyFact() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (body: RatifyFactBody) => {
-      const { data, error } = await api.POST("/workbench/facts", { body });
-      if (error) throw error;
-      return data;
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["workbench-scored"] }); // the meter re-derives
-      // a ratified fact can move the CALL too (a catalyst conviction turns Key-1; a shares fact
-      // completes a cap) — refresh every observed call read (partial key: all theses, all asofs)
-      qc.invalidateQueries({ queryKey: ["call"] });
-      // NOT display-signals (PR-1a invalidation audit): the only display member that reads a share
-      // count is `etf_flow`, and it reads `fact_fund_shares` (the ETF sample table) — never the
-      // `fact_shares_outstanding` this ratify writes. A ratified fact reaches no display member.
-      invalidateDashboards(qc); // the cross-card dashboards (a ratified fact can move a cap or a call)
     },
   });
 }
@@ -1716,26 +1232,6 @@ export function useSpacCatalyst() {
     onSuccess: (_d, v) => {
       qc.invalidateQueries({ queryKey: ["thesis", v.thesisId] });
       qc.invalidateQueries({ queryKey: ["call", v.thesisId] });
-      invalidateDashboards(qc);
-    },
-  });
-}
-
-// #7: the durable exclusion set — Save persists the editor's pruning (session decisions ∪ the
-// carried-forward prior NOs) so a re-draft never re-surfaces a rejected name as fresh work.
-export function usePutExclusions(thesisId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (body: ExclusionIn[]) => {
-      const { data, error } = await api.PUT("/theses/{thesis_id}/exclusions", {
-        params: { path: { thesis_id: thesisId } },
-        body,
-      });
-      if (error) throw error;
-      return data;
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["thesis", thesisId] });
       invalidateDashboards(qc);
     },
   });

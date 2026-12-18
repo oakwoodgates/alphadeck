@@ -95,9 +95,9 @@ per `_SPECS` row in `dashboards/ticker_lookup.py` at most) and filing counts nev
 that floor under budget on a worst-case page, so a figure that would break the read fails a test first.
 
 **Research reads.** `get_triage`, `get_discovery`, `get_extract` and `get_onboarding` are bounded views over the
-Workbench's GETs; purity, sign-off, include and exclude stay in the Workbench. A share count or cash value is a
+`/workbench` and Build Studio GETs; purity, sign-off, include and exclude stay in Build Studio. A share count or cash value is a
 shared value set by the platform and the steward: no tool or prompt tells anyone to ratify one, and a user who
-thinks one is wrong flags it in the Workbench. For a plain user's token `get_extract` returns the purity candidate
+thinks one is wrong flags it from the shared values block in Build Studio. For a plain user's token `get_extract` returns the purity candidate
 only (a 20-F or 40-F filer answers `purity-not-covered`); a steward's token also gets the share-count and cash
 candidates, a fresh parse that is not the shared value. `get_extract` costs EDGAR requests when the filings are not
 cached (its description gives the count) and spends the allowance unit above; `get_triage` recomputes the scored

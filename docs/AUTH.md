@@ -192,7 +192,7 @@ Every other API test runs as a super admin through an autouse override (`tests/a
 ## User-triggered fetches
 
 A plain user's click may still start a live fetch of server-sourced data (SEC, the price vendor, a model), because
-the Workbench is unusable without it. Each fetch is bounded:
+Build Studio is unusable without it. Each fetch is bounded:
 
 - **Own cards only.** Extract and holdings answer 404 for a company that is not on one of the caller's own cards
   (`workbench.require_own_security`), checked before anything is counted. Every screen that fetches works on a

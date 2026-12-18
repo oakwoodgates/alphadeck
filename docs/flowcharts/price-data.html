@@ -139,7 +139,7 @@ window.FLOWCHART_DATA = {
     {
       id: "T_STEW", stage: "S1", kind: "trigger", x: 796, y: 80, w: 300, h: 88,
       kicker: "RUN TRIGGER · BY HAND", title: "Steward Pull and Repair CLIs", sub: "Workbench ingest-prices · Admin · operator CLIs",
-      summary: "The steward's Workbench price pull (one name per click, cache-first), the Admin Splits and Price feed repairs actions, and the operator's repair and backfill CLIs. None of them runs on its own.",
+      summary: "The steward's price pull route (`POST /workbench/securities/{id}/ingest-prices`, one name a request, cache-first; no screen calls it since the Workbench was retired), the Admin Splits and Price feed repairs actions, and the operator's repair and backfill CLIs. None of them runs on its own.",
       details: [
         "`POST /workbench/securities/{security_id}/ingest-prices` (steward only): an OTC name with no price symbol is resolved first, and an AUTO proposal is written to the shared master (basis `resolver:auto ...`, fail-open). The bars are fetched before the company lock is taken; the shared price leg then runs with no gap source. An unreachable vendor answers 502; a held company 409.",
         "CLIs, dry run by default: `pipeline.fill_price_gaps` (the gap-fill rule for holes older than the nightly window, `--since`), `pipeline.repair_split_basis` (put a split company's stored history on the list's scale; `--revoke STAMP` puts it back), `pipeline.repair_benchmark_bars` (re-pull named dates), `pipeline.backfill_splits`, `pipeline.split_history`, `pipeline.detect_splits` and `pipeline.resolve_price_symbols`."
@@ -648,7 +648,7 @@ window.FLOWCHART_DATA = {
       name: "Steward Pulls an OTC Name",
       tone: "good",
       dot: "purple",
-      summary: "On the Workbench the steward pulls prices for an OTC name with no price symbol. The resolver searches Yahoo, and an AUTO match is written to the shared master before the pull, so the pull asks for that symbol. Cache-first, no gap fill; bars before an in-force split still go on the list's scale.",
+      summary: "Through the price pull route the steward pulls prices for an OTC name with no price symbol. The resolver searches Yahoo, and an AUTO match is written to the shared master before the pull, so the pull asks for that symbol. Cache-first, no gap fill; bars before an in-force split still go on the list's scale.",
       steps: ["T_STEW","LINEAGE","SYM","FETCH","DVEND","SETTLE","DGAP","NORM","DOVER","DGUARD","STORE"],
       edges: ["e_STEW_SYM","e_LINEAGE_SYM","e_SYM_FETCH","e_FETCH_DVEND","e_DVEND_SETTLE","e_SETTLE_DGAP","e_DGAP_NORM","e_NORM_DOVER","e_DOVER_DGUARD","e_DGUARD_STORE"]
     },

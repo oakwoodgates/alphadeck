@@ -187,7 +187,7 @@ window.FLOWCHART_DATA = {
       kicker: "TUNE THE TERMS", title: "Edit and Probe Terms", sub: "PUT /build/.../terms · POST .../terms/probe",
       summary: "The user replaces card-wide and per-link terms (term cap checked, 409 on breach) and can re-probe up to 30 terms against EFTS page 0 without spending an allowance; the probe stats are saved on matching rows.",
       details: [
-        "The legacy Workbench editor has its own term routes: produce terms with a model (`term_run` unit; the user's own terms survive a re-roll) and edit them; both write `term_set` only."
+        "The legacy Workbench term routes (no screen calls them) produce terms with a model (`term_run` unit; the user's own terms survive a re-roll) and edit them; both write `term_set` only."
       ],
       invariants: ["#10 The model recommends; a person decides"],
       code: ["backend/app/routers/build_studio.py::replace_terms", "backend/app/routers/build_studio.py::probe_thesis_terms", "backend/app/routers/workbench.py::produce_terms", "backend/app/routers/workbench.py::edit_terms"]
@@ -216,10 +216,10 @@ window.FLOWCHART_DATA = {
     {
       id: "TIER_REC", stage: "S2", kind: "process", x: 84, y: 720, w: 400, h: 84,
       kicker: "PER-TERM READ · RESPONSE ONLY", title: "Tier Recommendation", sub: "POST /workbench/theses/{id}/recommend-tiers",
-      summary: "A model recommends SIGNAL or BROAD with a one-line reason for each term in `term_set`, judged without seeing the current tier. Nothing is written; the user applies a change with the tier toggle, which stamps it as their edit.",
+      summary: "A model recommends SIGNAL or BROAD with a one-line reason for each term in `term_set`, judged without seeing the current tier. Nothing is written.",
       details: [
         "Costs one `term_run` unit. Model trouble returns an empty list.",
-        "Used by the legacy Workbench editor, which edits `term_set`."
+        "No screen calls it since the Workbench editor was retired."
       ],
       invariants: ["#10 The model recommends; a person decides", "#3 The model never sources a number"],
       code: ["backend/app/routers/workbench.py::recommend_tiers_endpoint", "backend/llm/tier_recommendation.py::recommend_tiers"]
@@ -236,8 +236,8 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "LEGACY", stage: "S2", kind: "process", x: 1020, y: 720, w: 440, h: 84,
-      kicker: "THE OTHER PATH · LEGACY WORKBENCH", title: "Chain Draft (Response Only)", sub: "POST /workbench/theses/{id}/draft-chain",
-      summary: "The Workbench editor's draft runs EFTS over `term_set`, a tail-sweep and a model organizer, resolves names by exact ticker or name, and returns a draft for the editor; it writes no candidate row. The user places names and saves through the Workbench save.",
+      kicker: "THE OTHER PATH · LEGACY ROUTE", title: "Chain Draft (Response Only)", sub: "POST /workbench/theses/{id}/draft-chain",
+      summary: "The legacy draft route runs EFTS over `term_set`, a tail-sweep and a model organizer, resolves names by exact ticker or name, and returns a draft; it writes no candidate row. No screen calls it: the Workbench editor that did is retired.",
       details: [
         "Its rules are in `docs/DISCOVERY.md`; this chart follows Build Studio."
       ],
@@ -612,7 +612,7 @@ window.FLOWCHART_DATA = {
     {
       id: "PROMOTE", stage: "S6", kind: "process", x: 1020, y: 2780, w: 440, h: 84,
       kicker: "THE OTHER BASKET WRITER", title: "Workbench Save", sub: "POST /workbench/theses (promote)",
-      summary: "The legacy editor saves a whole structured card: every placed id must exist in the master, is moved to its CIK's primary line, and must agree with its shown ticker, and the same silent, fund, role and cap rules apply. It writes no `thesis_candidate` row.",
+      summary: "Saves a whole structured card (Build Studio's Quick Create calls it; the Workbench editor that also did is retired): every placed id must exist in the master, is moved to its CIK's primary line, and must agree with its shown ticker, and the same silent, fund, role and cap rules apply. It writes no `thesis_candidate` row.",
       details: [],
       invariants: ["#11 Exact allowlist", "#10 The model recommends; a person decides"],
       code: ["backend/app/routers/workbench.py::promote"]
@@ -879,7 +879,7 @@ window.FLOWCHART_DATA = {
       "Unresolved holdings with one name and no ticker share one Inbox row even when their CUSIPs differ (the Inbox keys an unbound row on ticker and name); every weight is kept on the row with its CUSIP and ISIN.",
       "A later run never re-binds an `unresolved` row: once the company binds, it gets a second row and the unresolved one stays. A manual add of it does the same.",
       "The corpus net builds one query per link, the three fixed silent links included, and never adds the card-wide terms to a query when the card has links.",
-      "The job reads `thesis_term` when the card has any rows; terms edited in the legacy Workbench editor reach `term_set` only and are then not searched by Build Studio.",
+      "The job reads `thesis_term` when the card has any rows; terms written through the legacy Workbench term routes reach `term_set` only and are then not searched by Build Studio.",
       "The Inbox recomputes each row's sub-tier on read without the corpus sections, from the sample filings' forms, so it can differ from the stored `triage_tier` the counts use.",
       "An `unresolved` row can never be accepted, excluded or deleted; it stays in the Inbox's unresolved count.",
       "A failed job keeps nothing: what the other nets found in that run is lost with the rollback."

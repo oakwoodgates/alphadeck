@@ -301,15 +301,15 @@ window.FLOWCHART_DATA = {
     // STAGE 5
     {
       id: "UI_BS", stage: "S5", kind: "ui", x: 110, y: 1406, w: 678, h: 92,
-      kicker: "USER SURFACES · DISCOVER & TRIAGE", title: "Build Studio & Workbench Surfaces", sub: "BlueprintWizard term chips · 1a..3c Inbox · EFTS honesty strip",
+      kicker: "USER SURFACES · DISCOVER & TRIAGE", title: "Build Studio Surfaces", sub: "BlueprintWizard term chips · 1a..3c Inbox · EFTS honesty strip",
       summary: "Presents pre-flight probe metrics, stratified Inbox candidates, and EFTS honesty telemetry so the user decides every roster promotion.",
       details: [
         "`BlueprintWizard.tsx` (step-2 Blueprint term chips) & `BuildStudio.tsx` (Terms & Spine `Test SEC Filings` button): display per-term EFTS hit count, operating-filing ratio, sample tickers, and cap warnings before discovery runs. The wizard starts a term whose probe found 0 hits or `will_cap_broad` unchecked; an unchecked term is not committed, so discovery never searches it unless the user checks it again (one click, invariant #9).",
-        "Honesty strips: Build Studio (`BuildStudio.tsx`) renders the job's `efts_pages_ok / efts_pages_attempted` and names `efts_failed_terms`, `capped_terms` and `empty_terms`; the legacy Workbench `DraftStatusStrip.tsx` renders the draft report's `coverage.pages_ok / pages_attempted`, `failed_terms`, `capped_terms` and `empty_terms`. No gap is hidden (invariant #9).",
+        "Honesty strips: Build Studio (`BuildStudio.tsx`) renders the job's `efts_pages_ok / efts_pages_attempted` and names `efts_failed_terms`, `capped_terms` and `empty_terms`; the legacy draft route returns its report (`coverage.pages_ok / pages_attempted`, `failed_terms`, `capped_terms`, `empty_terms`) to no screen. No gap is hidden (invariant #9).",
         "Human promotion only (invariant #10): candidates stay staged in `thesis_candidate` (`1a`..`3c` plus `unresolved`) until the user moves one into the basket (`candidate_repo.transition_candidate`). Only then can it reach a call, as a basket member whose call reads its own prices and filings."
       ],
       invariants: ["#6 Explainability", "#9 Recall is sacred", "#10 Person decides"],
-      code: ["frontend/src/build/BlueprintWizard.tsx", "frontend/src/build/BuildStudio.tsx", "frontend/src/workbench/DraftStatusStrip.tsx", "backend/app/routers/build_studio.py::get_build_studio", "backend/repositories/candidate_repo.py::transition_candidate"]
+      code: ["frontend/src/build/BlueprintWizard.tsx", "frontend/src/build/BuildStudio.tsx", "backend/app/routers/build_studio.py::get_build_studio", "backend/repositories/candidate_repo.py::transition_candidate"]
     },
     {
       id: "UI_DASH", stage: "S5", kind: "ui", x: 828, y: 1406, w: 332, h: 92,
