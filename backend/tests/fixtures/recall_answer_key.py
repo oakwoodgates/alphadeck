@@ -53,6 +53,17 @@
 # Workbench chain draft. The results above were measured on the chain draft;
 # the first clean Build Studio re-score is the new baseline.
 #
+# THE BUILD STUDIO BASELINE (2026-12-18 live re-score on dev, main 2244712b):
+# RECALL HOLDS 30/30 on ANSWER, on a 262/262-page whole-card run with no failed
+# term, no failed net, no unread ETF and the tail sweep run fresh; 10 of the 45
+# terms were capped. Canaries: ATAI is in the file, PRTG is not.
+#
+# THE CAPPED-TERMS RULING (operator, 2026-12-18): a capped term does not void a
+# re-score. Every saved run of this card since 2026-07 carried capped terms (5
+# to 13 of them), the chain-draft results above included, and a retry does not
+# clear them: the cap is the per-term backstop on a very common word. The
+# capped terms are REPORTED with the score; the bar stays 30/30 on ANSWER.
+#
 # HOW TO USE (the recall-rescore skill has the steps): run Build Studio's
 # discovery on this card, whole card, tail sweep on, and score THAT RUN'S OWN
 # saved file (data/draft_runs/<card>/<stamp>-<job_id>.json), never the Inbox,
@@ -63,8 +74,8 @@
 # each surfaced CIK, or ticker-string scoring miscounts. An unresolved row
 # has no `cik`: match its ticker. A clean run, from the file's `report`: every
 # page read (efts_pages_ok == efts_pages_attempted), no efts_failed_terms, no
-# capped_terms, no failed_nets, no etf_unread, tail_sweep_status "ran", and
-# scope_segment null. The bar is 30/30 on ANSWER. Separately, CHECK and REPORT
+# failed_nets, no etf_unread, tail_sweep_status "ran", and scope_segment null
+# (capped_terms are reported, per the ruling above). The bar is 30/30 on ANSWER. Separately, CHECK and REPORT
 # (never assume, never count) whether each SURFACED_ONLY_CANARY name appears
 # anywhere in the file, any state: a canary with no master row reaches a run
 # only through the tail sweep, as an unresolved row; one that keeps its master

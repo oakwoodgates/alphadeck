@@ -63,9 +63,12 @@ bar and the operator's rulings. This is a live procedure, not a pytest.
 
 ## Checks
 
-- Clean run, from `report`: `efts_pages_ok` equals `efts_pages_attempted`; `efts_failed_terms`, `capped_terms`,
-  `failed_nets` and `etf_unread` are empty; `tail_sweep_status` is `ran`; the file's `scope_segment` is `null`.
-- Reported, not retried (a retry does not change them): the `*_unbound_count`s, `corpus_no_id_count`,
+- Clean run, from `report`: `efts_pages_ok` equals `efts_pages_attempted`; `efts_failed_terms`, `failed_nets` and
+  `etf_unread` are empty; `tail_sweep_status` is `ran`; the file's `scope_segment` is `null`.
+- `capped_terms` do not void a run (the fixture's capped-terms ruling): list them with the score. A miss on a run
+  with capped terms is investigated against those terms first.
+- Reported, not retried (a retry does not change them): `corpus_hits` (0 while the business corpus is empty), the
+  `*_unbound_count`s, `corpus_no_id_count`,
   `etf_nameless_count`, `tail_unparsed_count` and `grounded_count` of `grounding_attempted`. Rule each out on a miss.
 - The report states the `job_id`, pages ok of attempted, `capped_terms`, `failed_nets`, `tail_sweep_status`, the count
   recalled of `ANSWER` and the canary result, all from the file.
