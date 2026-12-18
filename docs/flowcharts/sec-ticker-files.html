@@ -13,14 +13,14 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-18",
-    fingerprint: "9572c7a38c3f9ac0",
+    fingerprint: "07c27c46f7877457",
     files: {
       "backend/app/company_list_conflicts.py": "f43b3dbddb46",
       "backend/app/routers/admin.py": "b0c6a171aaa2",
       "backend/app/routers/admin_company_list.py": "4151e8a4e768",
       "backend/app/routers/admin_price_feed.py": "284fa3452f6a",
-      "backend/app/routers/fund_radar.py": "830a00e70088",
-      "backend/app/routers/workbench.py": "a8e5abd1647f",
+      "backend/app/routers/fund_radar.py": "5c77c1eccdab",
+      "backend/app/routers/workbench.py": "30ab22b69505",
       "backend/db/migrations/0066_security_ticker_history.sql": "b5d87553e7d3",
       "backend/domain/price_feed_basis.py": "ac4d24f3bcf6",
       "backend/ingest/edgar/succession.py": "2580ef02f002",
@@ -49,7 +49,6 @@ window.FLOWCHART_DATA = {
       "backend/securities/master_refresh.py": "d8eb3ecf709b",
       "backend/securities/sec_tickers.py": "7ccaaa64fa14",
       "backend/workbench/discovery_v2.py": "90d1244f6c3e",
-      "backend/workbench/pick_list.py": "f2c9df2b776c",
     }
   },
   meta: {
@@ -91,7 +90,7 @@ window.FLOWCHART_DATA = {
     { id: "S2", shortLabel: "2. Rank & Plan", label: "2. Canonical Rank & Pure Master Plan", sub: "sec_tickers.flag_primaries · master_refresh.plan_refresh", x: 56, y: 412, w: 1488, h: 316 },
     { id: "S3", shortLabel: "3. Apply & Cache", label: "3. Atomic Apply, Price Pin & Cache", sub: "master_refresh.apply_plan · security_ticker_history · data/master_runs/", x: 56, y: 804, w: 1488, h: 330 },
     { id: "S4", shortLabel: "4. Conflicts & Scan", label: "4. Steward Conflicts & Nightly Monitors", sub: "company_list_conflicts · admin_company_list · rename_probe · successor_cik", x: 56, y: 1214, w: 1488, h: 356 },
-    { id: "S5", shortLabel: "5. Funds & Reads", label: "5. Fund Ticker File & Downstream Consumers", sub: "fund_tickers.py · radar/funds.py · master.py · coherence.py · pick_list.py · the exact binds", x: 56, y: 1652, w: 1488, h: 356 }
+    { id: "S5", shortLabel: "5. Funds & Reads", label: "5. Fund Ticker File & Downstream Consumers", sub: "fund_tickers.py · radar/funds.py · master.py · coherence.py · the exact binds", x: 56, y: 1652, w: 1488, h: 356 }
   ],
   nodes: [
     // STAGE 1
@@ -103,8 +102,8 @@ window.FLOWCHART_DATA = {
         "Weekly cron (`backend/scripts/daily_cron.sh::master_refresh_loop`): fires `python -m pipeline.populate_master --live --apply --run-kind cron` on `MASTER_REFRESH_DOW` at `MASTER_REFRESH_AT` (Saturday 09:00 by default, container market TZ), bounded by `MASTER_REFRESH_TIMEOUT_S`. Retries exit 75 (inside the nightly window, or a pass holds lock 1) up to `MASTER_REFRESH_RETRIES` times every `MASTER_REFRESH_RETRY_S` (6 times, an hour apart, by default), then waits for the next week; records `data/cron_steps/master_refresh.json` via `note_step` for Admin Issues (`pipeline/cron_steps.py`); runs `warm_dashboards` on exit 0; kill switch `MASTER_REFRESH=0`.",
         "Boot catch-up: `master_refresh_loop` runs once at container start with `--if-stale-days` so a missed weekly run catches up automatically (quiet no-op before the first applied run or when the latest applied run is under 7 days old). The catch-up is not retried: refused with exit 75, the next attempt is the next scheduled run.",
         "Operator CLI: `python -m pipeline.populate_master` defaults to dry-run against the cached file; `--live` fetches SEC's current file; `--apply` writes under `DATA_TENANT_ID` (or `--tenant-id`).",
-        "Interactive & nightly fund paths: `GET /workbench/securities/{id}/etf-holdings` and Discovery Net 3 read `fund_tickers.resolve()`; `radar/funds.py` reads `company_tickers_mf.json` on its own `EdgarClient` key.",
-        "Cache-first company-file readers outside the refresh: the steward's `POST /workbench/securities/resolve-etf` (`master.resolve` -> `sec_tickers.cik_for`, live allowed) and `python -m pipeline.audit_identity` (`sec_tickers.load_all`, live only with `--live`). With live pulls on and no cached copy, each fetches the file and caches it (`_load_rows`)."
+        "Fund paths: Discovery Net 3 reads `fund_tickers.resolve()`; `radar/funds.py` reads `company_tickers_mf.json` on its own `EdgarClient` key.",
+        "Cache-first company-file readers outside the refresh: a steward's fund attach (`POST /radar/funds/attach` -> `master.resolve` -> `sec_tickers.cik_for`, live allowed) and `python -m pipeline.audit_identity` (`sec_tickers.load_all`, live only with `--live`). With live pulls on and no cached copy, each fetches the file and caches it (`_load_rows`)."
       ],
       invariants: ["#11 Exact membership", "#12 DATA tenant"],
       code: ["backend/scripts/daily_cron.sh::master_refresh_loop", "backend/pipeline/populate_master.py::main", "backend/app/routers/workbench.py", "backend/radar/funds.py"]
@@ -151,15 +150,15 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "M_RES", stage: "S1", kind: "process", x: 1170, y: 224, w: 334, h: 82,
-      kicker: "THE OTHER WAY IN · STEWARD CLICK", title: "Steward ETF Resolve Inserts a Row", sub: "POST /workbench/securities/resolve-etf · master.resolve",
-      summary: "Outside the weekly refresh, the steward's ETF resolve is the one route that adds a `security_master` row: an exact ticker already in the master is marked `etf` in place; an absent one is inserted with `cik` from the company file's exact ticker match (`sec_tickers.cik_for`), `NULL` when the file does not list it.",
+      kicker: "THE OTHER WAY IN · STEWARD CLICK", title: "Steward Fund Attach Inserts a Row", sub: "POST /radar/funds/attach · _resolve_fund · master.resolve",
+      summary: "Outside the weekly refresh, a steward's fund attach is the one route that adds a `security_master` row: an exact ticker already in the master is marked `etf` in place; an absent one is inserted with `cik` from the company file's exact ticker match (`sec_tickers.cik_for`), `NULL` when the file does not list it.",
       details: [
-        "Route (`require_super_admin`, 403 for a plain user): exact `ids_for_tickers` lookup under `DATA_TENANT_ID`. A hit is re-marked `instrument_kind='etf'` (`mark_instrument_kind`), never re-inserted.",
+        "`fund_radar._resolve_fund` (steward only; a plain user is refused with 403, and the attach itself answers a plain user 404 for a fund not yet in the master): exact `ids_for_tickers` lookup under `DATA_TENANT_ID`. A hit is re-marked `instrument_kind='etf'` (`mark_instrument_kind`), never re-inserted.",
         "A miss calls `master.resolve(instrument_kind=ETF, allow_live=True)`: OpenFIGI names it (`figi.map_ticker`), `cik_for` reads the cached `company_tickers_exchange.json` (fetching and caching it when missing), and the row is inserted with `valid_from = market_today()`. A fund absent from the company file keeps `cik = NULL`; the trust CIK from `company_tickers_mf.json` is never written.",
         "`master.resolve` never updates an existing row. The other inserts are reference or dev rows: `securities/benchmarks.seed_benchmarks` (benchmark ETFs, no CIK) and `pipeline/seed.py` (dev fixtures, off unless `ALPHADECK_SEED_ON_BOOT`)."
       ],
       invariants: ["#2 Attaches to a thesis", "#11 Exact membership", "#12 DATA tenant"],
-      code: ["backend/app/routers/workbench.py::resolve_etf", "backend/securities/master.py::resolve", "backend/securities/sec_tickers.py::cik_for", "backend/securities/benchmarks.py::seed_benchmarks"]
+      code: ["backend/app/routers/fund_radar.py::_resolve_fund", "backend/securities/master.py::resolve", "backend/securities/sec_tickers.py::cik_for", "backend/securities/benchmarks.py::seed_benchmarks"]
     },
 
     // STAGE 2
@@ -334,16 +333,16 @@ window.FLOWCHART_DATA = {
     // STAGE 5
     {
       id: "CONS_ID", stage: "S5", kind: "ui", x: 96, y: 1708, w: 924, h: 90,
-      kicker: "PLATFORM IDENTITY CONSUMERS (DATA TENANT)", title: "Universe Resolution, Search, Coherence & Split Matching", sub: "ids_for_ciks · canonicalize_ids · search(include_former) · coherence · pick_list · detect_splits",
+      kicker: "PLATFORM IDENTITY CONSUMERS (DATA TENANT)", title: "Universe Resolution, Search, Coherence & Split Matching", sub: "ids_for_ciks · canonicalize_ids · search(include_former) · coherence · detect_splits",
       summary: "Every identity consumer reads `security_master` and `security_ticker_history` from `DATA_TENANT_ID` so CIK lookups stay canonical, former tickers remain searchable, basket saves align renames, and split matching spans ticker changes.",
       details: [
         "Canonical CIK resolution (`master.ids_for_ciks`, `all_cik_primary_ids`, `canonicalize_ids`): picks `is_primary DESC NULLS LAST, recorded_at DESC, id`. A ticker resolves by exact match (`ids_for_tickers`: the newest row per ticker, `recorded_at DESC, id`), never through the primary flag. `pipeline/daily.py` and `audit_identity.py` warn on `master.primary_flag_gaps` when multi-row CIKs carry zero flags; `audit_identity.audit_draft_runs` also reads `sec_tickers.load_all` for `LABEL_DRIFT`.",
         "Former-ticker search & lookup: `master.search(include_former=True, ranked=True)` (`GET /workbench/securities`), `GET /dashboards/ticker-lookup/resolve?former=true`, and `ticker_lookup.read_former_tickers` resolve renamed companies from `security_ticker_history`. Both read master rows only: a ticker with no row (current or former) finds nothing in the search and is a 404 in Ticker Lookup.",
-        "Identity coherence (`securities/coherence.py`): promote classifies a basket label matching `security_ticker_history.old_ticker` as `CoherenceKind.RENAMED` (alignable on Save, not cross-company drift).",
-        "Multi-line labels (`workbench/pick_list.py`) use `sec_tickers.line_form` and `class_base`; price/split readers (`ingest_thesis.py`, `detect_splits.py`, `backfill_splits.py`, `split_history.py`) consume `price_symbol` and `security_ticker_history` across ticker changes."
+        "Identity coherence (`securities/coherence.py`): the identity audit (`pipeline.audit_identity`) classifies a basket label matching `security_ticker_history.old_ticker` as `CoherenceKind.RENAMED` (a rename, not cross-company drift).",
+        "Price/split readers (`ingest_thesis.py`, `detect_splits.py`, `backfill_splits.py`, `split_history.py`) consume `price_symbol` and `security_ticker_history` across ticker changes."
       ],
       invariants: ["#6 Explainability", "#9 Recall is sacred", "#11 Exact membership", "#12 DATA tenant"],
-      code: ["backend/securities/master.py::ids_for_ciks", "backend/securities/master.py::search", "backend/securities/coherence.py::classify_members", "backend/workbench/pick_list.py", "backend/pipeline/detect_splits.py::former_tickers"]
+      code: ["backend/securities/master.py::ids_for_ciks", "backend/securities/master.py::search", "backend/securities/coherence.py::classify_members", "backend/pipeline/detect_splits.py::former_tickers"]
     },
     {
       id: "F_MF", stage: "S5", kind: "external", x: 1120, y: 1708, w: 384, h: 90,
@@ -362,9 +361,8 @@ window.FLOWCHART_DATA = {
       kicker: "ON-THE-FLY · NEVER WRITES MASTER CIK", title: "Fund Identity Resolution & N-PORT", sub: "fund_tickers.resolve() -> FundIdentity(trust_cik, series_id)",
       summary: "Resolves an ETF symbol on the fly to `FundIdentity(trust_cik, series_id, class_id)` for N-PORT holdings pulls without ever writing `trust_cik` to `security_master.cik`.",
       details: [
-        "Locked boundary: the trust CIK is never written to `security_master.cik`, because extraction and companyfacts key on operating-company `cik`, and multiple ETFs share one trust CIK (only `seriesId` distinguishes their N-PORT filings). A fund row the steward's ETF resolve creates takes `cik` from the company file only, so a fund absent from it stays `cik = NULL`.",
-        "Interactive Workbench (`GET /workbench/securities/{id}/etf-holdings`): plain users pass own-card check + `allowance_holdings_per_day` (stewards exempt); resolves `series_id`, fetches N-PORT via `browse-edgar` atom feed, verifies `report.series_id == ident.series_id`, maps CUSIPs via OpenFIGI, and computes basket overlap (response-only).",
-        "A fund missing from the cached `company_tickers_mf.json` does not resolve: `resolve()` reads the cached file whenever one exists and goes live only when there is none, so the holdings route answers 404 (\"not in the SEC fund file\") until the weekly `populate_master --live --apply` replaces the file with `refresh()` (`CACHE_W`).",
+        "Locked boundary: the trust CIK is never written to `security_master.cik`, because extraction and companyfacts key on operating-company `cik`, and multiple ETFs share one trust CIK (only `seriesId` distinguishes their N-PORT filings). A fund row a steward's fund attach creates takes `cik` from the company file only, so a fund absent from it stays `cik = NULL`.",
+        "A fund missing from the cached `company_tickers_mf.json` does not resolve: `resolve()` reads the cached file whenever one exists and goes live only when there is none, so Net 3 cannot read that fund's holdings until the weekly `populate_master --live --apply` replaces the file with `refresh()` (`CACHE_W`).",
         "Discovery Net 3 (`workbench/discovery_v2.py`): resolves attached thematic ETFs via `fund_tickers.resolve()` to pull N-PORT constituents."
       ],
       invariants: ["#6 Explainability", "#9 Recall is sacred", "#11 Exact membership"],
@@ -390,8 +388,8 @@ window.FLOWCHART_DATA = {
         "Dropped: an EFTS filer CIK with no master row at the discovery bind (Build Studio Net 1 `_merge_efts_into_accum`, counted on its run report; the legacy draft and the term probe, uncounted). Owner: the SEC EFTS chart.",
         "Never profiled: the business corpus profiles only master CIKs (`run_corpus_ingest`: `ids_for_ciks` on `--daily`, else `all_cik_primary_ids`), so Net 2 cannot surface an unmastered company. Owner: the SEC Daily Index chart.",
         "Skipped in Discovery Net 4 (`_run_radar_nets`): a SPAC match CIK or a fund launch symbol with no master row adds no candidate; the radar rows themselves keep a `NULL` `security_id` and stay on `/radar`. Owner: the SEC Daily Index chart.",
-        "Shown, never dropped: an ETF holding with no master row lands in the `unresolved` bucket (Workbench holdings and Net 3, `etf_overlap.classify`; owner: the Form N-PORT chart), and a tail-sweep name in the Build Studio `unresolved` drawer.",
-        "Cannot be added: the Add-a-name search reads master rows only, Ticker Lookup and a plain user's fund attach (`POST /radar/funds/attach`) answer 404, and the promote refuses a `security_id` outside the master (404). A radar Send to Inbox keeps it as an `unresolved` candidate. Only the weekly refresh or the steward's ETF resolve creates the row."
+        "Shown, never dropped: an ETF holding with no master row lands in the `unresolved` bucket (Net 3, `etf_overlap.classify`; owner: the Form N-PORT chart), and a tail-sweep name in the Build Studio `unresolved` drawer.",
+        "Cannot be added: the Add-a-name search reads master rows only, Ticker Lookup and a plain user's fund attach (`POST /radar/funds/attach`) answer 404, and Build Studio's manual add refuses a `security_id` outside the master (404). A radar Send to Inbox keeps it as an `unresolved` candidate. Only the weekly refresh or a steward's fund attach creates the row."
       ],
       invariants: ["#9 Recall is sacred", "#11 Exact membership"],
       code: ["backend/securities/master.py::ids_for_ciks", "backend/securities/master.py::ids_for_tickers", "backend/workbench/discovery_v2.py::_merge_efts_into_accum", "backend/workbench/discovery_v2.py::_run_radar_nets", "backend/pipeline/business_corpus.py::run_corpus_ingest"]
@@ -525,7 +523,7 @@ window.FLOWCHART_DATA = {
       name: "A Company With No Master Row Downstream",
       tone: "drop",
       dot: "red",
-      summary: "A company SEC's company file does not list (and no steward resolve added) has no `security_master` row: discovery drops its EFTS CIK (Build Studio counts the drop), the corpus never profiles it, the radar nets skip it (counted), ETF holdings and the tail-sweep show it as unresolved, and search, Ticker Lookup and the promote cannot reach it.",
+      summary: "A company SEC's company file does not list (and no steward fund attach added) has no `security_master` row: discovery drops its EFTS CIK (Build Studio counts the drop), the corpus never profiles it, the radar nets skip it (counted), ETF holdings and the tail-sweep show it as unresolved, and search, Ticker Lookup and a manual add cannot reach it.",
       steps: ["CONS_ID", "DROP"],
       edges: ["e_CONS_DROP"]
     }
@@ -557,7 +555,7 @@ window.FLOWCHART_DATA = {
     { stage: "4. Monitor", name: "Strict splice auto-adopt", cond: "Standing `system:rename-pin`, never auto-adopted before, `overlap >= AUTO_ADOPT_MIN_OVERLAP`, median ratio reads `x1.000` on `master.ticker`", out: "Adopt `master.ticker` (`system:auto-adopt`, undoable); else leave recommendation on Admin", dial: "AUTO_ADOPT_MIN_OVERLAP (rename_probe.py)", node: "AUTO_AD" },
     { stage: "4. Steward", name: "Steward Apply rename eligibility", cond: "Reading is `held_by_delisted_row`, live overlay OK, our row & holders unmoved, no holder bar within `tape_stale_days`", out: "Offer & execute `apply_rename` under lock 5 + `FOR UPDATE`; else refuse with HTTP 409", dial: "Settings.tape_stale_days", node: "STEW_ACT" },
     { stage: "4. Monitor", name: "Successor-CIK & predecessor relevance", cond: "Stored CIK lists `()` + map assigns symbol to other CIK; or `8-K12B`/`12G3` without linked predecessor", out: "Emit pending recommendation; quiet stale reports (> relevance window) or CIKs with prior periodic history; `wrong_direction` stays loud", dial: "Settings.predecessor_link_relevance_days", node: "SUCC_CIK" },
-    { stage: "1. Fetch", name: "Steward ETF resolve", cond: "The typed ticker has no master row (an exact `ids_for_tickers` miss)", out: "Insert one `etf` row through `master.resolve` (`cik` from `cik_for`, else `NULL`); a hit is re-marked `etf` in place, never re-inserted", dial: "Fixed (resolve_etf, require_super_admin)", node: "M_RES" },
+    { stage: "1. Fetch", name: "Steward fund attach", cond: "The typed ticker has no master row (an exact `ids_for_tickers` miss)", out: "Insert one `etf` row through `master.resolve` (`cik` from `cik_for`, else `NULL`); a hit is re-marked `etf` in place, never re-inserted", dial: "Fixed (_resolve_fund, steward check)", node: "M_RES" },
     { stage: "5. Reads", name: "Exact bind downstream", cond: "A CIK or ticker has no `security_master` row", out: "Omitted by `ids_for_ciks` / `ids_for_tickers`: dropped (EFTS bind, Net 4, the corpus) or shown as unresolved (ETF holdings, tail-sweep); never guessed", dial: "Fixed (invariant #11)", node: "DROP" },
     { stage: "5. Funds", name: "On-the-fly fund identity boundary", cond: "Fund symbol lookup via `fund_tickers.resolve()`", out: "Return `FundIdentity(trust_cik, series_id, class_id)` in memory; never write `trust_cik` into `security_master.cik`", dial: "Fixed (ETF sleeve boundary)", node: "FUND_RES" }
   ],
@@ -571,8 +569,8 @@ window.FLOWCHART_DATA = {
     { resp: "Steward conflict action routes & append-only repository", mod: "backend/app/routers/admin_company_list.py, backend/repositories/company_list_repo.py", sym: "acknowledge, revoke, apply_rename, undo_rename, _refresh_lock", node: "STEW_ACT" },
     { resp: "Nightly tape rename guard & strict splice auto-adoption", mod: "backend/pipeline/tape_health.py, backend/pipeline/rename_probe.py", sym: "classify_stop, pinned_ids, run_auto_adopt, AUTO_ADOPT_MIN_OVERLAP", node: "AUTO_AD" },
     { resp: "Nightly successor-CIK & predecessor-link scan + CIK adopt", mod: "backend/pipeline/successor_cik.py, backend/ingest/edgar/succession.py, backend/repositories/cik_change_repo.py", sym: "run_successor_scan, successor_ciks, fetch_ticker_map, parse_ticker_map, adopt, undo", node: "SUCC_CIK" },
-    { resp: "Security master identity writers, canonical reads, coherence & splits", mod: "backend/securities/master.py, coherence.py, backend/workbench/pick_list.py, backend/pipeline/detect_splits.py, split_history.py", sym: "ids_for_ciks, canonicalize_ids, primary_flag_gaps, search, set_cik, classify_members, former_tickers", node: "CONS_ID" },
-    { resp: "Rows outside the refresh: the steward's ETF resolve and the benchmark seed", mod: "backend/app/routers/workbench.py, backend/securities/master.py, backend/securities/benchmarks.py", sym: "resolve_etf, resolve, mark_instrument_kind, seed_benchmarks", node: "M_RES" },
+    { resp: "Security master identity writers, canonical reads, coherence & splits", mod: "backend/securities/master.py, coherence.py, backend/pipeline/detect_splits.py, split_history.py", sym: "ids_for_ciks, canonicalize_ids, primary_flag_gaps, search, set_cik, classify_members, former_tickers", node: "CONS_ID" },
+    { resp: "Rows outside the refresh: a steward's fund attach and the benchmark seed", mod: "backend/app/routers/fund_radar.py, backend/securities/master.py, backend/securities/benchmarks.py", sym: "_resolve_fund, resolve, mark_instrument_kind, seed_benchmarks", node: "M_RES" },
     { resp: "Exact downstream binds that omit a name with no master row", mod: "backend/securities/master.py, backend/workbench/discovery_v2.py, backend/pipeline/business_corpus.py", sym: "ids_for_ciks, ids_for_tickers, _merge_efts_into_accum, _run_radar_nets, run_corpus_ingest", node: "DROP" },
     { resp: "Fund ticker resolution (on-the-fly) & weekly fail-open refresh", mod: "backend/securities/fund_tickers.py", sym: "FundIdentity, resolve, refresh", node: "FUND_RES" },
     { resp: "Fund Launch Radar SEC + Nasdaq symbol legs, CLI & router", mod: "backend/radar/funds.py, backend/pipeline/fund_radar.py, backend/app/routers/fund_radar.py", sym: "SEC_TICKER_CACHE_KEY, parse_sec_ticker_file, parse_nasdaq_etf_symbols, run_symbol_legs", node: "FUND_RAD" }
@@ -581,7 +579,7 @@ window.FLOWCHART_DATA = {
     title: "SEC ticker files processing flowchart",
     lead: [
       "End-to-end processing of SEC's two published ticker files: `company_tickers_exchange.json` (operating companies with per-instrument exchange) and `company_tickers_mf.json` (mutual funds and ETFs keyed by trust CIK and series ID). The machine runs the weekly company-list refresh, boot catch-up, nightly tape-health rename guard, rename auto-adoption, successor-CIK scan, and Fund Radar symbol leg; the operator runs dry-run plans or manual `--live --apply` refreshes; the steward curates ticker-reuse conflicts, successor-CIK adopts, and predecessor links on Admin; plain users search former tickers, view canonical securities, and trigger on-the-fly ETF holdings resolution. Identity writes never enter a fact table or feed a call detector (invariant #3). Read this companion alongside the interactive visual flowchart in [sec-ticker-files.html](./sec-ticker-files.html) and the owning docs (`docs/DATA_SOURCES.md`, `docs/ADMIN.md`, `docs/FEED_MONITORS.md`, `docs/CRON_SIDECAR.md`, `docs/FUND_RADAR.md`, `docs/DISCOVERY.md`).",
-      "What depends on the security master: entity resolution is an exact allowlist (invariant #11), and `security_master` is the list. A name becomes a known security only when a row exists for it: the weekly refresh inserts every exact row of SEC's company file, and the steward's ETF resolve (`master.resolve`) is the only other route that inserts one (the benchmark and dev seeds aside). Every later step binds by exact CIK or ticker (`ids_for_ciks`, `ids_for_tickers`), so a company with no row is dropped or shown as unresolved where it is bound, never guessed. Dropped: an EFTS filer CIK at the discovery bind, counted on Build Studio's run report only ([sec-efts.md](./sec-efts.md)); a daily-index CIK the business corpus would profile, and a SPAC match or fund launch symbol in Discovery Net 4 ([daily-index.md](./daily-index.md)). Shown as unresolved: an ETF holding in the Workbench overlap and Discovery Net 3 ([form-nport.md](./form-nport.md)). The filing legs ([submissions-json.md](./submissions-json.md)) read only members that already have a row. Search, Ticker Lookup and the promote reach master rows only."
+      "What depends on the security master: entity resolution is an exact allowlist (invariant #11), and `security_master` is the list. A name becomes a known security only when a row exists for it: the weekly refresh inserts every exact row of SEC's company file, and a steward's fund attach (`master.resolve`) is the only other route that inserts one (the benchmark and dev seeds aside). Every later step binds by exact CIK or ticker (`ids_for_ciks`, `ids_for_tickers`), so a company with no row is dropped or shown as unresolved where it is bound, never guessed. Dropped: an EFTS filer CIK at the discovery bind, counted on Build Studio's run report only ([sec-efts.md](./sec-efts.md)); a daily-index CIK the business corpus would profile, and a SPAC match or fund launch symbol in Discovery Net 4 ([daily-index.md](./daily-index.md)). Shown as unresolved: an ETF holding in Discovery Net 3 ([form-nport.md](./form-nport.md)). The filing legs ([submissions-json.md](./submissions-json.md)) read only members that already have a row. Search, Ticker Lookup and a manual add reach master rows only."
     ],
     dataColumn: "Stored column or target",
     access: {
@@ -613,14 +611,9 @@ window.FLOWCHART_DATA = {
           "`require_super_admin` (`app/main.py`, `tests/app/test_auth_gate.py`), `FOR UPDATE` row locks, `tests/app/test_admin_successor_cik_api.py` and `tests/app/test_admin_predecessor_link_api.py`"
         ],
         [
-          "`GET /workbench/securities/{security_id}/etf-holdings`",
-          "Anyone signed in (role-split)",
-          "`require_user`; plain users pass own-card check and `allowance_holdings_per_day` (429 when spent); stewards exempt"
-        ],
-        [
-          "`POST /workbench/securities/resolve-etf`",
+          "`POST /radar/funds/attach` (a fund not yet in the master)",
           "Steward",
-          "`require_super_admin` on the route (403 for a plain user); inserts or re-marks a `security_master` row under `DATA_TENANT_ID`; live OpenFIGI and SEC reads only on this click"
+          "the steward check in `fund_radar._resolve_fund` (403 for a plain user; the attach answers a plain user 404 first); inserts or re-marks a `security_master` row under `DATA_TENANT_ID`; live OpenFIGI and SEC reads only on this click"
         ],
         [
           "`GET /workbench/securities`, `GET /dashboards/ticker-lookup/resolve`, `GET /radar/funds`",

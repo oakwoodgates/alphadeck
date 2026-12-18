@@ -88,35 +88,31 @@ class Settings(BaseSettings):
     # an env flip. (Same dial-vs-code distinction as the config refactor: looks like config, coupled to code.)
     research_web_search_tool: str = "web_search_20250305"
 
-    # --- Async draft job (the kick-off → poll registry, workbench/draft_jobs) — operational dials ---
-    # The draft runs as an in-memory job (a daemon thread) the FE polls, so a multi-minute draft is never a
-    # held-open request. The reaper bounds the registry: a finished job is dropped after FINISHED_TTL; a
-    # still-running job past RUNNING_TTL is flipped to failed (the abandoned-job backstop). RUNNING_TTL sits
-    # ABOVE the FE poll-cap (~600s) so the operator sees "timed out, try again" BEFORE the reaper acts — the job
-    # is never orphaned under an active poll. A real draft floor is the Opus tail-sweep (~300s) + EDGAR discovery
-    # over a large universe + decompose + narrate, so both are generous. (The real cost bound is the Opus client's
-    # max_retries=0 + 300s SDK timeout — one bounded pass per job; this TTL is only the leak/stuck-thread backstop.)
+    # --- Build Studio discovery job (app/routers/build_studio.py) — operational dial ---
+    # A discovery job still running past this is treated as abandoned: it no longer holds the card's one-run
+    # slot or counts toward ``draft_jobs_max_running``. Generous: a real run is the Opus tail-sweep (~300s) plus
+    # EDGAR discovery over a large universe.
     draft_job_running_ttl_s: float = 900.0
-    draft_job_finished_ttl_s: float = 1800.0
 
-    # --- On-promote ingest job (workbench/ingest_jobs) — its OWN reaper TTLs ---
-    # The promote-kicked back-half ingest for a promote's NEWLY-ADDED members. Deliberately NOT the
-    # drafter's dials: a large starter basket's first ingest (full Form 4 history + EOD per name at
-    # EDGAR-polite rates) can run well past the drafter's 900s, so RUNNING sits at an hour (the cron's
+    # --- New-member ingest job (workbench/ingest_jobs) — its OWN reaper TTLs ---
+    # The back-half ingest a basket write kicks for its NEWLY-ADDED members (``start_member_load``). Deliberately
+    # NOT the discovery dial: a large starter basket's first ingest (full Form 4 history + EOD per name at
+    # EDGAR-polite rates) can run well past 900s, so RUNNING sits at an hour (the cron's
     # ~65-min ceiling is the whole-platform walk; one basket stays under it). FINISHED keeps the
     # summary pollable for half an hour (the facts in Postgres are the durable record regardless).
     ingest_job_running_ttl_s: float = 3600.0
     ingest_job_finished_ttl_s: float = 1800.0
     # --- The GLOBAL cap on those background jobs (docs/OPERATIONS.md §Connections) ---
-    # Each running draft or on-promote ingest holds its own database connection for its whole run, so at most this
-    # many of each run at once ACROSS ALL THESES (the one-per-thesis rules stay). Beyond it a new draft answers 429
-    # with a fixed sentence and a promote's new names go to the onboarding queue instead of a fast-lane ingest.
+    # Each running discovery job or new-member ingest holds its own database connection for its whole run, so at
+    # most this many of each run at once ACROSS ALL THESES (the one-per-thesis rules stay). Beyond it a new
+    # discovery answers 429 with a fixed sentence and a write's new names go to the onboarding queue instead of a
+    # fast-lane ingest.
     # 0 = no cap. ALPHADECK_DRAFT_JOBS_MAX_RUNNING / ALPHADECK_INGEST_JOBS_MAX_RUNNING.
     draft_jobs_max_running: int = 4
     ingest_jobs_max_running: int = 4
 
     # --- The per-company write lock's bounded waits (db/write_lock.py) ---
-    # Every fact writer serializes PER COMPANY (a Postgres advisory lock): the nightly, the Workbench on-promote
+    # Every fact writer serializes PER COMPANY (a Postgres advisory lock): the nightly, the member-load
     # job and the CLI ingest. ``ingest_lock_wait_s`` is how long such a BATCH writer waits for a company another
     # writer holds — and only after every free company is done (``pipeline.ingest_thesis`` defers a held one to
     # the end of its walk). Sized off the longest single-company hold: the nightly holds a company for its
@@ -164,15 +160,15 @@ class Settings(BaseSettings):
     onboard_nightly_window_days: int = 30
     # THE PASS'S BOUND on that treatment: at most this many DISTINCT not-yet-warm names get the
     # windowed walk in one pass; past it, a name is listed as onboarding but NOT ingested tonight
-    # (no leg, no fetch — the job loads it), so even a promote of thousands of names cannot run the
+    # (no leg, no fetch — the job loads it), so even a basket write of thousands of names cannot run the
     # night past its bound (sizing: docs/INGEST.md §Cold names); the names past it are named in the
     # report and on the artifact. 0 = no cap. ALPHADECK_ONBOARD_NIGHTLY_MAX_NAMES.
     onboard_nightly_max_names: int = 300
-    # THE FAST LANE: a Workbench promote that adds at most this many COLD names (no other live
+    # THE FAST LANE: a basket write that adds at most this many COLD names (no other live
     # basket holds them) ingests them at once, in the background; more than this are queued for the
-    # staged job instead (the promote returns at once either way). Sized so the worst case stays
-    # inside the on-promote job's reaper TTL and the window's lead (docs/INGEST.md §Cold names).
-    # Inside the nightly window a promote always queues. ALPHADECK_ONBOARD_FAST_LANE_MAX.
+    # staged job instead (the write returns at once either way). Sized so the worst case stays
+    # inside the member-load job's reaper TTL and the window's lead (docs/INGEST.md §Cold names).
+    # Inside the nightly window a write always queues. ALPHADECK_ONBOARD_FAST_LANE_MAX.
     onboard_fast_lane_max: int = 5
     # Admin: a queue with pending names and no finished job run for this many hours reads as STALLED (loud).
     # ALPHADECK_ONBOARD_STALLED_AFTER_H.
@@ -386,15 +382,6 @@ class Settings(BaseSettings):
     # 404. ALPHADECK_SCOREBOARD_DEFAULT_EDITION (unset = newest).
     scoreboard_default_edition: int | None = None
 
-    # --- Run loader (the saved-draft-run picker, workbench/run_loader) — the modular off-switch ---
-    # A dev/test cost-saver: load a saved draft-run artifact (data/draft_runs/) back into the editable workbench
-    # instead of paying for a fresh Opus draft. OFF by default (a testing utility, absent in a normal deploy);
-    # the operator flips ALPHADECK_RUN_LOADER_ENABLED=true (compose/.env) to turn it on. THE SINGLE FLAG: it
-    # gates BOTH the two read-only /runs endpoints (404 when off) AND — transitively, via those 404s — the FE
-    # picker (which self-hides on error/empty). Read-only + non-spine (promote stays the only spine writer);
-    # see workbench/draft_run_log.py for the relaxed read bound.
-    run_loader_enabled: bool = False
-
     # --- LLM seam (discovery: the thesis→keyword generator) — operational dials ---
     # The LLM's FIRST bounded job in the EDGAR-first discovery: narrative -> SIGNAL + BROAD search keywords for
     # the EFTS enumerator. Cheap + bounded (a structured keyword list, NO web search) -> the Haiku flag dials'
@@ -403,20 +390,6 @@ class Settings(BaseSettings):
     llm_keyword_model: str = "claude-haiku-4-5-20251001"  # cheap; a keyword list, not reasoning
     llm_keyword_max_tokens: int = 512  # two short keyword lists, not prose
     llm_keyword_timeout_s: float = 20.0
-
-    # --- LLM seam (the tier RECOMMENDER, invariant #10) — operational dials ---
-    # Haiku recommends signal/broad + a one-line reason per term in the operator's term set — VISIBLE + PENDING,
-    # the operator confirms via the existing tier toggle. Cheap + bounded (a tier label + a short reason per term,
-    # NO web search), its OWN dials so the seams stay independent. Higher max_tokens than keyword-gen: the output
-    # is a row PER term (reason included), not two short lists. Fail-open: no key -> [] -> chips render with no
-    # recommendation. If a term set ever exceeds this budget, adopt narrate_placements's batch+parallel pattern.
-    llm_tier_rec_model: str = (
-        "claude-haiku-4-5-20251001"  # cheap; a tier label + a short reason, not reasoning
-    )
-    llm_tier_rec_max_tokens: int = (
-        2048  # the whole bounded term set + one-line reasons in a single call
-    )
-    llm_tier_rec_timeout_s: float = 30.0
 
     # --- LLM seam (the PURITY-ESTIMATE drafter, SURFACE 1b) — operational dials ---
     # A grounded proposal of the on-thesis revenue % — reads the located segment-footnote passage + the thesis
@@ -445,7 +418,7 @@ class Settings(BaseSettings):
     # The BROAD-tier cap: SHALLOW. A BROAD term is collision-prone (a short generic token hits
     # thousands of unrelated filers whose deep pages are nearly all noise) and a hit on it only
     # corroborates (VERIFY, never places), so a shallow cap cuts verify noise without losing placed
-    # names. A term stored in BOTH tiers enumerates DEEP (``workbench.discovery``), and hitting
+    # names. A term stored in BOTH tiers enumerates DEEP (``workbench.discovery_v2``), and hitting
     # either cap flags the term (``capped_terms`` + the ``⚠ capped`` chip) — never silent (#9 rule
     # 4).
     discovery_broad_hit_cap: int = 1000
@@ -624,7 +597,7 @@ class Settings(BaseSettings):
 
     # --- The vendor budgets and the nightly's fetch concurrency ---
     # THE GLOBAL SEC BUDGET (``ingest/sec_budget.py``): ONE request budget across EVERY process that
-    # talks to SEC (the cron's pass, the backend's Workbench / discovery / on-promote ingest, any CLI), held in
+    # talks to SEC (the cron's pass, the backend's discovery and member-load jobs, any CLI), held in
     # Postgres (``sec_request_budget``, migration 0058) as reserved request slots spaced 1/rate apart. SEC's
     # fair-access ceiling is 10 req/s per egress IP; 8.5 keeps headroom even at the window's edge (slot
     # spacing 0.118 s = at most 9 request starts in any closed one-second window). The per-client
@@ -853,7 +826,7 @@ class Settings(BaseSettings):
     db_statement_timeout_s: float = 300.0
     db_lock_timeout_s: float = 5.0
     db_idle_in_transaction_timeout_s: float = 120.0
-    # The background jobs' own connections (the chain-draft job, the on-promote ingest job): a lock timeout and a
+    # The background jobs' own connections (the discovery job, the member-load job): a lock timeout and a
     # longer statement ceiling; no idle timeout (a job may read, call SEC, then write). The nightly and the CLIs
     # keep their own settings (cron_statement_timeout_s). ALPHADECK_JOB_STATEMENT_TIMEOUT_S / _LOCK_TIMEOUT_S.
     job_statement_timeout_s: float = 900.0
@@ -900,12 +873,13 @@ class Settings(BaseSettings):
     allowance_extract_per_day: int = (
         300  # GET /workbench/securities/{id}/extract (purity only for a user)
     )
-    # each new name a promote's or a fund/SPAC attach's fast lane loads at once ("new names loaded at once"; when
+    # each new name a basket write's or a fund/SPAC attach's fast lane loads at once ("new names loaded at once"; when
     # spent, the new names go to the onboarding queue instead). The key keeps its name; no user route pulls prices.
     allowance_price_pull_per_day: int = 200
-    allowance_holdings_per_day: int = 200  # GET /workbench/securities/{id}/etf-holdings
-    allowance_chain_draft_per_day: int = 20  # POST /workbench/theses/{id}/draft-chain
-    # POST /workbench/theses/{id}/terms, .../recommend-tiers and POST /build/blueprint, one shared count
+    # no route charges it: its only route is retired; the key stays on the steward's per-user counts
+    allowance_holdings_per_day: int = 200
+    allowance_chain_draft_per_day: int = 20  # POST /build/theses/{id}/discover
+    # POST /build/blueprint
     allowance_term_run_per_day: int = 50
     # POST /value-flags, a user's flag on a share count or cash/burn (each flag sends the steward
     # one Slack message). A withdrawal never refunds; a flag raised again spends a unit.

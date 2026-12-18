@@ -13,9 +13,9 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-18",
-    fingerprint: "84ba9c4d622b9912",
+    fingerprint: "cc911146cc568484",
     files: {
-      "backend/app/routers/fund_radar.py": "830a00e70088",
+      "backend/app/routers/fund_radar.py": "5c77c1eccdab",
       "backend/app/routers/radar.py": "08781e8f02f1",
       "backend/corpus/embedder.py": "1fb00978ea6b",
       "backend/corpus/extract_sections.py": "e1bfc567b3d0",
@@ -423,7 +423,7 @@ window.FLOWCHART_DATA = {
       summary: "Explicit user clicks promote a matched radar item into a card's live basket or queue it into Build Studio Inbox, with exact reversible inverses and tenant/role boundaries.",
       details: [
         "`POST /radar/spac/attach` & `/detach`: requires canonical `security_master` row + listed ticker (422 otherwise), freezes `surfaced_terms` from stored matches, checks `workspace_caps` (409 on cap), mirrors into `thesis_candidate`, and kicks off `start_member_load`.",
-        "`POST /radar/funds/attach` & `/detach`: places fund strictly in the silent `ETFs` link (`silent_conflicts` / `fund_conflicts`, `workspace_caps`, `start_member_load`). Role split: plain users may ONLY attach an ETF already in `security_master` (`instrument_kind='etf'`, else 404); stewards call `resolve_etf` (lookup-or-create in `DATA`).",
+        "`POST /radar/funds/attach` & `/detach`: places fund strictly in the silent `ETFs` link (`silent_conflicts` / `fund_conflicts`, `workspace_caps`, `start_member_load`). Role split: plain users may ONLY attach an ETF already in `security_master` (`instrument_kind='etf'`, else 404); stewards call `_resolve_fund` (lookup-or-create in `DATA`).",
         "`POST /radar/send-to-inbox` & `/remove-from-inbox`: queues SPAC DA (Tier 2A), New IPO (Tier 2B), or Fund Launch (Tier 3A) into `thesis_candidate` (`inbox`, or `unresolved` if pre-ticker/off-master) without mutating `security_master` or live baskets; removal strips only that radar source's provenance."
       ],
       invariants: ["#10 Person decides", "#11 Exact membership", "#12 Two tenant scopes", "WB#1 Reversibility"],
@@ -584,7 +584,7 @@ window.FLOWCHART_DATA = {
     { stage: "Store", name: "Corpus diff, embed & --apply check", cond: "`no_filing`, identical `(filing_accession, extract_status)`, or `--apply` omitted", out: "Skip unchanged/`no_filing` before embedding; embed changed chunks; skip DB write without `--apply`", dial: "CLI flag `--apply`", node: "D_CORP_WR" },
     { stage: "Derive", name: "SPAC DA-class match & announced push", cond: "Form in `DA_MATCH_FORMS` or `8-K` item 1.01; `deal_state` transitions into `announced` AND matches live card", out: "Fetch `full.txt`, write `fact_spac_match` (WORKSPACE), push 1 Slack alert per `(CIK, workspace)`", dial: "Fixed (invariant #7, #12)", node: "D_SPAC_DA" },
     { stage: "Derive", name: "Fund private-to-public & arrival rule", cond: "`private_to_public=true` or symbol `night <= first_stored` (`first_stored`: the market date the series' `kind='new'` row was first stored)", out: "Hold private filings out of matching unless `include_private=true`; symbol counts as activity only when `night > first_stored`", dial: "Query param `include_private`", node: "FUND_STAGE" },
-    { stage: "Surfaces", name: "Fund attach role boundary", cond: "Caller is plain user vs steward (`user.is_super_admin`)", out: "Plain user: 404 unless already `instrument_kind='etf'` in `security_master`; steward: `resolve_etf` may create master row", dial: "Fixed (`app/routers/fund_radar.py`, invariant #12)", node: "UI_ACT" }
+    { stage: "Surfaces", name: "Fund attach role boundary", cond: "Caller is plain user vs steward (`user.is_super_admin`)", out: "Plain user: 404 unless already `instrument_kind='etf'` in `security_master`; steward: `_resolve_fund` may create master row", dial: "Fixed (`app/routers/fund_radar.py`, invariant #12)", node: "UI_ACT" }
   ],
   codeRows: [
     { resp: "EDGAR daily-index URL, fetch & stateless pipe parser", mod: "backend/ingest/edgar/dailyindex.py", sym: "daily_index_url, parse_master_idx, fetch_daily_index, IndexFiling", node: "PARSE" },
@@ -627,7 +627,7 @@ window.FLOWCHART_DATA = {
         [
           "`POST /radar/funds/attach`, `/detach`",
           "Anyone signed in (role-split on master write)",
-          "`require_user`, `silent_conflicts`, `fund_conflicts`, `workspace_caps.check`; plain user limited to existing `instrument_kind='etf'` master rows (404 otherwise), steward may `resolve_etf`"
+          "`require_user`, `silent_conflicts`, `fund_conflicts`, `workspace_caps.check`; plain user limited to existing `instrument_kind='etf'` master rows (404 otherwise), steward may `_resolve_fund`"
         ],
         [
           "`python -m pipeline.spac_radar`, `python -m pipeline.fund_radar` (`--since`, `--report`)",

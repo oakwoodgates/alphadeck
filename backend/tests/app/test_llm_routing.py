@@ -32,8 +32,6 @@ FACTORIES = [
     (deps.get_llm_client, "flag"),
     (deps.get_decompose_client, "decompose"),
     (deps.get_research_client, "research"),
-    (deps.get_keyword_client, "keyword"),
-    (deps.get_tier_rec_client, "tier_rec"),
     (deps.get_purity_client, "purity"),
 ]
 
@@ -91,7 +89,7 @@ def test_every_factory_reads_the_route_in_force(routes, factory, seam):
 
 def test_a_route_without_a_ceiling_keeps_the_env_ceiling(routes):
     routes("keyword", "openai:gpt-routed")
-    c = deps.get_keyword_client()
+    c = llm_routing.seam_client("keyword")
     assert (c.provider, c.model) == ("openai", "gpt-routed")
     assert c.max_tokens == get_settings().llm_keyword_max_tokens
 
@@ -112,10 +110,10 @@ def test_a_route_on_one_seam_leaves_the_others_alone(routes):
 
 
 def test_a_row_naming_an_unregistered_provider_runs_the_default_and_warns(routes, caplog):
-    routes("tier_rec", "gone-provider:some-model")
+    routes("purity", "gone-provider:some-model")
     with caplog.at_level(logging.WARNING, logger="alphadeck.llm"):
-        c = deps.get_tier_rec_client()
-    assert _dials(c) == _dials(client_for("tier_rec"))
+        c = deps.get_purity_client()
+    assert _dials(c) == _dials(client_for("purity"))
     assert "unregistered provider" in caplog.text
 
 

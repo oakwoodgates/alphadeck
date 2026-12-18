@@ -28,11 +28,11 @@ CAP_STATUS = 409
 class Adding(StrEnum):
     """What the request adds, for the sentence the user reads."""
 
-    SAVE = "save"  # a promote (the Workbench editor's save, or a new card)
+    SAVE = "save"  # a new card (the Build Studio commit or a Playbook)
     RESTORE = "restore"  # an unarchive
     FUND = "fund"  # POST /radar/funds/attach
     COMPANY = "company"  # POST /radar/spac/attach
-    # the three term routes (workbench PUT .../terms/edit and POST .../terms, build PUT .../terms)
+    # the term route (build PUT .../terms)
     TERMS = "terms"
 
 

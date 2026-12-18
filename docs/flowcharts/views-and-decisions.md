@@ -148,7 +148,7 @@ What each screen a user reads is built from, and when. Every screen (the Board, 
 - Both caches live in the one API process; a second worker would hold its own copy.
 - The dashboards' soft generation reads every workspace's live cards, so a rename or an archive in one workspace clears every workspace's cached pages (never their data).
 - A decision's `security_id` is stored as sent; the server does not check it is on the card.
-- `GET /workbench/securities/{id}/extract` and `/etf-holdings` spend an allowance unit on a GET, so the MCP `get_extract` tool spends one too.
+- `GET /workbench/securities/{id}/extract` spends an allowance unit on a GET, so the MCP `get_extract` tool spends one too.
 - The dashboard generation does not watch `calls`: a row appended outside a cron run (`pipeline.run`, which records by default, or `pipeline.backfill`) reaches the record-reading pages only at the next cron run or `data_repair` row.
 - Every MCP dashboard tool labels its reply `source: "live"` (`agent_tools/views/dashboards/common.py`), though most dashboard pages read the `calls` record.
 

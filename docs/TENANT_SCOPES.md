@@ -97,7 +97,7 @@ lifecycle events (bankruptcy, merger close, Form 25, Form 15) to `fact_security_
   found", never a 403, so its existence is not revealed. The job polls answer 404 unless the path's thesis is the
   caller's and the job is that thesis's.
 - **The foreign-id guard.** `thesis_repo.upsert` refuses a thesis id that exists under another tenant
-  (`ThesisNotInWorkspace`); the promote answers 404 and the other row is untouched.
+  (`ThesisNotInWorkspace`); the caller answers 404 and the other row is untouched.
 - **The dashboard cache key carries the workspace** (`dashboards.cache.cached` requires it), so one workspace's
   page is never served to another.
 - **Per-workspace jobs.** The Scoreboard reads the caller's workspace. The editions nightly and cut loop every

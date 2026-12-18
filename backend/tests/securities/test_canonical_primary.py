@@ -5,7 +5,7 @@ and found USUALLY-RIGHT, NOT the rule: 51 violations. Each violation class found
 unit fixture, so the composite rank (instrument class > exchange > F-ordinary demotion > SEC file order)
 can never regress to the failure it was built to prevent — a stably-wrong instrument the operator's real
 trade rides on. The DB half pins the resolvers: ``ids_for_ciks`` picks the flagged primary (stable even
-unflagged), and ``canonicalize_ids`` re-points a sibling to it (the promote guard's second half).
+unflagged), and ``canonicalize_ids`` re-points a sibling to it (what ``pipeline.repoint_canonical`` applies).
 """
 
 from __future__ import annotations

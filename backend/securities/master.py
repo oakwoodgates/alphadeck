@@ -600,8 +600,8 @@ def canonicalize_ids(
     tenant_id: UUID = DEFAULT_TENANT_ID,
 ) -> dict[UUID, tuple[UUID, str]]:
     """Map each given security id to its CIK's canonical sibling, ``{given_id: (primary_id,
-    primary_ticker)}``, only where the two differ: the promote write-guard, by the same pick as
-    ``ids_for_ciks``. Ids with no CIK or no sibling are omitted."""
+    primary_ticker)}``, only where the two differ, by the same pick as ``ids_for_ciks``
+    (``pipeline.repoint_canonical`` applies it). Ids with no CIK or no sibling are omitted."""
     id_list = [i for i in ids if i is not None]
     if not id_list:
         return {}

@@ -205,10 +205,8 @@ def test_term_set_drops_universal_sec_boilerplate_and_prompts_drop_two_keyword_r
     assert assign_tier("small modular reactor") is TermTier.BROAD
 
     kw_prompt = load_prompt("keyword_gen").lower()
-    tr_prompt = load_prompt("tier_recommend").lower()
-    for prompt in (kw_prompt, tr_prompt):
-        assert "at least 2 keywords" not in prompt
-        assert "2-keyword rule" not in prompt
+    assert "at least 2 keywords" not in kw_prompt
+    assert "2-keyword rule" not in kw_prompt
 
 
 # ---------------------------------------------------------------------------------------------------------

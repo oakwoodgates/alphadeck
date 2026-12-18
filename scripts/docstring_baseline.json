@@ -179,14 +179,14 @@
   "length": 2
  },
  "backend/app/routers/workbench.py": {
-  "history": 7,
-  "length": 18,
-  "plan-id": 4
+  "history": 2,
+  "length": 6,
+  "plan-id": 2
  },
  "backend/app/schemas_api.py": {
-  "history": 20,
-  "length": 89,
-  "plan-id": 25
+  "history": 15,
+  "length": 78,
+  "plan-id": 23
  },
  "backend/backtest/manifest.py": {
   "history": 1,
@@ -229,10 +229,6 @@
   "plan-id": 2
  },
  "backend/signals/display/base.py": {
-  "length": 3
- },
- "backend/workbench/chain_draft.py": {
-  "history": 2,
   "length": 3
  }
 }

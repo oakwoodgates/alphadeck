@@ -1,6 +1,6 @@
 # Sign-in and workspaces flowchart
 
-> **Verified against code, 2026-12-16.** The 24 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-18.** The 24 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How a request is tied to a person and a workspace, traced from the code: sign-in and the session cookie, the gate every router sits behind and its four principals, the OAuth sign-in that connects an AI client to `/mcp`, the user and steward roles, the request's workspace and the two tenant scopes every read names, the workspace caps, the daily allowances and what spends a unit, and the rules that keep one workspace's data out of another's reply. Read this companion beside the interactive chart, [sign-in-and-workspaces.html](./sign-in-and-workspaces.html); the owning docs are `docs/AUTH.md`, `docs/CONNECTORS.md`, `docs/TENANT_SCOPES.md` and `docs/SECURITY.md`.
 
@@ -70,7 +70,7 @@ How a request is tied to a person and a workspace. A browser signs in with an em
   - `CAPS` Add Past a Workspace Cap?: Under a per-workspace lock, a request is refused only when a count would end above its cap and ...
   - `CAPS_NO` A Sentence Naming the Count and the Limit: The user reads what to archive or remove first.
 - **6. Allowances and the Output Rules** (app/allowance.py · app/errors.py · agent_tools/client.py)
-  - `FETCH` Spend One Allowance Unit: Extract and holdings (two GET routes), chain draft and term runs (blueprint, terms, tier recommendations share one count) ...
+  - `FETCH` Spend One Allowance Unit: Extract (a GET route), a Build Studio discovery run (`chain_draft`) and a blueprint draft (`term_run`) carry the charge ...
   - `D_EXEMPT` Steward or System Principal?: Uses the caller's role after a bearer's cap: a steward signed in through the browser or a full ...
   - `FREE` Not Counted: Nothing is written to the counts.
   - `COUNT` user_action_count: One upsert that adds the units only while the total stays within the day's limit, so racing requests ...

@@ -38,8 +38,8 @@ Call logic ([CALL_LOGIC](CALL_LOGIC.md), "Known limits"):
 
 Access and safety:
 
-- `GET .../extract` and `GET .../etf-holdings` charge the daily allowance, so another site can spend a signed-in
-  user's units by navigation ([AUTH](AUTH.md), "The cookie and CSRF"). Make them POST.
+- `GET .../extract` charges the daily allowance, so another site can spend a signed-in user's units by navigation
+  ([AUTH](AUTH.md), "The cookie and CSRF"). Make it POST.
 - Four repair CLIs (`backfill_accepted`, `backfill_aff10b5_1`, `repair_activist_misattribution`,
   `repair_adr_insider_misattribution` in `backend/pipeline/`) say in `--database-url` help that the default is "the
   dev default". It is prod (`db/session.py`).

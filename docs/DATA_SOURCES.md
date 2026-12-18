@@ -175,9 +175,7 @@ pull only. A renamed symbol's old series simply ends, which looks like a quiet m
 monitor sees it ([FEED_MONITORS](FEED_MONITORS.md)). Renames are not followed automatically beyond the company
 list's pin and splice (below): a wrong guess is worse than a visible gap.
 
-The nightly pass and the onboarding job pull with `force_refresh`; a steward can pull one name
-(`POST /workbench/securities/{security_id}/ingest-prices`, cache-first). The write path is in
-[INGEST](INGEST.md).
+The nightly pass and the onboarding job pull with `force_refresh`. The write path is in [INGEST](INGEST.md).
 
 ## Company list and identity
 
@@ -221,13 +219,13 @@ per-instrument exchange.
   old ticker (`system:rename-pin`, undoable on Admin); once the old symbol stops, the rename probe adopts the new
   ticker only on a splice of at least `AUTO_ADOPT_MIN_OVERLAP` shared bars at a ratio of exactly one
   (`pipeline/rename_probe.py`, `system:auto-adopt`). A row whose price symbol is set is never touched.
-- **Rows outside the refresh.** The steward's ETF resolve (`POST /workbench/securities/resolve-etf`) is the one
-  route that inserts a row: `master.resolve` takes the CIK from an exact ticker match in the cached company file
+- **Rows outside the refresh.** A steward's fund attach (`POST /radar/funds/attach`) is the one route that inserts
+  a row: `master.resolve` takes the CIK from an exact ticker match in the cached company file
   (`NULL` when the file does not list it) and the name from OpenFIGI. The benchmark seed and the dev seed add
   reference rows. Every bind downstream is exact, so a company with no row is dropped or shown as unresolved
   where it is bound ([sec-ticker-files](flowcharts/sec-ticker-files.md)).
-- **The Workbench reads the history**: its search matches a former ticker, and the promote's identity guard
-  reads a basket label holding the former ticker as a rename, not a mismatch.
+- **Master search reads the history**: it matches a former ticker, and the identity audit
+  (`pipeline.audit_identity`) reads a basket label holding the former ticker as a rename, not a mismatch.
 - **Funds.** An ETF is not in the company file. `securities/fund_tickers.py` resolves a fund symbol on the fly
   from `company_tickers_mf.json`; the trust CIK is never written into the master, because extraction keys on
   `cik`.
@@ -291,9 +289,8 @@ Read with `MASSIVE_API_KEY`; without it nothing is sent. The adapters use the ve
 | Route, control or CLI | Who | Enforced by |
 |---|---|---|
 | Nightly, onboarding and weekly fetches | Machine (cron sidecar) | `backend/scripts/daily_cron.sh` |
-| `POST /workbench/securities/{security_id}/ingest-prices` | Steward | `require_super_admin`; `tests/app/test_auth_gate.py` |
 | CIK and price-symbol Adopt, Set, Acknowledge, Undo (`/admin/price-feed/...`) | Steward | `require_super_admin` on the router; `tests/app/test_auth_gate.py` |
-| Workbench discovery (EFTS) | Any signed-in user | `require_user`; allowances in [AUTH](AUTH.md) |
+| Build Studio discovery (EFTS) | Any signed-in user | `require_user`; allowances in [AUTH](AUTH.md) |
 | `pipeline.populate_master --live --apply` | Operator, or the cron sidecar | Its lock and window refusals |
 | `pipeline.backfill_accepted`, `pipeline.repair_filing_dates`, `pipeline.repair_catalyst_dates` | Operator | Dry run by default; the `data-repair` skill |
 

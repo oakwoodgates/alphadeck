@@ -29,9 +29,9 @@ AREAS = ("values", "jobs", "notify", "access", "model", "discovery")  # the migr
 
 # The LLM seams (``llm/seams.py`` ``SEAMS``), copied here because this module imports nothing from ``llm/``; a test
 # pins the two equal.
-MODEL_SEAMS = frozenset({"flag", "decompose", "research", "keyword", "tier_rec", "purity"})
+MODEL_SEAMS = frozenset({"flag", "decompose", "research", "keyword", "purity"})
 # The discovery runs (``workbench/discovery_issues.py`` ``RUNS``), copied for the same reason; a test pins them equal.
-DISCOVERY_RUNS = frozenset({"chain draft", "Build Studio discovery"})
+DISCOVERY_RUNS = frozenset({"Build Studio discovery"})
 
 
 @dataclass(frozen=True)

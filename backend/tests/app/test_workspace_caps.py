@@ -3,11 +3,12 @@ terms per card, enforced by ONE rule (``app.workspace_caps``) at every route tha
 
 The rule: a request is refused (409, a plain sentence naming the cap, the count and the limit) only when a count would
 end ABOVE its cap AND above the count before the request. So a workspace already over a cap keeps working: it reads,
-edits, removes, archives and re-promotes; only an addition past the cap is refused. A refusal writes nothing and drops
+edits, archives and re-saves; only an addition past the cap is refused. A refusal writes nothing and drops
 nothing (recall is sacred): the whole request is refused. NULL caps never refuse.
 
 Built WITHOUT the suite's signed-in override: real users signed in through ``POST /auth/login`` (the
-``test_user_fetches`` pattern). No test reaches a vendor: the fast-lane kick and the keyword model are faked.
+``test_user_fetches`` pattern). No test reaches a vendor: the fast-lane kick is faked. Cards are set up by the
+repository (``tests.cards``); the writes under test go through Build Studio's commit and term routes.
 """
 
 from __future__ import annotations
@@ -20,14 +21,12 @@ from fastapi.testclient import TestClient
 
 from app import auth
 from app.auth import CurrentUser
-from app.deps import get_conn, get_keyword_client
+from app.deps import get_conn
 from app.main import app
-from app.schemas_api import PromoteThesisRequest
 from db.session import connect
-from domain.enums import Authorship, TermTier
+from domain.enums import TermTier
 from domain.settings import get_settings
-from domain.thesis import TermSetEntry
-from repositories import thesis_repo
+from repositories import term_repo, thesis_repo
 from tests.app.test_user_fetches import (
     PASSWORD,
     _attach_fund,
@@ -39,6 +38,7 @@ from tests.app.test_user_fetches import (
     auth_user_id,
 )
 from tests.auth_fixtures import sign_out
+from tests.cards import save_card
 from tests.thread_support import BARRIER_TIMEOUT_S, join_all
 
 
@@ -98,31 +98,47 @@ def _secs(db, n: int, prefix: str = "C") -> list[uuid.UUID]:
     return [_security(db, f"{prefix}{i:03d}", cik=None) for i in range(n)]
 
 
-def _body(db, ids, *, card_id=None, name=None) -> dict:
+def _tickers(db, ids) -> list[str]:
     db.rollback()
     with db.cursor() as cur:
         cur.execute("SELECT id, ticker FROM security_master WHERE id = ANY(%s)", (list(ids),))
         ticker = {r["id"]: r["ticker"] for r in cur.fetchall()}
     db.rollback()
-    return {
-        "id": str(card_id) if card_id else None,
-        "name": name or f"Caps card {uuid.uuid4().hex[:8]}",
-        "narrative": "a synthetic narrative for the caps proof",
-        "basket": [
-            {"ticker": ticker[sid], "role": "the name", "security_id": str(sid)} for sid in ids
-        ],
-        "segments": [],
+    return [ticker[sid] for sid in ids]
+
+
+def _commit(c: TestClient, db, ids, *, card_id=None, narrative=None):
+    """Build Studio's commit: a new card holding ``ids``, or ``ids`` added to ``card_id`` (it never removes)."""
+    body = {
+        "name": f"Caps card {uuid.uuid4().hex[:8]}",
+        "narrative": narrative or "a synthetic narrative for the caps proof",
+        "anchor_tickers": _tickers(db, ids),
     }
-
-
-def _promote(c: TestClient, db, ids, **kw):
-    return c.post("/workbench/theses", json=_body(db, ids, **kw))
+    if card_id is not None:
+        body["existing_thesis_id"] = str(card_id)
+    return c.post("/build/commit-blueprint", json=body)
 
 
 def _card(c: TestClient, db, ids) -> uuid.UUID:
-    r = _promote(c, db, ids)
-    assert r.status_code == 200, r.text
-    return uuid.UUID(r.json()["id"])
+    """A card saved by the repository (no cap check): the setup, never the write under test."""
+    w = c.get("/auth/me").json()["workspace_id"]
+    tickers = _tickers(db, ids)
+    tid = save_card(
+        db,
+        uuid.UUID(w),
+        {
+            "name": f"Caps card {uuid.uuid4().hex[:8]}",
+            "basket": [
+                {"ticker": t, "role": "the name", "security_id": str(sid)}
+                for t, sid in zip(tickers, ids, strict=True)
+            ],
+        },
+    )
+    return tid
+
+
+def _put_terms(c: TestClient, card, terms: list[dict]):
+    return c.put(f"/build/theses/{card}/terms", json={"terms": terms})
 
 
 def _snapshot(db, w, uid) -> dict:
@@ -145,18 +161,17 @@ def _snapshot(db, w, uid) -> dict:
     return row
 
 
-def _terms(n: int, prefix: str = "term") -> list[TermSetEntry]:
-    return [
-        TermSetEntry(
-            term=f"{prefix} {i}", tier=TermTier.SIGNAL, authored_by=Authorship.OPERATOR_SET
-        )
-        for i in range(n)
-    ]
+def _terms(n: int, prefix: str = "term") -> list[term_repo.TermInput]:
+    return [term_repo.TermInput(term=f"{prefix} {i}", tier=TermTier.SIGNAL) for i in range(n)]
 
 
 def _store_terms(db, card, entries) -> None:
+    """Store a card's terms through the term store (``thesis_term`` and ``thesis.term_set`` together)."""
     db.rollback()
-    thesis_repo.set_term_set(db, card, entries)
+    with db.cursor() as cur:
+        cur.execute("SELECT tenant_id FROM thesis WHERE id = %s", (card,))
+        workspace = cur.fetchone()["tenant_id"]
+    term_repo.replace_terms(db, card, workspace, entries)
     db.commit()
 
 
@@ -239,14 +254,14 @@ def test_attaching_a_user_to_an_existing_workspace_leaves_its_caps(users_conn):
 # --- live cards ----------------------------------------------------------------------------------------------------
 
 
-def test_a_promote_creating_a_card_past_the_live_card_cap_is_409_and_writes_nothing(ws, db):
+def test_a_commit_creating_a_card_past_the_live_card_cap_is_409_and_writes_nothing(ws, db):
     p, w = ws["p"], ws["w"]
     ids = _secs(db, 3)
     _card(p, db, ids[:1])
     _card(p, db, ids[1:2])
     _set_caps(db, w, cards=2)
     before = _snapshot(db, w, ws["p_id"])
-    r = _promote(p, db, ids[2:])
+    r = _commit(p, db, ids[2:])
     assert r.status_code == 409, r.text
     assert r.json()["detail"] == (
         "This workspace can have at most 2 live cards and has 2. Archive a card to start another."
@@ -262,7 +277,7 @@ def test_archived_cards_do_not_count(ws, db):
     _set_caps(db, w, cards=2, companies=2)
     assert _archive(p, a).status_code == 200
     # one live card and one live company: a new card with a new company fits both caps
-    assert _promote(p, db, ids[2:]).status_code == 200
+    assert _commit(p, db, ids[2:]).status_code == 200
 
 
 def test_unarchive_past_the_live_card_cap_is_409(ws, db):
@@ -305,14 +320,14 @@ def test_unarchive_past_the_company_cap_is_409(ws, db):
 # --- companies -----------------------------------------------------------------------------------------------------
 
 
-def test_a_promote_adding_companies_past_the_cap_is_409_naming_the_counts(ws, db):
+def test_a_commit_adding_companies_past_the_cap_is_409_naming_the_counts(ws, db):
     p, w = ws["p"], ws["w"]
     ids = _secs(db, 6)
     card = _card(p, db, ids[:3])
     _card(p, db, ids[2:4])  # ids[2] on both cards counts once: 4 distinct companies
     _set_caps(db, w, companies=4)
     before = _snapshot(db, w, ws["p_id"])
-    r = _promote(p, db, ids, card_id=card)  # the first card grows to all six
+    r = _commit(p, db, ids, card_id=card)  # the first card grows to all six
     assert r.status_code == 409
     assert r.json()["detail"] == (
         "Saving would put 6 companies on your live cards; this workspace's limit is 4. "
@@ -324,24 +339,22 @@ def test_a_promote_adding_companies_past_the_cap_is_409_naming_the_counts(ws, db
     db.rollback()
 
 
-def test_a_new_card_past_the_company_cap_is_409_and_spends_no_allowance(ws, db, monkeypatch):
+def test_a_new_card_past_the_company_cap_is_409_and_spends_no_allowance(ws, db):
     p, w = ws["p"], ws["w"]
-    monkeypatch.setenv("ALPHADECK_ALLOWANCE_PRICE_PULL_PER_DAY", "100")
-    get_settings.cache_clear()
     ids = _secs(db, 3)
     _card(p, db, ids[:2])
     _set_caps(db, w, companies=2)
     before = _snapshot(db, w, ws["p_id"])
-    r = _promote(p, db, ids[2:])
+    r = _commit(p, db, ids[2:])
     assert r.status_code == 409
     assert "would put 3 companies" in r.json()["detail"]
     assert _snapshot(db, w, ws["p_id"]) == before
 
 
 def test_an_over_cap_workspace_keeps_working(ws, db):
-    """Already above every cap (the founding workspace's shape): reads, a narrative edit, a re-promote that keeps or
-    shrinks the basket, a name swapped within the count, archive and restore-within-count all pass; only an
-    addition past a cap is refused."""
+    """Already above every cap (the founding workspace's shape): reads, a re-save that keeps the basket, a name
+    already on another live card, removing terms, and archive and restore-within-count all pass; only an addition
+    past a cap is refused."""
     p, w = ws["p"], ws["w"]
     ids = _secs(db, 7)
     a = _card(p, db, ids[:3])
@@ -352,21 +365,17 @@ def test_an_over_cap_workspace_keeps_working(ws, db):
     assert p.get("/theses").status_code == 200
     assert p.get(f"/theses/{a}").status_code == 200
     # the same basket, a new narrative: never refused
-    body = _body(db, ids[:3], card_id=a, name="renamed")
-    body["narrative"] = "an edited narrative"
-    assert p.post("/workbench/theses", json=body).status_code == 200
-    # a save that removes names passes
-    assert _promote(p, db, ids[:2], card_id=a).status_code == 200
-    # a name NEW to the workspace raises the count (5 -> 6) past the cap: refused
-    r = _promote(p, db, [ids[0], ids[1], ids[6]], card_id=a)
+    assert _commit(p, db, ids[:3], card_id=a, narrative="an edited narrative").status_code == 200
+    # a name NEW to the workspace raises the count (6 -> 7) past the cap: refused
+    r = _commit(p, db, [ids[6]], card_id=a)
     assert r.status_code == 409
-    # swapping a name for one already on another live card keeps the count: passes
-    assert _promote(p, db, [ids[0], ids[3]], card_id=a).status_code == 200
+    # a name already on another live card keeps the count: passes
+    assert _commit(p, db, [ids[3]], card_id=a).status_code == 200
     # terms: removing passes, adding past the cap is refused
     keep = [{"term": f"term {i}", "tier": "signal"} for i in range(4)]
-    assert p.put(f"/workbench/theses/{a}/terms/edit", json={"terms": keep}).status_code == 200
+    assert _put_terms(p, a, keep).status_code == 200
     more = keep + [{"term": "term new", "tier": "signal"}]
-    r = p.put(f"/workbench/theses/{a}/terms/edit", json={"terms": more})
+    r = _put_terms(p, a, more)
     assert r.status_code == 409
     # archive, then restore: back to the count it had, still over the card cap -> refused (3 > 1 and 3 > 2)
     assert _archive(p, c).status_code == 200
@@ -383,7 +392,7 @@ def test_null_caps_never_refuse(ws, db):
     card = _card(p, db, ids)
     _store_terms(db, card, _terms(30))
     more = [{"term": f"term {i}", "tier": "signal"} for i in range(40)]
-    assert p.put(f"/workbench/theses/{card}/terms/edit", json={"terms": more}).status_code == 200
+    assert _put_terms(p, card, more).status_code == 200
 
 
 # --- the fund and SPAC attaches ------------------------------------------------------------------------------------
@@ -435,76 +444,24 @@ def test_edit_terms_past_the_cap_is_409(ws, db):
     _set_caps(db, w, terms=3)
     before = _snapshot(db, w, ws["p_id"])
     edits = [{"term": f"term {i}", "tier": "signal"} for i in range(5)]
-    r = p.put(f"/workbench/theses/{card}/terms/edit", json={"terms": edits})
+    r = _put_terms(p, card, edits)
     assert r.status_code == 409
     assert r.json()["detail"] == (
         "A card can carry at most 3 search terms; this one would have 5. Remove 2."
     )
     assert _snapshot(db, w, ws["p_id"]) == before
-    assert (
-        p.put(f"/workbench/theses/{card}/terms/edit", json={"terms": edits[:3]}).status_code == 200
-    )
-
-
-class _NeverCalled:
-    def draft_structured(self, **kw):
-        raise AssertionError("the keyword model was called")
-
-
-class _Proposes:
-    def __init__(self, broad: list[str]) -> None:
-        self.broad = broad
-
-    def draft_structured(self, **kw):
-        return {"signal": [], "broad": self.broad}
-
-
-def test_produce_terms_refuses_before_the_llm_when_the_operators_terms_exceed_the_cap(ws, db):
-    p, w = ws["p"], ws["w"]
-    card = _card(p, db, _secs(db, 1))
-    _store_terms(db, card, _terms(3))
-    _set_caps(db, w, terms=3)
-    app.dependency_overrides[get_keyword_client] = lambda: _NeverCalled()
-    before = _snapshot(db, w, ws["p_id"])
-    r = p.post(f"/workbench/theses/{card}/terms", json={"seeds": ["psilocybin"]})
-    assert r.status_code == 409
-    assert r.json()["detail"] == (
-        "A card can carry at most 3 search terms; this one would have at least 4. Remove 1."
-    )
-    after = _snapshot(db, w, ws["p_id"])
-    assert (
-        after["allowance"] == before["allowance"] + 1
-    )  # the term_run unit stays spent (allowance.py)
-    assert {k: v for k, v in after.items() if k != "allowance"} == {
-        k: v for k, v in before.items() if k != "allowance"
-    }
-
-
-def test_produce_terms_stores_nothing_when_the_generated_set_exceeds_the_cap(ws, db):
-    p, w = ws["p"], ws["w"]
-    card = _card(p, db, _secs(db, 1))
-    _store_terms(db, card, _terms(2))
-    _set_caps(db, w, terms=3)
-    app.dependency_overrides[get_keyword_client] = lambda: _Proposes(
-        ["psilocybin", "ibogaine", "psychedelic"]
-    )
-    r = p.post(f"/workbench/theses/{card}/terms")
-    assert r.status_code == 409
-    assert r.json()["detail"].startswith("A card can carry at most 3 search terms; this one would")
-    db.rollback()
-    assert [e.term for e in thesis_repo.get(db, card, workspace=w).term_set] == ["term 0", "term 1"]
-    db.rollback()
+    assert _put_terms(p, card, edits[:3]).status_code == 200
 
 
 # --- the race ------------------------------------------------------------------------------------------------------
 
 
-def test_two_racing_promotes_cannot_both_pass_the_cap(ws, db):
-    """Two new cards racing for the last live-card slot, each on its own connection through the promote route
+def test_two_racing_commits_cannot_both_pass_the_cap(ws, db):
+    """Two new cards racing for the last live-card slot, each on its own connection through the commit route
     itself: the cap check and the write share one per-workspace lock, so exactly one passes."""
     from fastapi import HTTPException
 
-    from app.routers.workbench import promote
+    from app.routers.build_studio import CommitBlueprintRequest, commit_blueprint
 
     w, uid = ws["w"], ws["p_id"]
     _card(ws["p"], db, _secs(db, 1))
@@ -526,12 +483,10 @@ def test_two_racing_promotes_cannot_both_pass_the_cap(ws, db):
         try:
             conn = connect()
             try:
-                req = PromoteThesisRequest(
-                    name=f"racer {i}", narrative="a race", basket=[], segments=[]
-                )
+                req = CommitBlueprintRequest(name=f"racer {i}", narrative="a race")
                 barrier.wait()
                 try:
-                    promote(req, conn=conn, tenant_id=w, user=user)
+                    commit_blueprint(req, conn=conn, workspace=w, user=user)
                     status = 200
                 except HTTPException as exc:
                     conn.rollback()
@@ -548,7 +503,7 @@ def test_two_racing_promotes_cannot_both_pass_the_cap(ws, db):
     threads = [threading.Thread(target=worker, args=(i,)) for i in range(2)]
     for t in threads:
         t.start()
-    join_all(threads, what="racing promotes")
+    join_all(threads, what="racing commits")
     assert not errors, errors
     assert sorted(outcomes) == [200, 409]
     db.rollback()

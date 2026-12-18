@@ -57,7 +57,7 @@ neither.
 Enforced by: review. `domain/thesis.py` (`Thesis`) is the object features attach to. A benchmark is reference
 data, never a basket member
 (`tests/pipeline/test_ingest_benchmarks.py::test_seed_benchmarks_is_idempotent_and_not_a_basket_member`); an ETF
-joins a card only as a sleeve under a thesis (`tests/app/test_resolve_etf_api.py`). Custom indicator numbers ride
+joins a card only as a member of a thesis's `ETFs` link (`tests/app/test_fund_radar_api.py::test_attach_adds_one_etfs_row_idempotently_and_detach_reverses_it`). Custom indicator numbers ride
 one per-name GET route only (`tests/dashboards/test_ticker_lookup_indicators.py::test_no_other_route_takes_a_spec_query_parameter`).
 
 ## 3. The model augments; it never sources a number or a firing
@@ -69,9 +69,9 @@ trigger and grade traces to a deterministic parse or to a person's entry.
 | Seam in `backend/llm/` | What keeps it from sourcing |
 |---|---|
 | Flag explanation | `POST /workbench/facts/explain` writes nothing and is not a ratify field (`tests/app/test_workbench_api.py::test_explaining_writes_no_fact`) |
-| Chain drafter | no value field in the tool schema or `ChainDraftOut`; the draft endpoint writes nothing (`test_draft_endpoint_writes_nothing`); a drafted name is unscored until a person adds it |
+| Chain organizer and tail-sweep | no prose or value field in the organizer's tool schema (`tests/llm/test_chain_decomposition.py::test_decompose_tool_schema_carries_no_prose_field`); a tail-sweep name lands as an Inbox candidate, unscored until a person adds it |
 | Purity estimate | a stored, labeled estimate on the candidate row (`est_purity_pct`), never a `fact_*` row; a decline, an out-of-range percent or a missing segment is discarded (`tests/llm/test_purity_estimate.py`); the model's own flag says it is grounded in the passage, and no code checks the figures against it; no call, signal, replay or scoring code reads it (`tests/llm/test_purity_estimate_unread.py`); it becomes a fact only when a person confirms it |
-| Tier recommender, keyword drafts | no number, company or ticker in the schema; display only (invariant 10) |
+| Keyword drafts | no number, company or ticker in the schema; display only (invariant 10) |
 
 The missing write path is the guarantee; the prompt's no-number guard (`tests/llm/test_prompts.py`) is a
 courtesy. A counting catalyst is a person's entry, and no module under `llm/` or `agent_tools/` reaches its
@@ -181,8 +181,9 @@ low-confidence names visible. Detail: `docs/BUILD_STUDIO.md`, `docs/DISCOVERY.md
 A model may flag, suggest or estimate as long as the recommendation is visible and pending and nothing changes
 until a person confirms it. A recommendation is the model's loudest disagreement that still changes nothing on
 its own; a suggestion that acts without confirmation is a decision, and invariants 3, 9 and 11 apply. A
-confirmation is recorded by object: a term-set edit stamps authorship (`workbench/term_set.stamp_edited_term_set`),
-a ratified fact records who ratified it, a basket sign-off sets `signed_off` and never `authored_by`.
+confirmation is recorded by object: a term carries its `authored_by` and `source` (`repositories/term_repo.py`), a
+member's fit flips to `operator_edited` only when the user edits the words (`repositories/candidate_repo.py`), a
+ratified fact records who ratified it, a basket sign-off sets `signed_off` and never `authored_by`.
 
 A filer's own Form 4/A is not a recommendation. The system applies an amendment that the deterministic linker
 resolves to the filing it amends, as an append-only system decision shown on Admin with its evidence and an
@@ -191,9 +192,8 @@ system cannot resolve ([FILINGS](FILINGS.md), "Form 4/A: stored apart, resolved 
 
 Why: the danger was never the recommendation; it was a recommendation applied without anyone seeing it.
 
-Enforced by: `tests/workbench/test_term_set.py`; the chain drafter's propose-then-confirm seam
-(`workbench/chain_draft.resolve_placements`); tier recommendations ride display only and are never persisted
-(`tests/llm/test_tier_recommendation.py`).
+Enforced by: `tests/workbench/test_term_set.py` (a model's term is never SIGNAL); Build Studio's Inbox, where a
+discovered name waits as a candidate until a person moves it (`tests/app/test_build_studio_api.py`).
 
 ## 11. Entity resolution is an exact allowlist
 
@@ -203,11 +203,9 @@ search may discover; it never decides a mapping. An unknown entity is dropped as
 - The master search surfaces exact rows, with ticker and CIK, for a person to pick.
 - The company-list refresh writes only exact SEC mappings; an incomplete row is dropped, and a re-key onto a
   ticker another company holds is a surfaced conflict, never applied.
-- The chain drafter places a name only on a unique exact ticker or name match; otherwise a person picks, and a
-  name with no match is shown, never placed.
-- Promote is the single write-side check: every placed `security_id` must be an exact member of the caller's
-  master, else 404. It moves a non-primary sibling (another share class, a foreign ordinary line) to the CIK's
-  primary instrument, visibly; a deliberate non-primary line cannot be represented, by choice.
+- Build Studio's basket writes place only exact master rows: a manual add of an id the master does not hold is a
+  404, and an anchor ticker with no master row is dropped, never guessed. Discovery maps a hit's CIK to the
+  company's primary instrument (`master.ids_for_ciks`).
 - The per-thesis ingest targets each member's resolved `security_id`, never a fresh resolve.
 - Display provenance (`matched_terms`, `discovery_source`, identity) is never promoted onto the decided
   `BasketMember`. The exception is `basket_member.surfaced_terms`, frozen at basket entry: it decides nothing
@@ -216,11 +214,9 @@ search may discover; it never decides a mapping. An unknown entity is dropped as
 Why: a fuzzy match once put a homonym's contracts on the wrong company; an allowlist fails closed.
 
 Enforced by: `ingest/doe/entities.resolve` (`tests/ingest/test_doe_feed.py::test_resolver_is_exact_not_fuzzy`);
-`securities/master_refresh.plan_refresh` (`tests/securities/test_master_refresh.py`); the drafter
-(`tests/workbench/test_chain_draft.py`); the promote guard in `app/routers/workbench.py`
-(`tests/app/test_workbench_api.py::test_promote_rejects_a_security_not_in_this_tenants_master`,
-`::test_promote_canonicalizes_a_non_primary_sibling`); `tests/securities/test_canonical_primary.py`;
-`tests/pipeline/test_ingest_thesis.py`.
+`securities/master_refresh.plan_refresh` (`tests/securities/test_master_refresh.py`); Build Studio's writes
+(`tests/app/test_build_studio_api.py::test_a_basket_write_places_only_exact_master_rows`);
+`tests/securities/test_canonical_primary.py`; `tests/pipeline/test_ingest_thesis.py`.
 
 ## 12. Two tenant scopes; every read names its scope
 

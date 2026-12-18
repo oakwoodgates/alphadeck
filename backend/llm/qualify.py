@@ -27,7 +27,7 @@ from llm.providers.base import LLMConfigError, LLMTruncated, ToolSpec
 from llm.providers.openai_common import API_KEY_ENV as _OPENAI_KEY_ENV
 from llm.seams import SEAMS
 
-QUALIFIABLE = ("flag", "decompose", "keyword", "tier_rec", "purity", "research")
+QUALIFIABLE = ("flag", "decompose", "keyword", "purity", "research")
 
 # The key variable each provider reads, for the no-key message.
 _KEY_ENV = {
@@ -41,7 +41,6 @@ The --input file is one JSON object: the feature's own inputs for that seam, sup
 (a real case, never an invented one). Shapes:
 
   keyword    {"narrative": "..."}
-  tier_rec   {"narrative": "...", "terms": ["...", "..."]}
   flag       {"candidate": <an ExtractedFact (domain/extraction.py) with tier "flag" and located_passages>}
   purity     {"narrative": "...", "candidate": <an ExtractedFact with fact_type "revenue_mix" and located_passages>}
   decompose  one of, by "call":
@@ -104,12 +103,6 @@ def build_call(seam: str, data: dict[str, Any]) -> Callable[[Any], Any]:
 
         narrative = _req_str(data, "narrative")
         return lambda c: generate_keywords(c, narrative)
-    if seam == "tier_rec":
-        from llm.tier_recommendation import recommend_tiers
-
-        narrative = _req_str(data, "narrative")
-        terms = [str(t) for t in _req_list(data, "terms")]
-        return lambda c: recommend_tiers(c, narrative, terms)
     if seam == "flag":
         from llm.flag_explanation import explain_flag
 

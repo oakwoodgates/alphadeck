@@ -101,7 +101,7 @@ def _stored_scopes(db, token: str):
 def test_a_cli_default_token_cannot_write(ro, db):
     tid, token = _cli_token(db, "a")
     for method, path, body in (
-        ("POST", "/workbench/theses", {}),
+        ("POST", "/build/commit-blueprint", {}),
         ("POST", "/account/tokens", {"name": "another"}),
         ("DELETE", f"/account/tokens/{tid}", None),
     ):

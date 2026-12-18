@@ -127,8 +127,6 @@ def test_every_seam_reads_its_own_settings_fields():
         (deps.get_llm_client, "flag"),
         (deps.get_decompose_client, "decompose"),
         (deps.get_research_client, "research"),
-        (deps.get_keyword_client, "keyword"),
-        (deps.get_tier_rec_client, "tier_rec"),
         (deps.get_purity_client, "purity"),
     ],
 )

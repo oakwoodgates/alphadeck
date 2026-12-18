@@ -1,10 +1,10 @@
 # Discovery to basket flowchart
 
-> **Verified against code, 2026-12-18.** The 29 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-18.** The 26 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How a thesis becomes a placed basket in Build Studio, traced from the code: the Blueprint and the commit that create a card and its term set, the discovery job (`run_multinet_discovery`) with its five nets, entity resolution, tiers and the model's screen, how a name lands in the Inbox and in which state, the per-name reads, and triage through every candidate state into the basket. It ends where a basket add starts the member load, which the `onboarding` chart draws. Read this companion beside the interactive chart, [discovery-to-basket.html](./discovery-to-basket.html); the owning docs are `docs/BUILD_STUDIO.md` and `docs/DISCOVERY.md`.
 
-In one line: the nets only find, exact CIK or ticker binds, the matrix tiers every bound name without dropping it, the model may write a fit summary, an off-thesis flag, a proposed link and an unverified purity estimate and nothing else, every result lands `inbox` or `unresolved`, and only a person's action writes the basket (a transition, manual add, commit, link edit, spin-out, radar attach or Workbench save).
+In one line: the nets only find, exact CIK or ticker binds, the matrix tiers every bound name without dropping it, the model may write a fit summary, an off-thesis flag, a proposed link and an unverified purity estimate and nothing else, every result lands `inbox` or `unresolved`, and only a person's action writes the basket (a transition, manual add, commit, link edit, spin-out or radar attach).
 
 Where a name leaves, it is counted (invariant 9), with the few exceptions listed in the limits: an EFTS filer, SPAC match or fund-radar ticker with no `security_master` row, an attached ETF the net cannot read, a nameless holding and a corpus hit with no security id are skipped and counted on the run report; a typed anchor not in the master is named in the Blueprint's `cut_notes`. Every other name a net finds is kept as an `inbox` or `unresolved` row. The uncounted gaps left are in the limits below. The SEC sources underneath are [sec-efts.md](./sec-efts.md), [form-nport.md](./form-nport.md) and [daily-index.md](./daily-index.md).
 
@@ -15,7 +15,7 @@ This is the overview. Each step's full detail, the fields extracted and every br
 How a thesis becomes a placed basket in Build Studio. The Blueprint drafts links, terms, catalysts and kill criteria for the user to edit; the commit writes the card, its term set and any typed anchors. A discovery job (`run_multinet_discovery`) then runs five nets in order (SEC full-text search, the local business corpus, the attached ETFs' N-PORT holdings, the radars, SPAC and fund counted as one net, and a web tail-sweep, run beside identity enrichment, which finds nothing itself), binds every company by exact CIK or ticker, stratifies each into a tier, has the model screen the top 250 in batches, and lands every result in `thesis_candidate` as `inbox` (bound) or `unresolved` (unbound). Nothing is placed automatically: a person moves a candidate to `voting`, `silent`, `excluded` or `retired`, and a basket add starts the member load, where the `onboarding` chart takes over.
 
 - `thesis_candidate` rows in the user's workspace: `inbox` with a coarse `triage_tier` (1 to 3) and an `evidence_json.sub_tier` (`1a` to `3c`), or `unresolved` with no `security_id`.
-- `basket_member`, `basket_snapshot` and `thesis_exclusion` changes, made only by a person's transition, a manual add, the commit's anchors, a link operation, a spin-out, a SPAC or fund radar attach or the Workbench save.
+- `basket_member`, `basket_snapshot` and `thesis_exclusion` changes, made only by a person's transition, a manual add, the commit's anchors, a link operation, a spin-out, or a SPAC or fund radar attach.
 - The run report on the `draft_job` row, a run log file under `data/draft_runs/`, and one steward issue-log event when the run had a gap.
 - Five nets, in run order: EFTS (`efts`), business corpus (`corpus_fts`, `corpus_semantic`), ETF holdings (`etf_holdings`), radars, one net with two sources (`spac_radar`, `fund_radar`), tail-sweep (`tail_sweep`); the Gardener writes `gardener` rows outside the job
 - Bounds in the job: `_MAX_ENRICH_CIKS` 200 identity fetches, `_MAX_GROUND_CANDIDATES` 250 names screened, batches of 10 on 4 workers; EFTS caps per term (`discovery_hit_cap`, `discovery_broad_hit_cap`)
@@ -39,9 +39,7 @@ How a thesis becomes a placed basket in Build Studio. The Blueprint drafts links
   - `TERM_EDIT` Edit and Probe Terms: The user replaces card-wide and per-link terms (term cap checked, 409 on breach) and can re-probe up to ...
   - `DISC_START` Start a Discovery Job: The slot check runs before the allowance: stale jobs are reaped, a second discovery on the same card ...
   - `JOB_FAIL` Refused or Failed Job: A refused start writes nothing and spends nothing.
-  - `TIER_REC` Tier Recommendation: A model recommends SIGNAL or BROAD with a one-line reason for each term in `term_set`, judged without seeing ...
   - `TERM_SRC` thesis_term Rows, Else term_set; Scoped?: The job reads the card's `thesis_term` rows; only when there are none does it read `term_set`.
-  - `LEGACY` Chain Draft (Response Only): The legacy draft route runs EFTS over `term_set`, a tail-sweep and a model organizer, resolves names by exact ...
 - **3. The Five Nets and Entity Resolution** (discovery_v2.py::run_multinet_discovery · _merge_efts_into_accum · _run_corpus_net · _run_etf_net · _run_radar_nets · _parse_tail_sweep_lines)
   - `NET1` EFTS Over Every Term: Every term is searched; SIGNAL terms go to `discovery_hit_cap`, shallow BROAD terms to `discovery_broad_hit_cap`.
   - `NET2` Hybrid Search of Stored Item 1 Text: One query per link of the card (its label, descriptor and that link's own terms), run over the ...
@@ -72,7 +70,7 @@ How a thesis becomes a placed basket in Build Studio. The Blueprint drafts links
   - `PURITY` Extract Purity (~est): The filing locator finds the revenue-mix passage in the 10-K or 10-Q (or the annual filing for a ...
   - `BTYPE` Business Type: Business type is derived on read from the master sector, name and ticker by fixed maps, and is ...
   - `CONFIRM` Confirmed Purity: Purity becomes a fact only when the user ratifies a value: `fact_revenue_mix` in their own workspace, stamped with ...
-- **6. Triage: Every State and Transition** (candidate_repo.transition_candidate · build_studio.py transition, bulk, add-manual, links, spin-out · workbench.py::promote)
+- **6. Triage: Every State and Transition** (candidate_repo.transition_candidate · build_studio.py transition, bulk, add-manual, links, spin-out)
   - `UNRES_STUCK` Unresolved Rows Stay Unresolved: An `unresolved` row can only be re-marked `unresolved` (seen).
   - `D_TRANS` Which State?: Any bound row may move to any state: `voting`, `silent`, `excluded`, `retired` or back to `inbox`.
   - `MANUAL` Add a Name by Hand: The user picks an exact master row from the search and sends it to `voting` or `silent` (signed ...
@@ -81,10 +79,9 @@ How a thesis becomes a placed basket in Build Studio. The Blueprint drafts links
   - `REFUSED` 422 or 409 Naming the Problem: A link not on the card, a silent link for a voting move, a conflict or a cap ...
   - `LINKS` Link Operations and Spin-Out: Rename cascades to members, link-scoped terms and proposed links.
   - `BASKET` basket_member, Snapshot, Exclusions: The card's basket and exclusions are written in the same transaction as the candidate row, so the Inbox ...
-  - `PROMOTE` Workbench Save: Saves a whole structured card.
 - **7. A Basket Add Starts the Member Load** (workbench.py::start_member_load · _plan_lane · the onboarding chart)
   - `NOLOAD` Nothing New to the Card: A move between links, a silent-to-voting move of a name already on the card, a move back to ...
-  - `MEMBER_LOAD` start_member_load: The commit (once per card in Playbook mode), a transition, a bulk move, a manual add, the Workbench ...
+  - `MEMBER_LOAD` start_member_load: The commit (once per card in Playbook mode), a transition, a bulk move, a manual add and the ...
   - `ONBOARD` The Member Load (Not Drawn Here): Prices, insider, 8-K and 13D filings and fund shares for the new members load from here; the response ...
 
 ## Decisions and guards
@@ -128,7 +125,7 @@ How a thesis becomes a placed basket in Build Studio. The Blueprint drafts links
 | Term store | `backend/repositories/term_repo.py` | `replace_terms, update_probe_stats` | `TERMS` |
 | Run record and issue log | `backend/workbench/draft_run_log.py, discovery_issues.py, run_loader.py` | `write_build_discovery_run_log, report_degraded, report_failed, read_build_run` | `RUNLOG` |
 | Placement rules | `backend/domain/thesis.py, backend/app/workspace_caps.py` | `silent_conflicts, fund_conflicts, context_role_conflicts, voting_thesis, check` | `D_PLACE` |
-| Workbench routes on this path | `backend/app/routers/workbench.py` | `produce_terms, edit_terms, recommend_tiers_endpoint, start_draft_chain, promote, start_member_load, _plan_lane, ratify_fact, set_business_type, read_scored` | `MEMBER_LOAD` |
+| Workbench routes on this path | `backend/app/routers/workbench.py` | `start_member_load, _plan_lane, ratify_fact, read_scored` | `MEMBER_LOAD` |
 | Gardener | `backend/pipeline/gardener.py` | `run_gardener, _upsert_inbox_entrant` | `GARDENER` |
 
 ## Who can do what
@@ -163,7 +160,7 @@ How a thesis becomes a placed basket in Build Studio. The Blueprint drafts links
 - Unresolved holdings with one name and no ticker share one Inbox row even when their CUSIPs differ (the Inbox keys an unbound row on ticker and name); every weight is kept on the row with its CUSIP and ISIN.
 - A later run never re-binds an `unresolved` row: once the company binds, it gets a second row and the unresolved one stays. A manual add of it does the same.
 - The corpus net builds one query per link, the three fixed silent links included, and never adds the card-wide terms to a query when the card has links.
-- The job reads `thesis_term` when the card has any rows; terms written through the legacy Workbench term routes reach `term_set` only and are then not searched by Build Studio.
+- The job reads `thesis_term` when the card has any rows; a card whose terms are only in `term_set` (written before `thesis_term` existed) is searched on `term_set`.
 - The Inbox recomputes each row's sub-tier on read without the corpus sections, from the sample filings' forms, so it can differ from the stored `triage_tier` the counts use.
 - An `unresolved` row can never be accepted, excluded or deleted; it stays in the Inbox's unresolved count.
 - A failed job keeps nothing: what the other nets found in that run is lost with the rollback.

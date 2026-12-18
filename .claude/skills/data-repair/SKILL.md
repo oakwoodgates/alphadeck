@@ -22,12 +22,12 @@ Flags: each module's `--help` (read its argparse block).
 - Where tools differ:
   - `--execute`, not `--apply`: `backfill_accepted`, `backfill_aff10b5_1`.
   - Write by default, `--dry-run` previews: `backfill`, `resolve_price_symbols`, `repoint_canonical`. No
-    preview: `backfill_fund_shares`, `backfill_surfaced_terms`. `repair_split_basis --revoke` writes at
+    preview: `backfill_fund_shares`. `repair_split_basis --revoke` writes at
     once.
   - Call-of-record lock only (exit 75): `backfill`, `backfill_splits`, `detect_splits`. `split_history`
     takes the onboarding job's lock and refuses in the nightly window or beside a pass.
-    `backfill_fund_shares` takes company locks. No lock: `backfill_surfaced_terms`,
-    `resolve_price_symbols`, `repoint_canonical`.
+    `backfill_fund_shares` takes company locks. No lock: `resolve_price_symbols`,
+    `repoint_canonical`.
   - `repair_insider_trading_symbol` fills only titles that change a screen; read its dry run's full title
     list before `--apply`.
   - Refuse an unset `DATABASE_URL`: `dedup_identical_versions`, `repair_catalyst_dates`,
@@ -71,7 +71,6 @@ current rule or fills a recurring gap.
 | `backfill_insider_holds` | impossible-date Form 4 holds | reusable | yes | [DATA_SOURCES] |
 | `backfill_predecessor_filings` | a linked predecessor's filings, now | reusable | yes | [DATA_SOURCES] |
 | `backfill_splits` | the split list | reusable | yes | [DATA_SOURCES] |
-| `backfill_surfaced_terms` | members' discovery terms | one-off | no | [DISCOVERY] |
 | `dedup_identical_versions` | deletes identical re-versions | one-off | yes | [INVARIANTS] |
 | `detect_splits` | the nightly split check | reusable | no | [DATA_SOURCES] |
 | `rederive_amendment_matches` | legacy Form 4/A decisions | one-off | yes | [DATA_SOURCES] |

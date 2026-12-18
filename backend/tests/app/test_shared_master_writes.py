@@ -4,11 +4,10 @@ The security master is DATA (``domain.scopes``, docs/TENANT_SCOPES.md): every wo
 steward may add to it or alter it. Built WITHOUT the suite's signed-in override: a real plain user and a real
 super admin, each on their own workspace, signed in through ``POST /auth/login`` (the isolation proof's pattern).
 
-- ``POST /workbench/securities/resolve-etf`` is steward-only: a plain user is 403 and the master is unchanged;
 - ``POST /radar/funds/attach`` never creates or re-marks a master row for a plain user: it attaches only a row
   that already exists as a fund (``instrument_kind='etf'``), else 404 with a fixed message and nothing written;
   a steward keeps the lookup-or-create behavior;
-- a hostile ticker (a path, an oversized string, a NUL, a space) is 422 on both routes, and
+- a hostile ticker (a path, an oversized string, a NUL, a space) is 422 on the attach, and
   ``securities.figi.map_ticker`` refuses it before it becomes a filename or an OpenFIGI request;
 - the GREP GUARD: under ``app/routers/`` a call to a master WRITER appears only at an allowlisted
   (file, function) site, each steward-gated or inside a steward branch; and ONE HOP further, a master writer under
@@ -31,6 +30,7 @@ from app.deps import get_conn
 from app.main import app
 from domain.settings import get_settings
 from tests.auth_fixtures import sign_out
+from tests.cards import save_card_for
 
 PASSWORD = "correct horse battery"
 _BACKEND = Path(__file__).resolve().parents[2]
@@ -78,18 +78,17 @@ def _kind(db, ticker: str) -> str:
         return cur.fetchone()["instrument_kind"]
 
 
-def _promote(c: TestClient, security_id: uuid.UUID) -> uuid.UUID:
-    r = c.post(
-        "/workbench/theses",
-        json={
+def _save_card(db, c: TestClient, security_id: uuid.UUID) -> uuid.UUID:
+    return save_card_for(
+        db,
+        c,
+        {
             "name": f"Shared-master card {uuid.uuid4().hex[:8]}",
             "narrative": "a synthetic narrative for the shared-master proof",
             "basket": [{"ticker": "DEVCO", "role": "the name", "security_id": str(security_id)}],
             "segments": [],
         },
     )
-    assert r.status_code == 200, r.text
-    return uuid.UUID(r.json()["id"])
 
 
 @pytest.fixture
@@ -126,35 +125,15 @@ def people(db, security_id, monkeypatch, no_vendor):
     )
     db.commit()
     p, s = _client("p@sm.test"), _client("s@sm.test")
-    yield {"p": p, "s": s, "p_card": _promote(p, security_id), "s_card": _promote(s, security_id)}
+    yield {
+        "p": p,
+        "s": s,
+        "p_card": _save_card(db, p, security_id),
+        "s_card": _save_card(db, s, security_id),
+    }
     app.dependency_overrides.clear()
     auth.reset_throttle()
     get_settings.cache_clear()
-
-
-# --- resolve-etf is steward-only -------------------------------------------------------------------------------
-
-
-def test_a_plain_users_resolve_etf_is_403_and_writes_nothing(people, db):
-    _security(db, "SPYX")
-    before = _master_count(db)
-    for ticker in (
-        "SPYX",
-        "NEWF",
-    ):  # an existing equity (would be re-marked) and an unknown one (created)
-        r = people["p"].post("/workbench/securities/resolve-etf", json={"ticker": ticker})
-        assert r.status_code == 403, (ticker, r.text)
-    assert _master_count(db) == before
-    assert _kind(db, "SPYX") == "equity"
-
-
-def test_a_stewards_resolve_etf_still_marks_the_row(people, db):
-    sid = _security(db, "SPYX")
-    before = _master_count(db)
-    r = people["s"].post("/workbench/securities/resolve-etf", json={"ticker": " spyx "})
-    assert r.status_code == 200, r.text
-    assert r.json()["security_id"] == str(sid) and r.json()["instrument_kind"] == "etf"
-    assert _kind(db, "SPYX") == "etf" and _master_count(db) == before
 
 
 # --- funds/attach writes no master row for a plain user --------------------------------------------------------
@@ -202,25 +181,22 @@ def test_a_stewards_attach_keeps_lookup_or_create(people, db):
     assert _kind(db, "EQTY") == "etf"  # the steward's attach still marks an existing row
 
 
-# --- a hostile ticker is 422 on both routes, and map_ticker refuses it --------------------------------------------
+# --- a hostile ticker is 422 on the attach, and map_ticker refuses it --------------------------------------------
 
 
 @pytest.mark.parametrize("ticker", HOSTILE)
-def test_a_hostile_ticker_is_422_on_both_routes_for_a_steward(people, db, ticker):
+def test_a_hostile_ticker_is_422_on_the_attach_for_a_steward(people, db, ticker):
     before = _master_count(db)
-    r = people["s"].post("/workbench/securities/resolve-etf", json={"ticker": ticker})
-    assert r.status_code == 422, r.text
     r = _attach(people["s"], people["s_card"], ticker)
     assert r.status_code == 422, r.text
     assert _master_count(db) == before
 
 
 @pytest.mark.parametrize("ticker", ["BRK-B", "bf.b", " lit ", "A", "ABCDEFGHIJKL"])
-def test_a_real_ticker_shape_passes_the_request_models(ticker):
-    from app.schemas_api import FundAttachRequest, ResolveEtfRequest
+def test_a_real_ticker_shape_passes_the_request_model(ticker):
+    from app.schemas_api import FundAttachRequest
 
     want = ticker.strip().upper()
-    assert ResolveEtfRequest(ticker=ticker).ticker == want
     assert FundAttachRequest(thesis_id=uuid.uuid4(), symbol=ticker).symbol == want
 
 
@@ -258,23 +234,19 @@ _WRITERS = {
 #   "steward": the route carries require_super_admin (checked below);
 #   "steward-branch": every such call sits inside an ``if`` whose test names the steward (checked below), so a
 #     plain user's request never reaches it (security hardening PR 1b);
+#   "steward-checked": a helper whose first statement refuses anyone but the steward (checked below);
 #   "server-sourced": the value written comes from the server, never the request (each one says why).
 _ALLOWED: dict[tuple[str, str], str] = {
-    ("workbench.py", "resolve_etf"): "steward",
-    ("workbench.py", "set_business_type"): "steward",
-    # the automatic OTC price-symbol resolve on a finalize pull: the price pull is steward-only (V2 W7b)
-    ("workbench.py", "ingest_security_prices"): "steward",
+    # the steward's fund attach: lookup-or-create of the fund's master row
+    ("fund_radar.py", "_resolve_fund"): "steward-checked",
 }
 # ONE HOP: the (file, function) sites under backend/workbench/ that call a master writer. A router may reach one
 # of them only from a site in ``_ALLOWED_HOPS`` (steward-gated, or inside a steward branch).
 _WORKBENCH_WRITERS: dict[tuple[str, str], str] = {
-    # the draft's identity enrichment (sector / exchange / status onto the discovered names' rows)
+    # Build Studio discovery's identity enrichment (sector / exchange / status onto the discovered names' rows)
     ("enrichment.py", "enrich_for_ciks"): "master.enrich",
 }
-_ALLOWED_HOPS: dict[tuple[str, str], str] = {
-    # the draft pipeline: a steward's draft stores the identity; a plain user's computes it for the response only
-    ("workbench.py", "execute_draft"): "steward-branch",
-}
+_ALLOWED_HOPS: dict[tuple[str, str], str] = {}
 
 
 def _calls(path: Path, module: str, writers: set[str]) -> list[tuple[str, str, tuple[str, ...]]]:
@@ -335,6 +307,25 @@ def _steward_gated(path: Path, fn: str) -> bool:
     return False
 
 
+def _steward_checked(path: Path, fn: str) -> bool:
+    """The function's first statement (after its docstring) is ``if not <...>.is_super_admin: raise ...``."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == fn:
+            body = node.body
+            if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
+                body = body[1:]
+            first = body[0] if body else None
+            return (
+                isinstance(first, ast.If)
+                and isinstance(first.test, ast.UnaryOp)
+                and isinstance(first.test.op, ast.Not)
+                and ast.unparse(first.test.operand).endswith(".is_super_admin")
+                and isinstance(first.body[0], ast.Raise)
+            )
+    return False
+
+
 def _in_steward_branch(guards: tuple[str, ...]) -> bool:
     """The call sits inside the body of an ``if`` whose test names the steward."""
     return any("steward" in g for g in guards if g != "else")
@@ -353,6 +344,10 @@ def _check_sites(
     for (rel, fn), why in allowed.items():
         if why == "steward":
             assert _steward_gated(base / rel, fn), f"{rel}:{fn} is not steward-gated"
+        elif why == "steward-checked":
+            assert _steward_checked(
+                base / rel, fn
+            ), f"{rel}:{fn} does not refuse a plain user first"
         elif why == "steward-branch":
             for guards in found[(rel, fn)]:
                 assert _in_steward_branch(guards), f"{rel}:{fn} writes outside a steward branch"

@@ -19,6 +19,7 @@ from app.main import app  # noqa: F401  (the client fixture's app)
 from domain.settings import get_settings
 from tests.app.test_errors import PLAIN, as_user
 from tests.auth_fixtures import TEST_STEWARD
+from tests.cards import save_card_for
 
 REF = re.compile(r"Reference [0-9a-f]{8}\.")
 LEAK = "https://www.sec.gov/cgi-bin/secret?x=1 C:/srv/cache/edgar/0000.json"
@@ -63,16 +64,14 @@ def carded_security(client, db, monkeypatch) -> uuid.UUID:
         )
     db.commit()
     as_user(TEST_STEWARD)
-    r = client.post(
-        "/workbench/theses",
-        json={
+    save_card_for(
+        db,
+        client,
+        {
             "name": "Error text card",
-            "narrative": "n",
             "basket": [{"ticker": "ERRT", "role": "r", "security_id": str(sid)}],
-            "segments": [],
         },
     )
-    assert r.status_code == 200, r.text
     return sid
 
 
@@ -91,79 +90,10 @@ def test_an_sec_failure_on_extract_is_a_fixed_sentence(
     _check(r, 502, wb.SEC_FILINGS_UNREADABLE, steward=steward)
 
 
-def test_a_price_source_failure_is_a_fixed_sentence(client, carded_security, monkeypatch):
-    """The price pull is the steward's (V2 W7b), so only a steward ever reads this sentence."""
-    from app.routers import workbench as wb
-    from ingest.prices import ingest_security as mod
-
-    class _Boom:
-        def get_bars(self, ticker, *, allow_live=True, force_refresh=False):
-            raise RuntimeError(LEAK)
-
-    monkeypatch.setattr(mod, "YahooPriceSource", _Boom)
-    as_user(TEST_STEWARD)
-    r = client.post(f"/workbench/securities/{carded_security}/ingest-prices")
-    _check(r, 502, wb.PRICE_SOURCE_UNREACHABLE, steward=True)
-
-
-# --- a file on the server ---------------------------------------------------------------------------------------------
-
-
 @pytest.fixture
-def thesis_id(client) -> uuid.UUID:
+def thesis_id(client, db) -> uuid.UUID:
     as_user(TEST_STEWARD)
-    r = client.post(
-        "/workbench/theses",
-        json={"name": "Session card", "narrative": "n", "basket": [], "segments": []},
-    )
-    assert r.status_code == 200, r.text
-    return uuid.UUID(r.json()["id"])
-
-
-@pytest.mark.parametrize(("user", "steward"), CALLERS)
-@pytest.mark.parametrize(
-    ("method", "fn", "key"),
-    [
-        ("get", "read_session", "read"),
-        ("put", "write_session", "write"),
-        ("delete", "delete_session", "delete"),
-    ],
-)
-def test_a_triage_session_file_failure_is_a_fixed_sentence(
-    client, thesis_id, monkeypatch, user, steward, method, fn, key
-):
-    from app.routers import workbench as wb
-    from workbench import triage_store
-
-    def boom(*a, **kw):
-        raise OSError(13, "Permission denied", "C:/srv/cache/triage_sessions/x/latest.json")
-
-    monkeypatch.setattr(triage_store, fn, boom)
-    as_user(user)
-    url = f"/workbench/theses/{thesis_id}/triage-session"
-    if method == "put":
-        r = client.put(url, json={"schema_version": 1, "state": {}})
-    else:
-        r = getattr(client, method)(url)
-    _check(r, 500, wb.TRIAGE_SESSION_FAILED[key], steward=steward)
-
-
-# --- a stored artifact that no longer validates -----------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(("user", "steward"), CALLERS)
-def test_an_incompatible_saved_run_is_a_fixed_sentence(
-    client, thesis_id, monkeypatch, user, steward
-):
-    from app.routers import workbench as wb
-
-    monkeypatch.setattr(get_settings(), "run_loader_enabled", True)
-    monkeypatch.setattr(
-        wb.run_loader, "read_run", lambda tid, rid: {"thesis_id": "C:/srv/cache/not-a-uuid"}
-    )
-    as_user(user)
-    r = client.get(f"/workbench/theses/{thesis_id}/runs/some-run")
-    _check(r, 422, wb.SAVED_RUN_INCOMPATIBLE, steward=steward)
+    return save_card_for(db, client, {"name": "Job card"})
 
 
 # --- a server setting -------------------------------------------------------------------------------------------------
@@ -222,45 +152,24 @@ def test_run_daily_unreachable_database_is_a_fixed_sentence(client, monkeypatch)
 # --- a background job's failure, on its poll (security cleanup Part B item 2; docs/SECURITY.md §Errors) ------------------
 
 
-def _draft_failed(thesis_id: uuid.UUID) -> str:
-    from workbench import draft_jobs
-
-    def boom():
-        raise RuntimeError(LEAK)
-
-    return draft_jobs.start_draft_job(
-        thesis_id, boom, executor=lambda job, run: draft_jobs._run_job(job, run)
-    )
-
-
-@pytest.mark.parametrize(("user", "steward"), CALLERS)
-def test_a_failed_draft_job_polls_as_a_fixed_sentence(client, thesis_id, user, steward):
-    from app import errors
-
-    job_id = _draft_failed(thesis_id)
-    as_user(user)
-    r = client.get(f"/workbench/theses/{thesis_id}/draft-chain/jobs/{job_id}")
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["status"] == "failed"
-    _check_text(body["error"], errors.SENTENCES["draft"], steward=steward)
-    if steward:
-        assert f"Detail: RuntimeError: {LEAK}" in body["error"]
-
-
-@pytest.mark.parametrize(("user", "steward"), CALLERS)
-def test_a_failed_ingest_job_polls_as_a_fixed_sentence(client, thesis_id, user, steward):
-    from app import errors
+def _ingest_failed(thesis_id: uuid.UUID) -> str:
     from workbench import ingest_jobs
 
     def boom(scope):
         raise RuntimeError(LEAK)
 
-    job = ingest_jobs.start_ingest_job(
+    return ingest_jobs.start_ingest_job(
         thesis_id, {uuid.uuid4()}, boom, executor=lambda j: ingest_jobs._run_job(j)
-    )
+    ).job_id
+
+
+@pytest.mark.parametrize(("user", "steward"), CALLERS)
+def test_a_failed_ingest_job_polls_as_a_fixed_sentence(client, thesis_id, user, steward):
+    from app import errors
+
+    job_id = _ingest_failed(thesis_id)
     as_user(user)
-    r = client.get(f"/workbench/theses/{thesis_id}/ingest/jobs/{job.job_id}")
+    r = client.get(f"/workbench/theses/{thesis_id}/ingest/jobs/{job_id}")
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["status"] == "failed"
@@ -303,20 +212,15 @@ def test_a_partial_ingest_names_the_tickers_and_legs_but_not_the_raw_text(
     monkeypatch.setattr("pipeline.ingest_thesis.ingest_thesis", fake)
     monkeypatch.setattr(ingest_jobs, "_DEFAULT_EXECUTOR", lambda j: ingest_jobs._run_job(j))
     as_user(TEST_STEWARD)
+    tid = save_card_for(db, client, {"name": "Partial card"})
     with caplog.at_level("WARNING", logger="alphadeck.errors"):
         r = client.post(
-            "/workbench/theses",
-            json={
-                "name": "Partial card",
-                "narrative": "n",
-                "basket": [{"ticker": "PART", "role": "r", "security_id": str(sid)}],
-                "segments": [],
-            },
+            f"/build/theses/{tid}/candidates/add-manual", json={"security_id": str(sid)}
         )
     assert r.status_code == 200, r.text
     ingest = r.json()["ingest"]
     as_user(user)
-    polled = client.get(f"/workbench/theses/{r.json()['id']}/ingest/jobs/{ingest['job_id']}")
+    polled = client.get(f"/workbench/theses/{tid}/ingest/jobs/{ingest['job_id']}")
     assert polled.status_code == 200, polled.text
     error = polled.json()["error"]
     assert polled.json()["status"] == "failed"
@@ -332,8 +236,8 @@ def test_a_partial_ingest_names_the_tickers_and_legs_but_not_the_raw_text(
 def test_a_failed_job_logs_its_reference(client, thesis_id, caplog):
     """The reference on the poll is the one on the log line (so a quoted reference finds the traceback)."""
     with caplog.at_level("ERROR", logger="alphadeck.errors"):
-        job_id = _draft_failed(thesis_id)
-    r = client.get(f"/workbench/theses/{thesis_id}/draft-chain/jobs/{job_id}")
+        job_id = _ingest_failed(thesis_id)
+    r = client.get(f"/workbench/theses/{thesis_id}/ingest/jobs/{job_id}")
     ref = REF.search(r.json()["error"])
     assert ref is not None
     logged = [rec for rec in caplog.records if rec.name == "alphadeck.errors"]

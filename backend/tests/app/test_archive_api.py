@@ -66,18 +66,18 @@ def test_daily_cron_skips_archived_theses(client, db):
     assert live.id in logged and parked.id not in logged
 
 
-def test_promote_cannot_resurrect_an_archived_thesis(client, db):
-    """The structural guard: ``upsert`` never names ``archived_at``, so a promote-shaped edit of an
-    archived thesis (a stale tab, a workbench draft save) cannot silently put it back on the Board.
+def test_a_commit_onto_an_archived_thesis_cannot_resurrect_it(client, db):
+    """The structural guard: ``upsert`` never names ``archived_at``, so a whole-card write onto an archived
+    thesis (a stale tab's Build Studio commit) cannot silently put it back on the Board.
     """
     t = _thesis(db, "stays parked")
     client.post(f"/theses/{t.id}/archive")
 
     r = client.post(
-        "/workbench/theses",
-        json={"id": str(t.id), "name": t.name, "narrative": "edited", "basket": [], "segments": []},
+        "/build/commit-blueprint",
+        json={"existing_thesis_id": str(t.id), "name": t.name, "narrative": "edited"},
     )
-    assert r.status_code == 200
+    assert r.status_code == 200, r.text
 
     assert [x["name"] for x in client.get("/theses").json()] == []  # still archived
     got = client.get("/theses", params={"include_archived": "true"}).json()

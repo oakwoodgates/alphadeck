@@ -367,10 +367,10 @@ Display only: the call path never imports it.
   one 10-K or 10-Q, never the values filing, an annual document or an exhibit. A 20-F or 40-F filer answers
   `purity-not-covered`. The steward gets the full extract (`tests/ingest/test_extract_purity.py`,
   `tests/app/test_user_fetches.py`).
-- **Steward-only:** `POST /workbench/facts/explain`, `POST /workbench/securities/{id}/ingest-prices`, the ETF resolve
-  and the business-type re-tag (`require_super_admin`; `tests/app/test_auth_gate.py`, `STEWARD_PATHS`).
+- **Steward-only:** `POST /workbench/facts/explain` (`require_super_admin`; `tests/app/test_auth_gate.py`,
+  `STEWARD_PATHS`).
   `POST /workbench/facts` refuses a share count or cash from a plain user (403) and the retired catalyst form (409).
-- **A fund or SPAC attach loads like a promote:** `POST /radar/funds/attach` and `POST /radar/spac/attach` call
+- **A fund or SPAC attach loads like a Build Studio add:** `POST /radar/funds/attach` and `POST /radar/spac/attach` call
   `app.routers.workbench.start_member_load` when they added a company.
 
 ## Who can do what

@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from app import auth, deps, llm_routing
+from app import auth, llm_routing
 from app.deps import get_conn
 from app.main import app
 from domain.settings import get_settings
@@ -156,7 +156,7 @@ def test_route_then_clear_a_seam(world, db):
     assert o["set_by"] == str(world["ids"]["s"]) and o["set_by_email"] == "s@llm-routing.test"
     assert row["key_present"] is False  # no openai key set
     # the next client the seam builds runs on the route
-    c = deps.get_keyword_client()
+    c = llm_routing.seam_client("keyword")
     assert (c.provider, c.model, c.max_tokens) == ("openai", "gpt-routed", 900)
     assert len(world["checks"]["calls"]) == 1  # building a client checks nothing
 
@@ -171,7 +171,7 @@ def test_route_then_clear_a_seam(world, db):
         None,
         "found",
     ]  # a clear carries no check
-    c = deps.get_keyword_client()
+    c = llm_routing.seam_client("keyword")
     assert (c.provider, c.model) == (client_for("keyword").provider, client_for("keyword").model)
 
     # a clear with nothing in force appends nothing

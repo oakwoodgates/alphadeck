@@ -30,8 +30,8 @@ from app.main import app
 from db.session import connect
 from domain.settings import get_settings
 from tests.auth_fixtures import sign_out
+from tests.cards import save_card_for
 from tests.workspaces import new_workspace
-from workbench import ingest_jobs
 
 PASSWORD = "correct horse battery"
 DATA = "00000000-0000-0000-0000-000000000001"
@@ -179,17 +179,17 @@ ROUTES: list[Route] = [
     ),
     Route("tokens.name", "post", lambda c: "/account/tokens", lambda c, v: {"name": v}, ("str",)),
     Route(
-        "promote.name",
+        "commit.name",
         "post",
-        lambda c: "/workbench/theses",
-        lambda c, v: {"name": v, "narrative": "n", "basket": [], "segments": []},
+        lambda c: "/build/commit-blueprint",
+        lambda c, v: {"name": v, "narrative": "n"},
         ("str",),
     ),
     Route(
-        "promote.narrative",
+        "commit.narrative",
         "post",
-        lambda c: "/workbench/theses",
-        lambda c, v: {"name": "Hostile card 2", "narrative": v, "basket": [], "segments": []},
+        lambda c: "/build/commit-blueprint",
+        lambda c, v: {"name": "Hostile card 2", "narrative": v},
         ("str",),
     ),
     Route(
@@ -249,9 +249,9 @@ ROUTES: list[Route] = [
         ("date",),
     ),
     Route(
-        "terms_edit.term",
+        "terms.term",
         "put",
-        lambda c: f"/workbench/theses/{c.thesis_id}/terms/edit",
+        lambda c: f"/build/theses/{c.thesis_id}/terms",
         lambda c, v: {"terms": [{"term": v, "tier": "signal"}]},
         ("str",),
     ),
@@ -321,6 +321,10 @@ _CHECKSUMS = [
         "thesis",
         "basket_member",
         "basket_snapshot",
+        "thesis_term",
+        "thesis_candidate",
+        "thesis_playbook",
+        "thesis_playbook_card",
         "catalyst",
         "kill_criterion",
         "thesis_exclusion",
@@ -387,25 +391,17 @@ def ctx(_migrated):
     client = TestClient(app, base_url="https://testserver", raise_server_exceptions=False)
     r = client.post("/auth/login", json={"email": EMAIL, "password": PASSWORD})
     assert r.status_code == 200, r.text
-    orig_exec = ingest_jobs._DEFAULT_EXECUTOR
-    ingest_jobs.reset_state()
-    ingest_jobs._DEFAULT_EXECUTOR = lambda job: None
+    tid = save_card_for(
+        conn,
+        client,
+        {
+            "name": "Hostile card",
+            "narrative": "a narrative",
+            "basket": [{"ticker": "HSTL", "role": "r", "security_id": str(sid)}],
+        },
+    )
     try:
-        r = client.post(
-            "/workbench/theses",
-            json={
-                "name": "Hostile card",
-                "narrative": "a narrative",
-                "basket": [{"ticker": "HSTL", "role": "r", "security_id": str(sid)}],
-                "segments": [],
-            },
-        )
-        assert r.status_code == 200, r.text
-    finally:
-        ingest_jobs._DEFAULT_EXECUTOR = orig_exec
-        ingest_jobs.reset_state()
-    try:
-        yield Ctx(client=client, db=conn, thesis_id=r.json()["id"], security_id=str(sid))
+        yield Ctx(client=client, db=conn, thesis_id=str(tid), security_id=str(sid))
     finally:
         app.dependency_overrides.clear()
         conn.rollback()

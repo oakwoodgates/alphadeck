@@ -78,7 +78,7 @@ def connect_request() -> psycopg.Connection:
 
 
 def connect_job() -> psycopg.Connection:
-    """A connection for a BACKGROUND job the API starts (the chain draft, the on-promote ingest): a
+    """A connection for a BACKGROUND job the API starts (Build Studio discovery, the member-load ingest): a
     ``lock_timeout`` and a longer ``statement_timeout`` (``Settings.job_*``; 0 = off), plus the request
     ``connect_timeout``. No idle-in-transaction timeout: a job may read, call out and then write. The nightly and the
     CLIs keep ``connect`` and their own settings."""

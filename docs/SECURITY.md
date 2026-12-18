@@ -55,8 +55,8 @@ What a failed request answers. An error the code did not word itself never reach
   integrity conflict 409, an oversized index row 413, a timeout or a lost connection 503 with `Retry-After`
   (request timeouts: [OPERATIONS](OPERATIONS.md) "Connections"), anything else 500.
 - **Failures a route catches** (an upstream fetch, a file read, the company write lock held elsewhere) go through
-  `errors.fail(status, sentence, exc, user=...)` with the route's own status. Background jobs (the chain draft, the
-  on-promote data fetch) follow the same contract on their poll; a partial fetch names each failed ticker's parts in
+  `errors.fail(status, sentence, exc, user=...)` with the route's own status. Background jobs (a Build Studio discovery run,
+  the new-member data fetch) follow the same contract on their poll; a partial fetch names each failed ticker's parts in
   plain words and logs the raw messages under the reference.
 - **An explicit mapping wins.** A route's own `HTTPException` (the duplicate-email 409, the own-cards 404, the
   allowance 429, every domain 422) is answered as worded.
@@ -86,18 +86,16 @@ unloadable. Every limit is a named constant in `backend/domain/text_types.py`, u
 | Collections per card (basket rows, links, terms, catalysts, kill criteria, exclusions) | `BASKET_MAX`, `SEGMENTS_MAX`, `TERMS_MAX`, `CATALYSTS_MAX`, `KILL_CRITERIA_MAX`, `EXCLUSIONS_MAX` |
 | Numbers | finite only; ranged types `Shares`, `Money`, `MixPct`, `AdsRatio`, `DecisionAmount` |
 | Dates | `RequestDate`, `CatalystDate`, `AsofDate` (windows around today's market date) |
-| The triage-session autosave | opaque state, `STATE_MAX_BYTES` (413) and `STATE_MAX_DEPTH` |
 
 Every text class trims leading and trailing whitespace and alters nothing else; a NUL or other control character is
 refused, except tab, newline and carriage return in the prose classes. A value over a limit is a 422 in FastAPI's
 list shape naming the field; the forms carry the same limits as `maxLength`. Nothing is cut short silently.
 
 - Sign-in checks the email and password limits in the request model, before any hash is computed.
-- A promote is a full replace. A stored card over a limit refuses its next save with a 422 naming the field and is
-  left as it was; there is no bypass.
-- nginx caps request bodies at 1 MB, raised to 25 MB on two exact locations (the promote and the triage session);
-  neither sets its own `add_header`, so both keep the server's headers.
-- Plain `BaseModel` request models ignore an unknown field (an older autosave may carry one); the nested domain
+- A stored card over a limit refuses a write that resends the field with a 422 naming it, and is left as it was;
+  there is no bypass.
+- nginx caps every request body at 1 MB; no location raises it.
+- Plain `BaseModel` request models ignore an unknown field (an older client may send one); the nested domain
   copies refuse one.
 - Steward-only bodies keep their own limits and are listed as exemptions in the guard.
 

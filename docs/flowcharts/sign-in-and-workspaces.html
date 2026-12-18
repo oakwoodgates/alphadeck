@@ -12,8 +12,8 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-16",
-    fingerprint: "4bf9a31a91963126",
+    date: "2026-12-18",
+    fingerprint: "12139f7d2e1640ea",
     files: {
       "backend/agent_tools/client.py": "a99213fd069d",
       "backend/agent_tools/hosted.py": "278e6300ff5f",
@@ -22,8 +22,8 @@ window.FLOWCHART_DATA = {
       "backend/app/auth.py": "48792ed50fcb",
       "backend/app/call_cache.py": "e722dbd66a86",
       "backend/app/client_address.py": "ca6ae1ae1a85",
-      "backend/app/deps.py": "1a3014d214d2",
-      "backend/app/errors.py": "c7d95908195e",
+      "backend/app/deps.py": "32b0df9e01a8",
+      "backend/app/errors.py": "618bf37ab3ea",
       "backend/app/oauth/provider.py": "25c6409baf20",
       "backend/app/oauth/server.py": "88d21608afe3",
       "backend/app/oauth/store.py": "8901c016739b",
@@ -31,7 +31,7 @@ window.FLOWCHART_DATA = {
       "backend/app/routers/admin_users.py": "a719152cc53b",
       "backend/app/routers/auth.py": "fc47b3e93e44",
       "backend/app/routers/oauth_consent.py": "8eda5ffafb06",
-      "backend/app/routers/workbench.py": "a8e5abd1647f",
+      "backend/app/routers/workbench.py": "30ab22b69505",
       "backend/app/session_cookie.py": "79ea83b1d0da",
       "backend/app/throttle.py": "7d163b07be09",
       "backend/app/workspace_caps.py": "8bd2e4d76bd9",
@@ -365,7 +365,7 @@ window.FLOWCHART_DATA = {
     {
       id: "OWN", stage: "S5", kind: "decision", x: 560, y: 1860, w: 380, h: 100,
       kicker: "DECISION · get_thesis_or_404", title: "Thesis in This Workspace?", sub: "thesis_repo.get(workspace=)",
-      summary: "The one ownership choke point for every `/{thesis_id}` route. A promote that names another workspace's thesis id is refused too (`ThesisNotInWorkspace`), leaving the other row untouched.",
+      summary: "The one ownership choke point for every `/{thesis_id}` route. A basket write that names another workspace's thesis id is refused too (`ThesisNotInWorkspace`), leaving the other row untouched.",
       details: [],
       invariants: ["#12 Two tenant scopes"],
       code: ["backend/app/deps.py::get_thesis_or_404", "backend/repositories/thesis_repo.py::ThesisNotInWorkspace"]
@@ -419,7 +419,7 @@ window.FLOWCHART_DATA = {
       kicker: "DECISION · workspace_caps.check", title: "Add Past a Workspace Cap?", sub: "live cards · distinct companies · terms per card",
       summary: "Under a per-workspace lock, a request is refused only when a count would end above its cap and above where it was, so a workspace over a cap can still read, edit and remove. The steward is not exempt; NULL is no cap.",
       details: [
-        "Checked by both promotes, unarchive, the fund and SPAC attaches and the three term routes."
+        "Checked by Build Studio's commit, candidate adds and transitions, unarchive, the fund and SPAC attaches and the term write (`PUT /build/theses/{id}/terms`)."
       ],
       invariants: ["#9 Recall is sacred"],
       code: ["backend/app/workspace_caps.py::check", "backend/app/workspace_caps.py::refused"]
@@ -437,7 +437,7 @@ window.FLOWCHART_DATA = {
     {
       id: "FETCH", stage: "S6", kind: "ui", x: 84, y: 2370, w: 400, h: 100,
       kicker: "A ROUTE THAT STARTS A LIVE FETCH", title: "Spend One Allowance Unit", sub: "Depends(allowance.charge(\"<action>\"))",
-      summary: "Extract and holdings (two GET routes), chain draft and term runs (blueprint, terms, tier recommendations share one count) carry the charge as a dependency, after the own-cards check (`require_own_security`: the company is on one of the caller's cards). A value flag takes its unit in the same transaction as the flag; the fast lane of a promote spends one unit per new name, else the names wait for the onboarding queue.",
+      summary: "Extract (a GET route), a Build Studio discovery run (`chain_draft`) and a blueprint draft (`term_run`) carry the charge as a dependency; extract checks ownership first (`require_own_security`: the company is on one of the caller's cards). A value flag takes its unit in the same transaction as the flag; the fast lane of a basket write spends one unit per new name, else the names wait for the onboarding queue.",
       details: [],
       invariants: [],
       code: ["backend/app/allowance.py::charge", "backend/app/routers/workbench.py::require_own_security"]

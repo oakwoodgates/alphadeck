@@ -54,6 +54,7 @@ from ingest.edgar.client import RECURRING_CACHE_TTL_S, EdgarClient
 from platform_values import extraction as ex
 from repositories import platform_value_repo as repo
 from tests.auth_fixtures import sign_out
+from tests.cards import save_card_for
 
 PASSWORD = "correct horse battery"
 BASE = "/admin/platform-values"
@@ -191,17 +192,17 @@ def _client(email: str) -> TestClient:
     return c
 
 
-def _promote(c: TestClient, name: str, security_id: uuid.UUID) -> None:
-    r = c.post(
-        "/workbench/theses",
-        json={
+def _save_card(db, c: TestClient, name: str, security_id: uuid.UUID) -> uuid.UUID:
+    return save_card_for(
+        db,
+        c,
+        {
             "name": name,
             "narrative": f"{name}: a synthetic narrative for the extract proof",
             "basket": [{"ticker": "DEVCO", "role": "the name", "security_id": str(security_id)}],
             "segments": [],
         },
     )
-    assert r.status_code == 200, r.text
 
 
 @pytest.fixture
@@ -231,8 +232,8 @@ def world(db, security_id, pinned_today, monkeypatch):
     )
     db.commit()
     a, b = _client("a@ex.test"), _client("b@ex.test")
-    _promote(a, f"A card {uuid.uuid4().hex[:8]}", security_id)
-    _promote(b, f"B card {uuid.uuid4().hex[:8]}", security_id)
+    _save_card(db, a, f"A card {uuid.uuid4().hex[:8]}", security_id)
+    _save_card(db, b, f"B card {uuid.uuid4().hex[:8]}", security_id)
     db.commit()
 
     def install(result: ExtractionResult | BaseException) -> FakeExtractor:

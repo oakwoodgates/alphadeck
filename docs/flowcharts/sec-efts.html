@@ -13,27 +13,25 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-18",
-    fingerprint: "0894400da5597f4d",
+    fingerprint: "ef041d5d7a101a93",
     files: {
       "backend/agent_tools/views/admin/shared_facts.py": "facb97c60c2b",
       "backend/app/routers/admin_issues.py": "35f40c93917f",
       "backend/app/routers/admin_platform_values.py": "f467993e9700",
-      "backend/app/routers/build_studio.py": "4078d6ac08ea",
-      "backend/app/routers/workbench.py": "a8e5abd1647f",
+      "backend/app/routers/build_studio.py": "3140ebaf291d",
       "backend/dashboards/forming_quietly.py": "02d3f80b7202",
       "backend/dashboards/narrative_adoption.py": "ddbe6f268e15",
       "backend/dashboards/theme_leaderboard.py": "faf352731670",
       "backend/db/bitemporal.py": "db8d7726283c",
       "backend/db/migrations/0071_fact_term_mentions.sql": "398bc89e73c9",
       "backend/db/migrations/0231_vendor_share_filing_search.sql": "6f8d23ff48c5",
-      "backend/db/ops_issue.py": "58d15bc4545a",
+      "backend/db/ops_issue.py": "02e163af99aa",
       "backend/db/public_clock.py": "22085a0e1daf",
       "backend/ingest/edgar/client.py": "295e18489286",
       "backend/ingest/edgar/dailyindex.py": "5c0c7a3afb7a",
-      "backend/ingest/edgar/fulltext.py": "f38b0648584a",
+      "backend/ingest/edgar/fulltext.py": "eadc65e2a3d0",
       "backend/ingest/http.py": "ff2b8ff9f963",
       "backend/ingest/sec_budget.py": "8ee5d084cde8",
-      "backend/pipeline/backfill_surfaced_terms.py": "f71950dd87b7",
       "backend/pipeline/cron_steps.py": "9d5eb537739b",
       "backend/pipeline/run_lock.py": "fe138873ff80",
       "backend/pipeline/term_mentions.py": "0cb72835c441",
@@ -49,8 +47,7 @@ window.FLOWCHART_DATA = {
       "backend/tests/pipeline/test_vendor_share_schedule.py": "07b3455df21e",
       "backend/tests/replay/test_display_only_tables.py": "1b7cd5958148",
       "backend/workbench/blueprint.py": "4dfc7fcfa2bf",
-      "backend/workbench/discovery.py": "f581d7b49ee9",
-      "backend/workbench/discovery_issues.py": "107ca9045b2e",
+      "backend/workbench/discovery_issues.py": "e443607a2da4",
       "backend/workbench/discovery_v2.py": "90d1244f6c3e",
       "backend/workbench/term_probe.py": "d29a9528c59b",
     }
@@ -64,7 +61,7 @@ window.FLOWCHART_DATA = {
     worldHeight: 1700
   },
   overview: {
-    description: "End-to-end processing of SEC EDGAR Full-Text Search (`https://efts.sec.gov/LATEST/search-index`) across its four consumers in Alpha Deck: Build Studio Blueprint / pre-flight term probing, discovery enumeration (Build Studio Net 1, the legacy Workbench draft, and the operator's `pipeline.backfill_surfaced_terms` CLI), weekly monthly term-mention counts for the Narrative Adoption dashboards, and single-company vendor share-count filing searches for steward evidence. Every live call flows through one cache-first `EdgarClient`, one Postgres global `sec_request_budget`, and the `_check_body` + `_check_efts_page` response checks. EFTS is display, discovery, and steward evidence only: it never feeds a call detector, Replay mirror, Editions cut, or whole-market radar (invariants #3, #4, #9, #10, #11). A discovered name reaches a call only after a person moves its Inbox candidate into the basket; the call then reads that member's own prices and filings, never an EFTS count. Recall (#9): an EFTS filer CIK with no `security_master` row is dropped at the bind, never guessed; Build Studio counts it on its run report (`efts_unbound_count`), the legacy draft does not.",
+    description: "End-to-end processing of SEC EDGAR Full-Text Search (`https://efts.sec.gov/LATEST/search-index`) across its four consumers in Alpha Deck: Build Studio Blueprint / pre-flight term probing, discovery enumeration (Build Studio Net 1), weekly monthly term-mention counts for the Narrative Adoption dashboards, and single-company vendor share-count filing searches for steward evidence. Every live call flows through one cache-first `EdgarClient`, one Postgres global `sec_request_budget`, and the `_check_body` + `_check_efts_page` response checks. EFTS is display, discovery, and steward evidence only: it never feeds a call detector, Replay mirror, Editions cut, or whole-market radar (invariants #3, #4, #9, #10, #11). A discovered name reaches a call only after a person moves its Inbox candidate into the basket; the call then reads that member's own prices and filings, never an EFTS count. Recall (#9): an EFTS filer CIK with no `security_master` row is dropped at the bind, never guessed; Build Studio counts it on its run report (`efts_unbound_count`).",
     invariants: [
       "#1 No lookahead",
       "#3 Deterministic triggers",
@@ -76,7 +73,7 @@ window.FLOWCHART_DATA = {
       "#12 Two tenant scopes"
     ],
     outputs: [
-      "Discovery & probe tables (`WORKSPACE` scope): `thesis_candidate` (`state='inbox'` / `'unresolved'`, Build Studio), `thesis_term` probe telemetry (`last_probe_*`), and write-only run artifacts under `data/draft_runs/` (legacy Workbench `draft-chain` is response-only in memory plus run log).",
+      "Discovery & probe tables (`WORKSPACE` scope): `thesis_candidate` (`state='inbox'` / `'unresolved'`, Build Studio), `thesis_term` probe telemetry (`last_probe_*`), and write-only run artifacts under `data/draft_runs/`.",
       "Monthly mentions (`WORKSPACE` scope): `fact_term_mentions` (append-only `no_update`, display-only, excluded from Replay mirrors) and run artifacts under `data/term_mentions/`.",
       "Steward filing evidence (`DATA` scope): `vendor_share_filing_search` (append-only `no_update`, one row per `(company, vendor, searched_count)`, steward-only)."
     ]
@@ -110,16 +107,14 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "T_DISC", stage: "S1", kind: "trigger", x: 456, y: 78, w: 332, h: 84,
-      kicker: "BUILD STUDIO & WORKBENCH · NET 1", title: "Multi-Net & Draft Discovery", sub: "POST /discover (202) | POST /draft-chain | backfill_surfaced_terms",
-      summary: "Interactive async discovery jobs enumerate US filers from a card's persisted SIGNAL and BROAD term set under concurrency caps and daily user allowances; one operator CLI re-runs the same enumeration.",
+      kicker: "BUILD STUDIO · NET 1", title: "Multi-Net Discovery", sub: "POST /build/theses/{id}/discover (202)",
+      summary: "Interactive async discovery jobs enumerate US filers from a card's persisted SIGNAL and BROAD term set under concurrency caps and daily user allowances.",
       details: [
         "Build Studio `POST /build/theses/{id}/discover` (202 durable Postgres `draft_job`): runs `get_thesis_or_404` and `_require_discovery_slot` (per-thesis 409 + `draft_jobs_max_running` 429) BEFORE `allowance.charge('chain_draft')`, then executes `discovery_v2.run_multinet_discovery` Net 1 (link-scoped or umbrella fallback).",
-        "Legacy Workbench `POST /workbench/theses/{id}/draft-chain` (202 response-only in-memory job): checks `require_draft_room` (global 429) before `allowance.charge('chain_draft')` (per-thesis 409 `DraftInFlight` and `get_thesis_or_404` run after); supports `scope='full'` or `scope='seeds_only'` (`DiscoveryNoSeeds` when SIGNAL is empty) via `workbench/discovery.py::run_discovery`.",
-        "Operator CLI `python -m pipeline.backfill_surfaced_terms` (cache-only unless `--live`) runs the same `run_discovery` per card and freezes each basket member's matched terms into `basket_member.surfaced_terms` (display provenance on the chain map, never a call input); a run with failed terms is refused unless `--force`.",
         "Uses `get_edgar_client()` (`allow_live=True`, `_DEFAULT_CACHE_TTL_S`, `LANE_INTERACTIVE`); builds `?q=\"<term>\"&from=<N>` under `efts/<slug>_<from>.json`; a term with any character beyond letters, digits, spaces and hyphens adds a hash of the exact term (`efts/<slug>.<hash>_<from>.json`), so two terms that differ only in punctuation never share a page."
       ],
       invariants: ["#9 Recall is sacred", "#10 Person decides"],
-      code: ["backend/app/routers/build_studio.py::start_discovery", "backend/workbench/discovery_v2.py::run_multinet_discovery", "backend/app/routers/workbench.py::start_draft_chain", "backend/workbench/discovery.py::run_discovery", "backend/pipeline/backfill_surfaced_terms.py::backfill_thesis"]
+      code: ["backend/app/routers/build_studio.py::start_discovery", "backend/workbench/discovery_v2.py::run_multinet_discovery"]
     },
     {
       id: "T_TM", stage: "S1", kind: "trigger", x: 828, y: 78, w: 332, h: 84,
@@ -254,21 +249,20 @@ window.FLOWCHART_DATA = {
       kicker: "EXACT ENTITY BIND & FUNNEL · INVARIANT #11", title: "CIK Master Bind & Stratification", sub: "master.ids_for_ciks · Nets 2-5 merge · 1a..3c + unresolved",
       summary: "Binds EFTS CIKs strictly against the `security_master` allowlist (never fuzzy guessing), merges sibling Build Studio nets, and stratifies every bound candidate without dropping one. An EFTS CIK with no master row is the one drop: skipped, and counted on the run report (`efts_unbound_count`).",
       details: [
-        "Exact CIK allowlist (`master.ids_for_ciks`, `DATA_TENANT_ID`): unbound foreign/private CIKs are never guessed. They are also not kept: Build Studio's `_merge_efts_into_accum` skips them (no `unresolved` row; `unresolved` holds only ETF-holding and tail-sweep names), and the legacy `fulltext.classify` omits them. Only the tail-sweep (exact ticker) or the ETF net can bring such a company back (invariant #9). Legacy `workbench/discovery.py` classifies `placed` (>=1 SIGNAL) vs `verify` (BROAD-only), relabels from master (`_relabel_placeable`), and raises `DiscoveryEmpty` if nothing resolves.",
+        "Exact CIK allowlist (`master.ids_for_ciks`, `DATA_TENANT_ID`): unbound foreign/private CIKs are never guessed. They are also not kept: Build Studio's `_merge_efts_into_accum` skips them (no `unresolved` row; `unresolved` holds only ETF-holding and tail-sweep names),. Only the tail-sweep (exact ticker) or the ETF net can bring such a company back (invariant #9).",
         "Build Studio `discovery_v2` merges Net 1 EFTS with Net 2 (SEC business corpus hybrid search), Net 3 (ETF N-PORT holdings), Net 4 (SPAC/Fund Radar DB rows), and Net 5 (parallel submissions enrichment capped at `_MAX_ENRICH_CIKS` + cached Opus tail-sweep; plain users overlay identities in memory without writing `security_master`).",
         "Deterministic `stratify_tier` / `classify_inbox_sub_tier` sorts every bound candidate into the 7 Inbox sub-tiers `1a`/`1b`/`2a`/`2b`/`3a`/`3b`/`3c` (plus the `unresolved` drawer); no bound candidate is dropped. The bounded filing-grounded LLM pass (`_MAX_GROUND_CANDIDATES`) writes `fit_summary`, a proposed link and an `~est` purity, and its `off_thesis` verdict is a tier input: it moves a name to `2b` or `3c`, never out of the Inbox (invariant #10)."
       ],
       invariants: ["#3 Deterministic triggers", "#9 Recall is sacred", "#11 Exact membership"],
-      code: ["backend/workbench/discovery_v2.py::_merge_efts_into_accum", "backend/workbench/discovery_v2.py::stratify_tier", "backend/workbench/discovery_v2.py::classify_inbox_sub_tier", "backend/workbench/discovery.py::_relabel_placeable", "backend/ingest/edgar/fulltext.py::classify"]
+      code: ["backend/workbench/discovery_v2.py::_merge_efts_into_accum", "backend/workbench/discovery_v2.py::stratify_tier", "backend/workbench/discovery_v2.py::classify_inbox_sub_tier"]
     },
     {
       id: "DB_CAND", stage: "S4", kind: "store", x: 110, y: 1160, w: 678, h: 88,
       kicker: "WORKSPACE TABLES & RUN LOGS", title: "Thesis Candidate Inbox & Term Probe Stats", sub: "thesis_candidate (Build Studio) · thesis_term · data/draft_runs/",
-      summary: "Build Studio stages every discovered candidate into `thesis_candidate` + durable `draft_job` and persists `thesis_term` probe stats; legacy Workbench `draft-chain` is response-only in memory plus run log.",
+      summary: "Build Studio stages every discovered candidate into `thesis_candidate` + durable `draft_job` and persists `thesis_term` probe stats.",
       details: [
         "Build Studio `thesis_candidate` (`Scope.WORKSPACE`): a failed job stores no candidate; a completed one upserts `state='inbox'` (master-bound) or `state='unresolved'` (unbound ETF/tail-sweep names), carrying `triage_tier`, `discovery_sources`, `matched_terms`, `filing_hit_count`, `operating_hits`, `non_operating_hits`, `latest_filing_date`, `latest_form`, and `evidence_json`, and completes Postgres `draft_job` with `MultiNetRunReport` + `write_build_discovery_run_log`. Never auto-places into live voting or `fact_revenue_mix` (invariant #10).",
-        "`thesis_term` (`Scope.WORKSPACE`): `POST /build/theses/{id}/terms/probe` (`persist=true`) AND `POST /build/commit-blueprint` call `term_repo.update_probe_stats` to persist `last_probe_hits`, `last_probe_op_ratio`, `last_probe_sample_tickers`, and `last_probe_at`.",
-        "Legacy Workbench `POST /workbench/theses/{id}/draft-chain`: tracks job state only in memory (`workbench/draft_jobs.py`, returning `ChainDraftOut` on poll) and writes `data/draft_runs/` via `write_draft_run_log` (zero `thesis_candidate` or Postgres `draft_job` writes)."
+        "`thesis_term` (`Scope.WORKSPACE`): `POST /build/theses/{id}/terms/probe` (`persist=true`) AND `POST /build/commit-blueprint` call `term_repo.update_probe_stats` to persist `last_probe_hits`, `last_probe_op_ratio`, `last_probe_sample_tickers`, and `last_probe_at`."
       ],
       invariants: ["#6 Explainability", "#10 Person decides", "#12 Two tenant scopes"],
       code: ["backend/app/routers/build_studio.py::start_discovery", "backend/app/routers/build_studio.py::commit_blueprint", "backend/app/routers/build_studio.py::probe_thesis_terms", "backend/repositories/candidate_repo.py", "backend/repositories/term_repo.py"]
@@ -305,7 +299,7 @@ window.FLOWCHART_DATA = {
       summary: "Presents pre-flight probe metrics, stratified Inbox candidates, and EFTS honesty telemetry so the user decides every roster promotion.",
       details: [
         "`BlueprintWizard.tsx` (step-2 Blueprint term chips) & `BuildStudio.tsx` (Terms & Spine `Test SEC Filings` button): display per-term EFTS hit count, operating-filing ratio, sample tickers, and cap warnings before discovery runs. The wizard starts a term whose probe found 0 hits or `will_cap_broad` unchecked; an unchecked term is not committed, so discovery never searches it unless the user checks it again (one click, invariant #9).",
-        "Honesty strips: Build Studio (`BuildStudio.tsx`) renders the job's `efts_pages_ok / efts_pages_attempted` and names `efts_failed_terms`, `capped_terms` and `empty_terms`; the legacy draft route returns its report (`coverage.pages_ok / pages_attempted`, `failed_terms`, `capped_terms`, `empty_terms`) to no screen. No gap is hidden (invariant #9).",
+        "Honesty strips: Build Studio (`BuildStudio.tsx`) renders the job's `efts_pages_ok / efts_pages_attempted` and names `efts_failed_terms`, `capped_terms` and `empty_terms`. No gap is hidden (invariant #9).",
         "Human promotion only (invariant #10): candidates stay staged in `thesis_candidate` (`1a`..`3c` plus `unresolved`) until the user moves one into the basket (`candidate_repo.transition_candidate`). Only then can it reach a call, as a basket member whose call reads its own prices and filings."
       ],
       invariants: ["#6 Explainability", "#9 Recall is sacred", "#10 Person decides"],
@@ -456,14 +450,14 @@ window.FLOWCHART_DATA = {
   ],
   dataRows: [
     { src: "EFTS page-0 JSON (?q=\"<term>\"&from=0)", raw: "hits.total, aggregations.form_filter, aggregations.entity_filter, hits.hits[]._source", col: "TermProbeResult; thesis_term (last_probe_hits, last_probe_op_ratio, last_probe_sample_tickers, last_probe_at)", note: "Shares `efts/<slug>_0.json` cache key with Discovery; persisted via `POST /terms/probe` (`persist=true`) and `POST /build/commit-blueprint`.", node: "P_PROBE" },
-    { src: "EFTS paginated JSON (?q=\"<term>\"&from=<N>)", raw: "_source.ciks, _source.display_names, form/root_forms, file_date, adsh", col: "Filer -> thesis_candidate (Build Studio) / ChainDraftOut (legacy Workbench)", note: "Pairs each CIK to its own display string via embedded `(CIK 000...)`; binds strictly via `master.ids_for_ciks` (#11).", node: "P_DISC" },
+    { src: "EFTS paginated JSON (?q=\"<term>\"&from=<N>)", raw: "_source.ciks, _source.display_names, form/root_forms, file_date, adsh", col: "Filer -> thesis_candidate (Build Studio)", note: "Pairs each CIK to its own display string via embedded `(CIK 000...)`; binds strictly via `master.ids_for_ciks` (#11).", node: "P_DISC" },
     { src: "EFTS monthly JSON (dateRange=custom&startdt=...&enddt=...)", raw: "hits.total (eq/gte), aggregations.form_filter, aggregations.entity_filter, page-0 _source.ciks", col: "fact_term_mentions (documents, reports, events, issuance, other, filers, filers_sampled, filer_ciks, new_filers, source_ref, fetched_at, valid_from)", note: "SIGNAL terms only (`WORKSPACE` scope, append-only `no_update`, `valid_from = month_last_day`, store-on-diff).", node: "P_TM" },
     { src: "EFTS single-CIK JSON (?q=\"<comma-count>\"&ciks=<cik10>)", raw: "hits.total.value, _id (<accession>:<document>), _source.adsh / form / file_type / file_date", col: "vendor_share_filing_search (searched_count, searched_text, cik, status, reason, total_hits, hits)", note: "Keeps up to `_PHRASE_HITS_KEPT` newest hits (`DATA` scope, append-only `no_update`, steward-only evidence, never a share count).", node: "P_VS" },
     { src: "SEC 2xx error replies (errorType / missing hits.total.value)", raw: "{\"errorType\": \"ConnectionError\", ...} or truncated JSON", col: "(rejected; never cached, never stored as zero)", note: "An `errorType` reply raises `InvalidBody` (`_check_body`); a body with no hits list or int total raises `EftsErrorBody` (`_check_efts_page`); both before `live_completed` and `write_atomic` (#9).", node: "VAL_BODY", ignored: true },
     { src: "Deliberately excluded from EFTS", raw: "Call detectors, Replay Parquet mirrors, Scoreboard Editions, SPAC/Fund whole-market radars", col: "(0 EFTS reads)", note: "Radars read `daily-index/master.idx`; `fact_term_mentions` is in `DISPLAY_ONLY_FACT_TABLES`; `SignalPointInTimeData` omits it (#3, #4, #9).", node: "BOUNDARY", ignored: true }
   ],
   decisionRows: [
-    { stage: "Triggers", name: "Discovery slot & allowance order", cond: "Build Studio `_require_discovery_slot`: active thesis job (409) or global cap (429); legacy `draft-chain`: `require_draft_room` (global 429)", out: "Build Studio rejects both 409 & 429 BEFORE `allowance.charge('chain_draft')`; legacy `draft-chain` rejects only global 429 before charging", dial: "Settings.draft_jobs_max_running, allowance_chain_draft_per_day", node: "T_DISC" },
+    { stage: "Triggers", name: "Discovery slot & allowance order", cond: "Build Studio `_require_discovery_slot`: active thesis job (409) or global cap (429)", out: "Build Studio rejects both 409 & 429 BEFORE `allowance.charge('chain_draft')`", dial: "Settings.draft_jobs_max_running, allowance_chain_draft_per_day", node: "T_DISC" },
     { stage: "Triggers", name: "Term mentions lock & window yield", cond: "`--apply` inside nightly window, lock 6 held, or call-of-record lock 1 held (probed between terms); or `--weekly` on empty table", out: "Refuse or stop cleanly keeping finished terms (exit 75); `--weekly` no-ops on empty table (exit 0)", dial: "LOCK_ID_TERM_MENTIONS (6), cron_run_at / onboard_window_*", node: "T_TM" },
     { stage: "Triggers", name: "Vendor count searchability", cond: "Differing vendor count < `MIN_SEARCHED_COUNT`, non-whole number, or company has no master CIK", out: "Skip EFTS (`0` requests) and append `status='not_searched'` with reason", dial: "MIN_SEARCHED_COUNT (fixed)", node: "T_VS" },
     { stage: "SEC Client", name: "Cache freshness & TTL class", cond: "Key under `efts/`, `efts_month/`, or `efts_phrase/` past TTL (`_DEFAULT_CACHE_TTL_S` / `RECURRING_CACHE_TTL_S`), missing, or poisoned", out: "Live client refetches on miss/stale/poisoned copy; `--no-live` serves stale copies and raises `CacheMiss` (missing) or `InvalidBody` (poisoned)", dial: "_DEFAULT_CACHE_TTL_S / RECURRING_CACHE_TTL_S (fixed)", node: "CACHE_CHK" },
@@ -476,13 +470,11 @@ window.FLOWCHART_DATA = {
     { stage: "Store", name: "Exact CIK allowlist & stratification", cond: "Enumerated CIK present vs absent in `security_master`; operating vs boilerplate / stale (`_STALE_DAYS`) / ETF / shell; the grounding model's `off_thesis`", out: "Bind strictly by exact CIK (#11); a CIK with no master row is dropped and counted (`efts_unbound_count`; the legacy draft does not count it); stratify every bound candidate into `1a`..`3c` with no drop (`off_thesis` moves a name to `2b` / `3c`); Build Studio stages `thesis_candidate` only (#10)", dial: "_STALE_DAYS, LARGE_CAP_CONTEXT_USD (fixed)", node: "RES_DISC" }
   ],
   codeRows: [
-    { resp: "EFTS URL builder, validation, 2-phase discover & phrase search", mod: "backend/ingest/edgar/fulltext.py", sym: "discover, _fetch_page, _check_efts_page, EftsErrorBody, _pair_hit, classify, OPERATING_FORMS, search_company_phrase, phrase_cache_key, padded_cik", node: "P_DISC" },
+    { resp: "EFTS URL builder, validation, 2-phase discover & phrase search", mod: "backend/ingest/edgar/fulltext.py", sym: "discover, _fetch_page, _check_efts_page, EftsErrorBody, _pair_hit, OPERATING_FORMS, search_company_phrase, phrase_cache_key, padded_cik", node: "P_DISC" },
     { resp: "Cache-first SEC client, TTL classes & InvalidBody guard", mod: "backend/ingest/edgar/client.py", sym: "EdgarClient, _is_stale, _check_body, _error_reply, RECURRING_CACHE_TTL_S, InvalidBody", node: "CACHE_CHK" },
     { resp: "Global Postgres SEC budget, fair-share lanes & polite HTTP", mod: "backend/ingest/sec_budget.py, backend/ingest/http.py", sym: "SecBudget, BudgetStore, LANE_INTERACTIVE, LANE_RECURRING, LANE_DEPTH, polite_get, RateLimiter", node: "BUDGET" },
     { resp: "Pre-flight EFTS term probe & Blueprint term filter", mod: "backend/workbench/term_probe.py, backend/workbench/blueprint.py", sym: "probe_terms, _probe_one_term, _parse_form_aggregation, build_thesis_blueprint, _gate_blueprint_term, BLUEPRINT_SIGNAL_MAX_HITS, MAX_PROBED_TERMS_PER_LINK", node: "P_PROBE" },
-    { resp: "Build Studio multi-net discovery, stratification, ops issues & API routes", mod: "backend/workbench/discovery_v2.py, discovery_issues.py, backend/db/ops_issue.py, backend/app/routers/build_studio.py, admin_issues.py", sym: "run_multinet_discovery, _merge_efts_into_accum, stratify_tier, classify_inbox_sub_tier, chain_draft_gaps, generate_blueprint, commit_blueprint, probe_thesis_terms, _require_discovery_slot, start_discovery", node: "RES_DISC" },
-    { resp: "Legacy Workbench discovery & draft-chain async job", mod: "backend/workbench/discovery.py, backend/app/routers/workbench.py", sym: "run_discovery, _relabel_placeable, DiscoveryNoTerms, DiscoveryNoSeeds, DiscoveryEmpty, execute_draft, start_draft_chain, require_draft_room", node: "T_DISC" },
-    { resp: "Operator CLI that re-runs discovery to freeze members' surfaced terms", mod: "backend/pipeline/backfill_surfaced_terms.py", sym: "backfill_thesis, run_backfill, main", node: "T_DISC" },
+    { resp: "Build Studio multi-net discovery, stratification, ops issues & API routes", mod: "backend/workbench/discovery_v2.py, discovery_issues.py, backend/db/ops_issue.py, backend/app/routers/build_studio.py, admin_issues.py", sym: "run_multinet_discovery, _merge_efts_into_accum, stratify_tier, classify_inbox_sub_tier, build_studio_gaps, generate_blueprint, commit_blueprint, probe_thesis_terms, _require_discovery_slot, start_discovery", node: "RES_DISC" },
     { resp: "Monthly term-mentions pipeline, job lock 6, cron schedule & step status", mod: "backend/pipeline/term_mentions.py, backend/pipeline/run_lock.py, backend/pipeline/cron_steps.py, backend/scripts/daily_cron.sh", sym: "run, build_plan, month_url, month_cache_key, fetch_group, parse_month, form_group, target_rows, LOCK_ID_TERM_MENTIONS, term_mentions_loop, note_step", node: "P_TM" },
     { resp: "Monthly mentions dashboards & PIT display accessor", mod: "backend/dashboards/narrative_adoption.py, forming_quietly.py, theme_leaderboard.py, backend/signals/base.py", sym: "narrative_adoption, PointInTimeData.term_mentions", node: "UI_DASH" },
     { resp: "Vendor share filing search, nightly runner & weekly sweep", mod: "backend/pipeline/vendor_share_filing_search.py, vendor_share_evidence.py, vendor_share_check.py, backend/scripts/daily_cron.sh", sym: "run_filing_search, differing, unsearched, not_searched_reason, run_vendor_share_evidence, main, vendor_share_check_loop", node: "T_VS" },
@@ -492,8 +484,8 @@ window.FLOWCHART_DATA = {
   doc: {
     title: "SEC Full-Text Search (EFTS) processing flowchart",
     lead: [
-      "End-to-end processing of SEC EDGAR Full-Text Search (`https://efts.sec.gov/LATEST/search-index`) across its four consumers in Alpha Deck: Build Studio pre-flight term probing, discovery enumeration (Build Studio, the legacy Workbench draft and the operator's `pipeline.backfill_surfaced_terms`), weekly monthly term-mention counting for Narrative Adoption dashboards, and single-company vendor share-count filing searches for steward evidence. Plain users trigger interactive term probes and discovery jobs inside their own workspace and view Narrative Adoption dashboards; the machine runs weekly term mentions, nightly steward-queue filing searches, and Saturday vendor sweeps through the cron sidecar; the operator runs dry-run or `--apply` backfills and `--filings-only` checks; the steward views vendor filing search hits on Admin screens and the steward MCP tool. EFTS never feeds a call detector, Replay mirror, Editions cut, platform value writer, or whole-market radar (invariants #3, #4, #9, #10, #11). A discovered name reaches a call only when a person moves its Inbox candidate into the basket; from then on the call reads that member's own prices and filings, never an EFTS count.",
-      "Where a name can be dropped (invariant #9): an EFTS filer CIK with no `security_master` row is skipped at the bind in both discovery paths; Build Studio counts it on its run report (`efts_unbound_count`), the legacy draft does not. Only the tail-sweep or the ETF net can bring that company back. A term can also drop out before discovery: the Blueprint gate drops boilerplate terms (named in `cut_notes`), and the wizard starts 0-hit and over-cap terms unchecked. Everything after the bind is kept: failed pages, capped terms and empty terms are named on the run report, and every bound candidate lands in an Inbox tier. Read this companion alongside [sec-efts.html](./sec-efts.html) and the owning docs (`docs/DISCOVERY.md`, `docs/BUILD_STUDIO.md`, `docs/DATA_SOURCES.md`, `docs/FILINGS.md`, `docs/VENDOR_SHARE_CHECK.md`, `docs/dashboards/narrative-adoption.md`, `docs/CRON_SIDECAR.md`)."
+      "End-to-end processing of SEC EDGAR Full-Text Search (`https://efts.sec.gov/LATEST/search-index`) across its four consumers in Alpha Deck: Build Studio pre-flight term probing, discovery enumeration (Build Studio), weekly monthly term-mention counting for Narrative Adoption dashboards, and single-company vendor share-count filing searches for steward evidence. Plain users trigger interactive term probes and discovery jobs inside their own workspace and view Narrative Adoption dashboards; the machine runs weekly term mentions, nightly steward-queue filing searches, and Saturday vendor sweeps through the cron sidecar; the operator runs dry-run or `--apply` backfills and `--filings-only` checks; the steward views vendor filing search hits on Admin screens and the steward MCP tool. EFTS never feeds a call detector, Replay mirror, Editions cut, platform value writer, or whole-market radar (invariants #3, #4, #9, #10, #11). A discovered name reaches a call only when a person moves its Inbox candidate into the basket; from then on the call reads that member's own prices and filings, never an EFTS count.",
+      "Where a name can be dropped (invariant #9): an EFTS filer CIK with no `security_master` row is skipped at the bind; Build Studio counts it on its run report (`efts_unbound_count`). Only the tail-sweep or the ETF net can bring that company back. A term can also drop out before discovery: the Blueprint gate drops boilerplate terms (named in `cut_notes`), and the wizard starts 0-hit and over-cap terms unchecked. Everything after the bind is kept: failed pages, capped terms and empty terms are named on the run report, and every bound candidate lands in an Inbox tier. Read this companion alongside [sec-efts.html](./sec-efts.html) and the owning docs (`docs/DISCOVERY.md`, `docs/BUILD_STUDIO.md`, `docs/DATA_SOURCES.md`, `docs/FILINGS.md`, `docs/VENDOR_SHARE_CHECK.md`, `docs/dashboards/narrative-adoption.md`, `docs/CRON_SIDECAR.md`)."
     ],
     dataColumn: "Stored target",
     access: {
@@ -505,11 +497,6 @@ window.FLOWCHART_DATA = {
           "`require_user`, `get_thesis_or_404`, `_require_discovery_slot` (409 and 429 before allowance), `allowance.charge(\"term_run\")` (blueprint) / `allowance.charge(\"chain_draft\")` (discover; probe is uncounted); plain users never write `security_master` (`steward=user.is_super_admin`)"
         ],
         [
-          "`POST /workbench/theses/{id}/draft-chain`",
-          "Anyone signed in (own workspace)",
-          "`require_user`, `require_draft_room` (global 429 before allowance), `allowance.charge(\"chain_draft\")`, `get_thesis_or_404`; response-only in memory (`workbench/draft_jobs.py`) plus `data/draft_runs/` log; plain users overlay identity in memory only"
-        ],
-        [
           "`GET /dashboards/narrative-adoption/{thesis_id}`, `/dashboards/narrative-adoption/cards`, `/dashboards/forming-quietly`, `/dashboards/theme-leaderboard`",
           "Anyone signed in (own workspace) or `system` warm-up",
           "`require_user` + `get_workspace` (`X-Alphadeck-Workspace` honored only for `system` principal)"
@@ -518,11 +505,6 @@ window.FLOWCHART_DATA = {
           "`GET /admin/platform-values/...`, `GET /admin/issues` (read-only), and steward `get_shared_facts` MCP tool (vendor filing search hits, degraded discovery reports, cron step status)",
           "Steward",
           "`require_super_admin` (`app/main.py`, `app/routers/admin_issues.py`, `tests/app/test_admin_platform_values_vendor_api.py`); plain users never see vendor readings, filing searches, or ops issues"
-        ],
-        [
-          "`python -m pipeline.backfill_surfaced_terms` (`--thesis` / `--baskets`, `--live`, `--overwrite`, `--force`)",
-          "Operator",
-          "No route; writes `basket_member.surfaced_terms` only, commits per card, refuses a card whose run had failed terms (exit 1) unless `--force`; cache-only unless `--live`"
         ],
         [
           "`python -m pipeline.term_mentions` (`--backfill` / `--weekly`, `--apply`) and cron `term_mentions_loop`",
@@ -574,7 +556,7 @@ window.FLOWCHART_DATA = {
     },
     limits: [
       "The global SEC budget (`sec_request_budget`) is scoped per Postgres database; prod and a dev stack running on the same host share an outbound IP without sharing a budget row.",
-      "EFTS returns every filer CIK whose filings mention a term, but discovery keeps only CIKs present in `security_master`: the rest (foreign-only, unlisted, or simply missing from the master) are dropped at the bind, counted on Build Studio's run report (`efts_unbound_count`) but not on the legacy draft's. They rely on the ETF holdings and directed web tail-sweep nets (Build Studio) or the tail-sweep (legacy draft); a filer with no US filing never appears in EFTS at all.",
+      "EFTS returns every filer CIK whose filings mention a term, but discovery keeps only CIKs present in `security_master`: the rest (foreign-only, unlisted, or simply missing from the master) are dropped at the bind, counted on Build Studio's run report (`efts_unbound_count`). They rely on the ETF holdings and directed web tail-sweep nets; a filer with no US filing never appears in EFTS at all.",
       "Per-tier hit caps (`discovery_hit_cap`, `discovery_broad_hit_cap`) truncate deep pages on high-volume terms; truncated terms are always surfaced in `capped_terms` rather than hidden.",
       "Narrative Adoption and the cross-card dashboards sum `fact_term_mentions` counts across a card's SIGNAL terms at read time (so a filing matching two terms counts under both); each stored row marks `filers_sampled=True` whenever neither the `PAGE_SIZE` page-0 slice nor `entity_filter` covers every matching filer.",
       "`vendor_share_filing_search` issues one page-0 query per `(company, vendor, searched_count)` with no date filter and keeps up to `_PHRASE_HITS_KEPT` newest hits; a hit proves the comma-formatted digits appear in the filing, never that the filing labels them as a share count.",

@@ -195,12 +195,12 @@ Every API request opens one database connection for its run; there is no pool. P
 
 - **In-flight requests.** uvicorn runs `--workers 1 --limit-concurrency` from `ALPHADECK_UVICORN_LIMIT_CONCURRENCY`
   (the Dockerfile's build-arg default) and answers 503 at once past it. Hosted `/mcp` streams count. One worker is
-  deliberate: the job registries live in process (`workbench.draft_jobs.assert_single_worker`). The dev, fork and
+  deliberate: the job registries live in process (`workbench.research_runner.assert_single_worker`). The dev, fork and
   sig overlays' `--reload` commands read the same variable (`tests/ops/test_boot_command.py`).
-- **Background jobs.** At most `draft_jobs_max_running` chain drafts and `ingest_jobs_max_running` on-promote ingests
-  run at once across every card, each on its own connection (0 is no cap). A draft over the cap answers 429 before
-  the allowance is charged; a promote's new names go to the onboarding queue. A job counts until its thread ends
-  (`tests/workbench/test_job_caps.py`).
+- **Background jobs.** At most `draft_jobs_max_running` Build Studio discovery runs and `ingest_jobs_max_running`
+  new-member ingests run at once across every card, each on its own connection (0 is no cap). A discovery run over
+  the cap answers 429 before the allowance is charged; a basket write's new names go to the onboarding queue. A
+  job counts until its thread ends (`tests/workbench/test_job_caps.py`).
 - **The SEC budget** holds one connection per process (`ingest/sec_budget.py`).
 - **The arithmetic.** The in-flight cap, both job caps, the budget connection, a few brief ones (boot, run-daily
   probe, backup) and the cron's passes must stay below `max_connections` less Postgres's reserved slots, with room

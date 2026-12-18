@@ -103,7 +103,6 @@ differ as the skill says.
 | `pipeline.backfill_insider_holds` | Form 4 rows held for an impossible date | on apply |
 | `pipeline.backfill_predecessor_filings` | a linked predecessor's filings, before the next pass | on apply |
 | `pipeline.backfill_splits` | the split list | on apply |
-| `pipeline.backfill_surfaced_terms` | members' discovery terms | always |
 | `pipeline.dedup_identical_versions` | byte-identical re-versions (deletes) | on apply |
 | `pipeline.detect_splits` | new splits; `--record` keeps the run's unplaced filings, dry run too | on apply |
 | `pipeline.rederive_amendment_matches` | legacy Form 4/A decisions | on apply |

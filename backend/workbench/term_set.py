@@ -1,21 +1,14 @@
-"""The term-set producer: the operator's seeds are the only SIGNAL; keyword generation contributes
-breadth.
-
-An LLM-proposed term is BROAD (it only corroborates, never places a company alone) or dropped (the
-``_DROP_TERMS`` denylist and short collision abbreviations), so no model output decides what is
-discriminating. The denylist is data, the overridable default; ``authored_by`` carries the
-operator's edits. The result is persisted on the thesis (``thesis_repo.set_term_set``); discovery
+"""The tiering rule for model-proposed terms: an LLM-proposed term is BROAD (it only corroborates,
+never places a company alone) or dropped (the ``_DROP_TERMS`` denylist and short collision
+abbreviations), so no model output decides what is discriminating. The operator's own terms are
+SIGNAL and bypass it. The denylist is data, the overridable default. ``workbench/blueprint.py``
 reads it."""
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
-from typing import Any, Literal
 
-from domain.enums import Authorship, TermTier
-from domain.thesis import TermSetEntry
-from llm.keyword_gen import generate_keywords
+from domain.enums import TermTier
 
 # Universal SEC filing and corporate/financial boilerplate — appears in virtually every public filing
 # across every industry, carrying zero thematic discrimination. Kept as named constant data alongside
@@ -173,123 +166,3 @@ def assign_tier(term: str) -> TermTier | None:
     if _SHORT_ABBREV_RE.match(raw):  # a pure short collision abbreviation -> never count toward ≥2
         return None
     return TermTier.BROAD  # every surviving LLM proposal is breadth, never SIGNAL
-
-
-TermRunReason = Literal["model_unavailable", "blank_narrative"]
-
-
-@dataclass(frozen=True)
-class TermRun:
-    """What one term run did with the model-drafted tier (invariant #9: a failed re-roll is loud).
-    ``redrafted`` is True when the ``system_drafted`` tier was re-rolled; otherwise ``kept`` counts
-    the prior drafted entries carried over and ``reason`` says why the model produced nothing."""
-
-    redrafted: bool
-    kept: int = 0
-    reason: TermRunReason | None = None
-
-
-def produce_term_set(
-    keyword_llm: Any,
-    narrative: str,
-    *,
-    seeds: list[str] | None = None,
-    operator_terms: list[TermSetEntry] | None = None,
-    prior_drafted: list[TermSetEntry] | None = None,
-) -> tuple[list[TermSetEntry], TermRun]:
-    """Produce the thesis's tiered term set from three sources, first winning the case-insensitive
-    dedup: ``operator_terms`` kept verbatim; new ``seeds`` as SIGNAL / ``OPERATOR_SET``; keyword-gen
-    proposals tiered by ``assign_tier`` as ``system_drafted``. When keyword generation fails,
-    ``prior_drafted`` is carried over verbatim instead. Pure. Returns the entries and a ``TermRun``.
-    """
-    out: list[TermSetEntry] = []
-    seen: set[str] = set()
-
-    # 1. preserved operator entries — verbatim (term/tier/authorship), win the dedup
-    for e in operator_terms or []:
-        norm = e.term.strip().lower()
-        if not norm or norm in seen:
-            continue
-        seen.add(norm)
-        out.append(e)
-
-    # 2. new seeds -> SIGNAL / operator_set (a seed colliding with a preserved demotion is skipped: the
-    #    operator's explicit BROAD wins — re-promoting is the edit endpoint's job, not a regenerate side effect)
-    for s in seeds or []:
-        norm = s.strip().lower()
-        if not norm or norm in seen:
-            continue
-        seen.add(norm)
-        out.append(
-            TermSetEntry(
-                term=s.strip(),
-                tier=TermTier.SIGNAL,
-                authored_by=Authorship.OPERATOR_SET,
-                source="seed",
-            )
-        )
-
-    # 3. keyword-gen proposals -> guard-tiered, system_drafted (the only re-rollable tier)
-    kws = generate_keywords(keyword_llm, narrative)
-    if kws is None:
-        kept = 0
-        for e in prior_drafted or []:
-            norm = e.term.strip().lower()
-            if not norm or norm in seen:
-                continue
-            seen.add(norm)
-            out.append(e)
-            kept += 1
-        reason: TermRunReason = (
-            "blank_narrative" if not (narrative or "").strip() else "model_unavailable"
-        )
-        return out, TermRun(redrafted=False, kept=kept, reason=reason)
-    # the model answered: the drafted tier is RE-ROLLED (the prior drafted entries are replaced)
-    signal, broad = kws
-    for term in (*signal, *broad):
-        norm = term.strip().lower()
-        if not norm or norm in seen:
-            continue
-        seen.add(norm)
-        tier = assign_tier(term)
-        if tier is None:
-            continue  # dropped by the guard
-        out.append(
-            TermSetEntry(
-                term=term.strip(),
-                tier=tier,
-                authored_by=Authorship.SYSTEM_DRAFTED,
-                source="keyword_gen",
-            )
-        )
-    return out, TermRun(redrafted=True)
-
-
-def stamp_edited_term_set(
-    stored: list[TermSetEntry], edits: list[tuple[str, TermTier]]
-) -> list[TermSetEntry]:
-    """Stamp authorship on an operator's edited term set by diffing ``edits`` against ``stored``;
-    the server assigns authorship, never the body. A new term is ``operator_set``; an unchanged tier
-    keeps the stored authorship and source; a changed tier is ``operator_edited`` with the stored
-    source; a removed term is not emitted. Keys match case-insensitively. ``ValueError`` on an empty
-    or duplicate term. Pure."""
-    by_key = {e.term.strip().lower(): e for e in stored}
-    out: list[TermSetEntry] = []
-    seen: set[str] = set()
-    for term, tier in edits:
-        clean = term.strip()
-        key = clean.lower()
-        if not key:
-            raise ValueError("a term cannot be empty")
-        if key in seen:
-            raise ValueError(f"duplicate term: {term!r}")
-        seen.add(key)
-        prior = by_key.get(key)
-        if prior is None:  # operator added
-            authored, source = Authorship.OPERATOR_SET, "operator"
-        elif prior.tier == tier:  # untouched -> carry verbatim (keeps system_drafted re-rollable)
-            authored, source = prior.authored_by, prior.source
-        else:  # re-tiered (promote/demote) -> operator_edited, keep origin provenance
-            authored, source = Authorship.OPERATOR_EDITED, prior.source
-        out.append(TermSetEntry(term=clean, tier=tier, authored_by=authored, source=source))
-    return out

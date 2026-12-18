@@ -2,18 +2,14 @@
 
 A plain user's click may still pull server-sourced data (SEC, the price vendor), but only:
 
-- for a company on one of their OWN cards: extract and etf-holdings answer 404 with a fixed message for any other
-  security, before any fetch;
-- never pulling prices on demand (V2 W7b): the price pull is the steward's (403 for a plain user, nothing counted or
-  fetched), and the old get-data auto-confirm route is gone; a new company's prices arrive through the promote's lane,
-  which a fund or SPAC attach now starts too (``start_member_load``);
+- for a company on one of their OWN cards: the extract answers 404 with a fixed message for any other security,
+  before any fetch;
+- never pulling prices on demand (V2 W7b): a new company's prices arrive through the new-member lane
+  (``start_member_load``), which a Build Studio add and a fund or SPAC attach start;
 - within a per-user DAILY ALLOWANCE (``app/allowance.py``, table ``user_action_count``): over it is 429 with a
   fixed message naming the reset; it resets on the next market day; a steward is not limited; 0 = no limit; the
   count is one atomic upsert, so racing requests cannot pass the limit;
-- never changing the shared security master: the OTC price-symbol resolve and the draft's identity enrichment run
-  for a steward only (a plain user's draft still SEES the identity, computed for the response);
-- never holding the company write lock across the vendor fetch (that test lives in
-  ``test_workbench_write_lock.py``).
+- never changing the shared security master on a plain user's click.
 
 Built WITHOUT the suite's signed-in override: a real plain user and a real steward, each on their own workspace,
 signed in through ``POST /auth/login`` (the PR 1a pattern). No test reaches SEC, OpenFIGI or a price vendor: every
@@ -37,15 +33,9 @@ from db.session import connect
 from domain.extraction import ExtractionResult
 from domain.market_time import market_now
 from domain.settings import get_settings
-from repositories import thesis_repo
-from tests.app.test_workbench_api import (
-    _decomp,
-    _efts_page,
-    _FakeEfts,
-    _FakeLLM,
-    _subs,
-)
+from tests.app.test_workbench_api import _FakeLLM
 from tests.auth_fixtures import sign_out
+from tests.cards import save_card_for
 from tests.ingest.test_extract_newest_filing import OKLO, FakeClient, _companyfacts, _text
 from tests.ingest.test_extract_newest_filing import _subs as _efsubs
 from tests.thread_support import BARRIER_TIMEOUT_S, join_all
@@ -93,27 +83,25 @@ def _master_rows(db) -> list[tuple]:
     return rows
 
 
-def _promote(c: TestClient, db, *security_ids: uuid.UUID) -> uuid.UUID:
+def _card(c: TestClient, db, *security_ids: uuid.UUID) -> uuid.UUID:
+    """A card on the signed-in user's workspace, saved by the repository (no lane started)."""
     with db.cursor() as cur:
         cur.execute(
             "SELECT id, ticker FROM security_master WHERE id = ANY(%s)", (list(security_ids),)
         )
         ticker = {r["id"]: r["ticker"] for r in cur.fetchall()}
     db.rollback()
-    r = c.post(
-        "/workbench/theses",
-        json={
+    return save_card_for(
+        db,
+        c,
+        {
             "name": f"Fetch card {uuid.uuid4().hex[:8]}",
-            "narrative": "a synthetic narrative for the bounded-fetch proof",
             "basket": [
                 {"ticker": ticker[sid], "role": "the name", "security_id": str(sid)}
                 for sid in security_ids
             ],
-            "segments": [],
         },
     )
-    assert r.status_code == 200, r.text
-    return uuid.UUID(r.json()["id"])
 
 
 def _bar(d: date, close: float) -> dict:
@@ -134,7 +122,7 @@ def fakes(monkeypatch):
     from app.routers import workbench as wb
     from ingest.prices import ingest_security as price_leg
 
-    calls: dict[str, list] = {"extract": [], "resolve": [], "fund": []}
+    calls: dict[str, list] = {"extract": []}
 
     def boom(*a, **kw):
         raise AssertionError("a vendor was called")
@@ -146,14 +134,9 @@ def fakes(monkeypatch):
         calls["extract"].append(cik)
         return ExtractionResult(facts=[])
 
-    def fake_fund(ticker, **kw):
-        calls["fund"].append(ticker)
-        return None  # "not in the SEC fund file": a 404 after the checks, with no SEC traffic
-
     monkeypatch.setattr(wb, "extract_with_annual_fallback", fake_extract)
     # a plain user's extract (W7a): purity only, through its own entry
     monkeypatch.setattr(wb, "extract_purity_for_security", fake_extract, raising=False)
-    monkeypatch.setattr(wb.fund_tickers, "resolve", fake_fund)
     _FakeSource.requested = []
     monkeypatch.setattr(price_leg, "YahooPriceSource", _FakeSource)
     return calls
@@ -185,12 +168,7 @@ def people(db, security_id, monkeypatch, fakes):
     otc = _security(db, "OTCX", cik="0007770001", exchange="OTC")
     other = _security(db, "OTHR", cik="0009990001")
     p, s = _client("p@uf.test"), _client("s@uf.test")
-    p_card = _promote(p, db, security_id, otc)
-    with (
-        db.cursor() as cur
-    ):  # the card's own promote may have spent fast-lane price pulls: start each test at 0
-        cur.execute("DELETE FROM user_action_count")
-    db.commit()
+    p_card = _card(p, db, security_id, otc)
     yield {
         "p": p,
         "s": s,
@@ -225,22 +203,14 @@ def limits(monkeypatch):
     get_settings.cache_clear()
 
 
-# --- the four fetch routes, by name ------------------------------------------------------------------------------
+# --- the fetch routes, by name -----------------------------------------------------------------------------------
 
 
 def _extract(c, sid):
     return c.get(f"/workbench/securities/{sid}/extract")
 
 
-def _pull(c, sid):
-    return c.post(f"/workbench/securities/{sid}/ingest-prices")
-
-
-def _holdings(c, sid):
-    return c.get(f"/workbench/securities/{sid}/etf-holdings")
-
-
-FETCHES = {"extract": _extract, "holdings": _holdings}
+FETCHES = {"extract": _extract}
 
 
 # --- own cards only ----------------------------------------------------------------------------------------------
@@ -252,7 +222,7 @@ def test_a_plain_users_fetch_of_a_security_on_none_of_their_cards_is_404(people,
     r = FETCHES[action](people["p"], people["other"])
     assert r.status_code == 404, r.text
     assert r.json()["detail"] == NOT_ON_YOUR_CARDS
-    assert people["calls"] == {"extract": [], "resolve": [], "fund": []}
+    assert people["calls"] == {"extract": []}
     assert _FakeSource.requested == []  # nothing fetched
     assert _master_rows(db) == before
     assert allowance.used(db, people["p_id"], action) == 0  # a refused request spends nothing
@@ -260,24 +230,18 @@ def test_a_plain_users_fetch_of_a_security_on_none_of_their_cards_is_404(people,
 
 def test_a_security_on_another_users_card_is_404_to_a_plain_user(people, db):
     s_card_member = _security(db, "STEW", cik="0008880001")
-    _promote(people["s"], db, s_card_member)
+    _card(people["s"], db, s_card_member)
     assert _extract(people["p"], s_card_member).status_code == 404
 
 
 @pytest.mark.parametrize("action", list(FETCHES))
 def test_a_plain_users_fetch_on_their_own_card_passes_the_check(people, action):
     r = FETCHES[action](people["p"], people["own"])
-    # holdings: the faked fund file has no such fund (404 with ITS message, after the checks)
-    if action == "holdings":
-        assert r.status_code == 404 and r.json()["detail"] != NOT_ON_YOUR_CARDS
-        assert people["calls"]["fund"] == ["DEVCO"]
-    else:
-        assert r.status_code == 200, r.text
+    assert r.status_code == 200, r.text
 
 
 def test_a_steward_may_fetch_any_security(people):
     assert _extract(people["s"], people["other"]).status_code == 200
-    assert _pull(people["s"], people["other"]).status_code == 200
 
 
 # --- a plain user's extract is purity only (W7a, docs/PLATFORM_VALUES.md) ------------------------------------------
@@ -420,121 +384,6 @@ def test_a_plain_users_purity_estimate_still_attaches(people, db, sec):
     assert _share_or_cash_figures(r.json()) == []
 
 
-# --- no shared-master write on a plain user's click ---------------------------------------------------------------
-
-
-def _auto_resolver(monkeypatch, calls):
-    from app.routers import workbench as wb
-    from securities.price_symbol import PriceSymbolProposal
-
-    def fake(sec, **kw):
-        calls.append(sec.ticker)
-        return PriceSymbolProposal(tier="AUTO", proposed_symbol="OTCXD", why="251 vs 16")
-
-    monkeypatch.setattr(wb, "resolve_price_symbol", fake)
-
-
-def test_a_plain_users_otc_pull_is_refused_and_never_resolves_or_writes_the_price_symbol(
-    people, db, monkeypatch
-):
-    calls: list[str] = []
-    _auto_resolver(monkeypatch, calls)
-    before = _master_rows(db)
-    r = _pull(people["p"], people["otc"])
-    assert r.status_code == 403, r.text  # the price pull is the steward's (W7b)
-    assert calls == []  # the resolver never ran for a plain user
-    assert _FakeSource.requested == []  # nothing fetched
-    assert _master_rows(db) == before
-
-
-def test_a_stewards_otc_pull_still_resolves_and_writes_the_price_symbol(people, db, monkeypatch):
-    calls: list[str] = []
-    _auto_resolver(monkeypatch, calls)
-    r = _pull(people["s"], people["otc"])
-    assert r.status_code == 200, r.text
-    assert calls == ["OTCX"] and _FakeSource.requested == ["OTCXD"]
-    with db.cursor() as cur:
-        cur.execute("SELECT price_symbol FROM security_master WHERE id = %s", (people["otc"],))
-        assert cur.fetchone()["price_symbol"] == "OTCXD"
-
-
-@pytest.fixture
-def inline_drafts(monkeypatch):
-    from workbench import draft_jobs
-
-    draft_jobs.reset_state()
-    monkeypatch.setattr(
-        draft_jobs, "_DEFAULT_EXECUTOR", lambda job, run: draft_jobs._run_job(job, run)
-    )
-    yield
-    draft_jobs.reset_state()
-
-
-def _draft_as(c: TestClient, db, card: uuid.UUID) -> dict:
-    from app.deps import get_decompose_client, get_edgar_client, get_research_client
-    from domain.enums import TermTier
-    from domain.thesis import TermSetEntry
-
-    thesis_repo.set_term_set(db, card, [TermSetEntry(term="nuclear", tier=TermTier.SIGNAL)])
-    db.commit()
-    edgar = _FakeEfts(
-        {
-            "efts/nuclear_0.json": _efts_page(
-                ("0001849056", "Oklo Inc.  (OKLO)  (CIK 0001849056)"),
-                ("0001849057", "Gone Corp  (GONE)  (CIK 0001849057)"),
-            ),
-            "submissions/CIK0001849056.json": _subs("1849056"),
-            # no current listing -> 'inactive' -> the status gate downgrades it
-            "submissions/CIK0001849057.json": _subs("1849057", exchanges=(), tickers=()),
-        }
-    )
-    app.dependency_overrides[get_edgar_client] = lambda: edgar
-    app.dependency_overrides[get_research_client] = lambda: _FakeLLM(research_returns=None)
-    app.dependency_overrides[get_decompose_client] = lambda: _FakeLLM(
-        returns=_decomp(("Oklo Inc.", "OKLO"), ("Gone Corp", "GONE"))
-    )
-    started = c.post(f"/workbench/theses/{card}/draft-chain")
-    assert started.status_code == 202, started.text
-    polled = c.get(f"/workbench/theses/{card}/draft-chain/jobs/{started.json()['job_id']}")
-    assert polled.status_code == 200 and polled.json()["status"] == "done", polled.text
-    return {p["name"]: p for p in polled.json()["result"]["placements"]}
-
-
-def test_a_plain_users_draft_writes_no_master_row_and_still_carries_identity(
-    people, db, inline_drafts
-):
-    oklo = _security(db, "OKLO", cik="0001849056")
-    gone = _security(db, "GONE", cik="0001849057")
-    before = _master_rows(db)
-    by_name = _draft_as(people["p"], db, people["p_card"])
-    assert _master_rows(db) == before  # the shared master is unchanged
-    # ...and the draft reads exactly as an enriched one would (computed for the response, never stored)
-    p = by_name["OKLO Inc"]
-    assert p["status"] == "placed" and p["security_id"] == str(oklo)
-    assert (p["sector"], p["exchange"], p["listing_status"]) == (
-        "Electric Services",
-        "Nasdaq",
-        "active",
-    )
-    assert p["business_type"] == "utilities"
-    g = by_name["GONE Inc"]
-    assert (
-        g["status"] == "ambiguous" and g["listing_status"] == "inactive"
-    )  # the status gate still works
-    assert [c["security_id"] for c in g["candidates"]] == [str(gone)]
-
-
-def test_a_stewards_draft_still_stores_the_identity(people, db, inline_drafts):
-    oklo = _security(db, "OKLO", cik="0001849056")
-    _security(db, "GONE", cik="0001849057")
-    s_card = _promote(people["s"], db, people["own"])
-    _draft_as(people["s"], db, s_card)
-    with db.cursor() as cur:
-        cur.execute("SELECT sector, status FROM security_master WHERE id = %s", (oklo,))
-        row = cur.fetchone()
-    assert (row["sector"], row["status"]) == ("Electric Services", "active")
-
-
 # --- the daily allowance ------------------------------------------------------------------------------------------
 
 LIMIT_MSG_START = "Daily allowance reached:"
@@ -556,23 +405,12 @@ def test_the_allowance_answers_429_at_the_limit_with_a_fixed_message(people, db,
     assert allowance.used(db, people["p_id"], "extract") == 2  # a refusal is not counted
 
 
-def test_each_action_has_its_own_allowance(people, limits):
-    limits(extract=1, holdings=1)
+def test_each_action_has_its_own_allowance(people, db, limits):
+    limits(extract=1, price_pull=1)
     assert _extract(people["p"], people["own"]).status_code == 200
     assert _extract(people["p"], people["own"]).status_code == 429
-    assert (
-        _holdings(people["p"], people["own"]).status_code == 404
-    )  # the faked fund file, after the count
-    assert _holdings(people["p"], people["own"]).status_code == 429
-
-
-def test_the_holdings_allowance(people, limits):
-    limits(holdings=1)
-    assert (
-        _holdings(people["p"], people["own"]).status_code == 404
-    )  # the faked fund file, after the count
-    r = _holdings(people["p"], people["own"])
-    assert r.status_code == 429 and r.json()["detail"].startswith(LIMIT_MSG_START)
+    assert allowance.consume(db, people["p_id"], "price_pull") is True  # untouched by the extracts
+    assert allowance.consume(db, people["p_id"], "price_pull") is False
 
 
 def test_the_allowance_resets_on_the_next_market_day(people, limits, pin_market_clock):
@@ -586,10 +424,9 @@ def test_the_allowance_resets_on_the_next_market_day(people, limits, pin_market_
 
 
 def test_a_steward_is_not_limited(people, db, limits):
-    limits(extract=1, price_pull=1)
+    limits(extract=1)
     for _ in range(3):
         assert _extract(people["s"], people["other"]).status_code == 200
-        assert _pull(people["s"], people["other"]).status_code == 200
     with db.cursor() as cur:
         cur.execute("SELECT count(*) AS n FROM user_action_count")
         assert cur.fetchone()["n"] == 0  # a steward is never counted
@@ -599,31 +436,6 @@ def test_zero_means_no_limit(people, db, limits):
     limits(extract=0)
     for _ in range(3):
         assert _extract(people["p"], people["own"]).status_code == 200
-
-
-def test_the_draft_and_term_allowances(people, limits, inline_drafts):
-    limits(chain_draft=1, term_run=1)
-    card = people["p_card"]
-    from app.deps import (
-        get_decompose_client,
-        get_edgar_client,
-        get_keyword_client,
-        get_research_client,
-        get_tier_rec_client,
-    )
-
-    app.dependency_overrides[get_keyword_client] = lambda: _FakeLLM(returns=None)
-    app.dependency_overrides[get_tier_rec_client] = lambda: _FakeLLM(returns=None)
-    app.dependency_overrides[get_edgar_client] = lambda: _FakeEfts({})
-    app.dependency_overrides[get_research_client] = lambda: _FakeLLM(research_returns=None)
-    app.dependency_overrides[get_decompose_client] = lambda: _FakeLLM(returns=None)
-    # the first term run passes the allowance (whatever the fake model answers), the second is refused
-    assert people["p"].post(f"/workbench/theses/{card}/recommend-tiers").status_code != 429
-    r = people["p"].post(f"/workbench/theses/{card}/terms", json={})
-    assert r.status_code == 429 and "term or tier runs" in r.json()["detail"]
-    assert people["p"].post(f"/workbench/theses/{card}/draft-chain").status_code != 429
-    r = people["p"].post(f"/workbench/theses/{card}/draft-chain")
-    assert r.status_code == 429 and "chain drafts" in r.json()["detail"]
 
 
 def test_the_count_is_atomic_under_concurrent_requests(people, limits):
@@ -676,7 +488,7 @@ def test_consume_refuses_a_batch_larger_than_what_is_left(people, db, limits):
 
 def test_the_settings_defaults(monkeypatch):
     """The reviewed defaults (V2 W7b): ceilings sized to one person's real day. ``price_pull`` now counts only the
-    new names a promote's or an attach's fast lane loads at once. The auto-confirm allowance is retired with its
+    new names a basket write's or an attach's fast lane loads at once. The auto-confirm allowance is retired with its
     route."""
     for action in ("EXTRACT", "PRICE_PULL", "HOLDINGS", "CHAIN_DRAFT", "TERM_RUN", "FLAG"):
         monkeypatch.delenv(f"ALPHADECK_ALLOWANCE_{action}_PER_DAY", raising=False)
@@ -695,12 +507,12 @@ def test_the_settings_defaults(monkeypatch):
     get_settings.cache_clear()
 
 
-# --- the promote's fast lane spends price pulls -------------------------------------------------------------------
+# --- the new-member fast lane spends price pulls -------------------------------------------------------------------
 
 
 @pytest.fixture
 def lane(monkeypatch):
-    """The fast lane taken for any promote (outside the window, few cold names); record the kicks."""
+    """The fast lane taken for any write (outside the window, few cold names); record the kicks."""
     from app.routers import workbench as wb
     from pipeline import onboarding
 
@@ -720,18 +532,7 @@ def test_a_plain_users_fast_lane_counts_its_new_names_as_price_pulls(people, db,
     limits(price_pull=10)
     a, b = _security(db, "AAAA", cik="0005550001"), _security(db, "BBBB", cik="0005550002")
     before = allowance.used(db, people["p_id"], "price_pull")
-    r = people["p"].post(
-        "/workbench/theses",
-        json={
-            "name": "lane card",
-            "narrative": "the fast lane spends price pulls",
-            "basket": [
-                {"ticker": "AAAA", "role": "x", "security_id": str(a)},
-                {"ticker": "BBBB", "role": "x", "security_id": str(b)},
-            ],
-            "segments": [],
-        },
-    )
+    r = _commit(people["p"], "AAAA", "BBBB")
     assert r.status_code == 200, r.text
     assert lane[-1] == {a, b}
     assert allowance.used(db, people["p_id"], "price_pull") == before + 2  # one per new name
@@ -740,31 +541,32 @@ def test_a_plain_users_fast_lane_counts_its_new_names_as_price_pulls(people, db,
 def test_a_spent_allowance_sends_the_fast_lane_to_the_queue(people, db, limits, lane):
     limits(price_pull=1)
     lane.clear()
-    a, b = _security(db, "AAAA", cik="0005550001"), _security(db, "BBBB", cik="0005550002")
-    r = people["p"].post(
-        "/workbench/theses",
-        json={
-            "name": "lane card",
-            "narrative": "the fast lane spends price pulls",
-            "basket": [
-                {"ticker": "AAAA", "role": "x", "security_id": str(a)},
-                {"ticker": "BBBB", "role": "x", "security_id": str(b)},
-            ],
-            "segments": [],
-        },
-    )
-    assert r.status_code == 200, r.text  # the promote itself never fails over the allowance
+    _security(db, "AAAA", cik="0005550001"), _security(db, "BBBB", cik="0005550002")
+    r = _commit(people["p"], "AAAA", "BBBB")
+    assert r.status_code == 200, r.text  # the write itself never fails over the allowance
     assert lane == []  # no fast-lane ingest
-    body = r.json()
+    (body,) = r.json()["cards"]
     assert body["ingest"] is None
     assert body["onboarding"]["new_members"] == 2
     assert "today's limit on loading new names at once is used up" in body["onboarding"]["reason"]
 
 
+def _commit(c: TestClient, *tickers: str):
+    """Build Studio's commit of a new card holding ``tickers`` (it starts the new-member lane)."""
+    return c.post(
+        "/build/commit-blueprint",
+        json={
+            "name": f"lane card {uuid.uuid4().hex[:8]}",
+            "narrative": "the fast lane spends price pulls",
+            "anchor_tickers": list(tickers),
+        },
+    )
+
+
 def test_a_stewards_fast_lane_is_not_counted(people, db, limits, lane):
     limits(price_pull=1)
     a = _security(db, "AAAA", cik="0005550001")
-    _promote(people["s"], db, a, people["own"])
+    assert _commit(people["s"], "AAAA", "DEVCO").status_code == 200
     assert lane[-1] == {a, people["own"]}
 
 
@@ -772,10 +574,6 @@ def test_a_stewards_fast_lane_is_not_counted(people, db, limits, lane):
 
 _CHARGED = {
     ("GET", "/workbench/securities/{security_id}/extract"): "extract",
-    ("GET", "/workbench/securities/{security_id}/etf-holdings"): "holdings",
-    ("POST", "/workbench/theses/{thesis_id}/draft-chain"): "chain_draft",
-    ("POST", "/workbench/theses/{thesis_id}/terms"): "term_run",
-    ("POST", "/workbench/theses/{thesis_id}/recommend-tiers"): "term_run",
     ("POST", "/build/blueprint"): "term_run",
     ("POST", "/build/theses/{thesis_id}/discover"): "chain_draft",
     ("POST", "/build/theses/{thesis_id}/candidates/{candidate_id}/extract-purity"): "extract",
@@ -815,7 +613,7 @@ def test_the_flag_explainer_is_steward_only(people, db, monkeypatch):
         assert cur.fetchone()["n"] == 0  # nobody spent anything
 
 
-# --- the price pull is the steward's; the auto-confirm route is gone (V2 W7b) ----------------------------------
+# --- the auto-confirm route is gone (V2 W7b) ---------------------------------------------------------------------
 
 
 def test_the_auto_confirm_route_is_gone():
@@ -824,24 +622,7 @@ def test_the_auto_confirm_route_is_gone():
     assert not any("auto-confirm" in p for p in app.openapi()["paths"])
 
 
-def test_the_price_pull_is_steward_only(people, db, limits):
-    """A plain user's pull on a company on their own card is the steward-only 403: nothing fetched, nothing
-    counted. The steward's pull still runs (and is never counted)."""
-    limits(price_pull=10)
-    r = _pull(people["p"], people["own"])
-    assert r.status_code == 403, r.text
-    assert _FakeSource.requested == []
-    assert allowance.used(db, people["p_id"], "price_pull") == 0
-    s = _pull(people["s"], people["own"])
-    assert s.status_code == 200, s.text
-    assert _FakeSource.requested == ["DEVCO"]
-    db.rollback()
-    with db.cursor() as cur:
-        cur.execute("SELECT count(*) AS n FROM user_action_count")
-        assert cur.fetchone()["n"] == 0
-
-
-# --- a fund or SPAC attach loads its new company the way a promote does (V2 W7b) --------------------------------
+# --- a fund or SPAC attach loads its new company like any new name (V2 W7b) --------------------------------
 
 
 class _Job:
@@ -897,12 +678,10 @@ def test_a_plain_users_fund_attach_starts_the_new_member_load(people, db, limits
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["added"] is True
-    assert kicked == [{fund}]  # the promote's fast lane, for the one new company
+    assert kicked == [{fund}]  # the new-member fast lane, for the one new company
     assert body["ingest"] == {"job_id": "job-1", "new_members": 1}
     assert body["onboarding"] is None
-    assert (
-        allowance.used(db, people["p_id"], "price_pull") == 1
-    )  # one unit per new name, as a promote
+    assert allowance.used(db, people["p_id"], "price_pull") == 1  # one unit per new name
 
 
 def test_a_plain_users_spac_attach_starts_the_new_member_load(people, db, limits, kicked):
@@ -991,7 +770,7 @@ def test_an_already_attached_spac_starts_nothing(people, db, limits, kicked):
 
 def test_a_stewards_attach_is_not_counted(people, db, limits, kicked):
     limits(price_pull=1)
-    s_card = _promote(people["s"], db, people["own"])
+    s_card = _card(people["s"], db, people["own"])
     kicked.clear()
     fund = _fund(db)
     body = _attach_fund(people["s"], s_card).json()

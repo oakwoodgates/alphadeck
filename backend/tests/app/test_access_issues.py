@@ -657,17 +657,17 @@ def test_every_access_kind_is_registered_in_the_access_area():
 
 
 def _drive_discovery_degraded(uid, i):
-    from app.schemas_api import DraftCoverageOut, DraftReportOut
     from workbench import discovery_issues
+    from workbench.discovery_v2 import MultiNetRunReport
 
-    report = DraftReportOut(
-        coverage=DraftCoverageOut(pages_ok=i, pages_attempted=i + 3, failed_terms=[f"{MARKER}{i}"]),
+    report = MultiNetRunReport(
+        efts_pages_ok=i,
+        efts_pages_attempted=i + 3,
+        efts_failed_terms=[f"{MARKER}{i}"],
         capped_terms=[f"{MARKER}c{i}"] * (i % 3),
-        tail_sweep="failed",
-        narration_needed=0,
-        narration_filled=0,
+        tail_sweep_status="failed",
     )
-    discovery_issues.report_degraded(discovery_issues.CHAIN_DRAFT, uid, report)
+    discovery_issues.report_degraded(discovery_issues.BUILD_STUDIO, uid, report)
 
 
 def _drive_discovery_failed(uid, i):

@@ -7,18 +7,18 @@ from app.deps import get_conn
 from app.main import app
 from pipeline import backup, cron_run_log
 from tests.auth_fixtures import sign_in_as_steward, sign_out
-from workbench import draft_run_log, ingest_jobs, triage_store
+from workbench import draft_run_log, ingest_jobs
 
 
 @pytest.fixture(autouse=True)
 def _no_ingest_threads(monkeypatch):
-    """Neuter the on-promote ingest executor for EVERY app test — a promote that adds members kicks a
-    background ingest job (PR-4), and without this every promote in the suite would spawn a REAL daemon
-    thread running the REAL ``pipeline.ingest_thesis`` (live EDGAR/Yahoo if a User-Agent is configured,
-    plus test-DB races against per-test truncates). The job still REGISTERS (the response's ``ingest``
-    ref is real and pollable as 'running'); it just never executes. The dedicated kick suite
-    (``test_workbench_ingest_kick``) overrides this with an inline executor + a faked ingest unit.
-    Autouse so no promote-calling test can forget it (the ``draft_runs_dir`` precedent)."""
+    """Neuter the new-member ingest executor for EVERY app test — a basket write that adds members kicks
+    a background ingest job (``start_member_load``), and without this every such write in the suite would
+    spawn a REAL daemon thread running the REAL ``pipeline.ingest_thesis`` (live EDGAR/Yahoo if a
+    User-Agent is configured, plus test-DB races against per-test truncates). The job still REGISTERS
+    (the response's ``ingest`` ref is real and pollable as 'running'); it just never executes. The
+    dedicated kick suite (``test_member_load_kick``) overrides this with an inline executor + a faked
+    ingest unit. Autouse so no test can forget it."""
     ingest_jobs.reset_state()
     monkeypatch.setattr(ingest_jobs, "_DEFAULT_EXECUTOR", lambda job: None)
     yield
@@ -51,22 +51,12 @@ def client(db):
 
 @pytest.fixture(autouse=True)
 def draft_runs_dir(tmp_path, monkeypatch):
-    """Redirect the draft run-of-record home (``workbench/draft_run_log``) to a per-test tmp dir for EVERY app
-    test — a completed draft job now dumps an artifact, and the suite must never litter the real gitignored
-    ``data/draft_runs``. Autouse so no draft-running test can forget it; request it by name to assert on the
+    """Redirect the discovery run-of-record home (``workbench/draft_run_log``) to a per-test tmp dir for EVERY
+    app test — a completed discovery job dumps an artifact, and the suite must never litter the real gitignored
+    ``data/draft_runs``. Autouse so no discovery test can forget it; request it by name to assert on the
     written artifact."""
     d = tmp_path / "draft_runs"
     monkeypatch.setattr(draft_run_log, "_DEFAULT_RUNS", d)
-    return d
-
-
-@pytest.fixture(autouse=True)
-def triage_sessions_dir(tmp_path, monkeypatch):
-    """Redirect the triage-session store (``workbench/triage_store``) to a per-test tmp dir for EVERY app test —
-    a session PUT writes a JSON blob and the suite must never litter the real gitignored ``data/triage_sessions``.
-    Autouse so no test can forget it; request it by name to assert on the written session."""
-    d = tmp_path / "triage_sessions"
-    monkeypatch.setattr(triage_store, "_DEFAULT_TRIAGE", d)
     return d
 
 

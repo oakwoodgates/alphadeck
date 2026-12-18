@@ -306,7 +306,7 @@ def test_help_names_every_seam_shape_and_the_cost():
 def test_importing_the_cli_opens_no_database_module():
     # the CLI and every feature module it can call (they are imported lazily, per seam)
     code = (
-        "import sys, llm.qualify, llm.keyword_gen, llm.tier_recommendation, llm.flag_explanation, "
+        "import sys, llm.qualify, llm.keyword_gen, llm.flag_explanation, "
         "llm.purity_estimate, llm.chain_decomposition, llm.blueprint, domain.extraction; "
         "print(sorted(m for m in sys.modules if m.split('.')[0] in ('db', 'sqlalchemy', 'psycopg')))"
     )

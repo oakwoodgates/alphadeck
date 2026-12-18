@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import urllib.parse
-import uuid
 
 import pytest
 
@@ -19,7 +18,6 @@ from ingest.edgar.fulltext import (
     _check_efts_page,
     _parse_display,
     ciks_for_keyword,
-    classify,
     discover,
     precision_filter,
 )
@@ -551,52 +549,6 @@ def test_discover_retry_recovered_broad_page0_caps_its_late_offsets_shallow():
     assert (
         cov.pages_ok == cov.pages_attempted == 5
     )  # sig: 3 pages; brd: page-0 (retried) + 1 in-cap late
-
-
-# --- classify: the PLACED / VERIFY tiers (Slice 2b) ---
-
-
-def test_classify_placed_verify_and_omits_not_in_master():
-    """SEEDS-ONLY-PLACE: PLACED = in-master AND >=1 SIGNAL (a seed). VERIFY = in-master, no signal, hits >=1
-    BROAD (any count) — a SEPARATE lower-confidence tier (the broad-only adjacents, made visible, never
-    auto-placed). A filer not in the master is omitted entirely (the tail-sweep's job)."""
-    s_a, s_b, s_c = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-    filers = {
-        "A": Filer("A", "Two signals", "M", {"psilocybin", "ibogaine"}),  # signal -> PLACED
-        "B": Filer("B", "Signal-single", "S", {"ibogaine"}),  # 1 signal -> PLACED
-        "C": Filer(
-            "C", "Broad-single in-master (e.g. Alkermes/ketamine)", "ALKS", {"ketamine"}
-        ),  # -> VERIFY
-        "D": Filer("D", "Broad-single NOT in master", "D", {"MDMA"}),  # not in master -> omitted
-    }
-    in_master = {"A": s_a, "B": s_b, "C": s_c}  # D absent
-    out = classify(
-        filers,
-        in_master_ids=in_master,
-        signal={"psilocybin", "ibogaine"},
-        broad={"ketamine", "MDMA"},
-    )
-    assert out.placed == {"A": s_a, "B": s_b}
-    assert out.verify == {"C": s_c}  # the broad-only adjacent, surfaced not dropped
-    # D is in neither tier (not placeable here)
-    assert "D" not in out.placed and "D" not in out.verify
-
-
-def test_classify_broad_only_is_verify_not_placed():
-    """SEEDS-ONLY-PLACE: broad corroboration no longer auto-places. A name hitting MANY distinct BROAD keywords
-    but NO signal -> VERIFY (visible, operator-promotable), never PLACED — because a broad set is LLM-proposed
-    and non-deterministic, so >=2-broad placement made PLACED swing run-to-run. Corroboration is 'show me', not
-    'auto-trust'. (Supersedes the old '>=2 keywords -> PLACED' rule; nothing is dropped, the split moves.)
-    """
-    sid = uuid.uuid4()
-    filers = {"X": Filer("X", "Three broad, no signal", "X", {"ketamine", "MDMA", "psychedelic"})}
-    out = classify(
-        filers,
-        in_master_ids={"X": sid},
-        signal={"psilocybin"},
-        broad={"ketamine", "MDMA", "psychedelic"},
-    )
-    assert out.placed == {} and out.verify == {"X": sid}  # broad-only (any count) -> VERIFY
 
 
 # --- a 2xx ERROR REPLY is a FAILED page, never a zero-hit one (#9) -------------------------------------

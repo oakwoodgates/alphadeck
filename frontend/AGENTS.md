@@ -14,10 +14,6 @@ Rules for the user-facing editor, separate from the invariants. Invariants prote
 
 **The test for new editor work:** does the action have an inverse (WB#1), does it hide rather than destroy (WB#2), and does its loudness mark the exception rather than the rule (WB#3)? If a change fails one, it is friction: fix it before shipping, as a backend change that fails an invariant is a bug before it ships.
 
-## The save is a full replace
-
-The save (`POST /workbench/theses`) replaces the whole basket, so a caller resends the stored basket and segments. Sending empty lists would wipe the authored chain (`docs/WORKBENCH.md`, "The save contract").
-
 ## State, links and types
 
 - Server state goes through TanStack Query, never ad-hoc fetch. TypeScript runs in strict mode. No browser storage for app state.

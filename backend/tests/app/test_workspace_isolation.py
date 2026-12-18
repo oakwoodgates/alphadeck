@@ -47,6 +47,7 @@ from domain.trading_days import is_scheduled_day
 from ingest.prices.eod_loader import ingest_prices
 from pipeline.call_for_thesis import call_for_thesis
 from tests.auth_fixtures import sign_out
+from tests.cards import save_card_for
 
 PASSWORD = "correct horse battery"
 _BACKEND = Path(__file__).resolve().parents[2]
@@ -102,11 +103,11 @@ def _synthetic_bars(asof: date, n: int) -> list[dict]:
     ]
 
 
-def _promote(c: TestClient, name: str, security_id: uuid.UUID, *, thesis_id=None):
-    return c.post(
-        "/workbench/theses",
-        json={
-            "id": str(thesis_id) if thesis_id else None,
+def _save_card(db, c: TestClient, name: str, security_id: uuid.UUID) -> uuid.UUID:
+    return save_card_for(
+        db,
+        c,
+        {
             "name": name,
             "narrative": f"{name}: a synthetic narrative for the isolation proof",
             "basket": [{"ticker": "DEVCO", "role": "the name", "security_id": str(security_id)}],
@@ -184,9 +185,7 @@ def world(db, security_id, pinned_today, monkeypatch):
 
     a = _client("a@iso.test")
     a_name = f"Synthetic card {uuid.uuid4().hex[:10]}"
-    r = _promote(a, a_name, security_id)
-    assert r.status_code == 200, r.text
-    a_id = uuid.UUID(r.json()["id"])
+    a_id = _save_card(db, a, a_name, security_id)
     assert _ratify_mix(a, security_id, "https://example.test/a-10k.htm").status_code == 200
     r = a.post(
         f"/theses/{a_id}/decisions",
@@ -355,11 +354,19 @@ def test_a_cached_dashboard_page_is_never_served_to_b(world):
         assert str(world["a_id"]) not in seen_b.text and world["a_name"] not in seen_b.text
 
 
-def test_b_cannot_overwrite_a_thesis_by_promoting_its_id(world, db):
+def test_b_cannot_overwrite_a_thesis_by_naming_its_id(world, db):
     with db.cursor() as cur:
         cur.execute("SELECT * FROM thesis WHERE id = %s", (world["a_id"],))
         before = cur.fetchone()
-    r = _promote(world["b"], "B's takeover attempt", world["sid"], thesis_id=world["a_id"])
+    r = world["b"].post(
+        "/build/commit-blueprint",
+        json={
+            "mode": "single_card",
+            "name": "B's takeover attempt",
+            "narrative": "B's takeover attempt: a synthetic narrative for the isolation proof",
+            "existing_thesis_id": str(world["a_id"]),
+        },
+    )
     assert r.status_code == 404
     assert r.json()["detail"] == "thesis not found"
     with db.cursor() as cur:
@@ -369,9 +376,7 @@ def test_b_cannot_overwrite_a_thesis_by_promoting_its_id(world, db):
 
 def test_b_own_thesis_reads_the_shared_data_and_none_of_a_ratified_fact(world, db):
     b = world["b"]
-    r = _promote(b, "B's own synthetic card", world["sid"])
-    assert r.status_code == 200, r.text
-    b_id = r.json()["id"]
+    b_id = _save_card(db, b, "B's own synthetic card", world["sid"])
     asof = world["asof"].isoformat()
 
     # the shared DATA bars: the display signals compute from them

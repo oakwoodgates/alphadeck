@@ -35,7 +35,6 @@ export type ScoredMemberOut = components["schemas"]["ScoredMemberOut"];
 export type ScoredFigureOut = components["schemas"]["ScoredFigureOut"];
 export type Segment = components["schemas"]["Segment"];
 export type ProvenanceOut = components["schemas"]["ProvenanceOut"];
-export type PromoteThesisRequest = components["schemas"]["PromoteThesisRequest"];
 // the staged onboarding queue readout (Admin)
 export type OnboardingReadoutOut = components["schemas"]["OnboardingReadoutOut"];
 export type OnboardingNameOut = components["schemas"]["OnboardingNameOut"];
@@ -51,9 +50,6 @@ export type KillCriterionIn = components["schemas"]["KillCriterionIn"];
 export type CatalystOut = components["schemas"]["Catalyst"];
 export type KillCriterionOut = components["schemas"]["KillCriterion"];
 export type ExcludedName = components["schemas"]["ExcludedName"];
-// the narrative -> chain draft (S5): segments + each proposed name resolved to placed/ambiguous/absent
-export type ChainDraftOut = components["schemas"]["ChainDraftOut"];
-export type ResolvedSegment = components["schemas"]["ResolvedSegment"];
 
 // F1 — the server's days (GET /clock): the current night (the app's default as-of), the action day, today.
 export type ClockOut = components["schemas"]["ClockOut"];
@@ -895,39 +891,6 @@ export function useResolveSecurities(query: string) {
   });
 }
 
-// Promote/save a structured thesis (the app's only mutation): create/update via full-replace upsert,
-// then invalidate the Board list AND the scored read so the meters re-derive on the new structure.
-// Scores are never sent — they re-derive on read. `identity_overrides` is optional at the call sites
-// (defaulted here): only the explicit bind-anyway flow ever sends member ids — an override is a
-// deliberate, per-promote choice, never ambient state a payload builder could accidentally carry.
-export function usePromoteThesis() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (
-      body: Omit<PromoteThesisRequest, "identity_overrides"> & { identity_overrides?: string[] },
-    ) => {
-      const { data, error } = await api.POST("/workbench/theses", {
-        body: { ...body, identity_overrides: body.identity_overrides ?? [] },
-      });
-      if (error) throw error;
-      return data;
-    },
-    onSuccess: (thesis) => {
-      qc.invalidateQueries({ queryKey: ["theses"] });
-      if (thesis?.id) {
-        qc.invalidateQueries({ queryKey: ["thesis", thesis.id] });
-        qc.invalidateQueries({ queryKey: ["workbench-scored", thesis.id] }); // re-score on edit
-        // A basket edit changes WHICH names the call and the display members run over, so both
-        // re-derive — without these the 10-minute MONITOR window would keep showing a card and a
-        // tape computed over the OLD basket (PR-1a invalidation audit).
-        qc.invalidateQueries({ queryKey: ["call", thesis.id] });
-        qc.invalidateQueries({ queryKey: ["display-signals", thesis.id] });
-      }
-      invalidateDashboards(qc);
-    },
-  });
-}
-
 // A BACKGROUND JOB writes facts server-side, so nothing in the client's cache knows the data moved.
 // When its poll reaches the terminal `done`, invalidate what the job could have changed — ONCE per
 // job (a ref keyed on job_id: the poll keeps re-rendering, and an invalidate storm would re-fire the
@@ -1066,8 +1029,8 @@ export function useSpacAttach() {
       qc.invalidateQueries({ queryKey: ["theses"] });
       qc.invalidateQueries({ queryKey: ["thesis", v.thesis_id] });
       qc.invalidateQueries({ queryKey: ["workbench-scored"] });
-      // attach/detach CHANGES BASKET MEMBERSHIP — the same reason usePromoteThesis invalidates
-      // these: the card and the tape are computed over the basket (PR-1a invalidation audit).
+      // attach/detach CHANGES BASKET MEMBERSHIP: the card and the tape are computed over the basket
+      // (PR-1a invalidation audit).
       qc.invalidateQueries({ queryKey: ["call", v.thesis_id] });
       qc.invalidateQueries({ queryKey: ["display-signals", v.thesis_id] });
       invalidateDashboards(qc);

@@ -13,20 +13,19 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-18",
-    fingerprint: "adfc91e910a499fc",
+    fingerprint: "7d1a46080fb2593e",
     files: {
-      "backend/app/routers/build_studio.py": "4078d6ac08ea",
-      "backend/app/routers/fund_radar.py": "830a00e70088",
+      "backend/app/routers/build_studio.py": "3140ebaf291d",
+      "backend/app/routers/fund_radar.py": "5c77c1eccdab",
       "backend/app/routers/radar.py": "08781e8f02f1",
-      "backend/app/routers/workbench.py": "a8e5abd1647f",
+      "backend/app/routers/workbench.py": "30ab22b69505",
       "backend/app/workspace_caps.py": "8bd2e4d76bd9",
       "backend/domain/thesis.py": "dcff19db5da9",
       "backend/ingest/edgar/extract.py": "86d4cfd051a0",
-      "backend/ingest/edgar/fulltext.py": "f38b0648584a",
+      "backend/ingest/edgar/fulltext.py": "eadc65e2a3d0",
       "backend/llm/blueprint.py": "b785ddfc3ee2",
       "backend/llm/chain_decomposition.py": "74dd88982e73",
       "backend/llm/purity_estimate.py": "4553542deaf9",
-      "backend/llm/tier_recommendation.py": "90ce7265cde6",
       "backend/pipeline/gardener.py": "d342faf2dabd",
       "backend/repositories/candidate_repo.py": "bf76a13ddbc7",
       "backend/repositories/playbook_repo.py": "89ea68d6d74a",
@@ -34,15 +33,13 @@ window.FLOWCHART_DATA = {
       "backend/securities/business_type/__init__.py": "3f1a74cd588a",
       "backend/securities/master.py": "7d250c0bf9f3",
       "backend/workbench/blueprint.py": "4dfc7fcfa2bf",
-      "backend/workbench/chain_draft.py": "6c928abd81be",
-      "backend/workbench/discovery.py": "f581d7b49ee9",
-      "backend/workbench/discovery_issues.py": "107ca9045b2e",
+      "backend/workbench/discovery_issues.py": "e443607a2da4",
       "backend/workbench/discovery_v2.py": "90d1244f6c3e",
-      "backend/workbench/draft_run_log.py": "f0a52e2d3585",
+      "backend/workbench/draft_run_log.py": "58812e1c0af0",
       "backend/workbench/enrichment.py": "2db555c8c230",
       "backend/workbench/etf_overlap.py": "fd0a14268976",
-      "backend/workbench/research_runner.py": "ec1ae26e7577",
-      "backend/workbench/run_loader.py": "0258b25783bb",
+      "backend/workbench/research_runner.py": "949dd6ced122",
+      "backend/workbench/run_loader.py": "3e6ec9ee286e",
       "backend/workbench/term_probe.py": "d29a9528c59b",
     }
   },
@@ -66,7 +63,7 @@ window.FLOWCHART_DATA = {
     ],
     outputs: [
       "`thesis_candidate` rows in the user's workspace: `inbox` with a coarse `triage_tier` (1 to 3) and an `evidence_json.sub_tier` (`1a` to `3c`), or `unresolved` with no `security_id`.",
-      "`basket_member`, `basket_snapshot` and `thesis_exclusion` changes, made only by a person's transition, a manual add, the commit's anchors, a link operation, a spin-out, a SPAC or fund radar attach or the Workbench save.",
+      "`basket_member`, `basket_snapshot` and `thesis_exclusion` changes, made only by a person's transition, a manual add, the commit's anchors, a link operation, a spin-out, or a SPAC or fund radar attach.",
       "The run report on the `draft_job` row, a run log file under `data/draft_runs/`, and one steward issue-log event when the run had a gap."
     ]
   },
@@ -82,7 +79,7 @@ window.FLOWCHART_DATA = {
     { id: "S3", shortLabel: "3. Five Nets", label: "3. The Five Nets and Entity Resolution", sub: "discovery_v2.py::run_multinet_discovery · _merge_efts_into_accum · _run_corpus_net · _run_etf_net · _run_radar_nets · _parse_tail_sweep_lines", x: 56, y: 860, w: 1428, h: 720 },
     { id: "S4", shortLabel: "4. Tiers & Model", label: "4. Tiers, the Model's Screen and the Write", sub: "discovery_v2.stratify_tier · llm/blueprint.py::ground_candidates · classify_inbox_sub_tier · candidate_repo.upsert_candidates", x: 56, y: 1620, w: 1428, h: 440 },
     { id: "S5", shortLabel: "5. Inbox", label: "5. The Inbox and the Per-Name Reads", sub: "build_studio.py::get_build_studio · _enrich_candidates · extract_candidate_purity · pipeline/gardener.py · load_saved_run", x: 56, y: 2100, w: 1428, h: 300 },
-    { id: "S6", shortLabel: "6. Triage", label: "6. Triage: Every State and Transition", sub: "candidate_repo.transition_candidate · build_studio.py transition, bulk, add-manual, links, spin-out · workbench.py::promote", x: 56, y: 2440, w: 1428, h: 440 },
+    { id: "S6", shortLabel: "6. Triage", label: "6. Triage: Every State and Transition", sub: "candidate_repo.transition_candidate · build_studio.py transition, bulk, add-manual, links, spin-out", x: 56, y: 2440, w: 1428, h: 440 },
     { id: "S7", shortLabel: "7. Member Load", label: "7. A Basket Add Starts the Member Load", sub: "workbench.py::start_member_load · _plan_lane · the onboarding chart", x: 56, y: 2920, w: 1428, h: 160 }
   ],
   nodes: [
@@ -167,7 +164,6 @@ window.FLOWCHART_DATA = {
       kicker: "WORKSPACE · TWO TERM STORES", title: "thesis_term, Mirrored to term_set", sub: "term_repo.replace_terms · update_probe_stats",
       summary: "Terms are stored per card in `thesis_term` (term, tier, link scope, authorship, source, last probe stats) and mirrored one way into the card's `term_set`. Probe stats from the Blueprint are saved on the rows.",
       details: [
-        "The legacy Workbench term routes write `term_set` only; they never write `thesis_term`.",
         "A duplicate term within one scope keeps the SIGNAL copy."
       ],
       invariants: ["#12 Two tenant scopes"],
@@ -187,11 +183,9 @@ window.FLOWCHART_DATA = {
       id: "TERM_EDIT", stage: "S2", kind: "process", x: 84, y: 580, w: 400, h: 84,
       kicker: "TUNE THE TERMS", title: "Edit and Probe Terms", sub: "PUT /build/.../terms · POST .../terms/probe",
       summary: "The user replaces card-wide and per-link terms (term cap checked, 409 on breach) and can re-probe up to 30 terms against EFTS page 0 without spending an allowance; the probe stats are saved on matching rows.",
-      details: [
-        "The legacy Workbench term routes (no screen calls them) produce terms with a model (`term_run` unit; the user's own terms survive a re-roll) and edit them; both write `term_set` only."
-      ],
+      details: [],
       invariants: ["#10 The model recommends; a person decides"],
-      code: ["backend/app/routers/build_studio.py::replace_terms", "backend/app/routers/build_studio.py::probe_thesis_terms", "backend/app/routers/workbench.py::produce_terms", "backend/app/routers/workbench.py::edit_terms"]
+      code: ["backend/app/routers/build_studio.py::replace_terms", "backend/app/routers/build_studio.py::probe_thesis_terms"]
     },
     {
       id: "DISC_START", stage: "S2", kind: "trigger", x: 560, y: 580, w: 380, h: 84,
@@ -215,17 +209,6 @@ window.FLOWCHART_DATA = {
       code: ["backend/app/routers/build_studio.py::start_discovery", "backend/ingest/edgar/fulltext.py::DiscoveryDegraded", "backend/workbench/discovery_issues.py::report_failed"]
     },
     {
-      id: "TIER_REC", stage: "S2", kind: "process", x: 84, y: 720, w: 400, h: 84,
-      kicker: "PER-TERM READ · RESPONSE ONLY", title: "Tier Recommendation", sub: "POST /workbench/theses/{id}/recommend-tiers",
-      summary: "A model recommends SIGNAL or BROAD with a one-line reason for each term in `term_set`, judged without seeing the current tier. Nothing is written.",
-      details: [
-        "Costs one `term_run` unit. Model trouble returns an empty list.",
-        "No screen calls it since the Workbench editor was retired."
-      ],
-      invariants: ["#10 The model recommends; a person decides", "#3 The model never sources a number"],
-      code: ["backend/app/routers/workbench.py::recommend_tiers_endpoint", "backend/llm/tier_recommendation.py::recommend_tiers"]
-    },
-    {
       id: "TERM_SRC", stage: "S2", kind: "decision", x: 560, y: 720, w: 380, h: 84,
       kicker: "DECISION · WHICH TERMS RUN", title: "thesis_term Rows, Else term_set; Scoped?", sub: "start_discovery · _normalize_terms",
       summary: "The job reads the card's `thesis_term` rows; only when there are none does it read `term_set`. With a link scope it keeps that link's terms, falling back to the card-wide terms when the link has none. SIGNAL and BROAD split here; a BROAD term that is not also SIGNAL is searched shallow.",
@@ -234,16 +217,6 @@ window.FLOWCHART_DATA = {
       ],
       invariants: ["#9 Recall is sacred"],
       code: ["backend/app/routers/build_studio.py::start_discovery", "backend/workbench/discovery_v2.py::_normalize_terms"]
-    },
-    {
-      id: "LEGACY", stage: "S2", kind: "process", x: 1020, y: 720, w: 440, h: 84,
-      kicker: "THE OTHER PATH · LEGACY ROUTE", title: "Chain Draft (Response Only)", sub: "POST /workbench/theses/{id}/draft-chain",
-      summary: "The legacy draft route runs EFTS over `term_set`, a tail-sweep and a model organizer, resolves names by exact ticker or name, and returns a draft; it writes no candidate row. No screen calls it: the Workbench editor that did is retired.",
-      details: [
-        "Its rules are in `docs/DISCOVERY.md`; this chart follows Build Studio."
-      ],
-      invariants: ["#10 The model recommends; a person decides", "#11 Exact allowlist"],
-      code: ["backend/app/routers/workbench.py::start_draft_chain", "backend/workbench/discovery.py::run_discovery", "backend/workbench/chain_draft.py::resolve_discovered_chain"]
     },
 
     // STAGE 3
@@ -518,13 +491,13 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "BTYPE", stage: "S5", kind: "process", x: 560, y: 2300, w: 380, h: 84,
-      kicker: "PER-NAME READ · IDENTITY", title: "Business Type", sub: "resolve_business_type · steward re-tag",
-      summary: "Business type is derived on read from the master sector, name and ticker by fixed maps, and is passed to the grounding model as context. Only a steward can re-tag one company, for every workspace; a null re-tag reverts to the derived type.",
+      kicker: "PER-NAME READ · IDENTITY", title: "Business Type", sub: "resolve_business_type · stored re-tag",
+      summary: "Business type is derived on read from the master sector, name and ticker by fixed maps, and is passed to the grounding model as context. A re-tag stored on the master row (`security_master.business_type`) wins for every workspace; no route writes one now.",
       details: [
         "Display identity: never a fact, never a call input, never a tier input."
       ],
       invariants: ["#10 The model recommends; a person decides", "#12 Two tenant scopes"],
-      code: ["backend/securities/business_type/__init__.py::resolve_business_type", "backend/app/routers/workbench.py::set_business_type"]
+      code: ["backend/securities/business_type/__init__.py::resolve_business_type"]
     },
     {
       id: "CONFIRM", stage: "S5", kind: "store", x: 1020, y: 2300, w: 440, h: 84,
@@ -618,14 +591,6 @@ window.FLOWCHART_DATA = {
       invariants: ["#10 The model recommends; a person decides", "#12 Two tenant scopes"],
       code: ["backend/repositories/candidate_repo.py::transition_candidate", "backend/domain/thesis.py::voting_thesis"]
     },
-    {
-      id: "PROMOTE", stage: "S6", kind: "process", x: 1020, y: 2780, w: 440, h: 84,
-      kicker: "THE OTHER BASKET WRITER", title: "Workbench Save", sub: "POST /workbench/theses (promote)",
-      summary: "Saves a whole structured card. No screen calls it: the Workbench editor is retired and Quick Create commits through `POST /build/commit-blueprint`. Every placed id must exist in the master, is moved to its CIK's primary line, and must agree with its shown ticker, and the same silent, fund, role and cap rules apply. It writes no `thesis_candidate` row.",
-      details: [],
-      invariants: ["#11 Exact allowlist", "#10 The model recommends; a person decides"],
-      code: ["backend/app/routers/workbench.py::promote"]
-    },
 
     // STAGE 7
     {
@@ -639,7 +604,7 @@ window.FLOWCHART_DATA = {
     {
       id: "MEMBER_LOAD", stage: "S7", kind: "process", x: 560, y: 2980, w: 380, h: 84,
       kicker: "ONE LANE FOR EVERY BASKET WRITER", title: "start_member_load", sub: "_plan_lane · ingest cap · price_pull allowance",
-      summary: "The commit (once per card in Playbook mode), a transition, a bulk move, a manual add, the Workbench save and the SPAC and fund radar attach routes all hand their new ids here after their commit. Cold names are queued for onboarding; a small batch outside the nightly window may load at once, within the ingest cap and the user's `price_pull` allowance. The load never fails the write.",
+      summary: "The commit (once per card in Playbook mode), a transition, a bulk move, a manual add and the SPAC and fund radar attach routes all hand their new ids here after their commit. Cold names are queued for onboarding; a small batch outside the nightly window may load at once, within the ingest cap and the user's `price_pull` allowance. The load never fails the write.",
       details: [
         "The detail of the lanes is the `onboarding` chart."
       ],
@@ -672,10 +637,8 @@ window.FLOWCHART_DATA = {
     { id: "e_TERMS_START", from: "TERMS", to: "DISC_START", label: "Discover", labelPos: [800,512], pts: [[750,444],[750,580]] },
 
     // Stage 2
-    { id: "e_EDIT_REC", from: "TERM_EDIT", to: "TIER_REC", label: "recommend tiers", labelPos: [360,692], pts: [[284,664],[284,720]] },
     { id: "e_START_FAIL", from: "DISC_START", to: "JOB_FAIL", label: "refused", labelPos: [980,612], pts: [[940,622],[1020,622]] },
     { id: "e_START_SRC", from: "DISC_START", to: "TERM_SRC", label: "job runs", labelPos: [800,692], pts: [[750,664],[750,720]] },
-    { id: "e_LEGACY_PROMOTE", from: "LEGACY", to: "PROMOTE", dashed: true, label: "user saves the draft", labelPos: [1500,1840], pts: [[1460,762],[1545,762],[1545,2822],[1460,2822]] },
 
     // Stage 2 -> 3
     { id: "e_SRC_NET1", from: "TERM_SRC", to: "NET1", label: "1", labelPos: [440,872], pts: [[600,804],[600,880],[284,880],[284,920]] },
@@ -734,7 +697,6 @@ window.FLOWCHART_DATA = {
     { id: "e_PLACE_BASKET", from: "D_PLACE", to: "BASKET", label: "ok", labelPos: [770,2752], pts: [[750,2724],[750,2780]] },
     { id: "e_OFF_BASKET", from: "OFF_BASKET", to: "BASKET", label: "rows removed", labelPos: [460,2742], pts: [[284,2724],[284,2752],[620,2752],[620,2780]] },
     { id: "e_LINKS_BASKET", from: "LINKS", to: "BASKET", pts: [[484,2822],[560,2822]] },
-    { id: "e_PROMOTE_BASKET", from: "PROMOTE", to: "BASKET", pts: [[1020,2822],[940,2822]] },
 
     // Stage 6 -> 7
     { id: "e_BASKET_LOAD", from: "BASKET", to: "MEMBER_LOAD", label: "ids new to the card", labelPos: [670,2940], pts: [[750,2864],[750,2980]] },
@@ -846,14 +808,14 @@ window.FLOWCHART_DATA = {
     { resp: "Term store", mod: "backend/repositories/term_repo.py", sym: "replace_terms, update_probe_stats", node: "TERMS" },
     { resp: "Run record and issue log", mod: "backend/workbench/draft_run_log.py, discovery_issues.py, run_loader.py", sym: "write_build_discovery_run_log, report_degraded, report_failed, read_build_run", node: "RUNLOG" },
     { resp: "Placement rules", mod: "backend/domain/thesis.py, backend/app/workspace_caps.py", sym: "silent_conflicts, fund_conflicts, context_role_conflicts, voting_thesis, check", node: "D_PLACE" },
-    { resp: "Workbench routes on this path", mod: "backend/app/routers/workbench.py", sym: "produce_terms, edit_terms, recommend_tiers_endpoint, start_draft_chain, promote, start_member_load, _plan_lane, ratify_fact, set_business_type, read_scored", node: "MEMBER_LOAD" },
+    { resp: "Workbench routes on this path", mod: "backend/app/routers/workbench.py", sym: "start_member_load, _plan_lane, ratify_fact, read_scored", node: "MEMBER_LOAD" },
     { resp: "Gardener", mod: "backend/pipeline/gardener.py", sym: "run_gardener, _upsert_inbox_entrant", node: "GARDENER" }
   ],
   doc: {
     title: "Discovery to basket flowchart",
     lead: [
       "How a thesis becomes a placed basket in Build Studio, traced from the code: the Blueprint and the commit that create a card and its term set, the discovery job (`run_multinet_discovery`) with its five nets, entity resolution, tiers and the model's screen, how a name lands in the Inbox and in which state, the per-name reads, and triage through every candidate state into the basket. It ends where a basket add starts the member load, which the `onboarding` chart draws. Read this companion beside the interactive chart, [discovery-to-basket.html](./discovery-to-basket.html); the owning docs are `docs/BUILD_STUDIO.md` and `docs/DISCOVERY.md`.",
-      "In one line: the nets only find, exact CIK or ticker binds, the matrix tiers every bound name without dropping it, the model may write a fit summary, an off-thesis flag, a proposed link and an unverified purity estimate and nothing else, every result lands `inbox` or `unresolved`, and only a person's action writes the basket (a transition, manual add, commit, link edit, spin-out, radar attach or Workbench save).",
+      "In one line: the nets only find, exact CIK or ticker binds, the matrix tiers every bound name without dropping it, the model may write a fit summary, an off-thesis flag, a proposed link and an unverified purity estimate and nothing else, every result lands `inbox` or `unresolved`, and only a person's action writes the basket (a transition, manual add, commit, link edit, spin-out or radar attach).",
       "Where a name leaves, it is counted (invariant 9), with the few exceptions listed in the limits: an EFTS filer, SPAC match or fund-radar ticker with no `security_master` row, an attached ETF the net cannot read, a nameless holding and a corpus hit with no security id are skipped and counted on the run report; a typed anchor not in the master is named in the Blueprint's `cut_notes`. Every other name a net finds is kept as an `inbox` or `unresolved` row. The uncounted gaps left are in the limits below. The SEC sources underneath are [sec-efts.md](./sec-efts.md), [form-nport.md](./form-nport.md) and [daily-index.md](./daily-index.md)."
     ],
     dataColumn: "Stored field or output",
@@ -888,7 +850,7 @@ window.FLOWCHART_DATA = {
       "Unresolved holdings with one name and no ticker share one Inbox row even when their CUSIPs differ (the Inbox keys an unbound row on ticker and name); every weight is kept on the row with its CUSIP and ISIN.",
       "A later run never re-binds an `unresolved` row: once the company binds, it gets a second row and the unresolved one stays. A manual add of it does the same.",
       "The corpus net builds one query per link, the three fixed silent links included, and never adds the card-wide terms to a query when the card has links.",
-      "The job reads `thesis_term` when the card has any rows; terms written through the legacy Workbench term routes reach `term_set` only and are then not searched by Build Studio.",
+      "The job reads `thesis_term` when the card has any rows; a card whose terms are only in `term_set` (written before `thesis_term` existed) is searched on `term_set`.",
       "The Inbox recomputes each row's sub-tier on read without the corpus sections, from the sample filings' forms, so it can differ from the stored `triage_tier` the counts use.",
       "An `unresolved` row can never be accepted, excluded or deleted; it stays in the Inbox's unresolved count.",
       "A failed job keeps nothing: what the other nets found in that run is lost with the rollback."

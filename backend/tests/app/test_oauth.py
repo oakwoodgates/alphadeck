@@ -45,6 +45,7 @@ from tests.agent_tools.test_hosted import _session_call  # noqa: E402
 from tests.agent_tools.test_server import TOOLS  # noqa: E402
 from tests.app.test_auth_gate import OPEN, _fill, _operations  # noqa: E402
 from tests.auth_fixtures import sign_out  # noqa: E402
+from tests.cards import save_card_for  # noqa: E402
 from tests.workspaces import new_workspace  # noqa: E402
 from workbench import ingest_jobs  # noqa: E402
 
@@ -291,19 +292,17 @@ def ow(db, pinned_today, monkeypatch):
     rest = TestClient(app, base_url="https://testserver", raise_server_exceptions=False)
     for key, label in (("a", "Thesis 01"), ("b", "Thesis 02")):
         name = f"{label} {uuid.uuid4().hex[:8]}"
-        r = rest.post(
-            "/workbench/theses",
-            headers={"authorization": f"Bearer {pats[key]}"},
-            json={
-                "id": None,
+        tid = save_card_for(
+            db,
+            rest,
+            {
                 "name": name,
                 "narrative": f"{name}: a synthetic narrative for the OAuth suite",
                 "basket": [{"ticker": "TK01", "role": "the name", "security_id": str(sid)}],
-                "segments": [],
             },
+            headers={"authorization": f"Bearer {pats[key]}"},
         )
-        assert r.status_code == 200, r.text
-        cards[key] = {"id": r.json()["id"], "name": name}
+        cards[key] = {"id": str(tid), "name": name}
     db.commit()
 
     @contextmanager
@@ -717,7 +716,7 @@ def test_a_read_token_is_refused_on_every_non_get_operation(ow):
             wrong.append(f"{method} {path} -> {r.status_code}")
     assert n > 50
     assert wrong == []
-    assert ow.api("POST", "/workbench/theses", token, json={}).status_code == 403
+    assert ow.api("POST", "/build/commit-blueprint", token, json={}).status_code == 403
     assert ow.api("DELETE", f"/account/tokens/{uuid.uuid4()}", token).status_code == 403
     # the reads answer as A, and the account is not the app's to read either
     assert [c["id"] for c in ow.api("GET", "/theses", token).json()] == [ow.cards["a"]["id"]]

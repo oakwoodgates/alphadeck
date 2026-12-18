@@ -1,7 +1,7 @@
 """Degraded discovery runs for the steward's issue log (``db/ops_issue.py``, area ``discovery``).
 
-When a chain draft's or Build Studio discovery's final state is stored, the caller hands its run
-report here; a run with any gap (``chain_draft_gaps``, ``build_studio_gaps``) is one report. A
+When a Build Studio discovery run's final state is stored, the caller hands its run report here;
+a run with any gap (``build_studio_gaps``) is one report. A
 name dropped for having no master row is not a gap: it rides the run report only. Privacy
 (invariant #12): the message holds integers and fixed words only, never a name, term or ticker.
 Never raises."""
@@ -16,9 +16,8 @@ from db import ops_issue
 
 _log = logging.getLogger("alphadeck.discovery")
 
-CHAIN_DRAFT = "chain draft"
 BUILD_STUDIO = "Build Studio discovery"
-RUNS = frozenset({CHAIN_DRAFT, BUILD_STUDIO})
+RUNS = frozenset({BUILD_STUDIO})
 
 _SWEEP_GAPS = {
     "truncated": "tail sweep cut off",
@@ -61,27 +60,6 @@ def _common(capped: Any, sweep: Any) -> list[str]:
     return parts
 
 
-def chain_draft_gaps(report: Any) -> list[str]:
-    """The gaps of a chain draft's ``DraftReportOut`` as count phrases (empty for a clean run)."""
-    if report is None:
-        return []
-    cov = getattr(report, "coverage", None)
-    parts = _pages(
-        getattr(cov, "pages_ok", 0),
-        getattr(cov, "pages_attempted", 0),
-        getattr(cov, "failed_terms", None),
-    )
-    parts += _common(getattr(report, "capped_terms", None), getattr(report, "tail_sweep", None))
-    needed, filled = _n(getattr(report, "narration_needed", 0)), _n(
-        getattr(report, "narration_filled", 0)
-    )
-    if needed > filled:
-        parts.append(f"thesis-fit lines {filled} of {needed} (a model batch failed or was cut off)")
-    if getattr(report, "organize_truncated", False):
-        parts.append("organize call cut off")
-    return parts
-
-
 def build_studio_gaps(report: Any) -> list[str]:
     """The gaps of a Build Studio ``MultiNetRunReport`` as count phrases (empty for a clean run)."""
     if report is None:
@@ -119,13 +97,12 @@ def build_studio_gaps(report: Any) -> list[str]:
 
 
 def report_degraded(run: str, user_id: UUID | None, report: Any) -> None:
-    """One report for a run whose stored ``report`` (a chain draft's ``DraftReportOut`` or a Build Studio
-    ``MultiNetRunReport``, by ``run``) has any gap; nothing for a clean run. The gaps are read INSIDE the guard,
+    """One report for a run whose stored ``report`` (a Build Studio ``MultiNetRunReport``) has any gap; nothing for a clean run. The gaps are read INSIDE the guard,
     so a fault reading them costs the run nothing. Never raises."""
     try:
         if run not in RUNS:
             return
-        gaps = chain_draft_gaps(report) if run == CHAIN_DRAFT else build_studio_gaps(report)
+        gaps = build_studio_gaps(report)
         if not gaps:
             return
         ops_issue.report(
@@ -154,10 +131,8 @@ def report_failed(run: str, user_id: UUID | None, exc: BaseException) -> None:
 
 __all__ = [
     "BUILD_STUDIO",
-    "CHAIN_DRAFT",
     "RUNS",
     "build_studio_gaps",
-    "chain_draft_gaps",
     "report_degraded",
     "report_failed",
 ]

@@ -22,6 +22,7 @@ from typing import Any
 import pytest
 
 from app import deps
+from app.llm_routing import seam_client
 from domain.settings import get_settings
 from llm.blueprint import BLUEPRINT_TOOL, FILING_GROUND_TOOL, draft_blueprint
 from llm.chain_decomposition import DECOMPOSE_TOOL, NARRATE_TOOL, research_tail_sweep
@@ -29,7 +30,6 @@ from llm.flag_explanation import EXPLAIN_TOOL
 from llm.keyword_gen import KEYWORD_TOOL
 from llm.prompt_loader import load_prompt
 from llm.purity_estimate import PURITY_TOOL
-from llm.tier_recommendation import TIER_REC_TOOL
 
 GOLDEN = Path(__file__).resolve().parents[1] / "fixtures" / "llm" / "provider_payloads.json"
 
@@ -110,14 +110,20 @@ def _structured(factory: Any, tool: Any) -> Any:
 
 
 # (case name, env overrides, the call). Every tool constant in backend/llm, each on the seam that sends it.
+
+
+def _keyword_client() -> Any:
+    """The keyword seam's client (no route serves it; ``llm.qualify`` reaches it)."""
+    return seam_client("keyword")
+
+
 _STRUCTURED_CASES = [
     ("flag/explain", deps.get_llm_client, EXPLAIN_TOOL),
     ("decompose/organize", deps.get_decompose_client, DECOMPOSE_TOOL),
     ("decompose/narrate", deps.get_decompose_client, NARRATE_TOOL),
     ("decompose/blueprint", deps.get_decompose_client, BLUEPRINT_TOOL),
     ("decompose/filing_ground", deps.get_decompose_client, FILING_GROUND_TOOL),
-    ("keyword/keywords", deps.get_keyword_client, KEYWORD_TOOL),
-    ("tier_rec/tiers", deps.get_tier_rec_client, TIER_REC_TOOL),
+    ("keyword/keywords", _keyword_client, KEYWORD_TOOL),
     ("purity/estimate", deps.get_purity_client, PURITY_TOOL),
 ]
 

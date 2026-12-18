@@ -91,40 +91,7 @@ def get_platform_sec_client() -> EdgarClient:
     return EdgarClient(allow_live=True, cache_ttl_s=RECURRING_CACHE_TTL_S)
 
 
-def get_keyword_client() -> LLMClient:
-    """The live LLM client for the thesis-to-keyword generator, on its own dials
-    (``llm_keyword_*``). Overridden in tests with a fake; fail-open (no ``ANTHROPIC_API_KEY``: no
-    keywords)."""
-    return seam_client("keyword")
-
-
-def get_tier_rec_client() -> LLMClient:
-    """The live LLM client for the tier recommender (invariant 10), on its own dials
-    (``llm_tier_rec_*``). Overridden in tests with a fake; fail-open (no ``ANTHROPIC_API_KEY``: no
-    recommendation)."""
-    return seam_client("tier_rec")
-
-
 def get_purity_client() -> LLMClient:
     """The live LLM client for the purity-estimate drafter, on its own dials (``llm_purity_*``).
     Overridden in tests with a fake; fail-open (no ``ANTHROPIC_API_KEY``: no proposed value)."""
     return seam_client("purity")
-
-
-def body_at_most(max_bytes: int, what: str):  # noqa: ANN201 — returns a FastAPI dependency
-    """A route dependency: refuse (413) a request whose body is larger than ``max_bytes``. Reads the size cheaply,
-    never re-serializing anything: the declared ``Content-Length`` first, then the length of the raw body bytes the
-    framework already holds (``Request.body()`` is cached, so this is no second copy)."""
-
-    async def _check(request: Request) -> None:
-        declared = request.headers.get("content-length", "")
-        too_large = declared.isdigit() and int(declared) > max_bytes
-        if not too_large:
-            too_large = len(await request.body()) > max_bytes
-        if too_large:
-            raise HTTPException(
-                status_code=413,
-                detail=f"The {what} is larger than {max_bytes // (1024 * 1024)} MB, so it was not saved.",
-            )
-
-    return _check

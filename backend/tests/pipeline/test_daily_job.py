@@ -1,8 +1,8 @@
 """The in-process SINGLE-SLOT daily-run job registry (no DB, no HTTP, no thread) — run jobs INLINE via
 the executor seam and assert the state machine: done carries the result, a fault is a VISIBLE failed
 message, the slot ALWAYS frees (a failed run never bricks the trigger), the single-slot 409 guard, and
-the reaper on the job's OWN TTLs (the drafter's 900s would kill a healthy ~65-min cold pass — the whole
-reason this registry exists apart from ``draft_jobs``)."""
+the reaper on the job's OWN TTLs (a discovery job's 900s would kill a healthy ~65-min cold pass — the
+reason this registry has its own)."""
 
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
 # Price data flowchart
 
-> **Verified against code, 2026-12-17.** The 51 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-18.** The 51 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How an end-of-day price bar gets into Alpha Deck and becomes readable by a detector, traced from the code. Bars come from Yahoo's chart API. Massive.com is not the bar source: it supplies the split reference, fills a session Yahoo left without a close near a split, and cross-checks tonight's closes. The nightly pass updates the split list before each company's price leg; the price leg then stores only settled session bars, on the split list's scale, as append-only versions. The chart ends where the bars are readable on the public clock; the `breakout-to-call` chart starts there.
 
@@ -23,10 +23,10 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 
 ## Path
 
-- **1. What starts a pull** (pipeline/daily.py · pipeline/onboarding.py · app/routers/workbench.py · pipeline/ingest_benchmarks.py)
+- **1. What starts a pull** (pipeline/daily.py · pipeline/onboarding.py · app/routers/workbench.py (`start_member_load`) · pipeline/ingest_benchmarks.py)
   - `T_JOIN` A New Name Joins a Basket: A basket write that adds companies starts their load: a few new names take the fast lane (a ...
   - `T_NIGHT` Nightly Pass: The one path that runs every step.
-  - `T_STEW` Steward Pull and Repair CLIs: The steward's price pull route (`POST /workbench/securities/{id}/ingest-prices`, one name a request, cache-first; no screen calls it since the Workbench ...
+  - `T_STEW` Steward Actions and Repair CLIs: The Admin Splits and Price feed repairs actions, and the operator's repair and backfill CLIs.
   - `T_BENCH` Benchmark Leg (SPY, IWM): Seeds the two benchmark master rows, pulls each tape from Yahoo (five years, forced re-pull) and runs its ...
 - **2. The split list, before the price leg** (pipeline/detect_splits.py · domain/splits.py · pipeline/split_history.py · app/routers/admin_splits.py)
   - `SHIST` Split History for a Joining Name: A live basket member with no `security_split_history` row (or an incomplete one with attempts left) gets the `backfill_splits` ...
@@ -41,7 +41,7 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
   - `FETCH` Yahoo Chart Pull: The live bar source is Yahoo's chart API (free, no key).
   - `DVEND` Vendor Served Bars?: A 404, a network fault, or a cache miss on a cache-only pass raises out of the price ...
   - `SETTLE` Settle Guard and No-Session Dates: A bar dated d is kept only once the clock reaches d at `price_settle_time` (18:00 market time); an ...
-  - `NOTICKER` No Ticker: A security with no listed ticker returns an empty receipt with no request and no error; the Workbench ...
+  - `NOTICKER` No Ticker: A security with no listed ticker returns an empty receipt with no request and no error.
   - `LINEAGE` Renames and Successors: The tape belongs to one `security_id`.
   - `VFAIL` Price Leg Error: The error rides the name's result and the run artifact; a newly failing name and leg pages once.
   - `WITHHELD` Unsettled Bar Withheld: A pull before the settle time (during the session, or after the close but before 18:00 market time) ...
@@ -92,9 +92,8 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 4. The Vendor Returns Nothing (404): `T_NIGHT [one request] -> SREF -> SDEC [agree] -> SLIST [splits in force] -> SYM -> FETCH -> DVEND [404 or error] -> VFAIL [edge still read] -> STALE [Price feed repairs] -> ADMIN -> ADMACT -> FLAGS`
 5. One Session Comes Back Without a Close: `T_NIGHT -> SLIST [splits in force] -> SYM -> FETCH -> DVEND [bars] -> SETTLE [settled session bars] -> DGAP [hole in scope] -> GFILL [joins the pull] -> NORM -> DOVER [write set] -> DGUARD [one scale] -> STORE [after the loop] -> MON -> ADMIN`
 6. A New Name Joins a Basket: `T_JOIN [onboarding batch] -> SHIST -> SDEC [agree] -> SLIST [splits in force] -> SYM -> FETCH -> DVEND [bars] -> SETTLE [settled session bars] -> DGAP [no hole] -> NORM -> DOVER [write set] -> DGUARD [one scale] -> STORE [tape edge] -> STALE`
-7. Steward Pulls an OTC Name: `T_STEW [Workbench pull] -> LINEAGE [which symbol] -> SYM -> FETCH -> DVEND [bars] -> SETTLE [settled session bars] -> DGAP [no hole] -> NORM -> DOVER [write set] -> DGUARD [one scale] -> STORE`
-8. The Vendor Flips Old Bars Back: `T_NIGHT -> SYM -> FETCH -> DVEND [bars] -> SETTLE [settled session bars] -> DGAP [no hole] -> NORM -> DOVER [revert] -> HOLD`
-9. A Split-Shaped Jump Nobody Listed: `FETCH -> DVEND [bars] -> SETTLE [settled session bars] -> DGAP [no hole] -> NORM -> DOVER [write set] -> DGUARD [one scale] -> STORE [versions] -> PUBCLK -> PIT [history view] -> VIEW -> HANDOFF -> MON -> ADMIN`
+7. The Vendor Flips Old Bars Back: `T_NIGHT -> SYM -> FETCH -> DVEND [bars] -> SETTLE [settled session bars] -> DGAP [no hole] -> NORM -> DOVER [revert] -> HOLD`
+8. A Split-Shaped Jump Nobody Listed: `FETCH -> DVEND [bars] -> SETTLE [settled session bars] -> DGAP [no hole] -> NORM -> DOVER [write set] -> DGUARD [one scale] -> STORE [versions] -> PUBCLK -> PIT [history view] -> VIEW -> HANDOFF -> MON -> ADMIN`
 
 ## Code
 
@@ -102,7 +101,7 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 |---|---|---|---|
 | Nightly wiring of the price steps | `backend/pipeline/daily.py` | `_run_daily_pass_locked, build_gap_source, run_daily` | `T_NIGHT` |
 | Per-company legs and the price leg's receipt | `backend/pipeline/ingest_thesis.py` | `ingest_thesis, _ingest_one, _tape_edge, print_split_lines, print_fill_line` | `T_NIGHT` |
-| Onboarding lanes | `backend/pipeline/onboarding.py, backend/app/routers/workbench.py` | `run_batch, _run_leg, _split_history_step, start_member_load, ingest_security_prices` | `T_JOIN` |
+| Onboarding lanes | `backend/pipeline/onboarding.py, backend/app/routers/workbench.py` | `run_batch, _run_leg, _split_history_step, start_member_load` | `T_JOIN` |
 | Benchmark tape | `backend/pipeline/ingest_benchmarks.py, backend/securities/benchmarks.py` | `ingest_benchmarks, plan_benchmark_bars, BENCHMARKS` | `T_BENCH` |
 | Split detection, matching and planning | `backend/pipeline/detect_splits.py, backfill_splits.py, split_history.py` | `SplitDetector, detect_security, plan_against, match_polygon, fill` | `SDEC` |
 | Split rules (pure) | `backend/domain/splits.py` | `decide, with_tape, decide_sec_only, applicable, pending, scale_after, on_view_scale` | `SDEC` |
@@ -122,7 +121,6 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 | The nightly pass (`python -m pipeline.daily`, `POST /admin/run-daily`) | The cron sidecar; the steward; the operator | The call-of-record lock; `require_super_admin` on the admin router (`backend/app/main.py`) |
 | The fast lane on a basket write (`start_member_load`) | Any signed-in user adding names to a card in their workspace | `require_user`; one `price_pull` allowance unit per name (a steward is exempt); the global ingest cap |
 | The staged onboarding job (`python -m pipeline.onboarding`) | The cron script's onboarding loop; the operator | Refuses inside the nightly window and while a pass holds the call-of-record lock |
-| `POST /workbench/securities/{security_id}/ingest-prices` | Steward | `require_super_admin` on the route |
 | `/admin/splits/...` (confirm, confirm-values, add, reject, revoke, restore, jump and unplaced dismissals) | Steward | `require_super_admin` on the router (`backend/app/main.py`); a version id per action (409 when stale) |
 | `/admin/price-feed/...` (adopt, set-symbol, acknowledge, limited-history, adopt-cik, link-predecessor, their undos) | Steward | `require_super_admin` on the router; append-only rows with exact undo |
 | `GET /admin/status` | Steward | `require_super_admin` |
@@ -146,12 +144,12 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 
 - Every stored bar except a filled hole comes from one free, unofficial, uncontracted vendor (Yahoo). Massive.com reads are fail-open and capped: one split-reference request a pass, at most `price_gap_fill_max_names` range reads a night for fills.
 - The nightly fill reaches only holes inside its window around a split (scope `split`); an older hole, or one with no split nearby, stays a hole until `pipeline.fill_price_gaps --since` or scope `all`.
-- The Workbench pull, the fast lane and the onboarding job run no split detection and no gap fill. A joining name's split list comes from the onboarding batch's split-history step or the next nightly.
+- The fast lane and the onboarding job run no split detection and no gap fill. A joining name's split list comes from the onboarding batch's split-history step or the next nightly.
 - A first night moves only splits of x3 or more. A smaller split depends on the vendor's own re-base being normalized; the split-basis monitor and `pipeline.repair_split_basis` catch a store left off scale.
 - Benchmarks skip the split list, the gap fill, the revert hold and the guard.
 - The session calendar lists NYSE closures for 2020 to 2028; outside that range any weekday counts as a session.
 - A Yahoo bar's date is the UTC date of its timestamp.
-- The Yahoo cache file name does not carry the range. The OTC resolver probes history with `fetch_eod`'s default one-year range into the same cache folder, so the Workbench pull that follows it (cache-first) can read that one-year file; the next nightly's forced two-year re-pull backfills the older dates as holes.
+- The Yahoo cache file name does not carry the range. The OTC resolver probes history with `fetch_eod`'s default one-year range into the same cache folder, so a cache-first pull that follows it can read that one-year file; the next nightly's forced two-year re-pull backfills the older dates as holes.
 
 ## Acceptance questions
 

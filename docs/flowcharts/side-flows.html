@@ -13,17 +13,17 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-18",
-    fingerprint: "c2707a8402319376",
+    fingerprint: "102a24db4a59ec47",
     files: {
-      "backend/app/main.py": "71d1f7965892",
+      "backend/app/main.py": "0228b2a7fc3e",
       "backend/app/routers/admin_company_list.py": "4151e8a4e768",
       "backend/app/routers/backtest.py": "ed20018f181a",
-      "backend/app/routers/build_studio.py": "4078d6ac08ea",
+      "backend/app/routers/build_studio.py": "3140ebaf291d",
       "backend/app/routers/dashboards/ticker_lookup.py": "507c326eee4e",
-      "backend/app/routers/fund_radar.py": "830a00e70088",
+      "backend/app/routers/fund_radar.py": "5c77c1eccdab",
       "backend/app/routers/playbooks.py": "1a2a18e2e606",
       "backend/app/routers/radar.py": "08781e8f02f1",
-      "backend/app/routers/workbench.py": "a8e5abd1647f",
+      "backend/app/routers/workbench.py": "30ab22b69505",
       "backend/app/workspace_caps.py": "8bd2e4d76bd9",
       "backend/backtest/artifact.py": "39db95e99c85",
       "backend/backtest/run.py": "e755113b36ae",
@@ -269,11 +269,11 @@ window.FLOWCHART_DATA = {
       id: "RA_FUND", stage: "S2", kind: "decision", x: 796, y: 558, w: 300, h: 88,
       kicker: "FUND ATTACH · WHO",
       title: "Plain User or Steward",
-      sub: "_listed_fund · resolve_etf",
+      sub: "_listed_fund · _resolve_fund",
       summary: "A plain user may attach only a fund already in the company list as a fund (404 otherwise); a steward's attach may create the master row. The fund lands on the ETFs link only.",
-      details: ["The promote's own rules check the whole basket: a fund outside ETFs is a 422."],
+      details: ["The fixed-link rules (`silent_conflicts`, `fund_conflicts`) check the whole basket: a fund outside ETFs is a 422."],
       invariants: ["#12 Two tenant scopes", "#11 Exact allowlist"],
-      code: ["backend/app/routers/fund_radar.py::_listed_fund", "backend/app/routers/workbench.py::resolve_etf"]
+      code: ["backend/app/routers/fund_radar.py::_listed_fund", "backend/app/routers/fund_radar.py::_resolve_fund"]
     },
     {
       id: "RA_WRITE", stage: "S2", kind: "store", x: 1152, y: 558, w: 300, h: 88,
