@@ -13,13 +13,13 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-19",
-    fingerprint: "6bbfcf7832e3aa4c",
+    fingerprint: "17e0f425194a711e",
     files: {
       "backend/app/allowance.py": "735240807424",
       "backend/app/routers/admin_platform_values.py": "f467993e9700",
       "backend/app/routers/admin_share_audit.py": "96939b6f8535",
       "backend/app/routers/admin_stale_companies.py": "8e30e1a25e4b",
-      "backend/app/routers/build_studio.py": "fe5b84262562",
+      "backend/app/routers/build_studio.py": "fafe32f7a87f",
       "backend/app/routers/platform_values.py": "b751cea61fdd",
       "backend/app/routers/value_flags.py": "686c0dabbf65",
       "backend/dashboards/market_cap.py": "bdcdd9b43d08",
@@ -56,7 +56,7 @@ window.FLOWCHART_DATA = {
       "backend/repositories/value_flag_repo.py": "968f855540b7",
       "backend/repositories/vendor_share_repo.py": "917672acbe76",
       "backend/signals/base.py": "34584d22536f",
-      "backend/workbench/scoring.py": "f904cb91fc3d",
+      "backend/workbench/scoring.py": "a5bc28ea1d8f",
     }
   },
   meta: {
@@ -612,7 +612,7 @@ window.FLOWCHART_DATA = {
     {
       id: "CAPSHOWN", stage: "S7", kind: "ui", x: 560, y: 3410, w: 380, h: 100,
       kicker: "THE APPROXIMATE MARKET CAP", title: "Dashboards, Peer Table, Scored Read, Queue", sub: "dashboards/market_cap.py · the steward queue's size sort",
-      summary: "The dashboards (Peer Table, Hot Board, Insider Tracker, Theme Leaderboard, Market Map) compute their cap with tier through `cap_cell`, the same `cap_of` rule, from the latest close and the Workbench count; the Market Map alone falls back to a recent 10-Q cover count (`pick_shares`) when there is no Workbench count. The steward queue's size column and company page read `live_caps`. The scored read's figure (the Cockpit, its name panel, the company drawer) and Build Studio's rows go through `cap_of` too, with the same data-flag blank: a withheld cap shows as withheld with its reason (`cap_words`), never a number. The scored figure keeps a flagged cap's number on the wire so the Cockpit's cap sort and Build Studio's Inbox sub-tier read what they read before. A tier is a slicing dimension only.",
+      summary: "The dashboards (Peer Table, Hot Board, Insider Tracker, Theme Leaderboard, Market Map) compute their cap with tier through `cap_cell`, the same `cap_of` rule, from the latest close and the Workbench count; the Market Map alone falls back to a recent 10-Q cover count (`pick_shares`) when there is no Workbench count. The steward queue's size column and company page read `live_caps`. The scored read's figure (the Cockpit, its name panel, the company drawer) and Build Studio's rows go through `cap_of` too, with the same data-flag blank: a withheld cap shows as withheld with its reason (`cap_words`), never a number. A withheld cap carries no number on the wire either: the Cockpit's cap sort puts it with the blank caps and Build Studio's Inbox sub-tier reads no cap. A tier is a slicing dimension only.",
       details: [
         "The tier is one of `domain/market_cap.py`'s five fixed bands (`cap_tier`): nano under $50M, micro from $50M, small from $300M, mid from $2B, large from $10B. Build Studio's Inbox 1b split ($25B, `LARGE_CAP_CONTEXT_USD`) is a triage rule, not a band."
       ],

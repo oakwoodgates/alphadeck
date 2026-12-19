@@ -38,9 +38,10 @@ With one input missing, market cap shows the other with a note naming the gap. A
 provenance entry carries the owner's gap key under `detail.gap` and its reason in words (`cap_words`;
 `scoring.market_cap_gap` reads it back). When the dashboards' data flags reach the company's price readings
 (`platform_values.market_cap.price_flag_reasons`, the dashboards' rule; a feed with no bar for `tape_stale_days` days is one),
-the cap is withheld as `flagged` on every screen, as the dashboards withhold it. The figure keeps that cap's `value`
-so the Cockpit's cap sort and Build Studio's Inbox sub-tier read what they read before; every screen shows
-"withheld" and the reason instead of the number (`frontend/src/workbench/CapText.tsx`). Every cap path reads the ADS ratio
+the cap is withheld as `flagged` on every screen, as the dashboards withhold it. A withheld cap carries no number:
+its `value` is null for every reader, so the Cockpit's cap sort puts it with the blank caps and Build Studio's Inbox
+sub-tier reads no cap. Its inputs and its gap stay in provenance, and every screen shows "withheld" and the reason
+(`frontend/src/workbench/CapText.tsx`). Every cap path reads the ADS ratio
 through `domain.ads.ads_divisor`: `unread`, a `known` row with no ratio above zero, a ratio change after the
 count's date that the split list does not carry as a live split, or a close before an ADR termination withholds
 it; a `known` ratio (a fraction allowed) divides the count; a terminated program counts 1:1;
@@ -117,8 +118,6 @@ note records what was backed out and why. No single pass is authoritative on a s
 
 - Market cap prices off the latest bar however old; a feed with no bar for `tape_stale_days` (5) days is flagged
   stopped, so the cap shows withheld with that reason.
-- A flagged cap's number is still on the wire (`value`) and still orders the Cockpit's cap column; an agent tool
-  that reads `value` without the gap entry sees it.
 
 ## Related
 

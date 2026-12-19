@@ -537,9 +537,10 @@ def test_score_thesis_applies_the_rule_only_to_the_listed_ids(db, security_id):
     assert scoring.score_thesis(pit, thesis)[0].runway.pips == 0  # the default: runway applies
 
 
-def test_a_price_flag_withholds_the_cap_on_screen_and_keeps_the_sort_value(db, security_id):
+def test_a_price_flag_withholds_the_cap_and_carries_no_number(db, security_id):
     """The owner's first rule: data flags on the price readings withhold the cap. ``market_cap_gap`` names it with
-    the flag's words; ``value`` keeps the cap so the Cockpit sort and the Inbox sub-tier read what they did.
+    the flag's words; ``value`` is None, so the Cockpit sort and the Inbox sub-tier read it as no cap. The inputs
+    stay in provenance.
     """
     _annual_shares(db, security_id, 10_000_000, None, None)
     _price(db, security_id, date(2026, 6, 20), 5.0)
@@ -548,10 +549,12 @@ def test_a_price_flag_withholds_the_cap_on_screen_and_keeps_the_sort_value(db, s
     cap = score_member(
         pit, _member(security_id), DEFAULT_CONFIG, price_flag="price feed stopped"
     ).market_cap
-    assert cap.value == 50_000_000
+    assert cap.value is None and cap.pips is None
+    assert [p.source for p in cap.provenance][-2:] == ["price", "computed"]
     gap = scoring.market_cap_gap(cap)
     assert gap == ("flagged", "The cap is withheld: price feed stopped.")
-    assert scoring.market_cap_gap(_mcap(db, security_id)) is None
+    unflagged = _mcap(db, security_id)
+    assert scoring.market_cap_gap(unflagged) is None and unflagged.value == 50_000_000
 
 
 def test_a_count_that_is_not_positive_is_withheld_not_zero(db, security_id):

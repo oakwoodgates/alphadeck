@@ -268,7 +268,7 @@ def _market_cap(
 ) -> ScoredFigure:
     """A figure, not a meter: the owner's cap (``platform_values.market_cap.cap_of``) read into provenance. A blank
     cap's last entry carries the owner's ``Gap`` under ``CAP_GAP_KEY`` with its words. ``flag`` (the price data
-    flags' reason) withholds the cap on screen but keeps ``value``: the Cockpit sort and the Inbox sub-tier read it.
+    flags' reason) withholds the cap: ``value`` is None, as for every withheld cap, so no reader sorts or tiers on it.
     """
     from platform_values.market_cap import cap_of, cap_words, workbench_shares
 
@@ -297,7 +297,7 @@ def _market_cap(
         # the owner's first rule: flagged price readings withhold the cap, whatever else is on file
         inputs = [p for p in (_shares_prov(sh) if sh is not None else None, price_prov) if p]
         flagged = _cap_why(PRICE_FLAGGED_REF, "flagged", cap_words("flagged", flag))
-        return ScoredFigure(value=cell.value, provenance=[*inputs, flagged])
+        return ScoredFigure(provenance=[*inputs, flagged])
     if cell.gap == "withheld":
         held = _cap_why(WITHHELD_SHARES_REF, "withheld", cap_words("withheld", None))
         return ScoredFigure(provenance=[p for p in (price_prov, held) if p is not None])

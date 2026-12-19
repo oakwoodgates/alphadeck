@@ -1552,7 +1552,7 @@ export function Cockpit({
                               <td className="met">
                                 {/* the owner's market cap (`platform_values.market_cap.cap_of`, via the scorer),
                                     bridged by security_id: "withheld" with the reason on hover when the owner
-                                    holds it back, "—" when an input is missing. The sort still reads the value. */}
+                                    holds it back, "—" when an input is missing. Either way the value is null: it sorts with the blanks. */}
                                 <FlagWrap flag={cellFlag(flagsFor(r.member.security_id), "mktcap")}>
                                   <CapText
                                     value={r.scored?.market_cap.value}
