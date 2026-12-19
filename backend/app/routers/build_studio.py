@@ -927,7 +927,15 @@ def _enrich_candidates(
     shares_map, shares_withheld = _batch_shares_read(conn, all_sids, asof)
     # the dashboards' price-reaching data flags: they withhold a cap on screen (``platform_values.market_cap``)
     known_at, clock = serve_view(asof)
-    flag_for = price_flag_reasons(conn, all_sids, asof, known_at=known_at, clock=clock)
+    # a scored member's cap carries its own verdict; only the other rows need the flags read
+    scored_sids = set(scored_by_sid or {})
+    flag_for = price_flag_reasons(
+        conn,
+        [sid for sid in all_sids if sid not in scored_sids],
+        asof,
+        known_at=known_at,
+        clock=clock,
+    )
     cash_map = _batch_cash_burn(conn, all_sids, asof)
     purity_map = _batch_confirmed_purity(conn, workspace, all_sids, asof)
     other_cards_map = _batch_other_cards(conn, workspace, thesis.id, all_sids)

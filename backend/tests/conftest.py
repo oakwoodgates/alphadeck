@@ -186,6 +186,9 @@ def db(_migrated):
     # the steward queue's per-company caps (keyed by company and market day): the truncate above resets the change
     # log their stamps read, so a cell from an earlier test is never served
     cap_cache.CACHE.clear()
+    from platform_values import market_cap
+
+    market_cap.FLAG_CACHE.clear()  # the price-flag reasons, keyed the same way
     try:
         yield conn
     finally:
