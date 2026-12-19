@@ -259,7 +259,7 @@ window.FLOWCHART_DATA = {
       kicker: "DECISION · FAULT ISOLATION", title: "Fetch or Parse Exception?", sub: "One filing's error never fails the leg",
       summary: "Catches any HTTP, cache, or XML/SGML parse error inside `_fetch_identity` so one bad document never aborts the security's leg or silently drops the filing.",
       details: [
-        "On error -> sets `identity = None`, stores the row anyway with NULL filer, and counts it loudly.",
+        "On error -> sets `identity = None`, stores the row anyway with NULL filer, and reports a `SCHEDULE13_IDENTITY` skip (a loss).",
         "On success -> passes resolved `{filer_cik, filer_name, pct_owned, subject_cik}` to the ingest screens."
       ],
       invariants: ["#9 Recall is sacred"],
@@ -271,7 +271,8 @@ window.FLOWCHART_DATA = {
       summary: "Keeps the filing with NULL filer fields instead of dropping it, increments `identity_skipped`, and records a `SCHEDULE13_IDENTITY` skip.",
       details: [
         "A new accession is appended with NULL filer; an accession already stored with NULL filer matches its stored surface and appends nothing, but the failed read is still counted.",
-        "Reported to the name's skip tally (`skips/tally.py`); the leg prints nothing, and the nightly pass prints a line only for a filing not skipped on the pass before.",
+        "Reported to the name's skip tally (`skips/tally.py`); the leg prints nothing, and the nightly pass prints a line only for a filing not skipped on the last live pass.",
+        "A loss on Admin's Skipped filings card (Issues tab): loud while new, and one line in Nightly issues while new ones exist; it leaves the list once a pass reads the filer.",
         "Because `prior.filer_cik` and `prior.filer_name` remain NULL, future passes automatically retry `_fetch_identity` and append a new version when it resolves."
       ],
       invariants: ["#9 Recall is sacred"],
@@ -297,7 +298,7 @@ window.FLOWCHART_DATA = {
       summary: "Discards the filing from this security's tape because the feed owner is the FILER of a stake in someone else, not the subject company.",
       details: [
         "Increments `subject_skipped` and reports the filing to the name's skip tally with the subject's CIK.",
-        "A correct skip: quiet on Admin's Skipped filings card, and printed by the nightly pass only when new."
+        "A correct skip: listed under a quiet heading on Admin's Skipped filings card, never in Nightly issues, and printed by the nightly pass only when new."
       ],
       invariants: ["#6 Explainability"],
       code: ["backend/ingest/edgar/schedule13.py::ingest_schedule13", "backend/skips/tally.py::SkipReporter"]
@@ -421,7 +422,7 @@ window.FLOWCHART_DATA = {
       kicker: "DECISION · HOLDER SCREEN", title: "Outside Activist or Control / Insider?", sub: "13D originals: pct >= control_pct OR Form 4 officer/dir",
       summary: "Evaluates 13D originals (grouped by accession) on two tests only: a stake at or above `activist_control_pct` (a parent or controlling holder), or a filer who is an officer or director on the subject's own Form 4s (a CEO, say). A founder or sponsor that passes neither test is not screened and can fire.",
       details: [
-        "Gated by `CallConfig.activist_affiliate_screen` (when OFF, returns `{}` with zero Form 4 reads).",
+        "Gated by `CallConfig.activist_affiliate_screen`, on in the default config (when OFF, returns `{}` with zero Form 4 reads).",
         "Control holder (checked first; wins when both hold): any row of the same accession reports `pct_owned >= activist_control_pct`.",
         "Insider: any filer's `filer_cik` matches a Form 4 `rpt_owner_cik` whose `insider_role` matches `activist_insider_role_keywords` dated no earlier than `activist_insider_lookback_days` before the 13D (or later, once public).",
         "A bare `'10% owner'` role does NOT match and keeps firing. NULL-safe (#9): missing pct or unresolved CIK never screens."
@@ -455,7 +456,7 @@ window.FLOWCHART_DATA = {
     {
       id: "EXIT", stage: "S4", kind: "decision", x: 550, y: 2330, w: 380, h: 74,
       kicker: "DECISION · EXIT TERMINATION", title: "Has Holder Exited (< 5%)?", sub: "If activist_exit_terminates: later same-filer 13D/A < 5%",
-      summary: "When `CallConfig.activist_exit_terminates` is ON, checks each eligible original for a subsequent sell-down below 5% by the SAME resolved filer.",
+      summary: "When `CallConfig.activist_exit_terminates` is ON (the default config), checks each eligible original for a subsequent sell-down below 5% by the SAME resolved filer.",
       details: [
         "Requires: a 13D/A with `valid_from > original.valid_from` (and `<= asof`), matching non-empty normalized `filer_cik`, and PRESENT `pct_owned < 5.0`.",
         "NULL-safe (#9): unparsed pct or unresolved anchor CIK never asserts exit; another activist's `/A` never terminates this holder.",
@@ -726,7 +727,7 @@ window.FLOWCHART_DATA = {
     title: "Schedule 13D and 13G processing flowchart",
     lead: [
       "End-to-end processing of SEC beneficial ownership schedules (`SC 13D`, `SC 13D/A`, `SCHEDULE 13D`, `SCHEDULE 13D/A`, `SC 13G`, `SC 13G/A`, `SCHEDULE 13G`, `SCHEDULE 13G/A`) from submissions enumeration through `fact_activist_stake` storage, `activist_stake` detection, call composition, and UI overlays. The machine runs the ingest leg on the nightly pass, cold-name onboarding, and fast-lane promote; the operator runs repair and predecessor backfill CLIs; users see results through calls, filings dashboards, Ticker Lookup, and the Scoreboard drawer. Read this companion alongside the interactive visual flowchart in [schedule-13d-13g.html](./schedule-13d-13g.html) and the owning docs (`docs/FILINGS.md`, `docs/DETECTORS.md`, `docs/DATA_SOURCES.md`).",
-      "Where this filing reaches a call: only a live, unscreened 13D-family original, read point in time by `signals/activist_stake.py`, becomes a Key-1 conviction; its CORE grade and its liveness (`exit_by`) enter the call assembler. 13G rows and 13D/A amendments change a call only through that detector: a 13G enriches the label, a same-filer 13D/A under 5% ends the fire, and with `activist_affiliate_screen` on, a controlling stake or the filer's officer or director role on the Form 4 tape screens an original out (labeled and shown, never fired). Everything else is display only: the filings dashboards, Ticker Lookup and the episode drawers show every stored row, and none of them feeds a call.",
+      "Where this filing reaches a call: only a live, unscreened 13D-family original, read point in time by `signals/activist_stake.py`, becomes a Key-1 conviction; its CORE grade and its liveness (`exit_by`) enter the call assembler. 13G rows and 13D/A amendments change a call only through that detector: a 13G enriches the label, a same-filer 13D/A under 5% ends the fire (with `activist_exit_terminates` on), and with `activist_affiliate_screen` on, a controlling stake or the filer's officer or director role on the Form 4 tape screens an original out (labeled and shown, never fired). Everything else is display only: the filings dashboards, Ticker Lookup and the episode drawers show every stored row, and none of them feeds a call.",
       "Neighboring steps live in other charts: the submissions index and its cache in [submissions-json.md](./submissions-json.md); the Form 4 tape the holder screen reads in [form-4-and-4a.md](./form-4-and-4a.md); the shared acceptance helper (`filing_acceptance`) and the 8-K tape in [form-8k.md](./form-8k.md). The call assembler has no chart: `docs/CALL_LOGIC.md` owns it."
     ],
     dataColumn: "Stored column (`fact_activist_stake`)",
@@ -784,7 +785,9 @@ window.FLOWCHART_DATA = {
       "The outbound screen checks 13D-family filings only: a structured-era 13G that a member files about another company is stored on the member's own tape and shows in its filings rows as a stake about it. It never fires, and `_is_misattributed` keeps a self-filed one out of the switch.",
       "A filer whose Form 4 rows were collapsed under a co-reporter (`domain/insider_joint_reports.py`) has no Form 4 row under its own CIK for the insider half of `holder_screen`.",
       "Standard backtest mirrors exported with `identity=False` return `None` from `ReplayPointInTimeData.security_cik()`, disabling the self-filed half of `_is_misattributed` while keeping the sub-5% half (edition mirrors pass `identity=True` for full parity).",
-      "A malformed `filed` string passes `filed_on_or_after` (invariant #9) and then fails `date.fromisoformat` inside `ingest_schedule13`, rolling back the leg into `leg_errors` rather than skipping only that row."
+      "A malformed `filed` string passes `filed_on_or_after` (invariant #9) and then fails `date.fromisoformat` inside `ingest_schedule13`, rolling back the leg into `leg_errors` rather than skipping only that row.",
+      "An outbound 13D whose first identity read failed is stored on the member's tape with NULL filer, pct and subject. When a later read resolves it as outbound, the leg skips it (`SCHEDULE13_OUTBOUND`) and appends nothing, so the NULL-filer row stays; nothing screens it, so it can fire on the member for its liveness.",
+      "A row reused from the tape (filer already stored) returns no `subject_cik`, so an outbound 13D stored before the outbound screen existed is never re-checked."
     ],
     questions: [
       "A holder's 13D states an event date of the 1st, and EDGAR accepts it on the 10th. Which date does the platform count it from?",

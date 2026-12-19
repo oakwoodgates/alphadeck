@@ -237,10 +237,13 @@ window.FLOWCHART_DATA = {
     {
       id: "SKIP_F4", stage: "S1", kind: "skip", x: 1318, y: 358, w: 204, h: 76,
       kicker: "SKIPPED (REPORTED TO THE TALLY)", title: "Skip Filing (Reported)", sub: "other_issuer / unparseable",
-      summary: "Reports the filing to the name's skip tally (`FORM4_OTHER_ISSUER` or `FORM4_UNPARSEABLE`, with its form and filed date) and stores nothing. The leg prints nothing; the nightly pass prints only the new ones and lists every one on Admin's Skipped filings card.",
+      summary: "Reports the filing to the name's skip tally (`FORM4_OTHER_ISSUER` or `FORM4_UNPARSEABLE`, with its form and filed date) and stores nothing. The leg prints no skip line; the nightly pass prints a line for each filing the last live pass did not skip, then one count per kind, and lists every one on Admin's Skipped filings card.",
       details: [
         "Never marked seen, so every walk retries it (a pre-XML-era text filing, a fetch that still fails). `parse_form4` reads the whole document before any insert, so a skipped filing leaves no partial rows.",
-        "An unparseable filing is a loss (loud on Admin when new); a filing about another issuer is a correct skip (quiet), recorded with that issuer's CIK."
+        "The tally is kept only if the leg commits, and rides the run artifact (counts per kind, one compact row per filing); there is no skip table. The card shows the newest pass's skips, not a running total.",
+        "The 4/A leg reports the same two kinds with form `4/A` (`ingest_amendments`).",
+        "An unparseable filing is a loss: loud on the card when new, and a line in Admin's Nightly issues while new ones exist. A filing about another issuer is a correct skip, listed under a quiet heading, recorded with that issuer's CIK.",
+        "The HELD lines for a held row (stage 2) still print from inside the leg."
       ],
       invariants: ["#6 Explainability", "#9 Recall is sacred"],
       code: ["backend/skips/tally.py::SkipReporter", "backend/pipeline/ingest_thesis.py::_form4_filer"]

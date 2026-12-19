@@ -727,9 +727,9 @@ window.FLOWCHART_DATA = {
       sub: "previous_stale_tapes · previous_name_errors · diff_skips",
       summary: "Prints the fundamentals and filing-index lines, then diffs tonight's stale feeds, failing (name, leg) pairs and skipped filings against earlier artifacts.",
       details: [
-        "Only what is new pages. Closed tapes and acknowledged rows never page as newly stale.",
+        "Of the stale feeds and failing pairs, only what is new pages; closed tapes and acknowledged rows never page as newly stale. Skipped filings never page.",
         "With no evaluated baseline yet, the current inventory pages once. A `--no-live` pass is recorded but never a baseline.",
-        "The skipped filings print here and only here: a line per new filing, then one quiet line per kind. The artifact keeps the counts and one compact row per filing for Admin's Skipped filings card."
+        "The skipped-filing diff is computed here, against the last evaluated live pass, and printed only by the CLI's report at the exit step: a line per filing that pass did not skip, then one quiet line per kind with its known and new counts. The artifact keeps the counts per kind and one compact row per filing for Admin's Skipped filings card (Issues tab); a new loss also adds a Nightly issues line."
       ],
       invariants: ["#7 Inverse loudness", "#9 Recall is sacred"],
       code: [
@@ -1145,7 +1145,7 @@ window.FLOWCHART_DATA = {
       kicker: "DECISION · EXIT CODE",
       title: "Report and Exit",
       sub: "main · _failed_to_record · _partial_night",
-      summary: "Prints the per-thesis report and the monitors' lines, then picks the exit code the sidecar reads.",
+      summary: "Prints the per-thesis report, the monitors' lines and the skipped-filing lines, then picks the exit code the sidecar reads.",
       details: [
         "1: theses existed and none recorded, not by request. 3: some recorded and some that should have did not, and the night is newly partial. 0 otherwise.",
         "A partial night whose missing theses were all missing the night before exits 0: a chronic gap already paged.",
@@ -1441,7 +1441,8 @@ window.FLOWCHART_DATA = {
       sub: "GET /admin/status · nightly_issues",
       summary: "What is true now about the nightly, derived on read from the finished live artifacts.",
       details: [
-        "Failed passenger legs and since when, late steps that never finished, theses whose fundamentals step raised, theses not evaluated, a bad `ALPHADECK_CRON_AT`, the last non-session no-op."
+        "Failed passenger legs and since when, late steps that never finished, theses whose fundamentals step raised, theses not evaluated, a bad `ALPHADECK_CRON_AT`, the last non-session no-op.",
+        "One line per loss kind of skipped filing with new filings on the newest evaluated live pass, linking to the Skipped filings card on the Issues tab (`skip_list.new_loss_lines`). It reads the newest such pass even when that is a catch-up that walked only some theses."
       ],
       invariants: ["#6 Explainability"],
       code: ["backend/pipeline/nightly_issues.py::passenger_issues", "backend/app/routers/admin.py::_nightly_reads"]
@@ -1746,7 +1747,7 @@ window.FLOWCHART_DATA = {
     { stage: "CLI", name: "Past as-of", cond: "`--asof` older than the last expected night, without `--catch-up`, `--late-ok` or `--no-live`", out: "Refused, exit 2", dial: "ALPHADECK_CRON_AT", node: "CLI" },
     { stage: "CLI", name: "Not a session", cond: "`why_not_a_session(asof)`, without `--no-live` or `--allow-non-session`", out: "The sidecar's shapes exit 4 (recorded for Admin); any other exit 2", dial: "The NYSE calendar (fixed)", node: "CLI" },
     { stage: "CLI", name: "Catch-up guard", cond: "`--catch-up` and a finished live pass for the as-of started at or after `RUN_AT` and recorded for some thesis", out: "No-op, exit 0 (checked again under the lock)", dial: "ALPHADECK_CRON_AT, the market zone", node: "GUARD" },
-    { stage: "CLI", name: "Partial-retry guard", cond: "`--retry-partial`: the newest live pass left no thesis missing", out: "No-op, exit 0; else only the missing theses run", dial: "None", node: "GUARD" },
+    { stage: "CLI", name: "Partial-retry guard", cond: "`--retry-partial`: the newest live pass left no thesis missing", out: "No-op, exit 0; else every thesis with no on-time call of record runs (the catch-up skip)", dial: "None", node: "GUARD" },
     { stage: "Lock", name: "Call-of-record lock", cond: "The advisory lock (ADK, 1) is free", out: "Run; held: exit 75, nothing written; database unreachable: crash page, exit 1", dial: "Fixed", node: "LOCK" },
     { stage: "Loop", name: "Catch-up skip", cond: "`--catch-up` and the thesis holds an on-time row for the night", out: "Skipped whole", dial: "None", node: "SKIP" },
     { stage: "Loop", name: "Recording gate", cond: "The ingest raised, every name errored, or `--no-live`", out: "Withheld, no call; else record (`ingest_fresh=false` when a name errored, was busy or is onboarding)", dial: "None", node: "GATE" },

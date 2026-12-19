@@ -169,7 +169,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 3. A renamed name the company-list refresh pinned verifies under the strict rule. What does the pass write, does it page, and how does the steward reverse it?
 4. A Form 4 row is held for an impossible transaction date. What does the user's card show until the steward acts, what can the steward click, and what does each click write?
 5. The self-audit's `splits_applied` check fails. How loud is it, where on Admin does it show, and when does it clear?
-6. Which two scans change stored data with no person's click, and what do they write?
+6. Of the scans after the per-thesis loop, the shell sweep included, which two change stored data with no person's click, and what do they write?
 
 ## Related
 
