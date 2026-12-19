@@ -1018,12 +1018,12 @@ def _enrich_candidates(
         adv_20d_note: str | None = pm.get("adv_20d_note") if pm else "no price on file"
 
         # Shares & market cap: the owner's cap (``cap_of``); a basket member's is the Workbench score's, so it
-        # matches the Cockpit. ``tier_cap`` keeps the cap a price flag withholds: the Inbox sub-tier reads it.
+        # matches the Cockpit. A withheld cap is None everywhere, the Inbox sub-tier included; its gap says why.
         sh_row = shares_map.get(sid) if sid is not None else None
         shares_val: float | None = float(sh_row["shares"]) if sh_row is not None else None
         cap_gap: tuple[str, str | None] | None
         if scored is not None:
-            tier_cap = scored.market_cap.value
+            stated_cap = scored.market_cap.value
             cap_gap = market_cap_gap(scored.market_cap)
         else:
             close = (
@@ -1037,7 +1037,7 @@ def _enrich_candidates(
                 shares={k: sh_row.get(k) for k in ads.SHARE_KEYS} if sh_row is not None else None,
                 splits=tuple(pm.get("splits") or ()),
             )
-            tier_cap = cell.value
+            stated_cap = cell.value
             flag = flag_for.get(sid) if sid is not None else None
             if flag is not None and (sh_row is not None or close is not None):
                 cap_gap = ("flagged", cap_words("flagged", flag))
@@ -1045,7 +1045,7 @@ def _enrich_candidates(
                 cap_gap = (cell.gap, cap_words(cell.gap, cell.note))
             else:
                 cap_gap = None
-        market_cap_usd = tier_cap if cap_gap is None else None
+        market_cap_usd = stated_cap if cap_gap is None else None
         band = cap_tier(market_cap_usd)
 
         # Cash / burn / runway
@@ -1153,7 +1153,7 @@ def _enrich_candidates(
                     asof=asof,
                     listing_status=listing_status_val,
                     ticker=(ticker_val or ""),
-                    market_cap_usd=tier_cap,
+                    market_cap_usd=market_cap_usd,
                     off_thesis=c.off_thesis,
                     company_name=company_name_val,
                 )

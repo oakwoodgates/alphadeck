@@ -100,7 +100,7 @@ export function capGap(gap: string | null | undefined, note: string | null | und
 }
 
 /** The `CapGap` of a scored market-cap figure: its why-no-figure entry carries the gap under `detail.gap`. A
- *  flagged cap keeps its `value` on the wire for the sort, so a screen reads this before the value. */
+ *  withheld cap's `value` is null, so the sort puts it with the blank caps; a screen reads this before the value. */
 export function scoredCapGap(figure: ScoredFigureOut | null | undefined): CapGap | null {
   for (const p of figure?.provenance ?? []) {
     const gap = p.detail?.gap;

@@ -13,9 +13,9 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-19",
-    fingerprint: "93d854438c8d330c",
+    fingerprint: "5adca663d12f60fe",
     files: {
-      "backend/app/routers/build_studio.py": "fe5b84262562",
+      "backend/app/routers/build_studio.py": "fafe32f7a87f",
       "backend/app/routers/fund_radar.py": "5c77c1eccdab",
       "backend/app/routers/radar.py": "08781e8f02f1",
       "backend/app/routers/workbench.py": "5796efea1e25",
@@ -465,7 +465,7 @@ window.FLOWCHART_DATA = {
       details: [
         "The Inbox row's `grounded` is wider than the run's `evidence_json.grounded`: it is also true when the row holds a fit summary or `off_thesis` from any earlier run.",
         "Market cap comes from the member's score, else the owner's rule (`platform_values.market_cap.cap_of`) on the latest close; a data flag on the price readings (`platform_values.market_cap.price_flag_reasons`, the dashboards' rule) withholds it. A withheld or unknown cap shows its gap and reason instead of a number, and no band; the band beside a stated cap is one of `domain/market_cap.py`'s five (nano under $50M, micro, small from $300M, mid from $2B, large from $10B).",
-        "The sub-tier's large-cap split (1b, $25B or more) is a triage rule, not the large band. It reads the cap a price flag withholds, so a flagged cap still sorts a candidate as it did before; with no cap at all a core name is 1a. Because the job never writes 1b and the counts come from the stored `triage_tier`, a 1b shown on a row is not in any count.",
+        "The sub-tier's large-cap split (1b, $25B or more) is a triage rule, not the large band. It reads only a stated cap: a withheld cap (a price flag among the reasons) carries no number, so, as with no cap at all, a core name is 1a. Because the job never writes 1b and the counts come from the stored `triage_tier`, a 1b shown on a row is not in any count.",
         "The 20-day dollar volume is display only: no tier, sort or count reads it."
       ],
       invariants: ["#6 Explainability", "#12 Two tenant scopes"],

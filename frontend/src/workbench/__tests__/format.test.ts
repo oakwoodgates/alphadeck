@@ -137,12 +137,14 @@ describe("a cap the owner withholds (platform_values.market_cap)", () => {
     url: null,
     detail: { gap: "flagged", note: "The cap is withheld: price feed stopped." },
   };
-  it("reads the gap and its words from the figure, and never shows the number it keeps for the sort", () => {
-    const fig = { pips: null, value: 50_000_000, provenance: [flagged] };
+  it("reads the gap and its words from the figure; a withheld cap carries no number", () => {
+    const fig = { pips: null, value: null, provenance: [flagged] };
     const gap = scoredCapGap(fig);
     expect(gap).toEqual({ gap: "flagged", note: "The cap is withheld: price feed stopped.", withheld: true });
     expect(capText(fig.value, gap)).toBe("withheld");
     expect(meterValueLabel("market cap", fig)).toBe("cap withheld");
+    // the gap decides, so a number beside it would still not show
+    expect(capText(50_000_000, gap)).toBe("withheld");
   });
   it("tells a missing input (unknown) from a held-back number (withheld)", () => {
     expect(capGap("no_price", "No price bars")?.withheld).toBe(false);

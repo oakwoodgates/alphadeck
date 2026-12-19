@@ -103,3 +103,69 @@ def test_the_20_day_dollar_volume_is_the_volume_regime_member_s(db, security_id)
     db.commit()
     read = build_studio._batch_price_and_adv(db, [security_id], asof)[security_id]
     assert read["adv_20d_usd"] == 10_000.0 and read["adv_20d_note"] is None
+
+
+def _inbox_row(db, security_id, monkeypatch, flag: str | None):
+    """One Inbox candidate with a $50B cap on file, read through ``_enrich_candidates`` with ``flag`` as its price
+    data flags' reason (``price_flag_reasons`` stubbed: the flag rules are tested where they live).
+    """
+    import uuid
+    from datetime import datetime, timedelta, timezone
+
+    from db.session import DEFAULT_TENANT_ID
+    from domain.market_time import market_today
+    from domain.thesis import Thesis
+    from ingest.shares import ingest_shares_outstanding
+    from repositories.candidate_repo import ThesisCandidate
+
+    asof = market_today()  # today: the live (record-clock) Inbox read
+    ingest_shares_outstanding(
+        db,
+        security_id,
+        shares=10_000_000_000,
+        source="annual-cover",
+        source_ref="https://sec.gov/10k",
+        event_date=date(2025, 12, 31),
+        ratified_by="operator",
+    )
+    _bar(db, security_id, asof - timedelta(days=3), 5.0, 1_000_000.0)
+    db.commit()
+    flags = {security_id: flag} if flag is not None else {}
+    monkeypatch.setattr(build_studio, "price_flag_reasons", lambda *a, **k: dict(flags))
+    thesis = Thesis(id=uuid.uuid4(), tenant_id=DEFAULT_TENANT_ID, name="t", narrative="n")
+    now = datetime.now(timezone.utc)
+    cand = ThesisCandidate(
+        id=uuid.uuid4(),
+        tenant_id=DEFAULT_TENANT_ID,
+        thesis_id=thesis.id,
+        security_id=security_id,
+        ticker="DEVCO",
+        company_name="Devco",
+        state="inbox",
+        triage_tier=1,
+        discovery_sources=["efts"],
+        matched_terms=["widget"],
+        operating_hits=4,
+        latest_filing_date=asof - timedelta(days=5),
+        evidence_json={"matched_signal_terms": ["widget"], "grounded": True},
+        fit_summary="makes widgets",
+        first_seen_at=now,
+        updated_at=now,
+    )
+    (row,) = build_studio._enrich_candidates(db, thesis, [cand], asof=asof)
+    return row
+
+
+def test_a_stated_large_cap_sits_in_1b(db, security_id, monkeypatch):
+    row = _inbox_row(db, security_id, monkeypatch, None)
+    assert row.market_cap_usd == 50_000_000_000.0 and row.market_cap_gap is None
+    assert row.sub_tier == "1b"
+
+
+def test_a_cap_a_price_flag_withholds_is_no_cap_in_the_inbox_split(db, security_id, monkeypatch):
+    """A withheld cap carries no number: the row says withheld and why, and the split reads no cap, so 1A."""
+    row = _inbox_row(db, security_id, monkeypatch, "price feed stopped")
+    assert row.market_cap_usd is None and row.cap_tier is None
+    assert row.market_cap_gap == "flagged"
+    assert row.market_cap_note == "The cap is withheld: price feed stopped."
+    assert row.sub_tier == "1a"
