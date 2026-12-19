@@ -28,7 +28,8 @@ import { useResolveSecurities, type ContextRole } from "../api/hooks";
 import { LIMITS } from "../api/limits";
 import { CatalystEditor, KillCriteriaEditor } from "../cockpit/SpineListEditors";
 import { ErrorToast } from "../components/ErrorToast";
-import { businessTypeLabel, errText, formatMarketCap, overhangText } from "../workbench/format";
+import { CapText } from "../workbench/CapText";
+import { businessTypeLabel, capGap, errText, overhangText } from "../workbench/format";
 import { BENCH, CONTEXT, DISCOVERED, ETFS, isSilentLink } from "../workbench/useChainDraft";
 import { BlueprintWizard } from "./BlueprintWizard";
 import { CandidateInspectorRail, type CandidateUndoMeta } from "./CandidateInspectorRail";
@@ -2530,7 +2531,10 @@ export function BuildStudio({
                             </td>
                             <td>{businessTypeLabel(c.business_type)}</td>
                             <td className="bs-num">
-                              {formatMarketCap(c.market_cap_usd)}
+                              <CapText
+                                value={c.market_cap_usd}
+                                gap={capGap(c.market_cap_gap, c.market_cap_note)}
+                              />
                               {c.cap_tier ? (
                                 <span className="bs-tier-sub"> · {c.cap_tier}</span>
                               ) : null}

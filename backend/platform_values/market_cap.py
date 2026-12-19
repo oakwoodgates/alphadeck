@@ -16,6 +16,7 @@ from uuid import UUID
 import psycopg
 
 from domain import ads
+from domain.data_flags import DataFlag
 from domain.market_cap import CapTier, cap_tier
 from domain.platform_values import pick_current
 from domain.scopes import DATA_TENANT_ID
@@ -49,6 +50,87 @@ Gap = Literal[
     "no_spy",  # SPY has no bars at the as-of
     "ends_differ",  # the company's last close is not SPY's last close
 ]
+
+
+def reaches_price(flag: DataFlag) -> bool:
+    """Does the flag reach a price reading: do its ``columns`` (``domain.data_flags.cells_for``)
+    include a cell in ``PRICE_CELLS``?
+    """
+    from domain.data_flags import PRICE_CELLS
+
+    return any(cell in PRICE_CELLS for cell in flag.columns)
+
+
+def price_reason(flags: Iterable[DataFlag]) -> str | None:
+    """The labels of the flags that reach a price reading, in the reader's order (``sort_flags``: a known
+    wrong number first), each once; ``None`` when none does. Such a flag withholds the cap as ``flagged``.
+    """
+    labels = list(dict.fromkeys(f.label for f in flags if reaches_price(f)))
+    return "; ".join(labels) if labels else None
+
+
+# companies per ``read_flags`` call in ``price_flag_reasons``
+_FLAG_CHUNK = 250
+
+
+def price_flag_reasons(
+    conn: psycopg.Connection,
+    security_ids: Iterable[UUID],
+    asof: date,
+    *,
+    known_at: datetime | None,
+    clock: Literal["record", "public"],
+) -> dict[UUID, str]:
+    """``security_id -> price_reason`` for each company whose data flags reach its price readings at ``asof`` on
+    the view's clock: the rule the dashboards' ``baskets.price_flags`` applies, without their page cache. The
+    screens outside the dashboards (the scored read, Build Studio) pass it to the cap as ``flag``.
+    """
+    from domain.settings import get_settings
+    from pipeline import data_flags as flags_reader
+    from securities import master
+
+    ids = list(dict.fromkeys(security_ids))
+    if not ids:
+        return {}
+    readings, corrections = flags_reader.run_reads()
+    tickers = master.tickers_for(conn, ids, tenant_id=DATA_TENANT_ID)
+    out: dict[UUID, str] = {}
+    for i in range(0, len(ids), _FLAG_CHUNK):
+        got = flags_reader.read_flags(
+            conn,
+            tenant_id=DATA_TENANT_ID,
+            security_ids=ids[i : i + _FLAG_CHUNK],
+            tickers=tickers,
+            asof=asof,
+            known_at=known_at,
+            clock=clock,
+            stale_days=get_settings().tape_stale_days,
+            readings=readings,
+            corrections=corrections,
+            price_only=True,
+        )
+        for sid, member in got.items():
+            if (reason := price_reason(member.flags)) is not None:
+                out[sid] = reason
+    return out
+
+
+def cap_words(gap: Gap, note: str | None) -> str:
+    """A blank cap's reason in plain words, for a screen that shows it in the cap's place: ``gap`` and the rule's
+    ``note`` (for ``flagged``, the data flags' reason)."""
+    from platform_values import words
+
+    if gap == "withheld":
+        return words.CAP_SHARES_WITHHELD
+    if gap == "ads_unread" and note is None:
+        return words.CAP_ADS_UNREAD
+    if gap == "no_price":
+        return words.CAP_NO_PRICE
+    if gap == "no_shares":
+        return words.CAP_NO_SHARES
+    if gap == "no_cap" and note is None:
+        note = "the share count or the close is not positive"
+    return f"The cap is withheld: {note}." if note else f"The cap is withheld ({gap})."
 
 
 @dataclass(frozen=True)

@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 
 import type { CandidateOut } from "../api/buildHooks";
-import { formatMarketCap, overhangText, shortMoney } from "../workbench/format";
+import { CapText } from "../workbench/CapText";
+import { capGap, capText, overhangText, shortMoney } from "../workbench/format";
 import "./build.css";
 
 export interface ExposureMatrixProps {
@@ -280,7 +281,7 @@ export function ExposureMatrix({
                 {c.ticker ?? c.company_name.slice(0, 8)}
               </text>
               <title>
-                {`${c.ticker ?? c.company_name} · Purity: ${pt.confirmed ? `${pt.purity}% confirmed` : `~est ${pt.purity}% (unconfirmed)`} · Cap: ${formatMarketCap(c.market_cap_usd)} · ADV: ${c.adv_20d_usd != null ? shortMoney(c.adv_20d_usd) : "—"}`}
+                {`${c.ticker ?? c.company_name} · Purity: ${pt.confirmed ? `${pt.purity}% confirmed` : `~est ${pt.purity}% (unconfirmed)`} · Cap: ${capText(c.market_cap_usd, capGap(c.market_cap_gap, c.market_cap_note))} · ADV: ${c.adv_20d_usd != null ? shortMoney(c.adv_20d_usd) : "—"}`}
               </title>
             </g>
           );
@@ -357,7 +358,9 @@ export function ExposureMatrix({
                         <span className="bs-tier-sub">missing</span>
                       )}
                     </td>
-                    <td className="bs-num">{formatMarketCap(c.market_cap_usd)}</td>
+                    <td className="bs-num">
+                      <CapText value={c.market_cap_usd} gap={capGap(c.market_cap_gap, c.market_cap_note)} />
+                    </td>
                     <td className="bs-num">
                       {c.adv_20d_usd != null ? shortMoney(c.adv_20d_usd) : "—"}
                     </td>

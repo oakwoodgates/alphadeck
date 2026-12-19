@@ -28,7 +28,7 @@ window.FLOWCHART_STAMPS = {
   "discovery-to-basket": {
     "state": "verified",
     "date": "2026-12-18",
-    "count": 26,
+    "count": 27,
     "changed": []
   },
   "editions": {
@@ -45,7 +45,7 @@ window.FLOWCHART_STAMPS = {
   },
   "form-4-and-4a": {
     "state": "verified",
-    "date": "2026-12-17",
+    "date": "2026-12-18",
     "count": 66,
     "changed": []
   },
@@ -88,7 +88,7 @@ window.FLOWCHART_STAMPS = {
   "platform-values": {
     "state": "verified",
     "date": "2026-12-18",
-    "count": 41,
+    "count": 42,
     "changed": []
   },
   "price-data": {

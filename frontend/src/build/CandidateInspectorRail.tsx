@@ -19,12 +19,13 @@ import {
   CONTEXT_ROLE_LABEL,
   CONTEXT_ROLES,
   errText,
-  formatMarketCap,
+  capGap,
   originWithFiler,
   shortMoney,
 } from "../workbench/format";
 import { overhangText } from "../workbench/format";
 import { SharedValues } from "../workbench/SharedValues";
+import { CapText } from "../workbench/CapText";
 import { BENCH, CONTEXT, ETFS, isSilentLink } from "../workbench/useChainDraft";
 import "./build.css";
 
@@ -685,15 +686,25 @@ export function CandidateInspectorRail({
         <div className="bs-metric-grid">
           <div className="bs-metric-box">
             <span className="bs-metric-k">Market cap</span>
-            <span className="bs-metric-v">{formatMarketCap(candidate.market_cap_usd)}</span>
-            <span className="bs-metric-sub">{candidate.cap_tier ?? "unclassified"}</span>
+            <span className="bs-metric-v">
+              <CapText value={candidate.market_cap_usd} gap={capGap(candidate.market_cap_gap, candidate.market_cap_note)} />
+            </span>
+            <span className="bs-metric-sub">
+              {candidate.market_cap_gap
+                ? (candidate.market_cap_note ?? candidate.market_cap_gap)
+                : (candidate.cap_tier ?? "unclassified")}
+            </span>
           </div>
           <div className="bs-metric-box">
             <span className="bs-metric-k">20d ADV liquidity</span>
             <span className="bs-metric-v">
               {candidate.adv_20d_usd != null ? shortMoney(candidate.adv_20d_usd) : "—"}
             </span>
-            <span className="bs-metric-sub">avg daily dollar vol</span>
+            <span className="bs-metric-sub">
+              {candidate.adv_20d_usd == null && candidate.adv_20d_note
+                ? candidate.adv_20d_note
+                : "avg daily dollar vol"}
+            </span>
           </div>
           <div className="bs-metric-box">
             <span className="bs-metric-k">Last close</span>

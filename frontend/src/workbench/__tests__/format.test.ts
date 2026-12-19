@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import type { ProvenanceOut } from "../../api/hooks";
 import {
+  capGap,
+  capText,
   formatMarketCap,
   insiderNaLabel,
   meterValueLabel,
   originWithFiler,
   RUNWAY_NOT_APPLICABLE_REF,
+  scoredCapGap,
 } from "../format";
 
 describe("formatMarketCap", () => {
@@ -124,5 +127,28 @@ describe("meterValueLabel — runway with no data reads '—', never 'cash-gener
         fig(null, null, [{ source: "computed", ref: RUNWAY_NOT_APPLICABLE_REF, url: null, detail: {} }]),
       ),
     ).toBe("n/a");
+  });
+});
+
+describe("a cap the owner withholds (platform_values.market_cap)", () => {
+  const flagged = {
+    source: "computed",
+    ref: "market-cap:price-flagged",
+    url: null,
+    detail: { gap: "flagged", note: "The cap is withheld: price feed stopped." },
+  };
+  it("reads the gap and its words from the figure, and never shows the number it keeps for the sort", () => {
+    const fig = { pips: null, value: 50_000_000, provenance: [flagged] };
+    const gap = scoredCapGap(fig);
+    expect(gap).toEqual({ gap: "flagged", note: "The cap is withheld: price feed stopped.", withheld: true });
+    expect(capText(fig.value, gap)).toBe("withheld");
+    expect(meterValueLabel("market cap", fig)).toBe("cap withheld");
+  });
+  it("tells a missing input (unknown) from a held-back number (withheld)", () => {
+    expect(capGap("no_price", "No price bars")?.withheld).toBe(false);
+    expect(capText(null, capGap("no_price", null))).toBe("—");
+    expect(capGap("ads_unread", null)?.withheld).toBe(true);
+    expect(capGap(null, null)).toBeNull();
+    expect(capText(2_500_000_000, null)).toBe("$2.5B");
   });
 });

@@ -82,6 +82,42 @@ const dstr = (d: Record<string, unknown> | undefined, k: string): string | undef
 
 /** Market cap (a figure, not a meter) → "$8.0B" / "$600M"; "—" when either price or shares is missing
  *  (null value), never a fake "$0". */
+/** Why a market cap is blank or held back, as the owner (`platform_values.market_cap`) says it: its gap key, the
+ *  reason in plain words, and whether the platform holds a number back (`withheld`) or lacks an input. */
+export interface CapGap {
+  gap: string;
+  note: string | null;
+  withheld: boolean;
+}
+
+// the gaps where an input is missing: the cap is unknown. Every other gap holds a number back: withheld
+const CAP_UNKNOWN_GAPS = new Set(["no_price", "no_shares"]);
+
+/** A `CapGap` from a wire gap key and note, or null when there is none (the cap is stated). */
+export function capGap(gap: string | null | undefined, note: string | null | undefined): CapGap | null {
+  if (!gap) return null;
+  return { gap, note: note ?? null, withheld: !CAP_UNKNOWN_GAPS.has(gap) };
+}
+
+/** The `CapGap` of a scored market-cap figure: its why-no-figure entry carries the gap under `detail.gap`. A
+ *  flagged cap keeps its `value` on the wire for the sort, so a screen reads this before the value. */
+export function scoredCapGap(figure: ScoredFigureOut | null | undefined): CapGap | null {
+  for (const p of figure?.provenance ?? []) {
+    const gap = p.detail?.gap;
+    if (typeof gap === "string") {
+      const note = p.detail?.note;
+      return capGap(gap, typeof note === "string" ? note : null);
+    }
+  }
+  return null;
+}
+
+/** The market cap as text, or "withheld" when the owner holds it back (the reason rides the caller's hover). */
+export function capText(value: number | null | undefined, gap: CapGap | null): string {
+  if (gap?.withheld) return "withheld";
+  return formatMarketCap(gap ? null : value);
+}
+
 export function formatMarketCap(value: number | null | undefined): string {
   if (value == null) return "—";
   if (value >= 1e12) return `$${(value / 1e12).toFixed(1)}T`;
@@ -114,6 +150,8 @@ export function meterValueLabel(meter: string, figure: ScoredFigureOut): string 
       return DILUTION_READ_LABEL[read?.status ?? "no_data"];
     }
     case "market cap": {
+      const held = scoredCapGap(figure);
+      if (held?.withheld && v != null) return "cap withheld";
       if (v == null && figure.provenance.length > 0) {
         // the ADS-ratio withheld state (spec §10): BOTH inputs are on file but the ordinary-per-ADS
         // ratio couldn't be read — the cap is withheld, not missing; say which nothing this is.
@@ -128,6 +166,7 @@ export function meterValueLabel(meter: string, figure: ScoredFigureOut): string 
         );
         if (hasShares && !hasPrice) return "shares on file · needs price";
         if (hasPrice && !hasShares) return "price on file · needs shares";
+        if (held?.withheld) return "cap withheld";
       }
       return formatMarketCap(v);
     }

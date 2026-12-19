@@ -82,7 +82,8 @@ import {
   supersectorLabel,
   tickerLabel,
 } from "../util/format";
-import { CONTEXT_ROLE_DESCRIPTION, contextRoleTag, formatMarketCap } from "../workbench/format";
+import { CapText } from "../workbench/CapText";
+import { CONTEXT_ROLE_DESCRIPTION, contextRoleTag, scoredCapGap } from "../workbench/format";
 import { SILENT_DESCRIPTORS, isSilentLink } from "../workbench/useChainDraft";
 import { useCoveredRail } from "./useCoveredRail";
 
@@ -1549,11 +1550,14 @@ export function Cockpit({
                                 </FlagWrap>
                               </td>
                               <td className="met">
-                                {/* computed market cap (the scoring engine, re-derived on read),
-                                    bridged by security_id — "—" when un-scored / no price+shares facts.
-                                    S3: a cap on a pre-split or unreadable share count is flagged. */}
+                                {/* the owner's market cap (`platform_values.market_cap.cap_of`, via the scorer),
+                                    bridged by security_id: "withheld" with the reason on hover when the owner
+                                    holds it back, "—" when an input is missing. The sort still reads the value. */}
                                 <FlagWrap flag={cellFlag(flagsFor(r.member.security_id), "mktcap")}>
-                                  {formatMarketCap(r.scored?.market_cap.value)}
+                                  <CapText
+                                    value={r.scored?.market_cap.value}
+                                    gap={scoredCapGap(r.scored?.market_cap)}
+                                  />
                                 </FlagWrap>
                               </td>
                               <td className="met advc">
