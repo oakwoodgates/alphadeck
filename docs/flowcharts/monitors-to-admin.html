@@ -13,14 +13,14 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-19",
-    fingerprint: "15e8188749e85e9e",
+    fingerprint: "b6f333ee31df1ad3",
     files: {
       "backend/app/routers/admin.py": "dd5434ea872c",
       "backend/app/routers/admin_insider_amendments.py": "e0623ec56a36",
       "backend/app/routers/admin_insider_holds.py": "f3a46b0e9b77",
       "backend/app/routers/admin_issues.py": "8e07317d5d6d",
       "backend/app/routers/admin_price_feed.py": "284fa3452f6a",
-      "backend/app/routers/admin_skips.py": "15832be635e2",
+      "backend/app/routers/admin_skips.py": "ea1f04f7e21e",
       "backend/app/routers/admin_splits.py": "4cac06e3cfdf",
       "backend/app/routers/data_flags.py": "5ce9a8f7df4b",
       "backend/pipeline/cron_run_log.py": "884c47329438",
@@ -35,7 +35,7 @@ window.FLOWCHART_DATA = {
       "backend/pipeline/rename_probe.py": "8a1fef44a48f",
       "backend/pipeline/repair_split_basis.py": "fe1fa2f7dc9f",
       "backend/pipeline/self_audit.py": "4356ef4c75a3",
-      "backend/pipeline/skip_list.py": "fe4e9e2ba036",
+      "backend/pipeline/skip_list.py": "5e7a6d58c792",
       "backend/pipeline/split_basis.py": "55b14068dd31",
       "backend/pipeline/split_jumps.py": "6f476a51488e",
       "backend/pipeline/split_unplaced.py": "53c426704753",
@@ -1177,7 +1177,7 @@ window.FLOWCHART_DATA = {
         "Its Skipped filings card reads the newest finished live pass that diffed its skips (no scan above writes it: the filing legs report each skip to a tally the pass keeps on the artifact; the `nightly-pass` chart). One line per kind: standing (skipped by that pass) and new (not skipped by the pass before). A loss kind (a Form 4 that could not be read, a 13D/G stored without its filer) is loud while it has new filings; a correct skip (a filing about another company) sits under a quiet heading.",
         "Show list opens that kind's filings, filtered (search, form, filed dates, new only), sorted on any column and paged on the server; the view is kept in the URL.",
         "A new loss also puts one line in Nightly issues, linking to the card; it never pages. A filing leaves the list when a pass reads it; the new mark goes at the next pass that skips it again.",
-        "The newest such pass may be a catch-up that walked only some theses; the card then shows only those theses' skips."
+        "The newest such pass may be a catch-up that walked only some theses; its lines and lists then hold only those theses' skips, and the card flags it as a partial pass (N of M theses walked) above the counts and on the list."
       ],
       invariants: ["#6 Explainability", "#7 Inverse loudness"],
       code: ["backend/app/routers/admin_issues.py::get_admin_issues", "backend/app/routers/admin_skips.py::get_admin_skip_rows", "backend/pipeline/skip_list.py::new_loss_lines"]

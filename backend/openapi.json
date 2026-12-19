@@ -17983,6 +17983,11 @@
             "title": "Rows Recorded",
             "default": false
           },
+          "partial": {
+            "type": "boolean",
+            "title": "Partial",
+            "default": false
+          },
           "total": {
             "type": "integer",
             "title": "Total",
@@ -18031,7 +18036,7 @@
           "label"
         ],
         "title": "AdminSkipRowsOut",
-        "description": "One page of a kind's list. ``matched`` counts the rows the filters keep (``total`` the kind's rows on the\npass); ``forms`` every form on the kind, for the filter. ``rows_recorded`` false = the pass predates the list.\n``unreadable`` counts stored rows that could not be read."
+        "description": "One page of a kind's list. ``matched`` counts the rows the filters keep (``total`` the kind's rows on the\npass); ``forms`` every form on the kind, for the filter. ``rows_recorded`` false = the pass predates the list.\n``partial`` = the pass walked only some theses, so the list holds only theirs. ``unreadable`` counts stored rows\nthat could not be read."
       },
       "AdminSkipsOut": {
         "properties": {
@@ -18059,6 +18064,33 @@
             ],
             "title": "Started At"
           },
+          "partial": {
+            "type": "boolean",
+            "title": "Partial",
+            "default": false
+          },
+          "theses_covered": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theses Covered"
+          },
+          "theses_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theses Total"
+          },
           "kinds": {
             "items": {
               "$ref": "#/components/schemas/AdminSkipKindOut"
@@ -18070,7 +18102,7 @@
         },
         "type": "object",
         "title": "AdminSkipsOut",
-        "description": "The Skipped filings card: the pass read (``asof``, ``started_at``; null when no live pass has diffed its\nskips yet) and one line per kind, losses first."
+        "description": "The Skipped filings card: the pass read (``asof``, ``started_at``; null when no live pass has diffed its\nskips yet) and one line per kind, losses first. ``partial`` = a catch-up pass that walked ``theses_covered`` of\nits ``theses_total`` theses: every count and list holds only those theses' skips (both null when the pass kept\nno thesis list)."
       },
       "AdminSplitAddIn": {
         "properties": {

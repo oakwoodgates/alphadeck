@@ -345,7 +345,11 @@ vi.mock("../../api/hooks", () => ({
   // the Issues tab's read (its body's behavior is in IssuesTab.test.tsx): nothing open by default
   useAdminIssues: () => h.issues,
   // the Skipped filings card on the Issues tab (its behavior is in SkippedFilings.test.tsx): no pass yet
-  useAdminSkips: () => ({ data: { asof: null, started_at: null, kinds: [] }, isError: false, error: null }),
+  useAdminSkips: () => ({
+    data: { asof: null, started_at: null, partial: false, kinds: [] },
+    isError: false,
+    error: null,
+  }),
   useAdminSkipRows: () => ({ data: undefined, isLoading: true, isError: false, error: null }),
   useStartDailyRun: () => h.start,
   useDailyRunJob: () => h.job,

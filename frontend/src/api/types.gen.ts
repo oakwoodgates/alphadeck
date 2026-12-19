@@ -8262,7 +8262,8 @@ export interface components {
          * AdminSkipRowsOut
          * @description One page of a kind's list. ``matched`` counts the rows the filters keep (``total`` the kind's rows on the
          *     pass); ``forms`` every form on the kind, for the filter. ``rows_recorded`` false = the pass predates the list.
-         *     ``unreadable`` counts stored rows that could not be read.
+         *     ``partial`` = the pass walked only some theses, so the list holds only theirs. ``unreadable`` counts stored rows
+         *     that could not be read.
          */
         AdminSkipRowsOut: {
             /** Kind */
@@ -8276,6 +8277,11 @@ export interface components {
              * @default false
              */
             rows_recorded: boolean;
+            /**
+             * Partial
+             * @default false
+             */
+            partial: boolean;
             /**
              * Total
              * @default 0
@@ -8315,13 +8321,24 @@ export interface components {
         /**
          * AdminSkipsOut
          * @description The Skipped filings card: the pass read (``asof``, ``started_at``; null when no live pass has diffed its
-         *     skips yet) and one line per kind, losses first.
+         *     skips yet) and one line per kind, losses first. ``partial`` = a catch-up pass that walked ``theses_covered`` of
+         *     its ``theses_total`` theses: every count and list holds only those theses' skips (both null when the pass kept
+         *     no thesis list).
          */
         AdminSkipsOut: {
             /** Asof */
             asof?: string | null;
             /** Started At */
             started_at?: string | null;
+            /**
+             * Partial
+             * @default false
+             */
+            partial: boolean;
+            /** Theses Covered */
+            theses_covered?: number | null;
+            /** Theses Total */
+            theses_total?: number | null;
             /**
              * Kinds
              * @default []

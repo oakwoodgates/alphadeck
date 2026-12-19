@@ -3,12 +3,13 @@ import { MemoryRouter, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AdminSkipKindOut, AdminSkipRowsOut, AdminSkipsOut } from "../../api/hooks";
-import { SkippedFilings, countWords } from "../SkippedFilings";
+import { SkippedFilings, countWords, partialWords } from "../SkippedFilings";
 
 // The Skipped filings card over mocked reads, typed against the generated wire shapes (what
 // backend/tests/app/test_admin_skips_api.py serves). The gates: only a NEW loss is loud; a correct skip is quiet;
 // a pass from before the list says the list starts with the next run; a kind's list opens and closes (WB#1) with
-// the view in the URL; every column header sorts; the filters reach the query. Generic fixture names only.
+// the view in the URL; every column header sorts; the filters reach the query; a partial catch-up pass is flagged
+// above every count. Generic fixture names only.
 
 const h = vi.hoisted(() => ({
   skips: {} as Record<string, unknown>,
@@ -37,6 +38,7 @@ const kind = (over: Partial<AdminSkipKindOut> = {}): AdminSkipKindOut => ({
 const readout = (kinds: AdminSkipKindOut[]): AdminSkipsOut => ({
   asof: "2099-01-02",
   started_at: "2099-01-03T03:30:00Z",
+  partial: false,
   kinds,
 });
 
@@ -45,6 +47,7 @@ const rows = (over: Partial<AdminSkipRowsOut> = {}): AdminSkipRowsOut => ({
   label: "Form 4s that could not be read",
   asof: "2099-01-02",
   rows_recorded: true,
+  partial: false,
   total: 2,
   matched: 2,
   page: 1,
@@ -113,7 +116,7 @@ beforeEach(() => {
 
 describe("SkippedFilings", () => {
   it("says so plainly before any pass has recorded skips", () => {
-    h.skips = { data: { asof: null, started_at: null, kinds: [] }, isError: false, error: null };
+    h.skips = { data: { asof: null, started_at: null, partial: false, kinds: [] }, isError: false, error: null };
     renderCard();
     expect(screen.getByTestId("adm-skipped-filings")).toHaveTextContent("No live pass has recorded");
   });
@@ -126,6 +129,24 @@ describe("SkippedFilings", () => {
     expect(correct).toHaveTextContent("1384 standing · 12 new");
     expect(correct.dataset.loud).toBe("false"); // a new correct skip is never loud (WB#3)
     expect(document.querySelector(".adm-loud")).toBeNull();
+  });
+
+  it("a whole pass carries no partial flag", () => {
+    renderCard("/admin/issues?sk.kind=form4_unparseable");
+    expect(screen.queryByTestId("adm-skip-partial")).toBeNull();
+    expect(screen.getByTestId("adm-skip-matched")).not.toHaveTextContent("partial");
+  });
+
+  it("a catch-up that walked some theses is flagged above the counts and on the list", () => {
+    h.skips = {
+      data: { ...readout([kind()]), partial: true, theses_covered: 3, theses_total: 7 },
+      isError: false,
+      error: null,
+    };
+    h.rows = { data: rows({ partial: true }), isError: false, error: null };
+    renderCard("/admin/issues?sk.kind=form4_unparseable");
+    expect(screen.getByTestId("adm-skip-partial")).toHaveTextContent("this catch-up walked 3 of 7 theses");
+    expect(screen.getByTestId("adm-skip-matched")).toHaveTextContent("partial pass");
   });
 
   it("a new loss is loud", () => {
@@ -204,5 +225,13 @@ describe("countWords", () => {
   it("names the new part only when there is one", () => {
     expect(countWords({ total: 5, new: 0 })).toBe("5 standing");
     expect(countWords({ total: 5, new: 2 })).toBe("5 standing · 2 new");
+  });
+});
+
+describe("partialWords", () => {
+  it("is null for a whole pass and names the coverage when it is known", () => {
+    expect(partialWords({ partial: false, theses_covered: 7, theses_total: 7 })).toBeNull();
+    expect(partialWords({ partial: true, theses_covered: 1, theses_total: 2 })).toContain("walked 1 of 2 theses");
+    expect(partialWords({ partial: true, theses_covered: null, theses_total: null })).toContain("only some theses");
   });
 });

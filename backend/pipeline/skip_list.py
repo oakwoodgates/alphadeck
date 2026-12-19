@@ -1,9 +1,9 @@
 """Admin's read of the skipped filings: one line per kind, and the sorted, filtered page under a kind.
 
 Reads the newest finished live pass (``newest_skip_pass``): its ``ingest_skips`` counts and its
-``ingest_skip_rows`` list (``pipeline/ingest_skips.py``). An artifact written before the list existed
-has counts but no rows: ``rows_recorded`` is false and the page is empty, never an error. Pure: the
-caller hands in the parsed artifacts and the company CIKs.
+``ingest_skip_rows`` list (``pipeline/ingest_skips.py``). A pass from before the list has counts and
+no rows (``rows_recorded`` false). A catch-up that walked only some theses holds only their skips
+(``coverage``), flagged on the card. Pure: the caller hands in the artifacts and the company CIKs.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
-from pipeline.cron_run_log import is_finished
+from pipeline.cron_run_log import is_finished, thesis_covered
 from pipeline.ingest_skips import ROW_COLUMNS, ROWS_KEY
 from skips.kinds import NIGHTLY_ISSUES, RUN_REPORT, SkipKind, kinds_showing
 
@@ -32,6 +32,31 @@ def newest_skip_pass(payloads: Iterable[Mapping[str, Any]]) -> Mapping[str, Any]
         ):
             return doc
     return None
+
+
+@dataclass(frozen=True)
+class Coverage:
+    """How many of the pass's roster theses it walked. ``partial`` = a ``--catch-up`` skipped some, so
+    the pass's skips are only the covered theses' (the others' stand on an older pass, unlisted here).
+    """
+
+    covered: int
+    roster: int
+
+    @property
+    def partial(self) -> bool:
+        return self.covered < self.roster
+
+
+def coverage(doc: Mapping[str, Any] | None) -> Coverage | None:
+    """The pass's thesis coverage, read the way the skip baseline reads it (``thesis_covered``).
+    ``None`` without a pass or a ``theses`` list (such an artifact reads whole, as ``is_full_roster``).
+    """
+    theses = doc.get("theses") if doc else None
+    if not isinstance(theses, list):
+        return None
+    entries = [t for t in theses if isinstance(t, Mapping)]
+    return Coverage(covered=sum(1 for t in entries if thesis_covered(dict(t))), roster=len(entries))
 
 
 def _count(v: object) -> int:

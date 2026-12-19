@@ -296,7 +296,9 @@ its EDGAR index), why (a loss) or the company it belongs to (a correct skip), an
 filters are company (ticker, CIK or accession), form, a filed-date range and new only. The view lives in the URL
 (`?sk.*`, `admin/skipView.ts`). A row links to the company page; nothing on the card changes data, and a loss
 leaves the list once a later pass reads the filing. A pass written before the list existed shows its counts and
-says the list starts with the next run.
+says the list starts with the next run. A catch-up pass that walked only some theses holds only their skips: the
+card flags it above the counts ("Partial pass: this catch-up walked N of M theses") and on the list, and the next
+full pass lists them all.
 
 ### Run daily now
 

@@ -14,6 +14,7 @@ from pipeline.cron_run_log import write_cron_run_log
 from pipeline.ingest_skips import diff_skips
 from skips.kinds import FORM4_OTHER_ISSUER, FORM4_UNPARSEABLE, SCHEDULE13_OUTBOUND
 from skips.tally import Skip
+from tests.pipeline.catchup_pass_stubs import Name, covered, skipped
 
 _START = datetime(2099, 1, 3, 3, 30, tzinfo=timezone.utc)
 _END = datetime(2099, 1, 3, 4, 0, tzinfo=timezone.utc)
@@ -31,9 +32,9 @@ def _security(db, ticker: str, cik: str) -> uuid.UUID:
     return sid
 
 
-def _write(run_dir, skips, previous, *, started=_START):
+def _write(run_dir, skips, previous, *, started=_START, results=()):
     return write_cron_run_log(
-        [],
+        list(results),
         asof=date(2099, 1, 2),
         allow_live=True,
         started_at=started,
@@ -190,3 +191,26 @@ def test_a_new_loss_raises_one_nightly_issues_line_and_a_correct_skip_none(
     )
     block = client.get("/admin/status").json()["nightly_issues"]
     assert block is None or block["skipped_filings_new"] == []
+
+
+def test_a_catch_up_that_walked_some_theses_is_flagged_partial(client, db, cron_runs_dir):
+    """A catch-up pass's skips are only the theses it walked: the card and the list say ``partial`` with the
+    count covered, so a part never reads as the whole. A whole pass reads not partial."""
+    a = _security(db, "AAA", "0000000101")
+    walked = covered(uuid.uuid4(), asof=date(2099, 1, 2), healthy=Name("AAA", a))
+    _write(
+        cron_runs_dir,
+        [Skip(FORM4_UNPARSEABLE, "P-1", a, "AAA", "x")],
+        None,
+        results=[walked, skipped(uuid.uuid4())],
+    )
+    body = client.get("/admin/skips").json()
+    assert (body["partial"], body["theses_covered"], body["theses_total"]) == (True, 1, 2)
+    rows = client.get(f"/admin/skips/{FORM4_UNPARSEABLE}").json()
+    assert rows["partial"] is True and [r["accession"] for r in rows["rows"]] == ["P-1"]
+
+    whole = covered(uuid.uuid4(), asof=date(2099, 1, 2), healthy=Name("AAA", a))
+    _write(cron_runs_dir, [], None, started=_START.replace(day=4), results=[walked, whole])
+    body = client.get("/admin/skips").json()
+    assert (body["partial"], body["theses_covered"], body["theses_total"]) == (False, 2, 2)
+    assert client.get(f"/admin/skips/{FORM4_UNPARSEABLE}").json()["partial"] is False

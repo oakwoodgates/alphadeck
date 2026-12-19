@@ -1,7 +1,8 @@
 """The Issues tab's Skipped filings card (docs/ADMIN.md, "Skipped filings"): read-only.
 
 One line per skip kind from the newest finished live pass (``pipeline/skip_list.py``), and the list
-under a kind, filtered, sorted and paged on the server. Reads the run artifacts and the company list;
+under a kind, filtered, sorted and paged on the server. A pass that walked only some theses says so
+(``partial``): its lines and lists hold only those theses' skips. Reads the run artifacts and the company list;
 writes nothing. A company shows as ticker and CIK, never a card.
 """
 
@@ -52,10 +53,15 @@ class AdminSkipKindOut(BaseModel):
 
 class AdminSkipsOut(BaseModel):
     """The Skipped filings card: the pass read (``asof``, ``started_at``; null when no live pass has diffed its
-    skips yet) and one line per kind, losses first."""
+    skips yet) and one line per kind, losses first. ``partial`` = a catch-up pass that walked ``theses_covered`` of
+    its ``theses_total`` theses: every count and list holds only those theses' skips (both null when the pass kept
+    no thesis list)."""
 
     asof: date | None = None
     started_at: datetime | None = None
+    partial: bool = False
+    theses_covered: int | None = None
+    theses_total: int | None = None
     kinds: list[AdminSkipKindOut] = []
 
 
@@ -79,12 +85,14 @@ class AdminSkipRowOut(BaseModel):
 class AdminSkipRowsOut(BaseModel):
     """One page of a kind's list. ``matched`` counts the rows the filters keep (``total`` the kind's rows on the
     pass); ``forms`` every form on the kind, for the filter. ``rows_recorded`` false = the pass predates the list.
-    ``unreadable`` counts stored rows that could not be read."""
+    ``partial`` = the pass walked only some theses, so the list holds only theirs. ``unreadable`` counts stored rows
+    that could not be read."""
 
     kind: str
     label: str
     asof: date | None = None
     rows_recorded: bool = False
+    partial: bool = False
     total: int = 0
     matched: int = 0
     page: int = 1
@@ -116,9 +124,13 @@ def _started(doc) -> datetime | None:
 def get_admin_skips() -> AdminSkipsOut:
     """The Skipped filings card: one line per kind on the newest finished live pass. READ-ONLY."""
     doc = _newest()
+    cov = skip_list.coverage(doc)
     return AdminSkipsOut(
         asof=_asof(doc),
         started_at=_started(doc),
+        partial=bool(cov and cov.partial),
+        theses_covered=cov.covered if cov else None,
+        theses_total=cov.roster if cov else None,
         kinds=[
             AdminSkipKindOut(
                 kind=k.spec.key,
@@ -175,6 +187,7 @@ def get_admin_skip_rows(
     if spec is None or RUN_REPORT not in spec.shows:
         raise HTTPException(status_code=404, detail="unknown skip kind")
     doc = _newest()
+    cov = skip_list.coverage(doc)
     line = next((k for k in skip_list.kind_lines(doc) if k.spec.key == kind), None)
     raw = skip_list.kind_rows(doc, kind)
     ciks = _ciks(conn, {str(r.get("security_id")) for r in raw if r.get("security_id")})
@@ -198,6 +211,7 @@ def get_admin_skip_rows(
         label=spec.label,
         asof=_asof(doc),
         rows_recorded=bool(line and line.rows_recorded),
+        partial=bool(cov and cov.partial),
         total=len(rows),
         matched=got.matched,
         page=page,

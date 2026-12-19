@@ -1,6 +1,6 @@
 import { Link, useLocation } from "react-router";
 
-import type { AdminSkipKindOut, AdminSkipRowOut, AdminSkipSort } from "../api/hooks";
+import type { AdminSkipKindOut, AdminSkipRowOut, AdminSkipSort, AdminSkipsOut } from "../api/hooks";
 import { useAdminSkipRows, useAdminSkips } from "../api/hooks";
 import { ExternalLink, isSecLink } from "../components/ExternalLink";
 import { companyFactsPath } from "../nav";
@@ -15,9 +15,21 @@ import { openedSkipView, readSkipView, skipQuery, skipViewEntries, sortedSkipVie
 // how many stand and how many are new since the pass before. A NEW loss is the only loud thing (invariant 7, WB#3);
 // a standing loss is plain and a correct skip is quiet, folded under its own heading. Opening a kind shows its list,
 // filtered, sorted and paged on the server, with the view in the URL (skipView.ts). A company shows as ticker and
-// CIK, never a card.
+// CIK, never a card. A catch-up pass that walked only some theses holds only their skips: the card says so above
+// every count and on the list, so a part never reads as the whole.
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+
+/** The partial-pass flag: null for a whole pass. */
+export function partialWords(d: Pick<AdminSkipsOut, "partial" | "theses_covered" | "theses_total">): string | null {
+  if (!d.partial) return null;
+  const of =
+    d.theses_covered != null && d.theses_total != null ? `${d.theses_covered} of ${d.theses_total}` : "only some";
+  return (
+    `Partial pass: this catch-up walked ${of} theses, so the counts and lists hold only their skipped filings. ` +
+    "The other theses' skips are not shown; the next full pass lists them all."
+  );
+}
 
 /** "3 standing · 1 new", the new part only when there is one. */
 export function countWords(k: Pick<AdminSkipKindOut, "total" | "new">): string {
@@ -217,6 +229,7 @@ function KindList({
             {filtered
               ? `${data.matched} of ${data.total} ${plural(data.total, "filing", "filings")} match`
               : `${data.total} ${plural(data.total, "filing", "filings")}`}
+            {data.partial && " · from the walked theses only (partial pass)"}
             {(data.unreadable ?? 0) > 0 && ` · ${data.unreadable} stored ${plural(data.unreadable ?? 0, "row", "rows")} could not be read`}
           </div>
           <div className="adm-tblscroll">
@@ -288,9 +301,15 @@ export function SkippedFilings() {
         ))}
       </ul>
     );
+    const partial = partialWords(data);
     body = (
       <>
         <div className="adm-sub">From the {data.asof} pass; new means not skipped on the pass before.</div>
+        {partial && (
+          <div className="adm-line" data-testid="adm-skip-partial">
+            {partial}
+          </div>
+        )}
         <div className="adm-line">Filings the platform is missing</div>
         {lines(losses)}
         {open && open.tone === "loss" && <KindList k={open} view={view} onView={onView} />}

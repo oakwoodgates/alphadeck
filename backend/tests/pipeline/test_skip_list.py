@@ -44,6 +44,19 @@ def test_the_newest_finished_live_evaluated_pass_is_read():
     assert skip_list.newest_skip_pass([]) is None
 
 
+def test_a_pass_that_skipped_theses_reads_partial():
+    """A ``--catch-up`` that skipped a thesis holds only the walked theses' skips: ``partial``. A pass that
+    walked all reads whole; an artifact with no thesis list cannot say, so no coverage (it reads whole).
+    """
+    part = _night()
+    part["theses"] = [{"id": "t1", "skipped": None}, {"id": "t2", "skipped": "on-time"}, "junk"]
+    cov = skip_list.coverage(part)
+    assert (cov.covered, cov.roster, cov.partial) == (1, 2, True)
+    whole = {**part, "theses": [{"id": "t1", "skipped": None}, {"id": "t2"}]}
+    assert skip_list.coverage(whole).partial is False
+    assert skip_list.coverage(_night()) is None and skip_list.coverage(None) is None
+
+
 def test_one_line_per_kind_standing_and_new_losses_first():
     lines = {k.spec.key: k for k in skip_list.kind_lines(_night())}
     f4 = lines[FORM4_UNPARSEABLE]
