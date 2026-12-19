@@ -8056,6 +8056,213 @@
         }
       }
     },
+    "/admin/skips": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get Admin Skips",
+        "description": "The Skipped filings card: one line per kind on the newest finished live pass. READ-ONLY.",
+        "operationId": "get_admin_skips_admin_skips_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSkipsOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/skips/{kind}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get Admin Skip Rows",
+        "description": "One page of the list under ``kind`` (404 for a kind not in the run report), filtered, sorted and paged.\nREAD-ONLY.",
+        "operationId": "get_admin_skip_rows_admin_skips__kind__get",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ticker, CIK or accession",
+              "title": "Q"
+            },
+            "description": "ticker, CIK or accession"
+          },
+          {
+            "name": "form",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Form"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "filed on or after",
+              "title": "Since"
+            },
+            "description": "filed on or after"
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "filed on or before",
+              "title": "Until"
+            },
+            "description": "filed on or before"
+          },
+          {
+            "name": "new_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "New Only"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "company",
+                "cik",
+                "form",
+                "filed",
+                "accession",
+                "other_cik",
+                "reason",
+                "new"
+              ],
+              "type": "string",
+              "default": "filed",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "dir",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string",
+              "default": "desc",
+              "title": "Dir"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSkipRowsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/share-audit": {
       "get": {
         "tags": [
@@ -15629,6 +15836,14 @@
             ],
             "title": "Late Steps Unfinished Asof"
           },
+          "skipped_filings_new": {
+            "items": {
+              "$ref": "#/components/schemas/AdminNightlySkipOut"
+            },
+            "type": "array",
+            "title": "Skipped Filings New",
+            "default": []
+          },
           "read_error": {
             "type": "boolean",
             "title": "Read Error",
@@ -15637,7 +15852,7 @@
         },
         "type": "object",
         "title": "AdminNightlyIssuesOut",
-        "description": "What about the nightly pass is true NOW (``pipeline/nightly_issues.py``), derived on read from the newest run\nartifacts, the Settings and the non-session record; every field empty or null when fine, and the whole block\nnull when nothing is. Never a cron verdict, never paged.\n\n``passenger_failures`` = the passenger legs that failed on the newest finished live pass whose late steps\nfinished (``asof``), each with how many such passes running. ``late_steps_unfinished_asof`` = the newest finished\nlive pass's late steps did not finish and its run timeout has passed.\n``thesis_fundamentals_errors`` = how many theses' whole fundamentals step raised, each judged on the newest pass\nthat evaluated the refresh and ran that thesis (a catch-up's skipped theses keep their earlier verdict); the\nas-of is the newest deciding pass's. A count, never a card name.\n``fundamentals_not_evaluated_since`` = a thesis's newest passes did not evaluate the fundamentals refresh; the\nas-of since which. ``refresh_failed`` and ``newly_missing`` = the companies the data flags\n``fundamentals_refresh_failed`` and ``fundamentals_newly_missing`` hold today. ``cron_at_fallback`` = the\nconfigured ``ALPHADECK_CRON_AT`` (``cron_at_configured``, one line of at most 40 characters) is not a valid\n``HH:MM``, so the sidecar runs at 22:30. ``non_session`` = the newest catch-up or scheduled-shape run on a\nnon-session date, within the last seven days. ``read_error`` = some part of this block could not be read: that\npart reads as empty, the rest is shown."
+        "description": "What about the nightly pass is true NOW (``pipeline/nightly_issues.py``), derived on read from the newest run\nartifacts, the Settings and the non-session record; every field empty or null when fine, and the whole block\nnull when nothing is. Never a cron verdict, never paged.\n\n``passenger_failures`` = the passenger legs that failed on the newest finished live pass whose late steps\nfinished (``asof``), each with how many such passes running. ``late_steps_unfinished_asof`` = the newest finished\nlive pass's late steps did not finish and its run timeout has passed.\n``thesis_fundamentals_errors`` = how many theses' whole fundamentals step raised, each judged on the newest pass\nthat evaluated the refresh and ran that thesis (a catch-up's skipped theses keep their earlier verdict); the\nas-of is the newest deciding pass's. A count, never a card name.\n``fundamentals_not_evaluated_since`` = a thesis's newest passes did not evaluate the fundamentals refresh; the\nas-of since which. ``refresh_failed`` and ``newly_missing`` = the companies the data flags\n``fundamentals_refresh_failed`` and ``fundamentals_newly_missing`` hold today. ``cron_at_fallback`` = the\nconfigured ``ALPHADECK_CRON_AT`` (``cron_at_configured``, one line of at most 40 characters) is not a valid\n``HH:MM``, so the sidecar runs at 22:30. ``non_session`` = the newest catch-up or scheduled-shape run on a\nnon-session date, within the last seven days. ``skipped_filings_new`` = the loss kinds of skipped filing with\nnew filings on the newest finished live pass, one line per kind. ``read_error`` = some part of this block could\nnot be read: that part reads as empty, the rest is shown."
       },
       "AdminNightlyNonSessionOut": {
         "properties": {
@@ -15739,6 +15954,30 @@
         ],
         "title": "AdminNightlyPassengerOut",
         "description": "One passenger leg that failed on the newest finished live pass: ``raised`` = the whole leg raised,\n``errors`` = its item error count, ``passes`` = how many finished live passes running it has failed (``since``\n= the as-of of the oldest of them), ``sample`` = the leg's error, else its first item error. Lenient: built from\nstored artifacts."
+      },
+      "AdminNightlySkipOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "new": {
+            "type": "integer",
+            "title": "New"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "label",
+          "new"
+        ],
+        "title": "AdminNightlySkipOut",
+        "description": "A loss kind of skipped filing with new filings on the newest finished live pass (``pipeline/skip_list.py``):\nthe kind, its label and how many are new. The list is the Issues tab's Skipped filings card."
       },
       "AdminNoSecFactsCompanyOut": {
         "properties": {
@@ -17570,6 +17809,268 @@
         "type": "object",
         "title": "AdminRunsOut",
         "description": "The run history \u2014 parsed run-of-record artifacts, newest first. An unreadable artifact is\nSKIPPED fail-open (a corrupt night never blanks the history)."
+      },
+      "AdminSkipKindOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "tone": {
+            "type": "string",
+            "title": "Tone"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "new": {
+            "type": "integer",
+            "title": "New"
+          },
+          "rows_recorded": {
+            "type": "boolean",
+            "title": "Rows Recorded"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "label",
+          "detail",
+          "tone",
+          "total",
+          "new",
+          "rows_recorded"
+        ],
+        "title": "AdminSkipKindOut",
+        "description": "One kind's line. ``tone`` is ``loss`` (a new one is loud) or ``correct`` (always quiet); ``total`` is how\nmany stand on the pass, ``new`` how many were not skipped on the pass before. ``rows_recorded`` = the pass kept\nthe list under the kind (false on a pass written before the list existed: the list starts with the next run)."
+      },
+      "AdminSkipRowOut": {
+        "properties": {
+          "accession": {
+            "type": "string",
+            "title": "Accession"
+          },
+          "security_id": {
+            "type": "string",
+            "title": "Security Id"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          },
+          "cik": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cik"
+          },
+          "form": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Form"
+          },
+          "filed": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filed"
+          },
+          "other_cik": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Cik"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "new": {
+            "type": "boolean",
+            "title": "New",
+            "default": false
+          },
+          "filing_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filing Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "accession",
+          "security_id"
+        ],
+        "title": "AdminSkipRowOut",
+        "description": "One skipped filing: the company it was read for (``ticker``, ``cik`` from the company list), the filing\n(``form``, ``filed``, ``accession``, ``filing_url``), ``other_cik`` (the company a correct skip belongs to),\n``reason`` (a loss kind only) and ``new`` (not skipped on the pass before)."
+      },
+      "AdminSkipRowsOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "asof": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asof"
+          },
+          "rows_recorded": {
+            "type": "boolean",
+            "title": "Rows Recorded",
+            "default": false
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "matched": {
+            "type": "integer",
+            "title": "Matched",
+            "default": 0
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size",
+            "default": 50
+          },
+          "forms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Forms",
+            "default": []
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/AdminSkipRowOut"
+            },
+            "type": "array",
+            "title": "Rows",
+            "default": []
+          },
+          "unreadable": {
+            "type": "integer",
+            "title": "Unreadable",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "label"
+        ],
+        "title": "AdminSkipRowsOut",
+        "description": "One page of a kind's list. ``matched`` counts the rows the filters keep (``total`` the kind's rows on the\npass); ``forms`` every form on the kind, for the filter. ``rows_recorded`` false = the pass predates the list.\n``unreadable`` counts stored rows that could not be read."
+      },
+      "AdminSkipsOut": {
+        "properties": {
+          "asof": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asof"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/AdminSkipKindOut"
+            },
+            "type": "array",
+            "title": "Kinds",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "AdminSkipsOut",
+        "description": "The Skipped filings card: the pass read (``asof``, ``started_at``; null when no live pass has diffed its\nskips yet) and one line per kind, losses first."
       },
       "AdminSplitAddIn": {
         "properties": {

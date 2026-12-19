@@ -1,11 +1,9 @@
-"""The cross-pass diff of skipped filings: known ones become one count per kind, new ones stay loud.
+"""The cross-pass diff of skipped filings: per kind, how many are standing and which are new.
 
-The pass reads the previous pass's skip inventory before its loop (the legs mute those keys), then
-diffs this pass's skips against it. Per kind: ``total``, ``known``, ``new`` (each with its security
-and reason), ``previous_total``, ``delta`` and ``accessions`` (the next pass's baseline). No
-previous inventory makes everything new.
-
-Pure: no DB, no network, no clock, no file I/O.
+This pass's skips (the legs' tallies, via ``NameResult.ingest_skips``) against the previous pass's
+inventory; every run-report kind (``skips.kinds``) gets a summary, zero or not, and no inventory
+makes everything new. The artifact carries ``ingest_skips`` (the counts) and ``ingest_skip_rows``
+(one compact row per filing, the Admin list). Pure.
 """
 
 from __future__ import annotations
@@ -13,15 +11,30 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
-from ingest.skips import SKIP_KINDS, IngestSkip, dedup_skips, skip_key
+from skips.kinds import LOSS, RUN_REPORT, kind_of, kinds_showing
+from skips.tally import Skip, dedup_skips, skip_key
 
 # A previous pass's inventory: kind -> the accessions skipped under it.
 SkipInventory = Mapping[str, set[str]]
 
+# The columns of one row in ``ingest_skip_rows`` (a list per row, not an object: the block holds
+# thousands of rows a night). ``reason`` is kept only for a loss kind; a correct kind's reason is its
+# label plus ``other_cik``.
+ROW_COLUMNS: tuple[str, ...] = (
+    "accession",
+    "security_id",
+    "ticker",
+    "form",
+    "filed",
+    "other_cik",
+    "reason",
+    "new",
+)
+ROWS_KEY = "ingest_skip_rows"
+
 
 def known_keys(previous: SkipInventory | None) -> set[str] | None:
-    """The ``<kind>:<accession>`` keys the legs mute this pass — ``None`` (mute nothing) without a
-    baseline."""
+    """The ``<kind>:<accession>`` keys known from the last pass, ``None`` without a baseline."""
     if previous is None:
         return None
     return {skip_key(kind, acc) for kind, accs in previous.items() for acc in accs}
@@ -29,14 +42,15 @@ def known_keys(previous: SkipInventory | None) -> set[str] | None:
 
 @dataclass(frozen=True)
 class SkipKindSummary:
-    """One kind's line of the diff (see the module docstring for each field)."""
+    """One kind's line of the diff. ``new`` holds the skips absent from the previous inventory;
+    ``previous_total`` is ``None`` without one."""
 
     kind: str
     total: int
     known: int
-    new: tuple[IngestSkip, ...]
+    new: tuple[Skip, ...]
     previous_total: int | None
-    accessions: tuple[str, ...]
+    rows: tuple[Skip, ...]
 
     @property
     def delta(self) -> int | None:
@@ -46,82 +60,95 @@ class SkipKindSummary:
         return {
             "total": self.total,
             "known": self.known,
-            "new": [
-                {
-                    "accession": s.accession,
-                    "security_id": str(s.security_id),
-                    "ticker": s.ticker,
-                    "reason": s.reason,
-                }
-                for s in self.new
-            ],
+            "new": len(self.new),
             "previous_total": self.previous_total,
             "delta": self.delta,
-            "accessions": list(self.accessions),
         }
+
+    def row_payload(self) -> list[list]:
+        new = {s.accession for s in self.new}
+        keep_reason = kind_of(self.kind).tone == LOSS
+        return [
+            [
+                s.accession,
+                str(s.security_id),
+                s.ticker,
+                s.form,
+                s.filed.isoformat() if s.filed else None,
+                s.other_cik,
+                s.reason if keep_reason else None,
+                s.accession in new,
+            ]
+            for s in self.rows
+        ]
 
 
 @dataclass(frozen=True)
 class SkipDiff:
-    """The pass's skip diff. ``evaluated`` = a LIVE pass (the only kind that is a baseline — a ``--no-live``
-    pass reads cache misses, not tonight's filings). The default is the not-evaluated empty diff, so an
-    outcome built without one (a test, an old caller) writes an honest "not evaluated" block."""
+    """The pass's skip diff. ``evaluated`` = a LIVE pass (the only kind that is a baseline: a
+    ``--no-live`` pass reads cache misses, not tonight's filings). The default is the not-evaluated
+    empty diff, so an outcome built without one writes an honest "not evaluated" block."""
 
     evaluated: bool = False
     kinds: tuple[SkipKindSummary, ...] = field(default_factory=tuple)
 
     @property
-    def new(self) -> tuple[IngestSkip, ...]:
+    def new(self) -> tuple[Skip, ...]:
         return tuple(s for k in self.kinds for s in k.new)
 
     def payload(self) -> dict:
+        rows: dict[str, object] = {"columns": list(ROW_COLUMNS)}
+        rows.update({k.kind: k.row_payload() for k in self.kinds})
         return {
             "ingest_skips_evaluated": self.evaluated,
             "ingest_skips": {k.kind: k.payload() for k in self.kinds},
+            ROWS_KEY: rows,
         }
 
     def report_lines(self) -> list[str]:
-        """The quiet summary, one line per kind that skipped anything (lowercase: the known-errors
-        convention). The new filings already printed one line each during the ingest; nothing here repeats
-        them. A clean night prints nothing."""
+        """The edge's lines: one per NEW skipped filing, then one quiet summary per kind that skipped
+        anything (lowercase: the known-errors convention). A clean night prints nothing."""
         out: list[str] = []
         for k in self.kinds:
             if not k.total:
                 continue
+            out.extend(s.line() for s in k.new)
             if not self.evaluated:
                 out.append(
                     f"{k.kind}: {k.total} filing(s) skipped — not diffed (a --no-live pass is never a "
-                    "baseline); accessions in the run artifact"
+                    "baseline); every filing in the run artifact"
                 )
                 continue
             delta = "" if k.delta is None else f", {k.delta:+d} vs the last pass"
-            first = " (no baseline yet — each printed above)" if k.previous_total is None else ""
+            first = " (no baseline yet)" if k.previous_total is None else ""
             out.append(
                 f"{k.kind}: {k.known} known (skipped the same way last pass; quiet), "
-                f"{len(k.new)} new{first}{delta} — every accession in the run artifact"
+                f"{len(k.new)} new{first}{delta} — every filing in the run artifact"
             )
         return out
 
 
 def diff_skips(
-    skips: Iterable[IngestSkip], previous: SkipInventory | None, *, evaluated: bool
+    skips: Iterable[Skip], previous: SkipInventory | None, *, evaluated: bool
 ) -> SkipDiff:
-    """This pass's skips (deduped across theses — one filing is one row) against the previous evaluated
-    pass's inventory. Every kind gets a summary, zero or not, so the artifact is self-describing."""
+    """This pass's skips (deduped across theses: one filing is one row) against the previous
+    evaluated pass's inventory, one summary per kind in the run report."""
     current = dedup_skips(skips)
     kinds: list[SkipKindSummary] = []
-    for kind in SKIP_KINDS:
-        rows = sorted((s for s in current.values() if s.kind == kind), key=lambda s: s.accession)
-        before = None if previous is None else set(previous.get(kind, set()))
-        new = tuple(rows) if before is None else tuple(s for s in rows if s.accession not in before)
+    for spec in kinds_showing(RUN_REPORT):
+        rows = tuple(
+            sorted((s for s in current.values() if s.kind == spec.key), key=lambda s: s.accession)
+        )
+        before = None if previous is None else set(previous.get(spec.key, set()))
+        new = rows if before is None else tuple(s for s in rows if s.accession not in before)
         kinds.append(
             SkipKindSummary(
-                kind=kind,
+                kind=spec.key,
                 total=len(rows),
                 known=len(rows) - len(new),
                 new=new,
                 previous_total=None if before is None else len(before),
-                accessions=tuple(s.accession for s in rows),
+                rows=rows,
             )
         )
     return SkipDiff(evaluated=evaluated, kinds=tuple(kinds))

@@ -35,6 +35,7 @@ from ingest.edgar.submissions import (
     SCHEDULE13_G_FORMS,
     schedule13_filings,
 )
+from skips.tally import SkipTally
 
 # The feed-owner CIK the DB tests below ingest FOR. It is CMPS's real CIK on purpose: the identity
 # fixtures (_REAL_XML / _REAL_HDR) are real 13Ds ABOUT CMPS, so owner == subject — the normal INBOUND
@@ -435,12 +436,10 @@ def test_outbound_classic_13d_skipped_under_filer_feed(db, security_id):
     assert row["filer_cik"] == "0001840904" and row["form"] == "SC 13D"  # the activist, kept
 
 
-def test_a_KNOWN_outbound_skip_is_recorded_but_not_reprinted_and_a_new_one_still_prints(
-    db, security_id, capsys
-):
-    """Q18 on the real UEC outbound 13D: the skip is identical with or without a baseline (nothing stored,
-    counted, NAMED on the result) — only the line changes. Known (in ``known_skips``) → silent; not
-    known → the ``skip:`` line naming the accession, as before."""
+def test_an_outbound_skip_is_reported_to_the_tally_and_printed_by_no_one(db, security_id, capsys):
+    """The handler writes nothing: the outbound 13D is skipped, counted and reported to the caller's tally
+    with its form, filed date and the subject it belongs to; nothing prints. A second walk reports it the
+    same way (the baseline is the edge's, never the handler's)."""
     filings = [
         _filing(
             _UEC_ACC,
@@ -451,23 +450,37 @@ def test_a_KNOWN_outbound_skip_is_recorded_but_not_reprinted_and_a_new_one_still
     ]
     client = _Client({f"forms/{_UEC_ACC}/primary_doc.xml": _UEC_XML})
 
-    known = ingest_schedule13(
+    tally = SkipTally()
+    first = ingest_schedule13(
         db,
         security_id,
         _UEC_CIK,
         filings,
         client,
-        known_skips={f"schedule13_outbound:{_UEC_ACC}"},
+        skips=tally.reporter(security_id=security_id, ticker=None),
     )
     db.commit()
     assert capsys.readouterr().out == ""
-    assert known.subject_skipped == 1 and [a for a, _ in known.outbound] == [_UEC_ACC]
-    assert _read(db, security_id) == []  # the skip itself is unchanged: never stored
+    assert first.subject_skipped == 1
+    (skip,) = tally.rows()
+    assert (skip.kind, skip.accession, skip.form) == (
+        "schedule13_outbound",
+        _UEC_ACC,
+        "SCHEDULE 13D",
+    )
+    assert skip.filed == date(2026, 7, 28) and skip.other_cik == _UEC_SUBJECT
+    assert _read(db, security_id) == []  # never stored
 
-    new = ingest_schedule13(db, security_id, _UEC_CIK, filings, client, known_skips=set())
-    db.commit()
-    assert f"skip: schedule13 {_UEC_ACC}" in capsys.readouterr().out
-    assert new.subject_skipped == 1 and new.outbound == known.outbound
+    again = SkipTally()
+    ingest_schedule13(
+        db,
+        security_id,
+        _UEC_CIK,
+        filings,
+        client,
+        skips=again.reporter(security_id=security_id, ticker=None),
+    )
+    assert [s.key for s in again.rows()] == [skip.key]
     assert _read(db, security_id) == []
 
 

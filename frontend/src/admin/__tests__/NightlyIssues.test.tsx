@@ -161,3 +161,29 @@ describe("NoSecFactsLine", () => {
     expect(line.querySelector("summary")).toHaveClass("adm-quiet");
   });
 });
+
+describe("NightlyIssuesBlock: new skipped filings", () => {
+  it("shows one line per loss kind with new filings, linking to its list on the Issues tab", async () => {
+    const { MemoryRouter } = await import("react-router");
+    render(
+      <MemoryRouter>
+        <NightlyIssuesBlock
+          issues={{
+            ...EMPTY,
+            skipped_filings_new: [{ kind: "form4_unparseable", label: "Form 4s that could not be read", new: 3 }],
+          }}
+        />
+      </MemoryRouter>,
+    );
+    const line = screen.getByTestId("adm-ni-skipped");
+    expect(line).toHaveTextContent("3 new: form 4s that could not be read on the 2026-11-06 pass");
+    expect(line.querySelector("a")?.getAttribute("href")).toBe(
+      "/admin/issues?sk.kind=form4_unparseable#adm-skipped-filings",
+    );
+  });
+
+  it("stays hidden when no skipped filing is new", () => {
+    const { container } = render(<NightlyIssuesBlock issues={{ ...EMPTY, skipped_filings_new: [] }} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});

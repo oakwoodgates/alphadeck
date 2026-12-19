@@ -3,7 +3,7 @@
 window.FLOWCHART_STAMPS = {
   "breakout-to-call": {
     "state": "verified",
-    "date": "2026-12-17",
+    "date": "2026-12-19",
     "count": 33,
     "changed": []
   },
@@ -21,7 +21,7 @@ window.FLOWCHART_STAMPS = {
   },
   "daily-index": {
     "state": "verified",
-    "date": "2026-12-18",
+    "date": "2026-12-19",
     "count": 32,
     "changed": []
   },
@@ -51,7 +51,7 @@ window.FLOWCHART_STAMPS = {
   },
   "form-8k": {
     "state": "verified",
-    "date": "2026-12-17",
+    "date": "2026-12-19",
     "count": 59,
     "changed": []
   },
@@ -64,12 +64,12 @@ window.FLOWCHART_STAMPS = {
   "monitors-to-admin": {
     "state": "verified",
     "date": "2026-12-19",
-    "count": 26,
+    "count": 28,
     "changed": []
   },
   "nightly-pass": {
     "state": "verified",
-    "date": "2026-12-18",
+    "date": "2026-12-19",
     "count": 57,
     "changed": []
   },
@@ -105,13 +105,13 @@ window.FLOWCHART_STAMPS = {
   },
   "record-and-push": {
     "state": "verified",
-    "date": "2026-12-18",
+    "date": "2026-12-19",
     "count": 13,
     "changed": []
   },
   "schedule-13d-13g": {
     "state": "verified",
-    "date": "2026-12-17",
+    "date": "2026-12-19",
     "count": 34,
     "changed": []
   },
@@ -147,7 +147,7 @@ window.FLOWCHART_STAMPS = {
   },
   "submissions-json": {
     "state": "verified",
-    "date": "2026-12-18",
+    "date": "2026-12-19",
     "count": 40,
     "changed": []
   },

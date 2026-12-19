@@ -20,7 +20,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from domain.feed_kinds import StaleFeedLabel, feed_kind
-from ingest.skips import dedup_skips
 from pipeline.edgar_coverage import EdgarCoverage, pass_fresh
 from pipeline.fundamentals_failures import FundamentalsPage, assess, flat_error
 from pipeline.ingest_skips import SkipDiff
@@ -32,6 +31,7 @@ from pipeline.rename_probe import RenameProbe
 from pipeline.split_basis import SplitScan, defect_keys_of
 from pipeline.successor_cik import SuccessorScan
 from pipeline.tape_crosscheck import TapeCrossCheck
+from skips.tally import dedup_skips
 
 if TYPE_CHECKING:  # avoid importing the pipeline module at import time (keeps the layering one-way)
     from pipeline.daily import ThesisRunResult

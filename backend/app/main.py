@@ -25,6 +25,7 @@ from app.routers import (
     admin_price_feed,
     admin_queues,
     admin_share_audit,
+    admin_skips,
     admin_splits,
     admin_stale_companies,
     admin_users,
@@ -157,6 +158,8 @@ app.include_router(admin_queues.router, dependencies=_STEWARD)
 app.include_router(admin_llm.router, dependencies=_STEWARD)
 # the Issues tab: what the platform noticed went wrong, open now and the last days (read-only, never owed)
 app.include_router(admin_issues.router, dependencies=_STEWARD)
+# the Issues tab's Skipped filings card: one line per skip kind and the list under it (read-only)
+app.include_router(admin_skips.router, dependencies=_STEWARD)
 # the share-count audit's stored run (what the nightly audit found) and "Raise as findings" from its rows
 app.include_router(admin_share_audit.router, dependencies=_STEWARD)
 # the user's read of the platform values (state, words, the caller's own flag); any signed-in user

@@ -120,16 +120,22 @@ def apply_one(
     — the nightly's per-leg isolation. Returns the appended counts; a failed leg is printed and counted.
     """
     from pipeline import ingest_thesis as IT  # lazy: the ingest module is large
+    from skips.tally import SkipTally
 
     sec = master.get(conn, security_id, tenant_id=tenant_id)
     if sec is None:
         print(f"  {security_id}: not in the master — skipped")
         return {"failed": 1}
     counts: dict[str, int] = {}
+    tally = SkipTally()
+    skips = tally.reporter(security_id=sec.id, ticker=sec.ticker)
     legs = (
-        ("form4", lambda: IT._form4_leg(conn, client, sec, tenant_id=tenant_id)[0]),
+        ("form4", lambda: IT._form4_leg(conn, client, sec, tenant_id=tenant_id, skips=skips)[0]),
         ("form8k", lambda: sum(IT._form8k_leg(conn, client, sec, tenant_id=tenant_id))),
-        ("schedule13", lambda: IT._schedule13_leg(conn, client, sec, tenant_id=tenant_id)[0]),
+        (
+            "schedule13",
+            lambda: IT._schedule13_leg(conn, client, sec, tenant_id=tenant_id, skips=skips)[0],
+        ),
         (
             "filing_index",
             lambda: IT._filing_index_leg(conn, client, sec, tenant_id=tenant_id).appended,
@@ -143,6 +149,8 @@ def apply_one(
             conn.rollback()
             counts["failed"] = counts.get("failed", 0) + 1
             print(f"  {sec.ticker or sec.id} {name} FAILED: {type(e).__name__}: {e}")
+    for skip in tally:  # this CLI is the edge: it prints every filing a leg skipped
+        print(skip.line())
     print(f"  {sec.ticker or sec.id}: " + ", ".join(f"{k} +{v}" for k, v in counts.items()))
     return counts
 

@@ -701,6 +701,9 @@ def status() -> dict[str, Any]:
             ],
             "thesis_fundamentals_errors": 1,
             "thesis_fundamentals_errors_asof": ASOF,
+            "skipped_filings_new": [
+                {"kind": "form4_unparseable", "label": "Form 4s that could not be read", "new": 2}
+            ],
             "fundamentals_not_evaluated_since": None,
             "refresh_failed": [
                 {

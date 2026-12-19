@@ -3695,6 +3695,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/skips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Admin Skips
+         * @description The Skipped filings card: one line per kind on the newest finished live pass. READ-ONLY.
+         */
+        get: operations["get_admin_skips_admin_skips_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/skips/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Admin Skip Rows
+         * @description One page of the list under ``kind`` (404 for a kind not in the run report), filtered, sorted and paged.
+         *     READ-ONLY.
+         */
+        get: operations["get_admin_skip_rows_admin_skips__kind__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/share-audit": {
         parameters: {
             query?: never;
@@ -7066,8 +7107,9 @@ export interface components {
          *     ``fundamentals_refresh_failed`` and ``fundamentals_newly_missing`` hold today. ``cron_at_fallback`` = the
          *     configured ``ALPHADECK_CRON_AT`` (``cron_at_configured``, one line of at most 40 characters) is not a valid
          *     ``HH:MM``, so the sidecar runs at 22:30. ``non_session`` = the newest catch-up or scheduled-shape run on a
-         *     non-session date, within the last seven days. ``read_error`` = some part of this block could not be read: that
-         *     part reads as empty, the rest is shown.
+         *     non-session date, within the last seven days. ``skipped_filings_new`` = the loss kinds of skipped filing with
+         *     new filings on the newest finished live pass, one line per kind. ``read_error`` = some part of this block could
+         *     not be read: that part reads as empty, the rest is shown.
          */
         AdminNightlyIssuesOut: {
             /** Asof */
@@ -7106,6 +7148,11 @@ export interface components {
             non_session?: components["schemas"]["AdminNightlyNonSessionOut"] | null;
             /** Late Steps Unfinished Asof */
             late_steps_unfinished_asof?: string | null;
+            /**
+             * Skipped Filings New
+             * @default []
+             */
+            skipped_filings_new: components["schemas"]["AdminNightlySkipOut"][];
             /**
              * Read Error
              * @default false
@@ -7160,6 +7207,19 @@ export interface components {
             since?: string | null;
             /** Sample */
             sample?: string | null;
+        };
+        /**
+         * AdminNightlySkipOut
+         * @description A loss kind of skipped filing with new filings on the newest finished live pass (``pipeline/skip_list.py``):
+         *     the kind, its label and how many are new. The list is the Issues tab's Skipped filings card.
+         */
+        AdminNightlySkipOut: {
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /** New */
+            new: number;
         };
         /**
          * AdminNoSecFactsCompanyOut
@@ -8144,6 +8204,129 @@ export interface components {
              * @default []
              */
             runs: components["schemas"]["AdminRunOut"][];
+        };
+        /**
+         * AdminSkipKindOut
+         * @description One kind's line. ``tone`` is ``loss`` (a new one is loud) or ``correct`` (always quiet); ``total`` is how
+         *     many stand on the pass, ``new`` how many were not skipped on the pass before. ``rows_recorded`` = the pass kept
+         *     the list under the kind (false on a pass written before the list existed: the list starts with the next run).
+         */
+        AdminSkipKindOut: {
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /** Detail */
+            detail: string;
+            /** Tone */
+            tone: string;
+            /** Total */
+            total: number;
+            /** New */
+            new: number;
+            /** Rows Recorded */
+            rows_recorded: boolean;
+        };
+        /**
+         * AdminSkipRowOut
+         * @description One skipped filing: the company it was read for (``ticker``, ``cik`` from the company list), the filing
+         *     (``form``, ``filed``, ``accession``, ``filing_url``), ``other_cik`` (the company a correct skip belongs to),
+         *     ``reason`` (a loss kind only) and ``new`` (not skipped on the pass before).
+         */
+        AdminSkipRowOut: {
+            /** Accession */
+            accession: string;
+            /** Security Id */
+            security_id: string;
+            /** Ticker */
+            ticker?: string | null;
+            /** Cik */
+            cik?: string | null;
+            /** Form */
+            form?: string | null;
+            /** Filed */
+            filed?: string | null;
+            /** Other Cik */
+            other_cik?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * New
+             * @default false
+             */
+            new: boolean;
+            /** Filing Url */
+            filing_url?: string | null;
+        };
+        /**
+         * AdminSkipRowsOut
+         * @description One page of a kind's list. ``matched`` counts the rows the filters keep (``total`` the kind's rows on the
+         *     pass); ``forms`` every form on the kind, for the filter. ``rows_recorded`` false = the pass predates the list.
+         *     ``unreadable`` counts stored rows that could not be read.
+         */
+        AdminSkipRowsOut: {
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /** Asof */
+            asof?: string | null;
+            /**
+             * Rows Recorded
+             * @default false
+             */
+            rows_recorded: boolean;
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Matched
+             * @default 0
+             */
+            matched: number;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /**
+             * Page Size
+             * @default 50
+             */
+            page_size: number;
+            /**
+             * Forms
+             * @default []
+             */
+            forms: string[];
+            /**
+             * Rows
+             * @default []
+             */
+            rows: components["schemas"]["AdminSkipRowOut"][];
+            /**
+             * Unreadable
+             * @default 0
+             */
+            unreadable: number;
+        };
+        /**
+         * AdminSkipsOut
+         * @description The Skipped filings card: the pass read (``asof``, ``started_at``; null when no live pass has diffed its
+         *     skips yet) and one line per kind, losses first.
+         */
+        AdminSkipsOut: {
+            /** Asof */
+            asof?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            /**
+             * Kinds
+             * @default []
+             */
+            kinds: components["schemas"]["AdminSkipKindOut"][];
         };
         /**
          * AdminSplitAddIn
@@ -32642,6 +32825,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminIssuesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_admin_skips_admin_skips_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSkipsOut"];
+                };
+            };
+        };
+    };
+    get_admin_skip_rows_admin_skips__kind__get: {
+        parameters: {
+            query?: {
+                /** @description ticker, CIK or accession */
+                q?: string | null;
+                form?: string | null;
+                /** @description filed on or after */
+                since?: string | null;
+                /** @description filed on or before */
+                until?: string | null;
+                new_only?: boolean;
+                sort?: "company" | "cik" | "form" | "filed" | "accession" | "other_cik" | "reason" | "new";
+                dir?: "asc" | "desc";
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSkipRowsOut"];
                 };
             };
             /** @description Validation Error */

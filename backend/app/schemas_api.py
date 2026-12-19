@@ -3256,6 +3256,15 @@ class AdminNightlyCompanyOut(BaseModel):
     beyond_walk: bool = False
 
 
+class AdminNightlySkipOut(BaseModel):
+    """A loss kind of skipped filing with new filings on the newest finished live pass (``pipeline/skip_list.py``):
+    the kind, its label and how many are new. The list is the Issues tab's Skipped filings card."""
+
+    kind: str
+    label: str
+    new: int
+
+
 class AdminNightlyNonSessionOut(BaseModel):
     """The newest catch-up or scheduled-shape run that met a non-session date (``pipeline.daily`` exit 4), shown for
     seven days: ``shape`` = ``scheduled`` / ``catch-up`` / ``retry``; ``at`` = when it ran (UTC); ``run_kind`` =
@@ -3305,8 +3314,9 @@ class AdminNightlyIssuesOut(BaseModel):
     ``fundamentals_refresh_failed`` and ``fundamentals_newly_missing`` hold today. ``cron_at_fallback`` = the
     configured ``ALPHADECK_CRON_AT`` (``cron_at_configured``, one line of at most 40 characters) is not a valid
     ``HH:MM``, so the sidecar runs at 22:30. ``non_session`` = the newest catch-up or scheduled-shape run on a
-    non-session date, within the last seven days. ``read_error`` = some part of this block could not be read: that
-    part reads as empty, the rest is shown.
+    non-session date, within the last seven days. ``skipped_filings_new`` = the loss kinds of skipped filing with
+    new filings on the newest finished live pass, one line per kind. ``read_error`` = some part of this block could
+    not be read: that part reads as empty, the rest is shown.
     """
 
     asof: date | None = None
@@ -3320,6 +3330,7 @@ class AdminNightlyIssuesOut(BaseModel):
     cron_at_configured: str | None = None
     non_session: AdminNightlyNonSessionOut | None = None
     late_steps_unfinished_asof: date | None = None
+    skipped_filings_new: list[AdminNightlySkipOut] = []
     read_error: bool = False
 
 

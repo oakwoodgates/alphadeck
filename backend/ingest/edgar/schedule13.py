@@ -10,7 +10,6 @@ public date (``acceptance.public_date``), never the in-document event date (inva
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
-from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -25,7 +24,8 @@ from domain.settings import get_settings
 from ingest.edgar.acceptance import public_date
 from ingest.edgar.form8k import filing_acceptance, filing_index_url
 from ingest.edgar.submissions import SCHEDULE13_D_FORMS, form4_doc_url
-from ingest.skips import SCHEDULE13_IDENTITY, SCHEDULE13_OUTBOUND, clip_reason, is_known
+from skips.kinds import SCHEDULE13_IDENTITY, SCHEDULE13_OUTBOUND
+from skips.tally import SkipReporter
 
 
 @dataclass(frozen=True)
@@ -33,16 +33,14 @@ class Schedule13Result:
     """One security's 13D/G ingest outcome. ``appended``: new filings stored; ``reversioned``:
     new versions of stored filings whose surface changed; ``identity_skipped``: filings whose
     identity read failed this run, kept with NULL filer; ``subject_skipped``: 13D-family filings
-    not stored because they name another subject. ``outbound`` and ``identity_failures`` hold
-    ``(accession, reason)`` pairs so the cron can count repeat skips.
+    not stored because they name another subject. Each such filing is also reported to the caller's
+    ``SkipReporter``.
     """
 
     appended: int = 0
     reversioned: int = 0
     identity_skipped: int = 0
     subject_skipped: int = 0
-    outbound: tuple[tuple[str, str], ...] = ()
-    identity_failures: tuple[tuple[str, str], ...] = ()
 
 
 def is_13d_family(form: str) -> bool:
@@ -203,22 +201,20 @@ def ingest_schedule13(
     *,
     tenant_id: UUID = DEFAULT_TENANT_ID,
     recorded_at=None,
-    known_skips: Collection[str] | None = None,
+    skips: SkipReporter | None = None,
     cache_dir: Path | None = None,
 ) -> Schedule13Result:
     """Append-if-changed the 13D/G tape for one subject security; no commit here.
 
     ``filings`` is ``submissions.schedule13_filings`` output. A stored row with identity is never
     re-fetched; a NULL-identity row is retried. An unchanged surface (form, filed, filer, pct)
-    appends nothing. A 13D-family filing naming another subject is skipped. ``known_skips`` only
-    silences repeat log lines. ``recorded_at`` is a test seam."""
+    appends nothing. A 13D-family filing naming another subject is skipped. Skips go to ``skips``,
+    never printed. ``recorded_at`` is a test seam."""
     existing = existing_schedule13(conn, security_id, tenant_id=tenant_id)
     result_appended = 0
     result_reversioned = 0
     identity_skipped = 0
     subject_skipped = 0
-    outbound: list[tuple[str, str]] = []
-    identity_failures: list[tuple[str, str]] = []
     owner_cik = _norm_cik(str(cik))  # this feed's owner (the security we are ingesting FOR)
     for f in filings:
         filed = date.fromisoformat(f["filed"])
@@ -236,9 +232,8 @@ def ingest_schedule13(
             except Exception as e:  # noqa: BLE001 — one filing's identity failure, never the leg's
                 identity = None
                 identity_skipped += 1
-                identity_failures.append((f["accession"], clip_reason(e)))
-                if not is_known(known_skips, SCHEDULE13_IDENTITY, f["accession"]):
-                    print(f"  warn: schedule13 {f['accession']} identity unresolved: {e}")
+                if skips is not None:
+                    skips.skip(SCHEDULE13_IDENTITY, f["accession"], e, form=f["form"], filed=filed)
         filer_cik = identity["filer_cik"] if identity else None
         filer_name = identity["filer_name"] if identity else None
         pct_owned = identity.get("pct_owned") if identity else None
@@ -248,11 +243,14 @@ def ingest_schedule13(
         subj = identity.get("subject_cik") if identity else None
         if is_13d_family(f["form"]) and subj and _norm_cik(subj) != owner_cik:
             subject_skipped += 1
-            outbound.append((f["accession"], f"subject {subj} != feed-owner {owner_cik}"))
-            if not is_known(known_skips, SCHEDULE13_OUTBOUND, f["accession"]):
-                print(
-                    f"  skip: schedule13 {f['accession']} subject {subj} != feed-owner {owner_cik} "
-                    "— outbound filing (owner is the filer, not the subject)"
+            if skips is not None:
+                skips.skip(
+                    SCHEDULE13_OUTBOUND,
+                    f["accession"],
+                    f"subject {subj} is not the feed owner {owner_cik} (the owner is the filer)",
+                    form=f["form"],
+                    filed=filed,
+                    other_cik=_norm_cik(subj),
                 )
             continue
         if prior is not None and (
@@ -291,6 +289,4 @@ def ingest_schedule13(
         reversioned=result_reversioned,
         identity_skipped=identity_skipped,
         subject_skipped=subject_skipped,
-        outbound=tuple(outbound),
-        identity_failures=tuple(identity_failures),
     )

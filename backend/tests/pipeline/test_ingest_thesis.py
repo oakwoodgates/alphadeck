@@ -383,8 +383,12 @@ def test_unparseable_filing_is_skipped_not_leg_fatal(db, security_id, monkeypatc
     assert r.form4_appended == _F4_PER_ACCESSION  # ACC-1, walked AFTER the bad filing, still landed
     assert r.form4_skipped == 1
     assert _counts(db) == (_F4_PER_ACCESSION, 1)
+    assert (
+        "ACC-BAD" not in capsys.readouterr().out
+    )  # the leg reports to its tally and prints nothing
+    IT.print_skips([r])  # the edge prints it
     out = capsys.readouterr().out
-    assert "ACC-BAD" in out and "skipped" in out  # the per-filing warning is visible
+    assert "ACC-BAD" in out and "form4_unparseable" in out
 
 
 def test_unfetchable_filing_is_skipped_not_leg_fatal(db, security_id, monkeypatch):
@@ -402,22 +406,21 @@ def test_unfetchable_filing_is_skipped_not_leg_fatal(db, security_id, monkeypatc
     assert _counts(db) == (_F4_PER_ACCESSION, 1)
 
 
-def test_a_KNOWN_form4_skip_is_counted_and_recorded_but_not_reprinted(
+def test_the_form4_leg_reports_every_skip_to_its_tally_and_prints_none(
     db, security_id, monkeypatch, capsys
 ):
-    """Q18: with a baseline that already holds ACC-BAD, the pre-XML filing is skipped and counted exactly as
-    before and NAMED on ``ingest_skips`` — but its warning does not print again; the NEW failing filing
-    (ACC-404) still prints its one line. Only the log changes: the table and the counts are identical.
-    """
+    """The handler writes nothing: each skipped filing is reported to the name's tally, with its form and
+    filed date, and returned on ``ingest_skips``; no skip line prints during the walk (the edge decides what
+    is new and prints it). The table and the counts are the same as ever."""
     _patch(monkeypatch, accessions=("ACC-BAD", "ACC-404", "ACC-1"), bar_dates=(date(2026, 6, 15),))
     monkeypatch.setattr(IT, "EdgarClient", _MixedClient)
     tid = _make_thesis(db, [("DEVCO", security_id)])
 
-    r = IT.ingest_thesis(db, tid, allow_live=False, known_skips={"form4_unparseable:ACC-BAD"})[0]
+    r = IT.ingest_thesis(db, tid, allow_live=False)[0]
 
     out = capsys.readouterr().out
-    assert "ACC-BAD" not in out  # known: counted, not re-printed
-    assert "ACC-404" in out and "skipped" in out  # new: its one line
+    assert "ACC-BAD" not in out and "ACC-404" not in out
+    assert all(s.form == "4" and s.filed is not None for s in r.ingest_skips)
     assert r.error is None and r.form4_skipped == 2
     assert r.form4_appended == _F4_PER_ACCESSION
     assert sorted((s.kind, s.accession) for s in r.ingest_skips) == [
@@ -428,10 +431,10 @@ def test_a_KNOWN_form4_skip_is_counted_and_recorded_but_not_reprinted(
     assert _counts(db) == (_F4_PER_ACCESSION, 1)
 
 
-def test_known_skips_never_absorbs_an_error_that_already_raised(db, security_id, monkeypatch):
-    """The delete-or-leave-loud rule: a baseline mutes the LINE of a tolerated skip only. A systemic error
-    (a CacheMiss with live pulls off) still aborts the Form 4 leg as a captured leg error, even when its
-    accession happens to be in ``known_skips``."""
+def test_a_systemic_error_is_never_recorded_as_a_skip(db, security_id, monkeypatch):
+    """The delete-or-leave-loud rule: only a tolerated, one-filing failure is a skip. A systemic error (a
+    CacheMiss with live pulls off) aborts the Form 4 leg as a captured leg error, and nothing it reported
+    before the abort is kept."""
     _patch(monkeypatch, accessions=("ACC-1",))
 
     class _Missing(_FakeClient):
@@ -440,7 +443,7 @@ def test_known_skips_never_absorbs_an_error_that_already_raised(db, security_id,
 
     monkeypatch.setattr(IT, "EdgarClient", _Missing)
     tid = _make_thesis(db, [("DEVCO", security_id)])
-    r = IT.ingest_thesis(db, tid, allow_live=False, known_skips={"form4_unparseable:ACC-1"})[0]
+    r = IT.ingest_thesis(db, tid, allow_live=False)[0]
     assert r.error is not None and "form4" in r.error
     assert r.form4_skipped == 0 and r.ingest_skips == ()
 

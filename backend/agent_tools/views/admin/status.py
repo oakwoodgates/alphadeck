@@ -197,13 +197,19 @@ def _companies(rows: Any) -> list[Any]:
 
 def _nightly(block: dict[str, Any] | None) -> dict[str, Any] | None:
     """The standing "Nightly issues" block (null when nothing is true): every scalar, the passenger legs (capped),
-    one plain line when part of the block could not be read, and the first companies of each fundamentals flag with
-    their totals. Texts are cut (``NIGHTLY_TEXT_CHARS``)."""
+    one plain line when part of the block could not be read, the first companies of each fundamentals flag with
+    their totals, and the new skipped-filing losses by kind. Texts are cut."""
     if not isinstance(block, dict):
         return None
     out = _nightly_scalars(block)
     head(out, "refresh_failed", _companies(block.get("refresh_failed")), NIGHTLY_COMPANIES_SHOWN)
     head(out, "newly_missing", _companies(block.get("newly_missing")), NIGHTLY_COMPANIES_SHOWN)
+    # the loss kinds of skipped filing with new filings on the newest pass: a few kinds, each a count
+    out["skipped_filings_new"] = [
+        {"kind": str(k.get("kind"))[:60], "label": str(k.get("label"))[:120], "new": k.get("new")}
+        for k in block.get("skipped_filings_new") or []
+        if isinstance(k, dict)
+    ]
     return out
 
 

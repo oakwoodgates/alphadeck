@@ -1167,9 +1167,9 @@ def test_previous_name_errors_NONE_before_any_evaluated_pass_then_the_KEYS(tmp_p
 
 
 def _skip(kind: str, accession: str, ticker: str = "AAA"):
-    from ingest.skips import IngestSkip
+    from skips.tally import Skip
 
-    return IngestSkip(kind, accession, uuid4(), ticker, "syntax error: line 1, column 0")
+    return Skip(kind, accession, uuid4(), ticker, "syntax error: line 1, column 0")
 
 
 def test_previous_ingest_skips_NONE_before_any_evaluated_pass_then_the_INVENTORY(tmp_path):
@@ -1298,7 +1298,7 @@ def test_previous_called_off_is_the_newest_live_finished_checked_pass_and_NEVER_
 
 
 def test_the_skip_block_on_the_artifact_counts_known_new_and_the_delta(tmp_path):
-    from pipeline.ingest_skips import diff_skips
+    from pipeline.ingest_skips import ROW_COLUMNS, diff_skips
 
     before = {"form4_unparseable": {"F-OLD-1", "F-OLD-2", "F-GONE"}, "schedule13_outbound": set()}
     diff = diff_skips(
@@ -1325,8 +1325,17 @@ def test_the_skip_block_on_the_artifact_counts_known_new_and_the_delta(tmp_path)
     f4 = doc["ingest_skips"]["form4_unparseable"]
     assert doc["ingest_skips_evaluated"] is True
     assert (f4["total"], f4["known"], f4["previous_total"], f4["delta"]) == (3, 2, 3, 0)
-    assert [n["accession"] for n in f4["new"]] == ["F-NEW"] and f4["new"][0]["ticker"] == "NEWCO"
-    assert f4["accessions"] == ["F-NEW", "F-OLD-1", "F-OLD-2"]
+    assert f4["new"] == 1
+    # the list under the kind: one compact row per filing, named by the columns, the new one flagged
+    rows = doc["ingest_skip_rows"]
+    assert rows["columns"] == list(ROW_COLUMNS)
+    got = [dict(zip(rows["columns"], r, strict=True)) for r in rows["form4_unparseable"]]
+    assert [(r["accession"], r["ticker"], r["new"]) for r in got] == [
+        ("F-NEW", "NEWCO", True),
+        ("F-OLD-1", "AAA", False),
+        ("F-OLD-2", "AAA", False),
+    ]
+    assert got[0]["reason"] == "syntax error: line 1, column 0"  # a loss kind keeps its reason
     # a kind absent from the previous inventory compares against an empty set, not "no baseline"
     s13i = doc["ingest_skips"]["schedule13_identity"]
     assert (s13i["total"], s13i["previous_total"], s13i["delta"]) == (0, 0, 0)
@@ -1347,20 +1356,24 @@ def test_the_skip_report_is_one_quiet_line_per_kind_and_silent_when_clean():
         evaluated=True,
     )
     lines = diff.report_lines()
-    assert lines == [
+    assert len(lines) == 3
+    # the edge prints the NEW filing's own line (the legs print nothing), then the quiet summaries
+    assert lines[0].startswith("  skip [form4_unparseable]: AAA filing F3: syntax error")
+    assert lines[1:] == [
         "form4_unparseable: 2 known (skipped the same way last pass; quiet), 1 new, +1 vs the last "
-        "pass — every accession in the run artifact",
+        "pass — every filing in the run artifact",
         "schedule13_outbound: 1 known (skipped the same way last pass; quiet), 0 new, +0 vs the last "
-        "pass — every accession in the run artifact",
+        "pass — every filing in the run artifact",
     ]
     assert diff_skips([], prev, evaluated=True).report_lines() == []  # a clean night: nothing
     first = diff_skips([_skip("form4_unparseable", "F1")], None, evaluated=True).report_lines()
-    assert first == [
-        "form4_unparseable: 0 known (skipped the same way last pass; quiet), 1 new (no baseline yet "
-        "— each printed above) — every accession in the run artifact"
+    assert first[1:] == [
+        "form4_unparseable: 0 known (skipped the same way last pass; quiet), 1 new (no baseline yet) "
+        "— every filing in the run artifact"
     ]
+    assert "F1" in first[0]
     nolive = diff_skips([_skip("form4_unparseable", "F1")], prev, evaluated=False).report_lines()
-    assert len(nolive) == 1 and "not diffed" in nolive[0]
+    assert len(nolive) == 1 and "not diffed" in nolive[0]  # F1 is known: no line of its own
 
 
 # --- I1/I2 + V1: the identity, the env fingerprint and the audit ride the artifact --------------------

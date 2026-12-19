@@ -26,13 +26,14 @@ from pathlib import Path
 from db.session import DEFAULT_TENANT_ID, connect
 from ingest.edgar.submissions import edgar_tickers
 from ingest.edgar.succession import TICKER_MAP_CACHE_KEY, parse_ticker_map, succession_filings
-from ingest.skips import FORM4_OTHER_ISSUER
 from pipeline import ingest_thesis as IT
 from pipeline.daily import ThesisRunResult
 from pipeline.ingest_thesis import NameResult
 from pipeline.successor_cik import _listed_by_cik, run_successor_scan
 from repositories import predecessor_link_repo
 from securities.master import get as master_get
+from skips.kinds import FORM4_OTHER_ISSUER
+from skips.tally import SkipTally
 from tests import successor_cik_fixtures as fx
 
 T = DEFAULT_TENANT_ID
@@ -183,6 +184,15 @@ def _edgar(xml: str) -> _Edgar:
     )
 
 
+def _leg(db, client, sec):
+    """The Form 4 leg with its own tally: ``(appended, skipped, txn_rejected, skips)``."""
+    tally = SkipTally()
+    out = IT._form4_leg(
+        db, client, sec, tenant_id=T, skips=tally.reporter(security_id=sec.id, ticker=sec.ticker)
+    )
+    return (*out, tally.rows())
+
+
 def test_the_REAL_pre_July_Form_4_is_reached_under_the_predecessor_cik_and_SCREENED_as_another_issuer(
     db,
 ):
@@ -193,17 +203,17 @@ def test_the_REAL_pre_July_Form_4_is_reached_under_the_predecessor_cik_and_SCREE
     sec = master_get(db, sid, tenant_id=T)
     client = _edgar(_xml())
 
-    appended, skipped, _rej, skips = IT._form4_leg(db, client, sec, tenant_id=T)
+    appended, skipped, _rej, skips = _leg(db, client, sec)
     db.commit()
 
     # ``skipped`` counts fetch / parse failures; an other-issuer filing is a named Q18 skip instead
     assert (appended, skipped) == (0, 0)
     (skip,) = skips
     assert (skip.kind, skip.accession, skip.security_id) == (FORM4_OTHER_ISSUER, F4, sid)
-    assert "1680247" in skip.reason
+    assert "1680247" in skip.reason and skip.other_cik == "0001680247"
     assert client.urls == [client.urls[0]] and f"/data/{int(OLD)}/" in client.urls[0]
     assert _count(db, sid) == 0
-    again = IT._form4_leg(db, client, sec, tenant_id=T)
+    again = _leg(db, client, sec)
     db.commit()
     assert again[0] == 0 and _count(db, sid) == 0
 
@@ -219,7 +229,7 @@ def test_an_XOM_issuer_Form_4_in_that_position_is_stored_on_the_successor_at_its
     sec = master_get(db, sid, tenant_id=T)
     client = _edgar(xml)
 
-    appended, skipped, _rej, skips = IT._form4_leg(db, client, sec, tenant_id=T)
+    appended, skipped, _rej, skips = _leg(db, client, sec)
     db.commit()
 
     assert appended > 0 and (skipped, skips) == (0, ())
@@ -234,7 +244,7 @@ def test_an_XOM_issuer_Form_4_in_that_position_is_stored_on_the_successor_at_its
     ]
     before = _count(db, sid)
     assert before == appended
-    again = IT._form4_leg(db, client, sec, tenant_id=T)
+    again = _leg(db, client, sec)
     db.commit()
     assert again[0] == 0 and _count(db, sid) == before
 

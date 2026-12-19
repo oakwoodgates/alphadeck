@@ -12,8 +12,8 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-17",
-    fingerprint: "00c49910fe6998cc",
+    date: "2026-12-19",
+    fingerprint: "5d1c62f34809fcce",
     files: {
       "backend/app/routers/scoreboard.py": "9567268e56f1",
       "backend/calls/assembler.py": "13c37d59e279",
@@ -29,25 +29,25 @@ window.FLOWCHART_DATA = {
       "backend/ingest/edgar/acceptance.py": "5d7597cbc941",
       "backend/ingest/edgar/client.py": "295e18489286",
       "backend/ingest/edgar/form8k.py": "b7c5a870d2da",
-      "backend/ingest/edgar/schedule13.py": "5817a5cfeca1",
+      "backend/ingest/edgar/schedule13.py": "d1325d2427e5",
       "backend/ingest/edgar/submissions.py": "8524ab7726fc",
       "backend/ingest/sec_budget.py": "8ee5d084cde8",
-      "backend/ingest/skips.py": "82f74a410d68",
       "backend/notify/__init__.py": "dadbd11047fc",
-      "backend/pipeline/backfill_predecessor_filings.py": "634cc0ed0fe6",
-      "backend/pipeline/daily.py": "1b46188cb534",
+      "backend/pipeline/backfill_predecessor_filings.py": "2b485766a78f",
+      "backend/pipeline/daily.py": "88cca5ac294c",
       "backend/pipeline/fetch_ahead.py": "981c7df5d5dd",
-      "backend/pipeline/ingest_thesis.py": "791e6ccb0b3d",
-      "backend/pipeline/onboarding.py": "e6dc8958f5b2",
+      "backend/pipeline/ingest_thesis.py": "bdcf4934bde5",
+      "backend/pipeline/onboarding.py": "e043eb40ab3d",
       "backend/pipeline/repair_activist_misattribution.py": "1e87cc44c8d8",
       "backend/pipeline/repair_filing_dates.py": "c24b0a04ed32",
-      "backend/pipeline/walk_memo.py": "dd3bca2993f7",
+      "backend/pipeline/walk_memo.py": "0b63df6b352d",
       "backend/replay/export.py": "6ed8405d7b93",
       "backend/replay/key1.py": "4acf9b20e9b0",
       "backend/scoreboard/overlays.py": "ad5d3cd6b89b",
       "backend/securities/cik_lineage.py": "cfe27837ce39",
       "backend/signals/activist_stake.py": "62e496fe42f3",
       "backend/signals/common.py": "3791dab9f4ab",
+      "backend/skips/tally.py": "e75e696ff4e1",
       "backend/workbench/ingest_jobs.py": "ed4d16343517",
     }
   },
@@ -271,11 +271,11 @@ window.FLOWCHART_DATA = {
       summary: "Keeps the filing with NULL filer fields instead of dropping it, increments `identity_skipped`, and records a `SCHEDULE13_IDENTITY` skip.",
       details: [
         "A new accession is appended with NULL filer; an accession already stored with NULL filer matches its stored surface and appends nothing, but the failed read is still counted.",
-        "Printed once per unique `(kind, accession)` across passes (`known_skips` dedup in `ingest/skips.py`).",
+        "Reported to the name's skip tally (`skips/tally.py`); the leg prints nothing, and the nightly pass prints a line only for a filing not skipped on the pass before.",
         "Because `prior.filer_cik` and `prior.filer_name` remain NULL, future passes automatically retry `_fetch_identity` and append a new version when it resolves."
       ],
       invariants: ["#9 Recall is sacred"],
-      code: ["backend/ingest/edgar/schedule13.py::ingest_schedule13", "backend/ingest/skips.py"]
+      code: ["backend/ingest/edgar/schedule13.py::ingest_schedule13", "backend/skips/tally.py::SkipReporter"]
     },
 
     // STAGE 3
@@ -296,11 +296,11 @@ window.FLOWCHART_DATA = {
       kicker: "DROPPED AT INGEST", title: "Skip Outbound Stake", sub: "subject_skipped++ · SCHEDULE13_OUTBOUND",
       summary: "Discards the filing from this security's tape because the feed owner is the FILER of a stake in someone else, not the subject company.",
       details: [
-        "Increments `subject_skipped` and appends `(accession, reason)` to `outbound`.",
-        "Logged once (`known_skips` mutes repeat lines on subsequent nightly passes while keeping the count)."
+        "Increments `subject_skipped` and reports the filing to the name's skip tally with the subject's CIK.",
+        "A correct skip: quiet on Admin's Skipped filings card, and printed by the nightly pass only when new."
       ],
       invariants: ["#6 Explainability"],
-      code: ["backend/ingest/edgar/schedule13.py::ingest_schedule13", "backend/ingest/skips.py"]
+      code: ["backend/ingest/edgar/schedule13.py::ingest_schedule13", "backend/skips/tally.py::SkipReporter"]
     },
     {
       id: "D_CHG", stage: "S3", kind: "decision", x: 560, y: 1304, w: 360, h: 68,

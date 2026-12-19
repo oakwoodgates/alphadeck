@@ -27,6 +27,7 @@ import { InsiderAmendments } from "./InsiderAmendments";
 import { InsiderHistoryFlags } from "./InsiderHistoryFlags";
 import { InsiderHolds } from "./InsiderHolds";
 import { IssuesTab, openIssueCount } from "./IssuesTab";
+import { SkippedFilings } from "./SkippedFilings";
 import { NightlyIssuesBlock, NoSecFactsLine } from "./NightlyIssues";
 import { ModelRouting } from "./ModelRouting";
 import { Onboarding } from "./Onboarding";
@@ -715,6 +716,7 @@ export function Admin({ header, tab, onSelectTab }: Props) {
         {issuesTab && (
           <div className="adm-body" data-testid="adm-panel-issues">
             <IssuesTab asof={asof} />
+            <SkippedFilings />
           </div>
         )}
 

@@ -246,7 +246,7 @@ def test_the_4a_leg_stores_the_header_time_on_the_record_and_its_link(db):
     ingest_originals(db, sid, "ATCH")
     client = _AtchClient(_atch_subs("2026-09-29T06:01:26.000Z"), {_ATCH_4A: true_at})  # +5 h
     tally = AcceptanceTally()
-    out, _ = ingest_amendments(db, client, sid, CIKS["ATCH"], "ATCH", client.subs, acceptance=tally)
+    out = ingest_amendments(db, client, sid, CIKS["ATCH"], "ATCH", client.subs, acceptance=tally)
     db.commit()
     assert len(out.stored) == 5
     assert client.header_reads == [_ATCH_4A]  # the four consistent 4/As read no header

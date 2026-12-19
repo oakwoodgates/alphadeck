@@ -1,0 +1,208 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { AdminSkipKindOut, AdminSkipRowsOut, AdminSkipsOut } from "../../api/hooks";
+import { SkippedFilings, countWords } from "../SkippedFilings";
+
+// The Skipped filings card over mocked reads, typed against the generated wire shapes (what
+// backend/tests/app/test_admin_skips_api.py serves). The gates: only a NEW loss is loud; a correct skip is quiet;
+// a pass from before the list says the list starts with the next run; a kind's list opens and closes (WB#1) with
+// the view in the URL; every column header sorts; the filters reach the query. Generic fixture names only.
+
+const h = vi.hoisted(() => ({
+  skips: {} as Record<string, unknown>,
+  rows: {} as Record<string, unknown>,
+  calls: [] as unknown[][],
+}));
+vi.mock("../../api/hooks", () => ({
+  useAdminSkips: () => h.skips,
+  useAdminSkipRows: (...args: unknown[]) => {
+    h.calls.push(args);
+    return h.rows;
+  },
+}));
+
+const kind = (over: Partial<AdminSkipKindOut> = {}): AdminSkipKindOut => ({
+  kind: "form4_unparseable",
+  label: "Form 4s that could not be read",
+  detail: "Retried every night.",
+  tone: "loss",
+  total: 3,
+  new: 0,
+  rows_recorded: true,
+  ...over,
+});
+
+const readout = (kinds: AdminSkipKindOut[]): AdminSkipsOut => ({
+  asof: "2099-01-02",
+  started_at: "2099-01-03T03:30:00Z",
+  kinds,
+});
+
+const rows = (over: Partial<AdminSkipRowsOut> = {}): AdminSkipRowsOut => ({
+  kind: "form4_unparseable",
+  label: "Form 4s that could not be read",
+  asof: "2099-01-02",
+  rows_recorded: true,
+  total: 2,
+  matched: 2,
+  page: 1,
+  page_size: 25,
+  forms: ["4", "4/A"],
+  unreadable: 0,
+  rows: [
+    {
+      accession: "0000000101-26-000003",
+      security_id: "s-1",
+      ticker: "AAA",
+      cik: "0000000101",
+      form: "4",
+      filed: "2026-03-01",
+      other_cik: null,
+      reason: "bad xml",
+      new: true,
+      filing_url: "https://www.sec.gov/Archives/edgar/data/101/000000010126000003/0000000101-26-000003-index.htm",
+    },
+    {
+      accession: "0000000202-26-000001",
+      security_id: "s-2",
+      ticker: "BBB",
+      cik: "0000000202",
+      form: "4/A",
+      filed: "2026-01-05",
+      other_cik: null,
+      reason: "404",
+      new: false,
+      filing_url: null,
+    },
+  ],
+  ...over,
+});
+
+let search = "";
+function Where() {
+  const loc = useLocation();
+  search = loc.search;
+  return null;
+}
+
+function renderCard(at = "/admin/issues") {
+  return render(
+    <MemoryRouter initialEntries={[at]}>
+      <SkippedFilings />
+      <Where />
+    </MemoryRouter>,
+  );
+}
+
+const CORRECT = kind({
+  kind: "form4_other_issuer",
+  label: "Form 4s about another company",
+  tone: "correct",
+  total: 1384,
+  new: 12,
+});
+
+beforeEach(() => {
+  h.skips = { data: readout([kind(), CORRECT]), isError: false, error: null };
+  h.rows = { data: rows(), isError: false, error: null };
+  h.calls = [];
+  search = "";
+});
+
+describe("SkippedFilings", () => {
+  it("says so plainly before any pass has recorded skips", () => {
+    h.skips = { data: { asof: null, started_at: null, kinds: [] }, isError: false, error: null };
+    renderCard();
+    expect(screen.getByTestId("adm-skipped-filings")).toHaveTextContent("No live pass has recorded");
+  });
+
+  it("one line per kind; standing is plain, a correct skip quiet, nothing loud without a new loss", () => {
+    renderCard();
+    expect(screen.getByTestId("adm-skip-kind-form4_unparseable")).toHaveTextContent("3 standing");
+    expect(screen.getByTestId("adm-skip-kind-form4_unparseable")).not.toHaveTextContent("new");
+    const correct = screen.getByTestId("adm-skip-kind-form4_other_issuer");
+    expect(correct).toHaveTextContent("1384 standing · 12 new");
+    expect(correct.dataset.loud).toBe("false"); // a new correct skip is never loud (WB#3)
+    expect(document.querySelector(".adm-loud")).toBeNull();
+  });
+
+  it("a new loss is loud", () => {
+    h.skips = { data: readout([kind({ new: 2 }), CORRECT]), isError: false, error: null };
+    renderCard();
+    const line = screen.getByTestId("adm-skip-kind-form4_unparseable");
+    expect(line.dataset.loud).toBe("true");
+    expect(line.querySelector(".adm-loud")).not.toBeNull();
+  });
+
+  it("a pass from before the list says the list starts with the next run and offers no list", () => {
+    h.skips = { data: readout([kind({ rows_recorded: false })]), isError: false, error: null };
+    renderCard();
+    expect(screen.getByTestId("adm-skip-not-recorded")).toHaveTextContent("the list starts with the next run");
+    expect(screen.queryByTestId("adm-skip-toggle-form4_unparseable")).toBeNull();
+  });
+
+  it("opens a kind's list into the URL and closes it again (WB#1)", () => {
+    renderCard();
+    expect(screen.queryByTestId("adm-skip-list")).toBeNull();
+    fireEvent.click(screen.getByTestId("adm-skip-toggle-form4_unparseable"));
+    expect(search).toContain("sk.kind=form4_unparseable");
+    const table = screen.getByTestId("adm-skip-table");
+    expect(within(table).getAllByTestId("adm-skip-row")).toHaveLength(2);
+    expect(within(table).getByText("0000000101-26-000003 ↗").closest("a")?.dataset.destination).toBe("sec");
+    expect(within(table).getByText("0000000202-26-000001").closest("a")).toBeNull(); // no URL: plain text
+    fireEvent.click(screen.getByTestId("adm-skip-toggle-form4_unparseable"));
+    expect(search).not.toContain("sk.kind");
+    expect(screen.queryByTestId("adm-skip-list")).toBeNull();
+  });
+
+  it("every column header sorts, and the same header flips", () => {
+    renderCard("/admin/issues?sk.kind=form4_unparseable");
+    for (const col of ["company", "cik", "form", "filed", "accession", "reason", "new"]) {
+      expect(screen.getByTestId(`adm-skip-sort-${col}`)).toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByTestId("adm-skip-sort-company"));
+    expect(search).toContain("sk.sort=company");
+    fireEvent.click(screen.getByTestId("adm-skip-sort-company"));
+    expect(search).toContain("sk.dir=desc");
+    const last = h.calls[h.calls.length - 1];
+    expect(last[0]).toBe("form4_unparseable");
+    expect(last[1]).toMatchObject({ sort: "company", dir: "desc", page: 1 });
+  });
+
+  it("a correct kind shows who the filing belongs to, not a reason", () => {
+    h.skips = { data: readout([kind(), CORRECT]), isError: false, error: null };
+    renderCard("/admin/issues?sk.kind=form4_other_issuer");
+    expect(screen.getByTestId("adm-skip-sort-other_cik")).toBeInTheDocument();
+    expect(screen.queryByTestId("adm-skip-sort-reason")).toBeNull();
+  });
+
+  it("the filters reach the server query and clear in one click", () => {
+    renderCard("/admin/issues?sk.kind=form4_unparseable");
+    fireEvent.change(screen.getByTestId("adm-skip-q"), { target: { value: "bbb" } });
+    fireEvent.change(screen.getByTestId("adm-skip-form"), { target: { value: "4/A" } });
+    fireEvent.change(screen.getByTestId("adm-skip-since"), { target: { value: "2026-01-01" } });
+    fireEvent.change(screen.getByTestId("adm-skip-until"), { target: { value: "2026-02-01" } });
+    fireEvent.click(screen.getByTestId("adm-skip-new"));
+    const last = h.calls[h.calls.length - 1][1];
+    expect(last).toMatchObject({ q: "bbb", form: "4/A", since: "2026-01-01", until: "2026-02-01", new_only: true });
+    fireEvent.click(screen.getByTestId("adm-skip-clear"));
+    expect(search).toBe("?sk.kind=form4_unparseable");
+  });
+
+  it("has no control that changes data", () => {
+    renderCard("/admin/issues?sk.kind=form4_unparseable");
+    const labels = screen.getAllByRole("button").map((b) => b.textContent ?? "");
+    expect(labels.every((t) => /hide list|show list|Prev|Next|Company|CIK|Form|Filed|Accession|Why|New|clear/.test(t))).toBe(
+      true,
+    );
+  });
+});
+
+describe("countWords", () => {
+  it("names the new part only when there is one", () => {
+    expect(countWords({ total: 5, new: 0 })).toBe("5 standing");
+    expect(countWords({ total: 5, new: 2 })).toBe("5 standing · 2 new");
+  });
+});

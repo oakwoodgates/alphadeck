@@ -1,4 +1,11 @@
+import { Link } from "react-router";
+
 import type { AdminNightlyIssuesOut, AdminNoSecFactsOut } from "../api/hooks";
+import { adminTabPath } from "../nav";
+
+/** The Issues tab with one skip kind's list open (skipView.ts's `sk.kind`), scrolled to the card. */
+export const skippedFilingsPath = (kind: string) =>
+  `${adminTabPath("issues", null)}?sk.kind=${encodeURIComponent(kind)}#adm-skipped-filings`;
 
 type Company = AdminNightlyIssuesOut["refresh_failed"][number];
 
@@ -16,6 +23,7 @@ export function nightlyIssuesEmpty(issues: AdminNightlyIssuesOut | null | undefi
     !issues.cron_at_fallback &&
     issues.non_session == null &&
     issues.late_steps_unfinished_asof == null &&
+    (issues.skipped_filings_new ?? []).length === 0 &&
     !issues.read_error
   );
 }
@@ -95,6 +103,15 @@ export function NightlyIssuesBlock({ issues }: { issues: AdminNightlyIssuesOut |
               market session (no run artifact, nothing recorded).
             </li>
           ))}
+        {(issues.skipped_filings_new ?? []).map((k) => (
+          <li key={k.kind} data-testid="adm-ni-skipped">
+            {k.new} new: {k.label.charAt(0).toLowerCase() + k.label.slice(1)} on the {issues.asof ?? "newest"} pass
+            {" · "}
+            <Link className="adm-link" to={skippedFilingsPath(k.kind)}>
+              open the list
+            </Link>
+          </li>
+        ))}
         {issues.read_error && <li data-testid="adm-ni-read-error">Part of this block could not be read.</li>}
       </ul>
       {failed.length > 0 && (

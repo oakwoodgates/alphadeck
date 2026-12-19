@@ -60,7 +60,7 @@ Every monitor here follows one discipline, and a new one must too:
 | Form 4/A inventory | `pipeline/insider_amendment_scan.py` | Amendments owed a steward decision; amendments the system applied | New owed items page, named; system applications are one quiet count |
 | Held insider rows | `pipeline/insider_hold_scan.py` | Rows held for an impossible transaction date, by bucket | New rows the read does not count page; the rest are quiet |
 | SEC freshness | `pipeline/edgar_coverage.py` | Fewer than `freeze_completed_floor` of the EDGAR-eligible companies got a completed SEC fetch | Pages (the freeze alarm) |
-| Skipped filings | `pipeline/ingest_skips.py` | Filings a leg skipped, diffed against the thesis's last covering pass | A new skip prints its accession; a known one is counted |
+| Skipped filings | `pipeline/ingest_skips.py`, `skips/kinds.py` | Filings a leg skipped, by kind, diffed against the thesis's last covering pass | A new skip prints its accession; a known one is counted. Admin's Skipped filings card lists every one; a new loss adds a Nightly issues line; never a page |
 | Timings | `pipeline/pass_timings.py`, `ingest/instrument.py` | Where the pass spent its time, requests and memory, by leg and thesis | The `timings` block and one report line |
 
 What the Form 4/A inventory owes the steward, and how the hold buckets are read: [FILINGS](FILINGS.md). How a
@@ -198,6 +198,8 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health");
 | A company has no SEC companyfacts at all | One quiet line beside Nightly issues (a fact, not an alarm) |
 | `ALPHADECK_CRON_AT` is not a valid `HH:MM` (the sidecar runs at 22:30) | Nightly issues |
 | A catch-up or scheduled-shape run met a non-session date (exit 4) | Nightly issues, seven days, naming sidecar or person (`data/cron_non_session.json`) |
+| A Form 4 could not be read, or a 13D/G filer could not be read, new since the pass before (a loss kind) | Nightly issues, one line per kind, linking to Issues, Skipped filings |
+| Any skipped filing, standing or new, loss or correct skip | Issues, Skipped filings: one line per kind, the list under it |
 | Part of the block could not be read | Nightly issues says so in one line |
 | A scheduled step failed or is past its cadence (on a stack whose run history shows the cron) | Issues, Open now (`data/cron_steps`) |
 | The Cron health verdict or alarms are not quiet, or Nightly issues holds anything | Issues, one Open now line linking to the card |

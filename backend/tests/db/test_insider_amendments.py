@@ -93,6 +93,7 @@ def test_amendments_are_stored_beside_never_inside_fact_insider_txn(db):
 def test_the_leg_is_idempotent_count_the_tables(db):
     """The nightly leg re-run over the same feed appends NOTHING (the stored accessions are skipped)."""
     from ingest.edgar.form4a import ingest_amendments
+    from skips.tally import SkipTally
     from tests.form4a_fixtures import FILINGS
 
     sid = make_security(db, "ATCH")
@@ -113,11 +114,20 @@ def test_the_leg_is_idempotent_count_the_tables(db):
         def get_text(self, url, key):
             return xml(key.split("/")[1])
 
-    first, skips = ingest_amendments(db, _Client(), sid, CIKS["ATCH"], "ATCH", subs)
+    tally = SkipTally()
+    first = ingest_amendments(
+        db,
+        _Client(),
+        sid,
+        CIKS["ATCH"],
+        "ATCH",
+        subs,
+        skips=tally.reporter(security_id=sid, ticker="ATCH"),
+    )
     db.commit()
-    assert len(first.stored) == 5 and skips == ()
+    assert len(first.stored) == 5 and tally.rows() == ()
     counts = (_count(db, "insider_amendment", sid), _count(db, "insider_amendment_link", sid))
-    again, _ = ingest_amendments(db, _Client(), sid, CIKS["ATCH"], "ATCH", subs)
+    again = ingest_amendments(db, _Client(), sid, CIKS["ATCH"], "ATCH", subs)
     db.commit()
     assert again.stored == []
     assert (
@@ -156,7 +166,7 @@ def test_the_leg_threads_the_index_acceptance_so_iehc_links_its_real_original(db
         def get_text(self, url, key):
             return xml(key.split("/")[1])
 
-    out, _ = ingest_amendments(db, _Client(), sid, CIKS[key], "IEHC", subs)
+    out = ingest_amendments(db, _Client(), sid, CIKS[key], "IEHC", subs)
     db.commit()
     (one,) = out.stored
     assert one.link.original_accessions == ("0001174947-25-000979",)

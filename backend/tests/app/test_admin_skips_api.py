@@ -1,0 +1,192 @@
+"""The Issues tab's Skipped filings card (``GET /admin/skips``, ``GET /admin/skips/{kind}``): one line per kind from
+the newest finished live pass, and the list under a kind filtered, sorted and paged on the server. Artifacts are
+written by the REAL artifact writer into the conftest-redirected run home; DB-backed for the company list.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import date, datetime, timezone
+
+from db.session import DEFAULT_TENANT_ID
+from pipeline.cron_run_log import write_cron_run_log
+from pipeline.ingest_skips import diff_skips
+from skips.kinds import FORM4_OTHER_ISSUER, FORM4_UNPARSEABLE, SCHEDULE13_OUTBOUND
+from skips.tally import Skip
+
+_START = datetime(2099, 1, 3, 3, 30, tzinfo=timezone.utc)
+_END = datetime(2099, 1, 3, 4, 0, tzinfo=timezone.utc)
+
+
+def _security(db, ticker: str, cik: str) -> uuid.UUID:
+    sid = uuid.uuid4()
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO security_master (id, tenant_id, ticker, cik, valid_from) "
+            "VALUES (%s, %s, %s, %s, %s)",
+            (sid, DEFAULT_TENANT_ID, ticker, cik, "2020-01-01"),
+        )
+    db.commit()
+    return sid
+
+
+def _write(run_dir, skips, previous, *, started=_START):
+    return write_cron_run_log(
+        [],
+        asof=date(2099, 1, 2),
+        allow_live=True,
+        started_at=started,
+        finished_at=started.replace(minute=59),
+        base_dir=run_dir,
+        skips=diff_skips(skips, previous, evaluated=True),
+    )
+
+
+def _kinds(client) -> dict:
+    r = client.get("/admin/skips")
+    assert r.status_code == 200, r.text
+    return {k["kind"]: k for k in r.json()["kinds"]}
+
+
+def test_no_pass_yet_reads_every_kind_at_zero(client):
+    r = client.get("/admin/skips")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["asof"] is None
+    assert [k["total"] for k in body["kinds"]] == [0, 0, 0, 0]
+    rows = client.get(f"/admin/skips/{FORM4_UNPARSEABLE}").json()
+    assert rows["rows"] == [] and rows["rows_recorded"] is False
+
+
+def test_one_line_per_kind_and_the_sorted_filtered_paged_list(client, db, cron_runs_dir):
+    a = _security(db, "AAA", "0000000101")
+    b = _security(db, "BBB", "0000000202")
+    skips = [
+        Skip(FORM4_UNPARSEABLE, "0000000101-26-000003", a, "AAA", "bad xml", "4", date(2026, 3, 1)),
+        Skip(FORM4_UNPARSEABLE, "0000000202-26-000001", b, "BBB", "404", "4/A", date(2026, 1, 5)),
+        Skip(FORM4_UNPARSEABLE, "0000000101-26-000002", a, "AAA", "bad xml", "4", date(2026, 2, 1)),
+        Skip(
+            FORM4_OTHER_ISSUER, "0000000101-26-000009", a, "AAA", "owner", "4", None, "0000000999"
+        ),
+        Skip(SCHEDULE13_OUTBOUND, "0000000202-26-000007", b, "BBB", "subject", "SCHEDULE 13D"),
+    ]
+    previous = {
+        FORM4_UNPARSEABLE: {"0000000202-26-000001", "0000000101-26-000002"},
+        FORM4_OTHER_ISSUER: {"0000000101-26-000009"},
+        SCHEDULE13_OUTBOUND: set(),
+    }
+    _write(cron_runs_dir, skips, previous)
+
+    kinds = _kinds(client)
+    assert list(kinds) == [
+        FORM4_UNPARSEABLE,
+        "schedule13_identity",
+        FORM4_OTHER_ISSUER,
+        SCHEDULE13_OUTBOUND,
+    ]
+    f4 = kinds[FORM4_UNPARSEABLE]
+    assert (f4["total"], f4["new"], f4["tone"], f4["rows_recorded"]) == (3, 1, "loss", True)
+    assert kinds[FORM4_OTHER_ISSUER]["tone"] == "correct"
+    assert (kinds[SCHEDULE13_OUTBOUND]["total"], kinds[SCHEDULE13_OUTBOUND]["new"]) == (1, 1)
+
+    body = client.get(f"/admin/skips/{FORM4_UNPARSEABLE}").json()
+    assert (body["total"], body["matched"], body["forms"]) == (3, 3, ["4", "4/A"])
+    first = body["rows"][0]  # newest filed first by default
+    assert first["accession"] == "0000000101-26-000003" and first["new"] is True
+    assert first["ticker"] == "AAA" and first["cik"] == "0000000101"
+    assert first["reason"] == "bad xml"
+    assert first["filing_url"].endswith("/101/000000010126000003/0000000101-26-000003-index.htm")
+
+    def accs(query: str) -> list[str]:
+        r = client.get(f"/admin/skips/{FORM4_UNPARSEABLE}?{query}")
+        assert r.status_code == 200, r.text
+        return [x["accession"][-1] for x in r.json()["rows"]]
+
+    assert accs("sort=filed&dir=asc") == ["1", "2", "3"]
+    assert accs("sort=company&dir=desc")[0] == "1"  # BBB
+    assert accs("sort=cik&dir=asc")[-1] == "1"
+    assert accs("q=bbb") == ["1"]
+    assert accs("q=0000000101") == ["3", "2"]
+    assert accs("form=4%2FA") == ["1"]
+    assert accs("since=2026-01-10&until=2026-02-15") == ["2"]
+    assert accs("new_only=true") == ["3"]
+    assert accs("page_size=2&page=2") == ["1"]
+
+    other = client.get(f"/admin/skips/{FORM4_OTHER_ISSUER}").json()["rows"][0]
+    assert (
+        other["reason"] is None and other["other_cik"] == "0000000999"
+    )  # a correct skip keeps no reason
+
+
+def test_an_artifact_from_before_the_list_reads_without_error(client, cron_runs_dir):
+    """A pass written before the rows existed: the counts show, the list is marked not recorded (the card says it
+    starts with the next run), and the page is empty, never an error."""
+    cron_runs_dir.mkdir(parents=True)
+    doc = {
+        "status": "finished",
+        "mode": "live",
+        "asof": "2099-01-01",
+        "started_at": "2099-01-02T03:30:00+00:00",
+        "ingest_skips_evaluated": True,
+        "ingest_skips": {
+            FORM4_UNPARSEABLE: {
+                "total": 2,
+                "known": 1,
+                "new": [{"accession": "X", "security_id": str(uuid.uuid4())}],
+                "accessions": ["X", "Y"],
+            }
+        },
+    }
+    (cron_runs_dir / "20990102T033000Z.json").write_text(json.dumps(doc), encoding="utf-8")
+    f4 = _kinds(client)[FORM4_UNPARSEABLE]
+    assert (f4["total"], f4["new"], f4["rows_recorded"]) == (2, 1, False)
+    rows = client.get(f"/admin/skips/{FORM4_UNPARSEABLE}?sort=company").json()
+    assert rows["rows"] == [] and rows["rows_recorded"] is False and rows["total"] == 0
+
+
+def test_the_newest_pass_is_read_and_a_cache_only_pass_is_not(client, db, cron_runs_dir):
+    a = _security(db, "AAA", "0000000101")
+    _write(cron_runs_dir, [Skip(FORM4_UNPARSEABLE, "OLD-1", a, "AAA", "x")], None)
+    newer = _START.replace(day=4)
+    _write(cron_runs_dir, [Skip(FORM4_UNPARSEABLE, "NEW-1", a, "AAA", "x")], None, started=newer)
+    rows = client.get(f"/admin/skips/{FORM4_UNPARSEABLE}").json()["rows"]
+    assert [r["accession"] for r in rows] == ["NEW-1"]
+
+
+def test_an_unknown_kind_is_404_and_bad_queries_are_422(client):
+    assert client.get("/admin/skips/not_a_kind").status_code == 404
+    assert client.get(f"/admin/skips/{FORM4_UNPARSEABLE}?sort=nope").status_code == 422
+    assert client.get(f"/admin/skips/{FORM4_UNPARSEABLE}?page_size=999").status_code == 422
+    assert client.get(f"/admin/skips/{FORM4_UNPARSEABLE}?q=" + "x" * 500).status_code == 422
+
+
+def test_a_new_loss_raises_one_nightly_issues_line_and_a_correct_skip_none(
+    client, db, cron_runs_dir
+):
+    a = _security(db, "AAA", "0000000101")
+    _write(
+        cron_runs_dir,
+        [
+            Skip(FORM4_UNPARSEABLE, "N-1", a, "AAA", "x"),
+            Skip(FORM4_UNPARSEABLE, "N-2", a, "AAA", "x"),
+            Skip(FORM4_OTHER_ISSUER, "N-3", a, "AAA", "x"),
+        ],
+        {FORM4_UNPARSEABLE: set(), FORM4_OTHER_ISSUER: set()},
+    )
+    block = client.get("/admin/status").json()["nightly_issues"]
+    assert block["skipped_filings_new"] == [
+        {"kind": FORM4_UNPARSEABLE, "label": "Form 4s that could not be read", "new": 2}
+    ]
+    # the next pass sees the same filings: standing, not new, so the line drops
+    _write(
+        cron_runs_dir,
+        [
+            Skip(FORM4_UNPARSEABLE, "N-1", a, "AAA", "x"),
+            Skip(FORM4_UNPARSEABLE, "N-2", a, "AAA", "x"),
+        ],
+        {FORM4_UNPARSEABLE: {"N-1", "N-2"}},
+        started=_START.replace(day=4),
+    )
+    block = client.get("/admin/status").json()["nightly_issues"]
+    assert block is None or block["skipped_filings_new"] == []

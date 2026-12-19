@@ -41,6 +41,7 @@ from pipeline.pass_timings import timed
 from pipeline.run_lock import LOCK_NAMESPACE, describe_holder
 from pipeline.schedule import parse_run_at
 from securities import master
+from skips.tally import SkipTally
 
 _log = logging.getLogger("alphadeck.onboarding")
 
@@ -609,14 +610,18 @@ def _run_leg(
     ``ingest_fundamentals_for_securities``), so the incremental / append-if-changed / no-lookahead rules cannot
     fork. Returns the rows it appended; raises on a leg failure (the caller rolls back and records it). The
     caller commits."""
+    # a skipped filing is never marked seen, so the nightly retries it and records the skip there
+    skips = SkipTally().reporter(security_id=sec.id, ticker=sec.ticker)
     if leg == "form4":
-        appended, _, _, _ = IT._form4_leg(conn, client, sec, tenant_id=tenant_id)
+        appended, _, _ = IT._form4_leg(conn, client, sec, tenant_id=tenant_id, skips=skips)
         return appended
     if leg == "form8k":
         appended, reversioned = IT._form8k_leg(conn, client, sec, tenant_id=tenant_id)
         return appended + reversioned
     if leg == "schedule13":
-        appended, reversioned, _, _ = IT._schedule13_leg(conn, client, sec, tenant_id=tenant_id)
+        appended, reversioned, _ = IT._schedule13_leg(
+            conn, client, sec, tenant_id=tenant_id, skips=skips
+        )
         return appended + reversioned
     if leg == "filing_index":
         # the display-only index (0070): a raise here is a TAIL-leg failure (recorded, never blocks `done`)

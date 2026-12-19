@@ -75,7 +75,7 @@ packages = [
     "notify",
     "pipeline", "radar", "repositories", "securities", "securities.business_type",
     "signals", "signals.display", "replay", "scoreboard", "editions",
-    "platform_values", "workbench",
+    "platform_values", "skips", "workbench",
 ]
 
 [tool.setuptools.package-data]

@@ -20,7 +20,8 @@ freshness: [DATA_SOURCES](DATA_SOURCES.md).
 | Fund shares | `ingest/funds/` |
 | Fundamentals | `ingest/fundamentals.py`, `ingest/edgar/companyfacts_gate.py`, `pipeline/ingest_fundamentals.py` |
 | Company write lock | `db/write_lock.py` |
-| Skipped-filing baseline | `ingest/skips.py`, `pipeline/ingest_skips.py` |
+| Skip kinds and the tally a leg reports to | `skips/kinds.py`, `skips/tally.py` |
+| Skipped-filing diff and baseline | `pipeline/ingest_skips.py`, `pipeline/cron_run_log.py` (`previous_ingest_skips`) |
 | Cold-name onboarding | `pipeline/onboarding.py`, `domain/onboarding.py`, `pipeline/split_history.py` |
 
 ## How it works
@@ -63,8 +64,11 @@ per pass ([FEED_LOOP](FEED_LOOP.md), "Walk each company once").
   `ingest_lock_wait_s`. A company still held is not ingested by this writer (`lock_busy`, naming the holder).
   It is not an error, so it never withholds a night; the nightly stamps that thesis `ingest_fresh=false`, the
   new-member ingest job reports a failed job and the CLI exits 1. Lock order and ids: [FEED_LOOP](FEED_LOOP.md).
-- **Known skips print once:** a filing that skipped the same way in its thesis's last covering pass is
-  recorded without its line; a new one prints its accession. Only the printing changes.
+- **A leg reports a skip and writes nothing:** each filing a leg does not store goes to the name's skip
+  tally by kind (`skips/tally.py`), with its form, filed date and, for a filing about another company, that
+  company's CIK. The leg prints no line. The edge decides: the nightly pass prints a line only for a filing
+  that did not skip the same way in its thesis's last covering pass, then one quiet line per kind; the CLI and
+  the new-member load print every one. A leg that fails keeps none of the skips it reported.
 - **A held insider row:** a Form 4 row with an impossible transaction date is written to `insider_txn_hold`
   in the leg's transaction instead of `fact_insider_txn`, and its line prints once. How the read counts it:
   [FILINGS](FILINGS.md).

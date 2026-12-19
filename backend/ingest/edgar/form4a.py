@@ -56,13 +56,8 @@ from ingest.edgar.submissions import (
     form4_doc_url,
     form4_filings,
 )
-from ingest.skips import (
-    FORM4_OTHER_ISSUER,
-    FORM4_UNPARSEABLE,
-    IngestSkip,
-    clip_reason,
-    is_known,
-)
+from skips.kinds import FORM4_OTHER_ISSUER, FORM4_UNPARSEABLE
+from skips.tally import SkipReporter, SkipTally, clip_reason
 
 AMENDMENT_FORM = "4/A"
 
@@ -679,26 +674,26 @@ def ingest_amendments(
     submissions: Mapping[str, Any],
     *,
     tenant_id: UUID = DEFAULT_TENANT_ID,
-    known_skips: Collection[str] | None = None,
+    skips: SkipReporter | None = None,
     tolerable: Callable[[Exception], bool] | None = None,
     signal_codes: Collection[str] | None = None,
     acceptance: AcceptanceTally | None = None,
-) -> tuple[AmendmentLegResult, tuple[IngestSkip, ...]]:
-    """The 4/A leg for one security: every 4/A in its submissions feed not already stored is
-    fetched, parsed, screened, linked and stored, oldest first. Returns the outcome and the skip
-    records (``form4_other_issuer``, ``form4_unparseable``); ``tolerable`` decides which errors are
-    one filing's, anything else raises. Run after the Form 4 leg, so same-night originals are stored
-    before linking.
+) -> AmendmentLegResult:
+    """The 4/A leg for one security: every 4/A in its submissions feed not yet stored is fetched,
+    parsed, screened, linked and stored, oldest first. Each filing not stored is reported to
+    ``skips``, never printed. ``tolerable`` decides which errors are one filing's; anything else
+    raises. Run after the Form 4 leg, so same-night originals are stored before linking.
     """
     result = AmendmentLegResult()
-    skips: list[IngestSkip] = []
+    if skips is None:
+        skips = SkipTally().reporter(security_id=security_id, ticker=ticker)
     amendments = filings_of(dict(submissions), AMENDMENT_FORM)
     if not amendments:
-        return result, ()
+        return result
     seen = existing_amendment_accessions(conn, security_id, tenant_id=tenant_id)
     todo = [f for f in amendments if f["accession"] not in seen]
     if not todo:
-        return result, ()
+        return result
     originals = filings_of(dict(submissions), "4")
     filed_by = filed_dates(originals)
     accepted_by = accepted_times(originals)  # the linker's order test reads the SAME index
@@ -735,11 +730,7 @@ def ingest_amendments(
             if tolerable is None or not tolerable(e):
                 raise
             result.skipped.append((acc, clip_reason(e)))
-            skips.append(IngestSkip(FORM4_UNPARSEABLE, acc, security_id, ticker, clip_reason(e)))
-            if not is_known(known_skips, FORM4_UNPARSEABLE, acc):
-                print(
-                    f"  warn: {ticker or security_id} form 4/A {acc} ({f.get('filed')}) skipped: {e}"
-                )
+            skips.skip(FORM4_UNPARSEABLE, acc, e, form=AMENDMENT_FORM, filed=f.get("filed"))
             continue
         if one.other_issuer:
             result.other_issuer.append(one)
@@ -747,11 +738,16 @@ def ingest_amendments(
                 f"4/A about issuer CIK {one.issuer_cik}, not this security "
                 "(the member is its reporting owner)"
             )
-            skips.append(IngestSkip(FORM4_OTHER_ISSUER, acc, security_id, ticker, why))
-            if not is_known(known_skips, FORM4_OTHER_ISSUER, acc):
-                print(f"  {ticker or security_id} form 4/A {acc} not stored: {why}")
+            skips.skip(
+                FORM4_OTHER_ISSUER,
+                acc,
+                why,
+                form=AMENDMENT_FORM,
+                filed=f.get("filed"),
+                other_cik=one.issuer_cik,
+            )
             continue
         result.stored.append(one)
         if acceptance is not None:
             acceptance.add(resolved)  # counted once the 4/A is stored
-    return result, tuple(skips)
+    return result

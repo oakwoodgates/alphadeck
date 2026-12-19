@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-19",
-    fingerprint: "3e46c9951a76c2a0",
+    fingerprint: "7dca105b37569359",
     files: {
       "backend/app/routers/admin_insider_amendments.py": "e0623ec56a36",
       "backend/app/routers/admin_insider_history.py": "f0fdd9b2ad1f",
@@ -44,22 +44,21 @@ window.FLOWCHART_DATA = {
       "backend/domain/onboarding.py": "cbbb7fb88da4",
       "backend/ingest/edgar/acceptance.py": "5d7597cbc941",
       "backend/ingest/edgar/form4.py": "1d6db5980437",
-      "backend/ingest/edgar/form4a.py": "f02bb4ffc5d0",
+      "backend/ingest/edgar/form4a.py": "763aa0a74e6b",
       "backend/ingest/edgar/submissions.py": "8524ab7726fc",
       "backend/ingest/sec_budget.py": "8ee5d084cde8",
-      "backend/ingest/skips.py": "82f74a410d68",
       "backend/notify/__init__.py": "dadbd11047fc",
       "backend/pipeline/backfill_accepted.py": "c3c9b3664c68",
       "backend/pipeline/backfill_aff10b5_1.py": "b8ca5e4d9a75",
       "backend/pipeline/backfill_insider_holds.py": "fc0759f28a07",
-      "backend/pipeline/backfill_predecessor_filings.py": "634cc0ed0fe6",
-      "backend/pipeline/daily.py": "1b46188cb534",
+      "backend/pipeline/backfill_predecessor_filings.py": "2b485766a78f",
+      "backend/pipeline/daily.py": "88cca5ac294c",
       "backend/pipeline/data_flags.py": "970197c9c9ca",
       "backend/pipeline/fetch_ahead.py": "981c7df5d5dd",
-      "backend/pipeline/ingest_thesis.py": "791e6ccb0b3d",
+      "backend/pipeline/ingest_thesis.py": "bdcf4934bde5",
       "backend/pipeline/insider_amendment_scan.py": "5817926fc90d",
       "backend/pipeline/insider_hold_scan.py": "d8fdc53d907d",
-      "backend/pipeline/onboarding.py": "e6dc8958f5b2",
+      "backend/pipeline/onboarding.py": "e043eb40ab3d",
       "backend/pipeline/rederive_amendment_matches.py": "df1220885e7d",
       "backend/pipeline/relink_amendments.py": "974051ee7ce5",
       "backend/pipeline/repair_adr_insider_misattribution.py": "41dfea450900",
@@ -80,6 +79,7 @@ window.FLOWCHART_DATA = {
       "backend/signals/insider_conviction.py": "23c8d6f73636",
       "backend/signals/insider_sell.py": "650d295aa53c",
       "backend/signals/split_hold.py": "95f5e849306d",
+      "backend/skips/tally.py": "e75e696ff4e1",
       "backend/workbench/ingest_jobs.py": "ed4d16343517",
     }
   },
@@ -236,13 +236,14 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "SKIP_F4", stage: "S1", kind: "skip", x: 1318, y: 358, w: 204, h: 76,
-      kicker: "SKIPPED (DEDUPED LOG)", title: "Skip Filing (Logged)", sub: "other_issuer / unparseable",
-      summary: "Records an `IngestSkip` (`FORM4_OTHER_ISSUER` or `FORM4_UNPARSEABLE`) and stores nothing. A skip already known (`known_skips`) is counted, not printed again.",
+      kicker: "SKIPPED (REPORTED TO THE TALLY)", title: "Skip Filing (Reported)", sub: "other_issuer / unparseable",
+      summary: "Reports the filing to the name's skip tally (`FORM4_OTHER_ISSUER` or `FORM4_UNPARSEABLE`, with its form and filed date) and stores nothing. The leg prints nothing; the nightly pass prints only the new ones and lists every one on Admin's Skipped filings card.",
       details: [
-        "Never marked seen, so every walk retries it (a pre-XML-era text filing, a fetch that still fails). `parse_form4` reads the whole document before any insert, so a skipped filing leaves no partial rows."
+        "Never marked seen, so every walk retries it (a pre-XML-era text filing, a fetch that still fails). `parse_form4` reads the whole document before any insert, so a skipped filing leaves no partial rows.",
+        "An unparseable filing is a loss (loud on Admin when new); a filing about another issuer is a correct skip (quiet), recorded with that issuer's CIK."
       ],
       invariants: ["#6 Explainability", "#9 Recall is sacred"],
-      code: ["backend/ingest/skips.py", "backend/pipeline/ingest_thesis.py::_form4_filer"]
+      code: ["backend/skips/tally.py::SkipReporter", "backend/pipeline/ingest_thesis.py::_form4_filer"]
     },
 
     // STAGE 2

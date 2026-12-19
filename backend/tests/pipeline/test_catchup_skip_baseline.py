@@ -23,8 +23,9 @@ from datetime import date
 
 import pytest
 
-from ingest.skips import FORM4_UNPARSEABLE, IngestSkip, skip_key
 from pipeline import cron_run_log, daily
+from skips.kinds import FORM4_UNPARSEABLE
+from skips.tally import Skip, skip_key
 from tests.pipeline.catchup_pass_stubs import Name, covered, next_second, prime_pass, skipped
 
 _D1, _D2, _D3 = date(2026, 10, 14), date(2026, 10, 15), date(2026, 10, 16)
@@ -45,7 +46,7 @@ def _with_skips(result: daily.ThesisRunResult, *accessions: str) -> daily.Thesis
     audited real class) — the shape ``ingest_thesis`` returns."""
     first, *rest = result.ingested
     skips = tuple(
-        IngestSkip(FORM4_UNPARSEABLE, a, first.security_id, first.ticker, "syntax error")
+        Skip(FORM4_UNPARSEABLE, a, first.security_id, first.ticker, "syntax error")
         for a in accessions
     )
     return dataclasses.replace(
@@ -83,7 +84,7 @@ def _old_full_roster_rule(run_dir) -> set[str]:
             and cron_run_log.is_finished(doc)
             and cron_run_log.is_full_roster(doc)
         ):
-            return set(doc["ingest_skips"][FORM4_UNPARSEABLE]["accessions"])
+            return {r[0] for r in doc["ingest_skip_rows"][FORM4_UNPARSEABLE]}
     return set()
 
 

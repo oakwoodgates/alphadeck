@@ -1,0 +1,218 @@
+"""Admin's read of the skipped filings: one line per kind, and the sorted, filtered page under a kind.
+
+Reads the newest finished live pass (``newest_skip_pass``): its ``ingest_skips`` counts and its
+``ingest_skip_rows`` list (``pipeline/ingest_skips.py``). An artifact written before the list existed
+has counts but no rows: ``rows_recorded`` is false and the page is empty, never an error. Pure: the
+caller hands in the parsed artifacts and the company CIKs.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import date
+from typing import Any
+
+from pipeline.cron_run_log import is_finished
+from pipeline.ingest_skips import ROW_COLUMNS, ROWS_KEY
+from skips.kinds import NIGHTLY_ISSUES, RUN_REPORT, SkipKind, kinds_showing
+
+SORTS = ("company", "cik", "form", "filed", "accession", "other_cik", "reason", "new")
+PAGE_SIZE_MAX = 200
+
+
+def newest_skip_pass(payloads: Iterable[Mapping[str, Any]]) -> Mapping[str, Any] | None:
+    """The newest finished live pass that diffed its skips, or ``None`` (the list starts with the next run)."""
+    for doc in payloads:
+        if (
+            isinstance(doc, Mapping)
+            and doc.get("mode") == "live"
+            and is_finished(dict(doc))
+            and doc.get("ingest_skips_evaluated") is True
+        ):
+            return doc
+    return None
+
+
+def _count(v: object) -> int:
+    if isinstance(v, bool):
+        return 0
+    if isinstance(v, int):
+        return max(v, 0)
+    return len(v) if isinstance(v, list) else 0  # an older artifact kept the new filings as a list
+
+
+@dataclass(frozen=True)
+class KindLine:
+    """One kind's line: how many are standing on the pass, how many are new since the one before."""
+
+    spec: SkipKind
+    total: int
+    new: int
+    rows_recorded: bool
+
+
+def kind_lines(doc: Mapping[str, Any] | None) -> list[KindLine]:
+    """Every run-report kind, in registry order, zero or not."""
+    counts = doc.get("ingest_skips") if doc else None
+    rows = doc.get(ROWS_KEY) if doc else None
+    out: list[KindLine] = []
+    for spec in kinds_showing(RUN_REPORT):
+        block = counts.get(spec.key) if isinstance(counts, Mapping) else None
+        block = block if isinstance(block, Mapping) else {}
+        out.append(
+            KindLine(
+                spec=spec,
+                total=_count(block.get("total")),
+                new=_count(block.get("new")),
+                rows_recorded=isinstance(rows, Mapping) and isinstance(rows.get(spec.key), list),
+            )
+        )
+    return out
+
+
+def new_loss_lines(payloads: Iterable[Mapping[str, Any]]) -> list[KindLine]:
+    """The Nightly issues lines: each kind shown there with new filings on the newest pass (loud only when new)."""
+    return [
+        k
+        for k in kind_lines(newest_skip_pass(payloads))
+        if NIGHTLY_ISSUES in k.spec.shows and k.spec.loud_when_new and k.new
+    ]
+
+
+@dataclass(frozen=True)
+class SkipRow:
+    accession: str
+    security_id: str
+    ticker: str | None
+    cik: str | None
+    form: str | None
+    filed: date | None
+    other_cik: str | None
+    reason: str | None
+    new: bool
+
+
+def _date(v: object) -> date | None:
+    try:
+        return date.fromisoformat(str(v)[:10]) if v else None
+    except ValueError:
+        return None
+
+
+def _str(v: object) -> str | None:
+    return str(v) if v not in (None, "") else None
+
+
+def kind_rows(doc: Mapping[str, Any] | None, kind: str) -> list[dict[str, Any]]:
+    """The raw rows of ``kind`` on the pass as dicts keyed by ``ROW_COLUMNS``; a malformed row is skipped
+    and counted by ``dropped_rows``."""
+    block = doc.get(ROWS_KEY) if doc else None
+    if not isinstance(block, Mapping):
+        return []
+    cols = block.get("columns")
+    cols = list(cols) if isinstance(cols, list) else list(ROW_COLUMNS)
+    rows = block.get(kind)
+    out: list[dict[str, Any]] = []
+    for r in rows if isinstance(rows, list) else []:
+        if isinstance(r, list) and len(r) == len(cols):
+            out.append(dict(zip(cols, r, strict=True)))
+    return out
+
+
+def dropped_rows(doc: Mapping[str, Any] | None, kind: str) -> int:
+    """How many stored rows of ``kind`` could not be read (shown, never silently lost)."""
+    block = doc.get(ROWS_KEY) if doc else None
+    rows = block.get(kind) if isinstance(block, Mapping) else None
+    return len(rows) - len(kind_rows(doc, kind)) if isinstance(rows, list) else 0
+
+
+def to_rows(raw: Iterable[Mapping[str, Any]], ciks: Mapping[str, str | None]) -> list[SkipRow]:
+    out: list[SkipRow] = []
+    for r in raw:
+        acc, sid = _str(r.get("accession")), _str(r.get("security_id"))
+        if acc is None or sid is None:
+            continue
+        out.append(
+            SkipRow(
+                accession=acc,
+                security_id=sid,
+                ticker=_str(r.get("ticker")),
+                cik=ciks.get(sid),
+                form=_str(r.get("form")),
+                filed=_date(r.get("filed")),
+                other_cik=_str(r.get("other_cik")),
+                reason=_str(r.get("reason")),
+                new=r.get("new") is True,
+            )
+        )
+    return out
+
+
+@dataclass(frozen=True)
+class RowQuery:
+    """The list view: ``q`` matches ticker, CIK or accession (case-insensitive substring); ``form`` is
+    exact; ``since`` and ``until`` bound the filed date, inclusive (a row with no date never matches a
+    bound); ``new_only`` keeps the new. ``sort`` is one of ``SORTS``; ``page`` counts from 1."""
+
+    q: str | None = None
+    form: str | None = None
+    since: date | None = None
+    until: date | None = None
+    new_only: bool = False
+    sort: str = "filed"
+    desc: bool = True
+    page: int = 1
+    page_size: int = 50
+
+
+def _matches(r: SkipRow, qy: RowQuery) -> bool:
+    if qy.q:
+        needle = qy.q.strip().lower()
+        hay = " ".join(x for x in (r.ticker, r.cik, r.accession, r.other_cik) if x).lower()
+        if needle not in hay:
+            return False
+    if qy.form and (r.form or "") != qy.form:
+        return False
+    if qy.since and (r.filed is None or r.filed < qy.since):
+        return False
+    if qy.until and (r.filed is None or r.filed > qy.until):
+        return False
+    return not (qy.new_only and not r.new)
+
+
+def _key(sort: str):
+    def k(r: SkipRow) -> tuple:
+        v: object
+        if sort == "company":
+            v = (r.ticker or "").upper()
+        elif sort == "filed":
+            v = r.filed.isoformat() if r.filed else ""
+        elif sort == "new":
+            v = r.new
+        else:
+            v = getattr(r, sort) or ""
+        # a blank sorts last either way round only for the primary key; the accession breaks ties
+        return (v == "", v, r.accession)
+
+    return k
+
+
+@dataclass(frozen=True)
+class RowPage:
+    matched: int
+    rows: list[SkipRow]
+    forms: list[str]
+
+
+def query_rows(rows: list[SkipRow], qy: RowQuery) -> RowPage:
+    """Filter, sort and page ``rows``. ``forms`` lists every form on the kind, for the filter."""
+    sort = qy.sort if qy.sort in SORTS else "filed"
+    hit = [r for r in rows if _matches(r, qy)]
+    blank = [r for r in hit if _key(sort)(r)[0]]
+    full = sorted((r for r in hit if not _key(sort)(r)[0]), key=_key(sort), reverse=qy.desc)
+    ordered = full + sorted(blank, key=lambda r: r.accession)
+    size = min(max(qy.page_size, 1), PAGE_SIZE_MAX)
+    start = (max(qy.page, 1) - 1) * size
+    forms = sorted({r.form for r in rows if r.form})
+    return RowPage(matched=len(hit), rows=ordered[start : start + size], forms=forms)

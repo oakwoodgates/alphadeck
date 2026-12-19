@@ -1,0 +1,178 @@
+"""The skip registry and the tally (``skips/``): the one list of kinds, and the collector a handler reports to.
+
+Pure: no database. The last tests pin the issue log's derived kinds to the registry and its one writer at the
+edge, and that the package sits outside every editions fingerprint path.
+"""
+
+from __future__ import annotations
+
+import ast
+import uuid
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from db import ops_issue
+from editions.fingerprint import ENGINE_SOURCES, engine_files
+from skips import kinds
+from skips.kinds import (
+    CORRECT,
+    FORM4_OTHER_ISSUER,
+    FORM4_UNPARSEABLE,
+    KINDS,
+    LOSS,
+    NIGHTLY_ISSUES,
+    OPS_ISSUE,
+    RUN_REPORT,
+    SCHEDULE13_IDENTITY,
+    SCHEDULE13_OUTBOUND,
+    SURFACES,
+    TONES,
+    kind_of,
+    kinds_showing,
+)
+from skips.tally import Skip, SkipTally, clip_reason, is_known, skip_key
+
+_BACKEND = Path(__file__).resolve().parents[2]
+
+
+def test_every_kind_has_plain_words_a_tone_and_known_surfaces():
+    for key, k in KINDS.items():
+        assert k.key == key
+        assert k.label and k.detail and not k.label[0].islower()
+        assert k.tone in TONES
+        assert k.shows and k.shows <= set(SURFACES)
+
+
+def test_the_four_filing_kinds_are_classed_two_losses_and_two_correct_skips():
+    assert {k: v.tone for k, v in KINDS.items()} == {
+        FORM4_UNPARSEABLE: LOSS,
+        SCHEDULE13_IDENTITY: LOSS,
+        FORM4_OTHER_ISSUER: CORRECT,
+        SCHEDULE13_OUTBOUND: CORRECT,
+    }
+
+
+def test_a_correct_skip_is_never_loud():
+    """Invariant 7 and WB#3: a filing about another company is quiet everywhere; only a loss reaches Nightly
+    issues, and the list orders losses first."""
+    for k in KINDS.values():
+        assert k.loud_when_new == (k.tone == LOSS)
+        if k.tone == CORRECT:
+            assert NIGHTLY_ISSUES not in k.shows
+    tones = [k.tone for k in kinds_showing(RUN_REPORT)]
+    assert tones == sorted(tones, key=lambda t: t != LOSS)
+
+
+def test_an_unknown_kind_is_refused_never_dropped():
+    with pytest.raises(ValueError):
+        kind_of("not_a_kind")
+    with pytest.raises(ValueError):
+        SkipTally().add(Skip("not_a_kind", "A-1", uuid.uuid4(), None, "x"))
+
+
+def test_the_tally_dedups_by_kind_and_accession_and_keeps_the_first():
+    sid = uuid.uuid4()
+    t = SkipTally()
+    rep = t.reporter(security_id=sid, ticker="AAA")
+    rep.skip(FORM4_UNPARSEABLE, "A-1", ValueError("bad   xml\nline"), form="4", filed="2026-03-02")
+    rep.skip(FORM4_UNPARSEABLE, "A-1", "second report of the same filing")
+    rep.skip(FORM4_OTHER_ISSUER, "A-1", "about another issuer", other_cik="0000000001")
+    other = SkipTally()
+    other.reporter(security_id=uuid.uuid4(), ticker="BBB").skip(FORM4_UNPARSEABLE, "A-2", "x")
+    t.extend(other)
+    assert [s.key for s in t] == [
+        skip_key(FORM4_UNPARSEABLE, "A-1"),
+        skip_key(FORM4_OTHER_ISSUER, "A-1"),
+        skip_key(FORM4_UNPARSEABLE, "A-2"),
+    ]
+    first = t.rows()[0]
+    assert first.reason == "bad xml line"  # one line, clipped
+    assert (first.security_id, first.ticker, first.form, first.filed) == (
+        sid,
+        "AAA",
+        "4",
+        date(2026, 3, 2),
+    )
+    assert len(t) == 3
+
+
+def test_a_malformed_filed_date_still_records_the_skip():
+    t = SkipTally()
+    t.reporter(security_id=uuid.uuid4(), ticker=None).skip(
+        SCHEDULE13_IDENTITY, "S-1", "x", filed="not a date"
+    )
+    (row,) = t.rows()
+    assert row.filed is None
+
+
+def test_helpers():
+    assert len(clip_reason("x" * 500)) == 200
+    assert not is_known(None, FORM4_UNPARSEABLE, "A")
+    assert is_known({"form4_unparseable:A"}, FORM4_UNPARSEABLE, "A")
+    line = Skip(FORM4_UNPARSEABLE, "A-1", uuid.uuid4(), "AAA", "why", form="4/A").line()
+    assert line == "  skip [form4_unparseable]: AAA 4/A A-1: why"
+
+
+def test_the_issue_log_kinds_are_derived_from_the_registry():
+    """``db.ops_issue.KINDS`` holds exactly the registry's kinds routed to the issue log, under its own area, and
+    no skip kind collides with an issue kind of another meaning."""
+    routed = {k.key for k in kinds_showing(OPS_ISSUE)}
+    assert set(ops_issue.SKIP_KINDS) == routed
+    for key in routed:
+        assert ops_issue.KINDS[key].area == kinds.OPS_AREA
+        assert ops_issue.KINDS[key].label == KINDS[key].label
+    assert kinds.OPS_AREA in ops_issue.AREAS
+    others = set(ops_issue.KINDS) - set(ops_issue.SKIP_KINDS)
+    assert not others & set(KINDS)
+
+
+def test_report_skips_writes_one_event_per_routed_kind_never_a_filing(monkeypatch, ops_issue_sink):
+    spec = ops_issue.IssueKind(kinds.OPS_AREA, False, KINDS[FORM4_UNPARSEABLE].label)
+    monkeypatch.setitem(ops_issue.SKIP_KINDS, FORM4_UNPARSEABLE, spec)
+    monkeypatch.setitem(ops_issue.KINDS, FORM4_UNPARSEABLE, spec)
+    sid = uuid.uuid4()
+    rows = [
+        Skip(FORM4_UNPARSEABLE, "A-1", sid, "AAA", "x"),
+        Skip(FORM4_UNPARSEABLE, "A-2", sid, "AAA", "x"),
+        Skip(FORM4_OTHER_ISSUER, "A-3", sid, "AAA", "x"),  # not routed here: ignored
+    ]
+    ops_issue.report_skips(rows)
+    (rep,) = ops_issue_sink.reports
+    assert (rep.kind, rep.area, rep.message, rep.security_id) == (
+        FORM4_UNPARSEABLE,
+        kinds.OPS_AREA,
+        "2 skipped",
+        None,
+    )
+
+
+def test_no_kind_reports_to_the_issue_log_yet(ops_issue_sink):
+    ops_issue.report_skips([Skip(FORM4_UNPARSEABLE, "A-1", uuid.uuid4(), None, "x")])
+    assert ops_issue_sink.reports == []
+
+
+def test_the_package_is_outside_every_fingerprint_path_and_imports_only_the_stdlib():
+    """A new or changed kind never moves the editions fingerprint, and any layer can import the package."""
+    hashed = {p.resolve() for p in engine_files()}
+    pkg = _BACKEND / "skips"
+    files = sorted(pkg.glob("*.py"))
+    assert files and not any(f.resolve() in hashed for f in files)
+    assert not any(src == "skips" or src.startswith("skips/") for src in ENGINE_SOURCES)
+    for f in files:
+        for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                top = node.module.split(".")[0]
+                assert top in {
+                    "__future__",
+                    "collections",
+                    "dataclasses",
+                    "datetime",
+                    "uuid",
+                    "skips",
+                }
+            if isinstance(node, ast.Import):
+                assert all(
+                    a.name.split(".")[0] in {"collections", "dataclasses"} for a in node.names
+                )

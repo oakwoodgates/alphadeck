@@ -36,6 +36,8 @@
 //                        fc Fact coverage), plus pen.open=1,
 //                        fc.open=1, fc.value and fc.state. Parsed in admin/queueView.ts: a default is written by
 //                        deleting the param, and a malformed value reads as the default
+//   ?sk.kind .q .form .since .until .new .sort .dir .page .size  /admin/issues; the Skipped filings card's open
+//                        kind and its list's view. Parsed in admin/skipView.ts, by the same rules
 //
 // App.tsx owns the router wiring; everything here is plain string-building so a router swap (or a
 // test) never touches the scheme itself.

@@ -392,9 +392,11 @@ def test_CONCURRENT_fetch_writes_exactly_what_the_SERIAL_walk_writes(
     card2 = _canonical(call_for_thesis(db, tid, _ASOF, record=False))
     snap2 = _snapshot(db)
 
-    # NOT VACUOUS: the walk wrote real facts, printed real skips, and the concurrent run really overlapped
+    # NOT VACUOUS: the walk wrote real facts, reported real skips, and the concurrent run really overlapped
     assert {"fact_insider_txn", "fact_price_eod", "insider_amendment"} <= set(written)
-    assert any("form4" in line and _F404 in line for line in out1)
+    assert any(
+        k.kind.startswith("form4") and k.accession == _F404 for r in r1 for k in r.ingest_skips
+    )
     assert sec1.max_in_flight == 1 and sec2.max_in_flight >= 2
 
     # COUNT + COMPARE EVERY TABLE — the same facts, the same versions
