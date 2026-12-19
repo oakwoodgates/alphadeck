@@ -13,7 +13,7 @@ from uuid import UUID
 
 import psycopg
 
-# The Discovered pen's link label, as the chain draft writes it (``workbench/chain_draft.py``).
+# The Discovered pen's link label: a basket row parked there is not yet placed in a link.
 DISCOVERED = "Discovered"
 
 

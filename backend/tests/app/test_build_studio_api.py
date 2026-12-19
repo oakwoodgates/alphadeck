@@ -1351,3 +1351,30 @@ def test_saved_runs_history_and_load_v1_and_v2_preserves_decided_rows(
     remaining = candidate_repo.list_candidates(db, tid, env["w_a"])
     assert all(c.state != "inbox" for c in remaining)
     assert {c.ticker for c in remaining} == {"CMPS", "PSIL", "NOIS"}
+
+
+def test_a_basket_write_places_only_exact_master_rows(env):
+    """Invariant 11 on Build Studio's two basket writes: an anchor ticker with no master row is dropped, never
+    guessed, and a manual add of an id the master does not hold is a 404 that writes nothing."""
+    db = env["db"]
+    r = env["a"].post(
+        "/build/commit-blueprint",
+        json={"name": "Exact card", "narrative": "n", "anchor_tickers": ["CMPS", "ZZZNOPE"]},
+    )
+    assert r.status_code == 200, r.text
+    tid = uuid.UUID(r.json()["cards"][0]["thesis_id"])
+    stored = thesis_repo.get(db, tid, workspace=env["w_a"])
+    assert stored is not None
+    assert [m.security_id for m in stored.basket] == [env["s_core"]]
+
+    with db.cursor() as cur:
+        cur.execute("SELECT count(*) AS n FROM thesis_candidate WHERE thesis_id = %s", (tid,))
+        before = cur.fetchone()["n"]
+    r = env["a"].post(
+        f"/build/theses/{tid}/candidates/add-manual",
+        json={"security_id": str(uuid.uuid4()), "target_state": "voting"},
+    )
+    assert r.status_code == 404, r.text
+    with db.cursor() as cur:
+        cur.execute("SELECT count(*) AS n FROM thesis_candidate WHERE thesis_id = %s", (tid,))
+        assert cur.fetchone()["n"] == before

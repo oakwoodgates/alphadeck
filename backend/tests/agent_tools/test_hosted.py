@@ -43,6 +43,7 @@ from ingest.prices.eod_loader import ingest_prices  # noqa: E402
 from tests.agent_tools.fake_api import FakeApi  # noqa: E402
 from tests.agent_tools.test_server import TOOLS  # noqa: E402
 from tests.auth_fixtures import sign_out  # noqa: E402
+from tests.cards import save_card_for  # noqa: E402
 from tests.workspaces import new_workspace  # noqa: E402
 from workbench import ingest_jobs  # noqa: E402
 
@@ -126,19 +127,17 @@ def world(db, pinned_today, monkeypatch):
     rest = TestClient(app, base_url="https://testserver", raise_server_exceptions=False)
     for key, label in (("a", "Thesis 01"), ("b", "Thesis 02")):
         name = f"{label} {uuid.uuid4().hex[:8]}"
-        r = rest.post(
-            "/workbench/theses",
-            headers={"authorization": f"Bearer {tokens[key][1]}"},
-            json={
-                "id": None,
+        tid = save_card_for(
+            db,
+            rest,
+            {
                 "name": name,
                 "narrative": f"{name}: a synthetic narrative for the hosted endpoint",
                 "basket": [{"ticker": "TK01", "role": "the name", "security_id": str(sid)}],
-                "segments": [],
             },
+            headers={"authorization": f"Bearer {tokens[key][1]}"},
         )
-        assert r.status_code == 200, r.text
-        cards[key] = {"id": r.json()["id"], "name": name}
+        cards[key] = {"id": str(tid), "name": name}
     db.commit()
 
     yield {

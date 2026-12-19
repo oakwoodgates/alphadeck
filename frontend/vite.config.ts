@@ -15,8 +15,8 @@ export default defineConfig({
     proxy: {
       // The whole API rides /api (see src/api/client.ts) so the SPA owns every other path for its
       // client-side routes. Strip the prefix — the backend never sees /api. Keep in sync with nginx.conf.
-      // The long timeout (ms) covers the workbench draft-chain research pass (Opus + web search, minutes),
-      // in concert with nginx + llm_research_timeout_s (300s).
+      // The long timeout (ms) covers the synchronous research calls (Build Studio's blueprint draft with
+      // web search, minutes), in concert with nginx + llm_research_timeout_s (300s).
       "/api": {
         target: "http://127.0.0.1:8000",
         rewrite: (p) => p.replace(/^\/api/, ""),

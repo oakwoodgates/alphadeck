@@ -810,8 +810,7 @@ def require_user(request: Request, conn: psycopg.Connection = Depends(get_conn))
 
 
 def require_super_admin(user: CurrentUser = Depends(require_user)) -> CurrentUser:
-    """``require_user`` + the steward role, else 403 (Admin, Backtest, the shared-master writes: the business-type
-    re-tag and Surface an ETF)."""
+    """``require_user`` + the steward role, else 403 (Admin, Backtest, the shared-master writes)."""
     if not user.is_super_admin:
         raise HTTPException(status_code=403, detail="stewards only")
     return user

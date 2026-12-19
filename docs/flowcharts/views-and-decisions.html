@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-18",
-    fingerprint: "7acb8c6237c32626",
+    fingerprint: "bcfbd51f383ae0dd",
     files: {
       "backend/agent_tools/budget.py": "a6ad9ed6edba",
       "backend/agent_tools/client.py": "a99213fd069d",
@@ -23,7 +23,7 @@ window.FLOWCHART_DATA = {
       "backend/agent_tools/window.py": "838964cc5716",
       "backend/app/auth.py": "48792ed50fcb",
       "backend/app/call_cache.py": "e722dbd66a86",
-      "backend/app/deps.py": "1a3014d214d2",
+      "backend/app/deps.py": "32b0df9e01a8",
       "backend/app/routers/clock.py": "1667bb7d9ccb",
       "backend/app/routers/dashboards/__init__.py": "c180068eb2bc",
       "backend/app/routers/dashboards/hot_board.py": "3d0cc6db530c",
@@ -671,7 +671,7 @@ window.FLOWCHART_DATA = {
       "Both caches live in the one API process; a second worker would hold its own copy.",
       "The dashboards' soft generation reads every workspace's live cards, so a rename or an archive in one workspace clears every workspace's cached pages (never their data).",
       "A decision's `security_id` is stored as sent; the server does not check it is on the card.",
-      "`GET /workbench/securities/{id}/extract` and `/etf-holdings` spend an allowance unit on a GET, so the MCP `get_extract` tool spends one too.",
+      "`GET /workbench/securities/{id}/extract` spends an allowance unit on a GET, so the MCP `get_extract` tool spends one too.",
       "The dashboard generation does not watch `calls`: a row appended outside a cron run (`pipeline.run`, which records by default, or `pipeline.backfill`) reaches the record-reading pages only at the next cron run or `data_repair` row.",
       "Every MCP dashboard tool labels its reply `source: \"live\"` (`agent_tools/views/dashboards/common.py`), though most dashboard pages read the `calls` record."
     ],

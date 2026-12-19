@@ -234,7 +234,7 @@ def spac_attach(
     segment — the finalize rail characterizes it, item F), with ``surfaced_terms`` frozen from
     the stored term matches (factual provenance, never client-supplied). Idempotent:
     already-in-basket returns ``already`` and writes nothing. A company it ADDS has its data load started after
-    the commit exactly as a promote's new name does (``start_member_load``, V2 W7b): the fast-lane job or the
+    the commit exactly as any basket write's new name does (``start_member_load``): the fast-lane job or the
     onboarding queue, carried in ``ingest`` / ``onboarding``. Reversible via detach (#1). A company that would
     raise the distinct companies on the workspace's live cards past its cap answers 409 with a sentence naming the
     count and the limit, and adds nothing (V2 W7c)."""

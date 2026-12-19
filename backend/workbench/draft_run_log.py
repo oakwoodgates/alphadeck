@@ -1,9 +1,10 @@
-"""The DISCOVER stage's run-of-record: one write-only JSON artifact per completed draft job.
+"""The DISCOVER stage's run-of-record: one write-only JSON artifact per completed Build Studio
+discovery run (``write_build_discovery_run_log``).
 
-The draft is response-only, so this keeps what a run surfaced and under which dials, written by the
-job layer's ``on_success`` hook. A file, never a fact: nothing here loads an artifact into a fact or
-placement (the gated ``workbench/run_loader.py`` only seeds the editor), and this module opens no
-database connection. Fail-open: a failed write is logged and ``None``, never a failed draft."""
+It keeps what a run surfaced and under which dials. A file, never a fact: ``workbench/run_loader.py``
+reads it back for the saved-runs list and the load into Inbox; no database connection. Fail-open: a
+failed write is logged and ``None``, never a failed run. Artifacts of the retired Workbench draft
+(``"draft"`` payloads, no ``format``) stay on disk; the loader lists them as ``v1``."""
 
 from __future__ import annotations
 
@@ -138,66 +139,6 @@ def write_build_discovery_run_log(
     except Exception:  # noqa: BLE001 — fail-open by contract: log, never fail the discovery job
         _log.exception(
             "build discovery run log write failed for thesis %s job %s (fail-open — the run is unaffected)",
-            thesis.id,
-            job_id,
-        )
-        return None
-
-
-def write_draft_run_log(
-    thesis: Thesis,
-    draft: Any,
-    job_id: str,
-    *,
-    base_dir: Path | None = None,
-    scope: str = "full",
-    research_llm: Any = None,
-    decompose_llm: Any = None,
-) -> Path | None:
-    """Dump one completed draft run to ``<base>/<thesis_id>/<utc-timestamp>-<job_id>.json``; return
-    the path. The payload: the thesis, its term set as stored, the dials in effect (per-tier hit
-    caps, the models, a non-default ``scope``, ``dials["llm"]`` per configured seam) and the draft
-    via ``model_dump(mode="json")``, so it round-trips. ``draft`` is ``Any`` to keep layering
-    one-way. Fail-open: any fault is logged and ``None``."""
-    try:
-        s = get_settings()
-        now = datetime.now(timezone.utc)
-        payload = {
-            "written_at": now.isoformat(),
-            "job_id": job_id,
-            "thesis": {
-                "id": str(thesis.id),
-                "name": thesis.name,
-                "narrative": thesis.narrative,
-            },
-            "term_set": [e.model_dump(mode="json") for e in thesis.term_set],
-            "dials": {
-                "discovery_hit_cap": s.discovery_hit_cap,  # the SIGNAL (deep) cap
-                "discovery_broad_hit_cap": s.discovery_broad_hit_cap,  # the BROAD (shallow) cap
-                "research_model": s.llm_research_model,
-                "decompose_model": s.llm_decompose_model,
-                # the run's draft SCOPE, recorded ONLY for the non-default lane — a full run's dials keep
-                # their historical shape byte-for-byte (absent == "full", exactly like every artifact
-                # written before scope existed; the report inside ``draft`` carries scope either way).
-                **({"scope": scope} if scope != "full" else {}),
-                **_llm_dials(
-                    research_llm,
-                    decompose_llm,
-                    research_prompts=("tail_sweep",) if scope != "seeds_only" else (),
-                    decompose_prompts=("chain_decompose", "chain_narrate"),
-                ),
-            },
-            "draft": draft.model_dump(mode="json"),
-        }
-        run_dir = (base_dir or _DEFAULT_RUNS) / str(thesis.id)
-        run_dir.mkdir(parents=True, exist_ok=True)
-        # %H%M%S, no colons — the filename must be legal on Windows too; job_id disambiguates same-second runs
-        path = run_dir / f"{now.strftime('%Y%m%dT%H%M%SZ')}-{job_id}.json"
-        path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-        return path
-    except Exception:  # noqa: BLE001 — fail-open by contract: log, never fail the draft
-        _log.exception(
-            "draft run log write failed for thesis %s job %s (fail-open — the draft is unaffected)",
             thesis.id,
             job_id,
         )

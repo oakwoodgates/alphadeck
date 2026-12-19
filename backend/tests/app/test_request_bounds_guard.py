@@ -174,15 +174,14 @@ def test_every_request_field_and_query_parameter_carries_a_limit():
 def test_the_walk_reaches_the_nested_request_models():
     walker = _walk_app()
     for name in (
-        "PromoteThesisRequest",
-        "BasketMemberIn",
-        "SegmentIn",
+        "CommitBlueprintRequest",
+        "CommitBlueprintLinkIn",
+        "CommitBlueprintTermIn",
         "ExtractedFactIn",
         "LocatedPassageIn",
         "CatalystIn",
         "RatifyShares",
         "LoginRequest",
-        "TriageSessionPut",
     ):
         assert name in walker.visited, name
 

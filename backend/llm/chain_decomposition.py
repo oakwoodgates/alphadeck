@@ -95,7 +95,6 @@ def decompose_narrative(
 
     ``research_context``, when given, is appended to the user message as context only; the schema
     has no number field. ``client`` needs only a ``draft_structured(system, user, tool)`` method.
-    The shape is parsed downstream by ``workbench.chain_draft.proposed_from_decomposition``.
     """
     if not narrative or not narrative.strip():
         return None

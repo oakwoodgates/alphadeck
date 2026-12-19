@@ -33,12 +33,7 @@ from app.deps import (
     get_workspace,
 )
 from app.routers.theses import read_thesis_detail
-from app.routers.workbench import (
-    DRAFTS_AT_CAPACITY,
-    SEC_FILINGS_UNREADABLE,
-    read_scored,
-    start_member_load,
-)
+from app.routers.workbench import SEC_FILINGS_UNREADABLE, read_scored, start_member_load
 from app.schemas_api import (
     PromoteIngestRef,
     PromoteOnboardingRef,
@@ -130,6 +125,9 @@ from workbench.term_probe import probe_terms
 _log = logging.getLogger("alphadeck.build_studio")
 
 router = APIRouter(prefix="/build", tags=["build-studio"])
+
+# The 429 while ``Settings.draft_jobs_max_running`` discovery jobs run across all cards.
+DRAFTS_AT_CAPACITY = "Too many chain drafts are running right now. Try again in a few minutes."
 
 CapTier = Literal["nano", "micro", "small", "mid", "large", "mega"]
 _MONTHS_PER_QUARTER = 3.0

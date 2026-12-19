@@ -24,6 +24,7 @@ from typing import Any
 import pytest
 
 from app import deps
+from app.llm_routing import seam_client
 from domain.settings import get_settings
 from llm import LLMClient, LLMUnavailable
 from llm.blueprint import BLUEPRINT_TOOL, FILING_GROUND_TOOL
@@ -33,7 +34,6 @@ from llm.keyword_gen import KEYWORD_TOOL
 from llm.providers.base import LLMTruncated, ToolSpec
 from llm.providers.openai_compat import API_KEY_ENV, OpenAICompatError, OpenAICompatProvider
 from llm.purity_estimate import PURITY_TOOL
-from llm.tier_recommendation import TIER_REC_TOOL
 from tests.llm.test_provider_payloads import _STRUCTURED_CASES as _ANTHROPIC_CASES
 
 GOLDEN = Path(__file__).resolve().parents[1] / "fixtures" / "llm" / "openai_provider_payloads.json"
@@ -46,7 +46,6 @@ _SEAM_MODEL_ENV = (
     "ALPHADECK_LLM_DECOMPOSE_MODEL",
     "ALPHADECK_LLM_RESEARCH_MODEL",
     "ALPHADECK_LLM_KEYWORD_MODEL",
-    "ALPHADECK_LLM_TIER_REC_MODEL",
     "ALPHADECK_LLM_PURITY_MODEL",
 )
 _DIAL_PREFIXES = ("ALPHADECK_LLM_", "ALPHADECK_RESEARCH_", "ALPHADECK_OPENAI_")
@@ -145,14 +144,20 @@ def _fresh_settings():
 
 
 # Every tool constant in backend/llm, each on the seam that sends it.
+
+
+def _keyword_client() -> Any:
+    """The keyword seam's client (no route serves it; ``llm.qualify`` reaches it)."""
+    return seam_client("keyword")
+
+
 _STRUCTURED_CASES = [
     ("flag/explain", deps.get_llm_client, EXPLAIN_TOOL),
     ("decompose/organize", deps.get_decompose_client, DECOMPOSE_TOOL),
     ("decompose/narrate", deps.get_decompose_client, NARRATE_TOOL),
     ("decompose/blueprint", deps.get_decompose_client, BLUEPRINT_TOOL),
     ("decompose/filing_ground", deps.get_decompose_client, FILING_GROUND_TOOL),
-    ("keyword/keywords", deps.get_keyword_client, KEYWORD_TOOL),
-    ("tier_rec/tiers", deps.get_tier_rec_client, TIER_REC_TOOL),
+    ("keyword/keywords", _keyword_client, KEYWORD_TOOL),
     ("purity/estimate", deps.get_purity_client, PURITY_TOOL),
 ]
 

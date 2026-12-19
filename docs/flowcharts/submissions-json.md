@@ -1,6 +1,6 @@
 # SEC Submissions JSON processing flowchart
 
-> **Verified against code, 2026-12-17.** The 40 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-18.** The 40 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 End-to-end handling of SEC per-company submissions documents (`data.sec.gov/submissions/CIK<10>.json` and, on deep repairs, older archive pages in `filings.files[]`) from caller TTL selection and CIK lineage resolution through disk caching, global SEC request pacing, 2xx error-body rejection, shared `filings.recent` fan-out, `fact_filing_index` storage, the disk-only `companyfacts` XBRL gate, and nightly health monitors. The machine fetches and fans out submissions during the nightly pass, cold-name onboarding, recurring radars, and interactive Workbench flows; the operator runs deep acceptance and predecessor backfill CLIs; users see the resulting index rows and monitor summaries across filings dashboards, Ticker Lookup, and Admin panels. Read this companion alongside the interactive visual flowchart in [submissions-json.html](./submissions-json.html) and the owning docs (`docs/FILINGS.md`, `docs/DATA_SOURCES.md`, `docs/INGEST.md`, `docs/FEED_LOOP.md`).
 
@@ -25,7 +25,7 @@ Per-CIK EDGAR filing index (`submissions/CIK<10>.json`) fetched once per company
 
 - **1. Callers & CIK Lineage** (EdgarClient TTL dials · _filers · FetchAhead)
   - `T_REC` Nightly, Onboarding & Radars: Scheduled background passes, and the steward's "Extract now", build `EdgarClient(cache_ttl_s=RECURRING_CACHE_TTL_S)` so no daytime fetch leaves a company warm ...
-  - `T_INT` Workbench, CLIs & Offline Runs: Ad-hoc Workbench actions, EDGAR-first discovery, fast-lane promote, and operator CLIs use the default 12-hour interactive TTL (`_DEFAULT_CACHE_TTL_S`, `LANE_INTERACTIVE`) ...
+  - `T_INT` Workbench, CLIs & Offline Runs: Ad-hoc Workbench actions, EDGAR-first discovery, the fast-lane member load, and operator CLIs use the default 12-hour interactive TTL ...
   - `E_LIN` Resolve Lineage & Fetch-Ahead: Resolves every CIK belonging to the security's lineage (current CIK first, then standing steward adopts and confirmed predecessor ...
   - `E_URL` Build URL & Mutable Cache Key: Normalizes the CIK to 10 zero-padded digits, builds the `data.sec.gov/submissions/CIK<10>.json` URL and `submissions/CIK<10>.json` cache key, and dispatches through ...
 - **2. Cache, SEC Budget & Body Guard** (EdgarClient.get_json · sec_request_budget · InvalidBody)
@@ -106,7 +106,7 @@ Per-CIK EDGAR filing index (`submissions/CIK<10>.json`) fetched once per company
 |---|---|---|
 | Nightly pass (`pipeline.daily`), staged onboarding (`pipeline.onboarding`), recurring jobs (`radar.spac`, `radar.shell_sweep`, `pipeline.nightly_extraction`) | Machine (cron sidecar) | `pipeline/daily.py`, `pipeline/onboarding.py`, `db/write_lock.py`, `ingest/sec_budget.py` |
 | Thesis Gardener: `python -m pipeline.gardener` or `POST /build/theses/{thesis_id}/gardener-check` (on no schedule) | Operator (CLI); any signed-in user on their own card (route, cache-only) | `app/routers/build_studio.py` (`get_thesis_or_404`), `pipeline/gardener.py` |
-| Workbench enrichment, extractors, fast-lane promote (`start_ingest_job`) | User or steward (via API) | `app/routers/workbench.py` (`require_user`, daily allowance for plain users; plain users get purity-only on `/extract`, stewards get full extraction), `workbench/ingest_jobs.py` |
+| Workbench enrichment, extractors, the fast-lane member load (`start_ingest_job`) | User or steward (via API) | `app/routers/workbench.py` (`require_user`, daily allowance for plain users; plain users get purity-only on `/extract`, stewards get full extraction), `workbench/ingest_jobs.py` |
 | Admin "Extract now" (`POST /admin/platform-values/{id}/extract`), on the recurring dial | Steward | `app/routers/admin_platform_values.py` (`require_super_admin`), client from `app/deps.py::get_platform_sec_client` |
 | `python -m pipeline.ingest_thesis --thesis <uuid>` | Operator | Local CLI (`--no-live` cache-only, `--force-refresh` bypasses price/fund cache); takes company lock per member |
 | `python -m pipeline.backfill_accepted` (`--deep`, `--drift`, `--live`, `--execute`) | Operator | Dry run by default; every `--execute` (NULL-only or `--drift`) takes `repair_lock_or_exit` (exit 75 if busy) and writes a `data_repair` journal; `--drift --execute` also writes repair provenance under `data/repairs/` |

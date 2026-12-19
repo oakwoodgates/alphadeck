@@ -29,7 +29,7 @@ def test_every_proxied_location_sets_x_real_ip_from_remote_addr():
     locs = _proxied()
     names = {b.name.removeprefix("location ").strip() for b in locs}
     assert PROXIED <= names  # the walk covers the API, /mcp and the OAuth routes
-    assert len(locs) >= 10
+    assert len(locs) >= 8
     missing = [loc.name for loc in locs if not _sets_real_ip(loc)]
     assert missing == []
 

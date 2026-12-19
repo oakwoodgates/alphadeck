@@ -74,8 +74,8 @@ ENV ALPHADECK_UVICORN_LIMIT_CONCURRENCY=$UVICORN_LIMIT_CONCURRENCY
 # Wait for Postgres (db.wait: at most 300 s; after a VM restart every container starts at once and Postgres
 # needs ~30 s) -> apply migrations (idempotent) -> seed the HIMS demo (idempotent) -> serve. `exec` hands signals
 # (docker compose down / Ctrl-C) straight to uvicorn for a clean shutdown.
-# `--workers 1` is DELIBERATE, not a default: the in-process draft-job + research registries
-# (workbench/draft_jobs, workbench/research_runner) are per-process — >1 worker silently breaks the 409
+# `--workers 1` is DELIBERATE, not a default: the in-process member-load + research registries
+# (workbench/ingest_jobs, workbench/research_runner) are per-process — >1 worker silently breaks the 409
 # in-flight guard and job polls. The app lifespan also refuses env-driven scaling (assert_single_worker);
 # do NOT raise this without building the DB-backed job store first.
 # `--limit-concurrency` bounds in-flight requests (see ALPHADECK_UVICORN_LIMIT_CONCURRENCY above).

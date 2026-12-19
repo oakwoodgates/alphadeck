@@ -99,7 +99,6 @@ def test_the_walk_sees_the_known_url_fields() -> None:
     # sanity: the walk reaches nested models in app/ and dashboards/ routers alike
     found = {(m, f) for m, f, _ in _url_fields()}
     assert ("ProvenanceOut", "url") in found
-    assert ("EtfHoldingsOut", "source_ref") in found
     assert ("LocatedPassage", "source_ref") in found
     assert len(found) >= 25
 

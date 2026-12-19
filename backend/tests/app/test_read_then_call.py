@@ -16,6 +16,7 @@ import pytest
 from psycopg.pq import TransactionStatus
 
 from domain.extraction import ExtractionResult
+from tests.cards import save_card_for
 
 DATA = "00000000-0000-0000-0000-000000000001"
 IDLE = TransactionStatus.IDLE
@@ -47,26 +48,18 @@ def _security(db, ticker: str, *, cik: str | None = "0000999101", exchange: str 
     return sid
 
 
-def _thesis(client, sid: uuid.UUID | None = None, ticker: str = "RTC") -> uuid.UUID:
+def _thesis(client, db, sid: uuid.UUID | None = None, ticker: str = "RTC") -> uuid.UUID:
     basket = [] if sid is None else [{"ticker": ticker, "role": "r", "security_id": str(sid)}]
-    r = client.post(
-        "/workbench/theses",
-        json={
-            "name": "Read then call",
-            "narrative": "grid batteries",
-            "basket": basket,
-            "segments": [],
-        },
+    return save_card_for(
+        db, client, {"name": "Read then call", "narrative": "grid batteries", "basket": basket}
     )
-    assert r.status_code == 200, r.text
-    return uuid.UUID(r.json()["id"])
 
 
 def test_extract_ends_the_read_before_sec(client, db, seen, monkeypatch):
     from app.routers import workbench as wb
 
     sid = _security(db, "RTC")
-    tid = _thesis(client, sid)
+    tid = _thesis(client, db, sid)
 
     def fake(client_, cik):
         seen.mark()
@@ -78,83 +71,9 @@ def test_extract_ends_the_read_before_sec(client, db, seen, monkeypatch):
     assert seen.statuses == [IDLE]
 
 
-def test_etf_holdings_ends_the_read_before_sec(client, db, seen, monkeypatch):
-    from app.routers import workbench as wb
-
-    sid = _security(db, "RTCF", cik=None)
-    tid = _thesis(client)
-
-    def fake(ticker, *, allow_live=False):
-        seen.mark()
-        return None
-
-    monkeypatch.setattr(wb.fund_tickers, "resolve", fake)
-    r = client.get(f"/workbench/securities/{sid}/etf-holdings", params={"thesis_id": str(tid)})
-    assert r.status_code == 404, r.text
-    assert seen.statuses == [IDLE]
-
-
-def test_ingest_prices_ends_the_read_before_the_resolver_and_the_vendor(
+def test_a_stewards_fund_attach_ends_the_read_before_openfigi_and_sec(
     client, db, seen, monkeypatch
 ):
-    from app.routers import workbench as wb
-    from ingest.prices import ingest_security as price_leg
-
-    sid = _security(db, "RTCO", exchange="OTC")
-
-    class _Proposal:
-        tier = "NONE"
-        proposed_symbol = None
-        why = "fake"
-
-    def fake_resolve(sec, *, allow_live=False):
-        seen.mark()
-        return _Proposal()
-
-    class _Source:
-        def get_bars(self, ticker, *, allow_live=True, force_refresh=False):
-            seen.mark()
-            return []
-
-    monkeypatch.setattr(wb, "resolve_price_symbol", fake_resolve)
-    monkeypatch.setattr(price_leg, "YahooPriceSource", _Source)
-    r = client.post(f"/workbench/securities/{sid}/ingest-prices")
-    assert r.status_code == 200, r.text
-    assert seen.statuses == [IDLE, IDLE]
-
-
-def test_terms_end_the_read_before_the_llm(client, db, seen, monkeypatch):
-    from app.routers import workbench as wb
-    from workbench.term_set import TermRun
-
-    tid = _thesis(client)
-
-    def fake(llm, narrative, *, seeds=None, operator_terms=None, prior_drafted=None):
-        seen.mark()
-        return [], TermRun(redrafted=True)
-
-    monkeypatch.setattr(wb, "produce_term_set", fake)
-    r = client.post(f"/workbench/theses/{tid}/terms", json={"seeds": []})
-    assert r.status_code == 200, r.text
-    assert seen.statuses == [IDLE]
-
-
-def test_recommend_tiers_ends_the_read_before_the_llm(client, db, seen, monkeypatch):
-    from app.routers import workbench as wb
-
-    tid = _thesis(client)
-
-    def fake(llm, narrative, terms):
-        seen.mark()
-        return []
-
-    monkeypatch.setattr(wb, "recommend_tiers", fake)
-    r = client.post(f"/workbench/theses/{tid}/recommend-tiers")
-    assert r.status_code == 200, r.text
-    assert seen.statuses == [IDLE]
-
-
-def test_resolve_etf_ends_the_read_before_openfigi_and_sec(client, db, seen, monkeypatch):
     def fake_figi(ticker, *, cache_dir=None, allow_live=False):
         seen.mark()
         return {"figi": "BBG000TEST01", "name": "Test Fund"}
@@ -165,7 +84,8 @@ def test_resolve_etf_ends_the_read_before_openfigi_and_sec(client, db, seen, mon
 
     monkeypatch.setattr("securities.figi.map_ticker", fake_figi)
     monkeypatch.setattr("securities.sec_tickers.cik_for", fake_cik)
-    r = client.post("/workbench/securities/resolve-etf", json={"ticker": "RTCX"})
+    tid = _thesis(client, db)
+    r = client.post("/radar/funds/attach", json={"thesis_id": str(tid), "symbol": "RTCX"})
     assert r.status_code == 200, r.text
-    assert r.json()["instrument_kind"] == "etf"
+    assert r.json()["added"] is True
     assert seen.statuses == [IDLE, IDLE]

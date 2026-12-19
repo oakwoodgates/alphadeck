@@ -19,7 +19,6 @@ from domain.enums import (
     InstrumentKind,
     Kind,
     State,
-    TermTier,
     Verdict,
 )
 from domain.extraction import ExtractedFact, LocatedPassage
@@ -32,12 +31,7 @@ from domain.text_types import (
     EXCLUSIONS_MAX,
     EXPLAIN_FLAGS_MAX,
     EXPLAIN_PASSAGES_MAX,
-    IDENTITY_OVERRIDES_MAX,
     KILL_CRITERIA_MAX,
-    SEEDS_MAX,
-    SEGMENTS_MAX,
-    SURFACED_TERMS_MAX,
-    TERMS_MAX,
     AdsRatio,
     BurnDays,
     CatalystDate,
@@ -52,8 +46,6 @@ from domain.text_types import (
     MixPct,
     Money,
     MoneyPart,
-    Narrative,
-    OpaqueState,
     PasswordIn,
     Prose,
     RequestDate,
@@ -76,7 +68,6 @@ from domain.thesis import (
 from domain.workbench import ScoredFigure, ScoredMember
 from scoreboard.schema import EpisodeOperator, OperatorSpan, ScoredEpisode, ThesisRecord
 from signals.display.base import DisplaySignal
-from workbench.chain_draft import ResolvedPlacement, ResolvedSegment
 
 # The request input limits live in ``domain.text_types``: every REQUEST model below uses them; no
 # response model and no domain model does (stored data is never held to a request limit).
@@ -465,18 +456,6 @@ def catalyst_counting_out(t: Thesis, rows: list[dict[str, Any]]) -> list[Catalys
     return out
 
 
-class TermRunOut(BaseModel):
-    """What a term run (``POST .../terms``) did with the model-drafted terms; response-only, never stored.
-
-    ``redrafted`` = the model answered and the drafted tier was re-rolled. Otherwise ``kept`` prior drafted
-    terms were carried over unchanged and ``reason`` says why nothing was drafted (``model_unavailable`` or
-    ``blank_narrative``), so a failed re-roll is visible instead of a shorter set (#9)."""
-
-    redrafted: bool
-    kept: int = 0
-    reason: Literal["model_unavailable", "blank_narrative"] | None = None
-
-
 class ThesisDetail(BaseModel):
     """The full thesis for the Cockpit — a wire model (no tenant_id) so generated FE types never bind
     to the domain Thesis. Sub-objects reuse the domain value types (no transform needed, like the
@@ -501,8 +480,6 @@ class ThesisDetail(BaseModel):
     # V2 W6b: the current counting state of each calendar row that has one, keyed by ``entry_id`` = the row's
     # ``id``; additive, response-only, never recorded
     catalyst_counting: list[CatalystCountingOut] = []
-    # set only by ``POST .../terms``: whether the drafted terms were re-rolled or kept (response-only)
-    term_run: TermRunOut | None = None
 
     @classmethod
     def from_thesis(cls, t: Thesis, counting: list[dict[str, Any]] | None = None) -> "ThesisDetail":
@@ -527,7 +504,7 @@ class ThesisDetail(BaseModel):
         )
 
 
-# --- Workbench: the scored read + the promote payload ---
+# --- Workbench: the scored read and the member-load refs ---
 
 
 class ScoredFigureOut(BaseModel):
@@ -666,45 +643,6 @@ class WorkbenchScored(BaseModel):
     members: list[ScoredMemberOut] = []
 
 
-class PriceIngestOut(BaseModel):
-    """The per-security price pull's receipt (the finalize screen's decoupled price leg): how many EOD
-    bars appended (0 = already current — the ingest is incremental), how many overlap bars were
-    RE-VERSIONED (a source restatement, e.g. a split re-base — the exceptional path; source-strategy
-    Option A), and the latest bar now on file.
-    """
-
-    security_id: UUID
-    ticker: str
-    bars_reversioned: int = 0
-    bars_appended: int
-    latest_bar: date | None = None  # None = the source returned nothing (e.g. an unquoted line)
-
-
-class SetBusinessTypeRequest(BaseModel):
-    """Body for ``POST /workbench/securities/{security_id}/business-type`` — the operator's per-security
-    business-type RE-TAG (Business-Type M1). ``business_type`` is the leaf to tag, or ``null`` to CLEAR the
-    re-tag (the visible revert back to the maps-derived classification — reversibility, WB #1). Identity
-    metadata, never a fact (#3); the server stores it ONLY when it differs from the derived leaf (0033
-    store-on-diff) and stamps ``operator:retag`` as the basis."""
-
-    business_type: BusinessType | None = None
-
-
-class BusinessTypeOut(BaseModel):
-    """The re-tag receipt: the security's business-type read AFTER the write, re-derived server-side —
-    what every scored surface will now show (#6: the response shows the effective state, not an echo).
-    """
-
-    security_id: UUID
-    # the EFFECTIVE leaf after the write (re-tag folded in); None = unclassified (no sector, no tag)
-    business_type: BusinessType | None = None
-    business_supersector: BusinessSupersector | None = None
-    # the STORED re-tag after store-on-diff coercion: None = classified by the maps (an agreeing pick
-    # coerces to None — the derived read already says it), non-null = the standing exception
-    business_type_override: BusinessType | None = None
-    royalty: bool = False
-
-
 class SecurityMatchOut(BaseModel):
     """A security-master match for the Workbench's add-a-name typeahead (Slice 4b) AND the surface-ETF
     resolve receipt (ETF Sleeve, Slice 1). The operator picks the exact row; its ``security_id`` is then
@@ -722,149 +660,28 @@ class SecurityMatchOut(BaseModel):
     instrument_kind: InstrumentKind = InstrumentKind.EQUITY
 
 
-class ResolveEtfRequest(BaseModel):
-    """Body for ``POST /workbench/securities/resolve-etf`` (ETF Sleeve, Slice 1; steward only) — the ETF ticker
-    to surface as a ``fund`` sleeve. Just the ticker: the server resolves it (lookup-or-create) and marks it
-    ``instrument_kind='etf'`` — operator-DECLARED, never auto-detected (#3, no LLM). The ticker is stripped,
-    uppercased and must be 1 to 12 letters, digits, dots or hyphens, starting with a letter or digit (else 422).
-    """
-
-    ticker: TickerIn
-
-
-class EtfHoldingOut(BaseModel):
-    """One holding on the wire (ETF Sleeve, Slice 2a). ``ticker`` is the holding's best-known ticker —
-    the filing's own where it carried one, else (for a held/available match) its CUSIP resolved to a US
-    ticker via OpenFIGI; an ``unresolved`` holding keeps only the filing's own ticker, else ``None``.
-    ``cusip``/``isin`` are the FILING's own identifiers, carried alongside as provenance (coverage
-    varies by filing agent — some stamp no ticker at all). Plus the weight and — for the
-    held/available buckets — the matched master ``security_id``.
-    """
-
-    name: str | None = None
-    ticker: str | None = None
-    cusip: str | None = None
-    isin: str | None = None
-    pct_val: float | None = None
-    val_usd: float | None = None
-    security_id: UUID | None = None
-
-
-class EtfHoldingsOut(BaseModel):
-    """A ``fund`` sleeve's N-PORT holdings + basket overlap (ETF Sleeve, Slice 2a) — RESPONSE-ONLY
-    discovery context, recomputed per click, never persisted (the operator's promote stays the only
-    spine writer, #11).
-
-    ``report_date`` is the holdings VINTAGE (N-PORT is quarter-end, ~60 days lagged — fine for a
-    discovery seed); ``source_ref`` the EDGAR filing index URL the whole answer traces to (#6). The
-    three buckets partition ALL ``holdings_count`` positions — ``held`` (in this thesis's basket) ·
-    ``available`` (in the master, not the basket) · ``unresolved`` (no master match — SHOWN, never
-    dropped, #9). Weight-sorted, heaviest first.
-
-    The fund INTERNALS ride the SAME N-PORT (no extra fetch): ``net_assets`` = AUM (the fund's size),
-    with the ``total_assets``/``total_liabs`` composition it nets down from (net = gross − liabilities).
-    Display-only context on the sleeve dossier — never a signal (#4/#6); ``None`` if a filer omits them.
-    """
-
-    report_date: date | None = None
-    source_ref: HttpUrlOut  # the N-PORT filing link; None when it is not a safe http(s) URL
-    holdings_count: int
-    net_assets: float | None = None
-    total_assets: float | None = None
-    total_liabs: float | None = None
-    held: list[EtfHoldingOut] = []
-    available: list[EtfHoldingOut] = []
-    unresolved: list[EtfHoldingOut] = []
-
-
-class SegmentIn(Segment):
-    """A value-chain link as a REQUEST sends it: ``Segment`` with the request limits (a 200-character label, a
-    2,000-character descriptor). Stored links are read as ``Segment``, which carries none (security hardening PR 3).
-    """
-
-    label: Line
-    descriptor: Prose | None = None
-
-    def to_domain(self) -> Segment:
-        return Segment.model_validate(self.model_dump())
-
-
-class BasketMemberIn(BasketMember):
-    """A basket row as a REQUEST sends it: ``BasketMember`` with the request limits (one-line fields 200 characters,
-    ``thesis_fit`` 2,000, at most 200 surfaced terms of 200 characters each). ``ticker`` is a one-line label here,
-    not the strict ticker pattern: a name with no ticker is sent under its company name. Stored rows are read as
-    ``BasketMember``, which carries none (security hardening PR 3).
-    """
-
-    ticker: Line
-    role: Line
-    detail: Line | None = None
-    segment: Line | None = None
-    thesis_fit: Prose | None = None
-    surfaced_terms: list[Term] = Field(default_factory=list, max_length=SURFACED_TERMS_MAX)
-
-    def to_domain(self) -> BasketMember:
-        return BasketMember.model_validate(self.model_dump())
-
-
-class PromoteThesisRequest(BaseModel):
-    """The promote/update payload — a thesis-with-chain. The router builds a domain Thesis (the
-    segment-consistency validator runs) under the CURRENT tenant (the resolver, not the body), then upserts
-    it (create when `id` is null, update otherwise). Scores are NOT sent — they re-derive on read.
-    `authored_by` is honored from the body for the two live member values (`system_drafted` = the
-    description is a model draft / `operator_edited` = the operator changed it); the RETIRED
-    `operator_set` is legacy-translated to `signed_off=true` + `system_drafted`, never stored
-    (Discovery cleanup S1). `signed_off` (the per-name endorsement) round-trips as a marker — it never
-    gates promotion.
-    """
-
-    id: UUID | None = None
-    name: Line
-    narrative: Narrative
-    ticker: Line | None = None
-    basket: list[BasketMemberIn] = Field(default=[], max_length=BASKET_MAX)
-    segments: list[SegmentIn] = Field(default=[], max_length=SEGMENTS_MAX)
-    # The identity-coherence override (fail-closed with an escape hatch — the gate idiom): promote REJECTS
-    # (422) a member whose shown ticker disagrees with its bound master row (cross-company / label-drift,
-    # the misbind class) UNLESS that member's security_id is listed here — an explicit, per-member, LOGGED
-    # acceptance ("I know the label and the binding disagree; bind it anyway"). Never blanket, never
-    # remembered across promotes.
-    identity_overrides: list[UUID] = Field(default=[], max_length=IDENTITY_OVERRIDES_MAX)
-
-
 class PromoteIngestRef(BaseModel):
-    """The promote response's ingest kick (PR-4): a promote that ADDED members starts their back-half
-    ingest (Form 4 + 8-K + 13D/G + EOD — the same per-thesis unit the cron runs, scoped to the new ids)
-    as a background job so a fresh basket needn't wait for the nightly cron. ``new_members`` is THIS
-    promote's newly-added count; the FE polls ``GET .../ingest/jobs/{job_id}``. Absent (``ingest`` null)
-    = nothing was added, nothing was kicked (the cost thread: every editor Save promotes, so only
-    genuinely-new names ever pay)."""
+    """A basket write's ingest kick (``start_member_load``): a write that ADDED members starts their back-half
+    ingest (Form 4 + 8-K + 13D/G + EOD — the same per-thesis unit the cron runs, scoped to the new ids) as a
+    background job so a fresh basket needn't wait for the nightly cron. ``new_members`` is THIS write's
+    newly-added count; ``GET /workbench/theses/{id}/ingest/jobs/{job_id}`` polls it. Absent (``ingest`` null) =
+    nothing was added, nothing was kicked, so only genuinely-new names ever pay."""
 
     job_id: str
     new_members: int
 
 
 class PromoteOnboardingRef(BaseModel):
-    """X1 — the promote added COLD names (no other live basket holds them) that were QUEUED for the staged
+    """A basket write added COLD names (no other live basket holds them) that were QUEUED for the staged
     onboarding job instead of ingested at once: more of them than the fast lane takes
-    (``Settings.onboard_fast_lane_max``), or the promote landed inside the nightly window. ``queued`` = this
-    promote's cold names now waiting (including any already queued), ``new_members`` = its newly-added count,
-    ``reason`` = why they were queued. The FE polls ``GET .../onboarding`` for their progress."""
+    (``Settings.onboard_fast_lane_max``), or the write landed inside the nightly window. ``queued`` = this
+    write's cold names now waiting (including any already queued), ``new_members`` = its newly-added count,
+    ``reason`` = why they were queued. ``GET /workbench/theses/{id}/onboarding`` reads their progress.
+    """
 
     queued: int
     new_members: int
     reason: str
-
-
-class PromoteOut(ThesisDetail):
-    """The promote response: the saved ``ThesisDetail`` (the FE re-snapshot — unchanged) + the ADDITIVE
-    ``ingest`` ref when this promote kicked a new-member ingest job (the fast lane), or the ADDITIVE
-    ``onboarding`` ref when its cold names were queued for the staged onboarding job (X1). At most one of the
-    two is set. Optional/defaulted, so every pre-existing consumer of the promote response keeps its exact
-    shape."""
-
-    ingest: PromoteIngestRef | None = None
-    onboarding: PromoteOnboardingRef | None = None
 
 
 class OnboardingNameOut(BaseModel):
@@ -947,48 +764,6 @@ class IngestJobStatusOut(BaseModel):
     status: Literal["queued", "running", "done", "failed"]
     result: IngestJobResultOut | None = None
     error: str | None = None
-
-
-class ProduceTermsRequest(BaseModel):
-    """Body for ``POST /theses/{id}/terms`` (optional). ``seeds`` are the operator-anchored canonical compounds
-    (e.g. the known psychedelic compounds) — persisted as operator-authored SIGNAL, the recall guarantor against
-    keyword-gen non-determinism. Omitted / empty seeds -> regenerate preserves the thesis's EXISTING operator
-    seeds and just re-rolls the LLM-proposed terms."""
-
-    seeds: list[Term] = Field(default=[], max_length=SEEDS_MAX)
-
-
-class TermEdit(BaseModel):
-    """One operator-edited term in the manual save (``PUT .../terms/edit``). The operator owns ``term`` +
-    ``tier``; ``authored_by`` is NOT in the body — the server stamps it by diffing against the stored set (a
-    naive client must not be able to mark a term ``operator_edited`` and freeze it against regenerate).
-    """
-
-    term: Term
-    tier: TermTier
-
-
-class EditTermsRequest(BaseModel):
-    """Body for ``PUT /theses/{id}/terms/edit`` — the operator's full, edited term set, saved DIRECTLY (no LLM,
-    mirroring LLM-out-of-promote). Authorship is re-stamped server-side: an untouched ``system_drafted`` BROAD
-    term keeps its authorship so a later regenerate can re-roll it; only operator-touched entries become
-    ``operator_set`` (added) / ``operator_edited`` (re-tiered). An empty list clears the set (a visible operator
-    choice)."""
-
-    terms: list[TermEdit] = Field(default=[], max_length=TERMS_MAX)
-
-
-class TierRecommendation(BaseModel):
-    """An advisory tier recommendation for ONE term (INVARIANT #10 — the LLM recommends, the operator decides).
-    DISPLAY-ONLY: it is the response of ``POST .../recommend-tiers``, never persisted, never mutating
-    ``authored_by``. The operator confirms it via the EXISTING tier toggle (``PUT .../terms/edit``), where
-    ``stamp_edited_term_set`` stamps ``operator_edited``. Deliberately a SEPARATE wire type — it never rides on
-    ``ThesisDetail.term_set``, so a produce/edit round-trip can't persist it (the ``matched_terms`` precedent).
-    Carries NO number (#3): a tier label + a one-line reason."""
-
-    term: str
-    recommended_tier: TermTier
-    reason: str
 
 
 # --- Ratify (hybrid-2a) — the first fact-WRITE: confirm an extracted candidate -> the existing ingest_* ---
@@ -1134,146 +909,6 @@ class FlagExplanationOut(BaseModel):
 
     explanation: str
     grounded: bool
-
-
-# --- the narrative→chain DECOMPOSE drafter: a DISPLAY draft, never a fact ---
-
-
-class DraftCoverageOut(BaseModel):
-    """How much of the universe the draft's EFTS enumeration actually covered (the #9 rule-2/3 instrument on
-    the wire): a sub-threshold gap used to pass looking complete (logged only); now the pages fetched vs
-    attempted — and the TERMS whose pages are still missing — ride every draft to the operator. RUN state,
-    display-only, never persisted."""
-
-    pages_ok: int
-    pages_attempted: int
-    failed_terms: list[str] = []
-
-
-class DraftReportOut(BaseModel):
-    """The draft run's honesty report — every formerly-silent recall-loss mode, named per run (#9 rules 2/3):
-    EFTS coverage, the hit-capped terms (enumeration truncated at the cap — deep hits not searched), the
-    tail-sweep outcome (``ran`` / ``truncated`` / ``failed`` / ``busy`` / ``skipped`` — a lost or cut-off sweep is
-    no longer indistinguishable from "no foreign names exist"), the narration fill (M of N placed/verify names
-    carrying thesis-fit prose), and whether the organize call was cut off.
-    Value-free (#3) and RESPONSE-ONLY — display run state, never a fact, never persisted; the Workbench strip
-    renders it quiet at 100% healthy, loud on any gap (inverse loudness)."""
-
-    coverage: DraftCoverageOut
-    capped_terms: list[str] = []
-    # terms that returned zero EDGAR hits — a seed here placed no names (compute-on-read, response-only)
-    empty_terms: list[str] = []
-    # "truncated" = cut off at the token limit (the text that arrived is used; names may be missing); "busy" =
-    # another discovery for the card was sweeping at that moment; both loud, like "failed"
-    tail_sweep: Literal["ran", "truncated", "failed", "busy", "skipped"]
-    narration_needed: int
-    narration_filled: int
-    # which SCOPE this run used: "seeds_only" = SIGNAL-seeds-only discovery + no tail-sweep (the fast
-    # lane). DEFAULTED so a previously-saved run-of-record artifact (written before scope existed) still
-    # validates through the run loader as "full" — a required field would 422 every historical run.
-    scope: Literal["full", "seeds_only"] = "full"
-    # the organize call was CUT OFF at the token limit: its partial layout is kept and every name it missed is in
-    # "Discovered" (the reconciler owns completeness), but the layout is incomplete. Defaulted for old runs.
-    organize_truncated: bool = False
-
-
-class ChainDraftOut(BaseModel):
-    """The narrative→chain draft (Slice 5b): the value-chain SEGMENTS the model proposed + each proposed name
-    resolved against the master to PLACED / AMBIGUOUS / ABSENT (exact membership decides — INVARIANT #11).
-
-    RESPONSE-ONLY and value-free: it carries NO score/number field, and the endpoint persists NOTHING — a
-    placed name is UNSCORED until the operator extract→ratifies it, and the operator's promote is the only
-    writer. ``segments`` / ``placements`` reuse the resolver's domain result types directly (the wire is the
-    resolver's output). ``report`` is the run's honesty report (coverage / capped terms / tail-sweep /
-    narration — ``DraftReportOut``): ALWAYS set by ``execute_draft``, optional on the wire only so a reader
-    handles its absence."""
-
-    thesis_id: UUID
-    segments: list[ResolvedSegment] = []
-    placements: list[ResolvedPlacement] = []
-    report: DraftReportOut | None = None
-
-
-# --- Async draft delivery (kick-off → poll): the draft is a JOB, not a held-open request ---
-
-
-class DraftChainIn(BaseModel):
-    """The OPTIONAL draft kick-off body — the draft SCOPE. ``full`` (the default; an ABSENT body or field
-    means full, so today's no-body FE kick-off is untouched) runs the whole pipeline; ``seeds_only`` is the
-    fast lane: discovery enumerates ONLY the term set's SIGNAL seeds — the operator's own ratified anchors —
-    and the Opus tail-sweep is skipped outright (never invoked). Scope narrows the INPUT the operator chose,
-    never the results (#9 stays whole: nothing found is dropped, and the report names which scope ran).
-    """
-
-    scope: Literal["full", "seeds_only"] = "full"
-
-
-class DraftJobRef(BaseModel):
-    """The 202 kick-off body — the draft started as a background JOB (it takes minutes; held open it 504'd at the
-    proxy). The FE polls ``GET .../draft-chain/jobs/{job_id}`` for the result. Only the DELIVERY changed; the
-    draft logic is unchanged."""
-
-    job_id: str
-    status: Literal["running", "done", "failed"]
-
-
-class DraftJobStatus(BaseModel):
-    """The poll body. ``done`` carries the ``result`` (the ChainDraftOut); ``failed`` carries an operator-facing
-    ``error`` (discovery-not-ready, a timeout, or an unexpected fault — VISIBLE, never a silent empty draft, #9).
-    A benign fail-open (no key / the model declined) is ``done`` with an EMPTY draft, not a failure.
-    """
-
-    job_id: str
-    status: Literal["running", "done", "failed"]
-    result: ChainDraftOut | None = None
-    error: str | None = None
-
-
-# --- Run loader (the saved-draft-run picker) — RUN metadata, never a fact ---
-
-
-class SavedRunSummary(BaseModel):
-    """One saved draft-run artifact's summary for the run-loader picker (the cheap label fields — never the
-    draft itself; the detail endpoint returns the inner ``ChainDraftOut``). RUN metadata only: no score, no
-    number (#3). ``run_id`` is the artifact's filename stem (the detail-endpoint path segment)."""
-
-    run_id: str
-    written_at: str | None = None
-    job_id: str | None = None
-    placement_count: int
-    segment_count: int
-
-
-# --- Triage session (the resumable prune) — one MUTABLE opaque blob per thesis, NOT the spine ---
-
-
-class TriageSessionPut(BaseModel):
-    """The autosave body: the FE's ENTIRE editor working state serialized to one opaque JSON blob. ``state`` is
-    ``dict`` — the backend NEVER interprets it (the FE owns and shapes it); ``schema_version`` is the FE's, so a
-    future breaking shape change is decidable on restore. A session is NOT a fact: this write persists zero spine
-    rows (``test_session_put_writes_no_spine_rows``)."""
-
-    schema_version: int
-    # opaque: nesting at most ``STATE_MAX_DEPTH`` here; the serialized size is bounded by the route on the raw body
-    state: OpaqueState
-
-
-class TriageSessionEnvelope(BaseModel):
-    """A stored session: the opaque ``state`` plus the thin envelope the store types (thesis + version +
-    server-stamped ``updated_at``). Returned by PUT and nested in GET when a session exists."""
-
-    thesis_id: UUID
-    schema_version: int
-    updated_at: str
-    state: dict[str, Any]
-
-
-class TriageSessionGet(BaseModel):
-    """The restore body. ``session`` is the envelope when one exists, or ``null`` for GENUINELY-ABSENT (no prune
-    saved yet → the FE seeds fresh). A load FAILURE is a non-2xx, never ``session: null`` — so the FE never
-    mistakes a transient error for "no session" and silently discards a real prune."""
-
-    session: TriageSessionEnvelope | None = None
 
 
 # --- Thesis-list authoring: the catalyst SURFACE + kill criteria (spine children, operator-owned) ---
@@ -3882,7 +3517,7 @@ class SpacAttachOut(BaseModel):
     added: bool = False
     already: bool = False
     removed: bool = False
-    # V2 W7b: an attach that ADDED the company starts its data load the way a promote does
+    # An attach that ADDED the company starts its data load the way every basket write does
     # (``app.routers.workbench.start_member_load``): the fast-lane job, or the onboarding queue and why. Both null on
     # an idempotent attach, a detach, or when the kick failed open.
     ingest: PromoteIngestRef | None = None
@@ -4024,7 +3659,7 @@ class FundAttachOut(BaseModel):
     added: bool = False
     already: bool = False
     removed: bool = False
-    # V2 W7b: an attach that ADDED the company starts its data load the way a promote does
+    # An attach that ADDED the company starts its data load the way every basket write does
     # (``app.routers.workbench.start_member_load``): the fast-lane job, or the onboarding queue and why. Both null on
     # an idempotent attach, a detach, or when the kick failed open.
     ingest: PromoteIngestRef | None = None
@@ -4322,7 +3957,7 @@ class ChangePasswordRequest(BaseModel):
 
 class MeOut(BaseModel):
     """The signed-in caller. `role` is `user` or `super_admin` (the data steward: Admin, Backtest, the
-    business-type re-tag). `workspace_id` is the one workspace every user sits on in this release.
+    shared-master writes). `workspace_id` is the one workspace every user sits on in this release.
     """
 
     id: UUID

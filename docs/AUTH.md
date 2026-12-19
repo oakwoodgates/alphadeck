@@ -94,11 +94,10 @@ if sign-in succeeds and the next page asks again, the browser dropped the cookie
 than localhost the setting must be false. The frontend keeps no credential in browser storage.
 
 There is no CSRF token. SameSite=Lax keeps the cookie off cross-site POSTs, and the API reads JSON bodies only: a
-cross-site form cannot send `application/json` without a preflight the API never grants. Two GET routes do write:
-`GET /workbench/securities/{id}/extract` and `GET /workbench/securities/{id}/etf-holdings` charge the caller's daily
-allowance (one `user_action_count` upsert) before they fetch. A cross-site top-level navigation carries a Lax
-cookie, so another site can spend a signed-in user's allowance units for those two actions; it reads and changes
-nothing else.
+cross-site form cannot send `application/json` without a preflight the API never grants. One GET route does write:
+`GET /workbench/securities/{id}/extract` charges the caller's daily allowance (one `user_action_count` upsert) before
+it fetches. A cross-site top-level navigation carries a Lax cookie, so another site can spend a signed-in user's
+extract units; it reads and changes nothing else.
 
 ## The routes
 
@@ -167,11 +166,12 @@ The backend enforces every row; the frontend only hides what a role cannot use.
 |---|---|---|---|
 | Board, Workbench, Scoreboard, dashboards, radar, decisions | own workspace | own workspace | `require_user`, `app.deps.get_workspace` |
 | Admin and every `/admin/*` route; `/backtest/*` | 403 (nav hidden) | yes | `require_super_admin` on the router (`app/main.py`) |
-| Business-type re-tag, Surface an ETF (`resolve-etf`), the price pull (`ingest-prices`), the flag explainer (`facts/explain`) | 403 | yes | `require_super_admin` on the route |
+| The flag explainer (`facts/explain`) | 403 | yes | `require_super_admin` on the route |
+| A fund attach that creates a master row (`POST /radar/funds/attach`) | 403 for a fund not yet in the master | yes | the steward check in `fund_radar._resolve_fund` |
 | Share count or cash/burn on `POST /workbench/facts` | 403 | yes, to the data tenant | the route's steward check |
 | Purity on `POST /workbench/facts` | own workspace | own workspace | `get_workspace` |
-| Extract and holdings | own cards only, within the allowance; extract is the purity candidate only | any company, uncounted, all three candidates | `require_own_security`, `allowance.charge` |
-| Chain draft, term and tier runs | within the allowance | uncounted | `allowance.charge` |
+| Extract | own cards only, within the allowance; the purity candidate only | any company, uncounted, all three candidates | `require_own_security`, `allowance.charge` |
+| Discovery runs, blueprint drafts | within the allowance | uncounted | `allowance.charge` |
 | A flag on a shared value (`/value-flags`) | own cards only, one open flag per value, within the allowance | 403 on raise and withdraw; closes and reopens flags on Admin | `routers/value_flags.py` ([VALUE_FLAGS](VALUE_FLAGS.md)) |
 | Add a fund or a SPAC to a card (`/radar/funds/attach`, `/radar/spac/attach`) | a fund must already be in the company list (else 404, nothing written); within the caps | may also add the fund to the company list | the route; `workspace_caps.check` |
 | Accounts, roles, caps | own profile, password, webhook, tokens and apps | creates, disables, enables, sets a role and sets caps on the Users tab, from a browser session only | `require_steward_session` on the router; the operator's CLI does the same |
@@ -179,8 +179,8 @@ The backend enforces every row; the frontend only hides what a role cannot use.
 
 **No user-authored writes to the shared company master.** Only a steward adds or changes a `security_master` row.
 A ticker typed into a fund route passes the `securities/symbols.py` pattern before it reaches the master or an
-OpenFIGI request. A plain user's chain draft lays parsed identity over the master for that response only; a
-steward's draft stores it. `backend/tests/app/test_shared_master_writes.py` pins it with a grep guard that allows a
+OpenFIGI request. A plain user's discovery run lays parsed identity over the master for that run only; a
+steward's run stores it. `backend/tests/app/test_shared_master_writes.py` pins it with a grep guard that allows a
 master writer under `app/routers/` (and one hop into `backend/workbench/`) only at a listed steward-gated site.
 
 `backend/tests/app/test_auth_gate.py` makes an open route a failing test: it walks `app.routes`, sends every
@@ -194,7 +194,7 @@ Every other API test runs as a super admin through an autouse override (`tests/a
 A plain user's click may still start a live fetch of server-sourced data (SEC, the price vendor, a model), because
 Build Studio is unusable without it. Each fetch is bounded:
 
-- **Own cards only.** Extract and holdings answer 404 for a company that is not on one of the caller's own cards
+- **Own cards only.** Extract answers 404 for a company that is not on one of the caller's own cards
   (`workbench.require_own_security`), checked before anything is counted. Every screen that fetches works on a
   saved card's members.
 - **A daily allowance per user and action** (`app/allowance.py`): each fetch counts one unit in
@@ -202,13 +202,13 @@ Build Studio is unusable without it. Each fetch is bounded:
   route answers 429 naming the reset. The count is one upsert, so racing requests never pass the limit; a request
   is counted when admitted, so a fetch that then fails still spent its unit. `0` means no limit. The steward and
   the system principal are never counted; a steward's bearer without the `steward` scope is
-  counted. The actions are extract, holdings, chain draft, term runs (the Build Studio blueprint, terms and
-  tier recommendations share one count), flags (they bound the steward's Slack messages; a refused flag spends
+  counted. The actions are extract, chain draft (a Build Studio discovery run), term runs (the Build Studio
+  blueprint draft), flags (they bound the steward's Slack messages; a refused flag spends
   nothing, a withdrawal never refunds) and new names loaded at once. That last one keeps the key
   `ALPHADECK_ALLOWANCE_PRICE_PULL_PER_DAY` so the variable name does not change, though no user route pulls prices.
-- **One load path for a new name.** A promote, a fund attach or a SPAC attach starts its companies' data load
-  through `app.routers.workbench.start_member_load`: the fast lane while today's units last, else the onboarding
-  queue for its cold names; any other new name waits for the nightly (the answer says which).
+- **One load path for a new name.** A Build Studio commit or add, a fund attach or a SPAC attach starts its companies'
+  data load through `app.routers.workbench.start_member_load`: the fast lane while today's units last, else the
+  onboarding queue for its cold names; any other new name waits for the nightly (the answer says which).
 - **No database transaction held across the network.** Request routes end their read before calling SEC, a vendor
   or a model (`backend/tests/app/test_read_then_call.py`).
 
@@ -224,14 +224,14 @@ older than the caps keeps NULL until the operator sets them.
 
 **The rule (`app/workspace_caps.py`):** a request is refused only when a count would end above its cap and above
 the count before the request. Why: a workspace already over a cap must still read, edit, remove, archive and
-re-promote; only a request that adds past a cap is refused. The refusal is a 409 naming the count and the limit,
+re-save; only a request that adds past a cap is refused. The refusal is a 409 naming the count and the limit,
 raised before any write, so nothing is written and no name is dropped. `workspace_caps.check` takes a
 per-workspace advisory transaction lock and the route commits in that transaction, so two racing adds cannot both
-take the last slot. Every route that adds calls it: both promotes (`POST /workbench/theses`, `POST /build/commit-blueprint`), unarchive,
-the fund and SPAC attaches, and the three term routes (`PUT /workbench/theses/{id}/terms/edit`,
-`PUT /build/theses/{id}/terms`, and `POST /workbench/theses/{id}/terms`, checked before and after the model runs). Caps belong to the workspace, so the steward is not exempt.
+take the last slot. Every route that adds calls it: Build Studio's commit (`POST /build/commit-blueprint`), its
+candidate adds and transitions, unarchive, the fund and SPAC attaches, and the term write
+(`PUT /build/theses/{id}/terms`). Caps belong to the workspace, so the steward is not exempt.
 
-`backend/tests/app/test_workspace_caps.py` pins it, including two racing promotes for the last slot.
+`backend/tests/app/test_workspace_caps.py` pins it, including two racing commits for the last slot.
 
 ## The Users tab
 
@@ -339,8 +339,9 @@ Defaults live in `domain/settings.py`. A Setting reaches a container only throug
 
 ## Known limits
 
-- `GET .../extract` and `GET .../etf-holdings` write an allowance count, so a cross-site navigation can spend a
-  signed-in user's units for those two actions ("The cookie and CSRF").
+- `GET .../extract` writes an allowance count, so a cross-site navigation can spend a signed-in user's extract
+  units ("The cookie and CSRF").
+- No route charges the `holdings` allowance any more; its setting and its Users-tab label stay.
 - The login throttle and the password-check slots are in-process: they hold for the one API worker the image runs.
 - Prod runs as the local compose stack; anything beyond localhost needs TLS first ([SECURITY](SECURITY.md) "TLS").
 

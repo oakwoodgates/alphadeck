@@ -47,16 +47,16 @@ its behavior from its own properties.
 **The voting roster.** Every thesis ends with three fixed silent links, Context, ETFs and Bench
 (`domain/thesis.py`). `voting_thesis` removes their rows at the seam, so a silent name stays visible but never
 reaches a detector, the hold, the theme broadcast, the rotation reads or the assembler. Discovered votes. A
-company is silent or voting, never both (the promote refuses both). ETFs holds the card's funds and only funds
+company is silent or voting, never both (every basket write refuses both). ETFs holds the card's funds and only funds
 (`fund_conflicts`), so a fund's own breakout never votes (rule `2026-11-funds-in-etfs-link`). Only the user
-places a name there; the chain drafter never writes those labels. No `CallCard` field records it, and a history
+places a name there; no model writes those labels. No `CallCard` field records it, and a history
 view reads each row's link from the roster snapshot (invariant 1). Rule `2026-10-silent-links`. Naming guard:
 never call a silent link "watch"; `CallCard.watch_members` means the confirmation-only members.
 
 **A meta index card** (`thesis.meta_index`, migration 0075) has no voting names: `voting_thesis` returns an
 empty basket, so the card stays Incubating (Managing while a position is open) and never warms, arms, notifies or enters the Decision Queue or the
-Scoreboard; its links still feed dashboards. One writer, `PUT /theses/{id}/meta-index` (the promote never
-writes it). The switch is card state, not versioned, so flipping it
+Scoreboard; its links still feed dashboards. One writer, `PUT /theses/{id}/meta-index` (no basket write
+touches it). The switch is card state, not versioned, so flipping it
 changes re-runs of past nights; the editions engine freezes it with the card body. Rule
 `2026-11-meta-index-card`.
 

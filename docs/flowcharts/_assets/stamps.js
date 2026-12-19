@@ -15,7 +15,7 @@ window.FLOWCHART_STAMPS = {
   },
   "companyfacts-xbrl": {
     "state": "verified",
-    "date": "2026-12-17",
+    "date": "2026-12-18",
     "count": 54,
     "changed": []
   },
@@ -28,7 +28,7 @@ window.FLOWCHART_STAMPS = {
   "discovery-to-basket": {
     "state": "verified",
     "date": "2026-12-18",
-    "count": 29,
+    "count": 26,
     "changed": []
   },
   "editions": {
@@ -39,7 +39,7 @@ window.FLOWCHART_STAMPS = {
   },
   "form-25-and-15": {
     "state": "verified",
-    "date": "2026-12-17",
+    "date": "2026-12-18",
     "count": 24,
     "changed": []
   },
@@ -58,7 +58,7 @@ window.FLOWCHART_STAMPS = {
   "form-nport": {
     "state": "verified",
     "date": "2026-12-18",
-    "count": 19,
+    "count": 16,
     "changed": []
   },
   "monitors-to-admin": {
@@ -69,7 +69,7 @@ window.FLOWCHART_STAMPS = {
   },
   "nightly-pass": {
     "state": "verified",
-    "date": "2026-12-17",
+    "date": "2026-12-18",
     "count": 57,
     "changed": []
   },
@@ -93,7 +93,7 @@ window.FLOWCHART_STAMPS = {
   },
   "price-data": {
     "state": "verified",
-    "date": "2026-12-17",
+    "date": "2026-12-18",
     "count": 51,
     "changed": []
   },
@@ -124,13 +124,13 @@ window.FLOWCHART_STAMPS = {
   "sec-efts": {
     "state": "verified",
     "date": "2026-12-18",
-    "count": 38,
+    "count": 35,
     "changed": []
   },
   "sec-ticker-files": {
     "state": "verified",
     "date": "2026-12-18",
-    "count": 35,
+    "count": 34,
     "changed": []
   },
   "side-flows": {
@@ -141,13 +141,13 @@ window.FLOWCHART_STAMPS = {
   },
   "sign-in-and-workspaces": {
     "state": "verified",
-    "date": "2026-12-16",
+    "date": "2026-12-18",
     "count": 24,
     "changed": []
   },
   "submissions-json": {
     "state": "verified",
-    "date": "2026-12-17",
+    "date": "2026-12-18",
     "count": 40,
     "changed": []
   },

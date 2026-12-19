@@ -24,6 +24,7 @@ from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
 from ingest.shares import ingest_shares_outstanding
 from tests.auth_fixtures import sign_out
+from tests.cards import save_card_for
 
 PASSWORD = "correct horse battery"
 BASE = "/admin/stale-companies"
@@ -70,16 +71,15 @@ def world(db, security_id, pinned_today, monkeypatch):
     )
     db.commit()
     a = _client("a@sc.test")
-    r = a.post(
-        "/workbench/theses",
-        json={
+    save_card_for(
+        db,
+        a,
+        {
             "name": f"A card {uuid.uuid4().hex[:8]}",
             "narrative": "A synthetic narrative for the stale-company proof",
             "basket": [{"ticker": "DEVCO", "role": "the name", "security_id": str(security_id)}],
-            "segments": [],
         },
     )
-    assert r.status_code == 200, r.text
     count_day = pinned_today - timedelta(days=700)
     fid = ingest_shares_outstanding(
         db,

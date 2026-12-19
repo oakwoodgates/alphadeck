@@ -56,7 +56,6 @@ const readout = (): LlmRoutesOut => ({
       max_tokens: 900,
       key_present: false,
     }),
-    seam({ seam: "tier_rec" }),
     seam({ seam: "purity" }),
   ],
   providers: [
@@ -126,7 +125,7 @@ describe("ModelRouting", () => {
 
   it("shows every seam's effective model and marks only the overridden row", () => {
     render(<ModelRouting />);
-    expect(screen.getAllByTestId(/^adm-llm-row-/)).toHaveLength(6);
+    expect(screen.getAllByTestId(/^adm-llm-row-/)).toHaveLength(5);
     expect(screen.getAllByTestId("adm-llm-override")).toHaveLength(1);
     const kw = screen.getByTestId("adm-llm-row-keyword");
     expect(kw).toHaveTextContent("openai:gpt-routed");
@@ -147,7 +146,7 @@ describe("ModelRouting", () => {
         RECALL_WARNING,
       );
     }
-    for (const s of ["flag", "tier_rec", "purity"]) {
+    for (const s of ["flag", "purity"]) {
       expect(within(screen.getByTestId(`adm-llm-row-${s}`)).queryByTestId("adm-llm-recall")).toBeNull();
     }
   });
@@ -232,7 +231,7 @@ describe("ModelRouting", () => {
         seams: [
           at("flag", "found", "openai has gpt-routed."),
           at("purity", "unverified", "The provider did not answer in 5 s."),
-          at("tier_rec", null, null),
+          at("decompose", null, null),
         ],
       },
       isLoading: false,
@@ -250,7 +249,7 @@ describe("ModelRouting", () => {
     expect(within(unv).getByRole("img", { name: "not verified" })).toBeInTheDocument();
     expect(unv).toHaveTextContent("The provider did not answer in 5 s.");
 
-    const old = screen.getByTestId("adm-llm-row-tier_rec");
+    const old = screen.getByTestId("adm-llm-row-decompose");
     expect(within(old).queryByTestId("adm-llm-stored-check")).toBeNull();
     expect(old).toHaveTextContent("not checked");
     expect(h.checks).toEqual([]); // the readout checks nothing
@@ -290,10 +289,10 @@ describe("ModelRouting", () => {
     const user = userEvent.setup();
     h.answer = () => "pending";
     render(<ModelRouting />);
-    const row = screen.getByTestId("adm-llm-row-tier_rec");
+    const row = screen.getByTestId("adm-llm-row-decompose");
     expect(within(row).queryByRole("button", { name: "Use default" })).toBeNull();
     await user.click(within(row).getByRole("button", { name: "Check" }));
-    expect(within(row).getByTestId("adm-llm-check-tier_rec")).toHaveTextContent("Checking…");
+    expect(within(row).getByTestId("adm-llm-check-decompose")).toHaveTextContent("Checking…");
     expect(within(row).getByRole("button", { name: "Check" })).toBeDisabled();
   });
 

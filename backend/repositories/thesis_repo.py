@@ -21,8 +21,8 @@ from repositories.mappers import (
 
 
 class ThesisNotInWorkspace(LookupError):
-    """``upsert`` was handed a thesis id that exists under ANOTHER workspace (the foreign-id overwrite guard). The
-    promote route answers 404 "thesis not found": a caller never learns that another workspace's id exists.
+    """``upsert`` was handed a thesis id that exists under ANOTHER workspace (the foreign-id overwrite guard). A
+    caller answers 404 "thesis not found": it never learns that another workspace's id exists.
     """
 
 
@@ -280,10 +280,10 @@ def set_term_set(conn: psycopg.Connection, thesis_id: UUID, term_set: list[TermS
 def set_surfaced_terms(
     conn: psycopg.Connection, thesis_id: UUID, terms_by_security: dict[UUID, list[str]]
 ) -> None:
-    """Freeze per-member ``surfaced_terms`` for the given members
-    (``pipeline.backfill_surfaced_terms``'s writer): a per-member UPDATE of that column alone, so no
-    other member field changes. A ``security_id`` with no matching row updates nothing. The caller
-    owns the transaction."""
+    """Freeze per-member ``surfaced_terms`` for the given members: a per-member UPDATE of that column
+    alone, so no other member field changes. A ``security_id`` with no matching row updates nothing. No
+    caller now; kept because this module is an editions engine source. The caller owns the transaction.
+    """
     with conn.cursor() as cur:
         for sid, terms in terms_by_security.items():
             cur.execute(

@@ -1,7 +1,7 @@
 """Which discovery run is degraded, and what its issue-log message may say (``workbench/discovery_issues.py``).
 
-Pure: the two run reports in, count phrases out. The privacy rule is pinned on the message: a marker string in every
-term list, sweep line and name the reports can carry never reaches it. The end-to-end proof through the real routes,
+Pure: the run report in, count phrases out. The privacy rule is pinned on the message: a marker string in every
+term list, sweep line and name the report can carry never reaches it. The end-to-end proof through the real routes,
 the real writer and ``GET /admin/issues`` is ``tests/app/test_discovery_issues_api.py``.
 """
 
@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import uuid
 
-from app.schemas_api import DraftCoverageOut, DraftReportOut
 from db import ops_issue
 from ingest.edgar.fulltext import DiscoveryDegraded
 from workbench import discovery_issues as di
@@ -18,58 +17,34 @@ from workbench.discovery_v2 import MultiNetRunReport
 MARKER = "QxPrivateMarker9"
 
 
-def _clean_chain() -> DraftReportOut:
-    return DraftReportOut(
-        coverage=DraftCoverageOut(pages_ok=12, pages_attempted=12, failed_terms=[]),
-        capped_terms=[],
-        empty_terms=[f"{MARKER} empty"],  # an empty term is an answer, not a gap
-        tail_sweep="ran",
-        narration_needed=4,
-        narration_filled=4,
-    )
-
-
-def _degraded_chain() -> DraftReportOut:
-    return DraftReportOut(
-        coverage=DraftCoverageOut(
-            pages_ok=9, pages_attempted=12, failed_terms=[f"{MARKER} a", f"{MARKER} b"]
-        ),
+def _degraded() -> MultiNetRunReport:
+    return MultiNetRunReport(
+        efts_pages_ok=9,
+        efts_pages_attempted=12,
+        efts_failed_terms=[f"{MARKER} a", f"{MARKER} b"],
         capped_terms=[f"{MARKER} capped"],
-        empty_terms=[],
-        tail_sweep="truncated",
-        narration_needed=10,
-        narration_filled=7,
-        organize_truncated=True,
+        tail_sweep_status="truncated",
     )
 
 
-def test_a_clean_chain_draft_has_no_gap_and_reports_nothing(ops_issue_sink):
-    assert di.chain_draft_gaps(_clean_chain()) == []
-    di.report_degraded(di.CHAIN_DRAFT, uuid.uuid4(), _clean_chain())
-    assert ops_issue_sink.reports == []
-
-
-def test_a_skipped_sweep_is_a_chosen_state_not_a_gap():
-    r = _clean_chain().model_copy(update={"tail_sweep": "skipped", "scope": "seeds_only"})
-    assert di.chain_draft_gaps(r) == []
-
-
-def test_a_degraded_chain_draft_counts_every_gap_and_names_no_term(ops_issue_sink):
+def test_a_degraded_build_studio_run_is_one_report_naming_no_term(ops_issue_sink):
     uid = uuid.uuid4()
-    gaps = di.chain_draft_gaps(_degraded_chain())
-    assert gaps == [
+    assert di.build_studio_gaps(_degraded()) == [
         "3 of 12 search pages failed",
         "across 2 terms",
         "1 term hit the search cap",
         "tail sweep cut off",
-        "thesis-fit lines 7 of 10 (a model batch failed or was cut off)",
-        "organize call cut off",
     ]
-    di.report_degraded(di.CHAIN_DRAFT, uid, _degraded_chain())
+    di.report_degraded(di.BUILD_STUDIO, uid, _degraded())
     [rep] = ops_issue_sink.reports
     assert rep.kind == "discovery_degraded" and rep.area == "discovery"
-    assert rep.user_id == uid and rep.subject == di.CHAIN_DRAFT
+    assert rep.user_id == uid and rep.subject == di.BUILD_STUDIO
     assert MARKER not in repr(rep)
+
+
+def test_a_clean_build_studio_run_reports_nothing(ops_issue_sink):
+    di.report_degraded(di.BUILD_STUDIO, uuid.uuid4(), MultiNetRunReport())
+    assert ops_issue_sink.reports == []
 
 
 def test_a_build_studio_run_counts_its_own_gaps():
@@ -110,7 +85,7 @@ def test_a_run_that_failed_on_too_many_pages_is_its_own_kind(ops_issue_sink):
 
 
 def test_an_unknown_run_name_is_never_written(ops_issue_sink):
-    di.report_degraded(f"{MARKER} card", uuid.uuid4(), _degraded_chain())
+    di.report_degraded(f"{MARKER} card", uuid.uuid4(), _degraded())
     assert ops_issue_sink.reports == []
 
 
@@ -135,8 +110,6 @@ def test_a_fault_reading_the_gaps_reports_nothing_and_never_raises(ops_issue_sin
     def boom(report):
         raise RuntimeError("unreadable report")
 
-    monkeypatch.setattr(di, "chain_draft_gaps", boom)
     monkeypatch.setattr(di, "build_studio_gaps", boom)
-    di.report_degraded(di.CHAIN_DRAFT, uuid.uuid4(), _degraded_chain())
     di.report_degraded(di.BUILD_STUDIO, uuid.uuid4(), MultiNetRunReport(efts_pages_attempted=3))
     assert ops_issue_sink.reports == []

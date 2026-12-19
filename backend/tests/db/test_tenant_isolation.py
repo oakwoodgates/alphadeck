@@ -48,12 +48,6 @@ from signals.base import PointInTimeData
 from signals.horizons import call_bounds
 from tests.thesis_catalyst_fixtures import insert_version
 from tests.workspaces import new_workspace
-from workbench.chain_draft import (
-    PlacementStatus,
-    ProposedPlacement,
-    ProposedSegment,
-    resolve_placements,
-)
 from workbench.scoring import score_member
 
 DATA = DATA_TENANT_ID
@@ -521,22 +515,6 @@ def test_securities_search_is_tenant_isolated(db):
     stray = _security(db, W, ticker="OKLO")
     assert [s.id for s in master.search(db, "OKLO", tenant_id=DATA)] == [data_sec]
     assert [s.id for s in master.search(db, "OKLO", tenant_id=W)] == [stray]
-
-
-def test_chain_resolution_is_tenant_isolated(db):
-    """The narrative→chain resolver resolves against ONLY the master it is given: a ticker in the DATA master
-    PLACES under DATA and is ABSENT under a workspace tenant (which owns no master)."""
-    _workspaces(db)
-    _security(db, ticker="OKLO")  # OKLO exists ONLY in the DATA master
-    seg = [
-        ProposedSegment(
-            label="reactors", placements=[ProposedPlacement(name="Oklo", ticker="OKLO")]
-        )
-    ]
-    assert resolve_placements(db, seg, tenant_id=DATA).placements[0].status is (
-        PlacementStatus.PLACED
-    )
-    assert resolve_placements(db, seg, tenant_id=W).placements[0].status is (PlacementStatus.ABSENT)
 
 
 def test_scoreboard_issuer_name_read_is_tenant_isolated(db):

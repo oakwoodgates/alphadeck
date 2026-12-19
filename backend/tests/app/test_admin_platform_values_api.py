@@ -32,6 +32,7 @@ from domain.text_types import DECISION_NOTE_MIN, PROSE_MAX, URL_MAX
 from ingest.shares import ingest_shares_outstanding
 from repositories import platform_value_repo as repo
 from tests.auth_fixtures import sign_out
+from tests.cards import save_card_for
 
 PASSWORD = "correct horse battery"
 BASE = "/admin/platform-values"
@@ -63,18 +64,17 @@ def _client(email: str) -> TestClient:
     return c
 
 
-def _promote(c: TestClient, name: str, security_id: uuid.UUID) -> uuid.UUID:
-    r = c.post(
-        "/workbench/theses",
-        json={
+def _save_card(db, c: TestClient, name: str, security_id: uuid.UUID) -> uuid.UUID:
+    return save_card_for(
+        db,
+        c,
+        {
             "name": name,
             "narrative": f"{name}: a synthetic narrative for the steward proof",
             "basket": [{"ticker": "DEVCO", "role": "the name", "security_id": str(security_id)}],
             "segments": [],
         },
     )
-    assert r.status_code == 200, r.text
-    return uuid.UUID(r.json()["id"])
 
 
 @pytest.fixture
@@ -101,8 +101,8 @@ def world(db, security_id, pinned_today, monkeypatch):
     )
     db.commit()
     a, b = _client("a@pv.test"), _client("b@pv.test")
-    a_id = _promote(a, f"A card {uuid.uuid4().hex[:8]}", security_id)
-    b_id = _promote(b, f"B card {uuid.uuid4().hex[:8]}", security_id)
+    a_id = _save_card(db, a, f"A card {uuid.uuid4().hex[:8]}", security_id)
+    b_id = _save_card(db, b, f"B card {uuid.uuid4().hex[:8]}", security_id)
     db.commit()
     yield {
         "asof": pinned_today,

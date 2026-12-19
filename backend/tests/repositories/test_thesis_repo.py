@@ -474,7 +474,7 @@ def test_multi_segment_membership_roundtrips_n_rows(db, security_id):
 
 
 def test_set_surfaced_terms_updates_in_place_and_touches_nothing_else(db, security_id):
-    """The narrow writer (the backfill's sole write path, the set_term_set idiom): an UPDATE-in-place that
+    """The narrow writer (the set_term_set idiom): an UPDATE-in-place that
     freezes the named members' terms and touches NOTHING else — ordinal, authorship, prose, conviction all
     intact, the row count unchanged (no DELETE/INSERT churn). An unknown security_id updates nothing.
     """

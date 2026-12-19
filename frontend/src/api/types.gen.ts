@@ -736,101 +736,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/workbench/securities/resolve-etf": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Resolve Etf
-         * @description Surface an ETF ticker as a ``fund`` sleeve's master row (ETF Sleeve, Slice 1). STEWARD ONLY (403 for a
-         *     plain user): the security master is shared DATA every workspace reads, so only the steward adds to it or
-         *     re-marks a row in it (docs/AUTH.md). The steward TYPES a ticker (e.g. LIT); this resolves it to a
-         *     ``security_master`` row marked
-         *     ``instrument_kind='etf'`` — the row the FE then adds to the basket as the sleeve member (the ETF
-         *     attaches UNDER a thesis, never free-floating — #2; ``instrument_kind`` is the sleeve's one marker).
-         *
-         *     LOOKUP-OR-CREATE-AND-MARK, both branches recall-safe: a ticker ALREADY in the master (SPY/GLD — the few
-         *     mega-ETFs present as equities) is MARKED ``etf`` in place (``mark_instrument_kind``); a thematic ETF ABSENT
-         *     from SEC (LIT/URA/SMH — a fund-trust series, not an operating-company CIK, so ``cik`` resolves to ``None``,
-         *     which ``resolve`` already handles) is CREATED via ``resolve(instrument_kind='etf', allow_live=True)`` —
-         *     OpenFIGI names it, ``cik=None`` is fine for a price-only sleeve. ``allow_live`` mirrors the extract
-         *     endpoint's live-on-an-operator-click precedent (the cost thread: surfacing is an explicit operator click,
-         *     never ambient). WRITES the master row (an operational universe write — no thesis spine, no fact, no number,
-         *     #3); the operator's promote stays the only spine writer.
-         *
-         *     NO CALL-PATH TOUCH (#4/#6): the sleeve is an EXPRESSION. ``instrument_kind`` is identity, and the FE adds
-         *     the fund into the card's fixed ETFs link — a silent link, so the fund never fires, warms, arms, grades,
-         *     vetoes, leads a laggard or receives the theme broadcast (``domain.thesis.voting_thesis`` removes it at the
-         *     call seam; a fund's own price breakout WOULD vote from any other link, which is why the promote refuses a
-         *     fund anywhere but ETFs). NO LLM (#3): a deterministic resolve on a declared ticker.
-         *
-         *     The ticker must be 1 to 12 letters, digits, dots or hyphens, starting with a letter or digit (422 otherwise),
-         *     because it becomes an OpenFIGI request and a cache filename. A plain user adds a fund that is already in the
-         *     company list through ``POST /radar/funds/attach`` or the Add-a-name search.
-         */
-        post: operations["resolve_etf_workbench_securities_resolve_etf_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/workbench/securities/{security_id}/etf-holdings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Etf Holdings
-         * @description Pull a ``fund`` sleeve's N-PORT holdings and overlap them against the thesis basket (ETF Sleeve,
-         *     Slice 2a) — the holdings-seed: *"the ETF holds these N names; here are the M you're missing."*
-         *
-         *     DETERMINISTIC + EDGAR-NATIVE (#3, no LLM): sleeve ticker → the SEC fund file
-         *     (``company_tickers_mf.json``: trust CIK + seriesId, resolved ON-THE-FLY — the trust CIK is never
-         *     written to the master, where extraction would misread it) → the series-filtered browse-edgar lookup
-         *     (one fetch) → the accession's ``primary_doc.xml`` (immutable-cached) → parsed positions, series
-         *     VERIFIED against the requested seriesId. Holdings are quarter-end and ~60 days lagged — fine for a
-         *     discovery seed; ``report_date`` labels the vintage and ``source_ref`` links the filing (#6). The
-         *     fund INTERNALS (``net_assets`` = AUM + the ``total_assets``/``total_liabs`` composition) ride the
-         *     same parsed doc — sleeve-dossier context, never a signal (#4/#6).
-         *
-         *     THE OVERLAP MATCH is two exact identifier legs, both deterministic (#3): a holding's own N-PORT
-         *     ``ticker`` identifier when the filer stamped one — else its CUSIP batch-resolved to a US ticker
-         *     via OpenFIGI (``figi.map_cusip``, cache-first per CUSIP incl. negative answers, a few rate-limited
-         *     POSTs on a first pull). The CUSIP leg is load-bearing: most filers stamp NO ticker on any equity
-         *     holding (measured: SMH/URA/LIT all 0 — e.g. SMH's NVIDIA rides only CUSIP 67066G104), so without
-         *     it the overlap is empty. Never the master ``cusip`` column (effectively always NULL — a silent
-         *     nothing).
-         *
-         *     RESPONSE-ONLY (#11): no fact, no basket write, nothing persisted — recomputed per click; the
-         *     include-a-missing-name flow is Slice 2b, and the operator's promote stays the only spine writer.
-         *     NO CALL-PATH TOUCH (#4/#6): holdings are discovery context; nothing here fires, arms, or vetoes.
-         *     RECALL-SAFE (#9): the three buckets PARTITION every holding — ``unresolved`` (no ticker AND no
-         *     CUSIP, a CUSIP OpenFIGI can't place on a US line: foreign locals, cash/repo lines, or a ticker
-         *     with no master row) is shown, never dropped. An explicit operator click (the drawer toggle — the cost thread), live SEC/OpenFIGI
-         *     behind the cache seams; requires ``ALPHADECK_USER_AGENT``.
-         *
-         *     BOUNDED (security hardening PR 1b): a plain user may pull holdings only for a fund on one of their own cards
-         *     (else 404, "This company is not on any of your cards. Add it to a card first.") and within their daily
-         *     holdings allowance (``Settings.allowance_holdings_per_day``, else 429 naming the reset); a steward is neither
-         *     checked nor counted.
-         */
-        get: operations["etf_holdings_workbench_securities__security_id__etf_holdings_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/workbench/securities/{security_id}/extract": {
         parameters: {
             query?: never;
@@ -889,69 +794,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/workbench/securities/{security_id}/ingest-prices": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Ingest Security Prices
-         * @description Pull EOD price bars for ONE security — the price leg DECOUPLED from the back-half ingest, so the
-         *     finalize screen can complete a name (a real market cap) BEFORE the operator promotes. This endpoint
-         *     WRITES (``fact_price_eod``) — deliberately, per explicit click: price bars are FEED data (the same
-         *     class as Form 4s), never operator-ratified facts; what they feed (the cap) stays display until the
-         *     operator acts.
-         *
-         *     Bounded + polite by construction: one name per call (the tightest bound — the section button fans out
-         *     client-side over a section's members, never the draft); INCREMENTAL (only bars newer than the latest
-         *     stored one append — a re-click adds zero rows); CACHE-FIRST (``force_refresh=False``: a first pull on
-         *     a fresh name is a cache miss and fetches live; a same-day re-click serves from the cache — the daily
-         *     cron, not this endpoint, owns force-refresh). No-lookahead: ``recorded_at`` = now, never backdated.
-         *     Shares ONE implementation with ``pipeline.ingest_thesis`` (``ingest_bars_for_security``).
-         *
-         *     STEWARD ONLY (V2 W7b): prices are platform data, so a plain user never pulls them on demand (the steward-only
-         *     403); a company a user adds gets its prices from the promote's lane (``start_member_load``, which a fund or
-         *     SPAC attach also starts), the staged onboarding job, or the nightly. Not counted against any allowance. The
-         *     bars are FETCHED before the company write lock is taken, and the lock is held only for the compare-and-append,
-         *     so a slow vendor never holds up the nightly. An unresolved OTC name has its vendor price symbol resolved first
-         *     (a write to the SHARED master).
-         */
-        post: operations["ingest_security_prices_workbench_securities__security_id__ingest_prices_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/workbench/securities/{security_id}/business-type": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Set Business Type
-         * @description Re-tag one security's BUSINESS TYPE (Business-Type M1) — the operator overruling the maps-derived
-         *     classification for ONE name (#10: the maps recommend, the operator decides). ``business_type: null``
-         *     CLEARS the re-tag — the visible revert back to derived (reversibility, WB #1). Durable, master-level
-         *     identity (what a company DOES holds across theses), stored ONLY when it differs from the derived leaf
-         *     (0033 store-on-diff — ``securities/master.set_business_type``). MONITOR display identity, never a fact,
-         *     never a call input (#3/#4). The receipt is the security's business-type read AFTER the write.
-         */
-        post: operations["set_business_type_workbench_securities__security_id__business_type_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/workbench/facts/explain": {
         parameters: {
             query?: never;
@@ -988,85 +830,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/workbench/theses": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Promote
-         * @description Promote a structured thesis to the Board (Incubating) — the app's FIRST mutation. Create (``id``
-         *     null) or update (``id`` set); the value-chain structure (segments + placements + authorship) persists
-         *     via ``thesis_repo.upsert`` (the existing operational save path). The tenant comes from the deployment
-         *     resolver, NOT the body. Scores are never sent and never persist — they re-derive on read.
-         *
-         *     Write-side guards (INVARIANT #11): ``authored_by`` is HONORED from the body for the two live member
-         *     values — ``system_drafted`` (the description is the model's draft) or ``operator_edited`` (the operator
-         *     edited it — "your words") — so a drafted description stays honestly drafted until the operator actually
-         *     changes it. The RETIRED ``operator_set`` (pre-S1 accept/hand-add) is legacy-TRANSLATED, never stored:
-         *     ``signed_off=true`` + ``authored_by='system_drafted'`` (the 0035 reset rule applied at the wire — old
-         *     accept meant ENDORSED, and the text stays the model's). ``signed_off`` itself round-trips as a marker:
-         *     it never gates promotion and never feeds the call (#4). Every
-         *     placed ``security_id`` must be an EXACT member of this tenant's master (fail-closed — a caller-supplied
-         *     id is never trusted), the single point where invariant #11 is enforced now that the S5 drafter returns a draft
-         *     and writes nothing itself. And the id is CANONICALIZED: a multi-sibling CIK's non-primary row (a foreign
-         *     ordinary / warrant / dual-class sibling the draft happened to surface) is re-pointed to the CIK's primary
-         *     instrument before the spine write (``master.canonicalize_ids`` — the same pick as ``ids_for_ciks``), so
-         *     the basket stores the instrument the operator actually trades; the response carries the canonical
-         *     ticker.
-         *
-         *     THE THREE FIXED LINKS (Context, ETFs and Bench): every saved thesis carries all three as its LAST three
-         *     links, whatever the payload sent. The write drops any segment named "Context", "ETFs" or "Bench" in any
-         *     case (a missing, mid-list, lowercased or wrongly described one is replaced, never a 422) and appends the
-         *     three with their fixed descriptors; a member placed in one is canonicalized to the exact spelling. A
-         *     company is EITHER silent (Context, ETFs or Bench) OR in the chain, never both: a company holding a silent
-         *     row and any other row (a real link, Discovered, none, or another silent link) is refused with a 422 naming
-         *     it, after the canonicalize and identity passes (sibling listings of one company merge there) and before
-         *     anything is written — a row is never dropped silently. A silent name stays on the card but never counts
-         *     toward the call (``domain.thesis.voting_thesis``).
-         *
-         *     FUNDS ONLY IN ETFs, AND EVERY FUND IN ETFs: a fund (a member whose master row is ``instrument_kind='etf'``)
-         *     in any other link or in none, a company that is not a fund in ETFs, and an ETFs row with no
-         *     ``security_id`` (nothing shows it is a fund) are each refused with a 422 naming them, after the same
-         *     passes and before anything is written — a row is never moved or dropped to make the rule hold.
-         *
-         *     THE CONTEXT ROLE (``context_role``, one of six, NULL = unset) is per company per card: it rides EVERY row
-         *     of a company, identical. A company whose rows carry two DIFFERENT roles (sibling listings of one company
-         *     count as one) is refused with a 422 naming it and the roles it was sent, before anything is written; a
-         *     NULL row beside a set role INHERITS that role, so a hand-add or re-draft that puts an existing company in
-         *     a second link succeeds; clearing is NULL on every row of the company. Operator-authored display metadata:
-         *     it never feeds the call (#4) and no model path writes it (#3).
-         *
-         *     ON-PROMOTE INGEST (PR-4): a promote that ADDS members (present in the incoming basket, absent from
-         *     the pre-upsert spine — diffed by ``security_id``) kicks their back-half ingest as a BACKGROUND job
-         *     after the commit, so a fresh starter basket needn't wait for the nightly cron; the additive
-         *     ``ingest`` field on the response names the job. Deliberately scoped to the genuinely-new members
-         *     (the cost thread: every editor Save promotes, so a whole-basket ingest per Save would be ambient
-         *     cost); a brand-new thesis is all-new (the full starter-basket ingest); no new members → no job and
-         *     ``ingest`` null. The job never blocks or fails the promote.
-         *
-         *     For a plain user that fast-lane ingest spends one unit of the daily allowance of new names loaded at once per
-         *     new name (``Settings.allowance_price_pull_per_day``, security hardening PR 1b); when today's allowance cannot
-         *     cover them all, no job is kicked and ``onboarding`` says the names load outside the nightly window instead (the
-         *     staged onboarding job, then the nightly). A steward is not counted. The lane is ``start_member_load``, shared
-         *     with the fund and SPAC attaches (V2 W7b).
-         *
-         *     WORKSPACE CAPS (V2 W7c, ``app.workspace_caps``): a new card that would raise the workspace's live cards past its
-         *     cap, or a basket that would raise the distinct companies on its live cards past its cap, is refused whole with a
-         *     409 whose sentence names the count and the limit; nothing is written and no name is dropped. A save that keeps
-         *     or shrinks the count is never refused, even on a workspace already over a cap.
-         */
-        post: operations["promote_workbench_theses_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/workbench/theses/{thesis_id}/onboarding": {
         parameters: {
             query?: never;
@@ -1076,11 +839,11 @@ export interface paths {
         };
         /**
          * Get Thesis Onboarding
-         * @description X1 — the staged onboarding queue SCOPED to this thesis's members: what the Workbench polls after a
-         *     promote whose cold names were queued (``PromoteOut.onboarding``) — counts per status, the pending names,
-         *     the latest done ones, the nightly window the job yields to. Read-only. A member with no queue row (its
-         *     history was already loaded), or one loaded long ago for ANOTHER thesis, is absent — the counts describe
-         *     the names this thesis is still waiting on and the ones its own promotes queued.
+         * @description The staged onboarding queue SCOPED to this thesis's members: after a write whose cold names were queued
+         *     (its ``onboarding`` ref), counts per status, the pending names, the latest done ones, the nightly window the
+         *     job yields to. Read-only. A member with no queue row (its history was already loaded), or one loaded long ago
+         *     for ANOTHER thesis, is absent — the counts describe the names this thesis is still waiting on and the ones its
+         *     own writes queued.
          */
         get: operations["get_thesis_onboarding_workbench_theses__thesis_id__onboarding_get"];
         put?: never;
@@ -1100,8 +863,8 @@ export interface paths {
         };
         /**
          * Get Member Ingest Job
-         * @description POLL an on-promote new-member ingest job (kicked by ``POST /workbench/theses`` when a promote
-         *     added members). ``queued`` = waiting behind this thesis's running ingest; ``done`` → the summary of
+         * @description POLL a new-member ingest job (``start_member_load``, kicked when a write added members; its ``ingest``
+         *     ref names the job). ``queued`` = waiting behind this thesis's running ingest; ``done`` → the summary of
          *     what landed; ``failed`` → an operator-facing ``error`` (VISIBLE, never silent — the nightly cron
          *     remains the backstop that ingests everything regardless). An unexpected fault reads as a fixed sentence
          *     and a reference, and a partial failure names each failed ticker and its legs plus a reference; a steward
@@ -1113,250 +876,6 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/workbench/theses/{thesis_id}/terms": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Produce Terms
-         * @description Produce + PERSIST the thesis's tiered discovery term set — the SIGNAL/BROAD keywords the EDGAR precision
-         *     filter reads. Two sources, two authorities: the operator's ``seeds`` (canonical compounds) are anchored as
-         *     ``operator_set`` SIGNAL — the RECALL guarantor against keyword-gen's non-determinism — and keyword-gen
-         *     PROPOSES the rest, which a DETERMINISTIC guard tiers (``system_drafted``; the "is this discriminating?"
-         *     decision is OFF the LLM, ``workbench.term_set``). This is the WRITER seam: the LLM lives HERE, never in
-         *     ``promote`` (the pure structured writer).
-         *
-         *     REGENERABLE + CONVERGENT: a re-POST PRESERVES every operator-authored entry — ``operator_set`` seeds AND
-         *     ``operator_edited`` promotions/demotions (from the edit-UI), each VERBATIM (term + tier + authorship) — while
-         *     RE-ROLLING only the ``system_drafted`` LLM-proposed terms. So the inspect-and-tune loop re-rolls the
-         *     augmentation without ever dropping an operator decision (a demoted SIGNAL→BROAD term comes back BROAD, not
-         *     re-promoted). New ``req.seeds`` are added as fresh SIGNAL. Returns the thesis so the operator can INSPECT the
-         *     stored SIGNAL/BROAD split. Fail-open: when the model drafts nothing (no key, a timeout, an error, a cut-off
-         *     reply, a blank narrative) the stored ``system_drafted`` terms are KEPT verbatim, never deleted, and the reply's
-         *     ``term_run`` says so (``redrafted`` false, ``kept``, ``reason``); with nothing to keep and no seeds an empty set
-         *     is stored (the draft then 503s "term set is empty" — surfaced, never a silent recall fallback). It sources NO number (#3) — terms
-         *     only — and writes ONLY ``term_set`` (the narrow ``set_term_set``). Workspace caps (V2 W7c): when the operator's
-         *     own terms and the seeds alone would raise the card past its term cap, 409 before the model runs; when the
-         *     generated set would, 409 and nothing is stored (the ``term_run`` unit stays spent either way).
-         */
-        post: operations["produce_terms_workbench_theses__thesis_id__terms_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/workbench/theses/{thesis_id}/terms/edit": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Edit Terms
-         * @description SAVE the operator's manually-edited term set DIRECTLY — NO LLM (the LLM lives only in ``POST .../terms``;
-         *     this mirrors LLM-out-of-promote, a structural boundary, not a convention). The operator adds a seed
-         *     (→ ``operator_set`` SIGNAL), removes a term, promotes BROAD→SIGNAL or demotes SIGNAL→BROAD
-         *     (→ ``operator_edited``); an UNTOUCHED ``system_drafted`` BROAD term keeps its authorship so a later
-         *     regenerate can re-roll it. Authorship is STAMPED server-side by diffing the stored set
-         *     (``stamp_edited_term_set``), never trusted from the body. A full-set replace via the narrow
-         *     ``set_term_set`` (the SOLE writer; ``upsert`` never names ``term_set`` — the structural wipe-guard stays
-         *     intact). Sources NO number (#3) — structure/config only. 422 on an empty term or a case-insensitive
-         *     duplicate. An empty ``terms`` clears the set (a visible operator choice; the draft then 503s "term set is
-         *     empty"). 409 (nothing saved) when the set would raise the card past its workspace's term cap (V2 W7c); a save
-         *     that keeps or shrinks the count always passes.
-         */
-        put: operations["edit_terms_workbench_theses__thesis_id__terms_edit_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/workbench/theses/{thesis_id}/recommend-tiers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Recommend Tiers Endpoint
-         * @description Recommend a tier (signal/broad) + a one-line reason per term in the thesis's term set — the LLM
-         *     RECOMMENDS, the operator DECIDES (INVARIANT #10). DISPLAY-ONLY + RESPONSE-ONLY: no writer is called
-         *     (``set_term_set`` / ``upsert`` never appear), so a recommendation can NEVER become a persisted tier — it
-         *     rides on its OWN wire type (``list[TierRecommendation]``), never on ``ThesisDetail.term_set``, and the
-         *     operator confirms it via the EXISTING tier toggle (``PUT .../terms/edit``), where ``stamp_edited_term_set``
-         *     stamps ``operator_edited`` (never an LLM-authored SIGNAL). The model judges each term INDEPENDENTLY of its
-         *     current tier; the FE does the agree/disagree compare. OFF ``produce_term_set``'s determinism path (advisory
-         *     metadata, never a tier the producer applies — recall stays sacred, #9). Fail-open: no key / model trouble ->
-         *     ``[]`` (the chips render with no recommendation). Sources NO number (#3) — a tier label + a reason string.
-         */
-        post: operations["recommend_tiers_endpoint_workbench_theses__thesis_id__recommend_tiers_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/workbench/theses/{thesis_id}/draft-chain": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Start Draft Chain
-         * @description KICK OFF the narrative→chain draft as a background JOB and return immediately (**202** + ``job_id``); the
-         *     FE polls ``GET .../draft-chain/jobs/{job_id}`` for the result. The draft takes minutes (EDGAR discovery + the
-         *     Opus tail-sweep + decompose + narrate); held open as one request it blew past nginx's 300s proxy timeout —
-         *     the browser 504'd while the backend kept billing. Only the DELIVERY changed; ``execute_draft`` is unchanged.
-         *
-         *     The IN-FLIGHT 409 guard lives HERE now (one running draft per thesis — ``DraftInFlight`` → HTTP 409, so a
-         *     double-click / stray retry can never launch a parallel Opus pass). The job runs in a daemon thread that opens
-         *     its OWN DB connection (it OUTLIVES this request — the ``get_thesis_or_404`` conn is closed once the 202 is
-         *     sent). Discovery-not-ready / unexpected faults become a VISIBLE *failed* job on the poll (never a silent empty
-         *     draft, #9); a benign fail-open (no key / the model declined) is a *done* job with an empty draft. RESPONSE-ONLY
-         *     (the job writes only its in-memory result — no fact, no promote). A completed job additionally dumps a
-         *     WRITE-ONLY run-of-record artifact (``data/draft_runs/`` — the DISCOVER stage's ``calls``-log analogue:
-         *     the term set as used, the dials, the full draft); only the run loader reads it back, when
-         *     ``run_loader_enabled`` is on (off by default), and a failed write is logged + swallowed, never a failed draft.
-         *
-         *     The OPTIONAL body carries the draft SCOPE (``DraftChainIn``): absent body (the FE today) or absent field
-         *     = ``full`` — byte-identical to the pre-scope draft; ``seeds_only`` is the fast lane (SIGNAL-seeds-only
-         *     discovery, no tail-sweep — see ``execute_draft``). The report + the run-of-record name which scope ran.
-         *
-         *     BOUNDED (security hardening PR 1b): a plain user's kick-off counts against their daily chain-draft allowance
-         *     (``Settings.allowance_chain_draft_per_day``, else 429 naming the reset), and their draft never writes the shared
-         *     security master (``execute_draft(steward=False)``: the identity is computed for the response only). A steward
-         *     is not counted, and a steward's draft still stores the identity.
-         */
-        post: operations["start_draft_chain_workbench_theses__thesis_id__draft_chain_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/workbench/theses/{thesis_id}/draft-chain/jobs/{job_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Draft Chain Job
-         * @description POLL a kicked-off draft job. ``done`` → the ``result`` (a ChainDraftOut); ``failed`` → an operator-facing
-         *     ``error`` (discovery-not-ready, a timeout, or an unexpected fault — VISIBLE, #9). An unexpected fault reads as a
-         *     fixed sentence and a reference; a steward also sees the underlying error (docs/SECURITY.md §Errors). **404** if the job is
-         *     unknown / expired, or the registry was wiped by a restart — the FE shows a visible "draft was lost" (never an
-         *     infinite spinner). The thesis must be the caller's (else 404) and the job_id must belong to it.
-         */
-        get: operations["get_draft_chain_job_workbench_theses__thesis_id__draft_chain_jobs__job_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/workbench/theses/{thesis_id}/runs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Saved Runs
-         * @description List this thesis's saved draft-run artifacts, newest-first — the run-loader picker's source. Pure file
-         *     read (no compute, no EDGAR). **404** when the run loader is disabled (so the FE picker is absent).
-         */
-        get: operations["list_saved_runs_workbench_theses__thesis_id__runs_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/workbench/theses/{thesis_id}/runs/{run_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Saved Run
-         * @description Load one saved run's inner draft as a ``ChainDraftOut`` — the SAME shape the draft endpoint returns, so
-         *     the FE hands it straight to the editor's ``applyDraft`` (no re-draft, no refetch). **404** when the loader
-         *     is disabled, or for an unknown / traversal ``run_id``; **422** if a stale artifact no longer validates
-         *     against the current schema.
-         */
-        get: operations["get_saved_run_workbench_theses__thesis_id__runs__run_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/workbench/theses/{thesis_id}/triage-session": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Triage Session
-         * @description Restore this thesis's saved prune session. ``session`` is the stored envelope, or ``null`` for
-         *     GENUINELY-ABSENT (no prune saved yet → the FE seeds fresh from the thesis). A read FAULT raises **500**, NOT
-         *     a null session — so the FE never mistakes a transient error for "no session" and silently discards a real
-         *     prune. Pure file read (no compute, no DB write).
-         */
-        get: operations["get_triage_session_workbench_theses__thesis_id__triage_session_get"];
-        /**
-         * Put Triage Session
-         * @description Autosave this thesis's prune session — overwrite the single ``latest.json`` with the FE's opaque working
-         *     state. Returns the stored envelope (server-stamped ``updated_at``). FAIL-LOUD: a write fault raises **500**
-         *     so the operator's "Not saved" indicator is honest (the deliberate contrast with the fail-open draft-run
-         *     log). Writes ZERO spine rows regardless of payload — the blob is bytes to a file, never a fact. The blob stays
-         *     opaque (its strings are never inspected) but is bounded: a request body over 25 MB is refused (413) and a state
-         *     nested deeper than 32 levels is a 422 (security hardening PR 3).
-         */
-        put: operations["put_triage_session_workbench_theses__thesis_id__triage_session_put"];
-        post?: never;
-        /**
-         * Delete Triage Session
-         * @description Discard this thesis's saved prune session (the operator's explicit "start over" — the ONLY remove; a
-         *     promote KEEPS the session so the operator can keep pruning the remainder). Idempotent: deleting an absent
-         *     session is a no-op. Returns **204**.
-         */
-        delete: operations["delete_triage_session_workbench_theses__thesis_id__triage_session_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4441,7 +3960,7 @@ export interface paths {
          *     segment — the finalize rail characterizes it, item F), with ``surfaced_terms`` frozen from
          *     the stored term matches (factual provenance, never client-supplied). Idempotent:
          *     already-in-basket returns ``already`` and writes nothing. A company it ADDS has its data load started after
-         *     the commit exactly as a promote's new name does (``start_member_load``, V2 W7b): the fast-lane job or the
+         *     the commit exactly as any basket write's new name does (``start_member_load``): the fast-lane job or the
          *     onboarding queue, carried in ``ingest`` / ``onboarding``. Reversible via detach (#1). A company that would
          *     raise the distinct companies on the workspace's live cards past its cap answers 409 with a sentence naming the
          *     count and the limit, and adds nothing (V2 W7c).
@@ -4631,15 +4150,14 @@ export interface paths {
          * @description Add a fund to a card's ETFs link — the operator's click (#10). For a plain user the symbol must already
          *     be a fund in the shared company list (a master row with ``instrument_kind='etf'``): anything else (an
          *     unknown symbol, or a row that is not a fund) answers 404 with a fixed message and writes nothing, because
-         *     the security master is shared data only the steward adds to or alters. A steward's attach keeps the
-         *     lookup-or-create of ``POST /workbench/securities/resolve-etf`` (``instrument_kind='etf'``). The symbol must
-         *     be 1 to 12 letters, digits, dots or hyphens, starting with a letter or digit (422 otherwise). The member is
-         *     built like the Workbench's "Surface an ETF" does (role "ETF sleeve", segment ETFs, a model draft, signed
-         *     off, no conviction) and the card is re-written whole from the stored copy, so nothing it carries (context
-         *     roles, catalysts, kill criteria...) is wiped. The write goes through the promote's own rules
-         *     (``silent_conflicts`` / ``fund_conflicts``), so a fund can never land outside ETFs. Idempotent: already in
-         *     ETFs returns ``already`` and writes nothing, and starts nothing. A fund it ADDS has its data load started
-         *     after the commit exactly as a promote's new name does (``start_member_load``, V2 W7b): the fast-lane job
+         *     the security master is shared data only the steward adds to or alters. A steward's attach looks the symbol
+         *     up or creates it, marked ``instrument_kind='etf'``. The symbol must be 1 to 12 letters, digits, dots or
+         *     hyphens, starting with a letter or digit (422 otherwise). The member is built with role "ETF sleeve", segment
+         *     ETFs, a model draft, signed off and no conviction, and the card is re-written whole from the stored copy, so
+         *     nothing it carries (context roles, catalysts, kill criteria...) is wiped. The write goes through the card's
+         *     fixed-link rules (``silent_conflicts`` / ``fund_conflicts``), so a fund can never land outside ETFs.
+         *     Idempotent: already in ETFs returns ``already`` and writes nothing, and starts nothing. A fund it ADDS has its
+         *     data load started after the commit like any new name (``start_member_load``, V2 W7b): the fast-lane job
          *     (``ingest``) or the onboarding queue (``onboarding``), bounded by the global ingest cap and, for a plain user,
          *     one unit of today's ``price_pull`` allowance. The screen pulls no prices itself. Reversible via detach (#1).
          *     A fund that would raise the distinct companies on the workspace's live cards past its cap answers 409 with a
@@ -11087,39 +10605,6 @@ export interface components {
             context_role?: components["schemas"]["ContextRole"] | null;
         };
         /**
-         * BasketMemberIn
-         * @description A basket row as a REQUEST sends it: ``BasketMember`` with the request limits (one-line fields 200 characters,
-         *     ``thesis_fit`` 2,000, at most 200 surfaced terms of 200 characters each). ``ticker`` is a one-line label here,
-         *     not the strict ticker pattern: a name with no ticker is sent under its company name. Stored rows are read as
-         *     ``BasketMember``, which carries none (security hardening PR 3).
-         */
-        BasketMemberIn: {
-            /** Ticker */
-            ticker: string;
-            /** Role */
-            role: string;
-            /** Security Id */
-            security_id?: string | null;
-            /** Detail */
-            detail?: string | null;
-            /** Segment */
-            segment?: string | null;
-            /** Thesis Fit */
-            thesis_fit?: string | null;
-            /** Conviction */
-            conviction?: number | null;
-            /** Surfaced Terms */
-            surfaced_terms?: string[];
-            /** @default system_drafted */
-            authored_by: components["schemas"]["Authorship"];
-            /**
-             * Signed Off
-             * @default false
-             */
-            signed_off: boolean;
-            context_role?: components["schemas"]["ContextRole"] | null;
-        };
-        /**
          * BlueprintLinkOut
          * @description One editable value-chain link in a Thesis Blueprint.
          */
@@ -11429,26 +10914,6 @@ export interface components {
          * @enum {string}
          */
         BusinessType: "miner" | "bank" | "utilities" | "oil_gas" | "semiconductors" | "biotech_pharma" | "medical_devices" | "healthcare_services" | "software_it" | "finance_brokers" | "real_estate" | "industrials_machinery" | "chemicals_materials" | "comms_media" | "transportation" | "consumer_retail" | "business_services" | "spac" | "other";
-        /**
-         * BusinessTypeOut
-         * @description The re-tag receipt: the security's business-type read AFTER the write, re-derived server-side —
-         *     what every scored surface will now show (#6: the response shows the effective state, not an echo).
-         */
-        BusinessTypeOut: {
-            /**
-             * Security Id
-             * Format: uuid
-             */
-            security_id: string;
-            business_type?: components["schemas"]["BusinessType"] | null;
-            business_supersector?: components["schemas"]["BusinessSupersector"] | null;
-            business_type_override?: components["schemas"]["BusinessType"] | null;
-            /**
-             * Royalty
-             * @default false
-             */
-            royalty: boolean;
-        };
         /**
          * CallCardResponse
          * @description The CallCard as served — the domain card plus resolved provenance URLs.
@@ -12106,36 +11571,6 @@ export interface components {
          * @enum {string}
          */
         CatalystType: "regulatory" | "promoter_attention" | "clinical_readout" | "personnel" | "earnings" | "contract" | "gov_funding";
-        /**
-         * ChainDraftOut
-         * @description The narrative→chain draft (Slice 5b): the value-chain SEGMENTS the model proposed + each proposed name
-         *     resolved against the master to PLACED / AMBIGUOUS / ABSENT (exact membership decides — INVARIANT #11).
-         *
-         *     RESPONSE-ONLY and value-free: it carries NO score/number field, and the endpoint persists NOTHING — a
-         *     placed name is UNSCORED until the operator extract→ratifies it, and the operator's promote is the only
-         *     writer. ``segments`` / ``placements`` reuse the resolver's domain result types directly (the wire is the
-         *     resolver's output). ``report`` is the run's honesty report (coverage / capped terms / tail-sweep /
-         *     narration — ``DraftReportOut``): ALWAYS set by ``execute_draft``, optional on the wire only so a reader
-         *     handles its absence.
-         */
-        ChainDraftOut: {
-            /**
-             * Thesis Id
-             * Format: uuid
-             */
-            thesis_id: string;
-            /**
-             * Segments
-             * @default []
-             */
-            segments: components["schemas"]["ResolvedSegment"][];
-            /**
-             * Placements
-             * @default []
-             */
-            placements: components["schemas"]["ResolvedPlacement"][];
-            report?: components["schemas"]["DraftReportOut"] | null;
-        };
         /**
          * ChainMapCardOut
          * @description A card in the picker: its name and its real links today (Context and Bench not counted).
@@ -14582,40 +14017,6 @@ export interface components {
              */
             counting: boolean;
         };
-        /**
-         * DraftChainIn
-         * @description The OPTIONAL draft kick-off body — the draft SCOPE. ``full`` (the default; an ABSENT body or field
-         *     means full, so today's no-body FE kick-off is untouched) runs the whole pipeline; ``seeds_only`` is the
-         *     fast lane: discovery enumerates ONLY the term set's SIGNAL seeds — the operator's own ratified anchors —
-         *     and the Opus tail-sweep is skipped outright (never invoked). Scope narrows the INPUT the operator chose,
-         *     never the results (#9 stays whole: nothing found is dropped, and the report names which scope ran).
-         */
-        DraftChainIn: {
-            /**
-             * Scope
-             * @default full
-             * @enum {string}
-             */
-            scope: "full" | "seeds_only";
-        };
-        /**
-         * DraftCoverageOut
-         * @description How much of the universe the draft's EFTS enumeration actually covered (the #9 rule-2/3 instrument on
-         *     the wire): a sub-threshold gap used to pass looking complete (logged only); now the pages fetched vs
-         *     attempted — and the TERMS whose pages are still missing — ride every draft to the operator. RUN state,
-         *     display-only, never persisted.
-         */
-        DraftCoverageOut: {
-            /** Pages Ok */
-            pages_ok: number;
-            /** Pages Attempted */
-            pages_attempted: number;
-            /**
-             * Failed Terms
-             * @default []
-             */
-            failed_terms: string[];
-        };
         /** DraftJobOut */
         DraftJobOut: {
             /** Job Id */
@@ -14653,97 +14054,6 @@ export interface components {
             updated_at: string;
             /** Finished At */
             finished_at?: string | null;
-        };
-        /**
-         * DraftJobRef
-         * @description The 202 kick-off body — the draft started as a background JOB (it takes minutes; held open it 504'd at the
-         *     proxy). The FE polls ``GET .../draft-chain/jobs/{job_id}`` for the result. Only the DELIVERY changed; the
-         *     draft logic is unchanged.
-         */
-        DraftJobRef: {
-            /** Job Id */
-            job_id: string;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "running" | "done" | "failed";
-        };
-        /**
-         * DraftJobStatus
-         * @description The poll body. ``done`` carries the ``result`` (the ChainDraftOut); ``failed`` carries an operator-facing
-         *     ``error`` (discovery-not-ready, a timeout, or an unexpected fault — VISIBLE, never a silent empty draft, #9).
-         *     A benign fail-open (no key / the model declined) is ``done`` with an EMPTY draft, not a failure.
-         */
-        DraftJobStatus: {
-            /** Job Id */
-            job_id: string;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "running" | "done" | "failed";
-            result?: components["schemas"]["ChainDraftOut"] | null;
-            /** Error */
-            error?: string | null;
-        };
-        /**
-         * DraftReportOut
-         * @description The draft run's honesty report — every formerly-silent recall-loss mode, named per run (#9 rules 2/3):
-         *     EFTS coverage, the hit-capped terms (enumeration truncated at the cap — deep hits not searched), the
-         *     tail-sweep outcome (``ran`` / ``truncated`` / ``failed`` / ``busy`` / ``skipped`` — a lost or cut-off sweep is
-         *     no longer indistinguishable from "no foreign names exist"), the narration fill (M of N placed/verify names
-         *     carrying thesis-fit prose), and whether the organize call was cut off.
-         *     Value-free (#3) and RESPONSE-ONLY — display run state, never a fact, never persisted; the Workbench strip
-         *     renders it quiet at 100% healthy, loud on any gap (inverse loudness).
-         */
-        DraftReportOut: {
-            coverage: components["schemas"]["DraftCoverageOut"];
-            /**
-             * Capped Terms
-             * @default []
-             */
-            capped_terms: string[];
-            /**
-             * Empty Terms
-             * @default []
-             */
-            empty_terms: string[];
-            /**
-             * Tail Sweep
-             * @enum {string}
-             */
-            tail_sweep: "ran" | "truncated" | "failed" | "busy" | "skipped";
-            /** Narration Needed */
-            narration_needed: number;
-            /** Narration Filled */
-            narration_filled: number;
-            /**
-             * Scope
-             * @default full
-             * @enum {string}
-             */
-            scope: "full" | "seeds_only";
-            /**
-             * Organize Truncated
-             * @default false
-             */
-            organize_truncated: boolean;
-        };
-        /**
-         * EditTermsRequest
-         * @description Body for ``PUT /theses/{id}/terms/edit`` — the operator's full, edited term set, saved DIRECTLY (no LLM,
-         *     mirroring LLM-out-of-promote). Authorship is re-stamped server-side: an untouched ``system_drafted`` BROAD
-         *     term keeps its authorship so a later regenerate can re-roll it; only operator-touched entries become
-         *     ``operator_set`` (added) / ``operator_edited`` (re-tiered). An empty list clears the set (a visible operator
-         *     choice).
-         */
-        EditTermsRequest: {
-            /**
-             * Terms
-             * @default []
-             */
-            terms: components["schemas"]["TermEdit"][];
         };
         /**
          * EditionCompanyDiffOut
@@ -15694,76 +15004,6 @@ export interface components {
             latest_sample: string | null;
             /** Source */
             source: string | null;
-        };
-        /**
-         * EtfHoldingOut
-         * @description One holding on the wire (ETF Sleeve, Slice 2a). ``ticker`` is the holding's best-known ticker —
-         *     the filing's own where it carried one, else (for a held/available match) its CUSIP resolved to a US
-         *     ticker via OpenFIGI; an ``unresolved`` holding keeps only the filing's own ticker, else ``None``.
-         *     ``cusip``/``isin`` are the FILING's own identifiers, carried alongside as provenance (coverage
-         *     varies by filing agent — some stamp no ticker at all). Plus the weight and — for the
-         *     held/available buckets — the matched master ``security_id``.
-         */
-        EtfHoldingOut: {
-            /** Name */
-            name?: string | null;
-            /** Ticker */
-            ticker?: string | null;
-            /** Cusip */
-            cusip?: string | null;
-            /** Isin */
-            isin?: string | null;
-            /** Pct Val */
-            pct_val?: number | null;
-            /** Val Usd */
-            val_usd?: number | null;
-            /** Security Id */
-            security_id?: string | null;
-        };
-        /**
-         * EtfHoldingsOut
-         * @description A ``fund`` sleeve's N-PORT holdings + basket overlap (ETF Sleeve, Slice 2a) — RESPONSE-ONLY
-         *     discovery context, recomputed per click, never persisted (the operator's promote stays the only
-         *     spine writer, #11).
-         *
-         *     ``report_date`` is the holdings VINTAGE (N-PORT is quarter-end, ~60 days lagged — fine for a
-         *     discovery seed); ``source_ref`` the EDGAR filing index URL the whole answer traces to (#6). The
-         *     three buckets partition ALL ``holdings_count`` positions — ``held`` (in this thesis's basket) ·
-         *     ``available`` (in the master, not the basket) · ``unresolved`` (no master match — SHOWN, never
-         *     dropped, #9). Weight-sorted, heaviest first.
-         *
-         *     The fund INTERNALS ride the SAME N-PORT (no extra fetch): ``net_assets`` = AUM (the fund's size),
-         *     with the ``total_assets``/``total_liabs`` composition it nets down from (net = gross − liabilities).
-         *     Display-only context on the sleeve dossier — never a signal (#4/#6); ``None`` if a filer omits them.
-         */
-        EtfHoldingsOut: {
-            /** Report Date */
-            report_date?: string | null;
-            /** Source Ref */
-            source_ref: string | null;
-            /** Holdings Count */
-            holdings_count: number;
-            /** Net Assets */
-            net_assets?: number | null;
-            /** Total Assets */
-            total_assets?: number | null;
-            /** Total Liabs */
-            total_liabs?: number | null;
-            /**
-             * Held
-             * @default []
-             */
-            held: components["schemas"]["EtfHoldingOut"][];
-            /**
-             * Available
-             * @default []
-             */
-            available: components["schemas"]["EtfHoldingOut"][];
-            /**
-             * Unresolved
-             * @default []
-             */
-            unresolved: components["schemas"]["EtfHoldingOut"][];
         };
         /**
          * EtfIwmOut
@@ -20094,7 +19334,7 @@ export interface components {
         /**
          * MeOut
          * @description The signed-in caller. `role` is `user` or `super_admin` (the data steward: Admin, Backtest, the
-         *     business-type re-tag). `workspace_id` is the one workspace every user sits on in this release.
+         *     shared-master writes). `workspace_id` is the one workspace every user sits on in this release.
          */
         MeOut: {
             /**
@@ -21832,11 +21072,6 @@ export interface components {
             gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_dilution_data" | "no_convert" | "overhang_unmeasured" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
         };
         /**
-         * PlacementStatus
-         * @enum {string}
-         */
-        PlacementStatus: "placed" | "verify" | "ambiguous" | "absent";
-        /**
          * PlatformAgedValueOut
          * @description A share count shown past the age limit (steward W3): the value (it stays shown), its age in days and the
          *     limit (``ExtractorConfig.shares_max_age_days``). It waits for review: a newer count (Fix, or a newer filing).
@@ -23339,31 +22574,6 @@ export interface components {
             /** Sma200 */
             sma200?: number | null;
         };
-        /**
-         * PriceIngestOut
-         * @description The per-security price pull's receipt (the finalize screen's decoupled price leg): how many EOD
-         *     bars appended (0 = already current — the ingest is incremental), how many overlap bars were
-         *     RE-VERSIONED (a source restatement, e.g. a split re-base — the exceptional path; source-strategy
-         *     Option A), and the latest bar now on file.
-         */
-        PriceIngestOut: {
-            /**
-             * Security Id
-             * Format: uuid
-             */
-            security_id: string;
-            /** Ticker */
-            ticker: string;
-            /**
-             * Bars Reversioned
-             * @default 0
-             */
-            bars_reversioned: number;
-            /** Bars Appended */
-            bars_appended: number;
-            /** Latest Bar */
-            latest_bar?: string | null;
-        };
         /** ProbeTermsOut */
         ProbeTermsOut: {
             /** Results */
@@ -23405,20 +22615,6 @@ export interface components {
             probe?: components["schemas"]["TermProbeOut"] | null;
         };
         /**
-         * ProduceTermsRequest
-         * @description Body for ``POST /theses/{id}/terms`` (optional). ``seeds`` are the operator-anchored canonical compounds
-         *     (e.g. the known psychedelic compounds) — persisted as operator-authored SIGNAL, the recall guarantor against
-         *     keyword-gen non-determinism. Omitted / empty seeds -> regenerate preserves the thesis's EXISTING operator
-         *     seeds and just re-rolls the LLM-proposed terms.
-         */
-        ProduceTermsRequest: {
-            /**
-             * Seeds
-             * @default []
-             */
-            seeds: string[];
-        };
-        /**
          * ProfileUpdate
          * @description My display name and email. The name is trimmed and must not be empty; the email needs an `@` and must not
          *     be another user's (case-insensitively). `current_password` is required when the email differs from my saved
@@ -23434,12 +22630,11 @@ export interface components {
         };
         /**
          * PromoteIngestRef
-         * @description The promote response's ingest kick (PR-4): a promote that ADDED members starts their back-half
-         *     ingest (Form 4 + 8-K + 13D/G + EOD — the same per-thesis unit the cron runs, scoped to the new ids)
-         *     as a background job so a fresh basket needn't wait for the nightly cron. ``new_members`` is THIS
-         *     promote's newly-added count; the FE polls ``GET .../ingest/jobs/{job_id}``. Absent (``ingest`` null)
-         *     = nothing was added, nothing was kicked (the cost thread: every editor Save promotes, so only
-         *     genuinely-new names ever pay).
+         * @description A basket write's ingest kick (``start_member_load``): a write that ADDED members starts their back-half
+         *     ingest (Form 4 + 8-K + 13D/G + EOD — the same per-thesis unit the cron runs, scoped to the new ids) as a
+         *     background job so a fresh basket needn't wait for the nightly cron. ``new_members`` is THIS write's
+         *     newly-added count; ``GET /workbench/theses/{id}/ingest/jobs/{job_id}`` polls it. Absent (``ingest`` null) =
+         *     nothing was added, nothing was kicked, so only genuinely-new names ever pay.
          */
         PromoteIngestRef: {
             /** Job Id */
@@ -23449,11 +22644,11 @@ export interface components {
         };
         /**
          * PromoteOnboardingRef
-         * @description X1 — the promote added COLD names (no other live basket holds them) that were QUEUED for the staged
+         * @description A basket write added COLD names (no other live basket holds them) that were QUEUED for the staged
          *     onboarding job instead of ingested at once: more of them than the fast lane takes
-         *     (``Settings.onboard_fast_lane_max``), or the promote landed inside the nightly window. ``queued`` = this
-         *     promote's cold names now waiting (including any already queued), ``new_members`` = its newly-added count,
-         *     ``reason`` = why they were queued. The FE polls ``GET .../onboarding`` for their progress.
+         *     (``Settings.onboard_fast_lane_max``), or the write landed inside the nightly window. ``queued`` = this
+         *     write's cold names now waiting (including any already queued), ``new_members`` = its newly-added count,
+         *     ``reason`` = why they were queued. ``GET /workbench/theses/{id}/onboarding`` reads their progress.
          */
         PromoteOnboardingRef: {
             /** Queued */
@@ -23462,114 +22657,6 @@ export interface components {
             new_members: number;
             /** Reason */
             reason: string;
-        };
-        /**
-         * PromoteOut
-         * @description The promote response: the saved ``ThesisDetail`` (the FE re-snapshot — unchanged) + the ADDITIVE
-         *     ``ingest`` ref when this promote kicked a new-member ingest job (the fast lane), or the ADDITIVE
-         *     ``onboarding`` ref when its cold names were queued for the staged onboarding job (X1). At most one of the
-         *     two is set. Optional/defaulted, so every pre-existing consumer of the promote response keeps its exact
-         *     shape.
-         */
-        PromoteOut: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Parent Id */
-            parent_id?: string | null;
-            /** Name */
-            name: string;
-            /** Narrative */
-            narrative: string;
-            /** Ticker */
-            ticker?: string | null;
-            /**
-             * Basket
-             * @default []
-             */
-            basket: components["schemas"]["BasketMember"][];
-            /**
-             * Segments
-             * @default []
-             */
-            segments: components["schemas"]["Segment"][];
-            /**
-             * Term Set
-             * @default []
-             */
-            term_set: components["schemas"]["TermSetEntry"][];
-            /**
-             * Evidence
-             * @default []
-             */
-            evidence: components["schemas"]["Evidence"][];
-            /**
-             * Catalysts
-             * @default []
-             */
-            catalysts: components["schemas"]["Catalyst"][];
-            /**
-             * Kill Criteria
-             * @default []
-             */
-            kill_criteria: components["schemas"]["KillCriterion"][];
-            position?: components["schemas"]["Position"] | null;
-            /**
-             * Exclusions
-             * @default []
-             */
-            exclusions: components["schemas"]["ExcludedName"][];
-            /**
-             * Meta Index
-             * @default false
-             */
-            meta_index: boolean;
-            /**
-             * Catalyst Counting
-             * @default []
-             */
-            catalyst_counting: components["schemas"]["CatalystCountingOut"][];
-            term_run?: components["schemas"]["TermRunOut"] | null;
-            ingest?: components["schemas"]["PromoteIngestRef"] | null;
-            onboarding?: components["schemas"]["PromoteOnboardingRef"] | null;
-        };
-        /**
-         * PromoteThesisRequest
-         * @description The promote/update payload — a thesis-with-chain. The router builds a domain Thesis (the
-         *     segment-consistency validator runs) under the CURRENT tenant (the resolver, not the body), then upserts
-         *     it (create when `id` is null, update otherwise). Scores are NOT sent — they re-derive on read.
-         *     `authored_by` is honored from the body for the two live member values (`system_drafted` = the
-         *     description is a model draft / `operator_edited` = the operator changed it); the RETIRED
-         *     `operator_set` is legacy-translated to `signed_off=true` + `system_drafted`, never stored
-         *     (Discovery cleanup S1). `signed_off` (the per-name endorsement) round-trips as a marker — it never
-         *     gates promotion.
-         */
-        PromoteThesisRequest: {
-            /** Id */
-            id?: string | null;
-            /** Name */
-            name: string;
-            /** Narrative */
-            narrative: string;
-            /** Ticker */
-            ticker?: string | null;
-            /**
-             * Basket
-             * @default []
-             */
-            basket: components["schemas"]["BasketMemberIn"][];
-            /**
-             * Segments
-             * @default []
-             */
-            segments: components["schemas"]["SegmentIn"][];
-            /**
-             * Identity Overrides
-             * @default []
-             */
-            identity_overrides: string[];
         };
         /** ProvenanceOut */
         ProvenanceOut: {
@@ -24471,115 +23558,6 @@ export interface components {
             market_day: string;
         };
         /**
-         * ResolveEtfRequest
-         * @description Body for ``POST /workbench/securities/resolve-etf`` (ETF Sleeve, Slice 1; steward only) — the ETF ticker
-         *     to surface as a ``fund`` sleeve. Just the ticker: the server resolves it (lookup-or-create) and marks it
-         *     ``instrument_kind='etf'`` — operator-DECLARED, never auto-detected (#3, no LLM). The ticker is stripped,
-         *     uppercased and must be 1 to 12 letters, digits, dots or hyphens, starting with a letter or digit (else 422).
-         */
-        ResolveEtfRequest: {
-            /** Ticker */
-            ticker: string;
-        };
-        /**
-         * ResolvedPlacement
-         * @description A proposed name after resolution against the master. ``security_id`` is set IFF ``PLACED``;
-         *     ``candidates`` is non-empty IFF ``AMBIGUOUS``. The model's ``prose`` is always preserved (display). Both
-         *     ``name`` and ``ticker`` are BIND-THEN-LABEL: on a row that carries a ``security_id`` they are the BOUND
-         *     master row's SEC name + ticker (shown ≡ bound; ``_carry_identity_and_gate`` sets the name, promote persists
-         *     the ticker with the id) — never the model's echo; only an UNRESOLVED row (AMBIGUOUS / ABSENT) keeps the
-         *     model's proposed name + ticker guess (there is no bound row to label it from).
-         *
-         *     ``matched_terms`` are the discovery keyword(s) the name's CIK hit (provenance — INVARIANT #6, and the
-         *     on-screen tell for a colliding seed per #9: a placed name shows WHY it surfaced). Empty for an off-universe
-         *     name resolved by the master rather than discovered by a term. Never a number (#3 — a keyword string).
-         *
-         *     ``discovery_source`` records WHERE the name came from (provenance — INVARIANT #6): ``"edgar"`` = matched a
-         *     CIK in the EDGAR-discovered universe; ``"off_universe"`` = resolved OUTSIDE that universe, via the
-         *     sweep-augmented context. **It is NOT a hard claim the tail-sweep's web-search sourced the name** (``decompose``
-         *     may surface an off-universe name from its own knowledge) — it means only "off the deterministic universe,"
-         *     never "tail-sweep found this." Display-only like ``matched_terms``: never a number (#3), never promoted onto a
-         *     ``BasketMember`` (#11). Defaults ``"edgar"`` (the conservative no-pill state) and is set ``"off_universe"`` in
-         *     exactly ONE place — the ``_match_discovered_cik`` fork — so a stray construction can never over-claim.
-         *
-         *     ``sector`` / ``exchange`` / ``listing_status`` / ``category`` are machine-parsed IDENTITY carried from the master (enriched
-         *     just-in-time from EDGAR submissions before resolution) — display-only like ``matched_terms``: never a number
-         *     (#3), never promoted onto a ``BasketMember`` (#11). ``listing_status`` is a LISTING-PRESENCE heuristic
-         *     (``"active"`` / ``"inactive"``), NOT a delisting verdict: a PLACED name whose master row reads ``"inactive"``
-         *     is DOWNGRADED to AMBIGUOUS (never auto-placed) with its own row as the single pick — a frictionless rescue,
-         *     surfaced with a HEDGED flag ("no current listing found in EDGAR"), so a false-inactive costs one extra click,
-         *     never a silent drop (#9). ``None`` when the row is un-enriched (the honest fallback — no flag, no gate).
-         *
-         *     ``off_thesis`` surfaces the NARRATOR's already-made "this name doesn't fit the thesis" opinion as a bit (the
-         *     ``prose`` is the why) — display-only like ``matched_terms`` / ``discovery_source``: never a number (#3), never
-         *     promoted onto a ``BasketMember`` (#11), never on the call path. It RECOMMENDS, never removes: a flagged name
-         *     STAYS placed (membership is deterministic exact-CIK, #11 / #9 — never a silent drop) with a ``remove`` the
-         *     OPERATOR clicks (#10). Set at the narration MERGE (``app.routers.workbench.execute_draft``), not at resolution
-         *     — so it defaults ``False`` on every construction path here. COVERAGE = every placed/verify name: since the
-         *     prose reroute the organizer emits structure + assignment only, so organizer-placed and reconciler-appended
-         *     names alike arrive prose-less, are narrated (narration is the sole prose author), and can be flagged.
-         *     Fail-open: no narration → ``False`` (never flag on missing data).
-         */
-        ResolvedPlacement: {
-            /** Name */
-            name: string;
-            /** Ticker */
-            ticker: string | null;
-            /** Prose */
-            prose: string;
-            /** Segment */
-            segment: string;
-            status: components["schemas"]["PlacementStatus"];
-            /** Security Id */
-            security_id?: string | null;
-            /**
-             * Candidates
-             * @default []
-             */
-            candidates: components["schemas"]["SecurityCandidate"][];
-            /** Pick Note */
-            pick_note?: string | null;
-            /**
-             * Matched Terms
-             * @default []
-             */
-            matched_terms: string[];
-            /**
-             * Discovery Source
-             * @default edgar
-             * @enum {string}
-             */
-            discovery_source: "edgar" | "off_universe";
-            /** Sector */
-            sector?: string | null;
-            /** Exchange */
-            exchange?: string | null;
-            /** Listing Status */
-            listing_status?: string | null;
-            /** Category */
-            category?: string | null;
-            /** Origin */
-            origin?: string | null;
-            business_type?: components["schemas"]["BusinessType"] | null;
-            /**
-             * Royalty
-             * @default false
-             */
-            royalty: boolean;
-            /**
-             * Off Thesis
-             * @default false
-             */
-            off_thesis: boolean;
-        };
-        /** ResolvedSegment */
-        ResolvedSegment: {
-            /** Label */
-            label: string;
-            /** Descriptor */
-            descriptor?: string | null;
-        };
-        /**
          * RotationFlaggedOut
          * @description A company in view left out of every aggregate: its data flags reach its price readings at the as-of
          *     (the reason the Cockpit grays its price cells). ``reason`` = the flags' labels.
@@ -24870,24 +23848,6 @@ export interface components {
             accession?: string | null;
             /** Url */
             url?: string | null;
-        };
-        /**
-         * SavedRunSummary
-         * @description One saved draft-run artifact's summary for the run-loader picker (the cheap label fields — never the
-         *     draft itself; the detail endpoint returns the inner ``ChainDraftOut``). RUN metadata only: no score, no
-         *     number (#3). ``run_id`` is the artifact's filename stem (the detail-endpoint path segment).
-         */
-        SavedRunSummary: {
-            /** Run Id */
-            run_id: string;
-            /** Written At */
-            written_at?: string | null;
-            /** Job Id */
-            job_id?: string | null;
-            /** Placement Count */
-            placement_count: number;
-            /** Segment Count */
-            segment_count: number;
         };
         /**
          * ScoreboardCellOut
@@ -25567,30 +24527,6 @@ export interface components {
             price_feed_limitation?: string | null;
         };
         /**
-         * SecurityCandidate
-         * @description A master row offered for the operator to pick (ticker + CIK shown so a homonym is disambiguated).
-         *
-         *     ``kind`` labels a line when the name's exact matches are all lines of ONE company (``workbench.pick_list``):
-         *     ``common``, ``share_class``, ``other`` (the data can't tell: a Nasdaq-style class, a tracking stock, a foreign
-         *     ordinary), ``preferred``, ``unit``, ``warrant`` or ``right``, read from the SEC ticker form. ``None`` = not a
-         *     one-company pick (no label). Display only: it orders and labels, never picks (INVARIANT #10 / #11).
-         */
-        SecurityCandidate: {
-            /**
-             * Security Id
-             * Format: uuid
-             */
-            security_id: string;
-            /** Ticker */
-            ticker: string;
-            /** Name */
-            name?: string | null;
-            /** Cik */
-            cik?: string | null;
-            /** Kind */
-            kind?: ("common" | "share_class" | "other" | "preferred" | "unit" | "warrant" | "right") | null;
-        };
-        /**
          * SecurityMatchOut
          * @description A security-master match for the Workbench's add-a-name typeahead (Slice 4b) AND the surface-ETF
          *     resolve receipt (ETF Sleeve, Slice 1). The operator picks the exact row; its ``security_id`` is then
@@ -25626,28 +24562,6 @@ export interface components {
             label: string;
             /** Descriptor */
             descriptor?: string | null;
-        };
-        /**
-         * SegmentIn
-         * @description A value-chain link as a REQUEST sends it: ``Segment`` with the request limits (a 200-character label, a
-         *     2,000-character descriptor). Stored links are read as ``Segment``, which carries none (security hardening PR 3).
-         */
-        SegmentIn: {
-            /** Label */
-            label: string;
-            /** Descriptor */
-            descriptor?: string | null;
-        };
-        /**
-         * SetBusinessTypeRequest
-         * @description Body for ``POST /workbench/securities/{security_id}/business-type`` — the operator's per-security
-         *     business-type RE-TAG (Business-Type M1). ``business_type`` is the leaf to tag, or ``null`` to CLEAR the
-         *     re-tag (the visible revert back to the maps-derived classification — reversibility, WB #1). Identity
-         *     metadata, never a fact (#3); the server stores it ONLY when it differs from the derived leaf (0033
-         *     store-on-diff) and stamps ``operator:retag`` as the basis.
-         */
-        SetBusinessTypeRequest: {
-            business_type?: components["schemas"]["BusinessType"] | null;
         };
         /**
          * ShareAuditCountsOut
@@ -26456,17 +25370,6 @@ export interface components {
              */
             rows_set_aside: number;
         };
-        /**
-         * TermEdit
-         * @description One operator-edited term in the manual save (``PUT .../terms/edit``). The operator owns ``term`` +
-         *     ``tier``; ``authored_by`` is NOT in the body — the server stamps it by diffing against the stored set (a
-         *     naive client must not be able to mark a term ``operator_edited`` and freeze it against regenerate).
-         */
-        TermEdit: {
-            /** Term */
-            term: string;
-            tier: components["schemas"]["TermTier"];
-        };
         /** TermProbeItemOut */
         TermProbeItemOut: {
             /** Term */
@@ -26502,25 +25405,6 @@ export interface components {
             sample_tickers?: string[];
             /** Error */
             error?: string | null;
-        };
-        /**
-         * TermRunOut
-         * @description What a term run (``POST .../terms``) did with the model-drafted terms; response-only, never stored.
-         *
-         *     ``redrafted`` = the model answered and the drafted tier was re-rolled. Otherwise ``kept`` prior drafted
-         *     terms were carried over unchanged and ``reason`` says why nothing was drafted (``model_unavailable`` or
-         *     ``blank_narrative``), so a failed re-roll is visible instead of a shorter set (#9).
-         */
-        TermRunOut: {
-            /** Redrafted */
-            redrafted: boolean;
-            /**
-             * Kept
-             * @default 0
-             */
-            kept: number;
-            /** Reason */
-            reason?: ("model_unavailable" | "blank_narrative") | null;
         };
         /**
          * TermSetEntry
@@ -26632,7 +25516,6 @@ export interface components {
              * @default []
              */
             catalyst_counting: components["schemas"]["CatalystCountingOut"][];
-            term_run?: components["schemas"]["TermRunOut"] | null;
         };
         /**
          * ThesisEntry
@@ -27445,22 +26328,6 @@ export interface components {
          */
         Tier: "auto" | "flag" | "human";
         /**
-         * TierRecommendation
-         * @description An advisory tier recommendation for ONE term (INVARIANT #10 — the LLM recommends, the operator decides).
-         *     DISPLAY-ONLY: it is the response of ``POST .../recommend-tiers``, never persisted, never mutating
-         *     ``authored_by``. The operator confirms it via the EXISTING tier toggle (``PUT .../terms/edit``), where
-         *     ``stamp_edited_term_set`` stamps ``operator_edited``. Deliberately a SEPARATE wire type — it never rides on
-         *     ``ThesisDetail.term_set``, so a produce/edit round-trip can't persist it (the ``matched_terms`` precedent).
-         *     Carries NO number (#3): a tier label + a one-line reason.
-         */
-        TierRecommendation: {
-            /** Term */
-            term: string;
-            recommended_tier: components["schemas"]["TermTier"];
-            /** Reason */
-            reason: string;
-        };
-        /**
          * TokenCreateIn
          * @description A name for a new access token (trimmed, 1 to 60 characters), e.g. the machine or client it is for.
          */
@@ -27878,50 +26745,6 @@ export interface components {
             from_value?: string | null;
             /** To Value */
             to_value?: string | null;
-        };
-        /**
-         * TriageSessionEnvelope
-         * @description A stored session: the opaque ``state`` plus the thin envelope the store types (thesis + version +
-         *     server-stamped ``updated_at``). Returned by PUT and nested in GET when a session exists.
-         */
-        TriageSessionEnvelope: {
-            /**
-             * Thesis Id
-             * Format: uuid
-             */
-            thesis_id: string;
-            /** Schema Version */
-            schema_version: number;
-            /** Updated At */
-            updated_at: string;
-            /** State */
-            state: {
-                [key: string]: unknown;
-            };
-        };
-        /**
-         * TriageSessionGet
-         * @description The restore body. ``session`` is the envelope when one exists, or ``null`` for GENUINELY-ABSENT (no prune
-         *     saved yet → the FE seeds fresh). A load FAILURE is a non-2xx, never ``session: null`` — so the FE never
-         *     mistakes a transient error for "no session" and silently discards a real prune.
-         */
-        TriageSessionGet: {
-            session?: components["schemas"]["TriageSessionEnvelope"] | null;
-        };
-        /**
-         * TriageSessionPut
-         * @description The autosave body: the FE's ENTIRE editor working state serialized to one opaque JSON blob. ``state`` is
-         *     ``dict`` — the backend NEVER interprets it (the FE owns and shapes it); ``schema_version`` is the FE's, so a
-         *     future breaking shape change is decidable on restore. A session is NOT a fact: this write persists zero spine
-         *     rows (``test_session_put_writes_no_spine_rows``).
-         */
-        TriageSessionPut: {
-            /** Schema Version */
-            schema_version: number;
-            /** State */
-            state: {
-                [key: string]: unknown;
-            };
         };
         /**
          * TriggerLogCountsOut
@@ -29872,75 +28695,6 @@ export interface operations {
             };
         };
     };
-    resolve_etf_workbench_securities_resolve_etf_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ResolveEtfRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecurityMatchOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    etf_holdings_workbench_securities__security_id__etf_holdings_get: {
-        parameters: {
-            query?: {
-                /** @description overlap the holdings against THIS thesis's basket (held vs available); holdings-only when absent (every match lands 'available') */
-                thesis_id?: string | null;
-                /** @description no-lookahead (#1): use the latest N-PORT FILED on or before this date; absent = the latest on file. The response labels the holdings' report-period vintage. */
-                asof?: string | null;
-            };
-            header?: never;
-            path: {
-                security_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EtfHoldingsOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     extract_scoring_facts_workbench_securities__security_id__extract_get: {
         parameters: {
             query?: {
@@ -29975,72 +28729,6 @@ export interface operations {
             };
         };
     };
-    ingest_security_prices_workbench_securities__security_id__ingest_prices_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                security_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PriceIngestOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    set_business_type_workbench_securities__security_id__business_type_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                security_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SetBusinessTypeRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BusinessTypeOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     explain_flag_candidate_workbench_facts_explain_post: {
         parameters: {
             query?: never;
@@ -30061,39 +28749,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FlagExplanationOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    promote_workbench_theses_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PromoteThesisRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PromoteOut"];
                 };
             };
             /** @description Validation Error */
@@ -30158,332 +28813,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["IngestJobStatusOut"];
                 };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    produce_terms_workbench_theses__thesis_id__terms_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                thesis_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["ProduceTermsRequest"] | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ThesisDetail"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    edit_terms_workbench_theses__thesis_id__terms_edit_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                thesis_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["EditTermsRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ThesisDetail"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    recommend_tiers_endpoint_workbench_theses__thesis_id__recommend_tiers_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                thesis_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TierRecommendation"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    start_draft_chain_workbench_theses__thesis_id__draft_chain_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                thesis_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["DraftChainIn"] | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DraftJobRef"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_draft_chain_job_workbench_theses__thesis_id__draft_chain_jobs__job_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                job_id: string;
-                thesis_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DraftJobStatus"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_saved_runs_workbench_theses__thesis_id__runs_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                thesis_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SavedRunSummary"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_saved_run_workbench_theses__thesis_id__runs__run_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                run_id: string;
-                thesis_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChainDraftOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_triage_session_workbench_theses__thesis_id__triage_session_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                thesis_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TriageSessionGet"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    put_triage_session_workbench_theses__thesis_id__triage_session_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                thesis_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TriageSessionPut"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TriageSessionEnvelope"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_triage_session_workbench_theses__thesis_id__triage_session_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                thesis_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Validation Error */
             422: {

@@ -49,7 +49,7 @@ class Segment(DomainModel):
 # a fund is a member whose master row is ``instrument_kind='etf'``). A fund is a theme-level instrument, not a
 # company in the chain, so its price never votes as a member would. A later rule may READ the ETFs link as a
 # theme-level signal; that will be its own rule, never this link un-silenced.
-# Defined ONCE here; the promote route, the hydrate mapper, the draft reconciler and the validator below all
+# Defined ONCE here; the hydrate mapper, the Build Studio and radar writers and the validator below all
 # read these, so the spelling and the descriptors cannot drift. NAMING GUARD: never call any of them "watch" —
 # ``CallCard.watch_members`` means the confirmation-only members of a call, an unrelated thing.
 CONTEXT_LABEL = "Context"

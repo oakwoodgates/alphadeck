@@ -2,9 +2,9 @@
 filings, one card's matching launches as of a night, and the reversible add-to-ETFs pair.
 
 Every GET derives on read from stored facts: no SEC request, no LLM, no ``calls/`` import. Attach
-and detach are the user's reversible click (invariant 10) through the Workbench's promote
-validation, so a fund lands only in the silent ETFs link. Only a steward's attach may create a
-security master row.
+and detach are the user's reversible click (invariant 10) under the fixed-link rules
+(``fund_conflicts``), so a fund lands only in the silent ETFs link. Only a steward's attach may
+create a security master row.
 """
 
 from __future__ import annotations
@@ -19,7 +19,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app import workspace_caps
 from app.auth import CurrentUser, require_user
 from app.deps import get_conn, get_thesis_or_404, get_workspace
-from app.routers.workbench import _fund_ids, resolve_etf, start_member_load
+from app.errors import fail
+from app.routers.workbench import start_member_load
 from app.schemas_api import (
     FundAttachOut,
     FundAttachRequest,
@@ -32,7 +33,6 @@ from app.schemas_api import (
     FundStageOut,
     FundTapeCountsOut,
     RadarFundsOut,
-    ResolveEtfRequest,
     SecurityMatchOut,
 )
 from domain.enums import Authorship, InstrumentKind
@@ -53,6 +53,63 @@ from repositories import thesis_repo
 from securities import master
 
 router = APIRouter(tags=["radar"])
+
+# The fixed sentence a steward's attach answers when the fund lookup fails (docs/SECURITY.md §Errors).
+ETF_RESOLVE_FAILED = "The fund could not be looked up. Try again."
+
+
+def _resolve_fund(conn: psycopg.Connection, ticker: str, user: CurrentUser) -> SecurityMatchOut:
+    """The steward's lookup-or-create of a fund's master row, marked ``instrument_kind='etf'``.
+
+    A ticker already in the master is re-marked in place; one absent from SEC is created with ``cik=None``,
+    named by OpenFIGI. Writes the shared master only, never a fact (invariant 3). A plain user is refused
+    (403) before anything is read; a lookup failure answers 502 with ``ETF_RESOLVE_FAILED``.
+    """
+    if not user.is_super_admin:
+        raise HTTPException(status_code=403, detail="Only the steward may add to the company list.")
+    existing_id = master.ids_for_tickers(conn, [ticker], tenant_id=DATA_TENANT_ID).get(ticker)
+    # End the read before calling out: only reads ran on this transaction, so the rollback loses nothing.
+    conn.rollback()
+    try:
+        if existing_id is not None:
+            master.mark_instrument_kind(
+                conn, existing_id, InstrumentKind.ETF, tenant_id=DATA_TENANT_ID
+            )
+            sec = master.get(conn, existing_id, tenant_id=DATA_TENANT_ID)
+        else:
+            sec = master.resolve(
+                conn,
+                ticker,
+                tenant_id=DATA_TENANT_ID,
+                instrument_kind=InstrumentKind.ETF,
+                allow_live=True,
+                end_read_before_fetch=True,
+            )
+        conn.commit()
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001 — OpenFIGI/SEC unreachable -> a clear 502, never a 500
+        conn.rollback()
+        raise fail(502, ETF_RESOLVE_FAILED, exc, user=user) from exc
+    if sec is None:  # defensive: the re-mark re-reads the row it just stamped
+        raise HTTPException(status_code=404, detail="security not found after resolve")
+    return SecurityMatchOut(
+        security_id=sec.id,
+        ticker=sec.ticker,
+        name=sec.name,
+        cik=sec.cik,
+        instrument_kind=sec.instrument_kind,
+    )
+
+
+def _fund_ids(conn: psycopg.Connection, thesis: Thesis) -> set[UUID]:
+    """The basket's ``security_id``s whose master row is a fund (``instrument_kind='etf'``), one batch read."""
+    ids = {m.security_id for m in thesis.basket if m.security_id is not None}
+    return {
+        sid
+        for sid, sec in master.get_many(conn, ids, tenant_id=DATA_TENANT_ID).items()
+        if sec.instrument_kind == InstrumentKind.ETF
+    }
 
 
 def _stage_out(st: fund_stage.FundStage) -> FundStageOut:
@@ -454,15 +511,14 @@ def fund_attach(
     """Add a fund to a card's ETFs link — the operator's click (#10). For a plain user the symbol must already
     be a fund in the shared company list (a master row with ``instrument_kind='etf'``): anything else (an
     unknown symbol, or a row that is not a fund) answers 404 with a fixed message and writes nothing, because
-    the security master is shared data only the steward adds to or alters. A steward's attach keeps the
-    lookup-or-create of ``POST /workbench/securities/resolve-etf`` (``instrument_kind='etf'``). The symbol must
-    be 1 to 12 letters, digits, dots or hyphens, starting with a letter or digit (422 otherwise). The member is
-    built like the Workbench's "Surface an ETF" does (role "ETF sleeve", segment ETFs, a model draft, signed
-    off, no conviction) and the card is re-written whole from the stored copy, so nothing it carries (context
-    roles, catalysts, kill criteria...) is wiped. The write goes through the promote's own rules
-    (``silent_conflicts`` / ``fund_conflicts``), so a fund can never land outside ETFs. Idempotent: already in
-    ETFs returns ``already`` and writes nothing, and starts nothing. A fund it ADDS has its data load started
-    after the commit exactly as a promote's new name does (``start_member_load``, V2 W7b): the fast-lane job
+    the security master is shared data only the steward adds to or alters. A steward's attach looks the symbol
+    up or creates it, marked ``instrument_kind='etf'``. The symbol must be 1 to 12 letters, digits, dots or
+    hyphens, starting with a letter or digit (422 otherwise). The member is built with role "ETF sleeve", segment
+    ETFs, a model draft, signed off and no conviction, and the card is re-written whole from the stored copy, so
+    nothing it carries (context roles, catalysts, kill criteria...) is wiped. The write goes through the card's
+    fixed-link rules (``silent_conflicts`` / ``fund_conflicts``), so a fund can never land outside ETFs.
+    Idempotent: already in ETFs returns ``already`` and writes nothing, and starts nothing. A fund it ADDS has its
+    data load started after the commit like any new name (``start_member_load``, V2 W7b): the fast-lane job
     (``ingest``) or the onboarding queue (``onboarding``), bounded by the global ingest cap and, for a plain user,
     one unit of today's ``price_pull`` allowance. The screen pulls no prices itself. Reversible via detach (#1).
     A fund that would raise the distinct companies on the workspace's live cards past its cap answers 409 with a
@@ -472,8 +528,8 @@ def fund_attach(
     if thesis is None:
         raise HTTPException(status_code=404, detail="thesis not found")
     if user.is_super_admin:
-        # the steward may add to the shared master: the Workbench's own lookup-or-create
-        sec = resolve_etf(ResolveEtfRequest(ticker=req.symbol), conn)
+        # the steward may add to the shared master: the lookup-or-create
+        sec = _resolve_fund(conn, req.symbol, user)
     else:
         sec = _listed_fund(conn, req.symbol)
     if any(m.security_id == sec.security_id and m.segment == ETFS_LABEL for m in thesis.basket):

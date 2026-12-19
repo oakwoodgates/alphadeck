@@ -12,13 +12,13 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-17",
-    fingerprint: "bcd987159659fcaf",
+    date: "2026-12-18",
+    fingerprint: "2242c08808636dd4",
     files: {
       "backend/app/routers/admin.py": "b0c6a171aaa2",
       "backend/app/routers/admin_price_feed.py": "284fa3452f6a",
       "backend/app/routers/admin_splits.py": "4cac06e3cfdf",
-      "backend/app/routers/workbench.py": "a8e5abd1647f",
+      "backend/app/routers/workbench.py": "30ab22b69505",
       "backend/db/bitemporal.py": "db8d7726283c",
       "backend/db/public_clock.py": "22085a0e1daf",
       "backend/domain/data_flags.py": "e9b0c5c28194",
@@ -92,7 +92,7 @@ window.FLOWCHART_DATA = {
     outputs: [
       "`fact_price_eod` (DATA, append-only versions), `price_bar_fill` (each filled bar's provenance), `price_restatement_hold` (a held revert, operational).",
       "`security_split`, the split list (DATA, append-only versions): what the price leg, the history views, the split-night hold and the market cap scale by.",
-      "Run artifact blocks and Admin readouts: missing closes, the Massive.com cross-check, split-basis defects, unlisted split jumps, stopped tapes; Cockpit data flags on read."
+      "Run artifact blocks and Admin readouts: missing closes, split-basis defects, unlisted split jumps, stopped tapes; the Massive.com cross-check on `GET /admin/status` only; Cockpit data flags on read."
     ]
   },
   stats: [
@@ -102,7 +102,7 @@ window.FLOWCHART_DATA = {
     { label: "Scale", value: "Every bar on the split list's scale; only `confirmed` splits and `announced` ones whose first session arrived apply" }
   ],
   stages: [
-    { id: "S1", shortLabel: "1. Triggers", label: "1. What starts a pull", sub: "pipeline/daily.py · pipeline/onboarding.py · app/routers/workbench.py · pipeline/ingest_benchmarks.py", x: 56, y: 20, w: 1428, h: 170 },
+    { id: "S1", shortLabel: "1. Triggers", label: "1. What starts a pull", sub: "pipeline/daily.py · pipeline/onboarding.py · app/routers/workbench.py (`start_member_load`) · pipeline/ingest_benchmarks.py", x: 56, y: 20, w: 1428, h: 170 },
     { id: "S2", shortLabel: "2. Split list", label: "2. The split list, before the price leg", sub: "pipeline/detect_splits.py · domain/splits.py · pipeline/split_history.py · app/routers/admin_splits.py", x: 56, y: 240, w: 1428, h: 330 },
     { id: "S3", shortLabel: "3. Fetch & settle", label: "3. Symbol, fetch and the settle guard", sub: "ingest/prices/source.py · eod_loader.py · settle.py · resolve_symbol.py", x: 56, y: 610, w: 1428, h: 300 },
     { id: "S4", shortLabel: "4. Fill, scale, write", label: "4. Fill, scale, restate and append", sub: "ingest/prices/ingest_security.py · gap_fill.py · split_normalize.py · restatement.py · split_guard.py", x: 56, y: 960, w: 1428, h: 440 },
@@ -131,21 +131,21 @@ window.FLOWCHART_DATA = {
         "`SplitDetector.start`, `fetch_grouped` and `build_gap_source` are each fail-open: off, not served yet, uncached or failed is a status on the artifact, never a failed pass.",
         "Per company (`_ingest_one`): Form 4, 8-K, 13D/G and the filing index commit first; split detection runs in its own transaction after the 8-K leg, so a split filed today is on the list before this company's price leg; then the price leg (`run_daily` passes `force_refresh=True`).",
         "The fetch-ahead (`pipeline/fetch_ahead.py`) may pull a company's Yahoo bars on a worker thread before the serial writer reaches it; workers never touch the database.",
-        "A `--no-live` pass reads only the caches: an uncached series raises `CacheMiss` and is that name's price-leg error; the benchmark leg is skipped."
+        "A `--no-live` pass reads only the caches: an uncached series raises `CacheMiss` and is that name's price-leg error; the benchmark leg is skipped.",
+        "When: the cron sidecar fires at `RUN_AT` (`ALPHADECK_CRON_AT`, 22:30 market time by default), after the settle time. Only an Admin Run daily or a by-hand `pipeline.daily` can run before 18:00, and then today's bar is withheld (`WITHHELD`)."
       ],
       invariants: ["#1 No lookahead", "#3 Deterministic triggers", "#9 Recall is sacred"],
       code: ["backend/pipeline/daily.py::_run_daily_pass_locked", "backend/pipeline/daily.py::build_gap_source", "backend/pipeline/ingest_thesis.py::_ingest_one", "backend/pipeline/tape_crosscheck.py::fetch_grouped"]
     },
     {
       id: "T_STEW", stage: "S1", kind: "trigger", x: 796, y: 80, w: 300, h: 88,
-      kicker: "RUN TRIGGER · BY HAND", title: "Steward Pull and Repair CLIs", sub: "Workbench ingest-prices · Admin · operator CLIs",
-      summary: "The steward's price pull route (`POST /workbench/securities/{id}/ingest-prices`, one name a request, cache-first; no screen calls it since the Workbench was retired), the Admin Splits and Price feed repairs actions, and the operator's repair and backfill CLIs. None of them runs on its own.",
+      kicker: "RUN TRIGGER · BY HAND", title: "Steward Actions and Repair CLIs", sub: "Admin · operator CLIs",
+      summary: "The Admin Splits and Price feed repairs actions, and the operator's repair and backfill CLIs. None of them runs on its own.",
       details: [
-        "`POST /workbench/securities/{security_id}/ingest-prices` (steward only): an OTC name with no price symbol is resolved first, and an AUTO proposal is written to the shared master (basis `resolver:auto ...`, fail-open). The bars are fetched before the company lock is taken; the shared price leg then runs with no gap source. An unreachable vendor answers 502; a held company 409.",
         "CLIs, dry run by default: `pipeline.fill_price_gaps` (the gap-fill rule for holes older than the nightly window, `--since`), `pipeline.repair_split_basis` (put a split company's stored history on the list's scale; `--revoke STAMP` puts it back), `pipeline.repair_benchmark_bars` (re-pull named dates), `pipeline.backfill_splits`, `pipeline.split_history`, `pipeline.detect_splits` and `pipeline.resolve_price_symbols`."
       ],
       invariants: ["#10 Model recommends; person decides", "WB#1 Reversibility"],
-      code: ["backend/app/routers/workbench.py::ingest_security_prices", "backend/pipeline/fill_price_gaps.py::main", "backend/pipeline/repair_split_basis.py::main", "backend/pipeline/repair_benchmark_bars.py::main", "backend/pipeline/resolve_price_symbols.py::main"]
+      code: ["backend/pipeline/fill_price_gaps.py::main", "backend/pipeline/repair_split_basis.py::main", "backend/pipeline/repair_benchmark_bars.py::main", "backend/pipeline/resolve_price_symbols.py::main"]
     },
     {
       id: "T_BENCH", stage: "S1", kind: "trigger", x: 1152, y: 80, w: 300, h: 88,
@@ -252,7 +252,7 @@ window.FLOWCHART_DATA = {
       summary: "The leg asks the vendor for `price_symbol or ticker`; the bars land under the same `security_id` either way. It reads the split list and applies the splits in force on the pass's market day.",
       details: [
         "`price_symbol` is stored only when it differs from the ticker, with a basis naming who set it: `resolver:auto ...` (the OTC resolver), `system:rename-pin`, `system:auto-adopt`, or the steward's Adopt or Set.",
-        "The OTC resolver (`resolve_price_symbol`) searches Yahoo by ticker, then the full name, then shorter names; every result passes the same strict US-equity name gate, and each candidate's history depth is probed. It never writes: the Workbench pull writes an AUTO, `pipeline.resolve_price_symbols` adopts AUTOs and lists FLAGs for the operator. The nightly never resolves.",
+        "The OTC resolver (`resolve_price_symbol`) searches Yahoo by ticker, then the full name, then shorter names; every result passes the same strict US-equity name gate, and each candidate's history depth is probed. It never writes: `pipeline.resolve_price_symbols` adopts AUTOs and lists FLAGs for the operator. The nightly never resolves.",
         "A security with no ticker returns an empty receipt (next node)."
       ],
       invariants: ["#9 Recall is sacred", "#11 Exact allowlist"],
@@ -261,7 +261,7 @@ window.FLOWCHART_DATA = {
     {
       id: "FETCH", stage: "S3", kind: "external", x: 440, y: 670, w: 300, h: 88,
       kicker: "VENDOR · CACHE-FIRST", title: "Yahoo Chart Pull", sub: "eod_loader.fetch_eod · 2y range · data/price_cache",
-      summary: "The live bar source is Yahoo's chart API (free, no key). The pull is cache-first: the nightly and the onboarding job force a re-pull; the Workbench pull and the fast lane read a cached series when one exists.",
+      summary: "The live bar source is Yahoo's chart API (free, no key). The pull is cache-first: the nightly and the onboarding job force a re-pull; the fast lane reads a cached series when one exists.",
       details: [
         "`YahooPriceSource` reads `DEFAULT_RANGE` = 2y. The cache file is `<SYMBOL>.yahoo.json`, written atomically; its name does not carry the range.",
         "Every request passes the process-wide Yahoo gate (`yahoo_limiter`, `yahoo_rate_per_sec`); a 429 or 5xx backs off with jitter, and a 429 pauses every puller.",
@@ -296,7 +296,7 @@ window.FLOWCHART_DATA = {
     {
       id: "NOTICKER", stage: "S3", kind: "skip", x: 84, y: 800, w: 300, h: 88,
       kicker: "NOTHING TO PULL", title: "No Ticker", sub: "BarsResult(0, 0)",
-      summary: "A security with no listed ticker returns an empty receipt with no request and no error; the Workbench pull answers 422 for it.",
+      summary: "A security with no listed ticker returns an empty receipt with no request and no error.",
       details: [
         "With no stored bar its tape edge stays empty, so the stopped-tape monitor reads it as never priced and lists it on Admin."
       ],
@@ -318,7 +318,7 @@ window.FLOWCHART_DATA = {
     {
       id: "VFAIL", stage: "S3", kind: "skip", x: 796, y: 800, w: 300, h: 88,
       kicker: "LEG ERROR · NOTHING WRITTEN", title: "Price Leg Error", sub: "leg_errors · price_not_found · edge kept",
-      summary: "The error rides the name's result and the run artifact; a newly failing name and leg pages once. The tape edge is read after and outside the failed leg, so the stopped-tape monitor still sees where the stored tape ends.",
+      summary: "The error rides the name's result and the run artifact; a newly failing name and leg pages once (the first night), and a name already failing is a quiet count. The tape edge is read after and outside the failed leg, so the stopped-tape monitor still sees where the stored tape ends.",
       details: [
         "A 404 sets `price_not_found`, a fact the stopped-tape monitor judges: excused quietly for a closed or acknowledged name, loud otherwise. The fetch still runs every night, so a symbol the vendor serves again clears itself."
       ],
@@ -340,8 +340,9 @@ window.FLOWCHART_DATA = {
       kicker: "DECISION · A HOLE", title: "A Session Left Without a Close?", sub: "gap_fill.GapSource.plan · nightly and fill_price_gaps",
       summary: "Candidates: settled sessions after the tape's first bar with no vendor bar and no stored bar. Default scope `split` fills one only within 20 sessions of the newest in-force split's first session, or when the vendor has served nothing since that session.",
       details: [
-        "Refused with a reason: before the newest split's first session (`before_split`), on or after a pending split's (`pending_split`), no split in force (`no_split`), past the window while the vendor serves again (`outside_window`), Massive.com has no bar or zero volume (`no_trade`), not read (`not_read`). The nightly keeps no record of a refusal; only `pipeline.fill_price_gaps` (dry run by default) lists them. The hole itself shows as a missing close and, when Massive.com traded that session on its own night, a cross-check `vendor_gap`.",
-        "Scope `all` fills any such session; `off` or no `MASSIVE_API_KEY` means no fill. The Workbench pull, the fast lane and the onboarding job pass no gap source."
+        "Refused with a reason: before the newest split's first session (`before_split`), on or after a pending split's (`pending_split`), no split in force (`no_split`), past the window while the vendor serves again (`outside_window`), Massive.com has no bar or zero volume (`no_trade`), not read (`not_read`). The nightly keeps no record of a refusal; only `pipeline.fill_price_gaps` (dry run by default) lists them. The hole itself shows as a missing close if it was caught on its own session's night (`MON`), and, when Massive.com traded that session that night, a cross-check `vendor_gap`.",
+        "Yahoo's own re-pull also fills a hole: the nightly re-pulls the series, and a bar Yahoo later serves for a session the store lacks is appended as new information, not a restatement.",
+        "Scope `all` fills any such session; `off` or no `MASSIVE_API_KEY` means no fill. The fast lane and the onboarding job pass no gap source."
       ],
       invariants: ["#9 Recall is sacred", "#6 Explainability"],
       code: ["backend/ingest/prices/gap_fill.py::wanted", "backend/ingest/prices/gap_fill.py::plan_fill", "backend/ingest/prices/gap_fill.py::default_gap_source"]
@@ -434,7 +435,7 @@ window.FLOWCHART_DATA = {
     {
       id: "STALE", stage: "S5", kind: "event", x: 84, y: 1510, w: 300, h: 88,
       kicker: "MONITOR · SEE FORM 25 CHART", title: "Stopped Tape Classified", sub: "pipeline/tape_health.py · tape edge",
-      summary: "The tape edge (`MAX(d)`) feeds the stopped-tape monitor: a tape silent for `tape_stale_days` (5 calendar days) is classified closed, renamed, never priced or a plain gap. Closed and acknowledged rows are quiet; the rest page once when newly stale and list on Price feed repairs.",
+      summary: "The tape edge (`MAX(d)`) feeds the stopped-tape monitor: a tape silent for `tape_stale_days` (5 calendar days) is classified closed, renamed, never priced or a plain gap. Closed and acknowledged rows are quiet; the rest page once when newly stale and list on Price feed repairs. That page is separate from the leg error's first-night page (`VFAIL`), so a name that 404s every night pages on night 1 and again when its tape turns stale.",
       details: [
         "The full classification is the Form 25 / 15 chart."
       ],
@@ -446,7 +447,7 @@ window.FLOWCHART_DATA = {
       kicker: "MONITORS · READ ONLY", title: "Nightly Price Monitors", sub: "after the loop · fail-open · never a call input",
       summary: "Four monitors read what tonight's legs stored; none writes a bar. Missing closes, the Massive.com cross-check, the split-basis scan and unlisted split-shaped jumps.",
       details: [
-        "Missing closes (`run_missing_closes`): every live basket company with no close for tonight's session, judged only when a benchmark has a bar for it. Quiet count nightly; loud on Admin once still missing after a later session's pass; never paged. Stale, onboarding and tape-less companies are left out.",
+        "Missing closes (`run_missing_closes`): every live basket company with no close for tonight's session, judged only when a benchmark has a bar for it. Quiet count nightly; loud on Admin once still missing after a later session's pass; never paged. Stale, onboarding and tape-less companies are left out. Only tonight's session is judged for a new entry: an entry is carried forward until the bar arrives, the tape reads stale or the name leaves the basket, and a hole not caught on its own night never enters the list. A name whose leg failed (a 404 included) is listed with reason `fetch_error`.",
         "Cross-check (`run_tape_crosscheck`): tonight's stored close against Massive.com's raw grouped day: `disagree` (log ratio past `tape_crosscheck_tolerance`), `vendor_gap` (Massive.com traded, nothing stored), `no_trade`, `unmapped`. A stale price row whose symbol traded tonight is a vendor gap, not a rename.",
         "Split basis (`run_split_scan`): a stored tape mixing two split bases (an island, a cliff, a flap); flag only; a new defect is named on the run's health lines.",
         "Jumps (`run_jump_scan`): a split-shaped step the split-night hold released after 3 sessions with no split listed near it goes to Admin Splits and one quiet line, never a page."
@@ -457,9 +458,10 @@ window.FLOWCHART_DATA = {
     {
       id: "ADMIN", stage: "S5", kind: "ui", x: 796, y: 1510, w: 300, h: 88,
       kicker: "STEWARD READOUTS", title: "Admin Shows the Night", sub: "GET /admin/status · GET /admin/splits",
-      summary: "Feed freshness and Price feed repairs (stopped tapes), missing closes beside the cross-check, the split-basis panel, and the Splits panel with its needs-review count, jumps and unplaced filings.",
+      summary: "Feed freshness and Price feed repairs (stopped tapes), missing closes, the split-basis panel, and the Splits panel with its needs-review count, jumps and unplaced filings.",
       details: [
         "Fills, held reverts, first-night stamps and refused pre-split writes ride the run artifact and the pass's printed summary; no Admin panel reads them.",
+        "The Massive.com cross-check is served on `GET /admin/status` (`missing_closes.crosscheck`, and `massive_traded` on a stale row) and printed in the pass's log; no Admin panel renders it.",
         "A name whose leg newly fails (a 404 included) is named on that night's run row in `GET /admin/status`; a name already failing is a quiet count."
       ],
       invariants: ["#6 Explainability", "WB#3 Honest loudness"],
@@ -535,7 +537,6 @@ window.FLOWCHART_DATA = {
     { id: "e_NIGHT_SREF", from: "T_NIGHT", to: "SREF", label: "one request", labelPos: [548,236], pts: [[590,168],[590,300]] },
     { id: "e_NIGHT_SSEC", from: "T_NIGHT", to: "SSEC", label: "per company", labelPos: [790,214], pts: [[680,168],[680,214],[900,214],[900,300]] },
     { id: "e_STEW_SSTEW", from: "T_STEW", to: "SSTEW", label: "Admin Splits", labelPos: [1220,200], pts: [[1060,168],[1060,200],[1200,200],[1200,440]] },
-    { id: "e_STEW_SYM", from: "T_STEW", to: "SYM", dashed: true, label: "Workbench pull", labelPos: [880,596], pts: [[1060,168],[1060,200],[1460,200],[1460,596],[330,596],[330,670]] },
     { id: "e_BENCH_SETTLE", from: "T_BENCH", to: "SETTLE", dashed: true, label: "own Yahoo pull, 5y", labelPos: [1400,250], pts: [[1452,124],[1476,124],[1476,690],[1452,690]] },
 
     // Stage 2
@@ -603,7 +604,7 @@ window.FLOWCHART_DATA = {
       name: "A Reverse Split Is Announced Tonight",
       tone: "warn",
       dot: "amber",
-      summary: "Tonight an 8-K states a 1-for-20 with its first session next week, and Massive.com lists the same. They agree exactly, so the split lands as `announced` and rescales nothing yet. On its first session it is in force: the store has no bar after it and reads raw, so the first night rescales the whole pre-split history at one stamp if the guard passes (else refused and named). Until a source confirms a step the split-night hold covers detectors for 3 sessions.",
+      summary: "Tonight an 8-K states a 1-for-20 with its first session next week, and Massive.com lists the same. They agree exactly, so the split lands as `announced` and rescales nothing yet. On its first session it is in force: the store has no bar on or after it and reads raw, so the first night rescales the whole pre-split history at one stamp if the guard passes (else refused and named). A price step before its first session, while it is still `announced`, is not covered, so the split-night hold holds detectors for 3 sessions.",
       steps: ["T_NIGHT","SSEC","SREF","SDEC","SLIST","SYM","FETCH","DVEND","SETTLE","DGAP","NORM","FIRSTN","DGUARD","STORE","PUBCLK","PIT","VIEW","HANDOFF"],
       edges: ["e_NIGHT_SSEC","e_NIGHT_SREF","e_SSEC_SDEC","e_SREF_SDEC","e_SDEC_SLIST","e_SLIST_SYM","e_SYM_FETCH","e_FETCH_DVEND","e_DVEND_SETTLE","e_SETTLE_DGAP","e_DGAP_NORM","e_NORM_FIRSTN","e_FIRSTN_DGUARD","e_DGUARD_STORE","e_STORE_PUB","e_PUB_PIT","e_PIT_VIEW","e_VIEW_HAND"]
     },
@@ -612,7 +613,7 @@ window.FLOWCHART_DATA = {
       name: "Only One Source Lists a Split",
       tone: "drop",
       dot: "red",
-      summary: "Massive.com lists a split and no filing in its window states it (or the dates disagree). The tape cannot settle it, so it goes on the list as `needs_review`: the loud list on Admin Splits and a `split_needs_review` flag, applied to no bar. The steward confirms with one source's values (or rejects); that version is the list's from the next price leg on.",
+      summary: "Massive.com lists a split and no filing in its window states it (or the dates disagree). Unless the stored tape settles it (`SDEC`: a reverse split of x1.8 or more, nothing that could disagree, and the first session's bar stepping by the ratio on volume moving the other way), it goes on the list as `needs_review`: the loud list on Admin Splits and a `split_needs_review` flag, applied to no bar. The steward confirms with one source's values (or rejects); that version is the list's from the next price leg on.",
       steps: ["T_NIGHT","SREF","SDEC","SREV","SSTEW","SLIST","SYM"],
       edges: ["e_NIGHT_SREF","e_SREF_SDEC","e_SDEC_SREV","e_SREV_SSTEW","e_SSTEW_SLIST","e_SLIST_SYM"]
     },
@@ -644,15 +645,6 @@ window.FLOWCHART_DATA = {
       edges: ["e_JOIN_SHIST","e_SHIST_SDEC","e_SDEC_SLIST","e_SLIST_SYM","e_SYM_FETCH","e_FETCH_DVEND","e_DVEND_SETTLE","e_SETTLE_DGAP","e_DGAP_NORM","e_NORM_DOVER","e_DOVER_DGUARD","e_DGUARD_STORE","e_STORE_STALE"]
     },
     {
-      id: "otc_workbench",
-      name: "Steward Pulls an OTC Name",
-      tone: "good",
-      dot: "purple",
-      summary: "Through the price pull route the steward pulls prices for an OTC name with no price symbol. The resolver searches Yahoo, and an AUTO match is written to the shared master before the pull, so the pull asks for that symbol. Cache-first, no gap fill; bars before an in-force split still go on the list's scale.",
-      steps: ["T_STEW","LINEAGE","SYM","FETCH","DVEND","SETTLE","DGAP","NORM","DOVER","DGUARD","STORE"],
-      edges: ["e_STEW_SYM","e_LINEAGE_SYM","e_SYM_FETCH","e_FETCH_DVEND","e_DVEND_SETTLE","e_SETTLE_DGAP","e_DGAP_NORM","e_NORM_DOVER","e_DOVER_DGUARD","e_DGUARD_STORE"]
-    },
-    {
       id: "revert_held",
       name: "The Vendor Flips Old Bars Back",
       tone: "warn",
@@ -678,14 +670,14 @@ window.FLOWCHART_DATA = {
     { src: "Massive.com split reference", raw: "id, ticker, execution_date, split_from, split_to, adjustment_type", col: "security_split (effective_date, ratio_from, ratio_to, polygon_* evidence columns)", note: "Matched by ticker, price symbol or a former ticker. The label is evidence, never a verdict alone.", node: "SREF" },
     { src: "SEC split filing", raw: "ratio, first trading session or legal effective date, verbatim passage", col: "security_split (sec_accession, sec_effective_date, sec_date_kind, sec_ratio_from, sec_ratio_to, note)", note: "Read by the deterministic extractor; abstains rather than pick between two ratios.", node: "SSEC" },
     { src: "Massive.com split reference", raw: "historical_adjustment_factor", col: "(never read)", note: "It compounds later splits; the list computes its own factor from the ratio.", node: "SREF", ignored: true },
-    { src: "Yahoo search payload", raw: "quotes (symbol, name, exchange)", col: "security_master.price_symbol, price_symbol_basis", note: "Through the strict US-equity name gate and a history-depth probe; written only on an AUTO by the Workbench pull or the CLI.", node: "SYM" },
+    { src: "Yahoo search payload", raw: "quotes (symbol, name, exchange)", col: "security_master.price_symbol, price_symbol_basis", note: "Through the strict US-equity name gate and a history-depth probe; written only on an AUTO by `pipeline.resolve_price_symbols`.", node: "SYM" },
     { src: "Older restated overlap bars", raw: "close, volume", col: "price_restatement_hold (pull_date, bars)", note: "Operational state, replaced or deleted freely; never a fact.", node: "HOLD" },
     { src: "Guarded pre-split writes", raw: "each bar's old and new values", col: "provenance file under data/repairs (repair tool's format)", note: "Names the stamp `--revoke STAMP` puts back; no journal row for a nightly first night.", node: "FIRSTN" }
   ],
   decisionRows: [
     { stage: "Settle", name: "Settle guard", cond: "`now >= d` at `price_settle_time` in market time", out: "Stored tonight, else withheld for a later pass", dial: "Settings.price_settle_time", node: "SETTLE" },
     { stage: "Settle", name: "Session day", cond: "`is_scheduled_day(d)`", out: "Weekend or NYSE closure bars are never stored", dial: "Fixed calendar", node: "SETTLE" },
-    { stage: "Split list", name: "Two sources agree", cond: "Same ratio exactly; a trading date equal, a legal date within 2 sessions", out: "`confirmed` (or `announced` before the first session), else `needs_review`", dial: "SESSION_TOLERANCE (fixed)", node: "SDEC" },
+    { stage: "Split list", name: "Two sources agree", cond: "Same ratio exactly; a trading date equal, a legal date within 2 sessions", out: "`confirmed` (or `announced` before the first session), also when one source and the stored tape agree on a reverse split of x1.8 or more; else `needs_review`", dial: "SESSION_TOLERANCE (fixed)", node: "SDEC" },
     { stage: "Split list", name: "Distribution set-aside", cond: "Forward, under the factor, Massive.com only, no filing about a split", out: "Set aside automatically, listed grayed", dial: "Settings.split_distribution_auto_set_aside, split_distribution_max_factor", node: "SDEC" },
     { stage: "Split list", name: "In force", cond: "`confirmed`, or `announced` with the first session on or before the market day", out: "Applied by every reader; anything else rescales nothing", dial: "Fixed", node: "SLIST" },
     { stage: "Fill", name: "Gap-fill scope", cond: "A settled hole after the first bar; scope `split`: within the window of the newest split or vendor silent since", out: "Massive.com's raw bar fills it, or the refusal is listed", dial: "Settings.price_gap_fill, price_gap_fill_split_sessions, price_gap_fill_max_names", node: "DGAP" },
@@ -699,7 +691,7 @@ window.FLOWCHART_DATA = {
   codeRows: [
     { resp: "Nightly wiring of the price steps", mod: "backend/pipeline/daily.py", sym: "_run_daily_pass_locked, build_gap_source, run_daily", node: "T_NIGHT" },
     { resp: "Per-company legs and the price leg's receipt", mod: "backend/pipeline/ingest_thesis.py", sym: "ingest_thesis, _ingest_one, _tape_edge, print_split_lines, print_fill_line", node: "T_NIGHT" },
-    { resp: "Onboarding lanes", mod: "backend/pipeline/onboarding.py, backend/app/routers/workbench.py", sym: "run_batch, _run_leg, _split_history_step, start_member_load, ingest_security_prices", node: "T_JOIN" },
+    { resp: "Onboarding lanes", mod: "backend/pipeline/onboarding.py, backend/app/routers/workbench.py", sym: "run_batch, _run_leg, _split_history_step, start_member_load", node: "T_JOIN" },
     { resp: "Benchmark tape", mod: "backend/pipeline/ingest_benchmarks.py, backend/securities/benchmarks.py", sym: "ingest_benchmarks, plan_benchmark_bars, BENCHMARKS", node: "T_BENCH" },
     { resp: "Split detection, matching and planning", mod: "backend/pipeline/detect_splits.py, backfill_splits.py, split_history.py", sym: "SplitDetector, detect_security, plan_against, match_polygon, fill", node: "SDEC" },
     { resp: "Split rules (pure)", mod: "backend/domain/splits.py", sym: "decide, with_tape, decide_sec_only, applicable, pending, scale_after, on_view_scale", node: "SDEC" },
@@ -725,7 +717,6 @@ window.FLOWCHART_DATA = {
         ["The nightly pass (`python -m pipeline.daily`, `POST /admin/run-daily`)", "The cron sidecar; the steward; the operator", "The call-of-record lock; `require_super_admin` on the admin router (`backend/app/main.py`)"],
         ["The fast lane on a basket write (`start_member_load`)", "Any signed-in user adding names to a card in their workspace", "`require_user`; one `price_pull` allowance unit per name (a steward is exempt); the global ingest cap"],
         ["The staged onboarding job (`python -m pipeline.onboarding`)", "The cron script's onboarding loop; the operator", "Refuses inside the nightly window and while a pass holds the call-of-record lock"],
-        ["`POST /workbench/securities/{security_id}/ingest-prices`", "Steward", "`require_super_admin` on the route"],
         ["`/admin/splits/...` (confirm, confirm-values, add, reject, revoke, restore, jump and unplaced dismissals)", "Steward", "`require_super_admin` on the router (`backend/app/main.py`); a version id per action (409 when stale)"],
         ["`/admin/price-feed/...` (adopt, set-symbol, acknowledge, limited-history, adopt-cik, link-predecessor, their undos)", "Steward", "`require_super_admin` on the router; append-only rows with exact undo"],
         ["`GET /admin/status`", "Steward", "`require_super_admin`"],
@@ -739,7 +730,7 @@ window.FLOWCHART_DATA = {
         ["`ALPHADECK_PRICE_SETTLE_TIME`, `ALPHADECK_BENCHMARK_RESTATE_WINDOW`, `ALPHADECK_TAPE_STALE_DAYS`", "`backend/domain/settings.py`", "No"],
         ["`ALPHADECK_YAHOO_RATE_PER_SEC`", "`backend/domain/settings.py`", "Yes (backend, cron)"],
         ["`MASSIVE_API_KEY`", "`backend/domain/settings.py` (`polygon_api_key`)", "Yes (backend, cron)"],
-        ["`ALPHADECK_PRICE_GAP_FILL`, `ALPHADECK_PRICE_GAP_FILL_SPLIT_SESSIONS`, `ALPHADECK_PRICE_GAP_FILL_MAX_NAMES`", "`backend/domain/settings.py`", "Backend only; the cron service does not list them"],
+        ["`ALPHADECK_PRICE_GAP_FILL`, `ALPHADECK_PRICE_GAP_FILL_SPLIT_SESSIONS`, `ALPHADECK_PRICE_GAP_FILL_MAX_NAMES`", "`backend/domain/settings.py`", "Yes (backend, cron)"],
         ["`ALPHADECK_TAPE_CROSSCHECK`, `ALPHADECK_TAPE_CROSSCHECK_TOLERANCE`", "`backend/domain/settings.py`", "Yes (backend, cron)"],
         ["`ALPHADECK_SPLIT_DISTRIBUTION_*`, `ALPHADECK_SPLIT_SEC_RESTATE_DAYS`, `ALPHADECK_SPLIT_LEGAL_DATE_NEXT_SESSION`, `ALPHADECK_SPLIT_CALLOFF_*`", "`backend/domain/settings.py`", "Yes (backend, cron)"],
         ["`ALPHADECK_POLYGON_SPLITS_PATH`, `ALPHADECK_MASSIVE_REFERENCE_MAX_NAMES`", "`backend/domain/settings.py`", "Yes (backend, cron)"],
@@ -749,12 +740,12 @@ window.FLOWCHART_DATA = {
     limits: [
       "Every stored bar except a filled hole comes from one free, unofficial, uncontracted vendor (Yahoo). Massive.com reads are fail-open and capped: one split-reference request a pass, at most `price_gap_fill_max_names` range reads a night for fills.",
       "The nightly fill reaches only holes inside its window around a split (scope `split`); an older hole, or one with no split nearby, stays a hole until `pipeline.fill_price_gaps --since` or scope `all`.",
-      "The Workbench pull, the fast lane and the onboarding job run no split detection and no gap fill. A joining name's split list comes from the onboarding batch's split-history step or the next nightly.",
+      "The fast lane and the onboarding job run no split detection and no gap fill. A joining name's split list comes from the onboarding batch's split-history step or the next nightly.",
       "A first night moves only splits of x3 or more. A smaller split depends on the vendor's own re-base being normalized; the split-basis monitor and `pipeline.repair_split_basis` catch a store left off scale.",
       "Benchmarks skip the split list, the gap fill, the revert hold and the guard.",
       "The session calendar lists NYSE closures for 2020 to 2028; outside that range any weekday counts as a session.",
       "A Yahoo bar's date is the UTC date of its timestamp.",
-      "The Yahoo cache file name does not carry the range. The OTC resolver probes history with `fetch_eod`'s default one-year range into the same cache folder, so the Workbench pull that follows it (cache-first) can read that one-year file; the next nightly's forced two-year re-pull backfills the older dates as holes."
+      "The Yahoo cache file name does not carry the range. The OTC resolver probes history with `fetch_eod`'s default one-year range into the same cache folder, so a cache-first pull that follows it can read that one-year file; the next nightly's forced two-year re-pull backfills the older dates as holes."
     ],
     questions: [
       "The market closed at 4 pm and the nightly pulls my name at 5 pm market time. Is today's bar stored, and from when can a detector read it?",

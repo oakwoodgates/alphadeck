@@ -2,9 +2,9 @@
 discovered CIKs from each CIK's EDGAR submissions JSON, before resolution.
 
 Machine-parsed identity, never a fact. Fail-visible per CIK: a fault logs and skips that name, never
-aborting the draft (invariant #9). The master is shared, so only a steward's draft stores identity
-(``enrich_for_ciks``); a plain user's draft reads it through ``identities_for_ciks`` and the
-resolver overlays it for that response (``overlay_identity``)."""
+aborting the run (invariant #9). The master is shared, so only a steward's run stores identity
+(``enrich_for_ciks``); a plain user's run reads it through ``identities_for_ciks`` and the
+resolver overlays it for that run (``overlay_identity``)."""
 
 from __future__ import annotations
 

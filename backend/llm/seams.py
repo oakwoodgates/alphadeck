@@ -65,13 +65,6 @@ SEAMS: dict[str, Seam] = {
             "llm_keyword_timeout_s",
         ),
         Seam(
-            "tier_rec",
-            "tier recommender (llm/tier_recommendation.py)",
-            "llm_tier_rec_model",
-            "llm_tier_rec_max_tokens",
-            "llm_tier_rec_timeout_s",
-        ),
-        Seam(
             "purity",
             "purity-estimate drafter (llm/purity_estimate.py)",
             "llm_purity_model",

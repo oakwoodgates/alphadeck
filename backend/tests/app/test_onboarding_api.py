@@ -1,6 +1,6 @@
-"""X1 — the staged onboarding job's API seams: the Workbench promote's LANE (the fast lane for a few cold names,
-the queue for many or inside the nightly window), the Workbench's per-thesis progress read, and the Admin
-readout + Retry. The ingest unit itself is faked here (its own suite covers it); these assert the lane, the
+"""X1 — the staged onboarding job's API seams: a basket write's LANE (the fast lane for a few cold names, the queue
+for many or inside the nightly window; driven here through Build Studio's commit), the per-thesis progress read, and
+the Admin readout + Retry. The ingest unit itself is faked here (its own suite covers it); these assert the lane, the
 queue rows (COUNTED) and the readout the operator sees.
 """
 
@@ -61,19 +61,15 @@ def _add_security(db, ticker: str, cik: str) -> uuid.UUID:
     return sid
 
 
-def _member(ticker: str, sid: uuid.UUID) -> dict:
-    return {"ticker": ticker, "role": "the name", "security_id": str(sid), "segment": None}
-
-
-def _payload(members: list[dict], name: str = "Onboarding thesis", thesis_id=None) -> dict:
-    return {
-        "id": thesis_id,
-        "name": name,
-        "narrative": "n",
-        "ticker": None,
-        "segments": [],
-        "basket": members,
-    }
+def _commit(client, tickers: list[str], name: str = "Onboarding thesis", thesis_id=None) -> dict:
+    """Build Studio's commit of ``tickers`` onto a new card (or ``thesis_id``); returns the card's receipt."""
+    body = {"name": name, "narrative": "n", "anchor_tickers": tickers}
+    if thesis_id is not None:
+        body["existing_thesis_id"] = thesis_id
+    r = client.post("/build/commit-blueprint", json=body)
+    assert r.status_code == 200, r.text
+    (card,) = r.json()["cards"]
+    return card
 
 
 def _queue(db) -> dict[uuid.UUID, str]:
@@ -85,17 +81,15 @@ def _queue(db) -> dict[uuid.UUID, str]:
     return out
 
 
-# --- the promote's lane --------------------------------------------------------------------------------------
+# --- a basket write's lane --------------------------------------------------------------------------------------
 
 
 def test_a_FEW_cold_names_take_the_FAST_LANE_and_land_done(client, db, inline_jobs):
     a = _add_security(db, "AAA", "0001000001")
     b = _add_security(db, "BBB", "0001000002")
 
-    r = client.post("/workbench/theses", json=_payload([_member("AAA", a), _member("BBB", b)]))
+    body = _commit(client, ["AAA", "BBB"])
 
-    assert r.status_code == 200, r.text
-    body = r.json()
     assert body["ingest"] is not None and body["ingest"]["new_members"] == 2
     assert body["onboarding"] is None
     assert inline_jobs == [{a, b}]  # ingested at once, exactly as before X1
@@ -112,9 +106,8 @@ def test_MORE_cold_names_than_the_fast_lane_are_QUEUED_not_ingested(
     a = _add_security(db, "AAA", "0001000001")
     b = _add_security(db, "BBB", "0001000002")
 
-    r = client.post("/workbench/theses", json=_payload([_member("AAA", a), _member("BBB", b)]))
+    body = _commit(client, ["AAA", "BBB"])
 
-    body = r.json()
     assert body["ingest"] is None
     assert body["onboarding"]["queued"] == 2 and body["onboarding"]["new_members"] == 2
     assert "more than the 1 the fast lane loads at once" in body["onboarding"]["reason"]
@@ -122,30 +115,27 @@ def test_MORE_cold_names_than_the_fast_lane_are_QUEUED_not_ingested(
     assert _queue(db) == {a: "queued", b: "queued"}
 
     # the Workbench's progress read, scoped to this thesis
-    p = client.get(f"/workbench/theses/{body['id']}/onboarding")
+    p = client.get(f"/workbench/theses/{body['thesis_id']}/onboarding")
     assert p.status_code == 200, p.text
     out = p.json()
     assert out["counts"]["queued"] == 2 and out["counts"]["done"] == 0
     assert {n["ticker"] for n in out["pending"]} == {"AAA", "BBB"}
     assert out["history_legs"] == ["form4", "form8k", "schedule13"]
 
-    # a re-promote of the same basket queues nothing new (COUNT THE TABLE) and kicks nothing
-    again = client.post(
-        "/workbench/theses",
-        json=_payload([_member("AAA", a), _member("BBB", b)], thesis_id=body["id"]),
-    ).json()
+    # a re-commit of the same names queues nothing new (COUNT THE TABLE) and kicks nothing
+    again = _commit(client, ["AAA", "BBB"], thesis_id=body["thesis_id"])
     assert again["ingest"] is None and again["onboarding"] is None
     assert len(_queue(db)) == 2
 
 
-def test_a_promote_INSIDE_the_nightly_window_queues_even_one_name(
+def test_a_write_INSIDE_the_nightly_window_queues_even_one_name(
     client, db, inline_jobs, settings_env, monkeypatch
 ):
     settings_env(onboard_window_before_min=60, onboard_window_after_min=60)
     monkeypatch.setattr(onboarding, "market_now", lambda: datetime(2026, 6, 10, 22, 5, tzinfo=_NY))
     a = _add_security(db, "AAA", "0001000001")
 
-    body = client.post("/workbench/theses", json=_payload([_member("AAA", a)])).json()
+    body = _commit(client, ["AAA"])
 
     assert body["ingest"] is None and inline_jobs == []
     assert "inside the nightly window (21:30-23:30" in body["onboarding"]["reason"]
@@ -156,21 +146,21 @@ def test_a_name_ANOTHER_live_thesis_holds_is_warm_no_queue_row_and_the_pre_X1_ki
     client, db, inline_jobs
 ):
     a = _add_security(db, "AAA", "0001000001")
-    first = client.post("/workbench/theses", json=_payload([_member("AAA", a)], "first")).json()
-    assert _queue(db) == {a: "done"}  # loaded by the first promote's fast lane
+    first = _commit(client, ["AAA"], "first")
+    assert _queue(db) == {a: "done"}  # loaded by the first card's fast lane
     db.execute(
         "DELETE FROM security_onboarding"
     )  # a LEGACY-warm name: loaded before X1, no row at all
     db.commit()
 
-    second = client.post("/workbench/theses", json=_payload([_member("AAA", a)], "second")).json()
+    second = _commit(client, ["AAA"], "second")
 
-    assert first["id"] != second["id"]
+    assert first["thesis_id"] != second["thesis_id"]
     assert second["ingest"] is not None and second["onboarding"] is None
     assert _queue(db) == {}  # warm: the nightly already walks it every night — never queued
 
 
-def test_a_queue_FAULT_never_fails_the_promote_it_falls_back_to_the_pre_X1_kick(
+def test_a_queue_FAULT_never_fails_the_write_it_falls_back_to_the_pre_X1_kick(
     client, db, inline_jobs, monkeypatch
 ):
     def broken(*a, **k):
@@ -179,9 +169,7 @@ def test_a_queue_FAULT_never_fails_the_promote_it_falls_back_to_the_pre_X1_kick(
     monkeypatch.setattr(onboarding, "enqueue_cold", broken)
     a = _add_security(db, "AAA", "0001000001")
 
-    r = client.post("/workbench/theses", json=_payload([_member("AAA", a)]))
-
-    assert r.status_code == 200 and r.json()["ingest"] is not None
+    assert _commit(client, ["AAA"])["ingest"] is not None
     assert inline_jobs == [{a}]
 
 

@@ -3,7 +3,7 @@
 `pipeline/ingest_thesis.py` loads the facts the detectors read for each resolved member of a thesis's basket:
 Form 4 and 4/A, 8-K items, 13D/G, the filing index, prices and ETF fund shares. Fundamentals load in a
 separate step. Every fact goes to the shared DATA tenant. The machine runs it: step 1 of the nightly pass
-([FEED_LOOP](FEED_LOOP.md)), the Workbench promote's background load, the onboarding job for cold names, and
+([FEED_LOOP](FEED_LOOP.md)), the background load after a basket write, the onboarding job for cold names, and
 the operator's CLI. Read this doc before you change a leg, the price write path or onboarding. What each SEC
 filing family stores and how amendments resolve: [FILINGS](FILINGS.md). Vendors, the SEC budget and cache
 freshness: [DATA_SOURCES](DATA_SOURCES.md).
@@ -62,7 +62,7 @@ per pass ([FEED_LOOP](FEED_LOOP.md), "Walk each company once").
 - **The company lock:** the walk tries every company first, defers a held one to the end, then waits
   `ingest_lock_wait_s`. A company still held is not ingested by this writer (`lock_busy`, naming the holder).
   It is not an error, so it never withholds a night; the nightly stamps that thesis `ingest_fresh=false`, the
-  on-promote job reports a failed job and the CLI exits 1. Lock order and ids: [FEED_LOOP](FEED_LOOP.md).
+  new-member ingest job reports a failed job and the CLI exits 1. Lock order and ids: [FEED_LOOP](FEED_LOOP.md).
 - **Known skips print once:** a filing that skipped the same way in its thesis's last covering pass is
   recorded without its line; a new one prints its accession. Only the printing changes.
 - **A held insider row:** a Form 4 row with an impossible transaction date is written to `insider_txn_hold`
@@ -175,15 +175,16 @@ window (`submissions.filings_of`; the legs list no filing from the older pages),
 or `failed`, with a per-leg checkpoint (`legs_done`); it is operational state, updated in place, while the facts
 it leads to stay append-only.
 
-- **The promote's lane** (`onboarding.plan_promote`). A promote enqueues its cold names. With at most
-  `onboard_fast_lane_max` of them, outside the nightly window, it takes the fast lane: the background on-promote
-  load (`ingest_thesis`, fetch-ahead included) loads every new name now and marks each row from its results. A
-  promote that adds no cold name takes the fast lane at any hour, the nightly window included. Otherwise
+- **A basket write's lane** (`onboarding.plan_promote`, through `start_member_load`). A Build Studio commit or add,
+  or a fund or SPAC attach, enqueues its cold names. With at most `onboard_fast_lane_max` of them, outside the
+  nightly window, it takes the fast lane: the background new-member load (`ingest_thesis`, fetch-ahead included)
+  loads every new name now and marks each row from its results. A write that adds no cold name takes the fast lane
+  at any hour, the nightly window included. Otherwise
   the cold names are queued and the response carries `onboarding` instead of the ingest job. A plain user's fast
   lane spends their daily allowance of new names ([AUTH](AUTH.md), "User-triggered fetches"); without enough
-  left, the cold names queue and a warm new name waits for the nightly. The SPAC and fund radar attaches use the same helper (`start_member_load`). A queue
-  fault falls back to loading every new name at once. Why the limit: its worst case must finish inside the
-  on-promote job's reaper TTL and before the window opens (the setting's comment).
+  left, the cold names queue and a warm new name waits for the nightly. A queue fault falls back to loading every
+  new name at once. Why the limit: its worst case must finish inside the ingest job's reaper TTL and before the
+  window opens (the setting's comment).
 - **The job** (`python -m pipeline.onboarding`, fired by the sidecar every `ONBOARD_EVERY_S`). It walks queued
   and in-progress rows that a live basket holds, a resumed row first, then the oldest; a row no live basket holds
   is parked. Per name, under its company lock (tried once; a held company waits for the next run), it runs the
@@ -236,9 +237,8 @@ it leads to stay append-only.
 
 | Route, control or CLI | Who | Enforced by |
 |---|---|---|
-| Promote with new names (fast lane or queue) | Any signed-in user, for their workspace's thesis | `require_user` on the Workbench router; the allowance (`app/allowance.py`) |
+| A basket write with new names (fast lane or queue) | Any signed-in user, for their workspace's thesis | `require_user` on the Build Studio and Radar routers; the allowance (`app/allowance.py`) |
 | `GET /workbench/theses/{thesis_id}/onboarding` | Any signed-in user | `require_user` on the Workbench router |
-| `POST /workbench/securities/{security_id}/ingest-prices` | Steward | `require_super_admin` on the route; `tests/app/test_user_fetches.py` (`test_the_price_pull_is_steward_only`) |
 | Onboarding panel and Retry: `GET /admin/onboarding`, `POST /admin/onboarding/{security_id}/retry` | Steward | `require_super_admin` on the router; `tests/app/test_auth_gate.py` |
 | `python -m pipeline.onboarding` (`--status`, `--enqueue-thesis`, `--retry-failed`) | Machine (the sidecar); the operator by hand | Shell access; refuses inside the nightly window |
 | `python -m pipeline.ingest_thesis`, `pipeline.ingest_fundamentals`, `pipeline.ingest_benchmarks` | The operator | Shell access |
@@ -263,10 +263,10 @@ it leads to stay append-only.
 
 - Form 4s filed before EDGAR's XML era are text documents the leg cannot parse; they are skipped and counted
   every pass, never stored.
-- A name added without the promote path (the demo seed, a test, hand SQL) gets no onboarding row and a cold
+- A name added without `start_member_load` (the demo seed, a test, hand SQL) gets no onboarding row and a cold
   walk inside the pass; `pipeline.onboarding --enqueue-thesis` queues it.
 - The cold test treats membership of another live basket as proof the history is loaded. A name that entered
-  that basket by a non-promote path moments before is the exception.
+  that basket by such a path moments before is the exception.
 - A vendor that serves one bar per pull gives the restatement compare no overlap, so a provisional close is
   never corrected and a missed night is a permanent hole ([FEED_MONITORS](FEED_MONITORS.md), "Known feed
   limitations").

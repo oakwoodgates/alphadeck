@@ -1,10 +1,9 @@
-"""In-process job registry for the on-promote new-member ingest: kick off, then poll, so a promote
-never blocks on the data fetch for its new members.
+"""In-process job registry for the new-member ingest (``app.routers.workbench.start_member_load``):
+kick off, then poll, so a basket write never blocks on the data fetch for its new members.
 
 The ingest runs ``pipeline.ingest_thesis`` scoped to the new ids, after the spine commit, in a
-daemon thread with its own connection. One running ingest per thesis; a promote landing meanwhile
-queues one follow-up job that later promotes merge into. Facts only, never a call record. Its own
-registry, so an ingest never 409s a draft."""
+daemon thread with its own connection. One running ingest per thesis; a write landing meanwhile
+queues one follow-up job that later writes merge into. Facts only, never a call record."""
 
 from __future__ import annotations
 
@@ -43,8 +42,8 @@ _live: set[str] = set()
 class IngestJob:
     """One ingest job's state. ``security_ids`` is the member scope (a queued job's set may GROW by
     merge until it starts). ``result`` is the runner's return value (a small summary dict) — typed
-    ``Any`` so this workbench module never imports the ``app`` wire schema (the layering stays one-way,
-    the draft-jobs pattern)."""
+    ``Any`` so this workbench module never imports the ``app`` wire schema (the layering stays one-way).
+    """
 
     job_id: str
     thesis_id: str
@@ -67,7 +66,7 @@ class IngestJob:
 
 class IngestCapReached(RuntimeError):
     """``Settings.ingest_jobs_max_running`` ingest workers are already running across all theses;
-    each holds a database connection, so no new one starts. The promote sends its new names to the
+    each holds a database connection, so no new one starts. The write sends its new names to the
     onboarding queue instead."""
 
 
@@ -97,7 +96,7 @@ class IngestJobError(Exception):
         self.detail = detail
 
 
-# The executor seam (the testability hinge, same as draft_jobs): prod spawns a daemon thread; tests
+# The executor seam (the testability hinge): prod spawns a daemon thread; tests
 # monkeypatch ``_DEFAULT_EXECUTOR`` to run the job INLINE (synchronously), so a job is terminal by the
 # time ``start_ingest_job`` returns — no thread-timing flakiness, no race with the test-DB teardown.
 _Executor = Callable[["IngestJob"], None]
@@ -176,7 +175,7 @@ def start_ingest_job(
             if qid is not None:
                 queued = _jobs.get(qid)
                 if queued is not None and queued.status == "queued":
-                    # merge: ONE follow-up run per thesis — this promote's new ids join it
+                    # merge: ONE follow-up run per thesis — this write's new ids join it
                     queued.security_ids |= set(security_ids)
                     return queued
             job = IngestJob(uuid4().hex, tid, set(security_ids), runner, status="queued")

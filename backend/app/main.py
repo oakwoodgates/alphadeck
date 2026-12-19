@@ -48,13 +48,13 @@ from app.routers import (
 from app.session_cookie import SlidingSessionCookie
 from domain.settings import get_settings
 from notify.logsafe import install_redaction, quiet_http_loggers
-from workbench.draft_jobs import assert_single_worker
+from workbench.research_runner import assert_single_worker
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # The in-process draft-job + research registries are per-process (workbench/draft_jobs,
-    # workbench/research_runner): >1 worker silently breaks the 409 guard and job polls, so refuse to boot
+    # The in-process research + ingest-job registries are per-process (workbench/research_runner,
+    # workbench/ingest_jobs): >1 worker silently breaks the in-flight guards and job polls, so refuse to boot
     # when the env asks for it. Env-driven scaling only — a hand-typed CLI `--workers 2` is invisible here;
     # the Dockerfile CMD's explicit `--workers 1` is the production mitigation.
     assert_single_worker(os.environ)

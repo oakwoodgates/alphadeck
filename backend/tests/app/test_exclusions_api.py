@@ -62,19 +62,19 @@ def test_exclusions_full_replace_and_reinclude_drops(client, db, security_id):
     assert r.status_code == 200 and r.json()["exclusions"] == []
 
 
-def test_a_narrative_edit_promote_cannot_wipe_the_pruning(client, db, security_id):
-    """The wipe-guard, fourth application: the promote payload has no exclusions field and the
-    upsert never touches the table — a narrative edit keeps the operator's NO intact."""
+def test_a_narrative_edit_cannot_wipe_the_pruning(client, db, security_id):
+    """The wipe-guard, fourth application: the upsert never touches the exclusions table — a whole-card
+    narrative edit (a Build Studio commit onto the card) keeps the operator's NO intact."""
     t = _thesis(db)
     client.put(
         f"/theses/{t.id}/exclusions",
         json=[{"security_id": str(security_id), "ticker": "JUNK", "reason": "off-thesis"}],
     )
     r = client.post(
-        "/workbench/theses",
-        json={"id": str(t.id), "name": t.name, "narrative": "edited", "basket": [], "segments": []},
+        "/build/commit-blueprint",
+        json={"existing_thesis_id": str(t.id), "name": t.name, "narrative": "edited"},
     )
-    assert r.status_code == 200
+    assert r.status_code == 200, r.text
     detail = client.get(f"/theses/{t.id}").json()
     assert detail["narrative"] == "edited"
     assert [e["reason"] for e in detail["exclusions"]] == ["off-thesis"]  # SURVIVED

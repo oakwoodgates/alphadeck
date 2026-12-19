@@ -32,7 +32,7 @@ Run from `backend/` with this checkout's venv (`bash scripts/ensure-venv.sh` fro
 | `scoreboard/`, `editions/` | The scored record; frozen re-runs of today's rules (engine, cut, nightly page) |
 | `backtest/`, `replay/` | Immutable runs and sweeps; the engine under them (as-of harness, mirror export, episodes) |
 | `dashboards/` | One compute module per dashboard, served from `app/routers/dashboards/` |
-| `workbench/` | Discovery, the term set, the chain draft and member scoring |
+| `workbench/` | Build Studio discovery, the blueprint, member scoring and the member-load jobs |
 | `radar/`, `notify/` | Fund and SPAC radars, outside the call path; Slack delivery, push policy, the escaper |
 | `llm/`, `agent_tools/` | The model seam: `client.py` (`LLMClient`, behind `allow_live` like `EdgarClient`), `providers/` (the vendor wire format), `seams.py` (which seam reads which dials) and six feature modules; the read-only MCP server |
 

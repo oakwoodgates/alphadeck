@@ -28,7 +28,6 @@ from llm.keyword_gen import generate_keywords
 from llm.providers.base import LLMTruncated, LLMUnavailable
 from llm.purity_estimate import propose_purity
 from llm.seams import SEAMS
-from llm.tier_recommendation import recommend_tiers
 
 
 class _SecretBearingError(RuntimeError):
@@ -91,7 +90,6 @@ class _PurityCandidate:
 # Every fail-open handler: (seam, call, the handler's fallback when the call raised a plain error).
 _SITES: list[tuple[str, str, Any, Any]] = [
     ("keyword", "keyword", lambda c: generate_keywords(c, "a narrative"), None),
-    ("tier_rec", "tier_rec", lambda c: recommend_tiers(c, "a narrative", ["alpha widget"]), []),
     ("flag", "flag", lambda c: explain_flag(c, _flag_fact()), ("", False)),
     ("purity", "purity", lambda c: propose_purity(c, "a narrative", _PurityCandidate()), None),
     ("decompose", "decompose", lambda c: decompose_narrative(c, "a narrative"), None),

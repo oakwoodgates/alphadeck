@@ -23,7 +23,6 @@ import {
   useSpacCatalyst,
   useDailyRunJob,
   useFundAttach,
-  usePromoteThesis,
   useSpacAttach,
 } from "../hooks";
 
@@ -50,18 +49,6 @@ beforeEach(() => {
 });
 
 describe("a basket edit re-derives the call and the tape", () => {
-  it("usePromoteThesis invalidates call + display-signals for the thesis", async () => {
-    const { wrapper, keys } = harness();
-    const { result } = renderHook(() => usePromoteThesis(), { wrapper });
-    await act(async () => {
-      await result.current.mutateAsync({ name: "n", narrative: "x" } as never);
-    });
-    has(keys(), ["call", "t1"]);
-    has(keys(), ["display-signals", "t1"]);
-    has(keys(), ["theses"]); // the pre-existing ones still fire
-    has(keys(), ["workbench-scored", "t1"]);
-  });
-
   it("useSpacAttach invalidates call + display-signals for the attached thesis", async () => {
     const { wrapper, keys } = harness();
     const { result } = renderHook(() => useSpacAttach(), { wrapper });
@@ -144,7 +131,6 @@ describe("a write that can change a dashboard marks dashboard queries stale", ()
   const cases: Array<[string, () => { mutateAsync: Fire }, unknown]> = [
     ["useSetArchived", () => useSetArchived(), { thesisId: "t1", archived: true }],
     ["useSetMetaIndex", () => useSetMetaIndex(), { thesisId: "t1", metaIndex: true }],
-    ["usePromoteThesis", () => usePromoteThesis(), { name: "n", narrative: "x" }],
     ["useSpacAttach", () => useSpacAttach(), { thesis_id: "t9", cik: "0001" }],
     ["useFundAttach", () => useFundAttach(), { thesis_id: "t9", symbol: "TSTX" }],
     ["usePutCatalysts", () => usePutCatalysts("t1"), []],

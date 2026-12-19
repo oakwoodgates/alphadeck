@@ -53,6 +53,7 @@ from domain.settings import get_settings
 from platform_values import flags as flags_module
 from tests.app.test_workbench_api import _insert_security
 from tests.auth_fixtures import sign_out
+from tests.cards import save_card_for
 from tests.thread_support import BARRIER_TIMEOUT_S, join_all
 
 PASSWORD = "correct horse battery"
@@ -78,10 +79,11 @@ def _client(email: str) -> TestClient:
     return c
 
 
-def _promote(c: TestClient, name: str, members: list[tuple[str, uuid.UUID]]) -> None:
-    r = c.post(
-        "/workbench/theses",
-        json={
+def _save_card(db, c: TestClient, name: str, members: list[tuple[str, uuid.UUID]]) -> uuid.UUID:
+    return save_card_for(
+        db,
+        c,
+        {
             "name": name,
             "narrative": f"{name}: a synthetic narrative for the steward's flag proof",
             "basket": [
@@ -90,7 +92,6 @@ def _promote(c: TestClient, name: str, members: list[tuple[str, uuid.UUID]]) -> 
             "segments": [],
         },
     )
-    assert r.status_code == 200, r.text
 
 
 @pytest.fixture
@@ -135,8 +136,8 @@ def world(db, security_id, pinned_today, monkeypatch, slack):
     db.commit()
     y = _insert_security(db, "YCO", name="Y Company", cik="0000000555")
     a, b = _client("a@flagsteward.test"), _client("b@flagsteward.test")
-    _promote(a, f"A card {uuid.uuid4().hex[:8]}", [("DEVCO", security_id)])
-    _promote(b, f"B card {uuid.uuid4().hex[:8]}", [("DEVCO", security_id), ("YCO", y)])
+    _save_card(db, a, f"A card {uuid.uuid4().hex[:8]}", [("DEVCO", security_id)])
+    _save_card(db, b, f"B card {uuid.uuid4().hex[:8]}", [("DEVCO", security_id), ("YCO", y)])
     db.commit()
     with db.cursor() as cur:
         cur.execute("SELECT id, email FROM app_user")

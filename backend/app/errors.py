@@ -38,8 +38,7 @@ SENTENCES: dict[str, str] = {
     "busy": "The database took too long to answer. Try again in a moment.",
     "unavailable": "The database cannot be reached right now. Try again in a moment.",
     "server": "Something went wrong on the server. Try again, and quote the reference if it keeps happening.",
-    # A background job's unexpected failure, shown on its poll (workbench/draft_jobs.py, workbench/ingest_jobs.py).
-    "draft": "The draft failed on the server. Try again, and quote the reference if it keeps happening.",
+    # A new-member ingest job's unexpected failure, shown on its poll (workbench/ingest_jobs.py).
     "fetch": "The data fetch failed on the server. Try again, and quote the reference if it keeps happening.",
     # Every password-check slot stayed taken (app.auth.password_check_slot): sign-in and
     # change-password answer 503 with Retry-After. No reference: nothing failed, the server is busy.

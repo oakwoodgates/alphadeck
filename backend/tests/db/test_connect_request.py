@@ -3,7 +3,7 @@
 ``db.session.connect_request`` (every API request through ``app.db_conn.get_conn``, and the OAuth provider) opens its
 connection with ``connect_timeout`` and the session's ``statement_timeout``, ``lock_timeout`` and
 ``idle_in_transaction_session_timeout`` set as connection OPTIONS: nothing is executed and nothing committed, so it
-can never end a request's transaction. ``connect_job`` (the draft job, the on-promote ingest job) gets a lock
+can never end a request's transaction. ``connect_job`` (the discovery job, the member-load job) gets a lock
 timeout and a longer statement timeout. Each is a setting; 0 = off. The nightly and the CLIs keep ``connect()`` and
 their own settings.
 """

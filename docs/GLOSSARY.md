@@ -94,14 +94,14 @@ Each domain term: what it means, its owning module, and the doc with the rules. 
 
 ## Workbench and discovery
 
-- **Workbench, save**: the `/workbench` routes; their screen is retired and `/workbench` opens Build Studio. The save
-  (promote) fully replaces the basket. [WORKBENCH](WORKBENCH.md#the-save-contract).
+- **Workbench**: the remaining `/workbench` routes (scores, facts, extract, onboarding); their screen is retired and
+  `/workbench` opens Build Studio, which owns every basket write. [WORKBENCH](WORKBENCH.md).
 - **Term set, EDGAR-first discovery**: names are found by EDGAR full-text search over a card's terms, never model
-  recall; a SIGNAL term (the user's seed) places a company, a BROAD term only corroborates.
+  recall; a SIGNAL term (the user's seed) is searched deep, a BROAD term shallow.
   `ingest/edgar/fulltext.py`; [DISCOVERY](DISCOVERY.md#the-term-set).
-- **Chain drafter**: a model arranges discovered names into links and writes each name's `thesis_fit`, why it sits in
-  its link; it sources no number. `llm/chain_decomposition.py`;
-  [DISCOVERY](DISCOVERY.md#the-organizer-and-the-reconciler).
+- **Grounding pass**: a model reads each top candidate's filing and writes its `fit_summary`, an off-thesis flag and
+  a proposed link; it sources no number. `llm/blueprint.py` (`ground_candidates`);
+  [BUILD_STUDIO](BUILD_STUDIO.md).
 - **Recommendation, sign-off, authorship**: a recommendation is a visible, pending model suggestion that changes
   nothing until a person confirms; sign-off (`signed_off`) endorses a company; authorship (`authored_by`) records who
   wrote its description. [INVARIANTS](INVARIANTS.md#10-the-model-recommends-a-person-decides),

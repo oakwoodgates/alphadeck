@@ -22,7 +22,7 @@ from tests.scoreboard.helpers import persist_thesis
 
 # the isolation proof's three real workspaces and sign-ins (A recorded one call; B and the steward S none)
 world = isolation.world
-_promote = isolation._promote
+_save_card = isolation._save_card
 
 
 def _start(c: TestClient) -> dict:
@@ -43,9 +43,7 @@ def test_each_workspace_reads_its_own_first_night_and_never_another_s(db, world)
     assert _start(world["a"]) == {"first_night": asof.isoformat()}
 
     # B starts its record a week EARLIER than A, on its own card
-    r = _promote(world["b"], f"B card {uuid.uuid4().hex[:8]}", world["sid"])
-    assert r.status_code == 200, r.text
-    b_id = uuid.UUID(r.json()["id"])
+    b_id = _save_card(db, world["b"], f"B card {uuid.uuid4().hex[:8]}", world["sid"])
     call_for_thesis(db, b_id, asof - timedelta(days=7), record=True, workspace=world["w_b"])
     # the data tenant holds an even earlier night (a row no workspace owns)
     data_card = persist_thesis(db, world["sid"])

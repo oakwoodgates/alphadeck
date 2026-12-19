@@ -17,7 +17,6 @@ from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Protocol
-from uuid import UUID
 
 from domain.settings import get_settings
 from ingest.edgar.client import InvalidBody
@@ -73,9 +72,8 @@ _log = logging.getLogger("alphadeck.discovery")
 
 
 class DiscoveryUnavailable(RuntimeError):
-    """Discovery could not produce a trustworthy universe — the draft must FAIL VISIBLY (the endpoint maps this
-    to HTTP 503) rather than silently fall back to model recall. The base of the discovery failure modes.
-    """
+    """Discovery could not produce a trustworthy universe: the run must fail visibly rather than fall back to
+    model recall. The base of the discovery failure modes."""
 
 
 class DiscoveryDegraded(DiscoveryUnavailable):
@@ -570,47 +568,9 @@ def discover(
 
 def precision_filter(filers: dict[str, Filer], *, signal: Iterable[str]) -> dict[str, Filer]:
     """Keep a filer iff it hit ``>=2`` DISTINCT keywords OR ``>=1`` SIGNAL keyword — dropping the
-    abbreviation-collision noise while keeping the on-thesis names. ``classify`` adds the VERIFY
-    tier so a low-signal adjacent name is not silently lost."""
+    abbreviation-collision noise while keeping the on-thesis names."""
     sig = set(signal)
     return {cik: f for cik, f in filers.items() if len(f.keywords) >= 2 or (f.keywords & sig)}
-
-
-@dataclass
-class Discovery:
-    """The classified EFTS universe as ``security_id``s by tier, placed by exact CIK membership
-    (invariant 11). ``placed``: in-master and hit >=1 SIGNAL keyword. ``verify``: in-master, no
-    signal, hit >=1 BROAD keyword; surfaced for the user to promote, never mixed into ``placed``.
-    A filer not in the master is omitted."""
-
-    placed: dict[str, UUID]  # cik -> security_id
-    verify: dict[str, UUID]  # cik -> security_id
-
-
-def classify(
-    filers: dict[str, Filer],
-    *,
-    in_master_ids: dict[str, UUID],
-    signal: Iterable[str],
-    broad: Iterable[str],
-) -> Discovery:
-    """Classify discovered filers into PLACED / VERIFY using the keyword tiers and the resolved
-    in-master ids; not-in-master CIKs are omitted. PLACED = hit >=1 SIGNAL keyword (the user's
-    seeds), so it is deterministic run-to-run. VERIFY = no signal, hit >=1 BROAD keyword, any count.
-    Broad keywords may be model-proposed, so a broad-only match never auto-places (invariant 11).
-    """
-    sig, brd = set(signal), set(broad)
-    placed: dict[str, UUID] = {}
-    verify: dict[str, UUID] = {}
-    for cik, f in filers.items():
-        sid = in_master_ids.get(cik)
-        if sid is None:
-            continue  # not in the master -> not placeable here
-        if f.keywords & sig:  # >=1 SEED (operator-specified compound) -> high-confidence PLACED
-            placed[cik] = sid
-        elif f.keywords & brd:  # broad-only (any count, LLM-driven) -> VERIFY, never auto-placed
-            verify[cik] = sid
-    return Discovery(placed=placed, verify=verify)
 
 
 # --- one phrase in ONE company's filings (the vendor filing search) ---------------------------------------------

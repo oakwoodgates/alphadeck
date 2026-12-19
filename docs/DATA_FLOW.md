@@ -56,7 +56,7 @@ theses router, `app/main.py`; `tests/app/test_auth_gate.py`).
 |---|---|---|
 | `fact_*` | The ingest legs, the seed, steward decisions | Append-only and bitemporal; a correction is a new version, never an overwrite |
 | `security_master` | Resolve, the company-list refresh, steward repairs | Mutable identity. A rename updates the row in place and appends to `security_ticker_history` (migration 0066), so every fact stays attached |
-| Thesis, basket, term set, evidence | The Workbench promote and edits, the seed | Operational; the promote writes the basket and rejects any placed id that is not an exact master member (invariant 11) |
+| Thesis, basket, term set, evidence | Build Studio's writes, the SPAC and fund radar attach, the seed | Operational; a basket write places only exact master members (invariant 11) |
 | `calls` | The nightly pass (`record_if_changed`), `pipeline.backfill` (rows marked `reconstructed`), `pipeline.run` (unconditional) | Immutable; never written by a GET |
 
 The model's uses (`backend/llm/`; the seams are listed under "The model API" below) draft prose, structure or
@@ -180,10 +180,10 @@ ceiling and passed once with the ceiling at 4000, in 17.6 s against the seam's 2
 | Committed inputs | `backend/seed_data/` (the demo seed, also read by real-data tests); `backend/tests/fixtures/` (test-only) | In git; never written at runtime. Shipped code never reads `tests/` |
 | Generated contracts | `backend/openapi.json`, `frontend/src/api/types.gen.ts` | In git; regenerate both together (`app.openapi_export`, then `npm run gen:api`); CI fails on drift |
 | Raw caches | `data/edgar_cache/`, `data/price_cache/`, `data/figi_cache/` | Refetchable only while the upstream still serves it, and a mutable response may differ. Deleting a cache is not a backup policy |
-| Triage working state | `data/triage_sessions/` (`workbench/triage_store.py`) | One current session, overwritten; deleting it loses unpromoted work |
-| Draft provenance | `data/draft_runs/` (`workbench/draft_run_log.py`) | Best-effort record per completed draft; a new draft is a new run |
+| Retired triage state | `data/triage_sessions/` | Written by the retired Workbench editor; kept on disk, read by nothing |
+| Discovery provenance | `data/draft_runs/` (`workbench/draft_run_log.py`) | Best-effort record per completed Build Studio discovery run; the saved-runs list reads it back |
 | Run artifacts | `data/cron_runs/`, `data/onboard_runs/`, `data/backfills/` and similar | The record of each job; monitors diff against them |
-| Database snapshots | `data/backups/` (`pipeline/backup.py`) | Plain-SQL dumps with retention ([CRON_SIDECAR](CRON_SIDECAR.md)). They do not hold triage sessions, draft runs or other files under `data/` |
+| Database snapshots | `data/backups/` (`pipeline/backup.py`) | Plain-SQL dumps with retention ([CRON_SIDECAR](CRON_SIDECAR.md)). They do not hold saved runs or other files under `data/` |
 | Research artifacts | `data/backtest/` (`backtest/store.py`) | Immutable run directories; a re-run is a new run, not a restore |
 
 Container appdata survives an image rebuild, but deleting its volume loses the files on it. A database dump is

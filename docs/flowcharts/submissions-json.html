@@ -12,10 +12,10 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-17",
-    fingerprint: "e1757d13477047fe",
+    date: "2026-12-18",
+    fingerprint: "d0e90251e6a0b4da",
     files: {
-      "backend/app/deps.py": "1a3014d214d2",
+      "backend/app/deps.py": "32b0df9e01a8",
       "backend/dashboards/filings.py": "ca12f7fd64ad",
       "backend/db/bitemporal.py": "db8d7726283c",
       "backend/db/migrations/0058_sec_request_budget.sql": "360788d01ce9",
@@ -113,9 +113,9 @@ window.FLOWCHART_DATA = {
     {
       id: "T_INT", stage: "S1", kind: "trigger", x: 84, y: 178, w: 316, h: 74,
       kicker: "INTERACTIVE & REPAIR CALLERS", title: "Workbench, CLIs & Offline Runs", sub: "12h default TTL (LANE_INTERACTIVE) · --no-live",
-      summary: "Ad-hoc Workbench actions, EDGAR-first discovery, fast-lane promote, and operator CLIs use the default 12-hour interactive TTL (`_DEFAULT_CACHE_TTL_S`, `LANE_INTERACTIVE`), or pass `allow_live=False` (`--no-live` / tests) for strict cache-only execution.",
+      summary: "Ad-hoc Workbench actions, EDGAR-first discovery, the fast-lane member load, and operator CLIs use the default 12-hour interactive TTL (`_DEFAULT_CACHE_TTL_S`, `LANE_INTERACTIVE`), or pass `allow_live=False` (`--no-live` / tests) for strict cache-only execution.",
       details: [
-        "Interactive callers: `workbench/enrichment.py`, fast-lane promote (`app/routers/workbench.py` calls `ingest_thesis` with no client, so it builds a 12h one), discovery and the chain draft (`app/deps.py::get_edgar_client`), and Workbench extraction (`app/routers/workbench.py::extract_scoring_facts`, which builds its own `EdgarClient(allow_live=True)`).",
+        "Interactive callers: `workbench/enrichment.py`, the fast-lane member load (`app/routers/workbench.py` calls `ingest_thesis` with no client, so it builds a 12h one), Build Studio discovery (`app/deps.py::get_edgar_client`), and Workbench extraction (`app/routers/workbench.py::extract_scoring_facts`, which builds its own `EdgarClient(allow_live=True)`).",
         "The extractors (`extract.py`, `annual_shares.py`, `annual_runway.py`, `converts.py`, `corpus/extract_sections.py`) take the caller's client: interactive from the Workbench, recurring from the nightly extraction.",
         "Operator CLIs: `pipeline.ingest_thesis` (live on the 12h dial, or `--no-live`), `pipeline.backfill_accepted` (cache-only by default, `--live` refills under 12h TTL), `pipeline.backfill_predecessor_filings`, `pipeline.backfill_splits`, `pipeline.relink_amendments` (cache-only).",
         "Interactive clients never consult the recurring `.404` negative cache or the filing-gated `companyfacts` rule (any client may still write a `.404` marker)."
@@ -632,7 +632,7 @@ window.FLOWCHART_DATA = {
           "`app/routers/build_studio.py` (`get_thesis_or_404`), `pipeline/gardener.py`"
         ],
         [
-          "Workbench enrichment, extractors, fast-lane promote (`start_ingest_job`)",
+          "Workbench enrichment, extractors, the fast-lane member load (`start_ingest_job`)",
           "User or steward (via API)",
           "`app/routers/workbench.py` (`require_user`, daily allowance for plain users; plain users get purity-only on `/extract`, stewards get full extraction), `workbench/ingest_jobs.py`"
         ],

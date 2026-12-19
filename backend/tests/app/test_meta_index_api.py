@@ -1,7 +1,7 @@
 """The meta index card switch over the API (DB tests).
 
 ``PUT /theses/{id}/meta-index`` is the flag's ONLY writer (``thesis_repo.set_meta_index``): ``upsert`` never names
-the column, so a full-replace promote re-send can never flip it — the ``archived_at`` structural guard, applied
+the column, so a whole-card write can never flip it — the ``archived_at`` structural guard, applied
 again. On, none of the card's names count toward the call (the live call path reads the flag through the mapper);
 off, it is a normal card again on the next read. Nothing is deleted either way.
 """
@@ -89,52 +89,35 @@ def test_the_body_must_carry_the_flag(client, db, security_id):
 # --- WIPE-SAFETY: a full re-send never flips it --------------------------------------------------------------
 
 
-def test_a_full_replace_promote_resend_never_flips_the_switch(client, db, security_id):
-    """THE test that matters most. The Workbench re-sends the whole card on every Save (name, narrative, basket,
-    segments) and the payload never carries the switch: the promote builds a fresh ``Thesis`` (switch off) and
-    ``upsert``s it. The switch must survive — and the promote's response must echo the STORED value.
-    """
+def test_a_whole_card_write_never_flips_the_switch(client, db, security_id):
+    """THE test that matters most. A Build Studio commit onto the card re-writes it whole from the stored copy
+    and its payload never carries the switch; ``upsert`` never names the column. The switch must survive. A
+    client that sends ``meta_index: false`` anyway is ignored on that key (the request model has no such
+    field)."""
     t = _thesis(db, security_id)
     client.put(f"/theses/{t.id}/meta-index", json={"meta_index": True})
     detail = client.get(f"/theses/{t.id}").json()
 
     resend = {
-        "id": str(t.id),
+        "existing_thesis_id": str(t.id),
         "name": detail["name"],
         "narrative": "edited narrative",
-        "ticker": detail["ticker"],
-        "basket": detail["basket"],
-        "segments": detail["segments"],
     }
-    assert "meta_index" not in resend
-    r = client.post("/workbench/theses", json=resend)
+    r = client.post("/build/commit-blueprint", json=resend)
     assert r.status_code == 200, r.text
-    assert (
-        r.json()["meta_index"] is True
-    )  # the response echoes the stored switch, never the payload default
-
     assert _flag(client, t.id) is True
     assert client.get("/theses").json()[0]["meta_index"] is True
     assert (
         client.get(f"/theses/{t.id}").json()["narrative"] == "edited narrative"
     )  # the edit landed
 
-
-def test_a_resend_that_echoes_the_detail_with_meta_index_false_still_cannot_flip_it(
-    client, db, security_id
-):
-    """A client that echoes the whole detail back — ``meta_index: false`` included — is ignored on that key:
-    the promote payload has no such field and ``upsert`` never names the column."""
-    t = _thesis(db, security_id)
-    client.put(f"/theses/{t.id}/meta-index", json={"meta_index": True})
-    detail = client.get(f"/theses/{t.id}").json()
-    echoed = {**detail, "meta_index": False, "narrative": "echoed"}
-    assert client.post("/workbench/theses", json=echoed).status_code == 200
+    echoed = {**resend, "meta_index": False, "narrative": "echoed"}
+    assert client.post("/build/commit-blueprint", json=echoed).status_code == 200
     assert _flag(client, t.id) is True
 
 
 def test_upsert_never_names_the_column(db, security_id):
-    """The structural guard at the repository: a promote-shaped ``upsert`` of a FRESH ``Thesis`` (switch off by
+    """The structural guard at the repository: a whole-card ``upsert`` of a FRESH ``Thesis`` (switch off by
     default) leaves a stored ``true`` alone; only ``set_meta_index`` writes it."""
     t = _thesis(db, security_id)
     thesis_repo.set_meta_index(db, t.id, True)

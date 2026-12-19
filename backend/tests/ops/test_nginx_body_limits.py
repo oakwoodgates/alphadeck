@@ -1,12 +1,8 @@
 """The request-body ceiling per route in nginx (security hardening PR 3, item 5).
 
 The app's own limits (``domain/text_types.py``) bound each field; nginx bounds the body before it reaches the app:
-1 MB by default (nginx's own default, set explicitly at server level), 25 MB only on the two EXACT locations that
-legitimately carry a large body: the triage-session autosave (a big discovery draft serializes to several MB) and the
-promote (a full-replace resend of the whole card). Parsed from ``frontend/nginx.conf`` (nginx itself is not run).
-
-PR 4a's header rule (a ``location`` that sets its own ``add_header`` must repeat all four security headers) is kept by
-construction: these locations set no ``add_header`` at all, so they inherit the server's.
+1 MB, set explicitly at server level (nginx's own default), and no location raises it. Parsed from
+``frontend/nginx.conf`` (nginx itself is not run).
 """
 
 from __future__ import annotations
@@ -17,9 +13,6 @@ from pathlib import Path
 import pytest
 
 CONF = Path(__file__).resolve().parents[3] / "frontend" / "nginx.conf"
-
-PROMOTE = "/api/workbench/theses"
-TRIAGE = "/api/workbench/theses/0b5c6e0e-6f43-4a51-9c1e-2b7d3f0a9e11/triage-session"
 
 
 def _strip_comments(text: str) -> str:
@@ -101,64 +94,23 @@ def test_the_server_default_body_ceiling_is_one_megabyte(conf):
     assert _body_size(server) == "1m"
 
 
-@pytest.mark.parametrize("path", [PROMOTE, TRIAGE])
-def test_only_the_promote_and_triage_session_locations_allow_25_megabytes(conf, path):
+def test_no_location_raises_the_ceiling(conf):
     _, locations = conf
-    header, body = _location_for(locations, path)
-    assert _body_size(body) == "25m", (path, header)
-
-
-def test_no_other_location_raises_the_ceiling(conf):
-    _, locations = conf
-    raised = [h for h, body in locations if _body_size(body) not in (None, "1m")]
-    assert sorted(raised) == sorted(
-        [
-            "= /api/workbench/theses",
-            '~ "^/api/workbench/theses/[0-9a-fA-F-]{36}/triage-session$"',
-        ]
-    )
+    assert [h for h, body in locations if _body_size(body) not in (None, "1m")] == []
 
 
 @pytest.mark.parametrize(
     "path",
     [
-        "/api/workbench/theses/0b5c6e0e-6f43-4a51-9c1e-2b7d3f0a9e11/terms/edit",
+        "/api/build/commit-blueprint",
+        "/api/build/theses/0b5c6e0e-6f43-4a51-9c1e-2b7d3f0a9e11/terms",
         "/api/theses/0b5c6e0e-6f43-4a51-9c1e-2b7d3f0a9e11/catalysts",
         "/api/auth/login",
-        "/api/workbench/theses/0b5c6e0e-6f43-4a51-9c1e-2b7d3f0a9e11/triage-session/x",
-        "/api/workbench/thesesX",
         "/register",
         "/mcp",
     ],
 )
-def test_every_other_route_keeps_the_one_megabyte_default(conf, path):
+def test_every_route_keeps_the_one_megabyte_default(conf, path):
     _, locations = conf
     _, body = _location_for(locations, path)
     assert _body_size(body) is None  # inherits the server's 1m
-
-
-@pytest.mark.parametrize("path", [PROMOTE, TRIAGE])
-def test_the_large_body_locations_proxy_like_the_api_location(conf, path):
-    """Same upstream path (the /api prefix stripped), Host header and 300 s timeouts as ``location /api/``."""
-    _, locations = conf
-    _, api = _location_for(locations, "/api/anything")
-    _, body = _location_for(locations, path)
-    for directive in (
-        "proxy_set_header Host $host;",
-        "proxy_read_timeout 300s;",
-        "proxy_send_timeout 300s;",
-    ):
-        assert directive in " ".join(api.split()), directive
-        assert directive in " ".join(body.split()), (path, directive)
-    flat = " ".join(body.split())
-    assert "proxy_pass http://backend:8000" in flat
-    if "proxy_pass http://backend:8000/workbench/theses;" not in flat:
-        assert "rewrite ^/api/(.*)$ /$1 break;" in flat
-
-
-@pytest.mark.parametrize("path", [PROMOTE, TRIAGE])
-def test_the_large_body_locations_set_no_headers_of_their_own(conf, path):
-    """PR 4a's rule: a location with its own ``add_header`` drops the server's security headers. These add none."""
-    _, locations = conf
-    _, body = _location_for(locations, path)
-    assert "add_header" not in body

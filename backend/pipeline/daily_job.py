@@ -1,8 +1,7 @@
 """In-process single-slot job registry for the admin "Run daily now" trigger: kick off, then poll.
 
-The same state machine as ``workbench/draft_jobs.py``, with its own TTLs
-(``daily_job_running_ttl_s`` / ``daily_job_finished_ttl_s``), since the drafter's would fail a
-healthy cold pass. One slot process-wide: a second claim raises ``DailyRunInFlight`` (HTTP 409).
+The kick-then-poll state machine of ``workbench/ingest_jobs.py``, on its own TTLs
+(``daily_job_running_ttl_s`` / ``daily_job_finished_ttl_s``) sized for a cold pass. One slot process-wide: a second claim raises ``DailyRunInFlight`` (HTTP 409).
 Another process's pass is caught by the run lock (``pipeline/run_lock.py``), not here. The in-memory
 ``result`` is a convenience copy; a restart wipes the registry. The reaper fails a job past its
 running TTL.
@@ -48,7 +47,7 @@ class DailyRunInFlight(RuntimeError):
     """A daily run is already in progress — the kick-off endpoint maps it to HTTP 409."""
 
 
-# The executor seam (the testability hinge, same as draft_jobs): prod spawns a daemon thread; tests
+# The executor seam (the testability hinge, as in ingest_jobs): prod spawns a daemon thread; tests
 # monkeypatch ``_DEFAULT_EXECUTOR`` to run the job INLINE, so a job is terminal by the time
 # ``start_daily_job`` returns — no thread-timing flakiness, no race with the test-DB teardown.
 _Executor = Callable[["DailyJob", Callable[[], Any]], None]

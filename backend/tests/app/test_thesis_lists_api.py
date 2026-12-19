@@ -80,26 +80,20 @@ def test_put_catalysts_and_kill_criteria_author_the_spine(client, db, pinned_tod
 
 
 def test_narrative_edit_can_never_wipe_the_authored_lists(client, db):
-    """THE WIPE-TRAP regression (third instance): the promote payload owns name/narrative/basket/
-    segments and never carries catalysts/kill-criteria — before this slice, the upsert full-replaced
-    both child tables from the constructed thesis's EMPTY defaults, so the first narrative edit after
-    authoring would have silently wiped them. Now structural: upsert doesn't touch the tables."""
+    """THE WIPE-TRAP regression (third instance): a whole-card write owns name/narrative/basket/
+    segments and carries no catalysts/kill-criteria — were the upsert to full-replace both child tables
+    from the constructed thesis's EMPTY defaults, the first narrative edit after authoring would
+    silently wipe them. Structural: upsert doesn't touch the tables."""
     t = _thesis(db)
     client.put(f"/theses/{t.id}/catalysts", json=[{"label": "NRC license decision"}])
     client.put(f"/theses/{t.id}/kill-criteria", json=[{"text": "license denied"}])
 
-    # the M1b narrative-edit shape: same id, edited narrative, basket+segments resent — NO list fields
+    # a Build Studio commit onto the card: same id, edited narrative — NO list fields
     r = client.post(
-        "/workbench/theses",
-        json={
-            "id": str(t.id),
-            "name": t.name,
-            "narrative": "edited narrative",
-            "basket": [],
-            "segments": [],
-        },
+        "/build/commit-blueprint",
+        json={"existing_thesis_id": str(t.id), "name": t.name, "narrative": "edited narrative"},
     )
-    assert r.status_code == 200
+    assert r.status_code == 200, r.text
 
     detail = client.get(f"/theses/{t.id}").json()
     assert detail["narrative"] == "edited narrative"

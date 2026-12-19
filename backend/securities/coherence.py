@@ -1,8 +1,8 @@
 """Identity coherence: does a row's shown ticker agree with the security it is bound to?
 
-The standing check that a path pairing a label with the wrong id is loud, never silent: the promote
-write-guard and the read-side audit (``pipeline.audit_identity``) both classify through here, so
-shown-vs-bound disagreement has one definition. Diagnosis only: a finding mutates nothing; the
+The standing check that a path pairing a label with the wrong id is loud, never silent: the read-side
+audit (``pipeline.audit_identity``) classifies through here, so shown-vs-bound disagreement has one
+definition. Diagnosis only: a finding mutates nothing; the
 caller decides."""
 
 from __future__ import annotations

@@ -6,7 +6,7 @@ request in between, must still load everywhere stored data is read: ``thesis_rep
 (``list_all`` over every workspace, then the roster as of now), the API's reads and its call. If a limit had been put
 on a domain model, this card would be unloadable everywhere.
 
-"Resending old data": a promote is a full replace, so the editor resends the whole card. Resending this card
+"Resending old data": a Build Studio commit onto the card resends its name and links. Resending this card's
 unchanged is refused with a 422 that names a field and its limit, and the stored card is left exactly as it was
 (no bypass, no silent trim).
 """
@@ -191,14 +191,15 @@ def test_resending_the_over_limit_card_is_refused_by_name_and_changes_nothing(
     before = _stored(db, over_limit_card.id)
 
     r = client.post(
-        "/workbench/theses",
+        "/build/commit-blueprint",
         json={
-            "id": detail["id"],
+            "existing_thesis_id": detail["id"],
             "name": detail["name"],
             "narrative": detail["narrative"],
-            "ticker": detail["ticker"],
-            "basket": detail["basket"],
-            "segments": detail["segments"],
+            "links": [
+                {"label": s["label"], "descriptor": s["descriptor"] or ""}
+                for s in detail["segments"]
+            ],
         },
     )
     assert r.status_code == 422, r.text[:300]
@@ -207,7 +208,7 @@ def test_resending_the_over_limit_card_is_refused_by_name_and_changes_nothing(
     assert ("body", "name") in named
     by_loc = {tuple(e["loc"]): e["msg"] for e in errors}
     assert f"at most {tt.LINE_MAX} characters" in by_loc[("body", "name")]
-    assert ("body", "basket") in named  # the row count, named by its field
+    assert ("body", "links") in named  # the row count, named by its field
     assert _stored(db, over_limit_card.id) == before
 
     r = client.put(f"/theses/{over_limit_card.id}/catalysts", json=detail["catalysts"])

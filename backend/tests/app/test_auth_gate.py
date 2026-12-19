@@ -35,14 +35,10 @@ from tests.auth_fixtures import sign_out
 
 OPEN = {("GET", "/health"), ("POST", "/auth/login")}
 PASSWORD = "correct horse battery"
-BUSINESS_TYPE = "/workbench/securities/{security_id}/business-type"
-RESOLVE_ETF = "/workbench/securities/resolve-etf"
 EXPLAIN_FLAG = "/workbench/facts/explain"
-PRICE_PULL = "/workbench/securities/{security_id}/ingest-prices"
-# the steward-only routes outside /admin and /backtest: the first two write the shared security master
-# (docs/AUTH.md); the flag explainer aids a steward's decision on a platform value's candidate (W7a); the price pull
-# fetches from the price vendor on demand, which a plain user no longer may (W7b)
-STEWARD_PATHS = {BUSINESS_TYPE, RESOLVE_ETF, EXPLAIN_FLAG, PRICE_PULL}
+# the steward-only routes outside /admin and /backtest: the flag explainer aids a steward's decision on a platform
+# value's candidate (W7a)
+STEWARD_PATHS = {EXPLAIN_FLAG}
 # Steward routes a super admin is NOT swept through: each one STARTS a real job when it passes the gate (a full
 # nightly pass, a database dump). They carry the same router-level gate as every other /admin route, which the
 # plain-user 403 sweep and the route-gate test already prove.
@@ -253,7 +249,7 @@ def test_the_system_token_reads_dashboards_and_the_clock_only(anon, monkeypatch)
     assert (
         anon.post("/radar/spac/attach", headers=h, json={}).status_code == 403
     )  # no dashboard route is a POST
-    assert anon.post("/workbench/theses", headers=h, json={}).status_code == 403
+    assert anon.post("/build/commit-blueprint", headers=h, json={}).status_code == 403
     # a near miss is no system token at all
     assert (
         anon.get("/clock", headers={"Authorization": "Bearer sys-token-for-test"}).status_code

@@ -2,12 +2,11 @@
 
 For each class of field and each collection: a value AT its limit is accepted and one PAST it is a 422 that names
 the field and the limit, and writes nothing. Plus: trimming is the only change made to a value; numbers are finite and
-ranged; request dates and ``asof`` reads sit in their windows; the flag explainer's body is bounded; the triage-session
-blob stays opaque but bounded in size and depth; the login checks its limits before any hash; the security search
-matches ``%`` and ``_`` literally.
+ranged; request dates and ``asof`` reads sit in their windows; the flag explainer's body is bounded; the login checks
+its limits before any hash; the security search matches ``%`` and ``_`` literally.
 
-At-limit cases for the big collections (3,000 basket rows, 5,000 exclusions) are checked on the request model itself,
-where building them costs nothing; their over-limit cases go through the route.
+At-limit cases for the big collections (5,000 exclusions) are checked on the request model itself, where building
+them costs nothing; their over-limit cases go through the route.
 """
 
 from __future__ import annotations
@@ -22,19 +21,17 @@ from pydantic import TypeAdapter, ValidationError
 
 from app import auth
 from app.main import app
+from app.routers.build_studio import CommitBlueprintRequest, ReplaceTermsRequest
 from app.schemas_api import (
-    BasketMemberIn,
     CatalystList,
-    EditTermsRequest,
     ExclusionList,
     ExtractedFactIn,
     KillCriterionList,
-    ProduceTermsRequest,
-    PromoteThesisRequest,
 )
 from domain import text_types as tt
 from domain.market_time import market_today
 from tests.app.test_hostile_input import _snapshot
+from tests.cards import save_card_for
 
 DATA = "00000000-0000-0000-0000-000000000001"
 
@@ -51,17 +48,16 @@ def card(client, db) -> dict[str, str]:
                 (s, DATA, t, f"{t} Inc"),
             )
     db.commit()
-    r = client.post(
-        "/workbench/theses",
-        json={
+    tid = save_card_for(
+        db,
+        client,
+        {
             "name": "Limits card",
             "narrative": "a narrative",
             "basket": [{"ticker": "LIMT", "role": "r", "security_id": str(sid)}],
-            "segments": [],
         },
     )
-    assert r.status_code == 200, r.text
-    return {"thesis_id": r.json()["id"], "security_id": str(sid), "other": str(other)}
+    return {"thesis_id": str(tid), "security_id": str(sid), "other": str(other)}
 
 
 def _refused(r, loc: tuple, words: str) -> None:
@@ -78,19 +74,14 @@ def _refused(r, loc: tuple, words: str) -> None:
 # --- text classes, at and past the limit ---------------------------------------------------------------------------
 
 
-def _promote(c, card, **over) -> Any:
+def _commit(c, card, **over) -> Any:
+    """Build Studio's commit onto the card: its name, narrative and links are the card text a request carries."""
     body = {
-        "id": card["thesis_id"],
+        "existing_thesis_id": card["thesis_id"],
         "name": "Limits card",
         "narrative": "a narrative",
-        "basket": [{"ticker": "LIMT", "role": "r", "security_id": card["security_id"]}],
-        "segments": [],
     }
-    return c.post("/workbench/theses", json={**body, **over})
-
-
-def _member(card, **over) -> dict:
-    return {"ticker": "LIMT", "role": "r", "security_id": card["security_id"], **over}
+    return c.post("/build/commit-blueprint", json={**body, **over})
 
 
 @pytest.mark.parametrize(
@@ -98,54 +89,36 @@ def _member(card, **over) -> dict:
     [
         (lambda n: {"name": "a" * n}, ("body", "name"), tt.LINE_MAX),
         (lambda n: {"narrative": "a" * n}, ("body", "narrative"), tt.NARRATIVE_MAX),
-        (lambda n: {"ticker": "a" * n}, ("body", "ticker"), tt.LINE_MAX),
     ],
-    ids=["line", "narrative", "ticker-label"],
+    ids=["line", "narrative"],
 )
-def test_promote_text_at_and_past_its_limit(client, db, card, over, loc, limit):
-    assert _promote(client, card, **over(limit)).status_code == 200
+def test_card_text_at_and_past_its_limit(client, db, card, over, loc, limit):
+    assert _commit(client, card, **over(limit)).status_code == 200
     before = _snapshot(db)
-    _refused(_promote(client, card, **over(limit + 1)), loc, f"at most {limit} characters")
+    _refused(_commit(client, card, **over(limit + 1)), loc, f"at most {limit} characters")
     assert _snapshot(db) == before
 
 
-@pytest.mark.parametrize(
-    ("field", "limit"),
-    [
-        ("role", tt.LINE_MAX),
-        ("detail", tt.LINE_MAX),
-        ("thesis_fit", tt.PROSE_MAX),
-    ],
-)
-def test_basket_row_text_at_and_past_its_limit(client, db, card, field, limit):
-    assert _promote(client, card, basket=[_member(card, **{field: "a" * limit})]).status_code == 200
+def test_a_rows_thesis_fit_at_and_past_its_limit(client, db, card):
+    url = f"/build/theses/{card['thesis_id']}/candidates/add-manual"
     before = _snapshot(db)
-    r = _promote(client, card, basket=[_member(card, **{field: "a" * (limit + 1)})])
-    _refused(r, ("body", "basket", 0, field), f"at most {limit} characters")
-    assert _snapshot(db) == before
-
-
-def test_segment_text_at_and_past_its_limit(client, db, card):
-    ok = [{"label": "a" * tt.LINE_MAX, "descriptor": "d" * tt.PROSE_MAX}]
-    assert _promote(client, card, segments=ok).status_code == 200
-    before = _snapshot(db)
-    r = _promote(client, card, segments=[{"label": "a" * (tt.LINE_MAX + 1)}])
-    _refused(r, ("body", "segments", 0, "label"), f"at most {tt.LINE_MAX} characters")
-    r = _promote(client, card, segments=[{"label": "L", "descriptor": "d" * (tt.PROSE_MAX + 1)}])
-    _refused(r, ("body", "segments", 0, "descriptor"), f"at most {tt.PROSE_MAX} characters")
-    assert _snapshot(db) == before
-
-
-def test_surfaced_terms_at_and_past_their_limits(client, db, card):
-    ok = ["t" * tt.TERM_MAX] * tt.SURFACED_TERMS_MAX
-    assert _promote(client, card, basket=[_member(card, surfaced_terms=ok)]).status_code == 200
-    before = _snapshot(db)
-    r = _promote(client, card, basket=[_member(card, surfaced_terms=["t" * (tt.TERM_MAX + 1)])])
-    _refused(r, ("body", "basket", 0, "surfaced_terms", 0), f"at most {tt.TERM_MAX} characters")
-    r = _promote(
-        client, card, basket=[_member(card, surfaced_terms=["t"] * (tt.SURFACED_TERMS_MAX + 1))]
+    r = client.post(
+        url, json={"security_id": card["other"], "thesis_fit": "a" * (tt.PROSE_MAX + 1)}
     )
-    _refused(r, ("body", "basket", 0, "surfaced_terms"), f"at most {tt.SURFACED_TERMS_MAX} items")
+    _refused(r, ("body", "thesis_fit"), f"at most {tt.PROSE_MAX} characters")
+    assert _snapshot(db) == before
+    r = client.post(url, json={"security_id": card["other"], "thesis_fit": "a" * tt.PROSE_MAX})
+    assert r.status_code == 200, r.text[:300]
+
+
+def test_link_text_at_and_past_its_limit(client, db, card):
+    ok = [{"label": "a" * tt.LINE_MAX, "descriptor": "d" * tt.PROSE_MAX}]
+    assert _commit(client, card, links=ok).status_code == 200
+    before = _snapshot(db)
+    r = _commit(client, card, links=[{"label": "a" * (tt.LINE_MAX + 1)}])
+    _refused(r, ("body", "links", 0, "label"), f"at most {tt.LINE_MAX} characters")
+    r = _commit(client, card, links=[{"label": "L", "descriptor": "d" * (tt.PROSE_MAX + 1)}])
+    _refused(r, ("body", "links", 0, "descriptor"), f"at most {tt.PROSE_MAX} characters")
     assert _snapshot(db) == before
 
 
@@ -224,7 +197,7 @@ def test_exclusion_text_at_and_past_its_limit(client, db, card):
 
 
 def test_term_at_and_past_its_limit(client, db, card):
-    url = f"/workbench/theses/{card['thesis_id']}/terms/edit"
+    url = f"/build/theses/{card['thesis_id']}/terms"
     assert (
         client.put(url, json={"terms": [{"term": "t" * tt.TERM_MAX, "tier": "signal"}]}).status_code
         == 200
@@ -251,42 +224,19 @@ def _bad_model(tp: Any, value: Any, limit: int) -> None:
     assert f"at most {limit} items" in str(exc.value)
 
 
-def _promote_body(**over) -> dict:
-    return {"name": "n", "narrative": "n", "basket": [], "segments": [], **over}
-
-
 COLLECTIONS = [
     (
-        "basket",
-        PromoteThesisRequest,
-        lambda n: _promote_body(basket=[{"ticker": "T", "role": "r"}] * n),
-        tt.BASKET_MAX,
-    ),
-    (
-        "segments",
-        PromoteThesisRequest,
-        lambda n: _promote_body(segments=[{"label": f"s{i}"} for i in range(n)]),
+        "links",
+        CommitBlueprintRequest,
+        lambda n: {"name": "n", "narrative": "n", "links": [{"label": f"s{i}"} for i in range(n)]},
         tt.SEGMENTS_MAX,
     ),
     (
-        "identity_overrides",
-        PromoteThesisRequest,
-        lambda n: _promote_body(identity_overrides=[str(uuid.uuid4()) for _ in range(n)]),
-        tt.IDENTITY_OVERRIDES_MAX,
-    ),
-    (
-        "surfaced_terms",
-        BasketMemberIn,
-        lambda n: {"ticker": "T", "role": "r", "surfaced_terms": ["t"] * n},
-        tt.SURFACED_TERMS_MAX,
-    ),
-    (
         "terms",
-        EditTermsRequest,
+        ReplaceTermsRequest,
         lambda n: {"terms": [{"term": f"t{i}", "tier": "broad"} for i in range(n)]},
         tt.TERMS_MAX,
     ),
-    ("seeds", ProduceTermsRequest, lambda n: {"seeds": ["s"] * n}, tt.SEEDS_MAX),
     ("catalysts", CatalystList, lambda n: [{"label": "c"}] * n, tt.CATALYSTS_MAX),
     ("kill_criteria", KillCriterionList, lambda n: [{"text": "k"}] * n, tt.KILL_CRITERIA_MAX),
     (
@@ -310,36 +260,17 @@ def test_each_collection_past_its_limit_through_its_route(client, db, card):
     tid = card["thesis_id"]
     before = _snapshot(db)
     _refused(
-        _promote(client, card, basket=[_member(card)] * (tt.BASKET_MAX + 1)),
-        ("body", "basket"),
-        f"at most {tt.BASKET_MAX} items",
-    )
-    _refused(
-        _promote(client, card, segments=[{"label": f"s{i}"} for i in range(tt.SEGMENTS_MAX + 1)]),
-        ("body", "segments"),
+        _commit(client, card, links=[{"label": f"s{i}"} for i in range(tt.SEGMENTS_MAX + 1)]),
+        ("body", "links"),
         f"at most {tt.SEGMENTS_MAX} items",
     )
     _refused(
-        _promote(
-            client,
-            card,
-            identity_overrides=[str(uuid.uuid4()) for _ in range(tt.IDENTITY_OVERRIDES_MAX + 1)],
-        ),
-        ("body", "identity_overrides"),
-        f"at most {tt.IDENTITY_OVERRIDES_MAX} items",
-    )
-    _refused(
         client.put(
-            f"/workbench/theses/{tid}/terms/edit",
+            f"/build/theses/{tid}/terms",
             json={"terms": [{"term": f"t{i}", "tier": "broad"} for i in range(tt.TERMS_MAX + 1)]},
         ),
         ("body", "terms"),
         f"at most {tt.TERMS_MAX} items",
-    )
-    _refused(
-        client.post(f"/workbench/theses/{tid}/terms", json={"seeds": ["s"] * (tt.SEEDS_MAX + 1)}),
-        ("body", "seeds"),
-        f"at most {tt.SEEDS_MAX} items",
     )
     _refused(
         client.put(f"/theses/{tid}/catalysts", json=[{"label": "c"}] * (tt.CATALYSTS_MAX + 1)),
@@ -368,36 +299,33 @@ def test_each_collection_past_its_limit_through_its_route(client, db, card):
 
 
 def test_surrounding_whitespace_is_trimmed_and_nothing_else_changes(client, db, card):
-    r = _promote(
+    r = _commit(
         client,
         card,
         name="  Mixed Case — é  ",
         narrative="\n  First line.\r\n\tSecond line.  \n",
-        basket=[_member(card, role="  the role  ", thesis_fit=" fit\nmore ")],
     )
     assert r.status_code == 200, r.text
-    body = r.json()
+    body = client.get(f"/theses/{card['thesis_id']}").json()
     assert body["name"] == "Mixed Case — é"
     assert body["narrative"] == "First line.\r\n\tSecond line."
-    assert body["basket"][0]["role"] == "the role"
-    assert body["basket"][0]["thesis_fit"] == "fit\nmore"
 
 
 @pytest.mark.parametrize("bad", ["a\x00b", "a\x01b", "a\x1b[31mb", "a\x7fb"])
 def test_control_characters_are_refused_by_name(client, db, card, bad):
     before = _snapshot(db)
-    _refused(_promote(client, card, name=bad), ("body", "name"), "control character")
-    _refused(_promote(client, card, narrative=bad), ("body", "narrative"), "control character")
+    _refused(_commit(client, card, name=bad), ("body", "name"), "control character")
+    _refused(_commit(client, card, narrative=bad), ("body", "narrative"), "control character")
     _refused(
-        _promote(client, card, basket=[_member(card, role=bad)]),
-        ("body", "basket", 0, "role"),
+        _commit(client, card, links=[{"label": bad}]),
+        ("body", "links", 0, "label"),
         "control character",
     )
     assert _snapshot(db) == before
 
 
 def test_a_one_line_label_refuses_a_line_break(client, db, card):
-    _refused(_promote(client, card, name="two\nlines"), ("body", "name"), "control character")
+    _refused(_commit(client, card, name="two\nlines"), ("body", "name"), "control character")
 
 
 # --- numbers -------------------------------------------------------------------------------------------------------
@@ -683,43 +611,6 @@ def test_extract_responses_are_never_held_to_the_request_limits():
         ExtractedFactIn.model_validate(fact.model_dump())
 
 
-# --- the triage-session blob ---------------------------------------------------------------------------------------
-
-
-def _nest(depth: int) -> dict:
-    out: dict = {}
-    for _ in range(depth - 1):
-        out = {"k": out}
-    return out
-
-
-def test_triage_state_is_opaque_and_its_strings_are_not_inspected(client, card):
-    url = f"/workbench/theses/{card['thesis_id']}/triage-session"
-    state = {"a": "\x00\x01 any text \u202e", "nested": _nest(tt.STATE_MAX_DEPTH - 1)}
-    r = client.put(url, json={"schema_version": 3, "state": state})
-    assert r.status_code == 200, r.text[:300]
-    assert client.get(url).json()["session"]["state"] == state
-
-
-def test_triage_state_nesting_past_the_limit_is_refused(client, card, triage_sessions_dir):
-    url = f"/workbench/theses/{card['thesis_id']}/triage-session"
-    _refused(
-        client.put(url, json={"schema_version": 3, "state": _nest(tt.STATE_MAX_DEPTH + 1)}),
-        ("body", "state"),
-        f"deeper than {tt.STATE_MAX_DEPTH} levels",
-    )
-    assert not any(triage_sessions_dir.rglob("*.json"))
-
-
-def test_triage_body_past_the_size_limit_is_refused(client, card, triage_sessions_dir):
-    url = f"/workbench/theses/{card['thesis_id']}/triage-session"
-    blob = json.dumps({"schema_version": 3, "state": {"x": "a" * tt.STATE_MAX_BYTES}})
-    r = client.put(url, content=blob, headers={"content-type": "application/json"})
-    assert r.status_code == 413, r.text[:300]
-    assert "25 MB" in r.json()["detail"]
-    assert not any(triage_sessions_dir.rglob("*.json"))
-
-
 # --- the login checks its limits before any hash ------------------------------------------------------------------
 
 
@@ -820,7 +711,7 @@ def test_security_search_matches_wildcards_literally(client, db):
 
 
 def test_a_limit_422_carries_the_field_and_a_plain_message(client, card):
-    r = _promote(client, card, name="a" * (tt.LINE_MAX + 1))
+    r = _commit(client, card, name="a" * (tt.LINE_MAX + 1))
     first = r.json()["detail"][0]
     assert first["loc"] == ["body", "name"]
     assert first["msg"] == f"String should have at most {tt.LINE_MAX} characters"
