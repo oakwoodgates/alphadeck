@@ -15,7 +15,7 @@ window.FLOWCHART_STAMPS = {
   },
   "companyfacts-xbrl": {
     "state": "verified",
-    "date": "2026-12-18",
+    "date": "2026-12-19",
     "count": 54,
     "changed": []
   },
@@ -39,13 +39,13 @@ window.FLOWCHART_STAMPS = {
   },
   "form-25-and-15": {
     "state": "verified",
-    "date": "2026-12-18",
+    "date": "2026-12-19",
     "count": 24,
     "changed": []
   },
   "form-4-and-4a": {
     "state": "verified",
-    "date": "2026-12-18",
+    "date": "2026-12-19",
     "count": 66,
     "changed": []
   },
@@ -57,13 +57,13 @@ window.FLOWCHART_STAMPS = {
   },
   "form-nport": {
     "state": "verified",
-    "date": "2026-12-18",
+    "date": "2026-12-19",
     "count": 16,
     "changed": []
   },
   "monitors-to-admin": {
     "state": "verified",
-    "date": "2026-12-17",
+    "date": "2026-12-19",
     "count": 26,
     "changed": []
   },
@@ -75,13 +75,13 @@ window.FLOWCHART_STAMPS = {
   },
   "onboarding": {
     "state": "verified",
-    "date": "2026-12-18",
+    "date": "2026-12-19",
     "count": 29,
     "changed": []
   },
   "periodic-filings": {
     "state": "verified",
-    "date": "2026-12-18",
+    "date": "2026-12-19",
     "count": 57,
     "changed": []
   },
@@ -93,13 +93,13 @@ window.FLOWCHART_STAMPS = {
   },
   "price-data": {
     "state": "verified",
-    "date": "2026-12-18",
+    "date": "2026-12-19",
     "count": 51,
     "changed": []
   },
   "product-map": {
     "state": "verified",
-    "date": "2026-12-18",
+    "date": "2026-12-19",
     "count": 40,
     "changed": []
   },
@@ -123,25 +123,25 @@ window.FLOWCHART_STAMPS = {
   },
   "sec-efts": {
     "state": "verified",
-    "date": "2026-12-18",
+    "date": "2026-12-19",
     "count": 35,
     "changed": []
   },
   "sec-ticker-files": {
     "state": "verified",
-    "date": "2026-12-18",
+    "date": "2026-12-19",
     "count": 34,
     "changed": []
   },
   "side-flows": {
     "state": "verified",
-    "date": "2026-12-18",
+    "date": "2026-12-19",
     "count": 44,
     "changed": []
   },
   "sign-in-and-workspaces": {
     "state": "verified",
-    "date": "2026-12-18",
+    "date": "2026-12-19",
     "count": 24,
     "changed": []
   },

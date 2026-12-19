@@ -1,6 +1,6 @@
 # Form 25 / 25-NSE and Form 15 processing flowchart
 
-> **Verified against code, 2026-12-18.** The 24 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-19.** The 24 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 End-to-end processing of SEC delisting notifications (`25-NSE`, `25`) and deregistration forms (`15-12B`, `15-12G`, plus `15-15D` and `15F-*` for unpriceable evidence and secondary consumers). Unlike signal tapes, these forms feed no detector and never reach a `CallCard`. Instead, the machine derives stopped-tape classifications on read during each live nightly pass from the cached EDGAR submissions JSON, fetches Form 25 documents at most once into the immutable `forms/` cache to verify the delisted security class, excuses expected vendor 404s, and writes the inventory to the cron run artifact (the classification is stored nowhere else). The filings themselves are stored as `fact_filing_index` rows by the submissions leg, and the Thesis Gardener appends its lifecycle events to `fact_security_lifecycle`. The steward triages open rows on Admin Price Feed Repairs, while users see derived stopped-feed status through Cockpit data flags and Track Record. Read this companion alongside the interactive visual flowchart in [form-25-and-15.html](./form-25-and-15.html) and the owning docs (`docs/FEED_MONITORS.md`, `docs/ADMIN.md`, `docs/DATA_SOURCES.md`, `docs/FILINGS.md`).
 
