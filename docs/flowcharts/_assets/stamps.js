@@ -27,7 +27,7 @@ window.FLOWCHART_STAMPS = {
   },
   "discovery-to-basket": {
     "state": "verified",
-    "date": "2026-12-18",
+    "date": "2026-12-19",
     "count": 27,
     "changed": []
   },
@@ -87,7 +87,7 @@ window.FLOWCHART_STAMPS = {
   },
   "platform-values": {
     "state": "verified",
-    "date": "2026-12-18",
+    "date": "2026-12-19",
     "count": 42,
     "changed": []
   },
@@ -153,7 +153,7 @@ window.FLOWCHART_STAMPS = {
   },
   "views-and-decisions": {
     "state": "verified",
-    "date": "2026-12-18",
+    "date": "2026-12-19",
     "count": 27,
     "changed": []
   }

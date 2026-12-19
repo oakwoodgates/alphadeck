@@ -12,7 +12,7 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-18",
+    date: "2026-12-19",
     fingerprint: "2151030f06a0ac3f",
     files: {
       "backend/agent_tools/budget.py": "a6ad9ed6edba",
@@ -166,9 +166,9 @@ window.FLOWCHART_DATA = {
     {
       id: "D_VIEW", stage: "S2", kind: "decision", x: 1020, y: 600, w: 440, h: 100,
       kicker: "DECISION · serve_view", title: "Live or Past As-Of?", sub: "(known_at, clock) · serve_decisions_asof",
-      summary: "On or after the current night: `(None, \"record\")`, today's knowledge (the clock is named `record`; it is not the `calls` record). Before it: the public clock, each fact counted from when it became public through the end of that night. Decisions: when the as-of is the current night (before today), they are read up to the action day, the market day a person acts on now; any other as-of reads them up to the as-of, so a dial scrubbed to a past night does not show a take logged since.",
+      summary: "On or after the current night: `(None, \"record\")`, today's knowledge (the clock is named `record`; it is not the `calls` record). Before it: the public clock, each fact counted from when it became public through the end of that night. Decisions: when the as-of is the current night (last night, viewed today), they are read up to the action day, the market day a person acts on now; any other as-of reads them up to the as-of, so a dial scrubbed to a past night does not show a take logged since.",
       details: [
-        "So a fill logged this morning shows on last night's live card before tonight's pass.",
+        "So a fill logged this morning, before or after the open, shows on last night's live card before tonight's pass: the bound compares the decision's own `decision_date`, which the log form fills with today in market time.",
         "Live and past as-of share one route and one cache; they differ only in the key this decision writes."
       ],
       invariants: ["#1 No lookahead"],
@@ -261,7 +261,7 @@ window.FLOWCHART_DATA = {
     {
       id: "DASH", stage: "S4", kind: "ui", x: 560, y: 1350, w: 380, h: 100,
       kicker: "GET /dashboards/<slug>?asof=", title: "A Dashboard Page", sub: "get_workspace · market_clock · serve_view",
-      summary: "One clock read gives the view and the countdown origin; every card read takes the caller's workspace (`baskets.cards_as_of`). A card's state on a page is its recorded call in effect: no dashboard route assembles a live call (only the warm coordinator, which warms the Board's). The reply says whether it was a cache hit and how long the compute took.",
+      summary: "One clock read gives the view and the countdown origin; every card read takes the caller's workspace (`baskets.cards_as_of`). A card's state on a page is its recorded call in effect: no dashboard page assembles a live call. The warm coordinator, mounted under `/dashboards` too, is the exception: it warms the Board's live calls into the call cache and writes no `calls` row. The reply says whether it was a cache hit and how long the compute took.",
       details: [
         "Display only: `tests/dashboards/test_isolation.py` keeps every dashboard free of SQL writes, the LLM and notifications."
       ],
@@ -273,7 +273,8 @@ window.FLOWCHART_DATA = {
       kicker: "GET /dashboards/ticker-lookup/{security_id}?asof=", title: "Ticker Lookup", sub: "/resolve?t= · any company · ranks nothing",
       summary: "Answers for any company in the master (404 for an unknown id): identity and approximate cap, the caller's cards it sits on with their recorded calls, triggers over the last year, tape, filings, catalysts. The heavy read is cached per workspace, company, clock and as-of.",
       details: [
-        "`/resolve` takes the exact master ticker, or with `former=true` a former ticker."
+        "`/resolve` takes the exact master ticker, or with `former=true` a former ticker.",
+        "The approximate cap is the dashboards' `cap_cell`, the one owner's rule (`platform_values.market_cap.cap_of`): latest close times the picked count, with its band, or blank with its reason when the steward withheld the count, a data flag reaches the price readings, or the ADS ratio, the share basis or a price is missing."
       ],
       invariants: ["#2 Every feature attaches to a thesis", "#12 Two tenant scopes"],
       code: ["backend/app/routers/dashboards/ticker_lookup.py::ticker_lookup", "backend/app/routers/dashboards/ticker_lookup.py::ticker_lookup_resolve"]

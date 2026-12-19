@@ -12,7 +12,7 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-18",
+    date: "2026-12-19",
     fingerprint: "2dfb896c4f574b31",
     files: {
       "backend/app/allowance.py": "735240807424",
@@ -594,7 +594,7 @@ window.FLOWCHART_DATA = {
     {
       id: "CAPWITHHELD", stage: "S7", kind: "skip", x: 1020, y: 3280, w: 440, h: 90,
       kicker: "WITHHELD, NEVER GUESSED", title: "A Blank Cap with Its Reason", sub: "flagged · withheld · ads_unread · basis_unsettled · no_price · no_shares · no_cap",
-      summary: "Flagged (a data flag reaches the price readings; on Admin, the price hold or a split awaiting review), withheld (the steward withheld the count), an ADS ratio not read, a share basis not settled, no recent price, no count, or a non-positive count or close.",
+      summary: "Flagged (a data flag reaches the price readings; on Admin, the price hold or a split awaiting review), withheld (the steward withheld the count), an ADS ratio not read, a share basis not settled, no price (no close at all on a dashboard, the scored read and Build Studio, which take a close of any age; no close within 14 days on Admin's `live_caps`), no count, or a non-positive count or close. A blank cap has no band.",
       details: [],
       invariants: ["#6 Explainability"],
       code: ["backend/platform_values/market_cap.py::cap_of", "backend/platform_values/market_cap.py::_price_hold", "backend/platform_values/market_cap.py::cap_words"]
@@ -602,7 +602,7 @@ window.FLOWCHART_DATA = {
     {
       id: "SCREENS", stage: "S7", kind: "ui", x: 84, y: 3410, w: 400, h: 100,
       kicker: "USER SCREENS", title: "Shared Values, Cockpit, Ticker Lookup", sub: "Build Studio rail · Cockpit · company drawer · agent tools",
-      summary: "Build Studio's candidate rail with its read-only Shared values block (with the Flag control), the Cockpit's name panel, the dashboards' company drawer and Ticker Lookup all read the user view. The scored read's runway meter picks the same facts.",
+      summary: "Build Studio's candidate rail with its read-only Shared values block (with the Flag control), the Cockpit's name panel, the dashboards' company drawer and Ticker Lookup all read the user view. The scored read's runway meter picks the same facts, so while a cash value awaits the steward it shows no months (\"—\").",
       details: [
         "Runway does not apply to a bank, insurer, fund trust or SPAC: a quiet n/a, never a warning."
       ],
@@ -613,7 +613,9 @@ window.FLOWCHART_DATA = {
       id: "CAPSHOWN", stage: "S7", kind: "ui", x: 560, y: 3410, w: 380, h: 100,
       kicker: "THE APPROXIMATE MARKET CAP", title: "Dashboards, Peer Table, Scored Read, Queue", sub: "dashboards/market_cap.py · the steward queue's size sort",
       summary: "The dashboards (Peer Table, Hot Board, Insider Tracker, Theme Leaderboard, Market Map) compute their cap with tier through `cap_cell`, the same `cap_of` rule, from the latest close and the Workbench count; the Market Map alone falls back to a recent 10-Q cover count (`pick_shares`) when there is no Workbench count. The steward queue's size column and company page read `live_caps`. The scored read's figure (the Cockpit, its name panel, the company drawer) and Build Studio's rows go through `cap_of` too, with the same data-flag blank: a withheld cap shows as withheld with its reason (`cap_words`), never a number. The scored figure keeps a flagged cap's number on the wire so the Cockpit's cap sort and Build Studio's Inbox sub-tier read what they read before. A tier is a slicing dimension only.",
-      details: [],
+      details: [
+        "The tier is one of `domain/market_cap.py`'s five fixed bands (`cap_tier`): nano under $50M, micro from $50M, small from $300M, mid from $2B, large from $10B. Build Studio's Inbox 1b split ($25B, `LARGE_CAP_CONTEXT_USD`) is a triage rule, not a band."
+      ],
       invariants: ["#4 Deferential on the thesis"],
       code: ["backend/dashboards/market_cap.py::cap_cell", "backend/dashboards/market_cap.py::pick_shares", "backend/workbench/scoring.py::_market_cap", "backend/workbench/scoring.py::market_cap_gap", "backend/app/routers/build_studio.py::_enrich_candidates"]
     },
@@ -628,7 +630,7 @@ window.FLOWCHART_DATA = {
     {
       id: "NOTCALL", stage: "S7", kind: "skip", x: 560, y: 3550, w: 380, h: 90,
       kicker: "NOT A CALL INPUT", title: "No Detector or Call Reads These Tables", sub: "SignalPointInTimeData has no accessor for them",
-      summary: "The detector protocol offers no share-count or cash accessor, and no module of `calls/`, the detectors or `pipeline/call_for_thesis.py` imports a platform-value, market-cap, vendor or flag module. Share counts still reach two risk detectors from other stores: `share_creep` reads the XBRL share-count series in `fact_fundamentals`, and the dilution overhang reads `shares_outstanding` in `fact_dilution`. No call reads a cash value.",
+      summary: "The detector protocol offers no share-count or cash accessor, and no module of `calls/`, the detectors or `pipeline/call_for_thesis.py` imports a platform-value, market-cap, vendor or flag module. Share counts still reach two risk detectors from other stores: `share_creep` reads the XBRL share-count series in `fact_fundamentals`, and the dilution overhang reads `shares_outstanding` in `fact_dilution`. The overhang is a grade-blind risk block: it can withhold Armed at any grade (`calls/assembler.py`). No call reads a cash value; the Workbench runway meter does, as display only.",
       details: [],
       invariants: ["#4 Deferential on the thesis", "#8 One dilution overhang"],
       code: ["backend/signals/base.py::SignalPointInTimeData"]

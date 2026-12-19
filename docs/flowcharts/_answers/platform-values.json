@@ -18,11 +18,11 @@
     },
     {
       "question": "Why is a company's market cap blank on a dashboard while its share count is shown in the Shared values block?",
-      "answer": "A share count shown does not make a cap: the cap is withheld with its reason when the share basis is not settled across a split, the ADS ratio was not read or there is no close. A dashboard also blanks it as `flagged` when a data flag reaches the company's price readings, a check the Workbench figure does not make."
+      "answer": "A share count shown does not make a cap: the cap is withheld with its reason when the share basis is not settled across a split, the ADS ratio was not read or there is no close. It is also blanked as `flagged` when a data flag reaches the company's price readings (the same check on a dashboard, the Cockpit's scored figure and Build Studio), or as withheld when the steward withheld the count; Shared values shows that count as withheld too."
     },
     {
       "question": "Does any call, grade or trigger read a share count or a cash value?",
-      "answer": "Not the platform values: the detector protocol has no accessor for those tables and no call-path module imports them. But two risk detectors read share counts from their own stores: `share_creep` (XBRL series in `fact_fundamentals`) and the dilution overhang (`fact_dilution`). No call reads a cash value."
+      "answer": "Not the platform values: the detector protocol has no accessor for those tables and no call-path module imports them. But two risk detectors read share counts from their own stores: `share_creep` (XBRL series in `fact_fundamentals`) and the dilution overhang (`fact_dilution`). The dilution overhang is a grade-blind risk block that can withhold Armed. No call reads a cash value."
     }
   ]
 }
