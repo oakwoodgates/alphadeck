@@ -14,7 +14,7 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 
 - `fact_price_eod` (DATA, append-only versions), `price_bar_fill` (each filled bar's provenance), `price_restatement_hold` (a held revert, operational).
 - `security_split`, the split list (DATA, append-only versions): what the price leg, the history views, the split-night hold and the market cap scale by.
-- Run artifact blocks and Admin readouts: missing closes, the Massive.com cross-check, split-basis defects, unlisted split jumps, stopped tapes; Cockpit data flags on read.
+- Run artifact blocks and Admin readouts: missing closes, split-basis defects, unlisted split jumps, stopped tapes; the Massive.com cross-check on `GET /admin/status` only; Cockpit data flags on read.
 - Bar source: Yahoo chart API (`YahooPriceSource`, 2y range; benchmarks 5y), cache-first under `data/price_cache`
 - Massive.com roles: Split reference (one request a pass), gap-fill raw bars, tonight's grouped day for the cross-check; off without `MASSIVE_API_KEY`
 - Settled: A bar dated d is stored only from d at `price_settle_time` (18:00 market time), and only for a session day
@@ -43,7 +43,7 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
   - `SETTLE` Settle Guard and No-Session Dates: A bar dated d is kept only once the clock reaches d at `price_settle_time` (18:00 market time); an ...
   - `NOTICKER` No Ticker: A security with no listed ticker returns an empty receipt with no request and no error.
   - `LINEAGE` Renames and Successors: The tape belongs to one `security_id`.
-  - `VFAIL` Price Leg Error: The error rides the name's result and the run artifact; a newly failing name and leg pages once.
+  - `VFAIL` Price Leg Error: The error rides the name's result and the run artifact; a newly failing name and leg pages once ...
   - `WITHHELD` Unsettled Bar Withheld: A pull before the settle time (during the session, or after the close but before 18:00 market time) ...
 - **4. Fill, scale, restate and append** (ingest/prices/ingest_security.py · gap_fill.py · split_normalize.py · restatement.py · split_guard.py)
   - `DGAP` A Session Left Without a Close?: Candidates: settled sessions after the tape's first bar with no vendor bar and no stored bar.
@@ -58,7 +58,7 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 - **5. Monitors, flags and the steward** (pipeline/missing_closes.py · tape_crosscheck.py · split_basis.py · split_jumps.py · app/routers/admin*.py)
   - `STALE` Stopped Tape Classified: The tape edge (`MAX(d)`) feeds the stopped-tape monitor: a tape silent for `tape_stale_days` (5 calendar days) is classified ...
   - `MON` Nightly Price Monitors: Four monitors read what tonight's legs stored; none writes a bar.
-  - `ADMIN` Admin Shows the Night: Feed freshness and Price feed repairs (stopped tapes), missing closes beside the cross-check, the split-basis panel, and the ...
+  - `ADMIN` Admin Shows the Night: Feed freshness and Price feed repairs (stopped tapes), missing closes, the split-basis panel, and the Splits panel with ...
   - `ADMACT` Steward Repairs the Feed: Adopt a probed symbol, set a typed one, acknowledge a never-priced name, mark a 1 to 5 bar ...
   - `FLAGS` Data Flags on a Row: A price, volume or market-cap cell is grayed or hidden when its tape is in doubt: `possible_unconfirmed_split` (the ...
 - **6. Readable on the public clock** (db/public_clock.py · signals/base.py · domain/splits.py::on_view_scale)
@@ -73,7 +73,7 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 |---|---|---|---|
 | Settle guard | `now >= d` at `price_settle_time` in market time | Stored tonight, else withheld for a later pass | `SETTLE` |
 | Session day | `is_scheduled_day(d)` | Weekend or NYSE closure bars are never stored | `SETTLE` |
-| Two sources agree | Same ratio exactly; a trading date equal, a legal date within 2 sessions | `confirmed` (or `announced` before the first session), else `needs_review` | `SDEC` |
+| Two sources agree | Same ratio exactly; a trading date equal, a legal date within 2 sessions | `confirmed` (or `announced` before the first session), also when one source and the stored tape agree on a reverse split of x1.8 or more; else `needs_review` | `SDEC` |
 | Distribution set-aside | Forward, under the factor, Massive.com only, no filing about a split | Set aside automatically, listed grayed | `SDEC` |
 | In force | `confirmed`, or `announced` with the first session on or before the market day | Applied by every reader; anything else rescales nothing | `SLIST` |
 | Gap-fill scope | A settled hole after the first bar; scope `split`: within the window of the newest split or vendor silent since | Massive.com's raw bar fills it, or the refusal is listed | `DGAP` |
@@ -134,7 +134,7 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 | `ALPHADECK_PRICE_SETTLE_TIME`, `ALPHADECK_BENCHMARK_RESTATE_WINDOW`, `ALPHADECK_TAPE_STALE_DAYS` | `backend/domain/settings.py` | No |
 | `ALPHADECK_YAHOO_RATE_PER_SEC` | `backend/domain/settings.py` | Yes (backend, cron) |
 | `MASSIVE_API_KEY` | `backend/domain/settings.py` (`polygon_api_key`) | Yes (backend, cron) |
-| `ALPHADECK_PRICE_GAP_FILL`, `ALPHADECK_PRICE_GAP_FILL_SPLIT_SESSIONS`, `ALPHADECK_PRICE_GAP_FILL_MAX_NAMES` | `backend/domain/settings.py` | Backend only; the cron service does not list them |
+| `ALPHADECK_PRICE_GAP_FILL`, `ALPHADECK_PRICE_GAP_FILL_SPLIT_SESSIONS`, `ALPHADECK_PRICE_GAP_FILL_MAX_NAMES` | `backend/domain/settings.py` | Yes (backend, cron) |
 | `ALPHADECK_TAPE_CROSSCHECK`, `ALPHADECK_TAPE_CROSSCHECK_TOLERANCE` | `backend/domain/settings.py` | Yes (backend, cron) |
 | `ALPHADECK_SPLIT_DISTRIBUTION_*`, `ALPHADECK_SPLIT_SEC_RESTATE_DAYS`, `ALPHADECK_SPLIT_LEGAL_DATE_NEXT_SESSION`, `ALPHADECK_SPLIT_CALLOFF_*` | `backend/domain/settings.py` | Yes (backend, cron) |
 | `ALPHADECK_POLYGON_SPLITS_PATH`, `ALPHADECK_MASSIVE_REFERENCE_MAX_NAMES` | `backend/domain/settings.py` | Yes (backend, cron) |

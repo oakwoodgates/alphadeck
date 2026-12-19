@@ -36,7 +36,7 @@ window.FLOWCHART_DATA = {
   meta: {
     badge: "SEC · NPORT-P / NPORT-P/A",
     title: "Form N-PORT (ETF Holdings) Processing Flowchart",
-    subtitle: "On-the-fly fund series resolution · browse-edgar Atom + immutable primary_doc.xml · OpenFIGI CUSIP crosswalk · response-only overlap & Discovery Net 3",
+    subtitle: "On-the-fly fund series resolution · browse-edgar Atom + immutable primary_doc.xml · OpenFIGI CUSIP crosswalk · exact-ticker partition · Build Studio Discovery Net 3",
     mdHref: "./form-nport.md",
     worldWidth: 1540,
     worldHeight: 2170
@@ -50,6 +50,7 @@ window.FLOWCHART_DATA = {
       "#4 Deferential on thesis",
       "#6 Explainability",
       "#9 Recall is sacred",
+      "#10 A person decides",
       "#11 Exact membership",
       "#12 DATA & WORKSPACE scopes"
     ],
@@ -68,7 +69,7 @@ window.FLOWCHART_DATA = {
     { id: "S1", shortLabel: "1. Series Resolve", label: "1. Triggers & Fund Series Resolution", sub: "build_studio.py · securities/fund_tickers.py", x: 56, y: 20, w: 1428, h: 416 },
     { id: "S2", shortLabel: "2. Series Feed", label: "2. Series Feed & Filing Discovery", sub: "ingest/edgar/nport.py::browse_nport_url / latest_nport_accession", x: 56, y: 508, w: 1428, h: 304 },
     { id: "S3", shortLabel: "3. XML Parse", label: "3. N-PORT XML Fetch & Parsing", sub: "ingest/edgar/nport.py::fetch_nport / parse_nport_holdings", x: 56, y: 884, w: 1428, h: 312 },
-    { id: "S4", shortLabel: "4. Resolve & Split", label: "4. Security Resolution & Overlap", sub: "securities/figi.py · master.py · workbench/etf_overlap.py", x: 56, y: 1268, w: 1428, h: 472 },
+    { id: "S4", shortLabel: "4. Resolve & Split", label: "4. Security Resolution & Partition", sub: "securities/figi.py · master.py · workbench/etf_overlap.py", x: 56, y: 1268, w: 1428, h: 472 },
     { id: "S5", shortLabel: "5. Consumers", label: "5. Output, Staging & Consumers", sub: "thesis_candidate · Build Studio & MCP · isolation boundaries", x: 56, y: 1812, w: 1428, h: 326 }
   ],
   nodes: [
@@ -80,7 +81,7 @@ window.FLOWCHART_DATA = {
       details: [
         "Gated by `get_thesis_or_404`, `_require_discovery_slot` (409 if thesis job active; 429 at `draft_jobs_max_running`), and `allowance.charge('chain_draft')` (steward exempt).",
         "The job's `EdgarClient` is `get_edgar_client()` (`allow_live=True`, the 12-hour interactive cache), so the fund file, the feed, the document and OpenFIGI may all go live.",
-        "Runs fail-open per ETF with no `asof` (the latest N-PORT on file): any raise (a fetch, parse or fund-file fault) logs a warning and moves to the next ETF; a fund not in the fund file, no filing in the feed, or a series mismatch skips with no log line (`continue`)."
+        "Runs fail-open per ETF with no `asof` (the latest N-PORT on file): any raise (a fetch, parse or fund-file fault) logs a warning and moves to the next ETF; a fund not in the fund file, no filing in the feed, or a series mismatch skips with no log line (`continue`); each of these, and every raise, names the ETF and the reason in the run report's `etf_unread`."
       ],
       invariants: ["#2 Attaches to a thesis", "#9 Recall is sacred"],
       code: ["backend/app/routers/build_studio.py::start_discovery", "backend/workbench/discovery_v2.py::_run_etf_net"]
@@ -139,7 +140,7 @@ window.FLOWCHART_DATA = {
       summary: "Calls `browse-edgar?action=getcompany&CIK={seriesId}&type=NPORT-P&dateb=&owner=include&count=40&output=atom` through `EdgarClient`.",
       details: [
         "Why `browse-edgar`: a trust files N-PORT for every series under its own CIK, so trust-level `submissions/CIK<10>.json` mixes all series; the browse feed filters by `seriesId`.",
-        "`dateb` stays blank so one cached 40-entry window (~10 years) serves every `asof` via client-side filtering.",
+        "`dateb` stays blank so one cached 40-entry window (~10 years) would serve any `asof` by client-side filtering. No caller passes one today: Net 3, the only caller, reads the latest.",
         "Mutable cache class (non-`forms/` prefix, interactive TTL), atomic disk write, per-client `RateLimiter` + shared Postgres `sec_budget(LANE_INTERACTIVE)`, and 2xx-error-reply guard."
       ],
       invariants: ["#1 No lookahead", "#3 Deterministic triggers"],
@@ -174,7 +175,7 @@ window.FLOWCHART_DATA = {
       kicker: "DECISION", title: "Knowable N-PORT Found?", sub: "ref is not None & Atom fetch succeeded",
       summary: "Checks whether at least one valid, knowable `NPORT-P` or `NPORT-P/A` entry survived filtering within the 40-entry Atom window.",
       details: [
-        "An `asof` predating the fund's first filing (or older than the 40-entry window) honestly yields `None`."
+        "Net 3 passes no `asof`, so `None` here means the feed lists no N-PORT for the series. With an `asof`, one predating the fund's first filing (or older than the 40-entry window) would also yield `None`."
       ],
       invariants: ["#1 No lookahead"],
       code: ["backend/ingest/edgar/nport.py::latest_nport_accession"]
@@ -280,7 +281,8 @@ window.FLOWCHART_DATA = {
       kicker: "FAULT · DEGRADE", title: "Net 3 Degrades", sub: "ticker-only matching",
       summary: "Lets multi-net discovery keep the filing-stamped tickers. The CUSIP-only holdings then fall to `unresolved` candidates, and nothing on the candidate records that the lookup failed rather than found no match.",
       details: [
-        "Build Studio Net 3: logs a warning and continues into `M_LOOKUP` with `cusip_tickers = {}` (keeping any holdings that carried `h.ticker`)."
+        "Build Studio Net 3: logs a warning and continues into `M_LOOKUP` with `cusip_tickers = {}` (keeping any holdings that carried `h.ticker`).",
+        "The fault is not named in `etf_unread` or anywhere in the run report: only the server log shows it, so the run strip reads as a clean ETF net."
       ],
       invariants: ["#6 Explainability", "#9 Recall is sacred"],
       code: ["backend/workbench/discovery_v2.py::_run_etf_net"]
@@ -292,7 +294,7 @@ window.FLOWCHART_DATA = {
       details: [
         "Query: `SELECT DISTINCT ON (ticker) ticker, id FROM security_master WHERE tenant_id = DATA_TENANT_ID AND ticker = ANY(...) ORDER BY ticker, recorded_at DESC, id`.",
         "NEVER joins `security_master.cusip` (effectively always NULL — would silently drop every match) and NEVER performs fuzzy name matching (#11).",
-        "Discovery Net 3 wraps the query in a savepoint (`_savepoint(conn)`).",
+        "Net 3 wraps the query in a savepoint (`_savepoint(conn)`), and skips it when no holding has an effective ticker.",
         "No listing-status filter: a ticker held by an inactive row matches that row (the newest `recorded_at` wins a tie)."
       ],
       invariants: ["#11 Exact membership", "#12 DATA & WORKSPACE scopes"],
@@ -300,10 +302,10 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "P_PART", stage: "S4", kind: "process", x: 520, y: 1636, w: 380, h: 80,
-      kicker: "PURE PARTITION (ZERO DROPS)", title: "Three-Way Overlap Partition", sub: "etf_overlap.classify(): held · available · unresolved",
+      kicker: "PURE PARTITION (ZERO DROPS)", title: "Three-Way Holdings Partition", sub: "etf_overlap.classify(): held · available · unresolved",
       summary: "Pure function partitioning every holding into exactly one bucket using `effective_ticker(h, cusip_tickers)` and structurally asserting `len(held) + len(available) + len(unresolved) == len(holdings)` (#9). A holding's own filing ticker always wins: one the master does not hold goes to `unresolved` without trying its CUSIP.",
       details: [
-        "`held`: exact `security_id` match AND present in `basket_sids`; Net 3 passes an empty set, so it is always empty there.",
+        "`held`: exact `security_id` match AND present in `basket_sids`; Net 3, the only caller, passes an empty set, so it is always empty.",
         "`available`: exact `security_id` match NOT in `basket_sids` (every Net 3 match).",
         "`unresolved`: no effective ticker OR ticker absent from `security_master` (foreign locals, cash/repo, derivatives) — always kept visible, never dropped.",
         "Each bucket sorted by `pct_val` descending (`None` weights sort last, never hidden)."
@@ -318,10 +320,10 @@ window.FLOWCHART_DATA = {
       kicker: "WORKSPACE STAGING TABLE", title: "Build Studio Inbox (thesis_candidate)", sub: "etf_holdings · etf_weights[:5] · 2a ETF-only / 1a corroborated",
       summary: "Merges matched ETF holdings into discovery accumulators and stages unmatched positions as visible unresolved candidates, upserted into workspace-scoped `thesis_candidate`.",
       details: [
-        "Matched (every match is `available`: Net 3 passes an empty basket set): adds `'etf_holdings'` to `discovery_sources` and appends `{etf_ticker, pct_val, report_date, source_ref}` to `etf_weights` (the first 5 stored in `evidence_json`).",
+        "Matched (every match is `available`: Net 3 passes an empty basket set): adds `'etf_holdings'` to `discovery_sources` and appends `{etf_ticker, pct_val, report_date, source_ref}` to `etf_weights` (the first 5, in the order the run reads the ETFs, stored in `evidence_json`).",
         "`stratify_tier` puts an ETF hit in pre-grounding Tier 1 (enrichment and LLM grounding priority) unless it is itself a fund or ETP (Tier 3) or a blank-check shell with no announced deal (Tier 3).",
         "`classify_inbox_sub_tier` then stores: `3a` for a fund or ETP; `3b` for an inactive listing, a blank ticker or a shell with no deal; `1a` when corroborated (corpus core, two or more operating hits with a SIGNAL term, or a second independent net); else `2a`. An `off_thesis` grounding answer gives `2b` (or `3c` on a junk-tell collision).",
-        "Discovery stores `1a` only: it passes no market cap. The Inbox read (`GET /build/theses/{id}/studio`, `_enrich_candidates`) re-derives the sub-tier with market cap and shows `1b` at or above `LARGE_CAP_CONTEXT_USD`; the coarse `triage_tier` is 1 either way.",
+        "Discovery never stores `1b`: it passes no market cap, so a corroborated hit is stored `1a`. The Inbox read (`GET /build/theses/{id}/studio`, `_enrich_candidates`) re-derives the sub-tier with market cap and shows `1b` at or above `LARGE_CAP_CONTEXT_USD`; the coarse `triage_tier` is 1 for both `1a` and `1b`.",
         "Unmatched (`unresolved`; a blank `name` is skipped and counted in `etf_nameless_count`; merged across the run's ETFs on the Inbox's key for an unbound row, the filing ticker and the name, case-insensitive): staged as `CandidatePayload(security_id=None, state='unresolved', triage_tier=2, discovery_sources=['etf_holdings'])`, keeping a filing ticker when the holding had one, with one `{etf_ticker, pct_val, cusip, isin, source_ref}` entry per fund in `evidence_json['etf_weights']` (#9, #11). The API's `EtfWeightOut` serves only `etf_ticker`, `pct_val`, `report_date` and `source_ref`, so the stored CUSIP and ISIN are not shown.",
         "Human-decided states (`voting`, `silent`, `excluded`, `retired`) are never overwritten."
       ],
@@ -333,7 +335,7 @@ window.FLOWCHART_DATA = {
       kicker: "INBOX UI & AGENT TOOLS", title: "Build Studio UI & MCP Research", sub: "BuildStudio · CandidateInspectorRail · agent_tools",
       summary: "Surfaces ETF discovery provenance across Build Studio Inbox rows, the candidate inspector rail, and read-only MCP candidate research views.",
       details: [
-        "`BuildStudio.tsx`: displays an `ETF-only` badge on Inbox rows whose sole discovery source is `etf_holdings`.",
+        "`BuildStudio.tsx`: displays an `ETF-only` badge on Inbox rows whose sole discovery source is `etf_holdings`; `unresolved` rows sit in the Inbox's collapsed Unresolved (N) drawer; the run strip shows `etf_unread` and `etf_nameless_count`.",
         "`CandidateInspectorRail.tsx`: renders `etf_weights` chips (`etf_ticker`, `pct_val`, `source_ref` link; `report_date` rides on `EtfWeightOut`) and comma-joined `discovery_sources`.",
         "`agent_tools/views/research/build_studio.py`: projects full `etf_weights` (`ETF_WEIGHT_KEYS`, including `report_date`) on `section='candidate'` (`_candidate_full`)."
       ],
@@ -406,7 +408,7 @@ window.FLOWCHART_DATA = {
 
     // Stage 5
     { id: "e_BS_MCP", from: "OUT_BS", to: "OUT_MCP", pts: [[996,1914],[1084,1914]] },
-    { id: "e_BS_NOCALL", from: "OUT_BS", to: "NO_CALL", dashed: true, label: "discovery context only", labelPos: [700,1980], pts: [[700,1956],[700,2028]] },
+    { id: "e_BS_NOCALL", from: "OUT_BS", to: "NO_CALL", dashed: true, label: "never read by", labelPos: [700,1980], pts: [[700,1956],[700,2028]] },
     { id: "e_MCP_GATE", from: "OUT_MCP", to: "CALL_GATE", label: "person: accept", labelPos: [1268,1990], pts: [[1268,1956],[1268,2028]] }
   ],
   scenarios: [
@@ -465,7 +467,7 @@ window.FLOWCHART_DATA = {
     { src: "primary_doc.xml (fundInfo)", raw: "netAssets, totAssets, totLiabs", col: "net_assets, total_assets, total_liabs", note: "Parsed into `NportReport` (coerced via `to_float`, malformed -> `None`); Net 3 does not read them.", node: "P_XML", ignored: true },
     { src: "primary_doc.xml (invstOrSec)", raw: "name, cusip", col: "Holding.name, Holding.cusip", note: "`_clean()` coerces empty or `'N/A'` -> `None`. `cusip` drives OpenFIGI crosswalk when `ticker` is absent.", node: "P_XML" },
     { src: "primary_doc.xml (invstOrSec)", raw: "identifiers/isin/@value, identifiers/ticker/@value", col: "Holding.isin, Holding.ticker", note: "Filing's own `ticker` wins over OpenFIGI when present; `isin` is stored on unresolved candidates' evidence, which the Build Studio API does not serve.", node: "P_XML" },
-    { src: "primary_doc.xml (invstOrSec)", raw: "valUSD, pctVal", col: "Holding.val_usd, Holding.pct_val", note: "Coerced via `to_float` (`None` on malformed). Sorts overlap buckets descending (`None` sorted last, never dropped).", node: "P_PART" },
+    { src: "primary_doc.xml (invstOrSec)", raw: "valUSD, pctVal", col: "Holding.val_usd, Holding.pct_val", note: "Coerced via `to_float` (`None` on malformed). Sorts each partition bucket descending (`None` sorted last, never dropped).", node: "P_PART" },
     { src: "OpenFIGI /v3/mapping (ID_CUSIP)", raw: "data[0].ticker (exchCode: US)", col: "cusip_tickers[cusip]", note: "Cached permanently per CUSIP in `cusip-{CUSIP}.json` (including negative `null`). Surfaced as effective ticker on matched rows.", node: "F_FIGI" },
     { src: "Deliberately not parsed", raw: "balance, lei, assetCat, derivative sub-blocks, top-N cutoffs", col: "(not read / not filtered)", note: "Every `invstOrSec` row is retained without asset-category or weight cutoffs; non-equity/cash/foreign lines stay visible as `unresolved` (#9).", node: "P_XML", ignored: true }
   ],
@@ -546,14 +548,14 @@ window.FLOWCHART_DATA = {
     },
     limits: [
       "Holdings are ~60 days lagged quarter-end snapshots (`repPdDate`); they serve discovery context, not real-time portfolio weights or trading signals.",
-      "`browse-edgar` fetches the newest `_ATOM_COUNT` entries per series; an `asof` older than that window resolves to `None` (no knowable filing).",
+      "`browse-edgar` fetches the newest `_ATOM_COUNT` (40) entries per series; an `asof` older than that window would resolve to `None` (no caller passes one today).",
       "Non-1940-Act vehicles (such as 1933 Act spot commodity or crypto grantor trusts filing on Form S-1/F-1) do not appear in `company_tickers_mf.json` and do not file Form N-PORT.",
       "A newly launched 1940 Act ETF cannot resolve until `data/sec_cache/company_tickers_mf.json` is replaced by the weekly `populate_master --live --apply` refresh (or manual cache deletion).",
       "OpenFIGI maps only US-exchange listings (`exchCode: US`); foreign-local equities, cash, repos, swaps, and futures remain in `unresolved` (kept visible under invariant #9).",
       "Per-CUSIP negative OpenFIGI caches (`cusip-{CUSIP}.json` with `ticker: null`) never expire automatically; if a foreign issuer later gains a US listing under the same CUSIP, its cache file must be cleared to re-query.",
       "`parse_nport_holdings` does not read share `balance`, `lei`, `assetCat`, or derivative sub-blocks, and does not filter out cash or derivative lines.",
       "`dashboards/etfs.py` does not consume N-PORT filings (it computes approximate fund size from `pit.fund_shares * close` and flows from `etf_flow`), and `calls/` never reads N-PORT data.",
-      "Fund flow is not signed off as a call input: `etf_flow` is a display member, and reading the ETFs link as a theme-level signal is a rule not yet made (`domain/thesis.py`). Holdings overlap is not on the ETFs dashboard either.",
+      "Fund flow is not signed off as a call input: `etf_flow` is a display member, and reading the ETFs link as a theme-level signal is a rule not yet made (`domain/thesis.py`).",
       "The Docker stacks run OpenFIGI keyless (compose does not pass `OPENFIGI_API_KEY`): 10 CUSIPs per request at 0.4 requests a second, so a first pull of a large ticker-less fund waits on OpenFIGI.",
       "Build Studio stores an unresolved holding's CUSIP and ISIN but its API (`EtfWeightOut`) does not serve them, so the Inbox cannot show them.",
       "Net 3 takes no as-of: it always reads each fund's latest filing on file, so its evidence is today's holdings, not a point-in-time view."
@@ -570,7 +572,7 @@ window.FLOWCHART_DATA = {
       "- Interactive flowchart: [form-nport.html](./form-nport.html)",
       "- Flowchart hub: [README.md](./README.md) · [index.html](./index.html)",
       "- Neighboring charts: [sec-ticker-files.md](./sec-ticker-files.md) (the weekly refresh that leaves `company_tickers_mf.json`), [sec-efts.md](./sec-efts.md) (Discovery Net 1, the other half of a Build Studio run), [daily-index.md](./daily-index.md) (the fund launch radar, which reads the fund file but never N-PORT)",
-      "- Owning repo docs: `docs/DATA_SOURCES.md`, `docs/WORKBENCH.md`, `docs/BUILD_STUDIO.md`, `docs/AUTH.md`, `docs/CALL_LOGIC.md` (section 1, the voting roster), `docs/DISPLAY_SIGNALS.md` (`etf_flow`), `docs/FUND_RADAR.md`, `docs/INVARIANTS.md`, `docs/dashboards/etfs.md`"
+      "- Owning repo docs: `docs/DATA_SOURCES.md`, `docs/BUILD_STUDIO.md`, `docs/AUTH.md`, `docs/CALL_LOGIC.md` (section 1, the voting roster), `docs/DISPLAY_SIGNALS.md` (`etf_flow`), `docs/FUND_RADAR.md`, `docs/INVARIANTS.md`, `docs/dashboards/etfs.md`"
     ]
   }
 };

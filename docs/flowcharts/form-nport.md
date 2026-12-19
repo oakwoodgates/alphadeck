@@ -16,7 +16,7 @@ Quarterly portfolio holdings filed by registered investment companies per fund s
 - Storage Model: No `fact_*` table: Discovery Net 3 stages into `thesis_candidate`
 - Disk Cache Classes: `company_tickers_mf.json` (weekly atomic refresh) · `browse-nport/{seriesId}.atom` (mutable) · `forms/{acc}/primary_doc.xml` (immutable) · `cusip-{CUSIP}.json` (permanent)
 - Public Clock: Net 3 reads the latest filing (no `asof`); the locator still filters `filed <= asof` on the entry's `filing-date` when a caller passes one. `repPdDate` is the holdings vintage label
-- Invariants: #1 No lookahead, #2 Attaches to a thesis, #3 Deterministic triggers, #4 Deferential on thesis, #6 Explainability, #9 Recall is sacred, #11 Exact membership, #12 DATA & WORKSPACE scopes
+- Invariants: #1 No lookahead, #2 Attaches to a thesis, #3 Deterministic triggers, #4 Deferential on thesis, #6 Explainability, #9 Recall is sacred, #10 A person decides, #11 Exact membership, #12 DATA & WORKSPACE scopes
 
 ## Path
 
@@ -37,13 +37,13 @@ Quarterly portfolio holdings filed by registered investment companies per fund s
   - `P_XML` Parse Header, Financials & Holdings: Pure function (`parse_nport_holdings`, no I/O) using `{*}` local-name matching over `http://www.sec.gov/edgar/nport`.
   - `D_SER` Series ID Matches Request?: Verifies that the parsed XML's embedded `seriesId` matches the exact series requested from `company_tickers_mf.json` before surfacing any holdings.
   - `ERR_SER` Reject Mismatch / Parse Fault: Aborts processing of this filing if `primary_doc.xml` fails to fetch/parse or carries a mismatched or missing `seriesId`.
-- **4. Security Resolution & Overlap** (securities/figi.py · master.py · workbench/etf_overlap.py)
+- **4. Security Resolution & Partition** (securities/figi.py · master.py · workbench/etf_overlap.py)
   - `D_TK` Ticker-Less Holdings w/ CUSIP?: Checks whether any parsed position lacks a filing-stamped ticker but carries a CUSIP.
   - `F_FIGI` Batch OpenFIGI CUSIP Crosswalk: Batch-maps ticker-less CUSIPs to US tickers (`idType: ID_CUSIP`, `exchCode: US`) via OpenFIGI `/v3/mapping`, cache-first per CUSIP.
   - `D_FIGI` OpenFIGI Request Failed?: Decides what Net 3 does when OpenFIGI cannot be reached for uncached CUSIPs.
   - `ERR_FIGI` Net 3 Degrades: Lets multi-net discovery keep the filing-stamped tickers.
   - `M_LOOKUP` Exact security_master Lookup: Resolves collected effective tickers (`h.ticker` + OpenFIGI-mapped tickers) against `security_master` under `DATA_TENANT_ID` using exact uppercase ticker equality.
-  - `P_PART` Three-Way Overlap Partition: Pure function partitioning every holding into exactly one bucket using `effective_ticker(h, cusip_tickers)` and structurally asserting `len(held) + len(available) + len(unresolved) == len(holdings)` (invariant #9).
+  - `P_PART` Three-Way Holdings Partition: Pure function partitioning every holding into exactly one bucket using `effective_ticker(h, cusip_tickers)` and structurally asserting `len(held) + len(available) + len(unresolved) == len(holdings)` (invariant #9).
 - **5. Output, Staging & Consumers** (thesis_candidate · Build Studio & MCP · isolation boundaries)
   - `OUT_BS` Build Studio Inbox (thesis_candidate): Merges matched ETF holdings into discovery accumulators and stages unmatched positions as visible unresolved candidates, upserted into workspace-scoped ...
   - `OUT_MCP` Build Studio UI & MCP Research: Surfaces ETF discovery provenance across Build Studio Inbox rows, the candidate inspector rail, and read-only MCP candidate research ...
@@ -65,7 +65,7 @@ Quarterly portfolio holdings filed by registered investment companies per fund s
 
 ## Scenarios
 
-1. Build Studio Discovery Net 3: `T_BS -> MF_CACHE [cache-first lookup] -> D_MF [Found (trust_cik, series_id)] -> B_URL -> B_PARSE -> B_ASOF -> D_REF [Yes (NportFilingRef)] -> F_XML -> P_XML -> D_SER [Verified (seriesId)] -> D_TK [Yes (CUSIPs)] -> F_FIGI -> D_FIGI [No (mapped)] -> M_LOOKUP -> P_PART [Discovery Net 3] -> OUT_BS [discovery context only] -> OUT_MCP -> NO_CALL`
+1. Build Studio Discovery Net 3: `T_BS -> MF_CACHE [cache-first lookup] -> D_MF [Found (trust_cik, series_id)] -> B_URL -> B_PARSE -> B_ASOF -> D_REF [Yes (NportFilingRef)] -> F_XML -> P_XML -> D_SER [Verified (seriesId)] -> D_TK [Yes (CUSIPs)] -> F_FIGI -> D_FIGI [No (mapped)] -> M_LOOKUP -> P_PART [Discovery Net 3] -> OUT_BS [never read by] -> OUT_MCP -> NO_CALL`
 2. OpenFIGI Fault (Net 3 Fallback): `D_TK [Yes (CUSIPs)] -> F_FIGI -> D_FIGI [Yes (fault)] -> ERR_FIGI [Net 3 fallback] -> M_LOOKUP -> P_PART [Discovery Net 3] -> OUT_BS`
 3. Series ID Mismatch Rejected: `B_URL -> B_PARSE -> B_ASOF -> D_REF [Yes (NportFilingRef)] -> F_XML -> P_XML -> D_SER [No / fault] -> ERR_SER`
 4. Missing MF Row / Weekly Refresh: `T_REF [atomic refresh] -> MF_CACHE [cache-first lookup] -> T_BS -> D_MF [No / fault] -> SKIP_MF`
@@ -108,14 +108,14 @@ Quarterly portfolio holdings filed by registered investment companies per fund s
 ## Known limits
 
 - Holdings are ~60 days lagged quarter-end snapshots (`repPdDate`); they serve discovery context, not real-time portfolio weights or trading signals.
-- `browse-edgar` fetches the newest `_ATOM_COUNT` entries per series; an `asof` older than that window resolves to `None` (no knowable filing).
+- `browse-edgar` fetches the newest `_ATOM_COUNT` (40) entries per series; an `asof` older than that window would resolve to `None` (no caller passes one today).
 - Non-1940-Act vehicles (such as 1933 Act spot commodity or crypto grantor trusts filing on Form S-1/F-1) do not appear in `company_tickers_mf.json` and do not file Form N-PORT.
 - A newly launched 1940 Act ETF cannot resolve until `data/sec_cache/company_tickers_mf.json` is replaced by the weekly `populate_master --live --apply` refresh (or manual cache deletion).
 - OpenFIGI maps only US-exchange listings (`exchCode: US`); foreign-local equities, cash, repos, swaps, and futures remain in `unresolved` (kept visible under invariant #9).
 - Per-CUSIP negative OpenFIGI caches (`cusip-{CUSIP}.json` with `ticker: null`) never expire automatically; if a foreign issuer later gains a US listing under the same CUSIP, its cache file must be cleared to re-query.
 - `parse_nport_holdings` does not read share `balance`, `lei`, `assetCat`, or derivative sub-blocks, and does not filter out cash or derivative lines.
 - `dashboards/etfs.py` does not consume N-PORT filings (it computes approximate fund size from `pit.fund_shares * close` and flows from `etf_flow`), and `calls/` never reads N-PORT data.
-- Fund flow is not signed off as a call input: `etf_flow` is a display member, and reading the ETFs link as a theme-level signal is a rule not yet made (`domain/thesis.py`). Holdings overlap is not on the ETFs dashboard either.
+- Fund flow is not signed off as a call input: `etf_flow` is a display member, and reading the ETFs link as a theme-level signal is a rule not yet made (`domain/thesis.py`).
 - The Docker stacks run OpenFIGI keyless (compose does not pass `OPENFIGI_API_KEY`): 10 CUSIPs per request at 0.4 requests a second, so a first pull of a large ticker-less fund waits on OpenFIGI.
 - Build Studio stores an unresolved holding's CUSIP and ISIN but its API (`EtfWeightOut`) does not serve them, so the Inbox cannot show them.
 - Net 3 takes no as-of: it always reads each fund's latest filing on file, so its evidence is today's holdings, not a point-in-time view.
@@ -134,4 +134,4 @@ Quarterly portfolio holdings filed by registered investment companies per fund s
 - Interactive flowchart: [form-nport.html](./form-nport.html)
 - Flowchart hub: [README.md](./README.md) · [index.html](./index.html)
 - Neighboring charts: [sec-ticker-files.md](./sec-ticker-files.md) (the weekly refresh that leaves `company_tickers_mf.json`), [sec-efts.md](./sec-efts.md) (Discovery Net 1, the other half of a Build Studio run), [daily-index.md](./daily-index.md) (the fund launch radar, which reads the fund file but never N-PORT)
-- Owning repo docs: `docs/DATA_SOURCES.md`, `docs/WORKBENCH.md`, `docs/BUILD_STUDIO.md`, `docs/AUTH.md`, `docs/CALL_LOGIC.md` (section 1, the voting roster), `docs/DISPLAY_SIGNALS.md` (`etf_flow`), `docs/FUND_RADAR.md`, `docs/INVARIANTS.md`, `docs/dashboards/etfs.md`
+- Owning repo docs: `docs/DATA_SOURCES.md`, `docs/BUILD_STUDIO.md`, `docs/AUTH.md`, `docs/CALL_LOGIC.md` (section 1, the voting roster), `docs/DISPLAY_SIGNALS.md` (`etf_flow`), `docs/FUND_RADAR.md`, `docs/INVARIANTS.md`, `docs/dashboards/etfs.md`
