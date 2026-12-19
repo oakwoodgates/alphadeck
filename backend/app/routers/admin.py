@@ -42,6 +42,7 @@ from app.schemas_api import (
     AdminNightlyIssuesOut,
     AdminNightlyNonSessionOut,
     AdminNightlyPassengerOut,
+    AdminNightlySkipOut,
     AdminNoSecFactsCompanyOut,
     AdminNoSecFactsOut,
     AdminOAuthClientsOut,
@@ -81,7 +82,7 @@ from domain.trading_days import why_not_a_session
 from notify import HealthEvent, fundamentals_bit, split_called_off_bit
 from notify.escape import one_line
 from pipeline import data_flags as flags_reader
-from pipeline import edition_run_log, extraction_run_log, nightly_issues
+from pipeline import edition_run_log, extraction_run_log, nightly_issues, skip_list
 from pipeline import fundamentals_failures as fund_failures
 from pipeline.backup import BackupInfo, complete_through, list_backups, run_backup
 from pipeline.backup_job import BackupRunInFlight, start_backup_job
@@ -1696,6 +1697,7 @@ def _nightly_reads(
         lambda: nightly_issues.recent_non_session(nightly_issues.read_non_session(), now=now),
         None,
     )
+    new_skips = safe("skipped filings", lambda: skip_list.new_loss_lines(payloads), [])
 
     def company(sid: UUID, ticker: str | None = None, **kw) -> AdminNightlyCompanyOut:
         return AdminNightlyCompanyOut(
@@ -1753,6 +1755,9 @@ def _nightly_reads(
             else None
         ),
         late_steps_unfinished_asof=late,
+        skipped_filings_new=[
+            AdminNightlySkipOut(kind=k.spec.key, label=k.spec.label, new=k.new) for k in new_skips
+        ],
         read_error=bool(failed_parts),
     )
     anything = (
@@ -1764,6 +1769,7 @@ def _nightly_reads(
         or out.cron_at_fallback
         or out.non_session
         or out.late_steps_unfinished_asof
+        or out.skipped_filings_new
         or out.read_error
     )
     facts = (

@@ -2012,6 +2012,9 @@ def test_the_nightly_issues_block_rides_the_default_reply_with_its_first_compani
     assert len(issues["refresh_failed"]) == 5 and issues["refresh_failed_total"] == 6
     assert [c["ticker"] for c in issues["newly_missing"]] == ["TK09"]
     assert issues["cron_at_fallback"] is False and issues["non_session"]["shape"] == "catch-up"
+    assert issues["skipped_filings_new"] == [
+        {"kind": "form4_unparseable", "label": "Form 4s that could not be read", "new": 2}
+    ]
     # a count of theses only: no thesis id or name rides the block
     assert "thesis" not in json.dumps(issues["passenger_failures"]).lower()
 

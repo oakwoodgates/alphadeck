@@ -2569,7 +2569,7 @@ def test_pass_mutes_KNOWN_skipped_filings_and_names_only_the_NEW(monkeypatch, tm
     loop is handed ``known_skips=None`` (every skip prints, as before) and all are new; pass 2 with the SAME
     skipped filings hands the loop exactly those keys and counts them known; pass 3 adds one new filing — it
     is the only one named, and the delta shows the jump."""
-    from ingest.skips import IngestSkip
+    from skips.tally import Skip
 
     sid = uuid.uuid4()
     seen_known: list = []
@@ -2579,7 +2579,7 @@ def test_pass_mutes_KNOWN_skipped_filings_and_names_only_the_NEW(monkeypatch, tm
 
     def _pass(accessions):
         skips = tuple(
-            IngestSkip(kind, acc, sid, "FRHC", "syntax error: line 1, column 0")
+            Skip(kind, acc, sid, "FRHC", "syntax error: line 1, column 0")
             for kind, acc in accessions
         )
         res = [
@@ -2616,6 +2616,9 @@ def test_pass_mutes_KNOWN_skipped_filings_and_names_only_the_NEW(monkeypatch, tm
     assert [s.accession for s in out3.skips.new] == ["0001094891-03-000080"]
     assert "form4_unparseable: 1 known" in text2 and "0 new, +0 vs the last pass" in text2
     assert "1 new, +1 vs the last pass" in text3
+    # the edge prints a line for the NEW filing only (the legs print nothing)
+    assert "0001094891-03-000080" in text3 and "0000950144-97-007016" not in text3
+    assert "skip [" not in text2
     doc = json.loads(sorted(tmp_path.glob("*.json"))[-1].read_text(encoding="utf-8"))
     assert doc["ingest_skips_evaluated"] is True
     assert doc["ingest_skips"]["form4_unparseable"]["total"] == 2

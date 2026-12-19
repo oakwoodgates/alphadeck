@@ -33,6 +33,7 @@ Run from `backend/` with this checkout's venv (`bash scripts/ensure-venv.sh` fro
 | `backtest/`, `replay/` | Immutable runs and sweeps; the engine under them (as-of harness, mirror export, episodes) |
 | `dashboards/` | One compute module per dashboard, served from `app/routers/dashboards/` |
 | `workbench/` | Build Studio discovery, the blueprint, member scoring and the member-load jobs |
+| `skips/` | The registry of skip kinds (plain words, tone, where each shows) and the tally a leg reports a skipped filing to; stdlib only, outside the editions fingerprint |
 | `radar/`, `notify/` | Fund and SPAC radars, outside the call path; Slack delivery, push policy, the escaper |
 | `llm/`, `agent_tools/` | The model seam: `client.py` (`LLMClient`, behind `allow_live` like `EdgarClient`), `providers/` (the vendor wire format), `seams.py` (which seam reads which dials) and six feature modules; the read-only MCP server |
 

@@ -830,7 +830,6 @@ def _run_daily_loop(
                     force_refresh=force_refresh,
                     user_agent=user_agent,
                     edgar_client=edgar_client,
-                    known_skips=known_skips,  # Q18 — mutes the lines of filings known to skip
                     # X1 — the not-yet-warm names, windowed (passed only when there are any: the common night
                     # calls the unit exactly as before X1)
                     **({"onboarding": onboarding_windows} if onboarding_windows else {}),
@@ -1533,13 +1532,12 @@ def _run_daily_pass_locked(
         except Exception as e:  # noqa: BLE001 — a refresh leg is a passenger, never the driver
             benchmark_leg_failed = True  # G4 — still fail-open for the RUN, but no longer silent
             print(f"WARNING: benchmarks refresh leg failed: {e}")
-    # Q18 — THE SKIPPED-FILING BASELINE, read BEFORE the loop: the filing legs print a line for every
-    # filing they skip, and an unstorable filing is re-tried (and re-printed) every pass. A filing
-    # that skipped the same way in its thesis's last-known inventory (the per-thesis carry-forward, so a
-    # catch-up counts for the theses it covered — `previous_ingest_skips`) is "known": the legs
-    # record it without re-printing, and the diff below counts it. `None` (no baseline yet) mutes nothing.
-    # The read is fail-open by construction (`previous_ingest_skips` skips a bad artifact) and changes
-    # only what is PRINTED — what is stored, skipped or raised is identical.
+    # Q18 — THE SKIPPED-FILING BASELINE, read BEFORE the loop: an unstorable filing is re-tried every
+    # pass. A filing that skipped the same way in its thesis's last-known inventory (the per-thesis
+    # carry-forward, so a catch-up counts for the theses it covered — `previous_ingest_skips`) is
+    # "known": the diff below counts it quietly and prints only the new, and a walk that left only known
+    # unparseable filings may be reused (`walk_memo`). `None` (no baseline yet) makes everything new.
+    # The read is fail-open by construction and changes only what is PRINTED and reused.
     #
     # THE RUN HISTORY, ONE VIEW FOR THE PASS (`cron_run_log.RunLogs`): every baseline below reads the earlier
     # passes' artifacts, and each used to re-glob and re-parse the whole directory (about a dozen times a
@@ -1668,11 +1666,10 @@ def _run_daily_pass_locked(
     # this pass's artifact exists, or it would be its own baseline) against the SAME baseline the legs
     # muted on. Deduped across theses (one filing is one row). A --no-live pass is recorded but not
     # evaluated: it is never a baseline.
-    skips = diff_skips(
-        (s for r in results for x in r.ingested for s in getattr(x, "ingest_skips", ())),
-        prior_skips,
-        evaluated=allow_live,
-    )
+    tonight_skips = [s for r in results for x in r.ingested for s in getattr(x, "ingest_skips", ())]
+    skips = diff_skips(tonight_skips, prior_skips, evaluated=allow_live)
+    # the one writer at the edge for the skip kinds routed to the issue log (``skips.kinds``)
+    ops_issue.report_skips(tonight_skips)
     # T4 — THE SPLIT-BASIS MONITOR (`pipeline/split_basis.py`): one read-only, windowed scan of the active
     # basket union's stored tapes for a mixed split basis (an island, a lone cliff, a flapping bar). AFTER
     # `run_daily`, so it reads the bars tonight's price legs just re-versioned; BEFORE this run's artifact
@@ -2528,8 +2525,8 @@ def _report(
             f"{len(expected)} expected price 404(s) — closed or acknowledged-unpriceable names, not "
             f"errors (ingest_fresh unaffected): {names}"
         )
-    # Q18 — the skipped filings: ONE quiet line per kind (known count, new count, the change vs the last
-    # pass); each NEW filing already printed its own line during the ingest above
+    # Q18 — the skipped filings, printed here and only here (the legs report to a tally and print
+    # nothing): a line per NEW filing, then ONE quiet line per kind
     if skips is not None:
         for line in skips.report_lines():
             print(line)

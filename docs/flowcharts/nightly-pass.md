@@ -1,6 +1,6 @@
 # Nightly pass flowchart
 
-> **Verified against code, 2026-12-18.** The 57 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-19.** The 57 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 What one night does, in order, traced from the code: what starts it (the cron sidecar, `backend/scripts/daily_cron.sh`, with its retry and catch-ups), the CLI's guards, the call-of-record lock and the run artifact, every step of `run_daily_pass` in the order it runs, what the sidecar runs after the pass and on its other schedules, and where the operator sees each failure. A step that has its own chart links there instead of repeating it.
 
@@ -81,7 +81,7 @@ The cron sidecar fires `python -m pipeline.daily` at `RUN_AT` on every market se
   - `EXTRACT` Platform-value Extraction: Background extraction of platform values (share counts, cash and burn) within what is left of the pass's time ...
   - `PASS` Passenger Failures: Each late leg that raised or reported per-item errors goes on the artifact as `passenger_failures`.
   - `VSE` Vendor Share Evidence: The pass's last step reads Massive.com's share count for companies in the steward's share-count queue with no fresh ...
-  - `EXIT` Report and Exit: Prints the per-thesis report and the monitors' lines, then picks the exit code the sidecar reads.
+  - `EXIT` Report and Exit: Prints the per-thesis report, the monitors' lines and the skipped-filing lines, then picks the exit code the sidecar ...
 - **8. What the sidecar runs after the pass** (scripts/daily_cron.sh · pipeline/backup.py · editions/nightly.py · db/housekeeping.py · pipeline/warm_dashboards.py · pipeline/share_audit.py)
   - `RETRY` Read the Exit: 0: the heartbeat pings when this is the last expected night. 3: it pings and pages nothing (the ...
   - `CATCH` Late-wake Catch-ups: Each session after the target up to the last expected night, read when the run finished, gets its ...
@@ -112,7 +112,7 @@ The cron sidecar fires `python -m pipeline.daily` at `RUN_AT` on every market se
 | Past as-of | `--asof` older than the last expected night, without `--catch-up`, `--late-ok` or `--no-live` | Refused, exit 2 | `CLI` |
 | Not a session | `why_not_a_session(asof)`, without `--no-live` or `--allow-non-session` | The sidecar's shapes exit 4 (recorded for Admin); any other exit 2 | `CLI` |
 | Catch-up guard | `--catch-up` and a finished live pass for the as-of started at or after `RUN_AT` and recorded for some thesis | No-op, exit 0 (checked again under the lock) | `GUARD` |
-| Partial-retry guard | `--retry-partial`: the newest live pass left no thesis missing | No-op, exit 0; else only the missing theses run | `GUARD` |
+| Partial-retry guard | `--retry-partial`: the newest live pass left no thesis missing | No-op, exit 0; else every thesis with no on-time call of record runs (the catch-up skip) | `GUARD` |
 | Call-of-record lock | The advisory lock (ADK, 1) is free | Run; held: exit 75, nothing written; database unreachable: crash page, exit 1 | `LOCK` |
 | Catch-up skip | `--catch-up` and the thesis holds an on-time row for the night | Skipped whole | `SKIP` |
 | Recording gate | The ingest raised, every name errored, or `--no-live` | Withheld, no call; else record (`ingest_fresh=false` when a name errored, was busy or is onboarding) | `GATE` |

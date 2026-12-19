@@ -34,6 +34,7 @@ from pipeline.successor_cik import (
 )
 from repositories import predecessor_link_repo
 from securities.master import get as master_get
+from skips.tally import SkipTally
 from tests import successor_cik_fixtures as fx
 from tests.pipeline.test_ingest_thesis import _FakeClient, _subs
 
@@ -276,12 +277,21 @@ def _link(db, sid) -> uuid.UUID:
     return out.id
 
 
+def _leg(db, client, sec):
+    """The Form 4 leg with its own tally: ``(appended, skipped, txn_rejected, skips)``."""
+    tally = SkipTally()
+    out = IT._form4_leg(
+        db, client, sec, tenant_id=T, skips=tally.reporter(security_id=sec.id, ticker=sec.ticker)
+    )
+    return (*out, tally.rows())
+
+
 def test_with_NO_link_the_legs_read_only_the_current_cik(db, monkeypatch):
     sid = _row(db, "SUCC", S_CIK)
     read = _two_filers(monkeypatch)
     sec = master_get(db, sid, tenant_id=T)
 
-    appended, *_ = IT._form4_leg(db, _FakeClient(), sec, tenant_id=T)
+    appended, *_ = _leg(db, _FakeClient(), sec)
     db.commit()
 
     assert set(read) == {S_CIK} and appended == 2 * 2  # two filings, two txns each
@@ -296,7 +306,7 @@ def test_a_LINKED_predecessor_s_Form_4s_are_stored_on_the_successor_once_each(db
     read = _two_filers(monkeypatch)
     sec = master_get(db, sid, tenant_id=T)
 
-    appended, skipped, _rej, skips = IT._form4_leg(db, _FakeClient(), sec, tenant_id=T)
+    appended, skipped, _rej, skips = _leg(db, _FakeClient(), sec)
     db.commit()
 
     assert read[0] == S_CIK and set(read) == {S_CIK, P_CIK}
@@ -313,7 +323,7 @@ def test_a_LINKED_predecessor_s_Form_4s_are_stored_on_the_successor_once_each(db
         ("P-2", "111"),
     }
     before = _count(db, "fact_insider_txn", sid)
-    again = IT._form4_leg(db, _FakeClient(), sec, tenant_id=T)
+    again = _leg(db, _FakeClient(), sec)
     db.commit()
     assert again[0] == 0 and _count(db, "fact_insider_txn", sid) == before
 
@@ -350,7 +360,7 @@ def test_an_UNDONE_link_returns_the_legs_to_the_current_cik(db, monkeypatch):
     read = _two_filers(monkeypatch)
     sec = master_get(db, sid, tenant_id=T)
 
-    IT._form4_leg(db, _FakeClient(), sec, tenant_id=T)
+    _leg(db, _FakeClient(), sec)
     db.commit()
 
     assert set(read) == {S_CIK}

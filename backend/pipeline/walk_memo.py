@@ -14,8 +14,9 @@ from dataclasses import dataclass, field, replace
 from uuid import UUID
 
 from domain.thesis import Thesis
-from ingest.skips import FORM4_UNPARSEABLE, is_known
 from pipeline.ingest_thesis import NameResult
+from skips.kinds import FORM4_UNPARSEABLE
+from skips.tally import is_known
 
 
 def is_clean(r: NameResult, known_skips: Collection[str] | None) -> bool:

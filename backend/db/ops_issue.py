@@ -15,6 +15,8 @@ import queue
 import re
 import threading
 import time
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
@@ -22,6 +24,9 @@ from uuid import UUID
 
 import psycopg
 from psycopg.rows import dict_row
+
+from skips import kinds as skip_kinds
+from skips.tally import Skip
 
 _log = logging.getLogger("alphadeck.ops_issue")
 
@@ -79,6 +84,14 @@ KINDS: dict[str, IssueKind] = {
         "discovery", True, "A discovery run failed on too many search pages", DISCOVERY_RUNS
     ),
 }
+
+# the skip kinds that report to this log (``skips.kinds``: ``shows`` holds ``ops_issue``), derived from that
+# registry so the two cannot drift; a test pins it
+SKIP_KINDS: dict[str, IssueKind] = {
+    k.key: IssueKind(skip_kinds.OPS_AREA, False, k.label)
+    for k in skip_kinds.kinds_showing(skip_kinds.OPS_ISSUE)
+}
+KINDS.update(SKIP_KINDS)
 
 MESSAGE_MAX = 200
 SUBJECT_MAX = 80
@@ -523,6 +536,19 @@ def report(
             _log.warning("ops issue report failed (fail-open)", exc_info=True)
         except Exception:  # noqa: BLE001
             pass
+
+
+def report_skips(skips: Iterable[Skip]) -> None:
+    """The edge's writer for the skip kinds that report here: ONE event per kind per call, its message the
+    count. Never a filing, a company or a reason; a kind not routed here is ignored. Never raises.
+    """
+    try:
+        counts = Counter(s.kind for s in skips if s.kind in SKIP_KINDS)
+    except Exception:  # noqa: BLE001 — an issue report never costs its caller
+        _log.warning("ops issue skip report failed (fail-open)", exc_info=True)
+        return
+    for kind, n in sorted(counts.items()):
+        report(kind, message=f"{n} skipped", dedupe_key=kind)
 
 
 def report_now(

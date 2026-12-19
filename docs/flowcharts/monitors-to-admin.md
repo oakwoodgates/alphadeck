@@ -1,6 +1,6 @@
 # Monitors to Admin flowchart
 
-> **Verified against code, 2026-12-19.** The 26 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-19.** The 28 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How the platform notices a data problem after the nightly loop and where it shows it, traced from the code: for each scan in `backend/pipeline/daily.py` after the per-thesis loop (and the shell sweep, a late step), what it looks for and writes, whether it changes data by itself or only raises something for a person, the Admin block that shows it, what the steward can click and what that click writes, when the item clears, and whether it reaches a user's screen.
 
@@ -169,7 +169,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 3. A renamed name the company-list refresh pinned verifies under the strict rule. What does the pass write, does it page, and how does the steward reverse it?
 4. A Form 4 row is held for an impossible transaction date. What does the user's card show until the steward acts, what can the steward click, and what does each click write?
 5. The self-audit's `splits_applied` check fails. How loud is it, where on Admin does it show, and when does it clear?
-6. Which two scans change stored data with no person's click, and what do they write?
+6. Of the scans after the per-thesis loop, the shell sweep included, which two change stored data with no person's click, and what do they write?
 
 ## Related
 

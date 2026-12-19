@@ -54,7 +54,7 @@ canonically; choosing a tab pushes, so Back walks tabs.
 | Stale companies | Stale companies |
 | Onboarding | Onboarding |
 | Runs & backups | Run daily now, Backups, Run history |
-| Issues | Open now, Last 7 days, Facts (read-only, never owed) |
+| Issues | Open now, Last 7 days, Facts, Skipped filings (read-only, never owed) |
 | Model routing | Model routing ([DATA_FLOW](DATA_FLOW.md)) |
 | Users | Users, Workspaces |
 
@@ -275,6 +275,31 @@ and degraded discovery runs (by user and counts; [DISCOVERY](DISCOVERY.md), "The
 only, never as open. **Facts**, folded: the newest dump on disk, steps off or refused, reports this process's writer lost. A user
 shows as an email, a company as ticker and CIK, never a card.
 
+### Skipped filings
+
+The filings the nightly legs did not store, from the newest finished live pass (`GET /admin/skips`,
+`admin_skips.py`, read by `pipeline/skip_list.py`). Read-only, nothing owed. One line per kind from the registry
+(`skips/kinds.py`): its plain label, how many stand on the pass and how many are new (not skipped on the pass
+before). Two tones:
+
+| Kind | Tone | What it means |
+|---|---|---|
+| `form4_unparseable` | Loss | A Form 4 or 4/A that failed to fetch or parse; its trades are missing; retried nightly |
+| `schedule13_identity` | Loss | A 13D/G stored with no filer or stake because the filer could not be read; retried nightly |
+| `form4_other_issuer` | Correct | A Form 4 the company filed as reporting owner of another issuer; it belongs to that issuer |
+| `schedule13_outbound` | Correct | A 13D the company filed about another company; it belongs to that company |
+
+Only a new loss is loud, here and as one Nightly issues line per kind linking to this card; a standing loss is
+plain and a correct skip is quiet under its own heading (invariant 7). "show list" opens a kind's list, filtered,
+sorted and paged on the server (`GET /admin/skips/{kind}`): company, CIK, form, filed date, accession (linked to
+its EDGAR index), why (a loss) or the company it belongs to (a correct skip), and new. Every column sorts; the
+filters are company (ticker, CIK or accession), form, a filed-date range and new only. The view lives in the URL
+(`?sk.*`, `admin/skipView.ts`). A row links to the company page; nothing on the card changes data, and a loss
+leaves the list once a later pass reads the filing. A pass written before the list existed shows its counts and
+says the list starts with the next run. A catch-up pass that walked only some theses holds only their skips: the
+card flags it above the counts ("Partial pass: this catch-up walked N of M theses") and on the list, and the next
+full pass lists them all.
+
 ### Run daily now
 
 `POST /admin/run-daily` starts the cron's unit of work (`run_daily_pass`: live ingest, the call of record, the
@@ -298,6 +323,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | `GET /admin/status` | Record freshness, Cron health | the summary; writes nothing |
 | `GET /admin/runs` | Run history | finished passes, newest first |
 | `GET /admin/issues` | Issues | open now, the last days, facts; writes nothing |
+| `GET /admin/skips`, `GET /admin/skips/{kind}` | Skipped filings | one line per kind; the list under a kind, filtered, sorted and paged; writes nothing |
 | `GET /admin/stale-companies`, `POST /admin/stale-companies/{security_id}/decide`, `POST /admin/stale-companies/decisions/{decision_id}/reopen` | Stale companies | the tab; record a reason or decide; reopen |
 | `POST /admin/run-daily`, `GET /admin/run-daily/jobs/{job_id}` | Run daily now | start and poll |
 | `POST /admin/backup`, `GET /admin/backup/jobs/{job_id}`, `GET /admin/backups` | Backups | start, poll, list |
@@ -360,6 +386,9 @@ The feed thresholds are in [FEED_MONITORS](FEED_MONITORS.md); why "no" means the
   production database; on prod a non-zero count needs a repair decision instead.
 - The `--adopt` CLI and the company-list finalize write `price_symbol` without a change row, so an undo on the price
   card refuses rather than overwrite them.
+- The Skipped filings list rides every live run artifact (one compact row per filing, a few hundred KiB a night at
+  today's counts), so a read that parses the newest twenty artifacts parses twenty lists; only the newest is shown.
+  A filing's first-seen date is not kept: "new" means only "not on the pass before".
 
 ## Related
 

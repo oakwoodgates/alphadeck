@@ -22,7 +22,6 @@ from db.session import DEFAULT_TENANT_ID
 from domain.scopes import DATA_TENANT_ID, WORKSPACE_ANY
 from domain.settings import get_settings
 from ingest.edgar.client import EdgarClient
-from ingest.skips import FORM4_OTHER_ISSUER, FORM4_UNPARSEABLE, IngestSkip, skip_key
 from pipeline import daily
 from pipeline import ingest_thesis as IT
 from pipeline.cron_run_log import build_run_payload
@@ -30,6 +29,8 @@ from pipeline.edgar_coverage import DEFAULT_FREEZE_COMPLETED_FLOOR, coverage_of
 from pipeline.ingest_thesis import NameResult, print_acceptance_line
 from pipeline.walk_memo import WalkMemo, is_clean, reused_copy
 from repositories import thesis_repo
+from skips.kinds import FORM4_OTHER_ISSUER, FORM4_UNPARSEABLE
+from skips.tally import Skip, skip_key
 
 _ASOF = date(2026, 6, 10)
 _XML = (Path(__file__).resolve().parents[1] / "fixtures" / "edgar" / "form4_sample.xml").read_text(
@@ -405,7 +406,7 @@ def test_a_NEW_unparseable_form4_skip_is_retried_by_the_next_thesis_and_a_KNOWN_
     _thesis(db, "b-second", [("NEW", new), ("OLD", old)])
 
     def make(m):
-        sk = IngestSkip(FORM4_UNPARSEABLE, f"{m.ticker}-ACC", m.security_id, m.ticker, "SGML")
+        sk = Skip(FORM4_UNPARSEABLE, f"{m.ticker}-ACC", m.security_id, m.ticker, "SGML")
         return _nr(m, form4_skipped=1, ingest_skips=(sk,))
 
     seen = _stub(monkeypatch, make)
@@ -499,7 +500,7 @@ def _full(sid) -> NameResult:
         sched13_reversioned=1,
         tape_edge=date(2026, 6, 9),
         edgar_tickers=("SHRD",),
-        ingest_skips=(IngestSkip(FORM4_OTHER_ISSUER, "OTH-1", sid, "SHRD", "owner"),),
+        ingest_skips=(Skip(FORM4_OTHER_ISSUER, "OTH-1", sid, "SHRD", "owner"),),
         lock_waited_s=3.0,
         edgar_cik="0000000101",
         edgar_completed=2,
@@ -587,9 +588,9 @@ def test_is_clean_wants_every_retry_condition_absent():
     assert is_clean(NameResult("A", sid, 0, 0), None)
     assert not is_clean(NameResult("A", sid, 0, 0, onboarding="queued"), None)
     assert not is_clean(NameResult("A", sid, 0, 0, onboarding_deferred=True), None)
-    other = IngestSkip(FORM4_OTHER_ISSUER, "X", sid, "A", "owner")
+    other = Skip(FORM4_OTHER_ISSUER, "X", sid, "A", "owner")
     assert is_clean(NameResult("A", sid, 0, 0, ingest_skips=(other,)), None)
-    unparseable = IngestSkip(FORM4_UNPARSEABLE, "Y", sid, "A", "SGML")
+    unparseable = Skip(FORM4_UNPARSEABLE, "Y", sid, "A", "SGML")
     assert not is_clean(NameResult("A", sid, 0, 0, ingest_skips=(unparseable,)), None)
     assert is_clean(
         NameResult("A", sid, 0, 0, ingest_skips=(unparseable,)), {skip_key(FORM4_UNPARSEABLE, "Y")}

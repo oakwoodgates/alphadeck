@@ -458,6 +458,7 @@ def _run_member_ingest(
     name_session(own, "alphadeck-writer:workbench-ingest")
     try:
         results = ingest_thesis_mod.ingest_thesis(own, thesis_id, only_security_ids=ids)
+        ingest_thesis_mod.print_skips(results)
         if tenant_id is not None:
             try:
                 onboarding.mark_from_results(own, results, tenant_id=tenant_id, security_ids=ids)

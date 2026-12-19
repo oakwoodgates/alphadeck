@@ -11,7 +11,7 @@ import { useEffect, useRef } from "react";
 
 import { api } from "./client";
 import { MONITOR_STALE_MS } from "./queryClient";
-import type { components } from "./types.gen";
+import type { components, paths } from "./types.gen";
 
 // Refresh every cross-card dashboard read after a write that can change what one shows. A PREFIX
 // predicate on purpose: every dashboard hook keys as ["dashboard-<slug>", asof, ...], so a new
@@ -1278,6 +1278,43 @@ export function useAdminIssues(days = 7) {
     refetchInterval: 120_000,
     queryFn: async () => {
       const { data, error } = await api.GET("/admin/issues", { params: { query: { days } } });
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+// The Issues tab's Skipped filings card (GET /admin/skips, GET /admin/skips/{kind}): one line per skip kind on the
+// newest finished live pass, and the list under a kind, filtered, sorted and paged on the server. READ-only. The
+// rows read keeps the previous page up while the next loads, so a sort or a filter never blanks the table.
+export type AdminSkipsOut = components["schemas"]["AdminSkipsOut"];
+export type AdminSkipKindOut = components["schemas"]["AdminSkipKindOut"];
+export type AdminSkipRowsOut = components["schemas"]["AdminSkipRowsOut"];
+export type AdminSkipRowOut = components["schemas"]["AdminSkipRowOut"];
+export type AdminSkipQuery = NonNullable<
+  paths["/admin/skips/{kind}"]["get"]["parameters"]["query"]
+>;
+export type AdminSkipSort = NonNullable<AdminSkipQuery["sort"]>;
+export function useAdminSkips() {
+  return useQuery({
+    queryKey: ["admin-skips"] as const,
+    refetchInterval: 120_000,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/admin/skips");
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+export function useAdminSkipRows(kind: string | null, query: AdminSkipQuery) {
+  return useQuery({
+    queryKey: ["admin-skip-rows", kind, query] as const,
+    enabled: kind != null,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/admin/skips/{kind}", {
+        params: { path: { kind: kind ?? "" }, query },
+      });
       if (error) throw error;
       return data;
     },

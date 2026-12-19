@@ -71,15 +71,6 @@ from ingest.prices.gap_fill import GapSource
 from ingest.prices.ingest_security import ingest_bars_for_security
 from ingest.prices.source import PriceSource, YahooPriceSource
 from ingest.prices.split_normalize import DIVIDE_BACK_REASONS, REASON_HOLE_AS_SERVED
-from ingest.skips import (
-    FORM4_OTHER_ISSUER,
-    FORM4_UNPARSEABLE,
-    SCHEDULE13_IDENTITY,
-    SCHEDULE13_OUTBOUND,
-    IngestSkip,
-    clip_reason,
-    is_known,
-)
 from pipeline.fetch_ahead import FetchAhead, Handoff, fetch_workers, thread_completed
 from pipeline.pass_timings import timed
 
@@ -89,6 +80,8 @@ from domain.scopes import WORKSPACE_ANY
 from repositories import thesis_repo
 from securities import cik_lineage, master, sec_tickers
 from securities.cik_lineage import cik10
+from skips.kinds import FORM4_OTHER_ISSUER, FORM4_UNPARSEABLE
+from skips.tally import Skip, SkipReporter, SkipTally, dedup_skips
 
 _log = logging.getLogger(__name__)
 
@@ -228,9 +221,9 @@ class NameResult:
     # the predecessor-link detector's quiet / wrong-direction evidence. ``None`` = none, or not
     # read.
     succession_context: SuccessionContext | None = None
-    # Every filing a leg skipped this pass (``ingest.skips``), so the cron can count the ones that
-    # skipped the same way last pass and print only the new.
-    ingest_skips: tuple[IngestSkip, ...] = ()
+    # Every filing a leg skipped this pass (``skips.tally``), returned to the edge: the cron diffs them
+    # against the last pass and prints only the new.
+    ingest_skips: tuple[Skip, ...] = ()
     # The per-company write lock (``db/write_lock.py``). ``lock_waited_s``: the wait for another
     # writer's hold. ``lock_busy``: still held after the bounded wait, so this unit did not run its
     # legs. Not an error (the holder writes the same facts); monitor facts are still read and the
@@ -306,25 +299,24 @@ def _form4_leg(
     sec: Security,
     *,
     tenant_id: UUID,
-    known_skips: Collection[str] | None = None,
+    skips: SkipReporter,
     filed_since: date | None = None,
     acceptance: AcceptanceTally | None = None,
-) -> tuple[int, int, int, tuple[IngestSkip, ...]]:
-    """Ingest only Form 4 accessions not already stored for this security (incremental). Returns
-    ``(appended, skipped, txn_rejected, skips)``. Needs the issuer CIK.
+) -> tuple[int, int, int]:
+    """Ingest the Form 4 accessions not yet stored for this security. Returns ``(appended, skipped,
+    txn_rejected)``; each filing not stored goes to ``skips``. Needs the issuer CIK.
 
     ``filed_since`` reads only Form 4s filed on/after it and skips the 4/A leg. A tolerable
-    per-filing failure is skipped, counted and re-attempted next run. ``txn_rejected`` counts rows
-    newly held by the date sanity bound, never stored as facts."""
+    per-filing failure is skipped, counted and retried next run. ``txn_rejected`` counts rows
+    newly held by the date sanity bound."""
     filers = _filers(conn, sec)
     if not filers:
-        return 0, 0, 0, ()
+        return 0, 0, 0
     seen = existing_accessions(conn, sec.id, tenant_id=tenant_id)
     own = frozenset(c for c in (cik10(x) for x in filers) if c)
     appended = 0
     skipped = 0
     txn_rejected = 0
-    skips: list[IngestSkip] = []
     # every CIK of the security's lineage, the current one first; one ``seen`` set across them, so a
     # filing both CIKs list is stored once (the first walk's)
     for filer in filers:
@@ -337,14 +329,13 @@ def _form4_leg(
             seen=seen,
             skips=skips,
             tenant_id=tenant_id,
-            known_skips=known_skips,
             filed_since=filed_since,
             acceptance=acceptance,
         )
         appended += a
         skipped += s_
         txn_rejected += r
-    return appended, skipped, txn_rejected, tuple(skips)
+    return appended, skipped, txn_rejected
 
 
 def _filers(conn: psycopg.Connection, sec: Security) -> tuple[str, ...]:
@@ -366,9 +357,8 @@ def _form4_filer(
     *,
     own: frozenset[str],
     seen: set[str],
-    skips: list[IngestSkip],
+    skips: SkipReporter,
     tenant_id: UUID,
-    known_skips: Collection[str] | None,
     filed_since: date | None,
     acceptance: AcceptanceTally | None,
 ) -> tuple[int, int, int]:
@@ -400,11 +390,14 @@ def _form4_filer(
                 member, other = other, None
             if other is not None:
                 why = f"Form 4 about issuer CIK {other}, not this security (reporting owner)"
-                skips.append(
-                    IngestSkip(FORM4_OTHER_ISSUER, f["accession"], sec.id, sec.ticker, why)
+                skips.skip(
+                    FORM4_OTHER_ISSUER,
+                    f["accession"],
+                    why,
+                    form=f.get("form") or "4",
+                    filed=f.get("filed"),
+                    other_cik=cik10(other),
                 )
-                if not is_known(known_skips, FORM4_OTHER_ISSUER, f["accession"]):
-                    print(f"  {sec.ticker or sec.id} form4 {f['accession']} not stored: {why}")
                 continue
             # the SEC acceptance (the public instant on history views) — the ownership XML has none, so it
             # comes from the enumeration, checked against the filing date (``ingest.edgar.acceptance``)
@@ -431,21 +424,20 @@ def _form4_filer(
             if not _tolerable_filing_error(e):
                 raise
             skipped += 1
-            skips.append(
-                IngestSkip(FORM4_UNPARSEABLE, f["accession"], sec.id, sec.ticker, clip_reason(e))
+            skips.skip(
+                FORM4_UNPARSEABLE,
+                f["accession"],
+                e,
+                form=f.get("form") or "4",
+                filed=f.get("filed"),
             )
-            if not is_known(known_skips, FORM4_UNPARSEABLE, f["accession"]):
-                print(
-                    f"  warn: {sec.ticker or sec.id} form4 {f['accession']} ({f['filed']}) "
-                    f"skipped: {e}"
-                )
     if not amendments:
         # no 4/A to read: none filed (``ingest_amendments`` would return at once), or the windowed
         # (onboarding) read, which stores no 4/A — its original may not be stored yet (``form4_leg_filings``)
         return appended, skipped, txn_rejected
     # the Form 4/A leg (``ingest.edgar.form4a``): AFTER tonight's originals, from the SAME cached
     # submissions document; stored as filed + linked, never written into fact_insider_txn
-    amend, amend_skips = ingest_amendments(
+    amend = ingest_amendments(
         conn,
         client,
         sec.id,
@@ -453,11 +445,10 @@ def _form4_filer(
         sec.ticker,
         subs,
         tenant_id=tenant_id,
-        known_skips=known_skips,
+        skips=skips,
         tolerable=_tolerable_filing_error,
         acceptance=acceptance,
     )
-    skips.extend(amend_skips)
     skipped += len(amend.skipped)
     if amend.stored:
         # a resolvable 4/A is applied by the system as it is stored; an ambiguous one (or an
@@ -504,17 +495,16 @@ def _schedule13_leg(
     sec: Security,
     *,
     tenant_id: UUID,
-    known_skips: Collection[str] | None = None,
+    skips: SkipReporter,
     filed_since: date | None = None,
-) -> tuple[int, int, int, tuple[IngestSkip, ...]]:
+) -> tuple[int, int, int]:
     """Ingest the security's 13D/G tape from its own (subject-indexed) submissions JSON. Returns
-    ``(appended, reversioned, identity_skipped, skips)``. Needs the issuer CIK. ``filed_since``
-    reads only schedules filed on/after it (a name still onboarding). ``skips`` names the outbound
-    and identity-failed filings; ``known_skips`` mutes the lines of last pass's same skips."""
+    ``(appended, reversioned, identity_skipped)``. Needs the issuer CIK. ``filed_since`` reads only
+    schedules filed on/after it (a name still onboarding). The outbound and identity-failed filings
+    are reported to ``skips``."""
     appended = 0
     reversioned = 0
     identity_skipped = 0
-    skips: tuple[IngestSkip, ...] = ()
     # every CIK of the lineage, the current one first (``_filers``); each filer is the subject its
     # own schedules are indexed under, so a predecessor's inbound stakes are read as its own
     for filer in _filers(conn, sec):
@@ -528,20 +518,13 @@ def _schedule13_leg(
             filings,
             client,
             tenant_id=tenant_id,
-            known_skips=known_skips,
+            skips=skips,
             cache_dir=getattr(client, "cache_dir", None),
         )
         appended += res.appended
         reversioned += res.reversioned
         identity_skipped += res.identity_skipped
-        skips += tuple(
-            IngestSkip(SCHEDULE13_OUTBOUND, acc, sec.id, sec.ticker, why)
-            for acc, why in res.outbound
-        ) + tuple(
-            IngestSkip(SCHEDULE13_IDENTITY, acc, sec.id, sec.ticker, why)
-            for acc, why in res.identity_failures
-        )
-    return appended, reversioned, identity_skipped, skips
+    return appended, reversioned, identity_skipped
 
 
 @timed("filing_index")
@@ -584,7 +567,6 @@ def ingest_thesis(
     fund_source: FundSharesSource | None = None,
     only_security_ids: Collection[UUID] | None = None,
     now: datetime | None = None,
-    known_skips: Collection[str] | None = None,
     lock_wait_s: float | None = None,
     onboarding: Mapping[UUID, OnboardingWindow] | None = None,
     split_detector: SplitDetector | None = None,
@@ -641,7 +623,6 @@ def ingest_thesis(
             force_refresh=force_refresh,
             fund_source=fund_source,
             now=n,
-            known_skips=known_skips,
             filed_since=window.filed_since if window else None,
             split_detector=split_detector,
             gap_source=gap_source,
@@ -899,7 +880,6 @@ def _ingest_one(
     force_refresh: bool,
     fund_source: FundSharesSource | None,
     now: datetime | None,
-    known_skips: Collection[str] | None,
     filed_since: date | None = None,
     split_detector: SplitDetector | None = None,
     gap_source: GapSource | None = None,
@@ -926,20 +906,22 @@ def _ingest_one(
     f4 = 0
     f4_skipped = 0
     f4_txn_rejected = 0
-    skips: list[IngestSkip] = []
+    # the name's skips; each leg reports to its own tally, kept only when the leg commits
+    skips = SkipTally()
     acceptance = AcceptanceTally()
     try:
-        f4, f4_skipped, f4_txn_rejected, f4_skips = _form4_leg(
+        f4_skips = SkipTally()
+        f4, f4_skipped, f4_txn_rejected = _form4_leg(
             conn,
             client,
             sec,
             tenant_id=tenant_id,
-            known_skips=known_skips,
+            skips=f4_skips.reporter(security_id=sec.id, ticker=sec.ticker),
             filed_since=filed_since,
             acceptance=acceptance,
         )
-        skips.extend(f4_skips)
         conn.commit()
+        skips.extend(f4_skips)
     except Exception as e:  # noqa: BLE001 — fail-visible: capture, roll back this leg, keep going
         conn.rollback()
         errs.append(f"form4: {e}")
@@ -955,11 +937,17 @@ def _ingest_one(
         leg_errs.append(("form8k", str(e)))
     s13_appended, s13_reversioned, s13_skipped = 0, 0, 0
     try:
-        s13_appended, s13_reversioned, s13_skipped, s13_skips = _schedule13_leg(
-            conn, client, sec, tenant_id=tenant_id, known_skips=known_skips, filed_since=filed_since
+        s13_skips = SkipTally()
+        s13_appended, s13_reversioned, s13_skipped = _schedule13_leg(
+            conn,
+            client,
+            sec,
+            tenant_id=tenant_id,
+            skips=s13_skips.reporter(security_id=sec.id, ticker=sec.ticker),
+            filed_since=filed_since,
         )
-        skips.extend(s13_skips)
         conn.commit()
+        skips.extend(s13_skips)
     except Exception as e:  # noqa: BLE001 — same per-leg isolation as the form4 leg
         conn.rollback()
         errs.append(f"schedule13: {e}")
@@ -1107,7 +1095,7 @@ def _ingest_one(
         deregistration=stop.deregistration,
         succession_filings=stop.succession,
         succession_context=stop.succession_context,
-        ingest_skips=tuple(skips),
+        ingest_skips=skips.rows(),
         # the EDGAR legs above ran against this CIK (each is gated on it) — the freeze floor's denominator
         edgar_cik=sec.cik or None,
         acceptance_header=acceptance.header,
@@ -1120,9 +1108,17 @@ def _ingest_one(
     )
 
 
+def print_skips(results: Iterable[NameResult]) -> None:
+    """The edge's line per skipped filing for a walk with no baseline (the CLI, the on-promote load):
+    each filing once, however many members share it."""
+    for s in dedup_skips(sk for r in results for sk in r.ingest_skips).values():
+        print(s.line())
+
+
 def _report(results: list[NameResult]) -> int:
     """Print a per-name summary; return the number of names that errored (the process exit signal).
     Skips + backfilled bars surface only when nonzero — loudness marks the exception."""
+    print_skips(results)
     total_f4 = sum(r.form4_appended for r in results)
     # price bars that LANDED = the incremental tail + the re-versioned/hole-backfilled bars (the resolve-heal
     # writes the whole recovered history via the reversioned path); count both, like the fund-shares tally
