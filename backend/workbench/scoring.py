@@ -23,7 +23,6 @@ from domain.splits import applicable, listed_from_row
 from domain.thesis import BasketMember, Thesis
 from domain.workbench import ScoredFigure, ScoredMember
 from platform_values import words
-from platform_values.stale import withholds
 from signals import catalyst_conviction, dilution_clock
 from signals.base import PointInTimeData
 from signals.common import entry_signal_is_live
@@ -236,99 +235,115 @@ _WITHHELD_REF = {
 
 # the provenance ref of a cap blanked because the steward withheld the share count (``platform_values.stale``)
 WITHHELD_SHARES_REF = "market-cap:share-count-withheld"
+# the provenance ref of a cap held back because data flags reach the company's price readings
+PRICE_FLAGGED_REF = "market-cap:price-flagged"
+# the provenance ref of a cap whose share count or close is not positive
+NOT_POSITIVE_REF = "market-cap:not-positive"
+# the ``detail`` key a cap's why-no-figure entry carries: the owner's ``platform_values.market_cap.Gap``
+CAP_GAP_KEY = "gap"
+
+
+def market_cap_gap(figure: ScoredFigure) -> tuple[str, str | None] | None:
+    """``(gap, note)`` from a market-cap figure's why-no-figure entry (``platform_values.market_cap.Gap`` and its
+    plain words), or ``None`` when the cap is stated."""
+    for p in figure.provenance:
+        gap = p.detail.get(CAP_GAP_KEY)
+        if isinstance(gap, str):
+            note = p.detail.get("note")
+            return gap, note if isinstance(note, str) else None
+    return None
+
+
+def _cap_why(
+    ref: str, gap: str, note: str, *, source: str = "computed", **detail: Any
+) -> Provenance:
+    return Provenance(source=source, ref=ref, detail={**detail, "note": note, CAP_GAP_KEY: gap})
 
 
 def _market_cap(
-    pit: PointInTimeData, sid, withhold: Mapping[str, Any] | None = None
+    pit: PointInTimeData,
+    sid,
+    withhold: Mapping[str, Any] | None = None,
+    flag: str | None = None,
 ) -> ScoredFigure:
-    """A figure, not a meter: latest close x latest shares. One input alone keeps the other visible
-    (its provenance and a note naming the missing half). The ADS ratio (``domain.ads.ads_divisor``)
-    puts the count on the close's scale or withholds the cap; NULL/NULL is 1:1. A steward's
-    ``withhold`` that still applies treats the count as none, with a
-    ``market-cap:share-count-withheld`` entry."""
+    """A figure, not a meter: the owner's cap (``platform_values.market_cap.cap_of``) read into provenance. A blank
+    cap's last entry carries the owner's ``Gap`` under ``CAP_GAP_KEY`` with its words. ``flag`` (the price data
+    flags' reason) withholds the cap on screen but keeps ``value``: the Cockpit sort and the Inbox sub-tier read it.
+    """
+    from platform_values.market_cap import cap_of, cap_words, workbench_shares
+
     shares_facts = pit.shares_outstanding_facts(sid)
-    prices = pit.price_history(sid)
-    if shares_facts and withholds(withhold, pick_current(shares_facts)):
-        held = Provenance(
-            source="computed",
-            ref=WITHHELD_SHARES_REF,
-            detail={"note": words.CAP_SHARES_WITHHELD},
-        )
-        if not prices:
-            return ScoredFigure(pips=None, value=None, provenance=[held])
-        latest = prices[-1]
-        price_prov = Provenance(
+    prices = [b for b in pit.price_history(sid) if b.get("close") is not None]
+    latest = prices[-1] if prices else None
+    price_prov = (
+        Provenance(
             source="price", ref=f"price:{latest['d']}", detail={"close": float(latest["close"])}
         )
-        return ScoredFigure(pips=None, value=None, provenance=[price_prov, held])
-    if not shares_facts and not prices:
-        return ScoredFigure()  # "—": nothing on file
-    if not prices:
-        sh = pick_current(shares_facts)  # THE one pick (domain.platform_values, D1 a)
-        awaiting = Provenance(
-            source="computed",
-            ref="market-cap:awaiting-price",
-            detail={"note": words.CAP_NO_PRICE},
-        )
-        return ScoredFigure(pips=None, value=None, provenance=[_shares_prov(sh), awaiting])
-    if not shares_facts:
-        latest = prices[-1]
-        awaiting = Provenance(
-            source="price",
-            ref=f"price:{latest['d']}",
-            detail={
-                "close": float(latest["close"]),
-                "note": words.CAP_NO_SHARES,
-            },
-        )
-        return ScoredFigure(pips=None, value=None, provenance=[awaiting])
-    sh = pick_current(shares_facts)  # THE one pick (domain.platform_values, D1 a)
-    latest = prices[-1]  # price_history is sorted ascending by date
-    price_prov = Provenance(
-        source="price", ref=f"price:{latest['d']}", detail={"close": float(latest["close"])}
+        if latest is not None
+        else None
     )
-    # a split between the share count and the close: the count is as of the cover date, the close is
-    # on the post-split scale, so the count is put on the close's scale (a 1-for-16 split: shares /
-    # 16). Only splits in force with a first session AFTER the count's date and on or before the
-    # price's; a count dated on or after the split is already post-split. Recorded by the view's
-    # ``known_at`` (invariant #1).
-    listed = [listed_from_row(r) for r in pit.split_events(sid)]
-    # THE ADS RATIO: one rule for every cap path (``domain.ads.ads_divisor``): "unread", a corrupt
-    # "known", a ratio change after the count the split list does not carry, or a close before an
-    # ADR termination WITHHOLDS the cap; NULL/NULL is not applicable -> 1:1.
-    read = ads.ads_divisor(sh, listed, latest["d"])
-    if read.withheld:
-        withheld = Provenance(
-            source="computed",
-            ref=_WITHHELD_REF.get(read.kind or "", "market-cap:ads-ratio-unread"),
-            detail={
-                "note": (
-                    words.CAP_ADS_UNREAD
-                    if read.kind == "unread"
-                    else f"The cap is withheld: {read.reason}."
-                )
-            },
+    sh = (
+        pick_current(shares_facts) if shares_facts else None
+    )  # THE one pick (domain.platform_values)
+    shares, withheld = workbench_shares(shares_facts, withhold)
+    listed = [listed_from_row(r) for r in pit.split_events(sid)] if sh and latest else []
+    cell = cap_of(
+        shares_withheld=withheld,
+        close=(latest["d"], float(latest["close"])) if latest is not None else None,
+        shares=shares,
+        splits=listed,
+    )
+    if flag is not None and (sh is not None or latest is not None):
+        # the owner's first rule: flagged price readings withhold the cap, whatever else is on file
+        inputs = [p for p in (_shares_prov(sh) if sh is not None else None, price_prov) if p]
+        flagged = _cap_why(PRICE_FLAGGED_REF, "flagged", cap_words("flagged", flag))
+        return ScoredFigure(value=cell.value, provenance=[*inputs, flagged])
+    if cell.gap == "withheld":
+        held = _cap_why(WITHHELD_SHARES_REF, "withheld", cap_words("withheld", None))
+        return ScoredFigure(provenance=[p for p in (price_prov, held) if p is not None])
+    if sh is None and latest is None:
+        return ScoredFigure()  # "—": nothing on file
+    if cell.gap == "no_price":
+        assert sh is not None
+        awaiting = _cap_why("market-cap:awaiting-price", "no_price", cap_words("no_price", None))
+        return ScoredFigure(provenance=[_shares_prov(sh), awaiting])
+    assert latest is not None and price_prov is not None
+    if cell.gap == "no_shares":
+        awaiting = _cap_why(
+            f"price:{latest['d']}",
+            "no_shares",
+            cap_words("no_shares", None),
+            source="price",
+            close=float(latest["close"]),
         )
-        return ScoredFigure(
-            pips=None, value=None, provenance=[_shares_prov(sh), price_prov, withheld]
+        return ScoredFigure(provenance=[awaiting])
+    assert sh is not None
+    on_file = [_shares_prov(sh), price_prov]
+    if cell.gap == "ads_unread":
+        # the kind names the provenance ref; the rule itself ran inside ``cap_of``
+        kind = ads.ads_divisor(sh, listed, latest["d"]).kind
+        why = _cap_why(
+            _WITHHELD_REF.get(kind or "", "market-cap:ads-ratio-unread"),
+            "ads_unread",
+            cap_words("ads_unread", cell.note),
         )
-    divisor = float(read.divisor)  # type: ignore[arg-type]
-    provenance = [_shares_prov(sh), price_prov]
-    # THE SHARE BASIS (0229): one rule for every cap path (``domain.ads.count_scale``) — scaled from the count's
-    # stated basis day, else its date; a filing made after a split with the basis unsettled WITHHOLDS the cap.
-    scale = ads.count_scale(sh, listed, latest["d"])
-    if scale.withheld:
-        withheld = Provenance(
-            source="computed",
-            ref="market-cap:count-basis-unsettled",
-            detail={"note": f"The cap is withheld: {scale.reason}."},
+        return ScoredFigure(provenance=[*on_file, why])
+    if cell.gap == "basis_unsettled":
+        why = _cap_why(
+            "market-cap:count-basis-unsettled",
+            "basis_unsettled",
+            cap_words("basis_unsettled", cell.note),
         )
-        return ScoredFigure(
-            pips=None, value=None, provenance=[_shares_prov(sh), price_prov, withheld]
-        )
-    k = scale.k  # exact (a Fraction)
-    basis = scale.basis or sh["valid_from"]
-    if k != 1:
+        return ScoredFigure(provenance=[*on_file, why])
+    if cell.gap is not None or cell.value is None:
+        gap = cell.gap or "no_cap"
+        why = _cap_why(NOT_POSITIVE_REF, gap, cap_words(gap, cell.note))
+        return ScoredFigure(provenance=[*on_file, why])
+    provenance = on_file
+    if cell.split_factor is not None:
+        # a split between the share count and the close: the count was put on the close's scale; name the splits
+        scale = ads.count_scale(sh, listed, latest["d"])
+        basis = scale.basis or sh["valid_from"]
         splits = [
             s for s in applicable(listed, on=latest["d"]) if basis < s.effective_date <= latest["d"]
         ]
@@ -337,7 +352,7 @@ def _market_cap(
                 source="computed",
                 ref="market-cap:split-adjusted-shares",
                 detail={
-                    "share_factor": float(1 / k),
+                    "share_factor": cell.split_factor,
                     "note": (
                         f"The share count is from {basis.isoformat()}, before the "
                         if basis == sh["valid_from"]
@@ -347,12 +362,11 @@ def _market_cap(
                     + "; ".join(
                         f"{s.label} (first session {s.effective_date.isoformat()})" for s in splits
                     )
-                    + f" — counted x{float(1 / k):.6g} to match the post-split close.",
+                    + f" — counted x{cell.split_factor:.6g} to match the post-split close.",
                 },
             )
         )
-    cap = float(sh["shares"]) / divisor / float(k) * float(latest["close"])
-    return ScoredFigure(pips=None, value=round(cap), provenance=provenance)
+    return ScoredFigure(pips=None, value=cell.value, provenance=provenance)
 
 
 def _fit(purity_pips: int | None, runway_pips: int | None, dilution_pips: int | None) -> str:
@@ -374,16 +388,18 @@ def score_member(
     *,
     runway_applies: bool = True,
     withhold: Mapping[str, Any] | None = None,
+    price_flag: str | None = None,
 ) -> ScoredMember:
     """Score one basket member from the point-in-time facts; the member must have a ``security_id``.
     ``runway_applies`` is the runway rule's answer for it (default: applies); ``withhold`` is its
-    standing withhold row (None on a history view), used by the market cap only."""
+    standing withhold row (None on a history view) and ``price_flag`` why its price readings are flagged, both
+    used by the market cap only."""
     sid = member.security_id
     purity = _purity(pit, sid, cfg)
     runway = _runway(pit, sid, cfg, applies=runway_applies)
     catalysts = _catalysts(pit, sid, cfg)
     dilution = _dilution(pit, sid, cfg)
-    market_cap = _market_cap(pit, sid, withhold)
+    market_cap = _market_cap(pit, sid, withhold, price_flag)
     # (V2 W5d, the plan's Q8) no "unconfirmed estimates" count: a blank runway or cap is a SHARED value's state
     # (awaiting the steward, no value yet), read with its words from ``GET /platform-values/...``, never a task
     # the user confirms; a blank purity is the user's own to set.
@@ -406,13 +422,15 @@ def score_thesis(
     *,
     runway_na: frozenset[UUID] = frozenset(),
     withhold: Mapping[UUID, Mapping[str, Any]] | None = None,
+    price_flags: Mapping[UUID, str] | None = None,
 ) -> list[ScoredMember]:
     """Score every basket member that has a resolved security (re-derived on read; nothing persisted).
     ``runway_na`` = the ids the runway rule says a runway means nothing for (V2 C1; the caller reads the master).
     ``withhold`` = the standing withhold rows by id (``platform_values.stale.withhold_rows``; empty on a history
-    view).
+    view). ``price_flags`` = why each company's price readings are flagged, by id (``platform_values.market_cap.price_flag_reasons``).
     """
     held = withhold or {}
+    flags = price_flags or {}
     return [
         score_member(
             pit,
@@ -420,6 +438,7 @@ def score_thesis(
             cfg,
             runway_applies=m.security_id not in runway_na,
             withhold=held.get(m.security_id),
+            price_flag=flags.get(m.security_id),
         )
         for m in thesis.basket
         if m.security_id is not None

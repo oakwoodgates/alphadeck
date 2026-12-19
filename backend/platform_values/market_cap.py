@@ -16,6 +16,7 @@ from uuid import UUID
 import psycopg
 
 from domain import ads
+from domain.data_flags import DataFlag
 from domain.market_cap import CapTier, cap_tier
 from domain.platform_values import pick_current
 from domain.scopes import DATA_TENANT_ID
@@ -49,6 +50,104 @@ Gap = Literal[
     "no_spy",  # SPY has no bars at the as-of
     "ends_differ",  # the company's last close is not SPY's last close
 ]
+
+
+def reaches_price(flag: DataFlag) -> bool:
+    """Does the flag reach a price reading: do its ``columns`` (``domain.data_flags.cells_for``)
+    include a cell in ``PRICE_CELLS``?
+    """
+    from domain.data_flags import PRICE_CELLS
+
+    return any(cell in PRICE_CELLS for cell in flag.columns)
+
+
+def price_reason(flags: Iterable[DataFlag]) -> str | None:
+    """The labels of the flags that reach a price reading, in the reader's order (``sort_flags``: a known
+    wrong number first), each once; ``None`` when none does. Such a flag withholds the cap as ``flagged``.
+    """
+    labels = list(dict.fromkeys(f.label for f in flags if reaches_price(f)))
+    return "; ".join(labels) if labels else None
+
+
+# companies per ``read_flags`` call in ``price_flag_reasons``
+_FLAG_CHUNK = 250
+# each company's price-flag reason (``None`` = no flag), kept with its change stamp for one view and generation
+FLAG_CACHE = CapCache()
+
+
+def price_flag_reasons(
+    conn: psycopg.Connection,
+    security_ids: Iterable[UUID],
+    asof: date,
+    *,
+    known_at: datetime | None,
+    clock: Literal["record", "public"],
+    pit: Any | None = None,
+) -> dict[UUID, str]:
+    """``security_id -> price_reason`` for each company whose data flags reach its price readings at ``asof`` on
+    the view's clock (the dashboards' ``baskets.price_flags`` rule), for the scored read and Build Studio. ``pit``:
+    the caller's view, reused. Kept in ``FLAG_CACHE`` until the view, a cron run, a repair or the company's change
+    stamp moves.
+    """
+    from domain.settings import get_settings
+    from pipeline import data_flags as flags_reader
+    from securities import master
+
+    ids = list(dict.fromkeys(security_ids))
+    if not ids:
+        return {}
+    # read BEFORE any input: a change committed after these reads moves the stamp the next request reads
+    generation = (cap_cache.hard_generation(conn), clock, known_at)
+    stamps = cap_cache.company_stamps(conn, ids)
+    known = FLAG_CACHE.take(asof, generation, stamps, ids)
+    missing = [sid for sid in ids if sid not in known]
+    if missing:
+        readings, corrections = flags_reader.run_reads()
+        tickers = master.tickers_for(conn, missing, tenant_id=DATA_TENANT_ID)
+        found: dict[UUID, str | None] = {}
+        for i in range(0, len(missing), _FLAG_CHUNK):
+            got = flags_reader.read_flags(
+                conn,
+                tenant_id=DATA_TENANT_ID,
+                security_ids=missing[i : i + _FLAG_CHUNK],
+                tickers=tickers,
+                asof=asof,
+                known_at=known_at,
+                clock=clock,
+                stale_days=get_settings().tape_stale_days,
+                readings=readings,
+                corrections=corrections,
+                price_only=True,
+                pit=pit,
+            )
+            for sid in missing[i : i + _FLAG_CHUNK]:
+                member = got.get(sid)
+                found[sid] = price_reason(member.flags) if member is not None else None
+        FLAG_CACHE.put(
+            asof,
+            generation,
+            {sid: (stamps.get(sid, cap_cache.NO_STAMP), found[sid]) for sid in missing},
+        )
+        known.update(found)
+    return {sid: reason for sid in ids if (reason := known.get(sid)) is not None}
+
+
+def cap_words(gap: Gap, note: str | None) -> str:
+    """A blank cap's reason in plain words, for a screen that shows it in the cap's place: ``gap`` and the rule's
+    ``note`` (for ``flagged``, the data flags' reason)."""
+    from platform_values import words
+
+    if gap == "withheld":
+        return words.CAP_SHARES_WITHHELD
+    if gap == "ads_unread" and note is None:
+        return words.CAP_ADS_UNREAD
+    if gap == "no_price":
+        return words.CAP_NO_PRICE
+    if gap == "no_shares":
+        return words.CAP_NO_SHARES
+    if gap == "no_cap" and note is None:
+        note = "the share count or the close is not positive"
+    return f"The cap is withheld: {note}." if note else f"The cap is withheld ({gap})."
 
 
 @dataclass(frozen=True)

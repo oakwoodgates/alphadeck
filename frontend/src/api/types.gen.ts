@@ -11199,12 +11199,18 @@ export interface components {
             latest_price_date?: string | null;
             /** Adv 20D Usd */
             adv_20d_usd?: number | null;
+            /** Adv 20D Note */
+            adv_20d_note?: string | null;
             /** Shares Outstanding */
             shares_outstanding?: number | null;
             /** Market Cap Usd */
             market_cap_usd?: number | null;
             /** Cap Tier */
-            cap_tier?: ("nano" | "micro" | "small" | "mid" | "large" | "mega") | null;
+            cap_tier?: ("nano" | "micro" | "small" | "mid" | "large") | null;
+            /** Market Cap Gap */
+            market_cap_gap?: string | null;
+            /** Market Cap Note */
+            market_cap_note?: string | null;
             /** Cash Usd */
             cash_usd?: number | null;
             /** Quarterly Burn Usd */

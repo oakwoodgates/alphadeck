@@ -12,13 +12,13 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-18",
-    fingerprint: "7d1a46080fb2593e",
+    date: "2026-12-19",
+    fingerprint: "93d854438c8d330c",
     files: {
-      "backend/app/routers/build_studio.py": "3140ebaf291d",
+      "backend/app/routers/build_studio.py": "fe5b84262562",
       "backend/app/routers/fund_radar.py": "5c77c1eccdab",
       "backend/app/routers/radar.py": "08781e8f02f1",
-      "backend/app/routers/workbench.py": "30ab22b69505",
+      "backend/app/routers/workbench.py": "5796efea1e25",
       "backend/app/workspace_caps.py": "8bd2e4d76bd9",
       "backend/domain/thesis.py": "dcff19db5da9",
       "backend/ingest/edgar/extract.py": "86d4cfd051a0",
@@ -27,6 +27,7 @@ window.FLOWCHART_DATA = {
       "backend/llm/chain_decomposition.py": "74dd88982e73",
       "backend/llm/purity_estimate.py": "4553542deaf9",
       "backend/pipeline/gardener.py": "d342faf2dabd",
+      "backend/platform_values/market_cap.py": "eaf9199a1bfb",
       "backend/repositories/candidate_repo.py": "bf76a13ddbc7",
       "backend/repositories/playbook_repo.py": "89ea68d6d74a",
       "backend/repositories/term_repo.py": "fb2c49c7c830",
@@ -426,6 +427,7 @@ window.FLOWCHART_DATA = {
       details: [
         "An unresolved row is stored with `triage_tier` 2 and no sub-tier. It counts only in `unresolved_count` and the Inbox's unresolved count, never in the tier counts.",
         "An unresolved row matches an earlier one only by ticker and name, never by security. A later run that binds the company, or a manual add of it, writes a second row; the unresolved one stays.",
+        "The evidence merge overwrites `evidence_json.sub_tier` even on a human-state row, so an excluded row can carry a stored `triage_tier` that its new sub-tier disagrees with.",
         "An Inbox row a later run no longer finds stays as it was.",
         "A name this run did not screen brings no fit and no flag, so it keeps an earlier run's fit summary and `off_thesis` even though this run tiered it as on-thesis."
       ],
@@ -438,7 +440,7 @@ window.FLOWCHART_DATA = {
       summary: "The job row stores `MultiNetRunReport` (tier counts, unresolved, EFTS pages, failed, capped and empty terms, per-net hits, names left out with no master row, ETFs not read, nameless holdings, id-less corpus hits, failed nets, sweep status and unread lines, enriched, grounded of attempted). A run log file is written with every row the run found, each with its CIK (what the recall re-score scores); a run with any gap is one steward issue-log event with counts only.",
       details: [
         "The names left out with no master row ride the strip's quiet line and are not an issue-log gap: most runs have some. A failed net, an unread ETF, a nameless holding or an id-less hit makes the strip loud and is a gap.",
-        "What the report does not count: the shortfall past the 200 enrichment cap (those names stay, not enriched; it gives `enriched_count`), a fund series with no symbol or flagged private-to-public, and a tail-sweep line that is not a bullet. Anchors are resolved by the commit, not the run.",
+        "What the report does not count: filers past a capped term's hit cap (the term is named in `capped_terms`; the names it would have found are not counted), the shortfall past the 200 enrichment cap (those names stay, not enriched; it gives `enriched_count`), a fund series with no symbol or flagged private-to-public, and a tail-sweep line that is not a bullet. Anchors are resolved by the commit, not the run.",
         "A bound row carries its CIK in the file; an unresolved row's CIK is null. Each row's `state` is what the run proposed (`inbox` or `unresolved`), not the state stored after the upsert."
       ],
       invariants: ["#9 Recall is sacred", "#12 Two tenant scopes"],
@@ -459,13 +461,15 @@ window.FLOWCHART_DATA = {
     {
       id: "INBOX", stage: "S5", kind: "ui", x: 560, y: 2160, w: 380, h: 84,
       kicker: "GET /build/theses/{id}/studio", title: "The Inbox Read", sub: "_enrich_candidates · read_scored",
-      summary: "Every candidate row is joined to master identity, price and 20-day dollar volume, shares, cash and burn, confirmed purity, other cards holding it and (for members) the Workbench scores. For each `inbox` row the sub-tier is recomputed live with its market cap and listing status. Counts come from the stored `triage_tier`.",
+      summary: "Every candidate row is joined to master identity, price and the 20-day average dollar volume (the `volume_regime` member's: none under 20 volume bars, with the reason), shares, cash and burn, confirmed purity, other cards holding it and (for members) the Workbench scores. For each `inbox` row the sub-tier is recomputed live with its market cap and listing status. Counts come from the stored `triage_tier`.",
       details: [
         "The Inbox row's `grounded` is wider than the run's `evidence_json.grounded`: it is also true when the row holds a fit summary or `off_thesis` from any earlier run.",
-        "Market cap comes from the member's score, else shares times the latest close on one split basis; a cap tier is shown beside it."
+        "Market cap comes from the member's score, else the owner's rule (`platform_values.market_cap.cap_of`) on the latest close; a data flag on the price readings (`platform_values.market_cap.price_flag_reasons`, the dashboards' rule) withholds it. A withheld or unknown cap shows its gap and reason instead of a number, and no band; the band beside a stated cap is one of `domain/market_cap.py`'s five (nano under $50M, micro, small from $300M, mid from $2B, large from $10B).",
+        "The sub-tier's large-cap split (1b, $25B or more) is a triage rule, not the large band. It reads the cap a price flag withholds, so a flagged cap still sorts a candidate as it did before; with no cap at all a core name is 1a. Because the job never writes 1b and the counts come from the stored `triage_tier`, a 1b shown on a row is not in any count.",
+        "The 20-day dollar volume is display only: no tier, sort or count reads it."
       ],
       invariants: ["#6 Explainability", "#12 Two tenant scopes"],
-      code: ["backend/app/routers/build_studio.py::get_build_studio", "backend/app/routers/build_studio.py::_enrich_candidates", "backend/app/routers/build_studio.py::fallback_market_cap", "backend/app/routers/workbench.py::read_scored"]
+      code: ["backend/app/routers/build_studio.py::get_build_studio", "backend/app/routers/build_studio.py::_enrich_candidates", "backend/platform_values/market_cap.py::cap_of", "backend/app/routers/workbench.py::read_scored"]
     },
     {
       id: "SAVED_RUN", stage: "S5", kind: "process", x: 1020, y: 2160, w: 440, h: 84,
@@ -514,7 +518,7 @@ window.FLOWCHART_DATA = {
     {
       id: "UNRES_STUCK", stage: "S6", kind: "skip", x: 84, y: 2500, w: 400, h: 84,
       kicker: "CANNOT MOVE · NO SECURITY", title: "Unresolved Rows Stay Unresolved", sub: "CandidateTransitionError (422) · bulk: skipped",
-      summary: "An `unresolved` row can only be re-marked `unresolved` (seen). Accepting or excluding it is refused because there is no security to bind; a bulk action lists it under `skipped`. The company reaches the basket only once it has a master row: by a manual add, by an anchor ticker typed into a Blueprint upgrade of the card, or by a later run that binds it. Each writes a second, bound row; the unresolved one stays. The Workbench save writes no candidate row and no screen calls it.",
+      summary: "An `unresolved` row can only be re-marked `unresolved` (seen). Accepting or excluding it is refused because there is no security to bind; a bulk action lists it under `skipped`. The company reaches the basket only once it has a master row: by a manual add, by an anchor ticker typed into a Blueprint upgrade of the card, by a SPAC or fund radar attach, or by a later run that binds it. Each writes a second, bound row; the unresolved one stays. The Workbench save writes no candidate row and no screen calls it.",
       details: [
         "Nothing deletes an unresolved row."
       ],

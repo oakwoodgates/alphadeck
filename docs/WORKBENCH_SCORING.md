@@ -32,9 +32,15 @@ cutoff. How a filed value is parsed: [EXTRACTOR](EXTRACTOR.md). The shared share
 | runway | months at last quarter's pace: `cash_usd` over a third of `quarterly_burn_usd`, from the one picked value (`pick_current`); a burn of 0 or less reads the top pip | `fact_cash_burn` (platform value) |
 | catalysts | the count of live catalysts (`catalyst_conviction.liveness`, the call's own window) and their grade: none 0, one flip 1, one core 2, then the multi and dense counts | `fact_catalyst` |
 | dilution | the raw convertible overhang (`dilution_clock.overhang_read`); the top bar reuses the risk veto's `dilution_overhang_severe_pct`; converts below the first bar read 0. With no figure the meter has no pips and says why: "no data" (no convertible-note row on file: unknown, not zero), "none live" (every note matured) or "not measured" (no share basis), from a `dilution:<status>` provenance entry | `fact_dilution` |
-| market cap (a figure, no pips) | the latest close times the picked share count, divided by its ADS ratio (`domain.ads.ads_divisor`) and put on the close's split scale | `fact_price_eod`, `fact_shares_outstanding`, the split list |
+| market cap (a figure, no pips) | the owner's rule, `platform_values.market_cap.cap_of`: the latest close times the picked share count, divided by its ADS ratio (`domain.ads.ads_divisor`) and put on the close's split scale | `fact_price_eod`, `fact_shares_outstanding`, the split list |
 
-With one input missing, market cap shows the other with a note naming the gap. Every cap path reads the ADS ratio
+With one input missing, market cap shows the other with a note naming the gap. A blank or held-back cap's last
+provenance entry carries the owner's gap key under `detail.gap` and its reason in words (`cap_words`;
+`scoring.market_cap_gap` reads it back). When the dashboards' data flags reach the company's price readings
+(`platform_values.market_cap.price_flag_reasons`, the dashboards' rule; a feed with no bar for `tape_stale_days` days is one),
+the cap is withheld as `flagged` on every screen, as the dashboards withhold it. The figure keeps that cap's `value`
+so the Cockpit's cap sort and Build Studio's Inbox sub-tier read what they read before; every screen shows
+"withheld" and the reason instead of the number (`frontend/src/workbench/CapText.tsx`). Every cap path reads the ADS ratio
 through `domain.ads.ads_divisor`: `unread`, a `known` row with no ratio above zero, a ratio change after the
 count's date that the split list does not carry as a live split, or a close before an ADR termination withholds
 it; a `known` ratio (a fraction allowed) divides the count; a terminated program counts 1:1;
@@ -109,7 +115,10 @@ note records what was backed out and why. No single pass is authoritative on a s
 
 ## Known limits
 
-- Market cap prices off the latest bar however old, so a stale or delisted company still shows one.
+- Market cap prices off the latest bar however old; a feed with no bar for `tape_stale_days` (5) days is flagged
+  stopped, so the cap shows withheld with that reason.
+- A flagged cap's number is still on the wire (`value`) and still orders the Cockpit's cap column; an agent tool
+  that reads `value` without the gap entry sees it.
 
 ## Related
 

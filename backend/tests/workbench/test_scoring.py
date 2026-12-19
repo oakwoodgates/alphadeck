@@ -535,3 +535,30 @@ def test_score_thesis_applies_the_rule_only_to_the_listed_ids(db, security_id):
     assert unlisted.runway.pips == 0 and unlisted.runway.value == 1.0
     assert unlisted.fit.endswith("funding risk")
     assert scoring.score_thesis(pit, thesis)[0].runway.pips == 0  # the default: runway applies
+
+
+def test_a_price_flag_withholds_the_cap_on_screen_and_keeps_the_sort_value(db, security_id):
+    """The owner's first rule: data flags on the price readings withhold the cap. ``market_cap_gap`` names it with
+    the flag's words; ``value`` keeps the cap so the Cockpit sort and the Inbox sub-tier read what they did.
+    """
+    _annual_shares(db, security_id, 10_000_000, None, None)
+    _price(db, security_id, date(2026, 6, 20), 5.0)
+    db.commit()
+    pit = PointInTimeData(db, asof=date(2026, 7, 1), workspace=DEFAULT_TENANT_ID)
+    cap = score_member(
+        pit, _member(security_id), DEFAULT_CONFIG, price_flag="price feed stopped"
+    ).market_cap
+    assert cap.value == 50_000_000
+    gap = scoring.market_cap_gap(cap)
+    assert gap == ("flagged", "The cap is withheld: price feed stopped.")
+    assert scoring.market_cap_gap(_mcap(db, security_id)) is None
+
+
+def test_a_count_that_is_not_positive_is_withheld_not_zero(db, security_id):
+    _annual_shares(db, security_id, 0, None, None)
+    _price(db, security_id, date(2026, 6, 20), 5.0)
+    db.commit()
+    cap = _mcap(db, security_id)
+    assert cap.value is None
+    gap = scoring.market_cap_gap(cap)
+    assert gap is not None and gap[0] == "no_cap" and "not positive" in str(gap[1])

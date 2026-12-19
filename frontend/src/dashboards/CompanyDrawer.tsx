@@ -54,9 +54,10 @@ import {
   supersectorLabel,
   verdictLabel,
 } from "../util/format";
+import { CapText } from "../workbench/CapText";
 import {
-  formatMarketCap,
   meterValueLabel,
+  scoredCapGap,
   originWithFiler,
   runwayCashWords,
   runwayNotApplicable,
@@ -302,7 +303,7 @@ export function CompanyDrawer({
   if (scored?.market_cap.value != null) {
     subParts.push(
       <FlagWrap key="hd-mcap" flag={cellFlag(dataFlags, "mktcap")}>
-        {formatMarketCap(scored.market_cap.value)}
+        <CapText value={scored.market_cap.value} gap={scoredCapGap(scored.market_cap)} />
       </FlagWrap>,
     );
   }
@@ -412,7 +413,7 @@ export function CompanyDrawer({
         [
           "Mkt cap",
           <FlagWrap key="mktcap" flag={cellFlag(dataFlags, "mktcap")}>
-            {formatMarketCap(scored?.market_cap.value)}
+            <CapText value={scored?.market_cap.value} gap={scoredCapGap(scored?.market_cap)} inline />
           </FlagWrap>,
         ],
         ["Size weight (yours)", weight],

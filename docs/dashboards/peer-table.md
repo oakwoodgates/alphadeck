@@ -37,8 +37,9 @@ as-of; business types and a card's links are today's.
 
 ## Rules not visible in code
 
-- Cap is the latest close times the latest shares fact: `workbench/scoring._market_cap`'s rule, copied into
-  `cap_cell` because importing it pulls the call config. An ADS ratio `unread` withholds the cap. The bands are in
+- Cap is the latest close times the latest shares fact: `platform_values.market_cap.cap_of`, through `cap_cell`;
+  the Cockpit's scored figure and Build Studio's rows use the same rule and the same data-flag blank. An ADS ratio
+  `unread` withholds the cap. The bands are in
   `domain/market_cap.py`; a tier is display only (invariant 4).
 - Blank means not stated, never zero; a cap blank says "awaiting price" or "awaiting shares", the mark-for-data list.
 - A group with one stated value shows "1 name", never a median label. A name exactly on the 50-day average is

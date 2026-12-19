@@ -5,7 +5,7 @@ import type {
   TransitionOut,
 } from "../api/hooks";
 import { businessTypeLabel } from "../util/format";
-import { formatMarketCap } from "../workbench/format";
+import { capText, scoredCapGap } from "../workbench/format";
 import {
   familyCls,
   type LifecycleKind,
@@ -218,7 +218,7 @@ export function identityCells(scored: ScoredMemberOut | null | undefined): Ident
     { label: "sector", value: scored?.sector ?? "—" },
     { label: "exchange", value: scored?.exchange ?? "—" },
     { label: "origin", value: scored?.origin ?? "—" },
-    { label: "market cap", value: formatMarketCap(scored?.market_cap?.value) },
+    { label: "market cap", value: ledgerCap(scored?.market_cap) },
   ];
   // The resolved vendor price symbol — an EXCEPTION cell, appended ONLY when the name is priced under a
   // symbol other than its SEC ticker (honest loudness #7: the healthy common case has none, so a "—" here
@@ -253,4 +253,11 @@ export function signalHeadlines(member: MemberDisplaySignalsOut | null | undefin
     return i === -1 ? SIGNAL_ORDER.length : i;
   };
   return [...withHeadline].sort((a, b) => rank(a.kind) - rank(b.kind));
+}
+
+/** The ledger's market cap: the number, or "withheld" and the owner's reason when it holds the cap back. */
+function ledgerCap(figure: ScoredMemberOut["market_cap"] | null | undefined): string {
+  const gap = scoredCapGap(figure);
+  const text = capText(figure?.value, gap);
+  return gap?.withheld && gap.note ? `${text} (${gap.note})` : text;
 }

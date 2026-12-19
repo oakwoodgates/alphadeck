@@ -1,6 +1,6 @@
 # Onboarding flowchart
 
-> **Verified against code, 2026-12-18.** The 29 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-19.** The 29 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 What happens between a write that adds companies to a card and those companies having their history loaded, traced from the code. Every basket writer calls `start_member_load`. Cold names (no other live card holds them, or their load is still pending) are queued; a few, outside the nightly window, load at once in a background fast lane, and the rest wait for the staged onboarding job, which the cron sidecar fires 30 minutes after its previous run ends and which refuses inside the window. A name is ready when its row is `done`: its Form 4 and 4/A, 8-K and 13D/G legs all succeeded. Until then the nightly reads only its last 30 days of Form 4 and 13D/G filings (no 4/A), runs its 8-K tape, filing index and price leg as for any name, and marks its cards' call rows `ingest_fresh=false`.
 

@@ -24507,6 +24507,17 @@
             ],
             "title": "Adv 20D Usd"
           },
+          "adv_20d_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adv 20D Note"
+          },
           "shares_outstanding": {
             "anyOf": [
               {
@@ -24538,8 +24549,7 @@
                   "micro",
                   "small",
                   "mid",
-                  "large",
-                  "mega"
+                  "large"
                 ]
               },
               {
@@ -24547,6 +24557,28 @@
               }
             ],
             "title": "Cap Tier"
+          },
+          "market_cap_gap": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Cap Gap"
+          },
+          "market_cap_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Cap Note"
           },
           "cash_usd": {
             "anyOf": [

@@ -1230,6 +1230,7 @@ def read_flags(
     refresh_failures: Mapping[UUID, RefreshFailure] | None = None,
     newly_missing: Mapping[UUID, NewlyMissing] | None = None,
     missing_unproven: Mapping[UUID, date | None] | None = None,
+    pit: Any | None = None,
 ) -> dict[UUID, MemberFlags]:
     """Every requested security's ``MemberFlags`` as of ``asof`` on the view's clock, from one
     point-in-time view over the whole scope. Flags that read today's record (bar versions, the EDGAR
@@ -1242,16 +1243,24 @@ def read_flags(
     )  # the concrete PIT (the read path's, never the call's view)
 
     ids = list(dict.fromkeys(security_ids))
-    pit = PointInTimeData(
-        conn,
-        asof=asof,
-        known_at=known_at,
-        data_tenant=tenant_id,
-        workspace=tenant_id,  # a DATA-only view (flags read prices, splits, filings): no workspace rows
-        basket=ids,
-        bounds=None,
-        clock=clock,  # type: ignore[arg-type]
-    )
+    # a caller's own unbounded view of this same read is reused, so its prices and splits are not read twice
+    if pit is not None:
+        same = (pit.asof, pit.clock, pit.data_tenant) == (asof, clock, tenant_id) and (
+            known_at is None or pit.known_at == known_at
+        )
+        if not same or pit._lower("fact_price_eod") is not None:
+            raise ValueError("read_flags: the caller's view is not this read's view")
+    else:
+        pit = PointInTimeData(
+            conn,
+            asof=asof,
+            known_at=known_at,
+            data_tenant=tenant_id,
+            workspace=tenant_id,  # a DATA-only view (flags read prices, splits, filings): no workspace rows
+            basket=ids,
+            bounds=None,
+            clock=clock,  # type: ignore[arg-type]
+        )
     live = clock == "record"
     versions: dict[UUID, dict[date, list[BarVersion]]] = defaultdict(lambda: defaultdict(list))
     if live and ids:

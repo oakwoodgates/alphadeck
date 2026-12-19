@@ -65,6 +65,7 @@ from llm.purity_estimate import propose_purity
 from pipeline import ingest_thesis as ingest_thesis_mod
 from pipeline import onboarding
 from platform_values import steward
+from platform_values.market_cap import price_flag_reasons
 from platform_values.stale import withhold_rows
 from platform_values.steward import PlatformValueConflict, PlatformValueInvalid
 from repositories import price_feed_repo, thesis_repo
@@ -98,6 +99,18 @@ def get_scored(
     persists). Mirrors the call endpoint: load the thesis (404 + its tenant), thread ``thesis.tenant_id``
     into every scoring fact read so a production thesis scores off production's facts."""
     return read_scored(conn, thesis, asof, view=serve_view(asof))
+
+
+def _price_flags(
+    conn: psycopg.Connection,
+    pit: PointInTimeData,
+    security_ids: list[UUID],
+    view: tuple[datetime | None, Literal["record", "public"]],
+) -> dict[UUID, str]:
+    """Why each company's price readings are flagged on the scored view (``price_flag_reasons``, reusing ``pit``'s
+    price and split reads)."""
+    known_at, clock = view
+    return price_flag_reasons(conn, security_ids, pit.asof, known_at=known_at, clock=clock, pit=pit)
 
 
 def read_scored(
@@ -135,7 +148,9 @@ def read_scored(
     )
     # the share counts the steward withheld: one read for the basket, on a live view only (invariant 1)
     held = withhold_rows(conn, basket, live=clock == "record")
-    scored = score_thesis(pit, thesis, runway_na=runway_na, withhold=held)
+    # the dashboards' price-reaching data flags: they withhold the cap on screen, as on every dashboard
+    flags = _price_flags(conn, pit, list(basket), view)
+    scored = score_thesis(pit, thesis, runway_na=runway_na, withhold=held, price_flags=flags)
     sec_ids = {m.security_id for m in scored}
     cik_for = master.ciks_for(conn, sec_ids, tenant_id=DATA_TENANT_ID)
     ticker_for = master.tickers_for(conn, sec_ids, tenant_id=DATA_TENANT_ID)
@@ -191,7 +206,10 @@ def read_scored_member(
     ident_for = master.identity_for(conn, {sid}, tenant_id=DATA_TENANT_ID)
     runway_applies = bool(ident_for.get(sid, {}).get("runway_applies", True))
     held = withhold_rows(conn, [sid], live=clock == "record").get(sid)
-    scored = score_member(pit, member, runway_applies=runway_applies, withhold=held)
+    flag = _price_flags(conn, pit, [sid], view).get(sid)
+    scored = score_member(
+        pit, member, runway_applies=runway_applies, withhold=held, price_flag=flag
+    )
     sec_ids = {sid}
     cik_for = master.ciks_for(conn, sec_ids, tenant_id=DATA_TENANT_ID)
     ticker_for = master.tickers_for(conn, sec_ids, tenant_id=DATA_TENANT_ID)

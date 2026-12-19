@@ -23,13 +23,16 @@ from uuid import UUID
 import psycopg
 
 from dashboards.cache import get_piece, piece_workspace, put_piece
-from domain.data_flags import FEED_STOPPED, KIND_LABEL, PRICE_CELLS, DataFlag
+from domain.data_flags import FEED_STOPPED, KIND_LABEL, DataFlag
 from domain.market_time import market_tz
 from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
 from domain.thesis import SILENT_LABELS, Thesis, is_silent
 from pipeline import data_flags as flags_reader
 from pipeline.backfill import thesis_existed_on
+
+# the reach rule lives with the cap it withholds; re-exported for the dashboards
+from platform_values.market_cap import price_reason, reaches_price  # noqa: F401 - re-exports
 from repositories import thesis_repo
 from securities import master
 from signals.base import PointInTimeData
@@ -462,20 +465,6 @@ def _read_companies(
 
 
 # --- the data flags that reach a price reading ----------------------------------------------------------------
-
-
-def reaches_price(flag: DataFlag) -> bool:
-    """Does the flag reach a price reading: do its ``columns`` (``domain.data_flags.cells_for``)
-    include a cell in ``PRICE_CELLS``?
-    """
-    return any(cell in PRICE_CELLS for cell in flag.columns)
-
-
-def price_reason(flags: Iterable[DataFlag]) -> str | None:
-    """The labels of the flags that reach a price reading, in the reader's order (``sort_flags``: a known
-    wrong number first), each once; ``None`` when none does."""
-    labels = list(dict.fromkeys(f.label for f in flags if reaches_price(f)))
-    return "; ".join(labels) if labels else None
 
 
 @dataclass(frozen=True)

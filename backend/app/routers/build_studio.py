@@ -10,9 +10,8 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from datetime import date, datetime
-from fractions import Fraction
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
@@ -55,11 +54,12 @@ from domain.enums import (
 )
 from domain.extraction import ExtractionResult
 from domain.links import HttpUrlOut, edgar_company_url, source_url
+from domain.market_cap import cap_tier
 from domain.market_time import market_today, serve_view
 from domain.platform_values import pick_current
 from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
-from domain.splits import ListedSplit, listed_from_row
+from domain.splits import listed_from_row
 from domain.text_types import (
     CATALYSTS_MAX,
     KILL_CRITERIA_MAX,
@@ -94,6 +94,7 @@ from llm.blueprint import DraftCatalyst, LinkRole, SuggestedEtf, WebResearchStat
 from llm.client import LLMClient
 from llm.purity_estimate import propose_purity
 from pipeline import gardener as gardener_pipeline
+from platform_values.market_cap import cap_of, cap_words, price_flag_reasons
 from platform_values.stale import withhold_rows, withholds
 from radar.repo import BLANK_CHECKS
 from repositories import (
@@ -112,6 +113,7 @@ from repositories.candidate_repo import (
 )
 from securities import cik_lineage, master
 from signals.base import PointInTimeData
+from signals.display import volume_regime
 from workbench import discovery_issues, discovery_v2, draft_run_log, run_loader
 from workbench.blueprint import (
     BlueprintLinkOut,
@@ -119,7 +121,7 @@ from workbench.blueprint import (
     TermProbeOut,
     build_thesis_blueprint,
 )
-from workbench.scoring import dilution_read_status
+from workbench.scoring import dilution_read_status, market_cap_gap
 from workbench.term_probe import probe_terms
 
 _log = logging.getLogger("alphadeck.build_studio")
@@ -129,9 +131,12 @@ router = APIRouter(prefix="/build", tags=["build-studio"])
 # The 429 while ``Settings.draft_jobs_max_running`` discovery jobs run across all cards.
 DRAFTS_AT_CAPACITY = "Too many chain drafts are running right now. Try again in a few minutes."
 
-CapTier = Literal["nano", "micro", "small", "mid", "large", "mega"]
+# the five bands of ``domain.market_cap`` (display only, invariant 4)
+CapTier = Literal["nano", "micro", "small", "mid", "large"]
 _MONTHS_PER_QUARTER = 3.0
 _PRICE_LOOKBACK_DAYS = 420
+# the 20-day average dollar volume metric of ``signals.display.volume_regime``
+_ADV_KEY = "adv_usd_20d"
 
 
 def _default_discovery_executor(target: Callable[[], None]) -> None:
@@ -455,9 +460,16 @@ class CandidateOut(BaseModel):
     latest_price: float | None = None
     latest_price_date: date | None = None
     adv_20d_usd: float | None = None
+    # why there is no 20-day average dollar volume (``signals.display.volume_regime``), e.g. too few volume bars
+    adv_20d_note: str | None = None
     shares_outstanding: float | None = None
+    # the approximate cap as ``platform_values.market_cap.cap_of`` states it; None when unknown or withheld
     market_cap_usd: float | None = None
     cap_tier: CapTier | None = None
+    # why ``market_cap_usd`` is blank: the owner's ``Gap`` key (``flagged``, ``withheld``, ``ads_unread``,
+    # ``basis_unsettled``, ``no_cap``, ``no_price``, ``no_shares``) and its reason in plain words
+    market_cap_gap: str | None = None
+    market_cap_note: str | None = None
     cash_usd: float | None = None
     quarterly_burn_usd: float | None = None
     runway_months: float | None = None
@@ -697,22 +709,6 @@ class LoadSavedRunOut(BaseModel):
 # ---------------------------------------------------------------------------------------------------------
 
 
-def _cap_tier(cap_usd: float | None) -> CapTier | None:
-    if cap_usd is None or cap_usd <= 0:
-        return None
-    if cap_usd < 50_000_000:
-        return "nano"
-    if cap_usd < 300_000_000:
-        return "micro"
-    if cap_usd < 2_000_000_000:
-        return "small"
-    if cap_usd < 10_000_000_000:
-        return "mid"
-    if cap_usd < 200_000_000_000:
-        return "large"
-    return "mega"
-
-
 def _bucket_pips(value: float, cutoffs: tuple[float, ...]) -> int:
     return sum(1 for c in cutoffs if value >= c)
 
@@ -720,7 +716,8 @@ def _bucket_pips(value: float, cutoffs: tuple[float, ...]) -> int:
 def _batch_price_and_adv(
     conn: psycopg.Connection, security_ids: Sequence[UUID], asof: date
 ) -> dict[UUID, dict[str, Any]]:
-    """Latest close, price date, and 20-day avg dollar volume per security from shared DATA.
+    """Latest close, price date, the 20-day average dollar volume (``volume_regime.compute``: none under 20
+    volume bars, ``adv_20d_note`` says why) and the split list per security from shared DATA.
 
     Reads bars through ``PointInTimeData.price_history`` with ``serve_view(asof)`` so stock splits
     (``domain.splits.on_view_scale``) and NYSE holiday carries are handled identically to the dashboards.
@@ -743,49 +740,22 @@ def _batch_price_and_adv(
         bars = pit.price_history(sid)
         if not bars:
             continue
-        tail = bars[-20:]
-        latest = tail[-1]
-        dollar_vols = [
-            float(b["close"]) * float(b["volume"])
-            for b in tail
-            if b.get("close") is not None and b.get("volume") is not None and float(b["volume"]) > 0
-        ]
-        adv = round(sum(dollar_vols) / len(dollar_vols), 2) if dollar_vols else None
+        latest = bars[-1]
+        volume = volume_regime.compute(bars, asof)
+        adv = next((m for m in (volume.metrics if volume else ()) if m.key == _ADV_KEY), None)
         listed_splits = [listed_from_row(r) for r in pit.split_events(sid)]
         out[sid] = {
             "latest_price": float(latest["close"]) if latest.get("close") is not None else None,
             "latest_price_date": latest["d"],
-            "adv_20d_usd": adv,
+            "adv_20d_usd": adv.value if adv is not None else None,
+            "adv_20d_note": (
+                (adv.note if adv is not None else "no volume on file")
+                if adv is None or adv.value is None
+                else None
+            ),
             "splits": listed_splits,
         }
     return out
-
-
-def fallback_market_cap(
-    sh_row: Mapping[str, Any],
-    latest_price: float,
-    latest_price_date: date | None,
-    splits: Sequence[ListedSplit],
-) -> float | None:
-    """A candidate row's market cap when the Workbench score gave none: the share count over its ADS
-    ratio (``domain.ads.ads_divisor``), on the close's split scale (``domain.ads.count_scale``),
-    times the close. ``None`` whenever the ratio or the count's basis withholds it; with no close
-    date only a row with no ADS status is priced."""
-    if latest_price_date is not None:
-        read = ads.ads_divisor(sh_row, splits, latest_price_date)
-    elif sh_row.get("ads_ratio_status") is None:
-        read = ads.AdsDivisor(Fraction(1))
-    else:
-        read = ads.AdsDivisor(None, "unread", ads.WITHHELD_UNREAD)
-    if read.withheld:
-        return None
-    k = 1.0
-    if latest_price_date is not None and splits:
-        scale = ads.count_scale(sh_row, splits, latest_price_date)  # THE one basis rule (0229)
-        if scale.withheld:
-            return None
-        k = float(scale.k)  # type: ignore[arg-type]
-    return round((float(sh_row["shares"]) / float(read.divisor) / k) * latest_price, 2)  # type: ignore[arg-type]
 
 
 def _batch_shares(
@@ -794,9 +764,16 @@ def _batch_shares(
     """Current platform share count row per security (DATA scope, as-of and set-aside filtered). On
     a live view a count the steward withheld as stale is left out, read as no count; a past as-of
     never applies a decision made today (invariant 1)."""
+    return _batch_shares_read(conn, security_ids, asof)[0]
+
+
+def _batch_shares_read(
+    conn: psycopg.Connection, security_ids: Sequence[UUID], asof: date
+) -> tuple[dict[UUID, dict[str, Any]], set[UUID]]:
+    """``_batch_shares`` and the ids whose picked count the steward withheld (the cap says so)."""
     ids = list(dict.fromkeys(security_ids))
     if not ids:
-        return {}
+        return {}, set()
     known_at, clock = serve_view(asof)
     batch = as_of_many(
         conn,
@@ -809,11 +786,16 @@ def _batch_shares(
     )
     held = withhold_rows(conn, ids, live=clock == "record")
     out: dict[UUID, dict[str, Any]] = {}
+    withheld: set[UUID] = set()
     for sid, rows in batch.items():
         picked = pick_current(rows, not_after=asof)
-        if picked is not None and not withholds(held.get(sid), picked):
+        if picked is None:
+            continue
+        if withholds(held.get(sid), picked):
+            withheld.add(sid)
+        else:
             out[sid] = dict(picked)
-    return out
+    return out, withheld
 
 
 def _batch_cash_burn(
@@ -942,7 +924,18 @@ def _enrich_candidates(
     ident_for = master.identity_for(conn, all_sids, tenant_id=DATA_TENANT_ID) if all_sids else {}
     secs_for = master.get_many(conn, all_sids, tenant_id=DATA_TENANT_ID) if all_sids else {}
     price_map = _batch_price_and_adv(conn, all_sids, asof)
-    shares_map = _batch_shares(conn, all_sids, asof)
+    shares_map, shares_withheld = _batch_shares_read(conn, all_sids, asof)
+    # the dashboards' price-reaching data flags: they withhold a cap on screen (``platform_values.market_cap``)
+    known_at, clock = serve_view(asof)
+    # a scored member's cap carries its own verdict; only the other rows need the flags read
+    scored_sids = set(scored_by_sid or {})
+    flag_for = price_flag_reasons(
+        conn,
+        [sid for sid in all_sids if sid not in scored_sids],
+        asof,
+        known_at=known_at,
+        clock=clock,
+    )
     cash_map = _batch_cash_burn(conn, all_sids, asof)
     purity_map = _batch_confirmed_purity(conn, workspace, all_sids, asof)
     other_cards_map = _batch_other_cards(conn, workspace, thesis.id, all_sids)
@@ -1022,17 +1015,38 @@ def _enrich_candidates(
         latest_price: float | None = pm.get("latest_price")
         latest_price_date: date | None = pm.get("latest_price_date")
         adv_20d_usd: float | None = pm.get("adv_20d_usd")
+        adv_20d_note: str | None = pm.get("adv_20d_note") if pm else "no price on file"
 
-        # Shares & market cap
+        # Shares & market cap: the owner's cap (``cap_of``); a basket member's is the Workbench score's, so it
+        # matches the Cockpit. ``tier_cap`` keeps the cap a price flag withholds: the Inbox sub-tier reads it.
         sh_row = shares_map.get(sid) if sid is not None else None
         shares_val: float | None = float(sh_row["shares"]) if sh_row is not None else None
-        market_cap_usd: float | None = None
-        if scored is not None and scored.market_cap.value is not None:
-            market_cap_usd = float(scored.market_cap.value)
-        elif sh_row is not None and latest_price is not None:
-            market_cap_usd = fallback_market_cap(
-                sh_row, latest_price, latest_price_date, list(pm.get("splits") or ())
+        cap_gap: tuple[str, str | None] | None
+        if scored is not None:
+            tier_cap = scored.market_cap.value
+            cap_gap = market_cap_gap(scored.market_cap)
+        else:
+            close = (
+                (latest_price_date, latest_price)
+                if latest_price is not None and latest_price_date is not None
+                else None
             )
+            cell = cap_of(
+                shares_withheld=sid in shares_withheld,
+                close=close,
+                shares={k: sh_row.get(k) for k in ads.SHARE_KEYS} if sh_row is not None else None,
+                splits=tuple(pm.get("splits") or ()),
+            )
+            tier_cap = cell.value
+            flag = flag_for.get(sid) if sid is not None else None
+            if flag is not None and (sh_row is not None or close is not None):
+                cap_gap = ("flagged", cap_words("flagged", flag))
+            elif cell.gap is not None and (sh_row is not None or close is not None):
+                cap_gap = (cell.gap, cap_words(cell.gap, cell.note))
+            else:
+                cap_gap = None
+        market_cap_usd = tier_cap if cap_gap is None else None
+        band = cap_tier(market_cap_usd)
 
         # Cash / burn / runway
         cb_row = cash_map.get(sid) if sid is not None else None
@@ -1139,7 +1153,7 @@ def _enrich_candidates(
                     asof=asof,
                     listing_status=listing_status_val,
                     ticker=(ticker_val or ""),
-                    market_cap_usd=market_cap_usd,
+                    market_cap_usd=tier_cap,
                     off_thesis=c.off_thesis,
                     company_name=company_name_val,
                 )
@@ -1208,9 +1222,12 @@ def _enrich_candidates(
                 latest_price=latest_price,
                 latest_price_date=latest_price_date,
                 adv_20d_usd=adv_20d_usd,
+                adv_20d_note=adv_20d_note,
                 shares_outstanding=shares_val,
                 market_cap_usd=market_cap_usd,
-                cap_tier=_cap_tier(market_cap_usd),
+                cap_tier=band.value if band is not None else None,
+                market_cap_gap=cap_gap[0] if cap_gap is not None else None,
+                market_cap_note=cap_gap[1] if cap_gap is not None else None,
                 cash_usd=cash_usd,
                 quarterly_burn_usd=quarterly_burn_usd,
                 runway_months=runway_months,

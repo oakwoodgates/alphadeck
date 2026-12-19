@@ -16,13 +16,14 @@ import { DataFlagsSection, FlagWrap } from "./DataFlagMark";
 import { cellFlag, insiderHistoryCutoff } from "./dataFlags";
 import { DisplayHeadlineRow, DisplaySignalsSection } from "./DisplaySignalsSection";
 import { Meter } from "../workbench/Meter";
+import { CapText } from "../workbench/CapText";
 import {
-  formatMarketCap,
   meterValueLabel,
   originWithFiler,
   runwayCashWords,
   runwayNotApplicable,
   runwayPaceWords,
+  scoredCapGap,
 } from "../workbench/format";
 import { lowerFirst, reasonClause } from "../components/valueWords";
 import {
@@ -189,7 +190,7 @@ export function NamePanel({
     [
       "Mkt cap",
       <FlagWrap key="mktcap" flag={cellFlag(dataFlags, "mktcap")}>
-        {formatMarketCap(scored?.market_cap.value)}
+        <CapText value={scored?.market_cap.value} gap={scoredCapGap(scored?.market_cap)} inline />
       </FlagWrap>,
     ],
     ["Size weight (yours)", weight],
