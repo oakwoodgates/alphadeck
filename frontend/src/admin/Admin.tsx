@@ -42,6 +42,7 @@ import { QueueDecisions } from "./QueueDecisions";
 import { SharedFacts } from "./SharedFacts";
 import { SplitList } from "./SplitList";
 import { StaleCompanies } from "./StaleCompanies";
+import { TapeCrossCheck } from "./TapeCrossCheck";
 import { Users } from "./Users";
 import { ADMIN_DEFAULT_TAB, ADMIN_TABS, adminTabLabel, isAdminTab, type AdminTab } from "./tabs";
 
@@ -956,6 +957,8 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                 {/* MISSING CLOSES — a quiet line every night once a live pass has run the check, loud only for an
                     older session's close still missing after a later session's pass; an older backend omits it */}
                 {status.missing_closes && <MissingClosesBlock mc={status.missing_closes} />}
+                {/* the same pass's closes against Massive.com's; an artifact from before the check carries none */}
+                <TapeCrossCheck cc={status.missing_closes?.crosscheck} />
                 {/* T4 — the SPLIT-BASIS defects: rendered only when the last scan found one (a clean tape is
                     the norm), and a failed scan says so rather than letting the list quietly age. */}
                 {status.split_defects && status.split_defects.defects.length > 0 && (

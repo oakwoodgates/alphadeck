@@ -32,8 +32,8 @@ Every monitor here follows one discipline, and a new one must too:
   ingest or by one read-only query. Time is never ambient.
 - **Fail-open for the pass, loud for the steward.** Each monitor runs on its own connection; a fault becomes
   an `error` on its block and a loud report line, and the pass goes on. Admin draws the fault for the
-  split-basis scan, missing closes, the rename probe and the successor-CIK scan. A fault of the call-off check,
-  the jump scan, the auto-adopt, the Form 4/A scan, the held-row scan, the tape cross-check or the Massive.com
+  split-basis scan, missing closes, the tape cross-check, the rename probe and the successor-CIK scan. A fault of the call-off check,
+  the jump scan, the auto-adopt, the Form 4/A scan, the held-row scan or the Massive.com
   reference read reaches the cron log (and some the artifact) only: no Admin page shows it. That is an open issue for the operator. The items those
   panels list stay visible, because the panels read their tables live; the failed check does not.
 - **Page once.** Each monitor pages only what is new since the previous evaluated pass, read from the carried
@@ -55,7 +55,7 @@ Every monitor here follows one discipline, and a new one must too:
 | Split-basis defects | `pipeline/split_basis.py` | A stored tape that mixes two split bases (island, cliff, flap); a flap no reader sees is settled and named, never a defect | New ones page once |
 | Split-shaped jumps | `pipeline/split_jumps.py` | A jump the split-night hold released with no split listed | Admin Splits panel and one quiet line; never a page |
 | Missing closes | `pipeline/missing_closes.py` | A company with no close for the night's session | Quiet nightly; loud on Admin once still missing after the next session's pass; never a page |
-| Tape cross-check | `pipeline/tape_crosscheck.py`, `ingest/massive_bars.py` | Tonight's stored closes against Massive.com's raw bars; a stale price row whose symbol traded tonight | One quiet line, one line per stale row that traded; never a page. On no Admin page (an open issue): `GET /admin/status` carries it, no component draws it |
+| Tape cross-check | `pipeline/tape_crosscheck.py`, `ingest/massive_bars.py` | Tonight's stored closes against Massive.com's raw bars; a stale price row whose symbol traded tonight | One quiet line, one line per stale row that traded; never a page. Admin, Record freshness: counts over a list, one quiet line when it found nothing |
 | Stale-row reference | `pipeline/massive_evidence.py`, `ingest/massive_reference.py` | What Massive.com says of an open stale price row's symbol | Evidence on the row, drawn on Admin for renamed and never-priced rows only; one quiet line; never a page |
 | Form 4/A inventory | `pipeline/insider_amendment_scan.py` | Amendments owed a steward decision; amendments the system applied | New owed items page, named; system applications are one quiet count |
 | Held insider rows | `pipeline/insider_hold_scan.py` | Rows held for an impossible transaction date, by bucket | New rows the read does not count page; the rest are quiet |
@@ -110,7 +110,9 @@ rename", naming the split on the list after its edge: Yahoo nulls sessions aroun
 the stale advice to look for a rename is wrong there. No key, `ALPHADECK_TAPE_CROSSCHECK=false`, a session
 Massive.com has not served yet (a 403) or a failed read is a status on the block; nothing is judged. It never
 writes the tape; the price leg's fill does, from the same grouped day, around a split ([INGEST](INGEST.md)), and
-the pass prints one quiet line naming the sessions it filled.
+the pass prints one quiet line naming the sessions it filled. Admin shows the newest judged pass's findings
+([ADMIN](ADMIN.md), "Record freshness"). Each pass judges its own session and re-checks no earlier one, so a finding
+leaves the page with the next pass even if that session's stored close is still wrong.
 
 #### Massive.com's word on a stale row
 
@@ -121,8 +123,8 @@ read, at most `massive_reference_max_names` (5) a night, newest stale first, cac
 the next pass carries the read from the artifact. Evidence, never a class: OTC warrants (ACLEW), a delisting
 (INDV) or a vendor gap (SNDK) leave each row in its list. A failed read stops the night's reads; the rest wait.
 Admin draws it only on the renamed and never-priced rows of Price feed repairs, in each row's evidence fold.
-`GET /admin/status` and the steward MCP carry it on every open stale row, and the tape row's `massive_traded`
-(the cross-check's), but no Admin component draws either on a plain stopped tape: an open issue for the operator.
+`GET /admin/status` and the steward MCP carry it on every open stale row, but no Admin component draws it on a plain
+stopped tape: an open issue for the operator. That the tape traded tonight is the cross-check's line.
 
 #### Known feed limitations
 
@@ -208,7 +210,8 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health");
 | A model call failed or was cut short; the operator's Slack post failed | Issues, Last 7 days (the issue log) |
 | The failure alert itself was not delivered | Issues, Last 7 days, for seven days |
 | A step is off or refused; the newest dump on disk; step files with no scheduler | Issues, Facts (records, not issues) |
-| The tape cross-check's findings; Massive.com's word on a plain stopped tape; a failed auto-adopt; a fault of the call-off check, jump scan, Form 4/A scan, held-row scan, cross-check or Massive.com reference read | No Admin page: the cron log, and for some the artifact, only. An open issue for the operator |
+| The tape cross-check found a disagreement, a missing close or a stopped tape that traded; or could not run | Overview, Record freshness, until the next pass's check |
+| Massive.com's word on a plain stopped tape; a failed auto-adopt; a fault of the call-off check, jump scan, Form 4/A scan, held-row scan or Massive.com reference read | No Admin page: the cron log, and for some the artifact, only. An open issue for the operator |
 
 ## Contracts
 

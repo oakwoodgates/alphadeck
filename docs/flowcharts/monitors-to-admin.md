@@ -18,7 +18,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 - Scans: 13: split basis, call-offs, jumps, missing closes, tape cross-check, Massive.com reference, rename probe, auto-adopt, successor CIK, Form 4/A, held rows, self-audit, shell sweep
 - Change data by themselves: After the loop: auto-adopt (`price_symbol`) and the shell sweep (`security_master.sector`, SEC's SIC description); the rest only raise. Before the loop: the Form 4/A sweep's system rows
 - Steward clicks: Each appends a row with its own Undo or Revoke; Adopt, Set and Adopt CIK also change `security_master` in place
-- Shown on no Admin page: The tape cross-check; Massive.com's word on plain and closed stopped tapes; a failed auto-adopt and several scan faults
+- Shown on no Admin page: Massive.com's word on plain and closed stopped tapes; a failed auto-adopt and several scan faults
 - Invariants: #1 No lookahead, #3 Deterministic triggers, #6 Explainability, #7 Inverse loudness, #9 Recall is sacred, #10 Model recommends; person decides, WB#1 Reversibility, WB#2 Keep it visible
 
 ## Path
@@ -47,7 +47,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
   - `MC_CLICK` Arrives, Goes Stale or Leaves: Clears when the bar arrives (listed once as late, arrived), when the tape reads stale (it moves to ...
   - `MC_USER` No Flag for a Missing Close: No data flag names a missing close; the card reads the newest stored bar.
   - `XC_SCAN` Tape Cross-check: Tonight's stored close for each company the missing-close check judged, against Massive.com's raw grouped day: disagree, vendor gap ...
-  - `XC_ADMIN` On No Admin Page: The status read carries the block (`missing_closes.crosscheck`, and `massive_traded` on each stopped-tape row), but no Admin component draws ...
+  - `XC_ADMIN` Counts, Then the List: Under the missing-close line: how many stored closes disagree, how many companies traded with no stored close, how ...
   - `XC_CLICK` Nothing to Decide: No decision exists.
   - `XC_USER` The Card Reads the Stored Close: A disagreeing close stays on the card as stored.
   - `MR_SCAN` Massive.com Reference: For each open stale price row, what Massive.com's ticker overview says of its symbol (listed, active, type, delisted ...
@@ -89,7 +89,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
   - `FLAGS` Data Flags on a Card: Computed on read on the view's clock, never stored, never a call input.
   - `CARD` The Call Card: No scan writes the card.
   - `ISSUES` Issues Tab: Open now lists a non-quiet cron verdict and anything in Nightly issues, linking to the Overview card.
-  - `NOPAGE` Detected, Not Shown: The tape cross-check's findings; Massive.com's word on plain and closed stopped tapes; a failed auto-adopt; faults of the ...
+  - `NOPAGE` Detected, Not Shown: Massive.com's word on plain and closed stopped tapes; a failed auto-adopt; faults of the call-off, jump, Form 4/A ...
 
 ## Decisions and guards
 
@@ -99,7 +99,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 | New call-off | A match absent from the previous checked pass | One benign page; display only | `CO_SCAN` |
 | Unlisted jump | Released by the hold, no listed split near, within the window, not dismissed | Loud on Splits; never paged | `JU_SCAN` |
 | Missing close loud | Still missing after a pass for a later session | Loud on the Overview; never paged | `MC_SCAN` |
-| Cross-check disagree | Log ratio past the tolerance and a gap of more than a cent | A `disagree` row; on no page | `XC_SCAN` |
+| Cross-check disagree | Log ratio past the tolerance and a gap of more than a cent | A `disagree` row on Record freshness; never paged | `XC_SCAN` |
 | Rename verified | Enough shared dates, median ratio near 1 | Recommended on Price feed repairs | `RP_SCAN` |
 | Auto-adopt | Pinned by the refresh, 20 or more shared bars at x1.000, no earlier auto-adopt row for the name | Adopted, undoable, no page | `AA_SCAN` |
 | Owed link row | No link, no acknowledgment, not quiet by report age or own history | Loud; a new one pages once | `SC_SCAN` |
@@ -113,7 +113,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 1. A Vendor Tape Mixes Two Split Bases: `ENTRY [each scan] -> SB_SCAN -> ART [new items] -> HEALTH -> SB_ADMIN -> SB_CLICK -> SB_USER [data flags] -> FLAGS`
 2. A Form 4 Row Is Held for an Impossible Date: `ENTRY [blocks] -> HO_SCAN -> ART [new items] -> HEALTH -> HO_ADMIN -> HO_CLICK -> HO_USER`
 3. A Pinned Rename Adopts Itself: `ENTRY -> RP_SCAN [pinned rows] -> AA_SCAN [writes] -> AA_ADMIN -> AA_CLICK -> AA_USER`
-4. A Stored Close Disagrees with Massive.com: `ENTRY [blocks] -> MC_SCAN -> ART -> XC_SCAN [no block] -> XC_ADMIN -> XC_CLICK -> XC_USER [no Admin block] -> NOPAGE`
+4. A Stored Close Disagrees with Massive.com: `ENTRY [blocks] -> MC_SCAN -> ART -> XC_SCAN -> XC_ADMIN -> XC_CLICK -> XC_USER`
 5. The Splits-applied Check Fails: `ENTRY [blocks] -> AU_SCAN [fails] -> ART [new items] -> HEALTH -> AU_ADMIN -> AU_CLICK`
 
 ## Code
@@ -153,7 +153,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 
 ## Known limits
 
-- The tape cross-check's findings are on no Admin page: `GET /admin/status` carries `missing_closes.crosscheck` and each stopped-tape row's `massive_traded`, but no frontend component draws either. Only the cron log, the artifact and the steward MCP status read show them.
+- The tape cross-check judges one session a pass and re-checks no earlier one: a finding leaves Record freshness with the next pass, whether or not that session's stored close was corrected.
 - Massive.com's reference (`massive_ref`) is drawn only on renamed and never-priced rows of Price feed repairs; a plain stopped tape on the Overview carries it on the API with no component to draw it, and a closed tape carries none.
 - A failed auto-adopt (`rename_probe.auto_adopt_error`, or a per-name error) is in the artifact and the cron log only; the renamed row stays loud, so the name is still visible, but not the failure.
 - Faults of the called-off check, the jump scan, the Form 4/A scan, the held-row scan and the Massive.com reference read reach the cron log (and some the artifact) only. Their items stay visible because those panels read live; the failed check is not.

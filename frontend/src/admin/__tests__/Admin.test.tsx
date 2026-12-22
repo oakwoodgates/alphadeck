@@ -1717,6 +1717,21 @@ describe("Admin — missing closing prices (2026-10-23)", () => {
     expect(screen.queryByTestId("adm-missing-closes-loud")).toBeNull();
   });
 
+  it("shows the same pass's Massive.com cross-check on Record freshness", () => {
+    const crosscheck = {
+      session: "2026-10-23",
+      status: "on",
+      compared: 679,
+      disagree: 1,
+      line: "Massive.com cross-check · Oct 23: 679 compared, 1 disagree",
+      rows: [{ security_id: "s1", ticker: "OFF", kind: "disagree", ours: 5, massive: 10, ratio: 0.5 }],
+    };
+    h.status = { ...h.status, data: { ...STATUS_CURRENT, missing_closes: { ...QUIET, crosscheck } } };
+    renderAdmin();
+    expect(screen.getByTestId("adm-crosscheck").textContent).toContain("1 stored close disagrees with Massive.com");
+    expect(screen.getByTestId("adm-xc-row").textContent).toContain("OFF");
+  });
+
   it("says so, loudly, when the check could not run", () => {
     const failed = { ...QUIET, error: "OperationalError: db down" };
     h.status = { ...h.status, data: { ...STATUS_CURRENT, missing_closes: failed } };
