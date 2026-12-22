@@ -12,8 +12,8 @@
 <script>
 window.FLOWCHART_DATA = {
   verified: {
-    date: "2026-12-19",
-    fingerprint: "35e707d59134276f",
+    date: "2026-12-22",
+    fingerprint: "30ffa0698b680205",
     files: {
       "backend/app/allowance.py": "735240807424",
       "backend/app/auth.py": "48792ed50fcb",
@@ -52,7 +52,7 @@ window.FLOWCHART_DATA = {
       "backend/radar/spac.py": "a698a4d95662",
       "backend/repositories/calls_repo.py": "df306e0be381",
       "backend/repositories/candidate_repo.py": "bf76a13ddbc7",
-      "backend/scoreboard/assemble.py": "1c841d9daabd",
+      "backend/scoreboard/assemble.py": "8fa95023ea49",
       "backend/workbench/discovery_v2.py": "90d1244f6c3e",
       "backend/workbench/term_probe.py": "d29a9528c59b",
     }
@@ -433,8 +433,8 @@ window.FLOWCHART_DATA = {
     },
     {
       id: "SB_CALC", stage: "S9", kind: "process", x: 820, y: 2016, w: 220, h: 80, chart: "scoreboard",
-      kicker: "ON READ", title: "Episodes and metrics", sub: "n >= 5 gate, cap tiers",
-      summary: "Arm episodes scored to `exit_by`, seven metrics each gated at n >= 5, decisions beside them, the Track Record by cap tier.",
+      kicker: "ON READ", title: "Episodes and metrics", sub: "n >= 10 gate, cap tiers",
+      summary: "Arm episodes scored to `exit_by`, seven metrics each gated at n >= 10, decisions beside them, the Track Record by cap tier.",
       code: ["backend/scoreboard/assemble.py::assemble_scoreboard"]
     },
     // ---- S10 Sign-in ----

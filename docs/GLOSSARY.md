@@ -126,8 +126,8 @@ Each domain term: what it means, its owning module, and the doc with the rules. 
   `editions/`; [REPLAY](REPLAY.md#the-arm-episode), [EDITIONS](EDITIONS.md#what-an-edition-is).
 - **Reconstructed, late row**: a rebuilt missed night is reported, never scored; a late row defines no episode by
   default. [SCOREBOARD](SCOREBOARD.md#reconstructed-rows).
-- **n >= 10 gate**: a metric under ten samples is withheld; a display safeguard, not evidence. The Scoreboard and
-  the Track Record share the one cutoff.
+- **n >= 10 gate**: a metric under ten samples is withheld; a display safeguard, not evidence. The Scoreboard,
+  the Track Record, replay and the backtest share the one cutoff; the backtest page grays rather than withholds.
   [SCOREBOARD](SCOREBOARD.md#setup-strength-and-the-n--10-gate).
 - **Replay, mirror, backtest**: replay re-runs the call pipeline over a Parquet mirror of the facts; a backtest scores
   such a run's episodes and ranks no thesis. `replay/`, `backtest/`; [REPLAY](REPLAY.md), [BACKTEST](BACKTEST.md).

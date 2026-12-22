@@ -19,7 +19,7 @@ doc describes Edition 0.
 | The record read; `RecordSource` (Edition 0) and `EditionSource` | `scoreboard/record.py` |
 | Summary, metrics gate, maturity horizon, late and reconstructed lists | `scoreboard/assemble.py` |
 | Each metric's comparison: IWM through the Track Record's cell, or the record against itself | `scoreboard/comparison.py` |
-| The cell and `MIN_N`, shared with the Track Record | `scoreboard/cells.py` |
+| The cell, shared with the Track Record, and `MIN_N`, the one too-small cutoff | `scoreboard/cells.py` |
 | Record models (`ScoredEpisode`, the flags) | `scoreboard/schema.py`; wire models in `app/schemas_api.py` |
 | Ingest provenance flags and the run-identity caption | `scoreboard/provenance.py` |
 | The late-row judge | `scoreboard/late.py`, on `pipeline/night_coverage.is_late` |
@@ -163,10 +163,11 @@ composition and risk, not a probability of success ([CALL_LOGIC](CALL_LOGIC.md) 
 forward outcomes can calibrate it.
 
 Every aggregate metric carries its `n` and `insufficient_n`; below `MIN_N` the page withholds the number.
-`MIN_N` is 10, defined once in `scoreboard/cells.py` and shared with the Track Record, so the two
-pages withhold at the same size; the server computes and marks the number, the page hides it. A backtest
-keeps replay's own default (5, `replay/metrics.py`). The gate is a presentation safeguard against
-over-reading a tiny sample, not an evidence threshold: clearing n >= 10 makes no metric conclusive,
+`MIN_N` is 10, defined once in `scoreboard/cells.py` and imported by the Scoreboard, the Track Record, the
+replay metrics and the backtest's pooled report and ledger, so all of them call the same size too small; the
+server computes and marks the number, the page hides or grays it and reads the cutoff as `min_n`, with no copy
+of its own. A stored backtest run keeps the `min_n` and the flags it was written with.
+The gate is a presentation safeguard against over-reading a tiny sample, not an evidence threshold: clearing n >= 10 makes no metric conclusive,
 establishes no calibration, and turns setup strength into no probability. Sample composition, per-bucket counts, censoring and stability over a much
 larger record still decide what a number means. The platform's trust state is in [ROADMAP](ROADMAP.md).
 

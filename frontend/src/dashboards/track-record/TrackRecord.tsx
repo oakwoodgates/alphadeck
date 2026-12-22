@@ -7,8 +7,6 @@ import {
   DEFAULT_FILTERS,
   EPISODE_SORTS,
   HORIZONS,
-  LIMITS,
-  MIN_N,
   UNPINNED,
   capWords,
   cellDistribution,
@@ -20,6 +18,7 @@ import {
   fmtRate,
   fmtRet,
   iqrHalfRange,
+  limits,
   liquidityWords,
   measureWords,
   plural,
@@ -48,9 +47,9 @@ import { RecordStartNote } from "../RecordStartNote";
 // records, by the name's market-cap tier AT THE EVENT, at 5 / 10 / 20 / 60 sessions and to the episode's own exit_by,
 // against IWM and SPY, with n and how often it held in every cell. The server sends every episode's row (both entry
 // rules, all five horizons, the cap and the liquidity at the event); the slice, the filters, the entry toggle and the
-// comparison are picked here, with no request. Display only. A cell under 10 episodes prints its n and "too small to
-// read"; the pooled row is last and says it is pooled; nothing here calls a result good or bad (the sign tone only
-// marks the sign of a number): loudness marks the exception only (#7 / WB#3).
+// comparison are picked here, with no request. Display only. A cell under the served `min_n` prints its n and "too
+// small to read"; the pooled row is last and says it is pooled; nothing here calls a result good or bad (the sign tone
+// only marks the sign of a number): loudness marks the exception only (#7 / WB#3).
 
 const LIST_STEP = 150;
 
@@ -444,7 +443,7 @@ export default function TrackRecord({ asof, onSelectThesis }: DashboardProps) {
 
   const counted = useMemo(() => (data?.rows ?? []).filter((r) => r.left_out == null), [data]);
   const matching = useMemo(() => counted.filter((r) => rowMatches(r, filters)), [counted, filters]);
-  const minN = data?.min_n ?? MIN_N;
+  const minN = data?.min_n ?? 0;
   const table = useMemo(() => tableRows(matching, slice, entry, comparison, minN), [matching, slice, entry, comparison, minN]);
   const halfRange = useMemo(() => iqrHalfRange(table, showThin), [table, showThin]);
   const chips = useMemo(() => chipGroups(counted), [counted]);
@@ -610,7 +609,7 @@ export default function TrackRecord({ asof, onSelectThesis }: DashboardProps) {
                     <td className="tr-num">{r.episodes.toLocaleString("en-US")}</td>
                     {HORIZONS.map((h) => {
                       const cell = r.cells[h.key];
-                      const v = cellView(cell, h, comparison, entry, showThin);
+                      const v = cellView(cell, h, comparison, entry, showThin, minN);
                       const on = picked?.row === r.key && picked.horizon === h.key;
                       const showWhisker = cell.n > 0 && (!cell.tooSmall || showThin);
                       const inner = (
@@ -786,7 +785,7 @@ export default function TrackRecord({ asof, onSelectThesis }: DashboardProps) {
         </p>
       )}
       <ul className="dash-note tr-limits">
-        {LIMITS.map((l) => (
+        {limits(minN).map((l) => (
           <li key={l}>{l}</li>
         ))}
       </ul>

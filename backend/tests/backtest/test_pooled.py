@@ -7,8 +7,8 @@ from datetime import date, timedelta
 from backtest.nulls import EpisodeNulls, NullDraw
 from backtest.pooled import SLICE_KEYS, build_report
 from domain.enums import Grade, Verdict
-from replay.metrics import MIN_N
 from replay.schema import Episode
+from scoreboard.cells import MIN_N
 
 # B4 — the POOLED view. The unit is the ALGORITHM, never the thesis: pooling across theses tests the
 # machinery, slicing outcomes BY thesis tests the idea, which is the leaderboard trap and a #4 violation.
@@ -141,6 +141,18 @@ def test_insufficient_n_is_flagged_rather_than_hidden():
     assert report.min_n == MIN_N
     assert report.metrics[0].insufficient_n is True  # n=1 < MIN_N
     assert all(s.insufficient_n for s in report.slices)
+
+
+def test_nine_episodes_are_too_small_and_ten_are_not():
+    def flags(n):
+        eps = [_ep(uuid.uuid4(), uuid.uuid4()) for _ in range(n)]
+        report = build_report(eps, [_nulls(e) for e in eps], draws=2, seed="s")
+        (one,) = report.slices
+        assert (report.metrics[0].actual.n, one.n, report.min_n) == (n, n, 10)
+        return report.metrics[0].insufficient_n, one.insufficient_n
+
+    assert flags(9) == (True, True)
+    assert flags(10) == (False, False)
 
 
 def test_an_unscoreable_episode_is_counted_but_not_averaged():

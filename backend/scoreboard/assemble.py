@@ -154,7 +154,6 @@ def assemble_scoreboard(
         timeline=trimmed,
         realized=_RoutedPrices(conn, sid_tenant, asof, known_at, reader=prices),
         single_name_security=single_name,
-        min_n=MIN_N,
     )
     vs_iwm = comparisons(conn, prices, eligible, metrics.metrics)
     record_began = min(
