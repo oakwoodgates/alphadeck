@@ -15,7 +15,7 @@ window.FLOWCHART_STAMPS = {
   },
   "companyfacts-xbrl": {
     "state": "verified",
-    "date": "2026-12-19",
+    "date": "2026-12-22",
     "count": 54,
     "changed": []
   },
@@ -39,7 +39,7 @@ window.FLOWCHART_STAMPS = {
   },
   "form-25-and-15": {
     "state": "verified",
-    "date": "2026-12-19",
+    "date": "2026-12-22",
     "count": 24,
     "changed": []
   },

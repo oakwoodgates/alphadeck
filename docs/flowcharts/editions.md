@@ -151,7 +151,7 @@ An edition is a frozen re-run of today's call rules over one workspace's history
 | Setting or flag | Owner | Read by |
 |---|---|---|
 | `EDITIONS_NIGHTLY`, `EDITIONS_TIMEOUT_S` | Operator, cron service env | `daily_cron.sh` `editions_nightly` |
-| `ALPHADECK_SCOREBOARD_DEFAULT_EDITION` (`Settings.scoreboard_default_edition`) | Operator, env | `_default_edition` |
+| `ALPHADECK_SCOREBOARD_DEFAULT_EDITION` (`Settings.scoreboard_default_edition`) | Operator, backend service env | `_default_edition` |
 | `market_tz`, `price_settle_time` (`domain/settings.py`) | Operator, env | Hashed into the fingerprint by value |
 | `DEFAULT_CONFIG` (`domain/config.py`) | Operator, by PR with a rule-log entry | The engine and the fingerprint's config hash |
 | `--max-nights`, `--workers`, `--trial-workers`, `--keep-mirror`, `--end` | Cron or the operator | `editions.run nightly` and `cut` |

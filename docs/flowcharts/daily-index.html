@@ -658,11 +658,8 @@ window.FLOWCHART_DATA = {
           "`backend/domain/settings.py`",
           "Yes (API and cron; super-admin workspace fallback for SPAC pushes and ops repeat-failure alerts in `_record_passengers`)"
         ],
-        [
-          "`OPENAI_API_KEY`, `ALPHADECK_EMBEDDING_MODEL`, `ALPHADECK_CRON_STATEMENT_TIMEOUT_S`",
-          "`backend/corpus/embedder.py`, `backend/domain/settings.py`",
-          "No"
-        ],
+        ["`ALPHADECK_CRON_STATEMENT_TIMEOUT_S`", "`backend/domain/settings.py`", "Yes (API and cron)"],
+        ["`OPENAI_API_KEY`, `ALPHADECK_EMBEDDING_MODEL`", "`backend/corpus/embedder.py`", "No"],
         [
           "`ALPHADECK_SEC_DAILY_INDEX_BASE`, `ALPHADECK_SEC_ARCHIVES_BASE`, `ALPHADECK_SEC_DATA_BASE`, `ALPHADECK_SEC_COMPANY_TICKERS_MF_URL`",
           "`backend/domain/settings.py`",

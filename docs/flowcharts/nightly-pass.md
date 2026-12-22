@@ -173,7 +173,8 @@ The cron sidecar fires `python -m pipeline.daily` at `RUN_AT` on every market se
 | `ONBOARD_EVERY_S`, `ONBOARD_TIMEOUT_S` | `backend/scripts/daily_cron.sh` | Yes (cron) |
 | `MASTER_REFRESH*`, `TERM_MENTIONS*`, `VENDOR_SHARE_CHECK*` (switch, day, time, timeout) | `backend/scripts/daily_cron.sh` | Yes (cron) |
 | `ALPHADECK_NIGHTLY_WALK_ONCE`, `ALPHADECK_NIGHTLY_FUND_SHARES_AHEAD` | `backend/domain/settings.py` | Yes (backend, cron) |
-| `cron_statement_timeout_s`, `tape_stale_days`, `fund_shares_stale_days`, `freeze_completed_floor` | `backend/domain/settings.py` | No |
+| `ALPHADECK_CRON_STATEMENT_TIMEOUT_S` | `backend/domain/settings.py` | Yes (backend, cron) |
+| `tape_stale_days`, `fund_shares_stale_days`, `freeze_completed_floor` | `backend/domain/settings.py` | No |
 | `SLACK_WEBHOOK_URL` | `backend/domain/settings.py` | Yes (backend, cron) |
 
 ## Known limits

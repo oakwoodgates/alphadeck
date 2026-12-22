@@ -323,21 +323,24 @@ container's are not visible from the API (its step files cover a failed job).
 **A setting reaches a container only if its service's `environment:` list in `docker-compose.yml` names it.**
 Compose passes an explicit list and no `env_file`, and `Settings` reads no `.env` file, so a value in `.env` for an
 unlisted name changes nothing in a container; it affects only a process run on the host. To make one tunable, add it
-to compose with a fallback equal to the Settings default and extend `tests/domain/test_settings.py`.
+to compose with a fallback equal to the Settings default; `tests/domain/test_compose_settings.py` fails on a new
+Setting no service passes and no list there names, on a fallback that differs from the default, and on a variable an
+`.env` template offers that no compose file reads.
 
-Not passed by compose, so the code default holds on every Docker stack: `ALPHADECK_REQUIRE_UA`; `ALPHADECK_DB_WAIT_S`; `ALPHADECK_BACKUP_KEEP`, `ALPHADECK_BACKUP_LABELED_KEEP`,
+Not passed by compose, so the code default holds on every Docker stack: `ALPHADECK_DB_WAIT_S`; `ALPHADECK_BACKUP_KEEP`, `ALPHADECK_BACKUP_LABELED_KEEP`,
 `ALPHADECK_BACKUP_LABELED_MAX_AGE_DAYS`, `ALPHADECK_BACKUP_STALE_HOURS`; `ALPHADECK_TAPE_STALE_DAYS`,
 `ALPHADECK_FUND_SHARES_STALE_DAYS`, `ALPHADECK_TAPE_CLOSED_BEFORE_DAYS`, `ALPHADECK_TAPE_CLOSED_AFTER_DAYS`,
 `ALPHADECK_FREEZE_COMPLETED_FLOOR`, `ALPHADECK_INSIDER_AMENDMENT_REVIEW_HORIZON_DAYS`; the onboarding job's
 `ALPHADECK_ONBOARD_*` dials (only `ALPHADECK_ONBOARD_EVERY_S` and `_TIMEOUT_S` reach the cron, and
 `ALPHADECK_ONBOARD_EVERY_S` the backend too, for the Admin Issues tab);
-`ALPHADECK_CRON_STATEMENT_TIMEOUT_S`; `ALPHADECK_SCOREBOARD_DEFAULT_EDITION`; `ALPHADECK_SESSION_IDLE_DAYS`; and from `.env.example` the
+and from `.env.example` the
 source base URLs (the Anthropic and OpenAI ones are passed, and so are the `ALPHADECK_LLM_*` model dials),
-`ALPHADECK_EDGAR_RATE_PER_SEC`, the USASpending rate and the HTTP timeouts, and `OPENFIGI_API_KEY`.
+`ALPHADECK_EDGAR_RATE_PER_SEC`, the USASpending rate and the HTTP timeouts. The full list is `NOT_PASSED` in that test.
 
 | Knob | Owner | Passed by compose? |
 |---|---|---|
 | `GIT_SHA` (becomes `ALPHADECK_IMAGE_SHA`) | `backend/Dockerfile`; set by `deploy.sh` | build arg, backend and cron |
+| `ALPHADECK_REQUIRE_UA`: true refuses to boot with no SEC User-Agent | `domain/settings.py` | yes, backend |
 | `ALPHADECK_SEED_ON_BOOT` | `pipeline/seed.py` | yes, backend (the dev overlay sets it true) |
 | `ALPHADECK_MARKET_TZ`, `ALPHADECK_CRON_AT` | `domain/settings.py`, `backend/scripts/daily_cron.sh` | yes, both services |
 | `ALPHADECK_UVICORN_LIMIT_CONCURRENCY` | `backend/Dockerfile` and the overlays' commands | yes, backend |
