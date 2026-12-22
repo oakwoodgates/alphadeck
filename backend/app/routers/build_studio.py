@@ -114,7 +114,13 @@ from repositories.candidate_repo import (
 from securities import cik_lineage, master
 from signals.base import PointInTimeData
 from signals.display import volume_regime
-from workbench import discovery_issues, discovery_v2, draft_run_log, run_loader
+from workbench import (
+    discovery_issues,
+    discovery_skip_log,
+    discovery_v2,
+    draft_run_log,
+    run_loader,
+)
 from workbench.blueprint import (
     BlueprintLinkOut,
     ProbedTermOut,
@@ -2191,11 +2197,14 @@ def start_discovery(
             )
             own.commit()
             # the run's final state is stored: a run with any gap is one event in the steward's issue log, by the
-            # user's id and the gaps' counts; never the card, a term or a name (workbench/discovery_issues.py)
+            # user's id and the gaps' counts; never the card, a term or a name (workbench/discovery_issues.py).
+            # The companies with no company-list entry go to Admin's list, without the card or the user.
+            saved = discovery_skip_log.write_missing(res.missing_companies)
             discovery_issues.report_degraded(
                 discovery_issues.BUILD_STUDIO,
                 user_id,
                 res.report,
+                missing_list_saved=saved,
             )
         except Exception as exc:  # noqa: BLE001 — capture visible job failure
             own.rollback()

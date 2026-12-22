@@ -16,7 +16,9 @@ import { openedSkipView, readSkipView, skipQuery, skipViewEntries, sortedSkipVie
 // a standing loss is plain and a correct skip is quiet, folded under its own heading. Opening a kind shows its list,
 // filtered, sorted and paged on the server, with the view in the URL (skipView.ts). A company shows as ticker and
 // CIK, never a card. A catch-up pass that walked only some theses holds only their skips: the card says so above
-// every count and on the list, so a part never reads as the whole.
+// every count and on the list, so a part never reads as the whole. A kind whose `source` is "discovery" comes from
+// the Build Studio runs instead of a pass: the companies they found that have no entry in the shared company list.
+// It has its own heading and columns, and needs no pass to show.
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
@@ -28,6 +30,17 @@ export function partialWords(d: Pick<AdminSkipsOut, "partial" | "theses_covered"
   return (
     `Partial pass: this catch-up walked ${of} theses, so the counts and lists hold only their skipped filings. ` +
     "The other theses' skips are not shown; the next full pass lists them all."
+  );
+}
+
+/** The discovery line's source: how many runs it covers and what new means there. */
+export function discoveryWords(d: Pick<AdminSkipsOut, "discovery_runs" | "discovery_unreadable">): string {
+  const n = d.discovery_runs ?? 0;
+  const bad = d.discovery_unreadable ?? 0;
+  if (n === 0 && bad === 0) return "No discovery run has recorded its list yet.";
+  return (
+    `From ${n} discovery ${plural(n, "run", "runs")}; new means first found by the newest run.` +
+    (bad > 0 ? ` ${bad} stored ${plural(bad, "list or row", "lists or rows")} could not be read.` : "")
   );
 }
 
@@ -109,13 +122,42 @@ function SortHeader({
   );
 }
 
+/** A company discovery found with no company-list entry: it has no page to link to, only its filing. */
+function CompanyRow({ r }: { r: AdminSkipRowOut }) {
+  return (
+    <tr data-testid="adm-skip-row" data-new={r.new ? "true" : "false"}>
+      <td>{r.name ?? "—"}</td>
+      <td>{r.ticker ?? "—"}</td>
+      <td>{r.cik ?? "—"}</td>
+      <td>{r.found_by ?? "—"}</td>
+      <td>{r.last_found ?? "—"}</td>
+      <td>{r.form ?? "—"}</td>
+      <td>{r.filed ?? "—"}</td>
+      <td>
+        {isSecLink(r.filing_url) ? (
+          <ExternalLink href={r.filing_url} title={r.filing_url ?? undefined}>
+            {r.accession} ↗
+          </ExternalLink>
+        ) : (
+          (r.accession ?? "—")
+        )}
+      </td>
+      <td>{r.new ? <b>new</b> : ""}</td>
+    </tr>
+  );
+}
+
 function Row({ r, loss, here }: { r: AdminSkipRowOut; loss: boolean; here: string }) {
   return (
     <tr data-testid="adm-skip-row" data-new={r.new ? "true" : "false"}>
       <td>
-        <Link className="adm-link" to={companyFactsPath(r.security_id, null, here)}>
-          {r.ticker ?? r.security_id}
-        </Link>
+        {r.security_id ? (
+          <Link className="adm-link" to={companyFactsPath(r.security_id, null, here)}>
+            {r.ticker ?? r.security_id}
+          </Link>
+        ) : (
+          (r.ticker ?? "—")
+        )}
       </td>
       <td>{r.cik ?? "—"}</td>
       <td>{r.form ?? "—"}</td>
@@ -149,6 +191,8 @@ function KindList({
   const here = loc.pathname + loc.search;
   const data = q.data;
   const loss = k.tone === "loss";
+  const companies = k.source === "discovery";
+  const noun = (n: number) => (companies ? plural(n, "company", "companies") : plural(n, "filing", "filings"));
   const set = (over: Partial<SkipView>) => onView({ ...view, ...over, page: over.page ?? 1 });
   const filtered = Boolean(view.q || view.form || view.since || view.until || view.newOnly);
   return (
@@ -160,7 +204,7 @@ function KindList({
             type="search"
             value={view.q}
             maxLength={100}
-            placeholder="ticker, CIK or accession"
+            placeholder={companies ? "name, ticker or CIK" : "ticker, CIK or accession"}
             data-testid="adm-skip-q"
             onChange={(e) => set({ q: e.target.value })}
           />
@@ -227,8 +271,8 @@ function KindList({
         <>
           <div className="adm-sub" data-testid="adm-skip-matched">
             {filtered
-              ? `${data.matched} of ${data.total} ${plural(data.total, "filing", "filings")} match`
-              : `${data.total} ${plural(data.total, "filing", "filings")}`}
+              ? `${data.matched} of ${data.total} ${noun(data.total)} match`
+              : `${data.total} ${noun(data.total)}`}
             {data.partial && " · from the walked theses only (partial pass)"}
             {(data.unreadable ?? 0) > 0 && ` · ${data.unreadable} stored ${plural(data.unreadable ?? 0, "row", "rows")} could not be read`}
           </div>
@@ -236,12 +280,19 @@ function KindList({
             <table className="sf-table" data-testid="adm-skip-table">
               <thead>
                 <tr>
-                  <SortHeader col="company" label="Company" view={view} onView={onView} />
+                  {companies && <SortHeader col="name" label="Name" view={view} onView={onView} />}
+                  <SortHeader col="company" label={companies ? "Ticker" : "Company"} view={view} onView={onView} />
                   <SortHeader col="cik" label="CIK" view={view} onView={onView} />
+                  {companies && (
+                    <>
+                      <SortHeader col="found_by" label="Found by" view={view} onView={onView} />
+                      <SortHeader col="last_found" label="Last found" view={view} onView={onView} />
+                    </>
+                  )}
                   <SortHeader col="form" label="Form" view={view} onView={onView} />
                   <SortHeader col="filed" label="Filed" view={view} onView={onView} />
                   <SortHeader col="accession" label="Accession" view={view} onView={onView} />
-                  {loss ? (
+                  {companies ? null : loss ? (
                     <SortHeader col="reason" label="Why" view={view} onView={onView} />
                   ) : (
                     <SortHeader col="other_cik" label="Belongs to" view={view} onView={onView} />
@@ -250,13 +301,17 @@ function KindList({
                 </tr>
               </thead>
               <tbody>
-                {data.rows.map((r) => (
-                  <Row key={r.accession} r={r} loss={loss} here={here} />
-                ))}
+                {data.rows.map((r) =>
+                  companies ? (
+                    <CompanyRow key={r.row_id} r={r} />
+                  ) : (
+                    <Row key={r.row_id} r={r} loss={loss} here={here} />
+                  ),
+                )}
               </tbody>
             </table>
           </div>
-          {data.rows.length === 0 && <div className="adm-sub">No filing matches these filters.</div>}
+          {data.rows.length === 0 && <div className="adm-sub">No {companies ? "company" : "filing"} matches these filters.</div>}
           <Pager
             offset={(view.page - 1) * view.size}
             size={view.size}
@@ -287,13 +342,13 @@ export function SkippedFilings() {
     ) : (
       <div className="adm-sub">loading…</div>
     );
-  } else if (data.asof == null) {
-    body = <div className="adm-line adm-quiet">No live pass has recorded its skipped filings yet.</div>;
   } else {
-    const kinds = data.kinds ?? [];
+    const all = data.kinds ?? [];
+    const discovery = all.filter((k) => k.source === "discovery");
+    const kinds = all.filter((k) => k.source !== "discovery");
     const losses = kinds.filter((k) => k.tone === "loss");
     const correct = kinds.filter((k) => k.tone !== "loss");
-    const open = kinds.find((k) => k.kind === view.kind && k.rows_recorded && k.total > 0) ?? null;
+    const open = all.find((k) => k.kind === view.kind && k.rows_recorded && k.total > 0) ?? null;
     const lines = (rows: AdminSkipKindOut[]) => (
       <ul className="adm-problems">
         {rows.map((k) => (
@@ -302,7 +357,9 @@ export function SkippedFilings() {
       </ul>
     );
     const partial = partialWords(data);
-    body = (
+    const nightly = data.asof == null ? (
+      <div className="adm-line adm-quiet">No live pass has recorded its skipped filings yet.</div>
+    ) : (
       <>
         <div className="adm-sub">From the {data.asof} pass; new means not skipped on the pass before.</div>
         {partial && (
@@ -312,10 +369,25 @@ export function SkippedFilings() {
         )}
         <div className="adm-line">Filings the platform is missing</div>
         {lines(losses)}
-        {open && open.tone === "loss" && <KindList k={open} view={view} onView={onView} />}
+        {open && open.source !== "discovery" && open.tone === "loss" && <KindList k={open} view={view} onView={onView} />}
         <div className="adm-line adm-quiet">Correct skips: filings that belong to another company</div>
         <div className="adm-quietrows">{lines(correct)}</div>
-        {open && open.tone !== "loss" && <KindList k={open} view={view} onView={onView} />}
+        {open && open.source !== "discovery" && open.tone !== "loss" && (
+          <KindList k={open} view={view} onView={onView} />
+        )}
+      </>
+    );
+    body = (
+      <>
+        {nightly}
+        {discovery.length > 0 && (
+          <div data-testid="adm-skip-discovery">
+            <div className="adm-line">Companies the platform is missing</div>
+            <div className="adm-sub">{discoveryWords(data)}</div>
+            {lines(discovery)}
+            {open?.source === "discovery" && <KindList k={open} view={view} onView={onView} />}
+          </div>
+        )}
       </>
     );
   }

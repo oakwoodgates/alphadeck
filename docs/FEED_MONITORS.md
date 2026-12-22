@@ -215,6 +215,7 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health");
 | A catch-up or scheduled-shape run met a non-session date (exit 4) | Nightly issues, seven days, naming sidecar or person (`data/cron_non_session.json`) |
 | A Form 4 could not be read, or a 13D/G filer could not be read, new since the pass before (a loss kind) | Nightly issues, one line per kind, linking to Issues, Skipped filings |
 | Any skipped filing, standing or new, loss or correct skip | Issues, Skipped filings: one line per kind, the list under it |
+| A company discovery found has no entry in the shared company list | Issues, Skipped filings, until it has one; loud when the newest discovery run found it first |
 | Part of the block could not be read | Nightly issues says so in one line |
 | A scheduled step failed or is past its cadence (on a stack whose run history shows the cron) | Issues, Open now (`data/cron_steps`) |
 | The Cron health verdict or alarms are not quiet, or Nightly issues holds anything | Issues, one Open now line linking to the card |

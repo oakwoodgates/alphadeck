@@ -743,6 +743,42 @@ def test_a_page_with_hits_but_NO_TOTAL_is_a_failed_page_not_a_silent_truncation(
     assert (run.coverage.retried, run.coverage.recovered, run.coverage.failed_terms) == (1, 1, [])
 
 
+def _hollow(total: int) -> dict:
+    return {"hits": {"total": {"value": total}, "hits": []}}
+
+
+def test_a_page_that_states_hits_and_lists_none_is_failed_never_an_empty_term():
+    """On page 0 and on a deep page alike: the term is named, the page is short of the coverage count, and
+    every other name stands. It is not retried and does not count toward the degraded ratio."""
+    fill, pages = _fillers(2)
+    fake = _OverrideOnceEfts({**_pages_3(), **pages}, always={"efts/kw_0.json": _hollow(6)})
+    run = discover(fake, [*fill, "kw", "deadterm"], max_workers=4, degraded_ratio=0.0)
+    assert run.coverage.failed_terms == ["kw"] and run.empty_terms == ["deadterm"]
+    assert (run.coverage.pages_ok, run.coverage.pages_attempted) == (3, 4)
+    assert run.coverage.retried == 0 and fake.calls.count("efts/kw_0.json") == 1
+
+    fake = _OverrideOnceEfts(_pages_3(), always={"efts/kw_4.json": _hollow(6)})
+    run = discover(fake, ["kw"], max_workers=4, degraded_ratio=0.0)
+    assert run.coverage.failed_terms == ["kw"]
+    assert (run.coverage.pages_ok, run.coverage.pages_attempted) == (2, 3)
+    assert set(run.filers) == {f"{i:010d}" for i in range(1, 5)}
+
+
+def test_a_page_past_the_end_of_a_shrunken_result_is_not_a_failure():
+    fake = _OverrideOnceEfts(_pages_3(), always={"efts/kw_4.json": _hollow(4)})
+    run = discover(fake, ["kw"], max_workers=4)
+    assert run.coverage.failed_terms == [] and run.coverage.pages_ok == 3
+
+
+def test_a_hollow_page_is_never_cached(tmp_path):
+    """The next run asks SEC again instead of re-reading the hollow page until the cache expires."""
+    client, counts = _edgar(tmp_path, {"kw_0": [_hollow(6)]})
+    for _ in range(2):
+        run = discover(client, ["kw"], max_workers=1)
+        assert run.coverage.failed_terms == ["kw"] and run.empty_terms == []
+    assert counts["kw_0"] == 2 and not (tmp_path / "efts" / "kw_0.json").exists()
+
+
 def test_the_exact_real_zero_hit_body_through_the_real_client_is_still_an_empty_term(tmp_path):
     """The literal body SEC sends for no matches, read from the cache by a real ``EdgarClient``, passes
     the stricter page check and still files the seed under ``empty_terms`` (not failed)."""

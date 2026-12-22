@@ -2,7 +2,8 @@
 
 When a Build Studio discovery run's final state is stored, the caller hands its run report here;
 a run with any gap (``build_studio_gaps``) is one report. A
-name dropped for having no master row is not a gap: it rides the run report only. Privacy
+name dropped for having no master row is not a gap: it rides the run report and Admin's Skipped filings
+card (``workbench/discovery_skip_log.py``). Privacy
 (invariant #12): the message holds integers and fixed words only, never a name, term or ticker.
 Never raises."""
 
@@ -82,12 +83,28 @@ def build_studio_gaps(report: Any) -> list[str]:
     etf_unread = len(getattr(report, "etf_unread", None) or [])
     if etf_unread:
         parts.append(f"{_plural(etf_unread, 'attached ETF', 'attached ETFs')} not read")
+    lookups = len(getattr(report, "etf_lookup_failed", None) or [])
+    if lookups:
+        parts.append(
+            f"ticker lookup failed for {_plural(lookups, 'attached ETF', 'attached ETFs')}"
+        )
     no_id = _n(getattr(report, "corpus_no_id_count", 0))
     if no_id:
         parts.append(f"{_plural(no_id, 'business-text hit', 'business-text hits')} with no id")
     nameless = _n(getattr(report, "etf_nameless_count", 0))
     if nameless:
         parts.append(f"{_plural(nameless, 'fund holding', 'fund holdings')} with no name")
+    asked, read = _n(getattr(report, "enrich_attempted", 0)), _n(
+        getattr(report, "enrich_fetched", 0)
+    )
+    if asked > read:
+        parts.append(f"company details read for {read} of {asked} names")
+    if read > _n(getattr(report, "enriched_count", 0)):
+        unstored = read - _n(getattr(report, "enriched_count", 0))
+        parts.append(f"company details not stored for {_plural(unstored, 'name', 'names')}")
+    left_out = _n(getattr(report, "enrich_skipped_count", 0))
+    if left_out:
+        parts.append(f"company details not looked up for {_plural(left_out, 'name', 'names')}")
     attempted, grounded = _n(getattr(report, "grounding_attempted", 0)), _n(
         getattr(report, "grounded_count", 0)
     )
@@ -96,13 +113,18 @@ def build_studio_gaps(report: Any) -> list[str]:
     return parts
 
 
-def report_degraded(run: str, user_id: UUID | None, report: Any) -> None:
-    """One report for a run whose stored ``report`` (a Build Studio ``MultiNetRunReport``) has any gap; nothing for a clean run. The gaps are read INSIDE the guard,
-    so a fault reading them costs the run nothing. Never raises."""
+def report_degraded(
+    run: str, user_id: UUID | None, report: Any, *, missing_list_saved: bool = True
+) -> None:
+    """One report for a run whose stored ``report`` (a Build Studio ``MultiNetRunReport``) has any gap, or
+    whose list of companies with no company-list entry could not be saved; nothing for a clean run. The gaps
+    are read INSIDE the guard, so a fault reading them costs the run nothing. Never raises."""
     try:
         if run not in RUNS:
             return
         gaps = build_studio_gaps(report)
+        if not missing_list_saved:
+            gaps.insert(0, "the list of companies with no entry was not saved")
         if not gaps:
             return
         ops_issue.report(

@@ -456,10 +456,6 @@
  "backend/ingest/edgar/form8k.py": {
   "continue": 1
  },
- "backend/ingest/edgar/fulltext.py": {
-  "continue": 3,
-  "except": 1
- },
  "backend/ingest/edgar/inline_xbrl.py": {
   "continue": 7,
   "except": 4
@@ -1049,9 +1045,6 @@
  "backend/securities/coherence.py": {
   "continue": 4
  },
- "backend/securities/figi.py": {
-  "continue": 1
- },
  "backend/securities/fund_tickers.py": {
   "continue": 1
  },
@@ -1130,14 +1123,10 @@
   "except": 3
  },
  "backend/workbench/discovery_v2.py": {
-  "continue": 8,
-  "except": 8
+  "continue": 4,
+  "except": 7
  },
  "backend/workbench/draft_run_log.py": {
-  "except": 1
- },
- "backend/workbench/enrichment.py": {
-  "continue": 1,
   "except": 1
  },
  "backend/workbench/ingest_jobs.py": {

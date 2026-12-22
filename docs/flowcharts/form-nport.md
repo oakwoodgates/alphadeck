@@ -1,6 +1,6 @@
 # Form N-PORT (ETF holdings) processing flowchart
 
-> **Verified against code, 2026-12-19.** The 16 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-22.** The 16 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 End-to-end processing of SEC Form N-PORT filings (`NPORT-P` and `NPORT-P/A`) from on-the-fly fund series resolution (`company_tickers_mf.json`) through SEC `browse-edgar` series discovery, immutable `primary_doc.xml` parsing, OpenFIGI CUSIP-to-ticker crosswalk, exact `security_master` overlap partitioning, and Build Studio Discovery Net 3 staging. Plain users and stewards run multi-net discovery jobs (bounded for plain users by the daily allowance); the cron sidecar refreshes the cached SEC fund roster weekly. Every N-PORT number is display and discovery context: none enters `calls/` or `signals/`. A holding reaches a call only when a person adds the company to a voting link (`CALL_GATE`), and then only through that company's own signals. Read this companion alongside the interactive visual flowchart in [form-nport.html](./form-nport.html) and the owning docs (`docs/DATA_SOURCES.md`, `docs/BUILD_STUDIO.md`, `docs/AUTH.md`, `docs/FUND_RADAR.md`).
 
@@ -58,7 +58,7 @@ Quarterly portfolio holdings filed by registered investment companies per fund s
 | No-lookahead & amendment winner | `asof` set (`filed > asof` dropped); same-day `NPORT-P` vs `NPORT-P/A` | Only `filed <= asof` eligible; newest `(filed, is_amendment, accession)` wins; empty -> skip (Net 3) | `D_REF` |
 | Series ID verification | `report.series_id != ident.series_id` or fetch/XML parse error | Net 3 skips the fund (logs a warning on a fetch or parse exception) | `D_SER` |
 | CUSIP-to-ticker OpenFIGI leg | Holdings exist with `not h.ticker and h.cusip` | Batch `figi.map_cusip()` cache-first (incl. negative cache); skipped (0 calls) when all holdings carry tickers | `D_TK` |
-| OpenFIGI fault policy | Exception during live OpenFIGI POST | Net 3 logs a warning and degrades to filing-stamped tickers only | `D_FIGI` |
+| OpenFIGI fault policy | Exception during live OpenFIGI POST | Net 3 names the ETF in `etf_lookup_failed` and degrades to filing-stamped tickers only | `D_FIGI` |
 | Exact master allowlist & partition | `effective_ticker` in `master.ids_for_tickers(DATA_TENANT_ID)` | Exact partition into `held`, `available`, and `unresolved` (never joins `master.cusip`, zero fuzzy name guesses, zero drops) | `P_PART` |
 | Build Studio stratification | Discovery Net 3 hit (`etf_holdings`) | `stratify_tier` Tier 1 for enrichment/LLM grounding; stores `2a` (Tier 2) if ETF-only or `1a` (Tier 1) if corroborated (`2b`/`3c` off-thesis, `3a` funds, `3b` inactive or shells); the Inbox read shows `1b` for a large cap; unmatched -> `state='unresolved'`, Tier 2 | `OUT_BS` |
 | A person's placement | Accept to `voting` (a real link) | The company votes through its own signals; a `silent` placement or no click leaves the call untouched | `CALL_GATE` |

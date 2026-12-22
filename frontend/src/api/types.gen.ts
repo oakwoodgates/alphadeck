@@ -3704,7 +3704,8 @@ export interface paths {
         };
         /**
          * Get Admin Skips
-         * @description The Skipped filings card: one line per kind on the newest finished live pass. READ-ONLY.
+         * @description The Skipped filings card: one line per kind on the newest finished live pass, and one for the companies
+         *     discovery found that have no company-list entry. READ-ONLY.
          */
         get: operations["get_admin_skips_admin_skips_get"];
         put?: never;
@@ -3724,7 +3725,7 @@ export interface paths {
         };
         /**
          * Get Admin Skip Rows
-         * @description One page of the list under ``kind`` (404 for a kind not in the run report), filtered, sorted and paged.
+         * @description One page of the list under ``kind`` (404 for a kind this card does not list), filtered, sorted and paged.
          *     READ-ONLY.
          */
         get: operations["get_admin_skip_rows_admin_skips__kind__get"];
@@ -8207,13 +8208,20 @@ export interface components {
         };
         /**
          * AdminSkipKindOut
-         * @description One kind's line. ``tone`` is ``loss`` (a new one is loud) or ``correct`` (always quiet); ``total`` is how
-         *     many stand on the pass, ``new`` how many were not skipped on the pass before. ``rows_recorded`` = the pass kept
-         *     the list under the kind (false on a pass written before the list existed: the list starts with the next run).
+         * @description One kind's line. ``tone`` is ``loss`` (a new one is loud) or ``correct`` (always quiet). ``source``
+         *     ``nightly``: ``total`` stand on the pass, ``new`` were not skipped on the one before. ``discovery``:
+         *     ``total`` still have no company-list entry, ``new`` were first found by the newest run.
+         *     ``rows_recorded`` false = no list yet: it starts with the next run.
          */
         AdminSkipKindOut: {
             /** Kind */
             kind: string;
+            /**
+             * Source
+             * @default nightly
+             * @enum {string}
+             */
+            source: "nightly" | "discovery";
             /** Label */
             label: string;
             /** Detail */
@@ -8229,17 +8237,26 @@ export interface components {
         };
         /**
          * AdminSkipRowOut
-         * @description One skipped filing: the company it was read for (``ticker``, ``cik`` from the company list), the filing
-         *     (``form``, ``filed``, ``accession``, ``filing_url``), ``other_cik`` (the company a correct skip belongs to),
-         *     ``reason`` (a loss kind only) and ``new`` (not skipped on the pass before).
+         * @description One row: a skipped filing (``other_cik`` for a correct skip, ``reason`` for a loss), or a company
+         *     discovery found with no company-list entry (no ``security_id``; ``found_by`` names the searches,
+         *     ``last_found`` the newest run that found it, the filing is one it was found in). ``row_id`` is unique
+         *     within the kind.
          */
         AdminSkipRowOut: {
+            /** Row Id */
+            row_id: string;
             /** Accession */
-            accession: string;
+            accession?: string | null;
             /** Security Id */
-            security_id: string;
+            security_id?: string | null;
             /** Ticker */
             ticker?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Found By */
+            found_by?: string | null;
+            /** Last Found */
+            last_found?: string | null;
             /** Cik */
             cik?: string | null;
             /** Form */
@@ -8260,10 +8277,10 @@ export interface components {
         };
         /**
          * AdminSkipRowsOut
-         * @description One page of a kind's list. ``matched`` counts the rows the filters keep (``total`` the kind's rows on the
-         *     pass); ``forms`` every form on the kind, for the filter. ``rows_recorded`` false = the pass predates the list.
-         *     ``partial`` = the pass walked only some theses, so the list holds only theirs. ``unreadable`` counts stored rows
-         *     that could not be read.
+         * @description One page of a kind's list. ``matched`` counts the rows the filters keep, ``total`` the kind's rows;
+         *     ``forms`` every form on the kind. ``asof`` is the pass's date, or the newest discovery run's day.
+         *     ``unreadable`` counts stored rows that could not be read. ``partial`` and ``rows_recorded``: as on the
+         *     card.
          */
         AdminSkipRowsOut: {
             /** Kind */
@@ -8320,10 +8337,10 @@ export interface components {
         };
         /**
          * AdminSkipsOut
-         * @description The Skipped filings card: the pass read (``asof``, ``started_at``; null when no live pass has diffed its
-         *     skips yet) and one line per kind, losses first. ``partial`` = a catch-up pass that walked ``theses_covered`` of
-         *     its ``theses_total`` theses: every count and list holds only those theses' skips (both null when the pass kept
-         *     no thesis list).
+         * @description The Skipped filings card: the pass read (null when no live pass has diffed its skips), the discovery
+         *     runs that kept a list, and one line per kind. ``partial`` = a catch-up pass that walked
+         *     ``theses_covered`` of ``theses_total`` theses, so the nightly counts hold only theirs.
+         *     ``discovery_unreadable`` counts stored lists and rows that could not be read.
          */
         AdminSkipsOut: {
             /** Asof */
@@ -8339,6 +8356,18 @@ export interface components {
             theses_covered?: number | null;
             /** Theses Total */
             theses_total?: number | null;
+            /**
+             * Discovery Runs
+             * @default 0
+             */
+            discovery_runs: number;
+            /** Discovery Newest */
+            discovery_newest?: string | null;
+            /**
+             * Discovery Unreadable
+             * @default 0
+             */
+            discovery_unreadable: number;
             /**
              * Kinds
              * @default []
@@ -19939,6 +19968,8 @@ export interface components {
             etf_nameless_count: number;
             /** Etf Unread */
             etf_unread?: string[];
+            /** Etf Lookup Failed */
+            etf_lookup_failed?: string[];
             /** Failed Nets */
             failed_nets?: string[];
             /**
@@ -19959,6 +19990,25 @@ export interface components {
              * @default 0
              */
             enriched_count: number;
+            /**
+             * Enrich Attempted
+             * @default 0
+             */
+            enrich_attempted: number;
+            /**
+             * Enrich Fetched
+             * @default 0
+             */
+            enrich_fetched: number;
+            /** Enrich Unread */
+            enrich_unread?: string[];
+            /** Enrich Skipped */
+            enrich_skipped?: string[];
+            /**
+             * Enrich Skipped Count
+             * @default 0
+             */
+            enrich_skipped_count: number;
             /**
              * Grounded Count
              * @default 0
@@ -32899,7 +32949,7 @@ export interface operations {
     get_admin_skip_rows_admin_skips__kind__get: {
         parameters: {
             query?: {
-                /** @description ticker, CIK or accession */
+                /** @description ticker, name, CIK or accession */
                 q?: string | null;
                 form?: string | null;
                 /** @description filed on or after */
@@ -32907,7 +32957,7 @@ export interface operations {
                 /** @description filed on or before */
                 until?: string | null;
                 new_only?: boolean;
-                sort?: "company" | "cik" | "form" | "filed" | "accession" | "other_cik" | "reason" | "new";
+                sort?: "company" | "name" | "cik" | "form" | "filed" | "accession" | "other_cik" | "reason" | "found_by" | "last_found" | "new";
                 dir?: "asc" | "desc";
                 page?: number;
                 page_size?: number;

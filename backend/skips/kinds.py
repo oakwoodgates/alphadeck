@@ -2,8 +2,9 @@
 
 ``tone``: ``loss`` (the platform lacks something it should hold; loud when new) or ``correct`` (rightly
 not held, such as a filing about another company; always quiet). ``shows``: ``run_report`` (the nightly
-record and its Admin list), ``nightly_issues`` (one Admin line while new ones exist), ``ops_issue``
-(one event per run through ``db.ops_issue``, whose ``KINDS`` derive from here). Pure.
+record and its Admin list), ``discovery_runs`` (the discovery runs' own Admin list), ``nightly_issues``
+(one Admin line while new ones exist), ``ops_issue`` (one event per run through ``db.ops_issue``, whose
+``KINDS`` derive from here). Pure.
 """
 
 from __future__ import annotations
@@ -15,15 +16,17 @@ CORRECT = "correct"
 TONES = (LOSS, CORRECT)
 
 RUN_REPORT = "run_report"
+DISCOVERY_RUNS = "discovery_runs"
 NIGHTLY_ISSUES = "nightly_issues"
 OPS_ISSUE = "ops_issue"
-SURFACES = (RUN_REPORT, NIGHTLY_ISSUES, OPS_ISSUE)
+SURFACES = (RUN_REPORT, DISCOVERY_RUNS, NIGHTLY_ISSUES, OPS_ISSUE)
 
 # the ops_issue area a skip kind reports under (``db.ops_issue.AREAS``)
 OPS_AREA = "jobs"
 
 FORM4_UNPARSEABLE = "form4_unparseable"
 SCHEDULE13_IDENTITY = "schedule13_identity"
+DISCOVERY_NO_ENTRY = "discovery_no_entry"
 FORM4_OTHER_ISSUER = "form4_other_issuer"
 SCHEDULE13_OUTBOUND = "schedule13_outbound"
 
@@ -69,6 +72,14 @@ KINDS: dict[str, SkipKind] = {
             LOSS,
             RUN_REPORT,
             NIGHTLY_ISSUES,
+        ),
+        _kind(
+            DISCOVERY_NO_ENTRY,
+            "Companies discovery found that are not in the company list",
+            "A Build Studio search or radar found the company, but the shared company list has no entry for "
+            "it, so it never reached an Inbox. It leaves this list once it has an entry.",
+            LOSS,
+            DISCOVERY_RUNS,
         ),
         _kind(
             FORM4_OTHER_ISSUER,

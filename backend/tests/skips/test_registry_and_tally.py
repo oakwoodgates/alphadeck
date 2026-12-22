@@ -18,6 +18,8 @@ from editions.fingerprint import ENGINE_SOURCES, engine_files
 from skips import kinds
 from skips.kinds import (
     CORRECT,
+    DISCOVERY_NO_ENTRY,
+    DISCOVERY_RUNS,
     FORM4_OTHER_ISSUER,
     FORM4_UNPARSEABLE,
     KINDS,
@@ -45,10 +47,11 @@ def test_every_kind_has_plain_words_a_tone_and_known_surfaces():
         assert k.shows and k.shows <= set(SURFACES)
 
 
-def test_the_four_filing_kinds_are_classed_two_losses_and_two_correct_skips():
+def test_each_kind_is_classed_a_loss_or_a_correct_skip():
     assert {k: v.tone for k, v in KINDS.items()} == {
         FORM4_UNPARSEABLE: LOSS,
         SCHEDULE13_IDENTITY: LOSS,
+        DISCOVERY_NO_ENTRY: LOSS,
         FORM4_OTHER_ISSUER: CORRECT,
         SCHEDULE13_OUTBOUND: CORRECT,
     }
@@ -61,6 +64,10 @@ def test_a_correct_skip_is_never_loud():
         assert k.loud_when_new == (k.tone == LOSS)
         if k.tone == CORRECT:
             assert NIGHTLY_ISSUES not in k.shows
+    # the nightly's list never carries a discovery kind, and the other way round
+    assert not {k.key for k in kinds_showing(RUN_REPORT)} & {
+        k.key for k in kinds_showing(DISCOVERY_RUNS)
+    }
     tones = [k.tone for k in kinds_showing(RUN_REPORT)]
     assert tones == sorted(tones, key=lambda t: t != LOSS)
 
@@ -169,6 +176,7 @@ def test_the_package_is_outside_every_fingerprint_path_and_imports_only_the_stdl
                     "collections",
                     "dataclasses",
                     "datetime",
+                    "typing",
                     "uuid",
                     "skips",
                 }

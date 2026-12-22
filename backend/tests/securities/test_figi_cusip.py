@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 
+import httpx
 import pytest
 
 from domain.settings import get_settings
@@ -104,6 +105,41 @@ def test_no_key_batches_in_tens_with_key_in_hundreds(tmp_path, figi_post, monkey
     figi.map_cusip(cusips, cache_dir=tmp_path / "b", allow_live=True)
     assert [len(c["body"]) for c in figi_post] == [12]  # one POST under the with-key cap
     assert figi_post[0]["headers"]["X-OPENFIGI-APIKEY"] == "test-key"
+
+
+def test_a_failed_batch_keeps_the_answers_before_it_and_counts_the_rest(
+    tmp_path, figi_post, monkeypatch
+):
+    monkeypatch.setattr(get_settings(), "openfigi_api_key", None)  # ten ids a batch
+    answer = httpx.post  # the fixture's fake
+    monkeypatch.setattr(
+        "httpx.post",
+        lambda *a, **k: (
+            answer(*a, **k) if not figi_post else (_ for _ in ()).throw(OSError("down"))
+        ),
+    )
+    cusips = ["67066G104", *(f"{i:09d}" for i in range(24))]
+    with pytest.raises(figi.CusipLookupIncomplete) as err:
+        figi.map_cusip(cusips, cache_dir=tmp_path, allow_live=True)
+    assert (err.value.mapped, err.value.unanswered) == ({"67066G104": "NVDA"}, 15)
+    assert len(list(tmp_path.glob("cusip-*.json"))) == 10  # the answered batch is saved
+    figi_post.clear()
+    monkeypatch.setattr("httpx.post", answer)
+    assert figi.map_cusip(cusips, cache_dir=tmp_path, allow_live=True) == {"67066G104": "NVDA"}
+    assert sum(len(c["body"]) for c in figi_post) == 15  # only the unanswered ids are asked again
+
+
+def test_a_short_answer_fails_its_batch_never_drops_an_id(tmp_path, figi_post, monkeypatch):
+    class _Short:
+        def raise_for_status(self) -> None: ...
+
+        def json(self):
+            return [{"error": "No identifier found."}]
+
+    monkeypatch.setattr("httpx.post", lambda *a, **k: _Short())
+    with pytest.raises(figi.CusipLookupIncomplete) as err:
+        figi.map_cusip(["67066G104", "874039100"], cache_dir=tmp_path, allow_live=True)
+    assert err.value.unanswered == 2 and list(tmp_path.glob("cusip-*.json")) == []
 
 
 def test_input_is_deduped_normalized_and_blank_safe(tmp_path, figi_post):

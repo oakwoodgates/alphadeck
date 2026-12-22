@@ -27,8 +27,8 @@ window.FLOWCHART_STAMPS = {
   },
   "discovery-to-basket": {
     "state": "verified",
-    "date": "2026-12-19",
-    "count": 27,
+    "date": "2026-12-22",
+    "count": 28,
     "changed": []
   },
   "editions": {
@@ -57,7 +57,7 @@ window.FLOWCHART_STAMPS = {
   },
   "form-nport": {
     "state": "verified",
-    "date": "2026-12-19",
+    "date": "2026-12-22",
     "count": 16,
     "changed": []
   },
@@ -81,7 +81,7 @@ window.FLOWCHART_STAMPS = {
   },
   "periodic-filings": {
     "state": "verified",
-    "date": "2026-12-19",
+    "date": "2026-12-22",
     "count": 57,
     "changed": []
   },
@@ -123,7 +123,7 @@ window.FLOWCHART_STAMPS = {
   },
   "sec-efts": {
     "state": "verified",
-    "date": "2026-12-19",
+    "date": "2026-12-22",
     "count": 35,
     "changed": []
   },

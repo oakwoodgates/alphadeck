@@ -72,10 +72,13 @@ no links (the narrative and its first ten terms) and the tail-sweep (below).
 
 The run report counts every name a net found and left out, with its reason (Invariant #9): an EFTS filer, a SPAC
 radar match or a fund-radar ticker with no `security_master` row is dropped, never guessed, and counted
-(`efts_unbound_count`, `spac_unbound_count`, `fund_unbound_count`); a corpus hit with no security id
+(`efts_unbound_count`, `spac_unbound_count`, `fund_unbound_count`), and the companies themselves go to Admin's
+Skipped filings card ([ADMIN](ADMIN.md) "Skipped filings"; `workbench/discovery_skip_log.py`); a corpus hit with no security id
 (`corpus_no_id_count`) and an unresolved fund holding with no name (`etf_nameless_count`) are counted; an attached
 ETF whose holdings were not read is named with its reason (`etf_unread`: no ticker, no fund series, no N-PORT
-filing, another series, a read fault, not in the master); and a corpus query or radar read that failed is named in
+filing, another series, a read fault, not in the master); an attached ETF whose CUSIP-to-ticker lookup failed is
+named in `etf_lookup_failed` (its holdings with no ticker of their own stay `unresolved`; the answers OpenFIGI did
+give are cached, so the next run asks only for the rest); and a corpus query or radar read that failed is named in
 `failed_nets`, not only logged. The discovery strip shows the unbound counts in its quiet line, since most runs have
 some, and goes loud on the rest. Unresolved fund holdings merge on the Inbox's own key for an unbound row (ticker and
 name, case-insensitive) and keep every fund's weight. The five nets:
@@ -86,7 +89,11 @@ name, case-insensitive) and keep every fund's weight. The five nets:
    Voyage embeddings; fails open to FTS when `VOYAGE_API_KEY` is unset).
 3. Attached thematic ETF N-PORT holdings (`workbench.etf_overlap`).
 4. Persisted SPAC DA and Fund Launch radar matches (`radar.fund_repo`, `radar.matcher`).
-5. Bounded SEC submissions enrichment (`_MAX_ENRICH_CIKS`) and cached directed web tail-sweep.
+5. Bounded SEC submissions enrichment (`_MAX_ENRICH_CIKS`) and cached directed web tail-sweep. The report says how
+   many Tier 1 and 2 names were asked for (`enrich_attempted`) and read (`enrich_fetched`), names the ones that did
+   not read (`enrich_unread`) and lists the ones never asked for with the reason (`enrich_skipped`: past the limit,
+   no SEC number, or read for the same company's other line). Each keeps its place in the run and is tiered on the
+   identity already stored.
 
 The tail-sweep prompt states one line format per company (`- Name (TICKER) — role`, or `(NO US TICKER)`), and
 `_parse_tail_sweep_lines` reads it tolerantly: exchange-prefixed or -suffixed tickers, hyphenated names, any dash or

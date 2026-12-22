@@ -13,13 +13,13 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-22",
-    fingerprint: "42cab22a012d29a2",
+    fingerprint: "156b0d400da0c6c4",
     files: {
       "backend/app/allowance.py": "735240807424",
       "backend/app/auth.py": "48792ed50fcb",
       "backend/app/deps.py": "32b0df9e01a8",
       "backend/app/routers/admin_platform_values.py": "f467993e9700",
-      "backend/app/routers/build_studio.py": "fafe32f7a87f",
+      "backend/app/routers/build_studio.py": "997acd9aced9",
       "backend/app/routers/scoreboard.py": "9567268e56f1",
       "backend/app/routers/theses.py": "66ff24e4d508",
       "backend/app/routers/workbench.py": "f9b7fa9b559a",
@@ -53,7 +53,7 @@ window.FLOWCHART_DATA = {
       "backend/repositories/calls_repo.py": "df306e0be381",
       "backend/repositories/candidate_repo.py": "bf76a13ddbc7",
       "backend/scoreboard/assemble.py": "8fa95023ea49",
-      "backend/workbench/discovery_v2.py": "90d1244f6c3e",
+      "backend/workbench/discovery_v2.py": "2eab415f8551",
       "backend/workbench/term_probe.py": "d29a9528c59b",
     }
   },
@@ -140,7 +140,7 @@ window.FLOWCHART_DATA = {
     {
       id: "BIND", stage: "S2", kind: "decision", x: 568, y: 248, w: 220, h: 80, chart: "discovery-to-basket",
       kicker: "ENTITY RESOLUTION", title: "Exact bind to the master", sub: "by CIK or ticker, never fuzzy",
-      summary: "Every name binds by exact CIK or ticker to a `security_master` row, or it does not bind. An unbound holding or sweep line is kept as `unresolved`; an unbound full-text filer is dropped.",
+      summary: "Every name binds by exact CIK or ticker to a `security_master` row, or it does not bind. An unbound holding or sweep line is kept as `unresolved`; an unbound full-text filer or radar match is dropped, counted on the run report and listed on Admin.",
       invariants: ["#9 Recall is sacred", "#11 Exact allowlist"]
     },
     {

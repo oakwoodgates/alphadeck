@@ -12,9 +12,15 @@ from datetime import date, datetime, timezone
 from db.session import DEFAULT_TENANT_ID
 from pipeline.cron_run_log import write_cron_run_log
 from pipeline.ingest_skips import diff_skips
-from skips.kinds import FORM4_OTHER_ISSUER, FORM4_UNPARSEABLE, SCHEDULE13_OUTBOUND
-from skips.tally import Skip
+from skips.kinds import (
+    DISCOVERY_NO_ENTRY,
+    FORM4_OTHER_ISSUER,
+    FORM4_UNPARSEABLE,
+    SCHEDULE13_OUTBOUND,
+)
+from skips.tally import MissingCompany, Skip
 from tests.pipeline.catchup_pass_stubs import Name, covered, skipped
+from workbench.discovery_skip_log import write_missing
 
 _START = datetime(2099, 1, 3, 3, 30, tzinfo=timezone.utc)
 _END = datetime(2099, 1, 3, 4, 0, tzinfo=timezone.utc)
@@ -44,6 +50,10 @@ def _write(run_dir, skips, previous, *, started=_START, results=()):
     )
 
 
+def _missing(found_by: str = "filing search", **kw) -> MissingCompany:
+    return MissingCompany(DISCOVERY_NO_ENTRY, found_by, **kw)
+
+
 def _kinds(client) -> dict:
     r = client.get("/admin/skips")
     assert r.status_code == 200, r.text
@@ -55,7 +65,8 @@ def test_no_pass_yet_reads_every_kind_at_zero(client):
     assert r.status_code == 200
     body = r.json()
     assert body["asof"] is None
-    assert [k["total"] for k in body["kinds"]] == [0, 0, 0, 0]
+    assert [k["total"] for k in body["kinds"]] == [0, 0, 0, 0, 0]
+    assert (body["discovery_runs"], body["discovery_newest"]) == (0, None)
     rows = client.get(f"/admin/skips/{FORM4_UNPARSEABLE}").json()
     assert rows["rows"] == [] and rows["rows_recorded"] is False
 
@@ -81,6 +92,7 @@ def test_one_line_per_kind_and_the_sorted_filtered_paged_list(client, db, cron_r
 
     kinds = _kinds(client)
     assert list(kinds) == [
+        DISCOVERY_NO_ENTRY,
         FORM4_UNPARSEABLE,
         "schedule13_identity",
         FORM4_OTHER_ISSUER,
@@ -214,3 +226,54 @@ def test_a_catch_up_that_walked_some_theses_is_flagged_partial(client, db, cron_
     body = client.get("/admin/skips").json()
     assert (body["partial"], body["theses_covered"], body["theses_total"]) == (False, 2, 2)
     assert client.get(f"/admin/skips/{FORM4_UNPARSEABLE}").json()["partial"] is False
+
+
+def test_companies_discovery_found_with_no_entry_are_one_line_and_a_list(client, db):
+    """Listed until the shared company list has the company, matched by exact CIK, or by ticker when the search
+    gave no CIK; sorted and filtered like any other kind."""
+    _security(db, "HELD", "0000000909")
+    write_missing(
+        [_missing(cik="0000000707", name="Older Stray Inc", form="S-1", filed=date(2026, 1, 9))]
+    )
+    write_missing(
+        [
+            _missing(
+                cik="0000000808",
+                name="Stray Widgets Inc",
+                ticker="SWGT",
+                form="10-K",
+                filed=date(2026, 3, 4),
+                accession="0000000808-26-000001",
+            ),
+            _missing("fund radar", ticker="WGLY", name="Widget Lattice Fund"),
+            _missing(cik="0000000909", name="Now Held Inc"),
+            _missing("fund radar", ticker="HELD", name="Held By Ticker"),
+        ]
+    )
+    body = client.get("/admin/skips").json()
+    line = next(k for k in body["kinds"] if k["kind"] == DISCOVERY_NO_ENTRY)
+    assert (line["source"], line["tone"]) == ("discovery", "loss")
+    assert (line["total"], line["new"], line["rows_recorded"]) == (3, 2, True)
+    assert body["discovery_runs"] == 2 and body["asof"] is None  # no nightly pass is needed
+
+    def names(query: str) -> list[str]:
+        r = client.get(f"/admin/skips/{DISCOVERY_NO_ENTRY}?{query}")
+        assert r.status_code == 200, r.text
+        return [x["name"].split()[0] for x in r.json()["rows"]]
+
+    assert names("sort=name&dir=asc") == ["Older", "Stray", "Widget"]
+    assert names("sort=found_by&dir=desc")[0] == "Widget"
+    assert names("q=stray+widgets") == ["Stray"]
+    assert names("form=S-1") == ["Older"]
+    assert names("new_only=true&sort=name&dir=asc") == ["Stray", "Widget"]
+    row = client.get(f"/admin/skips/{DISCOVERY_NO_ENTRY}?q=0000000808").json()["rows"][0]
+    assert row["security_id"] is None and row["found_by"] == "filing search"
+    assert row["filing_url"].endswith("/808/000000080826000001/0000000808-26-000001-index.htm")
+    assert client.get("/admin/status").json()["nightly_issues"] is None  # not a nightly problem
+
+
+def test_a_company_leaves_the_list_once_the_company_list_has_it(client, db):
+    write_missing([_missing(cik="0000000707", name="Stray Inc")])
+    assert client.get(f"/admin/skips/{DISCOVERY_NO_ENTRY}").json()["total"] == 1
+    _security(db, "STRY", "0000000707")
+    assert client.get(f"/admin/skips/{DISCOVERY_NO_ENTRY}").json()["total"] == 0

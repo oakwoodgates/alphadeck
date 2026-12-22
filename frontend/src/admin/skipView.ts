@@ -10,12 +10,15 @@ import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from "./queueView";
 
 export const SKIP_SORTS: readonly AdminSkipSort[] = [
   "company",
+  "name",
   "cik",
   "form",
   "filed",
   "accession",
   "other_cik",
   "reason",
+  "found_by",
+  "last_found",
   "new",
 ];
 const DEFAULT_SORT: AdminSkipSort = "filed";
@@ -28,12 +31,15 @@ const FORM_MAX = 40;
 /** The natural first order of a column: dates and the new flag newest or new first, words A to Z. */
 export const SKIP_DEFAULT_DIR: Record<AdminSkipSort, "asc" | "desc"> = {
   company: "asc",
+  name: "asc",
   cik: "asc",
   form: "asc",
   filed: "desc",
   accession: "asc",
   other_cik: "asc",
   reason: "asc",
+  found_by: "asc",
+  last_found: "desc",
   new: "desc",
 };
 

@@ -96,6 +96,11 @@ class EftsErrorBody(InvalidBody):
     """
 
 
+class EftsHollowPage(EftsErrorBody):
+    """A well-formed page that states more hits than its offset and lists none: its rows are missing, so
+    it is a failed page, never a term with no hits."""
+
+
 def _check_efts_page(doc: Any) -> None:
     """A valid EFTS page is a JSON object with a ``hits`` object whose ``hits`` is a list (possibly
     empty: a real zero-hit page is valid, and stays ``empty_terms``) and whose ``total`` is an
@@ -156,7 +161,7 @@ class DiscoveryCoverage:
     surfaces it to the operator, so a sub-threshold gap is VISIBLE on the surface, not just in a log line.
     """
 
-    pages_ok: int  # pages fetched = attempted − still-failed (post-retry)
+    pages_ok: int  # pages fetched = attempted − still-failed (post-retry) − hollow
     pages_attempted: int  # phase A + phase B + the late offsets a retry-recovered page-0 owed
     failed_terms: list[
         str
@@ -170,7 +175,8 @@ class DiscoveryRun:
     """``discover``'s result: the enumerated universe + the run's own honesty report.
     ``capped_terms`` (input order, all tiers) names every keyword whose EFTS total exceeded its
     tier's cap: deeper pages were not enumerated. ``empty_terms`` names every keyword whose valid
-    page 0 had no hits (an error reply is a failed page, in ``coverage.failed_terms``)."""
+    page 0 had no hits (an error reply or a hollow page is a failed page, in
+    ``coverage.failed_terms``)."""
 
     filers: dict[str, Filer]
     coverage: DiscoveryCoverage
@@ -281,16 +287,23 @@ def _extract_hit_meta(src: dict[str, Any]) -> tuple[str | None, str | None, str 
 def _fetch_page(
     client: _JsonClient, keyword: str, frm: int
 ) -> tuple[list[tuple[str, str, str | None]], int, int]:
-    """Fetch ONE EFTS page (``&from=frm``) for ``keyword`` -> ``(rows, total, page_size)``. Rows are
-    ``_HitRow`` values paired per entity by ``_pair_hit``; ``total`` is EFTS's reported hit count;
-    ``page_size`` is this page's hit count (0 = past the end). The body is validated by the client
-    and again here, so no client (a fake included) can hand the parse an unvalidated body.
+    """Fetch ONE EFTS page (``&from=frm``) for ``keyword`` -> ``(rows, total, page_size)``: ``_HitRow``
+    values, EFTS's reported hit count and this page's (0 = no hits, or past the end). Validated by the
+    client and again here, for a client that ignores ``validate``. A page that should hold rows and holds
+    none raises ``EftsHollowPage``.
     """
+
+    def _check(doc: Any) -> None:
+        _check_efts_page(doc)
+        stated = doc["hits"]["total"]["value"]
+        if stated > frm and not doc["hits"]["hits"]:
+            raise EftsHollowPage(f"EFTS states {stated} hits but lists none from {frm}")
+
     q = urllib.parse.quote(f'"{keyword}"')
     data = client.get_json(
-        f"{_EFTS_URL}?q={q}&from={frm}", _cache_key(keyword, frm), validate=_check_efts_page
+        f"{_EFTS_URL}?q={q}&from={frm}", _cache_key(keyword, frm), validate=_check
     )
-    _check_efts_page(data)
+    _check(data)
     hits = data.get("hits", {}).get("hits", [])
     rows: list[tuple[str, str, str | None]] = []
     for h in hits:
@@ -423,19 +436,25 @@ def discover(
     max_workers: int = 8,
     degraded_ratio: float = 0.05,
 ) -> DiscoveryRun:
-    """Union the distinct CIKs EFTS returns for the keywords, each tagged with the keywords that hit
-    it (pre-filter), plus the run's honesty report. Pages fan out through the one shared client in
-    input order. Keywords in ``broad`` are capped at ``broad_hit_cap`` (``None`` = ``hit_cap``),
-    others at ``hit_cap``. Failed pages get one retry pass; past ``degraded_ratio`` it raises
-    ``DiscoveryDegraded``.
+    """Union the distinct CIKs EFTS returns, each tagged with the keywords that hit it, plus the run's
+    honesty report. Pages fan out in input order. ``broad`` keywords are capped at ``broad_hit_cap``
+    (``None`` = ``hit_cap``). Failed pages get one retry; past ``degraded_ratio`` it raises
+    ``DiscoveryDegraded``. A hollow page is reported failed, but neither retried nor counted toward that
+    ratio.
     """
     kws = list(dict.fromkeys(k for k in keywords if k))  # de-dup, preserve order, drop blanks
     if not kws:
         return DiscoveryRun(filers={}, coverage=DiscoveryCoverage(0, 0, [], 0, 0))
 
-    def _safe(keyword: str, frm: int, sink: list[tuple[str, int]]):
+    hollow_failed: list[tuple[str, int]] = []
+
+    def _safe(keyword: str, frm: int, failed_pages: list[tuple[str, int]]):
         try:
             return _fetch_page(client, keyword, frm)
+        except EftsHollowPage as exc:
+            _log.warning("discovery: hollow EFTS page; keyword=%r from=%d: %s", keyword, frm, exc)
+            hollow_failed.append((keyword, frm))
+            return None
         except (
             Exception
         ) as exc:  # noqa: BLE001 — a page that fails AFTER polite_get's retries is persistent;
@@ -447,7 +466,7 @@ def discover(
                 frm,
                 exc,
             )
-            sink.append((keyword, frm))
+            failed_pages.append((keyword, frm))
             return None
 
     capped: set[str] = set()
@@ -489,13 +508,13 @@ def discover(
     offsets: list[tuple[str, int]] = []
     for kw, res in page0:
         if res is None:  # page-0 failed -> the keyword is unenumerable until the retry pass below
-            continue
+            continue  # quiet: already in ``failed`` or ``hollow_failed``
         rows, total, page_size = res
         _merge_rows(uni, kw, rows)
         if page_size == 0:
             # page-0 succeeded with ZERO hits — a dead seed (no EDGAR filer mentions it)
             empty.add(kw)
-            continue
+            continue  # quiet: named in ``empty_terms``
         offsets.extend(_offsets_for(kw, total, page_size))
     # Phase B: every remaining page, concurrently (map preserves offsets order -> deterministic merge).
     if offsets:
@@ -518,7 +537,7 @@ def discover(
             retry = list(ex.map(lambda o: (o[0], o[1], _safe(o[0], o[1], still_failed)), failed))
         for kw, frm, res in retry:
             if res is None:
-                continue
+                continue  # quiet: already in ``still_failed`` or ``hollow_failed``
             recovered += 1
             rows, total, page_size = res
             _merge_rows(uni, kw, rows)
@@ -551,11 +570,12 @@ def discover(
             degraded_ratio * 100,
             still_failed[:20],
         )
-    failed_kws = {kw for kw, _ in still_failed}
+    lost = [*still_failed, *hollow_failed]
+    failed_kws = {kw for kw, _ in lost}
     return DiscoveryRun(
         filers=uni,
         coverage=DiscoveryCoverage(
-            pages_ok=attempted - len(still_failed),
+            pages_ok=attempted - len(lost),
             pages_attempted=attempted,
             failed_terms=[k for k in kws if k in failed_kws],
             retried=retried,

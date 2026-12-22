@@ -19,6 +19,8 @@ from app.main import app
 from app.routers import build_studio as bs_router
 from db import ops_issue
 from ingest.edgar.fulltext import DiscoveryDegraded
+from skips.kinds import DISCOVERY_NO_ENTRY
+from skips.tally import MissingCompany
 from tests.app import test_auth_gate as _gate
 from tests.app.test_auth_gate import _signed_in
 from tests.cards import save_card_for
@@ -172,3 +174,41 @@ def test_a_fault_reading_the_gaps_leaves_the_build_studio_job_done(world, monkey
     assert job["status"] == "done" and job["error"] is None
     assert ops_issue.flush(10)
     assert _rows(db) == []
+
+
+@pytest.mark.ops_issue_db
+def test_a_finished_run_puts_its_missing_companies_on_admin_without_the_card(
+    world, monkeypatch, discovery_skips_dir
+):
+    """The job writes the list once; the steward sees the company, never the card, the user or a term."""
+    found = MissingCompany(
+        DISCOVERY_NO_ENTRY, "filing search", cik="0000003002", name="Stray Widgets Inc"
+    )
+
+    def fake(*args, **kwargs):
+        return MultiNetDiscoveryResult(missing_companies=[found])
+
+    monkeypatch.setattr(bs_router.discovery_v2, "run_multinet_discovery", fake)
+    r = world["user"].post(f"/build/theses/{world['tid']}/discover", json={})
+    assert r.status_code == 202, r.text
+    [path] = discovery_skips_dir.glob("*.json")
+    stored = path.read_text(encoding="utf-8")
+    got = world["steward"].get(f"/admin/skips/{DISCOVERY_NO_ENTRY}")
+    assert [x["cik"] for x in got.json()["rows"]] == ["0000003002"]
+    for secret in (MARKER, str(world["tid"]), str(world["uid"]), world["email"]):
+        assert secret not in stored and secret not in got.text
+    assert ops_issue.flush(10)
+    assert _rows(world["db"]) == []  # a company with no entry alone is not a gap of the run
+
+
+@pytest.mark.ops_issue_db
+def test_a_missing_company_list_that_cannot_be_saved_is_an_issue(world, monkeypatch):
+    monkeypatch.setattr(bs_router.discovery_skip_log, "write_missing", lambda rows: False)
+    monkeypatch.setattr(
+        bs_router.discovery_v2, "run_multinet_discovery", _multinet(MultiNetRunReport())
+    )
+    r = world["user"].post(f"/build/theses/{world['tid']}/discover", json={})
+    assert r.status_code == 202, r.text
+    assert ops_issue.flush(10)
+    [row] = _rows(world["db"])
+    assert row["last_message"] == "the list of companies with no entry was not saved"
