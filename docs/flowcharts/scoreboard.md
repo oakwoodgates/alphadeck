@@ -145,8 +145,8 @@ How the platform scores itself, computed on every read and never stored. `GET /s
 
 | Setting | Owner | Read by |
 |---|---|---|
-| `ALPHADECK_SCOREBOARD_EXCLUDE_LATE` (`Settings.scoreboard_exclude_late`) | Operator, env; no compose file passes it, so a container keeps the default | `resolve_exclude_late` |
-| `ALPHADECK_SCOREBOARD_DEFAULT_EDITION` (`Settings.scoreboard_default_edition`) | Operator, env; no compose file passes it, so a container keeps the default | `_default_edition` |
+| `ALPHADECK_SCOREBOARD_EXCLUDE_LATE` (`Settings.scoreboard_exclude_late`) | Operator, env; compose passes it to the backend and the cron | `resolve_exclude_late` |
+| `ALPHADECK_SCOREBOARD_DEFAULT_EDITION` (`Settings.scoreboard_default_edition`) | Operator, env; compose passes it to the backend | `_default_edition` |
 | `ALPHADECK_CRON_AT` (`Settings.cron_run_at`) | Operator, compose env | The freshness line's expected night |
 | `Settings.tape_stale_days` | Operator, env | The Track Record's path-ended test |
 | `MIN_N`, `THAW_LAG_DAYS`, `FREEZE_WINDOW`, `SESSION_HORIZONS`, the cap bands | Code, by PR | The gates, flags, horizons and tiers above |

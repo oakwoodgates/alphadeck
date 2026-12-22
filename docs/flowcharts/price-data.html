@@ -92,7 +92,7 @@ window.FLOWCHART_DATA = {
     outputs: [
       "`fact_price_eod` (DATA, append-only versions), `price_bar_fill` (each filled bar's provenance), `price_restatement_hold` (a held revert, operational).",
       "`security_split`, the split list (DATA, append-only versions): what the price leg, the history views, the split-night hold and the market cap scale by.",
-      "Run artifact blocks and Admin readouts: missing closes, split-basis defects, unlisted split jumps, stopped tapes; the Massive.com cross-check on `GET /admin/status` only; Cockpit data flags on read."
+      "Run artifact blocks and Admin readouts: missing closes, split-basis defects, unlisted split jumps, stopped tapes, the Massive.com cross-check; Cockpit data flags on read."
     ]
   },
   stats: [
@@ -458,10 +458,10 @@ window.FLOWCHART_DATA = {
     {
       id: "ADMIN", stage: "S5", kind: "ui", x: 796, y: 1510, w: 300, h: 88,
       kicker: "STEWARD READOUTS", title: "Admin Shows the Night", sub: "GET /admin/status · GET /admin/splits",
-      summary: "Feed freshness and Price feed repairs (stopped tapes), missing closes, the split-basis panel, and the Splits panel with its needs-review count, jumps and unplaced filings.",
+      summary: "Feed freshness and Price feed repairs (stopped tapes), missing closes, the Massive.com cross-check, the split-basis panel, and the Splits panel with its needs-review count, jumps and unplaced filings.",
       details: [
         "Fills, held reverts, first-night stamps and refused pre-split writes ride the run artifact and the pass's printed summary; no Admin panel reads them.",
-        "The Massive.com cross-check is served on `GET /admin/status` (`missing_closes.crosscheck`, and `massive_traded` on a stale row) and printed in the pass's log; no Admin panel renders it.",
+        "The Massive.com cross-check (`missing_closes.crosscheck` on `GET /admin/status`) shows on Record freshness as counts over a list that sorts and filters, the stopped tapes that still trade included; a clean night is one quiet line.",
         "A name whose leg newly fails (a 404 included) is named on that night's run row in `GET /admin/status`; a name already failing is a quiet count."
       ],
       invariants: ["#6 Explainability", "WB#3 Honest loudness"],

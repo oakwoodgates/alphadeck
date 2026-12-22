@@ -101,11 +101,16 @@ The first card, from `GET /admin/status`.
   live pass covering each card, with that pass's thresholds. Loud rows, one per security; closed tapes quiet. A plain
   gap is repaired by setting `security_master.price_symbol` ([DATA_SOURCES](DATA_SOURCES.md), "Prices (Yahoo)");
   renamed, never-priced and closed names move to Price feed repairs. Open rows carry `massive_traded` and
-  `massive_ref` on the API, but this block draws neither: an open issue for the operator
+  `massive_ref` on the API, but this block draws neither: the cross-check line below names each stopped tape that
+  traded, and `massive_ref` here is an open issue for the operator
   ([FEED_MONITORS](FEED_MONITORS.md), "Massive.com's word on a stale row").
 - **Missing closes:** one quiet line each night; loud only for a close still missing after the next session's pass;
-  never a page and never the verdict. The status read carries `crosscheck` (the Massive.com cross-check) beside it,
-  but no component draws it: the cross-check's findings are on no Admin page, an open issue for the operator.
+  never a page and never the verdict.
+- **The Massive.com cross-check** (`missing_closes.crosscheck`, `TapeCrossCheck.tsx`), under the missing closes: how
+  many stored closes disagree with Massive.com's, how many companies traded with no stored close and how many stopped
+  tapes still trade, opening to a table that sorts, filters by finding and pages. Plain, never loud; one quiet line
+  when it found nothing, is off or was not served yet; loud when the check itself failed. It covers the newest judged
+  pass's session only ([FEED_MONITORS](FEED_MONITORS.md), "The tape cross-check").
 - **Split-basis defects:** loud rows per name and kind, marking those that paged; flaps no reader sees are one
   quiet settled line. They never change the verdict.
 

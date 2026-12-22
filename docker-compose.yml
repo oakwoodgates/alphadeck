@@ -103,6 +103,11 @@ services:
       ALPHADECK_EMBEDDING_PROVIDER: ${ALPHADECK_EMBEDDING_PROVIDER:-}
       VOYAGE_API_KEY: ${VOYAGE_API_KEY:-}
       ALPHADECK_USER_AGENT: ${ALPHADECK_USER_AGENT:-}
+      # Refuse to boot with no ALPHADECK_USER_AGENT (app/health.py). Fallback `false` = the Settings default (NOT
+      # empty: an empty value can't parse as a bool).
+      ALPHADECK_REQUIRE_UA: ${ALPHADECK_REQUIRE_UA:-false}
+      # OpenFIGI key (Build Studio's CUSIP crosswalk and a new name's FIGI): empty = the slower keyless rate.
+      OPENFIGI_API_KEY: ${OPENFIGI_API_KEY:-}
       # Massive.com key (ETF net flow): with it, ETF sleeve shares-outstanding samples come from Massive.com
       # FIRST (exact counts + the historical backfill CLI); without it, the free scrapers keep covering
       # the forward sample. Fail-open like the two above.
@@ -210,6 +215,8 @@ services:
       # beyond localhost needs TLS); the dev overlay sets "false" (dev is plain http on localhost). Fallback `true`
       # (NOT empty: an empty value can't parse as a bool).
       ALPHADECK_COOKIE_SECURE: ${ALPHADECK_COOKIE_SECURE:-true}
+      # Days a browser session may sit idle before it expires. Fallback = the Settings default.
+      ALPHADECK_SESSION_IDLE_DAYS: ${ALPHADECK_SESSION_IDLE_DAYS:-30}
       # The SYSTEM token: the one bearer credential the cron's dashboard warm-up sends. It can only GET
       # /dashboards/*, /clock and /health. The SAME variable on the cron sidecar (below); empty = no system
       # principal (the warm-up then refuses with one loud line). Treat it as a secret.
@@ -259,6 +266,13 @@ services:
       # when a pass still marked `running` can no longer be alive ("the last pass did not finish"). The
       # fallback mirrors the sidecar's and the code default (Settings.cron_run_timeout_s).
       ALPHADECK_CRON_RUN_TIMEOUT_S: ${ALPHADECK_CRON_RUN_TIMEOUT_S:-5400}
+      # The statement ceiling on a pass's connections (seconds; 0 = off), the SAME on the cron sidecar below: the
+      # Admin "Run daily now" pass and the onboarding step run here. Fallback = the Settings default.
+      ALPHADECK_CRON_STATEMENT_TIMEOUT_S: ${ALPHADECK_CRON_STATEMENT_TIMEOUT_S:-300}
+      # The Scoreboard's two read policies (docs/SCOREBOARD.md, docs/EDITIONS.md): whether late nights are set aside
+      # (the SAME on the cron sidecar below), and the edition shown when a request names none (empty = the newest).
+      ALPHADECK_SCOREBOARD_EXCLUDE_LATE: ${ALPHADECK_SCOREBOARD_EXCLUDE_LATE:-true}
+      ALPHADECK_SCOREBOARD_DEFAULT_EDITION: ${ALPHADECK_SCOREBOARD_DEFAULT_EDITION:-}
       # Security hardening (docs/OPERATIONS.md §Connections, docs/AUTH.md): the request and job connection timeouts,
       # the background-job caps, the uvicorn in-flight bound, the login throttle and the daily allowance. Listed
       # here so a value in `.env` reaches the container (compose passes an explicit list, no env_file). Numeric
@@ -463,6 +477,10 @@ services:
       # V2 W3c — the SAME limit, under the name Settings reads (cron_run_timeout_s): the nightly's platform-
       # extraction step budgets against what is left of it. Fallback = the Settings default (pinned by test).
       ALPHADECK_CRON_RUN_TIMEOUT_S: ${ALPHADECK_CRON_RUN_TIMEOUT_S:-5400}
+      # The SAME statement ceiling as the backend's (see there): the nightly pass and the onboarding job read it here.
+      ALPHADECK_CRON_STATEMENT_TIMEOUT_S: ${ALPHADECK_CRON_STATEMENT_TIMEOUT_S:-300}
+      # The SAME late-night policy as the backend's: an edition's preview against the record (`editions.preview`) reads it.
+      ALPHADECK_SCOREBOARD_EXCLUDE_LATE: ${ALPHADECK_SCOREBOARD_EXCLUDE_LATE:-true}
       # Security PR 5: the nightly prune of expired sign-in rows (`python -m db.housekeeping --prune`, run by this
       # sidecar after the change-log prune) keeps each kind this many days past its expiry or revocation
       # (docs/AUTH.md §Housekeeping). Fallbacks equal the Settings defaults (pinned by test).

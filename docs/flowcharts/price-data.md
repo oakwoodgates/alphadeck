@@ -14,7 +14,7 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 
 - `fact_price_eod` (DATA, append-only versions), `price_bar_fill` (each filled bar's provenance), `price_restatement_hold` (a held revert, operational).
 - `security_split`, the split list (DATA, append-only versions): what the price leg, the history views, the split-night hold and the market cap scale by.
-- Run artifact blocks and Admin readouts: missing closes, split-basis defects, unlisted split jumps, stopped tapes; the Massive.com cross-check on `GET /admin/status` only; Cockpit data flags on read.
+- Run artifact blocks and Admin readouts: missing closes, split-basis defects, unlisted split jumps, stopped tapes, the Massive.com cross-check; Cockpit data flags on read.
 - Bar source: Yahoo chart API (`YahooPriceSource`, 2y range; benchmarks 5y), cache-first under `data/price_cache`
 - Massive.com roles: Split reference (one request a pass), gap-fill raw bars, tonight's grouped day for the cross-check; off without `MASSIVE_API_KEY`
 - Settled: A bar dated d is stored only from d at `price_settle_time` (18:00 market time), and only for a session day
@@ -58,7 +58,7 @@ How an end-of-day price bar gets into `fact_price_eod` and becomes readable by a
 - **5. Monitors, flags and the steward** (pipeline/missing_closes.py · tape_crosscheck.py · split_basis.py · split_jumps.py · app/routers/admin*.py)
   - `STALE` Stopped Tape Classified: The tape edge (`MAX(d)`) feeds the stopped-tape monitor: a tape silent for `tape_stale_days` (5 calendar days) is classified ...
   - `MON` Nightly Price Monitors: Four monitors read what tonight's legs stored; none writes a bar.
-  - `ADMIN` Admin Shows the Night: Feed freshness and Price feed repairs (stopped tapes), missing closes, the split-basis panel, and the Splits panel with ...
+  - `ADMIN` Admin Shows the Night: Feed freshness and Price feed repairs (stopped tapes), missing closes, the Massive.com cross-check, the split-basis panel, and the ...
   - `ADMACT` Steward Repairs the Feed: Adopt a probed symbol, set a typed one, acknowledge a never-priced name, mark a 1 to 5 bar ...
   - `FLAGS` Data Flags on a Row: A price, volume or market-cap cell is grayed or hidden when its tape is in doubt: `possible_unconfirmed_split` (the ...
 - **6. Readable on the public clock** (db/public_clock.py · signals/base.py · domain/splits.py::on_view_scale)

@@ -382,6 +382,12 @@ class Settings(BaseSettings):
     # 404. ALPHADECK_SCOREBOARD_DEFAULT_EDITION (unset = newest).
     scoreboard_default_edition: int | None = None
 
+    @field_validator("scoreboard_default_edition", mode="before")
+    @classmethod
+    def _blank_default_edition_is_newest(cls, v: object) -> object:
+        # compose passes "" when unset, which cannot parse as an int: blank means "the newest"
+        return None if isinstance(v, str) and not v.strip() else v
+
     # --- LLM seam (discovery: the thesis→keyword generator) — operational dials ---
     # The LLM's FIRST bounded job in the EDGAR-first discovery: narrative -> SIGNAL + BROAD search keywords for
     # the EFTS enumerator. Cheap + bounded (a structured keyword list, NO web search) -> the Haiku flag dials'
@@ -762,8 +768,8 @@ class Settings(BaseSettings):
     # fail-OPEN: a missing ``ALPHADECK_USER_AGENT`` logs a loud ERROR + flags ``/health`` degraded, but the
     # app still BOOTS (the live SEC pull is skipped, everything else works — the fail-open config philosophy).
     # Set ``ALPHADECK_REQUIRE_UA=true`` for a prod-strict boot that REFUSES to start without a UA. Read via
-    # the env_prefix (``ALPHADECK_REQUIRE_UA``); NOT wired into docker-compose.yml, so set it in the env file
-    # only (and never to an EMPTY string — an empty value can't parse as a bool; use ``true``/``false``).
+    # the env_prefix (``ALPHADECK_REQUIRE_UA``); compose passes it to the backend. An EMPTY value in the
+    # process env can't parse as a bool; use ``true``/``false``.
     require_ua: bool = False
     openfigi_api_key: str | None = Field(
         default=None, validation_alias=AliasChoices("OPENFIGI_API_KEY")

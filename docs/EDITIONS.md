@@ -297,7 +297,7 @@ These rules hold when the operator runs `editions.run cut` or `publish` on produ
 |---|---|---|
 | `EDITIONS_NIGHTLY` (`ALPHADECK_EDITIONS_NIGHTLY`): the nightly's kill switch | `backend/scripts/daily_cron.sh` | yes, cron service |
 | `EDITIONS_TIMEOUT_S` (`ALPHADECK_EDITIONS_TIMEOUT_S`) | `backend/scripts/daily_cron.sh` | yes, cron service |
-| `scoreboard_default_edition` (`ALPHADECK_SCOREBOARD_DEFAULT_EDITION`) | `domain/settings.py` | no |
+| `scoreboard_default_edition` (`ALPHADECK_SCOREBOARD_DEFAULT_EDITION`; empty = the newest) | `domain/settings.py` | yes, backend |
 
 A change to `market_tz` or `price_settle_time` (`domain/settings.py`) changes the fingerprint and starts a
 trial.
