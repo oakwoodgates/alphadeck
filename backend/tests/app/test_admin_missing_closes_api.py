@@ -258,3 +258,45 @@ def test_a_pass_that_never_ran_the_CROSSCHECK_reads_not_run_and_an_OFF_check_say
     got = client.get("/admin/status").json()["missing_closes"]["crosscheck"]
     assert got["line"] == "Massive.com cross-check · off (no MASSIVE_API_KEY)"
     assert (got["status"], got["note"]) == ("off", "no MASSIVE_API_KEY")
+
+
+def test_an_EARLIER_finding_is_listed_with_the_night_it_was_found_beside_tonights(client):
+    from dataclasses import replace
+
+    from pipeline import tape_crosscheck as tc
+
+    nov25 = date(2026, 11, 25)
+    cc, ids = _crosscheck(nov25)
+
+    def finding(ticker, kind, session):
+        return tc.OpenFinding(
+            ids[ticker], ticker, ticker, massive=2.0, kind=kind, session=session, raw=2.0
+        )
+
+    cc = replace(
+        cc,
+        carried=(
+            finding("AITX", "vendor_gap", date(2026, 11, 20)),
+            finding("SNDK", "stopped_tape", date(2026, 11, 20)),  # tonight's own line names it
+        ),
+        carried_ok=True,
+        carried_error="OperationalError: db down",
+    )
+    at = _at(nov25)
+    write_cron_run_log(
+        [daily.ThesisRunResult(thesis_id=uuid.uuid4(), name="T", recorded=True, edgar_fetches=88)],
+        asof=nov25,
+        allow_live=True,
+        started_at=at,
+        finished_at=at + timedelta(minutes=2),
+        missing_closes=_judge(nov25, [NameResult("MARA", ids["MARA"], 0, 1, tape_edge=nov25)]),
+        tape_crosscheck=cc,
+    )
+    got = client.get("/admin/status").json()["missing_closes"]["crosscheck"]
+    assert [(r["ticker"], r["kind"], r["session"], r["earlier"]) for r in got["rows"]] == [
+        ("AITX", "vendor_gap", "2026-11-25", False),
+        ("AITX", "vendor_gap", "2026-11-20", True),
+    ]
+    assert (got["vendor_gap"], got["earlier"]) == (1, 1)  # the class counts stay tonight's
+    assert got["earlier_line"].endswith("1 still open from earlier nights: AITX (2026-11-20)")
+    assert got["earlier_error"] == "OperationalError: db down"

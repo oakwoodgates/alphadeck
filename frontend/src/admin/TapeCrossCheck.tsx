@@ -5,18 +5,20 @@ import { Pager } from "./Pager";
 import { DEFAULT_PAGE_SIZE } from "./queueView";
 
 // The tape cross-check on Record freshness (GET /admin/status `missing_closes.crosscheck`; docs/FEED_MONITORS.md "The
-// tape cross-check"): the last pass's stored closes against Massive.com's. READ-ONLY. A finding shows as counts in the
-// plain color over a list that sorts and filters; a clean night is the backend's one quiet line (WB#3). Never paged,
-// so never loud, except the check's own fault, like the missing-close check beside it.
+// tape cross-check"): the last pass's stored closes against Massive.com's, and every earlier night's finding still
+// true at that pass. READ-ONLY. A finding shows as counts in the plain color over a list that sorts and filters; a
+// clean night is the backend's one quiet line (WB#3). Never paged, so never loud, except the check's own fault, like
+// the missing-close check beside it.
 
 type Row = AdminTapeCrosscheckRowOut;
-type SortKey = "company" | "kind" | "ours" | "massive" | "ratio";
+type SortKey = "company" | "kind" | "session" | "ours" | "massive" | "ratio";
 type Dir = "asc" | "desc";
 
 /** The kinds in the order they are listed: what may be wrong with the tape first. */
 const KINDS: ReadonlyArray<readonly [string, string]> = [
   ["disagree", "closes disagree"],
   ["vendor_gap", "traded, but no stored close"],
+  ["stopped_tape", "stopped price tape that traded, no stored close"],
   ["no_trade", "stored close, but no trade on Massive.com"],
   ["unmapped", "no Massive.com symbol to compare"],
 ];
@@ -33,7 +35,7 @@ const who = (r: Row) => r.ticker ?? r.security_id;
 const price = (v: number | null | undefined) =>
   v == null ? "—" : v.toLocaleString("en-US", { maximumSignificantDigits: 8, useGrouping: false });
 
-/** The findings, counts first: null when the check found nothing about the tape. */
+/** The session's own findings, counts first: null when the check found nothing about the tape. */
 export function findingWords(cc: AdminTapeCrosscheckOut): string | null {
   const disagree = cc.disagree ?? 0;
   const gaps = cc.vendor_gap ?? 0;
@@ -43,6 +45,12 @@ export function findingWords(cc: AdminTapeCrosscheckOut): string | null {
   if (gaps > 0) parts.push(`${gaps} ${plural(gaps, "company", "companies")} traded with no stored close`);
   if (stale > 0) parts.push(`${stale} stopped price ${plural(stale, "tape", "tapes")} still trading`);
   return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+/** The earlier nights' findings still open: null when there are none. */
+export function earlierWords(cc: AdminTapeCrosscheckOut): string | null {
+  const n = cc.earlier ?? 0;
+  return n > 0 ? `${n} ${plural(n, "finding", "findings")} from earlier nights still open` : null;
 }
 
 function sortValue(r: Row, key: SortKey): string | number | null {
@@ -77,6 +85,7 @@ export function sortedRows(rows: Row[], key: SortKey, dir: Dir): Row[] {
 const COLUMNS: ReadonlyArray<readonly [SortKey, string, Dir]> = [
   ["company", "Company", "asc"],
   ["kind", "Finding", "asc"],
+  ["session", "Night found", "asc"],
   ["ours", "Stored close", "desc"],
   ["massive", "Massive.com", "desc"],
   ["ratio", "Stored / Massive.com", "desc"],
@@ -151,11 +160,12 @@ function CrossTable({ rows }: { rows: Row[] }) {
           </thead>
           <tbody>
             {page.map((r) => (
-              <tr key={`${r.kind}:${r.security_id}`} data-testid="adm-xc-row">
+              <tr key={`${r.kind}:${r.security_id}:${r.session ?? ""}`} data-testid="adm-xc-row">
                 <td>
                   <b>{who(r)}</b>
                 </td>
                 <td>{kindWords(r.kind)}</td>
+                <td>{r.session ?? "—"}</td>
                 <td>{price(r.ours)}</td>
                 <td>{price(r.massive)}</td>
                 <td>{r.ratio != null ? `x${Number(r.ratio.toPrecision(4))}` : "—"}</td>
@@ -189,35 +199,54 @@ export function TapeCrossCheck({ cc }: { cc: AdminTapeCrosscheckOut | null | und
   if (!cc) return null;
   const rows = cc.rows ?? [];
   const stale = cc.stale_lines ?? [];
-  const found = findingWords(cc);
+  const tonight = findingWords(cc);
+  const earlier = earlierWords(cc);
+  const found = [tonight && `${tonight}${cc.session ? ` for ${cc.session}` : ""}`, earlier].filter(Boolean).join(" · ");
   // a check that did not read or judge the night is a fault to see; off or not served yet is a quiet state
   const tone = cc.error ? " adm-loud" : cc.status === "failed" ? "" : " adm-quiet";
+  const recheckFault = cc.earlier_error ? (
+    <div className="adm-line adm-loud" data-testid="adm-xc-earlier-error">
+      Massive.com cross-check · earlier findings could not be re-checked: {cc.earlier_error}
+    </div>
+  ) : null;
   if (rows.length === 0 && stale.length === 0) {
     return (
-      <div className={`adm-line${tone}`} data-testid="adm-crosscheck">
-        {cc.line}
-      </div>
+      <>
+        <div className={`adm-line${tone}`} data-testid="adm-crosscheck">
+          {cc.line}
+        </div>
+        {recheckFault}
+      </>
     );
   }
   return (
-    <details className="adm-quietlist" data-testid="adm-crosscheck">
-      <summary className={`adm-line${found ? "" : " adm-quiet"}`}>
-        {found ? `Closing prices · ${found}${cc.session ? ` for ${cc.session}` : ""}` : cc.line}
-      </summary>
-      {found && (
-        <div className="adm-sub">
-          {cc.compared ?? 0} stored closes compared with Massive.com&apos;s for {cc.session ?? "the session"}. The check
-          changes no price; the next pass&apos;s check replaces this one.
+    <>
+      {/* no findings of its own: say what became of tonight's check above the earlier nights' list */}
+      {earlier && !tonight && (
+        <div className={`adm-line${tone}`} data-testid="adm-xc-line">
+          {cc.line}
         </div>
       )}
-      {stale.length > 0 && (
-        <ul className="adm-problems" data-testid="adm-xc-stale">
-          {stale.map((l) => (
-            <li key={l}>{l}</li>
-          ))}
-        </ul>
-      )}
-      {rows.length > 0 && <CrossTable rows={rows} />}
-    </details>
+      {recheckFault}
+      <details className="adm-quietlist" data-testid="adm-crosscheck">
+        <summary className={`adm-line${found ? "" : " adm-quiet"}`}>{found ? `Closing prices · ${found}` : cc.line}</summary>
+        {found && (
+          <div className="adm-sub">
+            {tonight &&
+              `${cc.compared ?? 0} stored closes compared with Massive.com's for ${cc.session ?? "the session"}. `}
+            The check changes no price. A finding stays until the stored close for its night agrees with the
+            Massive.com close read that night; each pass re-checks it.
+          </div>
+        )}
+        {stale.length > 0 && (
+          <ul className="adm-problems" data-testid="adm-xc-stale">
+            {stale.map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+        )}
+        {rows.length > 0 && <CrossTable rows={rows} />}
+      </details>
+    </>
   );
 }

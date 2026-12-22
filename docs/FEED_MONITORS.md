@@ -55,7 +55,7 @@ Every monitor here follows one discipline, and a new one must too:
 | Split-basis defects | `pipeline/split_basis.py` | A stored tape that mixes two split bases (island, cliff, flap); a flap no reader sees is settled and named, never a defect | New ones page once |
 | Split-shaped jumps | `pipeline/split_jumps.py` | A jump the split-night hold released with no split listed | Admin Splits panel and one quiet line; never a page |
 | Missing closes | `pipeline/missing_closes.py` | A company with no close for the night's session | Quiet nightly; loud on Admin once still missing after the next session's pass; never a page |
-| Tape cross-check | `pipeline/tape_crosscheck.py`, `ingest/massive_bars.py` | Tonight's stored closes against Massive.com's raw bars; a stale price row whose symbol traded tonight | One quiet line, one line per stale row that traded; never a page. Admin, Record freshness: counts over a list, one quiet line when it found nothing |
+| Tape cross-check | `pipeline/tape_crosscheck.py`, `ingest/massive_bars.py` | Tonight's stored closes against Massive.com's raw bars; a stale price row whose symbol traded tonight; the earlier findings, re-checked | One quiet line, one line per stale row that traded, one naming the earlier findings still open; never a page. Admin, Record freshness: counts over a list, one quiet line when it found nothing |
 | Stale-row reference | `pipeline/massive_evidence.py`, `ingest/massive_reference.py` | What Massive.com says of an open stale price row's symbol | Evidence on the row, drawn on Admin for renamed and never-priced rows only; one quiet line; never a page |
 | Form 4/A inventory | `pipeline/insider_amendment_scan.py` | Amendments owed a steward decision; amendments the system applied | New owed items page, named; system applications are one quiet count |
 | Held insider rows | `pipeline/insider_hold_scan.py` | Rows held for an impossible transaction date, by bucket | New rows the read does not count page; the rest are quiet |
@@ -110,9 +110,22 @@ rename", naming the split on the list after its edge: Yahoo nulls sessions aroun
 the stale advice to look for a rename is wrong there. No key, `ALPHADECK_TAPE_CROSSCHECK=false`, a session
 Massive.com has not served yet (a 403) or a failed read is a status on the block; nothing is judged. It never
 writes the tape; the price leg's fill does, from the same grouped day, around a split ([INGEST](INGEST.md)), and
-the pass prints one quiet line naming the sessions it filled. Admin shows the newest judged pass's findings
-([ADMIN](ADMIN.md), "Record freshness"). Each pass judges its own session and re-checks no earlier one, so a finding
-leaves the page with the next pass even if that session's stored close is still wrong.
+the pass prints one quiet line naming the sessions it filled. Admin shows the newest judged pass's findings and the
+earlier ones still open ([ADMIN](ADMIN.md), "Record freshness").
+
+A `disagree`, a `vendor_gap` or a stopped tape that traded stays open until our stored close for the night it was
+found agrees with the Massive.com close read that night. Every live pass, one with no grouped day included, re-checks
+the open findings and writes the ones still true to the artifact's `tape_crosscheck.carried`, the next pass's list
+(`open_findings`, `recheck`). The re-check makes no Massive.com request:
+
+- It compares with the as-traded close kept from that night, put on the split list's current scale. If Massive.com
+  later revises that close, the finding does not see it; reading it again would cost one request per session.
+- A close that arrives wrong turns a `vendor_gap` into a `disagree`. A stopped tape is one finding, under its first
+  night; if the tape resumes without filling that night it becomes a `vendor_gap`.
+- A finding stays when its company leaves every basket, and no click closes it. A failed re-check keeps every finding
+  and says so (`carried_error`).
+- `no_trade` and `unmapped` rows are not carried: neither says a stored close is wrong, and a company with no symbol
+  is named again each night it is judged.
 
 #### Massive.com's word on a stale row
 
@@ -210,7 +223,7 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health");
 | A model call failed or was cut short; the operator's Slack post failed | Issues, Last 7 days (the issue log) |
 | The failure alert itself was not delivered | Issues, Last 7 days, for seven days |
 | A step is off or refused; the newest dump on disk; step files with no scheduler | Issues, Facts (records, not issues) |
-| The tape cross-check found a disagreement, a missing close or a stopped tape that traded; or could not run | Overview, Record freshness, until the next pass's check |
+| The tape cross-check found a disagreement, a missing close or a stopped tape that traded; or could not run | Overview, Record freshness, until the stored close for that night agrees; a check that could not run, until the next pass |
 | Massive.com's word on a plain stopped tape; a failed auto-adopt; a fault of the call-off check, jump scan, Form 4/A scan, held-row scan or Massive.com reference read | No Admin page: the cron log, and for some the artifact, only. An open issue for the operator |
 
 ## Contracts

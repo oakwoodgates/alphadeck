@@ -957,6 +957,9 @@ def _with_crosscheck() -> dict:
             "TK01: no close stored since 2026-10-30, but Massive.com shows it traded tonight (73.61) — a "
             "vendor gap, not a rename"
         ],
+        "earlier": 1,
+        "earlier_line": "Massive.com cross-check · 1 still open from earlier nights: TK11 (2026-11-04)",
+        "earlier_error": None,
         "rows": [
             {
                 "security_id": uid("cc", 1),
@@ -974,6 +977,7 @@ def test_the_crosscheck_rides_the_default_lines_and_the_tape_counts_the_rows_tha
     reply = ok(FakeApi(status=_with_crosscheck()), "get_admin_status")
     cc = reply["lines"]["tape_crosscheck"]
     assert cc["line"].startswith("Massive.com cross-check · Nov 6: 298 compared")
+    assert cc["earlier_line"].endswith("TK11 (2026-11-04)") and cc["earlier_error"] is None
     assert cc["disagree_line"] is None and cc["stale_lines_total"] == 1
     assert cc["stale_lines"][0].startswith("TK01: no close stored since 2026-10-30")
     assert reply["tape"]["massive_traded"] == 1 and reply["tape"]["stale"] == 2

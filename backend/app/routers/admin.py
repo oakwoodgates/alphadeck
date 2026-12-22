@@ -120,6 +120,8 @@ from pipeline.schedule import (
 from pipeline.split_basis import new_labels_of as split_new_labels
 from pipeline.successor_cik import new_labels_of as successor_new_labels
 from pipeline.tape_crosscheck import disagree_line as crosscheck_disagree_line
+from pipeline.tape_crosscheck import earlier_line as crosscheck_earlier_line
+from pipeline.tape_crosscheck import earlier_rows as crosscheck_earlier_rows
 from pipeline.tape_crosscheck import quiet_line as crosscheck_quiet_line
 from pipeline.tape_crosscheck import stale_lines as crosscheck_stale_lines
 from repositories import (
@@ -582,7 +584,9 @@ def _massive_traded(doc: Mapping) -> dict[str, dict]:
 _CROSS_KINDS = ("disagree", "vendor_gap", "no_trade", "unmapped")
 
 
-def _crosscheck_row(kind: str, r: Mapping) -> AdminTapeCrosscheckRowOut:
+def _crosscheck_row(
+    kind: str, r: Mapping, *, session: date | None, earlier: bool = False
+) -> AdminTapeCrosscheckRowOut:
     """One artifact cross-check row (``CrossRow.to_json``) as the wire row; raises on a malformed row."""
 
     def num(v: object) -> float | None:
@@ -600,6 +604,8 @@ def _crosscheck_row(kind: str, r: Mapping) -> AdminTapeCrosscheckRowOut:
         split_shaped=bool(r.get("split_shaped")),
         split=r.get("split") if isinstance(r.get("split"), str) else None,
         otc=bool(r.get("otc")),
+        session=session,
+        earlier=earlier,
     )
 
 
@@ -611,12 +617,21 @@ def _crosscheck_out(doc: Mapping | None) -> AdminTapeCrosscheckOut | None:
     if not isinstance(block, Mapping):
         return None
     try:
+        session = date.fromisoformat(block["session"]) if block.get("session") else None
         rows: list[AdminTapeCrosscheckRowOut] = []
         for kind in _CROSS_KINDS:
-            rows.extend(_rows(block.get(kind), lambda r, k=kind: _crosscheck_row(k, r)))
+            rows.extend(
+                _rows(block.get(kind), lambda r, k=kind: _crosscheck_row(k, r, session=session))
+            )
+        earlier = _rows(
+            crosscheck_earlier_rows(block),
+            lambda r: _crosscheck_row(
+                str(r["kind"]), r, session=date.fromisoformat(str(r["session"])), earlier=True
+            ),
+        )
         count = {k: len(block.get(k) or []) for k in _CROSS_KINDS}
         return AdminTapeCrosscheckOut(
-            session=date.fromisoformat(block["session"]) if block.get("session") else None,
+            session=session,
             status=str(block.get("status") or "not_run"),
             note=block.get("note") if isinstance(block.get("note"), str) else None,
             error=block.get("error") if isinstance(block.get("error"), str) else None,
@@ -636,7 +651,12 @@ def _crosscheck_out(doc: Mapping | None) -> AdminTapeCrosscheckOut | None:
             line=crosscheck_quiet_line(block),
             disagree_line=crosscheck_disagree_line(block),
             stale_lines=crosscheck_stale_lines(block),
-            rows=rows,
+            earlier=len(earlier),
+            earlier_line=crosscheck_earlier_line(block),
+            earlier_error=(
+                block.get("carried_error") if isinstance(block.get("carried_error"), str) else None
+            ),
+            rows=[*rows, *earlier],
         )
     except Exception:  # noqa: BLE001 — a malformed block reads as absent, never a blank flag
         return None

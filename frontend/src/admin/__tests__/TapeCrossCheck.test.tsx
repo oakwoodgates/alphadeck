@@ -98,6 +98,35 @@ describe("TapeCrossCheck", () => {
     expect(companies()).toHaveLength(4);
   });
 
+  it("lists an earlier night's finding with the night it was found, beside tonight's", () => {
+    const rows = [
+      row("ZED", "disagree", { ours: 10.5, massive: 10, ratio: 1.05, session: "2026-10-23" }),
+      row("ZED", "disagree", { ours: 11, massive: 10, ratio: 1.1, session: "2026-10-20", earlier: true }),
+      row("GAP", "vendor_gap", { massive: 4, session: "2026-10-21", earlier: true }),
+    ];
+    render(<TapeCrossCheck cc={cc({ disagree: 1, earlier: 2, rows })} />);
+    expect(screen.getByTestId("adm-crosscheck").querySelector("summary")?.textContent).toBe(
+      "Closing prices · 1 stored close disagrees with Massive.com for 2026-10-23 · 2 findings from earlier nights still open",
+    );
+    expect(screen.queryByTestId("adm-xc-line")).toBeNull();
+    fireEvent.click(screen.getByTestId("adm-xc-sort-session"));
+    const nights = () => screen.getAllByTestId("adm-xc-row").map((r) => r.querySelectorAll("td")[2]?.textContent);
+    expect(nights()).toEqual(["2026-10-20", "2026-10-21", "2026-10-23"]);
+    fireEvent.change(screen.getByTestId("adm-xc-kind"), { target: { value: "vendor_gap" } });
+    expect(companies()).toEqual(["GAP"]);
+  });
+
+  it("keeps the earlier findings and still says so when tonight's check or the re-check failed", () => {
+    const rows = [row("GAP", "vendor_gap", { massive: 4, session: "2026-10-21", earlier: true })];
+    const { rerender } = render(<TapeCrossCheck cc={cc({ error: "db down", line: "not checked", earlier: 1, rows })} />);
+    expect(screen.getByTestId("adm-xc-line").className).toContain("adm-loud");
+    expect(companies()).toEqual(["GAP"]);
+    rerender(<TapeCrossCheck cc={cc({ earlier: 1, earlier_error: "db down", rows })} />);
+    expect(screen.getByTestId("adm-xc-line").className).toContain("adm-quiet");
+    expect(screen.getByTestId("adm-xc-earlier-error").className).toContain("adm-loud");
+    expect(companies()).toEqual(["GAP"]);
+  });
+
   it("pages a long list", () => {
     const many = Array.from({ length: 30 }, (_, i) => row(`T${String(i).padStart(2, "0")}`, "no_trade", { ours: i }));
     render(<TapeCrossCheck cc={cc({ no_trade: 30, rows: many })} />);

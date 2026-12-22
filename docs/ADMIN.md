@@ -109,8 +109,9 @@ The first card, from `GET /admin/status`.
 - **The Massive.com cross-check** (`missing_closes.crosscheck`, `TapeCrossCheck.tsx`), under the missing closes: how
   many stored closes disagree with Massive.com's, how many companies traded with no stored close and how many stopped
   tapes still trade, opening to a table that sorts, filters by finding and pages. Plain, never loud; one quiet line
-  when it found nothing, is off or was not served yet; loud when the check itself failed. It covers the newest judged
-  pass's session only ([FEED_MONITORS](FEED_MONITORS.md), "The tape cross-check").
+  when it found nothing, is off or was not served yet; loud when the check, or its re-check of earlier findings,
+  failed. A finding from an earlier night stays in the table, with the night it was found, until that night's stored
+  close agrees ([FEED_MONITORS](FEED_MONITORS.md), "The tape cross-check").
 - **Split-basis defects:** loud rows per name and kind, marking those that paged; flaps no reader sees are one
   quiet settled line. They never change the verdict.
 

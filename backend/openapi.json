@@ -20677,6 +20677,33 @@
             "title": "Stale Lines",
             "default": []
           },
+          "earlier": {
+            "type": "integer",
+            "title": "Earlier",
+            "default": 0
+          },
+          "earlier_line": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earlier Line"
+          },
+          "earlier_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earlier Error"
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/AdminTapeCrosscheckRowOut"
@@ -20692,7 +20719,7 @@
           "line"
         ],
         "title": "AdminTapeCrosscheckOut",
-        "description": "The Massive.com TAPE CROSS-CHECK (W6-3a) on the same pass as the missing-close flag: one grouped raw-bars\nread a night, compared with the stored closes \u2014 a monitor (no tape write, never paged, never the cron\nverdict). ``status`` is the read's (``on``, ``off`` = no key or switched off, ``not_served`` = Massive.com had\nnot served the session yet, ``uncached``, ``failed``, ``not_run``) with its ``note``; ``error`` = the check\nitself failed. ``line`` is the backend-authored quiet line; ``disagree_line`` names the disagreements;\n``stale_lines`` one line per open stale price row whose symbol traded on Massive.com that session (\"a vendor\ngap, not a rename\"). The counts are per class; ``rows`` carry every named company with its ``kind``."
+        "description": "The Massive.com TAPE CROSS-CHECK (W6-3a) on the same pass as the missing-close flag: one grouped raw-bars\nread a night, compared with the stored closes \u2014 a monitor (no tape write, never paged, never the cron\nverdict). ``status`` is the read's (``on``, ``off`` = no key or switched off, ``not_served`` = Massive.com had\nnot served the session yet, ``uncached``, ``failed``, ``not_run``) with its ``note``; ``error`` = the check\nitself failed. ``line`` is the backend-authored quiet line; ``disagree_line`` names the disagreements;\n``stale_lines`` one line per open stale price row whose symbol traded on Massive.com that session (\"a vendor\ngap, not a rename\"). The counts are per class, for this session; ``rows`` carry every named company with its\n``kind``. ``earlier`` counts the findings of earlier nights still open (in ``rows`` too, each until the stored\nclose for its session agrees with the Massive.com close read that night), ``earlier_line`` names them, and\n``earlier_error`` says they could not be re-checked on this pass."
       },
       "AdminTapeCrosscheckRowOut": {
         "properties": {
@@ -20791,6 +20818,23 @@
             "type": "boolean",
             "title": "Otc",
             "default": false
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session"
+          },
+          "earlier": {
+            "type": "boolean",
+            "title": "Earlier",
+            "default": false
           }
         },
         "type": "object",
@@ -20799,7 +20843,7 @@
           "kind"
         ],
         "title": "AdminTapeCrosscheckRowOut",
-        "description": "One company the Massive.com tape cross-check names (``pipeline/tape_crosscheck.py``). ``kind``: ``disagree``\n(both have a bar for the session and they differ past the tolerance and by more than a cent; ``split_shaped`` =\nthe ratio sits near a listed split's factor, ``split`` names it), ``vendor_gap`` (Massive.com traded it, we have\nno close), ``no_trade`` (we have a bar, Massive.com shows no trade: a placeholder on a halt, or a symbol it\nwrites differently) or ``unmapped`` (no symbol to look up). ``ours`` = our newest stored close, ``massive`` =\nMassive.com's raw close on our tape's scale, ``ratio`` = ours / massive, ``symbol`` = the Massive.com symbol\nread, ``otc`` = Massive.com's venue flag."
+        "description": "One company the Massive.com tape cross-check names (``pipeline/tape_crosscheck.py``). ``kind``: ``disagree``\n(both have a bar for the session and they differ past the tolerance and by more than a cent; ``split_shaped`` =\nthe ratio sits near a listed split's factor, ``split`` names it), ``vendor_gap`` (Massive.com traded it, we have\nno close), ``no_trade`` (we have a bar, Massive.com shows no trade: a placeholder on a halt, or a symbol it\nwrites differently), ``unmapped`` (no symbol to look up) or, on an earlier night's finding only, ``stopped_tape``\n(a stopped price tape that traded, still with no close for that session). ``session`` = the night it was found;\n``earlier`` = carried from an earlier pass and still true at this one. ``ours`` = our newest stored close, ``massive`` =\nMassive.com's raw close on our tape's scale, ``ratio`` = ours / massive, ``symbol`` = the Massive.com symbol\nread, ``otc`` = Massive.com's venue flag."
       },
       "AdminTapeOut": {
         "properties": {

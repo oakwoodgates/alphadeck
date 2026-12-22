@@ -1,17 +1,17 @@
 """Tape cross-check: tonight's stored closes against Massive.com's raw grouped day.
 
-A monitor, never a writer; ``judge`` is pure. Per judged company: ``disagree`` (both have a bar, the
-log ratio exceeds the tolerance and the gap exceeds ``PRICE_FLOOR``), ``vendor_gap`` (Massive.com
-traded, no stored bar), ``no_trade`` (a stored bar, no trade) or ``unmapped`` (no symbol). An open
-stale PRICE row whose symbol traded is a vendor gap, not a rename. Off, not served and failed reads
-are a status, never an error.
+A monitor, never a writer. ``vendor_gap`` = Massive.com traded, no stored bar; ``no_trade`` = a stored
+bar, no trade; ``unmapped`` = no symbol. A read that is off, not served or failed is a status.
+
+A disagreement, a vendor gap or a stopped tape that traded is carried in the run artifacts until the
+stored close for its night agrees with the Massive.com close read that night.
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 from fractions import Fraction
@@ -48,6 +48,11 @@ STATUS_NOT_SERVED = "not_served"
 STATUS_UNCACHED = "uncached"
 STATUS_FAILED = "failed"
 STATUS_NOT_RUN = "not_run"
+
+KIND_DISAGREE = "disagree"
+KIND_VENDOR_GAP = "vendor_gap"
+KIND_STOPPED = "stopped_tape"
+_CARRIED_KINDS = (KIND_DISAGREE, KIND_VENDOR_GAP, KIND_STOPPED)
 
 # A disagreement must also be worth a cent: two sub-penny OTC prints never disagree.
 PRICE_FLOOR = 0.01
@@ -130,10 +135,30 @@ class CrossRow:
         }
 
 
+@dataclass(frozen=True, kw_only=True)
+class OpenFinding(CrossRow):
+    """A finding carried from an earlier pass. ``session`` = the night it was found; ``raw`` = Massive.com's
+    as-traded close that night. ``ours``, ``massive`` and ``ratio`` are as of the newest re-check.
+    """
+
+    kind: str
+    session: date
+    raw: float
+
+    def to_json(self) -> dict:
+        return {
+            **super().to_json(),
+            "kind": self.kind,
+            "session": self.session.isoformat(),
+            "raw": self.raw,
+        }
+
+
 @dataclass(frozen=True)
 class StaleTraded:
     """An open stale PRICE row whose symbol traded on Massive.com tonight: a vendor gap, not a rename. ``split``
     = the newest listed split after the tape's edge (``split_status`` its status), the usual reason.
+    ``found`` = the earlier night an open finding first named it, or ``None``.
     """
 
     security_id: UUID
@@ -145,6 +170,7 @@ class StaleTraded:
     volume: float
     split: str | None = None
     split_status: str | None = None
+    found: date | None = None
 
     @property
     def line(self) -> str:
@@ -161,6 +187,7 @@ class StaleTraded:
             "volume": self.volume,
             "split": self.split,
             "split_status": self.split_status,
+            "found": self.found.isoformat() if self.found else None,
         }
 
 
@@ -169,7 +196,8 @@ class TapeCrossCheck:
     """One pass's cross-check: the run result's block and the artifact's ``tape_crosscheck``.
 
     ``evaluated`` = the judge ran; ``status`` / ``note`` = the grouped read; ``error`` = the check's
-    own fault. ``judged`` = the companies judged, ``compared`` = those with a bar on both sides."""
+    own fault. ``judged`` = the companies judged, ``compared`` = those with a bar on both sides.
+    ``carried`` = the earlier findings still open; ``carried_ok`` = the list is complete."""
 
     evaluated: bool = False
     status: str = STATUS_NOT_RUN
@@ -189,6 +217,9 @@ class TapeCrossCheck:
     no_trade: tuple[CrossRow, ...] = ()
     unmapped: tuple[CrossRow, ...] = ()
     stale_traded: tuple[StaleTraded, ...] = ()
+    carried: tuple[OpenFinding, ...] = ()
+    carried_ok: bool = False
+    carried_error: str | None = None
     duration_s: float | None = None
 
     def payload(self) -> dict:
@@ -214,6 +245,9 @@ class TapeCrossCheck:
                 "no_trade": [r.to_json() for r in self.no_trade],
                 "unmapped": [r.to_json() for r in self.unmapped],
                 "stale_traded": [s.to_json() for s in self.stale_traded],
+                "carried": [f.to_json() for f in self.carried],
+                "carried_ok": self.carried_ok,
+                "carried_error": self.carried_error,
                 "duration_s": self.duration_s,
             }
         }
@@ -297,6 +331,13 @@ def _order(r: CrossRow | StaleTraded) -> tuple[str, str]:
     return ((r.ticker or "").upper(), str(r.security_id))
 
 
+def _disagrees(ours: float, theirs: float, tolerance: float) -> tuple[bool, float | None]:
+    """``(disagree, ours / theirs)``: past the log tolerance and by more than ``PRICE_FLOOR``."""
+    ratio = ours / theirs if ours > 0 else None
+    off = ratio is None or abs(math.log(ratio)) > tolerance
+    return off and abs(ours - theirs) > PRICE_FLOOR, ratio
+
+
 def judge(
     *,
     session: date,
@@ -353,9 +394,8 @@ def judge(
             gaps.append(row)
             continue
         compared += 1
-        ratio = ours / theirs if ours > 0 else None
-        off = ratio is None or abs(math.log(ratio)) > tolerance
-        if off and abs(ours - theirs) > PRICE_FLOOR:
+        off, ratio = _disagrees(ours, theirs, tolerance)
+        if off:
             hit = _shaped(ratio, splits) if ratio is not None else None
             disagree.append(
                 CrossRow(
@@ -399,6 +439,127 @@ def judge(
     out.unmapped = tuple(sorted(unmapped, key=_order))
     out.stale_traded = tuple(sorted(traded_stale, key=_order))
     return out
+
+
+# --- the earlier findings (pure) ------------------------------------------------------------------------------
+
+
+def _open_finding(r: Mapping, *, kind: str, session: object, raw: object) -> OpenFinding | None:
+    """One artifact row as an open finding; ``None`` for a malformed one."""
+    try:
+        close = float(raw)  # type: ignore[arg-type]
+        if kind not in _CARRIED_KINDS or not (close > 0 and math.isfinite(close)):
+            return None
+        return OpenFinding(
+            security_id=UUID(str(r["security_id"])),
+            ticker=r.get("ticker") if isinstance(r.get("ticker"), str) else None,
+            symbol=r.get("symbol") if isinstance(r.get("symbol"), str) else None,
+            ours=r.get("ours"),
+            massive=r.get("massive", close),
+            volume=r.get("volume"),
+            ratio=r.get("ratio"),
+            split_shaped=bool(r.get("split_shaped")),
+            split=r.get("split"),
+            otc=bool(r.get("otc")),
+            kind=kind,
+            session=date.fromisoformat(str(session)),
+            raw=close,
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def open_findings(payloads: Iterable[Mapping]) -> list[OpenFinding]:
+    """The findings to re-check, from the run artifacts newest-first: each finished live pass's own, back to the
+    newest whose ``carried`` list is complete. One per company and session; a stopped tape is one per
+    company, under its first night."""
+    from pipeline.cron_run_log import is_finished  # lazy: the artifact module imports this one
+
+    found: dict[tuple[UUID, date], OpenFinding] = {}
+    stopped: dict[UUID, OpenFinding] = {}
+
+    def add(f: OpenFinding | None) -> None:
+        if f is None:
+            return
+        if f.kind != KIND_STOPPED:
+            found.setdefault((f.security_id, f.session), f)
+        elif f.security_id not in stopped or f.session < stopped[f.security_id].session:
+            stopped[f.security_id] = f
+
+    for doc in payloads:
+        if not isinstance(doc, Mapping) or doc.get("mode") != "live" or not is_finished(doc):
+            continue
+        block = doc.get("tape_crosscheck")
+        if not isinstance(block, Mapping):
+            break
+        # a pass judges its own session as of that session, so its ``massive`` is the as-traded close
+        for kind in (KIND_DISAGREE, KIND_VENDOR_GAP):
+            for r in _rows(block, kind):
+                add(_open_finding(r, kind=kind, session=block.get("session"), raw=r.get("massive")))
+        for r in _rows(block, "stale_traded"):
+            add(_open_finding(r, kind=KIND_STOPPED, session=r.get("session"), raw=r.get("close")))
+        if block.get("carried_ok"):
+            for r in _rows(block, "carried"):
+                add(
+                    _open_finding(
+                        r, kind=str(r.get("kind")), session=r.get("session"), raw=r.get("raw")
+                    )
+                )
+            break
+    return [*found.values(), *(f for k, f in stopped.items() if (k, f.session) not in found)]
+
+
+def recheck(
+    findings: Sequence[OpenFinding],
+    *,
+    asof: date,
+    stored: Mapping[tuple[UUID, date], Decimal],
+    edges: Mapping[UUID, date],
+    listed: Mapping[UUID, Sequence[ListedSplit]],
+    tolerance: float,
+) -> tuple[OpenFinding, ...]:
+    """The findings still true: one leaves only when the stored close for its session agrees with Massive.com's.
+    ``stored`` = the newest close per (company, session); ``edges`` = each company's newest stored session.
+    A close that arrived wrong becomes a disagreement; a tape that resumed past the hole, a vendor gap.
+    """
+    out: list[OpenFinding] = []
+    for f in findings:
+        splits = list(listed.get(f.security_id, ()))
+        k = scale_after(splits, f.session, through=max(asof, f.session))
+        theirs = float(_scaled(Decimal(repr(f.raw)), k))
+        close = stored.get((f.security_id, f.session))
+        if close is None:
+            edge = edges.get(f.security_id)
+            still = f.kind == KIND_STOPPED and (edge is None or edge <= f.session)
+            out.append(
+                replace(
+                    f,
+                    kind=KIND_STOPPED if still else KIND_VENDOR_GAP,
+                    ours=None,
+                    massive=theirs,
+                    ratio=None,
+                    split_shaped=False,
+                    split=None,
+                )
+            )
+            continue
+        ours = float(close)
+        off, ratio = _disagrees(ours, theirs, tolerance)
+        if not off:
+            continue
+        hit = _shaped(ratio, splits) if ratio is not None else None
+        out.append(
+            replace(
+                f,
+                kind=KIND_DISAGREE,
+                ours=ours,
+                massive=theirs,
+                ratio=ratio,
+                split_shaped=hit is not None,
+                split=_split_words(hit) if hit else None,
+            )
+        )
+    return tuple(sorted(out, key=lambda f: (f.session, *_order(f))))
 
 
 # --- the fetch (once a pass, before the per-thesis loop) and the nightly unit ----------------------------------
@@ -467,8 +628,6 @@ def read_facts(
     """``(stored, listed)`` — SELECTs only (transaction control is the caller's): the session's newest stored
     close per judged company, and the split list (the newest version of each split) of every named company,
     in one batched read."""
-    from repositories import split_repo  # lazy: keep the monitor's import graph narrow
-
     stored: dict[UUID, Decimal] = {}
     if judged:
         with conn.cursor() as cur:
@@ -476,13 +635,104 @@ def read_facts(
             for r in cur.fetchall():
                 if r["close"] is not None:
                     stored[r["security_id"]] = Decimal(str(r["close"]))
+    return stored, _read_splits(conn, tenant_id=tenant_id, ids=listed_for)
+
+
+def _read_splits(
+    conn: psycopg.Connection, *, tenant_id: UUID, ids: Sequence[UUID]
+) -> dict[UUID, list[ListedSplit]]:
+    from repositories import split_repo  # lazy: keep the monitor's import graph narrow
+
     listed: dict[UUID, list[ListedSplit]] = {}
-    if listed_for:
-        for v in split_repo.latest_versions(
-            conn, tenant_id=tenant_id, security_ids=list(listed_for)
-        ):
+    if ids:
+        for v in split_repo.latest_versions(conn, tenant_id=tenant_id, security_ids=list(ids)):
             listed.setdefault(v.security_id, []).append(listed_from_row(v.model_dump()))
-    return stored, listed
+    return listed
+
+
+# the exact (company, session) closes, newest version of each
+_CARRIED_SQL = """
+    SELECT DISTINCT ON (p.security_id, p.d) p.security_id, p.d, p.close
+      FROM fact_price_eod p
+      JOIN unnest(%(ids)s::uuid[], %(ds)s::date[]) AS q(sid, d)
+        ON q.sid = p.security_id AND q.d = p.d
+     WHERE p.tenant_id = %(tenant_id)s
+     ORDER BY p.security_id, p.d, p.recorded_at DESC
+"""
+
+_EDGES_SQL = """
+    SELECT security_id, max(d) AS d FROM fact_price_eod
+     WHERE tenant_id = %(tenant_id)s AND security_id = ANY(%(ids)s)
+     GROUP BY security_id
+"""
+
+
+def read_carried_facts(
+    conn: psycopg.Connection, *, tenant_id: UUID, findings: Sequence[OpenFinding]
+) -> tuple[dict[tuple[UUID, date], Decimal], dict[UUID, date], dict[UUID, list[ListedSplit]]]:
+    """``(stored, edges, listed)`` for ``recheck``: SELECTs only, transaction control the caller's."""
+    ids = sorted({f.security_id for f in findings})
+    with conn.cursor() as cur:
+        cur.execute(
+            _CARRIED_SQL,
+            {
+                "tenant_id": tenant_id,
+                "ids": [f.security_id for f in findings],
+                "ds": [f.session for f in findings],
+            },
+        )
+        stored = {
+            (r["security_id"], r["d"]): Decimal(str(r["close"]))
+            for r in cur.fetchall()
+            if r["close"] is not None
+        }
+        cur.execute(_EDGES_SQL, {"tenant_id": tenant_id, "ids": ids})
+        edges = {r["security_id"]: r["d"] for r in cur.fetchall()}
+    return stored, edges, _read_splits(conn, tenant_id=tenant_id, ids=ids)
+
+
+def _carry(
+    out: TapeCrossCheck,
+    *,
+    asof: date,
+    tenant_id: UUID,
+    connect: Callable[[], psycopg.Connection],
+    payloads: Callable[[], Iterable[Mapping]],
+    tolerance: float,
+) -> None:
+    """Set ``out``'s carried fields: the earlier findings, re-checked, less any this pass made again for the same
+    session. A failed re-check keeps every finding as it was; nothing raises."""
+    try:
+        findings = open_findings(payloads())
+    except Exception as e:  # noqa: BLE001 — a monitor fault is reported, never a failed pass
+        out.carried_error = _fault(e)
+        return
+    tonight = {r.security_id for r in (*out.disagree, *out.vendor_gap, *out.stale_traded)}
+    findings = [f for f in findings if not (f.session == out.session and f.security_id in tonight)]
+    out.carried, out.carried_ok = tuple(findings), True
+    if findings:
+        try:
+            conn = connect()
+            try:
+                conn.read_only = True
+                stored, edges, listed = read_carried_facts(
+                    conn, tenant_id=tenant_id, findings=findings
+                )
+                conn.rollback()
+            finally:
+                conn.close()
+            out.carried = recheck(
+                findings,
+                asof=asof,
+                stored=stored,
+                edges=edges,
+                listed=listed,
+                tolerance=tolerance,
+            )
+        except Exception as e:  # noqa: BLE001 — the findings stay listed as they were
+            out.carried_error = _fault(e)
+    first = {f.security_id: f.session for f in out.carried if f.kind == KIND_STOPPED}
+    out.stale_traded = tuple(replace(s, found=first.get(s.security_id)) for s in out.stale_traded)
 
 
 def run_tape_crosscheck(
@@ -493,10 +743,47 @@ def run_tape_crosscheck(
     grouped: GroupedFetch,
     tenant_id: UUID,
     connect: Callable[[], psycopg.Connection],
+    payloads: Callable[[], Iterable[Mapping]],
     clock: Callable[[], float],
     tolerance: float,
 ) -> TapeCrossCheck:
-    """The nightly unit: judge tonight's session from ``grouped`` over one ``read_only`` connection.
+    """The nightly unit: judge tonight's session, then re-check the earlier findings in ``payloads`` (the run
+    artifacts, newest-first), which happens even when tonight has no grouped day. A ``--no-live`` pass
+    does neither."""
+    out = _judge_tonight(
+        results=results,
+        asof=asof,
+        allow_live=allow_live,
+        grouped=grouped,
+        tenant_id=tenant_id,
+        connect=connect,
+        clock=clock,
+        tolerance=tolerance,
+    )
+    if allow_live:
+        _carry(
+            out,
+            asof=asof,
+            tenant_id=tenant_id,
+            connect=connect,
+            payloads=payloads,
+            tolerance=tolerance,
+        )
+    return out
+
+
+def _judge_tonight(
+    *,
+    results: Sequence[Any],
+    asof: date,
+    allow_live: bool,
+    grouped: GroupedFetch,
+    tenant_id: UUID,
+    connect: Callable[[], psycopg.Connection],
+    clock: Callable[[], float],
+    tolerance: float,
+) -> TapeCrossCheck:
+    """Tonight's session judged from ``grouped`` over one ``read_only`` connection.
     A ``--no-live`` pass does not evaluate; no grouped day returns the fetch's status; any fault
     returns ``evaluated=False`` with the ``error``, never an exception. Nothing to judge opens no
     connection."""
@@ -650,6 +937,8 @@ def stale_line(row: Mapping) -> str:
     if row.get("split"):
         review = " (needs review)" if row.get("split_status") == STATUS_NEEDS_REVIEW else ""
         line += f"; the {row['split']} is on the list{review}"
+    if row.get("found"):
+        line += f"; first found {row['found']}"
     return line
 
 
@@ -657,16 +946,44 @@ def stale_lines(cc: TapeCrossCheck | Mapping) -> list[str]:
     return [stale_line(r) for r in _rows(_block(cc), "stale_traded")]
 
 
+def earlier_rows(cc: TapeCrossCheck | Mapping) -> list[Mapping]:
+    """The carried findings to show: all of them, less a stopped tape tonight's own line already names."""
+    b = _block(cc)
+    named = {str(r.get("security_id")) for r in _rows(b, "stale_traded")}
+    return [
+        r
+        for r in _rows(b, "carried")
+        if not (r.get("kind") == KIND_STOPPED and str(r.get("security_id")) in named)
+    ]
+
+
+def earlier_line(cc: TapeCrossCheck | Mapping) -> str | None:
+    """The earlier findings still open, each with the night it was found, or ``None``."""
+    rows = earlier_rows(cc)
+    if not rows:
+        return None
+    names = _names(rows, lambda r: f"({r.get('session')})")
+    return f"Massive.com cross-check · {len(rows)} still open from earlier nights: {names}"
+
+
 def report_lines(cc: TapeCrossCheck) -> list[str]:
     """The cron's printed block (``pipeline.daily.main``): the quiet line, the disagreements named, one line per
-    stale row that traded tonight; a failed check loud; nothing on a ``--no-live`` pass. Never a page.
-    """
+    stale row that traded tonight, the earlier findings still open; a failed check or re-check loud; nothing
+    on a ``--no-live`` pass. Never a page."""
+    earlier = [line] if (line := earlier_line(cc)) else []
+    if cc.carried_error:
+        earlier.append(
+            f"TAPE CROSS-CHECK: earlier findings were not re-checked — {cc.carried_error}"
+        )
     if cc.error:
-        return [f"TAPE CROSS-CHECK FAILED — {cc.error} (tonight's tape was not cross-checked)"]
+        return [
+            f"TAPE CROSS-CHECK FAILED — {cc.error} (tonight's tape was not cross-checked)",
+            *earlier,
+        ]
     if cc.status == STATUS_NOT_RUN and not cc.evaluated:
         return []
     out = [quiet_line(cc)]
     if line := disagree_line(cc):
         out.append(line)
     out.extend(stale_lines(cc))
-    return out
+    return out + earlier
