@@ -276,14 +276,13 @@ describe("exportNames", () => {
 
   describe("buildWatchlistTxt", () => {
     it("writes a ###section header + comma-joined symbols, sorted by ticker", () => {
-      // a real slice of the AI Memory basket (measured exchanges)
-      const txt = buildWatchlistTxt("AI Memory & Storage", [
-        { ticker: "IBM", exchange: "NYSE" },
-        { ticker: "MU", exchange: "Nasdaq" },
-        { ticker: "ATEYY", exchange: "OTC" },
-        { ticker: "NVDA", exchange: "Nasdaq" },
+      const txt = buildWatchlistTxt("Example Theme & Co", [
+        { ticker: "BBB", exchange: "NYSE" },
+        { ticker: "CCC", exchange: "Nasdaq" },
+        { ticker: "AAA", exchange: "OTC" },
+        { ticker: "DDD", exchange: "Nasdaq" },
       ]);
-      expect(txt).toBe("###AI Memory & Storage,OTC:ATEYY,NYSE:IBM,NASDAQ:MU,NASDAQ:NVDA");
+      expect(txt).toBe("###Example Theme & Co,OTC:AAA,NYSE:BBB,NASDAQ:CCC,NASDAQ:DDD");
     });
 
     it("drops ticker-less rows and de-duplicates by emitted symbol", () => {
@@ -326,8 +325,8 @@ describe("exportNames", () => {
 
   describe("watchlistFilename", () => {
     it("builds a slugged, dated .txt filename", () => {
-      expect(watchlistFilename("AI Memory & Storage", "2026-08-06")).toBe(
-        "AI-Memory-Storage-watchlist-2026-08-06.txt",
+      expect(watchlistFilename("Example Theme & Co", "2026-08-06")).toBe(
+        "Example-Theme-Co-watchlist-2026-08-06.txt",
       );
     });
   });

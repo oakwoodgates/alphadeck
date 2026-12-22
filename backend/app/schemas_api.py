@@ -3303,8 +3303,8 @@ class AdminNightlyIssuesOut(BaseModel):
     artifacts, the Settings and the non-session record; every field empty or null when fine, and the whole block
     null when nothing is. Never a cron verdict, never paged.
 
-    ``passenger_failures`` = the passenger legs that failed on the newest finished live pass whose late steps
-    finished (``asof``), each with how many such passes running. ``late_steps_unfinished_asof`` = the newest finished
+    ``passenger_failures`` = the passenger legs that failed on the newest finished live pass that reported
+    its legs (``asof``), each with how many such passes running. ``late_steps_unfinished_asof`` = the newest finished
     live pass's late steps did not finish and its run timeout has passed.
     ``thesis_fundamentals_errors`` = how many theses' whole fundamentals step raised, each judged on the newest pass
     that evaluated the refresh and ran that thesis (a catch-up's skipped theses keep their earlier verdict); the

@@ -222,7 +222,7 @@ class LateNight(BaseModel):
 
     ``earlier_recorded_at`` says what the late-excluding reading scores for the night instead: the stamp of
     the latest EARLIER non-late, non-reconstructed row (usually the honest on-time row the late one
-    superseded — e.g. AI Memory & Storage's 22:42 row under its 10-13 17:04 re-version), or ``None`` when
+    superseded — e.g. an on-time row under a next-day re-version), or ``None`` when
     there is none and the night reads like a cron gap (the record last spoke on the prior honest row). It is
     the LATE judgment's own answer."""
 

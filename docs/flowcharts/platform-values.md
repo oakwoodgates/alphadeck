@@ -1,6 +1,6 @@
 # Platform values flowchart
 
-> **Verified against code, 2026-12-19.** The 42 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-22.** The 42 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How a company's share count or its cash and burn comes to be shown, traced from the code: the nightly extraction step, what the machine writer applies by itself and what it sends to the steward, the state every reader shares, the steward's queue and each click with what it writes, a user's value flag, Massive.com's share evidence, the share audit, and every place the result and the approximate market cap are shown. Read this companion beside the interactive chart, [platform-values.html](./platform-values.html); the owning docs are `docs/PLATFORM_VALUES.md`, `docs/PLATFORM_EXTRACTION.md` and `docs/VALUE_FLAGS.md`.
 
@@ -170,7 +170,6 @@ How a company's share count or its cash and burn comes to be shown. Late in the 
 - Cash and burn store no filing acceptance: a history view counts them from when they were written.
 - The user's read is current only; a dated view must not use it to explain an old meter.
 - Massive.com's reading and the share audit are evidence and recommendations: neither writes a value, and the audit writes no flag until the steward presses Raise as findings.
-- Massive.com's reads run after the extraction step, whose block is the pass's late-steps finished marker, so a pass killed during those reads still reads as having finished its late steps.
 
 ## Acceptance questions
 

@@ -107,6 +107,7 @@ from pipeline.missing_closes import MissingCloses, run_missing_closes
 from pipeline.missing_closes import report_lines as missing_close_report_lines
 from pipeline.name_errors import NameIngestError, dedup_name_errors, name_errors_of
 from pipeline.night_coverage import NightTiming, night_timing, read_on_time_theses
+from pipeline.nightly_issues import LATE_STEPS_KEY
 from pipeline.pass_timings import per_thesis, timed
 from pipeline.price_feed import (
     ExpectedPriceMiss,
@@ -1945,6 +1946,7 @@ def _run_daily_pass_locked(
     )
     if health is not None:
         timed("health_page")(notifier.notify_health)(health)
+    _mark_late_steps(outcome, finished=False)
     # The SPAC shell sweep (facts-only blank-check enrichment) — BEFORE the radar leg, so the same
     # night's run_spac_radar (which reads known_shell_ciks at its start) sees freshly-enriched
     # shells and collects their 8-K/proxy/25 events. The units-U / "Acquisition Corp" pattern only
@@ -2035,8 +2037,8 @@ def _run_daily_pass_locked(
             _note_passenger(passengers, "fund_radar", raised=e)
     # THE AUDIT'S MISSING FILINGS (`pipeline/audit_submissions.py`): the complete submission of each filing a
     # steward cited that the share-count audit cannot read from the cache, at most `MAX_FETCHES_PER_NIGHT`, through
-    # the nightly's recurring client. Before the extraction step, so that step stays last (its block is the late
-    # steps' finished marker, `nightly_issues.LATE_STEPS_MARKERS`). Fail-open; a raise or a failed fetch is a
+    # the nightly's recurring client. Before the extraction step, so that step stays last (its block says the
+    # passenger legs are reported, `nightly_issues.LEGS_REPORTED_KEYS`). Fail-open; a raise or a failed fetch is a
     # passenger failure (Admin's Nightly issues).
     submissions_failed, submission_errors = _audit_submissions_leg(
         outcome=outcome, allow_live=allow_live, runs=runs
@@ -2065,7 +2067,19 @@ def _run_daily_pass_locked(
     outcome.vendor_share_evidence = timed("vendor_share_evidence")(run_vendor_share_evidence)(
         allow_live=allow_live, connect=_pass_connect, pass_started_at=outcome.started_at
     )
+    _mark_late_steps(outcome, finished=True)
     return outcome
+
+
+def _mark_late_steps(outcome: DailyPassOutcome, *, finished: bool) -> None:
+    """Say on this pass's finished artifact whether its late steps ran to their end. Fail-open."""
+    if outcome.log_path is not None:
+        amend_run_block(
+            outcome.log_path,
+            started_at=outcome.started_at,
+            key=LATE_STEPS_KEY,
+            block={"finished": finished},
+        )
 
 
 def _platform_extraction_leg(*, outcome: DailyPassOutcome, allow_live: bool) -> str | None:
