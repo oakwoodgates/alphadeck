@@ -22715,7 +22715,7 @@ export interface components {
             null_seed: string;
             /**
              * Min N
-             * @default 5
+             * @default 10
              */
             min_n: number;
             /**

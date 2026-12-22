@@ -14,8 +14,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from backtest.nulls import EpisodeNulls
-from replay.metrics import MIN_N
 from replay.schema import Episode
+from scoreboard.cells import MIN_N
 
 SLICE_KEYS: tuple[str, ...] = ("key1_source", "confirmation_grade", "co_arm_bucket", "close_reason")
 

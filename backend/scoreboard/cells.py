@@ -1,6 +1,7 @@
 """The comparison cell the Track Record and the Scoreboard share: a return minus a benchmark's over the
 same two dates, and the n, hit count, median and quartiles of a set of them. ``MIN_N`` is the one
-too-small cutoff for both pages (``docs/SCOREBOARD.md``, "Comparison"). Pure; display only.
+too-small cutoff, for both pages, the replay and the backtest (``docs/SCOREBOARD.md``, "Setup strength and
+the n >= 10 gate"). Stdlib only, so the replay engine can import it. Pure; display only.
 """
 
 from __future__ import annotations
@@ -13,7 +14,8 @@ from typing import NamedTuple
 
 COMPARISONS: tuple[str, ...] = ("iwm", "spy", "raw")
 
-# A cell under this many observations is too small to read: the page prints its n only.
+# A cell or metric under this many observations is too small to read. The frontend reads it off the wire
+# (``min_n``); a stored backtest run keeps the one it was written with.
 MIN_N = 10
 
 

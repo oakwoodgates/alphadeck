@@ -19,7 +19,7 @@ Paths are under `backend/`.
 | Replay loop and the per-session roster | `replay/harness.py` (`replay_all`, `RosterSource`, `trading_sessions`) |
 | Arm episodes and close reasons | `replay/episodes.py` |
 | Forward scorer | `replay/scoring.py` (`RealizedPrices`) |
-| Metric set | `replay/metrics.py` (`MIN_N`) |
+| Metric set | `replay/metrics.py`; the cutoff `MIN_N`: `scoreboard/cells.py` |
 | Snapshot, episode and outcome models | `replay/schema.py` (`CallSnapshot`, `Episode`, `Outcome`) |
 | Which key-1 detector turned an arm | `replay/key1.py` |
 | Bare engine CLI | `replay/run.py` |
@@ -113,9 +113,10 @@ no "was the thesis right" metric, by design.
 | `withheld_arm_counterfactual` | the move during windows the gate withheld |
 | `exit_by_vs_rollover` | does the edge persist to `exit_by` or decay earlier? |
 
-Every metric carries `n` and `insufficient_n`. `MIN_N` is a presentation safeguard against over-reading tiny
-aggregates, not an evidence threshold; clearing it validates nothing. Calibration needs `MIN_N` in each of
-at least two grade buckets.
+Every metric carries `n` and `insufficient_n` (n under `MIN_N`, 10, the one cutoff every surface shares:
+[SCOREBOARD](SCOREBOARD.md), "Setup strength and the n >= 10 gate"). It is a presentation safeguard
+against over-reading tiny aggregates, not an evidence threshold; clearing it validates nothing. Calibration
+needs `MIN_N` in each of at least two grade buckets.
 
 ## Contracts
 

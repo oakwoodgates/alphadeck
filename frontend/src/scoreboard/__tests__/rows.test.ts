@@ -565,20 +565,20 @@ describe("gateMetrics — the gate itself is the information", () => {
   it("all-insufficient collapses to ONE quiet line", () => {
     const { shown, gatedLine } = gateMetrics(
       [metric({ n: 3 }), metric({ name: "false_arm_rate", n: 2 })],
-      5,
+      10,
     );
     expect(shown).toEqual([]);
-    expect(gatedLine).toBe("2 of 2 metrics await n ≥ 5 (largest today: n=3)");
+    expect(gatedLine).toBe("2 of 2 metrics await n ≥ 10 (largest today: n=3)");
   });
   it("a sufficient metric renders; the rest stay gated", () => {
-    const ok = metric({ n: 7, insufficient_n: false, summary: { median: 0.031 } });
-    const { shown, gatedLine } = gateMetrics([ok, metric({ name: "x", n: 1 })], 5);
+    const ok = metric({ n: 12, insufficient_n: false, summary: { median: 0.031 } });
+    const { shown, gatedLine } = gateMetrics([ok, metric({ name: "x", n: 1 })], 10);
     expect(shown).toEqual([ok]);
     expect(gatedLine).toContain("1 of 2");
   });
   it("nothing gated → no line at all (a constant marker is noise)", () => {
-    const ok = metric({ n: 7, insufficient_n: false });
-    expect(gateMetrics([ok], 5).gatedLine).toBeNull();
+    const ok = metric({ n: 12, insufficient_n: false });
+    expect(gateMetrics([ok], 10).gatedLine).toBeNull();
   });
 });
 
@@ -634,7 +634,7 @@ describe("metricComparison", () => {
 
 function summ(over: Partial<ScoreboardSummaryOut> = {}): ScoreboardSummaryOut {
   return {
-    min_n: 5,
+    min_n: 10,
     next_maturity: null,
     n_maturing_30d: 0,
     projected_min_n_date: null,
@@ -653,14 +653,14 @@ describe("maturityHorizon — the countdown behind the mute gate (2e)", () => {
         }),
       ),
     ).toBe(
-      "next episode matures 2026-07-18 · 5 mature within 30d · first metric could clear n ≥ 5 around 2026-08-31",
+      "next episode matures 2026-07-18 · 5 mature within 30d · first metric could clear n ≥ 10 around 2026-08-31",
     );
   });
   it("says honestly when n ≥ min_n is not reachable from current episodes", () => {
     expect(
       maturityHorizon(summ({ next_maturity: "2026-07-31", n_maturing_30d: 1 })),
     ).toBe(
-      "next episode matures 2026-07-31 · 1 mature within 30d · n ≥ 5 not reachable from current episodes",
+      "next episode matures 2026-07-31 · 1 mature within 30d · n ≥ 10 not reachable from current episodes",
     );
   });
   it("no future maturity → no line at all (null, not an empty shell)", () => {

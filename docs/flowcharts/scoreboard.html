@@ -544,7 +544,7 @@ window.FLOWCHART_DATA = {
       kicker: "ONE CELL · RULE 6", title: "n, Held, Hit Rate, Median, Quartiles", sub: "hit = strictly above zero · n < 10 prints n only",
       summary: "Rows run nano to large, then unpinned, then pooled last, never first. Each cell gives n, how many held (excess strictly above zero), the hit rate, the median and quartiles of the excess (the raw return when the comparison is `raw`) and the medians of the name's return and the benchmark's; a cell with fewer than ten is too small to read.",
       details: [
-        "Its MIN_N is 10, the same cutoff the Scoreboard passes to its metrics (replay's own default is 5).",
+        "Its MIN_N is 10, the one cutoff: the Scoreboard's metrics, replay and the backtest import it.",
         "The page re-tables client side with the same arithmetic (`recordView.ts`)."
       ],
       invariants: ["#6 Explainability", "#7 Inverse loudness"],

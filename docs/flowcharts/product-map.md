@@ -1,6 +1,6 @@
 # Product map
 
-> **Verified against code, 2026-12-19.** The 40 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Code changed since last check** (verified 2026-12-19). Changed since then: `backend/scoreboard/assemble.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
 
 Read this first. It is the whole product in the order data moves, one line per box, each naming the chart that owns its detail. Read the map, then the stage chart a box names, then a filing type's chart. Each stage says who starts it and which stores it reads and writes. The interactive map is [product-map.html](./product-map.html); the hub is [index.html](./index.html).
 
@@ -89,7 +89,7 @@ Alpha Deck end to end. A user seeds a thesis and runs discovery; the names it fi
   - `EDITION` Editions nightly: After a finished live pass and the backup, the job appends tonight's page to the current edition and ... Chart: [editions](./editions.md).
   - `ST_ED` The editions store: Frozen re-runs of the call rules over the workspace's history. Chart: [editions](./editions.md).
   - `SB` The Scoreboard: Computed on every read, never stored: from the `calls` log (Edition 0) or a stored edition. Chart: [scoreboard](./scoreboard.md).
-  - `SB_CALC` Episodes and metrics: Arm episodes scored to `exit_by`, seven metrics each gated at n >= 5, decisions beside them, the Track ... Chart: [scoreboard](./scoreboard.md).
+  - `SB_CALC` Episodes and metrics: Arm episodes scored to `exit_by`, seven metrics each gated at n >= 10, decisions beside them, the Track ... Chart: [scoreboard](./scoreboard.md).
 - **Under it all: sign-in and scopes**
   - Starts: every request. Reads: users, sessions, tokens. Writes: sessions, allowance use.
   - `SIGNIN` Sign-in and the gate: Every request is tied to one person by a session, a personal token, an OAuth token or the ... Chart: [sign-in-and-workspaces](./sign-in-and-workspaces.md).

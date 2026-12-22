@@ -4,11 +4,10 @@ import type { TrackCapOut, TrackRecordOut, TrackRowOut, TrackSpanOut } from "./u
 // with both entry rules' reads and all five horizons; the cap tier, the liquidity band, the filters, the entry
 // toggle and the comparison are picked here, so a click re-tables the page with no request. The cell arithmetic
 // MIRRORS the backend's (dashboards/track_record.py: median, linear-interpolated quartiles, a hit = strictly above
-// zero, n under 10 too small to read); both test files pin the same hand-computed vectors. Display only: nothing
-// here ranks an idea or says a result "works" (invariant #4): the wording states what happened, with the horizon,
-// the comparison, n and how often it held.
+// zero, n under the served `min_n` too small to read); both test files pin the same hand-computed vectors.
+// Display only: nothing here ranks an idea or says a result "works" (invariant #4): the wording states what happened,
+// with the horizon, the comparison, n and how often it held.
 
-export const MIN_N = 10;
 export const UNPINNED = "unpinned";
 export const POOLED = "pooled";
 export const NONE_KEY = "none"; // the filter value of a null attribute (no Key-1 source, no entry grade)
@@ -178,7 +177,7 @@ export type Cell = {
   benchMedian: number | null;
   /** counted spans left out because the comparison had no bar */
   noComparison: number;
-  /** 0 < n < MIN_N: the page prints n only */
+  /** 0 < n < the served `min_n`: the page prints n only */
   tooSmall: boolean;
 };
 
@@ -187,7 +186,7 @@ const sortedAsc = (xs: number[]) => [...xs].sort((a, b) => a - b);
 /** A cell from the observations that have a counted span at one horizon. Under IWM or SPY the value is the excess
  *  (the name's return minus the benchmark's) and an observation without that benchmark's return is left out and
  *  counted in `noComparison`; under raw it is the raw return. A hit is strictly above zero. */
-export function cellStats(obs: readonly Obs[], comparison: Comparison, minN = MIN_N): Cell {
+export function cellStats(obs: readonly Obs[], comparison: Comparison, minN: number): Cell {
   const used =
     comparison === "raw"
       ? obs.map((o) => ({ ret: o.ret, bench: null as number | null, value: o.ret }))
@@ -280,7 +279,7 @@ export function tableRows(
   slice: SliceBy,
   entry: EntryRule,
   comparison: Comparison,
-  minN = MIN_N,
+  minN: number,
 ): TableRowView[] {
   const counted = rows.filter((r) => r.left_out == null);
   const keys = [...sliceKeys(slice), UNPINNED];
@@ -425,13 +424,14 @@ export type CellView = {
 
 /** What one table cell prints and says on hover. The hover always states the four things the rule asks for (the
  *  horizon, the comparison, n and how often it held), with the medians of the names' and the benchmark's raw
- *  returns. n under 10 prints the n only unless the thin cells are shown (then grayed). */
+ *  returns. n under `minN` prints the n only unless the thin cells are shown (then grayed). */
 export function cellView(
   cell: Cell,
   horizon: HorizonDef,
   comparison: Comparison,
   entry: EntryRule,
   showThin: boolean,
+  minN: number,
 ): CellView {
   const basis = `${measureWords(comparison)} over ${horizon.words}, ${ENTRY_WORDS[entry]} entry`;
   const gaps = cell.noComparison > 0 ? ` ${cell.noComparison} more had no ${COMPARISON_WORDS[comparison]} bar on one of the dates.` : "";
@@ -446,7 +446,7 @@ export function cellView(
       : `the names' median raw return ${fmtRet(cell.nameMedian)}, ${COMPARISON_WORDS[comparison]}'s ${fmtRet(cell.benchMedian)}`;
   const full = `${basis}: median ${fmtRet(cell.median)} · n = ${cell.n} · ${hit} · ${iqr} · ${medians}.${gaps}`;
   if (cell.tooSmall) {
-    const small = `n = ${cell.n} is under ${MIN_N}: too small to read.`;
+    const small = `n = ${cell.n} is under ${minN}: too small to read.`;
     return showThin
       ? { text: fmtRet(cell.median), sub: `${cell.held}/${cell.n}`, tone: "", gray: true, title: `${small} ${full}`, clickable: true }
       : { text: `n ${cell.n}`, sub: "too small to read", tone: "", gray: true, title: `${small} ${basis}.${gaps}`, clickable: true };
@@ -628,11 +628,11 @@ export function workLines(data: TrackRecordOut, entry: EntryRule, comparison: Co
 }
 
 /** The fixed notes under the work lines (the plan's known limits): stated on the page, not buried. */
-export const LIMITS: readonly string[] = [
+export const limits = (minN: number): readonly string[] => [
   "The entry is a close, not a fill. The default is the next session's close, the first one after the arm night: a call recorded at 22:30 ET could be acted on then. The arm night's close, the Scoreboard's own entry, is one toggle away; no one could have taken it, but it reconciles with the Scoreboard's forward return.",
   "Market cap is approximate and measured the session before the arm date: that session's as-traded close times the last share count public before it, the shared share count, else the filing cover's (not a shared value; a 10-Q filer's, filed within 200 days of the event). Liquidity is the 20-day average dollar volume before it.",
   "Horizons are sessions of the name's own bars, never calendar days. Returns are as-traded closes: no dividends. A name whose bars end before a horizon reads path ended there, and is in no cell. A stopped price feed counts until it stops and then reads path ended only when the company itself ended (delisted); a stopped feed on a company that still trades (we stopped fetching its prices) is left out and named as such, and any other price flag leaves the episode out.",
-  "A cell under 10 episodes is too small to read: it prints its n only. The pooled row is every counted episode and is listed last.",
+  `A cell under ${minN} episodes is too small to read: it prints its n only. The pooled row is every counted episode and is listed last.`,
   "The record is young: most cards are weeks old, so the 60-session and exit_by columns are mostly maturing. That shows as n and as maturing, never as a result.",
   "No null comparison here: the timing null and the name null live in the backtest's pooled report. This page compares to IWM and SPY only.",
 ];

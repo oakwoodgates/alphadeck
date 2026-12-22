@@ -6,9 +6,10 @@ from typing import Protocol
 from uuid import UUID
 
 from domain.config import short_hash
-from replay.metrics import MIN_N, compute_metrics
+from replay.metrics import compute_metrics
 from replay.schema import CallSnapshot, Episode, Outcome
 from scoreboard.assemble import _censor_leading_warming
+from scoreboard.cells import MIN_N
 from scoreboard.schema import ReplaySnapshot, ReplayThesisHistory, ScoredEpisode
 
 # The replay snapshot builder: a replay run, flattened into the Scoreboard's own vocabulary (replayed,

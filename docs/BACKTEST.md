@@ -136,6 +136,8 @@ The unit is the algorithm. Slicing outcomes by thesis ranks ideas, which invaria
 - The per-thesis view exists only as the run's ledger: a drill-down that opens collapsed below the pooled
   panel, in name order fixed by the writer (`tests/backtest/test_ledger.py`). It reuses the Scoreboard's
   wire shape (`ScoreboardReplayThesisOut`) and components; nothing flows back to the Scoreboard.
+- A metric or slice under `MIN_N` (10, `scoreboard/cells.py`) is marked `insufficient_n` and grayed, never
+  hidden. A run stores its own `min_n` and flags, so one written under an earlier cutoff still shows that one.
 - The ledger serves the Scoreboard's eligible metric set (matured, uncensored). `metrics.json`, which scores
   every outcome, stays in the run directory unserved, so the page never shows two differently gated numbers.
 

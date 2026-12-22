@@ -98,10 +98,12 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "product-map": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-19",
     "count": 40,
-    "changed": []
+    "changed": [
+      "backend/scoreboard/assemble.py"
+    ]
   },
   "record-and-push": {
     "state": "verified",
@@ -116,10 +118,13 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "scoreboard": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-18",
     "count": 23,
-    "changed": []
+    "changed": [
+      "backend/replay/metrics.py",
+      "backend/scoreboard/assemble.py"
+    ]
   },
   "sec-efts": {
     "state": "verified",

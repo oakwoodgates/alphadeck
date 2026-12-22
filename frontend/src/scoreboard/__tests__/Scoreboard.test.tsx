@@ -135,7 +135,7 @@ const PAYLOAD = {
     late_nights: [],
     record_began: "2026-07-10",
     banner: "FORWARD RECORD, NOT A CLAIM — record began 2026-07-10; 0 episodes eligible…",
-    min_n: 5,
+    min_n: 10,
     metrics: [
       { name: "arm_timing_forward_return", claim: "timing", n: 0, insufficient_n: true, summary: {}, detail: [], note: "" },
       { name: "false_arm_rate", claim: "precision", n: 0, insufficient_n: true, summary: {}, detail: [], note: "" },
@@ -287,7 +287,7 @@ describe("Scoreboard", () => {
     expect(screen.getByText(/FORWARD RECORD, NOT A CLAIM/)).toBeInTheDocument();
     expect(screen.getByText("1 episodes")).toBeInTheDocument();
     expect(screen.getByText("1 overrides")).toBeInTheDocument();
-    expect(screen.getByText(/2 of 2 metrics await n ≥ 5/)).toBeInTheDocument();
+    expect(screen.getByText(/2 of 2 metrics await n ≥ 10/)).toBeInTheDocument();
     expect(screen.queryByText("arm timing forward return")).not.toBeInTheDocument();
   });
 
@@ -439,7 +439,7 @@ describe("Scoreboard", () => {
     });
     const line = container.querySelector(".sb-horizon");
     expect(line?.textContent).toBe(
-      "next episode matures 2026-07-18 · 5 mature within 30d · first metric could clear n ≥ 5 around 2026-08-31",
+      "next episode matures 2026-07-18 · 5 mature within 30d · first metric could clear n ≥ 10 around 2026-08-31",
     );
     expect(line?.getAttribute("title")).toContain("projection over currently-recorded episodes");
   });
