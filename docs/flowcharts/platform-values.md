@@ -170,7 +170,6 @@ How a company's share count or its cash and burn comes to be shown. Late in the 
 - Cash and burn store no filing acceptance: a history view counts them from when they were written.
 - The user's read is current only; a dated view must not use it to explain an old meter.
 - Massive.com's reading and the share audit are evidence and recommendations: neither writes a value, and the audit writes no flag until the steward presses Raise as findings.
-- Massive.com's reads run after the extraction step, whose block is the pass's late-steps finished marker, so a pass killed during those reads still reads as having finished its late steps.
 
 ## Acceptance questions
 

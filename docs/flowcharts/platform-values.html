@@ -103,13 +103,13 @@ window.FLOWCHART_DATA = {
     {
       id: "IN_PASS", stage: "S1", kind: "trigger", x: 84, y: 80, w: 400, h: 90,
       kicker: "ENTRY · pipeline.daily", title: "Late in the Nightly Pass", sub: "_platform_extraction_leg, after every call of record",
-      summary: "The pass runs the step after every thesis's call of record is written and committed, the artifact is finished and the passenger legs are done, so nothing it writes can move a call. Its block is added to the finished artifact and is the late steps' finished marker.",
+      summary: "The pass runs the step after every thesis's call of record is written and committed, the artifact is finished and the passenger legs are done, so nothing it writes can move a call. Its block is added to the finished artifact and says the passenger legs are reported.",
       details: [
         "Fail-open: a fault is a `status: error` block and a passenger failure on Admin's Nightly issues, never a failed pass or another exit code.",
         "Massive.com's share reads for the queue (stage 6) run after this step, so a share-count candidate flagged tonight can get its vendor reading the same night, within the read cap and the time left; a cash candidate gets none."
       ],
       invariants: ["#1 No lookahead"],
-      code: ["backend/pipeline/daily.py::_platform_extraction_leg", "backend/pipeline/nightly_issues.py::LATE_STEPS_MARKERS"]
+      code: ["backend/pipeline/daily.py::_platform_extraction_leg", "backend/pipeline/nightly_issues.py::LEGS_REPORTED_KEYS"]
     },
     {
       id: "D_RUN", stage: "S1", kind: "decision", x: 560, y: 80, w: 380, h: 90,
@@ -866,8 +866,7 @@ window.FLOWCHART_DATA = {
       "A company whose last attempt is `done` on today's filings is not retaken until a new periodic filing; the steward presses Extract now.",
       "Cash and burn store no filing acceptance: a history view counts them from when they were written.",
       "The user's read is current only; a dated view must not use it to explain an old meter.",
-      "Massive.com's reading and the share audit are evidence and recommendations: neither writes a value, and the audit writes no flag until the steward presses Raise as findings.",
-      "Massive.com's reads run after the extraction step, whose block is the pass's late-steps finished marker, so a pass killed during those reads still reads as having finished its late steps."
+      "Massive.com's reading and the share audit are evidence and recommendations: neither writes a value, and the audit writes no flag until the steward presses Raise as findings."
     ],
     questions: [
       "The steward fixed a share count last month and the company files a newer 10-Q with a clean cover count tonight. What is shown tomorrow?",

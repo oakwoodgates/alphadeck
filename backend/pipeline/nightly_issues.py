@@ -78,15 +78,24 @@ class PassengerIssue:
     sample: str | None
 
 
-# The key the last late step (platform extraction) adds to EVERY live pass's finished artifact, and the key
-# ``_record_passengers`` adds when a leg failed: either present = the late steps ran to their end. A pass that has
-# neither either is still running its late steps or was killed in them.
-LATE_STEPS_MARKERS = ("platform_extraction", "passenger_failures")
+# The pass writes ``{"finished": false}`` under this key before its late steps and ``true`` after the last one.
+LATE_STEPS_KEY = "late_steps"
+# The key platform extraction adds to every live pass's finished artifact, and the key ``_record_passengers`` adds
+# when a leg failed: either present = the passenger legs have been reported.
+LEGS_REPORTED_KEYS = ("platform_extraction", "passenger_failures")
+
+
+def legs_reported(doc: Mapping[str, Any]) -> bool:
+    return any(k in doc for k in LEGS_REPORTED_KEYS)
 
 
 def late_steps_done(doc: Mapping[str, Any]) -> bool:
-    """Did the passenger legs after the artifact run to their end on this pass (``LATE_STEPS_MARKERS``)?"""
-    return any(k in doc for k in LATE_STEPS_MARKERS)
+    """Did every late step run to its end? An artifact with no ``LATE_STEPS_KEY`` is judged by
+    ``legs_reported``."""
+    block = doc.get(LATE_STEPS_KEY)
+    if isinstance(block, Mapping):
+        return bool(block.get("finished"))
+    return legs_reported(doc)
 
 
 def _started(doc: Mapping[str, Any]) -> datetime | None:
@@ -100,8 +109,8 @@ def _started(doc: Mapping[str, Any]) -> datetime | None:
 def passenger_issues(
     live: list[Mapping[str, Any]], *, now: datetime, timeout_s: float
 ) -> tuple[list[PassengerIssue], date | None]:
-    """(a) over the finished live passes, newest first: ``(legs, late)``. Only a pass whose late
-    steps finished (``late_steps_done``) speaks about the legs. ``late`` is the newest pass's as-of
+    """(a) over the finished live passes, newest first: ``(legs, late)``. Only a pass that reported
+    its legs (``legs_reported``) speaks about them. ``late`` is the newest pass's as-of
     when its late steps did not finish and it started more than ``timeout_s`` ago; inside that bound
     the steps may still be running, so it is ``None``."""
     late = None
@@ -111,7 +120,7 @@ def passenger_issues(
             now = now.replace(tzinfo=timezone.utc)
         if started is not None and now - started > timedelta(seconds=timeout_s):
             late = asof_of(live[0])
-    done = [d for d in live if late_steps_done(d)]
+    done = [d for d in live if legs_reported(d)]
     if not done:
         return [], late
     out: list[PassengerIssue] = []

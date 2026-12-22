@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.routers.admin import _admin_run_out
-from pipeline import cron_run_log, daily
+from pipeline import cron_run_log, daily, nightly_issues
 from tests.pipeline.test_daily import _ASOF, _prime_pass, _Silent
 
 
@@ -79,6 +79,31 @@ def test_a_clean_pass_writes_no_passenger_block(monkeypatch, runs, posted):
     assert "passenger_failures" not in doc
     assert _admin_run_out(doc).passenger_failures == []
     assert posted == []
+
+
+def test_a_pass_killed_in_the_vendor_share_step_does_not_read_its_late_steps_as_done(
+    monkeypatch, runs, posted
+):
+    """The last late step runs after the extraction block: what a kill there leaves on disk must say the late
+    steps did not finish, and a pass that ran to the end must say they did."""
+    _prime_pass(monkeypatch)
+    at_kill: list[dict] = []
+
+    def _vendor(**k):
+        (path,) = runs.glob("*.json")
+        at_kill.append(json.loads(path.read_text(encoding="utf-8")))
+        return daily.ShareEvidenceRun()
+
+    monkeypatch.setattr(daily, "run_vendor_share_evidence", _vendor)
+    out, doc = _live_pass(monkeypatch, runs)
+    (killed,) = at_kill
+    assert "platform_extraction" in killed
+    assert not nightly_issues.late_steps_done(killed)
+    _, late = nightly_issues.passenger_issues(
+        [killed], now=out.started_at + timedelta(days=1), timeout_s=60
+    )
+    assert late == _ASOF
+    assert nightly_issues.late_steps_done(doc)
 
 
 def test_a_leg_that_raises_is_on_the_artifact_and_the_admin_row_and_pages_nothing_the_first_time(
