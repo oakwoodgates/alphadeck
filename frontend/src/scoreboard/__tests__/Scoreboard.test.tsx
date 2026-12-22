@@ -483,8 +483,8 @@ describe("Scoreboard", () => {
     expect(screen.queryByText(/late-recorded/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "include late nights" })).not.toBeInTheDocument();
 
-    // the measured 2026-10-12 shape: AI Memory's on-time 22:42 row re-versioned at 17:04 the next day
-    // (an earlier row is scored instead), Modern Defense recorded ONLY by the catch-up (a gap)
+    // the 2026-10-12 shape: one thesis's on-time 22:42 row re-versioned at 17:04 the next day
+    // (an earlier row is scored instead), the other recorded ONLY by the catch-up (a gap)
     const night = (thesis_name: string, earlier: string | null) => ({
       thesis_id: thesis_name,
       thesis_name,
@@ -495,13 +495,13 @@ describe("Scoreboard", () => {
       earlier_recorded_at: earlier,
       reason: "recorded after the next EDGAR open",
     });
-    const nights = [night("AI Memory & Storage", "2026-10-13T02:42:00Z"), night("Modern Defense", null)];
+    const nights = [night("Example Thesis A", "2026-10-13T02:42:00Z"), night("Example Thesis B", null)];
     scoreboardCalls.length = 0;
     renderBoard({ data: { ...PAYLOAD, summary: { ...PAYLOAD.summary, late_nights: nights } } });
     const line = screen.getByText(/2 late-recorded nights · late rows set aside/);
     const title = line.closest("div")?.getAttribute("title") ?? "";
-    expect(title).toContain("AI Memory & Storage 2026-10-12 (+11 h; an earlier row scored instead)");
-    expect(title).toContain("Modern Defense 2026-10-12 (+11 h; no earlier row: a gap)");
+    expect(title).toContain("Example Thesis A 2026-10-12 (+11 h; an earlier row scored instead)");
+    expect(title).toContain("Example Thesis B 2026-10-12 (+11 h; no earlier row: a gap)");
     expect(scoreboardCalls[0]).toEqual(["2026-07-11", true, null, null]);
     const toggle = screen.getByRole("button", { name: "include late nights" });
     expect(toggle).toHaveAttribute("aria-pressed", "false");
