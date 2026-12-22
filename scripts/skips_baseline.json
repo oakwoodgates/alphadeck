@@ -1,0 +1,1158 @@
+{
+ "backend/agent_tools/budget.py": {
+  "continue": 1
+ },
+ "backend/agent_tools/client.py": {
+  "except": 2
+ },
+ "backend/agent_tools/hosted.py": {
+  "except": 5
+ },
+ "backend/agent_tools/resolve.py": {
+  "except": 1
+ },
+ "backend/agent_tools/server.py": {
+  "except": 8
+ },
+ "backend/agent_tools/views/admin/filing_text.py": {
+  "except": 1
+ },
+ "backend/agent_tools/views/admin/shared_facts.py": {
+  "except": 1
+ },
+ "backend/agent_tools/views/dashboards/__init__.py": {
+  "except": 1
+ },
+ "backend/agent_tools/views/dashboards/common.py": {
+  "continue": 1
+ },
+ "backend/agent_tools/views/research/triage.py": {
+  "continue": 1
+ },
+ "backend/agent_tools/views/thesis.py": {
+  "continue": 1
+ },
+ "backend/app/access_issues.py": {
+  "except": 6
+ },
+ "backend/app/auth.py": {
+  "except": 1
+ },
+ "backend/app/call_cache.py": {
+  "continue": 1,
+  "except": 11
+ },
+ "backend/app/client_address.py": {
+  "except": 3
+ },
+ "backend/app/company_list_conflicts.py": {
+  "continue": 1,
+  "except": 3
+ },
+ "backend/app/llm_routing.py": {
+  "except": 3
+ },
+ "backend/app/oauth/provider.py": {
+  "continue": 2,
+  "except": 1
+ },
+ "backend/app/oauth/server.py": {
+  "except": 2
+ },
+ "backend/app/oauth/store.py": {
+  "continue": 1
+ },
+ "backend/app/routers/account.py": {
+  "except": 1
+ },
+ "backend/app/routers/admin.py": {
+  "continue": 8,
+  "except": 28
+ },
+ "backend/app/routers/admin_insider_amendments.py": {
+  "except": 1
+ },
+ "backend/app/routers/admin_insider_holds.py": {
+  "except": 1
+ },
+ "backend/app/routers/admin_issues.py": {
+  "continue": 1,
+  "except": 2
+ },
+ "backend/app/routers/admin_onboarding.py": {
+  "except": 1
+ },
+ "backend/app/routers/admin_platform_values.py": {
+  "continue": 1,
+  "except": 2
+ },
+ "backend/app/routers/admin_price_feed.py": {
+  "continue": 2,
+  "except": 10
+ },
+ "backend/app/routers/admin_share_audit.py": {
+  "except": 2
+ },
+ "backend/app/routers/admin_skips.py": {
+  "except": 4
+ },
+ "backend/app/routers/admin_splits.py": {
+  "except": 3
+ },
+ "backend/app/routers/backtest.py": {
+  "except": 1
+ },
+ "backend/app/routers/build_studio.py": {
+  "continue": 16,
+  "except": 4
+ },
+ "backend/app/routers/dashboards/daily_digest.py": {
+  "except": 1
+ },
+ "backend/app/routers/dashboards/evidence_ledger.py": {
+  "except": 1
+ },
+ "backend/app/routers/dashboards/insider_tracker.py": {
+  "except": 1
+ },
+ "backend/app/routers/dashboards/theme_leaderboard.py": {
+  "except": 1
+ },
+ "backend/app/routers/dashboards/ticker_lookup.py": {
+  "continue": 3,
+  "except": 1
+ },
+ "backend/app/routers/dashboards/trigger_log.py": {
+  "except": 1
+ },
+ "backend/app/routers/dashboards/warm.py": {
+  "continue": 1,
+  "except": 7
+ },
+ "backend/app/routers/dashboards/what_changed.py": {
+  "except": 1
+ },
+ "backend/app/routers/fund_radar.py": {
+  "continue": 2
+ },
+ "backend/app/routers/playbooks.py": {
+  "continue": 7
+ },
+ "backend/app/routers/radar.py": {
+  "continue": 1
+ },
+ "backend/app/routers/theses.py": {
+  "continue": 1
+ },
+ "backend/app/routers/workbench.py": {
+  "continue": 1,
+  "except": 4
+ },
+ "backend/app/schemas_api.py": {
+  "continue": 1
+ },
+ "backend/app/warm_hook.py": {
+  "except": 1
+ },
+ "backend/backtest/artifact.py": {
+  "continue": 5,
+  "except": 2
+ },
+ "backend/backtest/manifest.py": {
+  "except": 2
+ },
+ "backend/backtest/nulls.py": {
+  "continue": 1
+ },
+ "backend/backtest/pair.py": {
+  "continue": 1
+ },
+ "backend/backtest/rebench.py": {
+  "continue": 4
+ },
+ "backend/backtest/run.py": {
+  "continue": 2,
+  "except": 1
+ },
+ "backend/backtest/slice_nulls.py": {
+  "except": 2
+ },
+ "backend/backtest/store.py": {
+  "except": 3
+ },
+ "backend/backtest/sweep.py": {
+  "continue": 4,
+  "except": 2
+ },
+ "backend/corpus/embedder.py": {
+  "continue": 1,
+  "except": 3
+ },
+ "backend/corpus/extract_sections.py": {
+  "continue": 7
+ },
+ "backend/corpus/search.py": {
+  "continue": 1,
+  "except": 1
+ },
+ "backend/dashboards/baskets.py": {
+  "continue": 1,
+  "except": 1
+ },
+ "backend/dashboards/cache.py": {
+  "continue": 1,
+  "except": 8
+ },
+ "backend/dashboards/catalyst_calendar.py": {
+  "continue": 1
+ },
+ "backend/dashboards/chain_map.py": {
+  "continue": 3
+ },
+ "backend/dashboards/cross_radar.py": {
+  "continue": 2
+ },
+ "backend/dashboards/daily_digest.py": {
+  "continue": 3
+ },
+ "backend/dashboards/entry_windows.py": {
+  "continue": 3
+ },
+ "backend/dashboards/etfs.py": {
+  "continue": 2
+ },
+ "backend/dashboards/evidence_ledger.py": {
+  "continue": 2
+ },
+ "backend/dashboards/filing_stream.py": {
+  "continue": 1
+ },
+ "backend/dashboards/filings.py": {
+  "continue": 12,
+  "except": 2
+ },
+ "backend/dashboards/forming_quietly.py": {
+  "continue": 1
+ },
+ "backend/dashboards/fundamentals_multiples.py": {
+  "continue": 3,
+  "except": 1
+ },
+ "backend/dashboards/idea_timeline.py": {
+  "continue": 1
+ },
+ "backend/dashboards/insider_tracker.py": {
+  "continue": 3
+ },
+ "backend/dashboards/leaders.py": {
+  "continue": 1,
+  "except": 1
+ },
+ "backend/dashboards/market_map.py": {
+  "continue": 2
+ },
+ "backend/dashboards/narrative_adoption.py": {
+  "except": 1
+ },
+ "backend/dashboards/overlap_map.py": {
+  "continue": 3
+ },
+ "backend/dashboards/rotation_map.py": {
+  "continue": 1
+ },
+ "backend/dashboards/shared_names.py": {
+  "continue": 1
+ },
+ "backend/dashboards/ticker_lookup.py": {
+  "continue": 3,
+  "except": 1
+ },
+ "backend/dashboards/track_record.py": {
+  "continue": 3
+ },
+ "backend/dashboards/trigger_log.py": {
+  "continue": 2,
+  "except": 1
+ },
+ "backend/dashboards/what_changed.py": {
+  "continue": 1
+ },
+ "backend/db/bitemporal.py": {
+  "continue": 1
+ },
+ "backend/db/drop_test_dbs.py": {
+  "continue": 1,
+  "except": 1
+ },
+ "backend/db/migrate.py": {
+  "continue": 1
+ },
+ "backend/db/ops_issue.py": {
+  "except": 13
+ },
+ "backend/db/session.py": {
+  "except": 2
+ },
+ "backend/db/testdb.py": {
+  "except": 2
+ },
+ "backend/db/wait.py": {
+  "except": 3
+ },
+ "backend/db/write_lock.py": {
+  "except": 3
+ },
+ "backend/domain/ads.py": {
+  "continue": 2
+ },
+ "backend/domain/data_flags.py": {
+  "continue": 1,
+  "except": 1
+ },
+ "backend/domain/feed_kinds.py": {
+  "continue": 1
+ },
+ "backend/domain/insider_amendment_cards.py": {
+  "continue": 1,
+  "except": 1
+ },
+ "backend/domain/insider_amendments.py": {
+  "continue": 14,
+  "except": 3
+ },
+ "backend/domain/insider_holds.py": {
+  "continue": 6,
+  "except": 6
+ },
+ "backend/domain/insider_internal_transfers.py": {
+  "continue": 5
+ },
+ "backend/domain/insider_joint_reports.py": {
+  "continue": 7,
+  "except": 1
+ },
+ "backend/domain/insider_private_purchases.py": {
+  "continue": 3
+ },
+ "backend/domain/links.py": {
+  "except": 1
+ },
+ "backend/domain/market_cap.py": {
+  "except": 1
+ },
+ "backend/domain/settings.py": {
+  "except": 1
+ },
+ "backend/domain/splits.py": {
+  "continue": 4
+ },
+ "backend/domain/text_types.py": {
+  "continue": 1
+ },
+ "backend/domain/thesis.py": {
+  "continue": 3
+ },
+ "backend/editions/cut.py": {
+  "except": 1
+ },
+ "backend/editions/engine.py": {
+  "continue": 2
+ },
+ "backend/editions/entry.py": {
+  "continue": 2
+ },
+ "backend/editions/fingerprint.py": {
+  "continue": 3
+ },
+ "backend/editions/nightly.py": {
+  "continue": 11,
+  "except": 4
+ },
+ "backend/editions/preview.py": {
+  "continue": 1
+ },
+ "backend/editions/run.py": {
+  "except": 2
+ },
+ "backend/editions/selfcheck.py": {
+  "continue": 1
+ },
+ "backend/gardener/detectors.py": {
+  "continue": 14,
+  "except": 1
+ },
+ "backend/indicators/kernel.py": {
+  "continue": 2
+ },
+ "backend/indicators/serve.py": {
+  "continue": 5
+ },
+ "backend/ingest/__init__.py": {
+  "except": 1
+ },
+ "backend/ingest/doe/feed.py": {
+  "continue": 3,
+  "except": 1
+ },
+ "backend/ingest/edgar/acceptance.py": {
+  "except": 7
+ },
+ "backend/ingest/edgar/ads_ratio.py": {
+  "continue": 8,
+  "except": 2
+ },
+ "backend/ingest/edgar/annual_runway.py": {
+  "continue": 35
+ },
+ "backend/ingest/edgar/annual_shares.py": {
+  "continue": 8,
+  "except": 2
+ },
+ "backend/ingest/edgar/cached_filing.py": {
+  "continue": 2
+ },
+ "backend/ingest/edgar/class_economics.py": {
+  "continue": 11
+ },
+ "backend/ingest/edgar/client.py": {
+  "except": 4
+ },
+ "backend/ingest/edgar/companyfacts_gate.py": {
+  "continue": 1
+ },
+ "backend/ingest/edgar/converts.py": {
+  "continue": 3,
+  "except": 1
+ },
+ "backend/ingest/edgar/cover_dates.py": {
+  "continue": 7,
+  "except": 1
+ },
+ "backend/ingest/edgar/cover_statements.py": {
+  "continue": 15
+ },
+ "backend/ingest/edgar/dailyindex.py": {
+  "continue": 2,
+  "except": 1
+ },
+ "backend/ingest/edgar/extract.py": {
+  "continue": 16,
+  "except": 1
+ },
+ "backend/ingest/edgar/filing_index.py": {
+  "continue": 1
+ },
+ "backend/ingest/edgar/form25.py": {
+  "except": 1
+ },
+ "backend/ingest/edgar/form4.py": {
+  "continue": 4,
+  "except": 2
+ },
+ "backend/ingest/edgar/form4a.py": {
+  "continue": 2,
+  "except": 3
+ },
+ "backend/ingest/edgar/form8k.py": {
+  "continue": 1
+ },
+ "backend/ingest/edgar/fulltext.py": {
+  "continue": 3,
+  "except": 1
+ },
+ "backend/ingest/edgar/inline_xbrl.py": {
+  "continue": 7,
+  "except": 4
+ },
+ "backend/ingest/edgar/interim_6k.py": {
+  "continue": 3,
+  "except": 1
+ },
+ "backend/ingest/edgar/lineage_facts.py": {
+  "continue": 5
+ },
+ "backend/ingest/edgar/nport.py": {
+  "continue": 4,
+  "except": 5
+ },
+ "backend/ingest/edgar/schedule13.py": {
+  "continue": 2,
+  "except": 1
+ },
+ "backend/ingest/edgar/split_calloff.py": {
+  "continue": 2
+ },
+ "backend/ingest/edgar/split_filing.py": {
+  "continue": 53,
+  "except": 2
+ },
+ "backend/ingest/edgar/submissions.py": {
+  "continue": 6,
+  "except": 6
+ },
+ "backend/ingest/edgar/succession.py": {
+  "continue": 1,
+  "except": 4
+ },
+ "backend/ingest/fundamentals.py": {
+  "continue": 9,
+  "except": 1
+ },
+ "backend/ingest/funds/polygon.py": {
+  "except": 3
+ },
+ "backend/ingest/funds/source.py": {
+  "except": 5
+ },
+ "backend/ingest/http.py": {
+  "except": 2
+ },
+ "backend/ingest/instrument.py": {
+  "except": 1
+ },
+ "backend/ingest/massive_bars.py": {
+  "continue": 2,
+  "except": 7
+ },
+ "backend/ingest/massive_reference.py": {
+  "continue": 1,
+  "except": 6
+ },
+ "backend/ingest/polygon_splits.py": {
+  "except": 2
+ },
+ "backend/ingest/prices/eod_loader.py": {
+  "continue": 3
+ },
+ "backend/ingest/prices/gap_fill.py": {
+  "except": 1
+ },
+ "backend/ingest/prices/ingest_security.py": {
+  "continue": 3,
+  "except": 2
+ },
+ "backend/ingest/prices/resolve_symbol.py": {
+  "continue": 1,
+  "except": 1
+ },
+ "backend/ingest/prices/split_normalize.py": {
+  "continue": 19
+ },
+ "backend/ingest/sec_budget.py": {
+  "except": 3
+ },
+ "backend/ingest/shares.py": {
+  "except": 4
+ },
+ "backend/llm/blueprint.py": {
+  "continue": 11,
+  "except": 4
+ },
+ "backend/llm/chain_decomposition.py": {
+  "except": 1
+ },
+ "backend/llm/issues.py": {
+  "except": 2
+ },
+ "backend/llm/provenance.py": {
+  "except": 1
+ },
+ "backend/llm/providers/__init__.py": {
+  "except": 2
+ },
+ "backend/llm/providers/anthropic.py": {
+  "except": 5
+ },
+ "backend/llm/providers/openai_common.py": {
+  "except": 6
+ },
+ "backend/llm/providers/openai_compat.py": {
+  "continue": 1,
+  "except": 1
+ },
+ "backend/llm/providers/openai_responses.py": {
+  "continue": 1,
+  "except": 1
+ },
+ "backend/llm/purity_estimate.py": {
+  "except": 1
+ },
+ "backend/llm/qualify.py": {
+  "except": 3
+ },
+ "backend/notify/__init__.py": {
+  "continue": 1,
+  "except": 13
+ },
+ "backend/notify/flags.py": {
+  "except": 1
+ },
+ "backend/notify/logsafe.py": {
+  "except": 5
+ },
+ "backend/notify/page.py": {
+  "except": 6
+ },
+ "backend/pipeline/audit_identity.py": {
+  "continue": 2,
+  "except": 3
+ },
+ "backend/pipeline/audit_submissions.py": {
+  "continue": 2,
+  "except": 1
+ },
+ "backend/pipeline/backfill.py": {
+  "continue": 3,
+  "except": 4
+ },
+ "backend/pipeline/backfill_accepted.py": {
+  "continue": 6,
+  "except": 6
+ },
+ "backend/pipeline/backfill_aff10b5_1.py": {
+  "continue": 2
+ },
+ "backend/pipeline/backfill_fund_shares.py": {
+  "continue": 4,
+  "except": 2
+ },
+ "backend/pipeline/backfill_insider_holds.py": {
+  "continue": 3,
+  "except": 1
+ },
+ "backend/pipeline/backfill_log.py": {
+  "except": 1
+ },
+ "backend/pipeline/backfill_predecessor_filings.py": {
+  "except": 1
+ },
+ "backend/pipeline/backfill_splits.py": {
+  "continue": 5,
+  "except": 7
+ },
+ "backend/pipeline/backup.py": {
+  "continue": 4,
+  "except": 8
+ },
+ "backend/pipeline/backup_job.py": {
+  "except": 1
+ },
+ "backend/pipeline/bounded_pass.py": {
+  "continue": 1,
+  "except": 4
+ },
+ "backend/pipeline/business_corpus.py": {
+  "continue": 2,
+  "except": 3
+ },
+ "backend/pipeline/core.py": {
+  "continue": 1
+ },
+ "backend/pipeline/cron_run_log.py": {
+  "continue": 24,
+  "except": 14
+ },
+ "backend/pipeline/cron_steps.py": {
+  "continue": 2,
+  "except": 3
+ },
+ "backend/pipeline/daily.py": {
+  "continue": 10,
+  "except": 29
+ },
+ "backend/pipeline/daily_job.py": {
+  "except": 1
+ },
+ "backend/pipeline/data_flags.py": {
+  "continue": 23,
+  "except": 12
+ },
+ "backend/pipeline/detect_splits.py": {
+  "continue": 12,
+  "except": 4
+ },
+ "backend/pipeline/edgar_coverage.py": {
+  "continue": 1
+ },
+ "backend/pipeline/edition_run_log.py": {
+  "continue": 1,
+  "except": 2
+ },
+ "backend/pipeline/enrich_identity.py": {
+  "continue": 1
+ },
+ "backend/pipeline/extract_values.py": {
+  "continue": 2,
+  "except": 6
+ },
+ "backend/pipeline/extraction_run_log.py": {
+  "continue": 1,
+  "except": 2
+ },
+ "backend/pipeline/fetch_ahead.py": {
+  "continue": 1,
+  "except": 6
+ },
+ "backend/pipeline/fill_price_gaps.py": {
+  "continue": 3,
+  "except": 1
+ },
+ "backend/pipeline/fund_shares_ahead.py": {
+  "continue": 2,
+  "except": 4
+ },
+ "backend/pipeline/fundamentals_failures.py": {
+  "continue": 8,
+  "except": 4
+ },
+ "backend/pipeline/fundamentals_lag.py": {
+  "continue": 2,
+  "except": 4
+ },
+ "backend/pipeline/gardener.py": {
+  "continue": 5,
+  "except": 3
+ },
+ "backend/pipeline/ingest_benchmarks.py": {
+  "except": 2
+ },
+ "backend/pipeline/ingest_fundamentals.py": {
+  "continue": 8,
+  "except": 8
+ },
+ "backend/pipeline/ingest_skips.py": {
+  "continue": 2
+ },
+ "backend/pipeline/ingest_thesis.py": {
+  "continue": 5,
+  "except": 9
+ },
+ "backend/pipeline/insider_amendment_scan.py": {
+  "continue": 1,
+  "except": 2
+ },
+ "backend/pipeline/insider_hold_scan.py": {
+  "continue": 1,
+  "except": 1
+ },
+ "backend/pipeline/massive_evidence.py": {
+  "continue": 2,
+  "except": 3
+ },
+ "backend/pipeline/missing_closes.py": {
+  "continue": 14,
+  "except": 4
+ },
+ "backend/pipeline/night_coverage.py": {
+  "continue": 2
+ },
+ "backend/pipeline/nightly_extraction.py": {
+  "except": 1
+ },
+ "backend/pipeline/nightly_issues.py": {
+  "continue": 2,
+  "except": 6
+ },
+ "backend/pipeline/onboarding.py": {
+  "continue": 3,
+  "except": 8
+ },
+ "backend/pipeline/pass_timings.py": {
+  "continue": 1,
+  "except": 8
+ },
+ "backend/pipeline/populate_master.py": {
+  "continue": 1,
+  "except": 11
+ },
+ "backend/pipeline/predecessor_basis.py": {
+  "continue": 2,
+  "except": 2
+ },
+ "backend/pipeline/price_feed.py": {
+  "continue": 2
+ },
+ "backend/pipeline/push_policy.py": {
+  "continue": 2,
+  "except": 7
+ },
+ "backend/pipeline/reingest_fundamentals.py": {
+  "continue": 6,
+  "except": 3
+ },
+ "backend/pipeline/relink_amendments.py": {
+  "except": 1
+ },
+ "backend/pipeline/rename_probe.py": {
+  "continue": 14,
+  "except": 5
+ },
+ "backend/pipeline/repair_benchmark_bars.py": {
+  "continue": 4,
+  "except": 2
+ },
+ "backend/pipeline/repair_catalyst_dates.py": {
+  "except": 1
+ },
+ "backend/pipeline/repair_filing_dates.py": {
+  "continue": 11,
+  "except": 2
+ },
+ "backend/pipeline/repair_impossible_txn_dates.py": {
+  "continue": 1
+ },
+ "backend/pipeline/repair_insider_filer_text.py": {
+  "continue": 3
+ },
+ "backend/pipeline/repair_insider_ownership.py": {
+  "continue": 2
+ },
+ "backend/pipeline/repair_insider_trading_symbol.py": {
+  "continue": 2
+ },
+ "backend/pipeline/repair_shares_cover_dates.py": {
+  "continue": 5,
+  "except": 4
+ },
+ "backend/pipeline/repair_split_basis.py": {
+  "continue": 6,
+  "except": 3
+ },
+ "backend/pipeline/repoint_canonical.py": {
+  "continue": 2
+ },
+ "backend/pipeline/resolve_price_symbols.py": {
+  "continue": 1,
+  "except": 1
+ },
+ "backend/pipeline/run_lock.py": {
+  "except": 6
+ },
+ "backend/pipeline/seed.py": {
+  "continue": 4
+ },
+ "backend/pipeline/self_audit.py": {
+  "continue": 3,
+  "except": 2
+ },
+ "backend/pipeline/set_aside_fundamentals.py": {
+  "continue": 7,
+  "except": 1
+ },
+ "backend/pipeline/skip_list.py": {
+  "continue": 1,
+  "except": 1
+ },
+ "backend/pipeline/split_basis.py": {
+  "continue": 12,
+  "except": 2
+ },
+ "backend/pipeline/split_history.py": {
+  "continue": 1,
+  "except": 2
+ },
+ "backend/pipeline/split_jumps.py": {
+  "continue": 1,
+  "except": 1
+ },
+ "backend/pipeline/split_repair.py": {
+  "continue": 16
+ },
+ "backend/pipeline/split_unplaced.py": {
+  "continue": 1,
+  "except": 3
+ },
+ "backend/pipeline/successor_cik.py": {
+  "continue": 4,
+  "except": 6
+ },
+ "backend/pipeline/tape_crosscheck.py": {
+  "continue": 11,
+  "except": 11
+ },
+ "backend/pipeline/tape_health.py": {
+  "continue": 2
+ },
+ "backend/pipeline/term_mentions.py": {
+  "continue": 4,
+  "except": 7
+ },
+ "backend/pipeline/users.py": {
+  "except": 3
+ },
+ "backend/pipeline/v2_cutover.py": {
+  "continue": 1,
+  "except": 1
+ },
+ "backend/pipeline/v2_move.py": {
+  "except": 4
+ },
+ "backend/pipeline/v2_reset.py": {
+  "except": 11
+ },
+ "backend/pipeline/v2_verify.py": {
+  "continue": 6,
+  "except": 4
+ },
+ "backend/pipeline/vendor_share_check.py": {
+  "continue": 6,
+  "except": 3
+ },
+ "backend/pipeline/vendor_share_evidence.py": {
+  "except": 1
+ },
+ "backend/pipeline/vendor_share_filing_search.py": {
+  "continue": 1,
+  "except": 4
+ },
+ "backend/pipeline/verify_values.py": {
+  "except": 4
+ },
+ "backend/pipeline/walk_memo.py": {
+  "continue": 3
+ },
+ "backend/pipeline/warm_dashboards.py": {
+  "except": 8
+ },
+ "backend/platform_values/audit.py": {
+  "continue": 4,
+  "except": 9
+ },
+ "backend/platform_values/audit_artifact.py": {
+  "continue": 2,
+  "except": 6
+ },
+ "backend/platform_values/basis.py": {
+  "continue": 6
+ },
+ "backend/platform_values/cap_cache.py": {
+  "continue": 1
+ },
+ "backend/platform_values/extraction.py": {
+  "continue": 9,
+  "except": 3
+ },
+ "backend/platform_values/market_cap.py": {
+  "except": 1
+ },
+ "backend/platform_values/state.py": {
+  "continue": 5
+ },
+ "backend/platform_values/steward.py": {
+  "continue": 3,
+  "except": 1
+ },
+ "backend/platform_values/vendor_check.py": {
+  "except": 1
+ },
+ "backend/platform_values/vendor_evidence.py": {
+  "continue": 1
+ },
+ "backend/platform_values/verify.py": {
+  "continue": 5,
+  "except": 4
+ },
+ "backend/radar/fund_cards.py": {
+  "continue": 3
+ },
+ "backend/radar/fund_header.py": {
+  "continue": 4,
+  "except": 1
+ },
+ "backend/radar/fund_match.py": {
+  "continue": 3
+ },
+ "backend/radar/fund_stage.py": {
+  "continue": 1
+ },
+ "backend/radar/funds.py": {
+  "continue": 4
+ },
+ "backend/radar/ipos.py": {
+  "continue": 3
+ },
+ "backend/radar/lifecycle.py": {
+  "continue": 7,
+  "except": 2
+ },
+ "backend/radar/matcher.py": {
+  "continue": 3
+ },
+ "backend/radar/spac.py": {
+  "continue": 3,
+  "except": 2
+ },
+ "backend/replay/export.py": {
+  "continue": 2,
+  "except": 1
+ },
+ "backend/replay/metrics.py": {
+  "continue": 1
+ },
+ "backend/replay/pit.py": {
+  "continue": 2
+ },
+ "backend/repositories/candidate_repo.py": {
+  "continue": 1
+ },
+ "backend/repositories/insider_amendment_repo.py": {
+  "continue": 10,
+  "except": 1
+ },
+ "backend/repositories/playbook_repo.py": {
+  "continue": 2
+ },
+ "backend/repositories/split_repo.py": {
+  "continue": 2
+ },
+ "backend/repositories/term_repo.py": {
+  "continue": 3,
+  "except": 1
+ },
+ "backend/scoreboard/decisions.py": {
+  "continue": 2
+ },
+ "backend/scoreboard/diff.py": {
+  "continue": 2,
+  "except": 1
+ },
+ "backend/scoreboard/late.py": {
+  "continue": 1
+ },
+ "backend/scoreboard/overlays.py": {
+  "continue": 6
+ },
+ "backend/scoreboard/prices.py": {
+  "continue": 1
+ },
+ "backend/scoreboard/record.py": {
+  "continue": 5,
+  "except": 1
+ },
+ "backend/scripts/closure_probe.py": {
+  "except": 1
+ },
+ "backend/scripts/split_reader_replay.py": {
+  "continue": 3,
+  "except": 2
+ },
+ "backend/securities/benchmarks.py": {
+  "continue": 1
+ },
+ "backend/securities/business_type/__init__.py": {
+  "continue": 1,
+  "except": 1
+ },
+ "backend/securities/cik_lineage.py": {
+  "continue": 1
+ },
+ "backend/securities/coherence.py": {
+  "continue": 4
+ },
+ "backend/securities/figi.py": {
+  "continue": 1
+ },
+ "backend/securities/fund_tickers.py": {
+  "continue": 1
+ },
+ "backend/securities/master_refresh.py": {
+  "continue": 7
+ },
+ "backend/securities/price_symbol.py": {
+  "continue": 2
+ },
+ "backend/securities/sec_tickers.py": {
+  "continue": 1,
+  "except": 2
+ },
+ "backend/signals/activist_stake.py": {
+  "continue": 6
+ },
+ "backend/signals/breakdown.py": {
+  "continue": 3
+ },
+ "backend/signals/breakout_52w.py": {
+  "continue": 2
+ },
+ "backend/signals/catalyst_conviction.py": {
+  "continue": 1
+ },
+ "backend/signals/corporate_events.py": {
+  "continue": 2
+ },
+ "backend/signals/dilution_clock.py": {
+  "continue": 3
+ },
+ "backend/signals/display/insider_flow.py": {
+  "continue": 1
+ },
+ "backend/signals/display/relative_strength.py": {
+  "continue": 3
+ },
+ "backend/signals/display/sma.py": {
+  "continue": 1
+ },
+ "backend/signals/display/theme_breadth.py": {
+  "continue": 1
+ },
+ "backend/signals/horizons.py": {
+  "continue": 3
+ },
+ "backend/signals/insider_sell.py": {
+  "continue": 3
+ },
+ "backend/signals/laggard.py": {
+  "continue": 4
+ },
+ "backend/signals/revenue_acceleration.py": {
+  "continue": 5
+ },
+ "backend/signals/share_creep.py": {
+  "continue": 5
+ },
+ "backend/signals/split_hold.py": {
+  "continue": 2
+ },
+ "backend/signals/theme_conviction.py": {
+  "continue": 3
+ },
+ "backend/signals/volume_breakout.py": {
+  "continue": 1
+ },
+ "backend/skips/tally.py": {
+  "except": 1
+ },
+ "backend/workbench/blueprint.py": {
+  "continue": 6,
+  "except": 3
+ },
+ "backend/workbench/discovery_issues.py": {
+  "except": 3
+ },
+ "backend/workbench/discovery_v2.py": {
+  "continue": 8,
+  "except": 8
+ },
+ "backend/workbench/draft_run_log.py": {
+  "except": 1
+ },
+ "backend/workbench/enrichment.py": {
+  "continue": 1,
+  "except": 1
+ },
+ "backend/workbench/ingest_jobs.py": {
+  "except": 2
+ },
+ "backend/workbench/research_runner.py": {
+  "continue": 1,
+  "except": 1
+ },
+ "backend/workbench/run_loader.py": {
+  "continue": 1,
+  "except": 2
+ },
+ "backend/workbench/term_probe.py": {
+  "continue": 6,
+  "except": 1
+ }
+}
