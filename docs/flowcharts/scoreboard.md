@@ -1,6 +1,6 @@
 # Scoreboard and Track Record flowchart
 
-> **Code changed since last check** (verified 2026-12-18). Changed since then: `backend/replay/metrics.py`, `backend/scoreboard/assemble.py`. Re-check this chart against the code before trusting it (`docs/flowcharts/README.md`, "Re-verify a chart").
+> **Verified against code, 2026-12-22.** The 23 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How the platform scores itself, traced from the code: which edition a read serves, which rows of the `calls` log count, how the record is cut into arm episodes, how each is scored and flagged, which episodes enter the seven metrics behind the n >= 10 gate, how a user's decisions and overrides ride beside them, and how the Track Record slices the same episodes by market-cap tier. Read this companion beside the interactive chart, [scoreboard.html](./scoreboard.html); the owning docs are `docs/SCOREBOARD.md` and `docs/dashboards/track-record.md`.
 
