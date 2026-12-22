@@ -100,7 +100,7 @@ Quarterly portfolio holdings filed by registered investment companies per fund s
 | Knob | Owner | Passed by compose? |
 |---|---|---|
 | `ALPHADECK_SEC_COMPANY_TICKERS_MF_URL`, `ALPHADECK_SEC_BROWSE_EDGAR_URL`, `ALPHADECK_SEC_ARCHIVES_BASE`, `ALPHADECK_OPENFIGI_URL` | `backend/domain/settings.py` (`Settings`) | No |
-| `OPENFIGI_API_KEY` | `backend/domain/settings.py` (`Settings.openfigi_api_key`) | No |
+| `OPENFIGI_API_KEY` | `backend/domain/settings.py` (`Settings.openfigi_api_key`) | Yes (API) |
 | `ALPHADECK_USER_AGENT`, `ALPHADECK_SEC_GLOBAL_RATE_PER_SEC`, `ALPHADECK_MARKET_TZ` | `backend/domain/settings.py` (`Settings`) | Yes |
 | `ALPHADECK_EDGAR_RATE_PER_SEC`, `ALPHADECK_HTTP_TIMEOUT_S` | `backend/domain/settings.py` (`Settings`) | No |
 | `ALPHADECK_ALLOWANCE_CHAIN_DRAFT_PER_DAY`, `ALPHADECK_DRAFT_JOBS_MAX_RUNNING` | `backend/domain/settings.py` (`Settings`) | Yes |
@@ -116,7 +116,7 @@ Quarterly portfolio holdings filed by registered investment companies per fund s
 - `parse_nport_holdings` does not read share `balance`, `lei`, `assetCat`, or derivative sub-blocks, and does not filter out cash or derivative lines.
 - `dashboards/etfs.py` does not consume N-PORT filings (it computes approximate fund size from `pit.fund_shares * close` and flows from `etf_flow`), and `calls/` never reads N-PORT data.
 - Fund flow is not signed off as a call input: `etf_flow` is a display member, and reading the ETFs link as a theme-level signal is a rule not yet made (`domain/thesis.py`).
-- The Docker stacks run OpenFIGI keyless (compose does not pass `OPENFIGI_API_KEY`): 10 CUSIPs per request at 0.4 requests a second, so a first pull of a large ticker-less fund waits on OpenFIGI.
+- With no `OPENFIGI_API_KEY` set, OpenFIGI runs keyless: 10 CUSIPs per request at 0.4 requests a second, so a first pull of a large ticker-less fund waits on OpenFIGI.
 - Build Studio stores an unresolved holding's CUSIP and ISIN but its API (`EtfWeightOut`) does not serve them, so the Inbox cannot show them.
 - Net 3 takes no as-of: it always reads each fund's latest filing on file, so its evidence is today's holdings, not a point-in-time view.
 

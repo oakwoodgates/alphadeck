@@ -325,7 +325,7 @@ Defaults live in `domain/settings.py`. A Setting reaches a container only throug
 | Knob | Owner | Passed by compose? |
 |---|---|---|
 | `ALPHADECK_COOKIE_SECURE` | `cookie_secure` | yes (backend; the dev overlay sets false) |
-| `ALPHADECK_SESSION_IDLE_DAYS` | `session_idle_days` | no |
+| `ALPHADECK_SESSION_IDLE_DAYS` | `session_idle_days` | yes (backend) |
 | `ALPHADECK_SYSTEM_TOKEN` | `system_token` | yes (backend and cron) |
 | `ALPHADECK_LOGIN_MAX_FAILURES`, `_WINDOW_S`, `_LOCKOUT_S` | `login_*` | yes (backend) |
 | `ALPHADECK_PASSWORD_CHECK_CONCURRENCY`, `_WAIT_S` | `password_check_*` | yes (backend) |

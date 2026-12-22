@@ -335,7 +335,7 @@ and on a day that is not a market session: no pass is expected, so the detail po
 | `ALPHADECK_CRON_AT` (`cron_run_at`) | `domain/settings.py` | Yes |
 | `ALPHADECK_MARKET_TZ` (`market_tz`) | `domain/settings.py` | Yes |
 | `ALPHADECK_CRON_RUN_TIMEOUT_S` | `domain/settings.py` | Yes |
-| `ALPHADECK_CRON_STATEMENT_TIMEOUT_S` | `domain/settings.py` | No |
+| `ALPHADECK_CRON_STATEMENT_TIMEOUT_S` | `domain/settings.py` | Yes, and to the backend |
 | `ALPHADECK_INGEST_LOCK_WAIT_S`, `ALPHADECK_INGEST_LOCK_REQUEST_WAIT_S`, `ALPHADECK_REPAIR_LOCK_WAIT_S` | `domain/settings.py` | No |
 | `ALPHADECK_NIGHTLY_WALK_ONCE` (`nightly_walk_once`, default true; false is the kill switch) | `domain/settings.py` | Yes, and to the backend |
 | `ALPHADECK_NIGHTLY_FUNDAMENTALS_PREFETCH` (`nightly_fundamentals_prefetch`, default true; false is the kill switch) | `domain/settings.py` | Yes, and to the backend |

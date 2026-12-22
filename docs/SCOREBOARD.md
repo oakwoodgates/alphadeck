@@ -310,8 +310,8 @@ The edition switcher and the "what changed" drawer are in [EDITIONS](EDITIONS.md
 
 | Knob | Owner | Passed by compose? |
 |---|---|---|
-| `scoreboard_exclude_late` (`ALPHADECK_SCOREBOARD_EXCLUDE_LATE`) | `domain/settings.py` | no |
-| `scoreboard_default_edition` (see [EDITIONS](EDITIONS.md)) | `domain/settings.py` | no |
+| `scoreboard_exclude_late` (`ALPHADECK_SCOREBOARD_EXCLUDE_LATE`) | `domain/settings.py` | yes, backend and cron |
+| `scoreboard_default_edition` (see [EDITIONS](EDITIONS.md)) | `domain/settings.py` | yes, backend |
 
 ## Known limits
 

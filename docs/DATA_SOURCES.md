@@ -304,7 +304,8 @@ Read with `MASSIVE_API_KEY`; without it nothing is sent. The adapters use the ve
 | `MASSIVE_API_KEY` | `domain/settings.py` (`polygon_api_key`) | Yes |
 | `ALPHADECK_POLYGON_SPLITS_PATH` (`/v3/reference/splits` = fallback) | `domain/settings.py` | Yes |
 | `ALPHADECK_EDGAR_RATE_PER_SEC`, `ALPHADECK_USASPENDING_RATE_PER_SEC`, `ALPHADECK_HTTP_TIMEOUT_S` | `domain/settings.py` | No |
-| `ALPHADECK_PRICE_SETTLE_TIME`, `OPENFIGI_API_KEY`, vendor base URLs | `domain/settings.py` | No |
+| `OPENFIGI_API_KEY` | `domain/settings.py` | Yes, backend |
+| `ALPHADECK_PRICE_SETTLE_TIME`, vendor base URLs | `domain/settings.py` | No |
 
 ## Known limits
 

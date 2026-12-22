@@ -1239,6 +1239,8 @@ export type AdminLateOnlyNightOut = components["schemas"]["AdminLateOnlyNightOut
 // MISSING CLOSES (2026-10-23) — the night's quiet line + the loud still-missing closes; one company row each
 export type AdminMissingClosesOut = components["schemas"]["AdminMissingClosesOut"];
 export type AdminMissingCloseOut = components["schemas"]["AdminMissingCloseOut"];
+export type AdminTapeCrosscheckOut = components["schemas"]["AdminTapeCrosscheckOut"];
+export type AdminTapeCrosscheckRowOut = components["schemas"]["AdminTapeCrosscheckRowOut"];
 export type AdminArrivedCloseOut = components["schemas"]["AdminArrivedCloseOut"];
 // S28 — the company-list refresh's line and the conflicts it left unapplied
 export type AdminMasterRefreshOut = components["schemas"]["AdminMasterRefreshOut"];

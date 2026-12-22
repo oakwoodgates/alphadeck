@@ -75,7 +75,7 @@ window.FLOWCHART_DATA = {
     { label: "Scans", value: "13: split basis, call-offs, jumps, missing closes, tape cross-check, Massive.com reference, rename probe, auto-adopt, successor CIK, Form 4/A, held rows, self-audit, shell sweep" },
     { label: "Change data by themselves", value: "After the loop: auto-adopt (`price_symbol`) and the shell sweep (`security_master.sector`, SEC's SIC description); the rest only raise. Before the loop: the Form 4/A sweep's system rows" },
     { label: "Steward clicks", value: "Each appends a row with its own Undo or Revoke; Adopt, Set and Adopt CIK also change `security_master` in place" },
-    { label: "Shown on no Admin page", value: "The tape cross-check; Massive.com's word on plain and closed stopped tapes; a failed auto-adopt and several scan faults" }
+    { label: "Shown on no Admin page", value: "Massive.com's word on plain and closed stopped tapes; a failed auto-adopt and several scan faults" }
   ],
   stages: [
     { id: "S1", shortLabel: "1. Where it goes", label: "1. Where a finding goes: the artifact, the page, the Admin read", sub: "pipeline/daily.py · pipeline/cron_run_log.py · app/routers/admin.py", x: 56, y: 20, w: 1428, h: 172 },
@@ -481,7 +481,7 @@ window.FLOWCHART_DATA = {
       details: [
         "Also each open stale price row whose symbol traded tonight: a vendor gap, not a rename.",
         "Writes no bar; never paged, never a call input. Rides the artifact as `tape_crosscheck`, plus a quiet cron-log line and one `disagrees:` line; off, not served yet, uncached or failed is a status.",
-        "The status read returns it only inside an evaluated missing-closes block, so a missing-closes fault hides it from that read too."
+        "The status read returns it only inside an evaluated missing-closes block, so on a night the missing-close check faults, the read shows the older pass's block, its session named."
       ],
       invariants: ["#3 Deterministic triggers"],
       code: ["backend/pipeline/tape_crosscheck.py::run_tape_crosscheck", "backend/pipeline/tape_crosscheck.py::judge"]
@@ -489,24 +489,23 @@ window.FLOWCHART_DATA = {
     {
       id: "XC_ADMIN",
       stage: "S3",
-      kind: "skip",
+      kind: "ui",
       x: 440,
       y: 908,
       w: 300,
       h: 88,
-      kicker: "GAP · NO ADMIN BLOCK",
-      title: "On No Admin Page",
-      sub: "missing_closes.crosscheck · massive_traded",
-      summary: "The status read carries the block (`missing_closes.crosscheck`, and `massive_traded` on each stopped-tape row), but no Admin component draws either.",
+      kicker: "ADMIN · OVERVIEW · RECORD FRESHNESS",
+      title: "Counts, Then the List",
+      sub: "missing_closes.crosscheck",
+      summary: "Under the missing-close line: how many stored closes disagree, how many companies traded with no stored close, how many stopped tapes still trade. It opens to a table that sorts, and filters by finding.",
       details: [
-        "The findings live in the cron log, the artifact and the steward MCP status read only.",
-        "This breaks the operator's rule that every detected issue stays visible on an Admin page while it is true."
+        "Plain, never loud. A night with no finding, or a check that is off or not served yet, is one quiet line; the check's own fault is loud.",
+        "Each stopped tape that traded is one line naming the split after its last close, if any. The stopped-tape rows themselves do not draw `massive_traded`."
       ],
-      invariants: ["#6 Explainability"],
+      invariants: ["#6 Explainability", "#7 Inverse loudness", "WB#3 Honest loudness"],
       code: [
         "backend/app/routers/admin.py::_crosscheck_out",
-        "backend/app/routers/admin.py::_massive_traded",
-        "frontend/src/admin/Admin.tsx::StaleFeedBlock"
+        "frontend/src/admin/TapeCrossCheck.tsx::TapeCrossCheck"
       ]
     },
     {
@@ -520,7 +519,7 @@ window.FLOWCHART_DATA = {
       kicker: "NO CLICK",
       title: "Nothing to Decide",
       sub: "each pass replaces the block",
-      summary: "No decision exists. Each night's block replaces the last; a disagreement clears when a later pass's stored close agrees.",
+      summary: "No decision exists. Each pass judges its own session only and its block replaces the last, so a disagreement leaves the page with the next pass even if that session's stored close is still wrong.",
       details: [],
       invariants: [],
       code: []
@@ -1193,7 +1192,7 @@ window.FLOWCHART_DATA = {
       kicker: "GAP · ON NO ADMIN PAGE",
       title: "Detected, Not Shown",
       sub: "cron log and artifact only",
-      summary: "The tape cross-check's findings; Massive.com's word on plain and closed stopped tapes; a failed auto-adopt; faults of the call-off, jump, Form 4/A, held-row and reference reads.",
+      summary: "Massive.com's word on plain and closed stopped tapes; a failed auto-adopt; faults of the call-off, jump, Form 4/A, held-row and reference reads.",
       details: ["For the last group the live panels still show the items themselves; only the failed check is unseen."],
       invariants: ["#6 Explainability"],
       code: []
@@ -1223,7 +1222,7 @@ window.FLOWCHART_DATA = {
     { id: "e_MC_A", from: "MC_SCAN", to: "MC_ADMIN", pts: [[384, 824], [440, 824]] },
     { id: "e_MC_C", from: "MC_ADMIN", to: "MC_CLICK", pts: [[740, 824], [796, 824]] },
     { id: "e_MC_U", from: "MC_CLICK", to: "MC_USER", pts: [[1096, 824], [1152, 824]] },
-    { id: "e_XC_A", from: "XC_SCAN", to: "XC_ADMIN", label: "no block", labelPos: [412, 942], pts: [[384, 952], [440, 952]] },
+    { id: "e_XC_A", from: "XC_SCAN", to: "XC_ADMIN", pts: [[384, 952], [440, 952]] },
     { id: "e_XC_C", from: "XC_ADMIN", to: "XC_CLICK", pts: [[740, 952], [796, 952]] },
     { id: "e_XC_U", from: "XC_CLICK", to: "XC_USER", pts: [[1096, 952], [1152, 952]] },
     { id: "e_MR_A", from: "MR_SCAN", to: "MR_ADMIN", pts: [[384, 1080], [440, 1080]] },
@@ -1256,7 +1255,7 @@ window.FLOWCHART_DATA = {
     { id: "e_SW_U", from: "SW_CLICK", to: "SW_USER", pts: [[1096, 2258], [1152, 2258]] },
 
     { id: "e_SBUSER_FLAGS", from: "SB_USER", to: "FLAGS", dashed: true, label: "data flags", labelPos: [700, 2340], pts: [[1452, 346], [1500, 346], [1500, 2346], [234, 2346], [234, 2436]] },
-    { id: "e_XCUSER_NOPAGE", from: "XC_USER", to: "NOPAGE", dashed: true, label: "no Admin block", labelPos: [1400, 2372], pts: [[1452, 952], [1520, 952], [1520, 2362], [1302, 2362], [1302, 2436]] }
+    { id: "e_MRUSER_NOPAGE", from: "MR_USER", to: "NOPAGE", dashed: true, label: "plain stopped tapes", labelPos: [1400, 2372], pts: [[1452, 1080], [1520, 1080], [1520, 2362], [1302, 2362], [1302, 2436]] }
   ],
   scenarios: [
     {
@@ -1287,13 +1286,13 @@ window.FLOWCHART_DATA = {
       edges: ["e_ENTRY_RP", "e_RP_AA", "e_AA_A", "e_AA_C", "e_AA_U"]
     },
     {
-      id: "crosscheck_gap",
+      id: "crosscheck_disagree",
       name: "A Stored Close Disagrees with Massive.com",
-      tone: "drop",
-      dot: "red",
-      summary: "The tape cross-check finds a stored close more than the tolerance away from Massive.com's raw bar. It writes the `disagree` row into the artifact's `tape_crosscheck` block and one cron-log line. The status read carries it, but no Admin component draws it, nothing pages, and the user's card keeps the stored close. The steward can find it only in the cron log, the artifact or the steward MCP status read.",
-      steps: ["ENTRY", "MC_SCAN", "ART", "XC_SCAN", "XC_ADMIN", "XC_CLICK", "XC_USER", "NOPAGE"],
-      edges: ["e_ENTRY_MC", "e_ENTRY_ART", "e_XC_A", "e_XC_C", "e_XC_U", "e_XCUSER_NOPAGE"]
+      tone: "good",
+      dot: "blue",
+      summary: "The tape cross-check finds a stored close more than the tolerance away from Massive.com's raw bar. It writes the `disagree` row into the artifact's `tape_crosscheck` block and one cron-log line. Record freshness on the Overview counts it and lists the company with both closes and their ratio. Nothing pages, nothing asks for a click, and the user's card keeps the stored close. The next pass judges its own session and replaces the block.",
+      steps: ["ENTRY", "MC_SCAN", "ART", "XC_SCAN", "XC_ADMIN", "XC_CLICK", "XC_USER"],
+      edges: ["e_ENTRY_MC", "e_ENTRY_ART", "e_XC_A", "e_XC_C", "e_XC_U"]
     },
     {
       id: "audit_fail",
@@ -1310,7 +1309,7 @@ window.FLOWCHART_DATA = {
     { src: "Called-off check", raw: "the listed split, the filing, its label", col: "`split_detect.called_off`, `called_off_new`, `called_off_error`", note: "The Splits panel matches again on read; the error is shown nowhere.", node: "CO_SCAN" },
     { src: "Jump scan", raw: "the step, the bars after it", col: "No store: one cron-log line", note: "The Splits panel runs the same scan live.", node: "JU_SCAN" },
     { src: "Missing closes", raw: "per company: session, edge, reason, first seen, checks, loud, usually late, OTC", col: "`missing_closes` (missing, still missing, arrived, resolved)", note: "Carried to the next pass, which re-checks each entry.", node: "MC_SCAN" },
-    { src: "Tape cross-check", raw: "per company: kind, stored and vendor close; stale rows that traded", col: "`tape_crosscheck`", note: "No Admin component draws it.", node: "XC_SCAN" },
+    { src: "Tape cross-check", raw: "per company: kind, stored and vendor close; stale rows that traded", col: "`tape_crosscheck`", note: "Record freshness draws the newest judged pass's.", node: "XC_SCAN" },
     { src: "Massive.com reference", raw: "listed, active, type, delisted date, traded on", col: "`massive_ref` on each stale row", note: "Later passes carry the read.", node: "MR_SCAN" },
     { src: "Rename probe", raw: "candidates with overlap and ratio, the recommended symbol, class marks", col: "`rename_probe.rows`, `rename_probe.unpriced`", note: "A recommendation only.", node: "RP_SCAN" },
     { src: "Auto-adopt", raw: "from and to symbol, overlap, ratio", col: "`price_symbol_change`, `security_master.price_symbol`; `rename_probe.auto_adopted`", note: "One of the two database writes after the loop; the shell sweep is the other.", node: "AA_SCAN" },
@@ -1325,7 +1324,7 @@ window.FLOWCHART_DATA = {
     { stage: "Splits", name: "New call-off", cond: "A match absent from the previous checked pass", out: "One benign page; display only", dial: "split_calloff_warn, split_calloff_forms, split_calloff_after_days, split_calloff_ratio", node: "CO_SCAN" },
     { stage: "Splits", name: "Unlisted jump", cond: "Released by the hold, no listed split near, within the window, not dismissed", out: "Loud on Splits; never paged", dial: "WINDOW_DAYS (fixed)", node: "JU_SCAN" },
     { stage: "Closes", name: "Missing close loud", cond: "Still missing after a pass for a later session", out: "Loud on the Overview; never paged", dial: "None", node: "MC_SCAN" },
-    { stage: "Closes", name: "Cross-check disagree", cond: "Log ratio past the tolerance and a gap of more than a cent", out: "A `disagree` row; on no page", dial: "tape_crosscheck, tape_crosscheck_tolerance", node: "XC_SCAN" },
+    { stage: "Closes", name: "Cross-check disagree", cond: "Log ratio past the tolerance and a gap of more than a cent", out: "A `disagree` row on Record freshness; never paged", dial: "tape_crosscheck, tape_crosscheck_tolerance", node: "XC_SCAN" },
     { stage: "Identity", name: "Rename verified", cond: "Enough shared dates, median ratio near 1", out: "Recommended on Price feed repairs", dial: "VERIFY_MIN_OVERLAP, VERIFY_MAX_DEVIATION (fixed)", node: "RP_SCAN" },
     { stage: "Identity", name: "Auto-adopt", cond: "Pinned by the refresh, 20 or more shared bars at x1.000, no earlier auto-adopt row for the name", out: "Adopted, undoable, no page", dial: "AUTO_ADOPT_MIN_OVERLAP (fixed)", node: "AA_SCAN" },
     { stage: "Identity", name: "Owed link row", cond: "No link, no acknowledgment, not quiet by report age or own history", out: "Loud; a new one pages once", dial: "predecessor_link_relevance_days", node: "SC_SCAN" },
@@ -1374,7 +1373,7 @@ window.FLOWCHART_DATA = {
       ]
     },
     limits: [
-      "The tape cross-check's findings are on no Admin page: `GET /admin/status` carries `missing_closes.crosscheck` and each stopped-tape row's `massive_traded`, but no frontend component draws either. Only the cron log, the artifact and the steward MCP status read show them.",
+      "The tape cross-check judges one session a pass and re-checks no earlier one: a finding leaves Record freshness with the next pass, whether or not that session's stored close was corrected.",
       "Massive.com's reference (`massive_ref`) is drawn only on renamed and never-priced rows of Price feed repairs; a plain stopped tape on the Overview carries it on the API with no component to draw it, and a closed tape carries none.",
       "A failed auto-adopt (`rename_probe.auto_adopt_error`, or a per-name error) is in the artifact and the cron log only; the renamed row stays loud, so the name is still visible, but not the failure.",
       "Faults of the called-off check, the jump scan, the Form 4/A scan, the held-row scan and the Massive.com reference read reach the cron log (and some the artifact) only. Their items stay visible because those panels read live; the failed check is not.",
