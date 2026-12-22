@@ -92,7 +92,7 @@ describe("sortedSlices", () => {
     excess: stat(n, 0.1),
     vs_timing: stat(n, 0.1),
     vs_name: stat(n, 0.1),
-    insufficient_n: n < 5,
+    insufficient_n: n < 10,
   });
 
   it("orders by sample size, largest first — the rows that can carry weight are read first", () => {

@@ -143,6 +143,21 @@ def test_metrics_judge_only_matured_non_censored():
     assert arm_timing.summary["median"] == 0.07
 
 
+def test_nine_eligible_episodes_are_too_small_and_ten_are_not():
+    """The replayed section and the backtest ledger gate at the shared cutoff, and the banner says so."""
+
+    def read(n):
+        eps = [_episode(date(2026, 6, 2), dearm=None, exit_by=date(2026, 6, 20)) for _ in range(n)]
+        snap = _build([(e, _outcome(e, 0.05)) for e in eps], {_TID: []})
+        arm = next(m for m in snap.metrics if m.name == "arm_timing_forward_return")
+        assert snap.n_eligible == arm.n == n
+        assert snap.min_n == 10 and "gate n<10" in snap.banner
+        return arm.insufficient_n
+
+    assert read(9) is True
+    assert read(10) is False
+
+
 def test_window_overlap_is_loud_never_silent():
     snap = _build([], {_TID: []}, window_end=date(2026, 7, 15), record_began=date(2026, 7, 10))
     assert snap.window_overlaps_record is True

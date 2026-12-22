@@ -113,7 +113,7 @@ const RUN = {
     n_scoreable: 1,
     null_draws: 50,
     null_seed: "seed",
-    min_n: 5,
+    min_n: 10,
     banner: "POOLED ACROSS THESES — the unit is the ALGORITHM, never the thesis.",
     metrics: [
       {
@@ -171,7 +171,7 @@ const RUN = {
   ],
   ledger: {
     banner: "RUN LEDGER — this run's episodes, grouped by thesis. never the record. NOT a ranking.",
-    min_n: 5,
+    min_n: 10,
     n_theses: 1,
     n_episodes: 1,
     n_censored: 0,

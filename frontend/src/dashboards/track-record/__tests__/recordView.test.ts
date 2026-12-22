@@ -5,8 +5,6 @@ import {
   CAP_SOURCE_WORDS,
   DEFAULT_FILTERS,
   HORIZONS,
-  LIMITS,
-  MIN_N,
   NONE_KEY,
   POOLED,
   UNPINNED,
@@ -21,6 +19,7 @@ import {
   fmtRate,
   fmtRet,
   fmtUsd,
+  limits,
   liquidityWords,
   measureWords,
   observations,
@@ -41,6 +40,7 @@ import { EXCESS_12, SERVER, cap, entry, maturing, payload, row, span } from "./f
 // table (a response produced by the backend) is reproduced here from the rows alone.
 
 const obsOf = (values: number[], bench = 0.25): Obs[] => values.map((v) => ({ ret: v + bench, bench }));
+const MIN_N = SERVER.min_n; // the cutoff the backend serves; the page keeps none of its own
 const near = (a: number | null, b: number | null) =>
   a == null || b == null ? expect(a).toBe(b) : expect(a).toBeCloseTo(b, 12);
 
@@ -57,7 +57,7 @@ describe("quantile — linear interpolation between order statistics", () => {
 
 describe("cellStats — n, the median, the quartiles and how often it held", () => {
   it("states them on the twelve-value vector the backend pins", () => {
-    const c = cellStats(obsOf(EXCESS_12), "iwm");
+    const c = cellStats(obsOf(EXCESS_12), "iwm", MIN_N);
     expect(c.n).toBe(12);
     expect(c.tooSmall).toBe(false);
     expect(c.median).toBeCloseTo(0.025, 12); // the mean of the 6th and 7th values
@@ -72,14 +72,14 @@ describe("cellStats — n, the median, the quartiles and how often it held", () 
 
   it("calls a cell under ten episodes too small to read, and ten is readable", () => {
     expect(MIN_N).toBe(10);
-    const nine = cellStats(obsOf(EXCESS_12.slice(0, 9)), "iwm");
-    const ten = cellStats(obsOf(EXCESS_12.slice(0, 10)), "iwm");
+    const nine = cellStats(obsOf(EXCESS_12.slice(0, 9)), "iwm", MIN_N);
+    const ten = cellStats(obsOf(EXCESS_12.slice(0, 10)), "iwm", MIN_N);
     expect([nine.n, nine.tooSmall]).toEqual([9, true]);
     expect([ten.n, ten.tooSmall]).toEqual([10, false]);
   });
 
   it("leaves a cell with no episode blank, not too small and never zero", () => {
-    const c = cellStats([], "iwm");
+    const c = cellStats([], "iwm", MIN_N);
     expect(c).toMatchObject({ n: 0, held: 0, tooSmall: false, median: null, hitRate: null, q1: null, q3: null });
   });
 
@@ -91,6 +91,7 @@ describe("cellStats — n, the median, the quartiles and how often it held", () 
         { ret: 0.03, bench: null },
       ],
       "raw",
+      MIN_N,
     );
     expect([c.n, c.held]).toEqual([3, 2]);
     expect(c.median).toBeCloseTo(0.03, 12);
@@ -105,6 +106,7 @@ describe("cellStats — n, the median, the quartiles and how often it held", () 
         { ret: -0.01, bench: 0.0 },
       ],
       "spy",
+      MIN_N,
     );
     expect([c.n, c.noComparison, c.held]).toEqual([2, 1, 1]);
     expect(c.median).toBeCloseTo((0.06 + -0.01) / 2, 12);
@@ -115,24 +117,24 @@ describe("tableRows — the tiers in size order, unpinned, then pooled LAST", ()
   const rows = SERVER.rows;
 
   it("lists every tier (empty or not), then unpinned, then the pooled row last", () => {
-    const t = tableRows(rows, "tier", "arm_night", "iwm");
+    const t = tableRows(rows, "tier", "arm_night", "iwm", MIN_N);
     expect(t.map((r) => r.key)).toEqual(["nano", "micro", "small", "mid", "large", "unpinned", POOLED]);
     expect(t.at(-1)?.label).toBe("all tiers (pooled)");
     expect(t.find((r) => r.key === "nano")?.episodes).toBe(0);
-    const liq = tableRows(rows, "liquidity", "arm_night", "iwm");
+    const liq = tableRows(rows, "liquidity", "arm_night", "iwm", MIN_N);
     expect(liq.map((r) => r.key)).toEqual(["under_1m", "1m_10m", "10m_plus", "unpinned", POOLED]);
     expect(liq.at(-1)?.label).toBe("all liquidity bands (pooled)");
   });
 
   it("puts a left-out episode in no row, the pooled one included", () => {
-    const t = tableRows(rows, "tier", "arm_night", "iwm");
+    const t = tableRows(rows, "tier", "arm_night", "iwm", MIN_N);
     expect(rows).toHaveLength(20);
     expect(t.find((r) => r.key === POOLED)?.episodes).toBe(17);
     expect(t.find((r) => r.key === POOLED)?.members.every((r) => r.left_out == null)).toBe(true);
   });
 
   it("reproduces the server's own opening table (the next-session entry) from the rows alone, cell by cell", () => {
-    const t = tableRows(rows, "tier", "next_session", "iwm");
+    const t = tableRows(rows, "tier", "next_session", "iwm", MIN_N);
     expect(t.map((r) => r.key)).toEqual(SERVER.opening.map((r) => r.key));
     for (const srv of SERVER.opening) {
       const mine = t.find((r) => r.key === srv.key)!;
@@ -158,7 +160,7 @@ describe("tableRows — the tiers in size order, unpinned, then pooled LAST", ()
 
   it("reads the picked entry rule: the next-session entry has its own closes", () => {
     const small = (e: "arm_night" | "next_session") =>
-      tableRows(rows, "tier", e, "iwm").find((r) => r.key === "small")!.cells.h20;
+      tableRows(rows, "tier", e, "iwm", MIN_N).find((r) => r.key === "small")!.cells.h20;
     expect(small("arm_night").median).toBeCloseTo(0.025, 12);
     expect(small("next_session").median).toBeCloseTo(-0.025, 12); // every next-session return is 5 points lower
     expect(small("next_session").held).toBe(3); // 0.06, 0.08 and 0.12 stay above zero
@@ -166,7 +168,7 @@ describe("tableRows — the tiers in size order, unpinned, then pooled LAST", ()
   });
 
   it("reads the picked comparison", () => {
-    const small = (c: "iwm" | "spy" | "raw") => tableRows(rows, "tier", "arm_night", c).find((r) => r.key === "small")!.cells.h20;
+    const small = (c: "iwm" | "spy" | "raw") => tableRows(rows, "tier", "arm_night", c, MIN_N).find((r) => r.key === "small")!.cells.h20;
     expect(small("iwm").median).toBeCloseTo(0.025, 12);
     expect(small("spy").median).toBeCloseTo(0.175, 12); // the names' 0.275 minus SPY's 0.10
     expect(small("spy").held).toBe(12);
@@ -175,14 +177,14 @@ describe("tableRows — the tiers in size order, unpinned, then pooled LAST", ()
   });
 
   it("counts a path that ended or a horizon that has not arrived as no episode in the cell", () => {
-    const t = tableRows(rows, "tier", "arm_night", "iwm");
+    const t = tableRows(rows, "tier", "arm_night", "iwm", MIN_N);
     expect(t.find((r) => r.key === "mid")?.episodes).toBe(1);
     expect(t.find((r) => r.key === "mid")?.cells.h20.n).toBe(0); // its 20-session path ended
     expect(t.find((r) => r.key === "small")?.cells.h60.n).toBe(0); // nothing has reached 60 sessions
   });
 
   it("lists exactly the episodes a cell rests on", () => {
-    const small = tableRows(rows, "tier", "arm_night", "iwm").find((r) => r.key === "small")!;
+    const small = tableRows(rows, "tier", "arm_night", "iwm", MIN_N).find((r) => r.key === "small")!;
     expect(cellMembers(small.members, "arm_night", "h20", "iwm")).toHaveLength(12);
     expect(cellMembers(small.members, "arm_night", "h60", "iwm")).toHaveLength(0);
     const noBench = row({ arm_night: entry({ h20: span({ iwm: null }) }) });
@@ -303,8 +305,8 @@ describe("the words", () => {
 
   it("states the horizon, the comparison, n and how often it held in every readable cell's hover", () => {
     const h20 = HORIZONS.find((h) => h.key === "h20")!;
-    const c = cellStats(obsOf(EXCESS_12), "iwm");
-    const v = cellView(c, h20, "iwm", "arm_night", false);
+    const c = cellStats(obsOf(EXCESS_12), "iwm", MIN_N);
+    const v = cellView(c, h20, "iwm", "arm_night", false, MIN_N);
     expect(v.text).toBe("+2.5%");
     expect(v.sub).toBe("8/12");
     expect(v.tone).toBe("pos");
@@ -326,12 +328,12 @@ describe("the words", () => {
 
   it("prints only the n and 'too small to read' for a thin cell, and its numbers grayed when asked", () => {
     const h5 = HORIZONS[0];
-    const thin = cellStats(obsOf(EXCESS_12.slice(0, 4)), "iwm");
-    const hidden = cellView(thin, h5, "iwm", "arm_night", false);
+    const thin = cellStats(obsOf(EXCESS_12.slice(0, 4)), "iwm", MIN_N);
+    const hidden = cellView(thin, h5, "iwm", "arm_night", false, MIN_N);
     expect([hidden.text, hidden.sub, hidden.gray, hidden.tone]).toEqual(["n 4", "too small to read", true, ""]);
     expect(hidden.title).toContain("n = 4 is under 10: too small to read");
     expect(hidden.title).not.toContain("median +");
-    const shown = cellView(thin, h5, "iwm", "arm_night", true);
+    const shown = cellView(thin, h5, "iwm", "arm_night", true, MIN_N);
     expect(shown.gray).toBe(true);
     expect(shown.tone).toBe(""); // no sign tone on a number too thin to read
     expect(shown.text).toMatch(/^[+−]\d/);
@@ -340,7 +342,7 @@ describe("the words", () => {
   });
 
   it("says 'no matured episodes' for an empty cell and counts the spans a missing benchmark dropped", () => {
-    const v = cellView(cellStats([{ ret: 0.1, bench: null }], "iwm"), HORIZONS[2], "iwm", "arm_night", false);
+    const v = cellView(cellStats([{ ret: 0.1, bench: null }], "iwm", MIN_N), HORIZONS[2], "iwm", "arm_night", false, MIN_N);
     expect(v.text).toBe("—");
     expect(v.clickable).toBe(false);
     expect(v.title).toContain("no matured episodes");
@@ -348,8 +350,8 @@ describe("the words", () => {
   });
 
   it("names the raw reading in the hover under raw", () => {
-    const c = cellStats(obsOf(EXCESS_12), "raw");
-    const v = cellView(c, HORIZONS[4], "raw", "next_session", false);
+    const c = cellStats(obsOf(EXCESS_12), "raw", MIN_N);
+    const v = cellView(c, HORIZONS[4], "raw", "next_session", false, MIN_N);
     expect(v.title).toContain("raw return");
     expect(v.title).toContain("next-session close entry");
     expect(v.title).toContain("the span to each call's own exit_by");
@@ -471,10 +473,10 @@ describe("the words", () => {
   it("never says a result works, wins or deserves anything: only what happened, with the numbers", () => {
     const text = [
       ...workLines(SERVER, "arm_night", "iwm"),
-      ...LIMITS,
+      ...limits(MIN_N),
       ...SERVER.rows.flatMap((r) => HORIZONS.map((h) => spanView(r.arm_night?.spans[h.key], "iwm").title)),
-      ...tableRows(SERVER.rows, "tier", "arm_night", "iwm").flatMap((t) =>
-        HORIZONS.map((h) => cellView(t.cells[h.key], h, "iwm", "arm_night", true).title),
+      ...tableRows(SERVER.rows, "tier", "arm_night", "iwm", MIN_N).flatMap((t) =>
+        HORIZONS.map((h) => cellView(t.cells[h.key], h, "iwm", "arm_night", true, MIN_N).title),
       ),
     ].join("\n");
     expect(text).not.toMatch(/\bworks?\b|\bworked\b|outperform|underperform|\bbeat\b|\bwinn|\bgood\b|\bbad\b|\bbuy\b|\bsell\b|must/i);
@@ -496,7 +498,7 @@ describe("a stopped feed of an ended company — the same vectors, the stopped-f
 
   it("is counted: in the row's episodes and the pooled row, a measured horizon read, a path-ended one not", () => {
     const rows = [...EXCESS_12.map((v) => row({ arm_night: entry({ h20: span({ ret: v + 0.25, iwm: 0.25 }) }) })), ended()];
-    const table = tableRows(rows, "tier", "arm_night", "iwm");
+    const table = tableRows(rows, "tier", "arm_night", "iwm", MIN_N);
     const small = table.find((r) => r.key === "small")!;
     expect(small.episodes).toBe(13); // the ended name stays in the denominator
     expect(small.cells.h5.n).toBe(1); // its measured horizon is read

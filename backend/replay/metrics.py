@@ -8,17 +8,14 @@ from pydantic import BaseModel
 from domain.enums import State
 from replay.schema import CallSnapshot, Outcome
 from replay.scoring import RealizedPrices
+from scoreboard.cells import MIN_N
 
 # Aggregate the scored outcomes into the metric set — each TIED TO THE SYSTEM'S CLAIM (opinionated on
 # timing, deferential on thesis; preserve the edge = early narrative; patch the flaw = timing +
 # name-selection), NOT a generic hit-rate. Every metric carries its ``n`` + ``insufficient_n``: on the
 # seed only UNH is a long arc, so this produces the instrument + UNH as the worked example, NOT a
-# calibration claim (that is step 2, which sweeps cfg and runs against real history at scale).
-
-# Below this many observations a metric reports `insufficient_n=True` and its summary must not be read as
-# a claim. The replay and backtest default; a caller passes its own ``min_n`` (the Scoreboard passes the
-# Track Record's cutoff).
-MIN_N = 5
+# calibration claim (that is step 2, which sweeps cfg and runs against real history at scale). Under
+# ``MIN_N`` observations a metric is insufficient and its summary must not be read as a claim.
 
 
 class MetricResult(BaseModel):
@@ -48,13 +45,13 @@ def judged_outcomes(outcomes: list[Outcome]) -> list[Outcome]:
     return [o for o in scored_outcomes(outcomes) if o.close_reason != "managing"]
 
 
-def _result(name, claim, values, summary, *, min_n, detail=None, note="") -> MetricResult:
+def _result(name, claim, values, summary, *, detail=None, note="") -> MetricResult:
     n = len(values)
     return MetricResult(
         name=name,
         claim=claim,
         n=n,
-        insufficient_n=n < min_n,
+        insufficient_n=n < MIN_N,
         summary=summary,
         detail=detail or [],
         note=note,
@@ -72,7 +69,7 @@ def _stats(values: list[float]) -> dict[str, float | None]:
     }
 
 
-def _arm_timing(outcomes: list[Outcome], min_n: int) -> MetricResult:
+def _arm_timing(outcomes: list[Outcome]) -> MetricResult:
     ok = scored_outcomes(outcomes)
     rets = [o.forward_return for o in ok]
     return _result(
@@ -81,11 +78,10 @@ def _arm_timing(outcomes: list[Outcome], min_n: int) -> MetricResult:
         rets,
         _stats(rets),
         note="the distribution of arm_date->exit_by returns; pair with false_arm + withheld_arm.",
-        min_n=min_n,
     )
 
 
-def _early_vs_armed(outcomes: list[Outcome], min_n: int) -> MetricResult:
+def _early_vs_armed(outcomes: list[Outcome]) -> MetricResult:
     pairs = [
         (o.warm_return - o.forward_return)
         for o in scored_outcomes(outcomes)
@@ -97,11 +93,10 @@ def _early_vs_armed(outcomes: list[Outcome], min_n: int) -> MetricResult:
         pairs,
         _stats(pairs),
         note="warm_return - arm_return, to the same exit_by; large positive => the gate clips the early edge.",
-        min_n=min_n,
     )
 
 
-def _calibration(outcomes: list[Outcome], min_n: int) -> MetricResult:
+def _calibration(outcomes: list[Outcome]) -> MetricResult:
     ok = scored_outcomes(outcomes)
     buckets: dict[str, list[float]] = {}
     for o in ok:
@@ -114,7 +109,7 @@ def _calibration(outcomes: list[Outcome], min_n: int) -> MetricResult:
     # Calibration is a PER-BUCKET claim: it needs >= MIN_N in EACH of >= 2 graded buckets — a large TOTAL n
     # across tiny buckets (the seed: a couple core + a couple flip arms) still can't establish monotonicity.
     graded = {g: v for g, v in buckets.items() if g in ("core", "flip")}
-    insufficient = len(graded) < 2 or any(len(v) < min_n for v in graded.values())
+    insufficient = len(graded) < 2 or any(len(v) < MIN_N for v in graded.values())
     return MetricResult(
         name="grade_confidence_calibration",
         claim="timing-quality discrimination: do higher-grade arms track better realized outcomes (monotonic)?",
@@ -126,11 +121,11 @@ def _calibration(outcomes: list[Outcome], min_n: int) -> MetricResult:
             "monotonic": 1.0 if monotonic else 0.0,
         },
         detail=detail,
-        note=f"calibration needs >= {min_n} per grade bucket; at seed N read the per-bucket n, not the medians.",
+        note=f"calibration needs >= {MIN_N} per grade bucket; at seed N read the per-bucket n, not the medians.",
     )
 
 
-def _name_selection(outcomes: list[Outcome], min_n: int) -> MetricResult:
+def _name_selection(outcomes: list[Outcome]) -> MetricResult:
     ok = scored_outcomes(outcomes)
     by_thesis: dict[UUID, list[Outcome]] = {}
     for o in ok:
@@ -156,11 +151,10 @@ def _name_selection(outcomes: list[Outcome], min_n: int) -> MetricResult:
         {"median_lift": round(median(lifts), 4) if lifts else None},
         detail=cases,
         note="relative (isolates selection from theme beta); on the seed this is ~1 theme decision — a case, not a rate.",
-        min_n=min_n,
     )
 
 
-def _false_arm(outcomes: list[Outcome], min_n: int) -> MetricResult:
+def _false_arm(outcomes: list[Outcome]) -> MetricResult:
     judged = judged_outcomes(outcomes)
     rets = [o.forward_return for o in judged]
     adverse = sum(1 for r in rets if r <= 0)
@@ -174,7 +168,6 @@ def _false_arm(outcomes: list[Outcome], min_n: int) -> MetricResult:
             "rate": round(adverse / len(rets), 4) if rets else None,
         },
         note="report the raw count at small N; a percentage would imply precision the data can't support.",
-        min_n=min_n,
     )
 
 
@@ -182,7 +175,6 @@ def _withheld_arm(
     timeline: dict[UUID, list[CallSnapshot]] | None,
     realized: RealizedPrices | None,
     single_name_security: dict[UUID, UUID] | None,
-    min_n: int,
 ) -> MetricResult:
     """The gate's OTHER error: over WARMING-with-conviction (withheld) windows of single-name theses, the
     move the operator would have caught by entering at the warm — what the timing discipline cost or saved.
@@ -218,11 +210,10 @@ def _withheld_arm(
         _stats(runs),
         detail=detail,
         note="single-name theses only; positive => the withhold cost upside, negative => it dodged a drawdown.",
-        min_n=min_n,
     )
 
 
-def _exit_vs_rollover(outcomes: list[Outcome], min_n: int) -> MetricResult:
+def _exit_vs_rollover(outcomes: list[Outcome]) -> MetricResult:
     ok = [
         o
         for o in scored_outcomes(outcomes)
@@ -239,7 +230,6 @@ def _exit_vs_rollover(outcomes: list[Outcome], min_n: int) -> MetricResult:
             "median_return_given_up": round(median(given_up), 4) if given_up else None,
         },
         note="days from the realized peak to exit_by, and the return given up by holding to exit_by past it.",
-        min_n=min_n,
     )
 
 
@@ -267,20 +257,19 @@ def compute_metrics(
     timeline: dict[UUID, list[CallSnapshot]] | None = None,
     realized: RealizedPrices | None = None,
     single_name_security: dict[UUID, UUID] | None = None,
-    min_n: int = MIN_N,
 ) -> ReplayMetrics:
     """The seven claim-tied metrics over the scored outcomes (+ the snapshots for the withheld metric).
-    Every metric carries n + insufficient_n (n under ``min_n``); the banner states the
+    Every metric carries n + insufficient_n (n under ``MIN_N``); the banner states the
     instrument-not-claim posture."""
     n_theses = len({o.thesis_id for o in outcomes}) if outcomes else 0
     metrics = [
-        _arm_timing(outcomes, min_n),
-        _early_vs_armed(outcomes, min_n),
-        _calibration(outcomes, min_n),
-        _name_selection(outcomes, min_n),
-        _false_arm(outcomes, min_n),
-        _withheld_arm(timeline, realized, single_name_security, min_n),
-        _exit_vs_rollover(outcomes, min_n),
+        _arm_timing(outcomes),
+        _early_vs_armed(outcomes),
+        _calibration(outcomes),
+        _name_selection(outcomes),
+        _false_arm(outcomes),
+        _withheld_arm(timeline, realized, single_name_security),
+        _exit_vs_rollover(outcomes),
     ]
     return ReplayMetrics(
         n_episodes=len(outcomes),

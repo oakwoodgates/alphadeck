@@ -52872,7 +52872,7 @@
           "min_n": {
             "type": "integer",
             "title": "Min N",
-            "default": 5
+            "default": 10
           },
           "headline_excess": {
             "type": "string",

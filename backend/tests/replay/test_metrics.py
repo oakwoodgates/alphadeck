@@ -4,8 +4,9 @@ import uuid
 from datetime import date
 
 from domain.enums import Grade, State, Verdict
-from replay.metrics import MIN_N, compute_metrics
+from replay.metrics import compute_metrics
 from replay.schema import CallSnapshot, Outcome
+from scoreboard.cells import MIN_N
 
 _METRIC_NAMES = {
     "arm_timing_forward_return",
@@ -51,6 +52,22 @@ def test_seven_metrics_present_and_calibration_insufficient_at_small_n():
     assert {mr.name for mr in m.metrics} == _METRIC_NAMES
     cal = next(mr for mr in m.metrics if mr.name == "grade_confidence_calibration")
     assert cal.insufficient_n  # 2 core + 2 flip, each < MIN_N
+
+
+def test_nine_observations_are_too_small_and_ten_are_not():
+    """The shared cutoff at its boundary, on a pooled metric and on calibration's per-bucket rule."""
+
+    def flags(n):
+        outs = [_out(g, 0.10) for g in (Grade.CORE, Grade.FLIP) for _ in range(n)]
+        core = [o for o in outs if o.entry_grade is Grade.CORE]
+        pooled = {m.name: m for m in compute_metrics(core).metrics}["arm_timing_forward_return"]
+        cal = {m.name: m for m in compute_metrics(outs).metrics}["grade_confidence_calibration"]
+        assert pooled.n == n
+        return pooled.insufficient_n, cal.insufficient_n
+
+    assert MIN_N == 10
+    assert flags(9) == (True, True)
+    assert flags(10) == (False, False)
 
 
 def test_calibration_sufficient_only_when_each_bucket_meets_min_n():

@@ -981,7 +981,7 @@ describe("Group C — Cockpit, Board & Scoreboard fixes", () => {
               n_overrides: 1,
               n_voided: 0,
               metrics: [],
-              min_n: 5,
+              min_n: 10,
             },
             theses: [
               {

@@ -99,7 +99,7 @@ window.FLOWCHART_STAMPS = {
   },
   "product-map": {
     "state": "verified",
-    "date": "2026-12-19",
+    "date": "2026-12-22",
     "count": 40,
     "changed": []
   },
@@ -117,7 +117,7 @@ window.FLOWCHART_STAMPS = {
   },
   "scoreboard": {
     "state": "verified",
-    "date": "2026-12-18",
+    "date": "2026-12-22",
     "count": 23,
     "changed": []
   },
