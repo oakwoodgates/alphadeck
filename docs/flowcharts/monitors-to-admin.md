@@ -99,7 +99,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 | New call-off | A match absent from the previous checked pass | One benign page; display only | `CO_SCAN` |
 | Unlisted jump | Released by the hold, no listed split near, within the window, not dismissed | Loud on Splits; never paged | `JU_SCAN` |
 | Missing close loud | Still missing after a pass for a later session | Loud on the Overview; never paged | `MC_SCAN` |
-| Cross-check disagree | Log ratio past the tolerance and a gap of more than a cent | A `disagree` row on Record freshness; never paged | `XC_SCAN` |
+| Cross-check disagree | Log ratio past the tolerance and a gap of more than a cent | A `disagree` row on Record freshness until that night's stored close agrees; never paged | `XC_SCAN` |
 | Rename verified | Enough shared dates, median ratio near 1 | Recommended on Price feed repairs | `RP_SCAN` |
 | Auto-adopt | Pinned by the refresh, 20 or more shared bars at x1.000, no earlier auto-adopt row for the name | Adopted, undoable, no page | `AA_SCAN` |
 | Owed link row | No link, no acknowledgment, not quiet by report age or own history | Loud; a new one pages once | `SC_SCAN` |
@@ -153,7 +153,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 
 ## Known limits
 
-- The tape cross-check judges one session a pass and re-checks no earlier one: a finding leaves Record freshness with the next pass, whether or not that session's stored close was corrected.
+- The tape cross-check re-checks an earlier finding against the Massive.com close read on its own night: a close Massive.com revises later is not read again, no click closes a finding, and one on a company that left every basket stays listed.
 - Massive.com's reference (`massive_ref`) is drawn only on renamed and never-priced rows of Price feed repairs; a plain stopped tape on the Overview carries it on the API with no component to draw it, and a closed tape carries none.
 - A failed auto-adopt (`rename_probe.auto_adopt_error`, or a per-name error) is in the artifact and the cron log only; the renamed row stays loud, so the name is still visible, but not the failure.
 - Faults of the called-off check, the jump scan, the Form 4/A scan, the held-row scan and the Massive.com reference read reach the cron log (and some the artifact) only. Their items stay visible because those panels read live; the failed check is not.
@@ -165,7 +165,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 ## Acceptance questions
 
 1. Tonight's split-basis scan finds a new island on a basket name. What pages, where does the steward see it on Admin, what does a user see on the card, and what makes both go away?
-2. The tape cross-check finds a stored close that disagrees with Massive.com. Does anything page, and on which Admin page can the steward see it?
+2. The tape cross-check finds a stored close that disagrees with Massive.com. Does anything page, on which Admin page can the steward see it, and when does it leave?
 3. A renamed name the company-list refresh pinned verifies under the strict rule. What does the pass write, does it page, and how does the steward reverse it?
 4. A Form 4 row is held for an impossible transaction date. What does the user's card show until the steward acts, what can the steward click, and what does each click write?
 5. The self-audit's `splits_applied` check fails. How loud is it, where on Admin does it show, and when does it clear?

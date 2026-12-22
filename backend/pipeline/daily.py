@@ -1720,8 +1720,10 @@ def _run_daily_pass_locked(
     # W6-3a — THE TAPE CROSS-CHECK (`pipeline/tape_crosscheck.py`): the companies the missing-close check judged,
     # their newest stored close for tonight against Massive.com's raw bar (disagree / Massive.com traded what we
     # lack / no Massive.com trade), and each open stale price row whose symbol traded tonight (a vendor gap, not a
-    # rename). A MONITOR: no tape write, never a call input, never paged. AFTER `run_daily` (it reads tonight's
-    # stored closes) and BEFORE the artifact; its own read-only connection; fail-open (a fault rides `error`).
+    # rename). Then the earlier passes' findings in the artifacts, re-checked against the stored closes (no request):
+    # each stays until its close agrees. A MONITOR: no tape write, never a call input, never paged. AFTER `run_daily`
+    # (it reads tonight's stored closes) and BEFORE the artifact; its own read-only connections; fail-open (a fault
+    # rides `error` or `carried_error`).
     tape_crosscheck = timed("tape_crosscheck")(run_tape_crosscheck)(
         results=results,
         asof=asof,
@@ -1729,6 +1731,7 @@ def _run_daily_pass_locked(
         grouped=grouped,
         tenant_id=DATA_TENANT_ID,  # the price tape and the split list are DATA (domain.scopes)
         connect=_pass_connect,
+        payloads=lambda: runs,
         clock=perf_counter,
         tolerance=settings.tape_crosscheck_tolerance,
     )

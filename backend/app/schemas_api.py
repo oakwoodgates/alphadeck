@@ -3141,7 +3141,9 @@ class AdminTapeCrosscheckRowOut(BaseModel):
     (both have a bar for the session and they differ past the tolerance and by more than a cent; ``split_shaped`` =
     the ratio sits near a listed split's factor, ``split`` names it), ``vendor_gap`` (Massive.com traded it, we have
     no close), ``no_trade`` (we have a bar, Massive.com shows no trade: a placeholder on a halt, or a symbol it
-    writes differently) or ``unmapped`` (no symbol to look up). ``ours`` = our newest stored close, ``massive`` =
+    writes differently), ``unmapped`` (no symbol to look up) or, on an earlier night's finding only, ``stopped_tape``
+    (a stopped price tape that traded, still with no close for that session). ``session`` = the night it was found;
+    ``earlier`` = carried from an earlier pass and still true at this one. ``ours`` = our newest stored close, ``massive`` =
     Massive.com's raw close on our tape's scale, ``ratio`` = ours / massive, ``symbol`` = the Massive.com symbol
     read, ``otc`` = Massive.com's venue flag."""
 
@@ -3156,6 +3158,8 @@ class AdminTapeCrosscheckRowOut(BaseModel):
     split_shaped: bool = False
     split: str | None = None
     otc: bool = False
+    session: date | None = None
+    earlier: bool = False
 
 
 class AdminTapeCrosscheckOut(BaseModel):
@@ -3165,7 +3169,10 @@ class AdminTapeCrosscheckOut(BaseModel):
     not served the session yet, ``uncached``, ``failed``, ``not_run``) with its ``note``; ``error`` = the check
     itself failed. ``line`` is the backend-authored quiet line; ``disagree_line`` names the disagreements;
     ``stale_lines`` one line per open stale price row whose symbol traded on Massive.com that session ("a vendor
-    gap, not a rename"). The counts are per class; ``rows`` carry every named company with its ``kind``.
+    gap, not a rename"). The counts are per class, for this session; ``rows`` carry every named company with its
+    ``kind``. ``earlier`` counts the findings of earlier nights still open (in ``rows`` too, each until the stored
+    close for its session agrees with the Massive.com close read that night), ``earlier_line`` names them, and
+    ``earlier_error`` says they could not be re-checked on this pass.
     """
 
     session: date | None = None
@@ -3183,6 +3190,9 @@ class AdminTapeCrosscheckOut(BaseModel):
     line: str
     disagree_line: str | None = None
     stale_lines: list[str] = []
+    earlier: int = 0
+    earlier_line: str | None = None
+    earlier_error: str | None = None
     rows: list[AdminTapeCrosscheckRowOut] = []
 
 

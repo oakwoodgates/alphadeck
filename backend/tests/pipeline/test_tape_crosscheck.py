@@ -282,7 +282,7 @@ def _never():
     raise AssertionError("no connection may open")
 
 
-def _run(grouped, results=(), *, allow_live=True, connect=_never):
+def _run(grouped, results=(), *, allow_live=True, connect=_never, payloads=()):
     return tc.run_tape_crosscheck(
         results=list(results),
         asof=grouped.session,
@@ -290,6 +290,7 @@ def _run(grouped, results=(), *, allow_live=True, connect=_never):
         grouped=grouped,
         tenant_id=DEFAULT_TENANT_ID,
         connect=connect,
+        payloads=lambda: payloads,
         clock=lambda: 0.0,
         tolerance=TOL,
     )
@@ -443,6 +444,9 @@ ARTIFACT_KEYS = {
     "no_trade",
     "unmapped",
     "stale_traded",
+    "carried",
+    "carried_ok",
+    "carried_error",
     "duration_s",
 }
 
@@ -568,3 +572,180 @@ def test_run_tape_crosscheck_reads_the_NEWEST_stored_version_and_the_split_list_
     assert sndk_row.line.startswith(
         "SNDK: no close stored since 2026-11-19, but Massive.com shows it"
     )
+
+
+# --- (5) a finding stays open until its stored close agrees ---------------------------------------------------
+
+
+def _artifact(out: tc.TapeCrossCheck, session: date, *, hour: int = 3, **kw) -> dict:
+    at = datetime(session.year, session.month, session.day, hour, 30, tzinfo=timezone.utc)
+    at += timedelta(days=1)
+    kw.setdefault("allow_live", True)
+    return build_run_payload(
+        [], asof=session, started_at=at, finished_at=at, tape_crosscheck=out, **kw
+    )
+
+
+def _grouped(session: date, day: GroupedDay | None = None) -> tc.GroupedFetch:
+    return tc.GroupedFetch(session=session, status=tc.STATUS_ON, day=day or _day(session))
+
+
+def _off(session: date) -> tc.GroupedFetch:
+    return tc.GroupedFetch(session=session, status=tc.STATUS_OFF, note="no MASSIVE_API_KEY")
+
+
+def _open(out: tc.TapeCrossCheck) -> list[tuple]:
+    return [(f.ticker, f.kind, f.session) for f in out.carried]
+
+
+NIGHT = datetime(2026, 11, 21, 3, 30, tzinfo=timezone.utc)
+
+
+def test_a_DISAGREEMENT_survives_later_passes_and_leaves_once_the_stored_close_agrees(db):
+    mara = _security(db, "MARA")
+    _bar(db, mara, NOV20, "6.10", NIGHT)  # Massive.com 5.085
+    walked = [_thesis(NameResult("MARA", mara, 0, 1, tape_edge=NOV25))]
+    first = _run(_grouped(NOV20), walked, connect=connect)
+    assert _tickers(first.disagree) == ["MARA"] and first.carried == () and first.carried_ok
+    docs = [_artifact(first, NOV20)]
+
+    _bar(db, mara, NOV25, "5.42", NIGHT + timedelta(days=5))  # tonight's own close agrees
+    second = _run(_grouped(NOV25), walked, connect=connect, payloads=docs)
+    assert second.disagree == () and _open(second) == [("MARA", "disagree", NOV20)]
+    (f,) = second.carried
+    assert (f.ours, f.massive) == (6.10, 5.085)
+    assert tc.report_lines(second)[-1] == (
+        "Massive.com cross-check · 1 still open from earlier nights: MARA (2026-11-20)"
+    )
+    docs.insert(0, _artifact(second, NOV25))
+
+    # a pass with no grouped day re-checks too, from the artifacts alone
+    third = _run(_off(NOV26), walked, connect=connect, payloads=docs)
+    assert third.evaluated is False and _open(third) == [("MARA", "disagree", NOV20)]
+    docs.insert(0, _artifact(third, NOV26))
+
+    _bar(db, mara, NOV20, "5.09", NIGHT + timedelta(days=7))  # the restated close agrees
+    before = _count(db, "fact_price_eod")
+    fourth = _run(_off(date(2026, 11, 27)), walked, connect=connect, payloads=docs)
+    assert fourth.carried == () and fourth.carried_ok and tc.earlier_line(fourth) is None
+    assert _count(db, "fact_price_eod") == before
+    docs.insert(0, _artifact(fourth, date(2026, 11, 27)))
+    assert tc.open_findings(docs) == []  # the older artifacts never bring it back
+
+
+def test_a_RE_RUN_of_the_same_night_lists_a_finding_once_and_keeps_the_earlier_ones(db):
+    mara, sndk = _security(db, "MARA"), _security(db, "SNDK")
+    _bar(db, mara, NOV20, "6.10", NIGHT)
+    _bar(db, mara, NOV25, "9.99", NIGHT + timedelta(days=5))
+    walked = [_thesis(NameResult("MARA", mara, 0, 1, tape_edge=NOV25))]
+    docs = [_artifact(_run(_grouped(NOV20), walked, connect=connect), NOV20)]
+    once = _run(_grouped(NOV25), walked, connect=connect, payloads=docs)
+    docs.insert(0, _artifact(once, NOV25))
+    again = _run(_grouped(NOV25), walked, connect=connect, payloads=docs)
+    assert _tickers(again.disagree) == ["MARA"]
+    assert _open(again) == _open(once) == [("MARA", "disagree", NOV20)]
+    docs.insert(0, _artifact(again, NOV25, hour=5))
+    # a re-run that does not judge the company keeps its finding for that night
+    partial = _run(
+        _grouped(NOV25),
+        [_thesis(NameResult("SNDK", sndk, 0, 1, tape_edge=NOV25))],
+        connect=connect,
+        payloads=docs,
+    )
+    assert _open(partial) == [("MARA", "disagree", NOV20), ("MARA", "disagree", NOV25)]
+
+
+def test_a_VENDOR_GAP_leaves_when_its_close_arrives_right_and_stays_when_it_arrives_wrong(db):
+    mara, sndk = _security(db, "MARA"), _security(db, "SNDK")
+    walked = [
+        _thesis(
+            NameResult("MARA", mara, 0, 0, tape_edge=NOV19),
+            NameResult("SNDK", sndk, 0, 0, tape_edge=NOV19),
+        )
+    ]
+    first = _run(_grouped(NOV20), walked, connect=connect)
+    assert _tickers(first.vendor_gap) == ["MARA", "SNDK"]
+    _bar(db, mara, NOV20, "5.09", NIGHT)
+    _bar(db, sndk, NOV20, "633.92", NIGHT)
+    later = _run(_off(NOV25), connect=connect, payloads=[_artifact(first, NOV20)])
+    assert _open(later) == [("SNDK", "disagree", NOV20)]
+    assert later.carried[0].ratio == pytest.approx(8.0)
+
+
+def test_a_STOPPED_TAPE_is_one_finding_under_its_first_night_until_that_close_is_stored(db):
+    sndk = _security(db, "SNDK")
+    _bar(db, sndk, NOV19, "94.395", NIGHT)
+    stopped = [
+        _thesis(
+            NameResult("SNDK", sndk, 0, 0, tape_edge=NOV19),
+            stale=(StaleTape("SNDK", sndk, NOV19),),
+        )
+    ]
+    first = _run(_grouped(NOV20), stopped, connect=connect)
+    docs = [_artifact(first, NOV20)]
+    second = _run(_grouped(NOV25), stopped, connect=connect, payloads=docs)
+    assert _open(second) == [("SNDK", "stopped_tape", NOV20)]
+    assert tc.earlier_line(second) is None  # tonight's own line names it, with the first night
+    assert second.stale_traded[0].line.endswith("; first found 2026-11-20")
+    docs.insert(0, _artifact(second, NOV25))
+    # it did not trade tonight: the finding still shows
+    quiet = _run(_off(NOV26), stopped, connect=connect, payloads=docs)
+    assert len(tc.earlier_rows(quiet)) == 1
+    # the tape resumed past the night without filling it, then filled it
+    _bar(db, sndk, NOV25, "73.61", NIGHT + timedelta(days=6))
+    resumed = _run(_off(NOV26), connect=connect, payloads=docs)
+    assert _open(resumed) == [("SNDK", "vendor_gap", NOV20)]
+    _bar(db, sndk, NOV20, "79.24", NIGHT + timedelta(days=6))
+    assert _run(_off(NOV26), connect=connect, payloads=docs).carried == ()
+
+
+def test_the_recheck_reads_the_as_traded_close_on_the_lists_scale_of_the_pass():
+    """A split after the finding re-scales the stored bar; the carried as-traded close follows it."""
+    sndk = Co("SNDK")
+    first = _judge(NOV19, [sndk], stored={sndk: "800"})  # Massive.com 755.16, both pre-split
+    findings = tc.open_findings([_artifact(first, NOV19)])
+
+    def again(close: str, found):
+        return tc.recheck(
+            found,
+            asof=NOV25,
+            stored={(sndk.sid, NOV19): Decimal(close)},
+            edges={},
+            listed={sndk.sid: [SNDK_8_FOR_1]},
+            tolerance=TOL,
+        )
+
+    (still,) = again("100", findings)
+    assert (still.massive, still.raw) == (pytest.approx(94.395), 755.16)
+    assert [f.raw for f in again("100", [still])] == [755.16]  # never scaled twice
+    assert again("94.395", [still]) == ()
+
+
+def test_a_FAILED_recheck_keeps_the_findings_and_says_so():
+    mara = Co("MARA")
+    docs = [_artifact(_judge(NOV20, [mara], stored={mara: "6.10"}), NOV20)]
+
+    def _boom():
+        raise RuntimeError("db down")
+
+    out = _run(_off(NOV25), connect=_boom, payloads=docs)
+    assert _open(out) == [("MARA", "disagree", NOV20)] and out.carried_ok
+    assert out.carried_error == "RuntimeError: db down"
+    assert "were not re-checked — RuntimeError: db down" in tc.report_lines(out)[-1]
+
+
+def test_a_history_that_could_not_be_read_is_not_a_baseline_and_a_no_live_pass_is_skipped():
+    mara = Co("MARA")
+    found = _artifact(_judge(NOV20, [mara], stored={mara: "6.10"}), NOV20)
+    unread = _artifact(tc.TapeCrossCheck(session=NOV25, carried_error="OSError"), NOV25)
+    cached = _artifact(tc.TapeCrossCheck(carried_ok=True), NOV25, allow_live=False)
+    started = {**_artifact(tc.TapeCrossCheck(carried_ok=True), NOV26), "status": "running"}
+    got = tc.open_findings([started, cached, unread, found])
+    assert [(f.ticker, f.session) for f in got] == [("MARA", NOV20)]
+
+
+def test_rows_that_could_not_be_compared_are_never_carried():
+    gns, nosym = Co("GNS"), Co(None)
+    out = _judge(NOV18, [gns, nosym], stored={gns: "0.101", nosym: "1"})
+    assert out.no_trade and out.unmapped
+    assert tc.open_findings([_artifact(out, NOV18)]) == []

@@ -407,7 +407,8 @@ def build_run_payload(
         # ``evaluated``, ``status`` / ``note`` (the Massive.com grouped read: on / off / not_served / uncached /
         # failed / not_run), ``error``, ``session``, ``massive_status``, ``judged``, ``compared``, the
         # ``disagree`` / ``vendor_gap`` / ``no_trade`` / ``unmapped`` rows and ``stale_traded`` (open stale rows
-        # Massive.com shows traded tonight). ``None`` writes the not-run block.
+        # Massive.com shows traded tonight), and ``carried``, the earlier passes' findings still open (the next
+        # pass's baseline when ``carried_ok``; ``carried_error``). ``None`` writes the not-run block.
         **(tape_crosscheck or TapeCrossCheck()).payload(),
         # EDGAR network pulls this run ATTEMPTED (a pull that then failed counts too) — "times we reached out".
         "edgar_fetches": edgar_fetches,

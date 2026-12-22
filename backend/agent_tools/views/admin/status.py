@@ -132,6 +132,9 @@ CROSSCHECK_KEYS = (
     "line",
     "disagree_line",
     "stale_lines",
+    "earlier",
+    "earlier_line",
+    "earlier_error",
 )
 
 
@@ -277,7 +280,7 @@ def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
         lines["master_refresh"].update(_conflict_counts(payload["master_refresh"]))
     cc = _crosscheck(payload.get("missing_closes"))
     if cc is not None:
-        out = _pick(cc, ("line", "disagree_line"))
+        out = _pick(cc, ("line", "disagree_line", "earlier_line", "earlier_error"))
         head(out, "stale_lines", cc.get("stale_lines"), STALE_LINES_SHOWN)
         lines["tape_crosscheck"] = out
     reply["lines"] = lines

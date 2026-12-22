@@ -3796,6 +3796,7 @@ def test_pass_FETCHES_the_grouped_day_ONCE_before_the_loop_and_the_crosscheck_ri
     )
     assert seen_check["grouped"] is grouped and seen_check["tolerance"] == 0.02
     assert seen_check["tenant_id"] == DEFAULT_TENANT_ID and seen_check["allow_live"] is True
+    assert isinstance(seen_check["payloads"](), daily.RunLogs)  # the earlier findings' source
     assert out.tape_crosscheck is judged and seen_log["tape_crosscheck"] is judged
     assert (
         out.payload_kwargs()["tape_crosscheck"] is judged
