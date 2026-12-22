@@ -121,7 +121,7 @@ def test_a_failed_batch_keeps_the_answers_before_it_and_counts_the_rest(
     cusips = ["67066G104", *(f"{i:09d}" for i in range(24))]
     with pytest.raises(figi.CusipLookupIncomplete) as err:
         figi.map_cusip(cusips, cache_dir=tmp_path, allow_live=True)
-    assert (err.value.mapped, err.value.unanswered) == ({"67066G104": "NVDA"}, 15)
+    assert (err.value.mapped, len(err.value.unanswered)) == ({"67066G104": "NVDA"}, 15)
     assert len(list(tmp_path.glob("cusip-*.json"))) == 10  # the answered batch is saved
     figi_post.clear()
     monkeypatch.setattr("httpx.post", answer)
@@ -139,7 +139,10 @@ def test_a_short_answer_fails_its_batch_never_drops_an_id(tmp_path, figi_post, m
     monkeypatch.setattr("httpx.post", lambda *a, **k: _Short())
     with pytest.raises(figi.CusipLookupIncomplete) as err:
         figi.map_cusip(["67066G104", "874039100"], cache_dir=tmp_path, allow_live=True)
-    assert err.value.unanswered == 2 and list(tmp_path.glob("cusip-*.json")) == []
+    assert (
+        err.value.unanswered == {"67066G104", "874039100"}
+        and list(tmp_path.glob("cusip-*.json")) == []
+    )
 
 
 def test_input_is_deduped_normalized_and_blank_safe(tmp_path, figi_post):

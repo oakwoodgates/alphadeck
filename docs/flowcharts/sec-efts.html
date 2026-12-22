@@ -13,7 +13,7 @@
 window.FLOWCHART_DATA = {
   verified: {
     date: "2026-12-22",
-    fingerprint: "4a441142bb46a619",
+    fingerprint: "e4076001c6c5641b",
     files: {
       "backend/agent_tools/views/admin/shared_facts.py": "facb97c60c2b",
       "backend/app/routers/admin_issues.py": "8e07317d5d6d",
@@ -29,7 +29,7 @@ window.FLOWCHART_DATA = {
       "backend/db/public_clock.py": "22085a0e1daf",
       "backend/ingest/edgar/client.py": "295e18489286",
       "backend/ingest/edgar/dailyindex.py": "5c0c7a3afb7a",
-      "backend/ingest/edgar/fulltext.py": "5dd16434c9b5",
+      "backend/ingest/edgar/fulltext.py": "e19616aff175",
       "backend/ingest/http.py": "ff2b8ff9f963",
       "backend/ingest/sec_budget.py": "8ee5d084cde8",
       "backend/pipeline/cron_steps.py": "9d5eb537739b",
@@ -48,7 +48,7 @@ window.FLOWCHART_DATA = {
       "backend/tests/replay/test_display_only_tables.py": "1b7cd5958148",
       "backend/workbench/blueprint.py": "4dfc7fcfa2bf",
       "backend/workbench/discovery_issues.py": "05b19e9d5544",
-      "backend/workbench/discovery_v2.py": "2eab415f8551",
+      "backend/workbench/discovery_v2.py": "f07e7b5b0d60",
       "backend/workbench/term_probe.py": "d29a9528c59b",
     }
   },
@@ -177,7 +177,7 @@ window.FLOWCHART_DATA = {
         "If a cached copy fails validation while `allow_live=True`, `EdgarClient.get_text` catches `InvalidBody` and refetches live through `BUDGET`. Only validated live 2xx bodies increment `live_completed` / `thread_completed()` and persist via `write_atomic(path, text)`."
       ],
       invariants: ["#9 Recall is sacred"],
-      code: ["backend/ingest/edgar/client.py::_error_reply", "backend/ingest/edgar/client.py::_check_body", "backend/ingest/edgar/fulltext.py::_check_efts_page", "backend/ingest/edgar/fulltext.py::EftsErrorBody", "backend/ingest/edgar/fulltext.py::EftsHollowPage"]
+      code: ["backend/ingest/edgar/client.py::_error_reply", "backend/ingest/edgar/client.py::_check_body", "backend/ingest/edgar/fulltext.py::_check_efts_page", "backend/ingest/edgar/fulltext.py::EftsErrorBody"]
     },
     {
       id: "FAIL_PATH", stage: "S2", kind: "skip", x: 1180, y: 472, w: 350, h: 86,
@@ -185,7 +185,7 @@ window.FLOWCHART_DATA = {
       summary: "A failed EFTS fetch or error body NEVER masquerades as zero hits across any of the four consumers.",
       details: [
         "Term Probe (`term_probe.py`): fail-open per term; records `error` string on `TermProbeResult` without failing sibling terms.",
-        "Discovery (`fulltext.discover`, `workbench/discovery_issues.py`): skips failed page during Phases A/B, gives failed pages ONE retry pass (plus owed deep pages of recovered page-0s), raises `DiscoveryDegraded` if `still_failed / attempted > discovery_degraded_ratio`, and surfaces within-tolerance gaps in `coverage.failed_terms`. A page that states more hits than its offset and lists none (`EftsHollowPage`) is reported failed too, never as zero hits, but is not retried and does not count toward the ratio. Any completed/failed discovery run with a gap (failed pages, capped terms, truncated/failed/busy tail sweep, unreadable sweep lines, failed/cut-off LLM batch, or `DiscoveryDegraded`) enqueues one privacy-preserving `ops_issue` row (`area='discovery'`, integers/fixed words/user ID only — never card names, IDs, terms, tickers, or model output, invariant #12) shown on Admin Issues (`GET /admin/issues`); clean runs report nothing.",
+        "Discovery (`fulltext.discover`, `workbench/discovery_issues.py`): skips failed page during Phases A/B, gives failed pages ONE retry pass (plus owed deep pages of recovered page-0s), raises `DiscoveryDegraded` if `still_failed / attempted > discovery_degraded_ratio`, and surfaces within-tolerance gaps in `coverage.failed_terms`. A page that states more hits than its offset and lists none is a failed page like any other, never zero hits: retried once, then named and counted toward the ratio. Any completed/failed discovery run with a gap (failed pages, capped terms, truncated/failed/busy tail sweep, unreadable sweep lines, failed/cut-off LLM batch, or `DiscoveryDegraded`) enqueues one privacy-preserving `ops_issue` row (`area='discovery'`, integers/fixed words/user ID only — never card names, IDs, terms, tickers, or model output, invariant #12) shown on Admin Issues (`GET /admin/issues`); clean runs report nothing.",
         "Term Mentions (`term_mentions.py`): leaves failed month unstored (or keeps older version) and defers all later planned months across an unstored gap so `new_filers` is never computed over a hole.",
         "Vendor Search (`vendor_share_filing_search.py`): stores NO row on failure (retried next run; never `not_found`) and stops the unit after `MAX_FAILURES_IN_A_ROW` consecutive failures."
       ],

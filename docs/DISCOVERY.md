@@ -64,8 +64,8 @@ cannot enumerate the universe fails.
   with the counts; below it, the gap rides the report's coverage.
 - An error body is a failed page, never an empty one. EFTS sometimes answers success with an error body; every page
   is validated and a bad one raises `EftsErrorBody`, takes the retry, and lands in `failed_terms` if still bad.
-  A page that states more hits than its offset and lists none (`EftsHollowPage`) is a failed page too: its term is in
-  `failed_terms` and the coverage is short, but it is not retried and does not count toward the degraded ratio.
+  A page that states more hits than its offset and lists none is a failed page like any other: retried once, then named
+  in `failed_terms` and counted toward the degraded ratio.
   `empty_terms` means a valid page 0 with zero hits, and the client never caches a bad body
   (`tests/ingest/test_fulltext.py::test_an_error_body_on_page0_is_RETRIED_and_recovered_never_reported_empty`).
 

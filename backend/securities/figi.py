@@ -25,12 +25,12 @@ _CUSIP_RE = re.compile(r"^[A-Z0-9]{1,20}$")
 
 class CusipLookupIncomplete(RuntimeError):
     """OpenFIGI failed before every CUSIP was answered. ``mapped`` holds the tickers that were (cached ids
-    included), ``unanswered`` how many ids were not; each answer is already cached, so a later call asks only
+    included), ``unanswered`` the ids that were not; each answer is already cached, so a later call asks only
     for the rest."""
 
-    def __init__(self, mapped: dict[str, str], unanswered: int) -> None:
+    def __init__(self, mapped: dict[str, str], unanswered: frozenset[str]) -> None:
         self.mapped, self.unanswered = mapped, unanswered
-        super().__init__(f"OpenFIGI left {unanswered} CUSIP(s) unanswered")
+        super().__init__(f"OpenFIGI left {len(unanswered)} CUSIP(s) unanswered")
 
 
 def map_ticker(
@@ -102,7 +102,7 @@ def map_cusip(
             if ticker:
                 result[cu] = ticker
         if fault is not None:
-            raise CusipLookupIncomplete(result, len(misses) - len(fetched)) from fault
+            raise CusipLookupIncomplete(result, frozenset(misses) - fetched.keys()) from fault
     return result
 
 

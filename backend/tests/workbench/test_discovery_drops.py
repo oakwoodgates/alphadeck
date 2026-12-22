@@ -412,7 +412,7 @@ def test_the_etf_net_reports_unread_funds_and_keeps_every_funds_weight(monkeypat
     )
 
     def map_cusip(cusips, allow_live=False):
-        raise CusipLookupIncomplete({}, len(cusips))
+        raise CusipLookupIncomplete({}, frozenset(cusips))
 
     monkeypatch.setattr(discovery_v2.figi, "map_cusip", map_cusip)
 
@@ -437,8 +437,8 @@ def test_the_etf_net_reports_unread_funds_and_keeps_every_funds_weight(monkeypat
     assert report.etf_nameless_count == 1
     # a failed ticker lookup is on the report, and its holdings stay as unresolved rows (above)
     assert report.etf_lookup_failed == [
-        "GOOD1: the ticker lookup failed for 1 holdings",
-        "GOOD2: the ticker lookup failed for 1 holdings",
+        "GOOD1: the ticker lookup failed for 1 holding",
+        "GOOD2: the ticker lookup failed for 1 holding",
     ]
     assert report.etf_unread == [
         "NOSER: no fund series found for the ticker",
@@ -446,6 +446,74 @@ def test_the_etf_net_reports_unread_funds_and_keeps_every_funds_weight(monkeypat
         "an attached ETF: not in the company master",
         "BROKE: the holdings could not be read",
     ]
+
+
+def test_a_lookup_that_fails_partway_binds_the_holdings_it_answered(monkeypatch):
+    """The answered holding is a matched company in the same run; the unanswered ones stay unresolved, and
+    the report counts the holdings (one CUSIP held on two lines is two)."""
+    etf, sid = uuid4(), uuid4()
+
+    def holding(name: str, cusip: str) -> nport.Holding:
+        return nport.Holding(
+            name=name, cusip=cusip, isin=None, ticker=None, val_usd=None, pct_val=1.0
+        )
+
+    holdings = [
+        holding("Answered Widgets", "AAA111111"),
+        holding("Unanswered Widgets", "bbb222222"),
+        holding("Unanswered Widgets", "bbb222222"),
+    ]
+    sec = Security(id=etf, tenant_id=DATA_TENANT_ID, ticker="ZZQE", name="Widget Fund")
+    monkeypatch.setattr(discovery_v2.master, "get_many", lambda *a, **kw: {etf: sec})
+    monkeypatch.setattr(
+        discovery_v2.master,
+        "ids_for_tickers",
+        lambda conn, tickers, tenant_id=DATA_TENANT_ID: {t: sid for t in tickers if t == "AWGT"},
+    )
+    monkeypatch.setattr(
+        discovery_v2.fund_tickers,
+        "resolve",
+        lambda ticker, *, allow_live=False: FundIdentity(
+            trust_cik="0000005000", series_id="S1", class_id="C1"
+        ),
+    )
+    monkeypatch.setattr(
+        discovery_v2.nport,
+        "latest_nport_accession",
+        lambda edgar, series_id: nport.NportFilingRef(
+            accession="acc-S1",
+            filed=date(2026, 9, 1),
+            trust_cik="0000005000",
+            is_amendment=False,
+            index_url="https://www.sec.gov/S1",
+        ),
+    )
+    monkeypatch.setattr(discovery_v2.nport, "fetch_nport", lambda edgar, cik, acc: acc)
+    monkeypatch.setattr(
+        discovery_v2.nport,
+        "parse_nport_holdings",
+        lambda xml: nport.NportReport(
+            series_id="S1", report_date=date(2026, 8, 31), series_name=None, holdings=holdings
+        ),
+    )
+
+    def map_cusip(cusips, allow_live=False):
+        raise CusipLookupIncomplete({"AAA111111": "AWGT"}, frozenset({"BBB222222"}))
+
+    monkeypatch.setattr(discovery_v2.figi, "map_cusip", map_cusip)
+    report = MultiNetRunReport()
+    accums: dict[Any, Any] = {}
+    hits, unresolved = discovery_v2._run_etf_net(
+        _Conn(),  # type: ignore[arg-type]
+        _Efts({}),
+        [etf],
+        data_tenant_id=DATA_TENANT_ID,
+        accums=accums,
+        report=report,
+    )
+    assert hits == 1 and set(accums) == {sid}
+    assert [u.name for u in unresolved] == ["Unanswered Widgets"]
+    assert report.etf_lookup_failed == ["ZZQE: the ticker lookup failed for 2 holdings"]
 
 
 def test_the_new_counts_reach_the_issue_log_as_counts_only():

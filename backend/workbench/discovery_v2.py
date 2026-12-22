@@ -485,8 +485,8 @@ class MultiNetRunReport(DomainModel):
     etf_nameless_count: int = 0  # unresolved fund holdings with no name to show
     # attached ETFs whose holdings were not read, one "TICKER: reason" line each
     etf_unread: list[str] = Field(default_factory=list)
-    # attached ETFs whose CUSIP-to-ticker lookup failed, one "TICKER: reason" line each: their holdings with no
-    # ticker of their own stay unresolved
+    # attached ETFs whose CUSIP-to-ticker lookup failed, one "TICKER: reason" line each, with the number of
+    # holdings left unanswered: those stay unresolved, and the holdings that were answered bind as usual
     etf_lookup_failed: list[str] = Field(default_factory=list)
     # searches that failed in this run, in fixed plain words: the names they would have found are missing
     failed_nets: list[str] = Field(default_factory=list)
@@ -835,8 +835,13 @@ def _run_etf_net(
                     _log.warning(
                         "discovery_v2: OpenFIGI CUSIP map failed for %s: %s", sec.ticker, exc
                     )
+                    left = len(cusips)
+                    if isinstance(exc, figi.CusipLookupIncomplete):  # use the answers it did get
+                        cusip_tickers = exc.mapped
+                        left = sum(1 for c in cusips if c.strip().upper() in exc.unanswered)
                     lookup_failed.append(
-                        f"{sec.ticker}: the ticker lookup failed for {len(set(cusips))} holdings"
+                        f"{sec.ticker}: the ticker lookup failed for {left} "
+                        f"holding{'' if left == 1 else 's'}"
                     )
             tickers = [h.ticker for h in holdings_report.holdings if h.ticker] + list(
                 cusip_tickers.values()
