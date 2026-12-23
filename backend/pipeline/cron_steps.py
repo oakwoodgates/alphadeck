@@ -170,10 +170,10 @@ def stale(
     out: list[StepStatus] = []
     for s in steps:
         if s.state == "off":
-            continue
+            continue  # quiet: Admin's facts list says the job is off
         limit = _limit(CADENCE.get(s.step), onboard_every_s)
         if limit is None:
-            continue
+            continue  # quiet: it runs only at boot or on a failure, so its age says nothing
         if s.at is None or now - s.at > limit:
             out.append(s)
     return out

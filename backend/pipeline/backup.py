@@ -120,7 +120,7 @@ def _parse_backup_name(name: str) -> tuple[datetime, bool] | None:
     try:
         created_at = datetime.strptime(core[:15], _TS).replace(tzinfo=timezone.utc)
     except ValueError:
-        return None
+        return None  # quiet: not a dump this module wrote, so never listed or pruned
     rest = core[15:]
     labeled = rest.startswith("-") and len(rest) > 1
     return created_at, labeled
@@ -355,7 +355,7 @@ def _publish(staged: Path, dest: Path) -> None:
     try:
         _rename_into_place(staged, dest)
         return
-    except OSError as exc:
+    except OSError as exc:  # quiet: across mounts the copy below publishes it
         if exc.errno != errno.EXDEV:
             raise PublishFailed(staged, dest, f"rename failed: {exc}") from None
     part = dest.with_name(f"{dest.name}.tmp")
@@ -370,12 +370,12 @@ def _publish(staged: Path, dest: Path) -> None:
     except Exception as exc:  # noqa: BLE001 — every failure keeps the staged dump and raises loudly
         try:
             part.unlink(missing_ok=True)
-        except OSError:
+        except OSError:  # quiet: the failed publish is raised just below
             _log.exception("backup publish: could not remove the partial copy %s", part.name)
         raise PublishFailed(staged, dest, f"copy failed: {exc}") from None
     try:  # published and verified: the staged copy is now redundant (a leftover is swept after 24 h)
         staged.unlink(missing_ok=True)
-    except OSError:
+    except OSError:  # quiet: published; a later publish sweeps this copy
         _log.exception("backup publish: could not remove the staged copy %s", staged.name)
 
 
@@ -389,7 +389,7 @@ def _remove_staged_leftovers(stage: Path, now: datetime) -> list[str]:
         base = p.name[: -len(".tmp")] if p.name.endswith(".tmp") else p.name
         parsed = _parse_backup_name(base)
         if parsed is None or now - parsed[0] <= _STAGED_MAX_AGE:
-            continue
+            continue  # quiet: not ours, or young enough to be a running dump's
         try:
             p.unlink()
             removed.append(p.name)
@@ -398,7 +398,7 @@ def _remove_staged_leftovers(stage: Path, now: datetime) -> list[str]:
                 p.name,
                 _STAGED_MAX_AGE,
             )
-        except OSError:
+        except OSError:  # quiet: the file stays, and the next publish tries again
             _log.exception("backup staging: failed to remove %s", p.name)
     return removed
 
@@ -415,7 +415,7 @@ def list_backups(*, base_dir: Path | None = None) -> list[BackupInfo]:
     for p in sorted(d.glob(f"*{_SUFFIX}"), key=lambda x: x.name, reverse=True):
         parsed = _parse_backup_name(p.name)
         if parsed is None:
-            continue
+            continue  # quiet: not a dump this module wrote
         created_at, labeled = parsed
         try:
             size = p.stat().st_size
@@ -451,7 +451,7 @@ def _has_trailer(path: Path) -> bool:
             f.seek(max(0, size - TAIL_BYTES))
             return dump_is_complete(f.read())
     except OSError:
-        return False
+        return False  # quiet: read as incomplete, and the Admin backup alarm names a newer incomplete file
 
 
 def _median(values: list[int]) -> float:
@@ -474,7 +474,7 @@ def _judged(d: Path, infos: Sequence[BackupInfo]) -> Iterator[tuple[BackupInfo, 
     for idx, info in enumerate(infos):
         if not has(idx):
             yield info, False
-            continue
+            continue  # quiet: yielded just above as incomplete
         older: list[int] = []
         j = idx + 1
         while j < len(infos) and len(older) < _REFERENCE_DUMPS:
@@ -510,7 +510,7 @@ def complete_through(
     out: list[BackupInfo] = []
     for info, ok in _judged(d, listed):
         if not ok:
-            continue
+            continue  # quiet: the Admin backup alarm names a newer incomplete file
         out.append(info)
         if info.created_at <= now:
             break
@@ -617,7 +617,7 @@ def _prune(
             (base_dir / c.name).unlink()
             deleted.append(c.name)
             _log.warning("backup prune: removed %s (%d bytes; %s)", c.name, c.bytes, c.reason)
-        except OSError:  # a prune that can't delete is logged, never a failed backup
+        except OSError:  # quiet: the dump stays on Admin's list and the next prune tries again
             _log.exception("backup prune: failed to remove %s", c.name)
     return deleted
 

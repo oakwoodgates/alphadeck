@@ -70,7 +70,7 @@ def resolve_baskets_scope(
         scope = scopes.setdefault(DATA_TENANT_ID, TenantScope())
         sids = [m.security_id for m in thesis.basket if m.security_id is not None]
         if not sids:
-            continue
+            continue  # quiet: no matched company in this basket, so nothing to look up
         secs = master.get_many(conn, sids, tenant_id=DATA_TENANT_ID)
         for sid in set(sids):
             sec = secs.get(sid)

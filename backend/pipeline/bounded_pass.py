@@ -73,11 +73,11 @@ def _child_main(conn: Any, body: Callable[..., dict], args: tuple) -> None:
 
     try:
         payload = body(*args, on_started=_started)
-    except PassAlreadyRunning as exc:
+    except PassAlreadyRunning as exc:  # quiet: the parent raises the refusal, which the job shows
         conn.send(("refused", exc.holder))
     except (
         BaseException
-    ) as exc:  # noqa: BLE001 — every failure is reported to the parent, never lost
+    ) as exc:  # noqa: BLE001 — every failure is reported to the parent, never lost # quiet: sent to the parent, which raises it as the job's error
         msg = " ".join(str(exc).split())[:300]
         conn.send(("failed", type(exc).__name__, msg))
     else:
@@ -127,7 +127,7 @@ def _end_unfinished(
                 error=_crash_label(exc),
                 base_dir=runs_dir,
             )
-        except Exception:  # noqa: BLE001 — mark_run_crashed is fail-open already; belt and braces
+        except Exception:  # noqa: BLE001 # quiet: Admin alarms on a run left "running"
             _log.exception("could not mark the stopped pass crashed")
     try:
         from db import ops_issue
@@ -136,7 +136,7 @@ def _end_unfinished(
         # the API process, database or not: ``report`` only enqueues, so a failed post to the operator's channel
         # is counted in the steward's issue log without waiting on Postgres
         _page_crash(notifier or get_notifier(on_failure=ops_issue.operator_slack_failed), asof, exc)
-    except Exception:  # noqa: BLE001 — the page is best-effort
+    except Exception:  # noqa: BLE001 # quiet: the caller raises the same fault as the job's error
         _log.exception("could not page the stopped pass")
 
 
@@ -170,7 +170,7 @@ def run_bounded(
             if remaining <= 0:
                 break
             if not recv.poll(min(remaining, _POLL_S)):
-                continue
+                continue  # quiet: nothing sent yet; the loop ends at the deadline
             try:
                 msg = recv.recv()
             except EOFError:

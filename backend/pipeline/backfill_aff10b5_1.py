@@ -199,7 +199,7 @@ def run_backfill(
         for acc in chunk:
             targets = by_acc.get(acc, [])
             if not targets:  # corrected by an earlier batch/run in the meantime — nothing to do
-                continue
+                continue  # quiet: an earlier batch or run already filled this filing
             doc = cached_form_doc(cache_dir, acc)
             if doc is None:
                 res.accessions_not_cached += 1
@@ -282,7 +282,7 @@ def run_verify(
                         res.keys_null_consistent += 1
                     else:
                         res.keys_null_but_correctable += 1
-                    continue
+                    continue  # quiet: counted above as null, either consistent or correctable
                 res.keys_compared += 1
                 if stored is not parsed:
                     res.mismatches.append((acc, r["insider_name"] or "?", stored, parsed))

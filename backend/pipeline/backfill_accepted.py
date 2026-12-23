@@ -263,12 +263,12 @@ def _resolved_acceptances(
         else:
             raw_map, pages_read, pages_failed = acceptance_times(subs), 0, 0
     except CacheMiss:
-        return None
+        return None  # quiet: each caller counts a company whose submissions are not cached
     except (
         Exception
     ) as e:  # noqa: BLE001 — a live fetch failure (httpx / transient) leaves the scope NULL
         if _is_http_error(e):
-            return None
+            return None  # quiet: each caller counts a company whose submissions failed to fetch
         raise
     resolved = {
         acc: dt for acc, raw in raw_map.items() if (dt := parse_acceptance(raw)) is not None
@@ -281,7 +281,7 @@ def _is_http_error(e: Exception) -> bool:
     try:
         import httpx  # lazy, mirroring the clients — the package imports without it
     except ImportError:  # pragma: no cover — with httpx absent no httpx error can have been raised
-        return False
+        return False  # quiet: without httpx it is no fetch failure, so the caller raises it
     return isinstance(e, httpx.HTTPError)
 
 
@@ -326,7 +326,7 @@ def run_backfill(
     for i, (tenant_id, security_id) in enumerate(scopes, start=1):
         rows = _scope_latest_rows(conn, tenant_id, security_id, null_only=True)
         if not rows:  # corrected by an earlier scope/run in the meantime — nothing to do
-            continue
+            continue  # quiet: nothing left without an acceptance time here
         cik = _cik_for(conn, tenant_id, security_id)
         if not cik:
             res.scopes_no_cik += 1
@@ -413,7 +413,7 @@ def run_verify(
                     res.keys_null_consistent += 1
                 else:
                     res.keys_null_but_resolvable += 1
-                continue
+                continue  # quiet: counted above as null, either consistent or resolvable
             res.keys_stored_nonnull += 1
             if (
                 resolved is None
@@ -421,7 +421,7 @@ def run_verify(
                 res.mismatches.append(
                     (r["accession"], r["insider_name"] or "?", str(stored), "<unresolved>")
                 )
-                continue
+                continue  # quiet: listed above as a mismatch
             res.keys_compared += 1
             if stored != resolved:
                 res.mismatches.append(
@@ -600,10 +600,10 @@ def _index_for(
             return listings_deep(client, subs)
         return listings(subs), 0, 0
     except CacheMiss:
-        return None
+        return None  # quiet: the drift run counts it under scopes_no_submissions
     except Exception as e:  # noqa: BLE001 — a live fetch failure leaves the scope as stored
         if _is_http_error(e):
-            return None
+            return None  # quiet: counted with the uncached ones, under scopes_no_submissions
         raise
 
 
@@ -692,7 +692,7 @@ def run_drift(
     for i, (tenant_id, security_id) in enumerate(scopes, start=1):
         stored = _stored_times(conn, tenant_id, security_id)
         if not stored:
-            continue
+            continue  # quiet: the company has no stored time to judge
         cik = _cik_for(conn, tenant_id, security_id)
         if not cik:
             res.scopes_no_cik += 1
@@ -716,10 +716,10 @@ def run_drift(
             judged.add((table, accession))
             if filed is None:
                 res.not_in_index += int(first)
-                continue
+                continue  # quiet: not_in_index counts it on the line above
             res.stored_checked += int(first)
             if not _wrong_night(row["accepted"], filed, off_hours=off_hours):
-                continue
+                continue  # quiet: the stored time is on the right night, nothing to re-date
             if accession not in resolved:
                 # today's listed time; if the index lists none, the stored one (an earlier listing) — a
                 # target is untrusted by construction, so either way the header, else the bound
@@ -840,7 +840,7 @@ def write_drift_payload(payload: dict[str, Any], base_dir: Path | None = None) -
         return path
     except Exception:  # noqa: BLE001 — fail-open by contract
         _log.exception("drift provenance write failed (fail-open — the rows are committed)")
-        return None
+        return None  # quiet: the repair's journal row is still written, naming no file
 
 
 def _pct(nonnull: int, keys: int) -> str:
