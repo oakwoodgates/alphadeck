@@ -401,3 +401,37 @@ def test_playbook_purity_respects_bitemporal_known_at_gate(world):
     assert r_live.status_code == 200, r_live.text
     live_by_ticker = {u["ticker"]: u for u in r_live.json()["universe"]}
     assert live_by_ticker["ZRBX"]["confirmed_purity_pct"] == 85.0
+
+
+def test_a_playbook_says_what_it_leaves_out(world):
+    db, a, asof = world["db"], world["a"], world["asof"]
+    s_new, s_bare = _security(db, "FRSH"), _security(db, "BARE")
+    ingest_prices(db, s_new, _bars_trending_up(asof, 10))  # a week of prices, not a month
+    t = Thesis(
+        id=uuid.uuid4(),
+        tenant_id=world["w_a"],
+        name="Left out",
+        narrative="Synthetic.",
+        segments=[Segment(label="Core"), Segment(label="Other")],
+        basket=[
+            BasketMember(ticker="GRID", role="r", security_id=world["s_shared"], segment="Core"),
+            BasketMember(ticker="FRSH", role="r", security_id=s_new, segment="Core"),
+            BasketMember(ticker="BARE", role="r", security_id=s_bare, segment="Core"),
+            BasketMember(ticker="NOID", role="r", segment="Core"),
+            BasketMember(ticker="NOID", role="r", segment="Other"),
+        ],
+    )
+    thesis_repo.upsert(db, t)
+    db.commit()
+    cards = [{"thesis_id": str(t.id)}, {"thesis_id": str(world["t1_id"])}]
+    pb = a.post("/playbooks", json={"name": "Gaps", "cards": cards}).json()
+    assert pb["left_out"] == [{"thesis_id": str(t.id), "thesis_name": "Left out", "ticker": "NOID"}]
+    assert "NOID" not in {u["ticker"] for u in pb["universe"]}
+    listed = a.get("/playbooks", params={"asof": asof.isoformat()}).json()[0]
+    for payload in (pb, listed):
+        gap, whole = (
+            (c["unmatched_count"], c["unpriced_1w_count"], c["unpriced_1m_count"])
+            for c in payload["cards"]
+        )
+        assert gap == (1, 1, 2)
+        assert whole == (0, 0, 0)

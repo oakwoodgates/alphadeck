@@ -92,7 +92,7 @@ window.FLOWCHART_DATA = {
       summary: "Every basket writer that adds companies calls `start_member_load` with the ids it added, after its own commit, so the job's connection sees the new basket rows. A write that adds nothing starts nothing.",
       details: [
         "Callers: Build Studio's commit and its add paths, the fund radar attach and the SPAC radar attach.",
-        "The load never fails the write: every fault inside it is logged and the write stands; `(None, None)` is returned when nothing was added or the kick failed open."
+        "The load never fails the write: every fault inside it is logged and the write stands; `(None, None)` is returned when nothing was added."
       ],
       invariants: ["#9 Recall is sacred", "WB#1 Reversibility"],
       code: ["backend/app/routers/workbench.py::start_member_load", "backend/app/routers/build_studio.py", "backend/app/routers/fund_radar.py", "backend/app/routers/radar.py"]
@@ -138,7 +138,7 @@ window.FLOWCHART_DATA = {
       details: [
         "The allowance is all or nothing: when today's units cannot cover every new name, none is taken and the lane closes.",
         "The units are committed before the kick. If the last slot goes between the check and the kick (`IngestCapReached`), the names go to the queue and the units stay spent.",
-        "An unexpected kick fault is logged and swallowed: no job, no onboarding note; the cold rows stay queued for the job."
+        "An unexpected kick fault never fails the write: no job, the answer's onboarding note says the load did not start (`not_started`), the steward's issue log counts it, and the cold rows stay queued for the job."
       ],
       invariants: ["#9 Recall is sacred"],
       code: ["backend/workbench/ingest_jobs.py::has_room", "backend/workbench/ingest_jobs.py::IngestCapReached", "backend/app/allowance.py::consume", "backend/app/allowance.py::exempt", "backend/app/routers/workbench.py::_kick_member_ingest"]

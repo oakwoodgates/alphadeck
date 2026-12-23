@@ -20,12 +20,6 @@
  "backend/app/routers/build_studio.py": {
   "continue": 4
  },
- "backend/app/routers/playbooks.py": {
-  "continue": 3
- },
- "backend/app/routers/workbench.py": {
-  "except": 1
- },
  "backend/backtest/artifact.py": {
   "continue": 2,
   "except": 2
@@ -64,9 +58,6 @@
  },
  "backend/domain/splits.py": {
   "continue": 1
- },
- "backend/gardener/detectors.py": {
-  "continue": 2
  },
  "backend/ingest/doe/feed.py": {
   "continue": 2,
@@ -173,10 +164,6 @@
  },
  "backend/pipeline/fundamentals_lag.py": {
   "continue": 1
- },
- "backend/pipeline/gardener.py": {
-  "continue": 1,
-  "except": 2
  },
  "backend/pipeline/ingest_fundamentals.py": {
   "except": 1

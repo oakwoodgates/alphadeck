@@ -13,9 +13,12 @@ from datetime import date
 from pathlib import Path
 from uuid import uuid4
 
+import pytest
+
 from domain.enums import TermTier
 from domain.thesis import TermSetEntry
 from gardener import detectors as det_mod
+from gardener import gaps
 from gardener.detectors import (
     EVENT_BANKRUPTCY_8K,
     EVENT_DELISTING_FORM25,
@@ -28,6 +31,7 @@ from gardener.detectors import (
     detect_new_entrants_from_profiles,
     detect_radar_matches,
 )
+from ingest import CacheMiss
 from pipeline import gardener as gardener_cli
 from radar.fund_match import CardInput, CompanyRef
 from radar.fund_stage import FundLaunch, FundStage
@@ -1067,3 +1071,139 @@ def test_run_gardener_aligns_fund_and_spac_matching_and_uses_launches_only(
     # SPAC match without security_master.name receives fact_spac_event.company_name (not raw CIK).
     assert sid_spac in cands
     assert cands[sid_spac].company_name == "Synthetic Orbit Acquisition Corp"
+
+
+# ---------------------------------------------------------------------------
+# What a run did not check
+# ---------------------------------------------------------------------------
+
+
+def _subs(*rows: tuple[str, str, str], tickers=("AAAA",)) -> dict:
+    """A filing list of ``(form, filing date, item codes)`` rows."""
+    return {
+        "cik": "0009990001",
+        "tickers": list(tickers),
+        "filings": {
+            "recent": {
+                "form": [r[0] for r in rows],
+                "accessionNumber": [f"0009990001-26-{i:06d}" for i in range(len(rows))],
+                "primaryDocument": ["d.xml"] * len(rows),
+                "filingDate": [r[1] for r in rows],
+                "items": [r[2] for r in rows],
+                "acceptanceDateTime": [""] * len(rows),
+            }
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("row", "want"),
+    [
+        (("8-K", "2026-03-01", ""), {det_mod.UNREAD_FILING}),  # no item codes
+        (("8-K", "", "1.03"), {det_mod.UNREAD_FILING}),  # no date
+        (("25-NSE", "", ""), {det_mod.UNREAD_FILING}),
+        (("25-NSE", "2026-03-01", ""), {det_mod.UNREAD_FORM25}),  # the checker could not say
+        (("8-K", "2025-03-01", ""), set()),  # before the window
+        (("8-K", "", "9.01"), set()),  # its items name no lifecycle event
+        (("10-K", "", ""), set()),
+    ],
+)
+def test_detect_lifecycle_events_says_which_filings_it_left_unread(row, want) -> None:
+    unread: set[str] = set()
+    events = detect_lifecycle_events(
+        _subs(row), form25_is_other=lambda _a: None, since=date(2026, 1, 1), unread=unread
+    )
+    assert events == [] and unread == want
+
+
+def test_an_uncached_form25_of_a_listed_company_is_unread_not_another_class() -> None:
+    class _CacheOnly:
+        allow_live = False
+
+        def get_text(self, *_a, **_k):
+            raise CacheMiss("not cached")
+
+    subs = _subs(("25-NSE", "2026-03-01", ""))
+    assert det_mod.make_form25_checker(_CacheOnly(), subs)("0009990001-26-000000") is None
+
+
+def test_gaps_read_as_plain_sentences_failures_first() -> None:
+    g = gaps.GapSkips()
+    assert g.finished and g.sentences() == []
+    for i in range(12):
+        g.add("no_cik", f"T{i:02d}")
+    g.add("no_cik", "T00")
+    assert g.finished and g.unfinished_parts == ()  # a member the check cannot cover
+    g.add("list_not_stored", "AAAA")
+    assert not g.finished and g.unfinished_parts == ("lifecycle",) and g.failed_parts == ()
+    g.add("profiles_unread")
+    assert g.failed_parts == ("entrants",)
+    first, *_, last = g.sentences()
+    assert first.startswith("The stored business profiles could not be read")
+    assert last.startswith("T00, T01,") and "T09 and 2 more: no SEC company number" in last
+    with pytest.raises(ValueError):
+        g.add("nope")
+
+
+def test_run_gardener_says_what_it_did_not_check(db, monkeypatch) -> None:
+    from domain.thesis import BasketMember, Segment, Thesis
+    from repositories import term_repo, thesis_repo
+    from tests.workspaces import new_workspace
+
+    ciks = {"MISS": "0009990001", "FAIL": "0009990002", "GOOD": "0009990003", "NCIK": None}
+    sids = {t: _seed_workspace_and_security(db, ticker=t, cik=c) for t, c in ciks.items()}
+    thesis = Thesis(
+        id=uuid4(),
+        tenant_id=new_workspace(db, "gardener-gaps"),
+        name="Synthetic gaps",
+        narrative="Synthetic.",
+        segments=[Segment(label="Core")],
+        basket=[
+            *(
+                BasketMember(ticker=t, role="r", security_id=s, segment="Core")
+                for t, s in sids.items()
+            ),
+            BasketMember(ticker="NOID", role="r", segment="Core"),
+        ],
+    )
+    thesis_repo.upsert(db, thesis)
+    db.commit()
+
+    def fetch(_client, cik):
+        if cik == ciks["MISS"]:
+            raise CacheMiss("not cached")
+        if cik == ciks["FAIL"]:
+            raise RuntimeError("secret detail")
+        return _subs(("10-K", "2026-03-01", ""))
+
+    monkeypatch.setattr(gardener_cli, "fetch_submissions", fetch)
+
+    def run():
+        return gardener_cli.run_gardener(
+            db, apply=True, allow_live=False, thesis_id=thesis.id, today=date(2026, 3, 10)
+        )
+
+    assert run().skips.sentences()[-1].startswith("No signal terms on the card")
+    term = term_repo.TermInput(term="photonic wafer", tier=TermTier.SIGNAL)
+    term_repo.replace_terms(db, thesis.id, thesis.tenant_id, [term])
+    db.commit()
+
+    res = run()
+    assert not res.skips.finished and res.skips.failed_parts == ("lifecycle",)
+    said = res.skips.sentences()
+    assert [s.split(":")[0] for s in said] == ["FAIL", "MISS", "NOID", "NCIK"]
+    assert "secret detail" not in " ".join(said) and "secret detail" in " ".join(res.errors)
+    assert "lifecycle=0 (0 written, 0 facts recorded, not fully checked)" in res.summary
+    assert "entrants=0 (0 written)" in res.summary
+
+    # the stored reads fail: the zeros they leave say so
+    def broken(*_a, **_k):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(gardener_cli, "_load_recent_profiles", broken)
+    monkeypatch.setattr(gardener_cli, "_load_two_latest_annual_item1s", broken)
+    res = run()
+    assert res.skips.failed_parts == ("entrants", "lifecycle", "mention_drops")
+    assert "entrants=0 (0 written, not fully checked)" in res.summary
+    (annual,) = [s for s in res.skips.sentences() if "annual reports" in s]
+    assert all(t in annual for t in sids)  # the whole basket: the first failed read ends the check

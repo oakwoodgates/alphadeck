@@ -39,6 +39,7 @@ from app.schemas_api import (
     ScoredMemberOut,
     ThesisDetail,
 )
+from db import ops_issue
 from db.bitemporal import as_of_many
 from db.clock import db_now
 from db.session import connect_job
@@ -115,6 +116,7 @@ from repositories.candidate_repo import (
 from securities import cik_lineage, master
 from signals.base import PointInTimeData
 from signals.display import volume_regime
+from skips.kinds import GARDENER_UNFINISHED
 from workbench import (
     discovery_issues,
     discovery_skip_log,
@@ -620,6 +622,10 @@ class GardenerCheckOut(BaseModel):
     radar_matches_detected: int = 0
     radar_matches_written: int = 0
     skipped_cache_miss: int = 0
+    # false when a read or a save failed, or a stored filing list was missing: a zero above may not mean none
+    finished: bool
+    # plain sentences naming what the check left out, members with no SEC number included
+    not_checked: list[str]
     summary: str = ""
 
 
@@ -2862,6 +2868,10 @@ def run_gardener_check(
         allow_live=False,
         thesis_id=thesis.id,
     )
+    if res.skips.failed_parts:
+        ops_issue.report(
+            GARDENER_UNFINISHED, message=f"failed in: {', '.join(res.skips.failed_parts)}"
+        )
     return GardenerCheckOut(
         theses_scanned=res.theses_scanned,
         lifecycle_events_detected=res.lifecycle_events_detected,
@@ -2873,6 +2883,8 @@ def run_gardener_check(
         radar_matches_detected=res.radar_matches_detected,
         radar_matches_written=res.radar_matches_written,
         skipped_cache_miss=res.skipped_cache_miss,
+        finished=res.skips.finished,
+        not_checked=res.skips.sentences(),
         summary=res.summary,
     )
 

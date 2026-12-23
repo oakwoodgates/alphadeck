@@ -7,6 +7,7 @@ import {
   usePlaybooks,
   useUpdatePlaybook,
   type PlaybookCardIn,
+  type PlaybookCardSummaryOut,
   type PlaybookDetailOut,
 } from "../api/buildHooks";
 import { useTheses } from "../api/hooks";
@@ -32,6 +33,20 @@ function fmtRet(v: number | null | undefined): string {
   if (v == null) return "—";
   const sign = v > 0 ? "+" : "";
   return `${sign}${v.toFixed(1)}%`;
+}
+
+/** What a card tile leaves out: members matched to no company, and voting members with no price for a return. */
+function cardGapText(c: PlaybookCardSummaryOut): string {
+  const w = c.unpriced_1w_count ?? 0;
+  const m = c.unpriced_1m_count ?? 0;
+  const unmatched = c.unmatched_count ?? 0;
+  const returns = [w > 0 && `1W leaves out ${w}`, m > 0 && `1M leaves out ${m}`].filter(Boolean).join(", ");
+  return [
+    unmatched > 0 && `${unmatched} not matched to a company`,
+    returns && `${returns} of ${c.voting_count} with no price that far back`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function retClass(v: number | null | undefined): string {
@@ -336,6 +351,7 @@ export function PlaybooksPage({
       );
     }
 
+    const leftOut = detail.left_out ?? [];
     const orderedCards = (detail.cards ?? []).slice().sort((a, b) => a.position - b.position);
 
     return (
@@ -452,6 +468,7 @@ export function PlaybooksPage({
                         <span className="bs-tier-sub">
                           {card.voting_count} voting
                           {card.etf_count > 0 ? ` · ${card.etf_count} ETFs` : ""}
+                          {cardGapText(card) && ` · ${cardGapText(card)}`}
                         </span>
                         {card.inbox_count > 0 && (
                           <button
@@ -493,6 +510,13 @@ export function PlaybooksPage({
               onChange={(e) => setUniverseQuery(e.target.value)}
             />
           </div>
+
+          {leftOut.length > 0 && (
+            <div className="bs-tier-sub" data-testid="playbook-left-out">
+              {leftOut.length} left out of this list and the ETF sleeves, not matched to a company in the
+              company list: {leftOut.map((m) => `${m.ticker} (${m.thesis_name})`).join(", ")}
+            </div>
+          )}
 
           <div className="bs-table-wrap">
             <table className="bs-table">

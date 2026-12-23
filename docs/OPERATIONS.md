@@ -276,7 +276,8 @@ A failure the platform catches and does not raise is counted in the steward's is
 (`operator_slack_failed` on the operator's webhook, `message_not_sent` on a workspace's own; each by message kind and
 reason, never a card name; [FEED_LOOP](FEED_LOOP.md), "Notifications"), a failed change stamp
 (`change_stamp_failed`, per company), a part of a nightly run's record that could not be written
-(`run_record_not_saved`, by part) and sign-in and access events (area `access`, [AUTH](AUTH.md), "Sign-in protections"). The cron sidecar's scheduled
+(`run_record_not_saved`, by part), a card's Gardener check in which a read or a save failed (`gardener_unfinished`), a
+new company's data load that did not start (`member_load_not_started`) and sign-in and access events (area `access`, [AUTH](AUTH.md), "Sign-in protections"). The cron sidecar's scheduled
 steps write status files instead, since a job that failed because Postgres was down could not report into it:
 `data/cron_steps/<step>.json` with the step, its exit status, the UTC time, the seconds and a state, rewritten on
 every run (`note_step` in `scripts/daily_cron.sh`; read by `pipeline/cron_steps.py`). The boot's age-gated backup

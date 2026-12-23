@@ -96,8 +96,9 @@ export function LifecycleAlerts({
       {d && visible.length === 0 && (
         <div className="note">
           {allowedThesisIds
-            ? "No lifecycle alerts in the window for cards in this Playbook."
-            : "No lifecycle alerts in the window — all live basket members are clear."}
+            ? "No lifecycle alerts in the window for cards in this Playbook. "
+            : "No lifecycle alerts in the window. "}
+          Alerts come from a card&apos;s Gardener check, so a card nobody has checked can show none.
         </div>
       )}
       <div className="radar-tape">

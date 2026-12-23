@@ -714,7 +714,7 @@ def test_studio_read_enrichment_terms_probe_and_discovery_lifecycle(
     assert r_bulk.json()["updated"][0]["state"] == "excluded"
 
 
-def test_manual_add_links_spin_out_extract_purity_and_gardener(env, monkeypatch):
+def test_manual_add_links_spin_out_extract_purity_and_gardener(env, monkeypatch, ops_issue_sink):
     db = env["db"]
     tid = _commit_sample_card(env)
 
@@ -893,6 +893,22 @@ def test_manual_add_links_spin_out_extract_purity_and_gardener(env, monkeypatch)
     assert g_body["entrants_written"] >= 1
     studio_after = env["a"].get(f"/build/theses/{tid}/studio").json()
     assert any(c["ticker"] == "ATAI" and c["state"] == "inbox" for c in studio_after["candidates"])
+
+    # No filing list is stored for the members, so the check says it did not finish and names them.
+    assert g_body["finished"] is False
+    assert any("filing list is not stored yet" in s for s in g_body["not_checked"])
+    assert not [r for r in ops_issue_sink.reports if r.kind == "gardener_unfinished"]
+
+    # A failed read is said on the reply in plain words and counted for the steward.
+    def _broken(*_a, **_k):
+        raise RuntimeError("raw detail")
+
+    monkeypatch.setattr("pipeline.gardener._load_recent_profiles", _broken)
+    r_fail = env["a"].post(f"/build/theses/{tid}/gardener-check")
+    assert r_fail.status_code == 200 and "raw detail" not in r_fail.text
+    assert "new entrants were not checked" in r_fail.json()["not_checked"][0]
+    (rep,) = [r for r in ops_issue_sink.reports if r.kind == "gardener_unfinished"]
+    assert rep.message == "failed in: entrants"
 
     # 6. Cross-workspace isolation: B gets 404 on A's card everywhere.
     assert env["b"].get(f"/build/theses/{tid}/studio").status_code == 404

@@ -14,22 +14,30 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "companyfacts-xbrl": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 54,
-    "changed": []
+    "changed": [
+      "backend/app/routers/workbench.py"
+    ]
   },
   "daily-index": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 32,
-    "changed": []
+    "changed": [
+      "backend/pipeline/gardener.py"
+    ]
   },
   "discovery-to-basket": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 28,
-    "changed": []
+    "changed": [
+      "backend/app/routers/build_studio.py",
+      "backend/app/routers/workbench.py",
+      "backend/pipeline/gardener.py"
+    ]
   },
   "editions": {
     "state": "verified",
@@ -38,10 +46,13 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "form-25-and-15": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 24,
-    "changed": []
+    "changed": [
+      "backend/gardener/detectors.py",
+      "backend/pipeline/gardener.py"
+    ]
   },
   "form-4-and-4a": {
     "state": "verified",
@@ -50,16 +61,20 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "form-8k": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 59,
-    "changed": []
+    "changed": [
+      "backend/gardener/detectors.py"
+    ]
   },
   "form-nport": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 16,
-    "changed": []
+    "changed": [
+      "backend/app/routers/build_studio.py"
+    ]
   },
   "monitors-to-admin": {
     "state": "verified",
@@ -74,34 +89,47 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "onboarding": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 30,
-    "changed": []
+    "changed": [
+      "backend/app/routers/build_studio.py",
+      "backend/app/routers/workbench.py"
+    ]
   },
   "periodic-filings": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 57,
-    "changed": []
+    "changed": [
+      "backend/app/routers/workbench.py"
+    ]
   },
   "platform-values": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 42,
-    "changed": []
+    "changed": [
+      "backend/app/routers/build_studio.py"
+    ]
   },
   "price-data": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 51,
-    "changed": []
+    "changed": [
+      "backend/app/routers/workbench.py"
+    ]
   },
   "product-map": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 40,
-    "changed": []
+    "changed": [
+      "backend/app/routers/build_studio.py",
+      "backend/app/routers/workbench.py",
+      "backend/pipeline/gardener.py"
+    ]
   },
   "record-and-push": {
     "state": "verified",
@@ -122,28 +150,40 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "sec-efts": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 35,
-    "changed": []
+    "changed": [
+      "backend/app/routers/build_studio.py"
+    ]
   },
   "sec-ticker-files": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 34,
-    "changed": []
+    "changed": [
+      "backend/app/routers/workbench.py"
+    ]
   },
   "side-flows": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 44,
-    "changed": []
+    "changed": [
+      "backend/app/routers/build_studio.py",
+      "backend/app/routers/playbooks.py",
+      "backend/app/routers/workbench.py",
+      "backend/gardener/detectors.py",
+      "backend/pipeline/gardener.py"
+    ]
   },
   "sign-in-and-workspaces": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 24,
-    "changed": []
+    "changed": [
+      "backend/app/routers/workbench.py"
+    ]
   },
   "submissions-json": {
     "state": "verified",
@@ -152,9 +192,11 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "views-and-decisions": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 27,
-    "changed": []
+    "changed": [
+      "backend/agent_tools/server.py"
+    ]
   }
 };

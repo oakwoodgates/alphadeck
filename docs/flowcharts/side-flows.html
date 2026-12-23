@@ -346,7 +346,7 @@ window.FLOWCHART_DATA = {
       title: "Lifecycle Events",
       sub: "detect_lifecycle_events",
       summary: "From each member's submissions: an 8-K item 1.03 bankruptcy, a merger close (item 5.01, or 2.01 with no active ticker), a Form 25 delisting of the common, a Form 15 with no active ticker.",
-      details: ["A Form 25 for another class (warrants, notes) is dropped; cache-only, an uncached Form 25 on a still-listed company is dropped too."],
+      details: ["A Form 25 for another class (warrants, notes) is dropped; cache-only, an uncached Form 25 on a still-listed company is left out too, and the check says so. So is a filing with no readable date, an 8-K with no item codes and a member with no CIK or no stored filing list."],
       invariants: ["#1 No lookahead", "#3 Deterministic triggers"],
       code: ["backend/gardener/detectors.py::detect_lifecycle_events", "backend/gardener/detectors.py::make_form25_checker"]
     },
@@ -389,7 +389,7 @@ window.FLOWCHART_DATA = {
       details: [
         "A user's click may cause shared facts to be derived from public filings by fixed code; only a steward sets or corrects a shared value.",
         "An alert lands only on a member that already has a candidate row; an Inbox write never changes a decided row.",
-        "Each check commits per name; a failure is listed and the run goes on. A count of written rows rises only for a row that changed."
+        "Each check commits per name; a failure is listed and the run goes on; the button's answer says the check did not finish and what was left out. A count of written rows rises only for a row that changed."
       ],
       invariants: ["#12 Two tenant scopes"],
       code: [
