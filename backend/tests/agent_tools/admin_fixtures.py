@@ -715,6 +715,15 @@ def status() -> dict[str, Any]:
                 }
                 for n in range(1, 7)
             ],
+            "refresh_skipped": [
+                {
+                    "security_id": uid("nightly-skip", 1),
+                    "ticker": "TK08",
+                    "cik": "0000000008",
+                    "since": ASOF,
+                    "error": "another writer holds this company",
+                }
+            ],
             "newly_missing": [
                 {
                     "security_id": uid("nightly-missing", 1),

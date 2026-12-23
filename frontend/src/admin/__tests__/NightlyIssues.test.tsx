@@ -13,6 +13,7 @@ const EMPTY: AdminNightlyIssuesOut = {
   thesis_fundamentals_errors_asof: null,
   fundamentals_not_evaluated_since: null,
   refresh_failed: [],
+  refresh_skipped: [],
   newly_missing: [],
   cron_at_fallback: false,
   cron_at_configured: null,
@@ -30,6 +31,9 @@ const FULL: AdminNightlyIssuesOut = {
   fundamentals_not_evaluated_since: "2026-11-05",
   refresh_failed: [
     { security_id: "s1", ticker: "TKA", cik: "0000000001", since: "2026-11-06", error: "HTTP 503" },
+  ],
+  refresh_skipped: [
+    { security_id: "s3", ticker: "TKC", cik: "0000000003", since: "2026-11-06", error: "another writer holds it" },
   ],
   newly_missing: [
     { security_id: "s2", ticker: null, cik: null, since: "2026-11-06", last_clean: "2026-11-05" },
@@ -78,6 +82,13 @@ describe("NightlyIssuesBlock", () => {
     expect(screen.getByTestId("adm-ni-refresh-failed")).toHaveTextContent(
       "TKA · CIK 0000000001 · since the 2026-11-06 pass: HTTP 503",
     );
+    expect(screen.getByTestId("adm-ni-refresh-skipped")).toHaveTextContent(
+      "Fundamentals refresh skipped for 1 company because another job held it; the stored fundamentals stay as " +
+        "last refreshed",
+    );
+    expect(screen.getByTestId("adm-ni-refresh-skipped")).toHaveTextContent(
+      "TKC · CIK 0000000003 · skipped on the 2026-11-06 pass: another writer holds it",
+    );
     expect(screen.getByTestId("adm-ni-late-steps")).toHaveTextContent(
       "The late steps did not finish on the newest pass (2026-11-06)",
     );
@@ -112,6 +123,19 @@ describe("NightlyIssuesBlock: a night short of closing prices", () => {
     const line = "Closing prices missing: 996 of 1780 companies had no close for Dec 17 at the night's run";
     render(<NightlyIssuesBlock issues={{ ...EMPTY, missing_closes: line }} />);
     expect(screen.getByTestId("adm-ni-missing-closes").textContent).toBe(line);
+  });
+});
+
+describe("NightlyIssuesBlock: a skipped fundamentals refresh", () => {
+  it("keeps the block up on its own, and reads as nothing when an older backend sends no list", () => {
+    const { rerender } = render(
+      <NightlyIssuesBlock issues={{ ...EMPTY, refresh_skipped: FULL.refresh_skipped }} />,
+    );
+    expect(screen.getByTestId("adm-ni-refresh-skipped")).toBeInTheDocument();
+    expect(screen.queryByTestId("adm-ni-refresh-failed")).toBeNull();
+    const older = { ...EMPTY, refresh_skipped: undefined } as unknown as AdminNightlyIssuesOut;
+    rerender(<NightlyIssuesBlock issues={older} />);
+    expect(screen.queryByTestId("adm-nightly-issues")).toBeNull();
   });
 });
 

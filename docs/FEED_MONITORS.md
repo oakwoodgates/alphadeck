@@ -225,6 +225,7 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health");
 | A thesis's whole fundamentals step failed | Nightly issues (a count and the as-of); the run row |
 | The fundamentals refresh check did not run | Nightly issues, since which as-of |
 | A company's fundamentals refresh failed | `fundamentals_refresh_failed` flag; Nightly issues lists it |
+| A company's fundamentals refresh was skipped: another job held the company | `fundamentals_refresh_skipped` flag; Nightly issues lists it, with who held it; never a page |
 | A company's companyfacts newly 404 after a clean read, or with stored fundamentals | `fundamentals_newly_missing` flag; Nightly issues lists it |
 | The same, for a company the steward decided gone (a standing permanent Stale companies reason) | No flag; the quiet line, with "decided: <reason>"; a reopen brings the flag back |
 | A company has no SEC companyfacts at all | One quiet line beside Nightly issues (a fact, not an alarm) |
@@ -262,12 +263,16 @@ never a thesis name or card content.
 The fundamentals refresh (step 1b, `pipeline/fundamentals_failures.py`) writes, on a live pass,
 `fundamentals_evaluated: true`, `fundamentals_failures` (per company, deduped across theses: security id,
 ticker, CIK, the error on one bounded line, `first`, `paged`), `fundamentals_clean` and `fundamentals_absent` (a
-404, fresh or cached: no companyfacts, never a failure; a predecessor's 404 only means it adds nothing). A busy
-company lock (a later thesis retries it) is in no list. It saves what paged: `fundamentals_failed_new`,
+404, fresh or cached: no companyfacts, never a failure; a predecessor's 404 only means it adds nothing). A company
+another job held, at the refresh or already at the ingest walk before it, is in none of these: when no later thesis
+of the pass reached it, it goes on `fundamentals_skipped` (security id, ticker, CIK, `held_by`), which the walk and
+the page never read. It saves what paged: `fundamentals_failed_new`,
 `fundamentals_thesis_errors_new` and `fundamentals_missing_new` (with `fundamentals_missing_new_ids`). Each thesis entry carries `fundamentals_error` when its whole step raised. The
 walk: per company, over the finished live evaluated artifacts newest first, the passes that list it are its
 history (failed, clean or absent); one that lists it in none says nothing. The data flag reads the newest listing
-(failed = flagged; absent after an earlier clean listing, failures between passed over = newly missing). The page
+(failed = flagged; absent after an earlier clean listing, failures between passed over = newly missing). The skipped
+flag reads the newest skip: it ends when a later pass lists the company, and is not raised when another pass of the
+same as-of did. The page
 reads the two newest distinct as-of dates, the newest pass deciding each; tonight's earlier passes are not history,
 and what one of them paged is not paged again. The flags are read from the newest 20 artifacts, so a company dropped
 from every basket keeps its flag until its pass leaves that window. A company that is a 404 on every listing there

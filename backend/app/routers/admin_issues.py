@@ -280,6 +280,7 @@ def nightly_count(block: AdminNightlyIssuesOut | None) -> int:
         + (1 if block.thesis_fundamentals_errors else 0)
         + (1 if block.fundamentals_not_evaluated_since else 0)
         + len(block.refresh_failed)
+        + len(block.refresh_skipped)
         + len(block.newly_missing)
         + (1 if block.cron_at_fallback else 0)
         + (1 if block.non_session else 0)

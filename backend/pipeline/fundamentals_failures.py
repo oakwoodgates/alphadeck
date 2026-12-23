@@ -1,10 +1,9 @@
-"""The nightly fundamentals refresh's failures, made visible. Pure: no database, no network.
+"""The nightly fundamentals refresh's outcomes, made visible. Pure: no database, no network.
 
 The refresh never withholds or fails a call. Each live pass's artifact lists, per company, failures,
-clean and absent (no companyfacts: a fact about the company, not a failure). The walk reads a
-company's history from the passes that list it, one per distinct as-of. The page fires once when a
-failure reaches two listed as-ofs running; the data flags read the newest listing
-(``last_failures``, ``newly_missing``).
+clean and absent (no companyfacts: a fact, not a failure). The walk reads those lists, one pass per
+distinct as-of: the page fires once when a failure reaches two running, the data flags read the
+newest. A company another job held is on its own list, read only by its flag (``last_skips``).
 """
 
 from __future__ import annotations
@@ -21,6 +20,7 @@ EVALUATED_KEY = "fundamentals_evaluated"
 FAILURES_KEY = "fundamentals_failures"
 CLEAN_KEY = "fundamentals_clean"
 ABSENT_KEY = "fundamentals_absent"
+SKIPPED_KEY = "fundamentals_skipped"
 PAGED_KEY = "fundamentals_failed_new"
 MISSING_KEY = "fundamentals_missing_new"
 MISSING_IDS_KEY = "fundamentals_missing_new_ids"
@@ -76,6 +76,32 @@ def pass_outcomes(results: Sequence[Any]) -> tuple[list[dict], list[str], list[s
     clean = [str(sid) for sid, f in outcome.items() if not f.error]
     absent = [str(sid) for sid, f in outcome.items() if f.error and _no_facts(f)]
     return failures, clean, absent
+
+
+def pass_skips(results: Sequence[Any], listed: Collection[str]) -> list[dict]:
+    """One row per company the pass did not refresh because another job held its write lock, at the
+    refresh or at the ingest walk before it. ``listed`` = the ids with an outcome this pass (a retry
+    reached them). A company known to have no CIK has nothing to refresh: no row."""
+    ciks: dict[UUID, str | None] = {}
+    held: dict[UUID, tuple[str | None, str]] = {}
+    for r in results:
+        ciks.update(getattr(r, "fundamentals_ciks", None) or {})
+        for x in getattr(r, "ingested", ()) or ():
+            if getattr(x, "lock_busy", None) and not getattr(x, "error", None):
+                held[x.security_id] = (x.ticker, x.lock_busy)
+        for f in getattr(r, "fundamentals", ()) or ():
+            if _lock_busy(f):
+                held[f.security_id] = (f.ticker, f.error[len(LOCK_BUSY_PREFIX) :])
+    return [
+        {
+            "security_id": str(sid),
+            "ticker": ticker,
+            "cik": ciks.get(sid),
+            "held_by": flat_error(why),
+        }
+        for sid, (ticker, why) in held.items()
+        if str(sid) not in listed and (sid not in ciks or ciks[sid])
+    ]
 
 
 def evaluated_pass(doc: Mapping[str, Any]) -> bool:
@@ -159,6 +185,55 @@ def last_failures(
             if unread is not None:
                 unread.append(key)
             continue
+    return out
+
+
+@dataclass(frozen=True)
+class RefreshSkip:
+    """A company the refresh last skipped because another job held it: who held it, and that pass's as-of."""
+
+    held_by: str
+    asof: date | None
+    ticker: str | None = None
+
+
+def last_skips(
+    payloads: Iterable[Mapping[str, Any]], *, unread: list[str] | None = None
+) -> dict[UUID, RefreshSkip]:
+    """``security_id -> RefreshSkip`` for every security skipped with no outcome since (``payloads``
+    newest first). Any outcome on a later pass, or on another pass of the same as-of, ends the skip.
+    ``unread`` collects each skipped id that is not one."""
+    skips: dict[str, RefreshSkip] = {}
+    reached: set[str] = set()
+    for doc in payloads:
+        if not isinstance(doc, Mapping) or not evaluated_pass(doc):
+            continue  # quiet: a killed, cache-only or older pass says nothing about the refresh
+        on = _asof(doc)
+        listed = _listings(doc)
+        reached.update(listed)
+        for key in listed:
+            if on is not None and key in skips and skips[key].asof == on:
+                del skips[key]
+        rows = doc.get(SKIPPED_KEY)
+        for row in rows if isinstance(rows, list) else []:
+            key = str(row.get("security_id") or "") if isinstance(row, Mapping) else ""
+            if key and key not in reached:
+                ticker = row.get("ticker")
+                skips.setdefault(
+                    key,
+                    RefreshSkip(
+                        held_by=str(row.get("held_by") or ""),
+                        asof=on,
+                        ticker=ticker if isinstance(ticker, str) else None,
+                    ),
+                )
+    out: dict[UUID, RefreshSkip] = {}
+    for key, skip in skips.items():
+        try:
+            out[UUID(key)] = skip
+        except ValueError:  # quiet: reported to the caller as unread
+            if unread is not None:
+                unread.append(key)
     return out
 
 
@@ -257,6 +332,7 @@ class FundamentalsPage:
     failures: tuple[dict, ...] = ()
     clean: tuple[str, ...] = ()
     absent: tuple[str, ...] = ()
+    skipped: tuple[dict, ...] = ()
     paged: tuple[str, ...] = ()
     thesis_errors_new: int = 0
     # companies that had companyfacts on their previous listing (clean) and 404 tonight: labels, and their ids
@@ -269,6 +345,7 @@ class FundamentalsPage:
             FAILURES_KEY: [dict(f) for f in self.failures],
             CLEAN_KEY: list(self.clean),
             ABSENT_KEY: list(self.absent),
+            SKIPPED_KEY: [dict(s) for s in self.skipped],
             PAGED_KEY: list(self.paged),
             THESIS_ERRORS_NEW_KEY: self.thesis_errors_new,
             MISSING_KEY: list(self.missing),
@@ -357,6 +434,9 @@ def assess(
         failures=tuple(rows),
         clean=tuple(clean),
         absent=tuple(absent),
+        skipped=tuple(
+            pass_skips(results, {*clean, *absent, *(str(f["security_id"]) for f in failures)})
+        ),
         paged=tuple(paged),
         thesis_errors_new=_thesis_errors_new(results, earlier),
         missing=tuple(

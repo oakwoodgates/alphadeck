@@ -451,7 +451,8 @@ def build_run_payload(
         "fund_shares_stale_days": fund_shares_stale_days,
         # THE FUNDAMENTALS REFRESH (step 1b, ``pipeline/fundamentals_failures.py``, its docstring holds the rules):
         # `fundamentals_evaluated`, the per-company `fundamentals_failures` / `fundamentals_clean` /
-        # `fundamentals_absent` (a 404: no companyfacts, never a failure), and what PAGED: `fundamentals_failed_new`
+        # `fundamentals_absent` (a 404: no companyfacts, never a failure), `fundamentals_skipped` (another job held
+        # the company; never pages), and what PAGED: `fundamentals_failed_new`
         # (labels) and `fundamentals_thesis_errors_new` (a count). Readers use `.get`.
         **fund.payload(),
         "summary": {
