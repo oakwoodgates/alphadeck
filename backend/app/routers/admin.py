@@ -115,7 +115,9 @@ from pipeline.missing_closes import loud_lines as missing_close_loud_lines
 from pipeline.missing_closes import quiet_line as missing_close_quiet_line
 from pipeline.missing_closes import short_night_line, standing_short_night
 from pipeline.night_coverage import NightCoverage, read_night_coverage
+from pipeline.populate_master import JOB as MASTER_JOB
 from pipeline.populate_master import latest_finished_master_run, latest_master_run, run_date
+from pipeline.run_files import NoReadableRun, UnreadFile, readable, unsaved_at
 from pipeline.run_lock import probe_pass_lock
 from pipeline.schedule import (
     expected_runs_behind,
@@ -505,9 +507,9 @@ class _NameGuard:
 
 def _tape_out(payloads: list[dict], names: _NameGuard | None = None) -> AdminTapeOut | None:
     """The feed freshness panel (price tapes, fund shares) from the run artifacts, not a DB scan,
-    so "stale" means what the page fired on. Rows come from ``cron_run_log.carried_inventory``.
-    ``None`` means no pass has evaluated recency. Rows dedup by ``kind`` + ``security_id``; a
-    closed or ticker-less row is kept (invariant #9); a malformed row is counted in ``unreadable``.
+    so "stale" means what the page fired on. ``None``: no pass has evaluated recency; raises on a pass
+    with no readable date. Rows dedup by ``kind`` + ``security_id``; a closed or ticker-less row is kept
+    (invariant #9); a malformed one is counted in ``unreadable``.
     """
     settings = get_settings()
     inv = carried_inventory(payloads, evaluated_key="tape_evaluated")
@@ -715,12 +717,13 @@ def _split_row(d: Mapping) -> dict:
 
 
 def _split_out(payloads: list[dict]) -> AdminSplitOut | None:
-    """The split-basis panel from the artifacts (no DB query): the newest live, finished artifact
-    whose scan evaluated. ``error`` is set when the newest live artifact that ran the monitor failed
-    its scan, so a broken monitor shows. ``None`` means no pass has scanned yet. A malformed row is
-    counted in ``unreadable``; an absent ``split_settled`` reads as nothing settled."""
+    """The split-basis panel from the artifacts (no DB query): the newest live, finished one whose
+    scan evaluated. ``error``: a newer scan failed. ``None``: no pass has scanned; raises when one has
+    and none reads. A malformed row is counted in ``unreadable``; an absent ``split_settled`` reads as
+    nothing settled."""
     newest_error: str | None = None
     seen_live = False
+    newer_unreadable = 0
     for doc in payloads:
         if doc.get("mode") != "live" or "split_evaluated" not in doc or not is_finished(doc):
             continue  # quiet: not a finished live pass that scanned; an older one answers
@@ -756,9 +759,13 @@ def _split_out(payloads: list[dict]) -> AdminSplitOut | None:
                 newly_flagged=list(split_new_labels(doc)),
                 error=newest_error,
                 unreadable=unread,
+                newer_unreadable=newer_unreadable,
             )
-        except Exception:  # noqa: BLE001 — a malformed artifact is skipped like any other read
+        except Exception:  # noqa: BLE001 — a malformed artifact is counted, an older one answers
+            newer_unreadable += 1
             continue
+    if newer_unreadable:
+        raise NoReadableRun("every scan's record is unreadable")
     return None
 
 
@@ -804,11 +811,12 @@ def _arrived_close_row(a: Mapping) -> AdminArrivedCloseOut:
 
 
 def _missing_closes_out(payloads: list[dict]) -> AdminMissingClosesOut | None:
-    """The missing-closes flag from the artifacts (no DB query): the newest finished, live
-    artifact whose check evaluated. When a newer live pass's check failed, ``error`` says so and
-    the rows stay the last evaluated pass's. ``None`` means no live pass has run the check. The
-    lines come from ``pipeline/missing_closes.py``, so the page and the cron log agree."""
+    """The missing-closes flag from the artifacts (no DB query): the newest finished, live one whose
+    check evaluated. ``error``: a newer check failed; the rows stay the last evaluated pass's. ``None``: no
+    live pass has run the check; raises when one has and none reads. ``pipeline/missing_closes.py`` words
+    the lines."""
     error: str | None = None
+    newer_unreadable = 0
     for doc in payloads:
         if doc.get("mode") != "live" or not is_finished(doc):
             continue  # quiet: a cache-only or unfinished pass judges no close
@@ -840,8 +848,10 @@ def _missing_closes_out(payloads: list[dict]) -> AdminMissingClosesOut | None:
                 + arrived_unread
                 + (_count_or_none(block.get("carried_unreadable")) or 0),
                 crosscheck=_crosscheck_out(doc),
+                newer_unreadable=newer_unreadable,
             )
-        except Exception:  # noqa: BLE001 — a malformed artifact is skipped like any other read
+        except Exception:  # noqa: BLE001 — a malformed artifact is counted, an older one answers
+            newer_unreadable += 1
             continue
     if error is not None:
         newest = next(
@@ -849,16 +859,16 @@ def _missing_closes_out(payloads: list[dict]) -> AdminMissingClosesOut | None:
             None,
         )
         if newest is not None:
-            try:
-                return AdminMissingClosesOut(
-                    asof=date.fromisoformat(newest["asof"]),
-                    ran_at=str(newest["started_at"]),
-                    line="Closing prices · not checked — the check could not run on the last pass",
-                    error=error,
-                    crosscheck=_crosscheck_out(newest),
-                )
-            except Exception:  # noqa: BLE001
-                return None
+            return AdminMissingClosesOut(
+                asof=date.fromisoformat(newest["asof"]),
+                ran_at=str(newest["started_at"]),
+                line="Closing prices · not checked — the check could not run on the last pass",
+                error=error,
+                crosscheck=_crosscheck_out(newest),
+                newer_unreadable=newer_unreadable,
+            )
+    if newer_unreadable:
+        raise NoReadableRun("every check's record is unreadable")
     return None
 
 
@@ -878,7 +888,7 @@ def _started(doc: dict) -> datetime | None:
     try:
         s = datetime.fromisoformat(str(doc["started_at"]))
     except (KeyError, TypeError, ValueError):
-        return None
+        return None  # quiet: the pass then counts as past its timeout, never as one in flight
     return s if s.tzinfo is not None else None
 
 
@@ -1022,7 +1032,7 @@ def _unfinished_run(
     try:
         asof = date.fromisoformat(str(doc.get("asof")))
     except ValueError:
-        return None  # no night to name — the run history's skip rule (never a 500)
+        return None  # quiet: ``_hidden_runs`` counts it as a record that could not be read
     err = doc.get("error")
     return AdminUnfinishedRunOut(
         status=status,
@@ -1035,6 +1045,44 @@ def _unfinished_run(
         timeout_s=timeout_s,
         error=err if isinstance(err, str) else None,
     )
+
+
+def _hidden_runs(payloads: list[dict], unread: list[UnreadFile]) -> tuple[AdminRunOut | None, int]:
+    """``(the newest finished run that can be read, how many newer run records could not be)``. A record counts
+    when its file is damaged, when a finished run's fields do not read, or when an unfinished newest one names no
+    night. An unfinished run that does read is not counted: ``_unfinished_run`` shows it."""
+    bad = 0
+    for i, doc in enumerate(payloads):
+        if not is_finished(doc):
+            bad += i == 0 and _night_of(doc) is None
+            continue  # quiet: no run to show; one that names no night is counted above
+        try:
+            return _admin_run_out(doc), bad + sum(1 for f in unread if f.newer <= i)
+        except Exception:  # noqa: BLE001 — a malformed artifact is counted, an older one is shown
+            bad += 1
+            continue
+    return None, bad + len(unread)
+
+
+def _night_of(doc: Mapping) -> date | None:
+    try:
+        return date.fromisoformat(str(doc.get("asof")))
+    except ValueError:
+        return None  # quiet: the caller counts it
+
+
+def _hidden_runs_alarm(n: int, last_run: AdminRunOut | None) -> str | None:
+    """The alarm for nightly run records that could not be read; ``None`` at 0."""
+    if not n:
+        return None
+    what = (
+        "the newest nightly run record could not be read"
+        if n == 1
+        else f"the {n} newest nightly run records could not be read"
+    )
+    if last_run is None:
+        return f"{what}, and no finished run on record can be"
+    return f"{what} — the last run shown (asof {last_run.asof.isoformat()}) is the one before"
 
 
 def _unfinished_alarm(u: AdminUnfinishedRunOut | None, tz: tzinfo) -> str | None:
@@ -1132,6 +1180,7 @@ class CronHealth:
     reconstructed: Any
     reason: Any
     last_run: Any
+    runs_unreadable: Any
     backups: Any
     last_backup: Any
     status_alarms: Any
@@ -1141,11 +1190,17 @@ class CronHealth:
     settings: Any
 
 
-def cron_health(conn: psycopg.Connection, payloads: list[dict], *, now: datetime) -> CronHealth:
+def cron_health(
+    conn: psycopg.Connection,
+    payloads: list[dict],
+    *,
+    now: datetime,
+    unread: list[UnreadFile],
+) -> CronHealth:
     """The record edge, its holes and partial nights, the newest finished run, the backups, the
     status alarms and the cron verdict built from them: one builder for ``GET /admin/status`` and
     the Issues tab, so the two never disagree. ``payloads`` is the caller's newest-first run
-    artifacts."""
+    artifacts and ``unread`` the files among them that could not be read."""
     run_at = _run_at()
     edge = calls_repo.record_edge(conn)
     expected = last_expected_asof(now, run_at)
@@ -1234,13 +1289,7 @@ def cron_health(conn: psycopg.Connection, payloads: list[dict], *, now: datetime
         reason = "current — no scheduled run is missing"
 
     # The newest READABLE FINISHED artifact (`_admin_run_out` refuses a running / crashed one).
-    last_run: AdminRunOut | None = None
-    for p in payloads:
-        try:
-            last_run = _admin_run_out(p)
-            break
-        except Exception:  # noqa: BLE001 — a malformed artifact is skipped, never a failed status
-            continue
+    last_run, runs_unreadable = _hidden_runs(payloads, unread)
 
     # The newest DB snapshot, a directory read; None = the quiet "no snapshots yet" state.
     backups = list_backups()
@@ -1263,12 +1312,15 @@ def cron_health(conn: psycopg.Connection, payloads: list[dict], *, now: datetime
     )
     if backup_alarm:
         status_alarms.append(backup_alarm)
+    hidden_alarm = _hidden_runs_alarm(runs_unreadable, last_run)
+    if hidden_alarm:
+        status_alarms.append(hidden_alarm)
     # the last pass did not finish or crashed; else a recorded night with no run artifact at all
-    # (skipped when the first fired: the dead pass's own artifact explains the night).
+    # (skipped when either alarm above explains the night: the dead pass's artifact, or an unreadable one).
     unfinished_alarm = _unfinished_alarm(unfinished, tz)
     if unfinished_alarm:
         status_alarms.append(unfinished_alarm)
-    else:
+    elif not hidden_alarm:
         orphan = _orphan_rows_alarm(coverage, payloads, run_at)
         if orphan:
             status_alarms.append(orphan)
@@ -1287,6 +1339,10 @@ def cron_health(conn: psycopg.Connection, payloads: list[dict], *, now: datetime
             detail=f"the first pass is running (started {_market_stamp(unfinished.started_at, tz)}, "
             f"asof {in_flight_asof.isoformat()}) — no pass has finished yet",
             alarms=status_alarms,
+        )
+    elif last_run is None and hidden_alarm:
+        cron = AdminCronOut(
+            status="unhealthy", detail="; ".join(status_alarms), alarms=status_alarms
         )
     elif last_run is None:
         cron = AdminCronOut(
@@ -1375,6 +1431,7 @@ def cron_health(conn: psycopg.Connection, payloads: list[dict], *, now: datetime
         reconstructed=reconstructed,
         reason=reason,
         last_run=last_run,
+        runs_unreadable=runs_unreadable,
         backups=backups,
         last_backup=last_backup,
         status_alarms=status_alarms,
@@ -1445,8 +1502,9 @@ def get_admin_status(
     now = _now()
     # The run artifacts, newest-first (a bounded file read): every artifact-sourced read below comes
     # from this one list.
-    payloads = list_run_logs(limit=20)
-    h = cron_health(conn, payloads, now=now)
+    unread_runs: list[UnreadFile] = []
+    payloads = list_run_logs(limit=20, unread=unread_runs)
+    h = cron_health(conn, payloads, now=now, unread=unread_runs)
     tz, edge, expected, days_behind, stale = h.tz, h.edge, h.expected, h.days_behind, h.stale
     window_days, missed, daytime_only, unfinished = (
         h.window_days,
@@ -1470,16 +1528,31 @@ def get_admin_status(
     # the feed freshness panel, from the artifacts already read above. None until a pass has
     # evaluated recency.
     names = _NameGuard(conn, user.workspace_id)
-    tape = _tape_out(payloads, names)
+    unread: list[AdminStatusPart] = []  # the parts left blank below because their read failed
+    tape = None
+    try:
+        tape = _tape_out(payloads, names)
+    except Exception:  # noqa: BLE001 — the panel is a passenger on the status read
+        unread.append("tape")
+        _log.exception("feed freshness panel failed (fail-open — the status read is unaffected)")
     # the split-basis panel, from the same artifacts (no second read, no DB query)
-    split_defects = _split_out(payloads)
+    split_defects = None
+    try:
+        split_defects = _split_out(payloads)
+    except Exception:  # noqa: BLE001 — the panel is a passenger on the status read
+        unread.append("split_defects")
+        _log.exception("split-basis panel failed (fail-open — the status read is unaffected)")
     # MISSING CLOSES — the night's quiet line + the loud still-missing closes, from the same artifacts (no DB)
-    missing_closes = _missing_closes_out(payloads)
+    missing_closes = None
+    try:
+        missing_closes = _missing_closes_out(payloads)
+    except Exception:  # noqa: BLE001 — the panel is a passenger on the status read
+        unread.append("missing_closes")
+        _log.exception("missing-closes panel failed (fail-open — the status read is unaffected)")
     # the price-feed repairs panel: the same artifacts' inventory overlaid with the LIVE repair log.
     # In a SAVEPOINT and fail-open: a fault reading the repair log costs the panel (null, and named in
     # ``unread``), never the status read.
     price_repairs = None
-    unread: list[AdminStatusPart] = []  # the parts left blank below because their read failed
     try:
         with conn.transaction():
             price_repairs = price_repairs_out(conn, payloads)
@@ -1523,7 +1596,13 @@ def get_admin_status(
     # read; no DB). Fail-open like the panels above: a fault costs the line (null), never the status read.
     editions_nightly = None
     try:
-        editions_nightly = _editions_nightly_out(edition_run_log.latest_edition_run())
+        passed_over: list[UnreadFile] = []
+        doc = readable(edition_run_log.latest_edition_run(unread=passed_over), passed_over)
+        editions_nightly = _editions_nightly_out(
+            doc,
+            newer_unreadable=len(passed_over),
+            unsaved=unsaved_at(conn, edition_run_log.JOB, shown=doc),
+        )
     except Exception:  # noqa: BLE001 — the line is a passenger on the status read
         unread.append("editions_nightly")
         _log.exception("editions nightly line failed (fail-open — the status read is unaffected)")
@@ -1592,9 +1671,14 @@ def get_admin_status(
     # price-repairs read above). Fail-open.
     master_refresh = None
     try:
+        passed_over, passed_over_finished = [], []
+        doc = readable(latest_master_run(unread=passed_over), passed_over)
         master_refresh = _master_refresh_out(
-            latest_master_run(),
-            finished=latest_finished_master_run(),
+            doc,
+            finished=latest_finished_master_run(unread=passed_over_finished),
+            newer_unreadable=len(passed_over),
+            conflicts_newer_unreadable=len(passed_over_finished),
+            unsaved=unsaved_at(conn, MASTER_JOB, shown=doc),
             conn=conn,
             repairs=price_repairs,
             repairs_unread="price_repairs" in unread,
@@ -1608,10 +1692,18 @@ def get_admin_status(
     # above.
     platform_extraction = None
     try:
-        platform_extraction = _platform_extraction_out(
-            latest_run_block("platform_extraction"),
-            extraction_run_log.latest_extraction_run(),
+        passed_over = []
+        docs = (
+            latest_run_block("platform_extraction", unread=passed_over),
+            extraction_run_log.latest_extraction_run(unread=passed_over),
         )
+        platform_extraction = _platform_extraction_out(*docs, unread=passed_over)
+        if platform_extraction is not None:
+            platform_extraction.unsaved_at = unsaved_at(
+                conn,
+                extraction_run_log.JOB,
+                shown={"started_at": platform_extraction.ran_at.isoformat()},
+            )
     except Exception:  # noqa: BLE001 — the line is a passenger on the status read
         unread.append("platform_extraction")
         _log.exception("shared-facts line failed (fail-open — the status read is unaffected)")
@@ -1667,6 +1759,7 @@ def get_admin_status(
             ],
         ),
         last_run=last_run,
+        runs_unreadable=h.runs_unreadable,
         cron=cron,
         last_backup=last_backup,
         tape=tape,
@@ -1789,7 +1882,7 @@ def _nightly_reads(
     fallback = safe("cron time", lambda: nightly_issues.run_at_falls_back(raw_at), False)
     ns = safe(
         "non-session record",
-        lambda: nightly_issues.recent_non_session(nightly_issues.read_non_session(), now=now),
+        lambda: _recent_non_session(now),
         None,
     )
     short_night = safe("missing closes", lambda: standing_short_night(payloads), None)
@@ -1892,6 +1985,13 @@ def _nightly_reads(
     return (out if anything else None), facts
 
 
+def _recent_non_session(now: datetime) -> nightly_issues.NonSession | None:
+    """The newest non-session night on record; raises when the record cannot be read."""
+    unread: list[str] = []
+    rows = nightly_issues.read_non_session(unread=unread)
+    return readable(nightly_issues.recent_non_session(rows, now=now, unread=unread), unread)
+
+
 def _master_refresh_out(
     doc: Mapping | None,
     *,
@@ -1899,6 +1999,9 @@ def _master_refresh_out(
     conn: psycopg.Connection | None = None,
     repairs: AdminPriceRepairsOut | None = None,
     repairs_unread: bool = False,
+    newer_unreadable: int = 0,
+    conflicts_newer_unreadable: int = 0,
+    unsaved: datetime | None = None,
 ) -> AdminMasterRefreshOut | None:
     """The company-list refresh's newest artifact -> its one Admin line (``None`` until it has run).
     The conflicts come from ``finished``, the newest finished run (``conflicts_from`` names its date
@@ -1934,13 +2037,18 @@ def _master_refresh_out(
         conflicts_unreadable=conflicts_unreadable(finished),
         conflicts_error=error,
         successor_scan_unread=scan_unread(repairs, repairs_unread),
+        newer_unreadable=newer_unreadable,
+        conflicts_newer_unreadable=conflicts_newer_unreadable,
+        unsaved_at=unsaved,
     )
 
 
-def _platform_extraction_out(*docs: Mapping | None) -> AdminPlatformExtractionOut | None:
-    """Background extraction's run summaries (the nightly block, the newest extraction-run file) -> the NEWER
-    one's line (``None`` until one has run). The line is the run's own (``ExtractionRun.admin_line``, plus the
-    nightly's additions) — composed once, where the run's facts are."""
+def _platform_extraction_out(
+    *docs: Mapping | None, unread: list[UnreadFile]
+) -> AdminPlatformExtractionOut | None:
+    """The newer of background extraction's run summaries (the nightly block, the newest run file) as
+    its own line (``ExtractionRun.admin_line``); ``None`` until one has run. ``unread``: both sources' unreadable
+    files; the ones started since the run shown are counted, and with no run to show they raise."""
     best: tuple[datetime, Mapping] | None = None
     for doc in docs:
         if not doc or not doc.get("admin_line") or not doc.get("started_at"):
@@ -1949,17 +2057,21 @@ def _platform_extraction_out(*docs: Mapping | None) -> AdminPlatformExtractionOu
         if best is None or at > best[0]:
             best = (at, doc)
     if best is None:
-        return None
+        return readable(None, unread)
     at, doc = best
+    since = datetime.fromisoformat(str(doc["started_at"]))
     return AdminPlatformExtractionOut(
         line=str(doc["admin_line"]),
         ran_at=at,
         run_kind=str(doc.get("run_kind") or "nightly"),
         attention=bool(doc.get("attention")),
+        newer_unreadable=sum(1 for f in unread if f.is_since(since)),
     )
 
 
-def _editions_nightly_out(doc: Mapping | None) -> AdminEditionsNightlyOut | None:
+def _editions_nightly_out(
+    doc: Mapping | None, *, newer_unreadable: int, unsaved: datetime | None
+) -> AdminEditionsNightlyOut | None:
     """The editions nightly page job's artifact -> its one Admin line (``None`` until it has run applied).
     The line is the job's own (``editions.nightly.admin_line``) — composed once, where the run's facts are.
     """
@@ -1971,6 +2083,8 @@ def _editions_nightly_out(doc: Mapping | None) -> AdminEditionsNightlyOut | None
         ran_at=datetime.fromisoformat(str(doc.get("finished_at") or doc["started_at"])),
         night=date.fromisoformat(end) if end else None,
         attention=bool(doc.get("attention")),
+        newer_unreadable=newer_unreadable,
+        unsaved_at=unsaved,
     )
 
 
@@ -1979,15 +2093,20 @@ def get_admin_runs(
     limit: int = Query(20, ge=1, le=200, description="how many runs, newest first"),
 ) -> AdminRunsOut:
     """The run history — the last N run-of-record artifacts parsed, newest first. A pure FILE read (no
-    DB, no network, writes nothing); an unreadable/malformed artifact is skipped fail-open so a corrupt
-    night never blanks the history."""
+    DB, no network, writes nothing). A run that did not finish is not in it; a record among them that cannot be
+    read is left out and counted in ``unreadable``."""
     runs: list[AdminRunOut] = []
-    for p in list_run_logs(limit=limit):
+    unread: list[UnreadFile] = []
+    unreadable = 0
+    for p in list_run_logs(limit=limit, unread=unread):
+        if not is_finished(p):
+            continue  # quiet: the Cron health card shows a run that did not finish
         try:
             runs.append(_admin_run_out(p))
-        except Exception:  # noqa: BLE001 — skip-unreadable, never a failed history
+        except Exception:  # noqa: BLE001 — one damaged record never blanks the history
+            unreadable += 1
             continue
-    return AdminRunsOut(runs=runs)
+    return AdminRunsOut(runs=runs, unreadable=unreadable + len(unread))
 
 
 def not_a_session_detail(today: date, why: str) -> str:

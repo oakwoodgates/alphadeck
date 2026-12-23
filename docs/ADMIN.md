@@ -100,6 +100,12 @@ The first card, from `GET /admin/status`.
   ([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md)). A part whose own read failed is null and named in `status.unread`:
   one loud line lists those parts, so a missing line means "none" only without it. On Prices & splits a card takes the
   place of a Price feed repairs or Company list conflicts panel that could not be read.
+- **A job's newest run cannot be shown.** The line shows the newest run whose record could be read, so when a newer
+  record is damaged one loud line says so and that an earlier run is showing (`newer_unreadable`), or that a run could
+  not save its record and when (`unsaved_at`). It stands under the editions, company-list and extraction lines and on
+  Company list conflicts and Onboarding, until a later run saves a good record. With no readable record at all the part
+  is in `status.unread`, never "has not run". For the nightly run (`runs_unreadable`) it stands on Cron health, above
+  the stopped feeds and on Prices & splits. One helper reads and writes these files (`pipeline/run_files.py`).
 - **Damaged rows of a run record** leave their list and are counted beside it, in one line shown only when there is one
   (`unreadable` and its variants): stopped feeds, missing closes, the cross-check, split-basis defects, failed
   passenger legs, successor and predecessor rows, company-list conflicts.
@@ -263,7 +269,7 @@ The one-word verdict `cron.status`, its detail and alarms, and the last finished
 
 | Verdict | Meaning |
 |---|---|
-| `never_ran` | No finished pass and none running |
+| `never_ran` | No finished pass, none running and no unreadable run record |
 | `running` | A pass is in flight inside the run timeout and nothing else is wrong, including the very first pass; quiet |
 | `unhealthy` | The last finished pass raised an alarm ([FEED_MONITORS](FEED_MONITORS.md), "The health page") or was short of closes, or a status alarm is up |
 | `stale` | The edge missed an expected run |
@@ -271,13 +277,14 @@ The one-word verdict `cron.status`, its detail and alarms, and the last finished
 | `healthy` | None of the above |
 
 With a finished pass the order is `unhealthy`, `stale`, `gappy`, `running`, `healthy`; without one, `running` if the
-first pass is in flight, else `never_ran`. The status alarms (`cron.alarms`): the cron's last pass ran with an unknown
+first pass is in flight, `unhealthy` if a run record could not be read, else `never_ran`. The status alarms (`cron.alarms`): the cron's last pass ran with an unknown
 `code_sha`, or one unlike the backend's (only for a cron pass started after this backend); the last live pass paged
 through the log notifier or had no SEC User-Agent; the newest complete dump is older than `backup_stale_hours` in
-schedule time; the newest pass did not finish in the run timeout or crashed; a recorded night has no run artifact
-(this and the backup alarm only where the history shows the cron); the newest judged night was short of closes and
+schedule time; a run record newer than the last run shown could not be read; the newest pass did not finish in the run
+timeout or crashed; a recorded night has no run artifact
+(this and the backup alarm only where the history shows the cron, and this one not while a record is unreadable); the newest judged night was short of closes and
 the last run does not say so itself. A finished pass is re-judged by its own
-rule, so an old row never changes color. A run history line (`GET /admin/runs`) ends with where the pass spent its
+rule, so an old row never changes color. Records Run history could not read are counted above it. A run history line (`GET /admin/runs`) ends with where the pass spent its
 time.
 
 Below the last run, the **Nightly issues** block (`pipeline/nightly_issues.py`) lists what about the nightly pass is
@@ -288,12 +295,12 @@ issue").
 ### Issues
 
 What the platform noticed went wrong (`GET /admin/issues`, `admin_issues.py`). Read-only, plain, nothing owed.
-**Open now**, each while true: a scheduled step that failed or is past its cadence (`pipeline/cron_steps.py`; only
-where the run history shows the cron); a change stamp that failed after the newest finished pass; one Cron health
+**Open now**, each while true: a scheduled step that failed, is past its cadence or whose status file could not be read
+(`pipeline/cron_steps.py`; only where the run history shows the cron); a change stamp that failed after the newest finished pass; one Cron health
 line while its verdict, alarms or Nightly issues are not quiet (`cron_health`, the status route's builder); a
 user whose last Slack delivery failed. **Last 7 days** (`?days=` up
 to 30): the issue log ([OPERATIONS](OPERATIONS.md), "Issue log") less what is open, one line per kind of Slack
-message that was not sent in full and why, and an undelivered failure alert. Sign-in and access events (pauses, refused tokens, account changes; [AUTH](AUTH.md), "Sign-in protections")
+message that was not sent in full and why, a job that could not save its run record, and an undelivered failure alert. Sign-in and access events (pauses, refused tokens, account changes; [AUTH](AUTH.md), "Sign-in protections")
 and degraded discovery runs (by user and counts; [DISCOVERY](DISCOVERY.md), "The run report") are listed here
 only, never as open. **Facts**, folded: the newest dump on disk, steps off or refused, reports this process's writer lost. A user
 shows as an email, a company as ticker and CIK, never a card.
@@ -301,7 +308,8 @@ shows as an email, a company as ticker and CIK, never a card.
 ### Skipped filings
 
 The filings the nightly legs did not store or could not date, from the newest finished live pass, the listed companies Build
-Studio discovery found that the shared company list does not have, and the data-flag inputs that could not be read
+Studio discovery found that the shared company list does not have, the data-flag inputs that could not be read, and
+the jobs' run records that could not be read
 (`GET /admin/skips`, `admin_skips.py`, read by `pipeline/skip_list.py`). Read-only, nothing owed. One line per kind from the registry
 (`skips/kinds.py`): its plain label, how many stand on the pass and how many are new (not skipped on the pass
 before). Two tones:
@@ -318,6 +326,7 @@ before). Two tones:
 | `flag_feed_stop_unread` | Loss | The nightly run's reason a price feed stopped could not be read |
 | `flag_split_fix_unread` | Loss | A record of re-scaled price history could not be read |
 | `flag_run_record_unread` | Loss | A nightly run's own record, or a row in it, could not be read |
+| `run_file_unread` | Loss | The record of a job's newest run is damaged or cannot be opened, so the job's line shows the run before it |
 | `form4_other_issuer` | Correct | A Form 4 the company filed as reporting owner of another issuer; it belongs to that issuer |
 | `schedule13_outbound` | Correct | A 13D the company filed about another company; it belongs to that company |
 
@@ -338,6 +347,12 @@ company; new means not unread on the check before, and the first check reads eve
 unread has no line, a newer check that failed says so beside the older rows, and there is no Nightly issues line. The
 list shows company, CIK, the file or record, why, and new; it filters by company or file and by new. The company's own
 flags say the same on a card ([BOARD](BOARD.md), "Data flags").
+
+`run_file_unread` has its own heading, drawn only when there is one, and is loud while it stands. It is read from disk
+when the card is (`pipeline/hidden_runs.py`: the editions, extraction, company-list, onboarding and term-mentions
+jobs), so a later good run clears it. The list shows the job, the day the run started and the file; all three sort,
+and it filters by job or file. The nightly run's own record is on Cron health instead; the card says when the pass it
+reads is not the newest.
 
 `discovery_no_entry` has its own heading and needs no nightly pass. It merges every discovery run's list
 (`workbench/discovery_skip_log.py`), one row per company: name, ticker, CIK, the searches that found it, the newest
@@ -373,7 +388,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | `GET /admin/status` | Record freshness, Cron health | the summary; writes nothing |
 | `GET /admin/runs` | Run history | finished passes, newest first |
 | `GET /admin/issues` | Issues | open now, the last days, facts; writes nothing |
-| `GET /admin/skips`, `GET /admin/skips/{kind}` | Skipped filings | one line per kind, the listed companies discovery found with no company-list entry and the unread data-flag inputs included; the list under a kind, filtered, sorted and paged; writes nothing |
+| `GET /admin/skips`, `GET /admin/skips/{kind}` | Skipped filings | one line per kind, the listed companies discovery found with no company-list entry, the unread data-flag inputs and the jobs' unreadable run records included; the list under a kind, filtered, sorted and paged; writes nothing |
 | `GET /admin/stale-companies`, `POST /admin/stale-companies/{security_id}/decide`, `POST /admin/stale-companies/decisions/{decision_id}/reopen` | Stale companies | the tab; record a reason or decide; reopen |
 | `POST /admin/run-daily`, `GET /admin/run-daily/jobs/{job_id}` | Run daily now | start and poll |
 | `POST /admin/backup`, `GET /admin/backup/jobs/{job_id}`, `GET /admin/backups` | Backups | start, poll, list |

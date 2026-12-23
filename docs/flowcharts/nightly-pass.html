@@ -1431,7 +1431,7 @@ window.FLOWCHART_DATA = {
       sub: "GET /admin/issues · data/cron_steps",
       summary: "Every sidecar step writes a status file, `data/cron_steps/<step>.json`: exit, time, seconds, ran or off.",
       details: [
-        "The Issues tab lists failing, refused and stale steps beside the issue log (`ops_issue`), which also counts failed Slack posts.",
+        "The Issues tab lists failing, refused and stale steps, and any whose status file could not be read, beside the issue log (`ops_issue`), which also counts failed Slack posts.",
         "Files, not rows: a step that failed because Postgres was down can still report."
       ],
       invariants: ["#6 Explainability"],
@@ -1489,7 +1489,7 @@ window.FLOWCHART_DATA = {
       sub: "docker logs cron · GET /admin/runs",
       summary: "The pass prints one line per leg and per thesis to the `cron` service's log.",
       details: [
-        "Admin's run history and status read the artifacts in `data/cron_runs` and re-derive each night's health verdict, so a night that paged, or was short of closes, never shows green. A run-history row also names each late step that failed, whole or with item errors."
+        "Admin's run history and status read the artifacts in `data/cron_runs` and re-derive each night's health verdict, so a night that paged, or was short of closes, never shows green. A run-history row also names each late step that failed, whole or with item errors. An artifact that cannot be read is counted there and is a Cron health alarm: the run shown is then an earlier one."
       ],
       invariants: ["#6 Explainability"],
       code: ["backend/app/routers/admin.py::get_admin_runs", "backend/pipeline/cron_run_log.py::list_run_logs"]

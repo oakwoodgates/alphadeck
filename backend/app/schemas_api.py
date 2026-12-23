@@ -742,6 +742,9 @@ class OnboardingReadoutOut(BaseModel):
     # midnight — the job is idle on purpose, so a capped queue never reads as STALLED
     paused: str | None = None
     history_legs: list[str]
+    # run records newer than ``last_run`` that could not be read, and when a newer run could not save its record
+    runs_unreadable: int = 0
+    unsaved_at: datetime | None = None
 
 
 class IngestJobResultOut(BaseModel):
@@ -2445,6 +2448,7 @@ class AdminSplitOut(BaseModel):
     newly_flagged: list[str] = []
     error: str | None = None
     unreadable: int = 0
+    newer_unreadable: int = 0  # newer scans whose record could not be read
 
 
 class AdminThesisRefOut(BaseModel):
@@ -2945,6 +2949,9 @@ class AdminEditionsNightlyOut(BaseModel):
     ran_at: datetime
     night: date | None = None
     attention: bool = False
+    # run records newer than the one shown that could not be read: the line is then an earlier run's
+    newer_unreadable: int = 0
+    unsaved_at: datetime | None = None  # when a newer run could not save its record
 
 
 class AdminMasterRefreshOut(BaseModel):
@@ -2973,6 +2980,10 @@ class AdminMasterRefreshOut(BaseModel):
     conflicts_error: str | None = None
     successor_scan_unread: bool = False
     renames: list[AdminTickerChangeOut] = []
+    # run records newer than the one shown that could not be read: the line is then an earlier run's
+    newer_unreadable: int = 0
+    conflicts_newer_unreadable: int = 0  # the same, for the finished run the conflicts come from
+    unsaved_at: datetime | None = None  # when a newer run could not save its record
 
 
 ConflictReading = Literal[
@@ -3126,6 +3137,9 @@ class AdminPlatformExtractionOut(BaseModel):
     ran_at: datetime
     run_kind: str
     attention: bool = False
+    # run records newer than the one shown that could not be read: the line is then an earlier run's
+    newer_unreadable: int = 0
+    unsaved_at: datetime | None = None  # when a newer run could not save its record
 
 
 class AdminMissingCloseOut(BaseModel):
@@ -3253,6 +3267,7 @@ class AdminMissingClosesOut(BaseModel):
     arrived: list[AdminArrivedCloseOut] = []
     error: str | None = None
     unreadable: int = 0
+    newer_unreadable: int = 0  # newer checks whose record could not be read
     # W6-3a — the same pass's Massive.com tape cross-check (null = an artifact written before it)
     crosscheck: AdminTapeCrosscheckOut | None = None
 
@@ -3383,6 +3398,9 @@ class AdminNightlyIssuesOut(BaseModel):
 
 # the parts of the status whose read can fail on its own (``AdminStatusOut.unread``)
 AdminStatusPart = Literal[
+    "tape",
+    "split_defects",
+    "missing_closes",
     "price_repairs",
     "fundamentals_set_aside",
     "editions_nightly",
@@ -3409,6 +3427,8 @@ class AdminStatusOut(BaseModel):
 
     M1: ``last_run`` is the newest FINISHED pass (a pre-M1 artifact counts as finished); when the newest
     artifact is a pass that has not finished, ``unfinished_run`` describes it (``null`` otherwise).
+    ``runs_unreadable`` counts the run records newer than ``last_run`` that could not be read: every panel read from
+    the nightly run may then show an earlier run, and ``cron.alarms`` says so.
 
     ``split_defects`` (T4) is the split-basis panel — ``null`` until a finished live pass has scanned (a
     partial catch-up counts: the scan reads the whole basket union); a defect is a FEED problem (flag
@@ -3475,6 +3495,7 @@ class AdminStatusOut(BaseModel):
 
     record: AdminRecordOut
     last_run: AdminRunOut | None = None
+    runs_unreadable: int = 0
     cron: AdminCronOut
     last_backup: BackupOut | None = None
     tape: AdminTapeOut | None = None
@@ -3500,10 +3521,11 @@ class AdminStatusOut(BaseModel):
 
 
 class AdminRunsOut(BaseModel):
-    """The run history — parsed run-of-record artifacts, newest first. An unreadable artifact is
-    SKIPPED fail-open (a corrupt night never blanks the history)."""
+    """The run history — parsed run-of-record artifacts, newest first. ``unreadable`` counts the records among them
+    that could not be read, so a run may be missing from the list."""
 
     runs: list[AdminRunOut] = []
+    unreadable: int = 0
 
 
 class AdminRunJobRef(BaseModel):

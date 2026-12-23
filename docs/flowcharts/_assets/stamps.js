@@ -14,10 +14,15 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "companyfacts-xbrl": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 54,
-    "changed": []
+    "changed": [
+      "backend/agent_tools/views/admin/status.py",
+      "backend/pipeline/data_flags.py",
+      "backend/pipeline/nightly_issues.py",
+      "backend/pipeline/onboarding.py"
+    ]
   },
   "daily-index": {
     "state": "verified",
@@ -32,88 +37,144 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "editions": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 20,
-    "changed": []
+    "changed": [
+      "backend/pipeline/edition_run_log.py"
+    ]
   },
   "form-25-and-15": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 24,
-    "changed": []
+    "changed": [
+      "backend/app/routers/admin.py",
+      "backend/pipeline/cron_run_log.py",
+      "backend/pipeline/data_flags.py"
+    ]
   },
   "form-4-and-4a": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 66,
-    "changed": []
+    "changed": [
+      "backend/pipeline/data_flags.py",
+      "backend/pipeline/onboarding.py"
+    ]
   },
   "form-8k": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 59,
-    "changed": []
+    "changed": [
+      "backend/pipeline/onboarding.py",
+      "backend/pipeline/split_unplaced.py"
+    ]
   },
   "form-nport": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 16,
-    "changed": []
+    "changed": [
+      "backend/pipeline/populate_master.py"
+    ]
   },
   "monitors-to-admin": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 29,
-    "changed": []
+    "changed": [
+      "backend/app/routers/admin.py",
+      "backend/app/routers/admin_issues.py",
+      "backend/app/routers/admin_skips.py",
+      "backend/pipeline/cron_run_log.py",
+      "backend/pipeline/data_flags.py",
+      "backend/pipeline/nightly_issues.py",
+      "backend/pipeline/skip_list.py",
+      "backend/pipeline/split_unplaced.py"
+    ]
   },
   "nightly-pass": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 59,
-    "changed": []
+    "changed": [
+      "backend/app/routers/admin.py",
+      "backend/app/routers/admin_issues.py",
+      "backend/pipeline/cron_run_log.py",
+      "backend/pipeline/cron_steps.py",
+      "backend/pipeline/nightly_issues.py",
+      "backend/pipeline/onboarding.py",
+      "backend/pipeline/populate_master.py",
+      "backend/pipeline/term_mentions.py"
+    ]
   },
   "onboarding": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 30,
-    "changed": []
+    "changed": [
+      "backend/app/routers/admin_onboarding.py",
+      "backend/pipeline/cron_steps.py",
+      "backend/pipeline/data_flags.py",
+      "backend/pipeline/onboarding.py"
+    ]
   },
   "periodic-filings": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 57,
-    "changed": []
+    "changed": [
+      "backend/pipeline/onboarding.py"
+    ]
   },
   "platform-values": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 42,
-    "changed": []
+    "changed": [
+      "backend/pipeline/data_flags.py",
+      "backend/pipeline/nightly_issues.py",
+      "backend/pipeline/onboarding.py"
+    ]
   },
   "price-data": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 51,
-    "changed": []
+    "changed": [
+      "backend/app/routers/admin.py",
+      "backend/pipeline/data_flags.py",
+      "backend/pipeline/onboarding.py"
+    ]
   },
   "product-map": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 40,
-    "changed": []
+    "changed": [
+      "backend/pipeline/nightly_issues.py",
+      "backend/pipeline/onboarding.py",
+      "backend/pipeline/populate_master.py",
+      "backend/pipeline/term_mentions.py"
+    ]
   },
   "record-and-push": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 13,
-    "changed": []
+    "changed": [
+      "backend/pipeline/cron_run_log.py"
+    ]
   },
   "schedule-13d-13g": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 34,
-    "changed": []
+    "changed": [
+      "backend/pipeline/onboarding.py"
+    ]
   },
   "scoreboard": {
     "state": "verified",
@@ -122,34 +183,51 @@ window.FLOWCHART_STAMPS = {
     "changed": []
   },
   "sec-efts": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 35,
-    "changed": []
+    "changed": [
+      "backend/app/routers/admin_issues.py",
+      "backend/db/ops_issue.py",
+      "backend/pipeline/cron_steps.py",
+      "backend/pipeline/term_mentions.py"
+    ]
   },
   "sec-ticker-files": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 34,
-    "changed": []
+    "changed": [
+      "backend/app/routers/admin.py",
+      "backend/pipeline/cron_steps.py",
+      "backend/pipeline/onboarding.py",
+      "backend/pipeline/populate_master.py"
+    ]
   },
   "side-flows": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 44,
-    "changed": []
+    "changed": [
+      "backend/pipeline/populate_master.py",
+      "backend/pipeline/term_mentions.py"
+    ]
   },
   "sign-in-and-workspaces": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 24,
-    "changed": []
+    "changed": [
+      "backend/app/routers/admin.py"
+    ]
   },
   "submissions-json": {
-    "state": "verified",
+    "state": "stale",
     "date": "2026-12-23",
     "count": 40,
-    "changed": []
+    "changed": [
+      "backend/pipeline/onboarding.py"
+    ]
   },
   "views-and-decisions": {
     "state": "verified",

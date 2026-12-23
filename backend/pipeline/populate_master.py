@@ -12,7 +12,6 @@ holds its lock, or while a pass holds the call-of-record lock.
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
@@ -25,7 +24,9 @@ from domain.market_time import market_tz
 from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
 from ingest import CacheMiss
+from pipeline import run_files
 from pipeline.onboarding import window_bounds
+from pipeline.run_files import UnreadFile
 from pipeline.run_lock import (
     EXIT_ALREADY_RUNNING,
     LOCK_ID_MASTER_REFRESH,
@@ -36,6 +37,7 @@ from pipeline.schedule import parse_run_at
 from securities import fund_tickers, master_refresh, sec_tickers
 
 PASS_KIND = "master_refresh"
+JOB = "Company-list refresh"  # the name an unsaved run is reported under
 MODE_APPLY = "apply"
 # Runtime artifacts beside the nightly's (the repo's gitignored data/ == the container's /data); tests redirect.
 DEFAULT_RUNS_DIR = Path(__file__).resolve().parents[2] / "data" / "master_runs"
@@ -49,30 +51,28 @@ def _now_utc() -> datetime:
 
 
 def latest_master_run(
-    *, runs_dir: Path | None = None, finished_only: bool = False
+    *,
+    runs_dir: Path | None = None,
+    finished_only: bool = False,
+    unread: list[UnreadFile] | None = None,
 ) -> dict[str, Any] | None:
-    """The newest parseable APPLIED run artifact, or ``None``. Fail-open per file; no DB, no network.
-    ``finished_only`` skips a FAILED run (it has no plan): the newest run whose conflicts can be read.
+    """The newest readable APPLIED run artifact, or ``None``. ``unread`` collects the newer files that could not
+    be read. ``finished_only`` skips a FAILED run (it has no plan): the newest run whose conflicts can be read.
     """
-    d = runs_dir or DEFAULT_RUNS_DIR
-    if not d.exists():
-        return None
-    for p in sorted(d.glob("*.json"), reverse=True):
-        try:
-            doc = json.loads(p.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001 — skip-unreadable, never a failed read
-            continue
-        if isinstance(doc, dict) and doc.get("kind") == PASS_KIND and doc.get("mode") == MODE_APPLY:
+    for doc in run_files.newest_first(runs_dir or DEFAULT_RUNS_DIR, unread):
+        if doc.get("kind") == PASS_KIND and doc.get("mode") == MODE_APPLY:
             if finished_only and doc.get("status") != _STATUS_FINISHED:
                 continue  # quiet: a failed run holds no conflict list; the caller asked for a finished one
             return doc
     return None
 
 
-def latest_finished_master_run(*, runs_dir: Path | None = None) -> dict[str, Any] | None:
+def latest_finished_master_run(
+    *, runs_dir: Path | None = None, unread: list[UnreadFile] | None = None
+) -> dict[str, Any] | None:
     """The newest FINISHED applied run artifact (a failed run is skipped), or ``None``: where the Admin conflict
     list reads from, so a failed refresh never hides the last known conflicts."""
-    return latest_master_run(runs_dir=runs_dir, finished_only=True)
+    return latest_master_run(runs_dir=runs_dir, finished_only=True, unread=unread)
 
 
 def conflict_key(c: dict[str, Any]) -> tuple[str, str, str]:
@@ -135,18 +135,13 @@ def carry_conflicts(
 
 
 def _write_artifact(doc: dict[str, Any], runs_dir: Path) -> Path | None:
-    """Write one run artifact (``<started>.json``); fail-open — a write fault costs the record, never the run."""
-    try:
-        runs_dir.mkdir(parents=True, exist_ok=True)
-        started = datetime.fromisoformat(doc["started_at"])
-        path = runs_dir / f"{started.strftime('%Y%m%dT%H%M%SZ')}.json"
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(doc, indent=2, default=str), encoding="utf-8")
-        tmp.replace(path)
-        return path
-    except Exception as e:  # noqa: BLE001
-        print(f"company-list: could not write the run artifact ({type(e).__name__}: {e})")
-        return None
+    """Write one run artifact (``<started>.json``). ``None`` = it could not be written (``run_files.save``)."""
+    return run_files.save(
+        runs_dir,
+        lambda: f"{datetime.fromisoformat(doc['started_at']).strftime('%Y%m%dT%H%M%SZ')}.json",
+        doc,
+        job=JOB,
+    )
 
 
 def _market_date(t: datetime):

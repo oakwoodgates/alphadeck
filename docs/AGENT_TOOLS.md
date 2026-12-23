@@ -96,7 +96,8 @@ that floor under budget on a worst-case page, so a figure that would break the r
 
 **What could not be read.** A view names it only when there is any. `get_admin_status` lists the failed parts in
 `unread` and answers a failed section with `read_failed: true` beside `present: false`; damaged rows are counts
-(`unreadable` and its variants). `lookup_ticker` marks a card `recorded_unreadable` and counts `nights_unreadable`, and
+(`unreadable` and its variants), and `newer_unreadable`, `runs_unreadable` or `unsaved_at` says a newer run than the one
+shown could not be read or saved (`get_onboarding` too). `lookup_ticker` marks a card `recorded_unreadable` and counts `nights_unreadable`, and
 What Changed's `coverage` lists `unreadable` and `baseline_unreadable` cards.
 
 **Research reads.** `get_triage`, `get_discovery`, `get_extract` and `get_onboarding` are bounded views over the

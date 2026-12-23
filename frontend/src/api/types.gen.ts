@@ -1666,8 +1666,8 @@ export interface paths {
         /**
          * Get Admin Runs
          * @description The run history — the last N run-of-record artifacts parsed, newest first. A pure FILE read (no
-         *     DB, no network, writes nothing); an unreadable/malformed artifact is skipped fail-open so a corrupt
-         *     night never blanks the history.
+         *     DB, no network, writes nothing). A run that did not finish is not in it; a record among them that cannot be
+         *     read is left out and counted in ``unreadable``.
          */
         get: operations["get_admin_runs_admin_runs_get"];
         put?: never;
@@ -3709,8 +3709,8 @@ export interface paths {
         /**
          * Get Admin Skips
          * @description The Skipped filings card: one line per kind on the newest finished live pass, one for the listed
-         *     companies discovery found that have no company-list entry, and one per kind of data-flag input the newest
-         *     nightly check could not read. READ-ONLY.
+         *     companies discovery found that have no company-list entry, one per kind of data-flag input the newest
+         *     nightly check could not read, and one for the jobs' unreadable run records. READ-ONLY.
          */
         get: operations["get_admin_skips_admin_skips_get"];
         put?: never;
@@ -5856,6 +5856,13 @@ export interface components {
              * @default false
              */
             attention: boolean;
+            /**
+             * Newer Unreadable
+             * @default 0
+             */
+            newer_unreadable: number;
+            /** Unsaved At */
+            unsaved_at?: string | null;
         };
         /**
          * AdminFeedLimitationIn
@@ -6968,6 +6975,18 @@ export interface components {
              * @default []
              */
             renames: components["schemas"]["AdminTickerChangeOut"][];
+            /**
+             * Newer Unreadable
+             * @default 0
+             */
+            newer_unreadable: number;
+            /**
+             * Conflicts Newer Unreadable
+             * @default 0
+             */
+            conflicts_newer_unreadable: number;
+            /** Unsaved At */
+            unsaved_at?: string | null;
         };
         /**
          * AdminMissingCloseOut
@@ -7087,6 +7106,11 @@ export interface components {
              * @default 0
              */
             unreadable: number;
+            /**
+             * Newer Unreadable
+             * @default 0
+             */
+            newer_unreadable: number;
             crosscheck?: components["schemas"]["AdminTapeCrosscheckOut"] | null;
         };
         /**
@@ -7398,6 +7422,13 @@ export interface components {
              * @default false
              */
             attention: boolean;
+            /**
+             * Newer Unreadable
+             * @default 0
+             */
+            newer_unreadable: number;
+            /** Unsaved At */
+            unsaved_at?: string | null;
         };
         /**
          * AdminPredecessorAckIn
@@ -8256,8 +8287,8 @@ export interface components {
         };
         /**
          * AdminRunsOut
-         * @description The run history — parsed run-of-record artifacts, newest first. An unreadable artifact is
-         *     SKIPPED fail-open (a corrupt night never blanks the history).
+         * @description The run history — parsed run-of-record artifacts, newest first. ``unreadable`` counts the records among them
+         *     that could not be read, so a run may be missing from the list.
          */
         AdminRunsOut: {
             /**
@@ -8265,13 +8296,18 @@ export interface components {
              * @default []
              */
             runs: components["schemas"]["AdminRunOut"][];
+            /**
+             * Unreadable
+             * @default 0
+             */
+            unreadable: number;
         };
         /**
          * AdminSkipKindOut
-         * @description One kind's line. ``tone`` is ``loss`` (a new one is loud) or ``correct`` (always quiet). ``source``:
-         *     ``nightly`` (skipped filings) and ``flags`` (unread data-flag inputs), ``new`` = not on the pass before;
-         *     ``discovery`` (a ticker at SEC, no company-list entry), ``new`` = first found by the newest run.
-         *     ``rows_recorded`` false = no list to show.
+         * @description One kind's line. ``tone``: ``loss`` or ``correct`` (always quiet). ``source`` and what ``new`` means there:
+         *     ``nightly`` (skipped filings) and ``flags`` (unread data-flag inputs), not on the pass before; ``discovery`` (a
+         *     ticker at SEC, no company-list entry), first found by the newest run; ``runs`` (jobs' unreadable run records),
+         *     never. ``rows_recorded`` false = no list.
          */
         AdminSkipKindOut: {
             /** Kind */
@@ -8281,7 +8317,7 @@ export interface components {
              * @default nightly
              * @enum {string}
              */
-            source: "nightly" | "discovery" | "flags";
+            source: "nightly" | "discovery" | "flags" | "runs";
             /** Label */
             label: string;
             /** Detail */
@@ -8297,10 +8333,10 @@ export interface components {
         };
         /**
          * AdminSkipRowOut
-         * @description One row: a skipped filing (``other_cik`` for a correct skip, ``reason`` for a loss), an unread data-flag
-         *     input (``source`` is the file or record), or a company discovery found with no company-list entry (no ``security_id``; ``found_by`` names the searches,
-         *     ``last_found`` the newest run that found it, the filing is one it was found in). ``row_id`` is unique
-         *     within the kind.
+         * @description One row, ``row_id`` unique within the kind: a skipped filing (``other_cik`` a correct skip, ``reason`` a loss);
+         *     an unread data-flag input (``source`` the file or record); a company discovery found (``found_by`` the searches,
+         *     ``last_found`` the newest run, a filing it was found in); or a job's unreadable run record (``name`` the job,
+         *     ``source`` the file, ``last_found`` its day).
          */
         AdminSkipRowOut: {
             /** Row Id */
@@ -8408,6 +8444,11 @@ export interface components {
             asof?: string | null;
             /** Started At */
             started_at?: string | null;
+            /**
+             * Newer Unreadable
+             * @default 0
+             */
+            newer_unreadable: number;
             /**
              * Partial
              * @default false
@@ -8995,6 +9036,11 @@ export interface components {
              * @default 0
              */
             unreadable: number;
+            /**
+             * Newer Unreadable
+             * @default 0
+             */
+            newer_unreadable: number;
         };
         /**
          * AdminSplitSettledOut
@@ -9342,6 +9388,8 @@ export interface components {
          *
          *     M1: ``last_run`` is the newest FINISHED pass (a pre-M1 artifact counts as finished); when the newest
          *     artifact is a pass that has not finished, ``unfinished_run`` describes it (``null`` otherwise).
+         *     ``runs_unreadable`` counts the run records newer than ``last_run`` that could not be read: every panel read from
+         *     the nightly run may then show an earlier run, and ``cron.alarms`` says so.
          *
          *     ``split_defects`` (T4) is the split-basis panel — ``null`` until a finished live pass has scanned (a
          *     partial catch-up counts: the scan reads the whole basket union); a defect is a FEED problem (flag
@@ -9408,6 +9456,11 @@ export interface components {
         AdminStatusOut: {
             record: components["schemas"]["AdminRecordOut"];
             last_run?: components["schemas"]["AdminRunOut"] | null;
+            /**
+             * Runs Unreadable
+             * @default 0
+             */
+            runs_unreadable: number;
             cron: components["schemas"]["AdminCronOut"];
             last_backup?: components["schemas"]["BackupOut"] | null;
             tape?: components["schemas"]["AdminTapeOut"] | null;
@@ -9438,7 +9491,7 @@ export interface components {
              * Unread
              * @default []
              */
-            unread: ("price_repairs" | "fundamentals_set_aside" | "editions_nightly" | "data_tenant_theses" | "platform_rows_in_workspaces" | "oauth_clients" | "editions_cut" | "master_refresh" | "platform_extraction")[];
+            unread: ("tape" | "split_defects" | "missing_closes" | "price_repairs" | "fundamentals_set_aside" | "editions_nightly" | "data_tenant_theses" | "platform_rows_in_workspaces" | "oauth_clients" | "editions_cut" | "master_refresh" | "platform_extraction")[];
             nightly_issues?: components["schemas"]["AdminNightlyIssuesOut"] | null;
             fundamentals_no_sec_facts?: components["schemas"]["AdminNoSecFactsOut"] | null;
         };
@@ -10295,8 +10348,9 @@ export interface components {
          *     first; ``terms`` = the table, sorted by last-month documents; ``overlay`` = the Narrative Index line.
          *     ``clock``: ``record`` (the live read) or ``public`` (a past as-of: what was public by the end of that
          *     date). ``roster_fallback`` = no roster snapshot by the as-of: today's roster stands in for the line (the
-         *     terms are today's too: a term set has no history). ``last_run`` = the job's newest run (``null`` = none on
-         *     record). ``cache`` / ``compute_ms`` = whether the page came from the shared dashboard cache and how long it
+         *     terms are today's too: a term set has no history). ``last_run`` = the job's newest readable run (``null`` =
+         *     none), ``newer_unreadable`` = newer run records that could not be read, ``unsaved_at`` = when a newer run could
+         *     not save its record. ``cache`` / ``compute_ms`` = whether the page came from the shared dashboard cache and how long it
          *     took when computed.
          */
         AdoptionOut: {
@@ -10328,6 +10382,13 @@ export interface components {
             overlay: components["schemas"]["AdoptionOverlayOut"];
             counts: components["schemas"]["AdoptionCountsOut"];
             last_run: components["schemas"]["AdoptionRunOut"] | null;
+            /**
+             * Newer Unreadable
+             * @default 0
+             */
+            newer_unreadable: number;
+            /** Unsaved At */
+            unsaved_at?: string | null;
             /**
              * Cache
              * @enum {string}
@@ -20743,6 +20804,13 @@ export interface components {
             paused?: string | null;
             /** History Legs */
             history_legs: string[];
+            /**
+             * Runs Unreadable
+             * @default 0
+             */
+            runs_unreadable: number;
+            /** Unsaved At */
+            unsaved_at?: string | null;
         };
         /**
          * OnboardingRunOut

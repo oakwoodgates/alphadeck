@@ -48,9 +48,16 @@ RUN_KEYS = (
 # what could not be read: copied only when there is any
 RUN_UNREAD = ("passenger_failures_unreadable",)
 CROSSCHECK_UNREAD = ("unreadable", "carried_unreadable")
-CONFLICTS_UNREAD = ("conflicts_unreadable", "successor_scan_unread")
+CONFLICTS_UNREAD = (
+    "conflicts_unreadable",
+    "conflicts_newer_unreadable",
+    "successor_scan_unread",
+)
 ROW_UNREAD = ("evidence_unreadable", "unreadable")
 REPAIRS_UNREAD = ("successor_unreadable", "predecessor_unreadable")
+# a newer run whose record could not be read or saved: what is shown is an earlier run's
+LINE_UNREAD = ("unreadable", "newer_unreadable", "unsaved_at")
+PANEL_UNREAD = ("unreadable", "newer_unreadable")
 SCALARS = (
     "splits_needs_review",
     "insider_holds_owed",
@@ -246,6 +253,7 @@ def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
     reply["cron"] = payload.get("cron")
     reply["record"] = _record(payload.get("record") or {})
     reply["last_run"] = _last_run(payload.get("last_run"))
+    reply.update(_unread(payload, ("runs_unreadable",)))
     reply["unfinished_run"] = payload.get("unfinished_run")
     reply["backend_sha"] = payload.get("backend_sha")
     reply["cron_sha"] = payload.get("cron_sha")
@@ -282,7 +290,7 @@ def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
         out["settled"] = len(defects.get("settled") or [])
         out["newly_flagged"] = defects.get("newly_flagged")
         out["error"] = defects.get("error")
-        out.update(_unread(defects))
+        out.update(_unread(defects, PANEL_UNREAD))
         reply["split_defects"] = out
     repairs = payload.get("price_repairs")
     if repairs is None:
@@ -304,7 +312,7 @@ def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
     for name, keys in LINES.items():
         line = payload.get(name)
         if line is not None:
-            lines[name] = {**_pick(line, keys), **_unread(line)}
+            lines[name] = {**_pick(line, keys), **_unread(line, LINE_UNREAD)}
     if isinstance(payload.get("master_refresh"), dict):
         lines["master_refresh"].update(_conflict_counts(payload["master_refresh"]))
     cc = _crosscheck(payload.get("missing_closes"))

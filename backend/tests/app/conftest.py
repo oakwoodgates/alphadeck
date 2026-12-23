@@ -162,6 +162,18 @@ def edition_runs_dir(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def term_mention_runs_dir(tmp_path, monkeypatch):
+    """Redirect the term-mentions job's artifact directory for EVERY app test: the Skipped filings card and the
+    narrative-adoption dashboard read it, so a dev machine's real ``data/term_mentions`` must never leak into an
+    assertion."""
+    from pipeline import term_mentions
+
+    d = tmp_path / "term_mentions"
+    monkeypatch.setattr(term_mentions, "DEFAULT_RUNS_DIR", d)
+    return d
+
+
+@pytest.fixture(autouse=True)
 def extraction_runs_dir(tmp_path, monkeypatch):
     """V2 W3c — redirect background extraction's run artifacts (``pipeline/extraction_run_log``) to a per-test tmp
     dir for EVERY app test: ``/admin/status`` reads the newest one for its shared-facts line, so a dev machine's real

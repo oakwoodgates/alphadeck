@@ -122,11 +122,9 @@ def _load(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _asof(doc: dict) -> str | None:
-    try:
-        return date.fromisoformat(doc["asof"]).isoformat()
-    except (KeyError, TypeError, ValueError):
-        return None
+def _asof(doc: dict) -> str:
+    """The run's date; raises on a run that states none, which ``_newest`` then names as unreadable."""
+    return date.fromisoformat(doc["asof"]).isoformat()
 
 
 def _calloffs_of(holder: dict) -> list:
@@ -141,15 +139,17 @@ def _nightly_rows(doc: Any) -> tuple[list, list] | None:
     if not isinstance(doc, dict) or not cron_run_log.is_finished(doc) or doc.get("mode") != "live":
         return None
     block = doc.get("split_detect")
-    if not isinstance(block, dict) or block.get("evaluated") is not True or _asof(doc) is None:
+    if not isinstance(block, dict) or block.get("evaluated") is not True:
         return None
+    _asof(doc)
     rows = block.get("unplaced")
     return (rows if isinstance(rows, list) else []), _calloffs_of(block)
 
 
 def _check_rows(doc: Any) -> tuple[list, list] | None:
-    if not isinstance(doc, dict) or doc.get("kind") != KIND or _asof(doc) is None:
+    if not isinstance(doc, dict) or doc.get("kind") != KIND:
         return None
+    _asof(doc)
     rows = doc.get("unplaced")
     return (rows, _calloffs_of(doc)) if isinstance(rows, list) else None
 
@@ -164,13 +164,12 @@ def _newest(home: Path, rows_of, unreadable: list[str]) -> tuple[dict, tuple[lis
         # fail-open per file: an unreadable file is skipped, and named
         try:
             doc = _load(path)
+            if not isinstance(doc, dict):
+                raise TypeError("not an object")
+            rows = rows_of(doc)
         except Exception:  # noqa: BLE001
             unreadable.append(f"{home.name}/{path.name}")
             continue
-        if not isinstance(doc, dict):
-            unreadable.append(f"{home.name}/{path.name}")
-            continue
-        rows = rows_of(doc)
         if rows is not None:
             return doc, rows
     return None

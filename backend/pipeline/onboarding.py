@@ -10,12 +10,11 @@ is spent.
 from __future__ import annotations
 
 import argparse
-import json
 import logging
-import os
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
+from itertools import islice
 from pathlib import Path
 from time import monotonic
 from typing import Any
@@ -35,9 +34,10 @@ from ingest.funds.ingest_security import ingest_fund_shares_for_security
 from ingest.prices.ingest_security import ingest_bars_for_security
 from ingest.prices.source import PriceSource, YahooPriceSource
 from pipeline import ingest_thesis as IT
-from pipeline import pass_timings
+from pipeline import pass_timings, run_files
 from pipeline.ingest_fundamentals import ingest_fundamentals_for_securities
 from pipeline.pass_timings import timed
+from pipeline.run_files import UnreadFile
 from pipeline.run_lock import LOCK_NAMESPACE, describe_holder
 from pipeline.schedule import parse_run_at
 from securities import master
@@ -67,6 +67,7 @@ ONBOARD_LOCK_ID = 3
 
 # Runtime artifacts beside the nightly's (the repo's gitignored data/ == the container's /data); tests redirect.
 _DEFAULT_RUNS_DIR = Path(__file__).resolve().parents[2] / "data" / "onboard_runs"
+JOB = "Onboarding job"  # the name an unsaved run is reported under
 
 _STATUS_RUNNING = "running"
 _STATUS_FINISHED = "finished"
@@ -1017,23 +1018,15 @@ def run_split_history_now(conn: psycopg.Connection, *, allow_live: bool = True) 
         release_job_lock(conn)
 
 
-def _write_atomic(path: Path, payload: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
-    os.replace(tmp, path)
-
-
 def _artifact(outcome: BatchOutcome, status: str, runs_dir: Path) -> Path | None:
-    """Write (or finalize) this run's artifact — fail-open: a record that cannot be written never fails the
-    job (the table is the durable state)."""
-    try:
-        path = runs_dir / f"{outcome.started_at.strftime('%Y%m%dT%H%M%SZ')}.json"
-        _write_atomic(path, outcome.payload(status))
-        return path
-    except Exception:  # noqa: BLE001
-        _log.exception("onboarding: the run artifact could not be written (fail-open)")
-        return None
+    """Write (or finalize) this run's artifact. ``None`` = it could not be written (``run_files.save``); the queue
+    table is the durable state."""
+    return run_files.save(
+        runs_dir,
+        lambda: f"{outcome.started_at.strftime('%Y%m%dT%H%M%SZ')}.json",
+        lambda: outcome.payload(status),
+        job=JOB,
+    )
 
 
 @dataclass(frozen=True)
@@ -1293,29 +1286,20 @@ def _run_work(
 # --- the readout (Admin, the Workbench note, the CLI) --------------------------------------------------------
 
 
-def list_runs(*, runs_dir: Path | None = None, limit: int = 5) -> list[dict]:
-    """The newest ``limit`` run artifacts, newest first (fail-open per file). Read-only."""
-    d = runs_dir or _DEFAULT_RUNS_DIR
-    if not d.exists():
-        return []
-    out: list[dict] = []
-    for p in sorted(d.glob("*.json"), reverse=True):
-        if len(out) >= limit:
-            break
-        try:
-            doc = json.loads(p.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001
-            continue
-        if isinstance(doc, dict):
-            out.append(doc)
-    return out
+def list_runs(
+    *, runs_dir: Path | None = None, limit: int = 5, unread: list[UnreadFile] | None = None
+) -> list[dict]:
+    """The newest ``limit`` run artifacts, newest first. ``unread`` collects the files among them that could not
+    be read. Read-only."""
+    return list(islice(run_files.newest_first(runs_dir or _DEFAULT_RUNS_DIR, unread), limit))
 
 
 @dataclass
 class Readout:
-    """The queue as the operator reads it: ``counts`` per status (+ ``parked`` = pending rows no live basket
-    holds), the PENDING rows (failed first, then in progress, then queued), the latest done ones, the latest
-    run, the window, and whether the queue looks STALLED (names waiting, no finished run for a while).
+    """The queue as the operator reads it: ``counts`` per status (``parked`` = pending rows no live basket holds), the
+    PENDING rows (failed first), the latest done ones, the latest run, the window, and whether the queue STALLED.
+    ``newer_unreadable``: run files newer than ``last_run`` that could not be read; ``unsaved_at``: when a newer run
+    could not write its own.
     """
 
     counts: dict[str, int]
@@ -1325,6 +1309,8 @@ class Readout:
     window: str
     stalled: str | None
     paused: str | None = None  # quiet: the daily cap is reached, loading resumes after midnight
+    newer_unreadable: int = 0
+    unsaved_at: datetime | None = None
 
 
 def readout(
@@ -1361,7 +1347,8 @@ def readout(
         key=lambda r: r.finished_at or r.enqueued_at,
         reverse=True,
     )[:done_limit]
-    runs = list_runs(runs_dir=runs_dir, limit=10)
+    unread: list[UnreadFile] = []
+    runs = list_runs(runs_dir=runs_dir, limit=10, unread=unread)
     last_run = runs[0] if runs else None
     run_at = parse_run_at(s.cron_run_at)
     tz = market_tz()
@@ -1403,7 +1390,21 @@ def readout(
                 f"{len(waiting)} name(s) waiting and no onboarding run has finished {since} — check the "
                 "cron sidecar's onboard loop (`docker logs alphadeck-cron-1 | grep onboard-cron`)"
             )
-    return Readout(counts, pending, recent_done, last_run, window, stalled, paused)
+            if unread:
+                stalled += (
+                    f"; {len(unread)} run file(s) could not be read, so one may have finished"
+                )
+    return Readout(
+        counts,
+        pending,
+        recent_done,
+        last_run,
+        window,
+        stalled,
+        paused,
+        newer_unreadable=sum(1 for f in unread if f.newer == 0),
+        unsaved_at=run_files.unsaved_at(conn, JOB, shown=last_run),
+    )
 
 
 def describe_counts(counts: Mapping[str, int]) -> str:
@@ -1454,6 +1455,8 @@ def _print_status(conn: psycopg.Connection) -> None:
     print(f"onboarding queue: {describe_counts(r.counts)} · nightly window {r.window}")
     if r.stalled:
         print(f"STALLED — {r.stalled}")
+    if r.newer_unreadable:
+        print(f"{r.newer_unreadable} run file(s) newer than the last run read could not be read")
     for row in r.pending[:50]:
         legs = ",".join(row.legs_done) or "-"
         err = f" — {row.last_error}" if row.last_error else ""
@@ -1470,16 +1473,16 @@ def _print_status(conn: psycopg.Connection) -> None:
 
 def _extraction_status_line() -> str:
     """``--status``'s one line for the new-company extraction step: the newest onboarding extraction run's line
-    (``data/extraction_runs/``, read-only, fail-open)."""
-    try:
-        from pipeline.extraction_run_log import latest_extraction_run
+    (``data/extraction_runs/``, read-only), and whether a newer one could not be read."""
+    from pipeline.extraction_run_log import latest_extraction_run
 
-        doc = latest_extraction_run(run_kind="onboarding")
-    except Exception:  # noqa: BLE001 — a status read never fails the command
-        doc = None
+    unread: list[UnreadFile] = []
+    doc = latest_extraction_run(run_kind="onboarding", unread=unread)
+    gap = f" · {len(unread)} newer run file(s) could not be read" if unread else ""
     if not doc:
-        return f"{_STEP_HEAD}: no extraction run yet"
-    return f"{doc.get('admin_line') or _STEP_HEAD + ': (no line)'} · ran {doc.get('started_at')}"
+        return f"{_STEP_HEAD}: no {'readable ' if unread else ''}extraction run yet{gap}"
+    line = doc.get("admin_line") or _STEP_HEAD + ": (no line)"
+    return f"{line} · ran {doc.get('started_at')}{gap}"
 
 
 def main(argv: list[str] | None = None) -> None:

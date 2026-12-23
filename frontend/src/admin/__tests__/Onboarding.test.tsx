@@ -105,6 +105,16 @@ describe("Onboarding (X1)", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it("says when the run it shows is not the newest, and when no run could be read", () => {
+    serve(readout({ runs_unreadable: 1 }));
+    const { unmount } = render(<Onboarding />);
+    expect(screen.getByTestId("adm-onboarding-run-gap")).toHaveTextContent("showing the run before it");
+    unmount();
+    serve(readout({ last_run: null, runs_unreadable: 1 }));
+    render(<Onboarding />);
+    expect(screen.getByTestId("adm-onboarding-run-gap").textContent).toBe("The newest run's record could not be read.");
+  });
+
   it("is QUIET while names wait or load: a summary, the last run, collapsed lists — nothing loud", () => {
     render(<Onboarding />);
     const panel = screen.getByTestId("adm-onboarding");

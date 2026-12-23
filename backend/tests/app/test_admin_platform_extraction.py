@@ -57,6 +57,8 @@ def test_the_nightly_block_is_the_line_and_its_attention_rides_through(client, c
         "ran_at": got["ran_at"],
         "run_kind": "nightly",
         "attention": False,
+        "newer_unreadable": 0,
+        "unsaved_at": None,
     }
     assert got["ran_at"].startswith("2026-11-14T03:43:12")
 

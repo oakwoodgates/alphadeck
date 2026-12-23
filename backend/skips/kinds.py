@@ -1,10 +1,9 @@
 """The registry of skip kinds: what can be skipped, in plain words, and where each shows.
 
-``tone``: ``loss`` (the platform lacks something it should hold; loud when new) or ``correct`` (rightly
-not held; always quiet). ``shows``: ``run_report`` (the nightly record and its Admin list),
-``discovery_runs`` (the discovery runs' Admin list), ``flag_inputs`` (the company's own data flags and
-Admin's list), ``nightly_issues`` (one Admin line while new ones exist), ``ops_issue`` (one event per run
-through ``db.ops_issue``, whose ``KINDS`` derive from here). Pure.
+``tone``: ``loss`` (the platform lacks something it should hold; loud when new) or ``correct`` (always quiet).
+``shows``: ``run_report`` (the nightly record and its Admin list), ``discovery_runs`` and ``run_files`` (Admin's
+list only), ``flag_inputs`` (the company's own data flags and Admin's list), ``nightly_issues`` (one Admin line
+while new ones exist), ``ops_issue`` (one event per run; ``db.ops_issue.KINDS`` derives from here). Pure.
 """
 
 from __future__ import annotations
@@ -19,8 +18,9 @@ RUN_REPORT = "run_report"
 DISCOVERY_RUNS = "discovery_runs"
 FLAG_INPUTS = "flag_inputs"
 NIGHTLY_ISSUES = "nightly_issues"
+RUN_FILES = "run_files"
 OPS_ISSUE = "ops_issue"
-SURFACES = (RUN_REPORT, DISCOVERY_RUNS, FLAG_INPUTS, NIGHTLY_ISSUES, OPS_ISSUE)
+SURFACES = (RUN_REPORT, DISCOVERY_RUNS, FLAG_INPUTS, RUN_FILES, NIGHTLY_ISSUES, OPS_ISSUE)
 
 # the ops_issue area a skip kind reports under (``db.ops_issue.AREAS``)
 OPS_AREA = "jobs"
@@ -37,6 +37,7 @@ FLAG_PREDECESSOR_UNREAD = "flag_predecessor_unread"
 FLAG_FEED_STOP_UNREAD = "flag_feed_stop_unread"
 FLAG_SPLIT_FIX_UNREAD = "flag_split_fix_unread"
 FLAG_RUN_RECORD_UNREAD = "flag_run_record_unread"
+RUN_FILE_UNREAD = "run_file_unread"
 
 
 @dataclass(frozen=True)
@@ -149,6 +150,14 @@ KINDS: dict[str, SkipKind] = {
             "fundamentals refresh then rest on the other runs.",
             LOSS,
             FLAG_INPUTS,
+        ),
+        _kind(
+            RUN_FILE_UNREAD,
+            "Job run records",
+            "The record of a job's newest run is damaged or cannot be opened, so its line on Admin or a "
+            "dashboard shows the run before it and says so. It leaves this list once a later run saves a good one.",
+            LOSS,
+            RUN_FILES,
         ),
         _kind(
             FORM4_OTHER_ISSUER,

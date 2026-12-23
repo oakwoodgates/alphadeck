@@ -26,6 +26,7 @@ from domain.market_time import market_now
 from domain.settings import get_settings
 from notify.escape import one_line
 from pipeline import cron_run_log, cron_steps
+from pipeline.run_files import UnreadFile
 from repositories import user_meta_repo
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -153,10 +154,16 @@ def _step_link(step: str) -> AdminIssueLinkOut | None:
 
 
 def _step_items(
-    steps: list[cron_steps.StepStatus], now: datetime, onboard_every_s: int, *, scheduler: bool
+    steps: list[cron_steps.StepStatus],
+    now: datetime,
+    onboard_every_s: int,
+    *,
+    scheduler: bool,
+    unread: list[str] | None = None,
 ) -> tuple[list[AdminIssueOut], list[AdminIssueOut], list[AdminIssueFactOut]]:
     """``(open, recent, facts)`` from the step status files. Without a scheduler on this stack (``scheduler``
-    false) nothing is judged: the files are one fact."""
+    false) nothing is judged: the files are one fact. ``unread`` names the steps whose status could not be read:
+    each is open, because a failure there would not show."""
     facts: list[AdminIssueFactOut] = []
     for s in steps:
         if s.state == "off":
@@ -193,7 +200,17 @@ def _step_items(
             )
         return [], [], facts
 
-    opened: list[AdminIssueOut] = []
+    opened: list[AdminIssueOut] = [
+        AdminIssueOut(
+            area="jobs",
+            kind="step_unread",
+            label="A scheduled job's status could not be read",
+            subject=_text(step, _SUBJECT_CHARS),
+            detail="its last result is not known, so a failure would not show here",
+            link=_step_link(step),
+        )
+        for step in unread or ()
+    ]
     for s in cron_steps.open_failures(steps):
         opened.append(
             AdminIssueOut(
@@ -395,14 +412,20 @@ def get_admin_issues(
     recent: list[AdminIssueOut] = []
     facts: list[AdminIssueFactOut] = []
 
-    payloads = safe("run artifacts", lambda: cron_run_log.list_run_logs(limit=20), [])
+    unread_runs: list[UnreadFile] = []
+    payloads = safe(
+        "run artifacts", lambda: cron_run_log.list_run_logs(limit=20, unread=unread_runs), []
+    )
 
     # (a) the step status files, judged only where this stack's run history shows the cron
     scheduler = safe("scheduler", lambda: admin_status.cron_present(payloads), False)
-    steps = safe("step files", cron_steps.read_steps, [])
+    unread_steps: list[str] = []
+    steps = safe("step files", lambda: cron_steps.read_steps(unread=unread_steps), [])
     s_open, s_recent, s_facts = safe(
         "step status",
-        lambda: _step_items(steps, now, int(settings.onboard_every_s), scheduler=scheduler),
+        lambda: _step_items(
+            steps, now, int(settings.onboard_every_s), scheduler=scheduler, unread=unread_steps
+        ),
         ([], [], []),
     )
     opened += s_open
@@ -412,7 +435,9 @@ def get_admin_issues(
     # (c) the Cron health card, through the status route's own builders
     health = safe(
         "cron health",
-        lambda: _in_savepoint(conn, lambda: admin_status.cron_health(conn, payloads, now=now)),
+        lambda: _in_savepoint(
+            conn, lambda: admin_status.cron_health(conn, payloads, now=now, unread=unread_runs)
+        ),
         None,
     )
     block = safe(

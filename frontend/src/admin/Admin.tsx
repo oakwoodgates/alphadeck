@@ -43,6 +43,7 @@ import { QueueDecisions } from "./QueueDecisions";
 import { SharedFacts } from "./SharedFacts";
 import { SplitList } from "./SplitList";
 import { StaleCompanies } from "./StaleCompanies";
+import { RunGapLine } from "./RunGapLine";
 import { TapeCrossCheck } from "./TapeCrossCheck";
 import { Users } from "./Users";
 import { ADMIN_DEFAULT_TAB, ADMIN_TABS, adminTabLabel, isAdminTab, type AdminTab } from "./tabs";
@@ -501,6 +502,9 @@ function Problems({ problems }: { problems: AdminRunOut["problems"] }) {
 
 /** The parts of the status this page shows that can each fail to read on their own, in words. */
 const UNREAD_WORDS: Partial<Record<AdminStatusPart, string>> = {
+  tape: "the stopped feeds",
+  split_defects: "the tapes on two split bases",
+  missing_closes: "the missing closing prices",
   price_repairs: "the price feed repairs",
   fundamentals_set_aside: "the stored revenue rows set aside",
   data_tenant_theses: "the cards on the data tenant",
@@ -645,6 +649,7 @@ export function Admin({ header, tab, onSelectTab }: Props) {
   const issuesTab = active === "issues";
   const ownReadTab = usersTab || routingTab || issuesTab;
   const runs = runsQ.data?.runs ?? [];
+  const runsUnreadable = runsQ.data?.unreadable ?? 0;
   const backups = backupsQ.data?.backups ?? [];
   // the two long lists, capped to their newest few with "show all N" (the server's order is newest first)
   const backupsCap = useShowAll(backups, LIST_SHOWN, "adm-backups-all");
@@ -898,6 +903,7 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                     {status.editions_nightly.line}
                   </div>
                 )}
+                {status.editions_nightly && <RunGapLine gap={status.editions_nightly} testId="adm-editions-nightly-gap" />}
                 {/* editions S7 — the automatic cut's one line, for seven days after it published the newest
                     Scoreboard edition. Quiet — a new edition is context — and louder only for an UNEXPLAINED
                     change (no declared rule; it also paged). An older backend omits the field. */}
@@ -933,6 +939,7 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                     )}
                   </div>
                 )}
+                {status.master_refresh && <RunGapLine gap={status.master_refresh} testId="adm-master-refresh-gap" />}
                 {/* V2 W3c — background extraction of the shared share counts and cash/burn, as the backend's one line
                     (the nightly step or the newest backfill). Quiet; louder only when a company failed or a backlog is
                     held back until the first backfill. Rendered once a run exists; an older backend omits the field. */}
@@ -944,10 +951,17 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                     {status.platform_extraction.line}
                   </div>
                 )}
+                {status.platform_extraction && <RunGapLine gap={status.platform_extraction} testId="adm-platform-extraction-gap" />}
                 <div className="adm-sub">
                   {status.record.reason} · today {status.record.today} · last expected as-of{" "}
                   {status.record.expected_asof}
                 </div>
+                {/* the feed blocks below are read from the nightly run: say when they are an earlier one's */}
+                <RunGapLine
+                  gap={{ newer_unreadable: status.runs_unreadable }}
+                  shown={status.last_run != null}
+                  testId="adm-feeds-run-gap"
+                />
                 {/* the STOPPED FEEDS — one block per feed kind, each rendered ONLY when IT has a row: a panel
                     true of every row carries no information, "no stale tapes" is the normal night, and an
                     all-equity basket has no fund-shares feed to be quiet about. The rows are one shape; the
@@ -1019,6 +1033,9 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                 {/* MISSING CLOSES — a quiet line every night once a live pass has run the check, loud only for an
                     older session's close still missing after a later session's pass; an older backend omits it */}
                 {status.missing_closes && <MissingClosesBlock mc={status.missing_closes} />}
+                {status.missing_closes && (
+                  <RunGapLine gap={{ newer_unreadable: status.missing_closes.newer_unreadable }} testId="adm-missing-closes-gap" />
+                )}
                 {/* the same pass's closes against Massive.com's; an artifact from before the check carries none */}
                 <TapeCrossCheck cc={status.missing_closes?.crosscheck} />
                 {/* T4 — the SPLIT-BASIS defects: rendered only when the last scan found one (a clean tape is
@@ -1040,6 +1057,9 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                     {status.split_defects?.unreadable} of the split-basis rows on the {status.split_defects?.asof} pass
                     could not be read, so a tape on two split bases may be missing from this list.
                   </div>
+                )}
+                {status.split_defects && (
+                  <RunGapLine gap={{ newer_unreadable: status.split_defects.newer_unreadable }} testId="adm-split-gap" />
                 )}
                 {status.split_defects?.error && (
                   <div className="adm-line adm-loud" data-testid="adm-split-error">
@@ -1067,6 +1087,17 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                 splice-verified successors to Adopt, never-priced names to Set / Acknowledge / Remove, the quiet
                 closed and acknowledged names, and every standing repair with its Undo. Renders only when there is
                 something in it; every action is the operator's click with its inverse beside it. */}
+            {active === "prices-splits" && (status.runs_unreadable ?? 0) > 0 && (
+              <section className="adm-card" data-testid="adm-prices-run-gap">
+                <div className="adm-h">Nightly run record</div>
+                <RunGapLine
+                  gap={{ newer_unreadable: status.runs_unreadable }}
+                  shown={status.last_run != null}
+                  testId="adm-prices-run-gap-line"
+                />
+                <div className="adm-sub">Price feed repairs below read that run.</div>
+              </section>
+            )}
             {active === "prices-splits" && status.price_repairs && <PriceFeedRepairs repairs={status.price_repairs} />}
             {active === "prices-splits" && status.unread?.includes("price_repairs") && (
               <UnreadCard title="Price feed repairs" testId="adm-price-repairs-unread" />
@@ -1128,6 +1159,11 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                   </span>
                   <span className="adm-sub">{status.cron.detail}</span>
                 </div>
+                <RunGapLine
+                  gap={{ newer_unreadable: status.runs_unreadable }}
+                  shown={status.last_run != null}
+                  testId="adm-cron-run-gap"
+                />
                 {status.last_run && (
                   <div className="adm-lastrun">
                     <span className="adm-sub">last run {fmtStamp(status.last_run.ran_at)} · </span>
@@ -1290,8 +1326,13 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                 <div className="adm-h">Run history</div>
                 {runsQ.isLoading && <div className="adm-sub">loading…</div>}
                 {runsQ.error != null && <div className="adm-err">run history unavailable</div>}
-                {runsQ.data && runs.length === 0 && (
+                {runsQ.data && runs.length === 0 && runsUnreadable === 0 && (
                   <div className="adm-line adm-quiet">no runs recorded yet</div>
+                )}
+                {runsUnreadable > 0 && (
+                  <div className="adm-line adm-loud" data-testid="adm-hist-unreadable">
+                    {runsUnreadable} run record(s) could not be read, so a run is missing from this list.
+                  </div>
                 )}
                 {runs.length > 0 && (
                   <div className="adm-tblscroll">

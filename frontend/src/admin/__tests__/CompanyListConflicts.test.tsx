@@ -341,6 +341,11 @@ describe("Company list conflicts (S28)", () => {
 });
 
 describe("CompanyListConflicts — what could not be read", () => {
+  it("shows the card when a newer finished refresh could not be read, though it lists nothing", () => {
+    render(<CompanyListConflicts refresh={refresh([], { conflicts_newer_unreadable: 1 })} />);
+    expect(screen.getByTestId("adm-conflicts-run-gap")).toHaveTextContent("showing the run before it");
+  });
+
   it("shows the card and the count even when no conflict is left to list", () => {
     render(<CompanyListConflicts refresh={refresh([], { conflicts_unreadable: 2 })} />);
     expect(screen.getByTestId("adm-conflicts-unreadable")).toHaveTextContent("2 of the refresh's conflicts could not be read");

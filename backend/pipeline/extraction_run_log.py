@@ -8,21 +8,20 @@ file name leads with the start instant, so the name sort is the time sort.
 
 from __future__ import annotations
 
-import json
-import logging
-import os
 import re
 import secrets
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-_log = logging.getLogger("alphadeck.platform_extraction")
+from pipeline import run_files
+from pipeline.run_files import UnreadFile
 
 # the repo's gitignored data/ == the container's /data (the compose `appdata` volume the backend shares)
 EXTRACTION_RUNS_DIR = Path(__file__).resolve().parents[2] / "data" / "extraction_runs"
 
 KIND = "platform_extraction"
+JOB = "Share-count and cash extraction"  # the name an unsaved run is reported under
 
 
 def artifact_path(
@@ -38,38 +37,29 @@ def artifact_path(
 
 
 def write_extraction_run(payload: dict[str, Any], *, base_dir: Path | None = None) -> Path | None:
-    """Write one run artifact atomically. Fail-open: returns ``None`` (logged) when the write fails."""
+    """Write one run artifact. ``None`` = it could not be written (``run_files.save``)."""
     run_dir = base_dir or EXTRACTION_RUNS_DIR
-    try:
-        run_dir.mkdir(parents=True, exist_ok=True)
-        path = artifact_path(
+    return run_files.save(
+        run_dir,
+        lambda: artifact_path(
             run_dir, datetime.fromisoformat(payload["started_at"]), run_kind=payload.get("run_kind")
-        )
-        tmp = path.with_name(f".{path.name}.tmp")
-        tmp.write_text(json.dumps(payload, indent=1, default=str), encoding="utf-8")
-        os.replace(tmp, path)
-        return path
-    except (
-        Exception
-    ):  # noqa: BLE001 — the record is best-effort; the values it describes are already written
-        _log.exception("platform extraction run artifact write failed (fail-open)")
-        return None
+        ).name,
+        payload,
+        job=JOB,
+        indent=1,
+    )
 
 
 def latest_extraction_run(
-    *, base_dir: Path | None = None, run_kind: str | None = None
+    *,
+    base_dir: Path | None = None,
+    run_kind: str | None = None,
+    unread: list[UnreadFile] | None = None,
 ) -> dict[str, Any] | None:
-    """The newest parseable artifact (of ``run_kind`` when given), or ``None``. Fail-open per file (an unreadable
-    one is skipped); no database, no network."""
-    run_dir = base_dir or EXTRACTION_RUNS_DIR
-    if not run_dir.exists():
-        return None
-    for p in sorted(run_dir.glob("*.json"), reverse=True):
-        try:
-            doc = json.loads(p.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001 — skip-unreadable, never a failed read
-            continue
-        if not isinstance(doc, dict) or doc.get("kind") != KIND:
+    """The newest readable artifact (of ``run_kind`` when given), or ``None``. ``unread`` collects the newer files
+    that could not be read. No database, no network."""
+    for doc in run_files.newest_first(base_dir or EXTRACTION_RUNS_DIR, unread):
+        if doc.get("kind") != KIND:
             continue  # quiet: another job's file, not an extraction run
         if run_kind is None or doc.get("run_kind") == run_kind:
             return doc
