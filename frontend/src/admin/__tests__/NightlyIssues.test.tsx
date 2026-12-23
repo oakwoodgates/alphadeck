@@ -107,6 +107,14 @@ describe("NightlyIssuesBlock", () => {
   });
 });
 
+describe("NightlyIssuesBlock: a night short of closing prices", () => {
+  it("shows the backend's line as it is, alone or with others", () => {
+    const line = "Closing prices missing: 996 of 1780 companies had no close for Dec 17 at the night's run";
+    render(<NightlyIssuesBlock issues={{ ...EMPTY, missing_closes: line }} />);
+    expect(screen.getByTestId("adm-ni-missing-closes").textContent).toBe(line);
+  });
+});
+
 describe("NightlyIssuesBlock wording", () => {
   it("words a hand-run non-session no-op neutrally, never as the sidecar's calendar", () => {
     render(

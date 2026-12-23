@@ -1,6 +1,6 @@
 # Monitors to Admin flowchart
 
-> **Verified against code, 2026-12-22.** The 28 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-23.** The 29 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How the platform notices a data problem after the nightly loop and where it shows it, traced from the code: for each scan in `backend/pipeline/daily.py` after the per-thesis loop (and the shell sweep, a late step), what it looks for and writes, whether it changes data by itself or only raises something for a person, the Admin block that shows it, what the steward can click and what that click writes, when the item clears, and whether it reaches a user's screen.
 
@@ -42,7 +42,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
   - `JU_CLICK` Dismiss, Undo or Add: Dismiss says the jump was a real move (an append-only `split_jump_dismissal` row); Undo appends the inverse.
   - `JU_USER` Split-night Hold: Before release, yes: the split-night hold holds the name's price triggers on the call card and shows the ...
 - **3. The closing-price scans: missing closes, the tape cross-check, Massive.com's reference** (missing_closes.py · tape_crosscheck.py · massive_evidence.py · admin.py)
-  - `MC_SCAN` Missing Closes: Every active basket company with no stored close for tonight's session, judged only when SPY or IWM has ...
+  - `MC_SCAN` Missing Closes: Every active basket company with no stored close for tonight's session, judged on every settled session of the ...
   - `MC_ADMIN` Record Freshness: Closes: One quiet, foldable line each night; loud only for an older session's close still missing after a pass ...
   - `MC_CLICK` Arrives, Goes Stale or Leaves: Clears when the bar arrives (listed once as late, arrived), when the tape reads stale (it moves to ...
   - `MC_USER` No Flag for a Missing Close: No data flag names a missing close; the card reads the newest stored bar.
@@ -99,6 +99,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 | New call-off | A match absent from the previous checked pass | One benign page; display only | `CO_SCAN` |
 | Unlisted jump | Released by the hold, no listed split near, within the window, not dismissed | Loud on Splits; never paged | `JU_SCAN` |
 | Missing close loud | Still missing after a pass for a later session | Loud on the Overview; never paged | `MC_SCAN` |
+| Short night | More than 10% of the judged companies have no close at the run | Loud the same night: Nightly issues, the run row, the cron verdict unhealthy; never paged | `MC_SCAN` |
 | Cross-check disagree | Log ratio past the tolerance and a gap of more than a cent | A `disagree` row on Record freshness until that night's stored close agrees; never paged | `XC_SCAN` |
 | Rename verified | Enough shared dates, median ratio near 1 | Recommended on Price feed repairs | `RP_SCAN` |
 | Auto-adopt | Pinned by the refresh, 20 or more shared bars at x1.000, no earlier auto-adopt row for the name | Adopted, undoable, no page | `AA_SCAN` |
@@ -153,6 +154,7 @@ After the per-thesis loop, the nightly pass runs its scans (the order is the `ni
 
 ## Known limits
 
+- The short-night share counts only judged companies. A vendor outage long enough to age tapes past `tape_stale_days` moves them onto the stale-feed page and out of the count.
 - The tape cross-check re-checks an earlier finding against the Massive.com close read on its own night: a close Massive.com revises later is not read again, no click closes a finding, and one on a company that left every basket stays listed.
 - Massive.com's reference (`massive_ref`) is drawn only on renamed and never-priced rows of Price feed repairs; a plain stopped tape on the Overview carries it on the API with no component to draw it, and a closed tape carries none.
 - A failed auto-adopt (`rename_probe.auto_adopt_error`, or a per-name error) is in the artifact and the cron log only; the renamed row stays loud, so the name is still visible, but not the failure.

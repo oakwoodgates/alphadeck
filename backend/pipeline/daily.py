@@ -1700,8 +1700,8 @@ def _run_daily_pass_locked(
         previous=partial(previous_called_off, runs=runs),
     )
     # MISSING CLOSES (`pipeline/missing_closes.py`): every live basket company
-    # with no close for tonight's session after its price leg (judged only when SPY or IWM has one — else a
-    # holiday or an unsettled session), and the previous pass's missing closes re-checked against the stored
+    # with no close for tonight's session after its price leg (judged on every scheduled, settled session: the
+    # market calendar decides; a night short of closes is LOUD on Admin the same night), and the previous pass's missing closes re-checked against the stored
     # bars (arrived = quiet, with the lag; still missing after a later session's pass = LOUD on Admin). A
     # MONITOR: never a call input, never paged. AFTER `run_daily` (it reads the edges tonight's price legs left)
     # and BEFORE this run's artifact is written (its previous pass is the newest FINISHED evaluated artifact —
@@ -2884,8 +2884,8 @@ def main(argv: list[str] | None = None) -> None:
         outcome.jumps
     ):  # S5 — one quiet line: unlisted split-shaped jumps
         print(line)
-    # MISSING CLOSES — the night's quiet count line (+ the arrivals), LOUD only for an older session's close
-    # still missing after a later session's pass, and a failed check loud
+    # MISSING CLOSES — the night's quiet count line (+ the arrivals), LOUD for a night short of closes, an older
+    # session's close still missing after a later session's pass, and a failed check
     for line in missing_close_report_lines(outcome.missing_closes):
         print(line)
     # W6-3a — the Massive.com cross-check: one quiet line, the disagreements named, one line per stale row that

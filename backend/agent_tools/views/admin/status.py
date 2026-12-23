@@ -95,6 +95,7 @@ NIGHTLY_SCALARS = (
     "late_steps_unfinished_asof",
     "cron_at_fallback",
     "non_session",
+    "missing_closes",
 )
 # every text the view copies from the block is cut to a fixed length (the API bounds them too; the view does not
 # trust an older backend), and the passenger legs are capped, so the default reply fits on the worst night
@@ -104,6 +105,7 @@ NIGHTLY_TEXT_CHARS = {
     "sample": 120,
     "error": 160,
     "cron_at_configured": 40,
+    "missing_closes": 200,
     "ticker": 20,
     "cik": 20,
     "security_id": 40,
@@ -186,7 +188,8 @@ def _cut(row: Any) -> Any:
 def _nightly_scalars(block: dict[str, Any]) -> dict[str, Any]:
     out = _pick(block, NIGHTLY_SCALARS)
     out["non_session"] = _cut(out.get("non_session"))
-    out.update(_cut({"cron_at_configured": block.get("cron_at_configured")}))
+    for key in ("cron_at_configured", "missing_closes"):
+        out.update(_cut({key: block.get(key)}))
     legs = [_cut(x) for x in block.get("passenger_failures") or [] if isinstance(x, dict)]
     head(out, "passenger_failures", legs, NIGHTLY_LEGS_SHOWN)
     if block.get("read_error"):

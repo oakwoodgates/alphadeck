@@ -1640,8 +1640,10 @@ export interface paths {
          *     never the verdict. Its ``settled`` rows are flaps no reader sees on two bases — quiet, never an alarm.
          *
          *     ``missing_closes`` is the missing-closing-price flag: a QUIET line every night ("21 of 679 companies had no
-         *     close for Oct 23 at the night's run"), and a LOUD line only for an older session's close still missing after
-         *     a later session's pass — from the newest artifact that ran the check; never paged, never the verdict.
+         *     close for Oct 23 at the night's run"), and a LOUD line for an older session's close still missing after a
+         *     later session's pass — from the newest artifact that ran the check; never paged. Neither changes the verdict.
+         *     A night more than 10% of whose judged companies had no close does: ``unhealthy``, and a
+         *     ``nightly_issues.missing_closes`` line, until a later session is judged or the night is run again in full.
          */
         get: operations["get_admin_status_admin_status_get"];
         put?: never;
@@ -5725,7 +5727,8 @@ export interface components {
          *     through the LOG notifier (``SLACK_WEBHOOK_URL`` unset — a bad night pages nobody) or ran with
          *     ``ALPHADECK_USER_AGENT`` unset; the newest unlabeled DB dump is older than
          *     ``ALPHADECK_BACKUP_STALE_HOURS`` in schedule time (B4 — only on a stack whose run history shows the cron
-         *     sidecar, where a nightly dump is expected). ``[]`` on a clean stack.
+         *     sidecar, where a nightly dump is expected); the newest judged night was short of closing prices and the last
+         *     run's own problems do not say so. ``[]`` on a clean stack.
          *
          *     M1 adds three alarms and one verdict. Alarms: **the last pass did not finish** (the newest artifact still
          *     reads ``running`` past the run timeout — killed or hung), **the last pass crashed** (``crashed``), and
@@ -6999,11 +7002,12 @@ export interface components {
          *     by the night's run? Read from the newest finished live run artifact that ran the check (a file read, no
          *     DB). ``line`` is the QUIET nightly line (backend-authored: "21 of 679 companies had no close for Oct 23 at
          *     the night's run (17 OTC, a known issue) · usually arrive with the next night's pull", or "not judged" on a
-         *     session with no SPY/IWM close); ``missing`` the companies behind it; ``arrived`` the late closes that
+         *     market holiday, a weekend or a session not settled at the run); ``missing`` the companies behind it; ``arrived`` the late closes that
          *     arrived since the previous check (quiet). ``loud_lines`` / ``still_missing`` are the LOUD flag — one line
          *     per older session whose close is still missing after a later session's pass ("2 companies still have no
          *     close for Oct 21: X, Y"); it persists until the bar arrives or the tape goes stale (the stopped-feed list
-         *     takes over). Never paged and never the cron verdict. ``error`` = the check could not run on that pass.
+         *     takes over). Never paged and never the cron verdict; a night short of closes is
+         *     (``nightly_issues.missing_closes``). ``error`` = the check could not run on that pass.
          */
         AdminMissingClosesOut: {
             /**
@@ -7095,7 +7099,7 @@ export interface components {
          * AdminNightlyIssuesOut
          * @description What about the nightly pass is true NOW (``pipeline/nightly_issues.py``), derived on read from the newest run
          *     artifacts, the Settings and the non-session record; every field empty or null when fine, and the whole block
-         *     null when nothing is. Never a cron verdict, never paged.
+         *     null when nothing is. The block itself is never a cron verdict, never paged.
          *
          *     ``passenger_failures`` = the passenger legs that failed on the newest finished live pass that reported
          *     its legs (``asof``), each with how many such passes running. ``late_steps_unfinished_asof`` = the newest finished
@@ -7109,7 +7113,9 @@ export interface components {
          *     configured ``ALPHADECK_CRON_AT`` (``cron_at_configured``, one line of at most 40 characters) is not a valid
          *     ``HH:MM``, so the sidecar runs at 22:30. ``non_session`` = the newest catch-up or scheduled-shape run on a
          *     non-session date, within the last seven days. ``skipped_filings_new`` = the loss kinds of skipped filing with
-         *     new filings on the newest finished live pass, one line per kind. ``read_error`` = some part of this block could
+         *     new filings on the newest finished live pass, one line per kind. ``missing_closes`` = the line for a night
+         *     more than 10% of whose judged companies had no close (how many of how many, and the session); it also makes
+         *     the cron verdict ``unhealthy``. ``read_error`` = some part of this block could
          *     not be read: that part reads as empty, the rest is shown.
          */
         AdminNightlyIssuesOut: {
@@ -7154,6 +7160,8 @@ export interface components {
              * @default []
              */
             skipped_filings_new: components["schemas"]["AdminNightlySkipOut"][];
+            /** Missing Closes */
+            missing_closes?: string | null;
             /**
              * Read Error
              * @default false
@@ -8054,7 +8062,8 @@ export interface components {
          * AdminRunOut
          * @description One daily pass, as the run-of-record artifact recorded it (``pipeline/cron_run_log.py`` — the
          *     field names are the ARTIFACT's, not inventions): counts + outcomes only, value-free. ``healthy`` /
-         *     ``problems`` are ``assess_health`` re-read from the same numbers, so the freeze detector
+         *     ``problems`` are ``assess_health`` re-read from the same numbers (plus a night short of closing prices,
+         *     which never pages), so the freeze detector
          *     (``edgar_fetches_completed == 0`` on a live run over the theses it processed — O5 — or, on an artifact
          *     that recorded the ratio floor, fewer than that floor of its EDGAR-eligible companies with fresh SEC
          *     data), withheld calls, thesis errors, and a failed BENCHMARK refresh (the shared SPY/IWM tape
@@ -9297,7 +9306,8 @@ export interface components {
          *
          *     ``missing_closes`` (2026-10-23) is the missing-closing-price flag: the night's quiet count line and, loud,
          *     any older session's close still missing after a later session's pass; ``null`` until a live pass has run
-         *     the check (a file read — no DB). Never paged, never a cron verdict.
+         *     the check (a file read — no DB). Never paged, never a cron verdict (a night short of closes is one, through
+         *     ``nightly_issues.missing_closes``).
          *     ``editions_cut`` (editions S7) is the automatic cut's one line for seven days after it published the
          *     newest edition (a DB read of that edition); ``null`` otherwise. Never a cron verdict.
          *     ``master_refresh`` is the weekly company-list refresh's one line, from its newest applied run artifact

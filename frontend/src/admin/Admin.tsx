@@ -364,7 +364,8 @@ function MissingCloseMark({ m }: { m: AdminMissingCloseOut }) {
  *    pull, and the late closes that arrived since ("late, arrived", with how late);
  *  - LOUD only for an older session's close STILL missing after a later session's pass ("2 companies still
  *    have no close for Oct 21: X, Y"), until the bar arrives or the tape reads stale (the stopped-tape block
- *    takes over). Never paged; never the cron verdict. A failed check says so. */
+ *    takes over). Never paged; never the cron verdict. A failed check says so.
+ *  A night short of closes is loud elsewhere: Nightly issues and the cron verdict. */
 function MissingClosesBlock({ mc }: { mc: AdminMissingClosesOut }) {
   const loud = (mc.still_missing ?? []).filter((m) => m.loud);
   const waiting = (mc.still_missing ?? []).filter((m) => !m.loud);

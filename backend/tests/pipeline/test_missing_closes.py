@@ -16,16 +16,20 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
+import pytest
+
 from db.session import DEFAULT_TENANT_ID, connect
 from pipeline import cron_run_log, daily
 from pipeline.cron_run_log import build_run_payload, list_run_logs, write_cron_run_log
 from pipeline.ingest_thesis import NameResult
 from pipeline.missing_closes import (
+    NOT_SETTLED,
     REASON_FETCH_ERROR,
     REASON_NO_BAR,
     REASON_NOT_INGESTED,
     RESOLVED_LEFT,
     RESOLVED_STALE,
+    SHORT_NIGHT_SHARE,
     USUAL_LATE_MIN_NIGHTS,
     Facts,
     MissingCloses,
@@ -37,6 +41,8 @@ from pipeline.missing_closes import (
     quiet_line,
     report_lines,
     run_missing_closes,
+    short_night_line,
+    standing_short_night,
 )
 from pipeline.tape_health import StaleTape
 from securities.benchmarks import seed_benchmarks
@@ -45,6 +51,7 @@ from tests.pipeline.catchup_pass_stubs import next_second
 # A synthetic week: Mon 2026-10-19 .. Fri 10-23 (Wed = the session a close goes missing on)
 MON, TUE, WED, THU, FRI = (date(2026, 10, d) for d in (19, 20, 21, 22, 23))
 NEXT_MON = date(2026, 10, 26)
+THANKSGIVING = date(2026, 11, 26)  # a full-day closure on a Thursday
 
 
 def _night(d: date) -> datetime:
@@ -91,6 +98,7 @@ def _pass(
     members=None,
     exchanges=None,
     at: datetime | None = None,
+    settled: bool = True,
 ) -> MissingCloses:
     """One pass's judgment: the facts off ``theses`` + the previous artifacts ``docs`` (newest-first) + the
     DB facts, judged exactly as ``run_missing_closes`` does."""
@@ -110,6 +118,7 @@ def _pass(
             exchanges=exchanges or {},
         ),
         now=at or _night(session),
+        settled=settled,
     )
 
 
@@ -168,13 +177,120 @@ def test_a_clean_session_still_gets_its_quiet_line():
     )
 
 
-def test_a_HOLIDAY_no_benchmark_close_flags_NOTHING():
-    """Neither SPY nor IWM has a bar for the session (a market holiday, or a pass before it settled):
-    nothing is judged, however many companies lack a bar for it."""
-    mc = _pass([_thesis(Co("AAA").walk(WED), Co("BBB").walk(WED))], session=THU, bench=())
-    assert mc.evaluated and not mc.is_session
-    assert mc.missing == () and mc.judged == 0 and loud_lines(mc) == []
-    assert quiet_line(mc).startswith("Closing prices · not judged for Oct 22 — neither SPY nor IWM")
+def test_a_HOLIDAY_a_weekend_and_an_unsettled_session_flag_NOTHING():
+    """Nothing is judged, however many companies lack a bar: every one of them does on such a night."""
+    prior = date(2026, 11, 25)
+    walks = [_thesis(*(Co(f"C{i}").walk(prior) for i in range(20)))]
+    for session, settled, why in (
+        (THANKSGIVING, True, "Nov 26 — a market holiday (Thanksgiving Day)"),
+        (date(2026, 11, 28), True, "Nov 28 — a weekend"),
+        (date(2026, 11, 27), False, f"Nov 27 — {NOT_SETTLED}"),
+    ):
+        mc = _pass(walks, session=session, bench=(), settled=settled)
+        assert mc.evaluated and not mc.is_session
+        assert mc.missing == () and mc.judged == 0 and loud_lines(mc) == []
+        assert short_night_line(mc) is None
+        assert report_lines(mc) == [f"closing prices · not judged for {why}"]
+
+
+# --- (1b) the short night: loud the same night ---------------------------------------------------------------
+
+
+def _market(n: int, missing: int, *, session: date, prior: date) -> daily.ThesisRunResult:
+    """``n`` companies after tonight's price legs, the first ``missing`` of them with no close for it."""
+    return _thesis(*(Co(f"C{i}").walk(prior if i < missing else session) for i in range(n)))
+
+
+@pytest.mark.parametrize(
+    ("session", "prior", "stored", "bench"),
+    [
+        # nearly every close empty, the benchmarks' too: the shape a holiday used to be told by
+        (date(2026, 12, 15), date(2026, 12, 14), 97, ()),
+        # a partial gap: the benchmarks have their close
+        (date(2026, 12, 17), date(2026, 12, 16), 785, ("IWM", "SPY")),
+        (date(2026, 12, 22), date(2026, 12, 21), 49, ()),
+    ],
+)
+def test_a_night_SHORT_of_closes_is_LOUD_the_same_night(session, prior, stored, bench):
+    n = 1780
+    mc = _pass([_market(n, n - stored, session=session, prior=prior)], session=session, bench=bench)
+    assert mc.is_session and mc.judged == n and len(mc.missing) == n - stored
+    line = short_night_line(mc)
+    assert line == (
+        f"Closing prices missing: {n - stored} of 1780 companies had no close for Dec {session.day} at the "
+        "night's run, so that night's calls used the prior close for them"
+    )
+    assert report_lines(mc)[0] == f"MISSING CLOSES — {line}"  # the same words in the cron log
+    assert quiet_line(mc).endswith("neither SPY nor IWM had one") is (not bench)
+    assert short_night_line(mc.payload()["missing_closes"]) == line  # and off the artifact
+
+
+def test_a_NORMAL_night_at_two_percent_is_quiet_and_the_limit_itself_is_too():
+    normal = _pass([_market(1780, 40, session=THU, prior=WED)], session=THU)
+    assert len(normal.missing) == 40 and short_night_line(normal) is None
+    assert not any(line.startswith("MISSING CLOSES") for line in report_lines(normal))
+    assert SHORT_NIGHT_SHARE == 0.10
+    at_limit = _pass([_market(100, 10, session=THU, prior=WED)], session=THU)
+    over = _pass([_market(100, 11, session=THU, prior=WED)], session=THU)
+    assert short_night_line(at_limit) is None and short_night_line(over) is not None
+
+
+def test_a_CATCH_UP_counts_the_whole_night_and_neither_raises_nor_clears_a_short_one():
+    """A catch-up walks only the theses it still owes: its few companies are not the night's."""
+    cos = [Co(f"C{i}") for i in range(100)]
+    late = Co("LATE")
+    later = _night(WED) + timedelta(hours=2)
+
+    def nights(missing):
+        full = _thesis(*(c.walk(TUE if i < missing else WED) for i, c in enumerate(cos)))
+        (_, second), docs = _run(
+            [(WED, [full], {}), (WED, [_thesis(late.walk(TUE))], {"at": later})]
+        )
+        docs[0]["catch_up"] = True
+        return second, docs
+
+    # a normal night, then a catch-up of one company with no close: 1 of 1 walked, 4 of 100 judged
+    second, docs = nights(3)
+    assert (len(second.missing), second.judged) == (4, 100)
+    assert short_night_line(second) is None and standing_short_night(docs) is None
+    # a short night stays short through the catch-up, even once every close has arrived
+    second, docs = nights(60)
+    assert (len(second.missing), second.judged) == (61, 100)
+    docs[0]["missing_closes"]["missing"] = []
+    assert "60 of 100 companies had no close for Oct 21" in standing_short_night(docs)
+    # a FULL pass for the session that finds them clears it: it records the calls again
+    docs[0]["catch_up"] = False
+    assert standing_short_night(docs) is None
+
+
+def test_a_short_night_STANDS_until_a_later_session_is_judged():
+    cos = [Co(f"C{i}") for i in range(20)]
+    short = (FRI, [_thesis(*(c.walk(THU) for c in cos))], {"bench": ()})
+    sat = (date(2026, 10, 24), [_thesis(*(c.walk(THU) for c in cos))], {"bench": ()})
+    mon = (
+        NEXT_MON,
+        [_thesis(*(c.walk(NEXT_MON) for c in cos))],
+        {"stored": {(c.sid, FRI): _night(NEXT_MON) for c in cos}},
+    )
+    _, docs = _run([short, sat])
+    assert "20 of 20 companies had no close for Oct 23" in standing_short_night(docs)
+    _, docs = _run([mon], docs=docs)
+    assert standing_short_night(docs) is None
+
+
+def test_a_MALFORMED_or_older_block_never_raises_and_is_not_short():
+    base = {"evaluated": True, "is_session": True, "session": WED.isoformat()}
+    for block in ({**base, "judged": "x", "missing": 3}, {**base, "missing": [{}]}, {**base}, {}):
+        assert short_night_line(block) is None
+        assert (
+            standing_short_night([{"status": "finished", "mode": "live", "missing_closes": block}])
+            is None
+        )
+    # an artifact with no reason was judged by the benchmarks' bars
+    old = {"session": WED.isoformat(), "is_session": False}
+    assert quiet_line(old) == (
+        "Closing prices · not judged for Oct 21 — neither SPY nor IWM has a close for it"
+    )
 
 
 def test_a_STALE_inventory_company_is_NOT_double_counted():
@@ -262,12 +378,13 @@ def test_the_next_pass_STILL_missing_is_LOUD():
 
 
 def test_loud_PERSISTS_until_the_bar_arrives_and_a_holiday_never_makes_one_loud():
-    """Wed's close missing -> Thu is a holiday (no benchmark close): still missing but NOT loud (no later
+    """Wed's close missing -> Thu is a holiday (Thanksgiving): still missing but NOT loud (no later
     session's pull has re-checked it) -> Fri's pass: LOUD -> Mon's pass: Friday's bar arrived but Wednesday's
     did not (a hole), still LOUD -> Tue's pass: Wednesday's arrived, gone from the loud flag (recorded as late,
     arrived)."""
     bbb = Co("BBB")
-    tue2 = date(2026, 10, 27)
+    TUE, WED, THU, FRI = (date(2026, 11, d) for d in (24, 25, 26, 27))
+    NEXT_MON, tue2 = date(2026, 11, 30), date(2026, 12, 1)
     nights = [
         (WED, [_thesis(bbb.walk(TUE))], {}),
         (THU, [_thesis(bbb.walk(TUE))], {"bench": ()}),
@@ -289,9 +406,9 @@ def test_loud_PERSISTS_until_the_bar_arrives_and_a_holiday_never_makes_one_loud(
     assert [(m.session, m.loud) for m in thu.still_missing] == [(WED, False)]  # the holiday: quiet
     assert loud_lines(thu) == [] and thu.missing == ()
     assert [(m.session, m.loud) for m in fri.still_missing] == [(WED, True)]
-    assert loud_lines(fri) == ["1 company still has no close for Oct 21: BBB"]
+    assert loud_lines(fri) == ["1 company still has no close for Nov 25: BBB"]
     assert [(m.session, m.loud) for m in mon.still_missing] == [(WED, True)]  # it persists
-    assert loud_lines(mon) == ["1 company still has no close for Oct 21: BBB"]
+    assert loud_lines(mon) == ["1 company still has no close for Nov 25: BBB"]
     assert [(a.session, a.ticker) for a in mon.arrived] == [(FRI, "BBB")]
     # ... and the bar arrives: Wednesday's entry leaves the loud flag, recorded quietly with its lag
     assert tue.still_missing == () and loud_lines(tue) == [] and tue.missing == ()
@@ -417,6 +534,7 @@ ARTIFACT_KEYS = {
     "error",
     "session",
     "is_session",
+    "not_judged",
     "benchmarks",
     "judged",
     "excluded",

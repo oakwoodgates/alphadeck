@@ -1,6 +1,6 @@
 # Sign-in and workspaces flowchart
 
-> **Verified against code, 2026-12-22.** The 24 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
+> **Verified against code, 2026-12-23.** The 24 backend files this chart cites are unchanged since that check (docstrings, comments and whitespace aside).
 
 How a request is tied to a person and a workspace, traced from the code: sign-in and the session cookie, the gate every router sits behind and its four principals, the OAuth sign-in that connects an AI client to `/mcp`, the user and steward roles, the request's workspace and the two tenant scopes every read names, the workspace caps, the daily allowances and what spends a unit, and the rules that keep one workspace's data out of another's reply. Read this companion beside the interactive chart, [sign-in-and-workspaces.html](./sign-in-and-workspaces.html); the owning docs are `docs/AUTH.md`, `docs/CONNECTORS.md`, `docs/TENANT_SCOPES.md` and `docs/SECURITY.md`.
 

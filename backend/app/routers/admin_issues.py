@@ -281,6 +281,7 @@ def nightly_count(block: AdminNightlyIssuesOut | None) -> int:
         + (1 if block.non_session else 0)
         + (1 if block.late_steps_unfinished_asof else 0)
         + len(block.skipped_filings_new)
+        + (1 if block.missing_closes else 0)
         + (1 if block.read_error else 0)
     )
 

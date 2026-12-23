@@ -2072,6 +2072,7 @@ def _worst_night() -> dict:
         "cron_at_configured": long + "\nsecond line",
         "non_session": {"asof": "2026-11-07", "at": "2026-11-08T03:30:00Z", "shape": long},
         "late_steps_unfinished_asof": "2026-11-06",
+        "missing_closes": long,
         "read_error": True,
     }
     body["fundamentals_no_sec_facts"] = {
@@ -2088,6 +2089,7 @@ def test_the_worst_night_default_reply_fits_with_honest_totals():
     issues = reply["nightly_issues"]
     assert issues["refresh_failed_total"] == 400 and issues["newly_missing_total"] == 400
     assert issues["passenger_failures_total"] == 30 and len(issues["passenger_failures"]) <= 8
+    assert len(issues["missing_closes"]) == 200
     assert len(issues["cron_at_configured"]) <= 40 and "\n" not in issues["cron_at_configured"]
     assert all(len(p["sample"]) <= 120 for p in issues["passenger_failures"])
     assert issues["read_error"] == "part of this block could not be read"

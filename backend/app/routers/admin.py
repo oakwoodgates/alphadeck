@@ -107,6 +107,7 @@ from pipeline.insider_hold_scan import new_labels_of as hold_new_labels
 from pipeline.insider_hold_scan import new_more_of as hold_new_more
 from pipeline.missing_closes import loud_lines as missing_close_loud_lines
 from pipeline.missing_closes import quiet_line as missing_close_quiet_line
+from pipeline.missing_closes import short_night_line, standing_short_night
 from pipeline.night_coverage import NightCoverage, read_night_coverage
 from pipeline.populate_master import latest_finished_master_run, latest_master_run, run_date
 from pipeline.run_lock import probe_pass_lock
@@ -271,9 +272,9 @@ def _timings_headline(payload: dict) -> tuple[float | None, str | None, float | 
 
 def _admin_run_out(payload: dict) -> AdminRunOut:
     """One parsed run-of-record payload -> the wire row. A missing or malformed core key raises
-    and the caller skips that artifact; later keys use ``.get`` so older artifacts parse.
-    ``healthy`` and ``problems`` re-derive via ``assess_health``, matching the verdict the run
-    paged on. An unfinished pass raises ``ValueError``: its row would read as a clean pass."""
+    and the caller skips it; later keys use ``.get`` so older artifacts parse. ``healthy`` and
+    ``problems`` are ``assess_health``'s, matching the verdict the run paged on, plus a night short
+    of closes (never paged). An unfinished pass raises ``ValueError``: it would read as clean."""
     if not is_finished(payload):
         raise ValueError(f"not a finished pass (status {run_status(payload)!r})")
     asof = date.fromisoformat(payload["asof"])
@@ -365,6 +366,11 @@ def _admin_run_out(payload: dict) -> AdminRunOut:
             str(x) for x in (payload.get("fundamentals_missing_new") or ()) if x
         ),
     )
+    problems = _problems(health)
+    closes = payload.get("missing_closes")
+    short_night = short_night_line(closes) if isinstance(closes, Mapping) else None
+    if short_night:
+        problems.insert(0, short_night)
     summary = payload["summary"]
     pass_total_s, top_leg, top_leg_s = _timings_headline(payload)
     return AdminRunOut(
@@ -383,8 +389,8 @@ def _admin_run_out(payload: dict) -> AdminRunOut:
         edgar_fetches=int(payload["edgar_fetches"]),
         # the COMPLETED fetches the freeze verdict reads; null on an artifact without the key
         edgar_fetches_completed=_count_or_none(payload.get("edgar_fetches_completed")),
-        healthy=health is None,
-        problems=_problems(health),
+        healthy=health is None and short_night is None,
+        problems=problems,
         catch_up=catch_up,
         code_sha=payload.get("code_sha") if isinstance(payload.get("code_sha"), str) else None,
         config_hash=(
@@ -1218,6 +1224,11 @@ def cron_health(conn: psycopg.Connection, payloads: list[dict], *, now: datetime
         if orphan:
             status_alarms.append(orphan)
 
+    # the newest judged night was short of closes; skipped when the last run's own problems say so
+    short_night = standing_short_night(payloads)
+    if short_night and (last_run is None or short_night not in last_run.problems):
+        status_alarms.append(short_night)
+
     # the per-night PARTIAL line, shared by the gappy detail below ("<asof>: 4 of 12 theses")
     partial_detail = "; ".join(f"{c.asof.isoformat()}: {c.describe()}" for c in partial)
 
@@ -1235,7 +1246,8 @@ def cron_health(conn: psycopg.Connection, payloads: list[dict], *, now: datetime
             alarms=status_alarms,
         )
     else:
-        # the REAL alarms (frozen / total ingest failure / errors / a failed self-audit) — the benign notes
+        # the REAL alarms (frozen / total ingest failure / errors / a failed self-audit / a night short of
+        # closes) — the benign notes
         # excluded (a hand-run dev pass, a newly stale price tape — a FEED gap — and a newly failing name,
         # whose thesis still recorded), so none paints the cron unhealthy (honest loudness; the stale tape
         # lives on the freshness panel instead) — PLUS the status-level identity / backup alarms above
@@ -1376,8 +1388,10 @@ def get_admin_status(
     never the verdict. Its ``settled`` rows are flaps no reader sees on two bases — quiet, never an alarm.
 
     ``missing_closes`` is the missing-closing-price flag: a QUIET line every night ("21 of 679 companies had no
-    close for Oct 23 at the night's run"), and a LOUD line only for an older session's close still missing after
-    a later session's pass — from the newest artifact that ran the check; never paged, never the verdict.
+    close for Oct 23 at the night's run"), and a LOUD line for an older session's close still missing after a
+    later session's pass — from the newest artifact that ran the check; never paged. Neither changes the verdict.
+    A night more than 10% of whose judged companies had no close does: ``unhealthy``, and a
+    ``nightly_issues.missing_closes`` line, until a later session is judged or the night is run again in full.
     """
     now = _now()
     # The run artifacts, newest-first (a bounded file read): every artifact-sourced read below comes
@@ -1717,6 +1731,7 @@ def _nightly_reads(
         lambda: nightly_issues.recent_non_session(nightly_issues.read_non_session(), now=now),
         None,
     )
+    short_night = safe("missing closes", lambda: standing_short_night(payloads), None)
     new_skips = safe("skipped filings", lambda: skip_list.new_loss_lines(payloads), [])
 
     def company(sid: UUID, ticker: str | None = None, **kw) -> AdminNightlyCompanyOut:
@@ -1778,6 +1793,7 @@ def _nightly_reads(
         skipped_filings_new=[
             AdminNightlySkipOut(kind=k.spec.key, label=k.spec.label, new=k.new) for k in new_skips
         ],
+        missing_closes=_bounded(short_night, _SAMPLE_CHARS),
         read_error=bool(failed_parts),
     )
     anything = (
@@ -1790,6 +1806,7 @@ def _nightly_reads(
         or out.non_session
         or out.late_steps_unfinished_asof
         or out.skipped_filings_new
+        or out.missing_closes
         or out.read_error
     )
     facts = (
