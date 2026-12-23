@@ -139,7 +139,8 @@ the open findings and writes the ones still true to the artifact's `tape_crossch
 - A close that arrives wrong turns a `vendor_gap` into a `disagree`. A stopped tape is one finding, under its first
   night; if the tape resumes without filling that night it becomes a `vendor_gap`.
 - A finding stays when its company leaves every basket, and no click closes it. A failed re-check keeps every finding
-  and says so (`carried_error`).
+  and says so (`carried_error`). One finding whose stored row cannot be read is no longer followed: that pass counts
+  it (`carried_unreadable`), prints one line, and Admin shows the count until the next pass.
 - `no_trade` and `unmapped` rows are not carried: neither says a stored close is wrong, and a company with no symbol
   is named again each night it is judged.
 

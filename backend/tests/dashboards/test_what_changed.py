@@ -910,3 +910,22 @@ def test_db_an_empty_log_is_an_honest_empty_page(db):
         [],
     )
     assert [r["thesis_name"] for r in body["unrecorded"]] == ["Grid"]
+
+
+def test_db_a_call_that_would_not_load_is_counted_and_never_read_as_new_or_unrecorded(db):
+    now_bad, base_bad = _seed_thesis(db, "Now bad"), _seed_thesis(db, "Base bad")
+    _append(db, now_bad, PREV, State.WARMING)
+    _append(db, base_bad, T, State.ARMED)
+    with db.cursor() as cur:
+        for tid, night in ((now_bad, T), (base_bad, PREV)):
+            cur.execute(
+                "INSERT INTO calls (tenant_id, thesis_id, asof, state, verdict, card) "
+                "VALUES (%s, %s, %s, 'warming', 'not_yet', '{\"junk\": 1}')",
+                (DEFAULT_TENANT_ID, tid, night),
+            )
+    db.commit()
+
+    body = _get(db)
+    assert [c["thesis_name"] for c in body["unreadable"]] == ["Now bad"]
+    assert [c["thesis_name"] for c in body["baseline_unreadable"]] == ["Base bad"]
+    assert body["unrecorded"] == [] and body["items"] == []

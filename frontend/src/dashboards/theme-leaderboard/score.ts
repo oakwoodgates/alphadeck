@@ -61,7 +61,7 @@ export function score(rows: readonly ScoreInput[]): Score[] {
 }
 
 /** The five readings of a wire card. A part with no reading is `null` on the wire already (a thin median, no
- *  counted name, no recorded call, an adoption gap, no Form 4 reading). */
+ *  counted name, no recorded call or an unread one, an adoption gap, no Form 4 reading). */
 export function scoreInputOf(card: LeaderboardCardOut): ScoreInput {
   return {
     key: card.thesis_id,

@@ -2046,3 +2046,20 @@ def test_db_price_window_reads_the_insider_rows_once(db, pinned_today, monkeypat
     assert [s["holder"] for s in body["activist_stakes"]] == ["insider"]
     assert tables.count("fact_insider_txn") == 1
     assert len(loads) == 1
+
+
+def test_a_recorded_call_that_would_not_load_is_unknown_never_no_record():
+    unread = replace(night(cc()), card=None)
+    assert place_of(unread, SID, False).kind == "unreadable"
+    row = section([card("Card A", T1, [member()])], {T1: unread}).rows[0]
+    assert (row.recorded_unreadable, row.state, row.recorded_on) == (True, None, ASOF)
+
+
+def test_a_night_that_would_not_load_is_counted_and_leaves_a_triggers_standing_unknown():
+    seen = night(cc(asof=ASOF - timedelta(days=1), triggers_fired=[trig()]))
+    unread = replace(night(cc()), card=None)
+    prior = {T1: replace(night(cc(asof=date(2025, 10, 1))), card=None)}
+    got = log({T1: [seen, unread]}, prior)
+    assert [e.live for e in got.events] == [None]
+    assert (got.nights_read, got.nights_unreadable) == (2, 2)
+    assert log({T1: [seen]}).nights_unreadable == 0

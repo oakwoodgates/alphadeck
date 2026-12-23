@@ -78,6 +78,12 @@ function ConflictRow({ c, act }: { c: AdminMasterConflictOut; act: Actions }) {
         <b>{head}</b> — {what}: {c.ticker} sits on {holders.map(holderText).join("; ") || "another company"}
         {c.cards ? <> · this company is a member of {counted(c.cards, "card")}</> : null}
         {seen ? <> · {seen}</> : null}
+        {(c.unreadable ?? 0) > 0 && (
+          <span data-testid="adm-conflict-unreadable">
+            {" "}
+            · {c.unreadable} part(s) of the refresh&apos;s record of it (a holder or a company id) could not be read
+          </span>
+        )}
       </div>
       <Evidence summary={evidenceSummary([counted(holders.length, "holder"), "SEC's file", "the rows now"])}>
         {holders.map((h, i) => (
@@ -193,7 +199,8 @@ export function CompanyListConflicts({ refresh }: { refresh: AdminMasterRefreshO
   const onRow = new Set(rows.map((c) => c.renamed?.id).filter(Boolean));
   const renames = (refresh.renames ?? []).filter((r) => !onRow.has(r.id));
   const evidence = useEvidenceAll(rows.length > 0);
-  if (rows.length === 0 && renames.length === 0) return null;
+  const unreadable = refresh.conflicts_unreadable ?? 0;
+  if (rows.length === 0 && renames.length === 0 && unreadable === 0) return null;
   const loud = rows.filter((c) => c.owed);
   const quiet = rows.filter((c) => !c.owed);
   const act: Actions = {
@@ -228,6 +235,12 @@ export function CompanyListConflicts({ refresh }: { refresh: AdminMasterRefreshO
         {refresh.conflicts_from && (
           <div className="adm-line adm-loud" data-testid="adm-conflicts-from">
             The newest refresh failed; these are from the last finished one ({refresh.conflicts_from}).
+          </div>
+        )}
+
+        {unreadable > 0 && (
+          <div className="adm-line adm-loud" data-testid="adm-conflicts-unreadable">
+            {unreadable} of the refresh&apos;s conflicts could not be read, so one may be missing from this list.
           </div>
         )}
 
@@ -272,6 +285,12 @@ export function CompanyListConflicts({ refresh }: { refresh: AdminMasterRefreshO
           </details>
         )}
 
+        {refresh.successor_scan_unread && rows.length > 0 && (
+          <div className="adm-line adm-loud" data-testid="adm-conflicts-scan-unread">
+            The successor-CIK scan could not be fully read, so a row here may be a possible successor without saying
+            so; no rename is offered until it reads.
+          </div>
+        )}
         {refresh.conflicts_error && (
           <div className="adm-sub" data-testid="adm-conflicts-error">
             The rows now could not be read ({refresh.conflicts_error}); each row shows what the refresh recorded.

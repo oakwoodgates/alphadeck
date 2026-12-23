@@ -197,7 +197,8 @@ class TapeCrossCheck:
 
     ``evaluated`` = the judge ran; ``status`` / ``note`` = the grouped read; ``error`` = the check's
     own fault. ``judged`` = the companies judged, ``compared`` = those with a bar on both sides.
-    ``carried`` = the earlier findings still open; ``carried_ok`` = the list is complete."""
+    ``carried`` = the earlier findings still open; ``carried_ok`` = the list is complete.
+    """
 
     evaluated: bool = False
     status: str = STATUS_NOT_RUN
@@ -220,6 +221,8 @@ class TapeCrossCheck:
     carried: tuple[OpenFinding, ...] = ()
     carried_ok: bool = False
     carried_error: str | None = None
+    # the earlier findings this pass could not read, so they are no longer carried
+    carried_unreadable: int = 0
     duration_s: float | None = None
 
     def payload(self) -> dict:
@@ -248,6 +251,7 @@ class TapeCrossCheck:
                 "carried": [f.to_json() for f in self.carried],
                 "carried_ok": self.carried_ok,
                 "carried_error": self.carried_error,
+                "carried_unreadable": self.carried_unreadable,
                 "duration_s": self.duration_s,
             }
         }
@@ -465,21 +469,26 @@ def _open_finding(r: Mapping, *, kind: str, session: object, raw: object) -> Ope
             session=date.fromisoformat(str(session)),
             raw=close,
         )
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError):  # quiet: ``open_findings`` records it as unreadable
         return None
 
 
-def open_findings(payloads: Iterable[Mapping]) -> list[OpenFinding]:
+def open_findings(
+    payloads: Iterable[Mapping], unreadable: list[str] | None = None
+) -> list[OpenFinding]:
     """The findings to re-check, from the run artifacts newest-first: each finished live pass's own, back to the
     newest whose ``carried`` list is complete. One per company and session; a stopped tape is one per
-    company, under its first night."""
+    company, under its first night. A row that cannot be read is appended to ``unreadable``, once.
+    """
     from pipeline.cron_run_log import is_finished  # lazy: the artifact module imports this one
 
     found: dict[tuple[UUID, date], OpenFinding] = {}
     stopped: dict[UUID, OpenFinding] = {}
 
-    def add(f: OpenFinding | None) -> None:
+    def add(f: OpenFinding | None, r: object) -> None:
         if f is None:
+            if unreadable is not None and repr(r) not in unreadable:
+                unreadable.append(repr(r))
             return
         if f.kind != KIND_STOPPED:
             found.setdefault((f.security_id, f.session), f)
@@ -494,16 +503,25 @@ def open_findings(payloads: Iterable[Mapping]) -> list[OpenFinding]:
             break
         # a pass judges its own session as of that session, so its ``massive`` is the as-traded close
         for kind in (KIND_DISAGREE, KIND_VENDOR_GAP):
-            for r in _rows(block, kind):
-                add(_open_finding(r, kind=kind, session=block.get("session"), raw=r.get("massive")))
-        for r in _rows(block, "stale_traded"):
-            add(_open_finding(r, kind=KIND_STOPPED, session=r.get("session"), raw=r.get("close")))
+            for r in block.get(kind) or ():
+                m = r if isinstance(r, Mapping) else {}
+                add(
+                    _open_finding(m, kind=kind, session=block.get("session"), raw=m.get("massive")),
+                    r,
+                )
+        for r in block.get("stale_traded") or ():
+            m = r if isinstance(r, Mapping) else {}
+            add(
+                _open_finding(m, kind=KIND_STOPPED, session=m.get("session"), raw=m.get("close")), r
+            )
         if block.get("carried_ok"):
-            for r in _rows(block, "carried"):
+            for r in block.get("carried") or ():
+                m = r if isinstance(r, Mapping) else {}
                 add(
                     _open_finding(
-                        r, kind=str(r.get("kind")), session=r.get("session"), raw=r.get("raw")
-                    )
+                        m, kind=str(m.get("kind")), session=m.get("session"), raw=m.get("raw")
+                    ),
+                    r,
                 )
             break
     return [*found.values(), *(f for k, f in stopped.items() if (k, f.session) not in found)]
@@ -702,14 +720,16 @@ def _carry(
 ) -> None:
     """Set ``out``'s carried fields: the earlier findings, re-checked, less any this pass made again for the same
     session. A failed re-check keeps every finding as it was; nothing raises."""
+    unreadable: list[str] = []
     try:
-        findings = open_findings(payloads())
+        findings = open_findings(payloads(), unreadable)
     except Exception as e:  # noqa: BLE001  # quiet: ``carried_error`` prints in the nightly report
         out.carried_error = _fault(e)
         return
     tonight = {r.security_id for r in (*out.disagree, *out.vendor_gap, *out.stale_traded)}
     findings = [f for f in findings if not (f.session == out.session and f.security_id in tonight)]
     out.carried, out.carried_ok = tuple(findings), True
+    out.carried_unreadable = len(unreadable)
     if findings:
         try:
             conn = connect()
@@ -966,6 +986,14 @@ def earlier_line(cc: TapeCrossCheck | Mapping) -> str | None:
     return f"Massive.com cross-check · {len(rows)} still open from earlier nights: {names}"
 
 
+def carried_unreadable_line(n: int) -> str | None:
+    """The earlier findings a pass could not read, or ``None``."""
+    if not n:
+        return None
+    what = "1 earlier finding" if n == 1 else f"{n} earlier findings"
+    return f"Massive.com cross-check · {what} could not be read and {'is' if n == 1 else 'are'} no longer followed"
+
+
 def report_lines(cc: TapeCrossCheck) -> list[str]:
     """The cron's printed block (``pipeline.daily.main``): the quiet line, the disagreements named, one line per
     stale row that traded tonight, the earlier findings still open; a failed check or re-check loud; nothing
@@ -975,6 +1003,8 @@ def report_lines(cc: TapeCrossCheck) -> list[str]:
         earlier.append(
             f"TAPE CROSS-CHECK: earlier findings were not re-checked — {cc.carried_error}"
         )
+    if line := carried_unreadable_line(cc.carried_unreadable):
+        earlier.append(line)
     if cc.error:
         return [
             f"TAPE CROSS-CHECK FAILED — {cc.error} (tonight's tape was not cross-checked)",

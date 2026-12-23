@@ -58,7 +58,8 @@ canonically; choosing a tab pushes, so Back walks tabs.
 | Model routing | Model routing ([DATA_FLOW](DATA_FLOW.md)) |
 | Users | Users, Workspaces |
 
-A tab's label carries what its cards owe, loud, and no badge when nothing is owed (invariant 7). Each count is
+A tab's label carries what its cards owe, loud, and no badge when nothing is owed (invariant 7). A queue whose read failed, on its own or with the whole status, reads "could not be read" on the Overview's Owed
+card, never "nothing owed", and rows of it that could not be read are counted there. Each count is
 its card's own, through that card's query (`useAdminOwed`, `owed.ts`; shared cache): Form 4/As
 and held rows owed, the Price feed repairs lists, owed company-list conflicts, splits to review and
 unlisted jumps, each Shared facts card's companies (the audit's must-see values included, each company once), Stale companies' To decide, failed onboarding names. Data flags (read-only, clearing
@@ -96,7 +97,12 @@ The first card, from `GET /admin/status`.
   `platform_rows_in_workspaces`, share counts or cash/burn under a workspace (each loud above 0); the editions job's
   line and, a week after an automatic cut, the cut's ([EDITIONS](EDITIONS.md)); the weekly company-list refresh
   ([DATA_SOURCES](DATA_SOURCES.md), "Company list and identity"); the newest background-extraction run
-  ([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md)).
+  ([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md)). A part whose own read failed is null and named in `status.unread`:
+  one loud line lists those parts, so a missing line means "none" only without it. On Prices & splits a card takes the
+  place of a Price feed repairs or Company list conflicts panel that could not be read.
+- **Damaged rows of a run record** leave their list and are counted beside it, in one line shown only when there is one
+  (`unreadable` and its variants): stopped feeds, missing closes, the cross-check, split-basis defects, failed
+  passenger legs, successor and predecessor rows, company-list conflicts.
 - **Stopped feeds** (`tape`): price tapes and ETF fund-shares samples past their threshold, from the newest finished
   live pass covering each card, with that pass's thresholds. Loud rows, one per security; closed tapes quiet. A plain
   gap is repaired by setting `security_master.price_symbol` ([DATA_SOURCES](DATA_SOURCES.md), "Prices (Yahoo)");
@@ -113,7 +119,8 @@ The first card, from `GET /admin/status`.
   tapes still trade, opening to a table that sorts, filters by finding and pages. Plain, never loud; one quiet line
   when it found nothing, is off or was not served yet; loud when the check, or its re-check of earlier findings,
   failed. A finding from an earlier night stays in the table, with the night it was found, until that night's stored
-  close agrees ([FEED_MONITORS](FEED_MONITORS.md), "The tape cross-check").
+  close agrees ([FEED_MONITORS](FEED_MONITORS.md), "The tape cross-check"). A stored result that is damaged reads
+  `status: unreadable`, loud.
 - **Split-basis defects:** loud rows per name and kind, marking those that paged; flaps no reader sees are one
   quiet settled line. They never change the verdict.
 
@@ -133,14 +140,16 @@ Reopen. To decide is open; Decided and No permanent reason are folded. Its own d
 
 ### Price feed repairs
 
-The stopped-feed inventory's decisions, read live from the repair log; shown only when one exists.
+The stopped-feed inventory's decisions, read live from the repair log; shown only when one exists or a row of the
+successor scan could not be read.
 
 - **Renamed** (loud): a stopped tape EDGAR lists under another symbol, with the splice probe's verdicts.
   Adopt sets `price_symbol`; an unlisted symbol is 409 (use Set).
 - **Never priced** (loud): Set price symbol (one vendor fetch into a throwaway cache; no bars is 422), Acknowledge
   (a reason, revocable) or the basket editor. Adopt takes another listed symbol the probe fetched with bars;
   another class needs `confirm_class` (setting `price_feed_cross_class_adopt`). A Form 15 filer EDGAR lists no
-  symbol for shows the form, date and prior 8-K events with SEC's item titles; removal is recommended.
+  symbol for shows the form, date and prior 8-K events with SEC's item titles; removal is recommended. A stored form
+  or event that could not be read is said on the row.
 - **Acknowledged, closed and in force** (quiet): acknowledged and closed names and standing Adopts or Sets
   whose tape healed, each with its inverse.
 - **Known feed limitations** (quiet): names whose vendor serves no history ([FEED_MONITORS](FEED_MONITORS.md), "Known
@@ -162,7 +171,8 @@ The stopped-feed inventory's decisions, read live from the repair log; shown onl
 The weekly refresh's unapplied changes ([DATA_SOURCES](DATA_SOURCES.md), "Company list and identity"). Owed rows
 (a live basket, neither acknowledged nor renamed) are loud; the rest fold quietly, grayed once acted on.
 Acknowledge takes a reason and is a flag (Revoke); Apply rename, offered only where a dead row holds the ticker,
-confirms first (exact Undo).
+confirms first (exact Undo). While the successor scan is not fully read, no rename is offered and the card says so: a
+conflict may then be a company's successor. A row says when a holder or an id of its record could not be read.
 
 ### Insider amendments
 
@@ -178,7 +188,8 @@ and "The filer's words"); the steward decides only the rest.
 - **Quiet lists:** decided by the steward; historical (outside the review line, never paged); awaiting the nightly
   sweep; nothing to apply.
 
-Each card first says whether any answer on it can change a row a live call or an edition page reads. One standing
+When the company's stored filing list cannot be read, the evidence says its filing dates may be missing. Each card
+first says whether any answer on it can change a row a live call or an edition page reads. One standing
 link and one standing steward verdict per amendment at most (a second is 409).
 
 ### Held insider rows

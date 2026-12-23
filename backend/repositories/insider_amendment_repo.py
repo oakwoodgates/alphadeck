@@ -167,6 +167,8 @@ class AmendmentItem:
     trades: list[TradeGroup] = field(default_factory=list)
     original_trades: dict[str, list[TradeGroup]] = field(default_factory=dict)
     original_filed: dict[str, date | None] = field(default_factory=dict)
+    # the submissions index the filing dates come from could not be read, so a ``None`` date is unknown
+    filing_dates_unread: bool = False
     actions: list[CardAction] = field(default_factory=list)
     usd_total: float | None = None
     changes_no_call: bool = True
@@ -457,7 +459,8 @@ _UNSET: Any = object()
 _DATED_REVIEWS = frozenset({REVIEW_OWED, REVIEW_DECIDED, REVIEW_HISTORICAL, REVIEW_QUEUED})
 
 # ``(security_id, member cik) -> {accession: EDGAR filing date}`` — the submissions index a card reads its
-# candidates' filing dates from; ``None`` = not available (the card falls back to what the link itself proves)
+# candidates' filing dates from; ``None`` = not available (the card falls back to what the link itself proves);
+# one that raises could not be read (the same fallback, and the item says so)
 FilingDates = Callable[[UUID, str | None], Mapping[str, date] | None]
 
 
@@ -538,6 +541,7 @@ def items(
     out: list[AmendmentItem] = []
     held_cache: dict[UUID, dict[str, list[dict[str, Any]]]] = {}
     index_cache: dict[UUID, Mapping[str, date] | None] = {}
+    index_unread: set[UUID] = set()
 
     def index_of(sid: UUID, cik: str | None) -> Mapping[str, date] | None:
         if filing_dates is None:
@@ -545,9 +549,8 @@ def items(
         if sid not in index_cache:
             try:
                 index_cache[sid] = filing_dates(sid, cik)
-            except (
-                Exception
-            ):  # noqa: BLE001 — a card date is display; an unreadable index is "not on file"
+            except Exception:  # noqa: BLE001 — a card date is display, never worth the panel
+                index_unread.add(sid)
                 index_cache[sid] = None
         return index_cache[sid]
 
@@ -647,10 +650,12 @@ def items(
             )
             ambiguous_rows = changed if ambiguous_open else []
             filed = _known_filed(link, f, wanted)
+            dates_unread = False
             if cards and (review in _DATED_REVIEWS or system_link or ambiguous_open):
                 idx = index_of(sid, f.get("member_cik"))
                 if idx:
                     filed = {a: (idx.get(a) or filed.get(a)) for a in wanted}
+                dates_unread = sid in index_unread
             first_original = [r for a in sorted(wanted) for r in held.get(a, [])]
             out.append(
                 AmendmentItem(
@@ -698,6 +703,7 @@ def items(
                     trades=trade_groups(amend_rows),
                     original_trades={a: trade_groups(rs) for a, rs in originals.items()},
                     original_filed=filed,
+                    filing_dates_unread=dates_unread,
                     actions=actions,
                     usd_total=signal_usd(amend_rows, codes),
                     changes_no_call=changes_no_call(

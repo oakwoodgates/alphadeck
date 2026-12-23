@@ -744,3 +744,30 @@ describe("TickerLookup — the steward's insider history flag", () => {
     expect(screen.queryByTestId("tl-trigger-mixed")).toBeNull();
   });
 });
+
+describe("TickerLookup — recorded nights that could not be read", () => {
+  it("counts the nights, marks the card and calls a trigger's standing unknown", () => {
+    const base = payload();
+    const [first, ...rest] = base.cards.rows;
+    setup({
+      ...base,
+      cards: {
+        ...base.cards,
+        rows: [{ ...first, state: null, recorded_unreadable: true, place: { ...first.place, kind: "unreadable" } }, ...rest],
+      },
+      triggers: {
+        ...base.triggers,
+        nights_unreadable: 2,
+        events: base.triggers.events.map((e) => ({ ...e, live: null })),
+      },
+    } as TickerLookupOut);
+    expect(screen.getByTestId("tl-nights-unreadable")).toHaveTextContent("2 recorded nights could not be read");
+    expect(screen.getAllByText(/recorded call could not be read/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("unknown").length).toBe(base.triggers.events.length);
+  });
+
+  it("says nothing of it when every night reads", () => {
+    setup();
+    expect(screen.queryByTestId("tl-nights-unreadable")).toBeNull();
+  });
+});

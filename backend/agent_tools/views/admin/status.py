@@ -45,6 +45,12 @@ RUN_KEYS = (
     "fundamentals_refresh",
     "passenger_failures",
 )
+# what could not be read: copied only when there is any
+RUN_UNREAD = ("passenger_failures_unreadable",)
+CROSSCHECK_UNREAD = ("unreadable", "carried_unreadable")
+CONFLICTS_UNREAD = ("conflicts_unreadable", "successor_scan_unread")
+ROW_UNREAD = ("evidence_unreadable", "unreadable")
+REPAIRS_UNREAD = ("successor_unreadable", "predecessor_unreadable")
 SCALARS = (
     "splits_needs_review",
     "insider_holds_owed",
@@ -144,6 +150,18 @@ def _pick(row: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
     return {k: row.get(k) for k in keys}
 
 
+def _unread(row: dict[str, Any], keys: tuple[str, ...] = ("unreadable",)) -> dict[str, Any]:
+    """What could not be read, each only when there is any."""
+    return {k: row[k] for k in keys if row.get(k)}
+
+
+def _read_row(row: Any) -> Any:
+    """A panel row without its zero counts of what could not be read; anything else is copied whole."""
+    if not isinstance(row, dict):
+        return row
+    return {k: v for k, v in row.items() if v or k not in ROW_UNREAD}
+
+
 def _audit(audit: list[dict[str, Any]] | None) -> dict[str, Any]:
     """The self-audit as counts: how many checks, how many FAILED (``ok`` false; null = not applicable) and the
     failed checks' names."""
@@ -169,6 +187,7 @@ def _last_run(run: dict[str, Any] | None) -> dict[str, Any] | None:
     if run is None:
         return None
     out = _pick(run, RUN_KEYS)
+    out.update(_unread(run, RUN_UNREAD))
     head(out, "problems", run.get("problems"), PROBLEMS_SHOWN)
     out["audit"] = _audit(run.get("audit"))
     return out
@@ -221,6 +240,9 @@ def _nightly(block: dict[str, Any] | None) -> dict[str, Any] | None:
 
 def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
     reply = header(req)
+    # the parts whose read failed: each is null below, and null elsewhere means there is nothing to show
+    if payload.get("unread"):
+        reply["unread"] = payload["unread"]
     reply["cron"] = payload.get("cron")
     reply["record"] = _record(payload.get("record") or {})
     reply["last_run"] = _last_run(payload.get("last_run"))
@@ -244,9 +266,7 @@ def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
         out = _pick(tape, ("asof", "ran_at", "stale_days", "fund_shares_stale_days"))
         out["stale"] = len(tape.get("stale") or [])
         # rows of the stale list, and of Massive.com's check, that could not be read
-        for key in ("unreadable", "massive_unreadable"):
-            if tape.get(key):
-                out[key] = tape[key]
+        out.update(_unread(tape, ("unreadable", "massive_unreadable")))
         # W6-3a — the stale price rows Massive.com shows traded that session (a vendor gap, not a rename)
         out["massive_traded"] = sum(
             1 for s in tape.get("stale") or [] if isinstance(s, dict) and s.get("massive_traded")
@@ -262,6 +282,7 @@ def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
         out["settled"] = len(defects.get("settled") or [])
         out["newly_flagged"] = defects.get("newly_flagged")
         out["error"] = defects.get("error")
+        out.update(_unread(defects))
         reply["split_defects"] = out
     repairs = payload.get("price_repairs")
     if repairs is None:
@@ -271,6 +292,7 @@ def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
         for key in ("renamed", "unpriceable", "successor", "limitations", "closed"):
             out[key] = len(repairs.get(key) or [])
         out.update(_predecessor_counts(repairs.get("predecessor")))
+        out.update(_unread(repairs, REPAIRS_UNREAD))
         # W4-2 — the never-priced names whose company filed a Form 15 (their rows carry the evidence)
         out["deregistered"] = sum(
             1
@@ -282,12 +304,13 @@ def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
     for name, keys in LINES.items():
         line = payload.get(name)
         if line is not None:
-            lines[name] = _pick(line, keys)
+            lines[name] = {**_pick(line, keys), **_unread(line)}
     if isinstance(payload.get("master_refresh"), dict):
         lines["master_refresh"].update(_conflict_counts(payload["master_refresh"]))
     cc = _crosscheck(payload.get("missing_closes"))
     if cc is not None:
         out = _pick(cc, ("line", "disagree_line", "earlier_line", "earlier_error"))
+        out.update(_unread(cc, CROSSCHECK_UNREAD))
         head(out, "stale_lines", cc.get("stale_lines"), STALE_LINES_SHOWN)
         lines["tape_crosscheck"] = out
     reply["lines"] = lines
@@ -379,6 +402,7 @@ def _conflict_row(row: Any) -> Any:
     out["holders"] = [
         _pick(h, ("cik", "ticker", "name")) for h in row.get("holders") or [] if isinstance(h, dict)
     ]
+    out.update(_unread(row))
     return out
 
 
@@ -402,6 +426,7 @@ def _conflict_counts(panel: dict[str, Any]) -> dict[str, Any]:
         "rename_offered": sum(1 for r in rows if r.get("rename_offer")),
         "renames_standing": len(panel.get("renames") or []),
         "by_reading": by_reading,
+        **_unread(panel, CONFLICTS_UNREAD),
     }
     head(out, "conflicts", [_conflict_row(r) for r in rows], CONFLICTS_SHOWN)
     return out
@@ -466,9 +491,10 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
     ):
         raise ViewError(f"Unknown section {section!r}.")
     if panel is None:
-        reply["present"] = (
-            False  # the panel has not been produced yet (a quiet state, never a failure)
-        )
+        # not produced yet (a quiet state), unless its read failed, which the reply says
+        reply["present"] = False
+        if section in (payload.get("unread") or ()):
+            reply["read_failed"] = True
         return fit(reply, BUDGET, [])
     if section == "tape":
         reply.update(
@@ -476,6 +502,7 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
                 panel, ("asof", "ran_at", "stale_days", "fund_shares_stale_days", "newly_stale")
             )
         )
+        reply.update(_unread(panel, ("unreadable", "massive_unreadable")))
         lists = [("stale", [_massive(r) for r in panel.get("stale") or []])]
     elif section == "price_repairs":
         reply.update(
@@ -493,8 +520,9 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
                 ),
             )
         )
+        reply.update(_unread(panel, REPAIRS_UNREAD))
         lists = [(k, panel.get(k) or []) for k in PRICE_REPAIR_LISTS]
-        lists = [(k, [_massive(_deregistered(r)) for r in rows]) for k, rows in lists]
+        lists = [(k, [_massive(_deregistered(_read_row(r))) for r in rows]) for k, rows in lists]
     elif section == "master_refresh":
         # the company-list conflicts, every field, the basket-touching rows first (the API's order)
         reply.update(
@@ -510,13 +538,15 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
                 ),
             )
         )
+        reply.update(_unread(panel, CONFLICTS_UNREAD))
         # the steward's standing renames page beside them (each with its Undo on the card)
         lists = [
-            ("conflicts", panel.get("conflicts") or []),
+            ("conflicts", [_read_row(r) for r in panel.get("conflicts") or []]),
             ("renames", panel.get("renames") or []),
         ]
     elif section == "split_defects":
         reply.update(_scalars(panel, ("asof", "ran_at", "window_days", "newly_flagged", "error")))
+        reply.update(_unread(panel))
         lists = [("defects", panel.get("defects") or []), ("settled", panel.get("settled") or [])]
     else:
         reply.update(
@@ -535,7 +565,12 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
             )
         )
         cc = _crosscheck(panel)
-        reply["crosscheck"] = _pick(cc, CROSSCHECK_KEYS) if cc is not None else None
+        reply.update(_unread(panel))
+        reply["crosscheck"] = (
+            {**_pick(cc, CROSSCHECK_KEYS), **_unread(cc, CROSSCHECK_UNREAD)}
+            if cc is not None
+            else None
+        )
         lists = [
             ("missing", panel.get("missing") or []),
             ("still_missing", panel.get("still_missing") or []),

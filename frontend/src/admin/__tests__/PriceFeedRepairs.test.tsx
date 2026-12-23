@@ -1022,3 +1022,23 @@ describe("PriceFeedRepairs — rename-pin and prior-symbol changes keep Adopt av
     expect(applied.textContent).toContain("re-pulls the tape under it");
   });
 });
+
+describe("PriceFeedRepairs — what could not be read", () => {
+  it("rows of the successor scan that would not load draw the panel and are counted", () => {
+    show({ ...EMPTY, successor_unreadable: 2, predecessor_unreadable: 1, successor_asof: "2026-10-16" });
+    expect(screen.getByTestId("adm-successor-unreadable")).toHaveTextContent("2 of the successor-CIK rows on the 2026-10-16 pass");
+    expect(screen.getByTestId("adm-predecessor-unreadable")).toHaveTextContent("1 of the predecessor-link rows");
+  });
+
+  it("a never-priced name says its deregistration record could not be read", () => {
+    show({ ...EMPTY, unpriceable: [{ ...TKAAY, evidence_unreadable: 1 }] });
+    expect(screen.getByTestId("adm-dereg-unreadable")).toHaveTextContent("a deregistration filing is recorded");
+  });
+
+  it("says nothing of it when every row loads", () => {
+    show({ ...EMPTY, unpriceable: [TKAAY] });
+    for (const id of ["adm-successor-unreadable", "adm-predecessor-unreadable", "adm-dereg-unreadable"]) {
+      expect(screen.queryByTestId(id)).toBeNull();
+    }
+  });
+});

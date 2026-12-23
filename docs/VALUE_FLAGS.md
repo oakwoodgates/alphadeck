@@ -152,7 +152,9 @@ audit found. It is never a user's flag, and nothing user-side reads it.
 - **On Admin** (`GET /admin/share-audit`, the Audit findings card; [ADMIN_FACTS](ADMIN_FACTS.md)): the line saying
   when it last ran (or plainly that it has not, past 4 days, `audit_artifact.STALE_AFTER`; or that an earlier version
   of the audit made it), "May show a wrong number (N)" and two quiet folds read only when opened
-  (`GET /admin/share-audit/rows?list=`, paged). A must-see value with an open finding on the value shown has left the
+  (`GET /admin/share-audit/rows?list=`, paged). A stored
+  value whose row cannot be read is counted on the card (`must_see_unreadable`; `unreadable` for a fold), never listed
+  and in no other count. A must-see value with an open finding on the value shown has left the
   list. A value stays listed but is NOT owed when it changed since the audit, when a finding on that fact with the
   same key (`audit.note_key`) was closed kept since, when a user's flag is open on it (owed under User flags), or
   when its company is on no card or only in a Discovered pen (the queue's own rule). The queue's

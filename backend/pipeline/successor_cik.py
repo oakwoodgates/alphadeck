@@ -800,12 +800,15 @@ def is_scan_pass(doc: Mapping) -> bool:
 class CarriedSuccessors:
     """The successor-CIK inventory a baseline reads: ``newest`` is the newest scanned pass; ``rows``
     and ``links`` pair each carried row with the pass that wrote it, one per security (the newest
-    wins).
+    wins). ``rows_unreadable`` and ``links_unreadable`` = the rows of those passes that name no
+    security, so they are in neither list.
     """
 
     newest: Mapping
     rows: tuple[tuple[Mapping, Mapping], ...]
     links: tuple[tuple[Mapping, Mapping], ...] = ()
+    rows_unreadable: int = 0
+    links_unreadable: int = 0
 
     def keys(self) -> set[str]:
         """The page-once diff keys (``SuccessorRow.key`` / ``PredecessorRow.key``) of the carried rows."""
@@ -831,6 +834,8 @@ class CarriedSuccessors:
                 **(block if isinstance(block, Mapping) else {}),
                 "rows": [r for r, _ in self.rows],
                 "links": [r for r, _ in self.links],
+                "rows_unreadable": self.rows_unreadable,
+                "links_unreadable": self.links_unreadable,
             },
         }
 
@@ -859,19 +864,31 @@ def carried_successors(payloads: Iterable[Mapping]) -> CarriedSuccessors | None:
         if isinstance(t.get("id"), str) and t["id"]:
             covered.setdefault(i, set()).add(t["id"])
 
-    def carry(key: str) -> tuple[tuple[Mapping, Mapping], ...]:
+    def carry(key: str) -> tuple[tuple[tuple[Mapping, Mapping], ...], int]:
         out: dict[str, tuple[Mapping, Mapping]] = {}
+        unreadable: set[str] = set()  # by content: one bad row on two passes is one
         for i, doc in enumerate(inv.passes):
+            if i and not covered.get(i):
+                continue  # quiet: this inventory carries no row from that pass
             block = doc.get("successor_cik")
             for r in (block.get(key) if isinstance(block, Mapping) else None) or []:
                 if not isinstance(r, Mapping) or not r.get("security_id"):
+                    unreadable.add(repr(r))
                     continue
                 held = _row_theses(r)
                 if (held & covered.get(i, set())) or (i == 0 and not held):
                     out.setdefault(str(r["security_id"]), (r, doc))
-        return tuple(out.values())
+        return tuple(out.values()), len(unreadable)
 
-    return CarriedSuccessors(newest=inv.newest, rows=carry("rows"), links=carry("links"))
+    rows, rows_unreadable = carry("rows")
+    links, links_unreadable = carry("links")
+    return CarriedSuccessors(
+        newest=inv.newest,
+        rows=rows,
+        links=links,
+        rows_unreadable=rows_unreadable,
+        links_unreadable=links_unreadable,
+    )
 
 
 def previous_successor_keys(

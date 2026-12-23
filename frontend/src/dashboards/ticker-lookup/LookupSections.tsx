@@ -455,8 +455,17 @@ function TriggerLine({ e, onSelectThesis }: { e: LookupTrigger; onSelectThesis: 
               ),
             )}
       </td>
-      <td className="tl-quiet" title={e.live ? undefined : "no longer on the card in effect at the as-of"}>
-        {e.live ? "live" : "—"}
+      <td
+        className="tl-quiet"
+        title={
+          e.live
+            ? undefined
+            : e.live === null
+              ? "the card in effect at the as-of could not be read"
+              : "no longer on the card in effect at the as-of"
+        }
+      >
+        {e.live ? "live" : e.live === null ? "unknown" : "—"}
       </td>
     </tr>
   );
@@ -471,6 +480,12 @@ export function TriggersSection({ d, onSelectThesis }: { d: TickerLookupOut; onS
       title="Triggers the record shows"
       n={`${plural(t.events.length, "row", "rows")} since ${fmtDay(t.window_start)} · ${tc.live} live`}
     >
+      {t.nights_unreadable > 0 && (
+        <div className="dash-note" data-testid="tl-nights-unreadable">
+          {plural(t.nights_unreadable, "recorded night", "recorded nights")} could not be read: any trigger only{" "}
+          {t.nights_unreadable === 1 ? "that night" : "those nights"} showed is not listed.
+        </div>
+      )}
       {t.events.length === 0 ? (
         <div className="dash-note" data-testid="tl-no-triggers">
           No trigger or risk signal on this company in the recorded calls of the cards it sits on, since{" "}

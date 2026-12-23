@@ -2338,3 +2338,58 @@ describe("Admin — the long lists are capped (docs/ADMIN.md, Layout)", () => {
     expect(short.tagName).toBe("SPAN");
   });
 });
+
+describe("Admin — a read that failed is never shown as none", () => {
+  const withStatus = (over: Record<string, unknown>) => {
+    h.status = { ...h.status, data: { ...STATUS_CURRENT, ...over } };
+  };
+
+  it("names each failed part on the Overview, and its queue is not 'nothing owed'", () => {
+    withStatus({ data_tenant_theses: null, unread: ["price_repairs", "master_refresh", "data_tenant_theses"] });
+    renderAdmin();
+    const line = screen.getByTestId("adm-status-unread");
+    expect(line).toHaveTextContent("the price feed repairs; the company-list refresh; the cards on the data tenant");
+    expect(line.className).toContain("adm-loud");
+    for (const id of ["price-repairs", "company-list"]) {
+      expect(screen.getByTestId(`adm-owed-${id}`)).toHaveTextContent("could not be read");
+      expect(screen.getByTestId(`adm-owed-${id}`)).not.toHaveTextContent("nothing owed");
+    }
+  });
+
+  it("draws a card in place of each panel that could not be read", () => {
+    withStatus({ unread: ["price_repairs", "master_refresh"] });
+    renderAdmin("prices-splits");
+    expect(screen.getByTestId("adm-price-repairs-unread")).toHaveTextContent("could not be read just now");
+    expect(screen.getByTestId("adm-company-list-unread")).toHaveTextContent("could not be read just now");
+  });
+
+  it("an owed queue with unread rows says how many instead of 'nothing owed'", () => {
+    withStatus({ master_refresh: { line: "Company list", attention: false, conflicts: [], renames: [], conflicts_unreadable: 3 } });
+    renderAdmin();
+    const owed = screen.getByTestId("adm-owed-company-list");
+    expect(owed).toHaveTextContent("3 row(s) could not be read");
+    expect(owed).not.toHaveTextContent("nothing owed");
+  });
+
+  it("counts the split-basis and missing-close rows and the leg failures that would not load", () => {
+    withStatus({
+      split_defects: { ...SPLIT_PANEL, defects: [], newly_flagged: [], unreadable: 2 },
+      missing_closes: { asof: "2026-07-17", line: "No company was missing a close", missing: [], still_missing: [], arrived: [], unreadable: 1 },
+      last_run: { ...OK_RUN, passenger_failures_unreadable: 1 },
+    });
+    renderAdmin();
+    expect(screen.getByTestId("adm-split-unreadable")).toHaveTextContent("2 of the split-basis rows");
+    expect(screen.getByTestId("adm-missing-closes-unreadable")).toHaveTextContent("1 of the missing-close rows");
+    expect(screen.getByText(/1 more passenger leg failure\(s\) could not be read/)).toBeInTheDocument();
+  });
+
+  it("says nothing of it when every read answered", () => {
+    withStatus({ unread: [] });
+    const r = renderAdmin();
+    expect(screen.queryByTestId("adm-status-unread")).toBeNull();
+    r.unmount();
+    renderAdmin("prices-splits");
+    expect(screen.queryByTestId("adm-price-repairs-unread")).toBeNull();
+    expect(screen.queryByTestId("adm-company-list-unread")).toBeNull();
+  });
+});

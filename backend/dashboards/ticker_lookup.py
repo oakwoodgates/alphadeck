@@ -37,7 +37,7 @@ EDGAR_COMPANY_URL = "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&
 
 TriggerRole = Literal["entry_trigger", "risk_signal"]
 TurnsKey = Literal["conviction", "confirmation"]
-PlaceKind = Literal["armed", "watch", "triggers", "none", "not_counted", "no_record"]
+PlaceKind = Literal["armed", "watch", "triggers", "none", "not_counted", "no_record", "unreadable"]
 Unit = Literal["pct", "usd", "price", "count", "ratio"]
 Tone = Literal["pos", "neg"]
 
@@ -49,14 +49,15 @@ Tone = Literal["pos", "neg"]
 
 @dataclass(frozen=True)
 class RecordedNight:
-    """One ``calls`` row: its card, its own night (``asof``), its insertion order (``seq``) and whether
-    ``pipeline.backfill`` wrote it (``reconstructed``)."""
+    """One ``calls`` row: its card (``None`` = the stored card would not load), its own night
+    (``asof``), its insertion order (``seq``) and whether ``pipeline.backfill`` wrote it
+    (``reconstructed``)."""
 
     thesis_id: UUID
     asof: date
     seq: int
     reconstructed: bool
-    card: CallCard
+    card: CallCard | None
 
 
 def winning_nights(rows: Iterable[RecordedNight]) -> list[RecordedNight]:
@@ -158,7 +159,8 @@ class TriggerEvent:
     label_changes: int  # distinct other labels the record showed for it from that night on
     turns: TurnsKey | None  # the key an entry trigger turns; None for a risk signal
     sources: tuple[SourceRef, ...]
-    live: bool  # the same identity is on the card in effect at the as-of
+    # the same identity is on the card in effect at the as-of; None = that card would not load
+    live: bool | None
     # a Form 4-sourced trigger whose fire date is before the steward's insider history cutoff: its trades may be
     # another security's of the same issuer (``domain/insider_history_flag.py``); shown, labeled, never hidden
     insider_history_mixed: bool = False
@@ -172,6 +174,9 @@ class TriggerLog:
     nights_read: int  # (card, night) winning rows in the window
     reconstructed_nights: int
     before_window_live: int  # live identities first recorded before the window: not listed
+    nights_unreadable: (
+        int  # those nights, and the ones in effect before the window, that would not load
+    )
 
 
 @dataclass(frozen=True)
@@ -209,7 +214,7 @@ def _event(
     meta: CardMeta,
     night: RecordedNight,
     cik: str | None,
-    live: bool,
+    live: bool | None,
     label_changes: int,
     history: InsiderHistoryFlag | None = None,
 ) -> TriggerEvent:
@@ -254,24 +259,34 @@ def trigger_log(
     history flag; a Form 4 trigger fired before its cutoff carries ``insider_history_mixed``.
     """
     events: list[TriggerEvent] = []
-    nights_read = reconstructed = before_live = 0
+    nights_read = reconstructed = before_live = unreadable = 0
     for meta in metas:
         won = winning_nights(nights.get(meta.thesis_id, ()))
         nights_read += len(won)
         reconstructed += sum(1 for n in won if n.reconstructed)
         before = prior.get(meta.thesis_id)
         pre: set[TriggerId] = set()
-        if before is not None:
+        if before is not None and before.card is None:
+            unreadable += 1
+        elif before is not None:
             e0, r0 = refs_on(before.card, sid)
             pre = {*e0, *r0}
         effect = won[-1] if won else before
-        live_e, live_r = refs_on(effect.card, sid) if effect is not None else ({}, {})
+        effect_unread = effect is not None and effect.card is None
+        live_e, live_r = (
+            refs_on(effect.card, sid)
+            if effect is not None and effect.card is not None
+            else ({}, {})
+        )
         live_ids = {*live_e, *live_r}
         before_live += len(pre & live_ids)
         # each identity's first night and the copy that stands for it, and the other labels shown from then on
         firsts: dict[TriggerId, tuple[RecordedNight, TriggerRole, TriggerRef]] = {}
         later: dict[TriggerId, set[str]] = {}
         for night in won:
+            if night.card is None:  # counted, and it lists nothing
+                unreadable += 1
+                continue
             entry, risk = refs_on(night.card, sid)
             sides: list[tuple[TriggerRole, dict[TriggerId, list[TriggerRef]]]] = [
                 ("entry_trigger", entry),
@@ -294,7 +309,7 @@ def trigger_log(
                     meta,
                     night,
                     cik,
-                    tid in live_ids,
+                    None if effect_unread else tid in live_ids,
                     len(later.get(tid, ())),
                     history,
                 )
@@ -315,6 +330,7 @@ def trigger_log(
         nights_read=nights_read,
         reconstructed_nights=reconstructed,
         before_window_live=before_live,
+        nights_unreadable=unreadable,
     )
 
 
@@ -362,7 +378,9 @@ class CardRow:
     silent: str | None  # "Context" / "Bench" when the company sits there
     context_role: str | None
     signed_off: bool  # every row of the company on the card is signed off
-    state: str | None  # the recorded state in effect (None = no recorded call yet)
+    # the recorded state in effect (None = no recorded call yet, or one that would not load)
+    state: str | None
+    recorded_unreadable: bool  # the recorded call in effect would not load
     verdict: str | None
     recorded_on: date | None  # the night that row was recorded for
     reconstructed: bool
@@ -404,6 +422,8 @@ def place_of(night: RecordedNight | None, sid: UUID, silent: bool) -> Place:
     if night is None:
         return Place("no_record")
     card = night.card
+    if card is None:
+        return Place("unreadable")
     entry, risk = refs_on(card, sid)
     turns = sorted(
         {k for copies in entry.values() if (k := turns_key(copies[0].kind)) is not None},
@@ -439,6 +459,7 @@ def card_row(card: Thesis, sid: UUID, night: RecordedNight | None) -> CardRow:
         key=lambda m: order.get(m.segment, len(order)) if m.segment is not None else len(order),
     )
     silent = next((m.segment for m in rows if is_silent(m)), None)
+    call = night.card if night is not None else None
     return CardRow(
         thesis_id=card.id,
         thesis_name=card.name,
@@ -450,8 +471,9 @@ def card_row(card: Thesis, sid: UUID, night: RecordedNight | None) -> CardRow:
         silent=silent,
         context_role=next((m.context_role.value for m in rows if m.context_role is not None), None),
         signed_off=all(m.signed_off for m in rows),
-        state=night.card.state.value if night is not None else None,
-        verdict=night.card.verdict.value if night is not None else None,
+        state=call.state.value if call is not None else None,
+        recorded_unreadable=night is not None and call is None,
+        verdict=call.verdict.value if call is not None else None,
         recorded_on=night.asof if night is not None else None,
         reconstructed=night.reconstructed if night is not None else False,
         place=place_of(night, sid, silent is not None),

@@ -6145,7 +6145,8 @@ export interface components {
          *     by code, summed; ``usd_total`` = the dollar total of its buys / sells; ``changes_no_call`` = NO answer on this
          *     card can change a row a live call or an edition page reads (the review line — the same test as owed);
          *     ``actions`` = each button's effect on those rows; ``pick`` = the system's pick of the original (rule 2b), when
-         *     it made or will make one.
+         *     it made or will make one. ``filing_dates_unread`` = the company's stored filing index could not be read, so an
+         *     original with no ``filed`` date may well have one.
          */
         AdminInsiderAmendmentOut: {
             /**
@@ -6271,6 +6272,11 @@ export interface components {
             /** Actions */
             actions?: components["schemas"]["AdminInsiderActionOut"][];
             pick?: components["schemas"]["AdminInsiderPickOut"] | null;
+            /**
+             * Filing Dates Unread
+             * @default false
+             */
+            filing_dates_unread: boolean;
         };
         /**
          * AdminInsiderAmendmentsOut
@@ -6826,7 +6832,9 @@ export interface components {
          *     key; ``renamed`` the standing steward rename of our row onto this ticker. ``owed`` = touches a live basket and
          *     neither is set: the panel's loud rows and the tab's count. ``rename_offer`` = the steward may apply the
          *     refresh's own rename here: a rename read ``held_by_delisted_row`` whose rows have not moved, read with the
-         *     overlay, and whose holders have no live tape of their own (a bar within ``tape_stale_days``).
+         *     overlay, and whose holders have no live tape of their own (a bar within ``tape_stale_days``). ``unreadable``
+         *     counts the holders and company ids of the run's record of this conflict that could not be read; the rename is not
+         *     offered while it is not 0.
          */
         AdminMasterConflictOut: {
             /** Kind */
@@ -6898,6 +6906,11 @@ export interface components {
              * @default false
              */
             rename_offer: boolean;
+            /**
+             * Unreadable
+             * @default 0
+             */
+            unreadable: number;
         };
         /**
          * AdminMasterRefreshOut
@@ -6910,7 +6923,9 @@ export interface components {
          *     ``conflicts`` lists those unapplied changes, from the newest FINISHED run (``refreshed_on``); when the newest
          *     run failed, ``conflicts_from`` names the finished run they come from. ``conflicts_error`` says why the live
          *     overlay (the current rows, baskets, tapes, the successor scan and the steward's actions) could not be read; the
-         *     rows then carry what the run recorded alone. ``renames`` lists the steward's standing renames, each with its
+         *     rows then carry what the run recorded alone. ``conflicts_unreadable`` counts the run's conflicts that could not
+         *     be read at all, so one may be missing from the list. ``successor_scan_unread`` = the successor-CIK scan could not
+         *     be fully read, so a conflict may be a possible successor without saying so, and no rename is offered. ``renames`` lists the steward's standing renames, each with its
          *     Undo (it stays after its conflict clears). ``attention`` is true while an OWED conflict stands (touching a live
          *     basket, neither acknowledged nor renamed) or when the newest run failed.
          */
@@ -6936,8 +6951,18 @@ export interface components {
              * @default []
              */
             conflicts: components["schemas"]["AdminMasterConflictOut"][];
+            /**
+             * Conflicts Unreadable
+             * @default 0
+             */
+            conflicts_unreadable: number;
             /** Conflicts Error */
             conflicts_error?: string | null;
+            /**
+             * Successor Scan Unread
+             * @default false
+             */
+            successor_scan_unread: boolean;
             /**
              * Renames
              * @default []
@@ -7010,7 +7035,8 @@ export interface components {
          *     per older session whose close is still missing after a later session's pass ("2 companies still have no
          *     close for Oct 21: X, Y"); it persists until the bar arrives or the tape goes stale (the stopped-feed list
          *     takes over). Never paged and never the cron verdict; a night short of closes is
-         *     (``nightly_issues.missing_closes``). ``error`` = the check could not run on that pass.
+         *     (``nightly_issues.missing_closes``). ``error`` = the check could not run on that pass. ``unreadable`` counts the
+         *     rows that could not be read, so a company may be missing from the lists.
          */
         AdminMissingClosesOut: {
             /**
@@ -7056,6 +7082,11 @@ export interface components {
             arrived: components["schemas"]["AdminArrivedCloseOut"][];
             /** Error */
             error?: string | null;
+            /**
+             * Unreadable
+             * @default 0
+             */
+            unreadable: number;
             crosscheck?: components["schemas"]["AdminTapeCrosscheckOut"] | null;
         };
         /**
@@ -7651,7 +7682,8 @@ export interface components {
          *       newest mark per name — active ones with their Undo, then undone ones (grayed, "Mark again").
          *     ``probe_error`` = the rename probe failed on that pass (``renamed`` rows then carry no verdict);
          *     ``successor_error`` = the newest live pass's successor scan failed (its rows then are the last good
-         *     pass's, or none).
+         *     pass's, or none). ``successor_unreadable`` / ``predecessor_unreadable`` count the rows of those two lists that
+         *     could not be read, so a company may be missing from them.
          */
         AdminPriceRepairsOut: {
             /** Asof */
@@ -7710,6 +7742,11 @@ export interface components {
              */
             successor: components["schemas"]["AdminSuccessorRowOut"][];
             /**
+             * Successor Unreadable
+             * @default 0
+             */
+            successor_unreadable: number;
+            /**
              * Cik Applied
              * @default []
              */
@@ -7719,6 +7756,11 @@ export interface components {
              * @default []
              */
             predecessor: components["schemas"]["AdminPredecessorRowOut"][];
+            /**
+             * Predecessor Unreadable
+             * @default 0
+             */
+            predecessor_unreadable: number;
             /**
              * Predecessor Linked
              * @default []
@@ -8114,8 +8156,9 @@ export interface components {
          *     newly raised) is a ``problems`` line with the benign marker, re-derived from the artifact like the others.
          *
          *     ``passenger_failures`` lists the legs after the artifact that raised or reported item errors on that pass
-         *     (empty on a clean pass and on an artifact written before the block existed). Never ``problems``, never the
-         *     verdict: the call record is unaffected.
+         *     (empty on a clean pass and on an artifact written before the block existed); ``passenger_failures_unreadable``
+         *     counts the listed legs whose row could not be read. Never ``problems``, never the verdict: the call record is
+         *     unaffected.
          */
         AdminRunOut: {
             /** Ran At */
@@ -8205,6 +8248,11 @@ export interface components {
              * @default []
              */
             passenger_failures: components["schemas"]["AdminPassengerFailureOut"][];
+            /**
+             * Passenger Failures Unreadable
+             * @default 0
+             */
+            passenger_failures_unreadable: number;
         };
         /**
          * AdminRunsOut
@@ -8909,7 +8957,8 @@ export interface components {
          *     ``settled`` the flaps no reader sees on two bases (quiet, never counted as a defect); ``newly_flagged``
          *     the labels that PAGED that night (new since the pass before — a standing defect never re-pages).
          *     ``error`` is set when the NEWEST live pass's scan could not run (``defects`` then still shows the last
-         *     good inventory, from ``asof``) — a broken monitor is shown, never silently absent.
+         *     good inventory, from ``asof``) — a broken monitor is shown, never silently absent. ``unreadable`` counts the
+         *     defect and settled rows that could not be read, so one may be missing from the lists.
          */
         AdminSplitOut: {
             /**
@@ -8941,6 +8990,11 @@ export interface components {
             newly_flagged: string[];
             /** Error */
             error?: string | null;
+            /**
+             * Unreadable
+             * @default 0
+             */
+            unreadable: number;
         };
         /**
          * AdminSplitSettledOut
@@ -9328,15 +9382,19 @@ export interface components {
          *
          *     ``data_tenant_theses`` (auth PR 2) is how many ``thesis`` rows sit under the DATA tenant ``...0001``. It
          *     should be 0: a card belongs to a workspace (migration 0078 moved the founding operator's cards out), and a
-         *     card left on the data tenant is read by no workspace. The Admin page shows one loud line when it is not 0.
+         *     card left on the data tenant is read by no workspace. The Admin page shows one loud line when it is not 0;
+         *     ``null`` when the count could not be read.
          *
          *     ``platform_rows_in_workspaces`` (V2 W0b) is how many ``fact_shares_outstanding`` plus ``fact_cash_burn`` rows
          *     sit under any tenant but the data tenant. V2 reads both from the data tenant only, so it should be 0 once
          *     ``python -m pipeline.v2_cutover move-platform-facts --apply`` has run; the Admin page shows one loud line
-         *     naming that command when it is not. Fail-open (0 when the count could not be read).
+         *     naming that command when it is not. ``null`` when the count could not be read.
          *
          *     ``oauth_clients`` (migration 0080) counts the registered OAuth clients, static and self-registered; ``null``
          *     when the count could not be read. Read-only, never a cron verdict.
+         *
+         *     ``unread`` names every part above left ``null`` because its read FAILED, so ``null`` elsewhere means there is
+         *     nothing to show. Empty when every read worked.
          *
          *     ``nightly_issues`` is the standing "Nightly issues" block (``AdminNightlyIssuesOut``): what about the nightly
          *     pass is true now, each item up while it is true; ``null`` when nothing is. Never a cron verdict.
@@ -9371,17 +9429,16 @@ export interface components {
             editions_cut?: components["schemas"]["AdminEditionsCutOut"] | null;
             master_refresh?: components["schemas"]["AdminMasterRefreshOut"] | null;
             platform_extraction?: components["schemas"]["AdminPlatformExtractionOut"] | null;
-            /**
-             * Data Tenant Theses
-             * @default 0
-             */
-            data_tenant_theses: number;
-            /**
-             * Platform Rows In Workspaces
-             * @default 0
-             */
-            platform_rows_in_workspaces: number;
+            /** Data Tenant Theses */
+            data_tenant_theses?: number | null;
+            /** Platform Rows In Workspaces */
+            platform_rows_in_workspaces?: number | null;
             oauth_clients?: components["schemas"]["AdminOAuthClientsOut"] | null;
+            /**
+             * Unread
+             * @default []
+             */
+            unread: ("price_repairs" | "fundamentals_set_aside" | "editions_nightly" | "data_tenant_theses" | "platform_rows_in_workspaces" | "oauth_clients" | "editions_cut" | "master_refresh" | "platform_extraction")[];
             nightly_issues?: components["schemas"]["AdminNightlyIssuesOut"] | null;
             fundamentals_no_sec_facts?: components["schemas"]["AdminNoSecFactsOut"] | null;
         };
@@ -9503,7 +9560,9 @@ export interface components {
          *     gap, not a rename"). The counts are per class, for this session; ``rows`` carry every named company with its
          *     ``kind``. ``earlier`` counts the findings of earlier nights still open (in ``rows`` too, each until the stored
          *     close for its session agrees with the Massive.com close read that night), ``earlier_line`` names them, and
-         *     ``earlier_error`` says they could not be re-checked on this pass.
+         *     ``earlier_error`` says they could not be re-checked on this pass. ``status`` ``unreadable`` (with an ``error``) =
+         *     the pass's stored result could not be read. ``unreadable`` counts the named companies whose row could not be read
+         *     (missing from ``rows``); ``carried_unreadable`` the earlier findings this pass could not read and so lost.
          */
         AdminTapeCrosscheckOut: {
             /** Session */
@@ -9571,6 +9630,16 @@ export interface components {
              * @default []
              */
             rows: components["schemas"]["AdminTapeCrosscheckRowOut"][];
+            /**
+             * Unreadable
+             * @default 0
+             */
+            unreadable: number;
+            /**
+             * Carried Unreadable
+             * @default 0
+             */
+            carried_unreadable: number;
         };
         /**
          * AdminTapeCrosscheckRowOut
@@ -9829,6 +9898,8 @@ export interface components {
          *     filing and the 8-K events before it (``AdminDeregistrationOut``); removing the name in the basket editor
          *     is then the recommended action. ``null`` otherwise.
          *
+         *     ``evidence_unreadable`` counts what of that evidence could not be read (the Form 15 itself, or 8-K events).
+         *
          *     W6-4 — ``massive_ref``: what Massive.com says of the symbol (``AdminMassiveRefOut``; evidence only).
          */
         AdminUnpriceableRowOut: {
@@ -9866,6 +9937,11 @@ export interface components {
              */
             probed: boolean;
             deregistered?: components["schemas"]["AdminDeregistrationOut"] | null;
+            /**
+             * Evidence Unreadable
+             * @default 0
+             */
+            evidence_unreadable: number;
             massive_ref?: components["schemas"]["AdminMassiveRefOut"] | null;
         };
         /**
@@ -18815,8 +18891,8 @@ export interface components {
         };
         /**
          * LeaderboardCardOut
-         * @description One counted card. ``state`` = the recorded card in effect's state (``null`` = no recorded call by the as-of);
-         *     ``recorded_asof`` = its night (``reconstructed`` = written by the backfill). ``counting`` = distinct counting
+         * @description One counted card. ``state`` = the recorded card in effect's state (``null`` = no recorded call by the as-of,
+         *     or, when ``recorded_unreadable``, one that would not load); ``recorded_asof`` = its night (``reconstructed`` = written by the backfill). ``counting`` = distinct counting
          *     names (Context and Bench never), ``priced`` of them with a close, ``flagged`` left out of every price reading
          *     for a flagged price history. ``rs_leaders`` of ``rs_n`` = names whose relative strength is at a 13-week high.
          *     ``armed_names`` = the recorded card's armed members when it is Armed.
@@ -18830,6 +18906,8 @@ export interface components {
             /** Thesis Name */
             thesis_name: string;
             state: components["schemas"]["State"] | null;
+            /** Recorded Unreadable */
+            recorded_unreadable: boolean;
             /** Recorded Asof */
             recorded_asof: string | null;
             /** Reconstructed */
@@ -18886,7 +18964,7 @@ export interface components {
         /**
          * LeaderboardKeysOut
          * @description The keys the card's recorded call in effect has turned: ``turned`` = 0, 1 or 2 (Managing counts as 2);
-         *     ``null`` for all three = no recorded call by the as-of.
+         *     ``null`` for all three = no recorded call by the as-of, or one that would not load.
          */
         LeaderboardKeysOut: {
             /** Turned */
@@ -25003,6 +25081,8 @@ export interface components {
          *     ``raisable`` how many "Raise as findings" would raise; ``can_raise`` whether it may run now and, when not,
          *     ``raise_blocked`` why in plain words (a stale run, other code, nothing to raise). ``needs_reader_total`` and
          *     ``unaudited_total``: the two quiet lists' sizes (their rows: ``GET /admin/share-audit/rows``), never owed.
+         *     ``must_see_unreadable`` counts the stored must-see values whose row could not be read: in no other count here,
+         *     so the list may be short by that many.
          */
         ShareAuditOut: {
             /**
@@ -25056,6 +25136,11 @@ export interface components {
              * @default 0
              */
             must_see_with_finding: number;
+            /**
+             * Must See Unreadable
+             * @default 0
+             */
+            must_see_unreadable: number;
             /**
              * Raisable
              * @default 0
@@ -25185,7 +25270,7 @@ export interface components {
         /**
          * ShareAuditRowsOut
          * @description One quiet list of the stored run, paged: ``list`` (``needs_reader`` or ``unaudited``), ``total`` its rows,
-         *     ``rows`` those from ``offset``.
+         *     ``rows`` those from ``offset``, ``unreadable`` the rows of the whole list that could not be read.
          */
         ShareAuditRowsOut: {
             /**
@@ -25205,6 +25290,11 @@ export interface components {
             offset: number;
             /** Rows */
             rows?: components["schemas"]["ShareAuditRowOut"][];
+            /**
+             * Unreadable
+             * @default 0
+             */
+            unreadable: number;
         };
         /** SharedNameCardRefOut */
         SharedNameCardRefOut: {
@@ -26054,7 +26144,8 @@ export interface components {
         /**
          * TickerLookupCardOut
          * @description One counted card the company sits on, its links merged. ``state`` / ``verdict`` / ``recorded_on`` = the
-         *     recorded call in effect at the as-of (``null`` = none yet); ``silent`` = ``Context`` or ``Bench``.
+         *     recorded call in effect at the as-of (``null`` = none yet); ``recorded_unreadable`` = there is one, recorded on
+         *     ``recorded_on``, and it would not load; ``silent`` = ``Context`` or ``Bench``.
          */
         TickerLookupCardOut: {
             /**
@@ -26076,6 +26167,8 @@ export interface components {
             signed_off: boolean;
             /** State */
             state: string | null;
+            /** Recorded Unreadable */
+            recorded_unreadable: boolean;
             /** Verdict */
             verdict: string | null;
             /** Recorded On */
@@ -26478,14 +26571,14 @@ export interface components {
          * TickerLookupPlaceOut
          * @description The company's part in the recorded call in effect: ``armed`` (verdict, grade, setup strength), ``watch``,
          *     ``triggers`` (live entry triggers; ``turns`` = the keys they turn), ``none``, ``not_counted`` (Context or
-         *     Bench) or ``no_record`` (the card has no recorded call yet).
+         *     Bench), ``no_record`` (the card has no recorded call yet) or ``unreadable`` (it has one that would not load).
          */
         TickerLookupPlaceOut: {
             /**
              * Kind
              * @enum {string}
              */
-            kind: "armed" | "watch" | "triggers" | "none" | "not_counted" | "no_record";
+            kind: "armed" | "watch" | "triggers" | "none" | "not_counted" | "no_record" | "unreadable";
             /** Verdict */
             verdict: string | null;
             /** Grade */
@@ -26636,7 +26729,7 @@ export interface components {
          *     of it). ``recorded_on`` = the first night in the window the record shows it; ``label`` = its label that night
          *     and ``label_changes`` = how many distinct other labels the record showed for it from then through the
          *     as-of; ``recorded_after_days`` = how far that trails the fire date; ``turns`` = the key an entry trigger
-         *     turns; ``live`` = still on the card in effect at the as-of; ``insider_history_mixed`` = a Form 4-sourced
+         *     turns; ``live`` = still on the card in effect at the as-of (``null`` = that card would not load); ``insider_history_mixed`` = a Form 4-sourced
          *     trigger fired before the steward's insider history cutoff (its trades may be another security's of the same
          *     issuer: shown, labeled, never hidden).
          */
@@ -26679,14 +26772,18 @@ export interface components {
             /** Sources */
             sources: components["schemas"]["TickerLookupSourceOut"][];
             /** Live */
-            live: boolean;
+            live: boolean | null;
             /**
              * Insider History Mixed
              * @default false
              */
             insider_history_mixed: boolean;
         };
-        /** TickerLookupTriggersOut */
+        /**
+         * TickerLookupTriggersOut
+         * @description The triggers section. ``nights_unreadable`` = the recorded nights read (and the ones in effect before the
+         *     window) whose stored card would not load: what they showed is not listed.
+         */
         TickerLookupTriggersOut: {
             /**
              * Window Start
@@ -26703,6 +26800,8 @@ export interface components {
             reconstructed_nights: number;
             /** Before Window Live */
             before_window_live: number;
+            /** Nights Unreadable */
+            nights_unreadable: number;
         };
         /**
          * Tier
@@ -27953,7 +28052,9 @@ export interface components {
          * @description The whole page. ``latest`` = the newest recorded night across the live cards (``null`` = no recorded
          *     call yet); ``baseline`` = the night compared against (``null`` = no earlier night, so every recorded card
          *     is new). ``first_recorded`` bounds the date picker. ``unrecorded`` = live cards with no recorded call yet,
-         *     counted on the quiet line. Items come in section order, then card name.
+         *     counted on the quiet line. ``unreadable`` = live cards whose newest recorded call would not load: no line of
+         *     theirs is shown. ``baseline_unreadable`` = live cards whose call on the baseline night would not load: not
+         *     compared, so only their clocks are shown. Items come in section order, then card name.
          */
         WhatChangedOut: {
             /**
@@ -27975,6 +28076,10 @@ export interface components {
             cards_with_change: number;
             /** Unrecorded */
             unrecorded: components["schemas"]["WhatChangedCardRefOut"][];
+            /** Unreadable */
+            unreadable: components["schemas"]["WhatChangedCardRefOut"][];
+            /** Baseline Unreadable */
+            baseline_unreadable: components["schemas"]["WhatChangedCardRefOut"][];
             /** Items */
             items: components["schemas"]["WhatChangedItemOut"][];
         };

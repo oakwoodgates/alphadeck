@@ -1229,6 +1229,7 @@ export function usePutKillCriteria(thesisId: string) {
 
 // --- Admin (ops surface, Slice 1): freshness/health READS + the explicit "Run daily now" trigger ---
 export type AdminStatusOut = components["schemas"]["AdminStatusOut"];
+export type AdminStatusPart = AdminStatusOut["unread"][number];
 export type AdminRunOut = components["schemas"]["AdminRunOut"];
 // the standing "Nightly issues" block (what about the nightly pass is true now) and the quiet count of companies
 // SEC has no fundamentals for, outside it

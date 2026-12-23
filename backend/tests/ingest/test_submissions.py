@@ -700,3 +700,17 @@ def test_the_deregistration_round_trips_through_its_json():
     }
     assert Deregistration.from_json(None) is None
     assert Deregistration.from_json({"form": "15-12G"}) is None  # no date: not evidence
+
+
+def test_a_stored_event_that_cannot_be_read_is_counted():
+    stored = Deregistration(
+        form="15-12G",
+        filed=date(2026, 5, 20),
+        accession="0009999801-26-000009",
+        primary_doc="f15.htm",
+        cik="0009999801",
+        events=(),
+    ).to_json()
+    assert "unread_events" not in stored
+    back = Deregistration.from_json({**stored, "events": ["junk", {"form": "8-K"}]})
+    assert back is not None and back.events == () and back.unread_events == 2

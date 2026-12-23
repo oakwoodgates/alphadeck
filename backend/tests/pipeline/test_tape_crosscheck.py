@@ -447,6 +447,7 @@ ARTIFACT_KEYS = {
     "carried",
     "carried_ok",
     "carried_error",
+    "carried_unreadable",
     "duration_s",
 }
 
@@ -749,3 +750,22 @@ def test_rows_that_could_not_be_compared_are_never_carried():
     out = _judge(NOV18, [gns, nosym], stored={gns: "0.101", nosym: "1"})
     assert out.no_trade and out.unmapped
     assert tc.open_findings([_artifact(out, NOV18)]) == []
+
+
+def test_an_earlier_finding_that_cannot_be_read_is_counted_once_and_said():
+    mara = Co("MARA")
+    found = _artifact(_judge(NOV20, [mara], stored={mara: "6.10"}), NOV20)
+    found["tape_crosscheck"]["disagree"].append("junk")
+    found["tape_crosscheck"]["carried"] = ["junk"]  # the same damaged row twice is one
+    unread: list[str] = []
+    assert [f.ticker for f in tc.open_findings([found], unread)] == ["MARA"]
+    assert len(unread) == 1
+
+    only = {**found, "tape_crosscheck": {**found["tape_crosscheck"], "disagree": ["junk"]}}
+    out = _run(_off(NOV25), payloads=[only])
+    assert out.carried == () and out.carried_unreadable == 1
+    assert out.payload()["tape_crosscheck"]["carried_unreadable"] == 1
+    assert (
+        "1 earlier finding could not be read and is no longer followed" in tc.report_lines(out)[-1]
+    )
+    assert tc.carried_unreadable_line(0) is None

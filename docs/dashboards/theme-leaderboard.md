@@ -22,7 +22,8 @@ A card missing any part has no score and sorts last. The page recomputes the sco
 ## Who counts
 
 - Cards counted at the as-of (`baskets.cards_as_of`), whatever their state; with no recorded call a card keeps its
-  row, keys blank.
+  row, keys blank. A card whose recorded call would not load keeps its row too, marked "Could not be read" and counted
+  under the table.
 - Only counting names feed the parts, never Context or Bench. A flagged price history is left out of every tape
   reading and counted per card (rule 5); its Form 4 count stays.
 

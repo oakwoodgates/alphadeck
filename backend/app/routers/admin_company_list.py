@@ -17,7 +17,13 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.auth import CurrentUser, require_super_admin
-from app.company_list_conflicts import ack_out, change_out, conflicts_out, rename_refusal
+from app.company_list_conflicts import (
+    ack_out,
+    change_out,
+    conflicts_out,
+    rename_refusal,
+    scan_unread,
+)
 from app.deps import get_conn
 from app.routers.admin_price_feed import price_repairs_out
 from app.schemas_api import (
@@ -89,6 +95,11 @@ def _conflict(
                 status_code=409,
                 detail=f"the successor-CIK scan could not be read ({type(e).__name__}); nothing renamed",
             ) from e
+        if scan_unread(repairs):
+            raise HTTPException(
+                status_code=409,
+                detail="the successor-CIK scan could not be fully read; nothing renamed",
+            )
     rows, error = conflicts_out(conn, {**doc, "plan": {**doc["plan"], "conflicts": [raw]}}, repairs)
     return doc, raw, rows[0], error
 

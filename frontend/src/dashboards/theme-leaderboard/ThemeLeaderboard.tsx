@@ -30,6 +30,7 @@ import {
   scoreText,
   scoreTitle,
   sortCards,
+  noStateTitle,
   stateOf,
   tapeCell,
   workLines,
@@ -196,7 +197,7 @@ const Row = memo(function Row({ c, score, ctx, onSelectThesis }: RowProps) {
       <td className="tlb-td-state" data-label="State">
         <span
           className={`tlb-state ${state}`}
-          title={c.recorded_asof ? `Recorded call in effect: the night of ${c.recorded_asof}` : "No recorded call by the as-of"}
+          title={c.recorded_asof ? `Recorded call in effect: the night of ${c.recorded_asof}` : noStateTitle(c)}
         >
           {STATE_LABEL[state]}
         </span>
@@ -256,7 +257,7 @@ export default function ThemeLeaderboard({ asof, onSelectThesis }: DashboardProp
 
   return (
     <div className="tlb">
-      <RecordStartNote empty={data.cards.every((c) => c.state == null)} />
+      <RecordStartNote empty={data.cards.every((c) => stateOf(c) === "none")} />
       <div className="dash-note tlb-framing" data-testid="tlb-framing">
         {FRAMING}
       </div>

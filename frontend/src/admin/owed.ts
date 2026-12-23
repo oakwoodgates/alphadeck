@@ -47,6 +47,8 @@ export interface OwedQueue {
   loud: boolean;
   /** The read failed: the Overview says so (the card on its tab shows why); never a guessed zero. */
   failed: boolean;
+  /** Rows of the list the read could not make out: owed or not is unknown, so the Overview says how many. */
+  unread?: number;
 }
 
 const sum = (xs: (number | null)[]): number | null => {
@@ -85,10 +87,13 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
   const nUnpriced = (repairs?.unpriceable ?? []).length;
   // an older backend without the panel owes nothing there (the freshness card keeps those rows); DISTINCT names,
   // never the lists' sum (a name both renamed and owed a predecessor link is one name owed)
-  const nRepairs = status ? priceRepairsOwed(repairs) : null;
+  // null (and failed) when the panel's own read failed inside a status read that answered
+  const repairsFailed = Boolean(status?.unread?.includes("price_repairs"));
+  const nRepairs = status && !repairsFailed ? priceRepairsOwed(repairs) : null;
 
   // S28 — the company-list conflicts touching a live basket (the rest are quiet on the card, never owed)
-  const nConflicts = status ? conflictsOwed(status.master_refresh) : null;
+  const conflictsFailed = Boolean(status?.unread?.includes("master_refresh"));
+  const nConflicts = status && !conflictsFailed ? conflictsOwed(status.master_refresh) : null;
 
   const nReview = splits ? (splits.needs_review ?? []).length : null;
   const nJumps = splits ? (splits.unlisted_jumps ?? []).length : null;
@@ -147,7 +152,8 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
         nUnpriced > 0 && `${nUnpriced} name(s) never priced`,
       ]),
       loud: (nRepairs ?? 0) > 0,
-      failed: failedRead(statusQ),
+      failed: failedRead(statusQ) || repairsFailed,
+      unread: (repairs?.successor_unreadable ?? 0) + (repairs?.predecessor_unreadable ?? 0),
     },
     {
       key: "company-list",
@@ -156,7 +162,8 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
       count: nConflicts,
       words: nConflicts ? `${nConflicts} conflict(s) owed: touch a live basket, not acknowledged` : "",
       loud: (nConflicts ?? 0) > 0,
-      failed: failedRead(statusQ),
+      failed: failedRead(statusQ) || conflictsFailed,
+      unread: status?.master_refresh?.conflicts_unreadable ?? 0,
     },
     {
       key: "splits",

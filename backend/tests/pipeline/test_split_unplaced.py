@@ -464,7 +464,7 @@ def test_calloffs_merge_newest_filing_first_and_the_nightly_side_wins(tmp_path):
     ]
 
 
-def test_a_calloffs_row_naming_no_filing_or_no_kind_is_dropped(tmp_path):
+def test_a_calloffs_row_naming_no_filing_or_no_kind_is_counted_not_listed(tmp_path):
     runs = tmp_path / "cron_runs"
     good = _airi().to_json()
     _put(
@@ -487,7 +487,8 @@ def test_a_calloffs_row_naming_no_filing_or_no_kind_is_dropped(tmp_path):
         ),
     )
     got = su.read_unplaced(runs_dir=runs, records_dir=tmp_path / "none")
-    assert got.error is None and len(got.rows) == 5
+    assert got.error is not None and "6 call-off rows of the nightly run of " in got.error
+    assert len(got.rows) == 5
     assert [
         (c["accession"], c["passage"], c["ratio_from"], c["ratio_to"]) for c in got.calloffs
     ] == [
@@ -501,6 +502,16 @@ def test_a_calloffs_row_naming_no_filing_or_no_kind_is_dropped(tmp_path):
     _put(runs, NIGHTLY_NAME, doc)
     got = su.read_unplaced(runs_dir=runs, records_dir=tmp_path / "none")
     assert got.calloffs == [] and len(got.rows) == 5 and got.error is None
+
+
+def test_a_damaged_filing_row_is_counted_and_the_rest_are_listed(tmp_path):
+    runs = tmp_path / "cron_runs"
+    doc = _nightly()
+    doc["split_detect"]["unplaced"].append("junk")
+    _put(runs, NIGHTLY_NAME, doc)
+    got = su.read_unplaced(runs_dir=runs, records_dir=tmp_path / "none")
+    assert len(got.rows) == 5
+    assert got.error is not None and "1 filing row of the nightly run of " in got.error
 
 
 def test_a_calloffs_row_reads_back_as_the_filing_the_one_matcher_reads(tmp_path):

@@ -39,8 +39,13 @@ _DEFAULT_STALE_DAYS = 5
 def _uuid(v: object) -> UUID | None:
     try:
         return v if isinstance(v, UUID) else UUID(str(v)) if v else None
-    except (ValueError, TypeError):
+    except (ValueError, TypeError):  # quiet: ``_bad_id`` counts a damaged id on the conflict
         return None
+
+
+def _bad_id(v: object) -> bool:
+    """A stored id that is there and is not an id (an absent one is a holder outside our list)."""
+    return bool(v) and _uuid(v) is None
 
 
 def _date(v: object) -> date | None:
@@ -218,6 +223,8 @@ def rename_refusal(
             f"the conflict reads {c.reading.replace('_', ' ')}: the rename is applied only where every holder "
             "is a row whose CIK SEC's file no longer lists"
         )
+    if c.unreadable:
+        return "part of the refresh's record of this conflict could not be read; the next refresh checks again"
     if not live_ok:
         return "the rows now could not be read"
     if (c.current_ticker or "").upper() != c.old_ticker.upper():
@@ -237,17 +244,42 @@ def rename_refusal(
     return None
 
 
+def _conflict_rows(doc: Mapping[str, Any] | None) -> tuple[list[dict[str, Any]], int]:
+    """``(the run's conflicts that name a ticker, the ones that could not be read)``."""
+    rows: list[dict[str, Any]] = []
+    unread = 0
+    for c in ((doc or {}).get("plan") or {}).get("conflicts") or []:
+        if isinstance(c, dict) and c.get("ticker"):
+            rows.append(c)
+        else:
+            unread += 1
+    return rows, unread
+
+
+def conflicts_unreadable(doc: Mapping[str, Any] | None) -> int:
+    """How many of the run's conflicts ``conflicts_out`` cannot list."""
+    return _conflict_rows(doc)[1]
+
+
+def scan_unread(repairs: AdminPriceRepairsOut | None, repairs_unread: bool = False) -> bool:
+    """Whether the successor-CIK scan could not be fully read (``repairs_unread``: the whole price-repairs read
+    failed), so a conflict here may be a company's successor without saying so."""
+    return repairs_unread or (repairs is not None and repairs.successor_unreadable > 0)
+
+
 def conflicts_out(
     conn: psycopg.Connection | None,
     doc: Mapping[str, Any] | None,
     repairs: AdminPriceRepairsOut | None = None,
+    *,
+    repairs_unread: bool = False,
 ) -> tuple[list[AdminMasterConflictOut], str | None]:
     """``(the run's conflicts with the live overlay, why the overlay failed or None)``. ``doc`` is
     the newest finished run artifact (None: no rows). A fault in the live read costs the overlay,
-    never the rows. Owed rows (touching a live basket, neither acknowledged nor renamed) come first,
+    never the rows. No rename is offered while ``scan_unread`` holds. Owed rows (touching a live basket, neither acknowledged nor renamed) come first,
     then the run's order."""
     plan = (doc or {}).get("plan") or {}
-    raw = [c for c in plan.get("conflicts") or [] if isinstance(c, dict) and c.get("ticker")]
+    raw, _unread = _conflict_rows(doc)
     if not raw:
         return [], None
     renamed = {
@@ -256,7 +288,12 @@ def conflicts_out(
     tenant = _uuid((doc or {}).get("tenant_id")) or DATA_TENANT_ID
     ids = {u for c in raw for u in [_uuid(c.get("security_id"))] if u is not None}
     ids |= {
-        u for c in raw for h in c.get("holders") or [] for u in [_uuid(h.get("security_id"))] if u
+        u
+        for c in raw
+        for h in c.get("holders") or []
+        if isinstance(h, dict)
+        for u in [_uuid(h.get("security_id"))]
+        if u
     }
     ciks = {str(c["cik"]) for c in raw if c.get("cik")}
     keys = {ack_key(c) for c in raw}
@@ -268,6 +305,7 @@ def conflicts_out(
         except Exception as e:  # noqa: BLE001  # quiet: shown on the conflict card as this error
             live, error = _Live(), f"{type(e).__name__}: {e}"[:300]
     live_ok = conn is not None and error is None
+    unread_scan = scan_unread(repairs, repairs_unread)
     successors = _successors(repairs)
 
     out: list[AdminMasterConflictOut] = []
@@ -277,9 +315,12 @@ def conflicts_out(
         holders: list[AdminConflictHolderOut] = []
         moved = False
         successor = None
+        unread = int(_bad_id(c.get("security_id")))
         for h in c.get("holders") or []:
             if not isinstance(h, dict):
+                unread += 1
                 continue
+            unread += int(_bad_id(h.get("security_id")))
             sid = _uuid(h.get("security_id"))
             now = live.rows.get(sid) if sid else None
             if sid and now is not None and str(now["ticker"]).upper() != ticker.upper():
@@ -352,8 +393,9 @@ def conflicts_out(
                 if change is not None
                 else None
             ),
+            unreadable=unread,
         )
-        row.rename_offer = rename_refusal(row, live_ok=live_ok) is None
+        row.rename_offer = not unread_scan and rename_refusal(row, live_ok=live_ok) is None
         out.append(row)
     out.sort(key=lambda r: not r.owed)  # stable: the run's order within each group
     return out, error

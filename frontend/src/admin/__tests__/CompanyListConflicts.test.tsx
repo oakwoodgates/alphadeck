@@ -339,3 +339,27 @@ describe("Company list conflicts (S28)", () => {
     expect(screen.getByTestId("adm-company-list-conflicts")).toHaveTextContent("the holder's tape is live");
   });
 });
+
+describe("CompanyListConflicts — what could not be read", () => {
+  it("shows the card and the count even when no conflict is left to list", () => {
+    render(<CompanyListConflicts refresh={refresh([], { conflicts_unreadable: 2 })} />);
+    expect(screen.getByTestId("adm-conflicts-unreadable")).toHaveTextContent("2 of the refresh's conflicts could not be read");
+  });
+
+  it("says which row's own record is short, and why no rename is offered", () => {
+    render(
+      <CompanyListConflicts
+        refresh={refresh([row({ unreadable: 1 })], { successor_scan_unread: true })}
+      />,
+    );
+    expect(screen.getByTestId("adm-conflict-unreadable")).toHaveTextContent("1 part(s) of the refresh's record");
+    expect(screen.getByTestId("adm-conflicts-scan-unread")).toHaveTextContent("no rename is offered");
+  });
+
+  it("says nothing of it when everything read", () => {
+    render(<CompanyListConflicts refresh={refresh([GXRO])} />);
+    for (const id of ["adm-conflicts-unreadable", "adm-conflict-unreadable", "adm-conflicts-scan-unread"]) {
+      expect(screen.queryByTestId(id)).toBeNull();
+    }
+  });
+});

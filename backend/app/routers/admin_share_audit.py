@@ -99,6 +99,8 @@ class ShareAuditOut(BaseModel):
     ``raisable`` how many "Raise as findings" would raise; ``can_raise`` whether it may run now and, when not,
     ``raise_blocked`` why in plain words (a stale run, other code, nothing to raise). ``needs_reader_total`` and
     ``unaudited_total``: the two quiet lists' sizes (their rows: ``GET /admin/share-audit/rows``), never owed.
+    ``must_see_unreadable`` counts the stored must-see values whose row could not be read: in no other count here,
+    so the list may be short by that many.
     """
 
     state: Literal["ok", "missing", "unreadable"]
@@ -115,6 +117,7 @@ class ShareAuditOut(BaseModel):
     must_see_more: int = 0
     must_see_changed: int = 0
     must_see_with_finding: int = 0
+    must_see_unreadable: int = 0
     raisable: int = 0
     can_raise: bool = False
     raise_blocked: str | None = None
@@ -124,12 +127,14 @@ class ShareAuditOut(BaseModel):
 
 class ShareAuditRowsOut(BaseModel):
     """One quiet list of the stored run, paged: ``list`` (``needs_reader`` or ``unaudited``), ``total`` its rows,
-    ``rows`` those from ``offset``."""
+    ``rows`` those from ``offset``, ``unreadable`` the rows of the whole list that could not be read.
+    """
 
     list: Literal["needs_reader", "unaudited"]
     total: int = 0
     offset: int = 0
     rows: list[ShareAuditRowOut] = Field(default_factory=list)
+    unreadable: int = 0
 
 
 class ShareAuditRaiseOut(BaseModel):
@@ -217,7 +222,7 @@ def _day(v: Any) -> date | None:
 def _row(r: Mapping[str, Any], o: artifact.OpenRow | None = None) -> ShareAuditRowOut | None:
     try:
         sid = UUID(str(r.get("security_id")))
-    except ValueError:
+    except ValueError:  # quiet: ``Stored.unreadable`` counts the row, and the card says so
         return None
 
     def text(k: str) -> str | None:
@@ -297,6 +302,8 @@ def get_share_audit(conn: psycopg.Connection = Depends(get_conn)) -> ShareAuditO
             **{k: _int(c.get(k)) for k in ShareAuditCountsOut.model_fields}
         )
         stored_must = stored.rows("must_see")
+        unread = stored.unreadable("must_see", "security_id", "fact_id")
+        readable = len(stored_must) + stored.unreadable("must_see") - unread
         open_rows = artifact.open_must_see(conn, stored_must)
         listed = [x for x in (_row(o.row, o) for o in open_rows) if x is not None]
         raisable = sum(1 for o in open_rows if o.raisable)
@@ -320,12 +327,13 @@ def get_share_audit(conn: psycopg.Connection = Depends(get_conn)) -> ShareAuditO
             must_see_listed=len(listed),
             must_see_more=max(0, len(listed) - MUST_SEE_MAX),
             must_see_changed=sum(1 for o in open_rows if o.changed),
-            must_see_with_finding=len(stored_must) - len(open_rows),
+            must_see_with_finding=readable - len(open_rows),
+            must_see_unreadable=unread,
             raisable=raisable,
             can_raise=why is None,
             raise_blocked=why,
-            needs_reader_total=len(stored.rows("needs_reader")),
-            unaudited_total=len(stored.rows("unaudited")),
+            needs_reader_total=len(stored.rows("needs_reader")) + stored.unreadable("needs_reader"),
+            unaudited_total=len(stored.rows("unaudited")) + stored.unreadable("unaudited"),
         )
     finally:
         conn.rollback()
@@ -344,11 +352,13 @@ def get_share_audit_rows(
     bounds. Read-only; reads no database."""
     stored = artifact.read()
     rows = stored.rows(list_) if stored.state == artifact.OK else []
+    ok = stored.state == artifact.OK
     return ShareAuditRowsOut(
         list=list_,
-        total=len(rows),
+        total=len(rows) + (stored.unreadable(list_) if ok else 0),
         offset=offset,
         rows=[x for x in (_row(r) for r in rows[offset : offset + limit]) if x is not None],
+        unreadable=stored.unreadable(list_, "security_id") if ok else 0,
     )
 
 

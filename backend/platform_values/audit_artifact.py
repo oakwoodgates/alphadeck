@@ -162,6 +162,15 @@ class Stored:
         got = (self.doc or {}).get(key)
         return [r for r in got if isinstance(r, dict)] if isinstance(got, list) else []
 
+    def unreadable(self, key: str, *ids: str) -> int:
+        """How many rows of ``key`` cannot be listed: not a row at all, or a damaged id under one of ``ids``."""
+        got = (self.doc or {}).get(key)
+        if not isinstance(got, list):
+            return int(got is not None)
+        return sum(
+            1 for r in got if not isinstance(r, dict) or any(_uuid(r.get(k)) is None for k in ids)
+        )
+
 
 _CACHE: dict[Path, tuple[tuple[int, int], Stored]] = {}
 
@@ -230,7 +239,7 @@ class OpenRow:
 def _uuid(raw: Any) -> UUID | None:
     try:
         return UUID(str(raw))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # quiet: ``Stored.unreadable`` counts the row for the card
         return None
 
 

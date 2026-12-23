@@ -117,7 +117,7 @@ class LeaderboardBreadthOut(_Wire):
 
 class LeaderboardKeysOut(_Wire):
     """The keys the card's recorded call in effect has turned: ``turned`` = 0, 1 or 2 (Managing counts as 2);
-    ``null`` for all three = no recorded call by the as-of."""
+    ``null`` for all three = no recorded call by the as-of, or one that would not load."""
 
     turned: int | None
     conviction: bool | None
@@ -172,8 +172,8 @@ class LeaderboardCapMixOut(_Wire):
 
 
 class LeaderboardCardOut(_Wire):
-    """One counted card. ``state`` = the recorded card in effect's state (``null`` = no recorded call by the as-of);
-    ``recorded_asof`` = its night (``reconstructed`` = written by the backfill). ``counting`` = distinct counting
+    """One counted card. ``state`` = the recorded card in effect's state (``null`` = no recorded call by the as-of,
+    or, when ``recorded_unreadable``, one that would not load); ``recorded_asof`` = its night (``reconstructed`` = written by the backfill). ``counting`` = distinct counting
     names (Context and Bench never), ``priced`` of them with a close, ``flagged`` left out of every price reading
     for a flagged price history. ``rs_leaders`` of ``rs_n`` = names whose relative strength is at a 13-week high.
     ``armed_names`` = the recorded card's armed members when it is Armed."""
@@ -181,6 +181,7 @@ class LeaderboardCardOut(_Wire):
     thesis_id: UUID
     thesis_name: str
     state: State | None
+    recorded_unreadable: bool
     recorded_asof: date | None
     reconstructed: bool
     counting: int
@@ -239,20 +240,24 @@ class LeaderboardOut(_Wire):
 # --- the reads (SELECT only, through the point-in-time view) ----------------------------------------------------
 
 
-def read_recorded(conn: psycopg.Connection, ids: list[UUID], asof: date) -> dict[UUID, Recorded]:
+def read_recorded(
+    conn: psycopg.Connection, ids: list[UUID], asof: date
+) -> dict[UUID, Recorded | None]:
     """The recorded card in effect at ``asof`` per card (the greatest ``(asof, seq)`` with ``asof <=`` the as-of);
-    a card with no row by then is absent."""
+    a card with no row by then is absent, and one whose stored card no longer validates is ``None``.
+    """
     if not ids:
         return {}
-    out: dict[UUID, Recorded] = {}
+    out: dict[UUID, Recorded | None] = {}
     with conn.cursor() as cur:
         cur.execute(_IN_EFFECT_SQL, (ids, asof))
         for r in cur.fetchall():
             try:
                 card = CallCard.model_validate(r["card"])
-            except ValidationError as exc:
+            except ValidationError as exc:  # quiet: kept as None, and the page marks the card
+                out[r["thesis_id"]] = None
                 _log.warning(
-                    "theme_leaderboard: skipping unreadable calls row thesis_id=%s asof=%s seq=%s: %s",
+                    "theme_leaderboard: unreadable calls row thesis_id=%s asof=%s seq=%s: %s",
                     r["thesis_id"],
                     r["asof"],
                     r["seq"],
@@ -409,6 +414,7 @@ def read_board(
             members=tuple(by_card[t.id]),
             terms=terms[t.id],
             recorded=recorded.get(t.id),
+            recorded_unreadable=t.id in recorded and recorded[t.id] is None,
             breadth=breadths.get(t.id),
             # a card with no SIGNAL term has nothing to read
             mentions=tuple(mentions_pit.term_mentions(t.id)) if terms[t.id] else (),

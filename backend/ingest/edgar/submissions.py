@@ -295,6 +295,7 @@ class Deregistration:
     primary_doc: str = ""
     cik: str = ""
     events: tuple[DeregistrationEvent, ...] = ()
+    unread_events: int = 0  # the stored events ``from_json`` could not read
 
     def describe(self) -> str:
         """``"<form> filed <date>; <event form> <date>: <SEC item titles>"``: the form, its date
@@ -319,17 +320,19 @@ class Deregistration:
     @classmethod
     def from_json(cls, raw: object) -> Deregistration | None:
         """``to_json``'s inverse, fail-soft: ``None`` for anything without a form and a readable date; an
-        event without them is skipped, and only known item codes are kept."""
+        event without them is counted in ``unread_events``, and only known item codes are kept."""
         if not isinstance(raw, dict) or not raw.get("form"):
             return None
         filed = _iso_date(raw.get("filed"))
         if filed is None:
             return None
         events = []
+        unread = 0
         raw_events = raw.get("events")
         for e in raw_events if isinstance(raw_events, list) else []:
             e_filed = _iso_date(e.get("filed")) if isinstance(e, dict) else None
             if e_filed is None or not e.get("form"):
+                unread += 1
                 continue
             codes = e.get("items")
             items = tuple(
@@ -352,13 +355,16 @@ class Deregistration:
             primary_doc=str(raw.get("primary_doc") or ""),
             cik=str(raw.get("cik") or ""),
             events=tuple(events),
+            unread_events=unread,
         )
 
 
 def _iso_date(v: object) -> date | None:
     try:
         return date.fromisoformat(str(v)) if v else None
-    except ValueError:
+    except (
+        ValueError
+    ):  # quiet: ``from_json`` counts the event; a form's own bad date reads as no form, which Admin flags
         return None
 
 

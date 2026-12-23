@@ -87,6 +87,7 @@ export const card = (over: Partial<LeaderboardCardOut> = {}): LeaderboardCardOut
     thesis_name: `Card ${n}`,
     state: "warming",
     recorded_asof: "2026-10-19",
+    recorded_unreadable: false,
     reconstructed: false,
     counting: 10,
     priced: 9,

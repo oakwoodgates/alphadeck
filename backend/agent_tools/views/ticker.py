@@ -39,7 +39,7 @@ TRIM_ORDER: tuple[tuple[tuple[str, ...], str], ...] = (
 
 
 def _card_row(r: dict[str, Any]) -> dict[str, Any]:
-    return {
+    out = {
         "thesis_id": r.get("thesis_id"),
         "thesis_name": r.get("thesis_name"),
         "segments": [link.get("link") for link in r.get("links") or []],
@@ -52,6 +52,10 @@ def _card_row(r: dict[str, Any]) -> dict[str, Any]:
         "reconstructed": r.get("reconstructed"),
         "place": r.get("place"),
     }
+    if r.get("recorded_unreadable"):
+        # there is a recorded call and it would not load (named only when true)
+        out["recorded_unreadable"] = True
+    return out
 
 
 def _card_counts(cards: dict[str, Any]) -> dict[str, Any]:
@@ -97,6 +101,14 @@ def _event(e: dict[str, Any]) -> dict[str, Any]:
     if e.get("insider_history_mixed"):
         # a Form 4 trigger fired before the steward's insider history cutoff (named only when true)
         out["insider_history_mixed"] = True
+    return out
+
+
+def _nights(triggers: dict[str, Any]) -> dict[str, Any]:
+    """The nights read; the ones whose stored card would not load are stated only when there are any."""
+    out = {"nights_read": triggers.get("nights_read")}
+    if triggers.get("nights_unreadable"):
+        out["nights_unreadable"] = triggers["nights_unreadable"]
     return out
 
 
@@ -251,7 +263,7 @@ def view_ticker(
                 "identity": _identity_brief(page),
                 "window_start": triggers.get("window_start"),
                 "cards_read": triggers.get("cards_read"),
-                "nights_read": triggers.get("nights_read"),
+                **_nights(triggers),
             }
         )
         return _page(reply, "events", [_event(e) for e in events], cursor, SECTION_PAGE)
@@ -294,7 +306,7 @@ def view_ticker(
             "triggers": {
                 "window_start": triggers.get("window_start"),
                 "cards_read": triggers.get("cards_read"),
-                "nights_read": triggers.get("nights_read"),
+                **_nights(triggers),
                 "events_total": len(events),
                 "events": [_event(e) for e in events[cursor:]],
             },

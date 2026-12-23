@@ -414,3 +414,21 @@ def test_undo_the_systems_pick_through_the_api(client, db, monkeypatch):
         f"{BASE}/{sid}/{acc}/link", json={"target_accession": "0001690820-25-000271"}
     )
     assert linked.status_code == 200 and linked.json()["method"] == "operator"
+
+
+def test_a_filing_index_that_cannot_be_read_is_said_and_a_missing_one_is_not(
+    client, db, monkeypatch
+):
+    from app.routers import admin_insider_amendments as router_mod
+
+    _pin_today(monkeypatch, date(2026, 10, 20))
+    seed(db, "HROW")
+    _, it = _by_acc(client.get(BASE).json())["0001641172-25-010338"]
+    assert it["filing_dates_unread"] is False  # no index on file: nothing to read
+
+    def damaged(_sid, _cik):
+        raise ValueError("not JSON")
+
+    monkeypatch.setattr(router_mod, "_filing_dates", lambda: damaged)
+    _, it = _by_acc(client.get(BASE).json())["0001641172-25-010338"]
+    assert it["filing_dates_unread"] is True

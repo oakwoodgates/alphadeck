@@ -272,3 +272,18 @@ describe("the Audit findings card: the share-count audit", () => {
     expect(screen.getByTestId("sf-audit-error")).toHaveTextContent("cannot be read");
   });
 });
+
+describe("the Audit findings card: values that could not be read", () => {
+  it("counts them, and shows the card even with nothing else owed", () => {
+    h.run = { ...RUN, must_see: [], must_see_total: 0, must_see_listed: 0, must_see_unreadable: 2 };
+    h.mustSee = 0;
+    renderTab();
+    expect(screen.getByTestId("sf-audit-unreadable")).toHaveTextContent("2 values the audit listed could not be read");
+    expect(screen.getByTestId("sf-audit-must-see-empty")).toHaveTextContent("Nothing else the audit found");
+  });
+
+  it("says nothing of it when every value loads", () => {
+    renderTab();
+    expect(screen.queryByTestId("sf-audit-unreadable")).toBeNull();
+  });
+});

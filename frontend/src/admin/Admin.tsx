@@ -9,6 +9,7 @@ import type {
   AdminSplitDefectOut,
   AdminSplitSettledOut,
   AdminStaleTapeOut,
+  AdminStatusPart,
 } from "../api/hooks";
 import {
   useAdminIssues,
@@ -119,6 +120,9 @@ function RunSummaryLine({ run }: { run: AdminRunOut }) {
             .map((p) => (p.raised ? `${p.leg} (raised)` : `${p.leg} (${p.errors} item errors)`))
             .join(", ")}
         </>
+      )}
+      {(run.passenger_failures_unreadable ?? 0) > 0 && (
+        <> · {run.passenger_failures_unreadable} more passenger leg failure(s) could not be read</>
       )}
       {/* X5 — the WHOLE pass (the legs after the per-thesis loop included) and the leg it spent the most
        *  time in; plain text, never styled (a measurement, not news), absent on a pre-X5 artifact */}
@@ -403,6 +407,12 @@ function MissingClosesBlock({ mc }: { mc: AdminMissingClosesOut }) {
           The missing-close check could not run on the last pass ({mc.error}).
         </div>
       )}
+      {(mc.unreadable ?? 0) > 0 && (
+        <div className="adm-line" data-testid="adm-missing-closes-unreadable">
+          {mc.unreadable} of the missing-close rows on the {mc.asof} pass could not be read, so a company may be
+          missing from this list.
+        </div>
+      )}
       {missing.length + waiting.length + arrived.length > 0 ? (
         <details className="adm-quietlist" data-testid="adm-missing-closes">
           <summary className="adm-line adm-quiet">{mc.line}</summary>
@@ -489,6 +499,31 @@ function Problems({ problems }: { problems: AdminRunOut["problems"] }) {
   );
 }
 
+/** The parts of the status this page shows that can each fail to read on their own, in words. */
+const UNREAD_WORDS: Partial<Record<AdminStatusPart, string>> = {
+  price_repairs: "the price feed repairs",
+  fundamentals_set_aside: "the stored revenue rows set aside",
+  data_tenant_theses: "the cards on the data tenant",
+  platform_rows_in_workspaces: "the share-count and cash rows left in a workspace",
+  editions_nightly: "the editions nightly job",
+  editions_cut: "the newest edition cut",
+  master_refresh: "the company-list refresh",
+  platform_extraction: "the share-count and cash extraction",
+};
+
+/** The panels whose read failed, on the tab where each would show: an absent card means there is nothing to show. */
+function UnreadCard({ title, testId }: { title: string; testId: string }) {
+  return (
+    <section className="adm-card" data-testid={testId}>
+      <div className="adm-h">{title}</div>
+      <div className="adm-line adm-loud">
+        This could not be read just now, so what it holds is not known. Reload to try again; the server&apos;s log
+        says why.
+      </div>
+    </section>
+  );
+}
+
 /** The Overview's "Owed" card: one line per queue, its card's own owed count in that card's words, the queue's
  *  name a link to its tab. Loud only for a queue that owes something (#7); a queue that owes nothing says so quietly
  *  and one not read yet (or whose read failed) says that, so the list never claims a zero it has not seen. Reads
@@ -509,9 +544,15 @@ function OwedCard({ queues, asof }: { queues: OwedQueue[]; asof: string | null }
               <span className="adm-sub">not read yet</span>
             ) : q.loud ? (
               <span className="adm-loud">{q.words}</span>
-            ) : (
+            ) : q.unread ? null : (
               <span className="adm-quiet">nothing owed</span>
             )}
+            {q.unread ? (
+              <span className="adm-loud">
+                {q.loud ? " · " : ""}
+                {q.unread} row(s) could not be read
+              </span>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -623,6 +664,7 @@ export function Admin({ header, tab, onSelectTab }: Props) {
   // THERE, where it can be acted on, and left out of these blocks so it is not shown twice. A row the panel
   // does not hold — an older backend without the panel, a plain feed gap — stays here: never dropped (#9).
   const handled = repairHandledIds(status?.price_repairs);
+  const unreadParts = (status?.unread ?? []).flatMap((p) => UNREAD_WORDS[p] ?? []);
   const closedTapes = priceTapes.filter(
     (t) => t.closed_at != null && !handled.has(t.security_id),
   );
@@ -811,6 +853,12 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                     </Link>
                   </div>
                 )}
+                {/* the parts below left blank because their read failed: an absent line means none only without this */}
+                {unreadParts.length > 0 && (
+                  <div className="adm-line adm-loud" data-testid="adm-status-unread">
+                    Could not be read just now: {unreadParts.join("; ")}. A line missing below does not mean none.
+                  </div>
+                )}
                 {/* migration 0062 — stored revenue rows the data-quality screen would have refused, set aside
                     (every read skips them; the rows are kept and a revoke restores them). QUIET — informational,
                     nothing to act on — and rendered only when there is one; an older backend omits the field */}
@@ -987,6 +1035,12 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                 {(status.split_defects?.settled?.length ?? 0) > 0 && (
                   <SettledSplitLine rows={status.split_defects?.settled ?? []} />
                 )}
+                {(status.split_defects?.unreadable ?? 0) > 0 && (
+                  <div className="adm-line" data-testid="adm-split-unreadable">
+                    {status.split_defects?.unreadable} of the split-basis rows on the {status.split_defects?.asof} pass
+                    could not be read, so a tape on two split bases may be missing from this list.
+                  </div>
+                )}
                 {status.split_defects?.error && (
                   <div className="adm-line adm-loud" data-testid="adm-split-error">
                     The split-basis monitor could not run on the last pass ({status.split_defects.error})
@@ -1014,6 +1068,9 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                 closed and acknowledged names, and every standing repair with its Undo. Renders only when there is
                 something in it; every action is the operator's click with its inverse beside it. */}
             {active === "prices-splits" && status.price_repairs && <PriceFeedRepairs repairs={status.price_repairs} />}
+            {active === "prices-splits" && status.unread?.includes("price_repairs") && (
+              <UnreadCard title="Price feed repairs" testId="adm-price-repairs-unread" />
+            )}
 
             {/* S28 — COMPANY LIST CONFLICTS, on Prices & splits after Price feed repairs (a possible successor's
                 Adopt lives there): the changes the weekly company-list refresh left unapplied because another
@@ -1021,6 +1078,9 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                 without a conflict. */}
             {active === "prices-splits" && status.master_refresh && (
               <CompanyListConflicts refresh={status.master_refresh} />
+            )}
+            {active === "prices-splits" && status.unread?.includes("master_refresh") && (
+              <UnreadCard title="Company list conflicts" testId="adm-company-list-unread" />
             )}
 
             {/* 1c — INSIDER AMENDMENTS (R8-A), on Insiders: the stored Form 4/As owed a decision (a void suppresses

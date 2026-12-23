@@ -332,6 +332,8 @@ def what_changed() -> dict[str, Any]:
         "live_cards": CARDS,
         "cards_with_change": 60,
         "unrecorded": [{"thesis_id": tid(c), "thesis_name": thesis_name(c)} for c in (10, 40)],
+        "unreadable": [],
+        "baseline_unreadable": [],
         "items": items,
     }
 

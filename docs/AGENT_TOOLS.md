@@ -94,6 +94,11 @@ all of it (`triggers`, `filings`, `catalysts`, `cards`, `decisions`). The identi
 per `_SPECS` row in `dashboards/ticker_lookup.py` at most) and filing counts never shrink; `test_views.py` holds
 that floor under budget on a worst-case page, so a figure that would break the read fails a test first.
 
+**What could not be read.** A view names it only when there is any. `get_admin_status` lists the failed parts in
+`unread` and answers a failed section with `read_failed: true` beside `present: false`; damaged rows are counts
+(`unreadable` and its variants). `lookup_ticker` marks a card `recorded_unreadable` and counts `nights_unreadable`, and
+What Changed's `coverage` lists `unreadable` and `baseline_unreadable` cards.
+
 **Research reads.** `get_triage`, `get_discovery`, `get_extract` and `get_onboarding` are bounded views over the
 `/workbench` and Build Studio GETs; purity, sign-off, include and exclude stay in Build Studio. A share count or cash value is a
 shared value set by the platform and the steward: no tool or prompt tells anyone to ratify one, and a user who
