@@ -523,7 +523,11 @@ def test_a_failed_mismatch_page_on_the_operator_channel_reaches_the_issue_log(
         get_settings.cache_clear()
     assert r.self_check["status"] == "mismatch" and r.self_check["paged"] is True
     (rep,) = ops_issue_sink.reports
-    assert (rep.kind, rep.subject, rep.message) == ("operator_slack_failed", None, "HTTP 404")
+    assert (rep.kind, rep.subject, rep.message) == (
+        "operator_slack_failed",
+        "Health page",
+        "HTTP 404",
+    )
     assert thesis.name not in rep.message and "example.test" not in rep.message
 
 

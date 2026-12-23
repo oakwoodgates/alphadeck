@@ -40,11 +40,17 @@ from ingest.edgar.filing_index import SKIP_REASONS as FILING_INDEX_SKIP_REASONS
 from ingest.edgar.form25 import delisted_class_is_other
 from ingest.prices.gap_fill import GapSource, default_gap_source
 from notify import (
+    ARMED_PUSH,
+    CRASH_PAGE,
+    EVERY_WORKSPACE,
+    REPEAT_LINE,
     Delivery,
     DeliveryRecorder,
     DigestLeft,
     DigestThesis,
+    FailureHook,
     HealthEvent,
+    LogNotifier,
     Notifier,
     TransitionEvent,
     get_notifier,
@@ -227,7 +233,10 @@ def _page_crash(notifier: Notifier, asof: date | None, exc: BaseException) -> No
                 crashed=_crash_label(exc),
             )
         )
-    except BaseException:  # noqa: BLE001 # quiet: re-raised by the caller, and marked crashed
+    except (
+        BaseException
+    ) as fault:  # noqa: BLE001 # quiet: re-raised by the caller, and marked crashed
+        ops_issue.operator_slack_failed(CRASH_PAGE, f"was not sent ({type(fault).__name__})")
         _log.exception("the crash page itself failed (fail-open — re-raising the original)")
 
 
@@ -602,22 +611,31 @@ class _WorkspaceNotifiers:
     def __init__(self, conn: psycopg.Connection, override: Notifier | None = None) -> None:
         self._override = override
         self._map: dict[UUID, Notifier] = {}
+        self._hooks: dict[UUID, FailureHook] = {}
         self._log_only: Notifier = notifier_for_workspace((), has_super_admin=False)
         if override is not None:
             return
         try:
             destinations = user_meta_repo.webhooks_by_workspace(conn)  # ONE query
+            self._hooks = {
+                wid: ops_issue.message_not_sent if d.urls else ops_issue.operator_slack_failed
+                for wid, d in destinations.items()
+            }
             self._map = {
                 wid: notifier_for_workspace(
                     d.urls,
                     has_super_admin=d.has_super_admin,
                     recorder=_delivery_recorder(conn, d.users_by_url),
-                    # the env channel's failed post reaches the steward's issue log; a user's own URL drops the hook
-                    on_failure=ops_issue.operator_slack_failed,
+                    on_failure=self._hooks[wid],
                 )
                 for wid, d in destinations.items()
             }
-        except Exception:  # noqa: BLE001 — fail-open to the record-only notifier
+        except Exception as exc:  # noqa: BLE001 — fail-open to the record-only notifier
+            ops_issue.report(
+                "message_not_sent",
+                subject=EVERY_WORKSPACE,
+                message=f"the webhooks could not be read ({type(exc).__name__}): any due went to the log only",
+            )
             _log.warning("workspace notifier lookup failed (fail-open: log only)", exc_info=True)
         finally:
             conn.rollback()  # end the read transaction; the loop opens its own per-thesis work
@@ -626,6 +644,13 @@ class _WorkspaceNotifiers:
         if self._override is not None:
             return self._override
         return self._map.get(workspace_id, self._log_only)
+
+    def failure_hook(self, workspace_id: UUID) -> FailureHook | None:
+        """Where a message this workspace was due on Slack is recorded when it cannot be built; ``None`` when
+        its messages only reach the log."""
+        if isinstance(self.for_workspace(workspace_id), LogNotifier):
+            return None
+        return self._hooks.get(workspace_id, ops_issue.message_not_sent)
 
 
 def _delivery_recorder(
@@ -659,7 +684,9 @@ def _delivery_recorder(
                 conn.rollback()
             except Exception:  # noqa: BLE001
                 pass  # quiet: a dead connection raises on the pass's next query
-            _log.warning("slack delivery record failed (fail-open)", exc_info=True)
+            _log.warning(
+                "slack delivery record failed (fail-open)", exc_info=True
+            )  # quiet: the notifier's failure hook already recorded a failed post
 
     return record
 
@@ -669,7 +696,14 @@ def _send_transition(notifier: Notifier, evt: TransitionEvent) -> None:
     logged, and the record is already committed."""
     try:
         timed("notify")(notifier.notify)(evt)
-    except Exception:  # noqa: BLE001 — a push never costs the record or the pass
+    except Exception as exc:  # noqa: BLE001 — a push never costs the record or the pass
+        if isinstance(notifier, LogNotifier):
+            return  # quiet: no push was due; the record is committed
+        ops_issue.report(
+            "message_not_sent",
+            subject=ARMED_PUSH,
+            message=f"was not sent ({type(exc).__name__})",
+        )
         _log.warning(
             "transition push failed for %s (fail-open; the record is committed)",
             one_line(evt.label, limit=None),
@@ -1021,12 +1055,24 @@ def _run_daily_loop(
             # the commit (the record is safe) and never raising; a name this thesis's push already listed
             # (an upgrade push) is not repeated.
             entry = push_policy.digest_entry(
-                conn, thesis, prior, card, covered=push_policy.covers_names(evt)
+                conn,
+                thesis,
+                prior,
+                card,
+                covered=push_policy.covers_names(evt),
+                on_failure=ws_notifiers.failure_hook(thesis.tenant_id),
             )
             if entry is not None:
                 digest.setdefault(thesis.tenant_id, []).append(entry)
             # leaving Armed, or a de-arm no push named, is never pushed; the digest names the names
-            gone = push_policy.left_entry(conn, thesis, prior, card, evented=evt is not None)
+            gone = push_policy.left_entry(
+                conn,
+                thesis,
+                prior,
+                card,
+                evented=evt is not None,
+                on_failure=ws_notifiers.failure_hook(thesis.tenant_id),
+            )
             if gone is not None:
                 left.setdefault(thesis.tenant_id, []).append(gone)
         except Exception as e:  # noqa: BLE001 — one thesis's call never aborts the cron
@@ -1058,6 +1104,7 @@ def _run_daily_loop(
             asof=asof,
             timing=_push_timing(asof),
             left=left.get(workspace_id, []),
+            on_failure=ws_notifiers.failure_hook(workspace_id),
         )
     return out
 
@@ -2382,6 +2429,7 @@ def _record_passengers(
 
             delivered, detail = notify.post_text(url, text)
             if not delivered:
+                ops_issue.operator_slack_failed(REPEAT_LINE, detail)
                 _log.warning("passenger repeat line not delivered: %s (fail-open)", detail)
     except Exception:  # noqa: BLE001 — a passenger's record never fails the pass
         _log.exception("passenger failure record failed (fail-open)")
@@ -2925,7 +2973,8 @@ def main(argv: list[str] | None = None) -> None:
                     pass
                 raise SystemExit(EXIT_NOT_A_SESSION)
             p.error(non_session_refusal(asof))
-    notifier = get_notifier()
+    # over an unreachable database this record is lost too: in the cron, the shell's own failure page follows
+    notifier = get_notifier(on_failure=ops_issue.operator_slack_failed)
 
     # Catch-up guard: a `--catch-up` invocation is a no-op when a LIVE pass for this asof that
     # STARTED at/after that night's RUN_AT already ran. The sidecar fires `--catch-up` on boot for

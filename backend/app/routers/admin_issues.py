@@ -232,13 +232,17 @@ def _step_items(
     recent: list[AdminIssueOut] = []
     alert = cron_steps.failed_alert(steps, now)
     if alert is not None:
+        why = cron_steps.PAGE_EXITS.get(alert.rc)
         recent.append(
             AdminIssueOut(
                 area="notify",
                 kind="failure_page_failed",
-                label="The last failure alert was not delivered",
+                label="A failure alert was not delivered",
                 subject="failure_page",
-                detail=f"the last failure alert was not delivered, {_day(alert.at)} (exit {alert.rc})",
+                detail=(
+                    f"the page that a night or a backup had failed, {_day(alert.at)}: "
+                    + (f"{why} (exit {alert.rc})" if why else f"exit {alert.rc}")
+                ),
                 since=alert.at,
                 last=alert.at,
             )

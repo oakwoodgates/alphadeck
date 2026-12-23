@@ -159,8 +159,9 @@ The page stays quiet: no banners. Its one mark is on the Notifications tab label
 and titled "last Slack message was not delivered", shown on every Settings tab only while a webhook is set and its
 last delivery failed, the transient failures included (the next delivered message clears it). It is an error
 mark, never a count. It reads the tab's own status query, and it clears when a later message or a test is
-delivered, or the webhook is replaced or removed. Nothing outside the Settings page shows it: not the main
-navigation and not the steward's Admin page (one user's delivery is never shown to another).
+delivered, or the webhook is replaced or removed. The main navigation does not show it. The steward's Issues tab
+lists a user whose last delivery failed, and counts every lost message by kind without naming whose
+([ADMIN](ADMIN.md), "Issues").
 The Agents tab's Access column names each token's scopes: `read`, `read steward`, or `full access` (CLI `--write`).
 
 ## Who can do what

@@ -294,6 +294,7 @@ def test_daily_armed_enrichment_is_FAIL_OPEN(db, security_id, monkeypatch):
     assert len(cap.events) == 1
     evt = cap.events[0]
     assert evt.to_state == "armed" and evt.armed == ()  # degraded to the thesis-only line
+    assert evt.names_fault == "RuntimeError"  # what the notifier records once the push is out
     assert by[tid].recorded is True and len(_calls(db, tid)) == 2  # ...the record was NOT dropped
     # the savepoint kept the outer txn writable: the ARMED card actually landed as the call-of-record
     assert calls_repo.latest_for_thesis(db, tid)[0].state is State.ARMED
@@ -4086,16 +4087,12 @@ def test_main_PRINTS_one_fill_line_deduped_across_theses(monkeypatch, capsys):
 
 
 def test_the_nightly_wires_the_operator_slack_hook_to_the_issue_log():
-    """The pass's own operator notifier and the per-workspace env fallback hand a failed post to the steward's
-    issue log (`db.ops_issue.operator_slack_failed`); the lock-failure crash page in `main` stays unhooked.
-    """
+    """The pass's own operator notifier and the crash page in `main` hand a failed post to the steward's issue
+    log (`db.ops_issue.operator_slack_failed`)."""
     import inspect
 
     from pipeline import daily as d
 
     src = inspect.getsource(d)
-    assert "get_notifier(on_failure=ops_issue.operator_slack_failed)" in src
-    assert "on_failure=ops_issue.operator_slack_failed," in src
-    assert (
-        src.count("get_notifier()") == 1
-    )  # main's crash page: the database is usually the fault there
+    assert src.count("get_notifier(on_failure=ops_issue.operator_slack_failed)") == 2
+    assert "get_notifier()" not in src

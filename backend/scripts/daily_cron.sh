@@ -97,8 +97,8 @@
 #   paged nothing. Now the shell calls `python -m notify.page --asof D --reason ...` (`page`, below) when
 #   the scheduled run's ONE retry fails, when the boot catch-up's retry fails, when a catch-up night fails
 #   (it has no retry, so its one attempt is final), and when the backup fails. The CLI imports no DB, never
-#   raises, always exits 0, and sends through R4's own notifier (Slack when SLACK_WEBHOOK_URL is set, else a
-#   loud log line). The reason is this script's words plus a date and an exit code, never a thesis name.
+#   raises, exits 0 unless Slack was due the page and did not get it, and sends through R4's own notifier
+#   (Slack when SLACK_WEBHOOK_URL is set, else a loud log line). The reason is this script's words plus a date and an exit code, never a thesis name.
 #   It covers every failure the SHELL outlives (a crashed or OOM-killed pass, a DB gone mid-run, a hang the
 #   timeout stops, the 10-01 boot); a box that dies whole, as on 10-12, takes this shell with it, and only
 #   the external heartbeat (next bullet) can report that.
@@ -560,15 +560,20 @@ run_pass() {
 }
 
 # page ASOF REASON -> the in-band failure page (H3; see the header): `python -m notify.page`, which needs no
-# DB, never raises and exits 0. Bounded by `timeout` and fail-open, so a page that cannot run costs one log
-# line, never a stalled loop (the external heartbeat is the backstop for that case).
+# DB, never raises and exits nonzero when Slack did not get the page. That exit code in the status file is the
+# only record of a lost page (Admin's Issues tab), so a later page that went never replaces it. Bounded by
+# `timeout` and fail-open, so a page that cannot run costs one log line, never a stalled loop (the external
+# heartbeat is the backstop for that case).
 page() {
   echo "daily-cron: PAGING — ${1}: ${2}"
   _pg_t0=$(date +%s)
   timeout -k 10 120 python -m notify.page --asof "$1" --reason "$2"
   _pg_rc=$?
-  note_step failure_page "${_pg_rc}" "$(elapsed_since "${_pg_t0}")"
-  [ "${_pg_rc}" = 0 ] || echo "daily-cron: the failure page did not run cleanly (exit ${_pg_rc}) (continuing)"
+  if [ "${_pg_rc}" != 0 ] || [ ! -f "${STEPS_DIR}/failure_page.json" ] \
+    || grep -q '"rc": 0,' "${STEPS_DIR}/failure_page.json" 2>/dev/null; then
+    note_step failure_page "${_pg_rc}" "$(elapsed_since "${_pg_t0}")"
+  fi
+  [ "${_pg_rc}" = 0 ] || echo "daily-cron: the failure page was not delivered (exit ${_pg_rc}) (continuing)"
 }
 
 # ping_url URL WHAT -> ONE best-effort GET (H2): `curl -fsS -m 10 --retry 3`, so at most about 50 s even

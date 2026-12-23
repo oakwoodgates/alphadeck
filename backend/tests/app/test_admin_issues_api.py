@@ -302,13 +302,14 @@ def test_a_failed_failure_page_is_recent_never_open_for_seven_days(
     client, cron_steps_dir, cron_runs_dir, no_users
 ):
     _cron(cron_runs_dir)
-    _step(cron_steps_dir, "failure_page", 1, _NOW - timedelta(days=3))
+    _step(cron_steps_dir, "failure_page", 3, _NOW - timedelta(days=3))
     got = _get(client)
     assert got["open"] == []
     [item] = got["recent"]
     assert item["kind"] == "failure_page_failed"
-    assert item["detail"].startswith(
-        f"the last failure alert was not delivered, {(_NOW - timedelta(days=3)):%Y-%m-%d}"
+    assert item["detail"] == (
+        f"the page that a night or a backup had failed, {(_NOW - timedelta(days=3)):%Y-%m-%d}: "
+        "Slack refused it (exit 3)"
     )
     _step(cron_steps_dir, "failure_page", 1, _NOW - timedelta(days=8))
     assert _get(client)["recent"] == []
@@ -537,6 +538,18 @@ def test_recent_groups_one_issue_across_hours_with_its_total(client, db, no_user
     assert item["count"] == 5
     assert item["detail"] == "ConnectTimeout"  # the newest bucket's message
     assert datetime.fromisoformat(item["since"]) < datetime.fromisoformat(item["last"])
+
+
+def test_an_unsent_message_shows_its_kind_and_reason_one_line_each(client, db, no_users):
+    for message, reason in (("Armed push", "HTTP 404"), ("Nightly digest", "HTTP 404")):
+        _issue(db, "message_not_sent", hours_ago=1, subject=message, message=reason)
+    got = _get(client)
+    assert got["open"] == []
+    assert sorted((i["subject"], i["detail"], i["area"]) for i in got["recent"]) == [
+        ("Armed push", "HTTP 404", "notify"),
+        ("Nightly digest", "HTTP 404", "notify"),
+    ]
+    assert {i["label"] for i in got["recent"]} == {ops_issue.KINDS["message_not_sent"].label}
 
 
 def test_recent_honors_days_and_orders_newest_first(client, db, no_users):

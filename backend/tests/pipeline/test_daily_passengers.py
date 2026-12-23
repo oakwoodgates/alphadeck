@@ -203,6 +203,22 @@ def test_the_same_leg_raising_two_passes_running_sends_one_plain_line(runs, post
     )
 
 
+def test_a_line_that_is_not_delivered_is_recorded_by_its_kind(
+    runs, posted, monkeypatch, ops_issue_sink
+):
+    import notify
+
+    monkeypatch.setattr(notify, "post_text", lambda url, text: (False, "Slack answered 404"))
+    _artifact(runs, STARTED - timedelta(days=1), legs=[_raised("spac_radar")])
+    daily._record_passengers(_outcome(_artifact(runs, STARTED)), [_raised("spac_radar")])
+    (rep,) = ops_issue_sink.reports
+    assert (rep.kind, rep.subject, rep.message) == (
+        "operator_slack_failed",
+        "Repeated step failure line",
+        "Slack answered 404",
+    )
+
+
 @pytest.mark.parametrize(
     "previous",
     [
