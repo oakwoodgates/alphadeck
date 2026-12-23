@@ -33,7 +33,7 @@ const FULL: AdminNightlyIssuesOut = {
     { security_id: "s1", ticker: "TKA", cik: "0000000001", since: "2026-11-06", error: "HTTP 503" },
   ],
   refresh_skipped: [
-    { security_id: "s3", ticker: "TKC", cik: "0000000003", since: "2026-11-06", error: "another writer holds it" },
+    { security_id: "s3", ticker: "RFSH", cik: "0000000003", since: "2026-11-06", error: "another writer holds it" },
   ],
   newly_missing: [
     { security_id: "s2", ticker: null, cik: null, since: "2026-11-06", last_clean: "2026-11-05" },
@@ -87,7 +87,7 @@ describe("NightlyIssuesBlock", () => {
         "last refreshed",
     );
     expect(screen.getByTestId("adm-ni-refresh-skipped")).toHaveTextContent(
-      "TKC · CIK 0000000003 · skipped on the 2026-11-06 pass: another writer holds it",
+      "RFSH · CIK 0000000003 · skipped on the 2026-11-06 pass: another writer holds it",
     );
     expect(screen.getByTestId("adm-ni-late-steps")).toHaveTextContent(
       "The late steps did not finish on the newest pass (2026-11-06)",
